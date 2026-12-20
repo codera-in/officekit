@@ -16410,6 +16410,1382 @@ function dictationFailureRecord(kind, message, payload) {
         }
 return Object.freeze({dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:DICTATION_MODEL_DETAILS,vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord});
 })();
+// The 1.0.190 Settings models (Phase F), unchanged in a private scope: first-run setup's permissions, tools and speech
+// model, and the global desktop helpers. Their page halves find no document. ui/wire/settings.js uses them.
+const OfficeKitSettingsCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const doc={readyState:'complete',getElementById(){ return null; },querySelector(){ return null; },querySelectorAll(){ return []; },addEventListener(){},removeEventListener(){},dispatchEvent(){}};
+const pref=OfficeKitDictationCode.hotkeyPref;
+const macDictationKeyCodes=OfficeKitDictationCode.KEYCODES;
+const desk={get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ return store(); }};
+(function(window,document){
+(() => {
+  'use strict';
+
+  const MODIFIER_GLYPHS = [[1, '⌃'], [2, '⌥'], [4, '⇧'], [8, '⌘']];
+  const ACTIONS = ['clipboard.history', 'snippets.panel', 'launcher.open'];
+  const FILTER_PREFIX = 'launcher.filter.';
+  const FILTERS = ['all', 'app', 'tool', 'snippet'];
+  const MAX_SKIP_APPS = 64;
+  const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/;
+  // Clipboard panel choice for "Panel opens on", and the Python setting value that each radio saves.
+  const PANEL_CHOICES = ['all', 'text', 'images', 'links', 'pinned'];
+  const PAUSE_CHOICES = ['off', '15m', '1h', 'until_resume'];
+
+  const state = { desktop: null, settings: null, capturing: null, available: false };
+
+  const byId = id => document.getElementById(id);
+  const invoke = () => window.__TAURI__?.core?.invoke;
+
+  function keyName(keyCode) {
+    const codes = typeof macDictationKeyCodes === 'undefined' ? {} : macDictationKeyCodes;
+    const code = Object.keys(codes).find(name => codes[name] === keyCode);
+    if (!code) return `Key ${keyCode}`;
+    if (code.startsWith('Key')) return code.slice(3);
+    if (code.startsWith('Digit')) return code.slice(5);
+    const glyphs = {
+      ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Enter: '↩', Backspace: '⌫', Escape: '⎋',
+      Tab: '⇥', Space: 'Space', Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Backslash: '\\',
+      BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`',
+    };
+    return glyphs[code] || code;
+  }
+
+  // One entry per key: each modifier glyph, then the key itself (shown as separate keycaps).
+  function shortcutParts(shortcut) {
+    const glyphs = MODIFIER_GLYPHS.filter(([bit]) => (shortcut.modifierMask & bit) !== 0).map(([, glyph]) => glyph);
+    return [...glyphs, keyName(shortcut.keyCode)];
+  }
+
+  function shortcutLabel(shortcut) {
+    return shortcutParts(shortcut).join('');
+  }
+
+  function parseSkipList(text) {
+    const seen = new Set();
+    const ids = [];
+    for (const line of String(text).split(/[\n,]+/)) {
+      const id = line.trim();
+      if (!id) continue;
+      if (!BUNDLE_ID.test(id)) return { error: `"${id.slice(0, 40)}" is not a valid app id (like com.apple.keychainaccess).` };
+      if (!seen.has(id.toLowerCase())) { seen.add(id.toLowerCase()); ids.push(id); }
+    }
+    if (ids.length > MAX_SKIP_APPS) return { error: `Skip at most ${MAX_SKIP_APPS} apps.` };
+    return { ids };
+  }
+
+  function parseRetention(clips, days) {
+    const keepClips = Number(clips);
+    const keepDays = Number(days);
+    if (!Number.isInteger(keepClips) || keepClips < 50 || keepClips > 5000) return { error: 'Keep between 50 and 5000 clips.' };
+    if (!Number.isInteger(keepDays) || keepDays < 1 || keepDays > 365) return { error: 'Keep history for 1 to 365 days.' };
+    return { clips: keepClips, days: keepDays };
+  }
+
+  // The banner text while capture is paused: a timed pause shows its end time, "until I resume" says so.
+  function pauseBannerText(settings) {
+    if (settings.capture_pause === 'until_resume') return 'Capture paused until you resume';
+    const until = new Date(Number(settings.capture_paused_until) * 1000);
+    if (Number.isNaN(until.getTime())) return 'Capture paused';
+    return `Capture paused until ${until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  }
+
+  const SCOPE_NODES = { desktop: 'global-desktop-status', windows: 'global-windows-status', launcher: 'global-launcher-status' };
+
+  function scopeOf(action) {
+    if (String(action).startsWith('window.')) return 'windows';
+    if (action === 'launcher.open' || String(action).startsWith(FILTER_PREFIX)) return 'launcher';
+    return 'desktop';
+  }
+
+  function say(message, scope = 'desktop') {
+    const node = byId(SCOPE_NODES[scope] || SCOPE_NODES.desktop);
+    if (node) officekitOutcome.show(node, { state: 'info', text: message || '' });
+  }
+
+  function toast(message, kind) {
+    if (typeof showAppFeedbackToast === 'function') showAppFeedbackToast(message, kind);
+  }
+
+  async function fetchSettings(options) {
+    const url = typeof officekitApiUrl === 'function' ? officekitApiUrl('/api/clipboard/global-settings') : '/api/clipboard/global-settings';
+    const response = await fetch(url, Object.assign({}, options, { headers: { 'Content-Type': 'application/json' } }));
+    if (!response.ok) throw new Error('The local clipboard store rejected that setting.');
+    return (await response.json()).settings;
+  }
+
+  const WINDOW_LAYOUTS = [
+    ['left-half', 'Left half'], ['right-half', 'Right half'], ['top-half', 'Top half'], ['bottom-half', 'Bottom half'],
+    ['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right'],
+    ['maximize', 'Maximize'], ['center', 'Center'], ['first-third', 'First third'], ['center-third', 'Center third'],
+    ['last-third', 'Last third'], ['first-two-thirds', 'First two thirds'], ['last-two-thirds', 'Last two thirds'],
+    ['center-half', 'Center half'], ['almost-maximize', 'Almost maximize'], ['maximize-height', 'Maximize height'],
+    ['larger', 'Larger'], ['smaller', 'Smaller'], ['move-left', 'Move left'], ['move-right', 'Move right'],
+    ['move-up', 'Move up'], ['move-down', 'Move down'], ['restore', 'Restore'],
+    ['next-display', 'Next display'], ['previous-display', 'Previous display'],
+  ];
+  const LOCAL_EDGE_KEY = 'officekit.window-snap-edge-enabled';
+  const LAYOUT_LABELS = new Map(WINDOW_LAYOUTS);
+
+  // Shortcuts panel groups, in the approved mock's order (design/mocks/window-layout-shortcuts.html, 2026-12-10).
+  const WINDOW_LAYOUT_GROUPS = [
+    ['Halves', ['left-half', 'right-half', 'top-half', 'bottom-half', 'center-half']],
+    ['Corners', ['top-left', 'top-right', 'bottom-left', 'bottom-right']],
+    ['Thirds', ['first-third', 'center-third', 'last-third', 'first-two-thirds', 'last-two-thirds']],
+    ['Size', ['maximize', 'almost-maximize', 'maximize-height', 'center', 'larger', 'smaller', 'restore']],
+    ['Move', ['move-left', 'move-right', 'move-up', 'move-down']],
+    ['Displays', ['next-display', 'previous-display']],
+  ];
+
+  // Each layout's diagram: where the window sits as fractions of the screen [x, y, width, height],
+  // plus an optional arrow path in the 44 by 30 view box.
+  const LAYOUT_DIAGRAMS = {
+    'left-half': [[0, 0, 0.5, 1]], 'right-half': [[0.5, 0, 0.5, 1]], 'top-half': [[0, 0, 1, 0.5]], 'bottom-half': [[0, 0.5, 1, 0.5]],
+    'center-half': [[0.25, 0, 0.5, 1]],
+    'top-left': [[0, 0, 0.5, 0.5]], 'top-right': [[0.5, 0, 0.5, 0.5]], 'bottom-left': [[0, 0.5, 0.5, 0.5]], 'bottom-right': [[0.5, 0.5, 0.5, 0.5]],
+    'first-third': [[0, 0, 1 / 3, 1]], 'center-third': [[1 / 3, 0, 1 / 3, 1]], 'last-third': [[2 / 3, 0, 1 / 3, 1]],
+    'first-two-thirds': [[0, 0, 2 / 3, 1]], 'last-two-thirds': [[1 / 3, 0, 2 / 3, 1]],
+    maximize: [[0, 0, 1, 1]], 'almost-maximize': [[0.06, 0.08, 0.88, 0.84]], 'maximize-height': [[0.3, 0, 0.4, 1]],
+    center: [[0.22, 0.2, 0.56, 0.6]],
+    larger: [[0.15, 0.15, 0.7, 0.7], 'M8 8 L4 4 M36 8 L40 4 M8 22 L4 26 M36 22 L40 26'],
+    smaller: [[0.3, 0.3, 0.4, 0.4], 'M5 5 L11 11 M39 5 L33 11 M5 25 L11 19 M39 25 L33 19'],
+    restore: [[0.2, 0.2, 0.6, 0.6], 'M17 15 a5 5 0 1 0 5 -5 M22 10 L19 8 M22 10 L20 13'],
+    'move-left': [[0.05, 0.2, 0.45, 0.6], 'M36 15 L26 15 M30 11 L26 15 L30 19'],
+    'move-right': [[0.5, 0.2, 0.45, 0.6], 'M8 15 L18 15 M14 11 L18 15 L14 19'],
+    'move-up': [[0.25, 0.04, 0.5, 0.5], 'M22 26 L22 19 M19 22 L22 19 L25 22'],
+    'move-down': [[0.25, 0.46, 0.5, 0.5], 'M22 4 L22 11 M19 8 L22 11 L25 8'],
+  };
+  // Two monitors, the window's destination filled, with an arrow towards it.
+  const DISPLAY_DIAGRAMS = {
+    'next-display': { target: 'right', arrow: 'M17 15 L27 15 M24 12 L27 15 L24 18' },
+    'previous-display': { target: 'left', arrow: 'M27 15 L17 15 M20 12 L17 15 L20 18' },
+  };
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function svgNode(tag, attributes) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+    return node;
+  }
+
+  const round = value => Math.round(value * 100) / 100;
+
+  // A small screen picture showing where the layout puts the window. Decorative: the name says it.
+  function layoutDiagram(layout) {
+    const svg = svgNode('svg', { width: 44, height: 30, viewBox: '0 0 44 30', 'aria-hidden': 'true', focusable: 'false', class: 'ok-wl-diagram' });
+    const display = DISPLAY_DIAGRAMS[layout];
+    if (display) {
+      svg.append(
+        svgNode('rect', { x: 1, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'left' ? ' is-active' : ''}` }),
+        svgNode('rect', { x: 26, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'right' ? ' is-active' : ''}` }),
+        svgNode('path', { d: 'M7 22 h5 M32 22 h5', class: 'ok-wl-stand' }),
+        svgNode('path', { d: display.arrow, class: 'ok-wl-arrow' }),
+      );
+      return svg;
+    }
+    const [[x, y, width, height], arrow] = LAYOUT_DIAGRAMS[layout] || [[0, 0, 1, 1]];
+    svg.append(
+      svgNode('rect', { x: 1, y: 1, width: 42, height: 28, rx: 4, class: 'ok-wl-screen' }),
+      svgNode('rect', { x: round(3 + x * 38), y: round(3 + y * 24), width: round(width * 38), height: round(height * 24), rx: 2, class: 'ok-wl-window' }),
+    );
+    if (arrow) svg.append(svgNode('path', { d: arrow, class: 'ok-wl-arrow' }));
+    return svg;
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // One layout: diagram, name, and the record control showing each key as its own keycap.
+  // The keycaps and the clear control are list-row actions, so they do not count towards the button limit.
+  function windowShortcutItem(layout, shortcuts, failures) {
+    const label = LAYOUT_LABELS.get(layout);
+    const action = `window.${layout}`;
+    const shortcut = shortcuts[action];
+    const item = element('div', 'ok-wl-item');
+    const controls = element('div', 'ok-wl-keys');
+    const record = element('button', `ok-wl-record ok-row-action${failures.includes(action) ? ' is-error' : ''}`);
+    record.type = 'button';
+    record.dataset.globalAction = action;
+    record.setAttribute('aria-label', `${label} shortcut, press to change`);
+    if (shortcut) record.append(...shortcutParts(shortcut).map(key => element('kbd', 'ok-wl-key', key)));
+    else record.append(element('span', 'ok-wl-notset', 'Not set'));
+    record.addEventListener('click', () => beginCapture(action));
+    controls.append(record);
+    if (shortcut) {
+      const clear = element('button', 'ok-wl-clear ok-row-action', '✕');
+      clear.type = 'button';
+      clear.setAttribute('aria-label', `Clear ${label} shortcut`);
+      clear.addEventListener('click', event => {
+        // The rows are rebuilt after saving; without this the menu's outside-click handler sees a
+        // detached target and closes the menu.
+        event.stopPropagation();
+        const next = Object.assign({}, state.desktop.settings.shortcuts);
+        delete next[action];
+        saveDesktop({ shortcuts: next }, 'windows');
+      });
+      controls.append(clear);
+    }
+    item.append(layoutDiagram(layout), element('span', 'ok-wl-name', label), controls);
+    return item;
+  }
+
+  function windowShortcutGroups(shortcuts, failures) {
+    return WINDOW_LAYOUT_GROUPS.map(([title, layouts]) => {
+      const group = element('div', 'ok-wl-group');
+      const headingId = `global-windows-group-${title.toLowerCase()}`;
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-labelledby', headingId);
+      const heading = element('h4', 'ok-wl-group-title', title);
+      heading.setAttribute('id', headingId);
+      const grid = element('div', 'ok-wl-grid');
+      grid.append(...layouts.map(layout => windowShortcutItem(layout, shortcuts, failures)));
+      group.append(heading, grid);
+      return group;
+    });
+  }
+
+  function renderWindowShortcutRows() {
+    const rows = byId('global-windows-shortcut-rows');
+    if (!rows || state.capturing?.startsWith('window.')) return;
+    rows.replaceChildren(...windowShortcutGroups(state.desktop.settings.shortcuts, state.desktop.registrationFailures));
+  }
+
+  // While a layout's shortcut is being recorded its keys read "Press keys…" in an accent outline (approved mock).
+  function showWindowRecording(target) {
+    target.replaceChildren(element('span', 'ok-wl-press', 'Press keys…'));
+    target.classList.add('is-recording');
+    const clear = target.nextElementSibling;
+    if (clear) clear.hidden = true;
+  }
+
+  function syncLocalEdgeSnap(edgeDragOn) {
+    const toggle = byId('window-snap-edge-toggle');
+    if (!toggle) return;
+    let preferred = true;
+    try {
+      const saved = window.localStorage.getItem(LOCAL_EDGE_KEY);
+      if (saved === 'true' || saved === 'false') preferred = saved === 'true';
+    } catch (_) {}
+    toggle.disabled = edgeDragOn;
+    toggle.checked = edgeDragOn ? false : preferred;
+    invoke()?.('window_snap_set_edge_enabled', { enabled: edgeDragOn ? false : preferred }).catch(() => {});
+  }
+
+  function renderWindows() {
+    const section = byId('global-windows-section');
+    if (!section) return;
+    const { desktop, available } = state;
+    byId('global-windows-unavailable').classList.toggle('hidden', available);
+    for (const control of section.querySelectorAll('input, button, textarea')) {
+      if (control.id !== 'global-windows-open-accessibility') control.disabled = !available;
+    }
+    if (!available || !desktop) return;
+    const settings = desktop.settings;
+    byId('global-windows-enabled').checked = settings.windowsEnabled;
+    byId('global-windows-edge-drag').checked = settings.edgeDrag;
+    byId('global-windows-edge-drag').disabled = !settings.windowsEnabled;
+    if (document.activeElement !== byId('global-windows-gap')) byId('global-windows-gap').value = settings.windowGap;
+    byId('global-windows-accessibility').classList.toggle('hidden', desktop.accessibility === 'trusted' || !settings.windowsEnabled);
+    const skipped = settings.windowSkipApps;
+    byId('global-windows-skip-summary').textContent = skipped.length
+      ? `${skipped.length} app${skipped.length === 1 ? '' : 's'}: ${skipped.slice(0, 2).join(', ')}${skipped.length > 2 ? '…' : ''}`
+      : 'No apps skipped';
+    renderWindowShortcutRows();
+    syncLocalEdgeSnap(settings.windowsEnabled && settings.edgeDrag);
+  }
+
+  function togglePanel(panelId, buttonId, open) {
+    byId(panelId).classList.toggle('hidden', !open);
+    byId(buttonId).setAttribute('aria-expanded', String(open));
+  }
+
+  async function saveGap() {
+    const value = Number(byId('global-windows-gap').value);
+    if (!Number.isInteger(value) || value < 0 || value > 64) {
+      say('The gap must be a whole number from 0 to 64 pixels.', 'windows');
+      return;
+    }
+    await saveDesktop({ windowGap: value }, 'windows');
+  }
+
+  async function saveWindowSkip() {
+    const skip = parseSkipList(byId('global-windows-skip').value);
+    if (skip.error) { say(skip.error, 'windows'); return; }
+    if (await saveDesktop({ windowSkipApps: skip.ids }, 'windows')) togglePanel('global-windows-skip-panel', 'global-windows-skip-edit', false);
+  }
+
+  async function resetWindowShortcuts() {
+    try {
+      const defaults = await invoke()('global_desktop_default_shortcuts');
+      const shortcuts = Object.assign({}, state.desktop.settings.shortcuts);
+      for (const action of Object.keys(shortcuts)) if (action.startsWith('window.')) delete shortcuts[action];
+      for (const [action, shortcut] of Object.entries(defaults)) if (action.startsWith('window.')) shortcuts[action] = shortcut;
+      await saveDesktop({ shortcuts }, 'windows');
+    } catch (error) {
+      say('The default shortcuts could not be restored.', 'windows');
+    }
+  }
+
+  function bindWindows() {
+    if (!byId('global-windows-section')) return;
+    byId('global-windows-enabled').addEventListener('change', event => saveDesktop({ windowsEnabled: event.target.checked }, 'windows'));
+    byId('global-windows-edge-drag').addEventListener('change', event => saveDesktop({ edgeDrag: event.target.checked }, 'windows'));
+    byId('global-windows-gap').addEventListener('change', saveGap);
+    byId('global-windows-skip-edit').addEventListener('click', () => {
+      const open = byId('global-windows-skip-panel').classList.contains('hidden');
+      if (open) byId('global-windows-skip').value = state.desktop.settings.windowSkipApps.join('\n');
+      togglePanel('global-windows-skip-panel', 'global-windows-skip-edit', open);
+    });
+    byId('global-windows-skip-cancel').addEventListener('click', () => togglePanel('global-windows-skip-panel', 'global-windows-skip-edit', false));
+    byId('global-windows-skip-save').addEventListener('click', saveWindowSkip);
+    byId('global-windows-shortcuts-edit').addEventListener('click', () => {
+      togglePanel('global-windows-shortcuts-panel', 'global-windows-shortcuts-edit', byId('global-windows-shortcuts-panel').classList.contains('hidden'));
+    });
+    byId('global-windows-shortcuts-reset').addEventListener('click', resetWindowShortcuts);
+    byId('global-windows-open-accessibility').addEventListener('click', () => {
+      invoke()?.('dictation_open_permission_settings', { kind: 'accessibility' }).catch(() => say('System Settings could not be opened.', 'windows'));
+    });
+  }
+
+  // Each switch or radio group is bound to one field: desktop settings (Rust) or clipboard settings (store).
+  function setChecked(id, value) {
+    const node = byId(id);
+    if (node) node.checked = Boolean(value);
+  }
+
+  function renderClipboardPause(settings) {
+    const paused = Boolean(settings.capture_paused);
+    byId('global-clipboard-paused').classList.toggle('hidden', !paused);
+    byId('global-clipboard-paused-text').textContent = paused ? pauseBannerText(settings) : '';
+    const pause = PAUSE_CHOICES.includes(settings.capture_pause) ? settings.capture_pause : 'off';
+    const radio = { off: 'global-clipboard-pause-off', '15m': 'global-clipboard-pause-15m', '1h': 'global-clipboard-pause-1h', until_resume: 'global-clipboard-pause-until' }[pause];
+    setChecked(radio, true);
+  }
+
+  function renderPanelChoice(settings) {
+    const choice = PANEL_CHOICES.includes(settings.panel_default_filter) ? settings.panel_default_filter : 'text';
+    setChecked(`global-clipboard-panel-${choice}`, true);
+  }
+
+  function renderShortcutButtons(desktop) {
+    for (const action of ACTIONS) {
+      const button = document.querySelector(`[data-global-action="${action}"]`);
+      const shortcut = desktop.settings.shortcuts[action];
+      if (button && shortcut && state.capturing !== action) {
+        button.textContent = shortcutLabel(shortcut);
+        button.classList.toggle('btn-error', desktop.registrationFailures.includes(action));
+      }
+    }
+  }
+
+  function renderLauncher(desktop) {
+    const card = byId('global-launcher-card');
+    if (!card) return;
+    const { available } = state;
+    byId('global-launcher-unavailable').classList.toggle('hidden', available);
+    for (const control of card.querySelectorAll('input, button, select')) control.disabled = !available;
+    if (!available || !desktop) return;
+    const settings = desktop.settings;
+    setChecked('global-launcher-enabled', settings.launcherEnabled);
+    setChecked('global-launcher-show-apps', settings.launcherShowApps);
+    setChecked('global-launcher-show-tools', settings.launcherShowTools);
+    setChecked('global-launcher-show-snippets', settings.launcherShowSnippets);
+    setChecked('global-launcher-quick-calculator', settings.quickCalculator);
+    setChecked('global-launcher-quick-uuid', settings.quickUuid);
+    setChecked('global-launcher-quick-password', settings.quickPassword);
+    byId('global-launcher-password-length').value = String(settings.quickPasswordLength ?? 20);
+    byId('global-launcher-password-symbols').value = settings.quickPasswordSymbols ?? '!@#$%&*?-_+=';
+    for (const filter of FILTERS) {
+      const key = byId(`global-launcher-filter-${filter}`);
+      const shortcut = (settings.launcherFilters || {})[filter];
+      if (key && shortcut && state.capturing !== `${FILTER_PREFIX}${filter}`) key.textContent = shortcutLabel(shortcut);
+    }
+    const shortcutButton = byId('global-desktop-shortcut-launcher');
+    if (shortcutButton && settings.shortcuts['launcher.open'] && state.capturing !== 'launcher.open') {
+      shortcutButton.textContent = shortcutLabel(settings.shortcuts['launcher.open']);
+      shortcutButton.classList.toggle('btn-error', desktop.registrationFailures.includes('launcher.open'));
+    }
+  }
+
+  function renderSkipSummary(settings) {
+    const skipped = settings.skip_bundle_ids;
+    byId('global-desktop-skip-summary').textContent = skipped.length
+      ? `${skipped.length} app${skipped.length === 1 ? '' : 's'}: ${skipped.slice(0, 2).join(', ')}${skipped.length > 2 ? '…' : ''}`
+      : 'No apps skipped';
+    byId('global-desktop-retention-summary').textContent = `${settings.retention_clips} clips · ${settings.retention_days} days`;
+  }
+
+  function render() {
+    renderWindows();
+    renderLauncher(state.desktop);
+    const card = byId('global-desktop-card');
+    if (!card) return;
+    const { desktop, settings, available } = state;
+    byId('global-desktop-unavailable').classList.toggle('hidden', available);
+    for (const control of card.querySelectorAll('input, button, textarea')) control.disabled = !available;
+    if (!available || !desktop || !settings) return;
+    setChecked('global-desktop-enabled', desktop.settings.enabled);
+    setChecked('global-desktop-login', desktop.settings.openAtLogin);
+    setChecked('global-desktop-snippets-enabled', desktop.settings.snippetsEnabled);
+    setChecked('global-desktop-capture', settings.capture_enabled);
+    setChecked('global-desktop-expansion', settings.expansion_enabled);
+    byId('global-desktop-accessibility').classList.toggle('hidden', desktop.accessibility === 'trusted');
+    byId('global-desktop-login-note').textContent = desktop.loginItem === 'needs-approval'
+      ? 'Approve OfficeKit in System Settings → General → Login Items.'
+      : 'Needed so history has no gaps';
+    renderShortcutButtons(desktop);
+    renderClipboardPause(settings);
+    renderPanelChoice(settings);
+    renderSkipSummary(settings);
+    if (byId('global-desktop-edit-panel')?.open) renderSkipApps();
+    if (desktop.registrationFailures.length) say('macOS refused a shortcut. Pick a different combination.', desktop.registrationFailures.some(action => scopeOf(action) === 'launcher') ? 'launcher' : 'desktop');
+  }
+
+  async function load() {
+    if (typeof invoke() !== 'function') { state.available = false; render(); return; }
+    try {
+      state.desktop = await invoke()('global_desktop_status');
+      state.available = state.desktop.available;
+      state.settings = await fetchSettings({ method: 'GET' });
+    } catch (error) {
+      state.available = false;
+      say('Global clipboard settings could not be loaded.');
+    }
+    render();
+  }
+
+  async function saveDesktop(change, scope = 'desktop') {
+    const previous = state.desktop.settings;
+    const next = Object.assign({}, previous, change);
+    let saved = false;
+    try {
+      state.desktop = await invoke()('global_desktop_configure', { settings: next });
+      saved = true;
+      say('', scope);
+    } catch (error) {
+      say(typeof error === 'string' ? error : error?.message || 'That setting could not be saved.', scope);
+    }
+    render();
+    return saved;
+  }
+
+  async function savePython(change) {
+    let saved = false;
+    try {
+      state.settings = await fetchSettings({ method: 'POST', body: JSON.stringify(change) });
+      saved = true;
+      say('');
+      await invoke()('global_desktop_refresh');
+    } catch (error) {
+      say(error?.message || 'That setting could not be saved.');
+    }
+    render();
+    return saved;
+  }
+
+  // A shortcut button, or a launcher filter key shown in the Global Launcher page.
+  function captureTarget(action) {
+    if (action.startsWith(FILTER_PREFIX)) return byId(`global-launcher-filter-${action.slice(FILTER_PREFIX.length)}`);
+    return document.querySelector(`[data-global-action="${action}"]`);
+  }
+
+  function beginCapture(action) {
+    state.capturing = action;
+    const target = captureTarget(action);
+    if (target && action.startsWith('window.')) showWindowRecording(target);
+    else if (target) target.textContent = 'Press shortcut… (Esc cancels)';
+    say('Press the combination to use. It needs a modifier key.', scopeOf(action));
+  }
+
+  function endCapture(message) {
+    const scope = scopeOf(state.capturing);
+    state.capturing = null;
+    say(message || '', scope);
+    render();
+  }
+
+  async function onCaptureKey(event) {
+    if (!state.capturing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) return;
+    if (event.code === 'Escape') { endCapture('Shortcut unchanged.'); return; }
+    const codes = typeof macDictationKeyCodes === 'undefined' ? {} : macDictationKeyCodes;
+    const keyCode = codes[event.code];
+    if (!Number.isInteger(keyCode)) { endCapture('That key is not supported. Try a letter, number or F-key.'); return; }
+    const modifierMask = (event.ctrlKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0);
+    const action = state.capturing;
+    state.capturing = null;
+    if (action.startsWith(FILTER_PREFIX)) {
+      const launcherFilters = Object.assign({}, state.desktop.settings.launcherFilters, { [action.slice(FILTER_PREFIX.length)]: { keyCode, modifierMask } });
+      await saveDesktop({ launcherFilters }, scopeOf(action));
+      return;
+    }
+    const shortcuts = Object.assign({}, state.desktop.settings.shortcuts, { [action]: { keyCode, modifierMask } });
+    await saveDesktop({ shortcuts }, scopeOf(action));
+  }
+
+  // The checkbox list edits the same bundle-id textarea that the saved list is read from, so both ways of choosing agree.
+  async function loadInstalledApps() {
+    if (state.installedApps) return state.installedApps;
+    try {
+      const apps = await invoke()('list_installed_apps');
+      state.installedApps = Array.isArray(apps) ? apps.filter(app => app && typeof app.name === 'string' && BUNDLE_ID.test(app.bundleId || '')) : [];
+    } catch { state.installedApps = []; }
+    return state.installedApps;
+  }
+
+  function currentSkipIds() {
+    const parsed = parseSkipList(byId('global-desktop-skip').value);
+    return parsed.error ? [] : parsed.ids;
+  }
+
+  function renderSkipApps() {
+    const list = byId('global-desktop-skip-apps');
+    const note = byId('global-desktop-skip-apps-note');
+    const apps = state.installedApps || [];
+    const chosen = new Set(currentSkipIds().map(id => id.toLowerCase()));
+    const query = byId('global-desktop-skip-search').value.trim().toLowerCase();
+    const rows = apps
+      .filter(app => !query || app.name.toLowerCase().includes(query) || app.bundleId.toLowerCase().includes(query))
+      .sort((a, b) => (chosen.has(b.bundleId.toLowerCase()) - chosen.has(a.bundleId.toLowerCase())) || a.name.localeCompare(b.name));
+    list.replaceChildren(...rows.map(app => {
+      const item = document.createElement('li');
+      const label = document.createElement('label');
+      label.className = 'flex cursor-pointer items-center gap-3 border-t border-slate-200 px-3 py-2 first:border-t-0 dark:border-white/10';
+      const text = document.createElement('span');
+      text.className = 'min-w-0 flex-1';
+      const name = document.createElement('span');
+      name.className = 'block truncate';
+      name.textContent = app.name;
+      const id = document.createElement('small');
+      id.className = 'block truncate text-xs text-slate-500';
+      id.textContent = app.bundleId;
+      text.append(name, id);
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'checkbox checkbox-sm';
+      box.checked = chosen.has(app.bundleId.toLowerCase());
+      box.dataset.bundleId = app.bundleId;
+      box.setAttribute('aria-label', `Skip ${app.name}`);
+      label.append(text, box);
+      item.append(label);
+      return item;
+    }));
+    note.classList.toggle('hidden', rows.length > 0);
+    note.textContent = apps.length ? 'No installed app matches.' : 'Installed apps could not be listed. Use "Add an app by bundle id" below.';
+  }
+
+  // Skipped apps save as soon as they change; the bundle-id box and the checkboxes stay in step.
+  async function saveSkipIds(ids) {
+    const skip = parseSkipList(ids.join('\n'));
+    if (skip.error) { say(skip.error); return false; }
+    return savePython({ skip_bundle_ids: skip.ids });
+  }
+
+  function toggleSkipApp(bundleId, skip) {
+    const ids = currentSkipIds().filter(id => id.toLowerCase() !== bundleId.toLowerCase());
+    if (skip) ids.push(bundleId);
+    byId('global-desktop-skip').value = ids.join('\n');
+    renderSkipApps();
+    void saveSkipIds(ids);
+  }
+
+  function openSkipPanel(open) {
+    if (!open) return;
+    byId('global-desktop-skip').value = state.settings.skip_bundle_ids.join('\n');
+    byId('global-desktop-retention-clips').value = state.settings.retention_clips;
+    byId('global-desktop-retention-days').value = state.settings.retention_days;
+    byId('global-desktop-skip-search').value = '';
+    renderSkipApps();
+    void loadInstalledApps().then(renderSkipApps);
+  }
+
+  async function saveRetention() {
+    const retention = parseRetention(byId('global-desktop-retention-clips').value, byId('global-desktop-retention-days').value);
+    if (retention.error) { say(retention.error); return; }
+    await savePython({ retention_clips: retention.clips, retention_days: retention.days });
+  }
+
+  async function saveSkipTextarea() {
+    const skip = parseSkipList(byId('global-desktop-skip').value);
+    if (skip.error) { say(skip.error); return; }
+    await saveSkipIds(skip.ids);
+  }
+
+  function bindClipboard() {
+    byId('global-desktop-enabled').addEventListener('change', event => saveDesktop({ enabled: event.target.checked }));
+    byId('global-desktop-login').addEventListener('change', event => saveDesktop({ openAtLogin: event.target.checked }));
+    byId('global-desktop-capture').addEventListener('change', event => savePython({ capture_enabled: event.target.checked }));
+    byId('global-desktop-expansion').addEventListener('change', event => savePython({ expansion_enabled: event.target.checked }));
+    byId('global-desktop-snippets-enabled').addEventListener('change', event => saveDesktop({ snippetsEnabled: event.target.checked }, 'desktop'));
+    for (const choice of PAUSE_CHOICES) {
+      const radio = { off: 'global-clipboard-pause-off', '15m': 'global-clipboard-pause-15m', '1h': 'global-clipboard-pause-1h', until_resume: 'global-clipboard-pause-until' }[choice];
+      byId(radio).addEventListener('change', () => savePython({ capture_pause: choice }));
+    }
+    byId('global-clipboard-resume').addEventListener('click', () => savePython({ capture_pause: 'off' }));
+    for (const choice of PANEL_CHOICES) {
+      byId(`global-clipboard-panel-${choice}`).addEventListener('change', () => savePython({ panel_default_filter: choice }));
+    }
+    byId('global-desktop-skip-search').addEventListener('input', renderSkipApps);
+    byId('global-desktop-skip').addEventListener('change', saveSkipTextarea);
+    byId('global-desktop-skip-apps').addEventListener('change', event => {
+      const box = event.target;
+      if (box instanceof HTMLInputElement && box.dataset.bundleId) toggleSkipApp(box.dataset.bundleId, box.checked);
+    });
+    byId('global-desktop-retention-clips').addEventListener('change', saveRetention);
+    byId('global-desktop-retention-days').addEventListener('change', saveRetention);
+    byId('global-desktop-edit-panel').addEventListener('toggle', event => openSkipPanel(event.currentTarget.open));
+    byId('global-desktop-open-accessibility').addEventListener('click', event => {
+      event.preventDefault();
+      invoke()?.('dictation_open_permission_settings', { kind: 'accessibility' }).catch(() => say('System Settings could not be opened.'));
+    });
+  }
+
+  function bindLauncher() {
+    if (!byId('global-launcher-card')) return;
+    byId('global-launcher-enabled').addEventListener('change', event => saveDesktop({ launcherEnabled: event.target.checked }, 'launcher'));
+    byId('global-launcher-show-apps').addEventListener('change', event => saveDesktop({ launcherShowApps: event.target.checked }, 'launcher'));
+    byId('global-launcher-show-tools').addEventListener('change', event => saveDesktop({ launcherShowTools: event.target.checked }, 'launcher'));
+    byId('global-launcher-show-snippets').addEventListener('change', event => saveDesktop({ launcherShowSnippets: event.target.checked }, 'launcher'));
+    byId('global-launcher-quick-calculator').addEventListener('change', event => saveDesktop({ quickCalculator: event.target.checked }, 'launcher'));
+    byId('global-launcher-quick-uuid').addEventListener('change', event => saveDesktop({ quickUuid: event.target.checked }, 'launcher'));
+    byId('global-launcher-quick-password').addEventListener('change', event => saveDesktop({ quickPassword: event.target.checked }, 'launcher'));
+    byId('global-launcher-password-length').addEventListener('change', event => {
+      const length = event.target.valueAsNumber;
+      if (!Number.isInteger(length) || length < 8 || length > 128) {
+        say('Choose a whole number from 8 to 128 characters.', 'launcher');
+        return;
+      }
+      saveDesktop({ quickPasswordLength: length }, 'launcher');
+    });
+    byId('global-launcher-password-symbols').addEventListener('change', event => {
+      const symbols = event.target.value;
+      const punctuation = [...symbols].every(character => {
+        const code = character.codePointAt(0);
+        return (code >= 33 && code <= 47) || (code >= 58 && code <= 64)
+          || (code >= 91 && code <= 96) || (code >= 123 && code <= 126);
+      });
+      if (symbols.length > 32 || !punctuation || new Set(symbols).size !== symbols.length) {
+        say('Use up to 32 unique ASCII punctuation characters.', 'launcher');
+        return;
+      }
+      saveDesktop({ quickPasswordSymbols: symbols }, 'launcher');
+    });
+    byId('global-launcher-filter-change').addEventListener('click', () => beginCapture(`${FILTER_PREFIX}${byId('global-launcher-filter-name').value}`));
+    // An empty map makes the app restore every filter's default key.
+    byId('global-desktop-filters-reset').addEventListener('click', () => saveDesktop({ launcherFilters: {} }, 'launcher'));
+  }
+
+  function bind() {
+    bindWindows();
+    bindLauncher();
+    if (!byId('global-desktop-card')) return;
+    bindClipboard();
+    for (const button of document.querySelectorAll('[data-global-action]')) {
+      button.addEventListener('click', () => beginCapture(button.dataset.globalAction));
+    }
+    document.addEventListener('keydown', onCaptureKey, true);
+    window.addEventListener('focus', () => { if (state.available) load(); });
+    window.__TAURI__?.event?.listen?.('launcher-open-tool', event => {
+      const toolId = event.payload?.toolId;
+      if (typeof toolId !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(toolId) || typeof selectSearchTool !== 'function') return;
+      if (selectSearchTool(toolId) === false) toast('That tool is not available in this build.', 'error');
+    });
+    // A setting picked in the launcher opens Settings at its row (shared settings list, 2026-12-04).
+    window.__TAURI__?.event?.listen?.('launcher-open-setting', event => {
+      const settingId = event.payload?.settingId;
+      if (typeof settingId !== 'string' || !/^[a-z0-9.-]{1,80}$/.test(settingId)) return;
+      const entry = window.officekitSettingsSearch?.find(settingId);
+      if (!entry || !window.officekitSettingsSearch.open(entry)) toast('That setting is not available in this build.', 'error');
+    });
+    window.__TAURI__?.event?.listen?.('global-desktop-notice', event => toast(event.payload?.message || 'OfficeKit could not finish that.', 'error'));
+    load();
+  }
+
+  window.officekitGlobalDesktop = {
+    shortcutLabel, shortcutParts, layoutDiagram, windowShortcutGroups,
+    windowLayouts: WINDOW_LAYOUTS, windowLayoutGroups: WINDOW_LAYOUT_GROUPS, parseSkipList, parseRetention, pauseBannerText, reload: load };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+})();
+
+})(desk,doc);
+const g={document:doc,addEventListener(){},location:{search:''},navigator:{webdriver:true},officekitGlobalDesktop:desk.officekitGlobalDesktop,
+  get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ return store(); },
+  dictationHotkeyLabel:(k,b)=>OfficeKitAudioCode.hotkeyLabel(k,b),
+  persistDictationHotkeyEnabled:on=>{ try{ pref(store()).setEnabled(on); }catch(_){ /* only the restore wish */ } },
+  enablePreparedDictationHotkey:async()=>{ const r=await globalThis.__TAURI__.core.invoke('dictation_hotkey_enable'); g.persistDictationHotkeyEnabled(true); return r; }};
+(function(window){
+(function (global) {
+  'use strict';
+
+  const DONE_KEY = 'officekit.setup.done_v1';
+  // Matches the saved file's setup version; bump both when setup gains a step existing users should see.
+  const SETUP_VERSION = 1;
+  const MODEL_POLL_MS = 1000;
+  const STATUS_POLL_MS = 1500;
+
+  // Each permission lists the features that stop working without it. The same text feeds the setup
+  // dialog and the banners on the feature pages, so the two never disagree.
+  const PERMISSIONS = [
+    {
+      id: 'microphone', label: 'Microphone', status: 'dictation_microphone_permission',
+      request: 'dictation_request_microphone_permission', settings: 'microphone',
+      features: ['Speech to text', 'Speech Coach', 'Listen In', 'Meeting Recorder'],
+      missing: 'Speech to text and Speech Coach cannot hear you without it.',
+    },
+    {
+      id: 'accessibility', label: 'Accessibility', status: 'dictation_accessibility_permission',
+      request: 'dictation_request_accessibility_permission', settings: 'accessibility',
+      features: ['Launcher paste', 'Clipboard paste', 'Snippet expansion', 'Window layouts', 'Typing dictation into other apps'],
+      missing: 'Pasting into other apps, snippet expansion and window layouts need it.',
+    },
+    {
+      id: 'screen', label: 'Screen Recording', status: 'dictation_screen_recording_permission',
+      request: 'dictation_request_screen_recording_permission', settings: 'screen',
+      features: ['Screenshot capture', 'Meeting Recorder (system audio)'],
+      missing: 'Screenshot capture and meeting system audio need it. Choosing a file still works.',
+    },
+    {
+      id: 'calendar', label: 'Calendar', optional: true, status: 'calendar_permission_status',
+      request: 'calendar_permission_request', settings: 'calendar', features: ['Meeting reminders'],
+      missing: 'Meeting reminders cannot read your calendar without it.',
+    },
+  ];
+
+  // Tools switched on in step 3. Only the first three need a permission before they work.
+  // Approved 2026-12-05 (docs/ui-research/2026-12-05-tools-landing-and-workspaces.md): one list, click a shortcut to change it.
+  // Launcher and clipboard history are separate rows with their own key; the app keeps one switch for both
+  // (group 'desktop'). Window layouts show their key only; their modifier is changed in Settings.
+  const TOOLS = [
+    { id: 'desktop', label: 'Launcher', note: 'Find apps and tools', action: 'launcher.open', needs: 'accessibility', on: true, group: 'desktop' },
+    { id: 'clipboard', label: 'Clipboard history', note: 'Save what you copy · expand ;keywords', action: 'clipboard.history', needs: 'accessibility', on: true, group: 'desktop' },
+    { id: 'windows', label: 'Window layouts', note: 'Halves, corners, maximize', needs: 'accessibility', on: true },
+    { id: 'dictation', label: 'Speech to text', note: 'Hold to dictate', needs: 'microphone', on: false, dictation: true },
+    { id: 'login', label: 'Open OfficeKit at login', note: '', needs: null, on: true, checkbox: true },
+  ];
+  const tool = id => TOOLS.find(entry => entry.id === id);
+
+  // The modifier keys the speech to text shortcut can hold. The browser can't see the Fn key, so Fn is set in Settings.
+  const DICTATION_MODIFIER_KEYS = Object.freeze({
+    AltLeft: 'left_option', AltRight: 'right_option', ControlLeft: 'left_control', ControlRight: 'right_control',
+    MetaLeft: 'left_command', MetaRight: 'right_command', ShiftLeft: 'left_shift', ShiftRight: 'right_shift',
+  });
+  const MODIFIER_KEYS = ['Meta', 'Control', 'Alt', 'Shift'];
+
+  // Turns one key press into the shortcut the native side stores ({keyCode, modifierMask}), the same shape
+  // the Settings recorder saves. Modifiers alone keep waiting; Escape cancels. `codes` maps key codes to macOS key codes.
+  function shortcutFromEvent(event, codes) {
+    if (event.code === 'Escape') return { cancel: true };
+    if (MODIFIER_KEYS.includes(event.key)) return { pending: true };
+    const keyCode = codes[event.code];
+    if (!Number.isInteger(keyCode)) return { error: 'That key is not supported. Try a letter, number or F-key.' };
+    const modifierMask = (event.ctrlKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0);
+    return { shortcut: { keyCode, modifierMask } };
+  }
+
+  // A held modifier key is the speech to text key; any other press keeps waiting, and Escape cancels.
+  function dictationKeyFromEvent(event) {
+    if (event.code === 'Escape') return { cancel: true };
+    const key = DICTATION_MODIFIER_KEYS[event.code];
+    return key ? { key } : { pending: true };
+  }
+
+  // The same models as the Speech model card. Sizes are the download, not the disk use.
+  // Parakeet's size includes the ~100 MB dictionary model it downloads the first time it loads.
+  const MODELS = [
+    { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages · fastest to download' },
+    { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
+    { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
+    { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
+    { id: 'whisper_small', label: 'Whisper Small', size: '488 MB', note: 'Multilingual' },
+    { id: 'whisper_medium', label: 'Whisper Medium', size: '1.54 GB', note: 'Multilingual · English translation' },
+    { id: 'whisper_large_v3', label: 'Whisper Large v3', size: '3.10 GB', note: 'Multilingual · most accurate · English translation' },
+    { id: 'whisper_large_v3_turbo', label: 'Whisper Large v3 Turbo', size: '1.63 GB', note: 'Multilingual · fast' },
+  ];
+  const DEFAULT_MODEL = 'parakeet_v3';
+
+  // recording: the action whose key is being pressed; shortcutErrors: the last clash or failure per row.
+  const state = { step: 0, modelChoice: DEFAULT_MODEL, access: {}, tools: {}, model: null, busy: false, timer: null, root: null, invoke: null, recording: null, shortcutErrors: {} };
+
+  const invoke = () => global.__TAURI__?.core?.invoke;
+  const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  const permissionById = id => PERMISSIONS.find(permission => permission.id === id);
+
+  function storage() {
+    try { return global.localStorage; } catch (_) { return null; }
+  }
+
+  function localDone() {
+    return storage()?.getItem(DONE_KEY) === 'true';
+  }
+
+  // The saved file in the app data folder is the source of truth; local storage is only the fallback
+  // when the native side is missing, and the source of a one-time carry-over for earlier installs.
+  async function readSaved() {
+    if (!invoke()) return null;
+    try { return await invoke()('app_settings_status'); } catch (_) { return null; }
+  }
+
+  async function saveSettings(update) {
+    if (!invoke()) return null;
+    try { return await invoke()('app_settings_save', { update }); } catch (_) { return null; }
+  }
+
+  async function isDone() {
+    const saved = await readSaved();
+    if (!saved) return localDone();
+    if (!saved.setupDone && localDone()) {
+      await saveSettings({ setupDone: true, setupCompletedAt: today() });
+      return true;
+    }
+    return saved.setupDone === true && saved.setupVersion >= SETUP_VERSION;
+  }
+
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  async function markDone() {
+    try { storage()?.setItem(DONE_KEY, 'true'); } catch (_) {}
+    await saveSettings({ setupDone: true, setupCompletedAt: today() });
+  }
+
+  // granted · undetermined (macOS has not asked yet) · denied · unknown (no way to read it)
+  async function readPermission(permission) {
+    if (!permission.status || !invoke()) return 'unknown';
+    try {
+      const result = await invoke()(permission.status);
+      if (result?.permission === 'granted') return 'granted';
+      return result?.permission === 'undetermined' ? 'undetermined' : 'denied';
+    } catch (_) {
+      return 'unknown';
+    }
+  }
+
+  const isMissing = status => status === 'undetermined' || status === 'denied';
+
+  async function refreshAccess() {
+    const next = {};
+    await Promise.all(PERMISSIONS.map(async permission => { next[permission.id] = await readPermission(permission); }));
+    state.access = next;
+    return next;
+  }
+
+  async function allow(id) {
+    const permission = permissionById(id);
+    if (!permission || !invoke()) return;
+    try { await invoke()(permission.request); } catch (_) {}
+    await refreshAccess();
+    render();
+    refreshBanners();
+  }
+
+  async function openSettings(id) {
+    const permission = permissionById(id);
+    if (!permission || !invoke()) return;
+    try { await invoke()('dictation_open_permission_settings', { kind: permission.settings }); } catch (_) {}
+  }
+
+  // Microphone and Calendar report "not asked yet" and "denied", so they can tell when macOS has stopped asking.
+  const reportsAskedState = id => id === 'microphone' || id === 'calendar';
+
+  // What a row or banner offers: null (nothing to do), 'allow' (macOS can still ask) or 'settings'.
+  // After a refusal only System Settings can change it.
+  function accessAction(id) {
+    const status = state.access[id];
+    if (status === 'granted') return null;
+    if (reportsAskedState(id)) return status === 'denied' ? 'settings' : 'allow';
+    return isMissing(status) ? 'allow' : null;
+  }
+
+  // Accessibility and Screen Recording are decided in System Settings, so after the prompt we open it.
+  async function requestAccess(id) {
+    if (accessAction(id) === 'settings') { await openSettings(id); return; }
+    await allow(id);
+    if (!reportsAskedState(id) && isMissing(state.access[id])) await openSettings(id);
+  }
+
+  async function readModel() {
+    if (!invoke()) return null;
+    try { return await invoke()('dictation_model_status'); } catch (_) { return null; }
+  }
+
+  function modelSummary(model) {
+    if (!model) return { ready: false, busy: false, text: 'Checking the local model…', fraction: null };
+    const ready = model.state === 'ready' || model.state === 'installed';
+    const busy = model.state === 'preparing';
+    const fraction = typeof model.progress?.fraction === 'number' ? Math.round(model.progress.fraction * 100) : null;
+    let text = model.message || '';
+    if (busy && model.progress?.bytes_total) {
+      const mb = value => Math.round(value / 1048576);
+      text = `Downloading… ${fraction ?? 0}% · ${mb(model.progress.bytes_downloaded || 0)} of ${mb(model.progress.bytes_total)} MB`;
+    } else if (ready) {
+      text = 'Model ready. Speech to text works offline.';
+    }
+    return { ready, busy, text, fraction };
+  }
+
+  async function startDownload() {
+    if (!invoke()) return;
+    state.busy = true;
+    try {
+      if (state.model?.model_id !== state.modelChoice) await invoke()('dictation_model_select', { modelId: state.modelChoice });
+      await saveSettings({ modelId: state.modelChoice });
+    } catch (error) {
+      state.model = { state: 'failed', message: String(error?.message || error || 'The model could not be chosen. Try again.') };
+      state.busy = false;
+      render();
+      return;
+    }
+    // The download keeps going in the background: setup moves on at once and shows its progress.
+    invoke()('dictation_prepare_model')
+      .then(status => { state.model = status; })
+      .catch(error => { state.model = { state: 'failed', message: String(error?.message || error || 'Download failed. Try again.') }; })
+      .finally(() => { state.busy = false; render(); pollModel(); });
+    state.model = { ...(state.model || {}), model_id: state.modelChoice, state: 'preparing', message: 'Starting the download…', progress: null };
+    render();
+    pollModel();
+  }
+
+  function pollModel() {
+    clearTimeout(state.timer);
+    if (!state.root) return;
+    state.timer = setTimeout(async () => {
+      state.model = await readModel();
+      render();
+      if (state.model?.state === 'preparing') pollModel();
+    }, MODEL_POLL_MS);
+  }
+
+  async function applyTools() {
+    if (!invoke()) return;
+    const on = id => !!state.tools[id];
+    const granted = id => state.access[id] === 'granted';
+    // A tool whose permission was skipped stays off; its page offers the Allow button later.
+    const allowed = entry => on(entry.id) && (!entry.needs || granted(entry.needs));
+    try {
+      const status = await invoke()('global_desktop_status');
+      const settings = {
+        ...status.settings,
+        enabled: allowed(tool('desktop')),
+        windowsEnabled: allowed(tool('windows')),
+        openAtLogin: on('login'),
+      };
+      await invoke()('global_desktop_configure', { settings });
+    } catch (_) {}
+    await setDictationShortcut(allowed(tool('dictation')));
+  }
+
+  // Same calls the Speech to text page makes, plus its saved "restore on launch" flag.
+  const HOTKEY_WISH_KEY = 'officekit.dictation.hotkey-enabled';
+
+  // "Turn it on" is remembered first: the shortcut needs the model ready, and the Speech to text page
+  // turns it on by itself as soon as it is. Returns true, 'pending' (wanted, waiting on the model) or false.
+  async function setDictationShortcut(enabled) {
+    if (!invoke()) return false;
+    if (typeof global.persistDictationHotkeyEnabled === 'function') global.persistDictationHotkeyEnabled(enabled);
+    try {
+      const status = await invoke()('dictation_hotkey_status');
+      if (enabled && status.state === 'disabled') {
+        await global.enablePreparedDictationHotkey();
+      }
+      if (!enabled && status.state !== 'disabled') await invoke()('dictation_hotkey_disable');
+      return true;
+    } catch (_) {
+      return enabled ? 'pending' : false;
+    }
+  }
+
+  function dictationWished() {
+    try { return global.localStorage.getItem(HOTKEY_WISH_KEY) === 'true'; } catch (_) { return false; }
+  }
+
+  // What is actually switched on right now, and the real shortcut keys. Setup, Settings and the tool pages
+  // all read this, so none of them shows a state the others do not.
+  async function readTools() {
+    const read = async command => { try { return await invoke()(command); } catch (_) { return null; } };
+    const [desktop, hotkey] = invoke() ? await Promise.all([read('global_desktop_status'), read('dictation_hotkey_status')]) : [null, null];
+    const settings = desktop?.settings || null;
+    const label = global.officekitGlobalDesktop?.shortcutLabel;
+    const keysOf = actions => (label && settings ? actions.map(action => settings.shortcuts?.[action]).filter(Boolean).map(label).join(' · ') : '');
+    const hotkeyLabel = typeof global.dictationHotkeyLabel === 'function' && hotkey ? global.dictationHotkeyLabel(hotkey.key, hotkey.custom_binding) : '';
+    const hotkeyOn = !!hotkey && hotkey.state !== 'disabled';
+    return {
+      settings,
+      hotkeyState: hotkey?.state || 'disabled',
+      pending: !hotkeyOn && dictationWished(),
+      on: { desktop: !!settings?.enabled, clipboard: !!settings?.enabled, windows: !!settings?.windowsEnabled, login: !!settings?.openAtLogin, dictation: hotkeyOn || dictationWished() },
+      keys: { desktop: keysOf(['launcher.open']), clipboard: keysOf(['clipboard.history']), windows: keysOf(['window.left-half']), dictation: hotkeyLabel },
+    };
+  }
+
+  // The switches start from what is on now. A first run also offers the defaults; a re-run shows exactly what is on.
+  async function syncTools() {
+    const [actual, saved] = await Promise.all([readTools(), readSaved()]);
+    state.keys = actual.keys;
+    const rerun = saved?.setupDone === true;
+    state.tools = Object.fromEntries(TOOLS.map(tool => [tool.id, rerun ? !!actual.on[tool.id] : (tool.on || !!actual.on[tool.id])]));
+    if (state.step === 1) render();
+  }
+
+  function stepsBar() {
+    return `<div class="ok-setup-steps" aria-hidden="true">${[0, 1, 2].map(index => `<i class="${index <= state.step ? 'on' : ''}"></i>`).join('')}</div>`;
+  }
+
+  function modelOption(model, locked) {
+    const checked = state.modelChoice === model.id;
+    const title = model.size ? `${model.label} · ${model.size}` : model.label;
+    return `<label class="ok-setup-row ok-setup-model${checked ? ' on' : ''}"><input type="radio" name="ok-setup-model" value="${model.id}" data-model="${model.id}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}><span class="ok-setup-copy"><strong>${title}</strong><small>${model.note}</small></span></label>`;
+  }
+
+  function renderModel() {
+    const summary = modelSummary(state.model);
+    const locked = summary.busy || state.busy || summary.ready;
+    const failed = state.model?.state === 'failed';
+    const progress = summary.busy
+      ? `<div class="ok-setup-bar" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${summary.fraction ?? 0}"><b style="width:${summary.fraction ?? 0}%"></b></div>`
+      : '';
+    // The download is the last step because the earlier ones may need the app restarted, which would stop it.
+    // A download that is already running never blocks the user: Finish sits where Download was.
+    const primary = summary.ready || summary.busy
+      ? '<button type="button" class="btn btn-primary" data-setup="finish">Finish</button>'
+      : `<button type="button" class="btn btn-primary" data-setup="download"${state.busy ? ' disabled' : ''}>${failed ? 'Retry download' : 'Download'}</button>`;
+    const keepsGoing = summary.busy ? ' It keeps going if you close setup.' : '';
+    const failure = failed ? `Speech model download failed: ${state.model.message || 'try again from Settings.'}` : `${summary.text}${keepsGoing}`;
+    return `
+      ${stepsBar()}
+      <h2 id="ok-setup-title">Download a speech model</h2>
+      <p>Speech to text and Speech Coach run on this Mac. Pick a model once; audio never leaves your device. The download keeps going in the background after you finish.</p>
+      <div class="ok-setup-models" role="radiogroup" aria-label="Speech model">${MODELS.map(model => modelOption(model, locked)).join('')}</div>
+      ${progress}
+      <p class="ok-setup-status" role="status" aria-live="polite" data-download-strip>${escapeText(failure)}</p>
+      <div class="ok-setup-actions"><button type="button" class="btn btn-ghost" data-setup="finish">Skip for now</button>${primary}</div>`;
+  }
+
+  function accessRow(permission) {
+    const status = state.access[permission.id];
+    const granted = status === 'granted';
+    const chips = permission.features.map(name => `<em>${escapeText(name)}</em>`).join('');
+    const label = accessAction(permission.id) === 'settings' ? 'Open System Settings' : 'Allow';
+    const action = granted
+      ? '<span class="ok-setup-chip ok">Allowed</span>'
+      : `<button type="button" class="btn btn-sm${permission.optional ? ' btn-ghost' : ''}" data-setup="allow" data-permission="${permission.id}">${label}</button>`;
+    return `<div class="ok-setup-perm" data-permission-row="${permission.id}">
+      <div class="ok-setup-prow"><span class="ok-setup-copy"><strong>${permission.label}</strong>${permission.optional ? '<small>Optional</small>' : ''}</span>${action}</div>
+      <div class="ok-setup-feats"><span>Needed for</span>${chips}</div></div>`;
+  }
+
+  function renderAccess() {
+    return `
+      ${stepsBar()}
+      <h2 id="ok-setup-title">What OfficeKit needs, and why</h2>
+      <p>Each item says which features stop working without it. macOS asks once; change any of them later in System Settings.</p>
+      ${PERMISSIONS.map(accessRow).join('')}
+      <p class="ok-setup-fine">Not asked now: Files and folders (asked when you pick a file), Finder control for Trash commands (first use) and AirPods motion (only if you turn on head-angle reminders).</p>
+      <div class="ok-setup-actions"><button type="button" class="btn btn-ghost" data-setup="next">Skip for now</button><button type="button" class="btn btn-primary" data-setup="next">Continue</button></div>`;
+  }
+
+  // The key chip is a button that records a new key when clicked; a row without an action shows its key only.
+  function keyChip(entry) {
+    if (entry.dictation) {
+      const recording = state.recording === 'dictation';
+      const label = recording ? 'Press a modifier key… (Esc to cancel)' : (state.keys?.dictation || 'Set key');
+      return `<button type="button" class="ok-setup-key${recording ? ' is-recording' : ''}" data-record="dictation" aria-label="Change the speech to text key">${escapeText(label)}</button>`;
+    }
+    if (!entry.action) return state.keys?.[entry.id] ? `<span class="ok-setup-key">${escapeText(state.keys[entry.id])}</span>` : '';
+    const recording = state.recording === entry.action;
+    const label = recording ? 'Press keys… (Esc to cancel)' : (state.keys?.[entry.id] || 'Set key');
+    return `<button type="button" class="ok-setup-key${recording ? ' is-recording' : ''}" data-record="${escapeText(entry.action)}" aria-label="Change the ${escapeText(entry.label)} shortcut">${escapeText(label)}</button>`;
+  }
+
+  function toolRow(entry) {
+    if (entry.checkbox) {
+      return `<label class="ok-setup-login"><input class="checkbox" type="checkbox" data-tool="${entry.id}"${state.tools[entry.id] ? ' checked' : ''}> ${escapeText(entry.label)}</label>`;
+    }
+    const missing = entry.needs && state.access[entry.needs] !== 'granted';
+    const note = missing ? `Needs ${permissionById(entry.needs).label} · allow it in the previous step` : entry.note;
+    const checked = !!state.tools[entry.id] && !missing;
+    const error = state.shortcutErrors[entry.id];
+    return `<div class="ok-setup-rowwrap"><div class="ok-setup-row"><span class="ok-setup-copy"><strong>${escapeText(entry.label)}</strong><small class="${missing ? 'warn' : ''}">${escapeText(note)}</small></span>${keyChip(entry)}<input class="toggle" type="checkbox" data-tool="${entry.id}" aria-label="${escapeText(entry.label)}"${checked ? ' checked' : ''}${missing ? ' disabled' : ''}></div>${error ? `<p class="ok-setup-error" role="alert">${escapeText(error)}</p>` : ''}</div>`;
+  }
+
+  function renderTools() {
+    return `
+      ${stepsBar()}
+      <h2 id="ok-setup-title">Choose what runs in the background</h2>
+      <p>These work in every app. Click a shortcut to change it, here or later in Settings.</p>
+      <div class="ok-setup-list">${TOOLS.filter(entry => !entry.checkbox).map(toolRow).join('')}</div>
+      ${TOOLS.filter(entry => entry.checkbox).map(toolRow).join('')}
+      <div class="ok-setup-actions"><button type="button" class="btn btn-primary" data-setup="apply">Continue</button></div>`;
+  }
+
+  function render() {
+    if (!state.root) return;
+    const body = [renderAccess, renderTools, renderModel][state.step]();
+    // The download and access polls call this every second: skip identical markup, and keep the scroll
+    // position and focus when only the numbers changed, so the page never jumps back or steals focus.
+    if (body === state.lastBody && state.lastStep === state.step) return;
+    const dialog = state.root.querySelector('.ok-setup-dialog');
+    const sameStep = state.lastStep === state.step;
+    const list = dialog.querySelector('.ok-setup-models');
+    const scroll = sameStep ? { dialog: dialog.scrollTop, list: list?.scrollTop ?? 0 } : null;
+    const active = sameStep ? focusSelector(global.document.activeElement, dialog) : null;
+    state.lastBody = body;
+    state.lastStep = state.step;
+    dialog.innerHTML = body;
+    if (scroll) {
+      dialog.scrollTop = scroll.dialog;
+      const next = dialog.querySelector('.ok-setup-models');
+      if (next) next.scrollTop = scroll.list;
+    }
+    if (active) dialog.querySelectorAll(active.selector)[active.index]?.focus({ preventScroll: true });
+  }
+
+  // A selector for the focused control, built from the data attributes the dialog gives its controls.
+  function focusSelector(element, dialog) {
+    if (!element || element === global.document.body || !dialog.contains(element)) return null;
+    for (const name of ['data-setup', 'data-tool', 'data-model', 'data-record']) {
+      const value = element.getAttribute?.(name);
+      if (value === null || value === undefined) continue;
+      const permission = element.getAttribute('data-permission');
+      const selector = `[${name}="${value}"]${permission ? `[data-permission="${permission}"]` : ''}`;
+      // Skip and Finish share a data-setup value, so keep the position among the matches too.
+      return { selector, index: [...dialog.querySelectorAll(selector)].indexOf(element) };
+    }
+    return null;
+  }
+
+  function close() {
+    clearTimeout(state.timer);
+    clearInterval(state.poller);
+    state.root?.remove();
+    state.root = null;
+    global.document.removeEventListener('keydown', onKey, true);
+    global.document.dispatchEvent(new CustomEvent('officekit:setup-closed'));
+  }
+
+  // Tool choices are applied when that step is left, so they hold even if the app has to be restarted afterwards.
+  async function finish() {
+    markDone();
+    close();
+    refreshBanners();
+  }
+
+  function onKey(event) {
+    // While a key is being recorded, Escape cancels the recording (onRecordKey) instead of closing the dialog.
+    if (state.recording) return;
+    if (event.key === 'Escape') { markDone(); close(); }
+  }
+
+  // Starts recording a new key for a shortcut row. The next key press is saved; Escape cancels.
+  function beginRecording(action) {
+    state.recording = action;
+    for (const id of Object.keys(state.shortcutErrors)) state.shortcutErrors[id] = '';
+    global.document.addEventListener('keydown', onRecordKey, true);
+    render();
+    return true;
+  }
+
+  function endRecording() {
+    state.recording = null;
+    global.document.removeEventListener('keydown', onRecordKey, true);
+    render();
+  }
+
+  function setRowError(action, message) {
+    const entry = TOOLS.find(item => item.action === action || (action === 'dictation' && item.dictation));
+    if (entry) state.shortcutErrors[entry.id] = message || '';
+  }
+
+  async function refreshKeys() {
+    const actual = await readTools();
+    state.keys = actual.keys;
+    state.settings = actual.settings;
+  }
+
+  async function saveShortcut(action, shortcut) {
+    endRecording();
+    try {
+      const status = await invoke()('global_desktop_status');
+      const settings = { ...status.settings, shortcuts: { ...status.settings.shortcuts, [action]: shortcut } };
+      await invoke()('global_desktop_configure', { settings });
+      setRowError(action, '');
+      await refreshKeys();
+    } catch (error) {
+      // A clash comes back from the native side as a sentence ("Spotlight uses ⌘Space…"); it is shown under the row.
+      setRowError(action, typeof error === 'string' && error ? error : 'That shortcut could not be saved. Nothing was changed.');
+    }
+    render();
+  }
+
+  async function recordDictation(event) {
+    const result = dictationKeyFromEvent(event);
+    if (result.pending) return;
+    endRecording();
+    if (result.cancel) return;
+    try {
+      await invoke()('dictation_hotkey_configure', { key: result.key });
+      setRowError('dictation', '');
+      await refreshKeys();
+    } catch (error) {
+      setRowError('dictation', typeof error === 'string' && error ? error : 'That key could not be set. Nothing was changed.');
+    }
+    render();
+  }
+
+  // Captures the key press for the row being recorded. Modifiers alone keep waiting.
+  async function onRecordKey(event) {
+    const action = state.recording;
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (action === 'dictation') { await recordDictation(event); return; }
+    const codes = typeof macDictationKeyCodes === 'undefined' ? {} : macDictationKeyCodes;
+    const result = shortcutFromEvent(event, codes);
+    if (result.pending) return;
+    if (result.cancel) { endRecording(); return; }
+    if (result.error) { setRowError(action, result.error); endRecording(); return; }
+    await saveShortcut(action, result.shortcut);
+  }
+
+  async function onClick(event) {
+    const record = event.target.closest('[data-record]');
+    if (record) { event.preventDefault(); beginRecording(record.dataset.record); return; }
+    const target = event.target.closest('[data-setup]');
+    if (!target) return;
+    event.preventDefault();
+    const action = target.dataset.setup;
+    if (action === 'next') {
+      state.step = Math.min(2, state.step + 1);
+      render();
+    } else if (action === 'apply') {
+      await applyTools();
+      state.step = 2;
+      render();
+    } else if (action === 'download') {
+      await startDownload();
+    } else if (action === 'allow') {
+      await requestAccess(permissionById(target.dataset.permission).id);
+    } else if (action === 'finish') {
+      await finish();
+    }
+  }
+
+  function onChange(event) {
+    const input = event.target.closest('[data-tool]');
+    if (input) {
+      const entry = tool(input.dataset.tool);
+      // Launcher and clipboard history share one switch in the app, so both rows move together.
+      if (entry?.group) {
+        for (const other of TOOLS) if (other.group === entry.group) state.tools[other.id] = input.checked;
+        render();
+      }
+      state.tools[input.dataset.tool] = input.checked;
+    }
+    const model = event.target.closest('[data-model]');
+    if (model && MODELS.some(entry => entry.id === model.dataset.model)) {
+      state.modelChoice = model.dataset.model;
+      render();
+    }
+  }
+
+  async function open(options = {}) {
+    if (state.root || !global.document) return;
+    state.step = 0;
+    state.tools = Object.fromEntries(TOOLS.map(tool => [tool.id, tool.on]));
+    const root = global.document.createElement('div');
+    root.className = 'ok-setup-backdrop';
+    root.id = 'officekit-setup';
+    root.innerHTML = '<div class="ok-setup-dialog" role="dialog" aria-modal="true" aria-labelledby="ok-setup-title"></div>';
+    root.addEventListener('click', onClick);
+    root.addEventListener('change', onChange);
+    global.document.body.append(root);
+    global.document.addEventListener('keydown', onKey, true);
+    state.root = root;
+    state.lastBody = null;
+    state.lastStep = null;
+    render();
+    await refreshAccess();
+    await syncTools();
+    state.model = await readModel();
+    // A model already chosen in the app stays chosen.
+    if (state.model && MODELS.some(entry => entry.id === state.model.model_id)) state.modelChoice = state.model.model_id;
+    render();
+    // Coming back from System Settings: re-read access so the Allow buttons turn into "Allowed".
+    state.poller = setInterval(async () => { await refreshAccess(); render(); }, STATUS_POLL_MS);
+    if (state.model?.state === 'preparing') pollModel();
+    if (options.focus !== false) root.querySelector('button')?.focus();
+  }
+
+  // Feature pages mark where their banner goes: <div data-access-banner="accessibility" data-access-text="..."></div>
+  // The banner's action is an inline row action (like Allow in Settings › Permissions), so it is not one of
+  // the page's three counted buttons.
+  function bannerHtml(permission, text) {
+    const label = `Needs ${permission.label} access`;
+    const button = accessAction(permission.id) === 'allow'
+      ? `<button type="button" class="btn btn-sm ok-row-action" data-banner-allow="${permission.id}">Allow</button>`
+      : `<button type="button" class="btn btn-sm ok-row-action" data-banner-settings="${permission.id}">Open System Settings</button>`;
+    return `<div class="ok-access-banner" role="status"><span class="ok-access-icon" aria-hidden="true">!</span><span class="ok-setup-copy"><strong>${label}</strong><small>${escapeText(text)}</small></span>${button}</div>`;
+  }
+
+  async function refreshBanners() {
+    const nodes = [...global.document.querySelectorAll('[data-access-banner]')];
+    if (!nodes.length) return;
+    await refreshAccess();
+    for (const node of nodes) {
+      const permission = permissionById(node.dataset.accessBanner);
+      const missing = permission && isMissing(state.access[permission.id]);
+      node.hidden = !missing;
+      node.innerHTML = missing ? bannerHtml(permission, node.dataset.accessText || permission.missing) : '';
+    }
+  }
+
+  function onBannerClick(event) {
+    const allowButton = event.target.closest('[data-banner-allow]');
+    const settingsButton = event.target.closest('[data-banner-settings]');
+    if (allowButton) {
+      const permission = permissionById(allowButton.dataset.bannerAllow);
+      requestAccess(permission.id).then(refreshBanners);
+    } else if (settingsButton) {
+      openSettings(settingsButton.dataset.bannerSettings);
+    }
+  }
+
+  async function start() {
+    global.document.addEventListener('click', onBannerClick);
+    global.addEventListener('focus', refreshBanners);
+    global.document.addEventListener('officekit:tab-shown', refreshBanners);
+    refreshBanners();
+    const forced = new URLSearchParams(global.location.search).get('setup') === 'auto';
+    // The tour waits while this is deciding, then starts (or setup opens first).
+    state.deciding = true;
+    const showSetup = forced || (invoke() && !global.navigator.webdriver && !(await isDone()));
+    state.deciding = false;
+    if (showSetup) await open();
+    else global.document.dispatchEvent(new CustomEvent('officekit:setup-closed'));
+  }
+
+  global.officekitSetup = {
+    open, close, isOpen: () => !!state.root || state.deciding === true, isDone, markDone, refreshBanners, PERMISSIONS, TOOLS,
+    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut,
+    MODELS, today, readModel, modelSummary, readTools,
+    accessState: () => ({ ...state.access }),
+    // Shortcut recording (item 4): exported for the tests; the dialog drives these through clicks and key presses.
+    beginRecording, recordKey: onRecordKey, shortcutFromEvent, dictationKeyFromEvent,
+    recording: () => state.recording, shortcutErrors: () => ({ ...state.shortcutErrors }),
+  };
+  global.openFirstRunSetup = () => open();
+  if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', start);
+  else start();
+})(window);
+
+})(g);
+return Object.freeze({setup:g.officekitSetup,desktop:desk.officekitGlobalDesktop});
+})();
 // The 1.0.190 invoice workbench (Phase D6b), unchanged in a private scope: create(deps) is its whole page, view and
 // flows, mounted by ui/wire/invoices.js. Its launcher destinations are kept for the entry presets.
 const OfficeKitInvoiceCode=(()=>{
@@ -43871,6 +45247,369 @@ if(OfficeKitData.source==='real'){
 
   window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
     entries,prefs,SPOKEN,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
+}
+
+/* ── Settings (Phase F): every pane reads and writes this Mac's real settings with 1.0.190's checks, side effects and
+   messages, in the prototype's markup. The prototype's rows are drawn from SET; here each row a pane owns is drawn
+   with the stored value and tagged data-sk, so the prototype's demo handlers no longer match it, and one handler
+   saves it through the native command or local API 1.0.190 used. A failed save puts the saved value back and says so
+   in the pane's status line. Permissions and the speech model are read from macOS into PG, so every "Needs …" line,
+   banner and badge in the window is real. Paid panes stay read-only on a Mac that isn't activated (polish.js). ── */
+if(OfficeKitData.source==='real'){
+  const SC=OfficeKitSettingsCode, SU=SC.setup, GD=SC.desktop, DXA=window.OfficeKitDictation;
+  const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const call=async(c,a)=>{ const f=native(); if(!f) return null; try{ return await f(c,a); }catch(_){ return null; } };
+  const errText=(e,fallback)=>typeof e==='string'&&e?e:(e&&e.message)||fallback;
+  const LAST_KEY='officekit.settings.category';
+  const SR={loaded:{},msg:{},err:{},feat:{},rec:null};
+  let CUR='general';
+  const say=(sec,msg,err=false)=>{ SR.msg[sec]=msg||''; SR.err[sec]=!!err; if(st.view==='settings'&&st.sset===sec) paintStatus(sec); };
+  const redraw=sec=>{ if(st.view==='settings'&&(!sec||st.sset===sec)) renderSettings(st.sset); };
+  const can=sec=>unlocked()||!RO_SET.includes(sec);
+  // The prototype's per-pane "Saved." line and its review links give way to the real status line.
+  for(const k of Object.keys(SET_ERR)) delete SET_ERR[k];
+
+  /* ══ Row helpers: the prototype's own row markup, with the stored value and a data-sk tag ══ */
+  const tagFirst=(html,key)=>html.replace(/^<(\w+) /,`<$1 data-sk="${key}" data-tog="1" `);
+  const tagCtl=(html,sel,key)=>html.replace(`<${sel} `,`<${sel} data-sk="${key}" `);
+  const R={
+    tg:(r,on,key,hint)=>tagFirst(srow0(['tg',r[1],hint===undefined?r[2]:hint,!!on,r[4],r[5]]),key),
+    sel:(r,opts,idx,key,disabled)=>{ let i=0; return srow0(['sel',r[1],r[2],opts.map(o=>o[1]),Math.max(0,idx)]).replace('<select ',`<select data-sk="${key}" ${disabled?'disabled ':''}`).replace(/<option /g,()=>`<option value="${esc(String(opts[i++][0]))}" `); },
+    num:(r,v,key)=>tagCtl(srow0(['num',r[1],r[2],v,r[4],r[5],r[6],r[7]]),'input',key),
+    text:(r,v,key)=>tagCtl(srow0(['text',r[1],r[2],v,r[4]]),'input',key),
+    keys:(r,keys,key,hint)=>srow0(['keys',r[1],keys,hint===undefined?r[3]:hint]).replace('<span class="keys" tabindex="0" data-keys',`<span class="keys" tabindex="0" data-sk="${key}"`),
+    seg:(r,opts,idx,key)=>srow0(['seg',r[1],r[2],opts.map(([v,l])=>[l,`data-sk="${key}" data-sv="${esc(String(v))}"`]),idx]),
+    note:t=>`<p class="snote">${t}</p>`,
+    links:l=>`<div class="plinks">${l.map(([n,at])=>`<a class="link acc" ${at}>${n}</a>`).join('<span class="faint">·</span>')}</div>`,
+  };
+  const optIdx=(opts,v)=>opts.findIndex(o=>String(o[0])===String(v));
+
+  /* ══ Permissions and the speech model in PG (shared with setup, banners and the feature pages) ══ */
+  // Until macOS answers (and on a Mac that isn't activated, where every permission command is paid) nothing is claimed.
+  for(const id of Object.keys(PG.perm)) PG.perm[id]='unknown';
+  async function readPerms(){
+    if(!unlocked()) return;
+    let a=null; try{ a=await SU.refreshAccess(); }catch(_){ a=null; } if(!a) return;
+    for(const id of ['microphone','accessibility','screen','calendar']){ const s=a[id];
+      // Accessibility and Screen Recording only say allowed or not; 1.0.190 offered Allow (the prompt, then System Settings).
+      PG.perm[id]=s==='granted'?'granted':s==='unknown'?'unknown':(id==='microphone'||id==='calendar')&&s==='denied'?'denied':'not-asked'; }
+  }
+  // Allow: 1.0.190 requestAccess (the macOS prompt while it still asks, else System Settings), then read again.
+  pgAsk=async function(id){ try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
+  function syncModel(){
+    const m=DXA&&DXA.state.model; if(!m||!m.model_id) return;
+    const sum=SU.modelSummary(m);
+    PG.model.choice=m.model_id; PG.model.state=sum.ready?'ready':sum.busy?'downloading':m.state==='failed'?'failed':'none';
+    PG.model.pct=sum.fraction||0; PG.model.err=m.state==='failed'?m.message||'':'';
+    PG.model.have=(SR.inventory||[]).filter(x=>x.removable!==false&&(x.state==='installed'||x.state==='ready')).map(x=>x.model_id);
+    const h=DXA.state.hotkey; PG.setupOn.dictation=!!h&&h.state!=='disabled'||wished();
+  }
+  const wished=()=>{ try{ return localStorage.getItem('officekit.dictation.hotkey-enabled')==='true'; }catch(_){ return false; } };
+  if(DXA) DXA.on(()=>{ syncModel(); if(st.view==='settings'&&st.sset==='dictation'&&!SR.rec) renderSettings('dictation'); });
+  // On/off dots (1.0.190 refreshFeatures: quick_controls_status and the capture bar).
+  async function readFeatures(){
+    if(!unlocked()) return;
+    const [q,cb]=await Promise.all([call('quick_controls_status'),call('capture_bar_settings')]);
+    const f={}; if(q&&typeof q==='object') for(const k of ['clipboardHistory','speechToText','windowManager','ergonomics','launcher']) if(typeof q[k]==='boolean') f[k]=q[k];
+    if(cb&&typeof cb.enabled==='boolean') f.captureBar=cb.enabled; SR.feat=f;
+  }
+  const dot=k=>()=>SR.feat[k]===true;
+  Object.assign(SET_ON,{clipboard:dot('clipboardHistory'),launcher:dot('launcher'),screenshots:dot('captureBar'),dictation:dot('speechToText'),windows:dot('windowManager'),ergonomics:dot('ergonomics')});
+
+  /* ══ Panes ══ */
+  const PANE={};
+  const srow0=srow;
+  srow=function(r){ const P=PANE[CUR]; if(P&&P.row){ const out=P.row(r); if(out!==undefined) return out; } return srow0(r); };
+
+  /* ── Permissions: read from macOS each time Settings opens (1.0.190) ── */
+  PANE.permissions={load:async()=>{ await readPerms(); }};
+
+  /* ── Dictation ── */
+  const D=()=>DXA.state;
+  const SMART={'Smart cleanup':'smartCleanup','Fix grammar':'fixGrammar','Use the app you are typing in':'appContext','Use text around the cursor':'fieldText','Faster results':'fasterResults','Ready sound':'readySound','Keep raw audio for 24 hours':'rawAudio'};
+  const APPLY={appContext:'context',fieldText:'context',fasterResults:'speed',readySound:'mic',keepMicReadySeconds:'mic',rawAudio:'raw'};
+  const KEY_OPTS=Object.entries({fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom key combination…'});
+  const LANGS=[['auto','Auto-detect'],['ta','Tamil'],['en','English'],['hi','Hindi'],['te','Telugu'],['ml','Malayalam'],['kn','Kannada'],['bn','Bengali'],['mr','Marathi'],['gu','Gujarati'],['ur','Urdu'],['si','Sinhala'],['ar','Arabic'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['fr','French'],['de','German'],['es','Spanish'],['pt','Portuguese'],['ru','Russian'],['id','Indonesian'],['ms','Malay'],['th','Thai']];
+  const MIC_READY=[[0,'Close at once'],[1,'1 second'],[2,'2 seconds'],[5,'5 seconds'],[30,'30 seconds']];
+  const COACH={'Practice context':['context',[['casual','Casual conversation'],['practice','Solo practice'],['presentation','Presentation'],['interview','Interview'],['dictation','Dictation']]],
+    'Next-session focus':['focus',[['pace','Speaking pace'],['fillers','Filler words'],['pauses','Pauses between points'],['grammar','Grammar suggestions'],['vocabulary','Vocabulary suggestions']]],
+    'Pace zone · WPM':['pace',[['90-130','90–130'],['100-150','100–150'],['110-160','110–160'],['120-170','120–170'],['130-180','130–180'],['140-190','140–190'],['150-200','150–200']]],
+    'HUD position':['placement',[['top_center','Top center'],['top_left','Top left'],['top_right','Top right'],['bottom_center','Bottom center'],['bottom_left','Bottom left'],['bottom_right','Bottom right']]]};
+  const mb=b=>{ const v=Number(b); return !Number.isFinite(v)||v<=0?'0 MB':v>=1024**3?`${(v/1024**3).toFixed(2)} GB`:`${Math.round(v/1024**2)} MB`; };
+  const hist=()=>window.OfficeKitAudioHistory&&window.OfficeKitAudioHistory.store();
+  const hotkeyLabel=h=>h?OfficeKitAudioCode.hotkeyLabel(h.key,h.custom_binding):'Left Option';
+  PANE.dictation={
+    load:async()=>{ if(!DXA) return; await Promise.all([readPerms(),DXA.refreshModel(),DXA.refreshHotkey(),readInventory(),readCoach(),readRaw()]); syncModel(); },
+    row(r){
+      if(!DXA) return;
+      const [k,l]=r, S=DXA.stores, p=DXA.prefs()||{}, h=D().hotkey, m=D().model||{}, model=m.model_id||'parakeet_v3', det=OfficeKitDictationCode.MODELS[model]||{};
+      if(k==='dictsw'){ const on=!!h&&h.state!=='disabled', want=on||wished(), need=!pgOk('microphone');
+        const hint=need?'<span class="ps-warn">Needs Microphone · allow it in Permissions</span>':!on&&want?'The shortcut will turn on as soon as the speech model is ready and access is allowed.':`Hold ${esc(hotkeyLabel(h))} to dictate anywhere`;
+        return `<div class="srow swrow" role="switch" data-sk="dict.on" data-tog="1" aria-checked="${want&&!need}" ${need&&!want?'aria-disabled="true"':''} tabindex="0"><span class="t"><b>Speech to text shortcut</b><span>${hint}</span></span><span class="sw"></span></div>`; }
+      if(k==='dictkey'){ const on=!!h&&h.state!=='disabled', key=h?h.key:'left_option';
+        let html=R.sel(['sel','Key',`Hold it, speak, let go.${on?' Turn the shortcut off above to change the key.':''}`],KEY_OPTS,optIdx(KEY_OPTS,key),'dict.key',on);
+        if(key==='custom'){ const b=h&&h.custom_binding, rec=SR.rec==='dict.custom';
+          html+=`<div class="srow"><span class="t"><b>Custom key combination</b><span>${rec?'Press the key combination you want to hold while speaking. Escape cancels.':b&&b.label?`Use a modifier with a key, or F13–F20 alone. Current shortcut: ${esc(b.label)}`:'Use a modifier with a key, or F13–F20 alone.'}</span></span><span class="keys" tabindex="0" data-sk="dict.custom" ${on?'aria-disabled="true"':''}>${rec?'<span class="faint">Press shortcut… (Esc to cancel)</span>':b&&b.label?`<span><span class="kc">${esc(b.label)}</span></span>`:'<span class="faint ps-unset">Record shortcut</span>'}</span></div>`; }
+        return html; }
+      if(k==='sel'&&l==='Spoken language') return R.sel(r,LANGS,optIdx(LANGS,D().lang),'dict.lang',!String(model).startsWith('whisper_'));
+      if(k==='dictout'){ const tr=!!det.translateEnglish;
+        return `<div class="srow"><span class="t"><b>Transcript output</b><span>${tr?'Whisper translates supported speech into English locally. The source transcript is preserved.':'English translation requires Whisper Medium or Large v3. Transcription stays in the spoken language.'}</span></span><select aria-label="Transcript output" data-sk="dict.out"><option value="source" ${D().mode!=='translate_english'?'selected':''}>Transcribe only · keep spoken language</option><option value="en" ${tr?'':'disabled'} ${D().mode==='translate_english'?'selected':''}>${tr?'English · translate transcript':'English · requires Whisper Medium or Large v3'}</option></select></div>`; }
+      if(k==='model') return modelRows(m);
+      if(k==='tg'&&SMART[l]) return R.tg(r,p[SMART[l]],'dict.smart.'+SMART[l]);
+      if(k==='sel'&&l==='Keep mic ready') return R.sel(r,MIC_READY,optIdx(MIC_READY,p.keepMicReadySeconds),'dict.smart.keepMicReadySeconds');
+      if(k==='note'&&/^Apps you have dictated into/.test(l)) return R.note(l);
+      if(k==='perapp'){ let apps=[]; try{ apps=S.modes?S.modes.list():[]; }catch(_){ apps=[]; }
+        if(!apps.length) return R.note('No apps yet. Dictate into an app and it will appear here. Needs “Use the app you are typing in” to be on.');
+        const s=(a,f,t)=>`<select aria-label="${esc(t)} for ${esc(a.name)}" data-sk="dict.app" data-app="${esc(a.bundleId)}" data-f="${f}">${[['default','Default'],['on','On'],['off','Off']].map(([v,x])=>`<option value="${v}" ${a[f]===v?'selected':''}>${x}</option>`).join('')}</select>`;
+        return `<div class="pperapp"><div class="ph"><span>App</span><span>Smart cleanup</span><span>Fix grammar</span></div>${apps.map(a=>`<div><span title="${esc(a.bundleId)}">${esc(a.name)}</span>${s(a,'smart','Smart cleanup')}${s(a,'fixGrammar','Fix grammar')}</div>`).join('')}</div>`; }
+      if(k==='note'&&/^Saved on this Mac and applied/.test(l)) return R.note(`Saved on this Mac and applied to future transcripts. ${DXA.entries().length} of 256 terms.`);
+      if(k==='dict') return DXA.entries().map((e,i)=>`<div class="srow pitem"><span class="t"><b>${esc(e.replacement)}</b><span>${e.source?`Often misheard as “${esc(e.source)}”`:'Word'}</span></span><a class="link" data-sk="dict.rm" data-ix="${i}" aria-label="Remove ${esc(e.source||e.replacement)} from personal dictionary">Remove</a></div>`).join('');
+      if(k==='add') return `<div class="srow padd"><input class="ptext" type="text" maxlength="64" placeholder="Word or phrase" aria-label="Word or phrase" data-sk="dict.addw"><input class="ptext" type="text" maxlength="200" placeholder="Leave empty if unsure" aria-label="Often misheard as" data-sk="dict.adds"><a class="link acc" data-sk="dict.add">Add</a></div>`;
+      if(k==='links'&&/Import/.test(r[1][0][0])) return R.links([['Import…','data-sk="dict.import"'],['Export','data-sk="dict.export"']]);
+      if(k==='suggest'){ let list=[]; try{ list=S.sugg?S.sugg.list():[]; }catch(_){ list=[]; } if(!list.length) return '';
+        return `<div class="ssub">Suggested from your edits · ${list.length} ${list.length===1?'suggestion':'suggestions'}</div><p class="snote">You corrected these in recent transcripts. Add one to fix it next time.</p>${list.map((x,i)=>`<div class="srow pitem"><span class="t"><b>${esc(x.source)} → ${esc(x.replacement)}</b></span><a class="link acc" data-sk="dict.sugg" data-ix="${i}" data-v="add">Add</a><a class="link" data-sk="dict.sugg" data-ix="${i}" data-v="no">Dismiss</a></div>`).join('')}`; }
+      if(k==='tg'&&l==='Pace and filler cues while you speak') return R.tg(r,SR.coach&&SR.coach.enabled,'coach.enabled');
+      if(k==='sel'&&COACH[l]){ const [f,opts]=COACH[l], c=SR.coach||{}; const v=f==='pace'?`${c.targetPaceMin}-${c.targetPaceMax}`:c[f]; return R.sel(r,opts,optIdx(opts,v),'coach.'+f); }
+      if(k==='tg'&&l==='Show HUD') return R.tg(r,SR.coach?SR.coach.overlayVisible!==false:true,'coach.overlayVisible');
+      if(k==='tg'&&l==='Automatically clear old transcripts'){ const pol=histPolicy(); return R.tg(r,pol.enabled,'dict.hist.on'); }
+      if(k==='sel'&&l==='Keep for'){ const o=[[7,'7 days'],[30,'30 days'],[90,'90 days']]; return R.sel(r,o,optIdx(o,histPolicy().days),'dict.hist.days'); }
+      if(k==='note'&&l==='No recordings saved yet.') return R.note(esc(SR.raw||'No recordings saved yet.'));
+      if(k==='links'&&r[1][0][0]==='Show in Finder') return R.links([['Show in Finder','data-sk="dict.raw.show"'],['Clear now','data-sk="dict.raw.clear"']]);
+    }};
+  const histPolicy=()=>{ try{ const h=hist(); return h?h.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
+  function modelRows(m){
+    const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), info=SM[id]||SM.parakeet_v3, busy=sum.busy;
+    const chip=sum.ready?'<span class="chip-ok">Downloaded</span>':busy?`<span class="chip-n">Downloading ${sum.fraction||0}%</span>`:m.state==='failed'?'<span class="chip-warn">Download failed</span>':m.state==='unsupported'?'<span class="chip-warn">Unavailable on this Mac</span>':'<span class="chip-n">Not downloaded</span>';
+    const inst=(SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready'), speech=inst.filter(x=>x.removable!==false);
+    const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
+      :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
+    const line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.`:m.state==='failed'?m.message||'':'');
+    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}. ${esc(info[1])}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}</select></div>
+      ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
+      ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
+      ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
+      <p class="snote">${esc(info[2])}. ${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
+  }
+  async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
+  async function readCoach(){ const s=await call('speech_coach_status'); SR.coach=s&&s.settings?s.settings:null; }
+  async function readRaw(){
+    const s=await call('raw_audio_status'), on=!!(DXA&&DXA.prefs()&&DXA.prefs().rawAudio), n=s&&Number.isFinite(s.count)?s.count:0;
+    const oldest=s&&Number.isFinite(s.oldestExpiresAt)?new Date(s.oldestExpiresAt*1000):null;
+    SR.raw=n===0?(on?'No recordings saved yet.':'No recordings saved yet.'):`${n} recording${n===1?'':'s'} · ${((s.bytes||0)/1048576).toFixed(1)} MB · the oldest is deleted ${oldest?oldest.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'within 24 hours'}`;
+  }
+
+  /* ── Dictation actions (1.0.190 toggleDictationHotkey via setup, configureDictationHotkey, selectDictation*, changeModel) ── */
+  async function dictAct(key,el){
+    const f=native(), S=DXA.stores; if(!f) return;
+    if(key==='dict.on'){ const on=el.getAttribute('aria-checked')==='true';
+      if(!on&&!pgOk('microphone')){ toast('Needs Microphone access. Allow it in Permissions.'); return; }
+      const r=await SU.setDictationShortcut(!on);
+      say('dictation',!r?'The speech to text shortcut could not be changed.':r==='pending'?'The shortcut will turn on as soon as the speech model is ready and access is allowed.':'',!r);
+      await DXA.refreshHotkey(); readFeatures().then(()=>redraw('dictation')); return; }
+    if(key==='dict.custom'){ if(el.getAttribute('aria-disabled')==='true') return; SR.rec='dict.custom'; renderSettings('dictation'); return; }
+    if(key==='dict.download'){ startDownload(); return; }
+    if(key==='dict.inv'){ await readInventory(); redraw('dictation'); return; }
+    if(key==='dict.rmmodel'){ const x=(SR.inventory||[]).find(i=>i.model_id===el.dataset.id); if(!x) return;
+      const extra=Number(x.also_removes_bytes)>0?` and its dictionary model (${mb(x.also_removes_bytes)})`:'';
+      PG.confirmFn=async()=>{ try{ SR.inventory=await f('dictation_model_delete',{modelId:x.model_id}); await DXA.refreshModel(); toast('Downloaded speech model removed. Transcripts were kept.'); }
+        catch(e){ say('dictation',errText(e,'Could not remove this model. Stop recording and turn off the shortcut, then try again.'),true); } redraw('dictation'); };
+      sheet(`<h2>Remove downloaded model?</h2><p class="sub">${esc(`Remove ${x.model} (${mb(x.size_bytes)})${extra} from this Mac? Saved transcripts will stay here.`)}</p><div class="acts"><button class="btn" data-act="close">Keep model</button><button class="btn danger" data-pgdo>Remove model</button></div>`); return; }
+    if(key==='dict.rm'){ try{ S.dict.remove(Number(el.dataset.ix)); say('dictation','Term removed.'); DXA.syncVocabulary(); }catch(e){ say('dictation',e.message,true); } redraw('dictation'); return; }
+    if(key==='dict.add'){ addTerm(); return; }
+    if(key==='dict.sugg'){ const i=Number(el.dataset.ix);
+      if(el.dataset.v==='no'){ S.sugg.dismiss(i); redraw('dictation'); return; }
+      const x=S.sugg.list()[i]; if(!x) return;
+      try{ S.dict.add(x.source,x.replacement); S.sugg.remove(i); say('dictation','Term saved on this Mac.'); DXA.syncVocabulary(); }
+      catch(e){ if(/already exists/i.test(e.message)) S.sugg.remove(i); say('dictation',e.message,true); }
+      redraw('dictation'); return; }
+    if(key==='dict.export'){ try{ if(!S.dict.list().length){ say('dictation','Nothing to export yet. Add a word first.',true); return; }
+        const u=URL.createObjectURL(new Blob([S.dict.exportJson()],{type:'application/json'})), a=document.createElement('a');
+        a.href=u; a.download=`officekit-dictionary-${new Date().toISOString().slice(0,10)}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(u),0);
+        say('dictation','Dictionary exported as a JSON file.'); }catch(e){ say('dictation',e.message,true); } return; }
+    if(key==='dict.import'){ const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,.csv,.tsv,.txt,application/json,text/csv,text/plain';
+      inp.addEventListener('change',async()=>{ const file=inp.files&&inp.files[0]; if(!file) return;
+        try{ if(file.size>1024*1024) throw Error('The file is larger than 1 MB.');
+          const r=S.dict.importText(await file.text()), sk=[];
+          if(r.duplicates) sk.push(`${r.duplicates} already in your dictionary`); if(r.invalid) sk.push(`${r.invalid} that could not be read`); if(r.overLimit) sk.push(`${r.overLimit} that did not fit under 256`);
+          const added=r.added===1?'Imported 1 term.':`Imported ${r.added} terms.`;
+          say('dictation',`${r.added||!sk.length?added:'Nothing new to import.'}${sk.length?` Skipped ${sk.join(' and ')}.`:''}`,!(r.added||!(r.invalid||r.overLimit)));
+        }catch(e){ say('dictation',e.message,true); }
+        DXA.syncVocabulary(); redraw('dictation'); }); inp.click(); return; }
+    if(key==='dict.raw.show'){ try{ await f('raw_audio_show'); }catch(_){ SR.raw='The raw audio folder could not be opened.'; redraw('dictation'); } return; }
+    if(key==='dict.raw.clear'){ try{ const n=await f('raw_audio_clear'); SR.raw=`Cleared ${n} recording${n===1?'':'s'}`; }catch(_){ SR.raw='The recordings could not be cleared.'; } redraw('dictation'); return; }
+    if(key.startsWith('dict.smart.')){ const name=key.slice(11); await smartPref(name,el.getAttribute('aria-checked')!=='true'); return; }
+    if(key==='dict.hist.on'){ setRetention(el.getAttribute('aria-checked')!=='true',histPolicy().days); return; }
+    if(key==='coach.enabled'){ const on=el.getAttribute('aria-checked')!=='true';
+      if(on&&!pgOk('microphone')){ toast('Needs Microphone access. Allow it in Permissions.'); return; }
+      try{ await f('speech_coach_set_enabled',{enabled:on}); say('dictation',''); }catch(_){ say('dictation','Speech Coach state could not be changed.',true); }
+      await readCoach(); redraw('dictation'); return; }
+    if(key==='coach.overlayVisible'){ coachSet('overlayVisible',el.getAttribute('aria-checked')!=='true'); return; }
+  }
+  async function smartPref(name,value){
+    const S=DXA.stores, prev=(DXA.prefs()||{})[name];
+    try{ S.smart.set(name,value); say('dictation',''); }catch(e){ say('dictation',e.message,true); redraw('dictation'); return; }
+    redraw('dictation');
+    const ok=APPLY[name]?await DXA.apply(APPLY[name]):true;
+    if(name==='rawAudio') await readRaw();
+    if(!ok){ try{ S.smart.set(name,prev); }catch(_){ /* keep the saved value */ } say('dictation','That setting could not be changed, so it stays as it was. Dictation keeps working.',true); }
+    redraw('dictation');
+  }
+  function setRetention(enabled,days){
+    try{ const r=hist().configureRetention(enabled,Number(days));
+      say('dictation',r.enabled?`Automatic cleanup is on. Transcripts older than ${r.days} days are removed from this Mac.`:'Automatic cleanup is off. Your transcript history is kept until you remove it.'); }
+    catch(e){ say('dictation',e.message,true); }
+    if(window.OfficeKitAudioHistory) window.OfficeKitAudioHistory.repaint(); redraw('dictation');
+  }
+  async function coachSet(field,value){
+    const f=native();
+    try{ const s=await f('speech_coach_status'); let next={...s.settings,[field]:value};
+      if(field==='pace'){ const r=String(value).split('-').map(Number); if(r.length!==2||!r.every(Number.isInteger)||r[0]>=r[1]) return; next={...s.settings,targetPaceMin:r[0],targetPaceMax:r[1]}; }
+      await f('speech_coach_configure',{settings:next}); say('dictation',''); }
+    catch(_){ say('dictation',field==='pace'?'The pace zone could not be saved.':'The practice preference could not be saved.',true); }
+    await readCoach(); redraw('dictation');
+  }
+  function addTerm(){
+    const S=DXA.stores, w=$('#v-settings [data-sk="dict.addw"]'), s=$('#v-settings [data-sk="dict.adds"]'); if(!S.dict||!w||!s) return;
+    const variants=S.dict.parseVariants(s.value);
+    if(variants.length>1){
+      try{ const r=S.dict.addVariants(variants,w.value), n=[];
+        if(r.duplicates) n.push(`${r.duplicates} already in your dictionary`); if(r.invalid) n.push(`${r.invalid} not saved (terms are up to 64 characters, without control characters)`); if(r.overLimit) n.push(`${r.overLimit} did not fit under 256`);
+        say('dictation',`${r.added?`${r.added} variants saved on this Mac.`:'Nothing was saved.'}${n.length?` ${n.join('; ')}.`:''}`,!r.added); }
+      catch(e){ say('dictation',e.message,true); }
+      DXA.syncVocabulary(); redraw('dictation'); return;
+    }
+    const source=variants.length===1?variants[0]:s.value;
+    const words=source.trim()?[w.value]:w.value.split(',').filter(x=>x.trim());
+    let saved=0;
+    try{ if(!words.length) throw Error('A word or phrase is required.'); for(const x of words){ S.dict.add(source,x); saved++; }
+      say('dictation',saved===1?'Saved on this Mac.':`${saved} words saved on this Mac.`); }
+    catch(e){ say('dictation',saved?`${saved} saved. ${e.message}`:e.message,true); }
+    DXA.syncVocabulary(); redraw('dictation');
+  }
+  // 1.0.190 configureDictationHotkey: a failed change puts the previous key back.
+  async function setKey(key){
+    const f=native(); let prevKey='left_option', prev=null;
+    try{
+      prev=await f('dictation_hotkey_status'); prevKey=prev.key||'left_option';
+      localStorage.setItem('officekit.dictation.hotkey',key);
+      if(key==='custom'){ const b=OfficeKitDictationCode.customHotkey(); if(b) await f('dictation_hotkey_configure_custom',b); else await f('dictation_hotkey_configure',{key:'custom'}); }
+      else { await f('dictation_hotkey_configure',{key}); localStorage.removeItem('officekit.dictation.custom-hotkey'); }
+      say('dictation',`${OfficeKitAudioCode.hotkeyLabel(key,OfficeKitDictationCode.customHotkey())} is your push-to-talk key on this Mac.`);
+    }catch(e){
+      try{ localStorage.setItem('officekit.dictation.hotkey',prevKey);
+        if(prevKey==='custom'&&prev&&prev.custom_binding){ const b={keyCode:prev.custom_binding.keyCode,modifierMask:prev.custom_binding.modifierMask,label:prev.custom_binding.label};
+          localStorage.setItem('officekit.dictation.custom-hotkey',JSON.stringify(b)); await f('dictation_hotkey_configure_custom',b); }
+        else await f('dictation_hotkey_configure',{key:prevKey}); }catch(_){ /* the status below shows what is in force */ }
+      say('dictation',errText(e,'The shortcut could not be changed.'),true);
+    }
+    await DXA.refreshHotkey(); redraw('dictation');
+  }
+  // 1.0.190 saveCapturedDictationHotkey: the same key codes, modifier rule and reserved combinations.
+  async function captureKey(e){
+    const codes=OfficeKitDictationCode.KEYCODES, keyCode=codes[e.code];
+    if(!Number.isInteger(keyCode)){ SR.rec=null; say('dictation','That key is not supported. Try a letter, number, navigation key, or F13–F20.'); redraw('dictation'); return; }
+    const mask=(e.ctrlKey?1:0)|(e.altKey?2:0)|(e.shiftKey?4:0)|(e.metaKey?8:0);
+    if(!mask&&!/^F(?:1[3-9]|20)$/.test(e.code)){ say('dictation','Add a modifier key, or use F13–F20 alone to avoid starting dictation while typing.'); return; }
+    if((e.metaKey&&['KeyQ','KeyW','Tab','Space'].includes(e.code))||(e.metaKey&&e.altKey&&e.code==='Escape')||(e.ctrlKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))){
+      say('dictation','That combination is reserved by macOS. Choose another key combination.',true); return; }
+    const label=[[e.ctrlKey,'Control'],[e.altKey,'Option'],[e.shiftKey,'Shift'],[e.metaKey,'Command']].filter(x=>x[0]).map(x=>x[1]).concat(e.code.startsWith('Key')?e.code.slice(3):e.code.startsWith('Digit')?e.code.slice(5):e.code).join(' + ');
+    SR.rec=null;
+    try{ const b={keyCode,modifierMask:mask,label}; await native()('dictation_hotkey_configure_custom',b);
+      localStorage.setItem('officekit.dictation.hotkey','custom'); localStorage.setItem('officekit.dictation.custom-hotkey',JSON.stringify(b));
+      say('dictation',`${label} is your push-to-talk shortcut on this Mac.`); }
+    catch(err){ say('dictation',errText(err,'The custom shortcut could not be saved.'),true); }
+    await DXA.refreshHotkey(); redraw('dictation');
+  }
+  // 1.0.190 general settings changeModel/startDownload: the shortcut goes off while the model changes and back on after.
+  async function setModel(id){
+    const f=native(), wasOn=!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
+    try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
+      await f('dictation_model_select',{modelId:id}); await SU.saveSettings({modelId:id});
+      // 1.0.190 selectDictationModel: a new model starts transcribing in its spoken language.
+      D().mode='transcribe'; D().lang='auto';
+      try{ localStorage.setItem('officekit.dictation.mode','transcribe'); localStorage.setItem('officekit.dictation.language','auto'); localStorage.setItem('officekit.dictation.model',id); }catch(_){ /* the native side has it */ }
+      await f('dictation_set_translation_mode',{enabled:false}); await f('dictation_set_spoken_language',{language:'auto'}); }
+    catch(e){ if(wasOn) await SU.setDictationShortcut(true); SR.resume=false; SR.modelErr=true; SR.modelMsg=errText(e,'The model could not be changed right now.'); await DXA.refreshModel(); redraw('dictation'); return; }
+    const m=await DXA.refreshModel(), label=(SU.MODELS.find(x=>x.id===id)||{}).label||'The speech model';
+    if(m&&SU.modelSummary(m).ready){ SR.modelMsg=`Switched to ${label}.`; if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
+    startDownload();
+  }
+  function startDownload(){
+    const f=native(); SR.modelErr=false; SR.modelMsg='Starting the download…';
+    D().model={...(D().model||{}),state:'preparing',message:'Starting the download…',progress:null}; redraw('dictation');
+    f('dictation_prepare_model').catch(e=>{ D().model={...(D().model||{}),state:'failed',message:errText(e,'The download failed. Try again.')}; SR.modelErr=true; SR.modelMsg=D().model.message; redraw('dictation'); });
+    clearTimeout(SR.dl);
+    const watch=()=>{ SR.dl=setTimeout(async()=>{ const m=await DXA.refreshModel(), s=SU.modelSummary(m);
+      if(s.busy){ SR.modelMsg=''; redraw('dictation'); watch(); return; }
+      const label=(SU.MODELS.find(x=>x.id===(m&&m.model_id))||{}).label||'The speech model';
+      if(s.ready) SR.modelMsg=`${label} is ready.`; else { SR.modelErr=true; SR.modelMsg=(m&&m.message)||'The download did not finish. Try Download again.'; }
+      if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await readInventory(); await DXA.refreshHotkey(); redraw('dictation'); },1000); };
+    watch();
+  }
+  async function dictChange(key,x){
+    const f=native();
+    if(key==='dict.key'){ await setKey(x.value); return; }
+    if(key==='dict.lang'){ try{ const sel=await f('dictation_set_spoken_language',{language:x.value}); D().lang=sel||'auto'; localStorage.setItem('officekit.dictation.language',D().lang); say('dictation',''); }
+      catch(e){ say('dictation',errText(e,'The spoken language could not be changed.'),true); } redraw('dictation'); return; }
+    if(key==='dict.out'){ const mode=x.value==='en'?'translate_english':'transcribe';
+      try{ await f('dictation_set_translation_mode',{enabled:mode==='translate_english'}); D().mode=mode; try{ localStorage.setItem('officekit.dictation.mode',mode); }catch(_){ /* in force natively */ } say('dictation',''); }
+      catch(e){ say('dictation',errText(e,'The transcript output could not be changed.'),true); } redraw('dictation'); return; }
+    if(key==='dict.model'){ x.blur(); await setModel(x.value); return; }
+    if(key==='dict.smart.keepMicReadySeconds'){ await smartPref('keepMicReadySeconds',Number(x.value)); return; }
+    if(key==='dict.app'){ try{ DXA.stores.modes.setChoice(x.dataset.app,x.dataset.f,x.value); say('dictation',''); }catch(e){ say('dictation',e.message,true); redraw('dictation'); } return; }
+    if(key==='dict.hist.days'){ setRetention(histPolicy().enabled,x.value); return; }
+    if(key.startsWith('coach.')){ coachSet(key.slice(6),x.value); return; }
+  }
+
+  /* ══ Drawing: values before, tags and the status line after ══ */
+  function paintStatus(sec){
+    const pane=$('#v-settings .settings > div:last-child'); if(!pane) return;
+    let p=pane.querySelector('.sk-status'); const msg=SR.msg[sec]||'';
+    if(!p){ p=document.createElement('p'); p.className='snote ps-status sk-status'; p.setAttribute('role','status'); p.setAttribute('aria-live','polite'); pane.append(p); }
+    p.classList.toggle('err',!!SR.err[sec]); p.textContent=msg;
+  }
+  const rs_f=renderSettings;
+  renderSettings=function(sec){
+    sec=SET[sec]?sec:'general'; CUR=sec;
+    try{ localStorage.setItem(LAST_KEY,sec); }catch(_){ /* only a convenience */ }
+    if(sec==='dictation'&&DXA) PS.dictDown=!!DXA.state.down;
+    const r=rs_f.apply(this,[sec]);
+    paintStatus(sec);
+    if(!SR.loaded[sec]&&unlocked()&&PANE[sec]&&PANE[sec].load){ SR.loaded[sec]=true; Promise.resolve(PANE[sec].load()).catch(()=>{}).then(()=>redraw(sec)); }
+    return r;
+  };
+  // 1.0.190 opened Settings on the last category used.
+  try{ const last=localStorage.getItem(LAST_KEY); if(last&&SET[last]) st.sset=last; }catch(_){ /* General */ }
+  // "Read from macOS each time you open Settings": leaving Settings forgets what was read.
+  const show_f=show; show=function(v){ if(v!=='settings'&&st.view==='settings') SR.loaded={}; return show_f.apply(this,arguments); };
+  window.addEventListener('focus',()=>{ readPerms().then(()=>{ if(st.view==='settings'&&!SR.rec){ SR.loaded[st.sset]=false; renderSettings(st.sset); } }); });
+
+  /* ══ One handler for the tagged controls ══ */
+  window.addEventListener('click',e=>{
+    const el=e.target.closest&&e.target.closest('#v-settings [data-sk]'); if(!el||el.matches('select,input')) return;
+    if(!can(st.sset)) return; // polish.js asks to activate
+    e.preventDefault(); const key=el.dataset.sk;
+    if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el);
+  },true);
+  document.addEventListener('change',e=>{
+    const x=e.target; if(!x.closest||!x.closest('#v-settings')||!x.dataset||!x.dataset.sk) return;
+    if(!can(st.sset)) return;
+    const key=x.dataset.sk;
+    if(key.startsWith('dict.')||key.startsWith('coach.')) dictChange(key,x);
+  });
+  document.addEventListener('keydown',e=>{
+    if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();
+    if(e.key==='Escape'){ SR.rec=null; say(st.sset,'Shortcut capture cancelled.'); redraw(); return; }
+    if(e.repeat||['Alt','Control','Meta','Shift','Fn'].includes(e.key)) return;
+    if(SR.rec==='dict.custom') captureKey(e);
+  },true);
+  // A retry of the dictation events (1.0.190 retryNativeDictationEvents).
+  window.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('#v-settings [data-ps-retry]')&&DXA) DXA.start(); },true);
+
+  // Activating reads what a locked Mac could not.
+  const setLic_s=setLic; setLic=function(){ const was=unlocked(), r=setLic_s.apply(this,arguments); if(!was&&unlocked()){ SR.loaded={}; readPerms().then(()=>pgRefresh()); readFeatures(); } return r; };
+  // At start: permissions for the badge and banners, and the feature dots.
+  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); readPerms().then(()=>{ if(st.view==='settings') renderSettings(st.sset); }); readFeatures(); })();
 }
 
 /* ── Invoices (Phase D6b): the 8 Invoices entries run 1.0.190's invoice workbench (assets/officekit-slice-invoices.js,

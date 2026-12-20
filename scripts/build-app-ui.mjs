@@ -463,6 +463,40 @@ export function dictationCodeSource(html) {
   return cuts;
 }
 
+// The 1.0.190 Settings models (Phase F): first-run setup's permission, tool and speech-model model
+// (assets/officekit-setup.js) and the global desktop helpers (assets/officekit-global-desktop.js: shortcut labels, the
+// skip list and retention checks, the window layouts) run whole in a private scope; their page halves find no document.
+// Each is run and asked what 1.0.190 answered; a change stops the build by name.
+export function settingsCodeSource(setup, desktop) {
+  const fail = (name, why) => { throw new Error(`build-app-ui: the 1.0.190 settings code in assets/${name} could not be used (${why}). Update settingsCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const doc = { readyState: 'complete', getElementById() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; }, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
+  let g;
+  try { g = { document: doc, addEventListener() {}, location: { search: '' }, navigator: { webdriver: true } }; vm.runInNewContext(setup, { window: g, CustomEvent: class {}, URLSearchParams, Promise, Object, Array, String, Number, Math, Date, JSON, setTimeout, clearTimeout }); }
+  catch (error) { fail('officekit-setup.js', `the file does not run: ${error.message}`); }
+  const S = g.officekitSetup;
+  let ok = false;
+  try {
+    ok = !!S && S.PERMISSIONS.map(p => p.id).join() === 'microphone,accessibility,screen,calendar' && S.PERMISSIONS[3].status === 'calendar_permission_status'
+      && S.MODELS[0].id === 'parakeet_v3' && S.accessAction('microphone') === 'allow' && S.accessAction('screen') === null
+      && S.modelSummary({ state: 'preparing', progress: { fraction: 0.5, bytes_downloaded: 104857600, bytes_total: 209715200 } }).text === 'Downloading… 50% · 100 of 200 MB'
+      && S.modelSummary({ state: 'installed' }).ready === true && typeof S.setDictationShortcut === 'function' && typeof S.readTools === 'function';
+  } catch (_) { ok = false; }
+  if (!ok) fail('officekit-setup.js', 'it no longer answers as 1.0.190 did');
+  const w = { __TAURI__: undefined, localStorage: null };
+  try { vm.runInNewContext(desktop, { window: w, document: doc, macDictationKeyCodes: { KeyV: 9, KeyS: 1, Space: 49 }, Object, Array, String, Number, Set, Map, Math, Date, JSON, Promise }); }
+  catch (error) { fail('officekit-global-desktop.js', `the file does not run: ${error.message}`); }
+  const D = w.officekitGlobalDesktop;
+  ok = false;
+  try {
+    ok = !!D && D.shortcutLabel({ keyCode: 9, modifierMask: 10 }) === '⌥⌘V' && D.shortcutLabel({ keyCode: 49, modifierMask: 3 }) === '⌃⌥Space'
+      && D.parseRetention(10, 1).error === 'Keep between 50 and 5000 clips.' && D.parseRetention(500, 400).error === 'Keep history for 1 to 365 days.'
+      && D.parseSkipList('com.apple.Safari\ncom.apple.safari').ids.length === 1 && /not a valid app id/.test(D.parseSkipList('bad id!').error)
+      && D.windowLayouts.length === 27 && D.windowLayoutGroups.length > 0;
+  } catch (_) { ok = false; }
+  if (!ok) fail('officekit-global-desktop.js', 'it no longer answers as 1.0.190 did');
+  return { setup, desktop };
+}
+
 // The 1.0.190 audio code (Phase D6): the transcript History store and the "How it was made" helpers are cut from
 // legacy/index.html; the audio tools' model (assets/officekit-audio-tools.js) and the saved-meeting card's driver
 // (assets/officekit-meeting-card.js) run whole, their page halves inert (no document). Each is run and asked what 1.0.190
@@ -539,10 +573,11 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'invoices.js', 'activity.js', 'history.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
+  const settings = settingsCodeSource(await asset('officekit-setup.js'), await asset('officekit-global-desktop.js'));
   const audio = audioCodeSource(legacyHtml, await asset('officekit-audio-tools.js'), await asset('officekit-meeting-card.js'));
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
@@ -744,6 +779,27 @@ const window={get localStorage(){ try{ return globalThis.localStorage; }catch(_)
 let dictationSmartPreferencesStore=null;
 ${dictationCodeSource(legacyHtml)}
 return Object.freeze(${DICTATION_API});
+})();
+// The 1.0.190 Settings models (Phase F), unchanged in a private scope: first-run setup's permissions, tools and speech
+// model, and the global desktop helpers. Their page halves find no document. ui/wire/settings.js uses them.
+const OfficeKitSettingsCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const doc={readyState:'complete',getElementById(){ return null; },querySelector(){ return null; },querySelectorAll(){ return []; },addEventListener(){},removeEventListener(){},dispatchEvent(){}};
+const pref=OfficeKitDictationCode.hotkeyPref;
+const macDictationKeyCodes=OfficeKitDictationCode.KEYCODES;
+const desk={get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ return store(); }};
+(function(window,document){
+${settings.desktop}
+})(desk,doc);
+const g={document:doc,addEventListener(){},location:{search:''},navigator:{webdriver:true},officekitGlobalDesktop:desk.officekitGlobalDesktop,
+  get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ return store(); },
+  dictationHotkeyLabel:(k,b)=>OfficeKitAudioCode.hotkeyLabel(k,b),
+  persistDictationHotkeyEnabled:on=>{ try{ pref(store()).setEnabled(on); }catch(_){ /* only the restore wish */ } },
+  enablePreparedDictationHotkey:async()=>{ const r=await globalThis.__TAURI__.core.invoke('dictation_hotkey_enable'); g.persistDictationHotkeyEnabled(true); return r; }};
+(function(window){
+${settings.setup}
+})(g);
+return Object.freeze({setup:g.officekitSetup,desktop:desk.officekitGlobalDesktop});
 })();
 // The 1.0.190 invoice workbench (Phase D6b), unchanged in a private scope: create(deps) is its whole page, view and
 // flows, mounted by ui/wire/invoices.js. Its launcher destinations are kept for the entry presets.

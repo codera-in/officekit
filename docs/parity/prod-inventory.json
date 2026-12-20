@@ -2196,8 +2196,8 @@
    "prod_source": "legacy/index.html:1109",
    "new_home": "settings:permissions",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: read from macOS when Settings opens; the badge counts what is missing."
   },
   {
    "id": "settings.pane.agents",
@@ -2246,8 +2246,8 @@
    "prod_source": "legacy/index.html:1321",
    "new_home": "settings:dictation",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: every row reads and writes the real value (ui/wire/settings.js on ui/wire/dictation.js)."
   },
   {
    "id": "settings.pane.windows",
@@ -2393,7 +2393,8 @@
    "prod_source": "assets/officekit-settings-index.js:42",
    "new_home": "settings:permissions#Accessibility permission",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: read from macOS each time Settings opens (1.0.190 setup refreshAccess); Allow is 1.0.190's requestAccess (the prompt while macOS still asks, else System Settings). PG.perm is real, so every Needs … line and banner is."
   },
   {
    "id": "setting.permissions.microphone",
@@ -2402,7 +2403,8 @@
    "prod_source": "assets/officekit-settings-index.js:43",
    "new_home": "settings:permissions#Microphone permission",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: read from macOS each time Settings opens (1.0.190 setup refreshAccess); Allow is 1.0.190's requestAccess (the prompt while macOS still asks, else System Settings). PG.perm is real, so every Needs … line and banner is."
   },
   {
    "id": "setting.permissions.screen",
@@ -2411,7 +2413,8 @@
    "prod_source": "assets/officekit-settings-index.js:44",
    "new_home": "settings:permissions#Screen Recording permission",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: read from macOS each time Settings opens (1.0.190 setup refreshAccess); Allow is 1.0.190's requestAccess (the prompt while macOS still asks, else System Settings). PG.perm is real, so every Needs … line and banner is."
   },
   {
    "id": "setting.permissions.calendar",
@@ -2420,7 +2423,8 @@
    "prod_source": "assets/officekit-settings-index.js:45",
    "new_home": "settings:permissions#Calendar permission",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: read from macOS each time Settings opens (1.0.190 setup refreshAccess); Allow is 1.0.190's requestAccess (the prompt while macOS still asks, else System Settings). PG.perm is real, so every Needs … line and banner is."
   },
   {
    "id": "setting.agents.skill",
@@ -2843,7 +2847,8 @@
    "prod_source": "assets/officekit-settings-index.js:92",
    "new_home": "settings:dictation#Speech to text shortcut",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.model",
@@ -2852,7 +2857,8 @@
    "prod_source": "assets/officekit-settings-index.js:93",
    "new_home": "settings:dictation#Speech model",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.key",
@@ -2861,7 +2867,8 @@
    "prod_source": "assets/officekit-settings-index.js:94",
    "new_home": "settings:dictation#Dictation key",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.spoken-language",
@@ -2870,7 +2877,8 @@
    "prod_source": "assets/officekit-settings-index.js:95",
    "new_home": "settings:dictation#Spoken language",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.output-language",
@@ -2879,7 +2887,8 @@
    "prod_source": "assets/officekit-settings-index.js:96",
    "new_home": "settings:dictation#Transcript output",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.smart-cleanup",
@@ -2888,7 +2897,8 @@
    "prod_source": "assets/officekit-settings-index.js:97",
    "new_home": "settings:dictation#Smart cleanup",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.fix-grammar",
@@ -2897,7 +2907,8 @@
    "prod_source": "assets/officekit-settings-index.js:98",
    "new_home": "settings:dictation#Fix grammar",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.app-context",
@@ -2906,7 +2917,8 @@
    "prod_source": "assets/officekit-settings-index.js:99",
    "new_home": "settings:dictation#Use the app you are typing in",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.field-text",
@@ -2915,7 +2927,8 @@
    "prod_source": "assets/officekit-settings-index.js:100",
    "new_home": "settings:dictation#Use text around the cursor",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.faster-results",
@@ -2924,7 +2937,8 @@
    "prod_source": "assets/officekit-settings-index.js:101",
    "new_home": "settings:dictation#Faster results",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.ready-sound",
@@ -2933,7 +2947,8 @@
    "prod_source": "assets/officekit-settings-index.js:102",
    "new_home": "settings:dictation#Ready sound",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.keep-mic-ready",
@@ -2942,7 +2957,8 @@
    "prod_source": "assets/officekit-settings-index.js:103",
    "new_home": "settings:dictation#Keep mic ready",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.raw-audio",
@@ -2951,7 +2967,8 @@
    "prod_source": "assets/officekit-settings-index.js:104",
    "new_home": "settings:dictation#Keep raw audio for 24 hours",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.app-modes",
@@ -2960,7 +2977,8 @@
    "prod_source": "assets/officekit-settings-index.js:105",
    "new_home": "settings:dictation#Per-app dictation",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.dictionary",
@@ -2969,7 +2987,8 @@
    "prod_source": "assets/officekit-settings-index.js:106",
    "new_home": "settings:dictation#Personal dictionary",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.coach",
@@ -2978,7 +2997,8 @@
    "prod_source": "assets/officekit-settings-index.js:107",
    "new_home": "settings:dictation#Speech Coach",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.coach-context",
@@ -2987,7 +3007,8 @@
    "prod_source": "assets/officekit-settings-index.js:108",
    "new_home": "settings:dictation#Speech Coach practice context",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.coach-focus",
@@ -2996,7 +3017,8 @@
    "prod_source": "assets/officekit-settings-index.js:109",
    "new_home": "settings:dictation#Speech Coach focus",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.coach-pace",
@@ -3005,7 +3027,8 @@
    "prod_source": "assets/officekit-settings-index.js:110",
    "new_home": "settings:dictation#Speech Coach pace zone",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.coach-placement",
@@ -3014,7 +3037,8 @@
    "prod_source": "assets/officekit-settings-index.js:111",
    "new_home": "settings:dictation#Speech Coach HUD position",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.coach-hud",
@@ -3023,7 +3047,8 @@
    "prod_source": "assets/officekit-settings-index.js:112",
    "new_home": "settings:dictation#Show the Speech Coach HUD",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.history-cleanup",
@@ -3032,7 +3057,8 @@
    "prod_source": "assets/officekit-settings-index.js:113",
    "new_home": "settings:dictation#Automatically clear old transcripts",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.dictation.history-days",
@@ -3041,7 +3067,8 @@
    "prod_source": "assets/officekit-settings-index.js:114",
    "new_home": "settings:dictation#Keep transcripts for",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
    "id": "setting.windows.layouts",
@@ -3361,16 +3388,18 @@
    "prod_source": "legacy/index.html:1366",
    "new_home": "settings:dictation",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's sheet and dictation_model_delete, with its copy (size, dictionary model) and messages."
   },
   {
    "id": "screen.transcript-history",
    "kind": "screen",
    "name": "Dictation transcript history and steps view",
    "prod_source": "legacy/index.html:3158",
-   "new_home": "settings:dictation",
+   "new_home": "ui/wire/audio.js:294",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase D6 drew the History and its steps on Voice Transcription; Phase F saves push-to-talk transcripts into it and sets its retention in Settings › Dictation."
   },
   {
    "id": "screen.activate",
