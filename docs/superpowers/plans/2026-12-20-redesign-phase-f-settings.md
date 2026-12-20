@@ -11,13 +11,15 @@
 - **⌘K / launcher:** Settings results come from 1.0.190's settings index; picking one opens the pane at the row and highlights it.
 
 ## Tasks
-- [ ] F-1 Dictation engine at start (regression): cut + test; `ui/wire/dictation.js`; stubbed-Tauri spec: a `dictation-transcript` event calls `dictation_cleanup_and_paste` with the stored dictionary and settings and saves History; locked Mac starts nothing; hotkey restored when it was on.
-- [ ] F-2 Settings › Dictation pane on the engine (hotkey switch/key/custom capture, model select/download/remove, language, output, smart switches, per-app, dictionary, Speech Coach, history retention, raw audio).
-- [ ] F-3 Permissions pane + `PG.perm` from native; Accessibility banner.
-- [ ] F-4 General (login, crash restart, theme, glass, Finder, setup line), Storage (storage_settings_*).
-- [ ] F-5 Clipboard & snippets + Launcher (`/api/clipboard/global-settings`, `global_desktop_*`), Global Launcher entry.
-- [ ] F-6 Screenshots (`capture_bar_settings*`), Windows (`window_snap*`, snap preview), Ergonomics (shared with the D6 page).
-- [ ] F-7 AI agents (`agent_*`), ⌘K settings index + row highlight, menu-bar preview NaN.
+- [x] F-1 Dictation engine at start (regression): cut + test; `ui/wire/dictation.js`; stubbed-Tauri spec: a `dictation-transcript` event calls `dictation_cleanup_and_paste` with the stored dictionary and settings and saves History; locked Mac starts nothing; hotkey restored when it was on.
+- [x] F-2 Settings › Dictation pane on the engine (hotkey switch/key/custom capture, model select/download/remove, language, output, smart switches, per-app, dictionary, Speech Coach, history retention, raw audio).
+- [x] F-3 Permissions pane + `PG.perm` from native; Accessibility banner.
+- [x] F-4 General (login, crash restart, theme, glass, Finder, setup line), Storage (storage_settings_*).
+- [x] F-5 Clipboard & snippets + Launcher (`/api/clipboard/global-settings`, `global_desktop_*`), Global Launcher entry.
+- [x] F-6 Screenshots (`capture_bar_settings*`), Windows (`window_snap*`, snap preview), Ergonomics (shared with the D6 page).
+- [x] F-7 AI agents (`agent_*`), ⌘K settings index + row highlight, menu-bar preview NaN.
 - [ ] F-8 Close: inventory, README counts, ledger, morning decisions, progress, parity + motion, `npm test`.
 
 Each task: Node test for the cut/mapping red → green; a `ui-tests/settings-*-real.spec.mjs` with stubbed Tauri/API (API down, error put back, locked read-only, ≤3 buttons); commit.
+
+Done as committed (the ledger's task numbers follow commit order: F-5 the four Mac-feature panes, F-6 General and Storage, F-7 Ergonomics, F-8 AI agents, F-9 search and the menu-bar preview). Deferred, recorded in `phase-f-ledger.md`: the Clipboard studio's Dictation tab; Menu bar styles (Phase I, owner call).

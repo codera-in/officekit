@@ -820,7 +820,8 @@ const desk={get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ 
 (function(window,document){
 ${settings.desktop}
 })(desk,doc);
-const g={document:doc,addEventListener(){},location:{search:''},navigator:{webdriver:true},officekitGlobalDesktop:desk.officekitGlobalDesktop,
+// Setup's start-up (banners, the first-run decision) waits for a DOMContentLoaded that never comes: the new window owns those.
+const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{search:''},navigator:{webdriver:true},officekitGlobalDesktop:desk.officekitGlobalDesktop,
   get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ return store(); },
   dictationHotkeyLabel:(k,b)=>OfficeKitAudioCode.hotkeyLabel(k,b),
   persistDictationHotkeyEnabled:on=>{ try{ pref(store()).setEnabled(on); }catch(_){ /* only the restore wish */ } },
