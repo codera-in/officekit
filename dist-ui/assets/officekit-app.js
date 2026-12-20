@@ -597,6 +597,938 @@
   window.OfficeKitNative = { EVENTS: Object.keys(EVENTS), QUICK: Object.keys(QUICK), bind };
 })();
 
+// Saved-result snapshots, moved unchanged from the 1.0.190 page: field units (legacy/index.html
+// officekitResultFieldUnit + the calculators slice's OfficeKitCalculatorFieldUnit), labels and display values
+// (officekitResultFieldLabel/DisplayValue/SavedResultSummary), the copy text (assets/officekit-results.js
+// snapshotText) and the export request (officekitBuildResultExportRequest). Calculators (D1) and History (E) use them.
+(function (window) {
+  'use strict';
+  const SLICE_TOOLS = new Set(['roi', 'cagr', 'weighted_average', 'fractions_ratios', 'gcd_lcm', 'descriptive_statistics', 'date_difference',
+    'age_calculator', 'business_days', 'work_hours', 'time_zone_converter', 'quadratic_solver', 'geometry']);
+
+  function sliceUnit(snapshot, name, section) {
+    const toolId = snapshot && snapshot.toolId;
+    if (!SLICE_TOOLS.has(toolId)) return undefined;
+    if (section === 'inputs') {
+      if (toolId === 'cagr' && name === 'years') return 'years';
+      if (toolId === 'geometry' && ['radius', 'width', 'height', 'length', 'a', 'b', 'c'].includes(name)) return snapshot.inputs?.unit ?? null;
+      return null;
+    }
+    if (toolId === 'roi' && name === 'roi_percent') return '%';
+    if (toolId === 'cagr' && name === 'cagr_percent') return '%';
+    if (toolId === 'age_calculator' && ['years', 'months', 'days'].includes(name)) return name;
+    if (toolId === 'date_difference' && ['years', 'months'].includes(name)) return name;
+    if (toolId === 'date_difference' && name === 'rem_days') return 'days';
+    if (toolId === 'date_difference' && name === 'weeks') return 'weeks';
+    if (toolId === 'work_hours' && name === 'total_hours') return 'hours';
+    if (toolId === 'work_hours' && name === 'total_minutes') return 'minutes';
+    return null;
+  }
+
+  function fieldUnit(snapshot, name, section = 'results') {
+    const slice = sliceUnit(snapshot, name, section);
+    if (slice !== undefined) return slice;
+    if (section === 'table' && ['month', 'year'].includes(name)) return null;
+    const toolId = snapshot?.toolId;
+    if (toolId === 'units_convert') {
+      if (name === 'value' && section === 'inputs') return snapshot.inputs.from_unit;
+      if (name === 'result' && section === 'results') return snapshot.inputs.to_unit;
+      return null;
+    }
+    if (toolId === 'calculator.vat-sales-tax' && ['amount', 'net_amount', 'tax_amount', 'gross_amount'].includes(name)) return null;
+    const financialTools = ['calculator.loan-emi', 'calculator.compound-interest', 'calculator.vat-sales-tax', 'calculator.freelance-rate', 'margin_markup', 'break_even', 'simple_interest', 'depreciation'];
+    if (!financialTools.includes(toolId)) return null;
+    if (['annual_interest_rate', 'annual_rate', 'tax_rate_percent', 'annual_rate_percent', 'gross_margin_percent', 'markup_percent'].includes(name)) return '%';
+    if (['tenure_years', 'years', 'year', 'useful_life_years', 'time_in_years'].includes(name)) return 'years';
+    if (['tenure_months', 'month'].includes(name)) return 'months';
+    if (name === 'time_value' && toolId === 'simple_interest') return ['years', 'months'].includes(snapshot.inputs.time_unit) ? snapshot.inputs.time_unit : null;
+    if (['billable_hours_per_week'].includes(name)) return 'hours/week';
+    if (name === 'total_annual_billable_hours') return 'hours';
+    if (name === 'vacation_weeks') return 'weeks';
+    if (!toolId.startsWith('calculator.')) return null;
+    if (name === 'recommended_hourly_rate') return '$/hour';
+    if (name === 'recommended_day_rate') return '$/day';
+    const moneyFields = ['principal', 'monthly_emi', 'total_interest', 'total_payment', 'payment', 'principal_paid', 'interest_paid', 'remaining_balance', 'monthly_contribution', 'future_value', 'total_invested', 'total_interest_earned', 'total_balance', 'amount', 'net_amount', 'tax_amount', 'gross_amount', 'target_annual_take_home', 'business_expenses_annual', 'gross_annual_revenue_needed'];
+    return moneyFields.includes(name) ? '$' : null;
+  }
+
+  const usd = value => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('OfficeKit returned an invalid monetary result.');
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  };
+
+  function fieldLabel(name, snapshot = null) {
+    const labels = {
+      monthly_emi: 'Monthly payment', total_payment: 'Total paid', tenure_months: 'Term', tenure_years: 'Term',
+      future_value: 'Future value', recommended_hourly_rate: 'Hourly rate', recommended_day_rate: 'Day rate',
+      time_value: 'Duration', time_unit: 'Duration unit', from_unit: 'From', to_unit: 'To',
+      is_inclusive: 'Tax included', angle_mode: 'Angle mode', gross_margin_percent: 'Gross margin', markup_percent: 'Markup',
+    };
+    if (name === 'principal' && snapshot?.toolId === 'calculator.loan-emi') return 'Loan amount';
+    const label = labels[name] || String(name).replaceAll('_', ' ');
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+
+  function displayValue(snapshot, name, value, section = 'results') {
+    if (value === null) return 'Undefined';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (typeof value !== 'number') return typeof value === 'string' ? value : JSON.stringify(value);
+    const unit = fieldUnit(snapshot, name, section);
+    if (unit?.startsWith('$')) {
+      const formatted = usd(value);
+      return unit === '$' ? formatted : `${formatted} / ${unit.slice(2)}`;
+    }
+    const smallOrLarge = value !== 0 && (Math.abs(value) < 1e-9 || Math.abs(value) >= 1e15);
+    const number = new Intl.NumberFormat(undefined, smallOrLarge ? { notation: 'scientific', maximumSignificantDigits: 12 } : { maximumFractionDigits: 12 }).format(value);
+    if (unit && unit !== '%') {
+      const singularUnit = { years: 'year', months: 'month', weeks: 'week', hours: 'hour' }[unit] || unit;
+      try { return new Intl.NumberFormat(undefined, { style: 'unit', unit: singularUnit, unitDisplay: 'long', maximumFractionDigits: 12 }).format(value); }
+      catch (error) { if (error.name !== 'RangeError') throw error; }
+    }
+    return unit === '%' ? `${number}%` : unit ? `${number} ${unit.replaceAll('_', ' ')}` : number;
+  }
+
+  // The first three plain results, as the Export result sheet and History list show them.
+  function summary(snapshot) {
+    const values = snapshot.result && typeof snapshot.result === 'object'
+      ? Object.entries(snapshot.result).filter(([, value]) => value === null || ['string', 'number', 'boolean'].includes(typeof value)).slice(0, 3) : [];
+    return values.map(([name, value]) => [fieldLabel(name, snapshot), displayValue(snapshot, name, value)]);
+  }
+
+  // Rows in the snapshot's tables (the export sheet's "N detail rows").
+  const tableRows = snapshot => Object.values(snapshot.result || {})
+    .filter(value => Array.isArray(value) && value.every(row => row && typeof row === 'object')).reduce((total, table) => total + table.length, 0);
+
+  // assets/officekit-results.js snapshotText, unchanged.
+  const humanLabel = key => String(key).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, character => character.toUpperCase());
+  const valueText = value => value === null || value === undefined ? 'Unavailable' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  const cellText = value => valueText(value).replace(/[\t\r\n]+/g, ' ');
+  function tableText(rows, unitFor = () => null) {
+    const keys = [...new Set(rows.flatMap(row => Object.keys(row)))];
+    return [keys.map(key => `${humanLabel(key)}${unitFor(key) ? ` (${unitFor(key)})` : ''}`).join('\t'), ...rows.map(row => keys.map(key => cellText(row[key])).join('\t'))].join('\n');
+  }
+  function snapshotText(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') throw Error('Select a complete result first.');
+    const lines = [snapshot.title || 'OfficeKit result'];
+    const unitFor = (key, section) => snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section);
+    for (const [label, data] of [['Inputs', snapshot.inputs], ['Results', snapshot.result]]) {
+      if (!data || typeof data !== 'object') continue;
+      lines.push('', label);
+      for (const [key, value] of Object.entries(data)) {
+        if (Array.isArray(value) && value.every(row => row && typeof row === 'object' && !Array.isArray(row))) {
+          lines.push(humanLabel(key), tableText(value, name => unitFor(name, 'table')));
+        } else {
+          const unit = unitFor(key, label === 'Inputs' ? 'inputs' : 'results');
+          lines.push(`${humanLabel(key)}: ${valueText(value)}${unit ? ` ${unit}` : ''}`);
+        }
+      }
+    }
+    if (Array.isArray(snapshot.assumptions) && snapshot.assumptions.length) lines.push('', 'Assumptions', ...snapshot.assumptions.map(valueText));
+    else if (typeof snapshot.assumptions === 'string' && snapshot.assumptions) lines.push('', 'Assumptions', snapshot.assumptions);
+    return lines.join('\n');
+  }
+
+  function exportValue(name, value, snapshot = null, section = 'results') {
+    let safeValue = value;
+    if (safeValue !== null && typeof safeValue === 'object') safeValue = JSON.stringify(safeValue);
+    if (typeof safeValue === 'string' && safeValue.length > 10_000) throw new Error('Result text exceeds the export limit.');
+    if (!(safeValue === null || typeof safeValue === 'string' || typeof safeValue === 'boolean' ||
+      (typeof safeValue === 'number' && Number.isFinite(safeValue)))) {
+      throw new Error('The result contains a value that cannot be exported.');
+    }
+    if (typeof name !== 'string' || !name || name.length > 160) throw new Error('A result field name is invalid.');
+    return { name, value: safeValue, unit: fieldUnit(snapshot, name, section) };
+  }
+
+  const FORMATS = ['markdown', 'html', 'json', 'csv', 'xlsx', 'pptx', 'pdf', 'png', 'jpeg'];
+  const MEDIA_TYPES = {
+    markdown: 'text/markdown', html: 'text/html', json: 'application/json', csv: 'text/csv',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    pdf: 'application/pdf', png: 'image/png', jpeg: 'image/jpeg',
+  };
+
+  function exportRequest(snapshot, format, includeAttribution) {
+    if (!FORMATS.includes(format)) throw new Error('Choose a supported export format.');
+    if (!snapshot || typeof snapshot !== 'object' ||
+      typeof snapshot.toolId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,119}$/.test(snapshot.toolId) ||
+      typeof snapshot.title !== 'string' || !snapshot.title.trim() || snapshot.title.length > 160 ||
+      !Number.isFinite(Date.parse(snapshot.createdAt || snapshot.savedAt || '')) ||
+      typeof (snapshot.createdAt || snapshot.savedAt) !== 'string' || (snapshot.createdAt || snapshot.savedAt).length > 40 ||
+      !snapshot.inputs || typeof snapshot.inputs !== 'object' || Array.isArray(snapshot.inputs) ||
+      !snapshot.result || typeof snapshot.result !== 'object' || Array.isArray(snapshot.result)) {
+      throw new Error('This saved result is invalid or incomplete.');
+    }
+    const inputs = Object.entries(snapshot.inputs).map(([name, value]) => exportValue(name, value, snapshot, 'inputs'));
+    const results = [], assumptions = [], tables = [];
+    if (inputs.length > 1_000) throw new Error('This result has too many inputs to export.');
+    for (const [name, value] of Object.entries(snapshot.result)) {
+      if (name === 'preview_schedule' && Array.isArray(snapshot.result.schedule)) continue;
+      if (/^assumptions$/i.test(name) && value && typeof value === 'object' && !Array.isArray(value)) {
+        const pairs = Object.entries(value);
+        if (pairs.length > 100) throw new Error('This result has too many assumptions to export.');
+        for (const [assumption, detail] of pairs) {
+          const note = `${assumption}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`;
+          if (note.length > 10_000) throw new Error('An assumption exceeds the export text limit.');
+          assumptions.push(note);
+        }
+      } else if (/assumption/i.test(name) && Array.isArray(value)) {
+        if (value.length > 100) throw new Error('This result has too many assumptions to export.');
+        for (const note of value) {
+          const text = typeof note === 'string' ? note : JSON.stringify(note);
+          if (!text || text.length > 10_000) throw new Error('An assumption exceeds the export text limit.');
+          assumptions.push(text);
+        }
+      } else if (Array.isArray(value) && value.length && value.every(row => row && typeof row === 'object' && !Array.isArray(row))) {
+        const columns = [...new Set(value.flatMap(row => Object.keys(row)))];
+        if (value.length > 10_000 || columns.length < 1 || columns.length > 40) throw new Error('A result table exceeds the export row or column limit.');
+        if (tables.length >= 20) throw new Error('This result has too many tables to export.');
+        tables.push({ title: name, columns, rows: value.map(row => columns.map(column =>
+          Object.hasOwn(row, column) ? exportValue(column, row[column], snapshot).value : null)) });
+      } else {
+        results.push(exportValue(name, value, snapshot));
+      }
+    }
+    if (results.length > 1_000) throw new Error('This result has too many output values to export.');
+    if (!inputs.length && !results.length && !tables.length && !assumptions.length) throw new Error('This result has no exportable values.');
+    return {
+      format, tool_id: snapshot.toolId, title: snapshot.title.trim(), created_at: snapshot.createdAt || snapshot.savedAt,
+      inputs, results, assumptions, tables, include_attribution: includeAttribution === true,
+    };
+  }
+
+  const exportFileName = (toolId, format) => `${toolId}-result.${{ markdown: 'md', jpeg: 'jpg' }[format] || format}`;
+
+  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd });
+})(window);
+
+// The calculators and the Unit converter (Phase D1) as 1.0.190 ran them: the request each form sent, the client
+// checks and their messages, the answer checks, and the answer drawn in the prototype's result shape with 1.0.190's
+// formatting. Sources: legacy/index.html (runEmiCalc, runCompoundCalc, runVatCalc, runFreelanceCalc,
+// runFinancialUtility + officekitCalculateFinancialUtility, runScientificCalculator, runUnitCalculator) and
+// assets/officekit-slice-calculators.js (the 13 newer calculators). Values arrive as the prototype's field values.
+(function (window) {
+  'use strict';
+  const HINT = 'Fill in every field to see the result.';
+  const OPERATION = 'Your inputs are kept. Check that OfficeKit is running and try again.';
+  const CHECK_INPUTS = 'This calculation could not be completed. Check the inputs and try again.';
+  const INVALID_RESULT = 'OfficeKit returned an invalid calculator result.';
+  const EXPRESSION = 'Check the expression syntax, for example: sqrt(256) * 4 + 1.';
+  const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+  const CLOCK_PATTERN = /^\d{2}:\d{2}$/;
+  const NUMBER_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+  const fail = message => new Error(message);
+  const text = value => String(value ?? '').trim();
+  const blank = value => text(value) === '';
+  // The live hint (slice requiredFieldEmpty): any shown, required field left empty.
+  const need = (...values) => { if (values.some(blank)) throw fail(HINT); };
+  // An <input type=number>'s valueAsNumber / parseFloat, as the old forms read them.
+  const num = value => (blank(value) ? NaN : Number(value));
+  const exactKeys = (value, keys) => Boolean(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join(',') === [...keys].sort().join(','));
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
+  const usd = value => window.OfficeKitResults.usd(value);
+  const n2 = value => value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const loc = value => value.toLocaleString();
+  const fmt4 = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(value);
+
+  /* ── the 1.0.190 page's calculators (legacy/index.html) ── */
+  function checkLoan(data, inputs) {
+    const resultKeys = ['monthly_emi', 'total_interest', 'total_payment', 'tenure_months', 'preview_schedule', 'schedule', 'assumptions'];
+    const rowKeys = ['month', 'payment', 'principal_paid', 'interest_paid', 'remaining_balance'];
+    const assumptionKeys = ['rate_basis', 'payment_frequency', 'currency_precision', 'fees_and_extra_payments', 'final_payment'];
+    const cents = value => Math.round(value * 100);
+    const nearCents = (left, right) => Math.abs(cents(left) - cents(right)) === 0;
+    const centExact = value => finite(value) && Number.isSafeInteger(cents(value)) && Math.abs(value * 100 - cents(value)) < 0.0001;
+    const wholeMonths = Math.round(inputs.tenure_years * 12);
+    if (!exactKeys(data, resultKeys) || !exactKeys(data.assumptions, assumptionKeys) ||
+      !['principal', 'annual_interest_rate', 'tenure_years'].every(key => finite(inputs[key])) ||
+      inputs.principal < 0 || inputs.principal > 1e12 || inputs.annual_interest_rate < 0 || inputs.annual_interest_rate > 1000 ||
+      !Number.isSafeInteger(cents(inputs.principal)) || inputs.tenure_years < 1 / 12 || inputs.tenure_years > 100 || !Number.isSafeInteger(wholeMonths) ||
+      Math.abs(inputs.tenure_years * 12 - wholeMonths) > 1e-9 || data.tenure_months !== wholeMonths ||
+      !centExact(data.monthly_emi) || data.monthly_emi < 0 || !centExact(data.total_interest) || data.total_interest < 0 ||
+      !centExact(data.total_payment) || data.total_payment < 0 || !Array.isArray(data.schedule) || data.schedule.length !== wholeMonths ||
+      !Array.isArray(data.preview_schedule) || data.preview_schedule.length !== Math.min(12, wholeMonths) ||
+      data.assumptions.rate_basis !== 'nominal_annual' || data.assumptions.payment_frequency !== 'monthly' ||
+      data.assumptions.currency_precision !== '0.01' || data.assumptions.fees_and_extra_payments !== 'excluded' ||
+      data.assumptions.final_payment !== 'adjusted_to_zero_balance') {
+      throw fail('OfficeKit returned an invalid loan schedule or assumptions.');
+    }
+    let balanceCents = cents(inputs.principal), totalInterestCents = 0, totalPaymentCents = 0, totalPrincipalCents = 0;
+    data.schedule.forEach((row, index) => {
+      if (!exactKeys(row, rowKeys) || row.month !== index + 1 ||
+        !['payment', 'principal_paid', 'interest_paid', 'remaining_balance'].every(key => centExact(row[key]) && row[key] >= 0) ||
+        !nearCents(row.payment, row.principal_paid + row.interest_paid) ||
+        !nearCents(row.remaining_balance, (balanceCents - cents(row.principal_paid)) / 100)) {
+        throw fail('OfficeKit returned an invalid or inconsistent loan schedule.');
+      }
+      if (cents(row.interest_paid) !== Math.floor(balanceCents * inputs.annual_interest_rate / 1200 + 0.500000001)) {
+        throw fail('OfficeKit returned an inconsistent loan interest schedule.');
+      }
+      balanceCents -= cents(row.principal_paid);
+      totalPrincipalCents += cents(row.principal_paid);
+      totalInterestCents += cents(row.interest_paid);
+      totalPaymentCents += cents(row.payment);
+    });
+    if (balanceCents !== 0 || totalPrincipalCents !== cents(inputs.principal) ||
+      totalInterestCents !== cents(data.total_interest) || totalPaymentCents !== cents(data.total_payment) ||
+      !nearCents(data.total_payment, data.total_interest + cents(inputs.principal) / 100)) {
+      throw fail('OfficeKit returned loan totals that do not reconcile with the schedule.');
+    }
+    data.preview_schedule.forEach((row, index) => {
+      if (!exactKeys(row, rowKeys) || !rowKeys.every(key => Object.is(row[key], data.schedule[index][key]))) {
+        throw fail('OfficeKit returned a loan preview that does not match the full schedule.');
+      }
+    });
+  }
+
+  function checkVat(data, inputs) {
+    const keys = ['net_amount', 'tax_amount', 'gross_amount', 'tax_rate_percent', 'is_inclusive', 'assumptions'];
+    if (!exactKeys(data, keys) ||
+      !['net_amount', 'tax_amount', 'gross_amount', 'tax_rate_percent'].every(key => Number.isFinite(data[key]) && data[key] >= 0) ||
+      data.tax_rate_percent > 1000 || data.tax_rate_percent !== inputs.tax_rate_percent || data.is_inclusive !== inputs.is_inclusive ||
+      !exactKeys(data.assumptions, ['rate_source', 'jurisdiction', 'currency_precision', 'rounding']) ||
+      data.assumptions.rate_source !== 'user_supplied' || data.assumptions.jurisdiction !== 'not_specified' ||
+      data.assumptions.currency_precision !== '0.01' || data.assumptions.rounding !== 'half_up') {
+      throw fail('OfficeKit returned an invalid tax calculation result.');
+    }
+    const cents = value => Math.round(value * 100);
+    if (cents(data.net_amount) + cents(data.tax_amount) !== cents(data.gross_amount) ||
+      cents(inputs.amount) !== cents(inputs.is_inclusive ? data.gross_amount : data.net_amount)) {
+      throw fail('OfficeKit returned an inconsistent tax calculation result.');
+    }
+  }
+
+  function checkFreelance(data, inputs) {
+    const validInputs = finite(inputs.target_annual_take_home) && inputs.target_annual_take_home >= 0 && inputs.target_annual_take_home <= 1e12 &&
+      finite(inputs.billable_hours_per_week) && inputs.billable_hours_per_week > 0 && inputs.billable_hours_per_week <= 168 &&
+      finite(inputs.vacation_weeks) && inputs.vacation_weeks >= 0 && inputs.vacation_weeks < 52 &&
+      finite(inputs.business_expenses_annual) && inputs.business_expenses_annual >= 0 && inputs.business_expenses_annual <= 1e12 &&
+      finite(inputs.tax_rate_percent) && inputs.tax_rate_percent >= 0 && inputs.tax_rate_percent < 100;
+    if (!validInputs) throw fail('Enter valid freelance-rate inputs within the supported ranges.');
+    const assumptions = { tax_treatment: 'gross_up_target_then_add_expenses', working_days_per_week: 5, jurisdiction: 'not_specified' };
+    const expectedGross = inputs.target_annual_take_home / (1 - inputs.tax_rate_percent / 100) + inputs.business_expenses_annual;
+    const expectedHours = (52 - inputs.vacation_weeks) * inputs.billable_hours_per_week;
+    const expectedHourly = expectedGross / expectedHours;
+    const close = (actual, expected, tolerance) => finite(actual) && actual >= 0 && Math.abs(actual - expected) <= tolerance;
+    if (!exactKeys(data, ['recommended_hourly_rate', 'recommended_day_rate', 'gross_annual_revenue_needed', 'total_annual_billable_hours', 'assumptions']) ||
+      !exactKeys(data.assumptions, Object.keys(assumptions)) || Object.keys(assumptions).some(key => data.assumptions[key] !== assumptions[key]) ||
+      !close(data.gross_annual_revenue_needed, expectedGross, 0.011) || !close(data.total_annual_billable_hours, expectedHours, 0.051) ||
+      !close(data.recommended_hourly_rate, expectedHourly, 0.011) || !close(data.recommended_day_rate, expectedHourly * (inputs.billable_hours_per_week / 5), 0.011)) {
+      throw fail('OfficeKit received an inconsistent freelance-rate calculation.');
+    }
+  }
+
+  function checkCompound(d) {
+    const validHistory = Array.isArray(d.growth_history) && d.growth_history.length <= 101 && d.growth_history.every(item =>
+      item && typeof item === 'object' && Number.isFinite(item.year) && Number.isFinite(item.total_balance) &&
+      Number.isFinite(item.total_invested) && Number.isFinite(item.total_interest));
+    if (!Number.isFinite(d.future_value) || !Number.isFinite(d.total_invested) || !Number.isFinite(d.total_interest_earned) || !validHistory ||
+      d.assumptions?.rate_basis !== 'nominal_annual' || d.assumptions?.monthly_accrual !== 'equivalent_effective_monthly_rate' ||
+      d.assumptions?.contribution_timing !== 'end_of_month' || d.assumptions?.fractional_month !== 'interest_only') {
+      throw fail('OfficeKit returned an incomplete compound-growth result.');
+    }
+  }
+
+  // officekitCalculateFinancialUtility: its client checks before the request and its answer checks after.
+  const UTILITY = {
+    margin_markup: { path: '/api/calculator/margin-markup', keys: ['cost', 'revenue'], limits: { cost: [0, 1e12], revenue: [0, 1e12] }, title: 'Margin and markup calculation' },
+    break_even: { path: '/api/calculator/break-even', keys: ['fixed_costs', 'price_per_unit', 'cost_per_unit'], limits: { fixed_costs: [0, 1e12], price_per_unit: [0, 1e12], cost_per_unit: [0, 1e12] }, title: 'Break-even calculation' },
+    simple_interest: { path: '/api/calculator/simple-interest', keys: ['principal', 'annual_rate_percent', 'time_value', 'time_unit'], title: 'Simple-interest calculation' },
+    depreciation: { path: '/api/calculator/depreciation', keys: ['asset_cost', 'salvage_value', 'useful_life_years'], limits: { asset_cost: [0, 1e12], salvage_value: [0, 1e12], useful_life_years: [1, 100] }, title: 'Straight-line depreciation schedule' },
+    percent_of: { path: '/api/calculator/percent-of', keys: ['percent', 'value'], limits: { percent: [0, 1e6], value: [0, 1e12] }, title: 'Percentage of a value' },
+    percentage_change: { path: '/api/calculator/percentage-change', keys: ['original_value', 'new_value'], limits: { original_value: [0, 1e12], new_value: [0, 1e12] }, title: 'Percentage change' },
+    discount: { path: '/api/calculator/discount', keys: ['price', 'discount_percent'], limits: { price: [0, 1e12], discount_percent: [0, 100] }, title: 'Discount calculation' },
+  };
+  function utilityRequest(toolId, inputs) {
+    const spec = UTILITY[toolId];
+    const limits = toolId === 'simple_interest'
+      ? { principal: [0, 1e12], annual_rate_percent: [0, 1000], time_value: [Number.MIN_VALUE, inputs.time_unit === 'years' ? 100 : 1200] } : spec.limits;
+    if (toolId === 'percentage_change' && inputs.original_value === 0) throw fail('Original value must be greater than zero for percentage change.');
+    for (const [key, [minimum, maximum]] of Object.entries(limits)) {
+      const value = inputs[key];
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum ||
+        (key === 'useful_life_years' && !Number.isSafeInteger(value))) {
+        throw fail(`Enter a valid ${key.replace(/_/g, ' ')} within the supported range.`);
+      }
+    }
+    if (toolId === 'simple_interest' && !['years', 'months'].includes(inputs.time_unit)) throw fail('Choose years or months for the duration.');
+    if (toolId === 'break_even' && inputs.price_per_unit <= inputs.cost_per_unit) throw fail('Price per unit must be greater than variable cost per unit.');
+    if (toolId === 'depreciation' && inputs.salvage_value > inputs.asset_cost) throw fail('Salvage value cannot exceed asset cost.');
+    return { path: spec.path, body: inputs };
+  }
+  function utilityCheck(toolId, data, inputs) {
+    const near = (left, right, tolerance = 0.011) => finite(left) && finite(right) && Math.abs(left - right) <= tolerance;
+    const roundHalfUpToTwo = value => Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON * Math.max(1, Math.abs(value))) * 100) / 100;
+    if (['percent_of', 'percentage_change', 'discount'].includes(toolId)) {
+      const assumptionsValid = exactKeys(data.assumptions, ['rounding', 'precision', 'currency', 'taxes']) && data.assumptions.rounding === 'half_up' &&
+        data.assumptions.precision === '0.01' && data.assumptions.currency === 'not_inferred' && data.assumptions.taxes === 'excluded';
+      let valid;
+      if (toolId === 'percent_of') {
+        valid = exactKeys(data, ['percent', 'value', 'result', 'assumptions']) && data.percent === inputs.percent && data.value === inputs.value &&
+          finite(data.result) && data.result >= 0 && near(data.result, roundHalfUpToTwo(inputs.percent * inputs.value / 100)) && assumptionsValid;
+      } else if (toolId === 'percentage_change') {
+        const difference = inputs.new_value - inputs.original_value;
+        const direction = difference > 0 ? 'increase' : difference < 0 ? 'decrease' : 'no_change';
+        valid = exactKeys(data, ['original_value', 'new_value', 'change_value', 'change_percent', 'direction', 'assumptions']) &&
+          data.original_value === inputs.original_value && data.new_value === inputs.new_value && finite(data.change_value) && finite(data.change_percent) &&
+          near(data.change_value, roundHalfUpToTwo(difference)) && near(data.change_percent, roundHalfUpToTwo(difference * 100 / inputs.original_value)) && data.direction === direction && assumptionsValid;
+      } else {
+        const savings = roundHalfUpToTwo(inputs.price * inputs.discount_percent / 100);
+        valid = exactKeys(data, ['price', 'discount_percent', 'savings', 'discounted_price', 'assumptions']) &&
+          data.price === inputs.price && data.discount_percent === inputs.discount_percent && finite(data.savings) && finite(data.discounted_price) &&
+          near(data.savings, savings) && near(data.discounted_price, roundHalfUpToTwo(inputs.price - savings)) && assumptionsValid;
+      }
+      if (!valid) throw fail('OfficeKit returned an inconsistent percentage result.');
+    } else if (toolId === 'margin_markup') {
+      if (!exactKeys(data, ['profit', 'gross_margin_percent', 'markup_percent', 'cost', 'revenue', 'assumptions']) ||
+        !near(data.cost, inputs.cost, 0) || !near(data.revenue, inputs.revenue, 0) || !finite(data.profit) ||
+        ![data.gross_margin_percent, data.markup_percent].every(value => value === null || finite(value)) ||
+        !exactKeys(data.assumptions, ['margin_denominator', 'markup_denominator']) ||
+        data.assumptions.margin_denominator !== 'revenue' || data.assumptions.markup_denominator !== 'cost' ||
+        !near(data.profit, roundHalfUpToTwo(inputs.revenue - inputs.cost)) ||
+        (inputs.revenue === 0 ? data.gross_margin_percent !== null : !near(data.gross_margin_percent, roundHalfUpToTwo(((inputs.revenue - inputs.cost) / inputs.revenue) * 100), 0.02)) ||
+        (inputs.cost === 0 ? data.markup_percent !== null : !near(data.markup_percent, roundHalfUpToTwo(((inputs.revenue - inputs.cost) / inputs.cost) * 100), 0.02))) {
+        throw fail('OfficeKit returned an inconsistent margin or markup result.');
+      }
+    } else if (toolId === 'break_even') {
+      if (!exactKeys(data, ['break_even_units', 'break_even_revenue', 'contribution_margin']) ||
+        !Number.isSafeInteger(data.break_even_units) || data.break_even_units < 0 || !finite(data.break_even_revenue) ||
+        data.break_even_revenue < 0 || !finite(data.contribution_margin) || data.contribution_margin <= 0 ||
+        inputs.price_per_unit <= inputs.cost_per_unit || !near(data.contribution_margin, inputs.price_per_unit - inputs.cost_per_unit, 0.000001) ||
+        !near(data.break_even_revenue, Math.round(data.break_even_units * inputs.price_per_unit * 100) / 100) ||
+        data.break_even_units * data.contribution_margin + 0.011 < inputs.fixed_costs ||
+        (data.break_even_units > 0 && (data.break_even_units - 1) * data.contribution_margin >= inputs.fixed_costs + 0.011)) {
+        throw fail('OfficeKit returned an inconsistent break-even result.');
+      }
+    } else if (toolId === 'simple_interest') {
+      if (!exactKeys(data, ['principal', 'annual_rate_percent', 'time_value', 'time_unit', 'time_in_years', 'interest_amount', 'total_amount', 'assumptions']) ||
+        !near(data.principal, inputs.principal, 0) || !near(data.annual_rate_percent, inputs.annual_rate_percent, 0) ||
+        !near(data.time_value, inputs.time_value, 0) || data.time_unit !== inputs.time_unit || !finite(data.time_in_years) ||
+        !finite(data.interest_amount) || !finite(data.total_amount) || data.interest_amount < 0 || data.total_amount < 0 ||
+        !near(data.time_in_years, inputs.time_unit === 'years' ? inputs.time_value : inputs.time_value / 12, 0.000001) ||
+        !near(data.interest_amount, Math.round(inputs.principal * inputs.annual_rate_percent * data.time_in_years) / 100) ||
+        !near(data.total_amount, Math.round((data.principal + data.interest_amount) * 100) / 100) ||
+        !exactKeys(data.assumptions, ['method', 'rate_basis', 'currency_precision', 'rounding', 'compounding']) ||
+        data.assumptions.method !== 'simple_interest' || data.assumptions.rate_basis !== 'nominal_annual' ||
+        data.assumptions.currency_precision !== '0.01' || data.assumptions.rounding !== 'half_up' || data.assumptions.compounding !== 'none') {
+        throw fail('OfficeKit returned an inconsistent simple-interest result.');
+      }
+    } else {
+      const scheduleValid = Array.isArray(data.schedule) && data.schedule.length === inputs.useful_life_years &&
+        data.schedule.every((row, index) => exactKeys(row, ['year', 'depreciation', 'book_value']) && row.year === index + 1 && finite(row.depreciation) && row.depreciation >= 0 && finite(row.book_value) && row.book_value >= 0) &&
+        near(data.schedule.reduce((sum, row) => sum + row.depreciation, 0), data.total_depreciable) &&
+        near(data.schedule.at(-1)?.book_value, inputs.salvage_value) &&
+        data.schedule.every((row, index, rows) => index === 0 ? near(row.book_value, inputs.asset_cost - row.depreciation) : near(row.book_value, rows[index - 1].book_value - row.depreciation));
+      if (!exactKeys(data, ['annual_depreciation', 'total_depreciable', 'schedule', 'assumptions']) ||
+        !finite(data.annual_depreciation) || data.annual_depreciation < 0 || !finite(data.total_depreciable) ||
+        data.total_depreciable < 0 || !near(data.total_depreciable, inputs.asset_cost - inputs.salvage_value) ||
+        !scheduleValid || !exactKeys(data.assumptions, ['method', 'currency_precision', 'rounding', 'final_period']) ||
+        data.assumptions.method !== 'straight_line' || data.assumptions.currency_precision !== '0.01' ||
+        data.assumptions.rounding !== 'half_up' || data.assumptions.final_period !== 'adjusted_to_salvage_value') {
+        throw fail('OfficeKit returned an inconsistent depreciation schedule.');
+      }
+    }
+  }
+
+  const kv = (items, extra = {}) => ({ kind: 'kv', items, copy: true, ...extra });
+  const FREQ = { Annually: 1, Semiannually: 2, Quarterly: 4, Monthly: 12, Daily: 365 };
+  const PERCENT_MODE = { 'Percent of a value': 'percent_of', 'Percentage change': 'percentage_change', 'Discount and sale price': 'discount' };
+
+  const LEGACY = {
+    loan_emi: {
+      toolId: 'calculator.loan-emi', title: 'Loan EMI calculation',
+      request(v) {
+        need(v.principal, v.rate, v.years);
+        return { path: '/api/calculator/loan-emi', body: { principal: num(v.principal), annual_interest_rate: num(v.rate), tenure_years: num(v.years) } };
+      },
+      check: checkLoan,
+      view(d) {
+        const n = d.schedule.length;
+        return kv([['Monthly EMI', usd(d.monthly_emi)], ['Total interest', usd(d.total_interest)], ['Total payment', usd(d.total_payment)]], {
+          table: { caption: `Monthly repayment schedule · ${n} payments`, columns: ['Month', 'Payment', 'Principal', 'Interest', 'Remaining balance'],
+            rows: d.schedule.map(row => [String(row.month), usd(row.payment), usd(row.principal_paid), usd(row.interest_paid), usd(row.remaining_balance)]) },
+          note: `Nominal annual rate, monthly payments. Fees and extra payments are excluded, and the final payment adjusts for cent rounding. Saving keeps all ${n} months.`,
+          download: true,
+        });
+      },
+    },
+    compound_interest: {
+      toolId: 'calculator.compound-interest', title: 'Compound interest calculation', answerOnly: true,
+      request(v) {
+        need(v.principal, v.rate, v.years, v.monthly);
+        const body = { principal: num(v.principal), annual_rate: num(v.rate), years: num(v.years), monthly_contribution: num(v.monthly), compound_freq: FREQ[v.freq] || 12 };
+        if (body.annual_rate <= -100) throw fail('Rate must be greater than −100%.');
+        return { path: '/api/calculator/compound-interest', body };
+      },
+      check: checkCompound,
+      view(d, inputs, v) {
+        const label = FREQ[v.freq] ? v.freq : 'Monthly';
+        const elapsed = inputs.years * 12, fractional = elapsed - Math.floor(elapsed + 1e-10);
+        const note = [`${label} (${inputs.compound_freq === 1 ? 'once a year' : `${inputs.compound_freq} times per year`})`, 'nominal annual rate', 'equivalent monthly accrual',
+          inputs.monthly_contribution > 0 ? 'deposits at month-end' : 'no monthly deposits',
+          fractional > 1e-8 ? `final ${fmt4(fractional)} month earns interest only` : 'no partial final month'].join(' · ');
+        return kv([['Future balance', usd(d.future_value)], ['Total invested', usd(d.total_invested)], ['Total interest', usd(d.total_interest_earned)]], {
+          formula: `${usd(d.total_invested)} invested + ${usd(d.total_interest_earned)} interest`,
+          table: { caption: `Growth history (${d.growth_history.length} periods)`, columns: ['Period', 'Invested', 'Interest', 'Balance'],
+            rows: d.growth_history.map(item => [item.year % 1 === 0 ? `Year ${item.year}` : `Final · ${fmt4(item.year)} years`, usd(item.total_invested), usd(item.total_interest), usd(item.total_balance)]) },
+          note,
+        });
+      },
+    },
+    vat_salestax: {
+      toolId: 'calculator.vat-sales-tax', title: 'VAT and sales tax calculation', answerOnly: true,
+      request(v) {
+        need(v.amount, v.rate);
+        const body = { amount: num(v.amount), tax_rate_percent: num(v.rate), is_inclusive: v.inclusive === true };
+        if (!Number.isFinite(body.amount) || body.amount < 0 || body.amount > 1e12) throw fail('Enter an amount from 0 to 1,000,000,000,000.');
+        if (!Number.isFinite(body.tax_rate_percent) || body.tax_rate_percent < 0 || body.tax_rate_percent > 1000) throw fail('Enter a rate from 0% to 1,000%.');
+        return { path: '/api/calculator/vat-sales-tax', body };
+      },
+      check: checkVat,
+      view: d => kv([[`Tax (${d.tax_rate_percent}%)`, n2(d.tax_amount)], ['Net amount', n2(d.net_amount)], ['Gross amount', n2(d.gross_amount)]], {
+        formula: `${n2(d.net_amount)} × ${d.tax_rate_percent}%`,
+        note: 'Rate supplied by you · Jurisdiction not specified · Amounts rounded half-up to 2 decimal places. This is an arithmetic estimate, not jurisdiction-specific tax guidance.',
+      }),
+    },
+    freelance_rate: {
+      toolId: 'calculator.freelance-rate', title: 'Freelance hourly rate calculation', answerOnly: true,
+      request(v) {
+        need(v.target, v.hours, v.vacation, v.tax, v.expenses);
+        const body = { target_annual_take_home: num(v.target), billable_hours_per_week: num(v.hours), vacation_weeks: num(v.vacation), business_expenses_annual: num(v.expenses), tax_rate_percent: num(v.tax) };
+        if (!Number.isFinite(body.billable_hours_per_week) || body.billable_hours_per_week < 1) throw fail('Enter at least 1 billable hour per week.');
+        return { path: '/api/calculator/freelance-rate', body };
+      },
+      check: checkFreelance,
+      view: (d, inputs) => kv([['Recommended hourly rate', `${usd(d.recommended_hourly_rate)} / hr`], ['Recommended day rate', `${usd(d.recommended_day_rate)} / day`], ['Gross annual revenue needed', usd(d.gross_annual_revenue_needed)]], {
+        formula: `${usd(d.gross_annual_revenue_needed)} a year ÷ ${d.total_annual_billable_hours} billable hours`,
+        note: `Estimate assumptions · Grosses up your take-home target using your tax estimate, then adds ${usd(inputs.business_expenses_annual)} annual business expenses. Uses ${52 - inputs.vacation_weeks} working weeks of billable time. Day rate assumes 5 workdays/week. Jurisdiction-specific taxes, benefits and fees are not included.`,
+      }),
+    },
+    margin_markup: {
+      toolId: 'margin_markup', answerOnly: true,
+      request(v) { need(v.cost, v.revenue); return utilityRequest('margin_markup', { cost: num(v.cost), revenue: num(v.revenue) }); },
+      view(d, inputs) {
+        const show = value => value === null ? 'Undefined (zero denominator)' : `${n2(value)}%`;
+        return kv([['Profit', n2(d.profit)], ['Gross margin (profit ÷ revenue)', show(d.gross_margin_percent)], ['Markup (profit ÷ cost)', show(d.markup_percent)]], {
+          formula: `${loc(inputs.revenue)} − ${loc(inputs.cost)} (revenue − cost)`,
+          note: 'Negative profit is allowed when revenue is below cost. A zero denominator produces “undefined”, not a fabricated percentage. Taxes, fees and currency conversion are excluded.',
+        });
+      },
+    },
+    break_even: {
+      toolId: 'break_even', answerOnly: true,
+      request(v) {
+        need(v.fixed, v.price, v.cost);
+        const inputs = { fixed_costs: num(v.fixed), price_per_unit: num(v.price), cost_per_unit: num(v.cost) };
+        for (const [key, label] of [['fixed_costs', 'fixed costs'], ['price_per_unit', 'price per unit'], ['cost_per_unit', 'variable cost per unit']]) {
+          const value = inputs[key];
+          if (!Number.isFinite(value) || value < 0 || value > 1e12) throw fail(`Enter ${label} from 0 to 1,000,000,000,000.`);
+        }
+        if (inputs.price_per_unit <= inputs.cost_per_unit) throw fail('Enter a price per unit greater than the variable cost per unit.');
+        return utilityRequest('break_even', inputs);
+      },
+      view: (d, inputs) => kv([['Whole units required', loc(d.break_even_units)], ['Contribution per unit', n2(d.contribution_margin)], ['Revenue required', n2(d.break_even_revenue)]], {
+        formula: `${loc(inputs.fixed_costs)} ÷ (${loc(inputs.price_per_unit)} − ${loc(inputs.cost_per_unit)}), rounded up`,
+        note: 'Price must exceed variable cost. This simplified model excludes tax, fees, discounts, multiple products and other variable costs.',
+      }),
+    },
+    simple_interest: {
+      toolId: 'simple_interest', answerOnly: true,
+      request(v) {
+        need(v.principal, v.rate, v.time);
+        const inputs = { principal: num(v.principal), annual_rate_percent: num(v.rate), time_value: num(v.time), time_unit: String(v.unit || 'Years').toLowerCase() };
+        if (!Number.isFinite(inputs.principal) || inputs.principal < 0 || inputs.principal > 1e12) throw fail('Enter a principal within the supported range (0 to 1,000,000,000,000).');
+        return utilityRequest('simple_interest', inputs);
+      },
+      view: (d, inputs) => kv([['Simple interest', n2(d.interest_amount)], ['Total amount', n2(d.total_amount)]], {
+        formula: `${loc(inputs.principal)} × ${loc(inputs.annual_rate_percent)}% × ${loc(inputs.time_value)} ${inputs.time_unit}`,
+        note: `Duration in years: ${d.time_in_years.toLocaleString(undefined, { maximumFractionDigits: 4 })}. Method: No compounding · half-up cent rounding. No fees, tax, day-count convention or irregular-period handling.`,
+      }),
+    },
+    depreciation: {
+      toolId: 'depreciation', answerOnly: true,
+      request(v) {
+        need(v.cost, v.salvage, v.life);
+        const inputs = { asset_cost: num(v.cost), salvage_value: num(v.salvage), useful_life_years: num(v.life) };
+        if (inputs.salvage_value > inputs.asset_cost) throw fail(`Salvage value must be less than or equal to asset cost (${loc(inputs.asset_cost)}).`);
+        return utilityRequest('depreciation', inputs);
+      },
+      view: (d, inputs) => kv([['Annual depreciation', n2(d.annual_depreciation)], ['Total depreciable', n2(d.total_depreciable)], ['Final book value', n2(d.schedule.at(-1).book_value)]], {
+        formula: `(${loc(inputs.asset_cost)} − ${loc(inputs.salvage_value)}) ÷ ${inputs.useful_life_years} years`,
+        table: { caption: 'Annual schedule · amounts in the entered currency', columns: ['Year', 'Depreciation', 'Book value'], rows: d.schedule.map(row => [String(row.year), n2(row.depreciation), n2(row.book_value)]) },
+        note: 'Straight-line only. The final period adjusts for cent rounding. Dates, partial years, declining-balance methods, tax treatment and currency conversion are excluded.',
+      }),
+    },
+    everyday_percentages: {
+      toolId: 'everyday_percentages', answerOnly: true,
+      request(v) {
+        const operation = PERCENT_MODE[v.mode] || 'percent_of';
+        let inputs;
+        if (operation === 'percent_of') { need(v.percent, v.value); inputs = { percent: num(v.percent), value: num(v.value) }; }
+        else if (operation === 'percentage_change') {
+          need(v.original, v.newValue);
+          inputs = { original_value: num(v.original), new_value: num(v.newValue) };
+          if (inputs.original_value === 0) throw fail('Enter an original value greater than zero to calculate percentage change.');
+        } else { need(v.price, v.discount); inputs = { price: num(v.price), discount_percent: num(v.discount) }; }
+        return { ...utilityRequest(operation, inputs), operation };
+      },
+      title: request => UTILITY[request.operation].title,
+      inputs: request => ({ ...request.body, operation: request.operation }),
+      view(d, inputs, _v, request) {
+        if (request.operation === 'percent_of') return kv([[`${inputs.percent}% of ${inputs.value}`, d.result.toFixed(2)]], {
+          formula: `${loc(inputs.value)} × ${loc(inputs.percent)}%`,
+          note: 'Results round half-up to two decimal places. Percentage change requires a non-zero original value. Taxes, currency and jurisdiction are not inferred.' });
+        if (request.operation === 'percentage_change') return kv([['Percentage change', `${d.change_percent > 0 ? '+' : ''}${d.change_percent.toFixed(2)}%`], ['Change', d.change_value.toFixed(2)], ['Direction', d.direction.replace('_', ' ')]], {
+          formula: `(${loc(inputs.new_value)} − ${loc(inputs.original_value)}) ÷ ${loc(inputs.original_value)}`,
+          note: 'Original value must be non-zero; currency and units are not inferred.' });
+        return kv([['Price after discount', d.discounted_price.toFixed(2)], ['Savings', d.savings.toFixed(2)]], {
+          formula: `${loc(inputs.price)} − ${loc(inputs.discount_percent)}% of ${loc(inputs.price)}`,
+          note: `Discount: ${inputs.discount_percent.toFixed(2)}%. Taxes and currency are not inferred.` });
+      },
+    },
+    math_eval: {
+      toolId: 'math_eval', title: 'Scientific calculation',
+      request(v) {
+        const expression = String(v.expr ?? '');
+        if (!expression.trim()) throw fail('Enter an expression to calculate.');
+        if (expression.length > 512) throw fail('Expressions must be 512 characters or fewer.');
+        return { path: '/api/math/eval', body: { expression, angle_mode: v.angle === 'Degrees' ? 'degrees' : 'radians' } };
+      },
+      // A 4xx names the expression; the page showed its syntax guidance, never the engine's text.
+      clientError: () => EXPRESSION,
+      check(d, inputs) {
+        if (!exactKeys(d, ['result', 'expression', 'angle_mode']) || !finite(d.result) || d.expression !== inputs.expression || d.angle_mode !== inputs.angle_mode) {
+          throw fail('OfficeKit did not return a valid scientific result. Retry the calculation.');
+        }
+      },
+      view: d => ({ kind: 'text', text: `${d.expression} = ${String(d.result)}`, copy: true, download: true }),
+    },
+    units_convert: {
+      noSnapshot: true,
+      request(v) {
+        need(v.query);
+        const query = String(v.query);
+        if (!query.trim() || query.length > 64) throw fail('Type a number and a unit, like 5 km or 72°F.');
+        return { path: '/api/units/conversions', body: { query } };
+      },
+      fallback: 'This value could not be converted. Check the unit and try again.',
+      check(result) {
+        const ok = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+        const validRow = row => exactKeys(row, ['unit', 'label', 'symbol', 'value']) && ok(row.unit, 50) && ok(row.label, 80) && ok(row.symbol, 50) && finite(row.value);
+        const categories = ['length', 'area', 'volume', 'mass', 'speed', 'time', 'energy', 'power', 'pressure', 'force', 'frequency', 'angle', 'digital_storage', 'temperature', 'typography'];
+        if (!exactKeys(result, ['value', 'category', 'category_label', 'unit', 'unit_label', 'symbol', 'results']) || !finite(result.value) || !categories.includes(result.category) ||
+          !ok(result.category_label, 80) || !ok(result.unit, 50) || !ok(result.unit_label, 80) || !ok(result.symbol, 50) ||
+          !Array.isArray(result.results) || result.results.length < 1 || result.results.length > 64 || !result.results.every(validRow)) {
+          throw fail('OfficeKit did not return a valid unit conversion. Try again.');
+        }
+      },
+      view: d => ({
+        kind: 'list', title: `✓ ${d.category_label} · ${d.unit_label}`,
+        items: d.results.map(item => {
+          const value = String(Number(Number(item.value).toPrecision(10)));
+          return { t: `${value} ${item.symbol}`, s: item.label.toLowerCase() === item.symbol.toLowerCase() ? '' : item.label };
+        }),
+        note: 'Copy any row. Converts on this Mac.', copy: false, rowCopy: true, download: false,
+      }),
+    },
+  };
+
+  /* ── the calculators slice (assets/officekit-slice-calculators.js) ── */
+  function readNumber(raw, label) {
+    const value = text(raw);
+    if (!NUMBER_PATTERN.test(value) || !Number.isFinite(Number(value))) throw fail(`${label} must be a number.`);
+    return Number(value);
+  }
+  function readInteger(raw, label) {
+    const value = readNumber(raw, label);
+    if (!Number.isInteger(value)) throw fail(`${label} must be a whole number.`);
+    return value;
+  }
+  function readDate(raw, label) {
+    const value = text(raw);
+    if (!DATE_PATTERN.test(value)) throw fail(`${label} needs a calendar date.`);
+    return value;
+  }
+  function readList(raw, label, { allowBlank = false, integer = false } = {}) {
+    const trimmed = text(raw);
+    if (!trimmed) throw fail(`Enter at least one value for ${label}.`);
+    return trimmed.split(/\r?\n|,/).map((item, index) => {
+      const token = item.trim();
+      if (token === '') {
+        if (allowBlank) return null;
+        throw fail(`${label} item ${index + 1} is blank.`);
+      }
+      const value = readNumber(token, `${label} item ${index + 1}`);
+      if (integer && !Number.isInteger(value)) throw fail(`${label} must be whole numbers.`);
+      return value;
+    });
+  }
+  const lines = raw => text(raw).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  function readHolidays(raw) {
+    return lines(raw).map(line => {
+      const [year, month, day] = DATE_PATTERN.test(line) ? line.split('-').map(Number) : [];
+      const parsed = Number.isInteger(year) && Number.isInteger(month) && Number.isInteger(day) ? new Date(Date.UTC(year, month - 1, day)) : null;
+      const ok = parsed && line >= '1600-01-01' && line <= '2400-12-31' &&
+        parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
+      // The page showed the field's own message for this (preventBugReportOnValidation).
+      if (!ok) throw fail('Enter real dates as YYYY-MM-DD between 1600-01-01 and 2400-12-31.');
+      return line;
+    });
+  }
+  const shiftIssue = message => String(message || 'Check the shift format.')
+    .replace(/^row (\d+): /, 'Shift $1: ').replace(/: ([a-z])/, (_match, letter) => `: ${letter.toUpperCase()}`);
+  function readShifts(raw) {
+    const rows = lines(raw);
+    if (!rows.length) throw fail('Add at least one shift, for example 2026-03-02 09:00 17:30 30.');
+    return rows.map((line, index) => {
+      const parts = line.split(/\s+/);
+      const date = DATE_PATTERN.test(parts[0]) ? parts.shift() : null;
+      if (parts.length < 2 || parts.length > 3) throw fail(shiftIssue(`Shift ${index + 1} needs a start time, an end time and optional break minutes.`));
+      const [start, end, breakText = '0'] = parts;
+      if (!CLOCK_PATTERN.test(start) || !CLOCK_PATTERN.test(end)) throw fail(shiftIssue(`Shift ${index + 1} times use the form HH:MM.`));
+      if (!/^\d+$/.test(breakText)) throw fail(shiftIssue(`Shift ${index + 1} break must be whole minutes.`));
+      return { date, start, end, break_minutes: Number(breakText) };
+    });
+  }
+  const formatValue = value => value === null || value === undefined ? 'Not available' : String(value);
+  const formatPercent = value => `${formatValue(value)}%`;
+  const formatRoot = root => root.imaginary === 0 ? formatValue(root.real) : `${formatValue(root.real)} ${root.imaginary < 0 ? '-' : '+'} ${formatValue(Math.abs(root.imaginary))}i`;
+  function formatMixed(mixed) {
+    if (mixed.numerator === '0') return mixed.whole;
+    if (mixed.whole === '0') return `${mixed.numerator}/${mixed.denominator}`;
+    return `${mixed.whole} ${mixed.numerator}/${mixed.denominator}`;
+  }
+  const KIND_TEXT = {
+    two_real: 'Two real roots', repeated_real: 'One repeated real root', complex_pair: 'Complex conjugate pair',
+    linear: 'Linear (a = 0)', all_numbers: 'Every number is a solution', no_solution: 'No solution',
+  };
+  const WEEKEND = { 'Saturday and Sunday': [5, 6], 'Friday and Saturday': [4, 5], 'Sunday only': [6], 'No weekend days': [] };
+  const GEOMETRY = {
+    circle: ['radius'], rectangle: ['width', 'height'], triangle: ['a', 'b', 'c'], sphere: ['radius'],
+    cylinder: ['radius', 'height'], cone: ['radius', 'height'], cuboid: ['length', 'width', 'height'],
+  };
+  const GEOMETRY_LABELS = {
+    circle: ['Radius'], rectangle: ['Width', 'Height'], triangle: ['Side a', 'Side b', 'Side c'], sphere: ['Radius'],
+    cylinder: ['Radius', 'Height'], cone: ['Radius', 'Height'], cuboid: ['Length', 'Width', 'Height'],
+  };
+  const SHAPE_CHECKS = {
+    number: value => finite(value), number_or_null: value => value === null || finite(value), string: value => typeof value === 'string',
+    boolean: value => typeof value === 'boolean', array: value => Array.isArray(value), object: value => !!value && typeof value === 'object' && !Array.isArray(value),
+  };
+  const shaped = shape => data => {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw fail(INVALID_RESULT);
+    for (const [key, type] of Object.entries(shape)) if (!(key in data) || !SHAPE_CHECKS[type](data[key])) throw fail(INVALID_RESULT);
+  };
+
+  const SLICE = {
+    roi: {
+      title: 'Return on investment', path: '/api/calculator/roi',
+      read(v) {
+        need(v.invested, v.returned);
+        const body = { invested: readNumber(v.invested, 'Amount invested'), returned: readNumber(v.returned, 'Amount returned'), fees: blank(v.fees) ? 0 : readNumber(v.fees, 'Fees') };
+        if (body.invested <= 0) throw fail('Initial investment must be greater than $0.');
+        return body;
+      },
+      shape: { net_gain: 'number', roi_percent: 'number', total_cost: 'number' },
+      view: d => kv([['Net gain', formatValue(d.net_gain)], ['Return on investment', formatPercent(d.roi_percent)], ['Total cost including fees', formatValue(d.total_cost)]],
+        { note: 'This is not annualised; use Growth rate (CAGR) for a yearly rate.' }),
+    },
+    cagr: {
+      title: 'Compound annual growth rate', path: '/api/calculator/cagr',
+      read(v) {
+        need(v.start, v.end, v.years);
+        const body = { start_value: readNumber(v.start, 'Start value'), end_value: readNumber(v.end, 'End value'), years: readNumber(v.years, 'Years') };
+        if (body.years <= 0) throw fail('Enter a number of years greater than zero.');
+        return body;
+      },
+      shape: { cagr_percent: 'number', growth_multiple: 'number' },
+      view: d => kv([['Annual growth rate', formatPercent(d.cagr_percent)], ['Growth multiple', formatValue(d.growth_multiple)]]),
+    },
+    weighted_average: {
+      title: 'Average and weighted average', path: '/api/calculator/averages',
+      read(v) {
+        need(v.values);
+        const values = readList(v.values, 'Values', { allowBlank: true });
+        const weights = blank(v.weights) ? null : readList(v.weights, 'Weights', { allowBlank: true });
+        if (weights && weights.length !== values.length) throw fail('Add one weight for each value, or clear Weights to use a simple average.');
+        return { values, weights, missing: v.missing === 'Skip them' ? 'skip' : 'reject' };
+      },
+      shape: { mean: 'number', count_used: 'number', count_skipped: 'number', weight_total: 'number', weighted: 'boolean' },
+      view(d) {
+        const items = [['Mean', formatValue(d.mean)], ['Values used', formatValue(d.count_used)], ['Blank values skipped', formatValue(d.count_skipped)]];
+        if (d.weighted) items.push(['Total weight', formatValue(d.weight_total)]);
+        return kv(items, { title: 'Latest result' });
+      },
+    },
+    fractions_ratios: {
+      title: 'Fractions and ratios', path: '/api/calculator/fractions',
+      read(v) {
+        const operation = String(v.op || 'Add').toLowerCase();
+        need(v.ln, v.ld, ...(operation === 'simplify' ? [] : [v.rn, v.rd]));
+        const body = { operation, left: { numerator: readInteger(v.ln, 'Numerator'), denominator: readInteger(v.ld, 'Denominator') } };
+        if (operation !== 'simplify') body.right = { numerator: readInteger(v.rn, 'Numerator'), denominator: readInteger(v.rd, 'Denominator') };
+        return body;
+      },
+      shape: { numerator: 'string', denominator: 'string', mixed: 'object', decimal: 'string', is_integer: 'boolean' },
+      view: d => kv([['Simplified fraction', `${d.numerator}/${d.denominator}`], ['Mixed number', formatMixed(d.mixed)], ['Decimal', d.decimal], ['Whole number', d.is_integer ? 'Yes' : 'No']]),
+    },
+    gcd_lcm: {
+      title: 'GCD and LCM', path: '/api/calculator/gcd-lcm',
+      read(v) { need(v.ints); return { integers: readList(v.ints, 'Whole numbers', { integer: true }) }; },
+      shape: { gcd: 'string', lcm: 'string', count: 'number' },
+      view: d => kv([['Greatest common divisor', d.gcd], ['Least common multiple', d.lcm], ['Numbers', formatValue(d.count)]]),
+    },
+    descriptive_statistics: {
+      title: 'Descriptive statistics', path: '/api/calculator/statistics',
+      read(v) { need(v.values); return { values: readList(v.values, 'Values'), kind: v.kind === 'Whole population' ? 'population' : 'sample' }; },
+      shape: { count: 'number', sum: 'number', mean: 'number', median: 'number', modes: 'array', modes_truncated: 'boolean', no_mode: 'boolean', minimum: 'number', maximum: 'number', range: 'number' },
+      view(d) {
+        const modes = d.no_mode ? 'No mode' : `${d.modes.join(', ')}${d.modes_truncated ? ' (first 20 shown)' : ''}`;
+        return kv([['Count', formatValue(d.count)], ['Sum', formatValue(d.sum)], ['Mean', formatValue(d.mean)], ['Median', formatValue(d.median)], ['Mode', modes],
+          ['Minimum', formatValue(d.minimum)], ['Maximum', formatValue(d.maximum)], ['Range', formatValue(d.range)],
+          ['Variance', d.variance === null ? `Not available (${d.variance_unavailable_reason || 'see note'})` : formatValue(d.variance)],
+          ['Standard deviation', d.std_dev === null ? 'Not available' : formatValue(d.std_dev)]]);
+      },
+    },
+    date_difference: {
+      title: 'Date difference', path: '/api/calculator/date-differences',
+      read(v) { need(v.start, v.end); return { start_date: readDate(v.start, 'Start date'), end_date: readDate(v.end, 'End date'), inclusive: v.inclusive === true }; },
+      shape: { days: 'number', direction: 'string', years: 'number', months: 'number', rem_days: 'number', weeks: 'number', week_days: 'number' },
+      view: d => kv([['Days between', formatValue(d.days)], ['Direction', d.direction], ['Years, months and days', `${d.years} years, ${d.months} months, ${d.rem_days} days`], ['Weeks and days', `${d.weeks} weeks, ${d.week_days} days`]],
+        { title: 'Difference', note: 'Calendar dates only; no time of day or time zone.' }),
+    },
+    age_calculator: {
+      title: 'Age', path: '/api/calculator/ages',
+      read(v) {
+        need(v.birth, v.asOf);
+        const body = { birth_date: readDate(v.birth, 'Date of birth'), as_of_date: readDate(v.asOf, 'Age on date') };
+        if (body.birth_date > body.as_of_date) throw fail('Choose a date on or after the date of birth.');
+        return body;
+      },
+      shape: { years: 'number', months: 'number', days: 'number', total_days: 'number', next_birthday: 'string', days_to_next_birthday: 'number' },
+      view: d => kv([['Age', `${d.years} years, ${d.months} months, ${d.days} days`], ['Total days lived', formatValue(d.total_days)], ['Next birthday', d.next_birthday], ['Days until next birthday', formatValue(d.days_to_next_birthday)]],
+        { note: 'A 29 February birthday falls on 28 February in common years.' }),
+    },
+    business_days: {
+      title: 'Business days', path: '/api/calculator/business-days',
+      read(v) {
+        need(v.start, v.end);
+        return { start_date: readDate(v.start, 'Start date'), end_date: readDate(v.end, 'End date'), inclusive: v.inclusive !== false,
+          weekend: WEEKEND[v.weekend] || WEEKEND['Saturday and Sunday'], holidays: readHolidays(v.holidays) };
+      },
+      shape: { business_days: 'number', calendar_days: 'number', weekend_days: 'number', holidays_excluded: 'number', holidays_on_weekend: 'number', holidays_outside_range: 'number', duplicate_holidays: 'number' },
+      view: d => kv([['Business days', formatValue(d.business_days)], ['Calendar days', formatValue(d.calendar_days)], ['Weekend days', formatValue(d.weekend_days)], ['Holidays excluded', formatValue(d.holidays_excluded)],
+        ['Holidays on a weekend', formatValue(d.holidays_on_weekend)], ['Holidays outside the range', formatValue(d.holidays_outside_range)], ['Duplicate holidays ignored', formatValue(d.duplicate_holidays)]], { title: 'Latest result' }),
+    },
+    work_hours: {
+      title: 'Work hours', path: '/api/calculator/work-hours',
+      read(v) { need(v.rows); return { rows: readShifts(v.rows), time_zone: text(v.zone) || null }; },
+      // "row 2: break must be shorter than the shift" is the marked shift row's message.
+      clientError: message => (/row \d+: break must be shorter than the shift/i.test(message) ? shiftIssue(message) : message),
+      shape: { rows: 'array', total_minutes: 'number', total_hours: 'number', weeks: 'array' },
+      view(d) {
+        const items = [['Total hours', formatValue(d.total_hours)], ['Total minutes', formatValue(d.total_minutes)]];
+        for (const week of d.weeks) items.push([`Week ${week.iso_week}`, `${week.total_minutes} minutes`]);
+        return kv(items);
+      },
+    },
+    time_zone_converter: {
+      title: 'Time zones', path: '/api/calculator/time-zone-conversions',
+      read(v) {
+        need(v.date, v.time, v.from, v.to);
+        const toZones = text(v.to).split(/\r?\n|,/).map(zone => zone.trim()).filter(Boolean);
+        if (!toZones.length) throw fail('Add at least one zone to convert to.');
+        const body = { date: readDate(v.date, 'Date'), time: text(v.time), from_zone: text(v.from), to_zones: toZones };
+        if (!CLOCK_PATTERN.test(body.time)) throw fail('Time needs the form HH:MM.');
+        if (!body.from_zone) throw fail('Choose the time zone the time is in.');
+        if (v.fold === 'Later') body.fold = 'later';
+        else if (v.fold) body.fold = 'earlier';
+        return body;
+      },
+      // Engine codes are API tokens; the page showed its own text for the two it maps.
+      codes: {
+        AMBIGUOUS_TIME: v => `${text(v.time)} happens twice on ${text(v.date)} in this zone because clocks go back. Choose which one you mean.`,
+        NONEXISTENT_TIME: v => `${text(v.time)} does not exist on this date in this zone because clocks go forward. Choose another time.`,
+      },
+      shape: { utc: 'string', source: 'object', targets: 'array' },
+      view(d) {
+        const s = d.source;
+        const items = [['Source time', `${s.local} ${s.abbreviation} (UTC${s.offset})`], ['UTC', d.utc]];
+        for (const t of d.targets) items.push([t.zone, `${t.local} ${t.abbreviation} (UTC${t.offset})${t.day_shift ? ` · ${t.day_shift > 0 ? '+' : ''}${t.day_shift} day` : ''}`]);
+        return kv(items);
+      },
+    },
+    quadratic_solver: {
+      title: 'Quadratic equation', path: '/api/calculator/quadratics',
+      read(v) { need(v.a, v.b, v.c); return { a: readNumber(v.a, 'a'), b: readNumber(v.b, 'b'), c: readNumber(v.c, 'c') }; },
+      shape: { kind: 'string', discriminant: 'number_or_null', roots: 'array', max_residual: 'number' },
+      view: d => kv([['Type', KIND_TEXT[d.kind] || d.kind], ...(d.discriminant === null ? [] : [['Discriminant', formatValue(d.discriminant)]]),
+        ['Roots', d.roots.length ? d.roots.map(formatRoot).join(' and ') : 'None'], ['Largest residual check', formatValue(d.max_residual)]]),
+    },
+    geometry: {
+      title: 'Geometry', path: '/api/calculator/geometry',
+      read(v) {
+        const shape = String(v.shape || 'Circle').toLowerCase(), fields = GEOMETRY[shape];
+        if (!fields) throw fail('Choose a shape.');
+        const dims = [v.d1, v.d2, v.d3].slice(0, fields.length);
+        need(...dims);
+        const body = { shape, unit: v.unit || 'm' };
+        fields.forEach((field, index) => { body[field] = readNumber(dims[index], GEOMETRY_LABELS[shape][index]); });
+        return body;
+      },
+      shape: { shape: 'string', unit: 'string', measures: 'array' },
+      view: d => kv(d.measures.map(m => [m.name, `${formatValue(m.value)} ${d.unit}${m.unit_power > 1 ? `^${m.unit_power}` : ''} (${m.formula})`])),
+    },
+  };
+  for (const [id, spec] of Object.entries(SLICE)) {
+    LEGACY[id] = {
+      toolId: id, title: spec.title, codes: spec.codes, clientError: spec.clientError,
+      request: v => ({ path: spec.path, body: spec.read(v) }),
+      check: shaped(spec.shape), view: spec.view,
+    };
+  }
+
+  /* ── one calculation: request → answer or the message the page showed ── */
+  // An API error as the page showed it: a 422 names what to fix; 5xx, a dropped connection or an unreadable reply is an
+  // operation failure; an engine code (NONEXISTENT_TIME: …) is never shown as text.
+  function readError(id, status, body, values) {
+    const def = LEGACY[id];
+    if (!status || status >= 500 || !body || typeof body !== 'object') return OPERATION;
+    const detail = typeof body.detail === 'string' ? body.detail : null;
+    if (def.clientError && status < 500 && id === 'math_eval') return def.clientError(detail);
+    if (!detail) return def.fallback || CHECK_INPUTS;
+    const code = /^([A-Z][A-Z_]+): /.exec(detail);
+    if (code) return def.codes && def.codes[code[1]] ? def.codes[code[1]](values) : 'Check the inputs and try again.';
+    return def.clientError ? def.clientError(detail) : detail;
+  }
+
+  // The snapshot Copy, Save result and Download… use (officekitRenderCalculationActions).
+  function snapshot(id, request, data, createdAt) {
+    const def = LEGACY[id];
+    if (def.noSnapshot) return null;
+    const title = typeof def.title === 'function' ? def.title(request) : def.title || UTILITY[id].title;
+    const inputs = def.inputs ? def.inputs(request) : request.body;
+    return { toolId: def.toolId, title, createdAt, savedAt: createdAt, inputs: JSON.parse(JSON.stringify(inputs)), result: JSON.parse(JSON.stringify(data)) };
+  }
+
+  function answer(id, request, data, values) {
+    const def = LEGACY[id];
+    if (def.check) def.check(data, request.body);
+    else utilityCheck(id === 'everyday_percentages' ? request.operation : id, data, request.body);
+    return def.view(data, request.body, values, request);
+  }
+
+  const has = id => Object.hasOwn(LEGACY, id);
+  window.OfficeKitCalculators = Object.freeze({
+    has, ids: Object.keys(LEGACY),
+    request: (id, values) => LEGACY[id].request(values),
+    answer, readError, snapshot,
+    answerOnly: id => LEGACY[id].answerOnly === true,
+    HINT, OPERATION,
+  });
+})(window);
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -1704,6 +2636,494 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
   });
 })(typeof window !== 'undefined' ? window : globalThis);
 
+// The 1.0.190 Color converter model (Phase D1), without its old page binding (it stops where no document exists).
+(function(document){
+/* Color converter (approved mock color-converter, 2026-12-04): one field, every format at once,
+   pick from the screen. Everything runs in the page; nothing is sent anywhere. The pure model is
+   exported for tests; the page binding runs only when a document exists. */
+(function (global) {
+  'use strict';
+
+  const RECENT_LIMIT = 12;
+  const DEBOUNCE_MS = 150;
+  const MAX_INPUT_LENGTH = 128;
+  const AA_RATIO = 4.5;
+  const RECENT_KEY = 'officekit.colorConverter.recent';
+  const FORMAT_KEY = 'officekit.colorConverter.copyFormat';
+  const FORMATS = Object.freeze([
+    { id: 'hex', label: 'HEX' },
+    { id: 'rgb', label: 'RGB' },
+    { id: 'hsl', label: 'HSL' },
+    { id: 'hsv', label: 'HSV' },
+    { id: 'swift', label: 'Swift' },
+  ]);
+  const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+  const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+  const shown = text => (text.length > 32 ? `${text.slice(0, 31)}…` : text);
+  const fail = message => ({ ok: false, message });
+
+  // ── Conversions (sRGB, channels 0–255, hue 0–360, percentages 0–100) ──
+  function hslToRgb(h, s, l) {
+    const sat = s / 100, light = l / 100;
+    const k = n => (n + h / 30) % 12;
+    const a = sat * Math.min(light, 1 - light);
+    const f = n => light - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    return [f(0), f(8), f(4)].map(value => Math.round(value * 255));
+  }
+
+  function hsvToRgb(h, s, v) {
+    const sat = s / 100, value = v / 100;
+    const f = n => {
+      const k = (n + h / 60) % 6;
+      return value - value * sat * Math.max(0, Math.min(k, 4 - k, 1));
+    };
+    return [f(5), f(3), f(1)].map(channel => Math.round(channel * 255));
+  }
+
+  function hueOf(r, g, b, max, delta) {
+    if (delta === 0) return 0;
+    let hue;
+    if (max === r) hue = ((g - b) / delta) % 6;
+    else if (max === g) hue = (b - r) / delta + 2;
+    else hue = (r - g) / delta + 4;
+    hue *= 60;
+    return hue < 0 ? hue + 360 : hue;
+  }
+
+  function rgbToHsl({ r, g, b }) {
+    const [red, green, blue] = [r, g, b].map(value => value / 255);
+    const max = Math.max(red, green, blue), min = Math.min(red, green, blue), delta = max - min;
+    const light = (max + min) / 2;
+    const sat = delta === 0 ? 0 : delta / (1 - Math.abs(2 * light - 1));
+    return [hueOf(red, green, blue, max, delta), sat * 100, light * 100];
+  }
+
+  function rgbToHsv({ r, g, b }) {
+    const [red, green, blue] = [r, g, b].map(value => value / 255);
+    const max = Math.max(red, green, blue), min = Math.min(red, green, blue), delta = max - min;
+    return [hueOf(red, green, blue, max, delta), max === 0 ? 0 : (delta / max) * 100, max * 100];
+  }
+
+  // ── Parsing ──
+  function parseHex(raw, digits) {
+    const bad = [...digits].find(ch => !/[0-9a-f]/i.test(ch));
+    if (bad !== undefined) return fail(`${shown(raw)}: ${bad === ' ' ? 'a space' : bad} isn't a hex digit`);
+    if (![3, 4, 6, 8].includes(digits.length)) return fail(`${shown(raw)}: HEX needs 3, 4, 6 or 8 digits, not ${digits.length}`);
+    const full = digits.length <= 4 ? [...digits].map(ch => ch + ch).join('') : digits;
+    const [r, g, b] = [0, 2, 4].map(index => parseInt(full.slice(index, index + 2), 16));
+    const alpha = full.length === 8;
+    return { ok: true, format: 'hex', alpha, color: { r, g, b, a: alpha ? parseInt(full.slice(6, 8), 16) / 255 : 1 } };
+  }
+
+  function readNumber(token, name, what) {
+    const match = /^(.*?)(%|deg)?$/i.exec(token);
+    if (!match || !NUMBER.test(match[1])) return { error: `${name}(): "${shown(token)}" isn't a number` };
+    return { value: Number(match[1]), unit: (match[2] || '').toLowerCase(), what };
+  }
+
+  function readAlpha(token, name) {
+    const read = readNumber(token, name, 'opacity');
+    if (read.error) return read;
+    if (read.unit === 'deg') return { error: `${name}(): opacity can't be in degrees` };
+    const value = read.unit === '%' ? read.value / 100 : read.value;
+    if (value < 0 || value > 1) return { error: `${name}(): opacity must be 0–1 or 0–100%, not ${token}` };
+    return { value };
+  }
+
+  function parseFunction(raw, name, body) {
+    const family = name.replace(/a$/, '').replace(/^hsb$/, 'hsv');
+    let main = body, alphaToken = null;
+    if (body.includes('/')) {
+      const parts = body.split('/');
+      if (parts.length !== 2) return fail(`${name}(): use one / before the opacity`);
+      [main, alphaToken] = [parts[0], parts[1].trim()];
+    }
+    const tokens = main.includes(',') ? main.split(',').map(token => token.trim()) : main.trim().split(/\s+/).filter(Boolean);
+    if (alphaToken === null && tokens.length === 4) alphaToken = tokens.pop();
+    if (tokens.length !== 3 || tokens.some(token => !token) || alphaToken === '') return fail(`${name}() needs 3 values, plus an optional opacity`);
+    const reads = tokens.map(token => readNumber(token, name));
+    const broken = reads.find(read => read.error);
+    if (broken) return fail(broken.error);
+    let a = 1;
+    if (alphaToken !== null) {
+      const alpha = readAlpha(alphaToken, name);
+      if (alpha.error) return fail(alpha.error);
+      a = alpha.value;
+    }
+    let rgb;
+    if (family === 'rgb') {
+      const names = ['red', 'green', 'blue'];
+      const values = [];
+      for (const [index, read] of reads.entries()) {
+        if (read.unit === 'deg') return fail(`rgb(): ${names[index]} can't be in degrees`);
+        const value = read.unit === '%' ? read.value * 2.55 : read.value;
+        if (value < 0 || value > 255) return fail(`rgb(): ${names[index]} must be 0–255, not ${tokens[index]}`);
+        values.push(Math.round(value));
+      }
+      rgb = values;
+    } else {
+      const [hue, second, third] = reads;
+      if (hue.unit === '%') return fail(`${family}(): hue is in degrees, not a percentage`);
+      if (hue.value < 0 || hue.value > 360) return fail(`${family}(): hue must be 0–360, not ${tokens[0]}`);
+      const labels = family === 'hsl' ? ['saturation', 'lightness'] : ['saturation', 'brightness'];
+      for (const [index, read] of [second, third].entries()) {
+        if (read.unit === 'deg') return fail(`${family}(): ${labels[index]} is a percentage, not degrees`);
+        if (read.value < 0 || read.value > 100) return fail(`${family}(): ${labels[index]} must be 0–100%, not ${tokens[index + 1]}`);
+      }
+      rgb = family === 'hsl' ? hslToRgb(hue.value, second.value, third.value) : hsvToRgb(hue.value, second.value, third.value);
+    }
+    const [r, g, b] = rgb;
+    return { ok: true, format: family, alpha: alphaToken !== null, color: { r, g, b, a } };
+  }
+
+  /** Reads any supported syntax. Returns {ok, format, alpha, color:{r,g,b,a}} or {ok:false, message}. */
+  function parseColor(input) {
+    if (typeof input !== 'string') return fail('Type or paste a colour: HEX, rgb(), hsl() or hsv().');
+    const raw = input.trim();
+    if (!raw) return fail('Type or paste a colour: HEX, rgb(), hsl() or hsv().');
+    if (raw.length > MAX_INPUT_LENGTH) return fail(`That's longer than ${MAX_INPUT_LENGTH} characters.`);
+    if (raw.startsWith('#')) return parseHex(raw, raw.slice(1));
+    if (/^(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(raw)) return parseHex(raw, raw);
+    const call = /^([a-z]+)\s*\(([\s\S]*)$/i.exec(raw);
+    if (call) {
+      const name = call[1].toLowerCase();
+      if (!['rgb', 'rgba', 'hsl', 'hsla', 'hsv', 'hsva', 'hsb'].includes(name)) return fail(`${shown(raw)}: ${name}() isn't supported. Use HEX, rgb(), hsl() or hsv().`);
+      if (!call[2].trimEnd().endsWith(')')) return fail(`${name}(: close the bracket`);
+      return parseFunction(raw, name, call[2].trimEnd().slice(0, -1));
+    }
+    return fail(`${shown(raw)} isn't a colour this reads. Use HEX, rgb(), hsl() or hsv().`);
+  }
+
+  function describe(parsed) {
+    const label = FORMATS.find(format => format.id === parsed.format)?.label || parsed.format.toUpperCase();
+    return parsed.alpha ? `${label} with alpha` : label;
+  }
+
+  // ── Formatting ──
+  const percent = a => `${Math.round(a * 100)}%`;
+  const trim = (value, places) => String(Number(value.toFixed(places)));
+  const hex2 = value => clamp(Math.round(value), 0, 255).toString(16).padStart(2, '0').toUpperCase();
+
+  function formatColor(color, format) {
+    const { r, g, b, a } = color;
+    const translucent = a < 1;
+    const tail = translucent ? ` / ${percent(a)}` : '';
+    if (format === 'hex') return `#${hex2(r)}${hex2(g)}${hex2(b)}${translucent ? hex2(a * 255) : ''}`;
+    if (format === 'rgb') return `rgb(${r} ${g} ${b}${tail})`;
+    if (format === 'hsl' || format === 'hsv') {
+      const [h, s, x] = (format === 'hsl' ? rgbToHsl : rgbToHsv)(color).map(Math.round);
+      return `${format}(${h % 360} ${s}% ${x}%${tail})`;
+    }
+    if (format === 'swift') return `Color(red: ${trim(r / 255, 3)}, green: ${trim(g / 255, 3)}, blue: ${trim(b / 255, 3)}, opacity: ${trim(a, 2)})`;
+    throw new Error(`Unknown colour format: ${format}`);
+  }
+
+  const formatAll = color => FORMATS.map(format => ({ ...format, value: formatColor(color, format.id) }));
+
+  // ── WCAG 2 contrast (solid colour; opacity ignored) ──
+  function relativeLuminance({ r, g, b }) {
+    const [red, green, blue] = [r, g, b].map(value => {
+      const channel = value / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  }
+
+  function contrastRatio(first, second) {
+    const [light, dark] = [relativeLuminance(first), relativeLuminance(second)].sort((x, y) => y - x);
+    return (light + 0.05) / (dark + 0.05);
+  }
+
+  // Shown to one decimal, rounded down, so a ratio that fails AA never reads as 4.5.
+  const ratioText = ratio => (Math.floor(ratio * 10) / 10).toFixed(1);
+
+  function contrastChecks(color) {
+    const white = { r: 255, g: 255, b: 255 };
+    const ratio = contrastRatio({ ...color, a: 1 }, white);
+    const verdict = { ratio, text: ratioText(ratio), pass: ratio >= AA_RATIO };
+    return [
+      { id: 'text', label: 'Text on this colour', ...verdict },
+      { id: 'white', label: 'This colour on white', ...verdict },
+    ];
+  }
+
+  // ── Recent colours (last 12, kept on this Mac) ──
+  const RECENT_PATTERN = /^#[0-9A-F]{6}(?:[0-9A-F]{2})?$/;
+  function addRecent(list, hex) {
+    const value = String(hex || '').toUpperCase();
+    if (!RECENT_PATTERN.test(value)) return [...(list || [])].slice(0, RECENT_LIMIT);
+    return [value, ...(list || []).filter(item => item !== value)].slice(0, RECENT_LIMIT);
+  }
+
+  function loadRecent(storage) {
+    try {
+      const parsed = JSON.parse(storage?.getItem(RECENT_KEY) || '[]');
+      if (!Array.isArray(parsed)) return [];
+      return [...new Set(parsed.filter(item => typeof item === 'string' && RECENT_PATTERN.test(item)))].slice(0, RECENT_LIMIT);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRecent(storage, list) {
+    try { storage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_LIMIT))); } catch { /* storage may be off */ }
+  }
+
+  const model = {
+    RECENT_LIMIT, DEBOUNCE_MS, AA_RATIO, RECENT_KEY, FORMATS,
+    parseColor, describe, formatColor, formatAll, rgbToHsl, rgbToHsv, hslToRgb, hsvToRgb,
+    relativeLuminance, contrastRatio, contrastChecks, ratioText, addRecent, loadRecent, saveRecent,
+  };
+  global.OfficeKitColor = model;
+  if (typeof module === 'object' && module.exports) module.exports = model;
+  if (typeof document === 'undefined') return;
+
+  // ── Page ──
+  const el = id => document.getElementById(id);
+  const storage = (() => { try { return global.localStorage; } catch { return null; } })();
+  const state = {
+    color: { r: 31, g: 111, b: 235, a: 128 / 255 },
+    format: 'hex',
+    copyFormat: (() => { try { return storage?.getItem(FORMAT_KEY) || 'hex'; } catch { return 'hex'; } })(),
+    recent: loadRecent(storage),
+    timer: null,
+  };
+  if (!FORMATS.some(format => format.id === state.copyFormat)) state.copyFormat = 'hex';
+
+  const nativeInvoke = () => global.__TAURI__?.core?.invoke;
+  const labelOf = id => FORMATS.find(format => format.id === id)?.label || 'HEX';
+
+  function showStatus(text, kind = 'info') {
+    const status = el('color-status');
+    if (!status) return;
+    if (global.officekitOutcome?.show) global.officekitOutcome.show(status, { state: kind, text });
+    else status.textContent = text;
+    status.querySelectorAll('.officekit-bug-report-cta').forEach(node => node.remove());
+  }
+
+  function renderRows() {
+    const host = el('color-formats');
+    if (!host) return;
+    const formats = formatAll(state.color);
+    // Update in place: replacing rows while a click is in flight (the field's blur re-renders) would lose the click.
+    if (host.children.length === formats.length) {
+      formats.forEach(format => { const value = el(`color-value-${format.id}`); if (value) value.textContent = format.value; });
+      return;
+    }
+    host.replaceChildren(...formats.map(format => {
+      const row = document.createElement('div');
+      row.className = 'ok-color-row';
+      row.setAttribute('role', 'listitem');
+      row.dataset.colorFormat = format.id;
+      if (format.id === state.copyFormat) row.dataset.selected = 'true';
+      const key = document.createElement('span');
+      key.className = 'ok-color-k';
+      key.textContent = format.label;
+      const value = document.createElement('output');
+      value.className = 'ok-color-v';
+      value.id = `color-value-${format.id}`;
+      value.textContent = format.value;
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'ok-text-link link ok-row-action';
+      copy.dataset.colorCopy = format.id;
+      copy.setAttribute('aria-label', `Copy ${format.label}`);
+      copy.textContent = 'Copy';
+      row.append(key, value, copy);
+      return row;
+    }));
+  }
+
+  function renderContrast() {
+    const solid = `rgb(${state.color.r} ${state.color.g} ${state.color.b})`;
+    for (const check of contrastChecks(state.color)) {
+      const box = el(`color-contrast-${check.id}`);
+      if (!box) continue;
+      if (check.id === 'text') { box.style.background = solid; box.style.color = '#fff'; box.style.borderColor = solid; }
+      else { box.style.background = '#fff'; box.style.color = solid; }
+      const badge = box.querySelector('[data-contrast-badge]');
+      badge.textContent = `${check.text} · ${check.pass ? 'AA' : 'Fail'}`;
+      badge.dataset.pass = String(check.pass);
+      box.setAttribute('aria-label', `${check.label}: contrast ${check.text} to 1, ${check.pass ? 'passes AA' : 'fails AA'}`);
+    }
+  }
+
+  function renderRecent() {
+    const host = el('color-recent');
+    if (!host) return;
+    host.replaceChildren(...state.recent.map(hex => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'ok-color-chip ok-row-action';
+      chip.dataset.colorRecent = hex;
+      chip.style.setProperty('--chip', hex);
+      chip.title = hex;
+      chip.setAttribute('aria-label', `Use ${hex}`);
+      return chip;
+    }));
+    el('color-recent-empty')?.toggleAttribute('hidden', state.recent.length > 0);
+  }
+
+  function renderCopyButton() {
+    const button = el('color-copy-button');
+    if (button) button.textContent = `Copy ${labelOf(state.copyFormat)}`;
+    document.querySelectorAll('#color-formats .ok-color-row').forEach(row => {
+      if (row.dataset.colorFormat === state.copyFormat) row.dataset.selected = 'true';
+      else delete row.dataset.selected;
+    });
+  }
+
+  function render() {
+    const { r, g, b, a } = state.color;
+    const fill = el('color-swatch-fill');
+    if (fill) fill.style.background = `rgb(${r} ${g} ${b} / ${a})`;
+    const swatch = el('color-swatch');
+    swatch?.setAttribute('aria-label', `Colour preview: ${formatColor(state.color, 'hex')}`);
+    const label = el('color-swatch-label');
+    if (label) label.textContent = a < 1 ? `${percent(a)} opaque` : 'Opaque';
+    const slider = el('color-opacity');
+    if (slider) {
+      slider.value = String(Math.round(a * 100));
+      slider.style.setProperty('--solid', `rgb(${r} ${g} ${b})`);
+    }
+    const opacity = el('color-opacity-value');
+    if (opacity) opacity.textContent = percent(a);
+    const panel = el('color-panel-input');
+    if (panel) panel.value = formatColor({ r, g, b, a: 1 }, 'hex').toLowerCase();
+    renderRows();
+    renderContrast();
+    renderCopyButton();
+  }
+
+  function apply(text) {
+    const input = el('color-input');
+    const detect = el('color-detect');
+    const hint = el('color-hint');
+    const parsed = parseColor(text);
+    if (!parsed.ok) {
+      input?.setAttribute('aria-invalid', 'true');
+      if (detect) { detect.textContent = ''; detect.dataset.tone = 'error'; }
+      if (hint) { hint.textContent = `${parsed.message.replace(/\.$/, '')}. The last valid colour stays shown.`; hint.dataset.tone = 'error'; }
+      return false;
+    }
+    input?.removeAttribute('aria-invalid');
+    state.color = parsed.color;
+    state.format = parsed.format;
+    if (detect) { detect.textContent = `✓ ${describe(parsed)}`; detect.dataset.tone = 'ok'; }
+    if (hint) { hint.textContent = 'Paste or type any format: HEX, rgb(), hsl() or hsv().'; delete hint.dataset.tone; }
+    render();
+    return true;
+  }
+
+  function setColor(color, { remember = false } = {}) {
+    const input = el('color-input');
+    const format = state.format === 'swift' ? 'hex' : state.format;
+    if (input) input.value = formatColor(color, format);
+    apply(input ? input.value : formatColor(color, 'hex'));
+    if (remember) rememberCurrent();
+  }
+
+  function rememberCurrent() {
+    state.recent = addRecent(state.recent, formatColor(state.color, 'hex'));
+    saveRecent(storage, state.recent);
+    renderRecent();
+  }
+
+  function chooseFormat(id) {
+    if (!FORMATS.some(format => format.id === id)) return;
+    state.copyFormat = id;
+    try { storage?.setItem(FORMAT_KEY, id); } catch { /* storage may be off */ }
+    renderCopyButton();
+  }
+
+  async function copy(id) {
+    chooseFormat(id);
+    const text = formatColor(state.color, id);
+    try {
+      if (typeof global.officekitCopyResultText === 'function') await global.officekitCopyResultText(text);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      else throw new Error('Clipboard access is unavailable.');
+      rememberCurrent();
+      showStatus(`Copied ${labelOf(id)}: ${text}`, 'success');
+    } catch {
+      showStatus('Could not copy. Try again.', 'error');
+    }
+  }
+
+  async function pickFromScreen() {
+    const invoke = nativeInvoke();
+    if (!invoke) return;
+    const button = el('color-pick-screen');
+    if (button) button.disabled = true;
+    showStatus('Click anywhere on screen to pick a colour. Esc cancels.', 'info');
+    try {
+      const picked = await invoke('color_sample_screen');
+      if (!picked) { showStatus('Pick cancelled.', 'info'); return; }
+      const valid = ['red', 'green', 'blue'].every(key => Number.isInteger(picked[key]) && picked[key] >= 0 && picked[key] <= 255)
+        && typeof picked.alpha === 'number' && picked.alpha >= 0 && picked.alpha <= 1;
+      if (!valid) throw new Error('That colour could not be read. Try another spot.');
+      setColor({ r: picked.red, g: picked.green, b: picked.blue, a: picked.alpha }, { remember: true });
+      showStatus(`Picked ${formatColor(state.color, 'hex')} from the screen.`, 'success');
+    } catch (error) {
+      showStatus(typeof error === 'string' ? error : error?.message || 'Pick from screen is unavailable.', 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function bind() {
+    const page = el('tab-color');
+    const input = el('color-input');
+    if (!page || !input || page.dataset.bound === 'true') return;
+    page.dataset.bound = 'true';
+    el('color-pick-screen')?.toggleAttribute('hidden', typeof nativeInvoke() !== 'function');
+    input.addEventListener('input', () => {
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => apply(input.value), DEBOUNCE_MS);
+    });
+    input.addEventListener('change', () => { clearTimeout(state.timer); if (apply(input.value)) rememberCurrent(); });
+    el('color-opacity')?.addEventListener('input', event => {
+      const a = clamp(Number(event.target.value) / 100, 0, 1);
+      setColor({ ...state.color, a });
+    });
+    el('color-open-panel')?.addEventListener('click', () => el('color-panel-input')?.click());
+    el('color-panel-input')?.addEventListener('input', event => {
+      const parsed = parseColor(event.target.value);
+      if (parsed.ok) setColor({ ...parsed.color, a: state.color.a });
+    });
+    el('color-panel-input')?.addEventListener('change', () => rememberCurrent());
+    el('color-pick-screen')?.addEventListener('click', pickFromScreen);
+    el('color-copy-button')?.addEventListener('click', () => copy(state.copyFormat));
+    el('color-clear-recent')?.addEventListener('click', () => {
+      state.recent = [];
+      saveRecent(storage, state.recent);
+      renderRecent();
+      showStatus('Recent colours cleared.', 'info');
+    });
+    page.addEventListener('click', event => {
+      const target = event.target instanceof Element ? event.target : null;
+      const copyLink = target?.closest('[data-color-copy]');
+      if (copyLink) { copy(copyLink.dataset.colorCopy); return; }
+      const chip = target?.closest('[data-color-recent]');
+      if (chip) {
+        const parsed = parseColor(chip.dataset.colorRecent);
+        if (parsed.ok) { state.format = 'hex'; setColor(parsed.color); }
+        return;
+      }
+      const row = target?.closest('.ok-color-row');
+      if (row) chooseFormat(row.dataset.colorFormat);
+    });
+    renderRecent();
+    if (!apply(input.value)) render();
+  }
+
+  global.officekitColorConverter = { apply, setColor, chooseFormat, state };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})(typeof window !== 'undefined' ? window : globalThis);
+
+})(undefined);
 const TOOLS=[{"id":"bank_statement","n":"Bank Statement Extractor","c":"Finance & Documents","d":"Convert supported bank PDF & image statements into CSV or Excel spreadsheets (XLS/XLSX) with balance checks","free":false},{"id":"pdf_unlock","n":"PDF Password Remover","c":"PDF & Documents","d":"Remove passwords and decrypt locked bank statements","free":false},{"id":"pdf_protect","n":"PDF AES-256 Protector","c":"PDF & Documents","d":"Encrypt documents with an offline AES-256 password, or restrict printing, copying and editing","free":false},{"id":"pdf_merge","n":"Merge PDFs","c":"PDF & Documents","d":"Combine 2–20 selected PDFs in input order into a new PDF","free":false},{"id":"pdf_split","n":"Extract PDF Pages","c":"PDF & Documents","d":"Extract selected pages and ranges, or only odd or even pages, in requested order into one PDF","free":false},{"id":"pdf_compress","n":"Compress PDF","c":"PDF & Documents","d":"Lossless stream recompression; output may be larger, so compare actual sizes","free":false},{"id":"pdf_metadata_strip","n":"Remove PDF Metadata","c":"Privacy & Security","d":"Remove document-info and root XMP metadata; embedded identifiers may remain","free":false},{"id":"pdf_to_images","n":"PDF Pages to PNG / JPEG","c":"PDF & Documents","d":"Render every PDF page to ordered PNG or JPEG images in a DPI-controlled ZIP","free":false},{"id":"pdf_delete_pages","n":"Delete PDF Pages","c":"PDF & Documents","d":"Select page thumbnails or find blank pages to remove from a new PDF; preview first and keep at least one page","free":false},{"id":"pdf_reorder_pages","n":"Reorder PDF Pages","c":"PDF & Documents","d":"Reorder or reverse mixed-size PDF pages with thumbnails, drag and drop, keyboard and preview","free":false},{"id":"pdf_editor","n":"Edit, Annotate & Sign PDF","c":"PDF & Documents","d":"Edit supported text and images, review scanned text with local OCR, annotate and sign with a certificate file or compatible USB DSC token","free":false},{"id":"pdf_table_extractor","n":"Extract PDF Tables","c":"PDF & Documents","d":"Preview selectable text tables in a PDF and export one table to CSV or Excel (legacy XLS/XLSX) without guessing cell types","free":false},{"id":"pdf_text_extract","n":"Extract PDF Text","c":"PDF & Documents","d":"Extract selectable PDF page text as plain text or Markdown; scanned image pages are reported without OCR","free":false},{"id":"image_converter","n":"Universal Image Converter","c":"Images","d":"Convert SVG, PNG/JPG, WebP, BMP, GIF, TIFF and ICO images to PNG/JPEG, WebP, BMP, TIFF, ICO or PDF","free":false},{"id":"media_toolkit","n":"Media Toolkit","c":"Video & audio","d":"Convert and compress video and audio, and prepare PDF and Office files, with a shared batch workflow; image work is in Resize, convert & compress","free":false},{"id":"image_resize","n":"Resize Images","c":"Images","d":"Resize one image or a batch to fit maximum pixel dimensions while preserving proportions and never upscaling","free":false},{"id":"image_exif_strip","n":"Strip EXIF & GPS Metadata","c":"Privacy & Security","d":"Wipe camera, GPS coordinates, and device data from photos","free":false},{"id":"pii_redaction","n":"Find & Mask Personal Information","c":"Privacy & Security","d":"Review likely names, email addresses, phone numbers, IDs and other sensitive values in one local file, then create a separate masked copy","free":false},{"id":"screenshot_editor","n":"Image editor","c":"Images","d":"Paste or choose a screenshot or any image, crop it, blur sensitive details, add opaque masks, undo edits and export a metadata-free image","free":false},{"id":"data_converter","n":"Spreadsheet & Data Converter","c":"Developer & network","d":"Convert CSV/TXT, TSV, Excel, JSON and YAML; clean, profile, validate and chart a table; export CSV, TSV, XLSX, JSON, YAML, HTML or SQL","free":true},{"id":"voice_transcription","n":"Voice Transcription","c":"Audio & Dictation","d":"Transcribe live speech or local audio files on this Mac, with optional English translation","free":false},{"id":"meeting_notes","n":"Meeting Notes","c":"Audio & Dictation","d":"Record or transcribe local audio, then review formatted meeting notes","free":false},{"id":"speech_coach","n":"Speech Coach","c":"Audio & Dictation","d":"Live pace and filler-word cues while you speak, with progress from sessions kept on this Mac","free":false},{"id":"loan_emi","n":"Loan & Mortgage EMI Calculator","c":"Calculators","d":"Monthly payment, total interest, and full amortization schedule","free":true},{"id":"compound_interest","n":"Compound Interest Simulator","c":"Calculators","d":"Future balance projections with monthly contributions","free":true},{"id":"vat_salestax","n":"VAT & Sales Tax Calculator","c":"Calculators","d":"Forward and reverse inclusive tax rate breakdowns","free":true},{"id":"freelance_rate","n":"Freelance Hourly Rate Planner","c":"Calculators","d":"Target income calculator with tax and sick leave overhead","free":true},{"id":"margin_markup","n":"Margin & Markup Calculator","c":"Calculators","d":"Calculate profit, gross margin over revenue and markup over cost; zero denominators are shown as undefined","free":true},{"id":"break_even","n":"Break-even Calculator","c":"Calculators","d":"Calculate required whole units and revenue from fixed costs, unit price and variable cost","free":true},{"id":"simple_interest","n":"Simple Interest Calculator","c":"Calculators","d":"Calculate simple interest and total amount for an explicit duration in years or months","free":true},{"id":"depreciation","n":"Straight-line Depreciation Calculator","c":"Calculators","d":"Build a cent-balanced annual depreciation schedule from asset cost, salvage value and useful life","free":true},{"id":"everyday_percentages","n":"Everyday Percentages","c":"Calculators","d":"Calculate a percentage of a value, percentage change, or discount savings and final price","free":true},{"id":"math_eval","n":"Scientific Calculator","c":"Calculators","d":"Evaluate bounded mathematical expressions with approved functions, constants, and radians or degrees","free":true},{"id":"units_convert","n":"Unit Converter","c":"Unit Converters","d":"Type a value with its unit, like 5 km or 72°F, and see every related unit at once across 15 categories","free":true},{"id":"batch_rename","n":"Rename files","c":"File Utilities","d":"Number, re-case, find and replace, add text or use the date taken, with a live old to new preview and undo","free":false},{"id":"dup_finder","n":"Find duplicate files","c":"Storage & Cleanup","d":"Exact copies in your files, in the storage results; one copy of each is always kept","free":false},{"id":"storage_analyzer","n":"Storage analyser & cleaner","c":"Storage & Cleanup","d":"Analyse local disks, caches and old downloads; review individual cleanup items","free":false},{"id":"applications","n":"Applications","c":"Storage & Cleanup","d":"Every app with its size and when you last used it; move apps you don't need, and their leftovers, to the Trash","free":false},{"id":"file_split_join","n":"Split & join","c":"File Utilities","d":"Break a big file into parts sized for a USB drive or email, then join the parts back and verify them with SHA-256 checksums","free":false},{"id":"folder_compare","n":"Compare","c":"File Utilities","d":"Two texts, JSON documents, files, folders or images: what differs, with JSON compared by structure","free":false},{"id":"file_hash","n":"File Checksum Generator","c":"File Utilities","d":"Calculate SHA-256 or SHA-512 checksums for selected local file copies","free":false},{"id":"file_type","n":"File Type Detector","c":"File Utilities","d":"Detect actual file types from content signatures and compare them with filename extensions","free":false},{"id":"archive_manager","n":"ZIP & archives","c":"File Utilities","d":"Make a ZIP, or look inside an archive and extract it into a new folder","free":false},{"id":"image_compress","n":"Compress Images","c":"Images","d":"Reduce photo and image file size with an adjustable quality setting; originals stay unchanged","free":false},{"id":"devtools_format","n":"JSON & YAML Formatter","c":"Developer & network","d":"Format, minify and validate JSON or YAML as you type, convert to YAML, and fix common errors in one click; Base64 is one link away","free":true},{"id":"url_codec","n":"URL Encoder & Decoder","c":"Developer & network","d":"Two linked fields that encode and decode URL text as you type, with a table of query parameters; malformed escapes are explained","free":true},{"id":"jwt_inspector","n":"Offline JWT Inspector","c":"Developer & network","d":"Decode a token on this Mac as you paste: coloured parts, when it expires, and readable dates; signatures are not checked","free":true},{"id":"crypto_hashes","n":"Cryptographic Hash Generator","c":"Privacy & Security","d":"Compute MD5, SHA-1, SHA-256, SHA-512, CRC32, HMAC","free":false},{"id":"password_generator","n":"Password & Passphrase Generator","c":"Privacy & Security","d":"Generate cryptographically random passwords and memorable passphrases; copy explicitly and keep secrets out of saved history","free":false},{"id":"similar_images","n":"Find similar photos","c":"Storage & Cleanup","d":"Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results; never selected for you","free":false},{"id":"color_converter","n":"Color Converter","c":"Unit Converters","d":"Paste any HEX, RGB, HSL or HSV color and see every format at once, pick a color from the screen and check WCAG contrast","free":true},{"id":"network_dns","n":"DNS Lookup","c":"Developer & network","d":"Network diagnostics: check a host's A, AAAA, CNAME, NS, MX, TXT, SPF or DKIM records together with a ping, with plain-language explanations, using the system resolver or a DNS server you choose","free":false},{"id":"network_ping","n":"Ping Diagnostics","c":"Developer & network","d":"Network diagnostics: check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records","free":false},{"id":"network_interfaces","n":"Network Interfaces","c":"Developer & network","d":"Network diagnostics, This Mac: the active connection, its addresses, router and DNS servers, read on open; nothing is sent","free":false},{"id":"system_info","n":"System Information","c":"System","d":"See this Mac's model, chip, memory, storage, macOS and uptime on the System overview; no serial number or user name","free":false},{"id":"system_resources","n":"CPU & Memory Overview","c":"System","d":"Live CPU, memory, disk and battery with what's using your Mac, on the System overview","free":false},{"id":"startup_items","n":"Startup items","c":"System","d":"Background helpers that start when you log in; switch one off or back on without deleting it","free":false},{"id":"security_check","n":"Security check","c":"System","d":"Checks that Firewall, FileVault, Gatekeeper, SIP, XProtect and security updates are on; read-only","free":false},{"id":"clipboard_manager","n":"Clipboard & Snippets Studio","c":"Developer & network","d":"Clipboard history with search, instant 1–9 paste, dynamic Espanso-style snippet expansion, and CopyQ transformations","free":false},{"id":"global_launcher","n":"Global Launcher","c":"Developer & network","d":"Find apps, OfficeKit tools and snippets from any app with one shortcut; choose what it lists and which quick results it computes","free":false},{"id":"ergonomics_break","n":"Break & Stretch Reminders","c":"Ergonomics","d":"Configurable movement breaks with a playful animated desktop companion, snooze and quiet hours","free":false},{"id":"ergonomics_eyes","n":"Eye Rest Reminders","c":"Ergonomics","d":"Configurable look-away intervals and eye-rest durations with an animated desktop companion","free":false},{"id":"ergonomics_water","n":"Water Reminders","c":"Ergonomics","d":"Choose your water reminder interval and snooze with a funny bottle-opening companion","free":false},{"id":"ergonomics_posture","n":"AirPods Head-Angle Nudges","c":"Ergonomics","d":"Optional calibrated AirPods Pro head-tilt reminders on supported Macs; adjustable dwell and cooldown","free":false},{"id":"meeting_countdown","n":"Meeting Countdown","c":"Ergonomics","d":"Local macOS calendars with a 30-minute countdown and animated watch-checking companion","free":false},{"id":"weighted_average","n":"Average & Weighted Average","c":"Calculators","d":"Mean of a pasted list, with optional weights and a skip-or-reject rule for blank values","free":true},{"id":"fractions_ratios","n":"Fractions & Ratios","c":"Calculators","d":"Exact fraction simplification, addition, subtraction, multiplication and division with mixed-number and decimal forms","free":true},{"id":"roi","n":"Return on Investment (ROI)","c":"Calculators","d":"Net gain and ROI percentage from the amount invested, amount returned and optional fees; not annualised","free":true},{"id":"cagr","n":"Growth Rate (CAGR)","c":"Calculators","d":"Compound annual growth rate and growth multiple from a start value, end value and fractional years","free":true},{"id":"date_difference","n":"Date Difference Calculator","c":"Calculators","d":"Days between two calendar dates with a years, months and days breakdown; calendar dates only","free":true},{"id":"age_calculator","n":"Age Calculator","c":"Calculators","d":"Exact age on a chosen date in years, months and days, with the next birthday","free":true},{"id":"business_days","n":"Business Days Calculator","c":"Calculators","d":"Working days between two dates with weekend choices and your own holiday list","free":true},{"id":"work_hours","n":"Work Hours Calculator","c":"Calculators","d":"Hours worked per shift with breaks, overnight shifts, weekly totals and optional time-zone rules","free":true},{"id":"time_zone_converter","n":"Time Zone Converter","c":"Calculators","d":"Convert a local date and time between time zones using that date's daylight-saving rules","free":true},{"id":"quadratic_solver","n":"Quadratic Equation Solver","c":"Calculators","d":"Real, repeated or complex roots of ax² + bx + c with a residual check","free":true},{"id":"gcd_lcm","n":"GCD & LCM Calculator","c":"Calculators","d":"Greatest common divisor and least common multiple of two to one hundred whole numbers","free":true},{"id":"descriptive_statistics","n":"Descriptive Statistics","c":"Calculators","d":"Mean, median, modes, range, variance and standard deviation for a sample or whole population","free":true},{"id":"geometry","n":"Geometry Calculator","c":"Calculators","d":"Area, perimeter, volume and surface area for common 2D and 3D shapes in one length unit","free":true},{"id":"developer_utilities","n":"Developer utilities","c":"Developer & network","d":"JSON, Base64, URL, JWT, hash, time, text and UUID tools that answer as you type; nothing is saved or sent","free":true},{"id":"network_diagnostics","n":"Network diagnostics","c":"Developer & network","d":"Check whether a host is reachable and what its DNS says, and see this Mac's connection","free":false},{"id":"json_compare","n":"JSON Compare","c":"Developer & network","d":"Compare two JSON texts by structure; this is Compare, Text: key order is ignored and changes are listed by path","free":true},{"id":"text_diff","n":"Text Diff","c":"Developer & network","d":"Compare two texts line by line, side by side or as a patch; this is Compare, Text","free":true},{"id":"timestamp_converter","n":"Timestamp Converter","c":"Developer & network","d":"Developer utilities, Timestamp: any date or Unix time in, every format and up to eight time zones out","free":true},{"id":"uuid_generator","n":"UUID Generator","c":"Developer & network","d":"Developer utilities, UUID: v4, v7 or v5 in batches of up to 1,000, with copy and export","free":true},{"id":"qr_generator","n":"QR code","c":"Images","d":"Make a QR code for a link, Wi-Fi network, text, contact or email as you type; copy it or save a PNG or SVG; generated on this Mac","free":true},{"id":"text_metrics","n":"Text Metrics","c":"Developer & network","d":"Developer utilities, Text: count characters, words, lines and bytes as you type","free":true},{"id":"text_case","n":"Change Case","c":"Developer & network","d":"Developer utilities, Text: every case style at once, with a language setting for Turkish and Azeri","free":true},{"id":"data_clean_explore","n":"Clean & explore a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: see every row, fix columns with steps you can undo, then export; the original file never changes","free":true},{"id":"data_profile","n":"Profile table columns","c":"Developer & network","d":"Spreadsheet & Data Converter, Profile: type, blanks, distinct values, min, max and the most common value of every column","free":true},{"id":"data_duplicates","n":"Find duplicate rows","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: find rows that repeat on every column or chosen columns and remove them, keeping the first","free":true},{"id":"data_validate","n":"Validate table data","c":"Developer & network","d":"Spreadsheet & Data Converter, Rules: required, unique, number and date ranges, lists, email, URL, phone and patterns, with the failing rows","free":true},{"id":"data_chart","n":"Chart a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Chart: a bar or line chart of a column summed, counted or averaged by group; copy it or save SVG or PNG","free":true},{"id":"text_lines","n":"Sort & clean lines","c":"Developer & network","d":"Developer utilities, Lines: trim, remove empty lines and duplicates, sort A to Z, naturally or by length, reverse or shuffle","free":true},{"id":"text_dedupe_lines","n":"Remove duplicate lines","c":"Developer & network","d":"Developer utilities, Lines: switched to remove repeated lines","free":true},{"id":"text_sort_lines","n":"Sort lines","c":"Developer & network","d":"Developer utilities, Lines: set to sort A to Z","free":true},{"id":"text_reverse_lines","n":"Reverse lines","c":"Developer & network","d":"Developer utilities, Lines: set to reverse the order","free":true},{"id":"text_shuffle_lines","n":"Shuffle lines","c":"Developer & network","d":"Developer utilities, Lines: set to shuffle","free":true},{"id":"text_trim_lines","n":"Trim spaces from lines","c":"Developer & network","d":"Developer utilities, Lines: switched to trim spaces","free":true},{"id":"text_remove_empty_lines","n":"Remove empty lines","c":"Developer & network","d":"Developer utilities, Lines: switched to drop empty lines","free":true},{"id":"text_find","n":"Find, replace & extract","c":"Developer & network","d":"Developer utilities, Find: replace text or a pattern with groups, or list every email, link, phone number, number or tag","free":true},{"id":"text_find_replace","n":"Find and replace","c":"Developer & network","d":"Developer utilities, Find: replace words or a pattern, with match case, whole words and $1 groups","free":true},{"id":"text_extract_emails","n":"Extract email addresses","c":"Developer & network","d":"Developer utilities, Find: list every email address in a text, without duplicates","free":true},{"id":"text_extract_links","n":"Extract links","c":"Developer & network","d":"Developer utilities, Find: list every web link in a text, without duplicates","free":true},{"id":"text_extract_phones","n":"Extract phone numbers","c":"Developer & network","d":"Developer utilities, Find: list every phone number of 7 to 15 digits in a text","free":true},{"id":"text_slug","n":"Slug from text","c":"Developer & network","d":"Developer utilities, Text: turn a title into a lowercase, hyphenated slug for a link or file name","free":true},{"id":"text_strip_html","n":"Remove HTML tags","c":"Developer & network","d":"Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run","free":true},{"id":"text_smart_quotes","n":"Smart & straight quotes","c":"Developer & network","d":"Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces","free":true},{"id":"text_placeholder","n":"Placeholder text","c":"Developer & network","d":"Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text","free":true},{"id":"markdown_editor","n":"Markdown editor","c":"Developer & network","d":"Developer utilities, Markdown: write with a live preview, outline and table of contents; save .md, or download it as a web page or a printable document","free":true},{"id":"markdown_to_html","n":"Markdown to HTML","c":"Developer & network","d":"Developer utilities, Markdown: the escaped HTML of a Markdown document, to copy or download as a page","free":true},{"id":"html_to_markdown","n":"HTML to Markdown","c":"Developer & network","d":"Developer utilities, Markdown: paste HTML and get Markdown; scripts, styles, forms and comments are removed","free":true},{"id":"markdown_toc","n":"Markdown table of contents","c":"Developer & network","d":"Developer utilities, Markdown: insert or update a linked table of contents from the headings","free":true},{"id":"file_inspector","n":"File inspector","c":"File Utilities","d":"Real type, size, dates, permissions and checksums for a file, with a check-against field","free":false},{"id":"find_files","n":"Find files","c":"File Utilities","d":"In one folder: files not opened for a while, empty files and folders, broken links, wrong extensions. Review only","free":false},{"id":"zip_create","n":"Create ZIP","c":"File Utilities","d":"Pack selected files and folders into a new ZIP. Originals stay unchanged","free":false},{"id":"zip_extract","n":"Extract ZIP","c":"File Utilities","d":"Extract selected entries from a ZIP or supported archive into a new folder. The archive is not changed","free":false},{"id":"archive_inspector","n":"Archive inspector","c":"File Utilities","d":"Browse the contents and sizes of a supported archive without extracting it","free":false},{"id":"file_info","n":"File info","c":"File Utilities","d":"See size, dates, permissions and hard-link counts for selected files. Links are shown, not followed","free":false},{"id":"file_compare","n":"Compare two files","c":"File Utilities","d":"Check whether two files are identical and see where they first differ, with a bounded text view","free":false},{"id":"file_age_finder","n":"File age finder","c":"File Utilities","d":"Find files whose modified or created date falls inside a range, using this Mac's time zone","free":false},{"id":"empty_file_finder","n":"Empty file finder","c":"File Utilities","d":"List zero-byte files for review. Nothing is removed","free":false},{"id":"empty_folder_finder","n":"Empty folder finder","c":"Storage & Cleanup","d":"Find empty folders from the deepest level up. Review only; nothing is removed","free":false},{"id":"symlink_inspector","n":"Symlink inspector","c":"File Utilities","d":"Find links in a folder and see where each one points, without following them","free":false},{"id":"trash_restore","n":"Restore from Trash","c":"Storage & Cleanup","d":"Put back files and folders that OfficeKit moved to Trash","free":false},{"id":"image_batch","n":"Resize, convert & compress","c":"Images","d":"Make a batch of photos smaller, another format, rotated, adjusted or bordered in one pass; presets for email, the web, Instagram and print","free":false},{"id":"image_collage_sheet","n":"Collage & contact sheet","c":"Images","d":"Put many images on one image, or on A4 or Letter pages as a PDF, with a live preview and drag to reorder","free":false},{"id":"image_rotate_flip","n":"Rotate & Flip Image","c":"Images","d":"Turn an image 90, 180 or 270 degrees clockwise and flip it horizontally or vertically; orientation is applied first and the EXIF tag is reset","free":false},{"id":"image_exif_view","n":"EXIF Viewer","c":"Images","d":"Read date, camera, exposure and location fields from a photo; GPS coordinates stay hidden until you choose to show them","free":false},{"id":"image_dpi","n":"Image DPI / PPI","c":"Images","d":"Set the print density tag of a photo in pixels per inch or centimetre without resampling its pixels","free":false},{"id":"image_grayscale","n":"Grayscale Image","c":"Images","d":"Make an image black and white using ITU-R 601 luma, keeping any transparency","free":false},{"id":"image_adjust","n":"Image Color Adjustments","c":"Images","d":"Adjust brightness, contrast and saturation from -100 to 100 with a live preview that matches the saved copy","free":false},{"id":"image_border","n":"Image Border & Rounded Corners","c":"Images","d":"Add a coloured border with optional rounded corners and opacity; works on single images or a batch","free":false},{"id":"image_palette","n":"Dominant Colors","c":"Images","d":"List the dominant colours of an image as HEX, RGB and share of pixels; transparent pixels are excluded","free":false},{"id":"image_data_uri","n":"Image ↔ Data URI","c":"Images","d":"Turn an image into a base64 data URI and back again; the round trip keeps every byte","free":false},{"id":"image_icon_pack","n":"App & web icons","c":"Images","d":"Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square","free":false},{"id":"image_collage","n":"Image Collage","c":"Images","d":"Arrange 2 to 50 images in a grid with set columns, cell size, gap, padding and background","free":false},{"id":"image_contact_sheet","n":"Contact Sheet","c":"Images","d":"Lay out many images on A4 or Letter pages as one document or a ZIP of page images, with optional file names","free":false},{"id":"image_text","n":"Image to text","c":"Images","d":"Read the text in a screenshot, photo or scan and copy it; read on this Mac (Apple Vision where available), nothing is uploaded","free":false},{"id":"image_compare","n":"Compare Images","c":"Images","d":"Compare two images side by side, as an overlay or as a difference map with pixel counts at a stated threshold","free":false},{"id":"pdf_rotate_pages","n":"Rotate PDF Pages","c":"PDF & Documents","d":"Turn selected pages 90, 180 or 270 degrees by setting the page rotation; page content is not redrawn","free":false},{"id":"pdf_from_images","n":"Images to PDF","c":"PDF & Documents","d":"Combine 1–200 ordered images into one PDF, one page per image, with page size, orientation, fit and margin","free":false},{"id":"pdf_metadata_view","n":"Inspect PDF","c":"Privacy & Security","d":"Read document properties, pages, fonts, attachments, permissions and JavaScript without changing the file","free":false},{"id":"pdf_watermark","n":"Watermark PDF","c":"PDF & Documents","d":"Stamp text or an image on selected pages of a new copy, with an engine-rendered preview","free":false},{"id":"pdf_page_numbers","n":"Add PDF Page Numbers","c":"PDF & Documents","d":"Number selected pages in a margin with optional roman numerals or a custom template, with an engine-rendered preview","free":false},{"id":"pdf_resize_pages","n":"Resize PDF Pages","c":"PDF & Documents","d":"Change page size to A4, Letter or a custom size, scaling content to fit or changing the canvas only","free":false},{"id":"pdf_grayscale","n":"Grayscale PDF","c":"PDF & Documents","d":"Convert colours to gray while keeping text selectable; refuses content it cannot convert unless you rasterize","free":false},{"id":"pdf_flatten","n":"Flatten PDF Forms & Annotations","c":"PDF & Documents","d":"Make form values and annotations part of the page so they can no longer be edited; this cannot be undone in the new copy","free":false},{"id":"pdf_n_up","n":"N-up PDF","c":"PDF & Documents","d":"Place 2, 4, 6 or 9 pages on each sheet, across or down, with sheet size, gap and borders","free":false},{"id":"pdf_booklet","n":"PDF Booklet","c":"PDF & Documents","d":"Impose pages two to a sheet for a folded booklet, padding with blank pages to a multiple of 4","free":false},{"id":"pdf_crop_margins","n":"Crop PDF Margins","c":"PDF & Documents","d":"Trim detected white space or fixed margins from the visible page area; hidden content stays in the file","free":false},{"id":"pdf_interleave","n":"Interleave PDFs","c":"PDF & Documents","d":"Alternate the pages of two PDFs, such as scanned fronts and reversed backs, into one PDF","free":false},{"id":"pdf_header_footer","n":"PDF Header & Footer","c":"PDF & Documents","d":"Add left, centre and right header and footer text with page number, page count, date and file name tokens","free":false},{"id":"pdf_bates","n":"Bates Numbering","c":"PDF & Documents","d":"Number every page across several PDFs in order with a prefix and digits, plus an index of each file's number range","free":false},{"id":"pdf_compare","n":"Compare PDFs","c":"PDF & Documents","d":"See text changes page by page or side by side, and save a report with changed areas highlighted","free":false},{"id":"pdf_from_documents","n":"Documents to PDF","c":"PDF & Documents","d":"Turn a Markdown, text or HTML document into a PDF with page size, margins, page numbers and contents","free":false},{"id":"pdf_odd_even_pages","n":"Odd PDF Pages","c":"PDF & Documents","d":"Save the odd or even pages of a PDF as a new PDF","free":false},{"id":"pdf_even_pages","n":"Even PDF Pages","c":"PDF & Documents","d":"Save the even pages of a PDF as a new PDF","free":false},{"id":"pdf_delete_blank_pages","n":"Delete Blank PDF Pages","c":"PDF & Documents","d":"Find blank pages, review them and delete them from a new copy","free":false},{"id":"pdf_reverse_pages","n":"Reverse PDF Pages","c":"PDF & Documents","d":"Put the pages of a PDF in reverse order","free":false},{"id":"pdf_date_stamp","n":"Date Stamp PDF","c":"PDF & Documents","d":"Stamp today's date in the header of each page, in the date format you choose","free":false},{"id":"pdf_restrict_permissions","n":"Restrict PDF Permissions","c":"Privacy & Security","d":"Allow or block printing, copying, editing and comments with an owner password","free":false},{"id":"pdf_inspect","n":"PDF Fonts, Attachments & Security","c":"Privacy & Security","d":"List the fonts, attached files, permissions and JavaScript in a PDF without opening attachments","free":false},{"id":"invoice_manager","n":"Invoices","c":"Finance & Documents","d":"Create branded invoices, quotes, receipts, credit notes, purchase orders, packing slips and expense reports with business profiles, currencies, saved contacts and items, payments and folder-based data","free":false},{"id":"invoice_proforma","n":"Proforma invoice","c":"Finance & Documents","d":"Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice","free":false},{"id":"invoice_receipt","n":"Receipt","c":"Finance & Documents","d":"Start a cash-sale receipt in Invoices, or make one from a recorded payment","free":false},{"id":"invoice_credit_note","n":"Credit note","c":"Finance & Documents","d":"Credit part or all of an issued invoice, capped at its balance, with a printed reason","free":false},{"id":"invoice_purchase_order","n":"Purchase order","c":"Finance & Documents","d":"Start a purchase order to a supplier in Invoices, numbered PO-","free":false},{"id":"invoice_packing_slip","n":"Packing slip","c":"Finance & Documents","d":"Start a packing slip with ordered and shipped quantities and no prices","free":false},{"id":"invoice_expense_report","n":"Expense report","c":"Finance & Documents","d":"Start an expense report for a period with dated, categorised lines and subtotals","free":false},{"id":"invoice_amount_in_words","n":"Amount in words","c":"Finance & Documents","d":"Print the invoice total in words, in million and billion or lakh and crore","free":false},{"id":"color_reader","n":"Color Reader","c":"Unit Converters","d":"Hold anything to the top of the screen and read its color, camera off; or read the room’s light","free":true},{"id":"window_layouts","n":"Window Layouts","c":"System","d":"Snap any app’s windows to halves, thirds, corners or another display, by shortcut or by dragging","free":false}];
 const SEARCH={"infl":{"pdfs":"pdf","images":"image","photos":"photo","pictures":"picture","duplicates":"duplicate","files":"file","folders":"folder","directories":"directory","pages":"page","tables":"table","colors":"color","colours":"color","colour":"color","units":"unit","checksums":"checksum","passwords":"password","passphrases":"passphrase","statements":"statement","archives":"archive","interfaces":"interface","records":"record","addresses":"address","percentages":"percentage","converters":"converter","unlocked":"unlock","unlocking":"unlock","decrypting":"decrypt","unprotected":"unprotect","unprotecting":"unprotect","removal":"remove","locked":"lock","locking":"lock","encrypted":"encrypt","encrypting":"encrypt","merging":"merge","splitting":"split","compressing":"compress","resizing":"resize","transcription":"transcribe","transcribing":"transcribe","searching":"search","locating":"locate","finding":"find","detecting":"detect","identifying":"identify","inspecting":"inspect","examining":"examine","reviewing":"review","calculating":"calculate","computing":"compute","solving":"solve","generating":"generate","creating":"create","building":"build","deleting":"delete","erasing":"erase","stripping":"strip","wiping":"wipe","scaling":"scale","capturing":"capture","formatting":"format","validating":"validate","verifying":"verify","checking":"check","statistics":"statistic","stats":"statistic","utilization":"usage"},"syn":[["jpeg","jpg"],["excel","xls","xlsx"],["csv","spreadsheet","table"],["conversion","convert","converter"],["combine","join","merge"],["extract","separate","split"],["encrypt","protect","secure"],["decrypt","delete","erase","remove","reset","strip","unlock","unprotect","wipe"],["image","photo","picture"],["compress","reduce","shrink"],["exif","geolocation","gps","metadata"],["compare","comparison","diff"],["directory","folder"],["rename","renamer","renaming"],["find","locate","look","search"],["detect","identify","recognize"],["examine","inspect","review"],["calculate","compute","solve","workout"],["build","create","generate","make"],["dimension","resize","scale"],["dictate","dictation","transcribe","transcription"],["capture","screen","screenshot","snap"],["beautify","format","pretty"],["check","validate","verify"],["statistics","stats","usage","utilization"],["measure","monitor","track","watch"]],"stop":["a","an","and","for","from","into","of","the","to","with"],"ctx":{"pdf_to_images":["pdf"],"pdf_table_extractor":["pdf"],"pdf_text_extract":["pdf"]},"kw":{"bank_statement":["pdf to csv","pdf to excel","statement to spreadsheet","transactions"],"pdf_unlock":["decrypt","decrypt pdf","remove pdf password","remove password from pdf","password removal pdf","reset pdf password","reset password pdf","unlock document","unlock pdf","unprotect pdf","pdf password remover","known password pdf"],"pdf_protect":["encrypt","add pdf password","add password to pdf","secure document","protect pdf","protect document","lock pdf","locked pdf","pdf protector","password protect pdf","password protect document","set pdf password"],"pdf_merge":["merge pdf","combine pdf","join documents"],"pdf_split":["split pdf","split pdf pages","extract pdf pages","separate pages"],"pdf_compress":["shrink pdf","reduce pdf size"],"pdf_metadata_strip":["remove pdf metadata","anonymize document"],"pdf_to_images":["pdf to png","pdf to jpg","pdf to jpeg","pdf to image","pdf pages to images","render pdf pages"],"pdf_delete_pages":["delete pages from pdf","remove pdf pages","delete pdf page","remove pages from document"],"pdf_reorder_pages":["reorder pdf pages","rearrange pdf pages","move pdf pages","change pdf page order"],"pdf_editor":["edit pdf","pdf editor","annotate pdf","pdf annotation","sign pdf","digital signature","dsc","usb dsc token","p12","pfx","edit scanned pdf","ocr pdf"],"pdf_table_extractor":["pdf to csv","pdf to xls","pdf to xlsx","pdf to excel","extract pdf table","pdf table extractor","pdf table to spreadsheet","pdf table to csv","pdf table to excel"],"pdf_text_extract":["pdf to text","pdf to txt","pdf to markdown","pdf to md","extract text from pdf","copy pdf text","pdf text extractor"],"image_converter":["jpeg","jpg","photo","picture","png","webp","gif","tiff","bmp","ico","pdf","image conversion","image to pdf","compress image","compress photo","shrink image","reduce image size"],"media_toolkit":["media optimizer","media conversion","compress video","compress audio","optimize media","batch media","media preparation"],"image_resize":["resize photo","resize image","resize images","batch image resize","image dimensions","scale image","reduce image dimensions","fit image","image size pixels","compress image","compress photo","shrink image","reduce image size"],"image_exif_strip":["photo metadata","remove gps","geolocation"],"pii_redaction":["personal information","pii redaction","mask sensitive data","redact private values"],"screenshot_editor":["image editor","edit image","markup image","paste screenshot","clipboard screenshot","crop screenshot","blur screenshot","redact screenshot","mask screenshot","hide screenshot information","annotate screenshot","remove background","remove bg","cut out","cutout","transparent background","background remover"],"data_converter":["spreadsheet","excel","xlsx","xls","csv","tsv","txt","tab","json","yaml","sql","html","data format","csv to sql","csv to html","json to yaml","excel to html","table to yaml"],"voice_transcription":["transcribe audio","voice typing","speech to text","dictation","audio transcription","translate audio"],"meeting_notes":["meeting notes","meeting minutes","record meeting","action items from meeting"],"speech_coach":["speech coach","speaking coach","speaking pace","filler words","um uh","words per minute","public speaking","presentation practice"],"loan_emi":["loan payment","mortgage calculator","emi","amortization schedule","compute loan payment","calculate mortgage payment"],"compound_interest":["compound interest","future savings balance","investment contributions"],"vat_salestax":["sales tax","vat calculator","inclusive tax","reverse tax"],"freelance_rate":["freelance rate","hourly rate","target income","billable hours"],"margin_markup":["gross margin","markup","margin calculator","markup calculator","profit margin","selling price margin"],"break_even":["break even","break-even","break even point","breakeven units","contribution margin break even"],"simple_interest":["simple interest","interest calculator","interest without compounding","principal rate time"],"depreciation":["depreciation","straight line depreciation","asset depreciation","salvage value schedule"],"everyday_percentages":["percentage of","percent of","what is percent","percentage change","percent increase","percent decrease","discount","discount calculator","sale price","savings","percent off"],"math_eval":["scientific calculator","math evaluator","evaluate expression","calculator expression","sin cos tan","square root calculator","radians degrees calculator"],"units_convert":["unit converter","convert units","km to miles","kilometers to miles","celsius fahrenheit","bytes to megabytes","unit conversion"],"batch_rename":["rename files","batch rename","file naming","prefix suffix filenames","batch file renamer","number files","find and replace in file names","change case of file names","use date taken","rename photos by date","sequence numbering"],"dup_finder":["duplicate files","find exact duplicates","identical file scanner"],"storage_analyzer":["storage analyzer","storage analyser","disk cleaner","mac cleaner","disk space","largest files","folder sizes","docker cache","node cache","python cache","old downloads"],"applications":["applications","uninstall app","uninstaller","remove app","delete app","app leftovers","app sizes","unused apps","app cleaner"],"file_split_join":["split large file","split file into parts","join split files","restore split archive","checksum parts","checksummed parts","sha256 file parts","split & join files","split for usb","split for email","fat32 4gb limit","join parts","gmail attachment limit"],"folder_compare":["compare folders","folder diff","directory compare","compare directory contents","find changed files between folders","compare","compare two files","compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files","compare folder","compare text","compare json","text diff","json diff","compare images"],"file_hash":["file hash","checksum file","sha256 file","sha-256 file","sha512 file","sha-512 file","file digest","verify file checksum","compare checksum","verify checksum against digest"],"file_type":["file type","detect file type","identify file format","file signature","mime type","extension mismatch","check actual file format"],"archive_manager":["zip","zip files","zip folder","create zip","make zip","compress files","compress folder","pack files","archive files","unzip","extract zip","extract archive","open zip","browse archive","7z","unarchive","compress & extract zip","archive inspector","inspect archive","archive contents","list archive contents","new zip","pack zip","zip selected files","unpack zip"],"image_compress":["compress image","compress images","compress photo","compress photos","reduce image size","shrink image","shrink photo","smaller image","optimize image","reduce photo size","image file size"],"devtools_format":["json formatter","format json","pretty print json","validate json","json to yaml","yaml to json","yaml converter","structured text","minify json","json validator","base64","base64 encode","base64 decode"],"url_codec":["url encode","url decode","percent encode","percent decode","uri component","encode url parameter","decode url parameter","query string","query parameters"],"jwt_inspector":["jwt","jwt decoder","decode jwt","inspect token","token claims","json web token","jwt payload"],"crypto_hashes":["hash","hash generator","sha256","sha-256","sha512","sha-512","md5","sha1","sha-1","crc32","hmac","text digest"],"password_generator":["password","password generator","random password","secure password","strong password","passphrase","diceware","memorable password","generate password","password creator"],"similar_images":["similar image","similar images","find similar photos","burst photos","camera burst","photo burst","near duplicate photos","visually similar","almost identical images","group burst shots"],"color_converter":["color picker","eyedropper","pick color from screen","contrast checker","wcag contrast","swiftui color","color conversion","color converter","convert color","hex to rgb","hex to rgba","hex to hsl","hex to hsv","rgb to hex","rgba to hex","hsl to hex","hsv to rgb","css color","color code","transparent color","alpha color"],"network_dns":["dns","dns lookup","dns record","a record","aaaa record","mx record","txt record","nameserver","name server","domain records","network diagnostics","check a host"],"network_ping":["ping","ping test","ping host","packet loss","latency","jitter","icmp","network reachability","is host reachable","network diagnostics"],"network_interfaces":["network interface","network interfaces","ip address","local ip","wifi address","ethernet status","network adapter","router address","gateway","dns servers","this mac network"],"system_info":["system information","system overview","mac system report","mac information","system summary","hardware overview","computer specs","about this mac"],"system_resources":["cpu usage","cpu monitor","memory usage","ram usage","resource overview","system resources","available memory","monitor cpu usage","track ram usage","calculate cpu usage","battery health","what's slowing my mac","quit apps"],"startup_items":["startup items","login items","launch agents","launch at login","background items","startup programs","disable startup app"],"security_check":["security check","firewall","filevault","gatekeeper","system integrity protection","xprotect","security updates","malware protection"],"clipboard_manager":["clipboard","clipboard manager","clipboard history","snippets","text expansion","paste","copy paste","copyq","maccy","clipy","pastebar","espanso","templates"],"global_launcher":["launcher","spotlight","quick launch","find apps","open app","global search","run tool","alfred","raycast"],"ergonomics_break":["ergonomics","break reminder","stretch reminder","movement break","take a break","stand up reminder"],"ergonomics_eyes":["ergonomics","eye rest","eye strain","eye exercise","look away","screen break","20 20 20"],"ergonomics_water":["ergonomics","water reminder","drink water","hydration","water break","sip reminder"],"ergonomics_posture":["ergonomics","airpods","airpods pro","head angle","head tilt","posture reminder","posture"],"meeting_countdown":["meeting","calendar","meeting countdown","meeting reminder","upcoming meeting","mascot timer"],"weighted_average":["average","mean","weighted average","weights","pasted list"],"fractions_ratios":["fraction","ratio","simplify fraction","mixed number","rational"],"roi":["return on investment","roi","investment return","net gain","fees"],"cagr":["cagr","growth rate","compound annual growth","annual growth","growth multiple"],"date_difference":["days between","date difference","days until","number of days","date gap"],"age_calculator":["age","birthday","how old","next birthday","date of birth"],"business_days":["working days","business days","workdays","holidays","weekends"],"work_hours":["work hours","shift hours","timesheet","overnight shift","break minutes","hours worked"],"time_zone_converter":["time zone","timezone","convert time","daylight saving","dst","utc"],"quadratic_solver":["quadratic","quadratic equation","roots","discriminant","ax2"],"gcd_lcm":["gcd","lcm","greatest common divisor","least common multiple","hcf"],"descriptive_statistics":["statistics","mean median mode","standard deviation","variance","descriptive statistics"],"geometry":["area","perimeter","volume","surface area","circle area","triangle area","cylinder volume"],"developer_utilities":["developer tools","dev tools","developer utilities","json","yaml","base64","jwt","hash","timestamp","uuid","text counts","case converter","url encode"],"network_diagnostics":["network diagnostics","dns","ping","check a host","is host reachable","network interfaces","ip address","this mac network","dns lookup","traceroute"],"json_compare":["json diff","compare json","json compare","json difference","diff json","structural diff","json changes","compare two json"],"text_diff":["text diff","diff text","compare text","patch","unified diff","side by side diff","line diff","markdown diff","compare two texts"],"timestamp_converter":["timestamp","unix time","epoch converter","epoch to date","unix timestamp","time zone converter","convert timestamp","iso 8601","date to epoch"],"uuid_generator":["uuid","guid","uuid generator","uuid v4","uuid v7","uuid v5","random id","bulk uuid"],"qr_generator":["qr code","qr generator","make qr","qr png","qr svg","barcode","two dimensional code","wifi qr","wi-fi qr code","share wifi","link qr","contact qr","vcard qr"],"text_metrics":["word count","character count","grapheme count","line count","text statistics","count characters","utf-8 bytes","text metrics"],"text_case":["change case","uppercase","lowercase","title case","camel case","snake case","kebab case","sentence case","constant case","turkish case"],"data_clean_explore":["clean csv","clean data","explore csv","csv viewer","view csv","filter rows","sort csv","split column","merge columns","trim spaces","fill blanks","missing values","fill missing values"],"data_profile":["profile csv","column profile","data profile","column statistics","blank values","distinct values"],"data_duplicates":["duplicate rows","remove duplicates","dedupe csv","find duplicates","duplicate records"],"data_validate":["validate csv","data validation","check data","validation rules","invalid rows","check emails"],"data_chart":["chart csv","bar chart","line chart","graph data","plot csv","chart from spreadsheet"],"text_lines":["clean lines","natural sort","line tools"],"text_dedupe_lines":["remove duplicate lines","dedupe lines","unique lines"],"text_sort_lines":["sort lines","alphabetize lines","sort a list"],"text_reverse_lines":["reverse lines","flip line order"],"text_shuffle_lines":["shuffle lines","randomize lines"],"text_trim_lines":["trim lines","strip spaces from lines"],"text_remove_empty_lines":["remove empty lines","delete blank lines"],"text_find":["find text","regex tester","regular expression","find matches","extract from text","search text pattern","hashtags","extract hashtags"],"text_find_replace":["find and replace","replace text","regex replace","search and replace","replace all"],"text_extract_emails":["extract emails","email extractor","find email addresses","list emails"],"text_extract_links":["extract links","url extractor","find urls","list links"],"text_extract_phones":["extract phone numbers","phone number extractor","find phone numbers","list phone numbers"],"text_slug":["slug","slugify","url slug","text to slug","permalink"],"text_strip_html":["strip html","remove html tags","html to text","plain text from html"],"text_smart_quotes":["smart quotes","curly quotes","straight quotes","single spaces","remove double spaces"],"text_placeholder":["placeholder text","lorem ipsum","dummy text","filler text"],"markdown_editor":["markdown","markdown editor","markdown preview","md editor","write markdown","readme editor"],"markdown_to_html":["markdown to html","md to html","render markdown","convert markdown"],"html_to_markdown":["html to markdown","html to md","convert html to markdown"],"markdown_toc":["table of contents","markdown toc","toc generator","headings outline"],"file_inspector":["inspect file","file info","file information","file properties","file size","file details","file type","detect file type","real file type","extension mismatch","checksum","file checksum","sha256","sha-256","sha512","sha-512","md5","file hash","file digest","verify checksum","compare checksum","permissions","file dates","symlink","symbolic link","photo details","exif","photo metadata","camera info","gps in photo","dominant colors","dominant colours","photo colors"],"find_files":["find files","old files","files not opened","files older than","recent files","empty files","zero byte files","find empty files","empty folders","find empty folders","empty directories","broken links","dangling links","symlinks","wrong extension","files by date","modified between","date range files"],"zip_create":["new zip","pack zip","zip selected files"],"zip_extract":["unpack zip","zip extraction","extract files from zip"],"archive_inspector":["inspect archive","archive contents","list archive contents"],"file_info":["file information","file properties","file size","file details","file attributes","hard links","permissions"],"file_compare":["compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files"],"file_age_finder":["old files","files by date","modified date","created date","date range files","files older than","recent files"],"empty_file_finder":["zero byte","zero byte files","empty files","find empty files","0 byte files"],"empty_folder_finder":["empty folders","find empty folders","empty directories","blank folders","empty dirs"],"symlink_inspector":["symlinks","symbolic links","find links","broken links","dangling links","link checker","where links point"],"trash_restore":["restore","put back","undelete","recover from trash","restore from trash","undo trash","trash restore"],"image_batch":["resize convert compress","make photos smaller","photos for email","shrink photos","batch images","batch resize","batch convert","batch compress","convert image","convert images","resize photo","resize image","compress image","compress photo","reduce image size","heic to jpeg","heic to jpg","webp","image to webp","instagram size","print 300 dpi","rotate photos","black and white photos","photo border","image dpi","strip exif","remove location from photo"],"image_collage_sheet":["collage","photo collage","contact sheet","thumbnail sheet","image grid","combine images","photos on one page","photo index"],"image_rotate_flip":["rotate image","flip image","mirror image","turn photo","orientation","rotate photo","flip photo"],"image_exif_view":["exif","photo metadata","camera info","image details","gps in photo","photo date","view metadata"],"image_dpi":["dpi","ppi","image density","print resolution","pixels per inch","set dpi"],"image_grayscale":["grayscale","greyscale","black and white","black white image","monochrome photo"],"image_adjust":["brightness","contrast","saturation","color adjust","colour adjust","image levels"],"image_border":["image border","photo border","rounded corners","round image corners","add frame to image"],"image_palette":["dominant color","dominant colour","color palette","colour palette","image colors","swatches from image"],"image_data_uri":["base64 image","data uri","image base64","data url","image to base64","base64 to image"],"image_icon_pack":["favicon","app icon","iconset","ico file","apple touch icon","icon generator"],"image_collage":["photo collage","image grid","combine images","photo grid","merge images"],"image_contact_sheet":["thumbnail sheet","thumbnail grid","contact sheet document","photo index","image index sheet"],"image_text":["ocr","image to text","extract text","copy text from image","screenshot to text","text from photo","read text in image","text recognition","live text","scan text"],"image_compare":["diff images","image difference","pixel diff","compare photos","visual diff","overlay images"],"pdf_rotate_pages":["rotate pdf","rotate pdf pages","turn pdf pages","pdf page rotation"],"pdf_from_images":["images to pdf","photos to pdf","combine images pdf","image batch pdf"],"pdf_metadata_view":["pdf properties","view pdf metadata","pdf document info","inspect pdf","pdf info","pdf metadata"],"pdf_watermark":["watermark pdf","pdf watermark","stamp pdf","confidential stamp pdf","draft stamp pdf"],"pdf_page_numbers":["page numbers pdf","number pdf pages","add page numbers","pdf page numbering"],"pdf_resize_pages":["resize pdf","pdf page size","change pdf page size","a4 pdf"],"pdf_grayscale":["grayscale pdf","greyscale pdf","black and white pdf","desaturate pdf"],"pdf_flatten":["flatten pdf","flatten form","flatten annotations","remove form fields pdf","non editable pdf"],"pdf_n_up":["n-up pdf","n up pdf","pages per sheet","multiple pages per sheet","2 up pdf","4 up pdf"],"pdf_booklet":["pdf booklet","booklet print","saddle stitch","fold pages booklet","imposition"],"pdf_crop_margins":["crop pdf","crop margins","trim pdf margins","remove white margins","crop box"],"pdf_interleave":["interleave pdf","merge front and back scans","alternate pages","collate scans","duplex scan merge"],"pdf_header_footer":["pdf header","pdf footer","header and footer","add header pdf","add footer pdf"],"pdf_bates":["bates numbering","bates numbers","bates stamp","legal page numbering","number documents"],"pdf_compare":["compare pdf","pdf diff","pdf differences","compare two pdfs","document compare"],"pdf_from_documents":["markdown to pdf","md to pdf","text to pdf","html to pdf","document to pdf"],"pdf_odd_even_pages":["odd pages pdf","extract odd pages","odd even pages"],"pdf_even_pages":["even pages","even pages pdf","extract even pages"],"pdf_delete_blank_pages":["delete blank pages","remove blank pages","blank page removal","remove empty pages pdf"],"pdf_reverse_pages":["reverse pdf","reverse page order","flip page order","back to front pdf"],"pdf_date_stamp":["date stamp pdf","stamp date on pdf","add date to pdf","pdf date"],"pdf_restrict_permissions":["restrict pdf","pdf permissions","prevent printing pdf","prevent copying pdf","owner password"],"pdf_inspect":["pdf inspector","pdf fonts","embedded fonts","pdf attachments","pdf javascript","pdf security info"],"invoice_manager":["invoice","invoicing","quote","estimate","billing","business profile","payment","client","item catalogue","recurring invoice"],"invoice_proforma":["proforma","pro forma","proforma invoice","advance invoice"],"invoice_receipt":["receipt","cash sale","payment receipt","sales receipt"],"invoice_credit_note":["credit note","credit memo","refund","invoice correction"],"invoice_purchase_order":["purchase order","po","supplier order","vendor order"],"invoice_packing_slip":["packing slip","packing list","delivery note","shipping slip"],"invoice_expense_report":["expense report","expenses","expense claim","reimbursement"],"invoice_amount_in_words":["amount in words","number to words","rupees in words","cheque words","lakh crore"]},"icon":{"bank_statement":"fa-file-invoice-dollar","pdf_unlock":"fa-lock-open","pdf_protect":"fa-shield-halved","pdf_merge":"fa-object-group","pdf_split":"fa-scissors","pdf_compress":"fa-file-zipper","pdf_metadata_strip":"fa-user-secret","pdf_to_images":"fa-images","pdf_delete_pages":"fa-trash-can","pdf_reorder_pages":"fa-arrow-up-wide-short","pdf_editor":"fa-file-signature","pdf_table_extractor":"fa-table","pdf_text_extract":"fa-file-lines","image_converter":"fa-image","media_toolkit":"fa-photo-film","image_resize":"fa-expand","image_exif_strip":"fa-location-dot","pii_redaction":"fa-file-shield","screenshot_editor":"fa-crop-simple","data_converter":"fa-table","voice_transcription":"fa-microphone-lines","meeting_notes":"fa-clipboard-list","speech_coach":"fa-gauge-high","loan_emi":"fa-landmark","compound_interest":"fa-chart-line","vat_salestax":"fa-percent","freelance_rate":"fa-user-tie","margin_markup":"fa-chart-pie","break_even":"fa-scale-balanced","simple_interest":"fa-coins","depreciation":"fa-arrow-trend-down","everyday_percentages":"fa-percent","math_eval":"fa-calculator","units_convert":"fa-arrows-left-right","batch_rename":"fa-pen-to-square","dup_finder":"fa-clone","storage_analyzer":"fa-hard-drive","applications":"fa-table-cells-large","file_split_join":"fa-scissors","folder_compare":"fa-code-compare","file_hash":"fa-fingerprint","file_type":"fa-file-circle-question","archive_manager":"fa-file-zipper","image_compress":"fa-compress","devtools_format":"fa-code","url_codec":"fa-link","jwt_inspector":"fa-key","crypto_hashes":"fa-fingerprint","password_generator":"fa-key","similar_images":"fa-clone","color_converter":"fa-palette","network_dns":"fa-magnifying-glass-location","network_ping":"fa-satellite-dish","network_interfaces":"fa-ethernet","system_info":"fa-circle-info","system_resources":"fa-gauge-high","startup_items":"fa-power-off","security_check":"fa-shield-halved","clipboard_manager":"fa-clipboard-check","global_launcher":"fa-magnifying-glass","ergonomics_break":"fa-person-walking","ergonomics_eyes":"fa-eye","ergonomics_water":"fa-glass-water","ergonomics_posture":"fa-headphones","meeting_countdown":"fa-calendar","weighted_average":"fa-calculator","fractions_ratios":"fa-divide","roi":"fa-chart-pie","cagr":"fa-arrow-trend-up","date_difference":"fa-calendar-days","age_calculator":"fa-cake-candles","business_days":"fa-briefcase","work_hours":"fa-clock","time_zone_converter":"fa-globe","quadratic_solver":"fa-function","gcd_lcm":"fa-table-cells","descriptive_statistics":"fa-chart-column","geometry":"fa-shapes","developer_utilities":"fa-terminal","network_diagnostics":"fa-ethernet","json_compare":"fa-code-compare","text_diff":"fa-file-lines","timestamp_converter":"fa-clock","uuid_generator":"fa-hashtag","qr_generator":"fa-qrcode","text_metrics":"fa-ruler-combined","text_case":"fa-font","data_clean_explore":"fa-table","data_profile":"fa-table-list","data_duplicates":"fa-clone","data_validate":"fa-list-check","data_chart":"fa-chart-column","text_lines":"fa-arrow-down-a-z","text_dedupe_lines":"fa-clone","text_sort_lines":"fa-arrow-down-a-z","text_reverse_lines":"fa-arrow-up","text_shuffle_lines":"fa-shuffle","text_trim_lines":"fa-scissors","text_remove_empty_lines":"fa-minus","text_find":"fa-magnifying-glass","text_find_replace":"fa-right-left","text_extract_emails":"fa-at","text_extract_links":"fa-link","text_extract_phones":"fa-phone","text_slug":"fa-link-slash","text_strip_html":"fa-code","text_smart_quotes":"fa-quote-left","text_placeholder":"fa-paragraph","markdown_editor":"fa-pen-to-square","markdown_to_html":"fa-file-code","html_to_markdown":"fa-file-lines","markdown_toc":"fa-list-ol","file_inspector":"fa-circle-info","find_files":"fa-magnifying-glass","zip_create":"fa-file-zipper","zip_extract":"fa-file-zipper","archive_inspector":"fa-file-zipper","file_info":"fa-circle-info","file_compare":"fa-code-compare","file_age_finder":"fa-calendar-days","empty_file_finder":"fa-file","empty_folder_finder":"fa-folder-open","symlink_inspector":"fa-link","trash_restore":"fa-trash-arrow-up","image_batch":"fa-compress","image_collage_sheet":"fa-table-cells-large","image_rotate_flip":"fa-rotate","image_exif_view":"fa-camera","image_dpi":"fa-ruler-combined","image_grayscale":"fa-circle-half-stroke","image_adjust":"fa-sliders","image_border":"fa-vector-square","image_palette":"fa-palette","image_data_uri":"fa-code","image_icon_pack":"fa-icons","image_collage":"fa-table-cells-large","image_contact_sheet":"fa-table-cells","image_text":"ok-scan-text","image_compare":"fa-code-compare","pdf_rotate_pages":"fa-rotate-right","pdf_from_images":"fa-images","pdf_metadata_view":"fa-circle-info","pdf_watermark":"fa-droplet","pdf_page_numbers":"fa-hashtag","pdf_resize_pages":"fa-up-right-and-down-left-from-center","pdf_grayscale":"fa-circle-half-stroke","pdf_flatten":"fa-layer-group","pdf_n_up":"fa-table-cells","pdf_booklet":"fa-book-open","pdf_crop_margins":"fa-crop-simple","pdf_interleave":"fa-shuffle","pdf_header_footer":"fa-heading","pdf_bates":"fa-barcode","pdf_compare":"fa-code-compare","pdf_from_documents":"fa-file-arrow-up","pdf_odd_even_pages":"fa-scissors","pdf_even_pages":"fa-scissors","pdf_delete_blank_pages":"fa-trash-can","pdf_reverse_pages":"fa-arrow-up-wide-short","pdf_date_stamp":"fa-calendar-day","pdf_restrict_permissions":"fa-shield-halved","pdf_inspect":"fa-magnifying-glass","invoice_manager":"fa-file-invoice-dollar","invoice_proforma":"fa-file-invoice-dollar","invoice_receipt":"fa-file-invoice-dollar","invoice_credit_note":"fa-file-invoice-dollar","invoice_purchase_order":"fa-file-invoice-dollar","invoice_packing_slip":"fa-file-invoice-dollar","invoice_expense_report":"fa-file-invoice-dollar","invoice_amount_in_words":"fa-file-invoice-dollar"}};
 // ponytail: the first-open intro arrives in Phase J; until then its scene is unreachable.
@@ -17669,6 +19089,229 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     mediaDrop:sel=>{ NB.media=sel; front(); toTool('media_toolkit'); },
   });
   applyNative();
+}
+
+/* ── Calculators and Unit converters (Phase D1): the real API and the 1.0.190 logic; fixture mode keeps the prototype's ── */
+const CALC={seq:0,timer:null,zones:null,twice:null,panel:null};
+// One POST with a bounded wait, as the page's fetch: {status, body}; status 0 when the API could not be reached.
+async function calcPost(path,body){
+  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),15000);
+  try{
+    const r=await window.fetch(OfficeKitApi.url(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:ctl.signal});
+    let data=null; try{ data=await r.json(); }catch(_){ data=null; }
+    return {status:r.status,body:data};
+  }catch(_){ return {status:0,body:null}; }
+  finally{ clearTimeout(timer); }
+}
+const calcHere=spec=>st.spec===spec&&st.view==='tool';
+// The age calculator's "on this date" starts as today on this Mac (slice onShown).
+const calcToday=()=>{ const t=new Date(), p=n=>String(n).padStart(2,'0'); return `${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}`; };
+const tzKey=v=>[v.date,v.time,v.from].map(x=>String(x??'').trim()).join('|');
+// One live run (slice runLive): the latest edit wins, an older answer never replaces a newer one.
+async function calcRun(spec){
+  const ts=tstate(spec), t=BYID[spec.id], seq=++CALC.seq;
+  ts.calcPending=false;
+  if(!canRun(t)){ ts.result=null; ts.error=null; ts.snap=null; if(calcHere(spec)){ paintResult(spec); bar(spec); } return; }
+  let req;
+  try{ req=OfficeKitCalculators.request(spec.id,ts.values); }
+  catch(e){ ts.result=null; ts.snap=null; ts.error=e.message; if(calcHere(spec)){ paintResult(spec); bar(spec); } return; }
+  ts.calcPending=true; if(calcHere(spec)) bar(spec);
+  const {status,body}=await calcPost(req.path,req.body);
+  if(seq!==CALC.seq) return;
+  ts.calcPending=false;
+  if(spec.id==='time_zone_converter') CALC.twice=status===422&&body&&/^AMBIGUOUS_TIME: /.test(body.detail||'')?tzKey(ts.values):(CALC.twice===tzKey(ts.values)?CALC.twice:null);
+  if(status===200){
+    try{ ts.result=OfficeKitCalculators.answer(spec.id,req,body,ts.values); ts.error=null; ts.snap=OfficeKitCalculators.snapshot(spec.id,req,body,new Date().toISOString()); }
+    catch(e){ ts.result=null; ts.snap=null; ts.error=e.message; }
+  } else { ts.result=null; ts.snap=null; ts.error=OfficeKitCalculators.readError(spec.id,status,body,ts.values); }
+  if(calcHere(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); }
+}
+
+/* Copy (assets/officekit-results.js copyText) and the file save (downloadBlob): native in the app, the browser's otherwise. */
+async function calcCopyText(text){
+  if(typeof text!=='string'||!text.length) throw Error('There is no result to copy.');
+  if(new TextEncoder().encode(text).byteLength>8*1024*1024) throw Error('Too large to copy—download the complete result.');
+  const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+  try{ if(typeof invoke==='function') await invoke('result_copy_text',{text}); else await navigator.clipboard.writeText(text); }
+  catch(_){ throw Error('Clipboard access failed. Download the result instead.'); }
+}
+async function calcSaveBlob(blob,fileName){
+  if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MiB save limit.');
+  const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+  if(typeof invoke==='function'){
+    try{
+      const bytes=new Uint8Array(await blob.arrayBuffer()), chunks=[];
+      for(let i=0;i<bytes.length;i+=32768) chunks.push(String.fromCharCode(...bytes.subarray(i,i+32768)));
+      const outcome=await invoke('result_save',{suggestedName:fileName,base64Data:btoa(chunks.join(''))});
+      if(outcome===null) return {state:'cancelled',name:fileName};
+      if(!outcome||outcome.state!=='saved') throw Error('Invalid outcome');
+      return {state:'saved',name:outcome.name||fileName};
+    }catch(_){ throw Error('The result could not be saved. Try another destination.'); }
+  }
+  const href=URL.createObjectURL(blob);
+  try{ const a=document.createElement('a'); a.href=href; a.download=fileName; document.body.append(a); a.click(); a.remove(); }
+  catch(_){ throw Error('The download could not be started. Try again.'); }
+  finally{ setTimeout(()=>URL.revokeObjectURL(href),1000); }
+  return {state:'download-started',name:fileName};
+}
+
+/* Download…: the prototype's Export result sheet with the real snapshot, then POST /api/export/result. */
+const EXPORT_FORMAT={md:'markdown',jpg:'jpeg'};
+async function calcExport(){
+  const x=HX.exp, m=$('#ok-xmsg'), b=$('[data-ok-xgo]'); if(!x||!x.snap||!b) return;
+  const format=EXPORT_FORMAT[$('#ok-xf').value]||$('#ok-xf').value, lbl=b.innerHTML;
+  m.className='amsg'; m.textContent='Preparing a complete export…'; b.disabled=true; b.innerHTML='<span class="spin"></span>Preparing…';
+  try{
+    const req=JSON.stringify(OfficeKitResults.exportRequest(x.snap,format,$('#ok-xa').checked));
+    if(new TextEncoder().encode(req).length>2*1024*1024) throw Error('The export request exceeds the 2 MiB safety limit.');
+    let r; try{ r=await window.fetch(OfficeKitApi.url('/api/export/result'),{method:'POST',headers:{'Content-Type':'application/json'},body:req}); }
+    catch(_){ throw Error('The result could not be exported.'); }
+    if(!r.ok){ let message='The result could not be exported.'; try{ const e=await r.json(); if(typeof e?.detail==='string'&&e.detail.length<=240) message=e.detail; }catch(_){ /* keep the safe text */ } throw Error(message); }
+    if(!(r.headers.get('content-type')||'').toLowerCase().startsWith(OfficeKitResults.MEDIA_TYPES[format])) throw Error('OfficeKit returned a file in an unexpected format. Nothing was downloaded.');
+    const blob=await r.blob();
+    if(!(blob instanceof Blob)||blob.size<1||blob.size>64*1024*1024) throw Error('The export response was empty or exceeded the 64 MiB output limit.');
+    const name=OfficeKitResults.exportFileName(x.snap.toolId,format), outcome=await calcSaveBlob(blob,name);
+    if(outcome.state==='cancelled'){ m.textContent=''; return; }
+    lastPress={el:b,t:performance.now()}; closeSheet(); toast(outcome.state==='saved'?`Saved ${outcome.name}.`:`Download started: ${name}.`);
+  }catch(e){ m.className='amsg err'; m.textContent=e&&e.message||'The result could not be exported.'; }
+  finally{ b.disabled=false; b.innerHTML=lbl; }
+}
+
+/* Save result: the record store's saved results, once per exact result (officekitRenderCalculationActions). */
+function calcSave(spec,el){
+  const snap=tstate(spec).snap; if(!snap) return;
+  const loaded=REC?REC.read():{ok:false,code:'storage-unavailable'};
+  if(!loaded.ok){ recFail(loaded.code||'storage-unavailable'); return; }
+  if(loaded.state.savedResults.some(i=>i.toolId===snap.toolId&&JSON.stringify(i.inputs)===JSON.stringify(snap.inputs)&&JSON.stringify(i.result)===JSON.stringify(snap.result))){ toast('This exact result is already saved in History.'); return; }
+  const saved=REC.saveResultSnapshot(snap);
+  if(!saved.ok){ recFail(saved.code); toast('Could not save this result. Your calculation is unchanged.'); return; }
+  toast('Saved on this device. Find it in History → Saved results.'); el.textContent='Saved';
+}
+
+/* Time zones: every zone the API knows, as suggestions (slice loadTimeZones; retried after a failure). */
+function calcZones(){
+  if(CALC.zones==='loading') return;
+  if(Array.isArray(CALC.zones)){
+    let dl=$('#ok-tz'); if(!dl){ dl=document.createElement('datalist'); dl.id='ok-tz'; dl.innerHTML=CALC.zones.map(z=>`<option value="${esc(z)}"></option>`).join(''); $('#win').appendChild(dl); }
+    ['#f-from','#f-zone'].forEach(s=>{ const i=$(s); if(i) i.setAttribute('list','ok-tz'); });
+    return;
+  }
+  CALC.zones='loading';
+  OfficeKitApi.json('/api/calculator/time-zones').then(d=>{ CALC.zones=Array.isArray(d&&d.zones)?d.zones.filter(z=>typeof z==='string'):null; if(CALC.zones) calcZones(); },()=>{ CALC.zones=null; });
+}
+
+/* The Color converter runs on the 1.0.190 page's own model (assets/officekit-color.js, bundled). */
+function colorCompute(v){
+  const C=window.OfficeKitColor, p=C.parseColor(String(v.color??''));
+  if(!p.ok) throw new Error(p.message);
+  const c=p.color, f=k=>C.formatColor(c,k), checks=C.contrastChecks(c), badge=x=>`${x.text} · ${x.pass?'AA':'Fail'}`;
+  return {kind:'kv',title:`✓ ${C.describe(p)}`,items:[['HEX',f('hex')],['RGB',f('rgb')],['HSL',f('hsl')],['HSV',f('hsv')],['Swift',f('swift')],[checks[0].label,badge(checks[0])],[checks[1].label,badge(checks[1])]],
+    swatch:`rgb(${c.r} ${c.g} ${c.b} / ${c.a})`,opacity:Math.round(c.a*100),note:'Contrast is for the solid colour (opacity ignored).',copy:true,download:false};
+}
+const COLOR_FMT={HEX:'hex',RGB:'rgb',HSL:'hsl',HSV:'hsv',Swift:'swift'};
+const colorStore=()=>{ try{ return window.localStorage; }catch(_){ return null; } };
+function colorRemember(ts){ const C=window.OfficeKitColor; ts.recent=(ts.recent||[]).filter(h=>/^#[0-9A-F]{6}(?:[0-9A-F]{2})?$/i.test(h)).slice(0,C.RECENT_LIMIT); C.saveRecent(colorStore(),ts.recent); try{ colorStore().setItem('officekit.colorConverter.copyFormat',COLOR_FMT[ts.fmt]||'hex'); }catch(_){ /* storage may be off */ } }
+// A new colour into the field, as typing it would (the screen's own debounce redraws).
+function colorSet(hex){ const i=$('#cpin'); if(!i) return; i.value=hex; i.dispatchEvent(new Event('input',{bubbles:true})); }
+async function colorCopy(spec,k){
+  const ts=tstate(spec), v=$('#v-tool'), row=(ts.last&&ts.last.items||[]).find(x=>x[0]===k); if(!row) return;
+  try{ await calcCopyText(row[1]); }catch(_){ toast('Could not copy. Try again.'); const s=$('#status'); if(s) s.textContent='Could not copy. Try again.'; return; }
+  if(v&&v._copy) v._copy(k); colorRemember(ts);
+}
+async function colorPick(spec){
+  const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke, s=()=>$('#status');
+  if(typeof invoke!=='function'){ if(s()) s().textContent='Pick from screen is unavailable.'; return; }
+  if(s()) s().textContent='Click anywhere on screen to pick a colour. Esc cancels.';
+  try{
+    const p=await invoke('color_sample_screen');
+    if(!p){ if(s()) s().textContent='Pick cancelled.'; return; }
+    if(!['red','green','blue'].every(k=>Number.isInteger(p[k])&&p[k]>=0&&p[k]<=255)||typeof p.alpha!=='number'||p.alpha<0||p.alpha>1) throw new Error('That colour could not be read. Try another spot.');
+    const ts=tstate(spec), hex=window.OfficeKitColor.formatColor({r:p.red,g:p.green,b:p.blue,a:p.alpha},'hex');
+    ts.recent=window.OfficeKitColor.addRecent(ts.recent,hex); colorRemember(ts); colorSet(hex);
+    setTimeout(()=>{ if(s()) s().textContent=`Picked ${hex} from the screen.`; },200);
+  }catch(e){ if(s()) s().textContent=typeof e==='string'?e:e&&e.message||'Pick from screen is unavailable.'; }
+}
+// "Colours…": the macOS colour panel through a colour well; its colour keeps the current opacity.
+function colorPanel(spec){
+  if(!CALC.panel){ const i=document.createElement('input'); i.type='color'; i.hidden=true; i.setAttribute('aria-hidden','true'); document.body.appendChild(i); CALC.panel=i;
+    i.addEventListener('input',()=>{ const C=window.OfficeKitColor, sp=SPECS.color_converter, ts=tstate(sp), p=C.parseColor(i.value), now=C.parseColor(String(ts.values.color??'')); if(p.ok) colorSet(C.formatColor({...p.color,a:now.ok?now.color.a:1},'hex')); });
+    i.addEventListener('change',()=>{ const C=window.OfficeKitColor, ts=tstate(SPECS.color_converter), p=C.parseColor(i.value); if(p.ok){ ts.recent=C.addRecent(ts.recent,C.formatColor({...p.color,a:1},'hex')); colorRemember(ts); } }); }
+  CALC.panel.click();
+}
+
+if(OfficeKitData.source==='real'){
+  // No calculator computes on its own: the API answers; the page keeps that answer for repaints.
+  OfficeKitCalculators.ids.forEach(id=>{ const s=SPECS[id]; if(!s) return;
+    s.compute=id==='time_zone_converter'
+      ?v=>{ if(CALC.twice&&CALC.twice===tzKey(v)) throw new Error('happens twice'); return tstate(s).result; }
+      :()=>tstate(s).result; });
+  if(SPECS.color_converter){ SPECS.color_converter.compute=colorCompute; }
+  const recompute_calc=recompute;
+  recompute=function(spec,now){
+    if(!spec||!OfficeKitCalculators.has(spec.id)) return recompute_calc.apply(this,arguments);
+    clearTimeout(rcT); clearTimeout(CALC.timer);
+    const ts=tstate(spec);
+    if(spec.id==='age_calculator'&&!String(ts.values.asOf||'').trim()&&!ts.asOfSet){ ts.asOfSet=true; ts.values.asOf=calcToday(); const i=$('#f-asOf'); if(i) i.value=ts.values.asOf; }
+    if(now) return calcRun(spec);
+    ts.calcPending=true; if(calcHere(spec)) bar(spec);
+    CALC.timer=setTimeout(()=>calcRun(spec),300); // slice LIVE_DELAY_MS
+  };
+  // Copy and Download… act on the answer on screen; while inputs wait for their answer they are off.
+  const bar_calc=bar;
+  bar=function(spec){
+    bar_calc.apply(this,arguments);
+    if(!spec||!OfficeKitCalculators.has(spec.id)||!calcHere(spec)) return;
+    const ts=tstate(spec), off=!!ts.calcPending||!ts.snap&&spec.id!=='units_convert';
+    ['#b-copy','#b-dl'].forEach(s=>{ const b=$(s); if(b&&!b.hidden) b.disabled=off; });
+    if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
+  };
+  const barClick_calc=barClick;
+  barClick=function(id){
+    const spec=st.spec;
+    if(spec&&spec.id==='color_converter'&&id==='b-act'&&!(tstate(spec).generic)){ colorCopy(spec,tstate(spec).fmt||'HEX'); return; }
+    if(spec&&OfficeKitCalculators.has(spec.id)&&id==='b-copy'){
+      const ts=tstate(spec); if(!ts.snap||ts.calcPending) return;
+      calcCopyText(OfficeKitResults.snapshotText(ts.snap)).then(()=>toast('Result copied with inputs and units.'),e=>toast(e.message));
+      return;
+    }
+    return barClick_calc.apply(this,arguments);
+  };
+  // Window capture runs before the prototype's document listeners for the same clicks.
+  window.addEventListener('click',e=>{
+    const q=s=>e.target.closest&&e.target.closest(s), spec=st.spec; let el;
+    if(q('[data-ok-xgo]')&&HX.exp&&HX.exp.snap){ e.preventDefault(); e.stopImmediatePropagation(); calcExport(); return; }
+    if(!spec||st.view!=='tool') return;
+    if(OfficeKitCalculators.has(spec.id)){
+      if((el=q('[data-pcsave]'))){ e.preventDefault(); e.stopImmediatePropagation(); calcSave(spec,el); return; }
+      if(q('#b-dl')){
+        e.preventDefault(); e.stopImmediatePropagation();
+        const ts=tstate(spec), snap=ts.snap; if(!snap||ts.calcPending) return;
+        // The export route needs a licence (engine_license_gate ROUTE_FEATURES); checking waits.
+        if(!gate(st.tool.n,toolIcon(st.tool),()=>{ openTool(spec.id,true); })) return;
+        exportDialog({tool:snap.toolId,title:snap.title,calc:new Date(snap.createdAt).toLocaleString(),sum:OfficeKitResults.summary(snap),rows:OfficeKitResults.tableRows(snap),snap});
+        return;
+      }
+      if((el=q('[data-pccopy]'))){ e.preventDefault(); e.stopImmediatePropagation(); const t=el.dataset.pccopy;
+        calcCopyText(t).then(()=>{ toast(`Copied ${t}`); const s=$('#status'); if(s) s.textContent=`Copied ${t}`; },()=>{ const s=$('#status'); if(s) s.textContent='Could not copy. Try again.'; }); return; }
+    }
+    if(spec.id==='color_converter'&&(el=q('#v-tool [data-cp]'))){
+      const k=el.dataset.cp;
+      if(k==='copyrow'){ e.preventDefault(); e.stopImmediatePropagation(); colorCopy(spec,el.dataset.k); return; }
+      if(k==='pick'){ e.preventDefault(); e.stopImmediatePropagation(); colorPick(spec); return; }
+      if(k==='panel'){ e.preventDefault(); e.stopImmediatePropagation(); colorPanel(spec); return; }
+    }
+  },true);
+  // The colour screen's own clicks (format, Recent, Clear recent) and changes are kept on this Mac afterwards.
+  ['click','change'].forEach(type=>document.addEventListener(type,()=>{ const spec=st.spec; if(spec&&spec.id==='color_converter'&&st.view==='tool') colorRemember(tstate(spec)); }));
+  // Recent and the copy format come from this Mac before the screen first draws.
+  const colorOpen=BESPOKE['color-picker'];
+  if(colorOpen) BESPOKE['color-picker']=function(spec,v,t){
+    const ts=tstate(spec);
+    if(!ts.colorLoaded){ ts.colorLoaded=true; const C=window.OfficeKitColor; ts.recent=C.loadRecent(colorStore());
+      let f='hex'; try{ f=colorStore().getItem('officekit.colorConverter.copyFormat')||'hex'; }catch(_){ /* storage may be off */ }
+      ts.fmt=Object.keys(COLOR_FMT).find(k=>COLOR_FMT[k]===f)||'HEX'; }
+    return colorOpen.apply(this,arguments);
+  };
 }
 
 });
