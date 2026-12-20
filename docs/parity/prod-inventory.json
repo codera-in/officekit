@@ -447,7 +447,7 @@
    "new_home": "tool:dup_finder",
    "phase": "D5",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
   },
   {
    "id": "tool.storage_analyzer",
@@ -459,7 +459,7 @@
    "new_home": "tool:storage_analyzer",
    "phase": "D5",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
   },
   {
    "id": "tool.applications",
@@ -471,7 +471,7 @@
    "new_home": "tool:applications",
    "phase": "D5",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
   },
   {
    "id": "tool.file_split_join",
@@ -629,7 +629,7 @@
    "new_home": "tool:similar_images",
    "phase": "D5",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
   },
   {
    "id": "tool.color_converter",
@@ -1580,7 +1580,7 @@
    "new_home": "tool:trash_restore",
    "phase": "D5",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
   },
   {
    "id": "tool.image_batch",
