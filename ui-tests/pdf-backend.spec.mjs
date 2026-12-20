@@ -189,7 +189,7 @@ test('Odd pages keeps pages 1 and 3 of 4; Restrict permissions makes a copy that
   problems = await open(page, 'pdf_restrict_permissions');
   await choose(page, [pdf('terms.pdf', 2)]);
   await page.locator('#f-owner').fill('owner-secret-9');
-  await page.locator('#f-owner_confirm').fill('owner-secret-9');
+  await page.locator('#f-ownerConfirm').fill('owner-secret-9');
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('terms_protected.pdf', { timeout: 30_000 });
   const locked = await download(page, () => page.locator('#b-dl').click());
