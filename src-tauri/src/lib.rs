@@ -6893,10 +6893,25 @@ pub fn run() {
         // Tell the webviews whenever the licence state changes so they can re-run initialisers
         // that were refused while locked. Payload: the lowercase state word only.
         let state_handle = app.handle().clone();
+        #[cfg(target_os = "macos")]
+        let dictation_dev_unlock =
+            license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref());
         app.state::<LicenseGate>().on_change(move |state| {
             let _ = state_handle.emit(license_gate::STATE_CHANGED_EVENT, state);
             // Desktops starts its native side when the licence becomes Active and stops it when it lapses.
             desktops::licence_changed(&state_handle);
+            // Push-to-talk stops when the licence lapses; the webview turns it back on after activating.
+            #[cfg(target_os = "macos")]
+            if licence_lapse_stops_dictation(state, dictation_dev_unlock)
+                && dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE"))
+            {
+                let app = state_handle.clone();
+                let _ = state_handle.run_on_main_thread(move || {
+                    if let Some(runtime) = app.try_state::<DictationRuntime>() {
+                        let _ = dictation_hotkey_disable(app.clone(), runtime);
+                    }
+                });
+            }
         });
         if ergonomics_access::profile_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             ergonomics::start(app.handle());
@@ -7467,6 +7482,13 @@ pub fn run() {
 
 fn dictation_commands_enabled(profile: &str) -> bool {
     matches!(profile, "development" | "private-beta")
+}
+
+/// Push-to-talk is a paid feature: when the licence leaves Active (expired, revoked, removed,
+/// locked) the shell turns the shortcut off itself, since the webview's `dictation_hotkey_disable`
+/// is refused once the gate is locked. `Checking` is startup, when nothing is on yet.
+fn licence_lapse_stops_dictation(state: LockState, dev_unlock: bool) -> bool {
+    !dev_unlock && !matches!(state, LockState::Active | LockState::Checking)
 }
 
 fn restrict_companion_invoke<F>(
@@ -8574,6 +8596,34 @@ mod tests {
         .into_iter()
         .chain(body.iter().copied())
         .collect()
+    }
+
+    #[test]
+    fn a_lapsed_licence_stops_push_to_talk() {
+        use crate::license_gate::LockState;
+        for state in [
+            LockState::Locked,
+            LockState::Expired,
+            LockState::Revoked,
+            LockState::Removed,
+        ] {
+            assert!(
+                super::licence_lapse_stops_dictation(state, false),
+                "{state:?}"
+            );
+            assert!(
+                !super::licence_lapse_stops_dictation(state, true),
+                "dev unlock {state:?}"
+            );
+        }
+        assert!(!super::licence_lapse_stops_dictation(
+            LockState::Active,
+            false
+        ));
+        assert!(!super::licence_lapse_stops_dictation(
+            LockState::Checking,
+            false
+        ));
     }
 
     #[test]
