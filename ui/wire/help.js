@@ -133,6 +133,8 @@ if(OfficeKitData.source==='real'){
   const helpMenu0=helpMenu;
   helpMenu=function(){
     UPD.avail=ready(); helpMenu0.apply(this,arguments);
+    // A private beta has no licence badge (1.0.190 hid openLicenseBadge): the version row says so and opens nothing.
+    const ver=$('#helpmenu.on .ok-ver'); if(ver&&U.profile==='private-beta'){ ver.textContent=`Version ${OKV} · Private beta`; ver.removeAttribute('data-act'); ver.disabled=true; }
     const r=$('#helpmenu.on [data-act="update"]'); if(!r) return;
     if(ready()) r.innerHTML=`<span class="ok-mdot" aria-hidden="true"></span>Update to ${esc(U.info.latest_version)}`;
     else if(st.lic==='active'&&allowsUpdates()) r.textContent='Check for updates…';
@@ -265,11 +267,11 @@ if(OfficeKitData.source==='real'){
     if(!n||typeof n!=='object') return false;
     Object.assign(CR,{notice:n,view:H.crashView(n)}); crashSheet(); return true;
   }).catch(()=>false);
-  OfficeKitApi.json('/api/release').then(r=>{
-    U.profile=r&&['development','private-beta'].includes(r.profile)?r.profile:'unavailable';
+  OfficeKitRelease.then(p=>{
+    U.profile=p;
     // A private beta sells nothing: the Buy links go (1.0.190 officekitPurchasesReleaseHidden).
     if(U.profile==='private-beta'){ PG.lic.noBuy=true; notice(); }
-  }).catch(()=>{ U.profile='unavailable'; }).finally(()=>{
+  }).finally(()=>{
     launchCheck();
     if(allowsUpdates()) call('update_install_outcome').then(o=>{ if(o&&typeof o.to==='string'&&o.to){ U.outcome=o; notice(); } }).catch(()=>{});
   });

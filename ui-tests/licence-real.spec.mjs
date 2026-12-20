@@ -7,7 +7,7 @@ import { buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
 // licence commands answer; every invoke is logged in __calls.
 const KEY = 'OKIT-SECRET-KEY-1234';
 const STATUS = { activation_id: 'dGWuTkBfdEVWjS4Qh39fJA', edition: 'paid', features: [], device_slots_used: 2, device_slots_allowed: 3, last_checked_epoch: Math.floor(Date.now() / 1000) - 60, offline_until_epoch: null, offline_capable: true, check_overdue: false };
-async function shell(page, lic, { delay = 0, status = STATUS } = {}) {
+async function shell(page, lic, { delay = 0, status = STATUS, release } = {}) {
   await page.addInitScript(([lic, delay, status]) => {
     Object.assign(window, { __lic: lic, __calls: [], __listeners: {}, __status: status, __act: null, __deact: null, __check: null });
     const exempt = new Set(['license_state', 'license_status', 'license_activate', 'license_deactivate', 'license_check_now', 'open_checkout_page', 'open_license_reset_page', 'support_ticket_updates', 'crash_notice_pending', 'update_install_outcome', 'app_version']);
@@ -30,6 +30,7 @@ async function shell(page, lic, { delay = 0, status = STATUS } = {}) {
     window.__TAURI__ = { core: { invoke }, event: { listen: async (n, fn) => { window.__listeners[n] = fn; return () => {}; }, emit: async () => {} } };
   }, [lic, delay, status]);
   await serveCatalogue(page);
+  if (release) await release(page);
   return openApp(page);
 }
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x[0] === c).map(x => x[1]), cmd);
@@ -195,4 +196,39 @@ test('Buy opens the checkout page through the shell', async ({ page }) => {
   await shell(page, 'locked');
   await notice(page).locator('[data-act="buy"]').click();
   await expect.poll(() => calls(page, 'open_checkout_page').then(c => c.length)).toBe(1);
+});
+
+// 1.0.190 started the licence lock only after /api/release answered, and never in a private beta
+// (legacy/index.html: `if (!officekitIsPrivateBeta()) officekitInitLicenseLock()`).
+const release = profile => page => page.route('**/api/release', route => profile === 'down'
+  ? route.fulfill({ status: 503, json: { detail: 'off' } })
+  : route.fulfill({ json: { profile, tool_ids: profile === 'private-beta' ? ['loan_emi'] : [], version: '1.0.190', edition: null } }));
+
+test('a private beta never runs the licence lock: no licence read, no notice, no pill', async ({ page }) => {
+  const problems = await shell(page, 'locked', { release: release('private-beta') });
+  await page.waitForTimeout(600);
+  expect(await calls(page, 'license_state')).toEqual([]);
+  await expect(notice(page)).toBeHidden();
+  await expect(pill(page)).toBeHidden();
+  await page.evaluate(() => window.__listeners['license-state-changed'] && window.__listeners['license-state-changed']({ payload: 'locked' }));
+  await page.waitForTimeout(100);
+  await expect(pill(page)).toBeHidden();
+  await expect(notice(page)).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
+test('the development profile runs the licence lock once /api/release answers; until then the state is checking', async ({ page }) => {
+  let answer;
+  await shell(page, 'locked', { release: page => page.route('**/api/release', route => { answer = () => route.fulfill({ json: { profile: 'development', tool_ids: [], version: '1.0.190', edition: null } }); }) });
+  await expect(pill(page)).toHaveText('Checking');
+  expect(await calls(page, 'license_state')).toEqual([]);
+  await expect.poll(() => typeof answer).toBe('function');
+  await answer();
+  await expect(pill(page)).toHaveText('Activate');
+  await expect(notice(page)).toContainText('Activate OfficeKit to use your tools.');
+});
+
+test('an unreadable release profile still follows the licence (the sidecar and shell enforce it anyway)', async ({ page }) => {
+  await shell(page, 'locked', { release: release('down') });
+  await expect(pill(page)).toHaveText('Activate');
 });

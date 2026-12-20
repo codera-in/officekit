@@ -121,12 +121,17 @@ test('a locked Mac checks for no updates and the ? menu offers none', async ({ p
   await expect((await menu(page)).locator('[data-act="update"]')).toHaveCount(0);
 });
 
-test('a private beta checks for no updates and sells nothing', async ({ page }) => {
+test('a private beta checks for no updates, runs no licence lock and sells nothing', async ({ page }) => {
   const { api } = await start(page, { lic: 'locked', profile: 'private-beta' });
-  await expect(notice(page)).toContainText('Activate OfficeKit to use your tools.');
-  await expect(notice(page).locator('[data-act="buy"]')).toHaveCount(0);
-  await page.evaluate(() => { window.__lic = 'active'; window.__listeners['license-state-changed']({ payload: 'active' }); });
-  await expect((await menu(page)).locator('[data-act="update"]')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  // 1.0.190 never started the licence lock in a private beta, and hid its licence badge.
+  await expect(notice(page)).toBeHidden();
+  await expect(page.locator('#pg-pill')).toBeHidden();
+  expect(await calls(page, 'license_state')).toEqual([]);
+  const m = await menu(page);
+  await expect(m.locator('[data-act="update"]')).toHaveCount(0);
+  await expect(m.locator('.ok-ver')).toHaveText(/· Private beta$/);
+  await expect(m.locator('.ok-ver')).toBeDisabled();
   expect(api).not.toContain('check-update');
 });
 

@@ -5174,7 +5174,8 @@
    "prod_source": "legacy/index.html:14763",
    "new_home": "ui/wire/licence.js:9",
    "phase": "A",
-   "status": "real"
+   "status": "real",
+   "note": "Final review: follows the licence only once /api/release answers, and never in a private beta (1.0.190 started officekitInitLicenseLock only outside private beta); an unreadable profile still follows it."
   },
   {
    "id": "action.file-intake-event",

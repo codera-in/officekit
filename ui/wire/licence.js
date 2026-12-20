@@ -8,6 +8,12 @@ function settleLic(){
   if(unlocked()){ st.pending=null; if(p&&p.then) p.then(); } else activate(p);
 }
 let licRead=async()=>st.lic;
+// The build's release profile (GET /api/release, as 1.0.190 initializeReleaseProfile checked it): 'development',
+// 'private-beta', or 'unavailable' when it can't be read. The licence lock and the update checks (help.js) wait for it.
+const OfficeKitRelease=OfficeKitData.source==='real'?OfficeKitApi.json('/api/release').then(r=>{
+  const ok=r&&['development','private-beta'].includes(r.profile)&&Array.isArray(r.tool_ids)&&(r.profile==='private-beta'?r.tool_ids.length>0:r.tool_ids.length===0);
+  return ok?r.profile:'unavailable';
+},()=>'unavailable'):Promise.resolve('development');
 if(OfficeKitData.source==='real'){
   const T=window.__TAURI__||{}, invoke=T.core&&T.core.invoke, listen=T.event&&T.event.listen, H=OfficeKitHelp;
   const call=(cmd,args)=>Promise.resolve().then(()=>invoke(cmd,args));
@@ -23,13 +29,19 @@ if(OfficeKitData.source==='real'){
     if(st.lic!=='active') return;
     LS.status=s&&typeof s==='object'?s:null; counts(LS.status); sig(); notice();
   }
-  const follower=OfficeKitLicence.follow({invoke,listen,stayed:refresh,apply:v=>{
+  const apply=v=>{
     if(v!=='active') LS.status=null;
     setLic(v,true); settleLic();
     if(v==='active') refresh();
     if(detailsOpen()) licenceDetails(); // details open while the state moves (revoked, removed…) show the new state
-  }});
-  licRead=()=>follower.read();
+  };
+  // 1.0.190 started the licence lock only once /api/release answered, and never in a private beta (DOMContentLoaded:
+  // `if (!officekitIsPrivateBeta()) officekitInitLicenseLock()`); a private beta keeps no gate ('none'). Until the
+  // profile is known the state is 'checking', so nothing paid starts. An unreadable profile still follows the licence.
+  if(typeof invoke==='function') apply('checking');
+  const following=OfficeKitRelease.then(p=>p==='private-beta'?(apply('none'),{read:async()=>st.lic}):OfficeKitLicence.follow({invoke,listen,stayed:refresh,apply}));
+  licRead=()=>following.then(f=>f.read());
+  const follower={read:licRead};
 
   /* The notice: 1.0.190's amber strip in an active licence's last week, from the licence record; else the prototype's. */
   const notice0=notice;
