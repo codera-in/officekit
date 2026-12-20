@@ -251,7 +251,7 @@ button.tile:hover{box-shadow:var(--shadow),0 0 0 1px var(--line-2)}
 .task:hover{background:color-mix(in oklch,var(--card),var(--ink) 2.5%)}
 
 .task b{display:block;font-weight:500}
-.task div{min-width:0}.task span{display:block;font-size:12px;line-height:16px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task div{min-width:0}.task div span{display:block;font-size:12px;line-height:16px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .well{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;flex:none;background:var(--raised);color:var(--ink-2);transition:color .15s var(--ease)}
 .well svg{width:18px;height:18px}
 .task:hover .well,.tl:hover .well{color:var(--accent-ink)}

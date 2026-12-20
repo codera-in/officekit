@@ -6,7 +6,7 @@ function sameRoute(a,b){ return a.view===b.view&&(a.view!=='group'||a.cat===b.ca
 function backBtn(){ const b=$('#backbtn'); if(b) b.disabled=!hist.length; }
 function goRoute(r){
   if(r.view==='tool') return openTool(r.tool,true);
-  if(r.view==='group'){ st.cat=r.cat; crumbs([[r.cat]]); show('group'); renderGroup(r.cat); return; }
+  if(r.view==='group'){ st.cat=r.cat; crumbs([[catName(r.cat)]]); show('group'); renderGroup(r.cat); return; }
   if(r.view==='settings') return renderSettings(st.sset);
   if(r.view==='history'){ crumbs([['History']]); show('history'); renderHistory(); return; }
   if(r.view==='activate'){ if(unlocked()) return goRoute({view:'start'}); show('activate'); renderActivate(); return; }

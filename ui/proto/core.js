@@ -101,8 +101,11 @@ const CAT_ICON={'PDF & Documents':'pdf','Images':'img','Audio & Dictation':'mic'
    shown grouping changes: tool ids, registry categories and the licence's free categories stay as they are. */
 const CAT_GROUP={'Audio & Dictation':'Audio & video','Video & audio':'Audio & video'};
 const grp=c=>CAT_GROUP[c]||c;
+/* A group's shown name in sentence case (DESIGN_SYSTEM.md, Typography): "File Utilities" shows as "File utilities";
+   acronyms such as PDF keep their capitals. data-cat and the registry keep the stored name. */
+const catName=c=>c.split(' ').map((w,i)=>i&&/^[A-Z][a-z]+$/.test(w)?w.toLowerCase():w).join(' ');
 const CAT_ORDER=['PDF & Documents','Images','Audio & video','File Utilities','Storage & Cleanup','Privacy & Security','Finance & Documents','System','Ergonomics','Calculators','Unit Converters','Developer & network'];
-const FA={'fa-file-invoice-dollar':'money','fa-scissors':'split','fa-file-zipper':'zip','fa-code-compare':'code','fa-clone':'dup','fa-circle-info':'info','fa-magnifying-glass':'search','fa-shield-halved':'shield','fa-table':'table','fa-file-lines':'text','fa-table-cells-large':'table','fa-code':'code','fa-link':'link','fa-table-cells':'table','fa-images':'img','fa-trash-can':'trash','fa-crop-simple':'crop','fa-gauge-high':'cpu','fa-percent':'percent','fa-chart-pie':'chart','fa-calculator':'calc','fa-pen-to-square':'rename','fa-fingerprint':'key','fa-compress':'zip','fa-key':'key','fa-palette':'palette','fa-ethernet':'net','fa-calendar-days':'cal','fa-clock':'clock','fa-chart-column':'chart','fa-hashtag':'hash','fa-ruler-combined':'ruler','fa-arrow-down-a-z':'text','fa-shuffle':'text','fa-lock-open':'lock','fa-user-secret':'shield','fa-file-signature':'sign','fa-image':'img','fa-photo-film':'video','fa-location-dot':'globe','fa-file-shield':'shield','fa-microphone-lines':'mic','fa-clipboard-list':'clip','fa-landmark':'money','fa-chart-line':'chart','fa-user-tie':'user','fa-coins':'money','fa-hard-drive':'disk','fa-satellite-dish':'globe','fa-power-off':'power','fa-clipboard-check':'clip','fa-qrcode':'qr','fa-file-pdf':'pdf','fa-microphone':'mic','fa-broom':'broom','fa-window-restore':'window','fa-keyboard':'keyboard','fa-eye':'eye','fa-rocket':'apps','fa-display':'mac','fa-memory':'mem','fa-network-wired':'net','fa-wifi':'wifi'};
+const FA={'fa-file-invoice-dollar':'money','fa-scissors':'split','fa-file-zipper':'zip','fa-code-compare':'code','fa-clone':'dup','fa-circle-info':'info','fa-magnifying-glass':'search','fa-shield-halved':'shield','fa-table':'table','fa-file-lines':'text','fa-table-cells-large':'table','fa-code':'code','fa-link':'link','fa-table-cells':'table','fa-images':'img','fa-trash-can':'trash','fa-crop-simple':'crop','fa-gauge-high':'cpu','fa-percent':'percent','fa-chart-pie':'chart','fa-calculator':'calc','fa-pen-to-square':'rename','fa-fingerprint':'key','fa-compress':'img','fa-key':'key','fa-palette':'palette','fa-ethernet':'net','fa-calendar-days':'cal','fa-clock':'clock','fa-chart-column':'chart','fa-hashtag':'hash','fa-ruler-combined':'ruler','fa-arrow-down-a-z':'text','fa-shuffle':'text','fa-lock-open':'lock','fa-user-secret':'shield','fa-file-signature':'sign','fa-image':'img','fa-photo-film':'video','fa-location-dot':'globe','fa-file-shield':'shield','fa-microphone-lines':'mic','fa-clipboard-list':'clip','fa-landmark':'money','fa-chart-line':'chart','fa-user-tie':'user','fa-coins':'money','fa-hard-drive':'disk','fa-satellite-dish':'globe','fa-power-off':'power','fa-clipboard-check':'clip','fa-qrcode':'qr','fa-file-pdf':'pdf','fa-microphone':'mic','fa-broom':'broom','fa-window-restore':'window','fa-keyboard':'keyboard','fa-eye':'eye','fa-rocket':'apps','fa-display':'mac','fa-memory':'mem','fa-network-wired':'net','fa-wifi':'wifi'};
 const toolIcon=t=>t.ic||FA[SEARCH.icon[t.id]]||CAT_ICON[t.c]||'dot';
 /* The groups the sidebar and All tools list: CAT_ORDER, then any other category the catalogue has (a new registry
    category, or one a tool reaches only through also_in), so every tool stays reachable. */
@@ -210,7 +213,7 @@ function paintDisk(set){
 
 /* ── shell ── */
 function navHTML(){
-  return catGroups().map(c=>`<button class="ni" data-cat="${esc(c)}">${ico(CAT_ICON[c]||'grid')}${esc(c.replace(' & Documents',''))}</button>`).join('');
+  return catGroups().map(c=>`<button class="ni" data-cat="${esc(c)}">${ico(CAT_ICON[c]||'grid')}${esc(catName(c).replace(' & documents',''))}</button>`).join('');
 }
 /* Macs on this license, as the licence service reports them (name, model, last check). */
 const LIC_MACS=[{n:'MacBook Pro',d:'Apple M3 Pro · macOS 26.2 · checked today',me:1},{n:'Mac mini',d:'Apple M2 · macOS 26.1 · last checked 3 days ago'}];
@@ -262,7 +265,7 @@ function render(){
 function tl(t){
   return `<button class="tl" data-tool="${t.id}"><span class="well">${ico(toolIcon(t))}</span><div><b>${esc(t.n)}</b><span>${esc(t.d)}</span></div></button>`;
 }
-function task(t){ return `<button class="task" data-tool="${t.id}"><span class="well">${ico(toolIcon(t))}</span><div><b>${esc(t.n)}</b><span>${esc(t.c)}</span></div></button>`; }
+function task(t){ return `<button class="task" data-tool="${t.id}"><span class="well">${ico(toolIcon(t))}</span><div><b>${esc(t.n)}</b><span>${esc(catName(grp(t.c)))}</span></div></button>`; }
 function renderStart(){
   const free=!unlocked();
   const v=$('#v-start');
@@ -311,7 +314,7 @@ function renderAll(){
     if(favs.length) body+=`<section class="ok-sec ok-favsec"><div class="gh">${ico('star')}Favorites<span class="faint ok-hint">Drag to reorder</span></div><div class="ok-grp">${grid(favs,' data-ok-favs')}</div></section>`;
     body+=cats.map(c=>{
       const ids=TOOLS.filter(t=>inCat(t,c)).map(t=>t.id), more=ids.length-peek, isOpen=!!open[c];
-      return `<section class="ok-sec${isOpen?' open':''}" data-ok-cat="${esc(c)}"><div class="gh">${ico(CAT_ICON[c]||'grid')}${esc(c)}<span class="faint ok-hint">${ids.length}</span></div><div class="ok-grp">${grid(ids.slice(0,peek))}${more>0?`<div class="ok-extra"><div>${grid(ids.slice(peek))}</div></div><button type="button" class="ok-showall" data-ok-open="${esc(c)}" aria-expanded="${isOpen}">${isOpen?'Show fewer':`Show all ${ids.length}`}${ico('chev')}</button>`:''}</div></section>`;
+      return `<section class="ok-sec${isOpen?' open':''}" data-ok-cat="${esc(c)}"><div class="gh">${ico(CAT_ICON[c]||'grid')}${esc(catName(c))}<span class="faint ok-hint">${ids.length}</span></div><div class="ok-grp">${grid(ids.slice(0,peek))}${more>0?`<div class="ok-extra"><div>${grid(ids.slice(peek))}</div></div><button type="button" class="ok-showall" data-ok-open="${esc(c)}" aria-expanded="${isOpen}">${isOpen?'Show fewer':`Show all ${ids.length}`}${ico('chev')}</button>`:''}</div></section>`;
     }).join('');
     body+=`<p class="faint ok-end">That’s everything · Can’t find a tool? <a class="link" data-ok-pal>Search <span class="kc">⌘</span><span class="kc">K</span></a></p>`;
   }
@@ -345,7 +348,7 @@ document.addEventListener('drop',e=>{ const w=dragFav&&e.target.closest('[data-o
 document.addEventListener('dragend',()=>{ dragFav=null; });
 function renderGroup(c){
   const ts=TOOLS.filter(t=>inCat(t,c)), free=ts.every(isFree);
-  $('#v-group').innerHTML=`<div class="pagehead"><div><h1>${esc(c)}</h1><p>${free?'Free in every version.':unlocked()?'Runs on this Mac.':'Part of the full version. Open any tool to look around.'}</p></div></div><div class="tools">${ts.map(t=>tile(t)).join('')}</div>`;
+  $('#v-group').innerHTML=`<div class="pagehead"><div><h1>${esc(catName(c))}</h1><p>${free?'Free in every version.':unlocked()?'Runs on this Mac.':'Part of the full version. Open any tool to look around.'}</p></div></div><div class="tools">${ts.map(t=>tile(t)).join('')}</div>`;
 }
 /* ── Activity: running tasks and recent results (session only: finished tasks stay 30 min, at most 20) ── */
 const ACTV={run:[],done:[
@@ -582,7 +585,7 @@ function palRow(it,i){
   if(it.k==='set') return `<button class="res" data-pi="${i}"><span class="well">${ico('gear')}</span><span class="tx"><b>${esc(it.s.label)}</b><span>Settings › ${esc(SET[it.s.sec].t)}</span></span>${it.s.on===null?'':`<span class="g">${it.s.on?'On':'Off'}</span>`}</button>`;
   if(it.k==='more') return `<button class="res" data-pi="${i}"><span class="well">${ico('gear')}</span><span class="tx"><b>Show all ${it.n} settings</b></span></button>`;
   const t=it.t;
-  return `<button class="res" data-pi="${i}"><span class="well">${ico(toolIcon(t))}</span><span class="tx"><b>${esc(t.n)}</b><span>${esc(t.d)}</span></span><span class="g">${esc(t.c)}</span></button>`;
+  return `<button class="res" data-pi="${i}"><span class="well">${ico(toolIcon(t))}</span><span class="tx"><b>${esc(t.n)}</b><span>${esc(t.d)}</span></span><span class="g">${esc(catName(grp(t.c)))}</span></button>`;
 }
 function palMark(){ $$('.res',$('#presults')).forEach((b,i)=>b.setAttribute('aria-selected',i===palSel)); const s=$(`.res[data-pi="${palSel}"]`); s&&s.scrollIntoView({block:'nearest'}); }
 function palGo(i){

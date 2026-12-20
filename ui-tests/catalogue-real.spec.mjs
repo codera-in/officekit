@@ -9,7 +9,7 @@ const allTools = page => page.locator('#v-tools');
 test('All tools lists the catalogue the API sends, not the prototype\'s', async ({ page }) => {
   await serveCatalogue(page);
   const problems = await openApp(page);
-  await expect(page.locator('#nav .ni[data-cat]')).toHaveText(['PDF & Documents'.replace(' & Documents', ''), 'Images', 'Audio & video', 'File Utilities', 'Storage & Cleanup', 'System', 'Calculators', 'Unit Converters', 'Developer & network']);
+  await expect(page.locator('#nav .ni[data-cat]')).toHaveText(['PDF', 'Images', 'Audio & video', 'File utilities', 'Storage & cleanup', 'System', 'Calculators', 'Unit converters', 'Developer & network']);
   await page.locator('.ni[data-nav="tools"]').click();
   const browsed = CATALOGUE.filter(t => !t.search_only).length;
   await expect(allTools(page).locator('.pagehead p')).toHaveText(`${browsed} tools · everything runs on this Mac`);
@@ -49,6 +49,48 @@ test('Audio & Dictation and Video & audio are one group, Audio & video', async (
   await page.locator('#crumbs a[data-crumb="cat:Audio & video"]').click();
   await expect(page.locator('#v-group h1')).toHaveText('Audio & video');
   expect(problems).toEqual([]);
+});
+
+// Starred tools in the record store, so Start shows them under Your tools.
+const favourites = (page, ids) => page.addInitScript(list => {
+  localStorage.setItem('officekit.records.v1', JSON.stringify({ version: 1, favorites: list, recents: [], savedResults: [] }));
+  localStorage.setItem('officekit.favorites.seeded.v1', '1');
+}, ids);
+
+// Polish (owner, 2026-12-20): category names in sentence case wherever they show; data-cat keeps the registry name.
+test('category names show in sentence case in the sidebar, All tools, a group, crumbs, Your tools and ⌘K', async ({ page }) => {
+  await serveCatalogue(page);
+  await favourites(page, ['pdf_merge', 'storage_analyzer']);
+  const problems = await openApp(page);
+  await expect(page.locator('#v-start .task[data-tool="storage_analyzer"] span:not(.well)')).toHaveText('Storage & cleanup');
+  await page.locator('.ni[data-nav="tools"]').click();
+  await expect(allTools(page).locator('.ok-sec[data-ok-cat="PDF & Documents"] .gh')).toContainText('PDF & documents');
+  await page.locator('#nav .ni[data-cat="File Utilities"]').click();
+  await expect(page.locator('#v-group h1')).toHaveText('File utilities');
+  await expect(page.locator('#crumbs')).toContainText('File utilities');
+  await page.locator('#v-group .tl[data-tool="folder_compare"]').click();
+  await expect(page.locator('#crumbs a[data-crumb="cat:File Utilities"]')).toHaveText('File utilities');
+  await page.keyboard.press('Meta+k');
+  await expect(page.locator('#pal')).toHaveClass(/on/);
+  await page.locator('#pin').fill('storage');
+  await expect(page.locator('#pal .res .g', { hasText: 'Storage & cleanup' })).not.toHaveCount(0);
+  await expect(page.locator('#pal')).not.toContainText('Storage & Cleanup');
+  expect(problems).toEqual([]);
+});
+
+// Your tools: the icon sits in the middle of its tile; an image tool shows an image icon, not a zip file.
+test('Your tools icons are centred in their tiles, and Resize, convert & compress shows an image icon', async ({ page }) => {
+  await serveCatalogue(page);
+  await favourites(page, ['image_batch', 'pdf_merge']);
+  await openApp(page);
+  const well = page.locator('#v-start .task[data-tool="image_batch"] .well');
+  const [box, icon] = await Promise.all([well.boundingBox(), well.locator('svg').boundingBox()]);
+  expect(Math.abs((icon.y + icon.height / 2) - (box.y + box.height / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs((icon.x + icon.width / 2) - (box.x + box.width / 2))).toBeLessThanOrEqual(1);
+  const drawn = await well.locator('svg').innerHTML();
+  await page.locator('.ni[data-nav="tools"]').click();
+  const imageIcon = await page.locator('#nav .ni[data-cat="Images"] svg').innerHTML();
+  expect(drawn).toBe(imageIcon);
 });
 
 test('a category the prototype never had still shows its tools, after the known groups', async ({ page }) => {
