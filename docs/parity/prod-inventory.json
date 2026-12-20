@@ -142,8 +142,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_editor",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3b: 1.0.190's editor on the local PDF workspace (/api/pdf-documents, revisions, exports, signing, OCR) in the prototype's editor layout; opened by the native picker, a drop or the intake; saves edited.pdf."
   },
   {
    "id": "tool.pdf_table_extractor",
@@ -4819,7 +4819,7 @@
    "prod_source": "assets/officekit-pdf-editor.js:298",
    "new_home": "tool:pdf_editor",
    "phase": "D3",
-   "status": "sample"
+   "status": "real"
   },
   {
    "id": "shortcut.pdf.reorder",
