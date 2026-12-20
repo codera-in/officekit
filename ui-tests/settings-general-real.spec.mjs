@@ -108,3 +108,17 @@ test('Storage shows the saved check settings and saves each change; a refusal re
   await p.locator('[data-sk="st.skip.rm"][data-v="/Users/me/VMs"]').click();
   await expect.poll(async () => (await calls(page, 'storage_settings_set')).at(-1).settings.skipFolders).toEqual(['/Volumes/Backup']);
 });
+
+// license_gate.rs classes every permission request and read as Paid: a Mac that isn't activated sends none of them,
+// and Allow asks to activate instead.
+test('a locked Mac sends no permission command from Settings › Permissions; Allow asks to activate', async ({ page }) => {
+  await start(page, { lic: 'locked' });
+  await openSettings(page, 'permissions');
+  const allow = page.locator('#v-settings [data-pgallow]').first();
+  if (await allow.count()) {
+    await allow.click();
+    await expect(page.locator('#v-activate h1')).toHaveText('Activate OfficeKit');
+  }
+  const sent = await page.evaluate(() => window.__calls.map(c => c.command));
+  expect(sent.filter(c => /permission/.test(c))).toEqual([]);
+});

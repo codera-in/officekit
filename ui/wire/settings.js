@@ -45,7 +45,8 @@ if(OfficeKitData.source==='real'){
   }
   // Allow: 1.0.190 requestAccess (the macOS prompt while it still asks, else System Settings), then read again.
   window.OfficeKitReadPerms=readPerms; // setup (ui/wire/setup.js) re-reads access while it is open
-  pgAsk=async function(id){ try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
+  // Every permission command is Paid (license_gate.rs): a Mac that isn't activated asks to activate and sends nothing.
+  pgAsk=async function(id){ if(!unlocked()){ activate(); return; } try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
   function syncModel(){
     const m=DXA&&DXA.state.model; if(!m||!m.model_id) return;
     const sum=SU.modelSummary(m);

@@ -9,7 +9,8 @@ export async function startSettings(page, { lic = 'active', storage = {}, native
   await page.addInitScript(([lic, storage, native]) => {
     if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); }
     Object.assign(window, { __lic: lic, __calls: [], __listeners: {}, __fail: {}, __n: native });
-    const FREE = ['officekit_quit', 'app_version', 'dictation_microphone_permission', 'dictation_accessibility_permission', 'dictation_screen_recording_permission', 'calendar_permission_status'];
+    // Exempt in src-tauri/src/license_gate.rs; the permission reads are Paid there, so a locked Mac is refused them here too.
+    const FREE = ['officekit_quit', 'app_version'];
     const invoke = async (cmd, args) => {
       window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
       if (cmd === 'license_state') return window.__lic;
