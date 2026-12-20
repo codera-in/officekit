@@ -1,8 +1,8 @@
 /* ── The native bridge (Phase N): what the shell sends the main window lands where the new window keeps it, and the
    menu-bar meters get their readings again. 1.0.190 did this in assets/officekit-workspace.js and legacy/index.html.
    Fixture mode and a browser without the shell are untouched. ── */
-// Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H, the Media
-// Toolkit takes dropped selections in Phase D4. Until then their page opens in its empty state.
+// Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
+// Toolkit takes dropped selections when its page opens (ui/wire/media.js).
 const NB={image:null,media:null,shooting:false};
 const MBF={timer:null,busy:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){

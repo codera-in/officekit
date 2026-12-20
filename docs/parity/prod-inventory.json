@@ -178,8 +178,8 @@
    "category": "Images",
    "new_home": "tool:image_converter",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the Format step (1.0.190 route).",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -193,7 +193,7 @@
    "new_home": "tool:media_toolkit",
    "phase": "D4",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D4: Prepare is real (ui/wire/media.js, rules cut from 1.0.190 officekit-media.js): this Mac’s operations from /api/media-capabilities, files from the picker, a window drop or the tool choice (which now lists only this Mac’s operations), a public link, a logo for the overlay watermark, settings with saved local defaults, /api/media-jobs with progress, cancel, per-file results, retry and Save from /api/media-artifacts. Still sample: Automations’ saved pipelines, clipboard monitoring, watched folders, preset zones, the ⌃⇧C hotkey toggle, the Finder Quick Action, app handoffs and file previews (phase-d4-ledger.md)."
   },
   {
    "id": "tool.image_resize",
@@ -204,8 +204,8 @@
    "category": "Images",
    "new_home": "tool:image_resize",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the Resize step.",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -218,8 +218,8 @@
    "category": "Privacy & Security",
    "new_home": "tool:image_exif_strip",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on Remove location & camera info; the Photo card hands its photo here (Make a clean copy)."
   },
   {
    "id": "tool.pii_redaction",
@@ -546,8 +546,8 @@
    "category": "Images",
    "new_home": "tool:image_compress",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the Compress step.",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -1067,8 +1067,8 @@
    "category": "Images",
    "new_home": "tool:qr_generator",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D4: 1.0.190 officekit-qr.js (payloads, sizes, colours, SVG styling) and the developer slice on /api/developer/qr-codes: link, Wi-Fi (1.0.190’s network-name probe kept; the shell has no current_wifi_name command, so no name is offered, as in 1.0.190), text, contact, email, logo, Copy image, Save qr-code.png/.svg. Forgets what was typed on every visit. Free."
   },
   {
    "id": "tool.text_metrics",
@@ -1591,8 +1591,8 @@
    "category": "Images",
    "new_home": "tool:image_batch",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages."
   },
   {
    "id": "tool.image_collage_sheet",
@@ -1603,8 +1603,8 @@
    "category": "Images",
    "new_home": "tool:image_collage_sheet",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D4: 1.0.190 officekit-slice-image.js (run unchanged) on /api/image-collages and /api/contact-sheets: live preview from the engine, reorder, bounds and messages, Save collage.* / contact-sheet.* with Show in Finder."
   },
   {
    "id": "tool.image_rotate_flip",
@@ -1615,8 +1615,8 @@
    "category": "Images",
    "new_home": "tool:image_rotate_flip",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the Rotate & flip step.",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -1629,8 +1629,8 @@
    "category": "Images",
    "new_home": "tool:image_exif_view",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: the Photo card (1.0.190 officekit-file-tools.js photoCard) on the photo-details file job: size, DPI, camera, date, location hidden until Show, colours with Copy HEX. The full File inspector is Phase D5.",
    "search_only": true,
    "merged_into": "file_inspector"
   },
@@ -1643,8 +1643,8 @@
    "category": "Images",
    "new_home": "tool:image_dpi",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the DPI step.",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -1657,8 +1657,8 @@
    "category": "Images",
    "new_home": "tool:image_grayscale",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the Black & white step.",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -1671,8 +1671,8 @@
    "category": "Images",
    "new_home": "tool:image_adjust",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the Brightness & colour step.",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -1685,8 +1685,8 @@
    "category": "Images",
    "new_home": "tool:image_border",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: Resize, convert & compress on 1.0.190 officekit-image-batch.js (run unchanged in OfficeKitImageCode) through ui/wire/images.js and ui/data/images.js: photos from the native selection or the intake, the preview, estimate and image-batch file jobs, a new folder next to the originals or a chosen one, 1.0.190 bounds (500 photos) and messages. Opens on the Border & corners step.",
    "search_only": true,
    "merged_into": "image_batch"
   },
@@ -1699,8 +1699,8 @@
    "category": "Images",
    "new_home": "tool:image_palette",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: the Photo card (as EXIF Viewer) shows the photo-details colours with Copy HEX. The full File inspector is Phase D5.",
    "search_only": true,
    "merged_into": "file_inspector"
   },
@@ -1713,8 +1713,8 @@
    "category": "Images",
    "new_home": "tool:image_data_uri",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: 1.0.190 officekit-slice-image.js on /api/data-uris and /api/data-uri-images: encode with Copy URI and Save .txt, decode with the pasted-URI check and Save image.",
    "search_only": true
   },
   {
@@ -1726,8 +1726,8 @@
    "category": "Images",
    "new_home": "tool:image_icon_pack",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D4: 1.0.190 officekit-slice-image.js on /api/icon-packs: platforms, fit, the enlarged-sizes note, Save <name>-icons.zip with Show in Finder."
   },
   {
    "id": "tool.image_collage",
@@ -1738,8 +1738,8 @@
    "category": "Images",
    "new_home": "tool:image_collage",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: opens Collage & contact sheet on One image (1.0.190 officekit-slice-image.js on /api/image-collages).",
    "search_only": true,
    "merged_into": "image_collage_sheet"
   },
@@ -1752,8 +1752,8 @@
    "category": "Images",
    "new_home": "tool:image_contact_sheet",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: opens Collage & contact sheet on Pages (1.0.190 officekit-slice-image.js on /api/contact-sheets).",
    "search_only": true,
    "merged_into": "image_collage_sheet"
   },
@@ -1766,8 +1766,8 @@
    "category": "Images",
    "new_home": "tool:image_text",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: 1.0.190 officekit-image-text.js (run unchanged) on POST /api/image-texts (Apple Vision first): choose, drop or paste an image, the recognised text, Copy text, Download .txt; 503 says text reading is unavailable.",
    "search_only": true
   },
   {
@@ -1779,8 +1779,8 @@
    "category": "Images",
    "new_home": "tool:image_compare",
    "phase": "D4",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D4: 1.0.190 officekit-slice-image.js on /api/image-comparisons: side by side, overlay, difference with threshold, Scale B to A for a size mismatch, Save <a>-vs-<b>-difference.png.",
    "search_only": true
   },
   {
@@ -4365,7 +4365,7 @@
    "new_home": "ui/proto/parity-fix-overlays.js:90",
    "phase": "D4",
    "status": "sample",
-   "note": "Phase N: opens the Media Toolkit; reading the clipboard image there is Phase D4."
+   "note": "Phase N: opens the Media Toolkit. Reading and preparing the clipboard image there needs the staged-image route and the clipboard image reader, which arrive with the Screenshot editor (Phase H); see phase-d4-ledger.md."
   },
   {
    "id": "shortcut.global.desktops-goto",
@@ -4970,8 +4970,8 @@
    "prod_source": "src-tauri/src/lib.rs:6853",
    "new_home": "tool:media_toolkit",
    "phase": "D4",
-   "status": "sample",
-   "note": "Phase N: opens the Media Toolkit (selection kept in NB.media for Phase D4). Only fires when the toolkit has set a drop target, which it does from D4; other drops reach the tool choice (Phase C)."
+   "status": "real",
+   "note": "Phase D4: the Media Toolkit sets the shell’s drop target (media_toolkit_drop_set_enabled) while Prepare is on screen and nothing runs; a drop is added to the batch (NB.media), on the page or when it opens. Off when leaving the page."
   },
   {
    "id": "action.quick-access.drawer-quit",

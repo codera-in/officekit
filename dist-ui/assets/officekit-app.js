@@ -2396,6 +2396,137 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     bytesText, photos, stepDefaults, acceptPhotos, saveLine, exifDate, photoRows });
 })();
 
+// Media Toolkit (Phase D4): what the prototype's Prepare screen needs to run 1.0.190's media jobs. Pure and
+// Node-testable. The operation rules themselves (defaults, labels, choices, bounds, tiles, verbs, failure reasons) are
+// 1.0.190's, cut from assets/officekit-media.js into OfficeKitMediaCode at build time and passed in as `MC`.
+(() => {
+  const MAX_FILES = 30, LOGO_BYTES = 5 * 1048576, LINK_MAX = 2048;
+  const KIND_LABEL = Object.freeze({ image: 'Images', video: 'Video', pdf: 'PDF', audio: 'Audio' });
+  const KIND_ICON = Object.freeze({ image: 'img', video: 'video', pdf: 'pdf', audio: 'mic' });
+  const NO_DESKTOP = 'Choose media from the OfficeKit desktop app to grant direct local access.';
+
+  const kindOf = (MC, name) => MC.kinds.find(kind => MC.mediaTypeMatchesKind(kind, MC.mediaTypeForName(name))) || null;
+  const operations = caps => (caps && Array.isArray(caps.media) ? caps.media.flatMap(m => m.operations || []) : []);
+  const operation = (caps, id) => operations(caps).find(o => o.id === id) || null;
+  const firstAvailable = (caps, kind) => ((caps && caps.media || []).find(m => m.id === kind) || { operations: [] }).operations.find(o => o.available) || null;
+
+  // file-intake-capabilities.js loadMediaCatalog: one tool-choice row per available operation, by its group, with the
+  // operation's formats as the extensions it takes (1.0.190's rule) and the service's input bound.
+  function intakeRows(caps) {
+    const rows = [], ops = {};
+    for (const group of (caps && caps.media) || []) for (const op of group.operations || []) {
+      if (op.available !== true || !Array.isArray(op.formats) || !op.formats.length) continue;
+      rows.push([group.label, 1, MAX_FILES, op.formats.map(f => String(f).toLowerCase()), [['media_toolkit', op.label, `Open ${String(group.label).toLowerCase()} settings for this operation.`]]]);
+      ops[`${group.label}|${op.label}`] = op.id;
+    }
+    return { rows, ops };
+  }
+
+  // runLabel: "Compress 2 images"; a mixed batch or a task without a verb says "Prepare 3 files".
+  function runLabel(MC, total, kinds, opId) {
+    if (!total) return 'Prepare';
+    const kind = kinds.length === 1 ? kinds[0] : null, tile = kind && MC.tileForOperation(opId);
+    const verb = tile ? tile.verb : '';
+    return verb ? `${verb} ${total} ${MC.nounFor(kind, total)}` : `Prepare ${total} ${total === 1 ? 'file' : 'files'}`;
+  }
+  function resultVerb(MC, opId, options) {
+    if (!opId) return 'prepared';
+    if (/convert$/.test(opId)) { const f = String((options && options.targetFormat) || '').toUpperCase(); return f ? `converted to ${f}` : 'converted'; }
+    return MC.RESULT_VERBS[opId] || 'prepared';
+  }
+  // What the done card calls the batch: one kind names it, a mix says files.
+  function resultNoun(MC, items, kindOfItem) {
+    const made = new Set(items.map(kindOfItem));
+    if (made.size === 1) { const k = [...made][0]; if (k) return [MC.nounFor(k, 1), MC.nounFor(k, 2)]; }
+    return ['file', 'files'];
+  }
+
+  // assets/officekit-result-state.js size/saving/batchHeadline, unchanged.
+  const plural = (count, singular, many = `${singular}s`) => `${count.toLocaleString('en-US')} ${count === 1 ? singular : many}`;
+  function size(bytes) {
+    if (!Number.isSafeInteger(bytes) || bytes < 0) return '';
+    if (bytes < 1024) return `${bytes.toLocaleString('en-US')} ${bytes === 1 ? 'byte' : 'bytes'}`;
+    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(1)} MB`;
+    return `${(bytes / 1073741824).toFixed(2)} GB`;
+  }
+  function saving(before, after) {
+    if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after) || before <= 0 || after < 0) return '';
+    const change = Math.round(Math.abs(1 - after / before) * 100);
+    const direction = after === before || change === 0 ? 'about the same size' : after < before ? `${change}% smaller` : `${change}% larger`;
+    return `${size(before)} → ${size(after)}, ${direction}.`;
+  }
+  function batchHeadline({ ok, total, noun, verb, many }) {
+    const okCount = Math.max(0, Number(ok) || 0), totalCount = Math.max(okCount, Number(total) || 0), nouns = many || `${noun}s`;
+    if (!okCount) return `No ${nouns} ${verb}`;
+    if (okCount < totalCount) return `${okCount.toLocaleString('en-US')} of ${plural(totalCount, noun, nouns)} ${verb}`;
+    return `${plural(okCount, noun, nouns)} ${verb}`;
+  }
+
+  // renderOperations' help line and fidelity warning, word for word.
+  function helpFor(opId) {
+    if (opId === 'image-optimize') return 'Metadata is removed by default. Turning this on preserves EXIF and color profile data, which may include camera or location details.';
+    if (opId === 'pdf-crop') return 'Pages are centered to the selected aspect and content outside the new page boundary is hidden. The original remains unchanged.';
+    if (/-crop$/.test(opId || '')) return 'Crop coordinates are in pixels; the rectangle must fit inside each selected file.';
+    return 'Checked on this Mac. The original stays unchanged.';
+  }
+  function warningFor(opId) {
+    if (['pdf-visual-optimize', 'pdf-fit-size'].includes(opId)) return { strong: true, text: 'Visual PDF preparation rasterizes each page. Searchable text, links, forms, accessibility structure, and digital signatures are not preserved; annotation appearances may become part of the page image. Review the saved copy before sharing. Your original is unchanged.' };
+    if (opId === 'pdf-crop') return { strong: false, text: 'This changes each page boundary to the selected size and hides content outside it. Check every page before sharing. Your original is unchanged.' };
+    return null;
+  }
+
+  // One settings field: what the form shows (targetBytes in MiB) and what the job gets back.
+  const toField = (key, value) => (key === 'targetBytes' ? value / 1048576 : value);
+  const fromField = (key, raw, template) => {
+    if (typeof template === 'boolean') return !!raw;
+    if (typeof template === 'number') { const n = raw === '' || raw === null ? NaN : Number(raw); return key === 'targetBytes' ? Math.max(1, Math.round(n * 1048576)) : n; }
+    return String(raw);
+  };
+  // The form's checks (1.0.190 used the inputs' own min/max/step and its quality-order rule). '' when the settings are fine.
+  function problem(MC, opId, options) {
+    for (const [key, value] of Object.entries(options || {})) {
+      const label = MC.settingLabels[key] || key, bounds = MC.boundsFor(key, opId);
+      if (key === 'text' && (String(value).trim().length < 1 || String(value).length > 256)) return 'Enter watermark text of 1 to 256 characters.';
+      if (typeof value !== 'number' || !bounds) continue;
+      const shown = toField(key, value);
+      if (!Number.isFinite(value) || (key === 'targetBytes' ? value < 1 || shown > bounds[1] : value < bounds[0] || value > bounds[1])) return `${label} must be between ${key === 'targetBytes' ? '1 byte' : bounds[0]} and ${bounds[1]}.`;
+      if (bounds[2] === 1 && !Number.isInteger(value)) return `${label} must be a whole number.`;
+    }
+    if (options && Number.isFinite(options.minQuality) && Number.isFinite(options.maxQuality) && options.minQuality > options.maxQuality) return 'Minimum quality cannot exceed maximum quality.';
+    return '';
+  }
+
+  // renderResults' detail for a ready file: sizes, the change, a size or loudness target, and the PDF/codec notes.
+  function detailLine(item) {
+    const a = item.attributes || {}, has = Number.isSafeInteger(item.inputBytes);
+    const delta = has && item.inputBytes > 0 ? item.outputBytes === item.inputBytes ? ' · same size as original' : ` · ${Math.round(Math.abs(1 - item.outputBytes / item.inputBytes) * 100)}% ${item.outputBytes < item.inputBytes ? 'smaller' : 'larger'} than original` : '';
+    const comparison = has ? `${size(item.outputBytes)} from ${size(item.inputBytes)}${delta}` : size(item.outputBytes);
+    const target = Number.isFinite(a.output_lufs)
+      ? ` · ${a.output_lufs.toFixed(1)} LUFS · ${a.target_met ? 'loudness target met' : 'loudness target not met'}${Number.isFinite(a.true_peak_dbfs) ? ` · ${a.true_peak_dbfs.toFixed(2)} dBTP` : Number.isFinite(a.sample_peak_dbfs) ? ` · ${a.sample_peak_dbfs.toFixed(2)} dBFS sample peak` : ''}`
+      : a.target_met === false ? ` · target not met (${size(item.outputBytes)} / ${size(a.target_bytes)})` : a.target_met === true ? ' · size target met' : '';
+    const fidelity = a.visual_only ? ' · visual-only PDF; searchable text and interactive content removed' : '';
+    const codec = a.codec === 'hevc' ? ' · HEVC video · MOV' : a.codec === 'av1' ? ' · AV1 video · MP4' : '';
+    return `${comparison}${target}${fidelity}${codec} · original preserved`;
+  }
+  const failure = (MC, item) => MC.FAILURE_REASONS[item.errorCode] || MC.FAILURE_REASONS[item.state] || MC.FAILURE_REASONS.operation_failed;
+
+  // previewImport's checks before the service is asked (the service checks again).
+  function linkProblem(url) {
+    const u = String(url || '').trim();
+    if (!u) return 'Enter a public HTTPS media link.';
+    if (u.length > LINK_MAX) return 'Enter an HTTPS media URL up to 2048 characters.';
+    return '';
+  }
+  const linkKind = type => (/^image\//.test(type) ? 'image' : type === 'application/pdf' ? 'pdf' : /^audio\//.test(type) ? 'audio' : /^video\//.test(type) ? 'video' : null);
+  const logoProblem = file => (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size < 1 || file.size > LOGO_BYTES ? 'Choose a PNG, JPEG or WebP logo up to 5 MiB.' : '');
+
+  window.OfficeKitMedia = Object.freeze({
+    MAX_FILES, KIND_LABEL, KIND_ICON, NO_DESKTOP, kindOf, operations, operation, firstAvailable, intakeRows, runLabel, resultVerb, resultNoun,
+    size, saving, batchHeadline, helpFor, warningFor, toField, fromField, problem, detailLine, failure, linkProblem, linkKind, logoProblem,
+  });
+})();
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -10402,6 +10533,168 @@ const textRoot={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalTh
 
 })(textRoot);
 return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
+})();
+const OfficeKitMediaCode=(()=>{
+let capabilities=null;
+const operationById=id=>capabilities?capabilities.media.flatMap(m=>m.operations).find(o=>o.id===id)||null:null;
+  const kinds = ['image', 'video', 'pdf', 'audio'];
+  const mediaTypeForName = name => {
+    const extension = String(name || '').split('.').pop()?.toLowerCase();
+    if (['jpg', 'jpeg', 'png', 'webp', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif', 'jxl', 'ico'].includes(extension)) return 'image/unknown';
+    if (['mov', 'mp4', 'm4v', 'mkv', 'webm', 'avi'].includes(extension)) return 'video/unknown';
+    if (extension === 'pdf') return 'application/pdf';
+    if (['wav', 'mp3', 'm4a', 'aif', 'aiff', 'flac', 'caf'].includes(extension)) return 'audio/unknown';
+    return '';
+  };
+  const mediaTypeMatchesKind = (kind, type) => kind === 'image' ? type?.startsWith('image/')
+    : kind === 'video' ? type?.startsWith('video/') : kind === 'audio' ? type?.startsWith('audio/') : type === 'application/pdf';
+  const defaults = {
+    'image-optimize': { quality: 82, preserveMetadata: false },
+    'image-fit-size': { targetBytes: 2097152, targetFormat: 'webp', minQuality: 30, maxQuality: 90 },
+    'image-convert': { targetFormat: 'webp', quality: 90 },
+    'image-resize': { maxWidth: 1600, maxHeight: 1600 },
+    'image-crop': { x: 0, y: 0, width: 1000, height: 1000 },
+    'image-strip-metadata': {},
+    'image-watermark': { text: 'OfficeKit', opacity: 70, position: 'bottom-right' },
+    'image-watermark-overlay': { placement: 'bottom-right', marginPercent: 4, sizePercent: 18, opacityPercent: 72 },
+    'video-watermark-overlay': { placement: 'bottom-right', marginPercent: 4, sizePercent: 18, opacityPercent: 72 },
+    'video-optimize': { targetFormat: 'm4v', quality: 'balanced' },
+    'video-hevc-convert': {},
+    'video-fit-size': { targetFormat: 'm4v', targetBytes: 20971520, quality: 'balanced' },
+    'video-crop': { x: 0, y: 0, width: 1280, height: 720 },
+    'video-resize': { maxWidth: 1280, maxHeight: 720 },
+    'video-speed': { factorPercent: 100 }, 'video-mute': {},
+    'video-to-gif': { fps: 15, maxWidth: 720, maxDurationSeconds: 30 },
+    'pdf-lossless-compress': { profile: 'balanced' },
+    'pdf-visual-optimize': { quality: 75, dpi: 150 },
+    'pdf-fit-size': { targetBytes: 10485760, quality: 75, dpi: 150 },
+    'pdf-crop': { pageSize: 'a4' },
+    'audio-optimize': { targetFormat: 'm4a', bitrateKbps: 192 },
+    'audio-convert': { targetFormat: 'm4a', bitrateKbps: 192 },
+    'audio-fit-size': { targetBytes: 10485760, targetFormat: 'm4a', bitrateKbps: 192 },
+    'audio-normalize': { targetLufs: -14 }, 'audio-artwork': { maxEdge: 1024 },
+  };
+  const settingLabels = {
+    quality: 'Quality', preserveMetadata: 'Keep metadata', targetBytes: 'Target size (MiB)', targetFormat: 'Output format',
+    minQuality: 'Minimum quality', maxQuality: 'Maximum quality', maxWidth: 'Maximum width (px)', maxHeight: 'Maximum height (px)',
+    x: 'Left (px)', y: 'Top (px)', width: 'Width (px)', height: 'Height (px)', text: 'Watermark text', opacity: 'Opacity (%)',
+    position: 'Position', bitrateKbps: 'Audio bitrate (kbps)', factorPercent: 'Speed (%)', fps: 'Frames per second',
+    maxDurationSeconds: 'Maximum duration (seconds)', profile: 'Compression profile', dpi: 'Resolution (DPI)', pageSize: 'Page size',
+    targetLufs: 'Loudness (LUFS)', maxEdge: 'Maximum artwork edge (px)', placement: 'Placement', marginPercent: 'Margin (%)', sizePercent: 'Logo size (%)', opacityPercent: 'Opacity (%)',
+  };
+  const choicesFor = (key, operationId) => {
+    if (key === 'targetFormat') {
+      if (operationId.startsWith('image-')) {
+        const advertised = operationById(operationId)?.formats;
+        if (Array.isArray(advertised)) {
+          const normalized = advertised.map(format => ({ jpg: 'jpeg', tif: 'tiff' })[format] || format);
+          const allowed = operationId === 'image-fit-size' ? ['jpeg', 'webp', 'png', 'avif', 'jxl'] : ['png', 'jpeg', 'webp', 'bmp', 'tiff', 'ico', 'pdf', 'avif', 'jxl'];
+          return [...new Set(normalized.filter(format => allowed.includes(format)))];
+        }
+        return operationId === 'image-fit-size' ? ['jpeg', 'webp', 'png'] : ['png', 'jpeg', 'webp', 'bmp', 'tiff', 'ico', 'pdf'];
+      }
+      return operationById(operationId)?.formats || [];
+    }
+    if (key === 'quality' && typeof defaults[operationId]?.quality === 'string') return ['smaller', 'balanced', 'higher'];
+    if (key === 'position') return ['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right'];
+    if (key === 'placement') return ['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right', 'tile'];
+    if (key === 'profile') return ['fast', 'balanced', 'maximum'];
+    if (key === 'pageSize') return ['a4', 'letter', 'mobile', 'tablet'];
+    return null;
+  };
+  const boundsFor = (key, operationId) => {
+    const bounds = {
+      quality: [1, 100, 1], minQuality: [1, 100, 1], maxQuality: [1, 100, 1], opacity: [1, 100, 1],
+      maxWidth: [1, 10000, 1], maxHeight: [1, 10000, 1], x: [0, 40000, 1], y: [0, 40000, 1],
+      width: [1, 40000, 1], height: [1, 40000, 1], factorPercent: [25, 400, 1], fps: [1, 60, 1],
+      maxDurationSeconds: [1, 60, 1], bitrateKbps: [32, 640, 1], dpi: [72, 300, 1],
+      targetLufs: [-24, -5, 0.1], maxEdge: [64, 4096, 1], targetBytes: [1 / 1048576, 32768, 'any'],
+      marginPercent: [0, 20, 1], sizePercent: [5, 60, 1], opacityPercent: [10, 100, 1],
+    };
+    if (key === 'maxWidth' && operationId === 'video-to-gif') return [16, 1920, 1];
+    if (key === 'maxHeight') return [1, 10000, 1];
+    return bounds[key] || null;
+  };
+
+  const taskTiles = {
+    image: [
+      { ops: ['image-optimize'], title: 'Make smaller', hint: 'Optimize', verb: 'Compress' },
+      { ops: ['image-convert'], title: 'Convert', hint: 'JPG, PNG, WebP…', verb: 'Convert' },
+      { ops: ['image-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['image-resize'], title: 'Resize', hint: 'Maximum width and height', verb: 'Resize' },
+      { ops: ['image-crop'], title: 'Crop', hint: 'Pixel rectangle', verb: 'Crop' },
+      { ops: ['image-strip-metadata'], title: 'Remove metadata', hint: 'GPS, camera', verb: 'Clean' },
+      { ops: ['image-watermark', 'image-watermark-overlay'], title: 'Watermark', hint: 'Text or logo', verb: 'Watermark' },
+    ],
+    video: [
+      { ops: ['video-optimize'], title: 'Make smaller', hint: 'Optimize, convert', verb: 'Compress' },
+      { ops: ['video-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['video-hevc-convert'], title: 'Convert to HEVC', hint: 'Smaller, modern', verb: 'Convert' },
+      { ops: ['video-to-gif'], title: 'Make a GIF', hint: 'Short clip', verb: 'Convert' },
+      { ops: ['video-resize'], title: 'Resize', hint: 'Pixels', verb: 'Resize' },
+      { ops: ['video-crop'], title: 'Crop', hint: 'Pixel rectangle', verb: 'Crop' },
+      { ops: ['video-speed'], title: 'Change speed', hint: '0.25× to 4×', verb: '' },
+      { ops: ['video-mute'], title: 'Remove audio', hint: 'Silent copy', verb: 'Mute' },
+      { ops: ['video-strip-metadata'], title: 'Remove metadata', hint: 'Location, device', verb: 'Clean' },
+      { ops: ['video-watermark-overlay'], title: 'Watermark', hint: 'Logo', verb: 'Watermark' },
+    ],
+    pdf: [
+      { ops: ['pdf-lossless-compress'], title: 'Lossless compression', hint: 'Keeps text and links', verb: 'Compress' },
+      { ops: ['pdf-visual-optimize'], title: 'Visual compression', hint: 'Smaller, pages become images', verb: 'Compress' },
+      { ops: ['pdf-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['pdf-crop'], title: 'Fit pages', hint: 'A4, Letter, mobile', verb: 'Fit' },
+      { ops: ['pdf-uncrop'], title: 'Restore crop', hint: 'Undo Fit pages', verb: 'Restore' },
+    ],
+    audio: [
+      { ops: ['audio-optimize'], title: 'Make smaller', hint: 'Optimize, convert', verb: 'Compress' },
+      { ops: ['audio-convert'], title: 'Convert', hint: 'M4A, WAV, FLAC…', verb: 'Convert' },
+      { ops: ['audio-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['audio-normalize'], title: 'Normalize loudness', hint: 'Even volume', verb: 'Normalize' },
+      { ops: ['audio-artwork'], title: 'Resize artwork', hint: 'Cover image', verb: 'Resize artwork of' },
+    ],
+  };
+  const variantLabels = { 'image-watermark': 'Text', 'image-watermark-overlay': 'Logo' };
+  const tileForOperation = operationId => Object.values(taskTiles).flat().find(tile => tile.ops.includes(operationId)) || null;
+  const nounFor = (kind, count) => ({ image: ['image', 'images'], video: ['video', 'videos'], pdf: ['PDF', 'PDFs'], audio: ['audio file', 'audio files'] }[kind]?.[count === 1 ? 0 : 1]) || (count === 1 ? 'file' : 'files');
+  // M4V is what the Mac's own encoder writes and plays everywhere MP4 does; it is only called "MP4" when no real MP4 is offered.
+  const formatLabel = (format, offered) => ({ m4v: offered.includes('mp4') ? 'M4V' : 'MP4 (.m4v)', mov: 'MOV', mp4: 'MP4', webm: 'WebM', x265: 'HEVC (x265)', av1: 'AV1', jpeg: 'JPEG', jxl: 'JPEG XL', tiff: 'TIFF', avif: 'AVIF', webp: 'WebP', png: 'PNG', gif: 'GIF', pdf: 'PDF', m4a: 'M4A', wav: 'WAV', aiff: 'AIFF', flac: 'FLAC', mp3: 'MP3', bmp: 'BMP', ico: 'ICO' }[format] || format.toUpperCase());
+
+  const RESULT_VERBS = Object.freeze({
+    'image-optimize': 'compressed', 'image-fit-size': 'fitted to size', 'image-resize': 'resized', 'image-crop': 'cropped',
+    'image-strip-metadata': 'cleaned of metadata', 'image-watermark': 'watermarked', 'image-watermark-overlay': 'watermarked',
+    'video-optimize': 'compressed', 'video-fit-size': 'fitted to size', 'video-resize': 'resized', 'video-crop': 'cropped',
+    'video-watermark-overlay': 'watermarked', 'video-mute': 'muted', 'video-to-gif': 'turned into GIFs', 'video-hevc-convert': 'converted to HEVC',
+    'pdf-lossless-compress': 'compressed', 'pdf-visual-optimize': 'compressed', 'pdf-fit-size': 'fitted to size', 'pdf-crop': 'cropped',
+    'audio-optimize': 'compressed', 'audio-normalize': 'normalized', 'audio-artwork': 'updated',
+  });
+
+  const FAILURE_REASONS = Object.freeze({
+    input_limit: 'Too large to process here.', output_limit: 'The result would be too large.', unsafe_target: 'The link points somewhere OfficeKit won’t fetch.',
+    import_rejected: 'The link didn’t return a supported file.', engine_unavailable: 'This operation isn’t available on this Mac.',
+    invalid_media: 'This file isn’t a supported or readable format.', permission_denied: 'OfficeKit isn’t allowed to read this file.',
+    source_unavailable: 'The file was moved or deleted.', source_changed: 'The file changed while it was being read.',
+    read_failed: 'The file couldn’t be read.', operation_failed: 'This file couldn’t be processed.', cancelled: 'Cancelled before it finished.',
+  });
+
+  function validLocalDefault(operationId, options) {
+    const template = defaults[operationId];
+    if (!template || !options || Array.isArray(options) || typeof options !== 'object') return false;
+    if (Object.keys(options).some(key => !Object.hasOwn(template, key))) return false;
+    return Object.entries(options).every(([key, value]) => {
+      const expected = template[key];
+      if (typeof value !== typeof expected) return false;
+      const choices = choicesFor(key, operationId);
+      if (choices && !choices.includes(value)) return false;
+      const bounds = boundsFor(key, operationId);
+      if (typeof value === 'number' && !Number.isFinite(value)) return false;
+      if (typeof value === 'number' && bounds && key !== 'targetBytes' && (value < Number(bounds[0]) || value > Number(bounds[1]) || (Number(bounds[2]) === 1 && !Number.isInteger(value)))) return false;
+      if (key === 'targetBytes' && (!Number.isSafeInteger(value) || value < 1 || value > 34359738368)) return false;
+      if (key === 'text' && (value.length < 1 || value.length > 256)) return false;
+      return true;
+    });
+  }
+
+return Object.freeze({setCapabilities:c=>{capabilities=c;},kinds,mediaTypeForName,mediaTypeMatchesKind,defaults,settingLabels,choicesFor,boundsFor,taskTiles,variantLabels,tileForOperation,nounFor,formatLabel,RESULT_VERBS,FAILURE_REASONS,validLocalDefault});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
@@ -30269,8 +30562,8 @@ if(OfficeKitData.source==='real'){
 /* ── The native bridge (Phase N): what the shell sends the main window lands where the new window keeps it, and the
    menu-bar meters get their readings again. 1.0.190 did this in assets/officekit-workspace.js and legacy/index.html.
    Fixture mode and a browser without the shell are untouched. ── */
-// Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H, the Media
-// Toolkit takes dropped selections in Phase D4. Until then their page opens in its empty state.
+// Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
+// Toolkit takes dropped selections when its page opens (ui/wire/media.js).
 const NB={image:null,media:null,shooting:false};
 const MBF={timer:null,busy:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
@@ -33382,6 +33675,403 @@ if(OfficeKitData.source==='real'){
   };
   const show_img=show;
   show=function(view){ if(view!=='tool'&&st.spec&&st.spec.custom==='qr') qrReset(); return show_img.apply(this,arguments); };
+}
+
+/* ── Media Toolkit (Phase D4): Prepare runs 1.0.190's media jobs in the prototype's markup. Files come from the native
+   picker, a drop on the window (the shell's media drop target, NB.media) or the tool choice; the operations, their
+   settings and their availability come from /api/media-capabilities; jobs, progress, cancel and the per-file results
+   are /api/media-jobs; each copy is read from /api/media-artifacts and saved through the native save panel. The tool
+   choice lists only the media operations this Mac can run (Phase C ruling 9). Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'){
+  const MC=OfficeKitMediaCode, M=OfficeKitMedia;
+  const nativeInvoke=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const here=()=>st.view==='tool'&&st.spec&&st.spec.custom==='media-toolkit';
+  const clone=x=>JSON.parse(JSON.stringify(x));
+  async function api(path,init,fallback){
+    let r; try{ r=await window.fetch(OfficeKitApi.url(path),init); }catch(_){ throw Error('OfficeKit could not reach its local service. Try again.'); }
+    if(!r.ok){ let d; try{ d=(await r.json()).detail; }catch(_){ /* no body */ } const e=Error(typeof d==='string'?d:(fallback||'The media job could not be completed.')); e.status=r.status; throw e; }
+    return r;
+  }
+  const json=(path,body,method='POST')=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const release=id=>{ if(id) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+
+  const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
+    link:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
+    running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',q:'',tab:'Prepare',pendingOp:'',dropOn:null};
+  const ops=()=>M.operations(R.caps);
+  const op=id=>M.operation(R.caps,id);
+  const kindOfFile=f=>M.kindOf(MC,f.name);
+  const checked=()=>R.files.filter(f=>f.checked!==false);
+  const batchKinds=()=>MC.kinds.filter(k=>R.files.some(f=>kindOfFile(f)===k));
+  const say=(text,tone)=>{ R.status=text; R.tone=tone||''; if(R.draw) R.draw(); };
+
+  // 1.0.190 init: the capabilities and the saved local defaults, once. The intake's media rows come from the same answer.
+  function loadCaps(){
+    if(R.caps) return Promise.resolve(R.caps);
+    if(!R.loading) R.loading=(async()=>{
+      try{ const caps=await (await api('/api/media-capabilities')).json(); if(!caps||!Array.isArray(caps.media)) throw Error('Operation availability could not be loaded.');
+        R.caps=caps; MC.setCapabilities(caps); R.capsErr='';
+        try{ const saved=await (await api('/api/media-operation-defaults')).json(); R.defaults=saved&&typeof saved==='object'&&!Array.isArray(saved)?Object.fromEntries(Object.entries(saved).filter(([id,o])=>MC.validLocalDefault(id,o))):{}; }
+        catch(_){ R.defaults={}; }
+        if(!R.opId) selectKind(R.kind,true);
+        addIntakeRows();
+      }catch(e){ R.capsErr=e.message||'Operation availability could not be loaded.'; }
+      finally{ R.loading=null; if(here()&&R.draw) R.draw(); }
+      return R.caps; })();
+    return R.loading;
+  }
+
+  /* ── the operation on screen: a task per kind, its settings remembered per kind (1.0.190 kindDrafts) ── */
+  const startOptions=id=>clone(R.defaults[id]||MC.defaults[id]||{});
+  function remember(){ if(R.opId) R.drafts[R.kind]={opId:R.opId,options:clone(R.options)}; }
+  function setOp(id,fresh){ if(!fresh) remember(); R.opId=id; const d=R.drafts[R.kind]; R.options=d&&d.opId===id?clone(d.options):startOptions(id); R.finished=false; }
+  function selectKind(kind,fresh){
+    if(!fresh) remember(); R.kind=kind; const d=R.drafts[kind], o=d&&op(d.opId);
+    if(o&&o.available){ R.opId=d.opId; R.options=clone(d.options); return; }
+    const first=M.firstAvailable(R.caps,kind); R.opId=first?first.id:''; R.options=first?startOptions(first.id):{};
+  }
+  // A single-kind batch asks for that kind's operations; a mixed one keeps the chosen kind while it is in the batch.
+  function followBatch(){ const ks=batchKinds(); if(ks.length&&!ks.includes(R.kind)) selectKind(ks[0]); }
+
+  /* ── files: a native selection, appended or replacing (1.0.190 acceptSelection) ── */
+  async function manifest(sel){
+    const m=await (await api(`/api/file-selections/${encodeURIComponent(sel.id)}`,undefined,'The dropped files could not be opened.')).json();
+    if(m.hasMore||m.files.length>M.MAX_FILES) throw Error('Select at most 30 files at a time.');
+    if(!m.files.length) throw Error('No files were selected.');
+    return m;
+  }
+  async function accept(sel,{append=false,owned=true}={}){
+    if(R.running) throw Error('Wait for the current job to finish before adding files.');
+    const m=await manifest(sel);
+    if(append&&R.files.length+m.files.length>M.MAX_FILES) throw Error('A batch can contain up to 30 files. Clear or replace the selection before adding more.');
+    const rows=m.files.map(f=>({id:f.id,name:f.name,size_bytes:f.size_bytes,selectionId:sel.id,checked:true}));
+    if(append){ R.selections.push({id:sel.id,owned}); R.files.push(...rows); }
+    else { clearSelections(); R.selections=[{id:sel.id,owned}]; R.files=rows; }
+    R.finished=false; R.items=[]; followBatch(); return rows.length;
+  }
+  function clearSelections(){ for(const s of R.selections) if(s.owned) release(s.id); R.selections=[]; }
+  async function choose(append){
+    const f=nativeInvoke(); if(!f){ say(M.NO_DESKTOP); return; }
+    let sel=null;
+    try{ sel=await f('file_selection_open',{mode:'files',access:'read'}); if(!sel) return; const n=await accept(sel,{append}); sel=null; say(`${n} file${n===1?'':'s'} ready. The originals will not be modified.`); }
+    catch(e){ if(sel) release(sel.id); say((e&&e.message)||'The file selection could not be opened.','bad'); }
+  }
+  // A drop on the window's media target (1.0.190 handleDroppedSelection): added to the batch on the Prepare screen.
+  async function dropped(sel){
+    if(R.running){ release(sel.id); say('Wait for the current job to finish before adding files.'); return; }
+    try{ const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch. The originals will not be modified.`); }
+    catch(e){ release(sel.id); say(e.message||'The dropped files could not be added.','bad'); }
+  }
+  // The tool choice hands over its selection (a subset when some files were unticked) and the operation picked there.
+  async function fromIntake(){
+    const set=st.intake; if(!set||st.fromIntake!=='media_toolkit'||typeof set.selection!=='string'||set._takenBy) return;
+    set._takenBy='media_toolkit'; const on=set.files.filter(x=>x.on&&x.id); if(!on.length) return;
+    let sel={id:set.selection}, owned=false;
+    if(on.length<set.files.length){ sel=await (await api(`/api/file-selections/${encodeURIComponent(set.selection)}/subsets`,json('',{fileIds:on.map(x=>x.id)}))).json(); owned=true; }
+    const n=await accept(sel,{owned}); const want=R.pendingOp; R.pendingOp='';
+    if(want&&op(want)&&op(want).available){ const k=want.split('-')[0]; if(R.kind!==k) selectKind(k); setOp(want); }
+    say(`${n} file${n===1?'':'s'} ready. The originals will not be modified.`);
+  }
+
+  /* ── the window's drop target: on while Prepare is on screen and nothing runs (1.0.190 enableMediaDrop) ── */
+  function syncDrop(){
+    const f=nativeInvoke(); if(!f||!unlocked()) return;
+    const box=here()&&R.tab==='Prepare'&&!R.running&&$('#v-tool .mt'), r=box&&box.getBoundingClientRect();
+    const want=r?[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)].join():'';
+    if(want===R.dropOn) return; R.dropOn=want;
+    Promise.resolve(f('media_toolkit_drop_set_enabled',{enabled:!!r,x:r?r.left:null,y:r?r.top:null,width:r?r.width:null,height:r?r.height:null,targets:[]})).catch(()=>{});
+  }
+  window.addEventListener('resize',()=>{ if(R.dropOn) { R.dropOn=null; syncDrop(); } });
+
+  /* ── a public link (1.0.190 previewImport) and a logo for the overlay watermark (stageWatermark) ── */
+  async function checkLink(){
+    const why=M.linkProblem(R.url); if(why){ R.linkMsg=why; R.linkBad=true; return R.draw(); }
+    R.checking=true; R.link=null; R.linkMsg='Checking public link…'; R.linkBad=false; R.draw();
+    try{ R.link=await (await api('/api/media-import-previews',json('',{url:R.url.trim()}),'The link could not be previewed.')).json(); R.linkMsg='Link checked. The file is not downloaded until you press Prepare.';
+      const k=M.linkKind(String(R.link.contentType||'')); if(k&&!R.files.length) selectKind(k); }
+    catch(e){ R.linkMsg=e.message||'The public media link could not be previewed.'; R.linkBad=true; }
+    finally{ R.checking=false; if(here()) R.draw(); }
+  }
+  async function clearLogo(){
+    const w=R.watermark; R.watermark=null;
+    if(w){ const r=await window.fetch(OfficeKitApi.url(`/api/media-watermark-stagings/${encodeURIComponent(w.stagingId)}`),{method:'DELETE'}).catch(()=>null); if(r&&!r.ok&&r.status!==404) throw Error('The logo could not be cleared. Its grant expires automatically.'); }
+    R.wmMsg='No logo selected. Choose one before preparing a watermark copy.'; R.wmBad=false;
+  }
+  function pickLogo(){
+    const i=document.createElement('input'); i.type='file'; i.accept='.png,.jpg,.jpeg,.webp';
+    i.onchange=async()=>{ const file=i.files&&i.files[0]; if(!file||R.running) return;
+      try{ const why=M.logoProblem(file); if(why) throw Error(why); await clearLogo(); const body=new FormData(); body.append('file',file);
+        R.watermark=await (await api('/api/media-watermark-stagings',{method:'POST',body},'The logo could not be staged. Choose a valid image and try again.')).json();
+        R.wmMsg=`${R.watermark.filename} · ready for one job · expires in five minutes`; R.wmBad=false; }
+      catch(e){ R.wmMsg=e.message||'The logo could not be selected.'; R.wmBad=true; }
+      if(here()) R.draw(); };
+    i.click();
+  }
+
+  /* ── run, cancel, save (1.0.190 run / cancel / saveReady / saveOne) ── */
+  function operationsFor(file){
+    const k=kindOfFile(file);
+    if(k===R.kind) return [{operationId:R.opId,options:clone(R.options)}];
+    const d=R.drafts[k]; if(d) return [{operationId:d.opId,options:clone(d.options)}];
+    const first=M.firstAvailable(R.caps,k); if(!first) throw Error(`No local operation is available for ${file.name}.`);
+    return [{operationId:first.id,options:startOptions(first.id)}];
+  }
+  async function run({retryFileId=null}={}){
+    const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link)) return;
+    const why=M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
+    remember();
+    const files=R.files.filter(f=>retryFileId?f.id===retryFileId:f.checked!==false);
+    let items;
+    try{ items=files.map(f=>({source:{kind:'selection',selectionId:f.selectionId,fileId:f.id},operations:operationsFor(f)}));
+      if(items.some(x=>x.operations.some(s=>!(op(s.operationId)||{}).available))) throw Error('One selected media type has no available operation. Review its settings.'); }
+    catch(e){ say(e.message,'bad'); return; }
+    if(!retryFileId&&R.link) items.push({source:{kind:'import',importId:R.link.importId},operations:[{operationId:R.opId,options:clone(R.options)}]});
+    if(!items.length){ say('Select at least one file to prepare.','bad'); return; }
+    const overlay=items.some(x=>x.operations.some(s=>/watermark-overlay$/.test(s.operationId)));
+    if(overlay&&!R.watermark){ say('Choose a logo before preparing watermark copies.','bad'); return; }
+    R.retained=retryFileId?R.items.filter(x=>x.fileId!==retryFileId):[];
+    if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
+    const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
+    R.running=true; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
+    let final=null;
+    try{
+      R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
+      if(overlay){ R.watermark=null; R.wmMsg='Logo submitted for this job. Choose it again for another run.'; R.wmBad=false; }
+      if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
+      while(R.jobId){
+        const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
+        R.progress=`${res.phase} · ${res.progress} of ${res.total} files`; R.items=[...R.retained,...res.items]; if(here()) R.draw();
+        if(['ready','partial','failed','cancelled'].includes(res.state)){ final=res; break; }
+        await new Promise(r=>setTimeout(r,350));
+      }
+    }catch(e){ say(e.message||'The media job could not be completed.','bad'); }
+    finally{
+      R.running=false; R.finished=!!R.jobId; st.running=null; $('#actbadge').hidden=true;
+      if(final){ const all=R.items, ok=all.filter(x=>x.state==='ready').length, [noun,many]=M.resultNoun(MC,all,itemKind), head=M.batchHeadline({ok,total:all.length,noun,many,verb:M.resultVerb(MC,R.opId,R.options)});
+        if(final.state==='ready'){ R.status=`✓ ${head}. Results are ready.`; R.tone='ok'; }
+        else if(final.state==='partial'&&ok){ R.status=`✓ ${head} · ${all.length-ok} failed`; R.tone=''; }
+        else { R.status=`Job ${final.state}.${final.state==='cancelled'?'':' Review each file result below.'}`; R.tone=final.state==='cancelled'?'':'bad'; }
+        R.latest=`${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} · ${label} · ${final.progress} of ${final.total} files · ${final.state}. Detailed results are shown in Prepare.`;
+        SND.play(ok?'done':'error'); notify({title:ok?`${t.n} finished`:`${t.n} couldn’t finish`,body:head,tool:'media_toolkit',bad:!ok,away:!here()}); }
+      R.progress=''; if(here()) R.draw(); syncDrop(); }
+  }
+  const itemKind=x=>{ const f=R.files.find(y=>y.id===x.fileId); return f?kindOfFile(f):M.kindOf(MC,x.name); };
+  async function cancel(){ if(!R.jobId) return; try{ await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}/cancellations`,json('',{})); R.progress='Cancellation requested.'; toast('Cancellation requested.'); if(here()) R.draw(); }catch(e){ toast(e.message||'Cancellation could not be requested.'); } }
+  const savable=()=>R.items.filter(x=>x.state==='ready'&&x.artifactId&&!['saved','download-started','missing'].includes((R.saves.get(x.artifactId)||{}).state));
+  async function saveItem(x){
+    let r; try{ r=await window.fetch(OfficeKitApi.url(`/api/media-artifacts/${encodeURIComponent(x.artifactId)}`)); }catch(_){ r=null; }
+    if(r&&[404,410].includes(r.status)){ R.saves.set(x.artifactId,{state:'missing'}); return {missing:true}; }
+    if(!r||!r.ok) throw Error('The result could not be saved.');
+    const o=await resultSave(await r.blob(),x.outputName);
+    if(o.state==='cancelled') return {cancelled:true};
+    R.saves.set(x.artifactId,{state:o.state}); return {state:o.state};
+  }
+  async function save(list,single){
+    for(const x of list){
+      try{ const o=await saveItem(x);
+        if(o.cancelled){ say(`Save cancelled for ${x.outputName}. No copy was saved.`); return; }
+        if(o.missing){ const total=R.items.filter(y=>y.state==='ready'&&y.artifactId).length, done=R.items.filter(y=>['saved','download-started'].includes((R.saves.get(y.artifactId)||{}).state)).length;
+          say(single?`${x.outputName} is no longer available. Run this file again to create a fresh copy.`:`${done} of ${total} copies saved. ${x.outputName} is no longer available.`,'bad'); return; }
+        R.lastSaved=o.state==='saved'; say(`${o.state==='saved'?'Saved':'Download started for'} ${x.outputName}.`,'ok');
+      }catch(e){ say(e.message||'The result could not be saved.','bad'); return; }
+    }
+  }
+  async function reset(){
+    if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
+    clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; }
+    Object.assign(R,{files:[],items:[],retained:[],drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear();
+    if(R.caps) selectKind(R.kind,true); say('Selection cleared. Original files and prepared copies remain in place.');
+  }
+
+  /* ── the page ── */
+  const field=(key,value)=>{
+    const id=`o:${key}`, label=MC.settingLabels[key]||key, choices=MC.choicesFor(key,R.opId);
+    if(key==='targetFormat'){ const exts=new Set(R.files.map(f=>(f.name.split('.').pop()||'').toLowerCase())), allJpeg=exts.size>0&&[...exts].every(e=>e==='jpg'||e==='jpeg');
+      const offered=(choices||[]).filter(f=>!(allJpeg&&f==='jpeg')); if(!offered.length) return '';
+      return fiF.sel(id,'Result format',offered.map(f=>[f,MC.formatLabel(f,offered)]),offered.includes(value)?value:offered[0],offered.includes('m4v')&&offered.includes('mov')?'MOV is also offered.':'Applies to the prepared copy. The original stays unchanged.'); }
+    if(key==='quality'&&typeof value==='string'&&choices) return fiF.seg(id,label,choices.map(c=>c[0].toUpperCase()+c.slice(1)),value[0].toUpperCase()+value.slice(1));
+    if(typeof value==='boolean') return fiF.sw(id,label,value,key==='preserveMetadata'?M.helpFor('image-optimize'):'');
+    if(choices&&typeof value==='string') return fiF.sel(id,label,choices.map(c=>[c,c.toUpperCase()]),value);
+    if(typeof value==='number'){ const b=MC.boundsFor(key,R.opId)||[]; return fiF.num(id,label,M.toField(key,value),{min:key==='targetBytes'?0:b[0],max:b[1],step:b[2]}); }
+    return fiF.text(id,label,value,{max:256});
+  };
+  function tilesHTML(){
+    const tiles=(MC.taskTiles[R.kind]||[]).map(tile=>{ const os=tile.ops.map(op).filter(Boolean); if(!os.length) return '';
+      const ok=os.some(o=>o.available), why=ok?'':(os[0].reason||'Not available on this Mac');
+      return `<button class="mt-tile" aria-pressed="${tile.ops.includes(R.opId)}" data-fi="task" data-t="${esc(tile.ops.find(id=>(op(id)||{}).available)||tile.ops[0])}"${ok&&!R.running?'':' aria-disabled="true"'}${why?` title="${esc(why)}"`:''}><b>${esc(tile.title)}</b><span>${esc(ok?tile.hint:why)}</span></button>`; }).join('');
+    const ks=batchKinds(), cur=(MC.taskTiles[R.kind]||[]).find(t=>t.ops.includes(R.opId)), variants=cur&&cur.ops.length>1?cur.ops.filter(op):[];
+    const tabs=ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
+      return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:'';
+    return `${tabs}<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>
+      ${variants.length>1?`<div class="fields" style="margin-top:10px">${fiF.seg('variant',`${cur.title} type`,variants.map(id=>MC.variantLabels[id]||id),MC.variantLabels[R.opId]||R.opId)}</div>`:''}
+      ${R.caps?'':R.capsErr?`<p class="fi-chk" data-tone="bad" style="margin-top:10px">${esc(R.capsErr)}</p>`:'<p class="faint" style="font-size:12.5px;margin-top:10px">Loading operation availability…</p>'}</div>`;
+  }
+  function settingsHTML(){
+    const o=op(R.opId); if(!o) return '';
+    const keys=Object.keys(R.options), w=M.warningFor(R.opId), err=M.problem(MC,R.opId,R.options), logo=/watermark-overlay$/.test(R.opId);
+    const logoF=logo?`<div class="fld fi-wide"><span class="lbl">Logo</span>${R.watermark?`<span style="font-size:13px">${esc(R.wmMsg)} · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<span><a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MiB</span></span>`}${R.wmMsg&&!R.watermark?`<div class="help"${R.wmBad?' data-tone="bad"':''}>${esc(R.wmMsg)}</div>`:!R.watermark?'<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>':''}</div>`:'';
+    return `<div class="card"><h2>Settings · ${esc(o.label)}</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
+      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
+      <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
+      <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Save as local default</a>${R.defaults[R.opId]?' <span class="chip-n">Saved local default</span>':''}</p></div>`;
+  }
+  function linkHTML(){
+    return `<details class="mt-link"${R.linkOpen||R.link?' open':''}><summary data-fi="linkopen">Or use a link</summary>
+      ${R.link?`<div class="fi-fbar">${ico('link')}<div><b>${esc(R.link.host)} · ${esc(R.link.contentType)} · ${R.link.sizeBytes==null?'size unknown':esc(M.size(R.link.sizeBytes))} · expires in ${Number(R.link.expiresInSeconds)||0} seconds</b><span class="faint">Link checked. The file is not downloaded until you press Prepare.</span></div><a class="link" data-fi="unlink" style="margin-left:auto">Remove link</a></div>`
+      :`<div class="mt-linkrow"><div class="input"><input type="url" data-fiin="url" value="${esc(R.url)}" maxlength="2048" placeholder="https://example.org/photo.webp" aria-label="Public HTTPS media link"></div><a class="link acc" data-fi="check">${R.checking?'Checking public link…':'Check link'}</a></div>
+       <p class="help">A direct link to an image, video, PDF or audio file. Public HTTPS only; YouTube and X pages, sign-in links and private network addresses are refused.</p>`}
+      ${R.linkMsg&&!R.link?`<p class="fi-chk" data-tone="${R.linkBad?'bad':'ok'}">${esc(R.linkMsg)}</p>`:''}
+      <p class="faint" style="font-size:12px;margin-top:6px">OfficeKit checks the link and file details first. The file is fetched only after you press the Prepare button. It is processed on this device and the result stays in OfficeKit until you save it.</p></details>`;
+  }
+  function doneHTML(){
+    const all=R.items, ready=all.filter(x=>x.state==='ready'), [noun,many]=M.resultNoun(MC,all,itemKind), verb=M.resultVerb(MC,R.opId,R.options);
+    const measured=ready.filter(x=>Number.isSafeInteger(x.inputBytes)&&Number.isSafeInteger(x.outputBytes));
+    const sv=ready.length&&measured.length===ready.length?M.saving(measured.reduce((a,x)=>a+x.inputBytes,0),measured.reduce((a,x)=>a+x.outputBytes,0)):'';
+    const failed=all.length-ready.length, canRetry=x=>['failed','cancelled'].includes(x.state)&&R.files.some(f=>f.id===x.fileId);
+    const rows=all.map(x=>{ const s=(R.saves.get(x.artifactId)||{}).state;
+      return `<div class="li"><b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
+        :`<span class="fi-bad">${esc(M.failure(MC,x))}</span>${canRetry(x)||s==='missing'?`<a class="link" data-fi="retry" data-f="${esc(x.fileId)}">Try this file again</a>`:''}`}</div>`; }).join('');
+    return `<div class="card mt-done"><h2>${esc(M.batchHeadline({ok:ready.length,total:all.length,noun,many,verb}))}</h2>
+      ${sv||failed&&ready.length?`<p class="muted" style="font-size:13px">${esc([sv,failed&&ready.length?'Download saves only the files that worked.':''].filter(Boolean).join(' '))}</p>`:''}
+      <p class="faint" style="font-size:12.5px">${ready.length>1||all.length>1?'Your originals are unchanged.':'Your original is unchanged.'} Results stay available for 30 minutes or until OfficeKit closes.</p>
+      <div class="rlist">${rows}</div>
+      <p style="margin-top:12px;font-size:13px"><a class="link" data-fi="again">Change the tasks and run again</a> · <a class="link" data-fi="more">Prepare more ${esc(many)}</a></p></div>`;
+  }
+  function prepareHTML(){
+    const present=R.files.length||R.link;
+    const drop=`<div class="drop fi-tall" data-drop><span class="di">${ico('drop')}</span><div><b>Drop images, videos, PDFs or audio</b><span>Up to 30 files. Types can be mixed. Originals are never changed.</span></div><button class="btn" data-fi="choose">${ico('plus')}Choose files…</button></div>`;
+    if(!present) return `${drop}${linkHTML()}`;
+    const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link?1:0);
+    const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:''].filter(Boolean).join(' · ');
+    const strip=`<div class="mt-strip"><span class="mt-sum">${esc(sum)}</span><a class="link" data-fi="panel" aria-expanded="${R.panel}">${R.panel?'Done':'Add or remove'}</a></div>`;
+    const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
+      return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
+      <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
+    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div class="card"><div class="fi-loading"><span class="spin"></span>${esc(R.progress||'Preparing…')}</div>${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${esc(x.state)}</span></div>`).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
+    return `${strip}${panel}<div>${work}</div>`;
+  }
+  function autoHTML(){
+    const q=R.q.trim().toLowerCase(), list=(R.caps?R.caps.media:[]).flatMap(m=>m.operations.map(o=>[m,o])).filter(([m,o])=>`${m.label} ${o.label} ${o.id}`.toLowerCase().includes(q));
+    const all=ops(), ready=all.filter(o=>o.available).length;
+    return `<div class="card mt-ac"><h2>Search local settings and defaults</h2><p class="help">Search all operations and apply their built-in or saved settings. Saved defaults stay on this device and are shared with MCP; only operation values are stored.</p>
+      <div class="fields">${fiF.text('a:q','Search operation settings',R.q,{ph:'Search video, …',max:120})}</div>
+      <div class="mt-list">${list.length?list.map(([m,o])=>`<div class="mt-frow"><div class="fn"><b>${esc(m.label)} · ${esc(o.label)}</b><span>${R.defaults[o.id]?`Saved local default · ${Object.keys(R.defaults[o.id]).length} settings`:'Built-in defaults'}</span></div><a class="row-act${o.available?'':' fi-dim'}" data-fi="usedef" data-o="${esc(o.id)}">Use settings</a></div>`).join(''):'<p class="faint" style="font-size:13px">No matching operation settings.</p>'}</div>
+      <p style="font-size:13px;margin-top:8px"><a class="link" data-fi="cleardef">Clear saved defaults</a></p></div>
+      <div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p">${R.latest?esc(R.latest):'No preparation run in this session yet. Results appear after you prepare files.'}</p>
+      <h2 style="margin-top:14px">Operation coverage</h2><p class="mt-p">${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p><div class="mt-cov">${(R.caps?R.caps.media:[]).flatMap(m=>m.operations.map(o=>`<span${o.reason?` title="${esc(o.reason)}"`:''}>${esc(m.label)}: ${esc(o.label)} <span class="${o.available?'chip-ok':'chip-n'}">${o.available?'Ready':'Planned'}</span></span>`)).join('')}</div></div>
+      <div class="card mt-ac"><h2>Command line and MCP <span class="chip-n">CLI and MCP available</span></h2><p class="mt-p">The app ships the Media Toolkit command line and an MCP stdio server at <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span> (<span class="mono">--mcp-server</span>). Same allowlisted operations, run locally.</p></div>`;
+  }
+
+  BESPOKE['media-toolkit']=(spec,v,t)=>{
+    const draw=()=>{ if(!here()) return; FI.bar=null;
+      v.innerHTML=`<div class="tool wide mt" style="max-width:1080px"><p class="fi-eyebrow">Images · Video · PDF · Audio</p><div class="ttabs" role="tablist">${['Prepare','Automations'].map(x=>`<button role="tab" aria-selected="${x===R.tab}" data-fi="tab" data-t="${x}">${x}</button>`).join('')}</div><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}
+        ${R.tab==='Prepare'?prepareHTML():autoHTML()}</div>`;
+      hydrate(v); bar(); syncDrop(); };
+    const bar=()=>{ if(!here()) return;
+      FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
+      if(R.tab!=='Prepare') return ownBar(R.latest?esc(R.latest):'Nothing runs until you choose',[]);
+      if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:'Cancel',fn:cancel}]);
+      const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
+      if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
+        const [noun,many]=M.resultNoun(MC,R.items,itemKind), btns=[];
+        if(missing) btns.push({l:`Retry ${(R.files.find(f=>f.id===missing.fileId)||missing).name}`,fn:paidOr(t,t.n,()=>run({retryFileId:missing.fileId}))});
+        if(n) btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))});
+        return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
+      const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0);
+      const lbl=M.runLabel(MC,total,batchKinds(),R.opId);
+      ownBar(err?esc('Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
+        [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
+    R.draw=draw;
+    fiWire(v,spec,{draw,
+      set:(k,val)=>{ const [g,key]=k.split(':');
+        if(k==='variant'){ const id=Object.keys(MC.variantLabels).find(x=>MC.variantLabels[x]===val); if(id&&(op(id)||{}).available) setOp(id); return; }
+        if(g==='a'){ R.q=val; clearTimeout(R.qt); R.qt=setTimeout(draw,200); return; }
+        if(g!=='o'||!(key in R.options)) return;
+        const tpl=MC.defaults[R.opId]&&key in MC.defaults[R.opId]?MC.defaults[R.opId][key]:R.options[key];
+        if(val==='!') val=!R.options[key];
+        else if(key==='quality'&&typeof tpl==='string') val=String(val).toLowerCase();
+        else val=M.fromField(key,val,tpl);
+        R.options[key]=val; R.finished=false; R.status=''; bar(); },
+      act:(k,el)=>{ const i=+(el&&el.dataset.ix);
+        const go={
+          tab:()=>{ R.tab=el.dataset.t; },
+          choose:()=>{ if(gate(t.n,toolIcon(t),()=>choose(false))) choose(false); return 'async'; },
+          add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
+          panel:()=>{ R.panel=!R.panel; },
+          linkopen:()=>{ R.linkOpen=!R.linkOpen; },
+          check:()=>{ if(!R.checking) checkLink(); return 'async'; },
+          unlink:()=>{ R.link=null; R.url=''; R.linkMsg='Link cleared. Other selected files remain.'; R.linkBad=false; },
+          tog:()=>{ if(R.running) return; const f=R.files[i]; f.checked=f.checked===false; R.finished=false; },
+          fset:()=>{ const k=kindOfFile(R.files[i]); if(k&&k!==R.kind) selectKind(k); },
+          frm:()=>{ if(R.running) return; R.files.splice(i,1); R.finished=false; if(!R.files.length) R.panel=false; followBatch(); },
+          kind:()=>{ if(!R.running) selectKind(el.dataset.k); },
+          task:()=>{ if(el.getAttribute('aria-disabled')||R.opId===el.dataset.t) return; setOp(el.dataset.t); },
+          logo:()=>{ pickLogo(); return 'async'; },
+          nologo:()=>{ clearLogo().catch(e=>{ R.wmMsg=e.message; R.wmBad=true; }).then(draw); return 'async'; },
+          adv:()=>{ R.adv=!R.adv; },
+          def:()=>{ storeDefault(); return 'async'; },
+          usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.kind=k; R.opId=id; R.options=startOptions(id); R.tab='Prepare'; },
+          cleardef:()=>{ clearDefaults(); return 'async'; },
+          save1:()=>{ const x=R.items.find(y=>y.artifactId===el.dataset.a); if(x) paidOr(t,t.n,()=>save([x],true))(); return 'async'; },
+          retry:()=>{ paidOr(t,t.n,()=>run({retryFileId:el.dataset.f}))(); return 'async'; },
+          again:()=>{ R.finished=false; R.saves.clear(); R.status=''; },
+          more:()=>{ reset(); return 'async'; },
+        }[k];
+        if(k==='input:url'){ R.url=el.value; return; }
+        if(k==='input:json'){ try{ const o=JSON.parse(el.value); if(!o||typeof o!=='object'||Array.isArray(o)) throw 0; R.options=o; R.status=''; }catch(_){ R.status='Operation settings must be a valid JSON object.'; R.tone='bad'; } return bar(); }
+        if(go&&go()!=='async') draw(); }});
+    // Number fields update on input without a redraw (focus and the bar's buttons stay put); a change re-checks them.
+    v.onchange=(o=>e=>{ if(e.target.type==='number'){ const err=M.problem(MC,R.opId,R.options); const box=$('.card .errline',v); if(!!err!==!!box) draw(); else if(box) $('span',box).textContent=err; return; } o(e); })(v.onchange);
+    draw(); loadCaps();
+  };
+  BESPOKE_ACTION['media-toolkit']=()=>st.barFns&&st.barFns['b-act']&&!$('#b-act').disabled&&st.barFns['b-act']();
+
+  async function storeDefault(){
+    const o=op(R.opId); if(!o||!o.available) return;
+    if(!MC.validLocalDefault(o.id,R.options)){ toast('These settings do not match the operation’s typed fields.'); return; }
+    try{ const p=await (await api(`/api/media-operation-defaults/${encodeURIComponent(o.id)}`,json('',{options:R.options},'PUT'),'The operation default could not be saved.')).json();
+      R.defaults[o.id]=p.options; toast(`Saved a local default for ${o.label}. No files or media are stored.`); }
+    catch(e){ toast(e.message||'The operation default could not be saved.'); }
+    if(here()) R.draw();
+  }
+  async function clearDefaults(){
+    try{ await api('/api/media-operation-defaults',{method:'DELETE'},'Saved operation defaults could not be cleared.'); R.defaults={}; toast('Saved operation defaults cleared.'); }
+    catch(e){ toast(e.message); }
+    if(here()) R.draw();
+  }
+
+  /* ── the tool choice: the fixed audio/video row gives way to this Mac's media operations (file-intake-capabilities.js) ── */
+  const AV=CATALOGUE.findIndex(g=>g[0]==='Audio / Video operations'); let avAt=AV;
+  if(AV>=0) CATALOGUE.splice(AV,1);
+  Object.assign(GROUP_IC,{Video:'video',Audio:'mic'});
+  let intakeOps={}, rowsAdded=false;
+  function addIntakeRows(){ if(rowsAdded||!R.caps) return; rowsAdded=true; const {rows,ops:o}=M.intakeRows(R.caps); intakeOps=o; CATALOGUE.splice(avAt<0?CATALOGUE.length:avAt,0,...rows); if(st.view==='intake'&&st.intake) intakeRender(); }
+  const intakeShow_media=intakeShow;
+  intakeShow=function(){ loadCaps(); return intakeShow_media.apply(this,arguments); };
+  const intakeRender_media=intakeRender;
+  intakeRender=function(){ const r=intakeRender_media.apply(this,arguments);
+    $$('#v-intake [data-ok-pick="media_toolkit"]').forEach(el=>{ const g=el.closest('[role="radiogroup"]'), b=$('b',el), label=b&&b.firstChild?b.firstChild.textContent:''; const id=g&&intakeOps[`${g.getAttribute('aria-label')}|${label}`]; if(id) el.dataset.okOp=id; });
+    return r; };
+  // Runs before the tool choice's own click handler (window capture comes first), so the operation is known on open.
+  window.addEventListener('click',e=>{ const el=e.target.closest&&e.target.closest('#v-intake [data-ok-op]'); if(el&&el.getAttribute('aria-disabled')!=='true') R.pendingOp=el.dataset.okOp; },true);
+
+  /* ── open and leave: the intake's files and a window drop are taken when the page opens; leaving turns the target off ── */
+  const openTool_media=openTool;
+  openTool=function(id){
+    const spec=SPECS[id], mine=spec&&spec.custom==='media-toolkit';
+    const r=openTool_media.apply(this,arguments);
+    if(mine){
+      loadCaps().then(()=>{
+        if(st.fromIntake==='media_toolkit') return fromIntake().catch(e=>say(e.message||'The selected files could not be opened.','bad'));
+      }).then(()=>{ const sel=NB.media; NB.media=null; if(sel) return dropped(sel); }).finally(()=>{ if(here()&&R.draw) R.draw(); });
+    } else syncDrop();
+    return r;
+  };
+  // A drop that arrives while the page is already on screen is taken now (opening the same page again does nothing).
+  let pendingDrop=NB.media; NB.media=null;
+  Object.defineProperty(NB,'media',{configurable:true,get:()=>pendingDrop,set:sel=>{ pendingDrop=sel; if(sel&&here()){ pendingDrop=null; loadCaps().then(()=>dropped(sel)).finally(()=>R.draw&&R.draw()); } }});
+  const show_media=show;
+  show=function(view){ const r=show_media.apply(this,arguments); if(view!=='tool') syncDrop(); return r; };
 }
 
 });

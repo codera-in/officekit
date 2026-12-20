@@ -154,6 +154,43 @@ export function imageCodeSource(file, source) {
   return source;
 }
 
+// The Media Toolkit's rules (Phase D4) are cut from assets/officekit-media.js, whose page code is 1.0.190's DOM: the
+// defaults, labels, choices and bounds of every operation, the local-default check, the task tiles, the format labels,
+// the result verbs and the failure reasons. Each cut is run and asked what 1.0.190 answered; any change stops the build.
+const MEDIA_CUTS = [
+  ['  const kinds = [', '  const $ = id =>'],
+  ['  const taskTiles = {', '  const kindForFile ='],
+  ['  const RESULT_VERBS = ', '  function resultVerb()'],
+  ['  const FAILURE_REASONS = ', '  // The shared done card'],
+  ['  function validLocalDefault(', '  async function loadLocalDefaults()'],
+];
+const MEDIA_NAMES = 'kinds,mediaTypeForName,mediaTypeMatchesKind,defaults,settingLabels,choicesFor,boundsFor,taskTiles,variantLabels,tileForOperation,nounFor,formatLabel,RESULT_VERBS,FAILURE_REASONS,validLocalDefault';
+export function mediaCodeSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the Media Toolkit rules could not be cut out of assets/officekit-media.js (${why}). Update mediaCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const parts = MEDIA_CUTS.map(([from, to]) => {
+    const a = source.indexOf(from), b = a < 0 ? -1 : source.indexOf(to, a);
+    if (a < 0 || b < 0) fail(`“${from.trim()}” … “${to.trim()}” is missing`);
+    return source.slice(a, b);
+  });
+  const code = `let capabilities=null;\nconst operationById=id=>capabilities?capabilities.media.flatMap(m=>m.operations).find(o=>o.id===id)||null:null;\n${parts.join('\n')}`;
+  let api;
+  try { api = vm.runInNewContext(`(()=>{${code}\nreturn {setCapabilities:c=>{capabilities=c;},${MEDIA_NAMES}};})()`, {}); } catch (error) { fail(`the cut does not run: ${error.message}`); }
+  let ok = false;
+  try {
+    api.setCapabilities({ media: [{ id: 'image', operations: [{ id: 'image-convert', formats: ['jpg', 'png', 'tif', 'gif'] }] }] });
+    ok = api.defaults['image-optimize'].quality === 82 && api.defaults['video-fit-size'].targetBytes === 20971520 && api.settingLabels.targetBytes === 'Target size (MiB)'
+      && api.choicesFor('targetFormat', 'image-convert').join() === 'jpeg,png,tiff' && api.choicesFor('quality', 'video-optimize').join() === 'smaller,balanced,higher'
+      && api.boundsFor('maxWidth', 'video-to-gif')[0] === 16 && api.boundsFor('targetLufs', 'audio-normalize')[2] === 0.1
+      && api.taskTiles.image.length === 7 && api.taskTiles.video[6].verb === '' && api.tileForOperation('image-watermark-overlay').title === 'Watermark'
+      && api.formatLabel('m4v', ['m4v', 'mov']) === 'MP4 (.m4v)' && api.formatLabel('m4v', ['mp4', 'm4v']) === 'M4V' && api.nounFor('audio', 2) === 'audio files'
+      && api.RESULT_VERBS['video-to-gif'] === 'turned into GIFs' && api.FAILURE_REASONS.input_limit === 'Too large to process here.'
+      && api.mediaTypeForName('a.MOV') === 'video/unknown' && api.mediaTypeMatchesKind('pdf', 'application/pdf')
+      && api.validLocalDefault('image-resize', { maxWidth: 800, maxHeight: 600 }) && !api.validLocalDefault('image-resize', { maxWidth: 0 });
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return `const OfficeKitMediaCode=(()=>{\n${code}\nreturn Object.freeze({setCapabilities:c=>{capabilities=c;},${MEDIA_NAMES}});\n})();`;
+}
+
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
@@ -167,8 +204,8 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js'].map(f => read('data', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js'].map(f => read('wire', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
@@ -240,6 +277,7 @@ ${imageCodeSource('officekit-image-text.js', await asset('officekit-image-text.j
 })(textRoot);
 return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
 })();
+${mediaCodeSource(await asset('officekit-media.js'))}
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};

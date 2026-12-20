@@ -15,21 +15,21 @@ Status meanings:
 - **sample**: has a home, but still runs on prototype sample data, or is still the 1.0.190 native panel waiting for its Phase I redraw.
 - **missing**: has no home anywhere.
 
-## Counts (2026-12-20, after Phases A–C, N, D1, D2, D2b, D3 and D3b)
+## Counts (2026-12-20, after Phases A–C, N, D1, D2, D2b, D3, D3b and D4)
 
 | kind | real | sample | missing | total |
 |---|---|---|---|---|
-| tool | 103 | 67 | 0 | 170 |
+| tool | 123 | 47 | 0 | 170 |
 | setting | 0 | 119 | 0 | 119 |
 | screen | 19 | 30 | 0 | 49 |
 | side-window | 0 | 4 | 0 | 4 |
 | native-panel | 2 | 17 | 0 | 19 |
 | menu-item | 16 | 12 | 0 | 28 |
 | shortcut | 42 | 28 | 0 | 70 |
-| action | 16 | 20 | 0 | 36 |
-| **all** | **199** | **296** | **0** | **495** |
+| action | 17 | 19 | 0 | 36 |
+| **all** | **220** | **275** | **0** | **495** |
 
-The tools are all 170 registry tools, including the 80 search-only tools and the 36 tools merged into another (`search_only`, `merged_into`). They are listed, searched, starred and gated from the real catalogue. Phase D1 wired the 25 Calculators and Unit converters pages to the local API and the 1.0.190 logic. Phase D2 wired 31 Developer & network tools: the Developer utilities workbench (JSON & YAML, Base64, URL, JWT, Hash, Timestamp, Text, Lines, Find, UUID and every search alias of them), Compare › Text (Text Diff, JSON Compare) and Network diagnostics. Phase D2b wired the 11 tools D2 deferred: the Markdown editor (with Markdown to HTML, HTML to Markdown and the table of contents), the Spreadsheet & Data Converter with Clean & explore (profile, duplicates, validate, chart) and the Clipboard & Snippets Studio, with its snippet form, templates and Quick paste screens. Phase D3 wired 34 PDF & Documents tools to the 1.0.190 PDF API client and PDF slice and the local `/api/pdf/*` routes, with files from the picker, a drop or the intake (merge, split, odd and even pages, compress, PDF to images, remove metadata, protect, restrict, unlock, text, tables, inspect, compare, the page tools and the slice tools), plus the page list's ⌥↑/⌥↓. Phase D3b wired the Bank Statement Extractor to 1.0.190's statement client and `/api/extract/statement`, and the PDF editor (with its ⌘Z / ⇧⌘Z, Delete, Esc and arrow keys) to 1.0.190's editor on the local PDF workspace. Still `sample` in D3: the 8 Invoices entries (see `.superpowers/sdd/2026-12-19-redesign-port-prototype/phase-d3-ledger.md` and `phase-d3b-ledger.md`). Every other tool page still runs its prototype spec, so the other 67 count as `sample` until D4–D6.
+The tools are all 170 registry tools, including the 80 search-only tools and the 36 tools merged into another (`search_only`, `merged_into`). They are listed, searched, starred and gated from the real catalogue. Phase D1 wired the 25 Calculators and Unit converters pages to the local API and the 1.0.190 logic. Phase D2 wired 31 Developer & network tools: the Developer utilities workbench (JSON & YAML, Base64, URL, JWT, Hash, Timestamp, Text, Lines, Find, UUID and every search alias of them), Compare › Text (Text Diff, JSON Compare) and Network diagnostics. Phase D2b wired the 11 tools D2 deferred: the Markdown editor (with Markdown to HTML, HTML to Markdown and the table of contents), the Spreadsheet & Data Converter with Clean & explore (profile, duplicates, validate, chart) and the Clipboard & Snippets Studio, with its snippet form, templates and Quick paste screens. Phase D3 wired 34 PDF & Documents tools to the 1.0.190 PDF API client and PDF slice and the local `/api/pdf/*` routes, with files from the picker, a drop or the intake (merge, split, odd and even pages, compress, PDF to images, remove metadata, protect, restrict, unlock, text, tables, inspect, compare, the page tools and the slice tools), plus the page list's ⌥↑/⌥↓. Phase D3b wired the Bank Statement Extractor to 1.0.190's statement client and `/api/extract/statement`, and the PDF editor (with its ⌘Z / ⇧⌘Z, Delete, Esc and arrow keys) to 1.0.190's editor on the local PDF workspace. Still `sample` in D3: the 8 Invoices entries (see `.superpowers/sdd/2026-12-19-redesign-port-prototype/phase-d3-ledger.md` and `phase-d3b-ledger.md`). Phase D4 wired 20 Images tools and QR code: Resize, convert & compress and its nine entry names on 1.0.190's image-batch code and the file-job API, the Photo card (EXIF Viewer, Dominant Colors), Collage & contact sheet, App & web icons, Image ↔ Data URI, Compare and Image to text on 1.0.190's image slice and `/api/image-texts`, and QR code on the developer route; plus the window's media drop. The Media Toolkit's Prepare runs on `/api/media-jobs`, but the tool stays `sample` until its Automations are wired, and the ⌃⇧C clipboard hotkey waits for Phase H (see `phase-d4-ledger.md`). Every other tool page still runs its prototype spec, so the other 46 count as `sample` until D5–D6.
 
 The 119 settings are:
 - the 103 controls in the settings index (Phase F); the 10 Settings panes are counted as screens
@@ -41,7 +41,7 @@ Entries that aren't real, by phase:
 | Phase | Entries |
 |---|---|
 | D3 | 8 |
-| D4 | 23 |
+| D4 | 2 |
 | D5 | 28 |
 | D6 | 3 |
 | E | 7 |
