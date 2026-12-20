@@ -25,3 +25,10 @@
 - [ ] 1.0.190 opened Settings › Launcher for this entry: Phase F owns it; record the reason.
 ### D6-5 Close
 - [ ] Inventory + README counts; ledger; morning decisions; progress; parity + motion; `npm test`.
+
+## Outcome (2026-12-20)
+
+- D6-1 Ergonomics and D6-2 Audio: done (commits 3772489, 2f26a6c).
+- D6-3 Invoices: deferred to its own follow-up, D6b. 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines, on the stateful /api/invoice-libraries routes). The 8 entries stay `sample` with that note.
+- D6-4 Global Launcher: Phase F (1.0.190 opened Settings › Launcher).
+- Found: push-to-talk dictation was driven by 1.0.190's main window and is not started by the new shell (shortcut.global.dictation corrected to sample/F).

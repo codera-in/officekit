@@ -266,8 +266,8 @@
    "category": "Audio & Dictation",
    "new_home": "tool:voice_transcription",
    "phase": "D6",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D6: runs on 1.0.190's audio code (the transcript History store and its helpers cut from legacy/index.html, officekit-audio-tools.js and officekit-meeting-card.js, bundled and checked at build time) and its native commands (dictation_meeting_record_*, dictation_transcribe_audio_file, the speech model, permissions, speech_coach_*) through ui/wire/audio.js; meeting notes from /api/dictate/format-notes are saved to the record store. A recording makes Quit ask."
   },
   {
    "id": "tool.meeting_notes",
@@ -278,8 +278,8 @@
    "category": "Audio & Dictation",
    "new_home": "tool:meeting_notes",
    "phase": "D6",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D6: runs on 1.0.190's audio code (the transcript History store and its helpers cut from legacy/index.html, officekit-audio-tools.js and officekit-meeting-card.js, bundled and checked at build time) and its native commands (dictation_meeting_record_*, dictation_transcribe_audio_file, the speech model, permissions, speech_coach_*) through ui/wire/audio.js; meeting notes from /api/dictate/format-notes are saved to the record store. A recording makes Quit ask."
   },
   {
    "id": "tool.speech_coach",
@@ -290,8 +290,8 @@
    "category": "Audio & Dictation",
    "new_home": "tool:speech_coach",
    "phase": "D6",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D6: runs on 1.0.190's audio code (the transcript History store and its helpers cut from legacy/index.html, officekit-audio-tools.js and officekit-meeting-card.js, bundled and checked at build time) and its native commands (dictation_meeting_record_*, dictation_transcribe_audio_file, the speech model, permissions, speech_coach_*) through ui/wire/audio.js; meeting notes from /api/dictate/format-notes are saved to the record store. A recording makes Quit ask."
   },
   {
    "id": "tool.loan_emi",
@@ -755,7 +755,7 @@
    "new_home": "tool:global_launcher",
    "phase": "F",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D6 checked it: in 1.0.190 this entry opened Settings › Launcher (the launcher's hotkey and options), not a tool page, so it is finished with that pane in Phase F."
   },
   {
    "id": "tool.ergonomics_break",
@@ -765,9 +765,9 @@
    "registry": "officekit/engines/engine_comms.py:151",
    "category": "Ergonomics",
    "new_home": "tool:ergonomics_break",
-   "phase": "F",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "phase": "D6",
+   "status": "real",
+   "note": "Phase D6: the Ergonomics page runs on 1.0.190's reminder model (officekit-ergonomics.js, bundled and checked at build time) and ergonomics_* commands through ui/wire/ergonomics.js: autosave, pause and resume, Try one now, posture, calendar.",
    "search_only": true
   },
   {
@@ -778,9 +778,9 @@
    "registry": "officekit/engines/engine_comms.py:152",
    "category": "Ergonomics",
    "new_home": "tool:ergonomics_eyes",
-   "phase": "F",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "phase": "D6",
+   "status": "real",
+   "note": "Phase D6: the Ergonomics page runs on 1.0.190's reminder model (officekit-ergonomics.js, bundled and checked at build time) and ergonomics_* commands through ui/wire/ergonomics.js: autosave, pause and resume, Try one now, posture, calendar.",
    "search_only": true
   },
   {
@@ -791,9 +791,9 @@
    "registry": "officekit/engines/engine_comms.py:153",
    "category": "Ergonomics",
    "new_home": "tool:ergonomics_water",
-   "phase": "F",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "phase": "D6",
+   "status": "real",
+   "note": "Phase D6: the Ergonomics page runs on 1.0.190's reminder model (officekit-ergonomics.js, bundled and checked at build time) and ergonomics_* commands through ui/wire/ergonomics.js: autosave, pause and resume, Try one now, posture, calendar.",
    "search_only": true
   },
   {
@@ -804,9 +804,9 @@
    "registry": "officekit/engines/engine_comms.py:154",
    "category": "Ergonomics",
    "new_home": "tool:ergonomics_posture",
-   "phase": "F",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "phase": "D6",
+   "status": "real",
+   "note": "Phase D6: the Ergonomics page runs on 1.0.190's reminder model (officekit-ergonomics.js, bundled and checked at build time) and ergonomics_* commands through ui/wire/ergonomics.js: autosave, pause and resume, Try one now, posture, calendar.",
    "search_only": true
   },
   {
@@ -817,9 +817,9 @@
    "registry": "officekit/engines/engine_comms.py:155",
    "category": "Ergonomics",
    "new_home": "tool:meeting_countdown",
-   "phase": "F",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "phase": "D6",
+   "status": "real",
+   "note": "Phase D6: the Ergonomics page runs on 1.0.190's reminder model (officekit-ergonomics.js, bundled and checked at build time) and ergonomics_* commands through ui/wire/ergonomics.js: autosave, pause and resume, Try one now, posture, calendar.",
    "search_only": true
   },
   {
@@ -2074,9 +2074,9 @@
    "registry": "officekit/tool_catalog/invoices.py:9",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_manager",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec."
   },
   {
    "id": "tool.invoice_proforma",
@@ -2086,9 +2086,9 @@
    "registry": "officekit/tool_catalog/invoices.py:10",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_proforma",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -2099,9 +2099,9 @@
    "registry": "officekit/tool_catalog/invoices.py:11",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_receipt",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -2112,9 +2112,9 @@
    "registry": "officekit/tool_catalog/invoices.py:12",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_credit_note",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -2125,9 +2125,9 @@
    "registry": "officekit/tool_catalog/invoices.py:13",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_purchase_order",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -2138,9 +2138,9 @@
    "registry": "officekit/tool_catalog/invoices.py:14",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_packing_slip",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -2151,9 +2151,9 @@
    "registry": "officekit/tool_catalog/invoices.py:15",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_expense_report",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -2164,9 +2164,9 @@
    "registry": "officekit/tool_catalog/invoices.py:16",
    "category": "Finance & Documents",
    "new_home": "tool:invoice_amount_in_words",
-   "phase": "D3",
+   "phase": "D6",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -4353,9 +4353,9 @@
    "name": "Hold Left ⌥ (or a custom key): Speech to text",
    "prod_source": "assets/officekit-setup.js:53",
    "new_home": "scene:hud",
-   "phase": "I",
-   "status": "real",
-   "note": "Native; works regardless of the UI."
+   "phase": "F",
+   "status": "sample",
+   "note": "Corrected in Phase D6: the hotkey is native, but 1.0.190's main window drove push-to-talk (hotkey_configure, model and language at startup; on each dictation-transcript, dictation_cleanup_and_paste, the History save and the coach session). The new shell does not start that yet, so hold-to-dictate does not paste. Finished with Settings › Dictation in Phase F."
   },
   {
    "id": "shortcut.global.media-clipboard",
@@ -4917,9 +4917,9 @@
    "name": "Meeting card actions (open notes, save, copy)",
    "prod_source": "src-tauri/src/meeting_result.rs:14",
    "new_home": "scene:pomeet",
-   "phase": "H",
-   "status": "sample",
-   "note": "Phase N: Open notes/transcript/coaching/recorder open Meeting Notes. The card is driven by the window's meeting recorder, which arrives with Phase D6/H; until then no card is shown."
+   "phase": "D6",
+   "status": "real",
+   "note": "Phase D6: the window's recorder drives the meeting card again (ui/wire/audio.js); Open notes/transcript/coaching/recorder, Copy, Retry and Close go back to the card that made it, as 1.0.190's card.act did. The card's own look is Phase H (window.meeting-card)."
   },
   {
    "id": "action.release-feed-open",
@@ -4947,10 +4947,10 @@
    "name": "Ergonomics live state (next reminder, paused) in Settings",
    "prod_source": "src-tauri/src/ergonomics.rs:1304",
    "new_home": "settings:ergonomics",
-   "phase": "F",
-   "status": "sample",
+   "phase": "D6",
+   "status": "real",
    "regressed_now": true,
-   "note": "BROKEN NOW: native emits ergonomics:state; the 1.0.190 page handled it and the new shell does not listen."
+   "note": "Phase D6: ui/wire/ergonomics.js listens to ergonomics:state and redraws the Ergonomics page from it, as 1.0.190 did."
   },
   {
    "id": "action.window-snap-preview",
