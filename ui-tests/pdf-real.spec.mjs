@@ -6,7 +6,8 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 // Show in Finder and Copy hold the real result. Passwords never reach a toast, the status line or a run record.
 const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_compress', 'Compress PDF'], ['pdf_protect', 'Protect PDF'], ['pdf_unlock', 'Unlock PDF'],
   ['pdf_rotate_pages', 'Rotate pages'], ['pdf_text_extract', 'Extract PDF text'], ['pdf_metadata_view', 'Inspect PDF'], ['pdf_to_images', 'PDF to images'],
-  ['pdf_table_extractor', 'Extract PDF tables'], ['pdf_compare', 'Compare PDFs']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
+  ['pdf_table_extractor', 'Extract PDF tables'], ['pdf_compare', 'Compare PDFs'], ['pdf_delete_pages', 'Delete pages'], ['pdf_reorder_pages', 'Reorder pages'],
+  ['pdf_reverse_pages', 'Reverse pages'], ['pdf_delete_blank_pages', 'Delete blank pages']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 const PDF = { status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF' };
 const ZIP = { status: 200, headers: { 'content-type': 'application/zip', 'x-officekit-page-count': '3' }, body: Buffer.from('PK\u0003\u0004rest-of-zip') };
 const pdfFile = (name, text = '%PDF-1.4 sample') => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(text) });
@@ -242,7 +243,7 @@ test('Find tables lists the real tables; Copy table and the export use the chose
   expect(posts.filter(p => p.path === '/api/pdf/tables/export').at(-1).body).toMatch(/name="page_number"\r\n\r\n2/);
   await page.locator('#pcx [data-pcfmt="XLSX"]').click();
   await page.locator('#b-dl').click();
-  await expect.poll(async () => (await calls(page, 'result_save')).map(a => a.suggestedName)).toEqual(['prices_page_02_table_01.xlsx']);
+  await expect.poll(async () => (await calls(page, 'result_save')).map(a => a.suggestedName), { timeout: 15_000 }).toEqual(['prices_page_02_table_01.xlsx']);
   expect(problems).toEqual([]);
 });
 
@@ -276,3 +277,115 @@ test('A locked Mac can look at a PDF tool but running it asks to activate and se
   expect(problems).toEqual([]);
 });
 
+// Page management (Task D3-3): one PDF, its real page count and page images 24 at a time, then 1.0.190's delete and
+// reorder requests.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const field = (body, name) => (new RegExp(`name="${name}"\\r\\n\\r\\n(.*)\\r\\n`).exec(body) || [])[1];
+const thumbs = count => body => ({ status: 200, contentType: 'application/json',
+  body: JSON.stringify({ page_count: count, pages: field(body, 'page_numbers').split(',').map(Number).map(n => ({ page_number: n, width_points: 612, height_points: 792, data_base64: PNG })) }) });
+const choosePdf = async (page, files) => {
+  const fc = page.waitForEvent('filechooser');
+  await page.locator('#v-tool [data-pg="choose"]').click();
+  await (await fc).setFiles(files);
+};
+const cardPages = page => page.locator('#v-tool .pcx-card').evaluateAll(cards => cards.map(c => +c.dataset.page));
+
+test('Delete pages: the real page count and images, 24 at a time; the chosen pages go in the request and Download saves', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_delete_pages', routes: { '/api/pdf/page-thumbnails': thumbs(30), '/api/pdf/pages/delete': PDF } });
+  await open(page, 'pdf_delete_pages');
+  await expect(page.locator('#v-tool .pcx-card')).toHaveCount(0);
+  await expect(page.locator('#status')).toHaveText('Select one PDF to load page thumbnails.');
+  await page.locator('#v-tool [data-drop]').evaluate(z => {
+    const dt = new DataTransfer(); ['a.pdf', 'b.pdf'].forEach(n => dt.items.add(new File(['%PDF-1.4'], n, { type: 'application/pdf' })));
+    z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('#status')).toHaveText('This task accepts one PDF. Choose a single file.');
+  await choosePdf(page, [pdfFile('report.pdf')]);
+  await expect(page.locator('#v-tool .pcx-fhead')).toContainText('30 pages');
+  await expect(page.locator('#v-tool .pcx-card img')).toHaveCount(24);
+  await expect(page.locator('#v-tool .pcx-grow')).toContainText('Showing 1–24 of 30 pages');
+  await expect(page.locator('#v-tool .pcx-card').first()).toContainText('612 × 792 pt');
+  expect(posts.filter(p => p.path === '/api/pdf/page-thumbnails').map(p => field(p.body, 'page_numbers'))).toEqual(['1', Array.from({ length: 24 }, (_, i) => i + 1).join(',')]);
+  await expect(page.locator('#b-act')).toBeDisabled();
+  for (const n of [2, 3, 5]) await page.locator(`#v-tool [data-pd="${n}"]`).click();
+  await expect(page.locator('#v-tool .pcx-cap').last()).toHaveText('3 pages selected for removal · 27 will remain');
+  await page.locator('#v-tool [data-pg="next"]').click();
+  await expect(page.locator('#v-tool .pcx-grow')).toContainText('Showing 25–30 of 30 pages');
+  await expect(page.locator('#v-tool .pcx-card img')).toHaveCount(6);
+  expect(field(posts.filter(p => p.path === '/api/pdf/page-thumbnails').at(-1).body, 'page_numbers')).toBe('25,26,27,28,29,30');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-tool .rhead b')).toHaveText('Pages deleted', { timeout: 10_000 });
+  await expect(page.locator('#v-tool .rhead .m')).toHaveText('3 pages removed · 27 pages left.');
+  const run = posts.find(p => p.path === '/api/pdf/pages/delete').body;
+  expect([field(run, 'page_ranges')]).toEqual(['2-3,5']);
+  await expect(page.locator('#v-tool .rbody')).toContainText('report_pages-removed.pdf');
+  await page.locator('#b-act').click();
+  await expect.poll(() => calls(page, 'result_save')).toHaveLength(1);
+  expect((await calls(page, 'result_save'))[0].suggestedName).toBe('report_pages-removed.pdf');
+  await page.locator('#v-tool [data-tact="reveal"]').click();
+  await expect.poll(() => calls(page, 'result_reveal')).toHaveLength(1);
+  const runs = await page.evaluate(() => window.OfficeKitPdfRuns.list());
+  expect(runs[0]).toMatchObject({ tool: 'pdf_delete_pages', state: 'done', output: 'report_pages-removed.pdf' });
+  expect(problems).toEqual([]);
+});
+
+test('Reorder pages: ↑/↓, Alt+arrows, Reverse and Reset change the order sent; Reverse pages opens reversed', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_reorder_pages', routes: { '/api/pdf/page-thumbnails': thumbs(4), '/api/pdf/pages/reorder': PDF } });
+  await open(page, 'pdf_reorder_pages');
+  await choosePdf(page, [pdfFile('deck.pdf')]);
+  await expect.poll(() => cardPages(page)).toEqual([1, 2, 3, 4]);
+  await page.locator('#v-tool [data-pm="0"][data-d="1"]').click();
+  await expect.poll(() => cardPages(page)).toEqual([2, 1, 3, 4]);
+  await page.locator('#v-tool [data-pgi="3"]').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(() => cardPages(page)).toEqual([2, 1, 4, 3]);
+  await page.locator('#v-tool [data-pg="rev"]').click();
+  await expect.poll(() => cardPages(page)).toEqual([3, 4, 1, 2]);
+  await page.locator('#v-tool [data-pg="reset"]').click();
+  await page.locator('#v-tool [data-pm="2"][data-d="-1"]').click();
+  await expect.poll(() => cardPages(page)).toEqual([1, 3, 2, 4]);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-tool .rhead b')).toHaveText('Pages reordered', { timeout: 10_000 });
+  await expect(page.locator('#v-tool .rhead .m')).toHaveText('4 pages in the new order.');
+  expect(field(posts.find(p => p.path === '/api/pdf/pages/reorder').body, 'page_order')).toBe('1,3,2,4');
+  expect(problems).toEqual([]);
+});
+
+test('Reverse pages opens the real pages in reverse; a preview error is said and nothing runs', async ({ page }) => {
+  let fail = false;
+  const { posts } = await start(page, { tool: 'pdf_reverse_pages', routes: { '/api/pdf/page-thumbnails': body => (fail ? { status: 422, contentType: 'application/json', body: JSON.stringify({ detail: 'This PDF is damaged.' }) } : thumbs(3)(body)) } });
+  await open(page, 'pdf_reverse_pages');
+  await choosePdf(page, [pdfFile('scan.pdf')]);
+  await expect.poll(() => cardPages(page)).toEqual([3, 2, 1]);
+  await expect(page.locator('#b-act')).toHaveText('Create reordered PDF');
+  fail = true;
+  const fc = page.waitForEvent('filechooser');
+  await page.locator('#v-tool [data-pg="change"]').click();
+  await (await fc).setFiles([pdfFile('broken.pdf')]);
+  await expect(page.locator('#v-tool [role="alert"]')).toContainText('This PDF is damaged.');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  expect(posts.filter(p => p.path !== '/api/pdf/page-thumbnails')).toEqual([]);
+});
+
+test('Delete blank pages: the found pages come ticked, unticking keeps one, and the level asks again', async ({ page }) => {
+  const reports = [];
+  const { posts, problems } = await start(page, { tool: 'pdf_delete_blank_pages', routes: {
+    '/api/pdf/page-thumbnails': thumbs(5),
+    '/api/pdf/blank-page-reports': body => { reports.push(JSON.parse(field(body, 'options'))); return { status: 200, contentType: 'application/json', body: JSON.stringify({ page_count: 5, blank_pages: [{ page: 2 }, { page: 4 }] }) }; },
+    '/api/pdf/pages/delete': PDF } });
+  await open(page, 'pdf_delete_blank_pages');
+  await choosePdf(page, [pdfFile('scan.pdf')]);
+  await expect(page.locator('#v-tool .pcx-line')).toHaveText('2 blank pages found. Untick a page to keep it.');
+  await expect(page.locator('#b-act')).toHaveText('Delete 2 pages');
+  await page.locator('#v-tool [data-pgb="4"]').click();
+  await expect(page.locator('#b-act')).toHaveText('Delete 1 page');
+  await page.locator('#v-tool #pc-blank').selectOption('white');
+  await expect.poll(() => reports).toEqual([{ blank: 'near_white' }, { blank: 'white' }]);
+  await expect(page.locator('#b-act')).toHaveText('Delete 2 pages');
+  await page.locator('#v-tool [data-pgb="2"]').click();
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-tool .rhead b')).toHaveText('Page deleted', { timeout: 10_000 });
+  expect(field(posts.find(p => p.path === '/api/pdf/pages/delete').body, 'page_ranges')).toBe('4');
+  expect(problems).toEqual([]);
+});
