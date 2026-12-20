@@ -302,8 +302,8 @@
    "category": "Calculators",
    "new_home": "tool:loan_emi",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.compound_interest",
@@ -314,8 +314,8 @@
    "category": "Calculators",
    "new_home": "tool:compound_interest",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.vat_salestax",
@@ -326,8 +326,8 @@
    "category": "Calculators",
    "new_home": "tool:vat_salestax",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.freelance_rate",
@@ -338,8 +338,8 @@
    "category": "Calculators",
    "new_home": "tool:freelance_rate",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.margin_markup",
@@ -350,8 +350,8 @@
    "category": "Calculators",
    "new_home": "tool:margin_markup",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.break_even",
@@ -362,8 +362,8 @@
    "category": "Calculators",
    "new_home": "tool:break_even",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.simple_interest",
@@ -374,8 +374,8 @@
    "category": "Calculators",
    "new_home": "tool:simple_interest",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.depreciation",
@@ -386,8 +386,8 @@
    "category": "Calculators",
    "new_home": "tool:depreciation",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.everyday_percentages",
@@ -398,8 +398,8 @@
    "category": "Calculators",
    "new_home": "tool:everyday_percentages",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.math_eval",
@@ -410,8 +410,8 @@
    "category": "Calculators",
    "new_home": "tool:math_eval",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.units_convert",
@@ -422,8 +422,8 @@
    "category": "Unit Converters",
    "new_home": "tool:units_convert",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "POST /api/units/conversions through ui/data/calculators.js and ui/wire/calculators.js: every related unit with a row Copy, the API's message for an unknown unit, no Save or Download as in 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.batch_rename",
@@ -640,8 +640,8 @@
    "category": "Unit Converters",
    "new_home": "tool:color_converter",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Runs on the 1.0.190 colour model (assets/officekit-color.js, bundled) through ui/wire/calculators.js: parse, formats, contrast, Recent and copy format kept on this Mac, Pick from screen and Colours… (Phase D1)."
   },
   {
    "id": "tool.network_dns",
@@ -831,8 +831,8 @@
    "category": "Calculators",
    "new_home": "tool:weighted_average",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.fractions_ratios",
@@ -843,8 +843,8 @@
    "category": "Calculators",
    "new_home": "tool:fractions_ratios",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.roi",
@@ -855,8 +855,8 @@
    "category": "Calculators",
    "new_home": "tool:roi",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.cagr",
@@ -867,8 +867,8 @@
    "category": "Calculators",
    "new_home": "tool:cagr",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.date_difference",
@@ -879,8 +879,8 @@
    "category": "Calculators",
    "new_home": "tool:date_difference",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.age_calculator",
@@ -891,8 +891,8 @@
    "category": "Calculators",
    "new_home": "tool:age_calculator",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.business_days",
@@ -903,8 +903,8 @@
    "category": "Calculators",
    "new_home": "tool:business_days",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.work_hours",
@@ -915,8 +915,8 @@
    "category": "Calculators",
    "new_home": "tool:work_hours",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.time_zone_converter",
@@ -927,8 +927,8 @@
    "category": "Calculators",
    "new_home": "tool:time_zone_converter",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.quadratic_solver",
@@ -939,8 +939,8 @@
    "category": "Calculators",
    "new_home": "tool:quadratic_solver",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.gcd_lcm",
@@ -951,8 +951,8 @@
    "category": "Calculators",
    "new_home": "tool:gcd_lcm",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.descriptive_statistics",
@@ -963,8 +963,8 @@
    "category": "Calculators",
    "new_home": "tool:descriptive_statistics",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.geometry",
@@ -975,8 +975,8 @@
    "category": "Calculators",
    "new_home": "tool:geometry",
    "phase": "D1",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Computes with the 1.0.190 route, client checks, answer checks and messages (ui/data/calculators.js, ui/wire/calculators.js); Copy, Save result and Download… as 1.0.190 (Phase D1)."
   },
   {
    "id": "tool.developer_utilities",
@@ -3927,7 +3927,8 @@
    "prod_source": "src-tauri/macos-color-sampler.swift:9",
    "new_home": "tool:color_converter",
    "phase": "D1",
-   "status": "sample"
+   "status": "real",
+   "note": "Pick from screen calls color_sample_screen (ui/wire/calculators.js, Phase D1); the panel itself is still the 1.0.190 Swift sampler."
   },
   {
    "id": "menu.sidebar.brand",
@@ -5113,10 +5114,10 @@
    "kind": "action",
    "name": "Tool result › Copy, Save, Reveal in Finder",
    "prod_source": "assets/officekit-tool-actions.js:1",
-   "new_home": "ui/proto/render.js:163",
+   "new_home": "ui/wire/calculators.js:88",
    "phase": "D1",
-   "status": "sample",
-   "note": "Wired tool by tool in D1–D6."
+   "status": "real",
+   "note": "Copy (result_copy_text), Save result (record store) and Download… (POST /api/export/result, result_save) for every calculator (Phase D1, ui/data/results.js). Other tools wire their own result actions under their tool entries in D2–D6."
   },
   {
    "id": "action.licence-activate",

@@ -15,21 +15,21 @@ Status meanings:
 - **sample**: has a home, but still runs on prototype sample data, or is still the 1.0.190 native panel waiting for its Phase I redraw.
 - **missing**: has no home anywhere.
 
-## Counts (2026-12-20, after Phases A–C and N)
+## Counts (2026-12-20, after Phases A–C, N and D1)
 
 | kind | real | sample | missing | total |
 |---|---|---|---|---|
-| tool | 0 | 170 | 0 | 170 |
+| tool | 25 | 145 | 0 | 170 |
 | setting | 0 | 119 | 0 | 119 |
 | screen | 15 | 34 | 0 | 49 |
 | side-window | 0 | 4 | 0 | 4 |
-| native-panel | 1 | 18 | 0 | 19 |
+| native-panel | 2 | 17 | 0 | 19 |
 | menu-item | 16 | 12 | 0 | 28 |
 | shortcut | 39 | 31 | 0 | 70 |
-| action | 15 | 21 | 0 | 36 |
-| **all** | **86** | **409** | **0** | **495** |
+| action | 16 | 20 | 0 | 36 |
+| **all** | **113** | **382** | **0** | **495** |
 
-The tools are all 170 registry tools, including the 80 search-only tools and the 36 tools merged into another (`search_only`, `merged_into`). They are listed, searched, starred and gated from the real catalogue, but every tool page still runs its prototype spec, so all 170 count as `sample` until D1–D6.
+The tools are all 170 registry tools, including the 80 search-only tools and the 36 tools merged into another (`search_only`, `merged_into`). They are listed, searched, starred and gated from the real catalogue. Phase D1 wired the 25 Calculators and Unit converters pages to the local API and the 1.0.190 logic; every other tool page still runs its prototype spec, so the other 145 count as `sample` until D2–D6.
 
 The 119 settings are:
 - the 103 controls in the settings index (Phase F); the 10 Settings panes are counted as screens
@@ -40,7 +40,6 @@ Entries that aren't real, by phase:
 
 | Phase | Entries |
 |---|---|
-| D1 | 27 |
 | D2 | 46 |
 | D3 | 46 |
 | D4 | 23 |
