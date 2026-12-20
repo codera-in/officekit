@@ -87,3 +87,16 @@ test('the bundle holds the 1.0.190 Markdown, PDF and data workbench code in a pr
   assert.equal(req.endpoint, '/api/pdf/document-pdfs');
   eq(JSON.parse(req.form.get('options')), { page: 'a4', margin_mm: 20, font_size: 11, page_numbers: true, toc: false, title: 'Notes' });
 });
+
+test('the build cuts csvFormulaGuard out of officekit-results.js, and fails by name when its shape changes', async () => {
+  const { csvFormulaGuardSource } = await import('../scripts/build-app-ui.mjs');
+  const real = fs.readFileSync(new URL('../assets/officekit-results.js', import.meta.url), 'utf8');
+  const guard = vm.runInNewContext(`${csvFormulaGuardSource(real)};csvFormulaGuard`);
+  assert.equal(guard('=1+1'), "'=1+1");
+  assert.equal(guard('-'), '-');
+  assert.equal(guard('plain'), 'plain');
+  const moved = /csvFormulaGuard.*officekit-results\.js/s;
+  assert.throws(() => csvFormulaGuardSource(real.replace('function csvFormulaGuard(value) {', 'const csvFormulaGuard = value => {')), moved);
+  assert.throws(() => csvFormulaGuardSource(real.replace(/function csvFormulaGuard\(value\) \{[\s\S]*?\n  \}/, 'function csvFormulaGuard(value) { return value; }')), moved);
+  assert.throws(() => csvFormulaGuardSource(real.replace(/(function csvFormulaGuard\(value\) \{)/, '$1\n  }')), moved);
+});

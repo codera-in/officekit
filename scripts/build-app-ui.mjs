@@ -2,6 +2,7 @@
 // prototype's own build order (its build.py), as external files the CSP's 'self' allows. The window markup is index.html.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import vm from 'node:vm';
 
 const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
 const APP_ORDER_TAIL = ['polish.js', 'main.js'];
@@ -13,6 +14,20 @@ const FONTS = [
 
 // JSON that is safe inside a script and has no raw "<".
 const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
+
+// The data workbench's CSV/TSV formula guard is cut out of assets/officekit-results.js (the rest of that file binds to
+// the old page). If the function moves or changes shape, stop the build by name rather than bundle a guard that is
+// missing, truncated or no longer guards.
+export function csvFormulaGuardSource(results) {
+  const fail = why => { throw new Error(`build-app-ui: csvFormulaGuard could not be cut out of assets/officekit-results.js (${why}). Update csvFormulaGuardSource in scripts/build-app-ui.mjs to the function's new shape.`); };
+  const found = /function csvFormulaGuard\(value\) \{[\s\S]*?\n  \}/.exec(results);
+  if (!found) fail('no "function csvFormulaGuard(value) {" ending in a two-space "}"');
+  let guard;
+  try { guard = vm.runInNewContext(`${found[0]};csvFormulaGuard`); } catch (error) { fail(`the cut does not run: ${error.message}`); }
+  const cases = [['=1+1', "'=1+1"], ['@x', "'@x"], ['\u0007a', "'\u0007a"], ['-', '-'], ['plain', 'plain']];
+  if (typeof guard !== 'function' || cases.some(([input, output]) => guard(input) !== output)) fail('the cut no longer guards formulas');
+  return found[0];
+}
 
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
@@ -76,7 +91,7 @@ ${await asset('officekit-markdown-view.js')}
 })(window);
 const workbench={officekitCsvFormulaGuard:null,get localStorage(){ return store(); }};
 (function(window){
-${(await asset('officekit-results.js')).match(/function csvFormulaGuard\(value\) \{[\s\S]*?\n  \}/)[0]}
+${csvFormulaGuardSource(await asset('officekit-results.js'))}
 window.officekitCsvFormulaGuard=csvFormulaGuard;
 ${await asset('officekit-data-workbench.js')}
 })(workbench);

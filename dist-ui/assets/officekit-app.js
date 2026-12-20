@@ -1870,6 +1870,81 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   });
 })(window);
 
+// Clipboard & Snippets Studio (Phase D2b): the 1.0.190 client moved from assets/officekit-clipboard.js. The same
+// queries, bodies and answers; nothing here reads the system clipboard, and no clip, snippet or value is ever logged.
+(function (window) {
+  'use strict';
+  // The prototype's boards are 1.0.190's activeBoard values.
+  const BOARDS = Object.freeze({ 'All Clips': 'all', 'Pinned Items': 'pinned', 'Code & JSON': 'code', 'Links & URLs': 'link', Images: 'image' });
+  const VARIABLE = /\{\{([a-zA-Z0-9_:-]+)\}\}/g;
+  const BUILTIN = v => { const l = v.toLowerCase(); return l.startsWith('date') || l.startsWith('time') || l === 'clipboard' || l === 'uuid'; };
+
+  function historyPath({ board = 'All Clips', search = '' } = {}) {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    const b = BOARDS[board] || 'all';
+    if (b === 'pinned') params.set('pinned_only', 'true');
+    else if (b !== 'all') params.set('category', b);
+    params.set('limit', '100');
+    return `/api/clipboard/history?${params}`;
+  }
+  function snippetsPath({ folderId = 'all', search = '' } = {}) {
+    const params = new URLSearchParams();
+    if (folderId && folderId !== 'all') params.set('folder_id', folderId);
+    if (search.trim()) params.set('search', search.trim());
+    return `/api/clipboard/snippets?${params}`;
+  }
+  // saveSnippetFromForm: Title and Content are required; the keyword and number are optional.
+  function snippetBody({ title = '', content = '', folderId = 'default', trigger = '', shortcut = '', id = null } = {}) {
+    if (!title.trim() || !content) throw new Error('Title and content are required');
+    return {
+      title: title.trim(), content, folder_id: folderId || 'default',
+      trigger_key: trigger.trim() ? trigger.trim() : null,
+      shortcut_number: shortcut ? parseInt(shortcut, 10) : null,
+      snippet_id: id || null,
+    };
+  }
+  const hasTemplate = text => new RegExp(VARIABLE.source).test(String(text || ''));
+  // The variables a person fills in; date, time, clipboard and uuid are filled by the API.
+  const templateVars = text => [...new Set((String(text || '').match(VARIABLE) || []).map(m => m.slice(2, -2)))].filter(v => !BUILTIN(v));
+  const renderBody = (template, values, clipboard = '') => ({ template, values, current_clipboard: clipboard || '' });
+  const exportName = (now = new Date()) => `officekit-snippets-${now.toISOString().slice(0, 10)}.json`;
+  const stats = text => `${text.length} chars · ${text.split(/\s+/).filter(Boolean).length} words · ${text.split('\n').length} lines`;
+  function relativeTime(timestamp, now = Date.now() / 1000) {
+    if (!timestamp) return '';
+    const diff = Math.max(0, Math.floor(now - timestamp));
+    if (diff < 60) return 'Just now';
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+  }
+  // Quick paste: snippets in the Snippets tab, clips otherwise; the first 25 are listed and 1–9 paste.
+  function paletteItems(snippetsMode, clips, snippets, query = '') {
+    const q = query.toLowerCase().trim();
+    if (snippetsMode) return snippets.filter(s => !q || s.title.toLowerCase().includes(q) || s.content.toLowerCase().includes(q))
+      .map(s => ({ id: s.id, type: 'snippet', title: s.title, text: s.content, raw: s }));
+    return clips.filter(c => !q || String(c.text_content || '').toLowerCase().includes(q))
+      .map(c => ({ id: c.id, type: 'clip', title: String(c.text_content || '').slice(0, 100).replace(/\n/g, ' '), text: c.text_content, pinned: !!c.pinned, kind: c.content_type, raw: c }));
+  }
+  // Answers are checked before they reach the page.
+  const list = (data, key) => (data && Array.isArray(data[key]) ? data[key].filter(x => x && typeof x === 'object' && x.id !== undefined) : null);
+
+  // One request: {ok, status, data}; status 0 when the API could not be reached. The detail of a refusal is kept.
+  async function call(method, path, body, fetchImpl = window.fetch) {
+    let response;
+    try {
+      response = await fetchImpl(window.OfficeKitApi.url(path), {
+        method, cache: 'no-store', headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch (_) { return { ok: false, status: 0, data: null }; }
+    let data = null;
+    try { data = await response.json(); } catch (_) { data = null; }
+    return { ok: response.ok, status: response.status, data, detail: data && typeof data.detail === 'string' ? data.detail : '' };
+  }
+
+  window.OfficeKitClipboard = Object.freeze({ BOARDS, historyPath, snippetsPath, snippetBody, hasTemplate, templateVars, renderBody, exportName, stats, relativeTime, paletteItems, list, call });
+})(window);
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -6932,6 +7007,4008 @@ window.OfficeKitExtensions.register({
 })(window);
 
 return Object.freeze({slice:window.OfficeKitDeveloperSlice,core:window.OfficeKitDevLiveCore,views:window.OfficeKitDevViews});
+})();
+// The 1.0.190 editor code (Phase D2b), unchanged in a private scope: the Markdown view's requests, response check and
+// textContent-only block tree; the data workbench's pure core (its page half finds no document and stops); the PDF slice's
+// Documents to PDF request and response checks. Only element creation reaches the real document; nothing binds to it.
+const OfficeKitEditorCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};
+const window={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalThis.OfficeKitApi.url(p),URL:globalThis.URL,Blob:globalThis.Blob,FormData:globalThis.FormData,
+  setTimeout:(...a)=>globalThis.setTimeout(...a),clearTimeout:(...a)=>globalThis.clearTimeout(...a),get localStorage(){ return store(); },
+  OfficeKitDeveloperSlice:OfficeKitDevCode.slice,OfficeKitExtensions:{register(){}},document};
+(function(window,document){
+// PDF slice (P06, P08, P10, P12–P13, P15–P17).
+// Keep this register() call first. List destinations one `id: { tab: '…', … },` line
+// each: tests/ui-search-routing.test.mjs parses them against the live catalogue.
+window.OfficeKitExtensions.register({
+  slice: 'pdf_tools',
+  destinations: {
+    pdf_rotate_pages: { tab: 'pdf', pdfTool: 'rotate' },
+    pdf_from_images: { tab: 'pdf', pdfTool: 'images-to-pdf' },
+    pdf_metadata_view: { tab: 'pdf', pdfTool: 'metadata-view' },
+    pdf_watermark: { tab: 'pdf', pdfTool: 'watermark' },
+    pdf_page_numbers: { tab: 'pdf', pdfTool: 'page-numbers' },
+    pdf_resize_pages: { tab: 'pdf', pdfTool: 'resize-pages' },
+    pdf_grayscale: { tab: 'pdf', pdfTool: 'grayscale' },
+    pdf_flatten: { tab: 'pdf', pdfTool: 'flatten' },
+    pdf_n_up: { tab: 'pdf', pdfTool: 'n-up' },
+    pdf_booklet: { tab: 'pdf', pdfTool: 'booklet' },
+    pdf_crop_margins: { tab: 'pdf', pdfTool: 'crop-margins' },
+    pdf_interleave: { tab: 'pdf', pdfTool: 'interleave' },
+    pdf_header_footer: { tab: 'pdf', pdfTool: 'header-footer' },
+    pdf_bates: { tab: 'pdf', pdfTool: 'bates' },
+    pdf_compare: { tab: 'pdf', pdfTool: 'compare' },
+    pdf_from_documents: { tab: 'pdf', pdfTool: 'documents' },
+    pdf_odd_even_pages: { tab: 'pdf', pdfTool: 'split', preset: { parity: 'odd' } },
+    pdf_delete_blank_pages: { tab: 'pdf', pdfTool: 'delete-pages', preset: { deleteMode: 'blank' } },
+    pdf_reverse_pages: { tab: 'pdf', pdfTool: 'reorder-pages', preset: { reverse: 'on-load' } },
+    pdf_date_stamp: { tab: 'pdf', pdfTool: 'header-footer', preset: { stamp: 'date' } },
+    pdf_restrict_permissions: { tab: 'pdf', pdfTool: 'protect', preset: { protectMode: 'restrict' } },
+    pdf_even_pages: { tab: 'pdf', pdfTool: 'split', preset: { parity: 'even' } },
+    pdf_inspect: { tab: 'pdf', pdfTool: 'metadata-view', preset: { inspectTab: 'fonts' } },
+  },
+  tabs: [],
+});
+
+// Request building, validation, response checks and the DOM builders for the eight new
+// PDF operations. Everything here is lazy: nothing touches the DOM until a builder is called.
+// The workbench passes a shell object (files, tool, callbacks); this module owns the rest.
+(function () {
+  'use strict';
+
+  const MiB = 1024 * 1024;
+  const MAX_UPLOAD_BYTES = 64 * MiB;
+  const MAX_IMAGE_FILES = 200;
+  const MAX_IMAGE_MEGAPIXELS = 40;
+  const MAX_OUTPUT_BYTES = 64 * MiB;
+  const MAX_PREVIEW_BYTES = 4 * MiB;
+  const MAX_WATERMARK_IMAGE_BYTES = 8 * MiB;
+  const PREVIEW_DELAY_MS = 400;
+  const STANDARD_FIELD_COUNT = 9;
+  const GENERIC_FAILURE = 'The PDF task could not be completed. Check the file and settings, then try again.';
+  const IMAGE_EXTENSION = /\.(png|jpe?g|webp|tiff?|gif|bmp)$/i;
+  const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/tiff,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.tif,.tiff,.gif,.bmp';
+  const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/tiff', 'image/gif', 'image/bmp'];
+  const POSITIONS = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'];
+  const WATERMARK_POSITIONS = [['center', 'Center'], ['tile', 'Tile'], ['top-left', 'Top left'], ['top-center', 'Top center'],
+    ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right']];
+  const ANCHORS = ['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right',
+    'bottom-left', 'bottom-center', 'bottom-right'];
+  // Tools batch 1 limits, mirrored from officekit/routes/pdf_layout.py and the API contract.
+  const MAX_BATES_FILES = 50;
+  const MAX_BATES_UPLOAD_BYTES = 128 * MiB;
+  const MAX_DOCUMENT_BYTES = 4 * MiB;
+  const MAX_DOCUMENT_TEXT_BYTES = 1_048_576;
+  const MAX_SLOT_CHARS = 128;
+  const MAX_BATES_AFFIX_CHARS = 32;
+  const MAX_BATES_START = 999_999_999;
+  const MAX_BATES_DIGITS = 12;
+  const MAX_BOOKLET_PAGES = 1_000;
+  const MAX_ORDER_LINE_ITEMS = 12;
+  const MAX_DIFF_ROWS_SHOWN = 2_000;
+  const COMPARE_IMAGE_DPI = 100;
+  const MAX_COMPARE_IMAGE_BYTES = 8 * MiB;
+  const DOCUMENT_EXTENSION = /\.(md|markdown|txt|html?)$/i;
+  const HEADER_FOOTER_TOKEN = /\{(n|total|date|file)\}/g;
+  const DATE_FORMATS = [['d_mon_yyyy', '8 Dec 2026'], ['iso', '2026-12-08'], ['dd_mm_yyyy', '08/12/2026'], ['mm_dd_yyyy', '12/08/2026']];
+  const BATES_POSITIONS = [['bottom_right', 'Bottom right'], ['bottom_centre', 'Bottom centre'], ['bottom_left', 'Bottom left'],
+    ['top_right', 'Top right'], ['top_centre', 'Top centre'], ['top_left', 'Top left']];
+  // Columns × rows for portrait source pages; the engine picks the same grid for "auto" (larger cells win).
+  const NUP_GRIDS = { 2: [2, 1], 4: [2, 2], 6: [3, 2], 9: [3, 3] };
+  const PROTECT_PERMISSIONS = [['print', 'Printing'], ['copy', 'Copying text'], ['edit', 'Editing'], ['annotate', 'Comments & forms']];
+  const OPERATIONS = Object.freeze({
+    rotate: { toolId: 'pdf_rotate_pages', endpoint: '/api/pdf/page-rotations', result: 'pdf', suffix: 'rotated', files: 1 },
+    'images-to-pdf': { toolId: 'pdf_from_images', endpoint: '/api/pdf/image-pdfs', result: 'pdf', suffix: 'images', files: MAX_IMAGE_FILES, images: true },
+    'metadata-view': { toolId: 'pdf_metadata_view', endpoint: '/api/pdf/inspections', result: 'json', suffix: '', files: 1 },
+    watermark: { toolId: 'pdf_watermark', endpoint: '/api/pdf/watermarks', preview: '/api/pdf/watermarks/previews', result: 'pdf', suffix: 'watermarked', files: 1 },
+    'page-numbers': { toolId: 'pdf_page_numbers', endpoint: '/api/pdf/page-numbers', preview: '/api/pdf/page-numbers/previews', result: 'pdf', suffix: 'numbered', files: 1 },
+    'resize-pages': { toolId: 'pdf_resize_pages', endpoint: '/api/pdf/page-sizes', result: 'pdf', suffix: 'resized', files: 1 },
+    grayscale: { toolId: 'pdf_grayscale', endpoint: '/api/pdf/grayscale-conversions', result: 'pdf', suffix: 'grayscale', files: 1 },
+    flatten: { toolId: 'pdf_flatten', endpoint: '/api/pdf/flattenings', result: 'pdf', suffix: 'flattened', files: 1 },
+    // Tools batch 1 (API-CONTRACT "Endpoints — PDF").
+    'n-up': { toolId: 'pdf_n_up', endpoint: '/api/pdf/n-up-layouts', result: 'pdf', suffix: 'n-up', files: 1 },
+    booklet: { toolId: 'pdf_booklet', endpoint: '/api/pdf/booklets', result: 'pdf-or-zip', suffix: 'booklet', files: 1 },
+    'crop-margins': { toolId: 'pdf_crop_margins', endpoint: '/api/pdf/margin-crops', result: 'pdf', suffix: 'cropped', files: 1 },
+    interleave: { toolId: 'pdf_interleave', endpoint: '/api/pdf/interleavings', result: 'pdf', output: 'interleaved.pdf', files: 2, exact: true, fields: ['file_a', 'file_b'] },
+    'header-footer': { toolId: 'pdf_header_footer', endpoint: '/api/pdf/headers-footers', preview: '/api/pdf/headers-footers/previews', result: 'pdf', suffix: 'stamped', files: 1 },
+    bates: { toolId: 'pdf_bates', endpoint: '/api/pdf/bates-numberings', preview: '/api/pdf/bates-numberings/previews', result: 'zip', output: 'bates-numbered.zip', files: MAX_BATES_FILES, field: 'files', uploadCap: MAX_BATES_UPLOAD_BYTES },
+    compare: { toolId: 'pdf_compare', endpoint: '/api/pdf/comparisons', report: '/api/pdf/comparison-reports', pageImage: '/api/pdf/comparisons/page-images', result: 'compare', output: 'comparison-report.pdf', files: 2, exact: true, fields: ['old', 'new'], uploadCap: 2 * MAX_UPLOAD_BYTES },
+    documents: { toolId: 'pdf_from_documents', endpoint: '/api/pdf/document-pdfs', preview: '/api/pdf/document-pdfs/previews', result: 'pdf', files: 1, documents: true },
+  });
+  const BATCH_ONE = new Set(['n-up', 'booklet', 'crop-margins', 'interleave', 'header-footer', 'bates', 'compare', 'documents']);
+  const states = Object.create(null);
+
+  class PdfSliceError extends Error {
+    constructor(message, code = '', status = 0) {
+      super(message);
+      this.name = 'PdfSliceError';
+      this.code = code;
+      this.status = status;
+    }
+  }
+
+  function isOperation(key) {
+    return Object.hasOwn(OPERATIONS, key);
+  }
+
+  function operation(key) {
+    if (!isOperation(key)) throw new PdfSliceError('This is an unsupported PDF task.');
+    return OPERATIONS[key];
+  }
+
+  function defaults(key) {
+    switch (key) {
+      case 'rotate': return { angle: 90, pageRanges: '' };
+      case 'images-to-pdf': return { pageSize: 'a4', orientation: 'auto', fit: 'contain', marginMm: 10 };
+      case 'metadata-view': return {};
+      case 'watermark': return { kind: 'text', text: 'CONFIDENTIAL', position: 'center', opacity: 30, fontSize: 48, angle: 35, color: '#B91C1C', pageRanges: '', imageFile: null };
+      case 'page-numbers': return { format: 'number', template: 'Page {n} of {total}', start: 1, position: 'bottom-center', pageRanges: '', marginMm: 10, fontSize: 10, countSkipped: false };
+      case 'resize-pages': return { preset: 'a4', width: '', height: '', unit: 'mm', orientation: 'keep', mode: 'scale', anchor: 'center', pageRanges: '' };
+      case 'grayscale': return { method: 'vector', dpi: 150 };
+      case 'flatten': return { scope: 'all', acknowledge: false, signed: false, signatureFields: 0, factsKey: '', fields: 0, annotations: 0 };
+      case 'n-up': return { perSheet: 4, order: 'across', sheet: 'a4', orientation: 'auto', gapMm: 5, borders: false, pageRanges: '' };
+      case 'booklet': return { binding: 'left', sheet: 'a4', printing: 'duplex' };
+      case 'crop-margins': return { mode: 'detect', keepMarginMm: 3, top: 10, right: 10, bottom: 10, left: 10, uniform: true, pageRanges: '', blank: 'near_white', boxes: null, boxesKey: '' };
+      case 'interleave': return { reverseB: false, uneven: 'append' };
+      case 'header-footer': return {
+        band: 'footer', header: { left: '', centre: '', right: '' }, footer: { left: '', centre: 'Page {n} of {total}', right: '' },
+        dateFormat: 'd_mon_yyyy', fontSize: 10, color: '#000000', marginMm: 10, range: 'all', pageRanges: '',
+      };
+      case 'bates': return { prefix: 'DOC-', suffix: '', start: 1, digits: 6, position: 'bottom_right', fontSize: 9, marginMm: 8 };
+      case 'compare': return { whitespace: 'exact', tab: 'text', page: 0, visualOld: 1, visualNew: 1 };
+      case 'documents': return { text: '', sourceFormat: 'markdown', page: 'a4', marginMm: 20, fontSize: 11, pageNumbers: true, toc: false };
+      default: throw new PdfSliceError('This is an unsupported PDF task.');
+    }
+  }
+
+  // Mutable per-operation state. The inline workbench reads and writes it through state(key).
+  function state(key) {
+    operation(key);
+    if (!states[key]) states[key] = defaults(key);
+    return states[key];
+  }
+
+  function reset(key) {
+    operation(key);
+    states[key] = defaults(key);
+  }
+
+  // A safe file-name stem: the name without its extension (a PDF's, or `extension` for documents), up to 100 characters.
+  function stemOf(name, extension = /\.pdf$/i) {
+    const stem = String(name || '').replace(extension, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
+    return stem || 'document';
+  }
+
+  function isPdfName(name) {
+    return /\.pdf$/i.test(String(name || ''));
+  }
+
+  function isImageFile(file) {
+    return IMAGE_TYPES.includes(String(file?.type || '').toLowerCase()) || IMAGE_EXTENSION.test(String(file?.name || ''));
+  }
+
+  // Page ranges are strict and ascending, matching the server: "1-3, 5" is valid, "5, 1-3" is not.
+  function validPageRanges(text) {
+    if (typeof text !== 'string' || text.length > 4096) return false;
+    if (!text.trim()) return true;
+    let previousEnd = 0;
+    for (const part of text.split(',')) {
+      const match = /^\s*([0-9]{1,6})\s*(?:-\s*([0-9]{1,6})\s*)?$/.exec(part);
+      if (!match) return false;
+      const start = Number(match[1]);
+      const end = match[2] === undefined ? start : Number(match[2]);
+      if (start < 1 || end < start || start <= previousEnd) return false;
+      previousEnd = end;
+    }
+    return true;
+  }
+
+  // The first page a range names, used to pick the numbered sheet in the page-number preview.
+  function firstSelectedPage(pageRanges) {
+    const match = /^\s*([0-9]{1,6})/.exec(String(pageRanges || ''));
+    return match ? Math.max(1, Number(match[1])) : 1;
+  }
+
+  function validWatermarkText(text) {
+    if (typeof text !== 'string' || text.normalize('NFC') !== text) return false;
+    const length = [...text].length;
+    return length >= 1 && length <= 200 && !/[\u0000-\u001f\u007f-\u009f]/u.test(text);
+  }
+
+  // Template tokens are {n} and {total} only; any other brace content is rejected, never rewritten.
+  function validTemplate(template) {
+    if (typeof template !== 'string' || !template || template.length > 64) return false;
+    if (/[\u0000-\u001f\u007f-\u009f]/u.test(template)) return false;
+    const tokens = template.match(/\{[^{}]*\}/g) || [];
+    if (template.replace(/\{[^{}]*\}/g, '').match(/[{}]/)) return false;
+    return tokens.every(token => token === '{n}' || token === '{total}');
+  }
+
+  function romanRange(format) {
+    return format === 'roman-lower' || format === 'roman-upper' ? [1, 3999] : [0, 9999];
+  }
+
+  function sizeInPoints(value, unit) {
+    const factor = unit === 'pt' ? 1 : unit === 'in' ? 72 : 72 / 25.4;
+    return Number(value) * factor;
+  }
+
+  // Returns a user-facing message for the first invalid input, or null when the request may be sent.
+  function validate(key, files, options = state(key)) {
+    const op = operation(key);
+    const list = Array.from(files || []);
+    if (op.images) {
+      if (list.length < 1 || list.length > MAX_IMAGE_FILES) return `Choose 1–${MAX_IMAGE_FILES} images (64 MiB total, 40 MP each).`;
+      if (list.some(file => !isImageFile(file))) return 'Choose PNG, JPEG, WebP, TIFF, GIF or BMP images.';
+    } else if (op.documents) {
+      if (list.length > 1 || (list.length === 1 && !DOCUMENT_EXTENSION.test(String(list[0]?.name || '')))) return 'Choose one .md, .markdown, .txt, .html or .htm file, or paste text.';
+      if (!list.length && !String(options.text || '').trim()) return 'Choose a .md, .txt or .html file, or paste text.';
+      if (list.length && Number(list[0]?.size) > MAX_DOCUMENT_BYTES) return 'The document must be 4 MiB or smaller.';
+      if (!list.length && new TextEncoder().encode(options.text).length > MAX_DOCUMENT_TEXT_BYTES) return 'Pasted text must be 1 MiB or smaller.';
+    } else if (op.files > 1) {
+      if (op.exact && list.length !== 2) return key === 'compare' ? 'Choose two PDFs: the old version, then the new one.' : 'Choose two PDFs: A, then B.';
+      if (list.length < 1 || list.length > op.files) return `Choose 1–${op.files} PDFs.`;
+      if (list.some(file => !isPdfName(file?.name))) return 'Choose PDF files only.';
+      if (op.exact && list.some(file => Number(file?.size) > MAX_UPLOAD_BYTES)) return 'Each PDF must be 64 MiB or smaller.';
+    } else if (list.length !== 1 || !isPdfName(list[0]?.name)) {
+      return 'Choose one PDF file for this task.';
+    }
+    const total = list.reduce((sum, file) => sum + (Number(file?.size) || 0), 0);
+    const cap = op.uploadCap || MAX_UPLOAD_BYTES;
+    if (total > cap) return `Selected files exceed the ${cap / MiB} MiB processing limit.`;
+    switch (key) {
+      case 'rotate':
+        if (![90, 180, 270].includes(options.angle)) return 'Choose a turn of 90°, 180° or 270°.';
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      case 'images-to-pdf':
+        if (!['a4', 'letter', 'legal', 'image'].includes(options.pageSize)) return 'Choose a supported page size.';
+        if (!['auto', 'portrait', 'landscape'].includes(options.orientation)) return 'Choose a supported orientation.';
+        if (!['contain', 'cover', 'actual'].includes(options.fit)) return 'Choose a supported fit.';
+        return Number.isInteger(options.marginMm) && options.marginMm >= 0 && options.marginMm <= 50 ? null : 'Margin must be a whole number from 0 to 50 mm.';
+      case 'watermark': {
+        if (options.kind === 'image') {
+          if (!options.imageFile) return 'Choose a PNG or JPEG image to use as the watermark.';
+          if (options.imageFile.size > MAX_WATERMARK_IMAGE_BYTES) return 'The watermark image must be 8 MiB or smaller.';
+        } else if (!validWatermarkText(options.text)) {
+          return 'Enter 1–200 characters for the watermark text. Control characters are not allowed.';
+        }
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 8 || options.fontSize > 144) return 'Font size must be from 8 to 144 pt.';
+        if (!/^#[0-9A-Fa-f]{6}$/.test(options.color)) return 'Color must be a #RRGGBB value.';
+        if (!Number.isInteger(options.opacity) || options.opacity < 5 || options.opacity > 100) return 'Opacity must be from 5 to 100%.';
+        if (!Number.isInteger(options.angle) || options.angle < -90 || options.angle > 90) return 'Angle must be from −90 to 90 degrees.';
+        if (!WATERMARK_POSITIONS.some(([value]) => value === options.position)) return 'Choose a supported position.';
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      }
+      case 'page-numbers': {
+        if (!['number', 'page', 'page-of-total', 'roman-lower', 'roman-upper', 'custom'].includes(options.format)) return 'Choose a supported number format.';
+        if (options.format === 'custom' && !validTemplate(options.template)) return 'Use a template with {n} and {total} only, up to 64 characters.';
+        const [low, high] = romanRange(options.format);
+        if (!Number.isInteger(options.start) || options.start < low || options.start > high) {
+          return low === 1 ? 'Roman numbers start at 1 and stop at 3,999.' : 'Start must be a whole number from 0 to 9,999.';
+        }
+        if (!POSITIONS.includes(options.position)) return 'Choose a supported position.';
+        if (!Number.isInteger(options.marginMm) || options.marginMm < 0 || options.marginMm > 50) return 'Margin must be from 0 to 50 mm.';
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 6 || options.fontSize > 36) return 'Font size must be from 6 to 36 pt.';
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      }
+      case 'resize-pages': {
+        if (!['scale', 'canvas'].includes(options.mode)) return 'Choose a resize mode.';
+        if (!['keep', 'portrait', 'landscape'].includes(options.orientation)) return 'Choose a supported orientation.';
+        if (options.preset === 'custom') {
+          if (!['mm', 'in', 'pt'].includes(options.unit)) return 'Choose mm, in or pt.';
+          const pattern = /^\d{1,6}(\.\d{1,2})?$/;
+          if (!pattern.test(options.width) || !pattern.test(options.height)) return 'Enter width and height with at most two decimal places.';
+          for (const value of [options.width, options.height]) {
+            const points = sizeInPoints(value, options.unit);
+            if (points < 72 || points > 14400) return 'Custom sizes must be between 72 and 14,400 pt.';
+          }
+        }
+        if (options.mode === 'canvas' && !ANCHORS.includes(options.anchor)) return 'Choose a supported anchor.';
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      }
+      case 'grayscale':
+        if (!['vector', 'raster'].includes(options.method)) return 'Choose a supported method.';
+        if (options.method === 'raster' && ![150, 300].includes(options.dpi)) return 'Choose 150 or 300 DPI for rasterizing.';
+        return null;
+      case 'flatten':
+        if (!['all', 'forms', 'annotations'].includes(options.scope)) return 'Choose what to flatten.';
+        if (options.signed && !options.acknowledge) return 'Confirm the signature warning to flatten this PDF.';
+        return null;
+      case 'n-up':
+        if (![2, 4, 6, 9].includes(options.perSheet)) return 'Choose 2, 4, 6 or 9 pages per sheet.';
+        if (!['across', 'down'].includes(options.order)) return 'Choose a supported page order.';
+        if (!['a4', 'letter', 'source'].includes(options.sheet)) return 'Choose a supported sheet size.';
+        if (!['auto', 'portrait', 'landscape'].includes(options.orientation)) return 'Choose a supported orientation.';
+        if (!Number.isFinite(options.gapMm) || options.gapMm < 0 || options.gapMm > 20) return 'Gap must be from 0 to 20 mm.';
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      case 'booklet': {
+        if (!['left', 'right'].includes(options.binding)) return 'Choose the binding edge.';
+        if (!['a4', 'letter'].includes(options.sheet)) return 'Choose A4 or Letter sheets.';
+        if (!['duplex', 'fronts_then_backs'].includes(options.printing)) return 'Choose how the sheets are printed.';
+        const pages = pageCountFor(list[0]);
+        return pages != null && pages > MAX_BOOKLET_PAGES ? 'Booklets support up to 1,000 pages.' : null;
+      }
+      case 'crop-margins': {
+        if (!['detect', 'fixed'].includes(options.mode)) return 'Choose detect white space or fixed margins.';
+        if (!Number.isFinite(options.keepMarginMm) || options.keepMarginMm < 0 || options.keepMarginMm > 50) return 'Keep margin must be from 0 to 50 mm.';
+        if (options.mode === 'fixed' && ['top', 'right', 'bottom', 'left'].some(side => !Number.isFinite(options[side]) || options[side] < 0 || options[side] > 200)) {
+          return 'Each fixed margin must be from 0 to 200 mm.';
+        }
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      }
+      case 'interleave':
+        if (typeof options.reverseB !== 'boolean') return 'Choose the order of B.';
+        return ['append', 'stop'].includes(options.uneven) ? null : 'Choose what happens when the lengths differ.';
+      case 'header-footer': {
+        const slots = ['header', 'footer'].flatMap(band => ['left', 'centre', 'right'].map(slot => options[band][slot]));
+        if (slots.some(text => !validSlot(text))) return `Each field holds up to ${MAX_SLOT_CHARS} characters, with the tokens {n}, {total}, {date} and {file} only.`;
+        if (!slots.some(text => text.trim())) return 'Fill at least one header or footer field.';
+        if (!DATE_FORMATS.some(([value]) => value === options.dateFormat)) return 'Choose a supported date format.';
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 6 || options.fontSize > 36) return 'Font size must be from 6 to 36 pt.';
+        if (!/^#[0-9A-Fa-f]{6}$/.test(options.color)) return 'Colour must be a #RRGGBB value.';
+        if (!Number.isInteger(options.marginMm) || options.marginMm < 0 || options.marginMm > 50) return 'Margin must be from 0 to 50 mm.';
+        if (options.range === 'skip-first') {
+          const pages = pageCountFor(list[0]);
+          if (pages === 1) return 'This PDF has one page, so there is nothing left after skipping page 1.';
+          if (pages == null) return pageCountUnreadable(list[0]) ? 'The page count could not be read. Choose Custom and enter the pages.' : 'Reading the page count…';
+          return null;
+        }
+        if (options.range === 'custom') return validPageRanges(options.pageRanges) && options.pageRanges.trim() ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+        return options.range === 'all' ? null : 'Choose which pages to stamp.';
+      }
+      case 'bates':
+        if ([options.prefix, options.suffix].some(text => typeof text !== 'string' || [...text].length > MAX_BATES_AFFIX_CHARS || /[\u0000-\u001f\u007f-\u009f]/u.test(text))) {
+          return `Prefix and suffix hold up to ${MAX_BATES_AFFIX_CHARS} characters each.`;
+        }
+        if (!Number.isSafeInteger(options.start) || options.start < 0 || options.start > MAX_BATES_START) return 'Start must be a whole number from 0 to 999,999,999.';
+        if (!Number.isInteger(options.digits) || options.digits < 1 || options.digits > MAX_BATES_DIGITS) return 'Digits must be from 1 to 12.';
+        if (!BATES_POSITIONS.some(([value]) => value === options.position)) return 'Choose a supported position.';
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 6 || options.fontSize > 24) return 'Font size must be from 6 to 24 pt.';
+        if (!Number.isInteger(options.marginMm) || options.marginMm < 0 || options.marginMm > 50) return 'Margin must be from 0 to 50 mm.';
+        {
+          const ranges = batesRanges(list, options);
+          if (ranges && String(ranges.at(-1).last).length > options.digits) return 'The last number needs more digits than chosen. Increase the digits.';
+        }
+        return null;
+      case 'compare':
+        return ['exact', 'ignore'].includes(options.whitespace) ? null : 'Choose how spaces are compared.';
+      case 'documents':
+        if (!list.length && !['markdown', 'text', 'html'].includes(options.sourceFormat)) return 'Choose what the pasted text is.';
+        if (!['a4', 'letter'].includes(options.page)) return 'Choose A4 or Letter pages.';
+        if (!Number.isInteger(options.marginMm) || options.marginMm < 10 || options.marginMm > 40) return 'Margin must be from 10 to 40 mm.';
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 9 || options.fontSize > 14) return 'Font size must be from 9 to 14 pt.';
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  // A header or footer field: up to 128 characters, no control characters, and only the four tokens in braces.
+  function validSlot(text) {
+    if (typeof text !== 'string' || [...text].length > MAX_SLOT_CHARS) return false;
+    if (/[\u0000-\u001f\u007f-\u009f]/u.test(text)) return false;
+    return !/[{}]/.test(text.replace(HEADER_FOOTER_TOKEN, ''));
+  }
+
+  // ---------------------------------------------------------- page counts (booklet, interleave, bates, header & footer)
+  // Read once per file through the inspection route and kept by name, size and date; nothing else is stored.
+  const pageCounts = new Map();
+
+  function fileKey(file) {
+    return file ? `${file.name}:${file.size}:${file.lastModified || 0}` : '';
+  }
+
+  function pageCountFor(file) {
+    const key = fileKey(file);
+    return key && pageCounts.get(key) > 0 ? pageCounts.get(key) : null;
+  }
+
+  // A count that could not be read is remembered as unreadable, so it is not requested again on every render.
+  function pageCountUnreadable(file) {
+    return pageCounts.get(fileKey(file)) === UNREADABLE_COUNT;
+  }
+  const UNREADABLE_COUNT = -1;
+
+  function needsPageCounts(key) {
+    return ['booklet', 'interleave', 'bates', 'header-footer'].includes(key);
+  }
+
+  // Resolves true when a new count arrived, so the caller re-renders once. Failures leave the count unknown.
+  async function loadPageCounts(files, fetchImpl = fetch, apiUrl = path => path) {
+    let changed = false;
+    for (const file of Array.from(files || [])) {
+      if (!isPdfName(file?.name) || pageCounts.has(fileKey(file))) continue;
+      const form = new FormData();
+      form.append('file', file, file.name);
+      const response = await fetchImpl(apiUrl('/api/pdf/inspections'), { method: 'POST', body: form });
+      const report = response.ok ? await response.json() : null;
+      const count = Number.isSafeInteger(report?.page_count) && report.page_count > 0 ? report.page_count : UNREADABLE_COUNT;
+      pageCounts.set(fileKey(file), count);
+      changed = true;
+    }
+    return changed;
+  }
+
+  // Each Bates file's first and last number, in the order shown. Null until every count is known.
+  function batesRanges(files, options) {
+    const list = Array.from(files || []);
+    if (!list.length) return null;
+    let next = options.start;
+    const ranges = [];
+    for (const file of list) {
+      const pages = pageCountFor(file);
+      if (pages == null) return null;
+      ranges.push({ name: file.name, first: next, last: next + pages - 1, pages });
+      next += pages;
+    }
+    return ranges;
+  }
+
+  function batesLabel(options, number) {
+    return `${options.prefix}${String(number).padStart(options.digits, '0')}${options.suffix}`;
+  }
+
+  // A1, B1, A2, B2, … exactly as the engine orders them.
+  function interleaveOrder(aPages, bPages, reverseB, uneven) {
+    const b = Array.from({ length: bPages }, (_, index) => index + 1);
+    if (reverseB) b.reverse();
+    const order = [];
+    for (let index = 0; index < Math.max(aPages, bPages); index += 1) {
+      if (uneven === 'stop' && (index >= aPages || index >= bPages)) break;
+      if (index < aPages) order.push(`A${index + 1}`);
+      if (index < bPages) order.push(`B${b[index]}`);
+    }
+    return order;
+  }
+
+  // Saddle-stitch imposition, the same rule as the engine: pad to a multiple of 4, outer sheet first.
+  function bookletPlan(pageCount, binding) {
+    const padded = Math.ceil(pageCount / 4) * 4;
+    const real = number => (number <= pageCount ? number : null);
+    const sheets = [];
+    for (let sheet = 0; sheet < padded / 4; sheet += 1) {
+      let front = [real(padded - 2 * sheet), real(2 * sheet + 1)];
+      let back = [real(2 * sheet + 2), real(padded - 2 * sheet - 1)];
+      if (binding === 'right') { front = front.reverse(); back = back.reverse(); }
+      sheets.push({ front, back });
+    }
+    return { blanks: padded - pageCount, sheets };
+  }
+
+  // The first sheets of an N-up layout: page numbers per cell, across rows or down columns.
+  function nupSheets(pageCount, perSheet, order, sheetsShown = 2) {
+    const [columns, rows] = NUP_GRIDS[perSheet];
+    const sheets = [];
+    for (let start = 0; start < pageCount && sheets.length < sheetsShown; start += perSheet) {
+      const cells = Array(perSheet).fill(null);
+      for (let offset = 0; offset < perSheet && start + offset < pageCount; offset += 1) {
+        const position = order === 'down' ? (offset % rows) * columns + Math.floor(offset / rows) : offset;
+        cells[position] = start + offset + 1;
+      }
+      sheets.push({ columns, rows, cells });
+    }
+    return sheets;
+  }
+
+  // Page ranges for "All pages, skip page 1": 2 to the last page, from the page count.
+  function headerFooterRanges(options, file) {
+    if (options.range === 'skip-first') {
+      const pages = pageCountFor(file);
+      return pages && pages > 1 ? `2-${pages}` : '';
+    }
+    return options.range === 'custom' ? options.pageRanges : '';
+  }
+
+  function payloadFor(key, options) {
+    switch (key) {
+      case 'rotate': return { angle: options.angle, page_ranges: options.pageRanges };
+      case 'images-to-pdf': return { page_size: options.pageSize, orientation: options.orientation, fit: options.fit, margin_mm: options.marginMm };
+      case 'watermark': {
+        const payload = {
+          kind: options.kind, font_size: options.fontSize, color: options.color, opacity: options.opacity,
+          angle: options.angle, position: options.position, page_ranges: options.pageRanges,
+        };
+        if (options.kind === 'text') payload.text = options.text;
+        return payload;
+      }
+      case 'page-numbers': {
+        const payload = {
+          format: options.format, start: options.start, position: options.position, margin_mm: options.marginMm,
+          font_size: options.fontSize, page_ranges: options.pageRanges, count_skipped: options.countSkipped,
+        };
+        if (options.format === 'custom') payload.template = options.template;
+        return payload;
+      }
+      case 'resize-pages': {
+        const payload = { preset: options.preset, orientation: options.orientation, mode: options.mode, page_ranges: options.pageRanges };
+        if (options.preset === 'custom') Object.assign(payload, { width: options.width, height: options.height, unit: options.unit });
+        if (options.mode === 'canvas') payload.anchor = options.anchor;
+        return payload;
+      }
+      case 'grayscale': {
+        const payload = { method: options.method };
+        if (options.method === 'raster') payload.dpi = options.dpi;
+        return payload;
+      }
+      case 'flatten': return { scope: options.scope, acknowledge_signature_loss: options.acknowledge };
+      case 'n-up': return {
+        per_sheet: options.perSheet, order: options.order, sheet: options.sheet, orientation: options.orientation,
+        gap_mm: options.gapMm, borders: options.borders, page_ranges: options.pageRanges,
+      };
+      case 'booklet': return { binding: options.binding, sheet: options.sheet, printing: options.printing };
+      case 'crop-margins': {
+        const payload = { mode: options.mode, keep_margin_mm: options.keepMarginMm, uniform: options.uniform, page_ranges: options.pageRanges };
+        if (options.mode === 'fixed') payload.fixed_mm = { top: options.top, right: options.right, bottom: options.bottom, left: options.left };
+        return payload;
+      }
+      case 'interleave': return { reverse_b: options.reverseB, uneven: options.uneven };
+      case 'header-footer': {
+        const band = name => {
+          const value = options[name];
+          return [value.left, value.centre, value.right].some(text => text.trim()) ? { left: value.left, centre: value.centre, right: value.right } : null;
+        };
+        const payload = {
+          date_format: options.dateFormat, font_size: options.fontSize, color: options.color,
+          margin_mm: options.marginMm, page_ranges: headerFooterRanges(options, payloadFile),
+        };
+        const header = band('header'), footer = band('footer');
+        if (header) payload.header = header;
+        if (footer) payload.footer = footer;
+        return payload;
+      }
+      case 'bates': return {
+        prefix: options.prefix, suffix: options.suffix, start: options.start, digits: options.digits,
+        position: options.position, font_size: options.fontSize, margin_mm: options.marginMm,
+      };
+      case 'compare': return { whitespace: options.whitespace };
+      case 'documents': return {
+        page: options.page, margin_mm: options.marginMm, font_size: options.fontSize,
+        page_numbers: options.pageNumbers, toc: options.toc,
+        // The Markdown view passes the download name as the document title; the route caps its length.
+        ...(typeof options.title === 'string' && options.title ? { title: options.title } : {}),
+      };
+      default: return null;
+    }
+  }
+
+  // The file whose page count header & footer ranges read ("skip page 1"); set by buildRequest for one call.
+  let payloadFile = null;
+
+  // Output name for a run: the route's own pattern, so the saved file matches what the server sends.
+  function outputName(key, list, contentType = '') {
+    const op = operation(key);
+    if (op.output) return op.output;
+    if (op.images) return 'images.pdf';
+    if (op.documents) return `${list.length ? stemOf(list[0].name, DOCUMENT_EXTENSION) : 'document'}.pdf`;
+    const extension = op.result === 'pdf-or-zip' && contentType === 'application/zip' ? 'zip' : 'pdf';
+    return `${stemOf(list[0].name)}-${op.suffix}.${extension}`;
+  }
+
+  // Appends the uploads under the field names the route declares.
+  function appendFiles(op, form, list, options) {
+    if (op.images || op.field === 'files') list.forEach(file => form.append('files', file, file.name));
+    else if (op.fields) op.fields.forEach((field, index) => form.append(field, list[index], list[index].name));
+    else if (op.documents) {
+      if (list.length) form.append('file', list[0], list[0].name);
+      else { form.append('text', options.text); form.append('source_format', options.sourceFormat); }
+    } else form.append('file', list[0], list[0].name);
+  }
+
+  // Builds the multipart request for a run. Throws PdfSliceError with user copy when invalid.
+  function buildRequest(key, files, options = state(key)) {
+    const op = operation(key);
+    const message = validate(key, files, options);
+    if (message) throw new PdfSliceError(message);
+    const form = new FormData();
+    const list = Array.from(files);
+    appendFiles(op, form, list, options);
+    payloadFile = list[0] || null;
+    const payload = payloadFor(key, options);
+    payloadFile = null;
+    if (payload) form.append('options', JSON.stringify(payload));
+    if (key === 'watermark' && options.kind === 'image') form.append('image', options.imageFile, options.imageFile.name);
+    const name = op.result === 'json' || op.result === 'compare' ? '' : outputName(key, list);
+    return { endpoint: op.endpoint, form, name, result: op.result, key };
+  }
+
+  // Compare: the highlighted report PDF for the bar's Download, from the same two files and options.
+  function buildCompareReportRequest(files, options = state('compare')) {
+    const message = validate('compare', files, options);
+    if (message) throw new PdfSliceError(message);
+    const list = Array.from(files);
+    const form = new FormData();
+    appendFiles(OPERATIONS.compare, form, list, options);
+    form.append('options', JSON.stringify({ whitespace: options.whitespace }));
+    return { endpoint: OPERATIONS.compare.report, form, name: OPERATIONS.compare.output, result: 'pdf', key: 'compare' };
+  }
+
+  // Compare, Visual tab: one old page beside one new page, changed pixels tinted.
+  function buildPageImageRequest(files, oldPage, newPage) {
+    const list = Array.from(files || []);
+    if (list.length !== 2) throw new PdfSliceError('Choose two PDFs: the old version, then the new one.');
+    if (![oldPage, newPage].every(page => Number.isInteger(page) && page >= 1 && page <= 2000)) throw new PdfSliceError('Choose pages from 1 to 2,000.');
+    const form = new FormData();
+    appendFiles(OPERATIONS.compare, form, list, {});
+    form.append('options', JSON.stringify({ old_page: oldPage, new_page: newPage, dpi: COMPARE_IMAGE_DPI }));
+    return { endpoint: OPERATIONS.compare.pageImage, form, key: 'compare' };
+  }
+
+  // Preview requests reuse the same options and add the page to render (P-164: same engine path).
+  // previewPage 0 asks the engine for the first landscape page (watermark sheets).
+  function buildPreviewRequest(key, files, options = state(key), previewPage = 1) {
+    const op = operation(key);
+    if (!op.preview) throw new PdfSliceError('This task has no preview.');
+    const message = validate(key, files, options);
+    if (message) throw new PdfSliceError(message);
+    const list = Array.from(files);
+    const form = new FormData();
+    if (op.documents) appendFiles(op, form, list, options);
+    else form.append('file', list[0], list[0].name); // Bates previews the first file of the batch.
+    payloadFile = list[0] || null;
+    const payload = { ...payloadFor(key, options), preview_page: previewPage };
+    payloadFile = null;
+    form.append('options', JSON.stringify(payload));
+    if (key === 'watermark' && options.kind === 'image') form.append('image', options.imageFile, options.imageFile.name);
+    return { endpoint: op.preview, form, key };
+  }
+
+  function integerHeader(value) {
+    return /^[0-9]{1,6}$/.test(String(value || '')) ? Number(value) : null;
+  }
+
+  function validOverlapList(value) {
+    return typeof value === 'string' && value.length <= 256 && /^[0-9,\- ]*$/.test(value) ? value : '';
+  }
+
+  // Reads the typed refusal body without echoing parser text. Returns { code, message }.
+  async function readRefusal(response) {
+    const fallback = { code: '', message: GENERIC_FAILURE };
+    try {
+      const payload = await response.json();
+      const detail = payload?.detail;
+      if (typeof detail === 'string' && detail) return { code: '', message: detail };
+      if (detail && typeof detail === 'object' && typeof detail.message === 'string' && detail.message) {
+        return { code: typeof detail.code === 'string' ? detail.code : '', message: detail.message };
+      }
+    } catch (_) { /* Non-JSON failure keeps the generic copy. */ }
+    return fallback;
+  }
+
+  function sniffPdf(bytes) {
+    return new TextDecoder().decode(bytes).includes('%PDF-');
+  }
+
+  // Sends a request and validates the response. Returns { kind, blob | report, headers }.
+  async function send(request, fetchImpl = fetch, apiUrl = path => path) {
+    const response = await fetchImpl(apiUrl(request.endpoint), { method: 'POST', body: request.form });
+    if (!response.ok) {
+      const refusal = await readRefusal(response);
+      throw new PdfSliceError(refusal.message, refusal.code, response.status);
+    }
+    const contentType = String(response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+    if (request.result === 'json') {
+      if (contentType !== 'application/json') throw new PdfSliceError('OfficeKit did not return a valid report for this PDF.');
+      return { kind: 'json', report: parseInspection(await response.json()), headers: {} };
+    }
+    if (request.result === 'compare') {
+      if (contentType !== 'application/json') throw new PdfSliceError('OfficeKit did not return a valid comparison.');
+      return { kind: 'compare', report: parseComparison(await response.json()), headers: {} };
+    }
+    const accepted = request.result === 'zip' ? ['application/zip']
+      : request.result === 'pdf-or-zip' ? ['application/pdf', 'application/zip'] : ['application/pdf'];
+    if (!accepted.includes(contentType)) throw new PdfSliceError('OfficeKit did not return a valid file for this PDF task.');
+    const limit = request.result === 'zip' ? MAX_BATES_UPLOAD_BYTES : MAX_OUTPUT_BYTES;
+    const declared = response.headers?.get?.('content-length');
+    if (declared != null && (!/^(0|[1-9][0-9]*)$/.test(declared) || Number(declared) > limit)) {
+      throw new PdfSliceError('OfficeKit returned an invalid or oversized PDF output.');
+    }
+    const blob = await response.blob();
+    if (!(blob instanceof Blob) || blob.size === 0 || blob.size > limit) {
+      throw new PdfSliceError('OfficeKit returned an empty or oversized PDF output.');
+    }
+    const signature = new Uint8Array(await blob.slice(0, 1024).arrayBuffer());
+    const valid = contentType === 'application/zip' ? sniffZip(signature) : sniffPdf(signature);
+    if (!valid) throw new PdfSliceError('OfficeKit did not return a valid file for this PDF task.');
+    if (contentType === 'application/zip' && request.name.endsWith('.pdf')) request.name = request.name.replace(/\.pdf$/, '.zip');
+    const headers = {
+      pageCount: integerHeader(response.headers?.get?.('x-officekit-page-count')),
+      affectedPages: integerHeader(response.headers?.get?.('x-officekit-affected-pages')),
+      flattenedFields: integerHeader(response.headers?.get?.('x-officekit-flattened-fields')),
+      flattenedAnnotations: integerHeader(response.headers?.get?.('x-officekit-flattened-annotations')),
+      overlapPages: validOverlapList(response.headers?.get?.('x-officekit-overlap-pages') || ''),
+      grayscaleMethod: response.headers?.get?.('x-officekit-grayscale-method') || '',
+      scale: Number(response.headers?.get?.('x-officekit-scale')),
+      sheetCount: integerHeader(response.headers?.get?.('x-officekit-sheet-count')),
+      blankPagesAdded: integerHeader(response.headers?.get?.('x-officekit-blank-pages-added')),
+      lastNumber: /^[0-9]{1,13}$/.test(String(response.headers?.get?.('x-officekit-last-number') || '')) ? Number(response.headers.get('x-officekit-last-number')) : null,
+    };
+    return { kind: contentType === 'application/zip' ? 'zip' : 'pdf', blob, name: request.name, headers };
+  }
+
+  function sniffZip(bytes) {
+    return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  }
+
+  const COMPARE_STATUSES = ['same', 'changed', 'added', 'removed'];
+
+  // The comparison must have the contract's shape; rows are kept only when each is a typed diff row.
+  function parseComparison(payload) {
+    const page = entry => entry && typeof entry === 'object'
+      && (entry.old_page === null || Number.isSafeInteger(entry.old_page))
+      && (entry.new_page === null || Number.isSafeInteger(entry.new_page))
+      && COMPARE_STATUSES.includes(entry.status) && Array.isArray(entry.rows);
+    const valid = payload && typeof payload === 'object' && typeof payload.equal === 'boolean'
+      && Number.isSafeInteger(payload.old_pages) && Number.isSafeInteger(payload.new_pages)
+      && Array.isArray(payload.pages) && payload.pages.every(page)
+      && payload.stats && ['changed_pages', 'lines_added', 'lines_removed'].every(name => Number.isSafeInteger(payload.stats[name]));
+    if (!valid) throw new PdfSliceError('OfficeKit did not return a valid comparison.');
+    return payload;
+  }
+
+  function parseInspection(payload) {
+    const valid = payload && typeof payload === 'object' && !Array.isArray(payload)
+      && typeof payload.pdf_version === 'string' && Number.isSafeInteger(payload.page_count)
+      && Array.isArray(payload.docinfo) && Array.isArray(payload.page_sizes)
+      && payload.xmp && typeof payload.xmp === 'object' && Array.isArray(payload.xmp.entries)
+      && payload.forms && typeof payload.forms === 'object' && Number.isSafeInteger(payload.forms.fields)
+      && typeof payload.forms.signed === 'boolean' && Number.isSafeInteger(payload.annotations)
+      && typeof payload.encrypted === 'boolean';
+    if (!valid) throw new PdfSliceError('OfficeKit did not return a valid report for this PDF.');
+    // Tools batch 1 fields (Fonts, Attachments, Security tabs): checked when present.
+    const fonts = payload.fonts === undefined || (Array.isArray(payload.fonts) && payload.fonts.every(font => font && typeof font.name === 'string'
+      && typeof font.subtype === 'string' && typeof font.embedded === 'boolean' && typeof font.subset === 'boolean' && typeof font.pages === 'string'));
+    const attachments = payload.attachments === undefined || (Array.isArray(payload.attachments) && payload.attachments.every(item => item
+      && typeof item.name === 'string' && (item.size === null || Number.isSafeInteger(item.size))));
+    const javascript = payload.javascript === undefined || typeof payload.javascript === 'boolean';
+    const permissions = payload.permissions === undefined || payload.permissions === null
+      || (typeof payload.permissions === 'object' && ['print', 'copy', 'edit', 'annotate'].every(name => typeof payload.permissions[name] === 'boolean'));
+    if (!fonts || !attachments || !javascript || !permissions) throw new PdfSliceError('OfficeKit did not return a valid report for this PDF.');
+    return payload;
+  }
+
+  function sizeText(bytes) {
+    if (bytes == null) return 'size not stated';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < MiB) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / MiB).toFixed(1)} MB`;
+  }
+
+  function fontLine(font) {
+    return `${font.name} · ${font.subtype} · ${font.embedded ? (font.subset ? 'embedded subset' : 'embedded') : 'not embedded'} · pages ${font.pages}`;
+  }
+
+  function permissionLines(report) {
+    if (!report.permissions) return [`Restrictions: ${report.encrypted ? 'not readable' : 'none (not encrypted)'}`];
+    return PROTECT_PERMISSIONS.map(([name, label]) => `${label}: ${report.permissions[name] ? 'allowed' : 'not allowed'}`);
+  }
+
+  // Status line for a metadata read: standard fields read against the nine the report lists.
+  function reportStatus(report) {
+    const standard = report.docinfo.filter(entry => entry.standard);
+    const read = standard.filter(entry => entry.present && entry.value !== null && entry.value !== '').length;
+    return `${read} of ${STANDARD_FIELD_COUNT} standard fields read · ${STANDARD_FIELD_COUNT - read} not set`;
+  }
+
+  // Plain-text copy of a report, for the dock's Copy report button. Values are copied as text only.
+  function reportText(report) {
+    const lines = [
+      'Document information',
+      `PDF version: ${report.pdf_version}`,
+      `Pages: ${report.page_count}`,
+      `Encrypted: ${report.encrypted ? 'Yes' : 'No'}`,
+    ];
+    for (const entry of report.docinfo) {
+      const present = entry.present && entry.value !== null && entry.value !== '';
+      lines.push(`${entry.label}: ${present ? `${entry.value}${entry.truncated ? ' … (shortened)' : ''}` : 'Not set'}`);
+    }
+    lines.push('XMP metadata');
+    if (report.xmp.present && report.xmp.entries.length) {
+      for (const entry of report.xmp.entries) {
+        lines.push(`${entry.name}: ${entry.value}${entry.truncated ? ' … (shortened)' : ''}`);
+      }
+    } else {
+      lines.push(report.xmp.present ? 'No readable XMP entries.' : 'No XMP metadata packet.');
+    }
+    lines.push('Pages and structure');
+    const pageSizes = report.page_sizes.map(group =>
+      `${group.count} × ${Math.round(group.width_pt * 25.4 / 72)} × ${Math.round(group.height_pt * 25.4 / 72)} mm${group.rotate ? ` (rotate ${group.rotate})` : ''}`,
+    );
+    lines.push(`Page sizes: ${pageSizes.length ? pageSizes.join(' · ') + (report.other_count ? ` · ${report.other_count} more` : '') : 'Not available'}`);
+    lines.push(`Form fields: ${report.forms.fields}${report.forms.signed ? ' (signed)' : ''}`);
+    lines.push(`Signature fields: ${report.forms.signature_fields}`);
+    lines.push(`Annotations: ${report.annotations}`);
+    lines.push(`XFA forms: ${report.forms.xfa ? 'Yes' : 'No'}`);
+    if (Array.isArray(report.fonts)) {
+      lines.push('Fonts');
+      if (report.fonts.length) report.fonts.forEach(font => lines.push(fontLine(font)));
+      else lines.push('No fonts are used.');
+      if (report.fonts_truncated) lines.push('Only the first 500 fonts are listed.');
+    }
+    if (Array.isArray(report.attachments)) {
+      lines.push('Attachments');
+      if (report.attachments.length) report.attachments.forEach(item => lines.push(`${item.name} · ${sizeText(item.size)}`));
+      else lines.push('No attached files.');
+    }
+    if (typeof report.javascript === 'boolean') {
+      lines.push('Security');
+      lines.push(`Encrypted: ${report.encrypted ? 'Yes' : 'No'}`);
+      lines.push(...permissionLines(report));
+      lines.push(`JavaScript present: ${report.javascript ? 'Yes' : 'No'}`);
+    }
+    if (report.truncated) lines.push('Some values were shortened to 2,000 characters.');
+    lines.push('Nothing is changed or saved.');
+    return lines.join('\n');
+  }
+
+  // Plain-text copy of a comparison: the summary, then each changed page's line diff.
+  function comparisonText(report, files = []) {
+    const [oldFile, newFile] = Array.from(files);
+    const lines = [
+      `Compared ${oldFile?.name || 'old PDF'} (${report.old_pages} pages) with ${newFile?.name || 'new PDF'} (${report.new_pages} pages)`,
+      report.equal ? 'No text changes.' : `${report.stats.changed_pages} page${report.stats.changed_pages === 1 ? '' : 's'} changed · ${report.stats.lines_added} lines added · ${report.stats.lines_removed} lines removed`,
+    ];
+    for (const page of report.pages) {
+      if (page.status === 'same') continue;
+      lines.push('', pageLabel(page));
+      for (const row of page.rows) {
+        if (row.op === 'equal') continue;
+        if (row.op === 'delete' || row.op === 'change') lines.push(`- ${row.left ?? ''}`);
+        if (row.op === 'insert' || row.op === 'change') lines.push(`+ ${row.right ?? ''}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  function pageLabel(page) {
+    if (page.status === 'added') return `New page ${page.new_page} added`;
+    if (page.status === 'removed') return `Old page ${page.old_page} removed`;
+    if (page.status === 'changed') return page.old_page === page.new_page ? `Page ${page.new_page} changed` : `Old page ${page.old_page} → new page ${page.new_page} changed`;
+    return `Page ${page.new_page} unchanged`;
+  }
+
+  async function copyReport(report, clipboard = globalThis.navigator?.clipboard) {
+    if (!clipboard || typeof clipboard.writeText !== 'function') {
+      throw new PdfSliceError('Copy is not available in this browser. Select the report text instead.');
+    }
+    await clipboard.writeText(isComparison(report) ? comparisonText(report, lastCompareFiles) : reportText(report));
+  }
+
+  function isComparison(report) {
+    return Boolean(report && typeof report === 'object' && report.stats && Array.isArray(report.pages) && 'equal' in report);
+  }
+
+  // The two files the last comparison read, kept only to name them in the copied report.
+  let lastCompareFiles = [];
+
+  // Number of pages a page-numbers run labels: the selected pages of the total (blank = all), clipped to 1..total.
+  // Start and count-unnumbered change the printed numbers, not how many pages are labelled, so they are not inputs.
+  // The clip and de-duplicate steps match the engine's parser (CR-11). The server refuses those selections, so the
+  // branches only matter for the shared table, which keeps the slice and the engine counting the same way.
+  function numberedPageCount(pageRanges, total) {
+    const text = String(pageRanges || '').trim();
+    if (!text) return total;
+    const pages = new Set();
+    for (const part of text.split(',')) {
+      const [from, to = from] = part.trim().split('-').map(Number);
+      for (let page = Math.max(1, from); page <= Math.min(total, to); page += 1) pages.add(page);
+    }
+    return pages.size;
+  }
+
+  // The dock status after a PDF result (UX-20, PM-9, owner answer 2026-10-22 "Match the mock (Recommended)").
+  // Images to PDF, grayscale and flatten show a bare "Done": the file row already names the output and count.
+  // Page numbers shows "Done · N of M pages numbered", N from the selection and M from the route's page count.
+  // Rotate, watermark and resize keep their approved forms.
+  function doneLine(key, result, options = {}) {
+    const headers = result.headers || {};
+    const pages = headers.pageCount;
+    switch (key) {
+      case 'rotate': return headers.affectedPages == null ? 'Done · pages turned' : `Done · ${headers.affectedPages} page${headers.affectedPages === 1 ? '' : 's'} turned`;
+      case 'resize-pages': return 'Done · resized copy';
+      case 'watermark': return pages == null ? `Done · ${result.name}` : `Done · ${result.name} · ${pages} page${pages === 1 ? '' : 's'}`;
+      case 'page-numbers': {
+        if (pages == null) return 'Done';
+        const numbered = numberedPageCount(options.pageRanges, pages);
+        return `Done · ${numbered} of ${pages} ${pages === 1 ? 'page' : 'pages'} numbered`;
+      }
+      case 'n-up': return headers.sheetCount == null ? 'Done' : `Done · ${headers.sheetCount} sheet${headers.sheetCount === 1 ? '' : 's'}`;
+      case 'booklet': {
+        const blanks = headers.blankPagesAdded;
+        const extra = blanks ? ` · ${blanks} blank page${blanks === 1 ? '' : 's'} added` : '';
+        return result.kind === 'zip' ? `Done · fronts and backs in one ZIP${extra}` : `Done${extra}`;
+      }
+      case 'crop-margins': return headers.affectedPages == null ? 'Done' : `Done · ${headers.affectedPages} page${headers.affectedPages === 1 ? '' : 's'} cropped`;
+      case 'interleave': return pages == null ? 'Done' : `Done · ${pages} pages`;
+      case 'header-footer': return headers.overlapPages ? `Done · check pages ${headers.overlapPages}: content may sit under the text` : 'Done';
+      case 'bates': {
+        if (headers.lastNumber == null) return 'Done';
+        const label = typeof options.prefix === 'string' && Number.isInteger(options.digits) ? batesLabel(options, headers.lastNumber) : String(headers.lastNumber);
+        return `Done · last number ${label}`;
+      }
+      case 'documents': return pages == null ? 'Done' : `Done · ${pages} page${pages === 1 ? '' : 's'}`;
+      default: return 'Done';
+    }
+  }
+
+  // The file-limit line the shell shows for a slice task (ARCH-5). Only the images task has one, and its cap
+  // comes from MAX_IMAGE_FILES, so index.html keeps no copy of the number.
+  function limitFor(key) {
+    if (!isOperation(key) || operation(key).images !== true) return null;
+    return `Choose 1–${MAX_IMAGE_FILES} images (PNG, JPEG, WebP, TIFF, GIF, BMP) · ${MAX_UPLOAD_BYTES / MiB} MiB total · up to ${MAX_IMAGE_MEGAPIXELS} MP each.`;
+  }
+
+  // Selection rules for the slice operations (ARCH-5). Returns { files } for the next selection, or { error }
+  // with the user copy. Images append up to the operation's cap; every other task replaces the selection.
+  function acceptFiles(key, current, incoming) {
+    const op = operation(key);
+    const list = Array.from(incoming || []);
+    if (!list.length) return { files: Array.from(current || []) };
+    if (op.documents) {
+      if (list.length > 1) return { error: 'Choose one document at a time.' };
+      if (!DOCUMENT_EXTENSION.test(String(list[0]?.name || '')) || !list[0].size) return { error: 'Choose a non-empty .md, .markdown, .txt, .html or .htm file.' };
+      if (list[0].size > MAX_DOCUMENT_BYTES) return { error: 'The document must be 4 MiB or smaller.' };
+      return { files: list };
+    }
+    if (op.files > 1 && !op.images) {
+      if (list.some(file => !isPdfName(file?.name) || !file.size)) return { error: 'Select non-empty PDF files only.' };
+      // Two-file tasks keep the order chosen: the first is Old (or A), the second New (or B). A third starts over.
+      const base = Array.from(current || []);
+      const combined = op.exact && base.length + list.length > op.files ? list : [...base, ...list];
+      if (combined.length > op.files) return { error: op.exact ? 'Choose two PDFs.' : `Bates numbering accepts no more than ${op.files} PDFs.` };
+      const totalBytes = combined.reduce((total, file) => total + file.size, 0);
+      const cap = op.uploadCap || MAX_UPLOAD_BYTES;
+      if (!Number.isSafeInteger(totalBytes) || totalBytes > cap) return { error: `Selected PDF files exceed the ${cap / MiB} MiB processing limit.` };
+      return { files: combined };
+    }
+    const wrongType = op.images
+      ? list.some(file => !isImageFile(file) || !file.size)
+      : list.some(file => !isPdfName(file?.name) || !file.size);
+    if (wrongType) return { error: op.images ? 'Select non-empty PNG, JPEG, WebP, TIFF, GIF or BMP images only.' : 'Select non-empty PDF files only.' };
+    if (!op.images && list.length > 1) return { error: 'This task accepts one PDF. Choose a single file.' };
+    const combined = op.images ? [...Array.from(current || []), ...list] : list;
+    if (combined.length > op.files) return { error: `Images to PDF accepts no more than ${op.files} images.` };
+    const totalBytes = combined.reduce((total, file) => total + file.size, 0);
+    if (!Number.isSafeInteger(totalBytes) || totalBytes > MAX_UPLOAD_BYTES) return { error: 'Selected PDF files exceed the 64 MiB processing limit.' };
+    return { files: combined };
+  }
+
+  // Alt+↑ / Alt+↓ on an image row moves it one place (ARCH-5). Returns the new order, or null when nothing moves.
+  function keyboardMove(event, files, index) {
+    if (!event || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return null;
+    event.preventDefault();
+    const target = index + (event.key === 'ArrowUp' ? -1 : 1);
+    const list = Array.from(files || []);
+    if (target < 0 || target >= list.length) return null;
+    [list[index], list[target]] = [list[target], list[index]];
+    return list;
+  }
+
+  // Only the images operation reorders rows; the workbench uses this to attach the handler.
+  function reordersRows(key) {
+    return isOperation(key) && (operation(key).images === true || operation(key).files > 1);
+  }
+
+  // Tasks that take more than one file: the shell lets the picker select several and shows move controls.
+  function acceptsBatch(key) {
+    return isOperation(key) && operation(key).files > 1;
+  }
+
+  // The file picker's accept list for a slice task.
+  function acceptFor(key) {
+    if (!isOperation(key)) return '.pdf,application/pdf';
+    if (operation(key).images) return IMAGE_ACCEPT;
+    if (operation(key).documents) return '.md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html';
+    return '.pdf,application/pdf';
+  }
+
+  // The bar's download label after a result.
+  function downloadLabel(key, name = '') {
+    if (key === 'compare') return 'Download report';
+    return /\.zip$/i.test(String(name)) ? 'Download ZIP' : 'Download PDF';
+  }
+
+  // The generic "Output preview" panel is hidden for slice tasks: the engine preview sits in the options (UX-8).
+  function workbenchPreviewVisible(key) {
+    return !isOperation(key);
+  }
+
+  // Runs one operation end to end: build, send, validate. Throws PdfSliceError on any failure.
+  async function run(key, files, fetchImpl, apiUrl) {
+    const request = buildRequest(key, files);
+    return send(request, fetchImpl, apiUrl);
+  }
+
+  // Dock actions for a phase. Idle shows the one primary Run; after a result the primary becomes
+  // Download (PDF) or Copy report (metadata). No other action is shown, so the screen stays within
+  // the Button Limit together with the option controls.
+  function dockFor(key, phase = 'idle') {
+    const op = operation(key);
+    if (phase !== 'result') return ['run'];
+    if (op.result === 'compare') return ['copy', 'download'];
+    return op.result === 'json' ? ['copy'] : ['download'];
+  }
+
+  // ----------------------------------------------------------------- DOM builders (lazy)
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function labelled(text, control) {
+    const label = el('label', 'grid gap-1 text-xs font-semibold text-slate-600', text);
+    label.append(control);
+    return label;
+  }
+
+  function select(choices, value, onChange, disabled = false) {
+    const node = el('select', 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-800');
+    for (const [choice, text] of choices) {
+      const option = el('option', '', text);
+      option.value = String(choice);
+      node.append(option);
+    }
+    node.value = String(value);
+    node.disabled = disabled;
+    node.addEventListener('change', () => onChange(node.value));
+    return node;
+  }
+
+  function numberInput(value, min, max, onInput) {
+    const node = el('input', 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-800');
+    node.type = 'number';
+    node.min = String(min);
+    node.max = String(max);
+    node.value = String(value);
+    node.addEventListener('input', () => onInput(node.value));
+    return node;
+  }
+
+  function textInput(value, maxLength, onInput) {
+    const node = el('input', 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-800');
+    node.type = 'text';
+    node.maxLength = maxLength;
+    node.value = value;
+    node.addEventListener('input', () => onInput(node.value));
+    return node;
+  }
+
+  function note(text) {
+    return el('p', 'text-xs leading-5 text-slate-500', text);
+  }
+
+  // Secondary disclosure for options that are rarely changed. Closed by default.
+  function details(summaryText, children) {
+    const node = el('details', 'rounded-lg border border-slate-200 bg-white p-3');
+    node.append(el('summary', 'cursor-pointer text-sm font-semibold text-slate-700', summaryText), ...children);
+    return node;
+  }
+
+  // In-text link button: not counted in the Button Limit (AGENTS.md).
+  function linkButton(text, onClick) {
+    const button = el('button', 'pdf-slice-link text-sm font-semibold text-indigo-700 underline', text);
+    button.type = 'button';
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  function segmented(label, choices, value, onPick) {
+    const group = el('div', 'inline-flex overflow-hidden rounded-lg border border-slate-300');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', label);
+    for (const [choice, text] of choices) {
+      const button = el('button', 'px-3 py-2 text-sm', text);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(String(value) === String(choice)));
+      button.addEventListener('click', () => onPick(choice));
+      group.append(button);
+    }
+    const wrap = el('div', 'grid gap-1');
+    wrap.append(el('span', 'text-xs font-semibold text-slate-600', label), group);
+    return wrap;
+  }
+
+  // Tabs switch what the panel shows; like segmented toggles they are not counted in the Button Limit (AGENTS.md).
+  function tabs(label, choices, value, onPick) {
+    const list = el('div', 'pdf-slice-tabs flex flex-wrap gap-1 border-b border-slate-200');
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', label);
+    for (const [choice, text] of choices) {
+      const tab = el('button', 'pdf-slice-tab px-3 py-2 text-sm', text);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(String(value) === String(choice)));
+      tab.addEventListener('click', () => onPick(choice));
+      list.append(tab);
+    }
+    return list;
+  }
+
+  function checkbox(text, checked, onChange) {
+    const label = el('label', 'flex min-h-10 items-center gap-2 text-sm text-slate-700');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = Boolean(checked);
+    box.addEventListener('change', () => onChange(box.checked));
+    label.append(box, document.createTextNode(text));
+    return label;
+  }
+
+  function textArea(value, maxLength, onInput, placeholder = '') {
+    const node = el('textarea', 'min-h-40 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-normal text-slate-800');
+    node.maxLength = maxLength;
+    node.value = value;
+    node.placeholder = placeholder;
+    node.addEventListener('input', () => onInput(node.value));
+    return node;
+  }
+
+  // A small drawn sheet: a grid of cells, each holding a page number or left empty.
+  function sheetSchematic(columns, rows, cells, caption) {
+    const figure = el('figure', 'pdf-slice-schematic m-0 grid gap-1');
+    const sheet = el('div', 'pdf-slice-schematic-sheet');
+    sheet.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    sheet.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    for (const cell of cells) sheet.append(el('span', cell == null ? 'pdf-slice-cell is-blank' : 'pdf-slice-cell', cell == null ? 'blank' : String(cell)));
+    figure.append(sheet, el('figcaption', 'text-xs text-slate-600', caption));
+    return figure;
+  }
+
+  // Preview sheets for watermark (page 1 and the first landscape page) and page numbers
+  // (pages 1, 2 and the first selected page). Each sheet is a separate engine render.
+  function previewSheetsFor(key, options) {
+    if (key === 'watermark') return [[1, 'Page 1'], [0, 'First landscape page']];
+    if (key === 'header-footer') return [[0, 'First stamped page']];
+    if (key === 'bates') return [[1, 'First file, page 1']];
+    if (key === 'documents') return [[1, 'Page 1']];
+    const first = firstSelectedPage(options.pageRanges);
+    const sheets = [[1, 'Page 1'], [2, 'Page 2']];
+    if (first > 2) sheets.push([first, `Page ${first}, numbered`]);
+    return sheets;
+  }
+
+  function previewCaption(key) {
+    if (key === 'header-footer') return 'Preview · the first page in the range';
+    if (key === 'bates') return 'Preview · page 1 of the first file';
+    if (key === 'documents') return 'Preview · page 1';
+    return key === 'watermark' ? 'Preview · page 1 and first landscape page' : 'Preview · pages 1, 2 and the first selected page';
+  }
+
+  // Renders the options for one operation into `container`. `ctx` supplies the current files and
+  // hooks: notify() after any change, schedulePreview() and refreshFacts() for the preview and flatten facts.
+  function renderOptions(key, container, ctx) {
+    operation(key);
+    const options = state(key);
+    const change = () => ctx.notify();
+    const changeAndPreview = () => { change(); if (ctx.schedulePreview) ctx.schedulePreview(key); };
+    const pages = (label = 'Pages (blank = all)') => labelled(label, textInput(options.pageRanges, 4096, value => {
+      options.pageRanges = value; changeAndPreview();
+    }));
+    container.replaceChildren();
+    switch (key) {
+      case 'rotate':
+        container.append(
+          labelled('Turn', select([[90, '90° right'], [180, '180°'], [270, '90° left']], options.angle, value => { options.angle = Number(value); change(); })),
+          pages(),
+        );
+        break;
+      case 'images-to-pdf':
+        container.append(
+          labelled('Page size', select([['a4', 'A4'], ['letter', 'Letter'], ['legal', 'Legal'], ['image', 'Same as image']], options.pageSize, value => { options.pageSize = value; change(); })),
+          labelled('Orientation', select([['auto', 'Match each image'], ['portrait', 'Portrait'], ['landscape', 'Landscape']], options.orientation, value => { options.orientation = value; change(); })),
+          labelled('Fit', select([['contain', 'Fit inside margins'], ['cover', 'Fill page (crop)'], ['actual', 'Actual size (image DPI)']], options.fit, value => { options.fit = value; change(); })),
+          labelled('Margin (0–50 mm)', numberInput(options.marginMm, 0, 50, value => { options.marginMm = Number(value); change(); })),
+        );
+        break;
+      case 'metadata-view':
+        break;
+      case 'watermark': {
+        container.append(segmented('Stamp', [['text', 'Text'], ['image', 'Image']], options.kind, value => { options.kind = value; renderOptions(key, container, ctx); changeAndPreview(); }));
+        if (options.kind === 'text') {
+          container.append(labelled('Text (up to 200 characters)', textInput(options.text, 200, value => { options.text = value; changeAndPreview(); })));
+        } else {
+          const picker = el('input', 'sr-only');
+          picker.type = 'file';
+          picker.accept = 'image/png,image/jpeg,.png,.jpg,.jpeg';
+          picker.setAttribute('aria-label', 'Watermark image');
+          picker.addEventListener('change', () => {
+            options.imageFile = picker.files?.[0] || null;
+            renderOptions(key, container, ctx);
+            changeAndPreview();
+          });
+          const caption = options.imageFile
+            ? `${options.imageFile.name} · ${Math.max(1, Math.round(options.imageFile.size / 1024))} KB chosen.`
+            : 'PNG or JPEG, up to 8 MiB. No image chosen.';
+          const row = el('div', 'flex flex-wrap items-center gap-3');
+          row.append(linkButton('Choose image…', () => picker.click()), note(caption));
+          container.append(row, picker);
+        }
+        container.append(
+          labelled('Position', select(WATERMARK_POSITIONS, options.position, value => { options.position = value; changeAndPreview(); })),
+          labelled('Opacity (5–100%)', numberInput(options.opacity, 5, 100, value => { options.opacity = Number(value); changeAndPreview(); })),
+          details('Details', [
+            labelled('Font size (8–144 pt)', numberInput(options.fontSize, 8, 144, value => { options.fontSize = Number(value); changeAndPreview(); })),
+            labelled('Angle (−90 to 90°)', numberInput(options.angle, -90, 90, value => { options.angle = Number(value); changeAndPreview(); })),
+            labelled('Color (#RRGGBB)', textInput(options.color, 7, value => { options.color = value; changeAndPreview(); })),
+            pages(),
+          ]),
+          note('The watermark is page content, not a security control; it can be edited out.'),
+        );
+        break;
+      }
+      case 'page-numbers': {
+        container.append(
+          labelled('Format', select([['number', '1, 2, 3'], ['page', 'Page 1'], ['page-of-total', 'Page 1 of N'], ['roman-lower', 'i, ii, iii'], ['roman-upper', 'I, II, III'], ['custom', 'Custom…']], options.format, value => { options.format = value; renderOptions(key, container, ctx); changeAndPreview(); })),
+        );
+        if (options.format === 'custom') container.append(labelled('Template ({n} and {total} only)', textInput(options.template, 64, value => { options.template = value; changeAndPreview(); })));
+        container.append(
+          labelled('Start at', numberInput(options.start, 0, 9999, value => { options.start = Number(value); changeAndPreview(); })),
+          labelled('Position', select([['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left'], ['top-center', 'Top center'], ['top-right', 'Top right'], ['top-left', 'Top left']], options.position, value => { options.position = value; changeAndPreview(); })),
+          pages('Number these pages (blank = all)'),
+        );
+        const count = el('label', 'flex items-center gap-2 text-sm text-slate-700');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.checked = options.countSkipped;
+        box.addEventListener('change', () => { options.countSkipped = box.checked; changeAndPreview(); });
+        count.append(box, document.createTextNode('Count unnumbered pages'));
+        container.append(details('Details', [
+          labelled('Margin (0–50 mm)', numberInput(options.marginMm, 0, 50, value => { options.marginMm = Number(value); changeAndPreview(); })),
+          labelled('Font size (6–36 pt)', numberInput(options.fontSize, 6, 36, value => { options.fontSize = Number(value); changeAndPreview(); })),
+          count,
+          note('Example: with pages 1–2 left out and the box unchecked, page 3 shows “1”.'),
+        ]));
+        break;
+      }
+      case 'resize-pages':
+        container.append(
+          labelled('New size', select([['a4', 'A4 (210 × 297 mm)'], ['a5', 'A5'], ['letter', 'Letter'], ['legal', 'Legal'], ['tabloid', 'Tabloid'], ['custom', 'Custom']], options.preset, value => { options.preset = value; renderOptions(key, container, ctx); change(); })),
+          labelled('Orientation', select([['keep', 'Keep each page’s'], ['portrait', 'Portrait'], ['landscape', 'Landscape']], options.orientation, value => { options.orientation = value; change(); })),
+          segmented('Content', [['scale', 'Scale to fit'], ['canvas', 'Change canvas only']], options.mode, value => { options.mode = value; renderOptions(key, container, ctx); change(); }),
+        );
+        if (options.preset === 'custom') {
+          container.append(
+            labelled('Width', textInput(options.width, 9, value => { options.width = value; change(); })),
+            labelled('Height', textInput(options.height, 9, value => { options.height = value; change(); })),
+            labelled('Unit', select([['mm', 'mm'], ['in', 'in'], ['pt', 'pt']], options.unit, value => { options.unit = value; change(); })),
+          );
+        }
+        if (options.mode === 'canvas') container.append(labelled('Anchor', select(ANCHORS.map(value => [value, value.replace(/-/g, ' ')]), options.anchor, value => { options.anchor = value; change(); })));
+        container.append(
+          pages(),
+          note('Scale to fit shrinks or enlarges content proportionally and centers it. Change canvas keeps content at 100%; trimmed content stays in the file.'),
+        );
+        break;
+      case 'grayscale':
+        container.append(
+          labelled('Method', select([['vector', 'Keep text and vectors (recommended)'], ['raster', 'Rasterize pages']], options.method, value => { options.method = value; renderOptions(key, container, ctx); change(); })),
+          labelled('Rasterize resolution', select([[150, '150 DPI'], [300, '300 DPI']], options.dpi, value => { options.dpi = Number(value); change(); }, options.method !== 'raster')),
+          note('Keep text and vectors converts colors and images in place, and text stays selectable. If the file uses color features it cannot convert safely, it stops and offers Rasterize. Rasterize turns each page into a gray image: text is no longer selectable and the file may grow.'),
+        );
+        break;
+      case 'flatten': {
+        container.append(labelled('Flatten', select([['all', 'Forms and annotations'], ['forms', 'Forms only'], ['annotations', 'Annotations only']], options.scope, value => { options.scope = value; change(); })));
+        container.append(el('div', 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900', 'This can’t be undone in the new copy. Fields stop being editable and comments can’t be moved or deleted. Your original stays unchanged.'));
+        if (options.signed) {
+          const count = Math.max(1, Number(options.signatureFields) || 1);
+          const headline = count === 1 ? 'This PDF has a signed signature field' : `This PDF has ${count} signed signature fields`;
+          const warning = el('div', 'rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900');
+          warning.setAttribute('role', 'alert');
+          warning.append(el('strong', '', headline), document.createTextNode(count === 1 ? ' Flattening invalidates the signature; its appearance stays but it no longer verifies.' : ' Flattening invalidates these signatures; their appearance stays but they no longer verify.'));
+          const ack = el('label', 'mt-2 flex min-h-10 items-center gap-2 text-sm text-slate-800');
+          const box = el('input');
+          box.type = 'checkbox';
+          box.checked = options.acknowledge;
+          box.addEventListener('change', () => { options.acknowledge = box.checked; change(); });
+          ack.append(box, document.createTextNode('I understand the signature will no longer be valid'));
+          warning.append(ack);
+          container.append(warning);
+        }
+        if (ctx.refreshFacts) ctx.refreshFacts(key);
+        break;
+      }
+      case 'n-up': renderNupOptions(options, container, changeAndPreview, change); break;
+      case 'booklet': renderBookletOptions(options, container, ctx, change); break;
+      case 'crop-margins': renderCropOptions(key, options, container, ctx, change); break;
+      case 'interleave': renderInterleaveOptions(options, container, ctx, change); break;
+      case 'header-footer': renderHeaderFooterOptions(key, options, container, ctx, changeAndPreview); break;
+      case 'bates': renderBatesOptions(options, container, ctx, changeAndPreview); break;
+      case 'compare': renderCompareOptions(options, container, ctx, change); break;
+      case 'documents': renderDocumentOptions(key, options, container, ctx, changeAndPreview); break;
+      default:
+        break;
+    }
+    if (needsPageCounts(key) && ctx.loadFacts) ctx.loadFacts(key);
+    if (OPERATIONS[key].preview && key !== 'watermark' && key !== 'page-numbers') {
+      const sheets = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
+      sheets.id = 'pdf-slice-preview';
+      container.append(el('p', 'text-xs font-semibold text-slate-600', previewCaption(key)), sheets);
+    }
+    if (key === 'watermark' || key === 'page-numbers') {
+      const sheets = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
+      sheets.id = 'pdf-slice-preview';
+      container.append(el('p', 'text-xs font-semibold text-slate-600', previewCaption(key)), sheets);
+    }
+  }
+
+  // ------------------------------------------------------------ tools batch 1 option panels
+
+  function numberField(text, value, min, max, assign, after) {
+    return labelled(text, numberInput(value, min, max, raw => { assign(Number(raw)); after(); }));
+  }
+
+  function renderNupOptions(options, container, changeAndPreview, change) {
+    const redraw = () => { change(); drawNupPreview(options, preview); };
+    container.append(
+      labelled('Pages per sheet', select([[2, '2'], [4, '4'], [6, '6'], [9, '9']], options.perSheet, value => { options.perSheet = Number(value); redraw(); })),
+      labelled('Order', select([['across', 'Across, then down'], ['down', 'Down, then across']], options.order, value => { options.order = value; redraw(); })),
+      labelled('Sheet size', select([['a4', 'A4'], ['letter', 'Letter'], ['source', 'Same as the first page']], options.sheet, value => { options.sheet = value; change(); })),
+      labelled('Orientation', select([['auto', 'Automatic'], ['portrait', 'Portrait'], ['landscape', 'Landscape']], options.orientation, value => { options.orientation = value; change(); })),
+      details('Details', [
+        numberField('Gap between pages (0–20 mm)', options.gapMm, 0, 20, value => { options.gapMm = value; }, change),
+        checkbox('Draw a border round each page', options.borders, value => { options.borders = value; change(); }),
+        labelled('Pages (blank = all)', textInput(options.pageRanges, 4096, value => { options.pageRanges = value; change(); })),
+      ]),
+    );
+    const preview = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
+    container.append(el('p', 'text-xs font-semibold text-slate-600', 'Preview · the first two sheets'), preview);
+    drawNupPreview(options, preview);
+  }
+
+  function drawNupPreview(options, host) {
+    host.replaceChildren(...nupSheets(options.perSheet * 2, options.perSheet, options.order).map((sheet, index) =>
+      sheetSchematic(sheet.columns, sheet.rows, sheet.cells, `Sheet ${index + 1}`)));
+  }
+
+  function renderBookletOptions(options, container, ctx, change) {
+    const rerender = () => { change(); if (ctx.rerender) ctx.rerender(); };
+    container.append(
+      segmented('Binding edge', [['left', 'Left'], ['right', 'Right']], options.binding, value => { options.binding = value; rerender(); }),
+      labelled('Sheet', select([['a4', 'A4 landscape'], ['letter', 'Letter landscape']], options.sheet, value => { options.sheet = value; change(); })),
+      labelled('Printing', select([['duplex', 'Double-sided printer'], ['fronts_then_backs', 'Fronts, then backs (two PDFs in a ZIP)']], options.printing, value => { options.printing = value; change(); })),
+    );
+    const file = ctx.files?.()[0];
+    const pages = pageCountFor(file);
+    if (!file) { container.append(note('Choose a PDF to see the sheets.')); return; }
+    if (pages == null) { container.append(note('Reading the page count…')); return; }
+    const plan = bookletPlan(pages, options.binding);
+    container.append(el('p', 'text-sm font-semibold text-slate-700',
+      `${pages} page${pages === 1 ? '' : 's'} → ${plan.sheets.length} sheet${plan.sheets.length === 1 ? '' : 's'}, printed on both sides · `
+      + (plan.blanks ? `${plan.blanks} blank page${plan.blanks === 1 ? '' : 's'} added to make a multiple of 4` : 'no blank pages needed')));
+    const preview = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
+    const first = plan.sheets[0];
+    preview.append(sheetSchematic(2, 1, first.front, 'Sheet 1 · front'), sheetSchematic(2, 1, first.back, 'Sheet 1 · back'));
+    container.append(preview, note('Fold the printed stack in half and staple along the fold.'));
+  }
+
+  function renderCropOptions(key, options, container, ctx, change) {
+    const rerender = () => { change(); if (ctx.rerender) ctx.rerender(); };
+    container.append(segmented('Crop', [['detect', 'Detect white space'], ['fixed', 'Fixed margins']], options.mode, value => { options.mode = value; rerender(); }));
+    if (options.mode === 'detect') {
+      container.append(
+        numberField('Keep a margin of (0–50 mm)', options.keepMarginMm, 0, 50, value => { options.keepMarginMm = value; }, change),
+        checkbox('Use the same box on all pages', options.uniform, value => { options.uniform = value; change(); }),
+      );
+    } else {
+      const grid = el('div', 'grid grid-cols-2 gap-3 sm:grid-cols-4');
+      for (const [side, text] of [['top', 'Top'], ['right', 'Right'], ['bottom', 'Bottom'], ['left', 'Left']]) {
+        grid.append(numberField(`${text} (mm)`, options[side], 0, 200, value => { options[side] = value; }, change));
+      }
+      container.append(grid);
+    }
+    container.append(
+      labelled('Pages (blank = all)', textInput(options.pageRanges, 4096, value => { options.pageRanges = value; change(); })),
+      note('Cropping hides the margins; the hidden content stays in the file. To remove content, use Redact in the PDF editor.'),
+    );
+    if (options.mode === 'detect') {
+      const boxes = options.boxesKey === fileKey(ctx.files?.()[0]) ? options.boxes : null;
+      if (boxes?.union_box) {
+        const box = boxes.union_box;
+        const mm = value => Math.round(value * 25.4 / 72);
+        container.append(el('p', 'text-sm text-slate-700', `Content found: ${mm(box.x1 - box.x0)} × ${mm(box.y1 - box.y0)} mm across the pages read.`));
+      } else if (boxes) {
+        container.append(note('These pages look blank, so there is nothing to crop to.'));
+      }
+      if (ctx.loadBoxes) ctx.loadBoxes(key);
+    }
+  }
+
+  function renderInterleaveOptions(options, container, ctx, change) {
+    const rerender = () => { change(); if (ctx.rerender) ctx.rerender(); };
+    const [a, b] = ctx.files?.() || [];
+    container.append(
+      el('p', 'text-sm text-slate-700', `A: ${a ? a.name : 'choose the first PDF'} · B: ${b ? b.name : 'choose the second PDF'}`),
+      labelled('Order of B', select([['as-is', 'As is'], ['reversed', 'Reversed (scanned back to front)']], options.reverseB ? 'reversed' : 'as-is', value => { options.reverseB = value === 'reversed'; rerender(); })),
+      labelled('When the lengths differ', select([['append', 'Add the rest at the end'], ['stop', 'Stop at the shorter file']], options.uneven, value => { options.uneven = value; rerender(); })),
+    );
+    const [aPages, bPages] = [pageCountFor(a), pageCountFor(b)];
+    if (aPages == null || bPages == null) {
+      container.append(note(a && b ? 'Reading the page counts…' : 'Output order: A1, B1, A2, B2, …'));
+      return;
+    }
+    const order = interleaveOrder(aPages, bPages, options.reverseB, options.uneven);
+    const shown = order.slice(0, MAX_ORDER_LINE_ITEMS).join(', ') + (order.length > MAX_ORDER_LINE_ITEMS ? ', …' : '');
+    container.append(el('p', 'text-sm font-semibold text-slate-700', `Output order: ${shown} · ${order.length} pages`));
+  }
+
+  function renderHeaderFooterOptions(key, options, container, ctx, changeAndPreview) {
+    const rerender = () => { if (ctx.rerender) ctx.rerender(); else renderOptions(key, container, ctx); };
+    container.append(tabs('Band', [['header', 'Header'], ['footer', 'Footer']], options.band, value => { options.band = value; rerender(); }));
+    const band = options[options.band];
+    const row = el('div', 'grid gap-3 sm:grid-cols-3');
+    for (const [slot, text] of [['left', 'Left'], ['centre', 'Centre'], ['right', 'Right']]) {
+      row.append(labelled(text, textInput(band[slot], MAX_SLOT_CHARS, value => { band[slot] = value; changeAndPreview(); })));
+    }
+    container.append(row, note('Tokens: {n} page number · {total} page count · {date} today’s date · {file} file name.'));
+    container.append(
+      labelled('Date format', select(DATE_FORMATS, options.dateFormat, value => { options.dateFormat = value; changeAndPreview(); })),
+      labelled('Pages', select([['all', 'All pages'], ['skip-first', 'All pages, skip page 1'], ['custom', 'Custom…']], options.range, value => { options.range = value; rerender(); changeAndPreview(); })),
+    );
+    if (options.range === 'custom') container.append(labelled('Pages to stamp', textInput(options.pageRanges, 4096, value => { options.pageRanges = value; changeAndPreview(); })));
+    container.append(details('Details', [
+      numberField('Font size (6–36 pt)', options.fontSize, 6, 36, value => { options.fontSize = value; }, changeAndPreview),
+      labelled('Colour (#RRGGBB)', textInput(options.color, 7, value => { options.color = value; changeAndPreview(); })),
+      numberField('Margin (0–50 mm)', options.marginMm, 0, 50, value => { options.marginMm = value; }, changeAndPreview),
+    ]));
+  }
+
+  function renderBatesOptions(options, container, ctx, changeAndPreview) {
+    const refreshRanges = () => { changeAndPreview(); drawBatesRanges(options, ranges, ctx); };
+    const row = el('div', 'grid gap-3 sm:grid-cols-4');
+    row.append(
+      labelled('Prefix', textInput(options.prefix, MAX_BATES_AFFIX_CHARS, value => { options.prefix = value; refreshRanges(); })),
+      labelled('Start at', numberInput(options.start, 0, MAX_BATES_START, value => { options.start = Number(value); refreshRanges(); })),
+      labelled('Digits', numberInput(options.digits, 1, MAX_BATES_DIGITS, value => { options.digits = Number(value); refreshRanges(); })),
+      labelled('Suffix', textInput(options.suffix, MAX_BATES_AFFIX_CHARS, value => { options.suffix = value; refreshRanges(); })),
+    );
+    container.append(row, labelled('Position', select(BATES_POSITIONS, options.position, value => { options.position = value; changeAndPreview(); })));
+    container.append(details('Details', [
+      numberField('Font size (6–24 pt)', options.fontSize, 6, 24, value => { options.fontSize = value; }, changeAndPreview),
+      numberField('Margin (0–50 mm)', options.marginMm, 0, 50, value => { options.marginMm = value; }, changeAndPreview),
+    ]));
+    const ranges = el('ol', 'pdf-slice-ranges grid gap-1 text-sm text-slate-700');
+    container.append(el('p', 'text-xs font-semibold text-slate-600', 'Numbers per file, in the order above'), ranges);
+    drawBatesRanges(options, ranges, ctx);
+    container.append(note('You get a ZIP: each PDF numbered with -bates added to its name, and bates-index.csv listing each file’s first and last number.'));
+  }
+
+  function drawBatesRanges(options, host, ctx) {
+    const files = ctx.files?.() || [];
+    host.replaceChildren();
+    if (!files.length) { host.append(el('li', 'text-slate-500', 'Choose the PDFs to number, in order.')); return; }
+    const ranges = batesRanges(files, options);
+    files.forEach((file, index) => {
+      const range = ranges?.[index];
+      host.append(el('li', '', range ? `${index + 1}. ${file.name} · ${batesLabel(options, range.first)} – ${batesLabel(options, range.last)}` : `${index + 1}. ${file.name} · ${pageCountUnreadable(file) ? 'page count unknown' : 'reading pages…'}`));
+    });
+  }
+
+  function renderCompareOptions(options, container, ctx, change) {
+    const [oldFile, newFile] = ctx.files?.() || [];
+    container.append(
+      el('p', 'text-sm text-slate-700', `Old: ${oldFile ? oldFile.name : 'choose the earlier PDF'} · New: ${newFile ? newFile.name : 'choose the later PDF'}`),
+      labelled('Spaces', select([['exact', 'Compare spaces exactly'], ['ignore', 'Ignore spaces']], options.whitespace, value => { options.whitespace = value; change(); })),
+      note('Move a file up or down in the list to swap old and new.'),
+    );
+  }
+
+  function renderDocumentOptions(key, options, container, ctx, changeAndPreview) {
+    const files = ctx.files?.() || [];
+    if (!files.length) {
+      container.append(
+        labelled('Or paste text', textArea(options.text, MAX_DOCUMENT_TEXT_BYTES, value => { options.text = value; changeAndPreview(); }, '# Title\n\nWrite or paste Markdown, plain text or HTML.')),
+        labelled('Pasted text is', select([['markdown', 'Markdown'], ['text', 'Plain text'], ['html', 'HTML']], options.sourceFormat, value => { options.sourceFormat = value; changeAndPreview(); })),
+      );
+    }
+    container.append(
+      labelled('Page', select([['a4', 'A4'], ['letter', 'Letter']], options.page, value => { options.page = value; changeAndPreview(); })),
+      details('Details', [
+        numberField('Margin (10–40 mm)', options.marginMm, 10, 40, value => { options.marginMm = value; }, changeAndPreview),
+        numberField('Font size (9–14 pt)', options.fontSize, 9, 14, value => { options.fontSize = value; }, changeAndPreview),
+        checkbox('Page numbers', options.pageNumbers, value => { options.pageNumbers = value; changeAndPreview(); }),
+        checkbox('Table of contents from the headings', options.toc, value => { options.toc = value; changeAndPreview(); }),
+      ]),
+      note('Tables and raw HTML are shown as plain text. Links stay as text.'),
+    );
+  }
+
+  // Inspect PDF tabs (approved UI research §1): Document, Pages, Fonts, Attachments, Security.
+  const INSPECT_TABS = [['document', 'Document'], ['pages', 'Pages'], ['fonts', 'Fonts'], ['attachments', 'Attachments'], ['security', 'Security']];
+  let inspectTab = 'document';
+
+  // Compare result: Text changes (default) and Visual tabs, changed-page links and the line diff.
+  function renderComparison(report, host, ctx) {
+    const options = state('compare');
+    host.replaceChildren();
+    const summary = report.equal ? 'No text changes between the two PDFs.'
+      : `${report.stats.changed_pages} page${report.stats.changed_pages === 1 ? '' : 's'} changed · ${report.stats.lines_added} lines added · ${report.stats.lines_removed} lines removed`;
+    host.append(el('p', 'text-sm font-semibold text-slate-800', summary));
+    host.append(tabs('Comparison view', [['text', 'Text changes'], ['visual', 'Visual']], options.tab, value => { options.tab = value; renderComparison(report, host, ctx); }));
+    const changed = report.pages.filter(page => page.status !== 'same');
+    if (changed.length) {
+      const links = el('div', 'flex flex-wrap items-center gap-3');
+      links.append(el('span', 'text-xs font-semibold text-slate-600', 'Changed pages:'));
+      changed.forEach((page, index) => links.append(linkButton(page.new_page ? `Page ${page.new_page}` : `Old page ${page.old_page}`, () => {
+        options.page = index;
+        options.visualOld = page.old_page || 1;
+        options.visualNew = page.new_page || 1;
+        renderComparison(report, host, ctx);
+      })));
+      host.append(links);
+    }
+    if (options.tab === 'visual') {
+      renderVisualTab(options, host, ctx);
+      return;
+    }
+    const page = changed[Math.min(options.page, changed.length - 1)];
+    if (!page) return;
+    host.append(el('h3', 'mt-2 text-sm font-bold text-slate-800', pageLabel(page)));
+    if (page.status !== 'changed') {
+      host.append(note(page.status === 'added' ? 'This page is only in the new PDF.' : 'This page is only in the old PDF.'));
+      return;
+    }
+    const list = el('ol', 'pdf-slice-diff grid gap-0 font-mono text-xs');
+    let shown = 0;
+    for (const row of page.rows) {
+      if (shown >= MAX_DIFF_ROWS_SHOWN) break;
+      if (row.op === 'delete' || row.op === 'change') { list.append(el('li', 'pdf-slice-diff-del', `− ${row.left ?? ''}`)); shown += 1; }
+      if (row.op === 'insert' || row.op === 'change') { list.append(el('li', 'pdf-slice-diff-add', `+ ${row.right ?? ''}`)); shown += 1; }
+      if (row.op === 'equal') { list.append(el('li', 'pdf-slice-diff-same', `  ${row.right ?? ''}`)); shown += 1; }
+    }
+    host.append(list);
+    if (report.spans_omitted) host.append(note('Some long lines are shown without word-level detail.'));
+  }
+
+  function renderVisualTab(options, host, ctx) {
+    const pickers = el('div', 'flex flex-wrap gap-3');
+    const figure = el('div', 'pdf-slice-sheets');
+    const load = () => { if (ctx.loadPageImage) ctx.loadPageImage(options.visualOld, options.visualNew, figure); };
+    pickers.append(
+      labelled('Old page', numberInput(options.visualOld, 1, 2000, value => { options.visualOld = Number(value); load(); })),
+      labelled('New page', numberInput(options.visualNew, 1, 2000, value => { options.visualNew = Number(value); load(); })),
+    );
+    host.append(pickers, figure, note('Changed areas are tinted. Old is on the left, new on the right.'));
+    load();
+  }
+
+  // Fetches one side-by-side page image for the Visual tab. A newer request aborts the previous one, like the preview,
+  // and a stale image that still arrives is dropped; nothing is cached.
+  let pageImageGeneration = 0;
+  let pageImageController = null;
+  async function loadPageImage(files, oldPage, newPage, host, fetchImpl = fetch, apiUrl = path => path) {
+    const generation = ++pageImageGeneration;
+    pageImageController?.abort();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    pageImageController = controller;
+    host.replaceChildren(el('p', 'text-sm text-slate-500', 'Rendering the pages…'));
+    try {
+      const request = buildPageImageRequest(files, oldPage, newPage);
+      const response = await fetchImpl(apiUrl(request.endpoint), { method: 'POST', body: request.form, signal: controller?.signal });
+      if (generation !== pageImageGeneration) return;
+      if (!response.ok) {
+        const refusal = await readRefusal(response);
+        host.replaceChildren(el('p', 'text-sm text-rose-700', refusal.message));
+        return;
+      }
+      const contentType = String(response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+      const blob = await response.blob();
+      if (generation !== pageImageGeneration) return;
+      if (contentType !== 'image/png' || blob.size === 0 || blob.size > MAX_COMPARE_IMAGE_BYTES) throw new PdfSliceError('The page images could not be shown.');
+      clearPreviewUrls();
+      host.replaceChildren(sheetFigure(blob, `Old page ${oldPage} · new page ${newPage}`));
+    } catch (error) {
+      if (error?.name === 'AbortError') return;
+      if (generation === pageImageGeneration) host.replaceChildren(el('p', 'text-sm text-rose-700', error?.message || 'The page images could not be shown.'));
+    }
+  }
+
+  // Crop margins, detect mode: the content box report for the chosen pages. Kept per file; refetched on change.
+  async function loadContentBoxes(files, fetchImpl = fetch, apiUrl = path => path) {
+    const options = state('crop-margins');
+    const file = Array.from(files || [])[0];
+    if (!file || !isPdfName(file.name) || options.mode !== 'detect') return false;
+    const key = fileKey(file);
+    if (options.boxesKey === key) return false;
+    options.boxesKey = key;
+    options.boxes = null;
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('options', JSON.stringify({ blank: options.blank, page_ranges: validPageRanges(options.pageRanges) ? options.pageRanges : '' }));
+    const response = await fetchImpl(apiUrl('/api/pdf/content-boxes'), { method: 'POST', body: form });
+    if (!response.ok || options.boxesKey !== key) return false;
+    const report = await response.json();
+    if (!report || !Array.isArray(report.pages)) return false;
+    options.boxes = report;
+    return true;
+  }
+
+  // Facts line for the file row (flatten only): empty until a file's facts are known.
+  function factsLine(key) {
+    if (key !== 'flatten') return '';
+    const options = state('flatten');
+    if (!options.factsKey) return '';
+    return `${options.fields} field${options.fields === 1 ? '' : 's'} · ${options.annotations} annotation${options.annotations === 1 ? '' : 's'}`;
+  }
+
+  function renderJsonReport(report, host, ctx) {
+    const table = (rows, headers) => {
+      const wrap = el('div', 'overflow-x-auto');
+      const node = el('table', 'w-full text-sm');
+      if (headers) {
+        const head = el('tr');
+        for (const label of headers) head.append(el('th', 'text-left text-xs uppercase text-slate-500 p-1', label));
+        node.append(head);
+      }
+      for (const [left, right, absent] of rows) {
+        const row = el('tr');
+        row.append(el('td', 'p-1 align-top text-slate-600', left));
+        row.append(el('td', absent ? 'p-1 align-top italic text-slate-500' : 'p-1 align-top break-all text-slate-800', right));
+        node.append(row);
+      }
+      wrap.append(node);
+      return wrap;
+    };
+    host.replaceChildren();
+    if (isComparison(report)) { renderComparison(report, host, ctx || {}); return; }
+    // The five tabs appear when the report carries the batch 1 fields; older reports show Document and Pages together.
+    const tabbed = Array.isArray(report.fonts);
+    const tab = tabbed ? inspectTab : 'all';
+    if (tabbed) host.append(tabs('Report section', INSPECT_TABS, tab, value => { inspectTab = value; renderJsonReport(report, host, ctx); }));
+    if (tab === 'document' || tab === 'all') {
+      host.append(el('h3', 'text-sm font-bold text-slate-800', 'Document information'));
+      const docRows = report.docinfo.map(entry => {
+        const present = entry.present && entry.value !== null && entry.value !== '';
+        const value = present ? `${entry.value}${entry.truncated ? ' … (shortened)' : ''}` : 'Not set';
+        return [entry.label, value, !present];
+      });
+      host.append(table(docRows, ['Field', 'Value']));
+      host.append(el('h3', 'mt-4 text-sm font-bold text-slate-800', 'XMP metadata'));
+      if (report.xmp.present && report.xmp.entries.length) {
+        host.append(table(report.xmp.entries.map(entry => [entry.name, `${entry.value}${entry.truncated ? ' … (shortened)' : ''}`, false])));
+      } else {
+        host.append(note('No XMP metadata packet.'));
+      }
+    }
+    if (tab === 'pages' || tab === 'all') {
+      host.append(el('h3', 'mt-4 text-sm font-bold text-slate-800', 'Pages and structure'));
+      const sizes = report.page_sizes.map(group => `${group.count} × ${Math.round(group.width_pt * 25.4 / 72)} × ${Math.round(group.height_pt * 25.4 / 72)} mm${group.rotate ? ` (rotate ${group.rotate})` : ''}`);
+      host.append(table([
+        ['Pages', String(report.page_count), false],
+        ['PDF version', report.pdf_version, false],
+        ['Page sizes', sizes.length ? sizes.join(' · ') + (report.other_count ? ` · ${report.other_count} more` : '') : 'Not available', !sizes.length],
+        ['Form fields', `${report.forms.fields}${report.forms.signed ? ' (signed)' : ''}`, false],
+        ['Annotations', String(report.annotations), false],
+        ['XFA forms', report.forms.xfa ? 'Yes' : 'No', false],
+        ['Encrypted', report.encrypted ? 'Yes' : 'No', false],
+      ]));
+    }
+    if (tab === 'fonts') {
+      if (report.fonts.length) host.append(table(report.fonts.map(font => [font.name, `${font.subtype} · ${font.embedded ? (font.subset ? 'embedded subset' : 'embedded') : 'not embedded'} · pages ${font.pages}`, !font.embedded]), ['Font', 'Details']));
+      else host.append(note('No fonts are used.'));
+      if (report.fonts_truncated) host.append(note('Only the first 500 fonts are listed.'));
+    }
+    if (tab === 'attachments') {
+      const items = Array.isArray(report.attachments) ? report.attachments : [];
+      if (items.length) host.append(table(items.map(item => [item.name, sizeText(item.size), item.size == null]), ['File', 'Size']));
+      else host.append(note('No attached files.'));
+      host.append(note('Attached files are listed by name and size only. OfficeKit never opens them.'));
+    }
+    if (tab === 'security') {
+      host.append(table([
+        ['Encrypted', report.encrypted ? 'Yes' : 'No', false],
+        ...permissionLines(report).map(line => { const [label, value] = line.split(': '); return [label, value, false]; }),
+        ['JavaScript present', report.javascript ? 'Yes' : 'No', false],
+      ]));
+      if (report.javascript) host.append(note('This PDF contains JavaScript. OfficeKit never runs it.'));
+    }
+    host.append(note(report.truncated ? 'Some values were shortened to 2,000 characters. Nothing is changed or saved.' : 'Nothing is changed or saved.'));
+    if (ctx && typeof ctx.onRemoveMetadata === 'function') {
+      host.append(linkButton('Remove metadata…', () => ctx.onRemoveMetadata()));
+    }
+  }
+
+  const previewState = { timer: null, controller: null, urls: [] };
+
+  function clearPreviewUrls() {
+    for (const url of previewState.urls) URL.revokeObjectURL(url);
+    previewState.urls = [];
+  }
+
+  function sheetFigure(blob, caption) {
+    const url = URL.createObjectURL(blob);
+    previewState.urls.push(url);
+    const figure = el('figure', 'pdf-slice-sheet m-0 grid gap-1');
+    const image = el('img', 'max-h-72 rounded-lg border border-slate-200 bg-white');
+    image.alt = `Engine preview: ${caption}`;
+    image.src = url;
+    figure.append(image, el('figcaption', 'text-xs text-slate-600', caption));
+    return figure;
+  }
+
+  // Debounced preview for watermark and page numbers. Stale responses are aborted, never shown.
+  // A sheet the engine refuses (for example no landscape page) is skipped; the others still show.
+  function schedulePreview(key, files, ctx, fetchImpl = fetch, apiUrl = path => path) {
+    if (!OPERATIONS[key] || !OPERATIONS[key].preview) return;
+    window.clearTimeout(previewState.timer);
+    previewState.controller?.abort();
+    previewState.timer = window.setTimeout(async () => {
+      const host = document.getElementById('pdf-slice-preview');
+      if (!host) return;
+      const message = validate(key, files);
+      if (message) { clearPreviewUrls(); host.replaceChildren(); return; }
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      previewState.controller = controller;
+      try {
+        const options = state(key);
+        const pageRanges = options.pageRanges;
+        let rangeRefusalShown = false;
+        const sheets = previewSheetsFor(key, options);
+        const results = await Promise.all(sheets.map(async ([page, caption]) => {
+          const request = buildPreviewRequest(key, files, options, page);
+          const response = await fetchImpl(apiUrl(request.endpoint), { method: 'POST', body: request.form, signal: controller?.signal });
+          if (!response.ok) {
+            const refusal = await readRefusal(response);
+            if (refusal.code === 'page_selection_out_of_range' && state(key).pageRanges === pageRanges && showPageRangeError(refusal.message)) {
+              rangeRefusalShown = true;
+              const runButton = document.getElementById('pdf-workbench-run');
+              if (runButton) runButton.disabled = true;
+              const status = document.getElementById('pdf-workbench-status');
+              if (status) {
+                status.textContent = 'Correct the page selection to continue.';
+                status.setAttribute('role', 'alert');
+                status.setAttribute('data-officekit-no-bug-report', '');
+              }
+            }
+            return null;
+          }
+          const contentType = String(response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+          const declared = Number(response.headers?.get?.('content-length') || 0);
+          const blob = await response.blob();
+          if (contentType !== 'image/png' || blob.size === 0 || blob.size > MAX_PREVIEW_BYTES || (declared && declared > MAX_PREVIEW_BYTES)) return null;
+          return { blob, caption, overlap: validOverlapList(response.headers?.get?.('x-officekit-overlap-pages') || '') };
+        }));
+        const shown = results.filter(Boolean);
+        clearPreviewUrls();
+        host.replaceChildren();
+        if (!shown.length && !rangeRefusalShown) {
+          host.append(el('p', 'text-sm text-rose-700', 'The preview could not be created. Check the file and settings.'));
+        } else {
+          host.append(...shown.map(result => sheetFigure(result.blob, result.caption)));
+        }
+        const overlap = shown.map(result => result.overlap).find(Boolean);
+        if (overlap) host.append(el('p', 'text-xs text-amber-800', `Content may sit under the number on pages ${overlap}. Move the number or create anyway.`));
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        host.replaceChildren(el('p', 'text-sm text-rose-700', 'The preview could not be created. Check the file and settings.'));
+      } finally {
+        if (ctx && typeof ctx.previewDone === 'function') ctx.previewDone(key);
+      }
+    }, PREVIEW_DELAY_MS);
+  }
+
+  // Shows a typed refusal next to the options. Codes are the only thing read from the body.
+  function showError(key, error, ctx) {
+    const host = document.getElementById('pdf-slice-message');
+    if (!host) return;
+    host.replaceChildren();
+    const box = el('div', 'rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900');
+    box.setAttribute('role', 'alert');
+    if ((key === 'metadata-view' || (BATCH_ONE.has(key) && error?.code)) && Number(error?.status) === 422) box.setAttribute('data-officekit-no-bug-report', '');
+    box.textContent = error?.message || GENERIC_FAILURE;
+    host.append(box);
+    if (error?.code === 'grayscale_needs_raster' && ctx && typeof ctx.onRasterize === 'function') {
+      const button = el('button', 'mt-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800', 'Rasterize instead');
+      button.type = 'button';
+      button.addEventListener('click', () => ctx.onRasterize());
+      box.append(button);
+    }
+    if (error?.code === 'signature_ack_required' && ctx && typeof ctx.onAcknowledgeNeeded === 'function') ctx.onAcknowledgeNeeded();
+  }
+
+  function clearMessage() {
+    const host = document.getElementById('pdf-slice-message');
+    if (host) host.replaceChildren();
+  }
+
+  // Forgets the file facts for flatten (for example after the file list is emptied). Scope is kept.
+  function clearFlattenFacts() {
+    Object.assign(state('flatten'), { factsKey: '', fields: 0, annotations: 0, signed: false, signatureFields: 0, acknowledge: false });
+  }
+
+  // Facts for flatten (field counts and whether a signed field exists). Resolves true only when
+  // the facts changed, so the caller re-renders once; stale results are dropped.
+  async function loadFlattenFacts(files, fetchImpl = fetch, apiUrl = path => path) {
+    const options = state('flatten');
+    const file = Array.from(files || [])[0];
+    if (!file || !isPdfName(file.name)) return false;
+    const factsKey = `${file.name}:${file.size}`;
+    if (options.factsKey === factsKey) return false;
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const response = await fetchImpl(apiUrl('/api/pdf/inspections'), { method: 'POST', body: form });
+    if (!response.ok) return false;
+    const report = parseInspection(await response.json());
+    if (states.flatten !== options) return false;
+    options.factsKey = factsKey;
+    options.fields = report.forms.fields;
+    options.annotations = report.annotations;
+    options.signed = report.forms.signed;
+    options.signatureFields = Number(report.forms.signature_fields) || 0;
+    options.acknowledge = false;
+    return true;
+  }
+
+  // ----------------------------------------------------------------- workbench glue
+  // The shell is built by index.html for each call and carries the current tool, files and hooks:
+  //   tool, files, url(path), fetch, changed(), rerender(), refresh(), openTool(tool), status(msg, isError),
+  //   busy(on), clearOutput(), setOutput(blob, name), phase('idle'|'result'), report(report).
+
+  function contextFor(shell) {
+    return {
+      notify: () => shell.changed(),
+      schedulePreview: key => schedulePreview(key, shell.files, contextFor(shell), shell.fetch, shell.url),
+      refreshFacts: () => {
+        if (!shell.files.length) { clearFlattenFacts(); return; }
+        loadFlattenFacts(shell.files, shell.fetch, shell.url).then(changed => {
+          if (changed) shell.rerender();
+        }).catch(() => { /* Facts are advisory; the server still checks signed fields. */ });
+      },
+      onRasterize: () => { state('grayscale').method = 'raster'; shell.rerender(); },
+      onAcknowledgeNeeded: () => {
+        // The server found a signed field the client did not know about: show the confirmation now.
+        Object.assign(state('flatten'), { signed: true, acknowledge: false });
+        shell.rerender();
+      },
+      onRemoveMetadata: () => shell.openTool('metadata'),
+      previewDone: () => {},
+      files: () => Array.from(shell.files || []),
+      rerender: () => shell.rerender(),
+      // Page counts for booklet, interleave, Bates and "skip page 1"; one re-render when they arrive.
+      loadFacts: () => {
+        if (!shell.files.length) return;
+        loadPageCounts(shell.files, shell.fetch, shell.url).then(changed => {
+          if (changed) shell.rerender();
+        }).catch(() => { /* Counts are advisory; the server still checks every limit. */ });
+      },
+      loadBoxes: () => {
+        loadContentBoxes(shell.files, shell.fetch, shell.url).then(changed => {
+          if (changed) shell.rerender();
+        }).catch(() => { /* The crop still runs; the engine detects the boxes itself. */ });
+      },
+      loadPageImage: (oldPage, newPage, host) => loadPageImage(shell.files, oldPage, newPage, host, shell.fetch, shell.url),
+    };
+  }
+
+  // Renders the options for the shell's tool and starts the preview where the tool has one.
+  function renderWorkbench(shell, container) {
+    clearMessage();
+    if (!shell.files.length) document.getElementById('pdf-slice-report')?.replaceChildren();
+    renderOptions(shell.tool, container, contextFor(shell));
+    if (OPERATIONS[shell.tool].preview) schedulePreview(shell.tool, shell.files, contextFor(shell), shell.fetch, shell.url);
+  }
+
+  // Shows the inline validation reason under the options, and returns true when Run must stay disabled.
+  // The note never replaces a server message, and stays empty until files are chosen.
+  function syncSelection(shell) {
+    const message = validate(shell.tool, shell.files);
+    const host = document.getElementById('pdf-slice-validation');
+    if (host) host.textContent = message && shell.files.length ? message : '';
+    return Boolean(message);
+  }
+
+  // Runs the operation for the shell. Success moves the dock to its result phase; failure keeps the reason.
+  async function runWorkbench(shell) {
+    const tool = shell.tool;
+    shell.busy(true);
+    shell.clearOutput();
+    clearMessage();
+    shell.status(typeof shell.workingLabel === 'function' ? shell.workingLabel(tool) : 'Processing the selected PDF locally…');
+    let done = null;
+    try {
+      const result = await run(tool, shell.files, shell.fetch, shell.url);
+      if (result.kind === 'compare') {
+        // The highlighted report PDF is the bar's Download; it reads the same two files and options.
+        const pdf = await send(buildCompareReportRequest(shell.files), shell.fetch, shell.url);
+        lastCompareFiles = Array.from(shell.files);
+        Object.assign(state('compare'), { tab: 'text', page: 0 });
+        renderJsonReport(result.report, document.getElementById('pdf-slice-report'), contextFor(shell));
+        shell.report(result.report);
+        shell.setOutput(pdf.blob, pdf.name);
+        shell.phase('result');
+        const line = result.report.equal ? 'Done · no text changes' : `Done · ${result.report.stats.changed_pages} page${result.report.stats.changed_pages === 1 ? '' : 's'} changed`;
+        shell.status(line);
+        done = { report: result.report, blob: pdf.blob, name: pdf.name, result, line };
+      } else if (result.kind === 'json') {
+        renderJsonReport(result.report, document.getElementById('pdf-slice-report'), contextFor(shell));
+        shell.report(result.report);
+        shell.phase('result');
+        const line = reportStatus(result.report);
+        shell.status(line);
+        done = { report: result.report, line };
+      } else {
+        shell.setOutput(result.blob, result.name);
+        shell.phase('result');
+        const line = doneLine(tool, result, { ...state(tool) });
+        shell.status(line);
+        done = { blob: result.blob, name: result.name, result, line };
+      }
+    } catch (error) {
+      showError(tool, error, contextFor(shell));
+      // No selectable text, or too many changes for a line diff: the Visual tab still works on the two files.
+      if (tool === 'compare' && ['no_text', 'diff_budget'].includes(error?.code)) {
+        Object.assign(state('compare'), { tab: 'visual', visualOld: 1, visualNew: 1 });
+        const host = document.getElementById('pdf-slice-report');
+        host.replaceChildren();
+        renderVisualTab(state('compare'), host, contextFor(shell));
+      }
+      const recoverableMetadataInput = tool === 'metadata-view' && Number(error?.status) === 422;
+      // Batch 1 refusals carry a stable code and fixed copy the user can act on: no bug report for those.
+      const correctableInput = BATCH_ONE.has(tool) && Number(error?.status) === 422 && Boolean(error?.code);
+      shell.status(error.message || GENERIC_FAILURE, true, !(recoverableMetadataInput || correctableInput));
+    } finally {
+      shell.busy(false);
+      shell.refresh();
+      // The shared done card (assets/officekit-result-state.js) replaces the options once the copy exists.
+      if (done && typeof shell.done === 'function') shell.done(tool, done);
+    }
+  }
+
+  // ------------------------------------------------- folded options on the core tools (index.html owns the runs)
+  // Split parity, delete blank pages, reverse order and protect modes keep their state here so a launcher preset
+  // can set them before the screen draws, and so the builders can be tested without the page.
+  const core = {
+    split: { parity: 'all' },
+    'delete-pages': { mode: 'number', blank: 'near_white', found: null, foundKey: '', ticked: new Set(), loading: false, error: '' },
+    'reorder-pages': { reverseOnLoad: false },
+    protect: { mode: 'open', permissions: new Set(['print']) },
+  };
+  const presetListeners = [];
+
+  function coreState(tool) {
+    if (!Object.hasOwn(core, tool)) throw new PdfSliceError('This is an unsupported PDF task.');
+    return core[tool];
+  }
+
+  function resetCore(tool) {
+    const fresh = {
+      split: () => ({ parity: 'all' }),
+      'delete-pages': () => ({ mode: 'number', blank: 'near_white', found: null, foundKey: '', ticked: new Set(), loading: false, error: '' }),
+      'reorder-pages': () => ({ reverseOnLoad: false }),
+      protect: () => ({ mode: 'open', permissions: new Set(['print']) }),
+    }[tool];
+    if (fresh) core[tool] = fresh();
+  }
+
+  // Applies the keys this slice knows from a launcher preset (TB-11) of one of its own destinations.
+  // Unknown keys are ignored. Returns the PDF tool whose screen changed, or null.
+  function applyPreset(detail) {
+    if (!detail || typeof detail !== 'object' || detail.slice !== 'pdf_tools') return null;
+    const preset = detail.preset;
+    if (!preset || typeof preset !== 'object') return null;
+    let tool = null;
+    if (['all', 'odd', 'even'].includes(preset.parity)) { core.split.parity = preset.parity; tool = 'split'; }
+    if (['number', 'blank'].includes(preset.deleteMode)) { core['delete-pages'].mode = preset.deleteMode; tool = 'delete-pages'; }
+    if (preset.reverse === 'on-load') { core['reorder-pages'].reverseOnLoad = true; tool = 'reorder-pages'; }
+    if (preset.stamp === 'date') {
+      Object.assign(state('header-footer'), { band: 'header', header: { left: '', centre: '', right: '{date}' }, footer: { left: '', centre: '', right: '' } });
+      tool = 'header-footer';
+    }
+    if (['open', 'restrict', 'both'].includes(preset.protectMode)) { core.protect.mode = preset.protectMode; tool = 'protect'; }
+    if (INSPECT_TABS.some(([key]) => key === preset.inspectTab)) { inspectTab = preset.inspectTab; tool = 'metadata-view'; }
+    if (tool) presetListeners.forEach(listener => listener(tool));
+    return tool;
+  }
+
+  function onPresetApplied(listener) {
+    if (typeof listener === 'function') presetListeners.push(listener);
+  }
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('officekit:tool-preset', event => { applyPreset(event?.detail); });
+  }
+
+  // Reorder pages opened as "Reverse pages": the first page load starts reversed, once.
+  function takeReverseOnLoad() {
+    const pending = core['reorder-pages'].reverseOnLoad;
+    core['reorder-pages'].reverseOnLoad = false;
+    return pending;
+  }
+
+  function renderSplitParity(container, ctx) {
+    const options = core.split;
+    container.append(tabs('Split by', [['all', 'Page ranges'], ['odd', 'Odd pages'], ['even', 'Even pages']], options.parity, value => {
+      options.parity = value;
+      ctx.onChange?.();
+    }));
+    if (options.parity !== 'all') {
+      container.append(note(`Every ${options.parity} page of the file goes into one new PDF, in page order.`));
+    }
+  }
+
+  function splitOutputName(source, parity) {
+    return `${stemOf(source)}_${parity}-pages.pdf`;
+  }
+
+  function renderDeleteMode(container, ctx) {
+    const options = core['delete-pages'];
+    container.append(tabs('Delete', [['number', 'By number'], ['blank', 'Blank pages']], options.mode, value => {
+      options.mode = value;
+      ctx.onChange?.();
+    }));
+    if (options.mode !== 'blank') return;
+    container.append(labelled('Counts as blank', select([['near_white', 'Almost white (specks and scan noise allowed)'], ['white', 'Completely white']], options.blank, value => {
+      options.blank = value;
+      options.foundKey = '';
+      ctx.onChange?.();
+    })));
+    if (options.loading) { container.append(note('Looking for blank pages…')); return; }
+    if (options.error) { container.append(el('p', 'text-sm text-rose-700', options.error)); return; }
+    if (!options.found) { container.append(note('Choose a PDF to look for blank pages.')); return; }
+    if (!options.found.length) { container.append(note('No blank pages found. Nothing will be deleted.')); return; }
+    container.append(el('p', 'text-sm font-semibold text-slate-700', `${options.found.length} blank page${options.found.length === 1 ? '' : 's'} found. Untick a page to keep it.`));
+    const chips = el('div', 'pdf-slice-chips flex flex-wrap gap-2');
+    for (const page of options.found) {
+      chips.append(checkbox(`Page ${page}`, options.ticked.has(page), value => {
+        if (value) options.ticked.add(page); else options.ticked.delete(page);
+        ctx.onTicked?.();
+      }));
+    }
+    container.append(chips);
+  }
+
+  // The pages a blank-page run deletes: the found pages still ticked, ascending.
+  function blankSelection() {
+    const options = core['delete-pages'];
+    return options.mode === 'blank' && options.found ? options.found.filter(page => options.ticked.has(page)) : [];
+  }
+
+  function deleteRunLabel(count) {
+    return count ? `Delete ${count} page${count === 1 ? '' : 's'}` : 'Delete pages';
+  }
+
+  // Finds blank pages for the chosen file and blank level. Resolves true when the list changed.
+  async function loadBlankPages(file, fetchImpl = fetch, apiUrl = path => path) {
+    const options = core['delete-pages'];
+    if (options.mode !== 'blank' || !file || !isPdfName(file.name)) return false;
+    const key = `${fileKey(file)}:${options.blank}`;
+    if (options.foundKey === key) return false;
+    Object.assign(options, { foundKey: key, found: null, ticked: new Set(), loading: true, error: '' });
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('options', JSON.stringify({ blank: options.blank }));
+    try {
+      const response = await fetchImpl(apiUrl('/api/pdf/blank-page-reports'), { method: 'POST', body: form });
+      if (options.foundKey !== key) return false;
+      if (!response.ok) {
+        options.error = (await readRefusal(response)).message;
+        return true;
+      }
+      const report = await response.json();
+      const pages = Array.isArray(report?.blank_pages) ? report.blank_pages.map(entry => entry?.page).filter(page => Number.isSafeInteger(page) && page > 0) : null;
+      if (!pages || !Number.isSafeInteger(report.page_count)) throw new PdfSliceError('OfficeKit did not return a valid blank-page report.');
+      options.found = pages;
+      options.ticked = new Set(pages.length < report.page_count ? pages : pages.slice(0, -1)); // At least one page must remain.
+      return true;
+    } catch (error) {
+      if (options.foundKey === key) options.error = error?.message || GENERIC_FAILURE;
+      return true;
+    } finally {
+      if (options.foundKey === key) options.loading = false;
+    }
+  }
+
+  function renderReorderLinks(container, ctx) {
+    const row = el('div', 'flex flex-wrap items-center gap-4');
+    row.append(linkButton('Reverse order', () => ctx.onReverse?.()), linkButton('Reset', () => ctx.onReset?.()));
+    container.append(row);
+  }
+
+  function renderProtectMode(container, ctx) {
+    const options = core.protect;
+    container.append(tabs('Protection', [['open', 'Password to open'], ['restrict', 'Restrict only'], ['both', 'Both']], options.mode, value => {
+      options.mode = value;
+      ctx.onChange?.();
+    }));
+  }
+
+  // Owner password, its confirmation and the allow chips for Restrict only and Both; the warning for Restrict only.
+  function renderProtectRestrictions(container, ctx) {
+    const options = core.protect;
+    if (options.mode === 'open') return;
+    const password = (id, text) => {
+      const input = el('input', 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-800');
+      input.type = 'password';
+      input.id = id;
+      input.autocomplete = 'new-password';
+      input.addEventListener('input', () => ctx.onInput?.());
+      return labelled(text, input);
+    };
+    container.append(
+      password('pdf-owner-password', 'Owner password (needed to change the restrictions)'),
+      password('pdf-owner-password-confirm', 'Confirm owner password'),
+      el('p', 'text-xs font-semibold text-slate-600', 'Allow'),
+    );
+    const chips = el('div', 'pdf-slice-chips flex flex-wrap gap-2');
+    for (const [name, text] of PROTECT_PERMISSIONS) {
+      chips.append(checkbox(text, options.permissions.has(name), value => {
+        if (value) options.permissions.add(name); else options.permissions.delete(name);
+        ctx.onInput?.();
+      }));
+    }
+    container.append(chips);
+    // In Both a password to open is already set, so the warning belongs to Restrict only.
+    if (options.mode !== 'restrict') return;
+    container.append(el('div', 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900',
+      'Restrictions alone are not strong protection: many PDF apps ignore them, and anyone can open the file. Add a password to open for anything confidential.'));
+  }
+
+  // The protect form's first problem, or '' when it can run. Passwords are never echoed in the message.
+  function protectProblem({ mode, password = '', confirm = '', owner = '', ownerConfirm = '' }) {
+    if (!['open', 'restrict', 'both'].includes(mode)) return 'Choose how to protect the PDF.';
+    if (mode !== 'open') {
+      if (!owner) return 'Enter an owner password.';
+      if (!ownerConfirm) return 'Enter the owner password again to confirm.';
+      if (owner !== ownerConfirm) return 'Owner passwords do not match.';
+    }
+    if (mode === 'both') {
+      if (!password || !confirm) return 'Enter and confirm the password to open.';
+      if (password !== confirm) return 'Passwords do not match.';
+      if (password === owner) return 'Use a different owner password from the password to open.';
+    }
+    return '';
+  }
+
+  // The allowed actions in the contract's order, for the protect request.
+  function protectPermissions() {
+    return PROTECT_PERMISSIONS.map(([name]) => name).filter(name => core.protect.permissions.has(name));
+  }
+
+  window.OfficeKitPdfSlice = Object.freeze({
+    imageAccept: IMAGE_ACCEPT,
+    isOperation,
+    operations: () => Object.keys(OPERATIONS),
+    toolId: key => operation(key).toolId,
+    state,
+    reset,
+    validate,
+    buildRequest,
+    buildPreviewRequest,
+    send,
+    run,
+    doneLine,
+    numberedPageCount,
+    parseInspection,
+    readRefusal,
+    validPageRanges,
+    validTemplate,
+    dockFor,
+    acceptFiles,
+    keyboardMove,
+    reordersRows,
+    workbenchPreviewVisible,
+    limitFor,
+    factsLine,
+    reportStatus,
+    reportText,
+    copyReport,
+    renderOptions,
+    renderJsonReport,
+    renderWorkbench,
+    syncSelection,
+    runWorkbench,
+    schedulePreview,
+    showError,
+    clearMessage,
+    loadFlattenFacts,
+    clearFlattenFacts,
+    loadPageImage,
+    stemOf,
+    isImageFile,
+    PdfSliceError,
+    // Tools batch 1.
+    acceptsBatch,
+    acceptFor,
+    downloadLabel,
+    buildCompareReportRequest,
+    buildPageImageRequest,
+    parseComparison,
+    comparisonText,
+    interleaveOrder,
+    bookletPlan,
+    nupSheets,
+    batesRanges,
+    batesLabel,
+    validSlot,
+    loadPageCounts,
+    loadBlankPages,
+    applyPreset,
+    onPresetApplied,
+    takeReverseOnLoad,
+    coreState,
+    resetCore,
+    renderSplitParity,
+    splitOutputName,
+    renderDeleteMode,
+    blankSelection,
+    deleteRunLabel,
+    renderReorderLinks,
+    renderProtectMode,
+    renderProtectRestrictions,
+    protectProblem,
+    protectPermissions,
+  });
+})();
+
+})(window,document);
+(function(window){
+/* Developer utilities: the Markdown view (tools batch 1, TB-9).
+   Write Markdown with a live preview, the escaped HTML and an outline. The preview is built from the typed block tree the
+   sidecar returns (POST /api/developer/markdown-renderings) with textContent only, so nothing in a document can run or load:
+   links are text with their address as a tooltip and open in the browser only on ⌘-click (external_link_open), images are
+   labels. The bar holds Copy, Download… (an HTML page or a PDF, chosen in a native <dialog>) and Save .md. The draft lives
+   in memory only. */
+(function (global) {
+  'use strict';
+
+  const doc = global.document;
+  const PATHS = Object.freeze({ render: '/api/developer/markdown-renderings', convert: '/api/developer/markdown-conversions', toc: '/api/developer/markdown-tocs' });
+  const MAX_FILE_BYTES = 4 * 1024 * 1024;
+  const MAX_TEXT_BYTES = 1048576;
+  const MAX_TITLE_CHARS = 200;
+  const MAX_TREE_DEPTH = 40;
+  const DEBOUNCE_MS = 200;
+  const FILE_EXTENSIONS = Object.freeze(['.md', '.markdown', '.txt']);
+  const DEFAULT_NAME = 'Untitled.md';
+  const LINK_SCHEMES = Object.freeze(['http:', 'https:', 'mailto:']);
+  const BLOCK_TYPES = Object.freeze(['heading', 'paragraph', 'list', 'code', 'quote', 'rule', 'image', 'plain']);
+  const SPAN_TYPES = Object.freeze(['text', 'strong', 'em', 'code', 'link']);
+  const TOC_LEVELS = Object.freeze([['2', 'Level 2'], ['2-3', 'Levels 2 to 3'], ['2-4', 'Levels 2 to 4']]);
+  const PAGES = Object.freeze([['a4', 'A4'], ['letter', 'US Letter']]);
+  const MARGINS = Object.freeze([[15, 'Narrow (15 mm)'], [20, 'Normal (20 mm)'], [30, 'Wide (30 mm)']]);
+  const PDF_FONT_SIZE = 11;
+  const TABS = Object.freeze([['preview', 'Preview'], ['html', 'HTML'], ['outline', 'Outline']]);
+  const MESSAGES = Object.freeze({
+    invalid: 'Markdown input is invalid or exceeds supported limits.',
+    fileType: 'Choose a .md, .markdown or .txt file.',
+    fileSize: 'Choose a file up to 4 MiB.',
+    fileRead: 'The file could not be read as UTF-8 text.',
+    pdf: 'The PDF could not be made. Try again.',
+    unsaved: 'The Markdown draft has changes that are not saved.',
+    nothing: 'Write or open some Markdown first.',
+    tooLong: 'The preview stops at 1 MiB of text. Shorten the document to see it.',
+  });
+
+  // ---------------------------------------------------------------- pure helpers
+  const utf8Length = text => new TextEncoder().encode(text).length;
+  const codePointOffset = (text, utf16Index) => Array.from(text.slice(0, utf16Index)).length;
+  function lineOffset(text, line) {
+    let offset = 0;
+    for (let current = 1; current < line; current += 1) {
+      const next = text.indexOf('\n', offset);
+      if (next < 0) return text.length;
+      offset = next + 1;
+    }
+    return offset;
+  }
+  function readingTime(words, minutes) {
+    const count = `${Number(words).toLocaleString('en-US')} word${words === 1 ? '' : 's'}`;
+    return minutes ? `${count} · ${minutes} min read` : count;
+  }
+  function safeLink(href) {
+    if (typeof href !== 'string' || href.startsWith('#')) return null;
+    try { return LINK_SCHEMES.includes(new URL(href).protocol) ? href : null; } catch (_) { return null; }
+  }
+  function baseName(name) {
+    const clean = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().replace(/\.(md|markdown|txt)$/i, '');
+    return clean || 'Untitled';
+  }
+  const renderRequest = (markdown, fullPage = false, title = null) => ({ path: PATHS.render, body: fullPage ? { markdown, full_page: true, ...(title ? { title: title.slice(0, MAX_TITLE_CHARS) } : {}) } : { markdown } });
+  const convertRequest = html => ({ path: PATHS.convert, body: { html } });
+  const tocRequest = (markdown, cursor, levels) => ({ path: PATHS.toc, body: { markdown, cursor, levels } });
+  // Options for the PDF slice's Documents to PDF request (its `documents` state shape).
+  const pdfOptions = ({ page = 'a4', marginMm = 20, pageNumbers = true, toc = false, title = '' } = {}) => {
+    const options = { page, marginMm: Number(marginMm), fontSize: PDF_FONT_SIZE, pageNumbers: Boolean(pageNumbers), toc: Boolean(toc) };
+    if (title) options.title = String(title).slice(0, MAX_TITLE_CHARS);
+    return options;
+  };
+
+  function checkSpans(spans, depth) {
+    if (!Array.isArray(spans) || depth > MAX_TREE_DEPTH) throw new Error(MESSAGES.invalid);
+    for (const span of spans) {
+      if (!span || !SPAN_TYPES.includes(span.type)) throw new Error(MESSAGES.invalid);
+      if (span.type === 'text' || span.type === 'code') { if (typeof span.text !== 'string') throw new Error(MESSAGES.invalid); }
+      else checkSpans(span.children, depth + 1);
+    }
+  }
+  function checkBlocks(blocks, depth = 0) {
+    if (!Array.isArray(blocks) || depth > MAX_TREE_DEPTH) throw new Error(MESSAGES.invalid);
+    for (const block of blocks) {
+      if (!block || !BLOCK_TYPES.includes(block.type)) throw new Error(MESSAGES.invalid);
+      if (block.type === 'heading' || block.type === 'paragraph') checkSpans(block.spans, depth + 1);
+      if (block.type === 'quote') checkBlocks(block.blocks, depth + 1);
+      if (block.type === 'list') { if (!Array.isArray(block.items)) throw new Error(MESSAGES.invalid); for (const item of block.items) checkBlocks(item?.blocks, depth + 1); }
+    }
+    return blocks;
+  }
+  function expectRender(data) {
+    if (!data || typeof data.html !== 'string' || !Array.isArray(data.outline) || !Number.isSafeInteger(data.words) || !Number.isSafeInteger(data.reading_minutes)) throw new Error(MESSAGES.invalid);
+    checkBlocks(data.blocks);
+    return data;
+  }
+
+  // ---------------------------------------------------------------- blocks to DOM (textContent only)
+  function el(tag, className, text) {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+  function spanNodes(spans) {
+    return spans.map(span => {
+      if (span.type === 'text') return doc.createTextNode(span.text);
+      if (span.type === 'code') return el('code', '', span.text);
+      if (span.type === 'strong' || span.type === 'em') { const node = el(span.type); node.append(...spanNodes(span.children)); return node; }
+      const node = el('span', span.href ? 'ok-md-link' : '');
+      if (span.href) { node.title = span.href; node.setAttribute('title', span.href); node.dataset.href = span.href; }
+      node.append(...spanNodes(span.children));
+      return node;
+    });
+  }
+  function blockNodes(blocks) {
+    return blocks.map(block => {
+      if (block.type === 'heading') { const node = el(`h${block.level}`, 'ok-md-heading'); node.dataset.anchor = block.anchor; node.append(...spanNodes(block.spans)); return node; }
+      if (block.type === 'paragraph') { const node = el('p'); node.append(...spanNodes(block.spans)); return node; }
+      if (block.type === 'list') {
+        const node = el(block.ordered ? 'ol' : 'ul');
+        if (block.ordered && block.start !== 1) node.setAttribute('start', String(block.start));
+        for (const item of block.items) {
+          const li = el('li');
+          if (item.checked !== null && item.checked !== undefined) {
+            const box = el('input', 'ok-md-task'); box.type = 'checkbox'; box.disabled = true; box.checked = Boolean(item.checked);
+            box.setAttribute('aria-label', item.checked ? 'Done' : 'Not done');
+            li.append(box);
+          }
+          li.append(...blockNodes(item.blocks));
+          node.append(li);
+        }
+        return node;
+      }
+      if (block.type === 'code') { const pre = el('pre', 'ok-devlive-code'); pre.append(el('code', '', block.text)); return pre; }
+      if (block.type === 'quote') { const node = el('blockquote'); node.append(...blockNodes(block.blocks)); return node; }
+      if (block.type === 'rule') return el('hr');
+      if (block.type === 'image') return el('p', 'ok-md-image', block.alt ? `[Image: ${block.alt}]` : '[Image]');
+      return el('pre', 'ok-md-plain', block.text);
+    });
+  }
+
+  // ---------------------------------------------------------------- state
+  const md = { name: DEFAULT_NAME, saved: '', tab: 'preview', data: null, token: 0, parts: null, format: 'html' };
+  const byId = id => doc.getElementById(id);
+  const slice = () => global.OfficeKitDeveloperSlice;
+  const editor = () => byId('devlive-md-input');
+  const draft = () => editor()?.value ?? '';
+  const hasUnsavedChanges = () => draft() !== md.saved;
+  let renderTimer = 0;
+  const scheduleRender = () => { syncFileBar(); global.clearTimeout(renderTimer); renderTimer = global.setTimeout(render, DEBOUNCE_MS); };
+  const status = (text, bad = false) => md.parts?.setStatus('devlive-md-status', text, bad);
+  const showError = message => md.parts?.showError('devlive-md-error', message);
+
+  function syncFileBar() {
+    const name = byId('devlive-md-name'); if (name) name.textContent = md.name;
+    const dot = byId('devlive-md-dirty'); if (dot) dot.hidden = !hasUnsavedChanges();
+    const empty = byId('devlive-md-empty'); if (empty) empty.hidden = draft() !== '';
+  }
+  function setTab(tab) {
+    if (!TABS.some(([key]) => key === tab)) return;
+    md.tab = tab;
+    for (const [key] of TABS) {
+      byId(`devlive-md-tab-${key}`)?.setAttribute('aria-selected', String(key === tab));
+      const pane = byId(`devlive-md-pane-${key}`); if (pane) pane.hidden = key !== tab;
+    }
+  }
+  function setPaste(on) {
+    const box = byId('devlive-md-paste'); if (box) box.hidden = !on;
+    const drop = byId('devlive-md-drop'); if (drop) drop.hidden = on;
+    byId('devlive-md-mode-write')?.setAttribute('aria-pressed', String(!on));
+    byId('devlive-md-mode-paste')?.setAttribute('aria-pressed', String(on));
+    if (on) byId('devlive-md-html-input')?.focus();
+  }
+
+  function clearOutput() {
+    md.data = null;
+    byId('devlive-md-preview')?.replaceChildren();
+    const html = byId('devlive-md-html'); if (html) html.textContent = '';
+    byId('devlive-md-outline')?.replaceChildren();
+    const words = byId('devlive-md-words'); if (words) words.textContent = '';
+  }
+  async function render() {
+    const token = ++md.token;
+    const text = draft();
+    syncFileBar();
+    if (!text.trim()) { clearOutput(); showError(''); return; }
+    if (utf8Length(text) > MAX_TEXT_BYTES) { clearOutput(); showError(MESSAGES.tooLong); return; }
+    try {
+      const request = renderRequest(text, Boolean(byId('devlive-md-full-page')?.checked));
+      const data = expectRender(await slice().postJson(request.path, request.body, MESSAGES.invalid));
+      if (token !== md.token) return;
+      md.data = data;
+      byId('devlive-md-preview').replaceChildren(...blockNodes(data.blocks));
+      byId('devlive-md-html').textContent = data.html;
+      byId('devlive-md-outline').replaceChildren(...outlineNodes(data.outline));
+      byId('devlive-md-words').textContent = readingTime(data.words, data.reading_minutes);
+      showError('');
+    } catch (error) {
+      if (token !== md.token) return;
+      showError(error?.message || MESSAGES.invalid);
+    }
+  }
+  function outlineNodes(outline) {
+    if (!outline.length) return [el('li', 'ok-devlive-hint', 'No headings yet.')];
+    return outline.map(entry => {
+      const li = el('li', `ok-md-outline-level-${entry.level}`);
+      const go = el('button', 'ok-row-action', entry.text || '(untitled)'); go.type = 'button';
+      go.onclick = () => goToLine(entry.line);
+      li.append(go);
+      return li;
+    });
+  }
+  function goToLine(line) {
+    const area = editor(); if (!area) return;
+    const offset = lineOffset(area.value, line);
+    setPaste(false);
+    area.focus();
+    area.setSelectionRange(offset, offset);
+  }
+  async function insertToc() {
+    const area = editor(); if (!area) return;
+    if (!area.value.trim()) { status(MESSAGES.nothing, true); return; }
+    try {
+      const request = tocRequest(area.value, codePointOffset(area.value, area.selectionStart || 0), byId('devlive-md-toc-levels').value);
+      const data = await slice().postJson(request.path, request.body, MESSAGES.invalid);
+      if (typeof data?.markdown !== 'string') throw new Error(MESSAGES.invalid);
+      area.value = data.markdown;
+      status(data.action === 'updated' ? 'Table of contents updated.' : 'Table of contents inserted.');
+      render();
+    } catch (error) { status(error?.message || MESSAGES.invalid, true); }
+  }
+  async function useHtml() {
+    const html = byId('devlive-md-html-input')?.value || '';
+    if (!html.trim()) return;
+    if (hasUnsavedChanges() && draft() && !(await askReplace('Use the converted HTML', 'Replace'))) return;
+    try {
+      const request = convertRequest(html);
+      const data = await slice().postJson(request.path, request.body, MESSAGES.invalid);
+      if (typeof data?.markdown !== 'string' || !data.removed) throw new Error(MESSAGES.invalid);
+      editor().value = data.markdown;
+      const removed = Object.entries(data.removed).filter(([, count]) => count > 0).map(([kind, count]) => `${count} ${count === 1 ? kind.replace(/s$/, '') : kind}`);
+      status(removed.length ? `Converted. Removed ${removed.join(', ')}.` : 'Converted.');
+      setPaste(false);
+      render();
+    } catch (error) { status(error?.message || MESSAGES.invalid, true); }
+  }
+
+  // ---------------------------------------------------------------- files
+  async function openFile(file) {
+    if (!file) return;
+    const name = String(file.name || '');
+    if (!FILE_EXTENSIONS.some(ext => name.toLowerCase().endsWith(ext))) { status(MESSAGES.fileType, true); return; }
+    if (file.size > MAX_FILE_BYTES) { status(MESSAGES.fileSize, true); return; }
+    if (hasUnsavedChanges() && draft() && !(await askReplace(`Open ${name}`, 'Open file'))) return;
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
+    catch (_) { status(MESSAGES.fileRead, true); return; }
+    editor().value = text.replace(/^﻿/, '');
+    md.name = name; md.saved = editor().value;
+    setPaste(false);
+    status(`Opened ${name}.`);
+    render();
+  }
+  // In-app, not window.confirm: in the desktop app that returns a promise, which reads as "yes".
+  function askReplace(what, action) {
+    byId('devlive-md-replace')?.close();
+    const dialog = el('dialog', 'modal ok-md-dialog'); dialog.id = 'devlive-md-replace';
+    dialog.setAttribute('aria-labelledby', 'devlive-md-replace-title');
+    const title = el('h2', '', 'Replace the draft?'); title.id = 'devlive-md-replace-title';
+    const cancel = el('button', 'btn btn-secondary', 'Cancel'); cancel.type = 'button'; cancel.id = 'devlive-md-replace-cancel';
+    const open = el('button', 'btn btn-primary', action); open.type = 'button'; open.id = 'devlive-md-replace-open';
+    const actions = el('div', 'ok-md-dialog-actions'); actions.append(cancel, open);
+    const card = el('div', 'modal-box ok-md-dialog-card'); card.append(title, el('p', '', `${MESSAGES.unsaved} ${what} anyway?`), actions);
+    dialog.append(card); global.document.body.append(dialog);
+    return new Promise(resolve => {
+      let replace = false;
+      cancel.onclick = () => dialog.close();
+      open.onclick = () => { replace = true; dialog.close(); };
+      dialog.addEventListener('close', () => { dialog.remove(); resolve(replace); });
+      dialog.showModal();
+      cancel.focus();
+    });
+  }
+  function wrapSelection(before, after = before, placeholder = '') {
+    const area = editor();
+    const start = area.selectionStart ?? 0; const end = area.selectionEnd ?? start;
+    const chosen = area.value.slice(start, end) || placeholder;
+    area.value = `${area.value.slice(0, start)}${before}${chosen}${after}${area.value.slice(end)}`;
+    area.setSelectionRange(start + before.length, start + before.length + chosen.length);
+    scheduleRender();
+  }
+  function prefixLines(prefix) {
+    const area = editor();
+    const start = area.value.lastIndexOf('\n', Math.max(0, (area.selectionStart ?? 0) - 1)) + 1;
+    const endIndex = area.value.indexOf('\n', area.selectionEnd ?? start);
+    const end = endIndex < 0 ? area.value.length : endIndex;
+    const lines = area.value.slice(start, end).split('\n').map((line, index) => `${typeof prefix === 'function' ? prefix(index) : prefix}${line}`);
+    const replaced = lines.join('\n');
+    area.value = `${area.value.slice(0, start)}${replaced}${area.value.slice(end)}`;
+    area.setSelectionRange(start, start + replaced.length);
+    scheduleRender();
+  }
+  function onKey(event) {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const key = String(event.key || '').toLowerCase();
+    let handled = true;
+    if (event.shiftKey && event.code === 'Digit7') prefixLines(index => `${index + 1}. `);
+    else if (event.shiftKey && event.code === 'Digit8') prefixLines('- ');
+    else if (event.shiftKey) handled = false;
+    else if (key === 'b') wrapSelection('**', '**', 'bold');
+    else if (key === 'i') wrapSelection('*', '*', 'italic');
+    else if (key === 'k') wrapSelection('[', '](https://)', 'link');
+    else handled = false;
+    if (handled) event.preventDefault();
+  }
+  function onPreviewClick(event) {
+    const target = event.target?.closest?.('.ok-md-link');
+    if (!target || !(event.metaKey || event.ctrlKey)) return;
+    const url = safeLink(target.dataset.href);
+    if (!url) return;
+    event.preventDefault();
+    const invoke = global.__TAURI__?.core?.invoke;
+    if (typeof invoke === 'function') Promise.resolve(invoke('external_link_open', { url })).catch(() => status('The link could not be opened.', true));
+  }
+
+  // ---------------------------------------------------------------- bar and the Download dialog
+  async function copyCurrent() {
+    // The HTML tab copies exactly what it shows: the fragment, or the whole page when Full page is ticked.
+    const text = md.tab === 'html' ? byId('devlive-md-html')?.textContent : draft();
+    if (!text) { status(MESSAGES.nothing, true); return; }
+    await md.parts.copy(text, 'devlive-md-status', md.tab === 'html' ? 'HTML copied.' : 'Markdown copied.');
+  }
+  async function saveMarkdown() {
+    const text = draft();
+    if (!text) { status(MESSAGES.nothing, true); return; }
+    const name = `${baseName(md.name)}.md`;
+    await md.parts.saveFile(new Blob([text], { type: 'text/markdown;charset=utf-8' }), name, 'devlive-md-status');
+    if (byId('devlive-md-status')?.dataset.devliveTone !== 'bad') { md.name = name; md.saved = text; syncFileBar(); }
+  }
+  function setFormat(format) {
+    md.format = format;
+    for (const key of ['html', 'pdf']) byId(`devlive-md-format-${key}`)?.setAttribute('aria-pressed', String(key === format));
+    const pdf = byId('devlive-md-pdf-options'); if (pdf) pdf.hidden = format !== 'pdf';
+  }
+  function openDialog() {
+    if (!draft().trim()) { status(MESSAGES.nothing, true); return; }
+    byId('devlive-md-download-name').value = baseName(md.name);
+    setFormat(md.format);
+    byId('devlive-md-dialog').showModal();
+    byId('devlive-md-download-name').focus();
+  }
+  const closeDialog = () => byId('devlive-md-dialog')?.close();
+  // Documents to PDF through the PDF slice, so the request is validated and the response's content type, size and
+  // %PDF- signature are checked the same way. A refusal shows the route's fixed message; a server failure our own.
+  async function postPdf(markdown, options) {
+    const pdf = global.OfficeKitPdfSlice;
+    if (!pdf) throw new Error(MESSAGES.pdf);
+    const request = pdf.buildRequest('documents', [], { ...options, text: markdown, sourceFormat: 'markdown' });
+    try {
+      return (await pdf.send(request, (...args) => global.fetch(...args), path => global.officekitApiUrl(path))).blob;
+    } catch (error) {
+      if (error?.name !== 'PdfSliceError') throw new Error(slice().MESSAGES.network);
+      throw new Error(Number(error.status) >= 500 ? MESSAGES.pdf : error.message);
+    }
+  }
+  async function download() {
+    const name = baseName(byId('devlive-md-download-name').value);
+    const title = name === 'Untitled' ? '' : name;
+    closeDialog();
+    try {
+      if (md.format === 'pdf') {
+        const options = pdfOptions({ page: byId('devlive-md-page').value, marginMm: byId('devlive-md-margin').value, pageNumbers: byId('devlive-md-page-numbers').checked, toc: byId('devlive-md-pdf-toc').checked, title });
+        const blob = await postPdf(draft(), options);
+        await md.parts.saveFile(blob, `${name}.pdf`, 'devlive-md-status');
+      } else {
+        const request = renderRequest(draft(), true, title);
+        const data = expectRender(await slice().postJson(request.path, request.body, MESSAGES.invalid));
+        await md.parts.saveFile(new Blob([data.html], { type: 'text/html;charset=utf-8' }), `${name}.html`, 'devlive-md-status');
+      }
+    } catch (error) { status(error?.message || MESSAGES.pdf, true); }
+  }
+  function buildDialog(parts) {
+    // Native <dialog> + showModal(): the focus stays inside and Escape closes it.
+    const dialog = el('dialog', 'modal ok-md-dialog'); dialog.id = 'devlive-md-dialog';
+    dialog.setAttribute('aria-labelledby', 'devlive-md-dialog-title');
+    const formats = el('div', 'ok-segmented ok-devlive-seg'); formats.setAttribute('role', 'group'); formats.setAttribute('aria-label', 'Format');
+    for (const [key, label] of [['html', 'HTML page'], ['pdf', 'PDF']]) {
+      const segment = el('button', 'ok-segment', label); segment.type = 'button'; segment.id = `devlive-md-format-${key}`; segment.setAttribute('aria-pressed', String(key === md.format));
+      segment.onclick = () => setFormat(key);
+      formats.append(segment);
+    }
+    const pdf = el('div', 'ok-md-dialog-options'); pdf.id = 'devlive-md-pdf-options'; pdf.hidden = true;
+    const margin = parts.select('devlive-md-margin', MARGINS, 'Margins'); margin.value = '20';
+    pdf.append(parts.select('devlive-md-page', PAGES, 'Page size'), margin, checkbox('devlive-md-page-numbers', 'Page numbers', true), checkbox('devlive-md-pdf-toc', 'Table of contents', false));
+    const nameLabel = el('label', 'ok-devlive-hint', 'File name ');
+    const name = el('input', 'ok-devlive-select'); name.id = 'devlive-md-download-name'; name.type = 'text'; name.maxLength = MAX_TITLE_CHARS; name.autocomplete = 'off'; nameLabel.append(name);
+    const cancel = parts.button('Cancel', 'devlive-md-dialog-cancel', 'btn btn-secondary'); cancel.onclick = closeDialog;
+    const save = parts.button('Download', 'devlive-md-dialog-download'); save.onclick = download;
+    const actions = el('div', 'ok-md-dialog-actions'); actions.append(cancel, save);
+    const title = el('h2', '', 'Download'); title.id = 'devlive-md-dialog-title';
+    const card = el('div', 'modal-box ok-md-dialog-card'); card.append(title, formats, pdf, nameLabel, actions);
+    dialog.append(card);
+    dialog.addEventListener('close', () => byId('devlive-md-download')?.focus());
+    return dialog;
+  }
+  function checkbox(id, label, checked) {
+    const wrap = el('label', 'ok-devlive-hint ok-dev-check');
+    const box = el('input'); box.type = 'checkbox'; box.id = id; box.checked = checked;
+    wrap.append(box, doc.createTextNode(` ${label}`));
+    return wrap;
+  }
+
+  // ---------------------------------------------------------------- the view
+  function build(panel, parts) {
+    md.parts = parts;
+    panel.setAttribute('aria-labelledby', 'devlive-md-title');
+    const fileBar = el('div', 'ok-devlive-head ok-md-filebar');
+    const name = el('span', 'ok-md-name', md.name); name.id = 'devlive-md-name';
+    const dot = el('span', 'ok-md-dirty', '●'); dot.id = 'devlive-md-dirty'; dot.hidden = true; dot.setAttribute('aria-label', 'Unsaved changes'); dot.title = 'Unsaved changes';
+    const words = el('span', 'ok-devlive-hint'); words.id = 'devlive-md-words';
+    const picker = el('input'); picker.type = 'file'; picker.id = 'devlive-md-file'; picker.accept = FILE_EXTENSIONS.join(','); picker.hidden = true;
+    picker.addEventListener('change', () => { openFile(picker.files?.[0]); picker.value = ''; });
+    const openLink = parts.link('Open file…', 'devlive-md-open', () => picker.click());
+    fileBar.append(name, dot, words, openLink, picker);
+
+    const modes = el('div', 'ok-segmented ok-devlive-seg ok-md-modes'); modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Input');
+    for (const [key, label] of [['write', 'Write Markdown'], ['paste', 'Paste HTML']]) {
+      const segment = el('button', 'ok-segment', label); segment.type = 'button'; segment.id = `devlive-md-mode-${key}`; segment.setAttribute('aria-pressed', String(key === 'write'));
+      segment.onclick = () => setPaste(key === 'paste');
+      modes.append(segment);
+    }
+
+    const paste = el('div', 'ok-devlive-field ok-md-paste'); paste.id = 'devlive-md-paste'; paste.hidden = true;
+    const htmlInput = el('textarea', 'ok-devlive-input'); htmlInput.id = 'devlive-md-html-input'; htmlInput.placeholder = 'Paste HTML here'; htmlInput.setAttribute('aria-label', 'HTML to convert'); htmlInput.spellcheck = false;
+    paste.append(htmlInput, parts.link('Use in editor', 'devlive-md-use-html', useHtml));
+
+    const drop = el('div', 'ok-devlive-field ok-md-drop'); drop.id = 'devlive-md-drop';
+    const area = el('textarea', 'ok-devlive-input ok-md-editor'); area.id = 'devlive-md-input'; area.spellcheck = true; area.setAttribute('aria-label', 'Markdown');
+    area.addEventListener('input', scheduleRender);
+    area.addEventListener('keydown', onKey);
+    drop.addEventListener('dragover', event => { event.preventDefault(); drop.dataset.dragging = 'true'; });
+    drop.addEventListener('dragleave', () => { delete drop.dataset.dragging; });
+    drop.addEventListener('drop', event => { event.preventDefault(); delete drop.dataset.dragging; openFile(event.dataTransfer?.files?.[0]); });
+    // The empty state lies over the empty editor, so typing does not move anything.
+    const empty = el('p', 'ok-devlive-hint ok-md-empty'); empty.id = 'devlive-md-empty';
+    empty.append(el('span', '', 'Start typing, or drop a .md or .txt file '), parts.link('Open file…', 'devlive-md-empty-open', () => picker.click()), doc.createTextNode(' '),
+      parts.link('Paste HTML to convert', 'devlive-md-empty-paste', () => setPaste(true)));
+    drop.append(area, empty);
+    const input = el('div', 'ok-devlive-field'); input.append(modes, drop, paste);
+
+    const tabs = el('div', 'ok-segmented ok-devlive-seg'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Markdown output');
+    for (const [key, label] of TABS) {
+      const tab = el('button', 'ok-segment', label); tab.type = 'button'; tab.id = `devlive-md-tab-${key}`; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(key === md.tab));
+      tab.onclick = () => setTab(key);
+      tabs.append(tab);
+    }
+    const preview = el('article', 'ok-md-preview'); preview.id = 'devlive-md-preview';
+    preview.addEventListener('click', onPreviewClick);
+    const previewPane = el('div', 'ok-md-pane'); previewPane.id = 'devlive-md-pane-preview'; previewPane.append(preview);
+    const html = el('pre', 'ok-devlive-code'); html.id = 'devlive-md-html'; html.tabIndex = 0; html.setAttribute('aria-label', 'HTML');
+    const htmlPane = el('div', 'ok-md-pane'); htmlPane.id = 'devlive-md-pane-html'; htmlPane.hidden = true;
+    const fullPage = checkbox('devlive-md-full-page', 'Full page', false);
+    fullPage.querySelector('input').addEventListener('change', render);
+    htmlPane.append(fullPage, html);
+    const outline = el('ol', 'ok-md-outline'); outline.id = 'devlive-md-outline';
+    const levels = parts.select('devlive-md-toc-levels', TOC_LEVELS, 'Table of contents levels'); levels.value = '2-3';
+    const tocRow = el('p', 'ok-devlive-hint'); tocRow.append(levels, doc.createTextNode(' '), parts.link('Insert table of contents', 'devlive-md-insert-toc', insertToc));
+    const outlinePane = el('div', 'ok-md-pane'); outlinePane.id = 'devlive-md-pane-outline'; outlinePane.hidden = true; outlinePane.append(outline, tocRow);
+    const out = el('div', 'ok-devlive-field'); out.append(tabs, previewPane, htmlPane, outlinePane);
+
+    const split = el('div', 'ok-dev-text-split'); split.append(input, out);
+    const body = el('div', 'ok-devlive-body'); body.append(fileBar, parts.errorLine('devlive-md-error'), split);
+
+    const copyButton = Object.assign(parts.button('Copy', 'devlive-md-copy', 'btn btn-secondary'), { onclick: copyCurrent });
+    const downloadButton = Object.assign(parts.button('Download…', 'devlive-md-download', 'btn btn-secondary'), { onclick: openDialog });
+    const saveButton = Object.assign(parts.button('Save .md', 'devlive-md-save'), { onclick: saveMarkdown });
+    const about = [
+      'Write Markdown with a live preview. Runs on this Mac; the draft is kept only while OfficeKit is open.',
+      '⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list. Files up to 4 MiB.',
+      '⌘-click a link to open it in your browser. Images are not loaded.',
+    ].map(text => parts.note(text));
+    panel.append(parts.head('Developer utilities', 'devlive-md-title', about),
+      body, parts.dock('Markdown actions', 'devlive-md-status', [copyButton, downloadButton, saveButton]));
+    // Outside the panel, so a view that gets hidden cannot leave an invisible modal over the app.
+    byId('devlive-md-dialog')?.remove();
+    doc.body.append(buildDialog(parts));
+    syncFileBar();
+  }
+
+  function applyPreset(preset) {
+    if (!preset || typeof preset !== 'object' || !byId('devlive-dev-markdown-panel')) return;
+    if (preset.view === 'html' || preset.view === 'outline' || preset.view === 'preview') setTab(preset.view);
+    if (preset.paste === true) setPaste(true);
+    if (preset.view === 'outline') byId('devlive-md-insert-toc')?.focus();
+  }
+
+  // The window close path: the main window only hides, so the draft survives; a reload or quit asks first.
+  global.addEventListener?.('beforeunload', event => {
+    if (!editor() || !hasUnsavedChanges()) return;
+    event.preventDefault();
+    event.returnValue = MESSAGES.unsaved;
+  });
+
+  global.OfficeKitMarkdownView = Object.freeze({ build, applyPreset, render, hasUnsavedChanges, blockNodes, expectRender, checkBlocks, renderRequest, convertRequest, tocRequest, pdfOptions, lineOffset, codePointOffset, readingTime, safeLink, baseName, PATHS, MESSAGES, MAX_TEXT_BYTES, utf8Length });
+})(window);
+
+})(window);
+const workbench={officekitCsvFormulaGuard:null,get localStorage(){ return store(); }};
+(function(window){
+function csvFormulaGuard(value) {
+    if (typeof value !== 'string' || !value) return value;
+    const visible = value.replace(/^[\s\p{Cf}]+/u, '');
+    const formula = /^[=+\-@]/.test(visible) && visible !== '-';
+    const control = /^[\p{Cc}\p{Cf}]/u.test(value);
+    return formula || control ? `'${value}` : value;
+  }
+window.officekitCsvFormulaGuard=csvFormulaGuard;
+// Spreadsheet & Data Converter › Clean & explore (tools batch 1, TB-7; approved UI
+// docs/ui-research/2026-12-08-tools-batch-1.md §3). The file is uploaded once to an in-memory data
+// table (POST /api/data-tables); every view, profile, rule check, chart and export sends the ordered
+// steps, so removing a step is just a shorter list and the original file never changes.
+// Every value reaches the page through textContent or setAttribute; nothing builds HTML strings.
+
+// ---- pure helpers (tested without a DOM) ----
+(function dataWorkbenchCore(win) {
+  'use strict';
+
+  const LIMITS = Object.freeze({ pageRows: 500, maxSteps: 50, maxFilters: 10, maxRules: 50, chartBars: 12, rowHeight: 28, windowMargin: 100, savedRuleSets: 20, oneOfValues: 200 });
+  const PATHS = Object.freeze({ tables: '/api/data-tables' });
+  const TABS = Object.freeze(['table', 'profile', 'rules', 'chart']);
+  const MODES = Object.freeze(['convert', 'explore']);
+  const HIGHLIGHTS = Object.freeze(['none', 'duplicates', 'blanks', 'rule_failures']);
+  const TARGETS = Object.freeze(['csv', 'tsv', 'xlsx', 'json', 'yaml', 'html', 'sql']);
+  const TEXT_TARGETS = Object.freeze(['csv', 'tsv', 'json', 'yaml', 'html', 'sql']);
+  const SAVED_RULES_KEY = 'officekit.dataWorkbench.savedRules.v1';
+  const MESSAGES = Object.freeze({
+    expired: 'This table is no longer open. Choose the file again.',
+    network: 'OfficeKit could not reach its local service. Restart OfficeKit and try again.',
+    invalidResponse: 'OfficeKit returned an invalid response.',
+    tooManySteps: 'A table can have up to 50 steps. Remove one to add another.',
+    tooManyRules: 'Up to 50 rules can be checked at once.',
+    filter: 'Write a filter as column, operator and value, for example: city = London and amount > 10.',
+    tooManyFilters: 'Use up to 10 conditions in the filter.',
+  });
+  const RULE_KINDS = Object.freeze({
+    required: 'Required', unique: 'Unique', number_range: 'Number range', date_range: 'Date range', length: 'Length',
+    one_of: 'One of a list', email: 'Looks like an email', url: 'Looks like a URL', phone: 'Looks like a phone number', pattern: 'Matches a pattern',
+  });
+  const CASE_LABELS = Object.freeze({ upper: 'UPPER CASE', lower: 'lower case', title: 'Title Case' });
+  const FILTER_OPS = Object.freeze([
+    ['is not blank', 'not_blank'], ['not blank', 'not_blank'], ['is blank', 'blank'], ['is empty', 'blank'],
+    ['contains', 'contains'], ['>=', 'ge'], ['<=', 'le'], ['!=', 'ne'], ['==', 'eq'], ['=', 'eq'], ['>', 'gt'], ['<', 'lt'], ['~', 'contains'],
+  ]);
+  const VALUE_FREE = new Set(['blank', 'not_blank']);
+
+  function describeStep(step) {
+    switch (step.op) {
+      case 'trim': return step.columns === 'all' ? 'Trim spaces · all columns' : `Trim spaces · ${step.columns.join(', ')}`;
+      case 'case': return `${CASE_LABELS[step.style]} · ${step.column}`;
+      case 'fill_blanks': return `Fill blanks · ${step.column} · ${step.with === 'value' ? `“${step.value}”` : `from ${step.with} row`}`;
+      case 'replace': return `Replace${step.pattern ? ' pattern' : ''} · ${step.column}`;
+      case 'split': return `Split ${step.column} → ${step.into.join(', ')}`;
+      case 'merge': return `Merge ${step.columns.join(' + ')} → ${step.into}`;
+      case 'change_type': return `${step.column} as ${step.to}`;
+      case 'rename': return `Rename ${step.column} → ${step.to}`;
+      case 'delete': return `Delete ${step.column}`;
+      case 'dedupe': return step.keys ? `Remove duplicates · ${step.keys.join(', ')}` : 'Remove duplicates';
+      case 'keep_filtered': return `Keep rows · ${step.filter.length} condition${step.filter.length === 1 ? '' : 's'}`;
+      case 'sort': return `Sort ${step.column} ${step.direction === 'asc' ? 'A→Z' : 'Z→A'}`;
+      default: return 'Step';
+    }
+  }
+
+  /** Parses "city = London and amount > 10" against the known column names (longest name first). */
+  function parseFilter(text, columns) {
+    const source = String(text || '').trim();
+    if (!source) return { conditions: [] };
+    const names = [...columns].sort((a, b) => b.length - a.length);
+    const parts = source.split(/\s+and\s+|\s*;\s*/i).filter(Boolean);
+    if (parts.length > LIMITS.maxFilters) return { error: MESSAGES.tooManyFilters };
+    const conditions = [];
+    for (const part of parts) {
+      const lower = part.toLowerCase();
+      const column = names.find(name => lower.startsWith(name.toLowerCase()) && /^\s|^[=!<>~]/.test(part.slice(name.length)));
+      if (!column) return { error: MESSAGES.filter };
+      const rest = part.slice(column.length).trim();
+      const match = FILTER_OPS.find(([token]) => rest.toLowerCase().startsWith(token));
+      if (!match) return { error: MESSAGES.filter };
+      const [token, op] = match;
+      const value = rest.slice(token.length).trim().replace(/^"(.*)"$/, '$1');
+      if (VALUE_FREE.has(op)) {
+        if (value) return { error: MESSAGES.filter };
+        conditions.push({ column, op });
+      } else {
+        if (!value) return { error: MESSAGES.filter };
+        conditions.push({ column, op, value });
+      }
+    }
+    return { conditions };
+  }
+
+  function viewRequest(state, offset) {
+    const body = { steps: state.steps, highlight: state.highlight, offset: Math.max(0, offset | 0), limit: LIMITS.pageRows };
+    if (state.filter.length) body.filter = state.filter;
+    if (state.sort) body.sort = state.sort;
+    if (state.highlight === 'duplicates' && state.duplicateKeys?.length) body.duplicate_keys = state.duplicateKeys;
+    if (state.rules.length) body.rules = state.rules;
+    if (state.highlight === 'rule_failures' && !state.rules.length) body.highlight = 'none';
+    return body;
+  }
+
+  function exportRequest(state, target) {
+    const body = { steps: state.steps, target_format: target };
+    if (state.filter.length) body.filter = state.filter;
+    if (state.sort) body.sort = state.sort;
+    return body;
+  }
+
+  function chartRequest(state) {
+    const value = state.chart.agg === 'count' ? { agg: 'count' } : { agg: state.chart.agg, column: state.chart.column };
+    const body = { steps: state.steps, kind: state.chart.kind, group_by: state.chart.groupBy, value };
+    if (state.filter.length) body.filter = state.filter;
+    return body;
+  }
+
+  /** The new row offset to fetch so the visible rows stay inside the loaded window, or null. */
+  function windowOffset(firstVisible, visibleRows, loadedOffset, loadedCount, totalRows) {
+    const first = Math.max(0, firstVisible | 0);
+    const last = Math.min(totalRows, first + Math.max(1, visibleRows | 0));
+    const loadedEnd = loadedOffset + loadedCount;
+    if (first >= loadedOffset && (last <= loadedEnd || loadedEnd >= totalRows)) return null;
+    return Math.max(0, Math.min(first - LIMITS.windowMargin, Math.max(0, totalRows - LIMITS.pageRows)));
+  }
+
+  /** Calls send(); on 404 table_expired uploads the file again once and repeats the call once. */
+  async function withReupload(send, reupload) {
+    const first = await send();
+    if (!(first && first.status === 404 && first.code === 'table_expired')) return first;
+    const uploaded = await reupload();
+    if (!uploaded) return first;
+    return send();
+  }
+
+  /** CSV or TSV text with the page's one formula guard (officekit-results.js): formula-shaped or control-led text stays literal. */
+  function toDelimited(rows, delimiter = ',') {
+    const guard = win.officekitCsvFormulaGuard;
+    if (typeof guard !== 'function') throw new Error('The spreadsheet guard is unavailable. Reload OfficeKit and try again.');
+    const quote = cell => {
+      const text = String(guard(cell) ?? '');
+      return /["\n\r]/.test(text) || text.includes(delimiter) ? `"${text.replaceAll('"', '""')}"` : text;
+    };
+    return `${rows.map(row => row.map(quote).join(delimiter)).join('\n')}\n`;
+  }
+
+  function profileNotes(column, totalRows) {
+    const notes = [];
+    if (column.mean !== undefined && column.mean !== null) notes.push(`average ${column.mean}`);
+    const filled = totalRows - column.blank;
+    if (filled > 0 && column.distinct === filled) notes.push('every value is different');
+    else if (column.top !== null && column.top !== undefined && column.top_count > 1) notes.push(`most common: ${column.top} (${column.top_count})`);
+    if (filled === 0) notes.push('empty');
+    return notes.join('; ');
+  }
+
+  function profileRows(profile, totalRows) {
+    const header = ['Column', 'Type', 'Blank', 'Distinct', 'Min', 'Max', 'Notes'];
+    const rows = profile.columns.map(column => [column.name, column.type, String(column.blank), String(column.distinct), column.min ?? '', column.max ?? '', profileNotes(column, totalRows)]);
+    return [header, ...rows];
+  }
+
+  function describeRule(rule) {
+    const label = RULE_KINDS[rule.kind] || rule.kind;
+    if (rule.kind === 'number_range' || rule.kind === 'date_range' || rule.kind === 'length') {
+      const low = rule.min ?? '…';
+      const high = rule.max ?? '…';
+      return `${rule.column}: ${label} ${low} to ${high}`;
+    }
+    if (rule.kind === 'one_of') return `${rule.column}: ${label} (${rule.values.length})`;
+    return `${rule.column}: ${label}`;
+  }
+
+  function rulesReportRows(rules, result) {
+    const header = ['Rule', 'Failing rows'];
+    const rows = rules.map((rule, index) => [describeRule(rule), String(result?.rules?.[index]?.failing ?? '')]);
+    const footer = result ? [['Rows failing any rule', String(result.total_failing)], ['Failing row numbers', (result.failing_rows || []).join(' ')]] : [];
+    return [header, ...rows, ...footer];
+  }
+
+  /** Builds a rule from the form fields; returns { rule } or { error }. */
+  function buildRule(fields) {
+    const rule = { column: fields.column, kind: fields.kind };
+    if (!rule.column || !RULE_KINDS[rule.kind]) return { error: 'Choose a column and a rule.' };
+    const number = text => (String(text ?? '').trim() === '' ? null : Number(text));
+    if (rule.kind === 'number_range' || rule.kind === 'length') {
+      const low = number(fields.min);
+      const high = number(fields.max);
+      if ((low === null && high === null) || [low, high].some(v => v !== null && !Number.isFinite(v))) return { error: 'Enter a minimum, a maximum or both as numbers.' };
+      if (rule.kind === 'length' && [low, high].some(v => v !== null && (v < 0 || !Number.isInteger(v)))) return { error: 'Lengths are whole numbers.' };
+      if (low !== null && high !== null && low > high) return { error: 'The minimum is larger than the maximum.' };
+      if (low !== null) rule.min = low;
+      if (high !== null) rule.max = high;
+    } else if (rule.kind === 'date_range') {
+      const iso = /^\d{4}-\d{2}-\d{2}$/;
+      const low = String(fields.min ?? '').trim();
+      const high = String(fields.max ?? '').trim();
+      if ((!low && !high) || [low, high].some(v => v && !iso.test(v))) return { error: 'Enter dates as YYYY-MM-DD.' };
+      if (low && high && low > high) return { error: 'The first date is after the second.' };
+      if (low) rule.min = low;
+      if (high) rule.max = high;
+    } else if (rule.kind === 'one_of') {
+      const values = String(fields.values ?? '').split(',').map(v => v.trim()).filter(Boolean);
+      if (!values.length || values.length > LIMITS.oneOfValues) return { error: 'List up to 200 allowed values, separated by commas.' };
+      rule.values = values;
+    } else if (rule.kind === 'pattern') {
+      const pattern = String(fields.pattern ?? '');
+      if (!pattern) return { error: 'Enter a pattern.' };
+      rule.pattern = pattern;
+    }
+    return { rule };
+  }
+
+  /** Client-side preview of a split on a few sample values; mirrors the server's rules. */
+  function splitPreview(value, at, text, parts) {
+    if (value === null || value === undefined) return Array(parts).fill('');
+    let pieces;
+    if (at === 'first_space') pieces = value.trim().split(/\s+/).length > 1 ? [value.trim().split(/\s+/)[0], value.trim().replace(/^\S+\s+/, '')] : [value.trim()];
+    else if (at === 'every_space') { const words = value.trim().split(/\s+/).filter(Boolean); pieces = [...words.slice(0, parts - 1), words.slice(parts - 1).join(' ')].filter((v, i) => i < words.length); }
+    else if (at === 'comma') { const all = value.split(','); pieces = [...all.slice(0, parts - 1), all.slice(parts - 1).join(',')].slice(0, all.length).map(v => v.trim()); }
+    else { const all = text ? value.split(text) : [value]; pieces = [...all.slice(0, parts - 1), all.slice(parts - 1).join(text)].slice(0, all.length); }
+    return [...pieces, ...Array(Math.max(0, parts - pieces.length)).fill('')].slice(0, parts);
+  }
+
+  /** Geometry for an inline SVG chart; only numbers and the given labels are returned. */
+  function chartGeometry(series, kind, width = 720, height = 300) {
+    const pad = { top: 16, right: 16, bottom: 56, left: 56 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+    const values = series.map(point => Number(point.value) || 0);
+    const top = Math.max(0, ...values);
+    const bottom = Math.min(0, ...values);
+    const span = top - bottom || 1;
+    const y = value => pad.top + plotH - ((value - bottom) / span) * plotH;
+    const slot = series.length ? plotW / series.length : plotW;
+    const items = series.map((point, index) => {
+      const value = values[index];
+      const cx = pad.left + slot * index + slot / 2;
+      const barW = Math.max(2, slot * 0.7);
+      return { label: String(point.label), value, cx, x: cx - barW / 2, w: barW, y: Math.min(y(value), y(0)), h: Math.abs(y(value) - y(0)) };
+    });
+    const ticks = [0, 0.5, 1].map(f => bottom + span * f).map(value => ({ value, y: y(value) }));
+    const line = kind === 'line' ? items.map(item => `${item.cx.toFixed(1)},${y(item.value).toFixed(1)}`).join(' ') : '';
+    return { width, height, pad, baseline: y(0), items, ticks, line };
+  }
+
+  function formatNumber(value) {
+    if (!Number.isFinite(value)) return '';
+    return Math.abs(value) >= 1e6 || (Math.abs(value) < 1e-3 && value !== 0) ? value.toExponential(2) : String(Math.round(value * 1000) / 1000);
+  }
+
+  function columnsSignature(columns) {
+    return columns.map(column => column.name).join('\u001f');
+  }
+
+  function loadSavedRules(storage, columns) {
+    try {
+      const all = JSON.parse(storage?.getItem(SAVED_RULES_KEY) || '{}');
+      const rules = all && typeof all === 'object' ? all[columnsSignature(columns)] : null;
+      if (!Array.isArray(rules)) return [];
+      const names = new Set(columns.map(column => column.name));
+      return rules.filter(rule => rule && typeof rule === 'object' && names.has(rule.column) && RULE_KINDS[rule.kind]).slice(0, LIMITS.maxRules);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRules(storage, columns, rules) {
+    try {
+      const all = JSON.parse(storage?.getItem(SAVED_RULES_KEY) || '{}');
+      const next = all && typeof all === 'object' && !Array.isArray(all) ? all : {};
+      const key = columnsSignature(columns);
+      delete next[key];
+      if (rules.length) next[key] = rules.slice(0, LIMITS.maxRules);
+      const keys = Object.keys(next);
+      for (const old of keys.slice(0, Math.max(0, keys.length - LIMITS.savedRuleSets))) delete next[old];
+      storage.setItem(SAVED_RULES_KEY, JSON.stringify(next));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  win.OfficeKitDataWorkbenchCore = Object.freeze({
+    LIMITS, PATHS, TABS, MODES, HIGHLIGHTS, TARGETS, TEXT_TARGETS, RULE_KINDS, MESSAGES, SAVED_RULES_KEY,
+    describeStep, parseFilter, viewRequest, exportRequest, chartRequest, windowOffset, withReupload, toDelimited,
+    profileRows, profileNotes, describeRule, rulesReportRows, buildRule, splitPreview, chartGeometry, formatNumber, loadSavedRules, saveRules, columnsSignature,
+  });
+})(window);
+
+// ---- page logic ----
+(function dataWorkbench(win) {
+  'use strict';
+
+  const core = win.OfficeKitDataWorkbenchCore;
+  const doc = win.document;
+  if (!core || !doc || typeof doc.getElementById !== 'function') return;
+  const { LIMITS } = core;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const CHART_EXPORT_COLORS = Object.freeze({ bar: '#2563eb', text: '#475569', axis: '#cbd5e1', background: '#ffffff' });
+  const PNG_SCALE = 2;
+  const byId = id => doc.getElementById(id);
+  const PROPS = new Set(['hidden', 'disabled', 'value', 'checked', 'selected']);
+
+  function el(tag, props = {}, ...children) {
+    const node = doc.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (value === undefined || value === null || value === false) continue;
+      if (key === 'class') node.className = value;
+      else if (key === 'text') node.textContent = value;
+      else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+      else if (PROPS.has(key)) node[key] = value;
+      else node.setAttribute(key, value === true ? '' : String(value));
+    }
+    for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
+    return node;
+  }
+  const svg = (tag, attrs = {}) => {
+    const node = doc.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    return node;
+  };
+  const link = (label, onclick, attrs = {}) => el('button', { type: 'button', class: 'ok-text-link', text: label, onclick, ...attrs });
+  const rowAction = (label, onclick, attrs = {}) => el('button', { type: 'button', class: 'ok-row-action', text: label, onclick, ...attrs });
+  const option = (value, label, selected) => el('option', { value, text: label, selected: Boolean(selected) });
+  const select = (options, current, attrs = {}) => el('select', { class: 'ok-devlive-select', ...attrs }, ...options.map(([value, label]) => option(value, label, value === current)));
+
+  const state = {
+    mode: 'convert',
+    tab: 'table',
+    source: null,
+    table: null,
+    steps: [],
+    filter: [],
+    filterText: '',
+    sort: null,
+    highlight: 'none',
+    duplicateKeys: null,
+    rules: [],
+    view: null,
+    profile: null,
+    ruleResult: null,
+    chart: { kind: 'bar', groupBy: '', agg: 'count', column: '', format: 'png' },
+    chartResult: null,
+    form: null,
+    menu: null,
+    error: '',
+    seq: 0,
+    uploading: null,
+    savedRules: false,
+    sheet: '',
+  };
+
+  // ---- requests ----
+
+  async function readError(response) {
+    try {
+      const body = await response.json();
+      return { detail: typeof body?.detail === 'string' ? body.detail : '', code: typeof body?.code === 'string' ? body.code : '' };
+    } catch {
+      return { detail: '', code: '' };
+    }
+  }
+
+  async function send(path, init, binary = false) {
+    let response;
+    try {
+      response = await win.fetch(win.officekitApiUrl(path), init);
+    } catch {
+      return { ok: false, status: 0, detail: core.MESSAGES.network, code: 'network' };
+    }
+    if (!response.ok) return { ok: false, status: response.status, ...(await readError(response)) };
+    if (response.status === 204) return { ok: true, status: 204 };
+    try {
+      return binary ? { ok: true, status: response.status, blob: await response.blob(), name: response.headers?.get?.('content-disposition') || '' } : { ok: true, status: response.status, data: await response.json() };
+    } catch {
+      return { ok: false, status: response.status, detail: core.MESSAGES.invalidResponse, code: 'invalid_response' };
+    }
+  }
+
+  async function upload() {
+    const source = state.source;
+    if (!source) return false;
+    if (state.uploading) return state.uploading;
+    const run = (async () => {
+      const body = new FormData();
+      body.append('file', source.blob, source.name);
+      const sheet = currentSheet(source);
+      if (sheet) body.append('sheet_name', sheet);
+      state.sheet = sheet;
+      const result = await send(core.PATHS.tables, { method: 'POST', body });
+      if (state.source !== source) return false;
+      if (!result.ok) {
+        showError(result.detail || 'This file could not be opened as a table.');
+        return false;
+      }
+      const table = result.data;
+      if (!table || typeof table.id !== 'string' || !Array.isArray(table.columns)) {
+        showError(core.MESSAGES.invalidResponse);
+        return false;
+      }
+      state.table = table;
+      return true;
+    })();
+    state.uploading = run;
+    try { return await run; } finally { state.uploading = null; }
+  }
+
+  function tableCall(suffix, body, binary = false) {
+    return core.withReupload(
+      () => (state.table ? send(`${core.PATHS.tables}/${state.table.id}${suffix}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, binary) : Promise.resolve({ ok: false, status: 404, code: 'table_expired' })),
+      upload,
+    );
+  }
+
+  function forgetTable() {
+    const old = state.table;
+    state.table = null;
+    if (old) send(`${core.PATHS.tables}/${old.id}`, { method: 'DELETE' }).catch(() => {});
+  }
+
+  // ---- status ----
+
+  function setStatus(message, tone = '') {
+    const node = byId('devlive-data-status');
+    if (!node) return;
+    node.textContent = message;
+    if (tone) node.dataset.devliveTone = tone; else delete node.dataset.devliveTone;
+  }
+
+  function showError(message) {
+    state.error = message;
+    const node = byId('dw-error');
+    if (node) { node.textContent = message; node.hidden = !message; }
+    if (message) setStatus(message, 'bad');
+  }
+
+  // ---- mode and source ----
+
+  function isActive() {
+    return state.mode === 'explore';
+  }
+
+  function panel() {
+    return byId('devlive-data-convert-panel');
+  }
+
+  function syncModeButtons() {
+    for (const button of doc.querySelectorAll?.('[data-data-mode]') || []) button.setAttribute('aria-pressed', String(button.dataset.dataMode === state.mode));
+  }
+
+  function setMode(mode) {
+    if (!core.MODES.includes(mode) || mode === state.mode) { syncModeButtons(); return; }
+    state.mode = mode;
+    syncModeButtons();
+    const host = panel();
+    host?.classList.toggle('is-exploring', mode === 'explore');
+    if (mode === 'explore') {
+      const to = byId('devlive-data-to');
+      if (to) for (const item of to.options) item.disabled = false;
+      sourceChanged(win.OfficeKitDevLive?.dataSource?.() || null);
+    } else {
+      host?.classList.remove('has-table');
+      const mount = byId('devlive-data-workbench');
+      if (mount) mount.hidden = true;
+      closeMenu();
+      resetBar();
+      win.OfficeKitDevLive?.runData?.();
+    }
+  }
+
+  function currentSheet(source) {
+    const sheet = byId('devlive-data-sheet');
+    return source?.ext === 'xlsx' && sheet && !sheet.hidden ? sheet.value || '' : '';
+  }
+
+  /** The same file (or the same pasted text) on the same worksheet: keep the table and its steps. */
+  async function sameSource(a, b) {
+    if (!a || !b) return a === b;
+    if (a.name !== b.name || a.ext !== b.ext || a.blob?.size !== b.blob?.size || currentSheet(a) !== state.sheet) return false;
+    if (a.blob === b.blob) return true;
+    if (a.blob?.lastModified !== undefined) return a.blob.lastModified === b.blob?.lastModified;
+    try { return (await a.blob.text()) === (await b.blob.text()); } catch { return false; }
+  }
+
+  async function sourceChanged(source) {
+    if (state.table && await sameSource(source, state.source)) { render(); refresh(); return; }
+    forgetTable();
+    state.source = source;
+    state.steps = [];
+    state.filter = [];
+    state.filterText = '';
+    state.sort = null;
+    state.duplicateKeys = null;
+    state.view = state.profile = state.ruleResult = state.chartResult = null;
+    state.form = null;
+    showError('');
+    const host = panel();
+    const mount = byId('devlive-data-workbench');
+    if (!source) {
+      host?.classList.remove('has-table');
+      if (mount) mount.hidden = true;
+      resetBar(true);
+      setStatus('Choose or drop a file to clean and explore it.');
+      return;
+    }
+    setStatus('Opening the table…');
+    const ok = await upload();
+    if (!ok || state.source !== source) return;
+    state.rules = core.loadSavedRules(storage(), state.table.columns);
+    state.savedRules = state.rules.length > 0;
+    const firstColumn = state.table.columns[0]?.name || '';
+    const numeric = state.table.columns.find(column => column.type === 'number');
+    state.chart = { ...state.chart, groupBy: firstColumn, column: numeric?.name || '', agg: state.chart.agg !== 'count' && !numeric ? 'count' : state.chart.agg };
+    host?.classList.add('has-table');
+    if (mount) mount.hidden = false;
+    setStatus(state.savedRules ? 'Opened. Your saved rules for these columns are applied.' : 'Opened. The original file is never changed.', 'ok');
+    render();
+    refresh();
+  }
+
+  function storage() {
+    try { return win.localStorage || null; } catch { return null; }
+  }
+
+  // ---- data loading ----
+
+  async function refresh() {
+    if (!state.table || !isActive()) return;
+    if (state.tab === 'table') return loadView(state.view?.offset || 0);
+    if (state.tab === 'profile') return loadProfile();
+    if (state.tab === 'rules') return loadRules();
+    return loadChart();
+  }
+
+  /** Post one tab's request and keep only the latest answer; a failure shows the fixed message. */
+  async function loadTab(path, body, { apply, render = renderTabBody, clearOnError = false }) {
+    const seq = ++state.seq;
+    const result = await tableCall(path, body);
+    if (seq !== state.seq) return;
+    if (!result.ok) {
+      // The chart drops its old picture on a failure, so a stale chart never sits beside the error.
+      if (clearOnError) { apply(null); render(); }
+      showError(result.detail || core.MESSAGES.invalidResponse);
+      if (clearOnError) updateBar();
+      return;
+    }
+    showError('');
+    apply(result.data);
+    render();
+    updateBar();
+  }
+
+  /** A tab with nothing to ask (no rules, no chart columns) shows its empty state without a request. */
+  function clearTab(apply) {
+    apply(null);
+    renderTabBody();
+    updateBar();
+  }
+
+  function loadView(offset = 0) {
+    return loadTab('/views', core.viewRequest(state, offset), {
+      apply: data => { state.view = data; },
+      render: () => { renderSteps(); renderChips(); renderTable(); },
+    });
+  }
+
+  function loadProfile() {
+    return loadTab('/profiles', { steps: state.steps }, { apply: data => { state.profile = data; } });
+  }
+
+  function loadRules() {
+    const apply = data => { state.ruleResult = data; };
+    if (!state.rules.length) return clearTab(apply);
+    return loadTab('/rule-checks', { steps: state.steps, rules: state.rules }, { apply });
+  }
+
+  function loadChart() {
+    const apply = data => { state.chartResult = data; };
+    if (!state.chart.groupBy || (state.chart.agg !== 'count' && !state.chart.column)) return clearTab(apply);
+    return loadTab('/charts', core.chartRequest(state), { apply, clearOnError: true });
+  }
+
+  // ---- steps ----
+
+  function currentColumns() {
+    return state.view?.columns || state.table?.columns || [];
+  }
+
+  function addStep(step) {
+    if (state.steps.length >= LIMITS.maxSteps) { showError(core.MESSAGES.tooManySteps); return; }
+    state.steps = [...state.steps, step];
+    state.form = null;
+    closeMenu();
+    state.view = null;
+    renderForm();
+    refresh();
+  }
+
+  function removeStep(index) {
+    state.steps = state.steps.filter((_, i) => i !== index);
+    state.view = null;
+    refresh();
+  }
+
+  // ---- rendering ----
+
+  function render() {
+    const root = byId('dw-root');
+    if (!root) return;
+    const name = byId('dw-file-name');
+    if (name) name.textContent = state.table?.name || '';
+    const meta = byId('dw-file-meta');
+    if (meta) meta.textContent = state.table ? `${state.table.row_count.toLocaleString()} rows · ${state.table.columns.length} columns` : '';
+    const tabs = el('div', { class: 'ok-segmented ok-devlive-seg ok-dw-tabs', role: 'tablist', 'aria-label': 'Clean and explore views' },
+      ...core.TABS.map(tab => el('button', { type: 'button', role: 'tab', class: 'ok-segment', id: `dw-tab-${tab}`, 'aria-selected': String(state.tab === tab), tabindex: state.tab === tab ? '0' : '-1', text: tab[0].toUpperCase() + tab.slice(1), onclick: () => selectTab(tab) })));
+    root.replaceChildren(
+      tabs,
+      el('div', { id: 'dw-steps', class: 'ok-dw-steps', 'aria-label': 'Steps' }),
+      el('div', { id: 'dw-form', class: 'ok-dw-form', hidden: true }),
+      el('p', { id: 'dw-error', class: 'ok-dw-hint is-bad', role: 'alert', 'data-officekit-no-bug-report': 'true', hidden: !state.error, text: state.error }),
+      el('div', { id: 'dw-body', role: 'tabpanel', 'aria-labelledby': `dw-tab-${state.tab}` }),
+    );
+    renderSteps();
+    renderForm();
+    renderTabBody();
+    updateBar();
+  }
+
+  function selectTab(tab) {
+    if (!core.TABS.includes(tab)) return;
+    state.tab = tab;
+    closeMenu();
+    for (const name of core.TABS) {
+      const button = byId(`dw-tab-${name}`);
+      if (!button) continue;
+      button.setAttribute('aria-selected', String(name === tab));
+      button.setAttribute('tabindex', name === tab ? '0' : '-1');
+    }
+    byId('dw-body')?.setAttribute('aria-labelledby', `dw-tab-${tab}`);
+    renderTabBody();
+    updateBar();
+    refresh();
+  }
+
+  function renderSteps() {
+    const node = byId('dw-steps');
+    if (!node) return;
+    const counts = state.view?.step_counts || [];
+    const failures = state.view?.step_failures || [];
+    const items = state.steps.map((step, index) => el('span', { class: 'ok-dw-step' },
+      el('span', { text: `${index + 1}. ${core.describeStep(step)}` }),
+      counts[index] !== undefined ? el('small', { text: `· ${counts[index].toLocaleString()} rows` }) : null,
+      failures[index] ? el('small', { class: 'is-bad', text: `· ${failures[index].toLocaleString()} not converted` }) : null,
+      rowAction('×', () => removeStep(index), { 'aria-label': `Remove step ${index + 1}` })));
+    node.replaceChildren(el('b', { text: 'Steps' }), ...(items.length ? items : [el('span', { text: 'None yet. Use a column’s ▾ menu.' })]));
+  }
+
+  function renderTabBody() {
+    const body = byId('dw-body');
+    if (!body) return;
+    if (state.tab === 'table') body.replaceChildren(tableToolbar(), duplicatesLine(), filterHint(), tableScroller());
+    else if (state.tab === 'profile') body.replaceChildren(profileBody());
+    else if (state.tab === 'rules') body.replaceChildren(...rulesBody());
+    else body.replaceChildren(...chartBody());
+    if (state.tab === 'table') { renderChips(); renderTable(); }
+  }
+
+  // Table tab
+
+  function tableToolbar() {
+    const input = el('input', { id: 'dw-filter', type: 'text', class: 'ok-dw-filter', value: state.filterText, placeholder: 'Filter: city = London and amount > 10', 'aria-label': 'Filter rows', 'aria-describedby': 'dw-filter-hint', autocomplete: 'off', spellcheck: 'false' });
+    let timer = null;
+    const apply = () => {
+      state.filterText = input.value;
+      const parsed = core.parseFilter(input.value, currentColumns().map(column => column.name));
+      const hint = byId('dw-filter-hint');
+      if (parsed.error) {
+        input.setAttribute('aria-invalid', 'true');
+        if (hint) { hint.textContent = parsed.error; hint.hidden = false; }
+        return;
+      }
+      input.removeAttribute('aria-invalid');
+      if (hint) hint.hidden = true;
+      state.filter = parsed.conditions;
+      loadView(0);
+    };
+    input.addEventListener('input', () => { win.clearTimeout(timer); timer = win.setTimeout(apply, 300); });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') { win.clearTimeout(timer); apply(); } });
+    return el('div', { class: 'ok-dw-toolbar' }, input, el('div', { id: 'dw-chips', class: 'ok-segmented ok-dw-chips', role: 'group', 'aria-label': 'Show only' }));
+  }
+
+  function filterHint() {
+    return el('p', { id: 'dw-filter-hint', class: 'ok-dw-hint is-bad', role: 'alert', 'data-officekit-no-bug-report': 'true', hidden: true });
+  }
+
+  function renderChips() {
+    const node = byId('dw-chips');
+    if (!node) return;
+    const marks = state.view?.marks || {};
+    const chip = (key, label, count) => el('button', { type: 'button', class: 'ok-segment', 'aria-pressed': String(state.highlight === key), text: count === undefined || count === null ? label : `${label} ${count.toLocaleString()}`, onclick: () => setHighlight(state.highlight === key ? 'none' : key) });
+    const chips = [chip('duplicates', 'Duplicates', marks.duplicates), chip('blanks', 'Blanks', marks.blanks)];
+    if (state.rules.length) chips.push(chip('rule_failures', 'Rule failures', marks.rule_failures));
+    node.replaceChildren(...chips);
+    const line = byId('dw-duplicates');
+    if (line) line.replaceWith(duplicatesLine());
+  }
+
+  function setHighlight(key) {
+    if (!core.HIGHLIGHTS.includes(key)) return;
+    state.highlight = key;
+    state.view = null;
+    if (state.tab !== 'table') selectTab('table'); else loadView(0);
+  }
+
+  function duplicatesLine() {
+    const node = el('div', { id: 'dw-duplicates', class: 'ok-dw-line', hidden: state.highlight !== 'duplicates' });
+    if (state.highlight !== 'duplicates') return node;
+    const chosen = Array.isArray(state.duplicateKeys);
+    const mode = select([['all', 'Every column matches'], ['some', 'Chosen columns match']], chosen ? 'some' : 'all', { 'aria-label': 'Which columns must match' });
+    mode.addEventListener('change', () => { state.duplicateKeys = mode.value === 'some' ? [] : null; renderChips(); if (mode.value === 'all') loadView(0); });
+    node.append(mode);
+    if (chosen) {
+      for (const column of currentColumns()) {
+        const box = el('input', { type: 'checkbox', checked: state.duplicateKeys.includes(column.name) });
+        box.addEventListener('change', () => {
+          state.duplicateKeys = box.checked ? [...state.duplicateKeys, column.name] : state.duplicateKeys.filter(name => name !== column.name);
+          loadView(0);
+        });
+        node.append(el('label', {}, box, el('span', { text: column.name })));
+      }
+    }
+    const count = state.view?.marks?.duplicates || 0;
+    node.append(el('span', { text: 'The first row of each group is kept.' }));
+    if (count > 0 && (!chosen || state.duplicateKeys.length)) {
+      node.append(link(`Remove ${count.toLocaleString()} duplicate row${count === 1 ? '' : 's'}`, () => {
+        const step = chosen ? { op: 'dedupe', keys: [...state.duplicateKeys] } : { op: 'dedupe' };
+        state.highlight = 'none';
+        addStep(step);
+      }));
+    }
+    return node;
+  }
+
+  function tableScroller() {
+    const scroller = el('div', { id: 'dw-scroll', class: 'ok-dw-scroll', tabindex: '0', 'aria-label': 'Table rows' });
+    let pending = false;
+    scroller.addEventListener('scroll', () => {
+      if (pending) return;
+      pending = true;
+      (win.requestAnimationFrame || (fn => win.setTimeout(fn, 16)))(() => { pending = false; onScroll(scroller); });
+    });
+    scroller.append(el('table', { id: 'dw-table', class: 'ok-data-table ok-dw-table' }), el('div', { id: 'dw-menu', class: 'ok-dw-menu', role: 'menu', hidden: true }));
+    return scroller;
+  }
+
+  function onScroll(scroller) {
+    const view = state.view;
+    if (!view) return;
+    const first = Math.floor(scroller.scrollTop / LIMITS.rowHeight);
+    const visible = Math.ceil((scroller.clientHeight || 420) / LIMITS.rowHeight);
+    const offset = core.windowOffset(first, visible, view.offset, view.rows.length, view.matching_rows);
+    if (offset !== null) loadView(offset);
+  }
+
+  function renderTable() {
+    const table = byId('dw-table');
+    const view = state.view;
+    if (!table) return;
+    if (!view) { table.replaceChildren(); return; }
+    const head = el('tr', {}, el('th', { class: 'ok-dw-rownum', scope: 'col', text: '#' }));
+    view.columns.forEach(column => {
+      const sorted = state.sort?.column === column.name ? state.sort.direction : null;
+      head.append(el('th', { scope: 'col', 'aria-sort': sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none' },
+        link(`${column.name}${sorted === 'asc' ? ' ↑' : sorted === 'desc' ? ' ↓' : ''}`, () => toggleSort(column.name), { title: 'Sort this view' }),
+        rowAction('▾', event => openMenu(column.name, event?.currentTarget), { 'aria-haspopup': 'menu', 'aria-label': `Column options for ${column.name}` }),
+        el('small', { text: `${column.type} · ${column.blank.toLocaleString()} blank · ${column.distinct.toLocaleString()} distinct` })));
+    });
+    const body = el('tbody');
+    const spacer = rows => {
+      const cell = el('td', { colspan: String(view.columns.length + 1) });
+      cell.style.height = `${rows * LIMITS.rowHeight}px`;
+      return el('tr', { class: 'ok-dw-spacer', 'aria-hidden': 'true' }, cell);
+    };
+    if (view.offset > 0) body.append(spacer(view.offset));
+    view.rows.forEach((cells, index) => {
+      const row = el('tr', {}, el('td', { class: 'ok-dw-rownum', text: String(view.row_numbers[index]) }));
+      for (const cell of cells) row.append(el('td', { class: cell === null || String(cell).trim() === '' ? 'is-blank' : undefined, text: cell ?? '' }));
+      body.append(row);
+    });
+    const after = view.matching_rows - view.offset - view.rows.length;
+    if (after > 0) body.append(spacer(after));
+    table.replaceChildren(el('thead', {}, head), body);
+    if (!view.rows.length) table.append(el('caption', { text: view.total_rows ? 'No rows match.' : 'This table has no rows.' }));
+    const meta = byId('dw-file-meta');
+    if (meta) meta.textContent = `${view.total_rows.toLocaleString()} rows${view.matching_rows !== view.total_rows ? ` · ${view.matching_rows.toLocaleString()} shown` : ''} · ${view.columns.length} columns`;
+  }
+
+  function toggleSort(column) {
+    const current = state.sort?.column === column ? state.sort.direction : null;
+    state.sort = current === 'asc' ? { column, direction: 'desc' } : current === 'desc' ? null : { column, direction: 'asc' };
+    loadView(0);
+  }
+
+  // Column menu and inline forms
+
+  function closeMenu() {
+    state.menu = null;
+    const menu = byId('dw-menu');
+    if (menu) { menu.hidden = true; menu.replaceChildren(); }
+  }
+
+  function openMenu(column, anchor) {
+    const menu = byId('dw-menu');
+    if (!menu) return;
+    if (state.menu === column) { closeMenu(); return; }
+    state.menu = column;
+    const item = (label, action) => rowAction(label, () => { closeMenu(); action(); }, { role: 'menuitem' });
+    menu.replaceChildren(
+      item('Sort A→Z', () => addStep({ op: 'sort', column, direction: 'asc' })),
+      item('Sort Z→A', () => addStep({ op: 'sort', column, direction: 'desc' })),
+      item('Split…', () => openForm('split', column)),
+      item('Merge with…', () => openForm('merge', column)),
+      item('Trim spaces', () => addStep({ op: 'trim', columns: [column] })),
+      item('Change case…', () => openForm('case', column)),
+      item('Fill blanks…', () => openForm('fill_blanks', column)),
+      item('Find & replace…', () => openForm('replace', column)),
+      item('Change type…', () => openForm('change_type', column)),
+      item('Rename…', () => openForm('rename', column)),
+      item('Delete column', () => addStep({ op: 'delete', column })),
+    );
+    const scroller = byId('dw-scroll');
+    if (anchor && scroller && typeof anchor.getBoundingClientRect === 'function') {
+      const box = anchor.getBoundingClientRect();
+      const host = scroller.getBoundingClientRect();
+      menu.style.top = `${box.bottom - host.top + scroller.scrollTop + 4}px`;
+      menu.style.left = `${Math.max(0, box.left - host.left + scroller.scrollLeft - 150)}px`;
+    }
+    menu.hidden = false;
+  }
+
+  function openForm(kind, column) {
+    state.form = { kind, column };
+    renderForm();
+  }
+
+  function sampleValues(column) {
+    const index = state.view?.columns.findIndex(item => item.name === column) ?? -1;
+    if (index < 0) return [];
+    return state.view.rows.map(row => row[index]).filter(value => value !== null && String(value).trim() !== '').slice(0, 3);
+  }
+
+  function renderForm() {
+    const node = byId('dw-form');
+    if (!node) return;
+    const form = state.form;
+    if (!form) { node.hidden = true; node.replaceChildren(); return; }
+    const { column } = form;
+    const hint = el('p', { class: 'ok-dw-hint is-bad', role: 'alert', 'data-officekit-no-bug-report': 'true', hidden: true });
+    const fail = message => { hint.textContent = message; hint.hidden = false; };
+    const input = (label, value = '', attrs = {}) => { const field = el('input', { type: 'text', value, 'aria-label': label, autocomplete: 'off', spellcheck: 'false', ...attrs }); return [field, el('label', {}, el('span', { text: label }), field)]; };
+    const actions = submit => el('div', { class: 'ok-dw-line' }, link('Add step', submit), link('Cancel', () => { state.form = null; renderForm(); }));
+    const names = currentColumns().map(item => item.name);
+    let fields;
+    if (form.kind === 'split') {
+      const at = select([['first_space', 'At the first space'], ['every_space', 'At every space'], ['comma', 'At commas'], ['text', 'At this text…']], 'first_space', { 'aria-label': 'Split at' });
+      const [text, textLabel] = input('Text', '', { maxlength: '64' });
+      const [into, intoLabel] = input('New columns (comma-separated)', `${column}_1, ${column}_2`);
+      const preview = el('p', { class: 'ok-dw-hint' });
+      const update = () => {
+        textLabel.hidden = at.value !== 'text';
+        const parts = into.value.split(',').map(v => v.trim()).filter(Boolean).length || 2;
+        preview.textContent = sampleValues(column).map(value => core.splitPreview(value, at.value, text.value, parts).map(v => `“${v}”`).join(' | ')).join('   ·   ') || 'No sample values on this page.';
+      };
+      for (const field of [at, text, into]) field.addEventListener(field === at ? 'change' : 'input', update);
+      update();
+      fields = [el('div', { class: 'ok-dw-line' }, at, textLabel, intoLabel), preview, hint, actions(() => {
+        const parts = into.value.split(',').map(v => v.trim()).filter(Boolean);
+        if (parts.length < 2 || parts.length > 10) return fail('Name 2 to 10 new columns.');
+        if (at.value === 'first_space' && parts.length !== 2) return fail('Splitting at the first space makes 2 columns.');
+        if (at.value === 'text' && !text.value) return fail('Enter the text to split at.');
+        addStep({ op: 'split', column, at: at.value, ...(at.value === 'text' ? { text: text.value } : {}), into: parts });
+      })];
+    } else if (form.kind === 'merge') {
+      const boxes = names.filter(name => name !== column).map(name => [name, el('input', { type: 'checkbox' })]);
+      const [separator, separatorLabel] = input('Separator', ' ', { maxlength: '8' });
+      const [into, intoLabel] = input('New column', column);
+      fields = [el('div', { class: 'ok-dw-line' }, ...boxes.map(([name, box]) => el('label', {}, box, el('span', { text: name })))), el('div', { class: 'ok-dw-line' }, separatorLabel, intoLabel), hint, actions(() => {
+        const chosen = boxes.filter(([, box]) => box.checked).map(([name]) => name);
+        if (chosen.length < 1 || chosen.length > 4) return fail('Choose 1 to 4 columns to merge with this one.');
+        if (!into.value.trim()) return fail('Name the merged column.');
+        addStep({ op: 'merge', columns: [column, ...chosen], separator: separator.value, into: into.value.trim() });
+      })];
+    } else if (form.kind === 'case') {
+      const style = select([['upper', 'UPPER CASE'], ['lower', 'lower case'], ['title', 'Title Case']], 'upper', { 'aria-label': 'Case' });
+      fields = [el('div', { class: 'ok-dw-line' }, style), actions(() => addStep({ op: 'case', column, style: style.value }))];
+    } else if (form.kind === 'fill_blanks') {
+      const mode = select([['value', 'With a value'], ['previous', 'From the row above'], ['next', 'From the row below']], 'value', { 'aria-label': 'Fill with' });
+      const [value, valueLabel] = input('Value', '', { maxlength: '4096' });
+      mode.addEventListener('change', () => { valueLabel.hidden = mode.value !== 'value'; });
+      fields = [el('div', { class: 'ok-dw-line' }, mode, valueLabel), hint, actions(() => addStep(mode.value === 'value' ? { op: 'fill_blanks', column, with: 'value', value: value.value } : { op: 'fill_blanks', column, with: mode.value }))];
+    } else if (form.kind === 'replace') {
+      const [find, findLabel] = input('Find', '', { maxlength: '4096' });
+      const [replace, replaceLabel] = input('Replace with ($1 for groups)', '', { maxlength: '4096' });
+      const pattern = el('input', { type: 'checkbox' });
+      fields = [el('div', { class: 'ok-dw-line' }, findLabel, replaceLabel, el('label', {}, pattern, el('span', { text: 'Pattern' }))), hint, actions(() => {
+        if (!find.value) return fail('Enter the text to find.');
+        addStep({ op: 'replace', column, find: find.value, replace: replace.value, pattern: pattern.checked });
+      })];
+    } else if (form.kind === 'change_type') {
+      const to = select([['number', 'Number'], ['date', 'Date (YYYY-MM-DD)'], ['text', 'Text']], 'number', { 'aria-label': 'Type' });
+      const order = select([['auto', 'Dates read as day/month'], ['mdy', 'Dates read as month/day'], ['ymd', 'Only year-month-day dates']], 'auto', { 'aria-label': 'Date order' });
+      to.addEventListener('change', () => { order.hidden = to.value !== 'date'; });
+      order.hidden = true;
+      fields = [el('div', { class: 'ok-dw-line' }, to, order), el('p', { class: 'ok-dw-hint', text: 'Cells that cannot be read keep their text and are counted.' }), actions(() => addStep(to.value === 'date' ? { op: 'change_type', column, to: 'date', date_format: order.value } : { op: 'change_type', column, to: to.value }))];
+    } else {
+      const [to, toLabel] = input('New name', column, { maxlength: '256' });
+      fields = [el('div', { class: 'ok-dw-line' }, toLabel), hint, actions(() => {
+        const name = to.value.trim();
+        if (!name) return fail('Enter a name.');
+        if (name !== column && names.includes(name)) return fail('Another column already has that name.');
+        addStep({ op: 'rename', column, to: name });
+      })];
+    }
+    const titles = { split: 'Split', merge: 'Merge', case: 'Change case of', fill_blanks: 'Fill blanks in', replace: 'Find & replace in', change_type: 'Change type of', rename: 'Rename' };
+    node.replaceChildren(el('h3', { text: `${titles[form.kind]} “${column}”` }), ...fields);
+    node.hidden = false;
+  }
+
+  // Profile tab
+
+  function profileBody() {
+    if (!state.profile) return el('p', { class: 'ok-dw-hint', text: 'Reading the columns…' });
+    const rows = core.profileRows(state.profile, state.view?.total_rows ?? state.table?.row_count ?? 0);
+    const [header, ...body] = rows;
+    return el('table', { class: 'ok-dw-grid' },
+      el('thead', {}, el('tr', {}, ...header.map(label => el('th', { scope: 'col', text: label })))),
+      el('tbody', {}, ...body.map(row => el('tr', {}, ...row.map(cell => el('td', { text: cell }))))));
+  }
+
+  // Rules tab
+
+  function rulesBody() {
+    const list = el('table', { class: 'ok-dw-grid' }, el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: 'Rule' }), el('th', { scope: 'col', text: 'Failing rows' }), el('th', { scope: 'col', text: '' }))));
+    const body = el('tbody');
+    state.rules.forEach((rule, index) => {
+      const failing = state.ruleResult?.rules?.[index]?.failing;
+      body.append(el('tr', {}, el('td', { text: core.describeRule(rule) }), el('td', { class: failing ? 'is-bad' : undefined, text: failing === undefined ? '…' : failing.toLocaleString() }),
+        el('td', {}, rowAction('×', () => { state.rules = state.rules.filter((_, i) => i !== index); state.ruleResult = null; loadRules(); }, { 'aria-label': `Remove rule ${index + 1}` }))));
+    });
+    list.append(body);
+    const parts = [];
+    if (state.rules.length) parts.push(list); else parts.push(el('p', { class: 'ok-dw-hint', text: 'No rules yet. Add a rule to check every row.' }));
+    if (state.ruleResult) parts.push(el('p', { class: 'ok-dw-hint', text: `${state.ruleResult.total_failing.toLocaleString()} row${state.ruleResult.total_failing === 1 ? '' : 's'} fail at least one rule.` }));
+    const links = el('div', { class: 'ok-dw-line' }, link('Add rule…', () => { const form = byId('dw-rule-form'); if (form) form.hidden = !form.hidden; }));
+    if (state.ruleResult?.total_failing) links.append(link('Show failing rows', () => setHighlight('rule_failures')));
+    if (state.rules.length || state.savedRules) links.append(link(state.savedRules ? 'Forget saved rules' : 'Save rules for next time', toggleSavedRules, { title: 'Kept on this Mac' }));
+    parts.push(links, ruleForm());
+    return parts;
+  }
+
+  function toggleSavedRules() {
+    if (!state.table) return;
+    const store = storage();
+    const ok = core.saveRules(store, state.table.columns, state.savedRules ? [] : state.rules);
+    if (!ok) { setStatus('Rules could not be saved on this Mac.', 'bad'); return; }
+    state.savedRules = !state.savedRules;
+    setStatus(state.savedRules ? 'Rules saved on this Mac for files with these columns.' : 'Saved rules removed.', 'ok');
+    renderTabBody();
+  }
+
+  function ruleForm() {
+    const names = currentColumns().map(item => item.name);
+    const column = select(names.map(name => [name, name]), names[0], { 'aria-label': 'Column' });
+    const kind = select(Object.entries(core.RULE_KINDS), 'required', { 'aria-label': 'Rule' });
+    const field = (label, attrs = {}) => { const node = el('input', { type: 'text', 'aria-label': label, placeholder: label, autocomplete: 'off', spellcheck: 'false', ...attrs }); return node; };
+    const min = field('Minimum');
+    const max = field('Maximum');
+    const values = field('Allowed values, comma-separated', { maxlength: '20000' });
+    const pattern = field('Pattern', { maxlength: '4096' });
+    const hint = el('p', { class: 'ok-dw-hint is-bad', role: 'alert', 'data-officekit-no-bug-report': 'true', hidden: true });
+    const sync = () => {
+      const k = kind.value;
+      min.hidden = max.hidden = !['number_range', 'date_range', 'length'].includes(k);
+      min.placeholder = k === 'date_range' ? 'From YYYY-MM-DD' : 'Minimum';
+      max.placeholder = k === 'date_range' ? 'To YYYY-MM-DD' : 'Maximum';
+      values.hidden = k !== 'one_of';
+      pattern.hidden = k !== 'pattern';
+    };
+    kind.addEventListener('change', sync);
+    sync();
+    const form = el('div', { id: 'dw-rule-form', class: 'ok-dw-form', hidden: true },
+      el('div', { class: 'ok-dw-line' }, column, kind, min, max, values, pattern), hint,
+      el('div', { class: 'ok-dw-line' }, link('Add rule', () => {
+        if (state.rules.length >= LIMITS.maxRules) { hint.textContent = core.MESSAGES.tooManyRules; hint.hidden = false; return; }
+        const built = core.buildRule({ column: column.value, kind: kind.value, min: min.value, max: max.value, values: values.value, pattern: pattern.value });
+        if (built.error) { hint.textContent = built.error; hint.hidden = false; return; }
+        state.rules = [...state.rules, built.rule];
+        if (state.savedRules) core.saveRules(storage(), state.table.columns, state.rules);
+        loadRules();
+      }), link('Cancel', () => { form.hidden = true; })));
+    return form;
+  }
+
+  // Chart tab
+
+  function chartBody() {
+    const names = currentColumns().map(item => item.name);
+    const kind = el('div', { class: 'ok-segmented ok-devlive-seg', role: 'group', 'aria-label': 'Chart type' },
+      ...[['bar', 'Bar'], ['line', 'Line']].map(([value, label]) => el('button', { type: 'button', class: 'ok-segment', 'aria-pressed': String(state.chart.kind === value), text: label, onclick: () => { state.chart.kind = value; loadChart(); } })));
+    const group = select(names.map(name => [name, name]), state.chart.groupBy, { 'aria-label': 'Group by' });
+    group.addEventListener('change', () => { state.chart.groupBy = group.value; loadChart(); });
+    const agg = select([['count', 'Count of rows'], ['sum', 'Sum of'], ['mean', 'Average of']], state.chart.agg, { 'aria-label': 'Value' });
+    const column = select(names.map(name => [name, name]), state.chart.column || names[0], { 'aria-label': 'Value column', hidden: state.chart.agg === 'count' });
+    agg.addEventListener('change', () => { state.chart.agg = agg.value; if (agg.value !== 'count' && !state.chart.column) state.chart.column = column.value; loadChart(); });
+    column.addEventListener('change', () => { state.chart.column = column.value; loadChart(); });
+    const format = select([['png', 'Save as PNG'], ['svg', 'Save as SVG']], state.chart.format, { 'aria-label': 'Chart file type' });
+    format.addEventListener('change', () => { state.chart.format = format.value; updateBar(); });
+    const controls = el('div', { class: 'ok-dw-line' }, kind, el('label', {}, el('span', { text: 'Group by' }), group), el('label', {}, el('span', { text: 'Value' }), agg, column), format);
+    const result = state.chartResult;
+    if (!result) return [controls, el('p', { class: 'ok-dw-hint', text: 'Choose what to group by and the value to show.' })];
+    if (!result.series.length) return [controls, el('p', { class: 'ok-dw-hint', text: 'No rows to chart.' })];
+    const notes = el('p', { class: 'ok-dw-hint', text: result.other ? `Showing the ${result.series.length} largest groups; ${result.other.groups.toLocaleString()} more are grouped as Other (${core.formatNumber(result.other.value)}). Uses the rows after steps and filter.` : 'Uses the rows after steps and filter.' });
+    return [controls, drawChart(result), notes];
+  }
+
+  function drawChart(result) {
+    const geometry = core.chartGeometry(result.series, state.chart.kind);
+    const root = svg('svg', { id: 'dw-chart', class: 'ok-dw-chart', viewBox: `0 0 ${geometry.width} ${geometry.height}`, role: 'img', 'aria-label': `${state.chart.kind === 'bar' ? 'Bar' : 'Line'} chart of ${result.series.length} groups`, xmlns: 'http://www.w3.org/2000/svg' });
+    const text = (x, y, value, anchor = 'middle', extra = {}) => { const node = svg('text', { x: x.toFixed(1), y: y.toFixed(1), 'text-anchor': anchor, fill: CHART_EXPORT_COLORS.text, 'font-size': '12', 'font-family': 'sans-serif', ...extra }); node.textContent = value; return node; };
+    for (const tick of geometry.ticks) {
+      root.append(svg('line', { class: 'ok-dw-axis', x1: geometry.pad.left, x2: geometry.width - geometry.pad.right, y1: tick.y.toFixed(1), y2: tick.y.toFixed(1), stroke: CHART_EXPORT_COLORS.axis }));
+      root.append(text(geometry.pad.left - 6, tick.y + 4, core.formatNumber(tick.value), 'end'));
+    }
+    if (state.chart.kind === 'bar') {
+      for (const item of geometry.items) {
+        const bar = svg('rect', { class: 'ok-dw-bar', x: item.x.toFixed(1), y: item.y.toFixed(1), width: item.w.toFixed(1), height: Math.max(0.5, item.h).toFixed(1), fill: CHART_EXPORT_COLORS.bar });
+        const title = svg('title');
+        title.textContent = `${item.label}: ${core.formatNumber(item.value)}`;
+        bar.append(title);
+        root.append(bar);
+      }
+    } else {
+      root.append(svg('polyline', { class: 'ok-dw-line-path', points: geometry.line, fill: 'none', stroke: CHART_EXPORT_COLORS.bar, 'stroke-width': '2' }));
+      for (const item of geometry.items) {
+        const dot = svg('circle', { class: 'ok-dw-dot', cx: item.cx.toFixed(1), cy: (item.value >= 0 ? item.y : item.y + item.h).toFixed(1), r: '3', fill: CHART_EXPORT_COLORS.bar });
+        const title = svg('title');
+        title.textContent = `${item.label}: ${core.formatNumber(item.value)}`;
+        dot.append(title);
+        root.append(dot);
+      }
+    }
+    for (const item of geometry.items) {
+      const label = item.label.length > 14 ? `${item.label.slice(0, 13)}…` : item.label;
+      root.append(text(item.cx, geometry.height - geometry.pad.bottom + 16, label, 'end', { transform: `rotate(-30 ${item.cx.toFixed(1)} ${(geometry.height - geometry.pad.bottom + 16).toFixed(1)})` }));
+    }
+    return root;
+  }
+
+  function chartSvgText() {
+    const node = byId('dw-chart');
+    if (!node || typeof win.XMLSerializer !== 'function') return '';
+    const clone = node.cloneNode(true);
+    clone.removeAttribute('class');
+    const width = clone.getAttribute('viewBox')?.split(' ')[2] || '720';
+    const height = clone.getAttribute('viewBox')?.split(' ')[3] || '300';
+    clone.setAttribute('width', width);
+    clone.setAttribute('height', height);
+    const background = svg('rect', { width, height, fill: CHART_EXPORT_COLORS.background });
+    clone.insertBefore(background, clone.firstChild);
+    return new win.XMLSerializer().serializeToString(clone);
+  }
+
+  function chartPng() {
+    const markup = chartSvgText();
+    if (!markup) return Promise.reject(new Error('The chart could not be drawn.'));
+    return new Promise((resolve, reject) => {
+      const url = win.URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+      const image = new win.Image();
+      image.onload = () => {
+        const canvas = doc.createElement('canvas');
+        canvas.width = image.width * PNG_SCALE;
+        canvas.height = image.height * PNG_SCALE;
+        const context = canvas.getContext('2d');
+        context.scale(PNG_SCALE, PNG_SCALE);
+        context.drawImage(image, 0, 0);
+        win.URL.revokeObjectURL(url);
+        canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('The chart could not be drawn.'))), 'image/png');
+      };
+      image.onerror = () => { win.URL.revokeObjectURL(url); reject(new Error('The chart could not be drawn.')); };
+      image.src = url;
+    });
+  }
+
+  // ---- the shared bar (Download, Copy) ----
+
+  function barButtons() {
+    return { download: byId('devlive-data-download'), copy: byId('devlive-data-copy') };
+  }
+
+  function resetBar(disabled = false) {
+    const { download, copy } = barButtons();
+    if (download) { download.textContent = 'Download'; if (disabled) download.disabled = true; }
+    if (copy) { copy.textContent = 'Copy'; if (disabled) copy.disabled = true; }
+  }
+
+  function targetFormat() {
+    const value = byId('devlive-data-to')?.value;
+    return core.TARGETS.includes(value) ? value : 'csv';
+  }
+
+  function updateBar() {
+    if (!isActive()) return;
+    const { download, copy } = barButtons();
+    if (!download || !copy) return;
+    const ready = Boolean(state.table);
+    const target = targetFormat();
+    const labels = {
+      table: [`Download .${target}`, 'Copy', ready && Boolean(state.view), ready && Boolean(state.view) && core.TEXT_TARGETS.includes(target)],
+      profile: ['Download profile', 'Copy profile', Boolean(state.profile), Boolean(state.profile)],
+      rules: ['Download report', 'Copy report', Boolean(state.ruleResult), Boolean(state.ruleResult)],
+      chart: ['Download chart', 'Copy image', Boolean(state.chartResult?.series?.length), Boolean(state.chartResult?.series?.length)],
+    }[state.tab];
+    [download.textContent, copy.textContent] = labels;
+    download.disabled = !labels[2];
+    copy.disabled = !labels[3];
+  }
+
+  function baseName() {
+    return (state.table?.name || 'table').replace(/\.[^.]+$/, '') || 'table';
+  }
+
+  // Saving and copying go through the shared result helpers (officekit-results.js); only the status line is ours.
+  async function saveBlob(blob, name) {
+    try {
+      if (typeof win.officekitDownloadResultBlob !== 'function') throw new Error('Download is unavailable. Try again.');
+      const outcome = await win.officekitDownloadResultBlob(blob, name);
+      if (outcome?.state === 'cancelled') return;
+      setStatus(outcome?.state === 'saved' ? `Saved ${outcome.name}.` : `Download started: ${name}.`, 'ok');
+    } catch (error) {
+      setStatus(error?.message || 'The file could not be saved.', 'bad');
+    }
+  }
+
+  async function copyValue(value, label) {
+    try {
+      if (typeof win.officekitCopyResultText !== 'function') throw new Error('Clipboard access is unavailable.');
+      await win.officekitCopyResultText(value);
+      setStatus(label, 'ok');
+    } catch (error) {
+      setStatus(error?.message || 'Copy failed.', 'bad');
+    }
+  }
+
+  async function exportTable() {
+    const target = targetFormat();
+    const result = await tableCall('/exports', core.exportRequest(state, target), true);
+    if (!result.ok) { showError(result.detail || core.MESSAGES.invalidResponse); return null; }
+    return { blob: result.blob, name: `${baseName()}.${target}` };
+  }
+
+  async function download() {
+    if (state.tab === 'table') {
+      const file = await exportTable();
+      if (file) await saveBlob(file.blob, file.name);
+    } else if (state.tab === 'profile' && state.profile) {
+      await saveBlob(new Blob([core.toDelimited(core.profileRows(state.profile, state.view?.total_rows ?? state.table.row_count))], { type: 'text/csv' }), `${baseName()}-profile.csv`);
+    } else if (state.tab === 'rules' && state.ruleResult) {
+      await saveBlob(new Blob([core.toDelimited(core.rulesReportRows(state.rules, state.ruleResult))], { type: 'text/csv' }), `${baseName()}-rules.csv`);
+    } else if (state.tab === 'chart' && state.chartResult) {
+      try {
+        const blob = state.chart.format === 'svg' ? new Blob([chartSvgText()], { type: 'image/svg+xml' }) : await chartPng();
+        await saveBlob(blob, `${baseName()}-chart.${state.chart.format}`);
+      } catch (error) {
+        setStatus(error?.message || 'The chart could not be saved.', 'bad');
+      }
+    }
+  }
+
+  async function copy() {
+    if (state.tab === 'table') {
+      if (!core.TEXT_TARGETS.includes(targetFormat())) return;
+      const file = await exportTable();
+      if (file) await copyValue(await file.blob.text(), 'Table copied.');
+    } else if (state.tab === 'profile' && state.profile) {
+      await copyValue(core.toDelimited(core.profileRows(state.profile, state.view?.total_rows ?? state.table.row_count), '\t'), 'Profile copied.');
+    } else if (state.tab === 'rules' && state.ruleResult) {
+      await copyValue(core.toDelimited(core.rulesReportRows(state.rules, state.ruleResult), '\t'), 'Report copied.');
+    } else if (state.tab === 'chart' && state.chartResult) {
+      try {
+        if (!win.ClipboardItem || !win.navigator?.clipboard?.write) throw new Error('Copying images is not available here. Use Download chart.');
+        await win.navigator.clipboard.write([new win.ClipboardItem({ 'image/png': chartPng() })]);
+        setStatus('Chart copied as an image.', 'ok');
+      } catch (error) {
+        setStatus(error?.message || 'Copy failed.', 'bad');
+      }
+    }
+  }
+
+  // ---- presets (launcher, TB-11) ----
+
+  function applyPreset(preset) {
+    if (!preset || typeof preset !== 'object') return;
+    if (core.HIGHLIGHTS.includes(preset.highlight)) state.highlight = preset.highlight;
+    if (core.TABS.includes(preset.view)) state.tab = preset.view;
+    if (core.MODES.includes(preset.mode)) setMode(preset.mode);
+    if (state.table && isActive()) { render(); refresh(); }
+  }
+
+  function bind() {
+    const host = panel();
+    if (!host || host.dataset.dataWorkbenchBound === 'true') return;
+    host.dataset.dataWorkbenchBound = 'true';
+    for (const button of doc.querySelectorAll?.('[data-data-mode]') || []) button.addEventListener('click', () => setMode(button.dataset.dataMode));
+    byId('dw-another')?.addEventListener('click', () => byId('devlive-data-file')?.click());
+    // The bar is shared with Convert; while exploring, its buttons act on the open tab instead.
+    host.addEventListener('click', event => {
+      if (!isActive()) return;
+      const target = event.target?.closest?.('#devlive-data-download, #devlive-data-copy');
+      if (!target) return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (target.disabled) return;
+      if (target.id === 'devlive-data-download') download(); else copy();
+    }, true);
+    byId('devlive-data-to')?.addEventListener('change', updateBar);
+    doc.addEventListener('click', event => {
+      if (state.menu && !event.target?.closest?.('#dw-menu, [aria-haspopup="menu"]')) closeMenu();
+    });
+    doc.addEventListener('keydown', event => { if (event.key === 'Escape' && state.menu) closeMenu(); });
+    syncModeButtons();
+  }
+
+  // Only presets for the converter's data mode (the Clean & explore search entries) are ours.
+  win.addEventListener?.('officekit:tool-preset', event => {
+    const detail = event?.detail;
+    if (detail?.converterMode === 'data_convert') applyPreset(detail.preset);
+  });
+
+  win.OfficeKitDataWorkbench = Object.freeze({
+    isActive,
+    setMode,
+    sourceChanged,
+    applyPreset,
+    selectTab,
+    addStep,
+    removeStep,
+    setHighlight,
+    download,
+    copy,
+    snapshot: () => ({ mode: state.mode, tab: state.tab, steps: [...state.steps], highlight: state.highlight, tableId: state.table?.id || null, rules: [...state.rules] }),
+  });
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})(window);
+
+})(workbench);
+return Object.freeze({markdown:window.OfficeKitMarkdownView,pdf:window.OfficeKitPdfSlice,data:workbench.OfficeKitDataWorkbenchCore});
 })();
 const TOOLS=[{"id":"bank_statement","n":"Bank Statement Extractor","c":"Finance & Documents","d":"Convert supported bank PDF & image statements into CSV or Excel spreadsheets (XLS/XLSX) with balance checks","free":false},{"id":"pdf_unlock","n":"PDF Password Remover","c":"PDF & Documents","d":"Remove passwords and decrypt locked bank statements","free":false},{"id":"pdf_protect","n":"PDF AES-256 Protector","c":"PDF & Documents","d":"Encrypt documents with an offline AES-256 password, or restrict printing, copying and editing","free":false},{"id":"pdf_merge","n":"Merge PDFs","c":"PDF & Documents","d":"Combine 2–20 selected PDFs in input order into a new PDF","free":false},{"id":"pdf_split","n":"Extract PDF Pages","c":"PDF & Documents","d":"Extract selected pages and ranges, or only odd or even pages, in requested order into one PDF","free":false},{"id":"pdf_compress","n":"Compress PDF","c":"PDF & Documents","d":"Lossless stream recompression; output may be larger, so compare actual sizes","free":false},{"id":"pdf_metadata_strip","n":"Remove PDF Metadata","c":"Privacy & Security","d":"Remove document-info and root XMP metadata; embedded identifiers may remain","free":false},{"id":"pdf_to_images","n":"PDF Pages to PNG / JPEG","c":"PDF & Documents","d":"Render every PDF page to ordered PNG or JPEG images in a DPI-controlled ZIP","free":false},{"id":"pdf_delete_pages","n":"Delete PDF Pages","c":"PDF & Documents","d":"Select page thumbnails or find blank pages to remove from a new PDF; preview first and keep at least one page","free":false},{"id":"pdf_reorder_pages","n":"Reorder PDF Pages","c":"PDF & Documents","d":"Reorder or reverse mixed-size PDF pages with thumbnails, drag and drop, keyboard and preview","free":false},{"id":"pdf_editor","n":"Edit, Annotate & Sign PDF","c":"PDF & Documents","d":"Edit supported text and images, review scanned text with local OCR, annotate and sign with a certificate file or compatible USB DSC token","free":false},{"id":"pdf_table_extractor","n":"Extract PDF Tables","c":"PDF & Documents","d":"Preview selectable text tables in a PDF and export one table to CSV or Excel (legacy XLS/XLSX) without guessing cell types","free":false},{"id":"pdf_text_extract","n":"Extract PDF Text","c":"PDF & Documents","d":"Extract selectable PDF page text as plain text or Markdown; scanned image pages are reported without OCR","free":false},{"id":"image_converter","n":"Universal Image Converter","c":"Images","d":"Convert SVG, PNG/JPG, WebP, BMP, GIF, TIFF and ICO images to PNG/JPEG, WebP, BMP, TIFF, ICO or PDF","free":false},{"id":"media_toolkit","n":"Media Toolkit","c":"Video & audio","d":"Convert and compress video and audio, and prepare PDF and Office files, with a shared batch workflow; image work is in Resize, convert & compress","free":false},{"id":"image_resize","n":"Resize Images","c":"Images","d":"Resize one image or a batch to fit maximum pixel dimensions while preserving proportions and never upscaling","free":false},{"id":"image_exif_strip","n":"Strip EXIF & GPS Metadata","c":"Privacy & Security","d":"Wipe camera, GPS coordinates, and device data from photos","free":false},{"id":"pii_redaction","n":"Find & Mask Personal Information","c":"Privacy & Security","d":"Review likely names, email addresses, phone numbers, IDs and other sensitive values in one local file, then create a separate masked copy","free":false},{"id":"screenshot_editor","n":"Image editor","c":"Images","d":"Paste or choose a screenshot or any image, crop it, blur sensitive details, add opaque masks, undo edits and export a metadata-free image","free":false},{"id":"data_converter","n":"Spreadsheet & Data Converter","c":"Developer & network","d":"Convert CSV/TXT, TSV, Excel, JSON and YAML; clean, profile, validate and chart a table; export CSV, TSV, XLSX, JSON, YAML, HTML or SQL","free":true},{"id":"voice_transcription","n":"Voice Transcription","c":"Audio & Dictation","d":"Transcribe live speech or local audio files on this Mac, with optional English translation","free":false},{"id":"meeting_notes","n":"Meeting Notes","c":"Audio & Dictation","d":"Record or transcribe local audio, then review formatted meeting notes","free":false},{"id":"speech_coach","n":"Speech Coach","c":"Audio & Dictation","d":"Live pace and filler-word cues while you speak, with progress from sessions kept on this Mac","free":false},{"id":"loan_emi","n":"Loan & Mortgage EMI Calculator","c":"Calculators","d":"Monthly payment, total interest, and full amortization schedule","free":true},{"id":"compound_interest","n":"Compound Interest Simulator","c":"Calculators","d":"Future balance projections with monthly contributions","free":true},{"id":"vat_salestax","n":"VAT & Sales Tax Calculator","c":"Calculators","d":"Forward and reverse inclusive tax rate breakdowns","free":true},{"id":"freelance_rate","n":"Freelance Hourly Rate Planner","c":"Calculators","d":"Target income calculator with tax and sick leave overhead","free":true},{"id":"margin_markup","n":"Margin & Markup Calculator","c":"Calculators","d":"Calculate profit, gross margin over revenue and markup over cost; zero denominators are shown as undefined","free":true},{"id":"break_even","n":"Break-even Calculator","c":"Calculators","d":"Calculate required whole units and revenue from fixed costs, unit price and variable cost","free":true},{"id":"simple_interest","n":"Simple Interest Calculator","c":"Calculators","d":"Calculate simple interest and total amount for an explicit duration in years or months","free":true},{"id":"depreciation","n":"Straight-line Depreciation Calculator","c":"Calculators","d":"Build a cent-balanced annual depreciation schedule from asset cost, salvage value and useful life","free":true},{"id":"everyday_percentages","n":"Everyday Percentages","c":"Calculators","d":"Calculate a percentage of a value, percentage change, or discount savings and final price","free":true},{"id":"math_eval","n":"Scientific Calculator","c":"Calculators","d":"Evaluate bounded mathematical expressions with approved functions, constants, and radians or degrees","free":true},{"id":"units_convert","n":"Unit Converter","c":"Unit Converters","d":"Type a value with its unit, like 5 km or 72°F, and see every related unit at once across 15 categories","free":true},{"id":"batch_rename","n":"Rename files","c":"File Utilities","d":"Number, re-case, find and replace, add text or use the date taken, with a live old to new preview and undo","free":false},{"id":"dup_finder","n":"Find duplicate files","c":"Storage & Cleanup","d":"Exact copies in your files, in the storage results; one copy of each is always kept","free":false},{"id":"storage_analyzer","n":"Storage analyser & cleaner","c":"Storage & Cleanup","d":"Analyse local disks, caches and old downloads; review individual cleanup items","free":false},{"id":"applications","n":"Applications","c":"Storage & Cleanup","d":"Every app with its size and when you last used it; move apps you don't need, and their leftovers, to the Trash","free":false},{"id":"file_split_join","n":"Split & join","c":"File Utilities","d":"Break a big file into parts sized for a USB drive or email, then join the parts back and verify them with SHA-256 checksums","free":false},{"id":"folder_compare","n":"Compare","c":"File Utilities","d":"Two texts, JSON documents, files, folders or images: what differs, with JSON compared by structure","free":false},{"id":"file_hash","n":"File Checksum Generator","c":"File Utilities","d":"Calculate SHA-256 or SHA-512 checksums for selected local file copies","free":false},{"id":"file_type","n":"File Type Detector","c":"File Utilities","d":"Detect actual file types from content signatures and compare them with filename extensions","free":false},{"id":"archive_manager","n":"ZIP & archives","c":"File Utilities","d":"Make a ZIP, or look inside an archive and extract it into a new folder","free":false},{"id":"image_compress","n":"Compress Images","c":"Images","d":"Reduce photo and image file size with an adjustable quality setting; originals stay unchanged","free":false},{"id":"devtools_format","n":"JSON & YAML Formatter","c":"Developer & network","d":"Format, minify and validate JSON or YAML as you type, convert to YAML, and fix common errors in one click; Base64 is one link away","free":true},{"id":"url_codec","n":"URL Encoder & Decoder","c":"Developer & network","d":"Two linked fields that encode and decode URL text as you type, with a table of query parameters; malformed escapes are explained","free":true},{"id":"jwt_inspector","n":"Offline JWT Inspector","c":"Developer & network","d":"Decode a token on this Mac as you paste: coloured parts, when it expires, and readable dates; signatures are not checked","free":true},{"id":"crypto_hashes","n":"Cryptographic Hash Generator","c":"Privacy & Security","d":"Compute MD5, SHA-1, SHA-256, SHA-512, CRC32, HMAC","free":false},{"id":"password_generator","n":"Password & Passphrase Generator","c":"Privacy & Security","d":"Generate cryptographically random passwords and memorable passphrases; copy explicitly and keep secrets out of saved history","free":false},{"id":"similar_images","n":"Find similar photos","c":"Storage & Cleanup","d":"Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results; never selected for you","free":false},{"id":"color_converter","n":"Color Converter","c":"Unit Converters","d":"Paste any HEX, RGB, HSL or HSV color and see every format at once, pick a color from the screen and check WCAG contrast","free":true},{"id":"network_dns","n":"DNS Lookup","c":"Developer & network","d":"Network diagnostics: check a host's A, AAAA, CNAME, NS, MX, TXT, SPF or DKIM records together with a ping, with plain-language explanations, using the system resolver or a DNS server you choose","free":false},{"id":"network_ping","n":"Ping Diagnostics","c":"Developer & network","d":"Network diagnostics: check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records","free":false},{"id":"network_interfaces","n":"Network Interfaces","c":"Developer & network","d":"Network diagnostics, This Mac: the active connection, its addresses, router and DNS servers, read on open; nothing is sent","free":false},{"id":"system_info","n":"System Information","c":"System","d":"See this Mac's model, chip, memory, storage, macOS and uptime on the System overview; no serial number or user name","free":false},{"id":"system_resources","n":"CPU & Memory Overview","c":"System","d":"Live CPU, memory, disk and battery with what's using your Mac, on the System overview","free":false},{"id":"startup_items","n":"Startup items","c":"System","d":"Background helpers that start when you log in; switch one off or back on without deleting it","free":false},{"id":"security_check","n":"Security check","c":"System","d":"Checks that Firewall, FileVault, Gatekeeper, SIP, XProtect and security updates are on; read-only","free":false},{"id":"clipboard_manager","n":"Clipboard & Snippets Studio","c":"Developer & network","d":"Clipboard history with search, instant 1–9 paste, dynamic Espanso-style snippet expansion, and CopyQ transformations","free":false},{"id":"global_launcher","n":"Global Launcher","c":"Developer & network","d":"Find apps, OfficeKit tools and snippets from any app with one shortcut; choose what it lists and which quick results it computes","free":false},{"id":"ergonomics_break","n":"Break & Stretch Reminders","c":"Ergonomics","d":"Configurable movement breaks with a playful animated desktop companion, snooze and quiet hours","free":false},{"id":"ergonomics_eyes","n":"Eye Rest Reminders","c":"Ergonomics","d":"Configurable look-away intervals and eye-rest durations with an animated desktop companion","free":false},{"id":"ergonomics_water","n":"Water Reminders","c":"Ergonomics","d":"Choose your water reminder interval and snooze with a funny bottle-opening companion","free":false},{"id":"ergonomics_posture","n":"AirPods Head-Angle Nudges","c":"Ergonomics","d":"Optional calibrated AirPods Pro head-tilt reminders on supported Macs; adjustable dwell and cooldown","free":false},{"id":"meeting_countdown","n":"Meeting Countdown","c":"Ergonomics","d":"Local macOS calendars with a 30-minute countdown and animated watch-checking companion","free":false},{"id":"weighted_average","n":"Average & Weighted Average","c":"Calculators","d":"Mean of a pasted list, with optional weights and a skip-or-reject rule for blank values","free":true},{"id":"fractions_ratios","n":"Fractions & Ratios","c":"Calculators","d":"Exact fraction simplification, addition, subtraction, multiplication and division with mixed-number and decimal forms","free":true},{"id":"roi","n":"Return on Investment (ROI)","c":"Calculators","d":"Net gain and ROI percentage from the amount invested, amount returned and optional fees; not annualised","free":true},{"id":"cagr","n":"Growth Rate (CAGR)","c":"Calculators","d":"Compound annual growth rate and growth multiple from a start value, end value and fractional years","free":true},{"id":"date_difference","n":"Date Difference Calculator","c":"Calculators","d":"Days between two calendar dates with a years, months and days breakdown; calendar dates only","free":true},{"id":"age_calculator","n":"Age Calculator","c":"Calculators","d":"Exact age on a chosen date in years, months and days, with the next birthday","free":true},{"id":"business_days","n":"Business Days Calculator","c":"Calculators","d":"Working days between two dates with weekend choices and your own holiday list","free":true},{"id":"work_hours","n":"Work Hours Calculator","c":"Calculators","d":"Hours worked per shift with breaks, overnight shifts, weekly totals and optional time-zone rules","free":true},{"id":"time_zone_converter","n":"Time Zone Converter","c":"Calculators","d":"Convert a local date and time between time zones using that date's daylight-saving rules","free":true},{"id":"quadratic_solver","n":"Quadratic Equation Solver","c":"Calculators","d":"Real, repeated or complex roots of ax² + bx + c with a residual check","free":true},{"id":"gcd_lcm","n":"GCD & LCM Calculator","c":"Calculators","d":"Greatest common divisor and least common multiple of two to one hundred whole numbers","free":true},{"id":"descriptive_statistics","n":"Descriptive Statistics","c":"Calculators","d":"Mean, median, modes, range, variance and standard deviation for a sample or whole population","free":true},{"id":"geometry","n":"Geometry Calculator","c":"Calculators","d":"Area, perimeter, volume and surface area for common 2D and 3D shapes in one length unit","free":true},{"id":"developer_utilities","n":"Developer utilities","c":"Developer & network","d":"JSON, Base64, URL, JWT, hash, time, text and UUID tools that answer as you type; nothing is saved or sent","free":true},{"id":"network_diagnostics","n":"Network diagnostics","c":"Developer & network","d":"Check whether a host is reachable and what its DNS says, and see this Mac's connection","free":false},{"id":"json_compare","n":"JSON Compare","c":"Developer & network","d":"Compare two JSON texts by structure; this is Compare, Text: key order is ignored and changes are listed by path","free":true},{"id":"text_diff","n":"Text Diff","c":"Developer & network","d":"Compare two texts line by line, side by side or as a patch; this is Compare, Text","free":true},{"id":"timestamp_converter","n":"Timestamp Converter","c":"Developer & network","d":"Developer utilities, Timestamp: any date or Unix time in, every format and up to eight time zones out","free":true},{"id":"uuid_generator","n":"UUID Generator","c":"Developer & network","d":"Developer utilities, UUID: v4, v7 or v5 in batches of up to 1,000, with copy and export","free":true},{"id":"qr_generator","n":"QR code","c":"Images","d":"Make a QR code for a link, Wi-Fi network, text, contact or email as you type; copy it or save a PNG or SVG; generated on this Mac","free":true},{"id":"text_metrics","n":"Text Metrics","c":"Developer & network","d":"Developer utilities, Text: count characters, words, lines and bytes as you type","free":true},{"id":"text_case","n":"Change Case","c":"Developer & network","d":"Developer utilities, Text: every case style at once, with a language setting for Turkish and Azeri","free":true},{"id":"data_clean_explore","n":"Clean & explore a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: see every row, fix columns with steps you can undo, then export; the original file never changes","free":true},{"id":"data_profile","n":"Profile table columns","c":"Developer & network","d":"Spreadsheet & Data Converter, Profile: type, blanks, distinct values, min, max and the most common value of every column","free":true},{"id":"data_duplicates","n":"Find duplicate rows","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: find rows that repeat on every column or chosen columns and remove them, keeping the first","free":true},{"id":"data_validate","n":"Validate table data","c":"Developer & network","d":"Spreadsheet & Data Converter, Rules: required, unique, number and date ranges, lists, email, URL, phone and patterns, with the failing rows","free":true},{"id":"data_chart","n":"Chart a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Chart: a bar or line chart of a column summed, counted or averaged by group; copy it or save SVG or PNG","free":true},{"id":"text_lines","n":"Sort & clean lines","c":"Developer & network","d":"Developer utilities, Lines: trim, remove empty lines and duplicates, sort A to Z, naturally or by length, reverse or shuffle","free":true},{"id":"text_dedupe_lines","n":"Remove duplicate lines","c":"Developer & network","d":"Developer utilities, Lines: switched to remove repeated lines","free":true},{"id":"text_sort_lines","n":"Sort lines","c":"Developer & network","d":"Developer utilities, Lines: set to sort A to Z","free":true},{"id":"text_reverse_lines","n":"Reverse lines","c":"Developer & network","d":"Developer utilities, Lines: set to reverse the order","free":true},{"id":"text_shuffle_lines","n":"Shuffle lines","c":"Developer & network","d":"Developer utilities, Lines: set to shuffle","free":true},{"id":"text_trim_lines","n":"Trim spaces from lines","c":"Developer & network","d":"Developer utilities, Lines: switched to trim spaces","free":true},{"id":"text_remove_empty_lines","n":"Remove empty lines","c":"Developer & network","d":"Developer utilities, Lines: switched to drop empty lines","free":true},{"id":"text_find","n":"Find, replace & extract","c":"Developer & network","d":"Developer utilities, Find: replace text or a pattern with groups, or list every email, link, phone number, number or tag","free":true},{"id":"text_find_replace","n":"Find and replace","c":"Developer & network","d":"Developer utilities, Find: replace words or a pattern, with match case, whole words and $1 groups","free":true},{"id":"text_extract_emails","n":"Extract email addresses","c":"Developer & network","d":"Developer utilities, Find: list every email address in a text, without duplicates","free":true},{"id":"text_extract_links","n":"Extract links","c":"Developer & network","d":"Developer utilities, Find: list every web link in a text, without duplicates","free":true},{"id":"text_extract_phones","n":"Extract phone numbers","c":"Developer & network","d":"Developer utilities, Find: list every phone number of 7 to 15 digits in a text","free":true},{"id":"text_slug","n":"Slug from text","c":"Developer & network","d":"Developer utilities, Text: turn a title into a lowercase, hyphenated slug for a link or file name","free":true},{"id":"text_strip_html","n":"Remove HTML tags","c":"Developer & network","d":"Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run","free":true},{"id":"text_smart_quotes","n":"Smart & straight quotes","c":"Developer & network","d":"Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces","free":true},{"id":"text_placeholder","n":"Placeholder text","c":"Developer & network","d":"Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text","free":true},{"id":"markdown_editor","n":"Markdown editor","c":"Developer & network","d":"Developer utilities, Markdown: write with a live preview, outline and table of contents; save .md, or download it as a web page or a printable document","free":true},{"id":"markdown_to_html","n":"Markdown to HTML","c":"Developer & network","d":"Developer utilities, Markdown: the escaped HTML of a Markdown document, to copy or download as a page","free":true},{"id":"html_to_markdown","n":"HTML to Markdown","c":"Developer & network","d":"Developer utilities, Markdown: paste HTML and get Markdown; scripts, styles, forms and comments are removed","free":true},{"id":"markdown_toc","n":"Markdown table of contents","c":"Developer & network","d":"Developer utilities, Markdown: insert or update a linked table of contents from the headings","free":true},{"id":"file_inspector","n":"File inspector","c":"File Utilities","d":"Real type, size, dates, permissions and checksums for a file, with a check-against field","free":false},{"id":"find_files","n":"Find files","c":"File Utilities","d":"In one folder: files not opened for a while, empty files and folders, broken links, wrong extensions. Review only","free":false},{"id":"zip_create","n":"Create ZIP","c":"File Utilities","d":"Pack selected files and folders into a new ZIP. Originals stay unchanged","free":false},{"id":"zip_extract","n":"Extract ZIP","c":"File Utilities","d":"Extract selected entries from a ZIP or supported archive into a new folder. The archive is not changed","free":false},{"id":"archive_inspector","n":"Archive inspector","c":"File Utilities","d":"Browse the contents and sizes of a supported archive without extracting it","free":false},{"id":"file_info","n":"File info","c":"File Utilities","d":"See size, dates, permissions and hard-link counts for selected files. Links are shown, not followed","free":false},{"id":"file_compare","n":"Compare two files","c":"File Utilities","d":"Check whether two files are identical and see where they first differ, with a bounded text view","free":false},{"id":"file_age_finder","n":"File age finder","c":"File Utilities","d":"Find files whose modified or created date falls inside a range, using this Mac's time zone","free":false},{"id":"empty_file_finder","n":"Empty file finder","c":"File Utilities","d":"List zero-byte files for review. Nothing is removed","free":false},{"id":"empty_folder_finder","n":"Empty folder finder","c":"Storage & Cleanup","d":"Find empty folders from the deepest level up. Review only; nothing is removed","free":false},{"id":"symlink_inspector","n":"Symlink inspector","c":"File Utilities","d":"Find links in a folder and see where each one points, without following them","free":false},{"id":"trash_restore","n":"Restore from Trash","c":"Storage & Cleanup","d":"Put back files and folders that OfficeKit moved to Trash","free":false},{"id":"image_batch","n":"Resize, convert & compress","c":"Images","d":"Make a batch of photos smaller, another format, rotated, adjusted or bordered in one pass; presets for email, the web, Instagram and print","free":false},{"id":"image_collage_sheet","n":"Collage & contact sheet","c":"Images","d":"Put many images on one image, or on A4 or Letter pages as a PDF, with a live preview and drag to reorder","free":false},{"id":"image_rotate_flip","n":"Rotate & Flip Image","c":"Images","d":"Turn an image 90, 180 or 270 degrees clockwise and flip it horizontally or vertically; orientation is applied first and the EXIF tag is reset","free":false},{"id":"image_exif_view","n":"EXIF Viewer","c":"Images","d":"Read date, camera, exposure and location fields from a photo; GPS coordinates stay hidden until you choose to show them","free":false},{"id":"image_dpi","n":"Image DPI / PPI","c":"Images","d":"Set the print density tag of a photo in pixels per inch or centimetre without resampling its pixels","free":false},{"id":"image_grayscale","n":"Grayscale Image","c":"Images","d":"Make an image black and white using ITU-R 601 luma, keeping any transparency","free":false},{"id":"image_adjust","n":"Image Color Adjustments","c":"Images","d":"Adjust brightness, contrast and saturation from -100 to 100 with a live preview that matches the saved copy","free":false},{"id":"image_border","n":"Image Border & Rounded Corners","c":"Images","d":"Add a coloured border with optional rounded corners and opacity; works on single images or a batch","free":false},{"id":"image_palette","n":"Dominant Colors","c":"Images","d":"List the dominant colours of an image as HEX, RGB and share of pixels; transparent pixels are excluded","free":false},{"id":"image_data_uri","n":"Image ↔ Data URI","c":"Images","d":"Turn an image into a base64 data URI and back again; the round trip keeps every byte","free":false},{"id":"image_icon_pack","n":"App & web icons","c":"Images","d":"Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square","free":false},{"id":"image_collage","n":"Image Collage","c":"Images","d":"Arrange 2 to 50 images in a grid with set columns, cell size, gap, padding and background","free":false},{"id":"image_contact_sheet","n":"Contact Sheet","c":"Images","d":"Lay out many images on A4 or Letter pages as one document or a ZIP of page images, with optional file names","free":false},{"id":"image_text","n":"Image to text","c":"Images","d":"Read the text in a screenshot, photo or scan and copy it; read on this Mac (Apple Vision where available), nothing is uploaded","free":false},{"id":"image_compare","n":"Compare Images","c":"Images","d":"Compare two images side by side, as an overlay or as a difference map with pixel counts at a stated threshold","free":false},{"id":"pdf_rotate_pages","n":"Rotate PDF Pages","c":"PDF & Documents","d":"Turn selected pages 90, 180 or 270 degrees by setting the page rotation; page content is not redrawn","free":false},{"id":"pdf_from_images","n":"Images to PDF","c":"PDF & Documents","d":"Combine 1–200 ordered images into one PDF, one page per image, with page size, orientation, fit and margin","free":false},{"id":"pdf_metadata_view","n":"Inspect PDF","c":"Privacy & Security","d":"Read document properties, pages, fonts, attachments, permissions and JavaScript without changing the file","free":false},{"id":"pdf_watermark","n":"Watermark PDF","c":"PDF & Documents","d":"Stamp text or an image on selected pages of a new copy, with an engine-rendered preview","free":false},{"id":"pdf_page_numbers","n":"Add PDF Page Numbers","c":"PDF & Documents","d":"Number selected pages in a margin with optional roman numerals or a custom template, with an engine-rendered preview","free":false},{"id":"pdf_resize_pages","n":"Resize PDF Pages","c":"PDF & Documents","d":"Change page size to A4, Letter or a custom size, scaling content to fit or changing the canvas only","free":false},{"id":"pdf_grayscale","n":"Grayscale PDF","c":"PDF & Documents","d":"Convert colours to gray while keeping text selectable; refuses content it cannot convert unless you rasterize","free":false},{"id":"pdf_flatten","n":"Flatten PDF Forms & Annotations","c":"PDF & Documents","d":"Make form values and annotations part of the page so they can no longer be edited; this cannot be undone in the new copy","free":false},{"id":"pdf_n_up","n":"N-up PDF","c":"PDF & Documents","d":"Place 2, 4, 6 or 9 pages on each sheet, across or down, with sheet size, gap and borders","free":false},{"id":"pdf_booklet","n":"PDF Booklet","c":"PDF & Documents","d":"Impose pages two to a sheet for a folded booklet, padding with blank pages to a multiple of 4","free":false},{"id":"pdf_crop_margins","n":"Crop PDF Margins","c":"PDF & Documents","d":"Trim detected white space or fixed margins from the visible page area; hidden content stays in the file","free":false},{"id":"pdf_interleave","n":"Interleave PDFs","c":"PDF & Documents","d":"Alternate the pages of two PDFs, such as scanned fronts and reversed backs, into one PDF","free":false},{"id":"pdf_header_footer","n":"PDF Header & Footer","c":"PDF & Documents","d":"Add left, centre and right header and footer text with page number, page count, date and file name tokens","free":false},{"id":"pdf_bates","n":"Bates Numbering","c":"PDF & Documents","d":"Number every page across several PDFs in order with a prefix and digits, plus an index of each file's number range","free":false},{"id":"pdf_compare","n":"Compare PDFs","c":"PDF & Documents","d":"See text changes page by page or side by side, and save a report with changed areas highlighted","free":false},{"id":"pdf_from_documents","n":"Documents to PDF","c":"PDF & Documents","d":"Turn a Markdown, text or HTML document into a PDF with page size, margins, page numbers and contents","free":false},{"id":"pdf_odd_even_pages","n":"Odd PDF Pages","c":"PDF & Documents","d":"Save the odd or even pages of a PDF as a new PDF","free":false},{"id":"pdf_even_pages","n":"Even PDF Pages","c":"PDF & Documents","d":"Save the even pages of a PDF as a new PDF","free":false},{"id":"pdf_delete_blank_pages","n":"Delete Blank PDF Pages","c":"PDF & Documents","d":"Find blank pages, review them and delete them from a new copy","free":false},{"id":"pdf_reverse_pages","n":"Reverse PDF Pages","c":"PDF & Documents","d":"Put the pages of a PDF in reverse order","free":false},{"id":"pdf_date_stamp","n":"Date Stamp PDF","c":"PDF & Documents","d":"Stamp today's date in the header of each page, in the date format you choose","free":false},{"id":"pdf_restrict_permissions","n":"Restrict PDF Permissions","c":"Privacy & Security","d":"Allow or block printing, copying, editing and comments with an owner password","free":false},{"id":"pdf_inspect","n":"PDF Fonts, Attachments & Security","c":"Privacy & Security","d":"List the fonts, attached files, permissions and JavaScript in a PDF without opening attachments","free":false},{"id":"invoice_manager","n":"Invoices","c":"Finance & Documents","d":"Create branded invoices, quotes, receipts, credit notes, purchase orders, packing slips and expense reports with business profiles, currencies, saved contacts and items, payments and folder-based data","free":false},{"id":"invoice_proforma","n":"Proforma invoice","c":"Finance & Documents","d":"Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice","free":false},{"id":"invoice_receipt","n":"Receipt","c":"Finance & Documents","d":"Start a cash-sale receipt in Invoices, or make one from a recorded payment","free":false},{"id":"invoice_credit_note","n":"Credit note","c":"Finance & Documents","d":"Credit part or all of an issued invoice, capped at its balance, with a printed reason","free":false},{"id":"invoice_purchase_order","n":"Purchase order","c":"Finance & Documents","d":"Start a purchase order to a supplier in Invoices, numbered PO-","free":false},{"id":"invoice_packing_slip","n":"Packing slip","c":"Finance & Documents","d":"Start a packing slip with ordered and shipped quantities and no prices","free":false},{"id":"invoice_expense_report","n":"Expense report","c":"Finance & Documents","d":"Start an expense report for a period with dated, categorised lines and subtotals","free":false},{"id":"invoice_amount_in_words","n":"Amount in words","c":"Finance & Documents","d":"Print the invoice total in words, in million and billion or lakh and crore","free":false},{"id":"color_reader","n":"Color Reader","c":"Unit Converters","d":"Hold anything to the top of the screen and read its color, camera off; or read the room’s light","free":true},{"id":"window_layouts","n":"Window Layouts","c":"System","d":"Snap any app’s windows to halves, thirds, corners or another display, by shortcut or by dragging","free":false}];
 const SEARCH={"infl":{"pdfs":"pdf","images":"image","photos":"photo","pictures":"picture","duplicates":"duplicate","files":"file","folders":"folder","directories":"directory","pages":"page","tables":"table","colors":"color","colours":"color","colour":"color","units":"unit","checksums":"checksum","passwords":"password","passphrases":"passphrase","statements":"statement","archives":"archive","interfaces":"interface","records":"record","addresses":"address","percentages":"percentage","converters":"converter","unlocked":"unlock","unlocking":"unlock","decrypting":"decrypt","unprotected":"unprotect","unprotecting":"unprotect","removal":"remove","locked":"lock","locking":"lock","encrypted":"encrypt","encrypting":"encrypt","merging":"merge","splitting":"split","compressing":"compress","resizing":"resize","transcription":"transcribe","transcribing":"transcribe","searching":"search","locating":"locate","finding":"find","detecting":"detect","identifying":"identify","inspecting":"inspect","examining":"examine","reviewing":"review","calculating":"calculate","computing":"compute","solving":"solve","generating":"generate","creating":"create","building":"build","deleting":"delete","erasing":"erase","stripping":"strip","wiping":"wipe","scaling":"scale","capturing":"capture","formatting":"format","validating":"validate","verifying":"verify","checking":"check","statistics":"statistic","stats":"statistic","utilization":"usage"},"syn":[["jpeg","jpg"],["excel","xls","xlsx"],["csv","spreadsheet","table"],["conversion","convert","converter"],["combine","join","merge"],["extract","separate","split"],["encrypt","protect","secure"],["decrypt","delete","erase","remove","reset","strip","unlock","unprotect","wipe"],["image","photo","picture"],["compress","reduce","shrink"],["exif","geolocation","gps","metadata"],["compare","comparison","diff"],["directory","folder"],["rename","renamer","renaming"],["find","locate","look","search"],["detect","identify","recognize"],["examine","inspect","review"],["calculate","compute","solve","workout"],["build","create","generate","make"],["dimension","resize","scale"],["dictate","dictation","transcribe","transcription"],["capture","screen","screenshot","snap"],["beautify","format","pretty"],["check","validate","verify"],["statistics","stats","usage","utilization"],["measure","monitor","track","watch"]],"stop":["a","an","and","for","from","into","of","the","to","with"],"ctx":{"pdf_to_images":["pdf"],"pdf_table_extractor":["pdf"],"pdf_text_extract":["pdf"]},"kw":{"bank_statement":["pdf to csv","pdf to excel","statement to spreadsheet","transactions"],"pdf_unlock":["decrypt","decrypt pdf","remove pdf password","remove password from pdf","password removal pdf","reset pdf password","reset password pdf","unlock document","unlock pdf","unprotect pdf","pdf password remover","known password pdf"],"pdf_protect":["encrypt","add pdf password","add password to pdf","secure document","protect pdf","protect document","lock pdf","locked pdf","pdf protector","password protect pdf","password protect document","set pdf password"],"pdf_merge":["merge pdf","combine pdf","join documents"],"pdf_split":["split pdf","split pdf pages","extract pdf pages","separate pages"],"pdf_compress":["shrink pdf","reduce pdf size"],"pdf_metadata_strip":["remove pdf metadata","anonymize document"],"pdf_to_images":["pdf to png","pdf to jpg","pdf to jpeg","pdf to image","pdf pages to images","render pdf pages"],"pdf_delete_pages":["delete pages from pdf","remove pdf pages","delete pdf page","remove pages from document"],"pdf_reorder_pages":["reorder pdf pages","rearrange pdf pages","move pdf pages","change pdf page order"],"pdf_editor":["edit pdf","pdf editor","annotate pdf","pdf annotation","sign pdf","digital signature","dsc","usb dsc token","p12","pfx","edit scanned pdf","ocr pdf"],"pdf_table_extractor":["pdf to csv","pdf to xls","pdf to xlsx","pdf to excel","extract pdf table","pdf table extractor","pdf table to spreadsheet","pdf table to csv","pdf table to excel"],"pdf_text_extract":["pdf to text","pdf to txt","pdf to markdown","pdf to md","extract text from pdf","copy pdf text","pdf text extractor"],"image_converter":["jpeg","jpg","photo","picture","png","webp","gif","tiff","bmp","ico","pdf","image conversion","image to pdf","compress image","compress photo","shrink image","reduce image size"],"media_toolkit":["media optimizer","media conversion","compress video","compress audio","optimize media","batch media","media preparation"],"image_resize":["resize photo","resize image","resize images","batch image resize","image dimensions","scale image","reduce image dimensions","fit image","image size pixels","compress image","compress photo","shrink image","reduce image size"],"image_exif_strip":["photo metadata","remove gps","geolocation"],"pii_redaction":["personal information","pii redaction","mask sensitive data","redact private values"],"screenshot_editor":["image editor","edit image","markup image","paste screenshot","clipboard screenshot","crop screenshot","blur screenshot","redact screenshot","mask screenshot","hide screenshot information","annotate screenshot","remove background","remove bg","cut out","cutout","transparent background","background remover"],"data_converter":["spreadsheet","excel","xlsx","xls","csv","tsv","txt","tab","json","yaml","sql","html","data format","csv to sql","csv to html","json to yaml","excel to html","table to yaml"],"voice_transcription":["transcribe audio","voice typing","speech to text","dictation","audio transcription","translate audio"],"meeting_notes":["meeting notes","meeting minutes","record meeting","action items from meeting"],"speech_coach":["speech coach","speaking coach","speaking pace","filler words","um uh","words per minute","public speaking","presentation practice"],"loan_emi":["loan payment","mortgage calculator","emi","amortization schedule","compute loan payment","calculate mortgage payment"],"compound_interest":["compound interest","future savings balance","investment contributions"],"vat_salestax":["sales tax","vat calculator","inclusive tax","reverse tax"],"freelance_rate":["freelance rate","hourly rate","target income","billable hours"],"margin_markup":["gross margin","markup","margin calculator","markup calculator","profit margin","selling price margin"],"break_even":["break even","break-even","break even point","breakeven units","contribution margin break even"],"simple_interest":["simple interest","interest calculator","interest without compounding","principal rate time"],"depreciation":["depreciation","straight line depreciation","asset depreciation","salvage value schedule"],"everyday_percentages":["percentage of","percent of","what is percent","percentage change","percent increase","percent decrease","discount","discount calculator","sale price","savings","percent off"],"math_eval":["scientific calculator","math evaluator","evaluate expression","calculator expression","sin cos tan","square root calculator","radians degrees calculator"],"units_convert":["unit converter","convert units","km to miles","kilometers to miles","celsius fahrenheit","bytes to megabytes","unit conversion"],"batch_rename":["rename files","batch rename","file naming","prefix suffix filenames","batch file renamer","number files","find and replace in file names","change case of file names","use date taken","rename photos by date","sequence numbering"],"dup_finder":["duplicate files","find exact duplicates","identical file scanner"],"storage_analyzer":["storage analyzer","storage analyser","disk cleaner","mac cleaner","disk space","largest files","folder sizes","docker cache","node cache","python cache","old downloads"],"applications":["applications","uninstall app","uninstaller","remove app","delete app","app leftovers","app sizes","unused apps","app cleaner"],"file_split_join":["split large file","split file into parts","join split files","restore split archive","checksum parts","checksummed parts","sha256 file parts","split & join files","split for usb","split for email","fat32 4gb limit","join parts","gmail attachment limit"],"folder_compare":["compare folders","folder diff","directory compare","compare directory contents","find changed files between folders","compare","compare two files","compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files","compare folder","compare text","compare json","text diff","json diff","compare images"],"file_hash":["file hash","checksum file","sha256 file","sha-256 file","sha512 file","sha-512 file","file digest","verify file checksum","compare checksum","verify checksum against digest"],"file_type":["file type","detect file type","identify file format","file signature","mime type","extension mismatch","check actual file format"],"archive_manager":["zip","zip files","zip folder","create zip","make zip","compress files","compress folder","pack files","archive files","unzip","extract zip","extract archive","open zip","browse archive","7z","unarchive","compress & extract zip","archive inspector","inspect archive","archive contents","list archive contents","new zip","pack zip","zip selected files","unpack zip"],"image_compress":["compress image","compress images","compress photo","compress photos","reduce image size","shrink image","shrink photo","smaller image","optimize image","reduce photo size","image file size"],"devtools_format":["json formatter","format json","pretty print json","validate json","json to yaml","yaml to json","yaml converter","structured text","minify json","json validator","base64","base64 encode","base64 decode"],"url_codec":["url encode","url decode","percent encode","percent decode","uri component","encode url parameter","decode url parameter","query string","query parameters"],"jwt_inspector":["jwt","jwt decoder","decode jwt","inspect token","token claims","json web token","jwt payload"],"crypto_hashes":["hash","hash generator","sha256","sha-256","sha512","sha-512","md5","sha1","sha-1","crc32","hmac","text digest"],"password_generator":["password","password generator","random password","secure password","strong password","passphrase","diceware","memorable password","generate password","password creator"],"similar_images":["similar image","similar images","find similar photos","burst photos","camera burst","photo burst","near duplicate photos","visually similar","almost identical images","group burst shots"],"color_converter":["color picker","eyedropper","pick color from screen","contrast checker","wcag contrast","swiftui color","color conversion","color converter","convert color","hex to rgb","hex to rgba","hex to hsl","hex to hsv","rgb to hex","rgba to hex","hsl to hex","hsv to rgb","css color","color code","transparent color","alpha color"],"network_dns":["dns","dns lookup","dns record","a record","aaaa record","mx record","txt record","nameserver","name server","domain records","network diagnostics","check a host"],"network_ping":["ping","ping test","ping host","packet loss","latency","jitter","icmp","network reachability","is host reachable","network diagnostics"],"network_interfaces":["network interface","network interfaces","ip address","local ip","wifi address","ethernet status","network adapter","router address","gateway","dns servers","this mac network"],"system_info":["system information","system overview","mac system report","mac information","system summary","hardware overview","computer specs","about this mac"],"system_resources":["cpu usage","cpu monitor","memory usage","ram usage","resource overview","system resources","available memory","monitor cpu usage","track ram usage","calculate cpu usage","battery health","what's slowing my mac","quit apps"],"startup_items":["startup items","login items","launch agents","launch at login","background items","startup programs","disable startup app"],"security_check":["security check","firewall","filevault","gatekeeper","system integrity protection","xprotect","security updates","malware protection"],"clipboard_manager":["clipboard","clipboard manager","clipboard history","snippets","text expansion","paste","copy paste","copyq","maccy","clipy","pastebar","espanso","templates"],"global_launcher":["launcher","spotlight","quick launch","find apps","open app","global search","run tool","alfred","raycast"],"ergonomics_break":["ergonomics","break reminder","stretch reminder","movement break","take a break","stand up reminder"],"ergonomics_eyes":["ergonomics","eye rest","eye strain","eye exercise","look away","screen break","20 20 20"],"ergonomics_water":["ergonomics","water reminder","drink water","hydration","water break","sip reminder"],"ergonomics_posture":["ergonomics","airpods","airpods pro","head angle","head tilt","posture reminder","posture"],"meeting_countdown":["meeting","calendar","meeting countdown","meeting reminder","upcoming meeting","mascot timer"],"weighted_average":["average","mean","weighted average","weights","pasted list"],"fractions_ratios":["fraction","ratio","simplify fraction","mixed number","rational"],"roi":["return on investment","roi","investment return","net gain","fees"],"cagr":["cagr","growth rate","compound annual growth","annual growth","growth multiple"],"date_difference":["days between","date difference","days until","number of days","date gap"],"age_calculator":["age","birthday","how old","next birthday","date of birth"],"business_days":["working days","business days","workdays","holidays","weekends"],"work_hours":["work hours","shift hours","timesheet","overnight shift","break minutes","hours worked"],"time_zone_converter":["time zone","timezone","convert time","daylight saving","dst","utc"],"quadratic_solver":["quadratic","quadratic equation","roots","discriminant","ax2"],"gcd_lcm":["gcd","lcm","greatest common divisor","least common multiple","hcf"],"descriptive_statistics":["statistics","mean median mode","standard deviation","variance","descriptive statistics"],"geometry":["area","perimeter","volume","surface area","circle area","triangle area","cylinder volume"],"developer_utilities":["developer tools","dev tools","developer utilities","json","yaml","base64","jwt","hash","timestamp","uuid","text counts","case converter","url encode"],"network_diagnostics":["network diagnostics","dns","ping","check a host","is host reachable","network interfaces","ip address","this mac network","dns lookup","traceroute"],"json_compare":["json diff","compare json","json compare","json difference","diff json","structural diff","json changes","compare two json"],"text_diff":["text diff","diff text","compare text","patch","unified diff","side by side diff","line diff","markdown diff","compare two texts"],"timestamp_converter":["timestamp","unix time","epoch converter","epoch to date","unix timestamp","time zone converter","convert timestamp","iso 8601","date to epoch"],"uuid_generator":["uuid","guid","uuid generator","uuid v4","uuid v7","uuid v5","random id","bulk uuid"],"qr_generator":["qr code","qr generator","make qr","qr png","qr svg","barcode","two dimensional code","wifi qr","wi-fi qr code","share wifi","link qr","contact qr","vcard qr"],"text_metrics":["word count","character count","grapheme count","line count","text statistics","count characters","utf-8 bytes","text metrics"],"text_case":["change case","uppercase","lowercase","title case","camel case","snake case","kebab case","sentence case","constant case","turkish case"],"data_clean_explore":["clean csv","clean data","explore csv","csv viewer","view csv","filter rows","sort csv","split column","merge columns","trim spaces","fill blanks","missing values","fill missing values"],"data_profile":["profile csv","column profile","data profile","column statistics","blank values","distinct values"],"data_duplicates":["duplicate rows","remove duplicates","dedupe csv","find duplicates","duplicate records"],"data_validate":["validate csv","data validation","check data","validation rules","invalid rows","check emails"],"data_chart":["chart csv","bar chart","line chart","graph data","plot csv","chart from spreadsheet"],"text_lines":["clean lines","natural sort","line tools"],"text_dedupe_lines":["remove duplicate lines","dedupe lines","unique lines"],"text_sort_lines":["sort lines","alphabetize lines","sort a list"],"text_reverse_lines":["reverse lines","flip line order"],"text_shuffle_lines":["shuffle lines","randomize lines"],"text_trim_lines":["trim lines","strip spaces from lines"],"text_remove_empty_lines":["remove empty lines","delete blank lines"],"text_find":["find text","regex tester","regular expression","find matches","extract from text","search text pattern","hashtags","extract hashtags"],"text_find_replace":["find and replace","replace text","regex replace","search and replace","replace all"],"text_extract_emails":["extract emails","email extractor","find email addresses","list emails"],"text_extract_links":["extract links","url extractor","find urls","list links"],"text_extract_phones":["extract phone numbers","phone number extractor","find phone numbers","list phone numbers"],"text_slug":["slug","slugify","url slug","text to slug","permalink"],"text_strip_html":["strip html","remove html tags","html to text","plain text from html"],"text_smart_quotes":["smart quotes","curly quotes","straight quotes","single spaces","remove double spaces"],"text_placeholder":["placeholder text","lorem ipsum","dummy text","filler text"],"markdown_editor":["markdown","markdown editor","markdown preview","md editor","write markdown","readme editor"],"markdown_to_html":["markdown to html","md to html","render markdown","convert markdown"],"html_to_markdown":["html to markdown","html to md","convert html to markdown"],"markdown_toc":["table of contents","markdown toc","toc generator","headings outline"],"file_inspector":["inspect file","file info","file information","file properties","file size","file details","file type","detect file type","real file type","extension mismatch","checksum","file checksum","sha256","sha-256","sha512","sha-512","md5","file hash","file digest","verify checksum","compare checksum","permissions","file dates","symlink","symbolic link","photo details","exif","photo metadata","camera info","gps in photo","dominant colors","dominant colours","photo colors"],"find_files":["find files","old files","files not opened","files older than","recent files","empty files","zero byte files","find empty files","empty folders","find empty folders","empty directories","broken links","dangling links","symlinks","wrong extension","files by date","modified between","date range files"],"zip_create":["new zip","pack zip","zip selected files"],"zip_extract":["unpack zip","zip extraction","extract files from zip"],"archive_inspector":["inspect archive","archive contents","list archive contents"],"file_info":["file information","file properties","file size","file details","file attributes","hard links","permissions"],"file_compare":["compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files"],"file_age_finder":["old files","files by date","modified date","created date","date range files","files older than","recent files"],"empty_file_finder":["zero byte","zero byte files","empty files","find empty files","0 byte files"],"empty_folder_finder":["empty folders","find empty folders","empty directories","blank folders","empty dirs"],"symlink_inspector":["symlinks","symbolic links","find links","broken links","dangling links","link checker","where links point"],"trash_restore":["restore","put back","undelete","recover from trash","restore from trash","undo trash","trash restore"],"image_batch":["resize convert compress","make photos smaller","photos for email","shrink photos","batch images","batch resize","batch convert","batch compress","convert image","convert images","resize photo","resize image","compress image","compress photo","reduce image size","heic to jpeg","heic to jpg","webp","image to webp","instagram size","print 300 dpi","rotate photos","black and white photos","photo border","image dpi","strip exif","remove location from photo"],"image_collage_sheet":["collage","photo collage","contact sheet","thumbnail sheet","image grid","combine images","photos on one page","photo index"],"image_rotate_flip":["rotate image","flip image","mirror image","turn photo","orientation","rotate photo","flip photo"],"image_exif_view":["exif","photo metadata","camera info","image details","gps in photo","photo date","view metadata"],"image_dpi":["dpi","ppi","image density","print resolution","pixels per inch","set dpi"],"image_grayscale":["grayscale","greyscale","black and white","black white image","monochrome photo"],"image_adjust":["brightness","contrast","saturation","color adjust","colour adjust","image levels"],"image_border":["image border","photo border","rounded corners","round image corners","add frame to image"],"image_palette":["dominant color","dominant colour","color palette","colour palette","image colors","swatches from image"],"image_data_uri":["base64 image","data uri","image base64","data url","image to base64","base64 to image"],"image_icon_pack":["favicon","app icon","iconset","ico file","apple touch icon","icon generator"],"image_collage":["photo collage","image grid","combine images","photo grid","merge images"],"image_contact_sheet":["thumbnail sheet","thumbnail grid","contact sheet document","photo index","image index sheet"],"image_text":["ocr","image to text","extract text","copy text from image","screenshot to text","text from photo","read text in image","text recognition","live text","scan text"],"image_compare":["diff images","image difference","pixel diff","compare photos","visual diff","overlay images"],"pdf_rotate_pages":["rotate pdf","rotate pdf pages","turn pdf pages","pdf page rotation"],"pdf_from_images":["images to pdf","photos to pdf","combine images pdf","image batch pdf"],"pdf_metadata_view":["pdf properties","view pdf metadata","pdf document info","inspect pdf","pdf info","pdf metadata"],"pdf_watermark":["watermark pdf","pdf watermark","stamp pdf","confidential stamp pdf","draft stamp pdf"],"pdf_page_numbers":["page numbers pdf","number pdf pages","add page numbers","pdf page numbering"],"pdf_resize_pages":["resize pdf","pdf page size","change pdf page size","a4 pdf"],"pdf_grayscale":["grayscale pdf","greyscale pdf","black and white pdf","desaturate pdf"],"pdf_flatten":["flatten pdf","flatten form","flatten annotations","remove form fields pdf","non editable pdf"],"pdf_n_up":["n-up pdf","n up pdf","pages per sheet","multiple pages per sheet","2 up pdf","4 up pdf"],"pdf_booklet":["pdf booklet","booklet print","saddle stitch","fold pages booklet","imposition"],"pdf_crop_margins":["crop pdf","crop margins","trim pdf margins","remove white margins","crop box"],"pdf_interleave":["interleave pdf","merge front and back scans","alternate pages","collate scans","duplex scan merge"],"pdf_header_footer":["pdf header","pdf footer","header and footer","add header pdf","add footer pdf"],"pdf_bates":["bates numbering","bates numbers","bates stamp","legal page numbering","number documents"],"pdf_compare":["compare pdf","pdf diff","pdf differences","compare two pdfs","document compare"],"pdf_from_documents":["markdown to pdf","md to pdf","text to pdf","html to pdf","document to pdf"],"pdf_odd_even_pages":["odd pages pdf","extract odd pages","odd even pages"],"pdf_even_pages":["even pages","even pages pdf","extract even pages"],"pdf_delete_blank_pages":["delete blank pages","remove blank pages","blank page removal","remove empty pages pdf"],"pdf_reverse_pages":["reverse pdf","reverse page order","flip page order","back to front pdf"],"pdf_date_stamp":["date stamp pdf","stamp date on pdf","add date to pdf","pdf date"],"pdf_restrict_permissions":["restrict pdf","pdf permissions","prevent printing pdf","prevent copying pdf","owner password"],"pdf_inspect":["pdf inspector","pdf fonts","embedded fonts","pdf attachments","pdf javascript","pdf security info"],"invoice_manager":["invoice","invoicing","quote","estimate","billing","business profile","payment","client","item catalogue","recurring invoice"],"invoice_proforma":["proforma","pro forma","proforma invoice","advance invoice"],"invoice_receipt":["receipt","cash sale","payment receipt","sales receipt"],"invoice_credit_note":["credit note","credit memo","refund","invoice correction"],"invoice_purchase_order":["purchase order","po","supplier order","vendor order"],"invoice_packing_slip":["packing slip","packing list","delivery note","shipping slip"],"invoice_expense_report":["expense report","expenses","expense claim","reimbursement"],"invoice_amount_in_words":["amount in words","number to words","rupees in words","cheque words","lakh crore"]},"icon":{"bank_statement":"fa-file-invoice-dollar","pdf_unlock":"fa-lock-open","pdf_protect":"fa-shield-halved","pdf_merge":"fa-object-group","pdf_split":"fa-scissors","pdf_compress":"fa-file-zipper","pdf_metadata_strip":"fa-user-secret","pdf_to_images":"fa-images","pdf_delete_pages":"fa-trash-can","pdf_reorder_pages":"fa-arrow-up-wide-short","pdf_editor":"fa-file-signature","pdf_table_extractor":"fa-table","pdf_text_extract":"fa-file-lines","image_converter":"fa-image","media_toolkit":"fa-photo-film","image_resize":"fa-expand","image_exif_strip":"fa-location-dot","pii_redaction":"fa-file-shield","screenshot_editor":"fa-crop-simple","data_converter":"fa-table","voice_transcription":"fa-microphone-lines","meeting_notes":"fa-clipboard-list","speech_coach":"fa-gauge-high","loan_emi":"fa-landmark","compound_interest":"fa-chart-line","vat_salestax":"fa-percent","freelance_rate":"fa-user-tie","margin_markup":"fa-chart-pie","break_even":"fa-scale-balanced","simple_interest":"fa-coins","depreciation":"fa-arrow-trend-down","everyday_percentages":"fa-percent","math_eval":"fa-calculator","units_convert":"fa-arrows-left-right","batch_rename":"fa-pen-to-square","dup_finder":"fa-clone","storage_analyzer":"fa-hard-drive","applications":"fa-table-cells-large","file_split_join":"fa-scissors","folder_compare":"fa-code-compare","file_hash":"fa-fingerprint","file_type":"fa-file-circle-question","archive_manager":"fa-file-zipper","image_compress":"fa-compress","devtools_format":"fa-code","url_codec":"fa-link","jwt_inspector":"fa-key","crypto_hashes":"fa-fingerprint","password_generator":"fa-key","similar_images":"fa-clone","color_converter":"fa-palette","network_dns":"fa-magnifying-glass-location","network_ping":"fa-satellite-dish","network_interfaces":"fa-ethernet","system_info":"fa-circle-info","system_resources":"fa-gauge-high","startup_items":"fa-power-off","security_check":"fa-shield-halved","clipboard_manager":"fa-clipboard-check","global_launcher":"fa-magnifying-glass","ergonomics_break":"fa-person-walking","ergonomics_eyes":"fa-eye","ergonomics_water":"fa-glass-water","ergonomics_posture":"fa-headphones","meeting_countdown":"fa-calendar","weighted_average":"fa-calculator","fractions_ratios":"fa-divide","roi":"fa-chart-pie","cagr":"fa-arrow-trend-up","date_difference":"fa-calendar-days","age_calculator":"fa-cake-candles","business_days":"fa-briefcase","work_hours":"fa-clock","time_zone_converter":"fa-globe","quadratic_solver":"fa-function","gcd_lcm":"fa-table-cells","descriptive_statistics":"fa-chart-column","geometry":"fa-shapes","developer_utilities":"fa-terminal","network_diagnostics":"fa-ethernet","json_compare":"fa-code-compare","text_diff":"fa-file-lines","timestamp_converter":"fa-clock","uuid_generator":"fa-hashtag","qr_generator":"fa-qrcode","text_metrics":"fa-ruler-combined","text_case":"fa-font","data_clean_explore":"fa-table","data_profile":"fa-table-list","data_duplicates":"fa-clone","data_validate":"fa-list-check","data_chart":"fa-chart-column","text_lines":"fa-arrow-down-a-z","text_dedupe_lines":"fa-clone","text_sort_lines":"fa-arrow-down-a-z","text_reverse_lines":"fa-arrow-up","text_shuffle_lines":"fa-shuffle","text_trim_lines":"fa-scissors","text_remove_empty_lines":"fa-minus","text_find":"fa-magnifying-glass","text_find_replace":"fa-right-left","text_extract_emails":"fa-at","text_extract_links":"fa-link","text_extract_phones":"fa-phone","text_slug":"fa-link-slash","text_strip_html":"fa-code","text_smart_quotes":"fa-quote-left","text_placeholder":"fa-paragraph","markdown_editor":"fa-pen-to-square","markdown_to_html":"fa-file-code","html_to_markdown":"fa-file-lines","markdown_toc":"fa-list-ol","file_inspector":"fa-circle-info","find_files":"fa-magnifying-glass","zip_create":"fa-file-zipper","zip_extract":"fa-file-zipper","archive_inspector":"fa-file-zipper","file_info":"fa-circle-info","file_compare":"fa-code-compare","file_age_finder":"fa-calendar-days","empty_file_finder":"fa-file","empty_folder_finder":"fa-folder-open","symlink_inspector":"fa-link","trash_restore":"fa-trash-arrow-up","image_batch":"fa-compress","image_collage_sheet":"fa-table-cells-large","image_rotate_flip":"fa-rotate","image_exif_view":"fa-camera","image_dpi":"fa-ruler-combined","image_grayscale":"fa-circle-half-stroke","image_adjust":"fa-sliders","image_border":"fa-vector-square","image_palette":"fa-palette","image_data_uri":"fa-code","image_icon_pack":"fa-icons","image_collage":"fa-table-cells-large","image_contact_sheet":"fa-table-cells","image_text":"ok-scan-text","image_compare":"fa-code-compare","pdf_rotate_pages":"fa-rotate-right","pdf_from_images":"fa-images","pdf_metadata_view":"fa-circle-info","pdf_watermark":"fa-droplet","pdf_page_numbers":"fa-hashtag","pdf_resize_pages":"fa-up-right-and-down-left-from-center","pdf_grayscale":"fa-circle-half-stroke","pdf_flatten":"fa-layer-group","pdf_n_up":"fa-table-cells","pdf_booklet":"fa-book-open","pdf_crop_margins":"fa-crop-simple","pdf_interleave":"fa-shuffle","pdf_header_footer":"fa-heading","pdf_bates":"fa-barcode","pdf_compare":"fa-code-compare","pdf_from_documents":"fa-file-arrow-up","pdf_odd_even_pages":"fa-scissors","pdf_even_pages":"fa-scissors","pdf_delete_blank_pages":"fa-trash-can","pdf_reverse_pages":"fa-arrow-up-wide-short","pdf_date_stamp":"fa-calendar-day","pdf_restrict_permissions":"fa-shield-halved","pdf_inspect":"fa-magnifying-glass","invoice_manager":"fa-file-invoice-dollar","invoice_proforma":"fa-file-invoice-dollar","invoice_receipt":"fa-file-invoice-dollar","invoice_credit_note":"fa-file-invoice-dollar","invoice_purchase_order":"fa-file-invoice-dollar","invoice_packing_slip":"fa-file-invoice-dollar","invoice_expense_report":"fa-file-invoice-dollar","invoice_amount_in_words":"fa-file-invoice-dollar"}};
@@ -23556,6 +27633,710 @@ if(OfficeKitData.source==='real'){
   window.addEventListener('click',e=>{ const el=e.target.closest&&e.target.closest('#v-tool [data-nw-copy]'); if(!el) return;
     const cell=el.closest('tr,.row'), val=el.dataset.val??(cell&&cell.querySelector('.mono')||{}).textContent;
     e.preventDefault(); e.stopImmediatePropagation(); if(val) copyNow(val,`${el.dataset.nwCopy} copied.`); },true);
+}
+
+/* ── Editors (Phase D2b): the Markdown editor, the Spreadsheet & Data Converter with Clean & explore, and the Clipboard &
+   Snippets Studio run on the 1.0.190 code (OfficeKitEditorCode, bundled unchanged; OfficeKitClipboard) and the local API.
+   Each keeps the prototype's markup; fixture mode keeps the prototype's samples. Drafts, tables, clips and snippets are
+   never logged and never put in History. ── */
+if(OfficeKitData.source==='real'){
+  const MV=OfficeKitEditorCode.markdown, PDF=OfficeKitEditorCode.pdf, WB=OfficeKitEditorCode.data, DSL=OfficeKitDevCode.slice, DCORE=OfficeKitDevCode.core, CB=window.OfficeKitClipboard;
+  const invoke=(...a)=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f(...a):Promise.reject(Error('unavailable')); };
+  const errLine=m=>m?`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`:'';
+  const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
+  const edCopy=(text,msg)=>resultCopy(text).then(()=>{ toast('Copied'); say(msg,'ok'); return true; },e=>{ say(e.message,'bad'); return false; });
+  const edSave=(blob,name)=>resultSave(blob,name).then(o=>{ if(o.state!=='cancelled'){ const m=o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`; toast(m); say(m,'ok'); } return o; },e=>{ say(e.message,'bad'); return null; });
+  // 1.0.190's own picker: <input type=file>, the native open panel in the app (free, unlike the paid file_selection_open).
+  const pickFile=accept=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=accept; i.onchange=()=>res(i.files&&i.files[0]||null); i.click(); });
+  // A tool chosen for files from the intake (Phase C) reads the first chosen file once.
+  const takenIntake=new WeakSet();
+  async function intakeFile(spec){
+    const set=st.intake; if(!set||st.fromIntake!==spec.id||takenIntake.has(set)||typeof set.selection!=='string') return null;
+    takenIntake.add(set); const f=set.files.find(x=>x.on&&x.id); if(!f) return null;
+    try{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
+      if(!r.ok) throw Error(); return new File([await r.blob()],f.name); }
+    catch(_){ toast('OfficeKit could not open these files.'); return null; }
+  }
+
+  /* ── Markdown editor: /api/developer/markdown-renderings, -conversions and -tocs; Documents to PDF ── */
+  const MX={data:null,err:'',token:0,timer:0};
+  const S=DVM;
+  const LEVELS={'Level 2':'2','Levels 2 to 3':'2-3','Levels 2 to 4':'2-4'};
+  const MARGIN={'Narrow · 15 mm':15,'Normal · 20 mm':20,'Wide · 30 mm':30};
+  const dirty=()=>S.text!==S.saved;
+  // The quit question (Phase N, officekitQuitWarning) and a reload ask while the draft has unsaved changes.
+  window.OfficeKitMarkdownView=Object.freeze({hasUnsavedChanges:dirty});
+  window.addEventListener('beforeunload',e=>{ if(!dirty()) return; e.preventDefault(); e.returnValue=MV.MESSAGES.unsaved; });
+  const mdStatus=(m,bad)=>{ S.status=m?{m,bad:!!bad}:null; say(m||'',bad?'bad':m?'ok':''); };
+  function mdAsk(what,action){ if(!(S.text&&dirty())) return Promise.resolve(true);
+    return new Promise(res=>{ sheet(`<h2>Replace the draft?</h2><p class="sub">${esc(MV.MESSAGES.unsaved)} ${esc(what)} anyway?</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="dvm-yes">${esc(action)}</button></div>`);
+      let yes=false; $('#dvm-yes').onclick=()=>{ yes=true; closeSheet(); };
+      const off=new MutationObserver(()=>{ if(!$('#sheet').classList.contains('on')){ off.disconnect(); res(yes); } }); off.observe($('#sheet'),{attributes:true,attributeFilter:['class']}); }); }
+  async function mdRender(){
+    const token=++MX.token, text=S.text;
+    if(!text.trim()){ MX.data=null; MX.err=''; mdPaint(); return; }
+    if(MV.utf8Length(text)>MV.MAX_TEXT_BYTES){ MX.data=null; MX.err=MV.MESSAGES.tooLong; mdPaint(); return; }
+    try{ const r=MV.renderRequest(text,!!S.full), d=MV.expectRender(await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid));
+      if(token!==MX.token) return; MX.data=d; MX.err=''; }
+    catch(e){ if(token!==MX.token) return; MX.err=e&&e.message||MV.MESSAGES.invalid; }
+    mdPaint();
+  }
+  const mdSchedule=()=>{ mdFileBar(); clearTimeout(MX.timer); MX.timer=setTimeout(mdRender,200); };
+  function mdFileBar(){ const b=$('#dvm-fbar'); if(!b) return; const d=MX.data&&S.text.trim()?MX.data:null;
+    b.innerHTML=`<b>${esc(S.name)}</b>${dirty()?'<span class="dv-dot warn" title="Unsaved changes" aria-label="Unsaved changes"></span>':''}<span class="faint">${d?esc(MV.readingTime(d.words,d.reading_minutes)):''}</span><a class="link" data-dvm="open">Open file…</a>`; }
+  function mdPaint(){ const o=$('#dvm-out'); if(!o) return; mdFileBar();
+    if(MX.err){ o.innerHTML=MX.err===MV.MESSAGES.tooLong?`<p class="faint">${esc(MX.err)}</p>`:errLine(MX.err); return; }
+    const d=S.text.trim()?MX.data:null;
+    if(S.pane==='Preview'){ if(!d){ o.innerHTML='<p class="faint">The preview appears here.</p>'; return; }
+      const box=document.createElement('div'); box.className='dv-md'; box.append(...MV.blockNodes(d.blocks));
+      box.querySelectorAll('.ok-md-link').forEach(a=>{ a.classList.add('link'); a.title=`⌘-click to open ${a.dataset.href}`; });
+      o.replaceChildren(box); }
+    else if(S.pane==='HTML'){ o.innerHTML=`<p>${dvCk('full','Full page',S.full)}</p><pre class="out dv-code" id="dvm-html-out"></pre>`; $('#dvm-html-out').textContent=d?d.html:''; hydrate(o); }
+    else { const hs=d?d.outline:[];
+      o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.level-1)*14}px"><b>${esc(h.text||'(untitled)')}</b><span>H${h.level}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
+        <p class="dv-tocrow">${dvSel('levels',Object.keys(LEVELS),S.levels,'Table of contents levels')}<a class="link acc" data-dvm="toc" id="dvm-toc" tabindex="0">Insert table of contents</a></p>`; hydrate(o); }
+  }
+  async function mdOpen(file){
+    if(!file) return; const name=String(file.name||'');
+    if(!['.md','.markdown','.txt'].some(x=>name.toLowerCase().endsWith(x))){ mdStatus(MV.MESSAGES.fileType,true); return; }
+    if(file.size>4*1024*1024){ mdStatus(MV.MESSAGES.fileSize,true); return; }
+    if(!(await mdAsk(`Open ${name}`,'Open file'))) return;
+    let text; try{ text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()); }catch(_){ mdStatus(MV.MESSAGES.fileRead,true); return; }
+    S.text=text.replace(/^\uFEFF/,''); S.saved=S.text; S.name=name; S.mode='Write Markdown'; S.status={m:`Opened ${name}.`};
+    mdRedraw();
+  }
+  // A new draft redraws the page (the editor and its empty state) and renders once.
+  const mdRedraw=()=>{ MX.data=null; MX.err=''; if(st.view==='tool'&&st.spec&&st.spec.custom==='markdown') BESPOKE.markdown(st.spec,$('#v-tool'),st.tool); else mdRender(); };
+  async function mdUseHtml(){
+    if(!S.html.trim()) return;
+    if(!(await mdAsk('Use the converted HTML','Replace'))) return;
+    try{ const r=MV.convertRequest(S.html), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
+      if(typeof(d&&d.markdown)!=='string'||!d.removed) throw Error(MV.MESSAGES.invalid);
+      const removed=Object.entries(d.removed).filter(([,n])=>n>0).map(([k,n])=>`${n} ${n===1?k.replace(/s$/,''):k}`);
+      S.text=d.markdown; S.mode='Write Markdown'; S.pane='Preview'; S.status={m:removed.length?`Converted. Removed ${removed.join(', ')}.`:'Converted.'};
+      mdRedraw(); }
+    catch(e){ mdStatus(e&&e.message||MV.MESSAGES.invalid,true); }
+  }
+  async function mdToc(){
+    const a=$('#dvm-in'); if(!S.text.trim()){ mdStatus(MV.MESSAGES.nothing,true); return; }
+    try{ const r=MV.tocRequest(S.text,MV.codePointOffset(S.text,a?a.selectionStart||0:0),LEVELS[S.levels]||'2-3'), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
+      if(typeof(d&&d.markdown)!=='string') throw Error(MV.MESSAGES.invalid);
+      S.text=d.markdown; const i=$('#dvm-in'); if(i) i.value=S.text; mdStatus(d.action==='updated'?'Table of contents updated.':'Table of contents inserted.'); mdRender(); }
+    catch(e){ mdStatus(e&&e.message||MV.MESSAGES.invalid,true); }
+  }
+  async function mdSave(){
+    if(!S.text){ mdStatus(MV.MESSAGES.nothing,true); return; }
+    const text=S.text, name=`${MV.baseName(S.name)}.md`, o=await edSave(new Blob([text],{type:'text/markdown;charset=utf-8'}),name);
+    // Saved only when a file was written or a download started; a cancelled save keeps the draft unsaved.
+    if(o&&o.state!=='cancelled'){ S.name=name; S.saved=text; S.status={m:o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`}; mdFileBar(); }
+  }
+  function mdDownload(){
+    if(!S.text.trim()){ mdStatus(MV.MESSAGES.nothing,true); return; }
+    const D=S.dl; D.name=MV.baseName(S.name);
+    const draw=()=>{ sheet(`<h2>Download</h2><div class="seg" role="group" aria-label="Format" style="margin:12px 0">${['HTML page','PDF'].map(x=>`<button aria-pressed="${x===D.fmt}" data-dvdl="${x}">${x}</button>`).join('')}</div>
+      ${D.fmt==='PDF'?`<div class="fields two"><div class="fld"><label>Page size</label>${dvSel('page',['A4','US Letter'],D.page,'Page size')}</div><div class="fld"><label>Margins</label>${dvSel('margin',Object.keys(MARGIN),D.margin,'Margins')}</div></div><p style="margin:10px 0">${dvCk('nums','Page numbers',D.nums)} ${dvCk('toc','Table of contents',D.toc)}</p>`:''}
+      <div class="fld"><label for="dvdl-name">File name</label><div class="input"><input id="dvdl-name" maxlength="200" value="${esc(D.name)}"><span class="unit">.${D.fmt==='PDF'?'pdf':'html'}</span></div></div>
+      <div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="dvdl-go">Download</button></div>`);
+      const s=$('#sheet'); s.onclick=e=>{ const f=e.target.closest('[data-dvdl]'), c=e.target.closest('[data-dvck]'); if(f){ D.fmt=f.dataset.dvdl; draw(); } else if(c){ D[c.dataset.dvck]=!D[c.dataset.dvck]; c.setAttribute('aria-checked',D[c.dataset.dvck]); } };
+      s.onchange=e=>{ const k=e.target.dataset.dvsel; if(k) D[k]=e.target.value; };
+      $('#dvdl-name').oninput=e=>{ D.name=e.target.value; };
+      $('#dvdl-go').onclick=async()=>{ const name=MV.baseName(D.name), title=name==='Untitled'?'':name; closeSheet(); s.onclick=null; s.onchange=null;
+        try{
+          if(D.fmt==='PDF'){
+            const opts=MV.pdfOptions({page:D.page==='US Letter'?'letter':'a4',marginMm:MARGIN[D.margin]||20,pageNumbers:D.nums,toc:D.toc,title});
+            let blob; try{ blob=(await PDF.send(PDF.buildRequest('documents',[],{...opts,text:S.text,sourceFormat:'markdown'}),(...a)=>window.fetch(...a),p=>OfficeKitApi.url(p))).blob; }
+            catch(e){ if(!e||e.name!=='PdfSliceError') throw Error(DSL.MESSAGES.network); throw Error(Number(e.status)>=500?MV.MESSAGES.pdf:e.message); }
+            await edSave(blob,`${name}.pdf`);
+          } else {
+            const r=MV.renderRequest(S.text,true,title), d=MV.expectRender(await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid));
+            await edSave(new Blob([d.html],{type:'text/html;charset=utf-8'}),`${name}.html`);
+          }
+        }catch(e){ say(e&&e.message||MV.MESSAGES.pdf,'bad'); } }; };
+    draw();
+  }
+  // 1.0.190's editing keys: ⌘B, ⌘I and ⌘K wrap the selection; ⌘⇧7 and ⌘⇧8 prefix whole lines.
+  function mdKeys(e){
+    if(!(e.metaKey||e.ctrlKey)) return; const a=e.target, k=String(e.key||'').toLowerCase();
+    const set=(v,s0,s1)=>{ a.value=v; a.setSelectionRange(s0,s1); S.text=v; S.status=null; mdSchedule(); };
+    const wrap=(b,af,ph)=>{ const s=a.selectionStart??0, en=a.selectionEnd??s, c=a.value.slice(s,en)||ph; set(`${a.value.slice(0,s)}${b}${c}${af}${a.value.slice(en)}`,s+b.length,s+b.length+c.length); };
+    const prefix=p=>{ const s=a.value.lastIndexOf('\n',Math.max(0,(a.selectionStart??0)-1))+1, ei=a.value.indexOf('\n',a.selectionEnd??s), en=ei<0?a.value.length:ei;
+      const rep=a.value.slice(s,en).split('\n').map((l,i)=>`${typeof p==='function'?p(i):p}${l}`).join('\n'); set(`${a.value.slice(0,s)}${rep}${a.value.slice(en)}`,s,s+rep.length); };
+    let done=true;
+    if(e.shiftKey&&e.code==='Digit7') prefix(i=>`${i+1}. `); else if(e.shiftKey&&e.code==='Digit8') prefix('- '); else if(e.shiftKey) done=false;
+    else if(k==='b') wrap('**','**','bold'); else if(k==='i') wrap('*','*','italic'); else if(k==='k') wrap('[','](https://)','link'); else done=false;
+    if(done){ e.preventDefault(); e.stopImmediatePropagation(); }
+  }
+  BESPOKE.markdown=(spec,v,t)=>{
+    if(DV.lastId!==spec.id){ S.mode=spec.id==='html_to_markdown'?'Paste HTML':'Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
+    DV.lastId=spec.id; DV.lastView='Markdown'; DV.regen=null; DV.paint=null;
+    const bar=()=>ownBar(S.status?esc(S.status.m):'Draft lives in memory only',[{l:'Copy',fn:mdCopy},{l:'Download…',dis:!S.text,fn:mdDownload},{l:'Save .md',p:1,fn:mdSave}],S.status?(S.status.bad?'bad':'ok'):'');
+    const draw=()=>{
+      const empty=!S.text&&S.mode==='Write Markdown';
+      v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
+        <div class="card dv-pane"><div class="dv-ph" id="dvm-fbar"></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
+          ${S.mode==='Paste HTML'?`<textarea class="ta dv-code dv-tall" id="dvm-html" placeholder="Paste HTML here" aria-label="HTML to convert" spellcheck="false">${esc(S.html)}</textarea><p class="dv-foot"><a class="link acc" data-dvm="use">Use in editor</a><span class="faint">Scripts, styles, forms, comments and other active content are removed.</span></p>`
+          :`<div class="dv-edwrap"><textarea class="ta dv-tall dv-mded" id="dvm-in" aria-label="Markdown" spellcheck="true">${esc(S.text)}</textarea>${empty?`<div class="dv-mdempty"><b>Start typing, or drop a .md or .txt file</b><span><a class="link" data-dvm="open">Open file…</a> · <a class="link" data-dvm="paste">Paste HTML to convert</a></span></div>`:''}</div>`}</div>
+        <div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div></div>
+        <p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p></div>`;
+      hydrate(v); mdPaint(); bar();
+      const i=$('#dvm-in'); if(i){ i.oninput=()=>{ const was=!S.text; S.text=i.value; S.status=null; if(was!==!S.text){ draw(); const n=$('#dvm-in'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); } mdSchedule(); }; i.onkeydown=mdKeys; }
+      const w=$('.dv-edwrap',v); if(w){ w.ondragover=e=>e.preventDefault(); w.ondrop=e=>{ e.preventDefault(); e.stopPropagation(); mdOpen(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]); }; }
+      const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; };
+    };
+    function mdCopy(){ const text=S.pane==='HTML'?(MX.data&&S.text.trim()?MX.data.html:''):S.text; if(!text){ mdStatus(MV.MESSAGES.nothing,true); return; } edCopy(text,S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if((el=q('.ok-md-link'))){ if(!(e.metaKey||e.ctrlKey)) return; const url=MV.safeLink(el.dataset.href); if(!url) return; e.preventDefault(); invoke('external_link_open',{url}).catch(()=>mdStatus('The link could not be opened.',true)); return; }
+      if((el=q('[data-dvm-mode]'))){ S.mode=el.dataset.dvmMode; draw(); if(S.mode==='Paste HTML') $('#dvm-html').focus(); return; }
+      if((el=q('[data-dvm-pane]'))){ S.pane=el.dataset.dvmPane; draw(); return; }
+      if((el=q('[data-dvck="full"]'))){ S.full=!S.full; el.setAttribute('aria-checked',S.full); mdRender(); return; }
+      if((el=q('[data-dvm-line]'))){ const line=+el.dataset.dvmLine; S.mode='Write Markdown'; draw(); const a=$('#dvm-in'), p=MV.lineOffset(a.value,line); a.focus(); a.setSelectionRange(p,p); return; }
+      if((el=q('[data-dvm]'))){ const k=el.dataset.dvm;
+        if(k==='open') pickFile('.md,.markdown,.txt').then(mdOpen);
+        else if(k==='paste'){ S.mode='Paste HTML'; draw(); $('#dvm-html').focus(); }
+        else if(k==='use') mdUseHtml();
+        else if(k==='toc') mdToc();
+        return; }
+      dvClick(e); };
+    v.onchange=e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; };
+    dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MiB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
+    DV.copy=mdCopy;
+    draw(); if(S.text.trim()&&!MX.data) mdRender();
+    if(spec.id==='markdown_toc'){ const l=$('#dvm-toc'); l&&l.focus(); }
+    intakeFile(spec).then(f=>f&&mdOpen(f));
+  };
+
+  /* ── Spreadsheet & Data Converter: /api/convert/data (+ /sheets); Clean & explore: /api/data-tables ── */
+  const FROM=[['auto','Detect'],['csv','CSV'],['tsv','TSV'],['json','JSON'],['yaml','YAML'],['xlsx','Excel'],['xls','Excel 97–2004']];
+  const TO=[['json','JSON'],['csv','CSV'],['tsv','TSV'],['xlsx','Excel'],['yaml','YAML'],['html','HTML'],['sql','SQL']];
+  const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
+  const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
+  const EX={source:null,srcKey:null,table:null,steps:[],filter:[],filterText:'',filterErr:'',sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
+    chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:''};
+  const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
+  const extOf=name=>{ const e=String(name).split('.').pop().toLowerCase(); return e==='yml'?'yaml':e==='tab'?'tsv':e==='txt'?'csv':e; };
+  function dataSource(){
+    if(DX.file) return {blob:DX.file,name:DX.file.name,ext:extOf(DX.file.name),key:DX.file};
+    if(!DX.text.trim()) return null;
+    const ext=DX.from==='auto'?DCORE.detectDataFormat(DX.text):DX.from;
+    return {blob:new Blob([DX.text],{type:'text/plain'}),name:`pasted.${ext}`,ext,key:`${ext}\u0000${DX.text}`};
+  }
+  // The target cannot be the source's own format (syncDataMenus).
+  const targetFor=src=>{ if(DX.mode==='Convert'&&src&&DX.to===src.ext) DX.to=TO.find(x=>x[0]!==src.ext)[0]; return DX.to; };
+  async function convertBlob(src,target){
+    const body=new FormData(); body.append('target_format',target);
+    if(src.ext==='xlsx') body.append('sheet_name',DX.sheet);
+    body.append('file',src.blob,src.name);
+    let r; try{ r=await window.fetch(OfficeKitApi.url('/api/convert/data'),{method:'POST',body}); }catch(_){ throw Error(WB.MESSAGES.network); }
+    if(!r.ok){ let d=''; try{ d=(await r.json()).detail; }catch(_){ } throw Error(typeof d==='string'&&d?d:'This data could not be converted.'); }
+    return r.blob();
+  }
+  async function loadSheets(file){
+    DX.sheets=[]; DX.sheet='';
+    if(!/\.xlsx$/i.test(file.name)) return;
+    try{ const body=new FormData(); body.append('file',file,file.name);
+      const r=await window.fetch(OfficeKitApi.url('/api/convert/data/sheets'),{method:'POST',body}), d=r.ok?await r.json().catch(()=>null):null;
+      DX.sheets=Array.isArray(d&&d.sheets)?d.sheets.filter(n=>typeof n==='string').slice(0,256):[]; DX.sheet=DX.sheets[0]||''; }catch(_){ /* one sheet is used */ }
+  }
+  const previewOf=(target,output,note='')=>{
+    if(['csv','tsv'].includes(target)){ const p=DCORE.parseDelimited(output,target==='tsv'?'\t':','); return {kind:'table',rows:p.rows,truncated:p.truncated,note}; }
+    return {kind:'text',text:output.length>DCORE.PREVIEW_LIMIT_CHARS?`${output.slice(0,DCORE.PREVIEW_LIMIT_CHARS)}\n…`:output,note};
+  };
+  async function runConvert(){
+    const seq=++DX.seq, src=dataSource(); DX.blob=null; DX.out=''; DX.preview=null; DX.err='';
+    if(!src){ DX.detected=''; DX.busy=false; dcPaint(); return; }
+    const target=targetFor(src);
+    DX.detected=DX.file?`${src.ext.toUpperCase()} file`:`${src.ext.toUpperCase()}${DX.from==='auto'?' detected':''}`;
+    if(src.blob.size>DCORE.MAX_TEXT_BYTES*64){ DX.err='That file is larger than 64 MiB.'; DX.busy=false; dcPaint(); return; }
+    DX.busy=true; dcPaint();
+    try{
+      const blob=await convertBlob(src,target); if(seq!==DX.seq) return;
+      if(target==='xlsx'){ const csv=await (await convertBlob(src,'csv')).text(); if(seq!==DX.seq) return; DX.preview=previewOf('csv',csv,`Excel workbook · ${blob.size.toLocaleString()} bytes. The table it holds:`); }
+      else { DX.out=await blob.text(); if(seq!==DX.seq) return; DX.preview=previewOf(target,DX.out); }
+      DX.blob=blob;
+    }catch(e){ if(seq!==DX.seq) return; DX.err=e&&e.message||'This data could not be converted.'; }
+    DX.busy=false; dcPaint();
+  }
+  const dcBase=()=>DX.file?(DX.file.name.replace(/\.[^.]+$/,'')||'converted'):'converted';
+  async function useDataFile(file){
+    if(!file) return;
+    DX.file=file; const ext=extOf(file.name); DX.from=FROM.some(x=>x[0]===ext)?ext:'auto';
+    await loadSheets(file); dcChanged();
+  }
+  const dcPick=()=>pickFile('.csv,.tsv,.tab,.txt,.xlsx,.xls,.json,.yaml,.yml').then(useDataFile);
+  // Convert runs on every change; Clean & explore opens the same source as a table.
+  const dcChanged=()=>{ if(DX.mode==='Clean & explore') exSourceChanged(dataSource()); else runConvert(); if(dcLive()) dcDraw(); };
+  const tableHtml=(rows,head)=>`<div class="dv-tablewrap"><table class="tb">${head?`<thead><tr>${rows[0].map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>`:''}<tbody>${rows.slice(head?1:0).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  function dcPaint(){
+    if(!dcLive()||DX.mode!=='Convert') return;
+    const p=$('#dc-prev'), d=$('#dc-det'), b=$('#dc-badge'), ok=!!DX.blob, has=DX.text.trim()||DX.file;
+    if(d) d.textContent=DX.detected;
+    if(b) b.innerHTML=!has?'':DX.busy?'<span class="faint">Converting…</span>':ok?`<span class="chip-ok">✓ ${esc(label(TO,DX.to))}</span>`:DX.err?'<span class="dv-bad">✕ Not converted</span>':'';
+    if(p){ const v=DX.preview;
+      p.innerHTML=DX.err?errLine(DX.err):!v?'<p class="faint">The converted result appears here.</p>':`${v.note?`<p class="muted dv-hint">${esc(v.note)}</p>`:''}${v.kind==='table'?`${v.rows.length?tableHtml(v.rows,true):''}${v.truncated?`<p class="faint dv-hint">Showing the first ${DCORE.PREVIEW_ROWS} rows. Download for the rest.</p>`:''}`:'<pre class="out dv-code dv-out"></pre>'}`;
+      const pre=$('pre',p); if(pre&&v&&v.kind==='text') pre.textContent=v.text; }
+    const sel=$('[data-dcsel="to"]'), src=dataSource(); if(sel){ [...sel.options].forEach((o,i)=>{ o.disabled=!!src&&TO[i][0]===src.ext; }); sel.value=label(TO,DX.to); }
+    ownBar(!has?'Paste a table or choose a file':DX.busy?'':ok?`${ico('check')}Converted as you type`:DX.err?'✕ Check the input and the From menu':'',
+      [{l:'Copy',dis:!DX.out||DX.to==='xlsx',kc:['⌘','↩'],fn:dcCopy},{l:`Download .${DX.to}`,p:1,dis:!ok,fn:()=>edSave(DX.blob,`${dcBase()}.${DX.to}`)}],ok?'ok':DX.err?'bad':'');
+  }
+  function dcCopy(){ if(DX.mode==='Clean & explore') return exCopy(); if(DX.out&&DX.to!=='xlsx') edCopy(DX.out,'Copied.'); }
+  function dcTop(){
+    const src=dataSource(), CE=DX.mode==='Clean & explore';
+    return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>
+      <label class="dv-inl">From <div class="input sel dv-sel"><select data-dcsel="from" aria-label="From">${FROM.map(([k,l])=>`<option ${k===DX.from?'selected':''} ${(k==='xlsx'||k==='xls')&&!DX.file?'disabled':''}>${l}</option>`).join('')}</select></div></label>
+      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${!CE&&src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label></div>`;
+  }
+  let dcView=null;
+  function dcDraw(){
+    const v=dcView; if(!v||!dcLive()) return;
+    if(DX.mode==='Clean & explore'){ exDraw(v); return; }
+    const src=dataSource(); if(src) targetFor(src);
+    const input=DX.file?`<div class="frow dc-file"><span class="ftype xls">${esc(extOf(DX.file.name).toUpperCase())}</span><div class="fn"><b>${esc(DX.file.name)}</b><span>${dvFmt(DX.file.size)} bytes</span></div><a class="link" data-dc="paste">Paste text instead</a></div>
+        ${DX.sheets.length>1?`<div class="fld" style="margin-top:10px"><label>Worksheet</label>${dvSel('sheet',DX.sheets,DX.sheet,'Worksheet','data-dcsel="sheet"')}</div>`:''}`
+      :`<textarea class="ta dv-code dv-tall" id="dc-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste CSV, TSV, JSON or YAML, or drop a file here">${esc(DX.text)}</textarea>`;
+    v.innerHTML=`<div class="tool dv-wide">${dcTop()}<div class="dv-panes"><div class="card dv-pane" id="dc-inpane"><div class="dv-ph"><b>Input</b><span class="faint" id="dc-det">${esc(DX.detected)}</span><a class="link" data-dc="choose">Choose file…</a></div>${input}</div>
+      <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge" id="dc-badge"></span></div><div id="dc-prev"></div></div></div></div>`;
+    hydrate(v); dcPaint(); DV.copy=dcCopy;
+    const i=$('#dc-in'); if(i){ let tm; i.oninput=()=>{ DX.text=i.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
+    dcTipFor();
+  }
+  const dcTipFor=()=>dvTip(DX.mode==='Convert'?'Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MiB, pasted text up to 1 MiB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.'
+    :'Clean & explore: see every row, fix columns with steps you can undo, then export. The original file never changes. At most 3 open tables are kept in memory, each dropped after 30 minutes idle; nothing is written to disk.');
+
+  /* Clean & explore: the file is uploaded once; every view, profile, rule check, chart and export sends the steps. */
+  async function exSend(path,init,binary){
+    let r; try{ r=await window.fetch(OfficeKitApi.url(path),init); }catch(_){ return {ok:false,status:0,detail:WB.MESSAGES.network,code:'network'}; }
+    if(!r.ok){ let b=null; try{ b=await r.json(); }catch(_){ } return {ok:false,status:r.status,detail:b&&typeof b.detail==='string'?b.detail:'',code:b&&typeof b.code==='string'?b.code:''}; }
+    if(r.status===204) return {ok:true,status:204};
+    try{ return binary?{ok:true,status:r.status,blob:await r.blob()}:{ok:true,status:r.status,data:await r.json()}; }
+    catch(_){ return {ok:false,status:r.status,detail:WB.MESSAGES.invalidResponse,code:'invalid_response'}; }
+  }
+  const exError=m=>{ EX.error=m||''; if(m) EX.status=''; };
+  async function exUpload(){
+    const src=EX.source; if(!src) return false; if(EX.uploading) return EX.uploading;
+    const run=(async()=>{ const body=new FormData(); body.append('file',src.blob,src.name); if(src.ext==='xlsx'&&DX.sheet) body.append('sheet_name',DX.sheet);
+      const r=await exSend(WB.PATHS.tables,{method:'POST',body}); if(EX.source!==src) return false;
+      if(!r.ok){ exError(r.detail||'This file could not be opened as a table.'); return false; }
+      const t=r.data; if(!t||typeof t.id!=='string'||!Array.isArray(t.columns)){ exError(WB.MESSAGES.invalidResponse); return false; }
+      EX.table=t; return true; })();
+    EX.uploading=run; try{ return await run; }finally{ EX.uploading=null; }
+  }
+  const exCall=(suffix,body,binary)=>WB.withReupload(()=>EX.table?exSend(`${WB.PATHS.tables}/${EX.table.id}${suffix}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},binary):Promise.resolve({ok:false,status:404,code:'table_expired'}),exUpload);
+  function exForget(){ const old=EX.table; EX.table=null; if(old) exSend(`${WB.PATHS.tables}/${old.id}`,{method:'DELETE'}).catch(()=>{}); }
+  const exRedraw=()=>{ if(dcLive()&&DX.mode==='Clean & explore') exDraw(dcView); };
+  async function exSourceChanged(src){
+    const k=src?[src.key,DX.sheet]:null;
+    if(EX.table&&src&&EX.srcKey&&EX.srcKey[0]===k[0]&&EX.srcKey[1]===k[1]){ exRefresh(); return; }
+    exForget(); Object.assign(EX,{source:src,srcKey:k,steps:[],filter:[],filterText:'',filterErr:'',sort:null,duplicateKeys:null,view:null,profile:null,ruleResult:null,chartResult:null,form:null,menu:null,error:''});
+    if(!src){ EX.status='Choose or drop a file to clean and explore it.'; exRedraw(); return; }
+    EX.status='Opening the table…'; exRedraw();
+    const ok=await exUpload(); if(!ok||EX.source!==src){ exRedraw(); return; }
+    let store=null; try{ store=window.localStorage; }catch(_){ }
+    EX.rules=WB.loadSavedRules(store,EX.table.columns); EX.savedRules=EX.rules.length>0;
+    const num=EX.table.columns.find(c=>c.type==='number');
+    EX.chart={...EX.chart,groupBy:(EX.table.columns[0]||{}).name||'',column:num?num.name:'',agg:EX.chart.agg!=='count'&&!num?'count':EX.chart.agg};
+    EX.status=EX.savedRules?'Opened. Your saved rules for these columns are applied.':'Opened. The original file is never changed.';
+    exRedraw(); exRefresh();
+  }
+  function exRefresh(){ if(!EX.table||DX.mode!=='Clean & explore') return;
+    if(EX.tab==='table') return exLoadView(EX.view?EX.view.offset:0);
+    if(EX.tab==='profile') return exLoad('/profiles',{steps:EX.steps},d=>{ EX.profile=d; });
+    if(EX.tab==='rules'){ if(!EX.rules.length){ EX.ruleResult=null; exRedraw(); return; } return exLoad('/rule-checks',{steps:EX.steps,rules:EX.rules},d=>{ EX.ruleResult=d; }); }
+    if(!EX.chart.groupBy||(EX.chart.agg!=='count'&&!EX.chart.column)){ EX.chartResult=null; exRedraw(); return; }
+    return exLoad('/charts',WB.chartRequest(EX),d=>{ EX.chartResult=d; },true);
+  }
+  // One tab's request; only the latest answer is kept; a failure shows the API's message.
+  async function exLoad(path,body,apply,clearOnError){
+    const seq=++EX.seq, r=await exCall(path,body); if(seq!==EX.seq) return;
+    if(!r.ok){ if(clearOnError) apply(null); exError(r.detail||WB.MESSAGES.invalidResponse); exRedraw(); return; }
+    exError(''); apply(r.data); exRedraw();
+  }
+  const exLoadView=(offset=0)=>exLoad('/views',WB.viewRequest(EX,offset),d=>{ EX.view=d; });
+  const exColumns=()=>EX.view&&EX.view.columns||EX.table&&EX.table.columns||[];
+  function exAddStep(step){
+    if(EX.steps.length>=WB.LIMITS.maxSteps){ exError(WB.MESSAGES.tooManySteps); exRedraw(); return; }
+    EX.steps=[...EX.steps,step]; EX.form=null; EX.menu=null; EX.view=null; exRefresh();
+  }
+  const exBase=()=>((EX.table&&EX.table.name)||'table').replace(/\.[^.]+$/,'')||'table';
+  async function exExport(){ const r=await exCall('/exports',WB.exportRequest(EX,DX.to),true); if(!r.ok){ exError(r.detail||WB.MESSAGES.invalidResponse); exRedraw(); return null; } return r.blob; }
+  const totalRows=()=>EX.view?EX.view.total_rows:EX.table?EX.table.row_count:0;
+  async function exCopy(){
+    if(EX.tab==='table'){ if(!WB.TEXT_TARGETS.includes(DX.to)) return; const b=await exExport(); if(b) edCopy(await b.text(),'Table copied.'); }
+    else if(EX.tab==='profile'&&EX.profile) edCopy(WB.toDelimited(WB.profileRows(EX.profile,totalRows()),'\t'),'Profile copied.');
+    else if(EX.tab==='rules'&&EX.ruleResult) edCopy(WB.toDelimited(WB.rulesReportRows(EX.rules,EX.ruleResult),'\t'),'Report copied.');
+    else if(EX.tab==='chart'&&EX.chartResult){ try{ if(!window.ClipboardItem||!navigator.clipboard||!navigator.clipboard.write) throw Error('Copying images is not available here. Use Download chart.');
+      await navigator.clipboard.write([new ClipboardItem({'image/png':chartPng()})]); toast('Copied'); say('Chart copied as an image.','ok'); }catch(e){ say(e&&e.message||'Copy failed.','bad'); } }
+  }
+  async function exDownload(){
+    if(EX.tab==='table'){ const b=await exExport(); if(b) edSave(b,`${exBase()}.${DX.to}`); }
+    else if(EX.tab==='profile'&&EX.profile) edSave(new Blob([WB.toDelimited(WB.profileRows(EX.profile,totalRows()))],{type:'text/csv'}),`${exBase()}-profile.csv`);
+    else if(EX.tab==='rules'&&EX.ruleResult) edSave(new Blob([WB.toDelimited(WB.rulesReportRows(EX.rules,EX.ruleResult))],{type:'text/csv'}),`${exBase()}-rules.csv`);
+    else if(EX.tab==='chart'&&EX.chartResult){ try{ edSave(EX.chart.format==='svg'?new Blob([chartSvg(true)],{type:'image/svg+xml'}):await chartPng(),`${exBase()}-chart.${EX.chart.format}`); }catch(e){ say(e&&e.message||'The chart could not be saved.','bad'); } }
+  }
+  // The chart (1.0.190 geometry); the saved file uses its fixed colours on a white background.
+  const CHART_COLORS={bar:'#2563eb',text:'#475569',axis:'#cbd5e1',background:'#ffffff'};
+  function chartSvg(forFile){
+    const r=EX.chartResult, g=WB.chartGeometry(r.series,EX.chart.kind), c=forFile?CHART_COLORS:{bar:'var(--chart)',text:'var(--ink-3)',axis:'var(--line)'}, f=n=>n.toFixed(1);
+    const text=(x,y,s,anchor,extra='')=>`<text x="${f(x)}" y="${f(y)}" text-anchor="${anchor}" fill="${c.text}" font-size="12" font-family="sans-serif"${extra}>${esc(s)}</text>`;
+    const tip=it=>`<title>${esc(`${it.label}: ${WB.formatNumber(it.value)}`)}</title>`;
+    const marks=EX.chart.kind==='bar'?g.items.map(it=>`<rect x="${f(it.x)}" y="${f(it.y)}" width="${f(it.w)}" height="${f(Math.max(.5,it.h))}" fill="${c.bar}" rx="${forFile?0:3}">${tip(it)}</rect>`).join('')
+      :`<polyline points="${g.line}" fill="none" stroke="${c.bar}" stroke-width="2"/>${g.items.map(it=>`<circle cx="${f(it.cx)}" cy="${f(it.value>=0?it.y:it.y+it.h)}" r="3" fill="${c.bar}">${tip(it)}</circle>`).join('')}`;
+    const y0=g.height-g.pad.bottom+16;
+    return `<svg ${forFile?`xmlns="http://www.w3.org/2000/svg" width="${g.width}" height="${g.height}"`:'class="dv-chart" id="dc-chart"'} viewBox="0 0 ${g.width} ${g.height}" role="img" aria-label="${EX.chart.kind==='bar'?'Bar':'Line'} chart of ${r.series.length} groups">${forFile?`<rect width="${g.width}" height="${g.height}" fill="${c.background}"/>`:''}
+      ${g.ticks.map(t=>`<line x1="${g.pad.left}" x2="${g.width-g.pad.right}" y1="${f(t.y)}" y2="${f(t.y)}" stroke="${c.axis}"/>${text(g.pad.left-6,t.y+4,WB.formatNumber(t.value),'end')}`).join('')}${marks}
+      ${g.items.map(it=>text(it.cx,y0,it.label.length>14?`${it.label.slice(0,13)}…`:it.label,'end',` transform="rotate(-30 ${f(it.cx)} ${f(y0)})"`)).join('')}</svg>`;
+  }
+  function chartPng(){
+    const url=URL.createObjectURL(new Blob([chartSvg(true)],{type:'image/svg+xml'}));
+    return new Promise((res,rej)=>{ const img=new Image();
+      img.onload=()=>{ const cv=document.createElement('canvas'); cv.width=img.width*2; cv.height=img.height*2; const cx=cv.getContext('2d'); cx.scale(2,2); cx.drawImage(img,0,0); URL.revokeObjectURL(url);
+        cv.toBlob(b=>b?res(b):rej(Error('The chart could not be drawn.')),'image/png'); };
+      img.onerror=()=>{ URL.revokeObjectURL(url); rej(Error('The chart could not be drawn.')); }; img.src=url; });
+  }
+  const MENU=[['sortA','Sort A→Z'],['sortZ','Sort Z→A'],['split','Split…'],['merge','Merge with…'],['trim','Trim spaces'],['case','Change case…'],['fill_blanks','Fill blanks…'],['replace','Find & replace…'],['change_type','Change type…'],['rename','Rename…'],['delete','Delete column']];
+  const AT=[['first_space','At the first space'],['every_space','At every space'],['comma','At commas'],['text','At this text…']], CASES=[['upper','UPPER CASE'],['lower','lower case'],['title','Title Case']];
+  const FILL=[['value','With a value'],['previous','From the row above'],['next','From the row below']], TYPES=[['number','Number'],['date','Date (YYYY-MM-DD)'],['text','Text']], ORDER=[['auto','Dates read as day/month'],['mdy','Dates read as month/day'],['ymd','Only year-month-day dates']];
+  const RULES=Object.entries(WB.RULE_KINDS), AGG=[['count','Count of rows'],['sum','Sum of'],['mean','Average of']];
+  function exForm(){
+    const F=EX.form, c=F.column, inp=(id,ph,max)=>`<div class="input"><input data-dcf="${id}" value="${esc(F[id]??'')}" ${max?`maxlength="${max}"`:''} placeholder="${esc(ph||'')}" spellcheck="false" autocomplete="off"></div>`;
+    const titles={split:'Split',merge:'Merge',case:'Change case of',fill_blanks:'Fill blanks in',replace:'Find & replace in',change_type:'Change type of',rename:'Rename'};
+    let body='';
+    if(F.kind==='split'){ const parts=String(F.into).split(',').map(x=>x.trim()).filter(Boolean).length||2, ci=exColumns().findIndex(x=>x.name===c);
+      const samples=EX.view&&ci>=0?EX.view.rows.map(r=>r[ci]).filter(x=>x!==null&&String(x).trim()!=='').slice(0,3):[];
+      body=`<div class="fields two"><div class="fld"><label>Split at</label>${dvSel('at',AT.map(x=>x[1]),label(AT,F.at),'Split at','data-dcs="at"')}</div>${F.at==='text'?`<div class="fld"><label>Text</label>${inp('text','',64)}</div>`:''}<div class="fld"><label>New columns (comma-separated)</label>${inp('into','')}</div></div>
+        <p class="faint dv-hint">Preview: ${esc(samples.map(x=>WB.splitPreview(x,F.at,F.text,parts).map(p=>`“${p}”`).join(' | ')).join('   ·   ')||'No sample values on this page.')}</p>`; }
+    else if(F.kind==='merge') body=`<p class="faint dv-hint">Choose 1 to 4 columns to merge with this one.</p><div class="dv-opts dv-flat">${exColumns().filter(x=>x.name!==c).map(x=>dvCk('m:'+x.name,x.name,F.with.includes(x.name))).join('')}</div><div class="fields two"><div class="fld"><label>Separator</label>${inp('separator','',8)}</div><div class="fld"><label>New column</label>${inp('into','',256)}</div></div>`;
+    else if(F.kind==='case') body=`<div class="fld"><label>Case</label>${dvSel('style',CASES.map(x=>x[1]),label(CASES,F.style),'Case','data-dcs="style"')}</div>`;
+    else if(F.kind==='fill_blanks') body=`<div class="fields two"><div class="fld"><label>Fill with</label>${dvSel('with',FILL.map(x=>x[1]),label(FILL,F.with),'Fill with','data-dcs="with"')}</div>${F.with==='value'?`<div class="fld"><label>Value</label>${inp('value','',4096)}</div>`:''}</div>`;
+    else if(F.kind==='replace') body=`<div class="fields two"><div class="fld"><label>Find</label>${inp('find','',4096)}</div><div class="fld"><label>Replace with ($1 for groups)</label>${inp('replace','',4096)}</div></div><p>${dvCk('pattern','Pattern',F.pattern)}</p>`;
+    else if(F.kind==='change_type') body=`<div class="fields two"><div class="fld"><label>Type</label>${dvSel('to',TYPES.map(x=>x[1]),label(TYPES,F.to),'Type','data-dcs="to"')}</div>${F.to==='date'?`<div class="fld"><label>Order</label>${dvSel('date_format',ORDER.map(x=>x[1]),label(ORDER,F.date_format),'Date order','data-dcs="date_format"')}</div>`:''}</div><p class="faint dv-hint">Cells that cannot be read keep their text and are counted.</p>`;
+    else body=`<div class="fld"><label>New name</label>${inp('to','',256)}</div>`;
+    return `<div class="card dv-cform"><h2>${esc(`${titles[F.kind]} “${c}”`)}</h2>${body}${errLine(F.err)}<p class="dv-foot"><a class="link acc" data-dc="addstep">Add step</a><a class="link" data-dc="cancel">Cancel</a></p></div>`;
+  }
+  // The form's step, in 1.0.190's shape, or its message.
+  function exFormStep(){
+    const F=EX.form, column=F.column, names=exColumns().map(x=>x.name);
+    if(F.kind==='split'){ const parts=String(F.into).split(',').map(x=>x.trim()).filter(Boolean);
+      if(parts.length<2||parts.length>10) return 'Name 2 to 10 new columns.'; if(F.at==='first_space'&&parts.length!==2) return 'Splitting at the first space makes 2 columns.'; if(F.at==='text'&&!F.text) return 'Enter the text to split at.';
+      return {op:'split',column,at:F.at,...(F.at==='text'?{text:F.text}:{}),into:parts}; }
+    if(F.kind==='merge'){ if(F.with.length<1||F.with.length>4) return 'Choose 1 to 4 columns to merge with this one.'; if(!String(F.into).trim()) return 'Name the merged column.';
+      return {op:'merge',columns:[column,...F.with],separator:F.separator,into:String(F.into).trim()}; }
+    if(F.kind==='case') return {op:'case',column,style:F.style};
+    if(F.kind==='fill_blanks') return F.with==='value'?{op:'fill_blanks',column,with:'value',value:F.value}:{op:'fill_blanks',column,with:F.with};
+    if(F.kind==='replace'){ if(!F.find) return 'Enter the text to find.'; return {op:'replace',column,find:F.find,replace:F.replace,pattern:!!F.pattern}; }
+    if(F.kind==='change_type') return F.to==='date'?{op:'change_type',column,to:'date',date_format:F.date_format}:{op:'change_type',column,to:F.to};
+    const name=String(F.to).trim(); if(!name) return 'Enter a name.'; if(name!==column&&names.includes(name)) return 'Another column already has that name.';
+    return {op:'rename',column,to:name};
+  }
+  function exDraw(v){
+    if(!v) return;
+    const top=dcTop(); dcTipFor(); DV.copy=dcCopy;
+    if(!EX.table){
+      v.innerHTML=`<div class="tool dv-wide">${top}<div class="drop" data-dc="choose"><span class="di">${ico('drop')}</span><div><b>Choose or drop a file to clean and explore it.</b><span>CSV, TSV, Excel, JSON or YAML · the original file is never changed</span></div><button class="btn" data-dc="choose">${ico('plus')}Choose file…</button></div>${errLine(EX.error)}</div>`;
+      hydrate(v); ownBar(esc(EX.error||EX.status||'Choose or drop a file to clean and explore it.'),[],EX.error?'bad':''); return; }
+    const V=EX.view, cols=exColumns(), total=totalRows(), shown=V?V.matching_rows:total, ext=DX.to;
+    const head=`<div class="dv-ph dc-wbhead"><b>${esc(EX.table.name||'Pasted table')}</b><span class="faint">${dvFmt(total)} rows · ${cols.length} columns${V&&shown!==total?` · ${dvFmt(shown)} shown`:''}</span><a class="link" data-dc="choose">Choose another file…</a></div>
+      <div class="ttabs dv-sub" role="tablist">${WB.TABS.map(x=>`<button role="tab" aria-selected="${x===EX.tab}" data-dc-tab="${x}">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}</div>${errLine(EX.error)}`;
+    let body='', btns=[];
+    if(EX.tab==='table'){
+      const counts=V?V.step_counts:[], fails=V?V.step_failures:[], marks=V?V.marks:{}, chosen=Array.isArray(EX.duplicateKeys);
+      const chip=(k,l,n)=>`<button class="dc-chip" aria-pressed="${EX.highlight===k}" data-dc-show="${k}">${l}${n===undefined||n===null?'':` <span class="chip-n">${dvFmt(n)}</span>`}</button>`;
+      const dupN=marks.duplicates||0, rowsHtml=V?V.rows.map((r,i)=>`<tr><td class="r faint">${V.row_numbers[i]}</td>${r.map(c=>c===null||String(c).trim()===''?'<td class="dc-blank">blank</td>':`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):'';
+      const spacer=n=>n>0?`<tr class="dc-spacer" aria-hidden="true"><td colspan="${cols.length+1}" style="height:${n*WB.LIMITS.rowHeight}px;padding:0"></td></tr>`:'';
+      body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${EX.steps.length?`<ol class="dc-steps">${EX.steps.map((s,i)=>`<li><span>${i+1}. ${esc(WB.describeStep(s))}${counts[i]!==undefined?` · ${dvFmt(counts[i])} rows`:''}${fails[i]?` · ${dvFmt(fails[i])} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step ${i+1}">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
+        <div class="dc-main">${EX.form?exForm():''}<div class="dv-ph dc-tools"><div class="input dc-filter"><input id="dc-filter" value="${esc(EX.filterText)}" placeholder="Filter: city = London and amount > 10" aria-label="Filter rows" spellcheck="false" autocomplete="off" ${EX.filterErr?'aria-invalid="true"':''}></div>
+          <span class="faint">Show only</span>${chip('duplicates','Duplicates',marks.duplicates)}${chip('blanks','Blanks',marks.blanks)}${EX.rules.length?chip('rule_failures','Rule failures',marks.rule_failures):''}</div>
+          ${errLine(EX.filterErr)}
+          ${EX.highlight==='duplicates'?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}<p class="faint dv-hint">The first row of each group is kept.${dupN>0&&(!chosen||EX.duplicateKeys.length)?` <a class="link acc" data-dc="dedupe">Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}</a>`:''}</p></div>`:''}
+          <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
+            return `<th aria-sort="${so==='asc'?'ascending':so==='desc'?'descending':'none'}"><div class="dc-colh"><a class="dc-sort" data-dc-sort="${esc(c.name)}" title="Sort this view">${esc(c.name)}${so==='asc'?' ↑':so==='desc'?' ↓':''}</a><button class="row-act dc-menu" data-dc-menu="${esc(c.name)}" aria-haspopup="menu" aria-label="Column options for ${esc(c.name)}">▾</button></div><span class="dc-meta">${esc(`${c.type} · ${dvFmt(c.blank)} blank · ${dvFmt(c.distinct)} distinct`)}</span>${EX.menu===c.name?`<div class="dc-pop" role="menu">${MENU.map(([k,l])=>`<button role="menuitem" data-dc-op="${k}">${l}</button>`).join('')}</div>`:''}</th>`; }).join('')}</tr></thead>
+          <tbody>${V?spacer(V.offset)+rowsHtml+spacer(V.matching_rows-V.offset-V.rows.length):''}</tbody></table>
+          ${V&&!V.rows.length?`<p class="faint dv-hint">${V.total_rows?'No rows match.':'This table has no rows.'}</p>`:''}</div></div>`;
+      btns=[{l:'Copy',dis:!V||!WB.TEXT_TARGETS.includes(ext),kc:['⌘','↩'],fn:exCopy},{l:`Download .${ext}`,p:1,dis:!V,fn:exDownload}];
+    } else if(EX.tab==='profile'){
+      const rows=EX.profile?WB.profileRows(EX.profile,totalRows()):null;
+      body=`<div class="card">${rows?`<div class="dv-tablewrap"><table class="tb"><thead><tr>${rows[0].map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="faint dv-hint">Uses the rows after steps.</p>`:'<p class="faint dv-hint">Reading the columns…</p>'}</div>`;
+      btns=[{l:'Copy profile',dis:!EX.profile,kc:['⌘','↩'],fn:exCopy},{l:'Download profile',p:1,dis:!EX.profile,fn:exDownload}];
+    } else if(EX.tab==='rules'){
+      const R=EX.ruleForm, RR=EX.ruleResult;
+      body=`<div class="card"><h2>Rules</h2>${EX.rules.length?`<table class="tb"><thead><tr><th>Rule</th><th class="r">Failing rows</th><th></th></tr></thead><tbody>${EX.rules.map((r,i)=>{ const n=RR&&RR.rules&&RR.rules[i]?RR.rules[i].failing:undefined; return `<tr><td>${esc(WB.describeRule(r))}</td><td class="r">${n===undefined?'…':dvFmt(n)}</td><td class="dv-acts"><button class="row-act" data-dc-rmrule="${i}" aria-label="Remove rule ${i+1}">×</button></td></tr>`; }).join('')}</tbody></table>
+        ${RR?`<p class="dv-foot"><span>${dvFmt(RR.total_failing)} row${RR.total_failing===1?'':'s'} fail at least one rule.</span>${RR.total_failing?'<a class="link acc" data-dc="failing">Show failing rows</a>':''}</p>`:''}`:'<p class="faint dv-hint">No rules yet. Add a rule to check every row.</p>'}
+        ${R?`<div class="dv-rform"><div class="fields two"><div class="fld"><label>Column</label>${dvSel('col',cols.map(c=>c.name),R.column,'Column','data-dcr="column"')}</div><div class="fld"><label>Rule</label>${dvSel('rule',RULES.map(x=>x[1]),label(RULES,R.kind),'Rule','data-dcr="kind"')}</div>
+          ${['number_range','length','date_range'].includes(R.kind)?`<div class="fld"><label>${R.kind==='date_range'?'From YYYY-MM-DD':'Minimum'}</label><div class="input"><input data-dcri="min" value="${esc(R.min)}"></div></div><div class="fld"><label>${R.kind==='date_range'?'To YYYY-MM-DD':'Maximum'}</label><div class="input"><input data-dcri="max" value="${esc(R.max)}"></div></div>`:''}
+          ${R.kind==='one_of'?`<div class="fld" style="grid-column:1/-1"><label>Allowed values, comma-separated</label><div class="input"><input data-dcri="values" maxlength="20000" value="${esc(R.values)}"></div></div>`:''}
+          ${R.kind==='pattern'?`<div class="fld" style="grid-column:1/-1"><label>Pattern</label><div class="input"><input data-dcri="pattern" maxlength="4096" value="${esc(R.pattern)}"></div></div>`:''}</div>
+          ${errLine(EX.rerr)}<p class="dv-foot"><a class="link acc" data-dc="addrule">Add rule</a><a class="link" data-dc="cancelrule">Cancel</a></p></div>`
+        :`<p class="dv-foot"><a class="link acc" data-dc="newrule">Add rule…</a>${EX.rules.length||EX.savedRules?`<a class="link" data-dc="saverules" title="Kept on this Mac">${EX.savedRules?'Forget saved rules':'Save rules for next time'}</a>`:''}</p>`}</div>`;
+      btns=[{l:'Copy report',dis:!RR,kc:['⌘','↩'],fn:exCopy},{l:'Download report',p:1,dis:!RR,fn:exDownload}];
+    } else {
+      const C=EX.chart, R=EX.chartResult, names=cols.map(c=>c.name);
+      body=`<div class="card"><div class="dv-opts dv-flat"><div class="seg" role="group" aria-label="Chart type">${[['bar','Bar'],['line','Line']].map(([k,l])=>`<button aria-pressed="${k===C.kind}" data-dc-kind="${k}">${l}</button>`).join('')}</div>
+        <label class="dv-inl">Group by ${dvSel('group',names,C.groupBy,'Group by','data-dcc="groupBy"')}</label><label class="dv-inl">Value ${dvSel('agg',AGG.map(x=>x[1]),label(AGG,C.agg),'Value','data-dcc="agg"')}</label>${C.agg==='count'?'':dvSel('col',names,C.column||names[0],'Value column','data-dcc="column"')}
+        <label class="dv-inl">${dvSel('file',['Save as PNG','Save as SVG'],C.format==='svg'?'Save as SVG':'Save as PNG','Chart file type','data-dcc="format"')}</label></div>
+        ${!R?'<p class="faint dv-hint">Choose what to group by and the value to show.</p>':!R.series.length?'<p class="faint dv-hint">No rows to chart.</p>':`${chartSvg(false)}<p class="faint dv-hint">${esc(R.other?`Showing the ${R.series.length} largest groups; ${R.other.groups.toLocaleString()} more are grouped as Other (${WB.formatNumber(R.other.value)}). Uses the rows after steps and filter.`:'Uses the rows after steps and filter.')}</p>`}</div>`;
+      const ready=!!(R&&R.series&&R.series.length);
+      btns=[{l:'Copy image',dis:!ready,kc:['⌘','↩'],fn:exCopy},{l:'Download chart',p:1,dis:!ready,fn:exDownload}];
+    }
+    const focus=document.activeElement&&document.activeElement.id==='dc-filter'?document.activeElement.selectionStart:null;
+    v.innerHTML=`<div class="tool dv-wide">${top}<div class="card dc-wb">${head}<div class="${EX.tab==='table'?'dc-tablelayout':''}">${body}</div></div></div>`;
+    hydrate(v); ownBar(esc(EX.error||EX.status||''),btns,EX.error?'bad':'ok');
+    const f=$('#dc-filter'); if(f){ if(focus!==null){ f.focus(); f.setSelectionRange(focus,focus); } let tm;
+      const go=()=>{ EX.filterText=f.value; const p=WB.parseFilter(f.value,exColumns().map(c=>c.name)); if(p.error){ EX.filterErr=p.error; exRedraw(); return; } EX.filterErr=''; EX.filter=p.conditions; exLoadView(0); };
+      f.oninput=()=>{ clearTimeout(tm); tm=setTimeout(go,300); }; f.onkeydown=e=>{ if(e.key==='Enter'){ clearTimeout(tm); go(); } }; }
+    $$('[data-dcf]',v).forEach(i=>i.oninput=()=>{ EX.form[i.dataset.dcf]=i.value; });
+    $$('[data-dcri]',v).forEach(i=>i.oninput=()=>{ EX.ruleForm[i.dataset.dcri]=i.value; });
+    const grid=$('#dc-grid'); if(grid&&V) grid.onscroll=()=>{ const first=Math.floor(grid.scrollTop/WB.LIMITS.rowHeight), vis=Math.ceil((grid.clientHeight||420)/WB.LIMITS.rowHeight), o=WB.windowOffset(first,vis,V.offset,V.rows.length,V.matching_rows); if(o!==null&&!EX.paging){ EX.paging=true; exLoadView(o).finally(()=>{ EX.paging=false; }); } };
+  }
+  BESPOKE.dataconv=(spec,v,t)=>{
+    if(DV.lastId!==spec.id){ if(spec.id==='data_converter') DX.mode='Convert'; else { DX.mode='Clean & explore'; EX.tab={data_profile:'profile',data_validate:'rules',data_chart:'chart'}[spec.id]||'table'; if(spec.id==='data_duplicates') EX.highlight='duplicates'; } }
+    DV.lastId=spec.id; DV.lastView=null; DV.regen=null; dcView=v;
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-dc-mode]'))){ if(DX.mode!==el.dataset.dcMode){ DX.mode=el.dataset.dcMode; dcChanged(); } return; }
+      if((el=q('[data-dc-tab]'))){ EX.tab=el.dataset.dcTab; EX.menu=null; exRedraw(); exRefresh(); return; }
+      if((el=q('[data-dc-show]'))){ const k=el.dataset.dcShow; EX.highlight=EX.highlight===k?'none':k; EX.view=null; exLoadView(0); exRedraw(); return; }
+      if((el=q('[data-dc-match]'))){ EX.duplicateKeys=el.dataset.dcMatch==='1'?[]:null; if(!EX.duplicateKeys) exLoadView(0); exRedraw(); return; }
+      if((el=q('[data-dc-sort]'))){ const c=el.dataset.dcSort, cur=EX.sort&&EX.sort.column===c?EX.sort.direction:null; EX.sort=cur==='asc'?{column:c,direction:'desc'}:cur==='desc'?null:{column:c,direction:'asc'}; exLoadView(0); return; }
+      if((el=q('[data-dc-menu]'))){ EX.menu=EX.menu===el.dataset.dcMenu?null:el.dataset.dcMenu; exRedraw(); return; }
+      if((el=q('[data-dc-op]'))){ const op=el.dataset.dcOp, column=EX.menu; EX.menu=null;
+        if(op==='sortA'||op==='sortZ') exAddStep({op:'sort',column,direction:op==='sortA'?'asc':'desc'});
+        else if(op==='trim') exAddStep({op:'trim',columns:[column]}); else if(op==='delete') exAddStep({op:'delete',column});
+        else { EX.form={kind:op,column,at:'first_space',text:'',into:op==='split'?`${column}_1, ${column}_2`:column,with:op==='fill_blanks'?'value':[],separator:' ',style:'upper',value:'',find:'',replace:'',pattern:false,to:op==='rename'?column:'number',date_format:'auto',err:''}; exRedraw(); }
+        return; }
+      if((el=q('[data-dc-rmstep]'))){ EX.steps=EX.steps.filter((_,i)=>i!==+el.dataset.dcRmstep); EX.view=null; exRefresh(); return; }
+      if((el=q('[data-dc-rmrule]'))){ EX.rules=EX.rules.filter((_,i)=>i!==+el.dataset.dcRmrule); EX.ruleResult=null; exRefresh(); return; }
+      if((el=q('[data-dc-kind]'))){ EX.chart.kind=el.dataset.dcKind; exRefresh(); return; }
+      if((el=q('[data-dvck]'))){ const k=el.dataset.dvck;
+        if(k.startsWith('k:')){ const c=k.slice(2); EX.duplicateKeys=EX.duplicateKeys.includes(c)?EX.duplicateKeys.filter(x=>x!==c):[...EX.duplicateKeys,c]; exLoadView(0); return; }
+        if(k.startsWith('m:')&&EX.form){ const c=k.slice(2), w=EX.form.with; EX.form.with=w.includes(c)?w.filter(x=>x!==c):[...w,c]; el.setAttribute('aria-checked',EX.form.with.includes(c)); return; }
+        if(k==='pattern'&&EX.form){ EX.form.pattern=!EX.form.pattern; el.setAttribute('aria-checked',EX.form.pattern); } return; }
+      if((el=q('[data-dc]'))){ const k=el.dataset.dc;
+        if(k==='choose') dcPick();
+        else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
+        else if(k==='cancel'){ EX.form=null; exRedraw(); }
+        else if(k==='addstep'){ const s=exFormStep(); if(typeof s==='string'){ EX.form.err=s; exRedraw(); } else exAddStep(s); }
+        else if(k==='dedupe'){ const chosen=Array.isArray(EX.duplicateKeys); EX.highlight='none'; exAddStep(chosen?{op:'dedupe',keys:[...EX.duplicateKeys]}:{op:'dedupe'}); }
+        else if(k==='newrule'){ EX.ruleForm={column:(exColumns()[0]||{}).name||'',kind:'required',min:'',max:'',values:'',pattern:''}; EX.rerr=''; exRedraw(); }
+        else if(k==='cancelrule'){ EX.ruleForm=null; EX.rerr=''; exRedraw(); }
+        else if(k==='addrule'){ if(EX.rules.length>=WB.LIMITS.maxRules){ EX.rerr=WB.MESSAGES.tooManyRules; exRedraw(); return; }
+          const b=WB.buildRule(EX.ruleForm); if(b.error){ EX.rerr=b.error; exRedraw(); return; }
+          EX.rules=[...EX.rules,b.rule]; EX.ruleForm=null; EX.rerr=''; if(EX.savedRules) WB.saveRules(window.localStorage,EX.table.columns,EX.rules); exRefresh(); }
+        else if(k==='failing'){ EX.tab='table'; EX.highlight='rule_failures'; EX.view=null; exRedraw(); exLoadView(0); }
+        else if(k==='saverules'){ let store=null; try{ store=window.localStorage; }catch(_){ }
+          if(!WB.saveRules(store,EX.table.columns,EX.savedRules?[]:EX.rules)){ EX.status=''; say('Rules could not be saved on this Mac.','bad'); return; }
+          EX.savedRules=!EX.savedRules; EX.status=EX.savedRules?'Rules saved on this Mac for files with these columns.':'Saved rules removed.'; exRedraw(); }
+        return; }
+      if(EX.menu&&!q('.dc-pop')){ EX.menu=null; exRedraw(); }
+    };
+    v.onchange=e=>{ const T=e.target, d=T.dataset;
+      if(d.dcsel==='from'){ DX.from=key(FROM,T.value); dcChanged(); }
+      else if(d.dcsel==='to'){ DX.to=key(TO,T.value); if(DX.mode==='Convert') runConvert(); else exRedraw(); }
+      else if(d.dcsel==='sheet'){ DX.sheet=T.value; dcChanged(); }
+      else if(d.dcs&&EX.form){ const lists={at:AT,style:CASES,with:FILL,to:TYPES,date_format:ORDER}; EX.form[d.dcs]=key(lists[d.dcs],T.value); exRedraw(); }
+      else if(d.dcr&&EX.ruleForm){ EX.ruleForm[d.dcr]=d.dcr==='kind'?key(RULES,T.value):T.value; exRedraw(); }
+      else if(d.dcc){ const val=d.dcc==='agg'?key(AGG,T.value):d.dcc==='format'?(T.value==='Save as SVG'?'svg':'png'):T.value;
+        EX.chart[d.dcc]=val; if(d.dcc==='agg'&&val!=='count'&&!EX.chart.column) EX.chart.column=(exColumns()[0]||{}).name||'';
+        if(d.dcc==='format') exRedraw(); else exRefresh(); } };
+    v.ondragover=e=>{ if(e.target.closest('#dc-inpane,.drop')) e.preventDefault(); };
+    v.ondrop=e=>{ if(!e.target.closest('#dc-inpane,.drop')) return; e.preventDefault(); e.stopPropagation(); const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) useDataFile(f); };
+    dcDraw(); if(DX.mode==='Clean & explore'){ if(EX.table) exRefresh(); else if(dataSource()) exSourceChanged(dataSource()); }
+    intakeFile(spec).then(useDataFile);
+  };
+  // ⌘O in the converter opens the real picker, never the prototype's sample workbook.
+  dcChoose=dcPick;
+
+  /* ── Clipboard & Snippets Studio: /api/clipboard/* as in 1.0.190 (officekit-clipboard.js). Clips and snippets are
+     secrets: never logged, never in History, and the page never reads the system clipboard. A locked Mac reads nothing. ── */
+  const CK={clips:[],total:0,snips:[],folders:[],seq:0,err:'',lastCopied:'',pal:null,tplSeq:0,qt:0,draft:null};
+  const ckSpec=()=>SPECS.clipboard_manager, ckFree=()=>!canRun(BYID.clipboard_manager);
+  const ckTab=()=>tstate(ckSpec()).tab||'History';
+  const ckFolder=id=>(CK.folders.find(f=>f.id===id)||{}).name||'General';
+  const ckText=x=>x?(x.content!==undefined?x.content:String(x.text_content||'')):'';
+  const ckImg=c=>c&&c.content_type==='image'&&typeof c.image_data==='string'&&/^[A-Za-z0-9+/=]+$/.test(c.image_data)?`data:image/png;base64,${c.image_data}`:'';
+  const ckPasteDone=async text=>{ try{ await invoke('dictation_paste_text',{text}); toast('Pasted into active app!'); }catch(_){ (typeof toast0==='function'?toast0:toast)('Copied! Press Cmd+V (or Ctrl+V) to paste.'); } };
+  // ↑ The plain toast: the polish layer would turn a "Copied…" message into a tick on the button and drop the Cmd+V hint.
+  async function ckCopy(text,notify=true){ try{ await resultCopy(text); CK.lastCopied=text; if(notify) toast('Copied'); return true; }catch(e){ toast('Could not copy to clipboard: '+e.message); return false; } }
+  // pasteActiveText: copy, then paste into the app in front; without Accessibility access the text stays copied.
+  async function ckPaste(text){ if(!text) return; await ckCopy(text,false); await ckPasteDone(text); }
+  async function ckLoad(){
+    const seq=++CK.seq, ts=tstate(ckSpec());
+    if(ckFree()){ CK.clips=[]; CK.snips=[]; CK.folders=[]; CK.total=0; CK.err=''; return; }
+    const snip=ckTab()==='Snippets', q=ts.q||'';
+    const [h,f,s]=await Promise.all([CB.call('GET',CB.historyPath({board:ts.board,search:snip?'':q})),CB.call('GET','/api/clipboard/folders'),CB.call('GET',CB.snippetsPath({search:snip?q:''}))]);
+    if(seq!==CK.seq) return;
+    const clips=h.ok&&CB.list(h.data,'clips'), folders=f.ok&&CB.list(f.data,'folders'), snips=s.ok&&CB.list(s.data,'snippets');
+    CK.err=clips&&folders&&snips?'':'The clipboard store could not be read. Try again in a moment.';
+    CK.clips=clips||[]; CK.total=clips?Number(h.data.total)||clips.length:0; CK.folders=folders||[]; CK.snips=snips||[];
+  }
+  BESPOKE.clipboard=(spec,v,t)=>{
+    const ts=tstate(spec); ts.sel=ts.sel??0; ts.board=ts.board||'All Clips'; ts.folder=ts.folder&&ts.folder!=='All Folders'?ts.folder:'all'; ts.q=ts.q||'';
+    const tab=ckTab;
+    const g=fn=>(...a)=>{ if(gate('Clipboard history','clip',()=>openTool(t.id,true))) fn(...a); };
+    const list=()=>tab()==='Snippets'?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):tab()==='Dictation'?[]:CK.clips;
+    const cur=()=>{ const l=list(); return l[Math.min(ts.sel,l.length-1)]||null; };
+    const icon=c=>c.content===undefined?(c.content_type==='link'?'link':c.content_type==='code'?'code':'text'):'snip';
+    const listHTML=()=>{ const l=list(), snip=tab()==='Snippets';
+      if(CK.err) return errLine(CK.err);
+      if(!l.length) return `<p class="muted pg-empty">${ts.q&&tab()!=='Dictation'?(snip?'No snippets found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
+      return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1), s=ckText(c), img=ckImg(c);
+        const meta=snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
+          :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} chars · ${pgWords(s)} words`].filter(Boolean).join(' · ');
+        return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
+    const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
+      const snip=tab()==='Snippets', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);
+      return `<div class="pg-ihead"><h3>${esc(snip?c.title:c.source_app?'Clip from '+c.source_app:'Clip')}</h3><p class="faint" id="pg-istats">${img?'Image':CB.stats(s)}</p></div>
+        ${img?(ckImg(c)?`<img class="thumbimg pg-bigimg" alt="Copied image" src="${ckImg(c)}" style="object-fit:contain">`:'<span class="thumbimg pg-bigimg"></span>'):`<textarea class="ta pg-ita" data-pgiedit aria-label="Preview, editable" spellcheck="false">${esc(s)}</textarea>`}
+        ${!img&&CB.hasTemplate(s)?`<div class="unlockfor pg-tplbox">${ico('star')}<span><b>Dynamic Template Detected</b> ${CB.templateVars(s).length?`Fill in ${esc(CB.templateVars(s).join(', '))} and paste.`:'Expand and paste.'} <a class="link acc" data-pgtpl>Expand &amp; paste →</a></span></div>`:''}
+        ${img?'':`<div class="fld" style="margin-top:12px"><label for="pg-tf">Transform</label><div class="input sel"><select id="pg-tf" data-pgtf aria-label="Transform the selected clip"><option value="">Choose…</option>${PG_TF.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select></div></div>`}
+        <div class="pg-ilinks">${snip?`<a class="link" data-pgsedit="${esc(c.id)}">Edit</a><a class="link red" data-pgsrm="${esc(c.id)}">Remove</a>`:`<a class="link" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</a>${img?'':`<a class="link" data-pgsas="${esc(c.id)}">Save as Snippet</a>`}<a class="link red" data-pgcdel="${esc(c.id)}">Delete</a>`}</div>`; };
+    const preview=()=>{ const ta=$('[data-pgiedit]',v); return ta?ta.value:''; };
+    const bar=()=>{ const c=cur(), has=!!(c&&c.content_type!=='image'&&ckText(c));
+      ownBar(c?esc(tab()==='Snippets'?ckFolder(c.folder_id):[c.source_app,CB.relativeTime(c.created_at)].filter(Boolean).join(' · ')):'',
+        [{l:'Copy',dis:!has,fn:paidOr(t,'Clipboard history',()=>{ const s=preview(); if(s) ckCopy(s); })},{l:'Paste',p:1,kc:['↩'],dis:!has,fn:paidOr(t,'Clipboard history',()=>ckPaste(preview()))}]); };
+    const paintList=()=>{ if(st.spec!==spec) return; const l=$('#pg-clist',v); if(l){ l.innerHTML=listHTML(); hydrate(l); } const i=$('#pg-insp',v); if(i){ i.innerHTML=inspHTML(); hydrate(i); } bar(); };
+    const counts=f=>f==='all'?CK.snips.length:CK.snips.filter(s=>s.folder_id===f).length;
+    const draw=()=>{
+      pgPage(spec,draw);
+      const more=ts.more?`<div class="pg-menu" role="menu" aria-label="More clipboard actions"><a role="menuitem" class="link" data-pgm2="new">New snippet</a><a role="menuitem" class="link" data-pgm2="import">Import Snippets (JSON)</a><a role="menuitem" class="link" data-pgm2="export">Export Snippets (JSON)</a><hr><a role="menuitem" class="link red" data-pgm2="unpinned">Clear Unpinned History</a><a role="menuitem" class="link red" data-pgm2="all">Clear Everything</a></div>`:'';
+      v.innerHTML=`<div class="tool wide" style="max-width:none">
+        <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><a class="link" data-act="gotoset" data-s="clipboard">← Clipboard settings</a><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
+        ${tabsHTML(spec,{tab:tab()})}${lockLine(t)}
+        <div class="pg-cgrid">
+        <div class="card" style="padding:8px">${Object.keys(CB.BOARDS).map(b=>`<button class="ni" data-board="${b}" ${tab()==='History'&&b===ts.board?'aria-current="page"':''}>${b}${tab()==='History'&&b===ts.board?`<small>${CK.total}</small>`:''}</button>`).join('')}
+          <div class="navlabel pg-fh">Snippet folders<a class="link" data-pgfolder title="New folder" aria-label="New folder">+</a></div>${[{id:'all',name:'All Folders'},...CK.folders].map(f=>`<button class="ni" data-pgfold="${esc(f.id)}" ${tab()==='Snippets'&&ts.folder===f.id?'aria-current="page"':''}>${esc(f.name)}<small>${counts(f.id)}</small></button>`).join('')}
+          <p class="faint" style="font-size:11.5px;line-height:15px;padding:10px 8px 4px">Password managers (1Password, Bitwarden, Keychain) automatically concealed &amp; ignored.</p></div>
+        <div class="card" style="padding:4px"><div class="input" style="margin:6px"><span class="pre">${ico('search')}</span><input id="pg-cq" placeholder="${tab()==='Snippets'?'Search snippets':'Search clips'}" value="${esc(ts.q)}" aria-label="Search" autocomplete="off" maxlength="256"></div><div id="pg-clist" role="listbox" aria-label="${tab()}">${listHTML()}</div></div>
+        <div class="card pg-insp" id="pg-insp">${inspHTML()}</div></div>
+        <p class="faint" style="font-size:12px;margin-top:10px">Auto-saved to a local database on this Mac. Backspace or Delete removes the selected item.</p></div>`;
+      hydrate(v); bar();
+    };
+    const reload=async(redraw=true)=>{ await ckLoad(); if(st.spec===spec) (redraw?draw:paintList)(); };
+    const editor=s=>{ const isNew=!s||!s.id; s=s||{};
+      CK.edit={id:isNew?null:s.id};
+      const folder=s.folder_id||(ts.folder!=='all'?ts.folder:'default');
+      const folders=CK.folders.length?CK.folders:[{id:'default',name:'General'}];
+      sheet(`<h2>${isNew?'New snippet':'Edit snippet'}</h2><div class="fields" style="margin-top:12px">
+        <div class="fld"><label for="sf-title">Snippet Title</label><div class="input"><input id="sf-title" value="${esc(s.title||'')}" placeholder="e.g. Standard Email Signature, SQL User Query" maxlength="200"></div></div>
+        <div class="pg-2col"><div class="fld"><label for="sf-folder">Folder</label><div class="input sel"><select id="sf-folder">${folders.map(f=>`<option value="${esc(f.id)}" ${f.id===folder?'selected':''}>${esc(f.name)}</option>`).join('')}</select></div></div>
+        <div class="fld"><label for="sf-trig">Trigger keyword (optional)</label><div class="input"><input id="sf-trig" class="mono" value="${esc(s.trigger_key||'')}" placeholder="e.g. :sig or ;email" maxlength="32"></div></div></div>
+        <div class="fld"><label for="sf-num">Quick number (optional)</label><div class="input sel"><select id="sf-num"><option value="">None</option>${[1,2,3,4,5,6,7,8,9].map(n=>`<option ${n===s.shortcut_number?'selected':''}>${n}</option>`).join('')}</select></div></div>
+        <div class="fld"><label for="sf-body">Content</label><textarea class="ta" id="sf-body" rows="6" placeholder="Enter snippet body or template…" style="min-height:120px">${esc(s.content||'')}</textarea><div class="help">Supports <code>{{date}}</code>, <code>{{time}}</code>, <code>{{clipboard}}</code>, <code>{{name}}</code></div></div></div>
+        <p class="amsg" id="sf-msg" role="alert"></p>
+        <div class="acts">${isNew?'':'<a class="link red pg-left" data-cksrm>Remove snippet</a>'}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-cksave>Save snippet</button></div>`);
+      setTimeout(()=>{ const i=$('#sf-title'); i&&i.focus(); },60); };
+    const save=async()=>{ const m=$('#sf-msg'); let body;
+      try{ body=CB.snippetBody({title:$('#sf-title').value,content:$('#sf-body').value,folderId:$('#sf-folder').value,trigger:$('#sf-trig').value,shortcut:$('#sf-num').value,id:CK.edit&&CK.edit.id}); }
+      catch(e){ m.className='amsg err'; m.textContent='Title and content are required.'; ($('#sf-title').value.trim()?$('#sf-body'):$('#sf-title')).focus(); return; }
+      const r=await CB.call('POST','/api/clipboard/snippets',body);
+      if(!r.ok){ m.className='amsg err'; m.textContent=r.detail||'Failed to save snippet.'; return; }
+      const wasNew=!body.snippet_id; closeSheet(); ts.tab='Snippets'; ts.sel=0; toast(wasNew?'Snippet added':'Snippet saved'); reload(); };
+    const dropSnip=async id=>{ const r=await CB.call('DELETE',`/api/clipboard/snippets/${encodeURIComponent(id)}`); if(!r.ok){ toast('Failed to remove snippet'); return false; } return true; };
+    const removeSnip=id=>{ const s=CK.snips.find(x=>x.id===id); if(!s) return; pgConfirm(`Remove “${s.title}”?`,'The snippet and its keyword are removed from this Mac.','Remove',async()=>{ if(await dropSnip(id)){ ts.sel=0; toast('Snippet removed'); reload(); } }); };
+    const dropClip=async id=>{ const r=await CB.call('DELETE',`/api/clipboard/clips/${encodeURIComponent(id)}`); if(!r.ok){ toast('Failed to delete clip'); return false; } return true; };
+    const deleteClip=async id=>{ if(await dropClip(id)){ toast('Clip deleted'); reload(false); } };
+    const pin=async id=>{ const c=CK.clips.find(x=>x.id===id), r=await CB.call('POST',`/api/clipboard/clips/${encodeURIComponent(id)}/pin`,{});
+      if(!r.ok){ toast('Failed to toggle pin'); return; } toast(c&&!c.pinned?'Pinned':'Unpinned'); reload(false); };
+    const clear=keep=>pgConfirm(keep?'Clear unpinned clipboard history?':'Clear all clipboard history, including pinned items?',keep?'Pinned clips are kept.':'Every clip is removed from this Mac. Snippets are kept.',keep?'Clear':'Clear everything',async()=>{
+      const r=await CB.call('POST','/api/clipboard/clear',{keep_pinned:keep}); if(!r.ok){ toast('Failed to clear history'); return; }
+      ts.sel=0; toast(`Cleared ${Number(r.data&&r.data.deleted_count)||0} items`); reload(); });
+    const folderSheet=()=>{ sheet(`<h2>New folder</h2><div class="fld" style="margin-top:12px"><label for="pg-fname">Folder name</label><div class="input"><input id="pg-fname" maxlength="100" placeholder="e.g. Support replies"></div></div><p class="amsg" id="pg-fmsg" role="alert"></p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-ckfold>Create folder</button></div>`); setTimeout(()=>$('#pg-fname')?.focus(),60); };
+    const mkFolder=async()=>{ const n=$('#pg-fname').value.trim(), m=$('#pg-fmsg'); if(!n){ m.className='amsg err'; m.textContent='Enter a folder name.'; return; }
+      const r=await CB.call('POST','/api/clipboard/folders',{name:n,icon:'fa-folder'}); if(!r.ok){ m.className='amsg err'; m.textContent=r.detail||'Failed to create folder.'; return; }
+      closeSheet(); ts.tab='Snippets'; ts.folder=r.data&&r.data.folder&&r.data.folder.id||r.data&&r.data.id||'all'; ts.sel=0; toast('Folder created'); reload(); };
+    const doImport=async()=>{ const f=await pickFile('.json'); if(!f) return;
+      try{ let data; try{ data=JSON.parse(await f.text()); }catch(_){ throw Error('Invalid snippets file format'); }
+        const r=await CB.call('POST','/api/clipboard/snippets/import',{data,merge:true}); if(!r.ok) throw Error('Invalid snippets file format');
+        toast(`Imported ${Number(r.data.imported_snippets)||0} snippets & ${Number(r.data.imported_folders)||0} folders!`); ts.tab='Snippets'; reload(); }
+      catch(e){ toast('Import error: '+e.message); } };
+    const doExport=async()=>{ const r=await CB.call('GET','/api/clipboard/snippets/export'); if(!r.ok||!r.data){ toast('Export failed: Export failed'); return; }
+      edSave(new Blob([JSON.stringify(r.data,null,2)],{type:'application/json'}),CB.exportName()); };
+    const transform=async name=>{ const c=cur(), text=ckText(c); if(!text) return; const label=(PG_TF.find(x=>x[0]===name)||[,name])[1];
+      const r=await CB.call('POST','/api/clipboard/transform',{text,transform:name});
+      if(!r.ok||typeof(r.data&&r.data.result)!=='string'){ toast('Transformation error: '+(r.detail||'Transform failed')); return; }
+      await ckCopy(r.data.result,false); toast(`Applied ${label} & copied to clipboard`);
+      CK.draft={id:c.id,text:r.data.result}; const ta=$('[data-pgiedit]',v); if(ta){ ta.value=r.data.result; $('#pg-istats',v).textContent=CB.stats(ta.value); } };
+    PG.clipApi={editor,removeSnip,deleteClip,draw,paintList,cur,list,ts,template:()=>ckTemplate(cur()),g};
+    v.onclick=e=>{
+      const q=s=>e.target.closest(s); let el;
+      if(!q('.pg-mwrap')&&ts.more){ ts.more=false; draw(); }
+      if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; ts.sel=0; CK.draft=null; draw(); reload(); return; }
+      if((el=q('[data-board]'))){ ts.tab='History'; ts.board=el.dataset.board; ts.sel=0; CK.draft=null; reload(); return; }
+      if((el=q('[data-pgfold]'))){ const was=ts.tab; ts.tab='Snippets'; ts.folder=el.dataset.pgfold; ts.sel=0; CK.draft=null; if(was==='Snippets') draw(); else reload(); return; }
+      if(q('[data-pgfolder]')){ g(folderSheet)(); return; }
+      if(q('[data-pgmore]')){ ts.more=!ts.more; draw(); return; }
+      if(q('[data-pgqp]')){ pgPalette(); return; }
+      if((el=q('[data-pgm2]'))){ const k=el.dataset.pgm2; ts.more=false; draw();
+        if(k==='new') g(()=>editor(null))(); else if(k==='import') g(doImport)(); else if(k==='export') g(doExport)();
+        else if(k==='unpinned') g(()=>clear(true))(); else if(k==='all') g(()=>clear(false))();
+        return; }
+      if((el=q('[data-pgpin]'))){ g(pin)(el.dataset.pgpin); return; }
+      if((el=q('[data-pgcdel]'))){ g(deleteClip)(el.dataset.pgcdel); return; }
+      if((el=q('[data-pgsas]'))){ g(()=>{ const c=CK.clips.find(x=>x.id===el.dataset.pgsas); editor({content:ckText(c)}); })(); return; }
+      if((el=q('[data-pgsedit]'))){ g(()=>editor(CK.snips.find(x=>x.id===el.dataset.pgsedit)))(); return; }
+      if((el=q('[data-pgsrm]'))){ g(removeSnip)(el.dataset.pgsrm); return; }
+      if(q('[data-pgtpl]')){ g(()=>ckTemplate(cur(),preview()))(); return; }
+      if((el=q('[data-pgclip]'))){ ts.sel=+el.dataset.pgclip; CK.draft=null; paintList(); $(`[data-pgclip="${ts.sel}"]`,v)?.focus({preventScroll:true}); return; }
+    };
+    v.oninput=e=>{
+      if(e.target.id==='pg-cq'){ ts.q=e.target.value; ts.sel=0; clearTimeout(CK.qt); CK.qt=setTimeout(()=>reload(false),200); return; }
+      if(e.target.matches('[data-pgiedit]')){ const c=cur(); if(!c) return; CK.draft={id:c.id,text:e.target.value}; $('#pg-istats',v).textContent=CB.stats(e.target.value); }
+    };
+    v.onchange=e=>{ if(!e.target.matches('[data-pgtf]')||!e.target.value) return; const val=e.target.value; e.target.value=''; g(transform)(val); };
+    v.onkeydown=e=>{ const r=e.target.closest('[data-pgclip]'); if(!r) return; const l=list();
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); ts.sel=Math.max(0,Math.min(l.length-1,ts.sel+(e.key==='ArrowDown'?1:-1))); CK.draft=null; paintList(); $(`[data-pgclip="${ts.sel}"]`,v)?.focus(); } };
+    CK.save=save; CK.removeSnip=()=>{ const id=CK.edit&&CK.edit.id; closeSheet(); if(id) removeSnip(id); }; CK.mkFolder=mkFolder; CK.reload=reload; CK.dropClip=dropClip; CK.dropSnip=dropSnip;
+    draw(); reload();
+  };
+  // Expand a template: the person fills its own variables; the API fills date, time, uuid and {{clipboard}} (the text this
+  // page last copied, never a read of the system clipboard). Insert pastes the rendered text.
+  function ckTemplate(item,text){
+    const s=text!==undefined?text:ckText(item); if(!s) return; const vars=CB.templateVars(s), values={};
+    sheet(`<h2>Expand Dynamic Template</h2><p class="sub">Fill in the prompt variables below to generate your customized snippet:</p><div class="fields" style="margin-top:12px">${vars.map((k,i)=>`<div class="fld"><label for="tv-${i}">${esc(k.replace(/_/g,' '))}</label><div class="input"><input id="tv-${i}" data-cktv="${esc(k)}" placeholder="Enter ${esc(k)}…"></div></div>`).join('')}</div>
+      <div class="pg-prev"><span class="lbl">Preview</span><pre class="out" id="pg-tprev"></pre></div>
+      <div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-ckins>Insert / Paste</button></div>`);
+    const render=async()=>{ const seq=++CK.tplSeq; $('#sheet').querySelectorAll('[data-cktv]').forEach(i=>{ values[i.dataset.cktv]=i.value; });
+      const r=await CB.call('POST','/api/clipboard/snippets/render',CB.renderBody(s,values,CK.lastCopied));
+      if(seq===CK.tplSeq&&r.ok&&r.data&&typeof r.data.rendered==='string'&&$('#pg-tprev')) $('#pg-tprev').textContent=r.data.rendered; };
+    $('#sheet').oninput=e=>{ if(e.target.matches('[data-cktv]')) render(); };
+    render(); setTimeout(()=>{ const i=$('[data-cktv]'); i&&i.focus(); },60);
+  }
+  // The sheets' own buttons (the prototype's data-pgsave and kin stay with fixture mode).
+  document.addEventListener('click',e=>{ const q=s=>e.target.closest(s); let el;
+    if(q('[data-cksave]')){ CK.save&&CK.save(); return; }
+    if(q('[data-cksrm]')){ CK.removeSnip&&CK.removeSnip(); return; }
+    if(q('[data-ckfold]')){ CK.mkFolder&&CK.mkFolder(); return; }
+    if(q('[data-ckins]')){ const txt=$('#pg-tprev')?$('#pg-tprev').textContent:''; closeSheet(); ckPaste(txt); return; }
+    if((el=q('[data-ckpal]'))){ pgPalPick(+el.dataset.ckpal); return; }
+  });
+  /* Quick paste (⌥V or ⌘⇧V in the studio): the clips or snippets the studio shows; 1–9 paste, ↑↓ move, ↵ picks, ⌫ removes. */
+  const ckPalItems=()=>{ const ts=tstate(ckSpec()); return CB.paletteItems(CK.pal.snip,CK.clips,CK.pal.snip?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):[],CK.pal.q); };
+  pgPalette=function(){
+    const snip=ckTab()==='Snippets'; CK.pal={i:0,q:'',snip};
+    sheet(`<div class="pg-pal"><div class="input pg-palq"><span class="pre">${ico('search')}</span><input id="pg-palq" type="search" placeholder="Type to search clips, or press 1–9 to paste…" autocomplete="off" aria-label="Search clips" aria-controls="pg-pallist"><span class="kc">esc</span></div>
+      <div id="pg-pallist" role="listbox" aria-label="${snip?'Snippets':'Clips'}"></div>
+      <div class="pg-palfoot"><span><span class="kc">1</span>–<span class="kc">9</span> Paste</span><span><span class="kc">↑↓</span> Navigate</span><span><span class="kc">↵</span> Select</span><span><span class="kc">⌫</span> Delete</span><span class="pg-conc">${ico('shield')}Concealed Data Filtered</span></div></div>`,true);
+    $('#sheet').classList.add('pg-palsheet');
+    pgPalPaint(); setTimeout(()=>$('#pg-palq')?.focus(),60);
+    $('#pg-palq').oninput=e=>{ CK.pal.q=e.target.value; CK.pal.i=0; pgPalPaint(); };
+  };
+  pgPalPaint=function(){ const l=$('#pg-pallist'); if(!l||!CK.pal) return; const it=ckPalItems();
+    l.innerHTML=it.length?it.slice(0,25).map((x,i)=>`<div class="pg-palrow" role="option" aria-selected="${i===CK.pal.i}" data-ckpal="${i}">${i<9?`<span class="kc">${i+1}</span>`:'<span class="kc pg-blank"></span>'}<span class="well">${ico(x.type==='snippet'?'snip':x.kind==='link'?'link':x.kind==='code'?'code':x.kind==='image'?'img':'text')}</span><span class="tx">${esc(x.title)}</span>${x.pinned?`<span class="pg-pin">${ico('star')}</span>`:''}</div>`).join(''):'<p class="muted pg-empty">No items found matching your search</p>';
+    hydrate(l); $('.pg-palrow[aria-selected="true"]',l)?.scrollIntoView({block:'nearest'}); };
+  pgPalPick=function(i){ if(!CK.pal) return; const x=ckPalItems()[i]; if(!x) return; closeSheet(); CK.pal=null;
+    if(ckFree()){ activate({label:'Clipboard history',icon:'clip'}); return; }
+    if(x.type==='snippet'&&CB.hasTemplate(x.text)){ ckTemplate(x.raw); return; }
+    ckPaste(x.text); };
+  async function ckPalDelete(){ const it=ckPalItems(), x=it[CK.pal.i]; if(!x||ckFree()) return;
+    if(!(x.type==='clip'?await CK.dropClip(x.id):await CK.dropSnip(x.id))) return;
+    if(x.type==='clip') toast('Clip deleted'); else toast('Snippet removed');
+    await ckLoad(); if(!CK.pal) return; CK.pal.i=Math.max(0,Math.min(CK.pal.i,ckPalItems().length-1)); pgPalPaint(); PG.clipApi&&st.spec===ckSpec()&&PG.clipApi.paintList(); }
+  window.addEventListener('keydown',e=>{
+    if(!CK.pal||!$('#sheet').classList.contains('on')||!$('#pg-pallist')) return;
+    const it=ckPalItems(), qi=$('#pg-palq'), emptyQ=!qi||qi.value==='', stop=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){ stop(); CK.pal.i=Math.max(0,Math.min(Math.min(it.length,25)-1,CK.pal.i+(e.key==='ArrowDown'?1:-1))); pgPalPaint(); return; }
+    if(e.key==='Enter'){ stop(); pgPalPick(CK.pal.i); return; }
+    if(/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&emptyQ){ stop(); pgPalPick(+e.key-1); return; }
+    if((e.key==='Backspace'||e.key==='Delete')&&(e.metaKey||e.altKey||emptyQ)){ stop(); ckPalDelete(); return; }
+    if(e.key==='Escape') CK.pal=null;
+  },true);
 }
 
 });
