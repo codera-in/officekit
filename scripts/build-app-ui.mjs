@@ -27,8 +27,8 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js'].map(f => read('data', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js'].map(f => read('wire', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
@@ -58,6 +58,29 @@ const window={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalThis
 ${await asset('officekit-slice-developer.js')}
 ${await asset('officekit-dev-views.js')}
 return Object.freeze({slice:window.OfficeKitDeveloperSlice,core:window.OfficeKitDevLiveCore,views:window.OfficeKitDevViews});
+})();
+// The 1.0.190 editor code (Phase D2b), unchanged in a private scope: the Markdown view's requests, response check and
+// textContent-only block tree; the data workbench's pure core (its page half finds no document and stops); the PDF slice's
+// Documents to PDF request and response checks. Only element creation reaches the real document; nothing binds to it.
+const OfficeKitEditorCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};
+const window={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalThis.OfficeKitApi.url(p),URL:globalThis.URL,Blob:globalThis.Blob,FormData:globalThis.FormData,
+  setTimeout:(...a)=>globalThis.setTimeout(...a),clearTimeout:(...a)=>globalThis.clearTimeout(...a),get localStorage(){ return store(); },
+  OfficeKitDeveloperSlice:OfficeKitDevCode.slice,OfficeKitExtensions:{register(){}},document};
+(function(window,document){
+${await asset('officekit-slice-pdf-tools.js')}
+})(window,document);
+(function(window){
+${await asset('officekit-markdown-view.js')}
+})(window);
+const workbench={officekitCsvFormulaGuard:null,get localStorage(){ return store(); }};
+(function(window){
+${(await asset('officekit-results.js')).match(/function csvFormulaGuard\(value\) \{[\s\S]*?\n  \}/)[0]}
+window.officekitCsvFormulaGuard=csvFormulaGuard;
+${await asset('officekit-data-workbench.js')}
+})(workbench);
+return Object.freeze({markdown:window.OfficeKitMarkdownView,pdf:window.OfficeKitPdfSlice,data:workbench.OfficeKitDataWorkbenchCore});
 })();`;
   const js = `'use strict';
 ${data}
