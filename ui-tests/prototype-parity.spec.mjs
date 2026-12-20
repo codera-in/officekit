@@ -31,30 +31,33 @@ async function prepare(page) {
   await page.route('https://fonts.gstatic.com/ok/*', route => route.fulfill({ contentType: 'font/woff2', body: readFileSync(new URL(route.request().url().split('/').pop(), FONTS)) }));
 }
 
-async function openPrototype(page) {
+async function openPrototype(page, hash = '') {
   await page.setViewportSize(SIZE);
   await prepare(page);
-  await page.goto(PROTOTYPE);
+  await page.goto(PROTOTYPE + hash);
   await page.addStyleTag({ content: APP_WINDOW });
   await page.waitForTimeout(600);
 }
 
-async function openApp(page) {
+async function openApp(page, hash = '') {
   await page.setViewportSize(SIZE);
   await prepare(page);
-  await page.goto('/?fixture=prototype');
+  await page.goto('/?fixture=prototype' + hash);
   await page.waitForTimeout(600);
 }
 
 // Same clicks in both windows; the scenes Phase A owns. Later phases add theirs.
+// A scene reached by the page's own address instead of a click.
+const HASH = { 'home for a new user': '#new-user' };
 const SCENES = {
-  start: async () => {},
-  tools: async win => { await win.locator('[data-nav="tools"]').click(); },
+  home: async () => {},
+  'home for a new user': async () => {},
+  tools: async win => { await win.locator('.ni[data-nav="tools"]').click(); },
   group: async win => { await win.locator('.side [data-cat]').first().click(); },
-  tool: async win => { await win.locator('[data-nav="tools"]').click(); await win.locator('[data-tool="loan_emi"]:visible').first().click(); },
-  activity: async win => { await win.locator('[data-nav="activity"]').click(); },
-  history: async win => { await win.locator('[data-nav="history"]').click(); },
-  settings: async win => { await win.locator('[data-nav="settings"]').click(); },
+  tool: async win => { await win.locator('.ni[data-nav="tools"]').click(); await win.locator('[data-tool="loan_emi"]:visible').first().click(); },
+  activity: async win => { await win.locator('.ni[data-nav="activity"]').click(); },
+  history: async win => { await win.locator('.ni[data-nav="history"]').click(); },
+  settings: async win => { await win.locator('.ni[data-nav="settings"]').click(); },
 };
 
 // Pixels whose colour differs by more than a rounding step, as a share of the picture; and a picture of where.
@@ -85,8 +88,8 @@ for (const theme of ['light', 'dark']) {
       const context = await browser.newContext({ colorScheme: theme });
       const proto = await context.newPage();
       const app = await context.newPage();
-      await openPrototype(proto);
-      await openApp(app);
+      await openPrototype(proto, HASH[scene]);
+      await openApp(app, HASH[scene]);
       if (theme === 'dark') {
         // The prototype's theme switch is in its review header, outside the window (the frame covers it).
         await proto.locator('#theme [data-t="dark"]').dispatchEvent('click');
@@ -98,7 +101,8 @@ for (const theme of ['light', 'dark']) {
       await app.waitForTimeout(900);
       // Start's live lines step once a second from each page's own load, so the two pages are never on the same
       // tick. The lines are the prototype's own drawing code; their grid and scale still compare.
-      for (const page of [proto, app]) await page.addStyleTag({ content: '#d-cpug path:nth-child(n+2), #d-netg path:nth-child(n+2) { visibility: hidden; }' });
+      // The sample running job's progress steps the same way, so its bar's fill and its count are left out too.
+      for (const page of [proto, app]) await page.addStyleTag({ content: '#d-cpug path:nth-child(n+2), #d-netg path:nth-child(n+2), .prog > i, .prog + .ok-tmeta, .hp-run .hp-tx > span { visibility: hidden; }' });
       const expected = await proto.screenshot({ animations: 'disabled' });
       const actual = await app.screenshot({ animations: 'disabled' });
       const { ratio, size, diff } = await compare(app, expected, actual);

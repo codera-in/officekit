@@ -17,7 +17,8 @@
   </div>
   <nav class="scenes" id="scenes" aria-label="Jump to">
     <button data-go="intro" aria-pressed="false">First open</button>
-    <button data-go="start" aria-pressed="true">Start</button>
+    <button data-go="start" aria-pressed="true">Home</button>
+    <button data-go="homefirst" aria-pressed="false">Home (new user)</button>
     <button data-go="tools" aria-pressed="false">All tools</button>
     <button data-go="activity" aria-pressed="false">Activity</button>
     <button data-go="settings" aria-pressed="false">Settings</button>
@@ -36,7 +37,7 @@
 </header>
 
 <div class="frame" id="f-app">
-  <div class="cap"><span class="mock-label" id="caplbl">Start</span><span id="capdesc">Free version: live readings from this Mac; actions ask to unlock</span><span class="count" id="count">Buttons: 3/3</span></div>
+  <div class="cap"><span class="mock-label" id="caplbl">Home</span><span id="capdesc">Free version: live readings from this Mac; actions ask to unlock</span><span class="count" id="count">Buttons: 3/3</span></div>
   <div class="mac" id="mac">
     <div class="menubar" id="menubar">
       <b>OfficeKit</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
@@ -64,7 +65,7 @@
         <div class="brand"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>OfficeKit</div>
         <div class="navscroll">
           <div style="height:10px"></div>
-          <button class="ni" data-nav="start"><i data-i="home"></i>Start</button>
+          <button class="ni" data-nav="start"><i data-i="home"></i>Home</button>
           <button class="ni" data-nav="tools"><i data-i="grid"></i>All tools</button>
           <button class="ni" data-nav="activity"><i data-i="activity"></i>Activity<span class="badge" id="actbadge" hidden>1</span></button>
           <button class="ni" data-nav="history"><i data-i="clock"></i>History</button>

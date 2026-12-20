@@ -25,7 +25,6 @@ function recSync(){
   const s=recState();
   st.favs=s?s.favorites.filter(id=>BYID[id]):[];
   st.recent=s?s.recents.map(x=>x.toolId).filter(id=>BYID[id]):[];
-  st.pinned=st.favs.slice(0,4); st.pinnedNote='Tools you starred'; // owner ruling 3: no setup source, so the first four favourites
 }
 // Saves the order on screen; favourites not shown keep their place after the ones that are.
 function favPersist(){
@@ -36,7 +35,7 @@ function favPersist(){
   recSync();
 }
 function recStart(){
-  try{ REC=OfficeKitRecords.create(window.localStorage,()=>crypto.randomUUID(),()=>new Date().toISOString()); OfficeKitRecords.seedStarterFavorites(REC,window.localStorage); }
+  try{ REC=OfficeKitRecords.create(window.localStorage,()=>crypto.randomUUID(),()=>new Date().toISOString()); }
   catch(_){ REC=null; }
   recSync();
   // The star: the prototype flips st.favs first; the store then decides what is starred.

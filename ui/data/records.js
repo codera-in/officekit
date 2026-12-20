@@ -268,20 +268,5 @@
   }
   /* OFFICEKIT RECORD STORE END */
 
-  // The seven former sidebar studios become starter favourites once; removing one is permanent (legacy/index.html:953).
-  const STARTER_FAVORITES = Object.freeze(['loan_emi', 'pdf_editor', 'screenshot_editor', 'voice_transcription', 'storage_analyzer', 'system_resources', 'clipboard_manager']);
-  function seedStarterFavorites(store, storage) {
-    const seededKey = 'officekit.favorites.seeded.v1';
-    try {
-      if (!store || storage.getItem(seededKey)) return;
-      const loaded = store.read();
-      if (!loaded.ok) return;
-      for (const id of STARTER_FAVORITES) {
-        if (!loaded.state.favorites.includes(id) && !store.toggleFavorite(id).ok) return;
-      }
-      storage.setItem(seededKey, '1');
-    } catch (error) { /* Favorites stay as they are; seeding is retried on the next start. */ }
-  }
-
-  window.OfficeKitRecords = Object.freeze({ create: createOfficeKitRecordStore, seedStarterFavorites, STARTER_FAVORITES });
+  window.OfficeKitRecords = Object.freeze({ create: createOfficeKitRecordStore });
 })();

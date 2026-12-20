@@ -22,6 +22,8 @@ function record() {
   const describe = a => {
     const t = a.effect && a.effect.target;
     if (!t || t.closest('#scenes')) return null;
+    // The sample running job ticks once a second from each page's own load; no click moves its bar.
+    if (t.matches('.prog > i')) return null;
     // Only what the click starts: some screens redraw on a timer, which replays their entrance at any moment.
     if (a.startTime != null && a.startTime < window.__since) return null;
     // The screen being left still settles for a moment as it hides, at times that vary from run to run.
@@ -38,18 +40,18 @@ function record() {
 // Clicks are sent to the element without moving the pointer: a moving pointer starts and ends hover fades on
 // whatever lies under it, at moments that vary from run to run. Hover rules are the prototype's own CSS, unchanged.
 const STEPS = [
-  ['All tools', p => p.locator('[data-nav="tools"]').dispatchEvent('click')],
+  ['All tools', p => p.locator('.ni[data-nav="tools"]').dispatchEvent('click')],
   ['a tool', p => p.locator('[data-tool="loan_emi"]:visible').first().dispatchEvent('click')],
-  ['Activity', p => p.locator('[data-nav="activity"]').dispatchEvent('click')],
-  ['Settings', p => p.locator('[data-nav="settings"]').dispatchEvent('click')],
-  ['Start', p => p.locator('[data-nav="start"]').dispatchEvent('click')],
-  ['a Start fact', p => p.locator('[data-fact="batt"]').dispatchEvent('click')],
+  ['Activity', p => p.locator('.ni[data-nav="activity"]').dispatchEvent('click')],
+  ['Settings', p => p.locator('.ni[data-nav="settings"]').dispatchEvent('click')],
+  ['Home', p => p.locator('.ni[data-nav="start"]').dispatchEvent('click')],
+  ['a Home fact', p => p.locator('[data-fact="batt"]').dispatchEvent('click')],
   ['closing the fact', p => p.keyboard.press('Escape')],
   ['⌘K', async p => { await p.keyboard.press('Meta+k'); await p.waitForTimeout(300); await p.keyboard.type('pdf'); }],
   ['closing ⌘K', p => p.keyboard.press('Escape')],
   ['the ? menu', p => p.locator('#helpbtn').dispatchEvent('click')],
   ['closing the ? menu', p => p.keyboard.press('Escape')],
-  // Start no longer repeats the ask (owner, 2026-12-20): the top-bar Activate button is the one way in.
+  // Home no longer repeats the ask (owner, 2026-12-20): the top-bar Activate button is the one way in.
   ['Activate', p => p.locator('#pg-pill').dispatchEvent('click')],
 ];
 

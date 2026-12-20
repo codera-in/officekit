@@ -51,18 +51,16 @@ test('Audio & Dictation and Video & audio are one group, Audio & video', async (
   expect(problems).toEqual([]);
 });
 
-// Starred tools in the record store, so Start shows them under Your tools.
+// Starred tools in the record store, so Home shows them.
 const favourites = (page, ids) => page.addInitScript(list => {
   localStorage.setItem('officekit.records.v1', JSON.stringify({ version: 1, favorites: list, recents: [], savedResults: [] }));
-  localStorage.setItem('officekit.favorites.seeded.v1', '1');
 }, ids);
 
 // Polish (owner, 2026-12-20): category names in sentence case wherever they show; data-cat keeps the registry name.
-test('category names show in sentence case in the sidebar, All tools, a group, crumbs, Your tools and ⌘K', async ({ page }) => {
+test('category names show in sentence case in the sidebar, All tools, a group, crumbs and ⌘K', async ({ page }) => {
   await serveCatalogue(page);
   await favourites(page, ['pdf_merge', 'storage_analyzer']);
   const problems = await openApp(page);
-  await expect(page.locator('#v-start .task[data-tool="storage_analyzer"] span:not(.well)')).toHaveText('Storage & cleanup');
   await page.locator('.ni[data-nav="tools"]').click();
   await expect(allTools(page).locator('.ok-sec[data-ok-cat="PDF & Documents"] .gh')).toContainText('PDF & documents');
   await page.locator('#nav .ni[data-cat="File Utilities"]').click();
@@ -78,12 +76,12 @@ test('category names show in sentence case in the sidebar, All tools, a group, c
   expect(problems).toEqual([]);
 });
 
-// Your tools: the icon sits in the middle of its tile; an image tool shows an image icon, not a zip file.
-test('Your tools icons are centred in their tiles, and Resize, convert & compress shows an image icon', async ({ page }) => {
+// Home's favourites: the icon sits in the middle of its tile; an image tool shows an image icon, not a zip file.
+test('Favourite icons on Home are centred in their tiles, and Resize, convert & compress shows an image icon', async ({ page }) => {
   await serveCatalogue(page);
   await favourites(page, ['image_batch', 'pdf_merge']);
   await openApp(page);
-  const well = page.locator('#v-start .task[data-tool="image_batch"] .well');
+  const well = page.locator('#v-start .home-favs .tl[data-tool="image_batch"] .well');
   const [box, icon] = await Promise.all([well.boundingBox(), well.locator('svg').boundingBox()]);
   expect(Math.abs((icon.y + icon.height / 2) - (box.y + box.height / 2))).toBeLessThanOrEqual(1);
   expect(Math.abs((icon.x + icon.width / 2) - (box.x + box.width / 2))).toBeLessThanOrEqual(1);

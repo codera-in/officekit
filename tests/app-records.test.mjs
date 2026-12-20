@@ -59,12 +59,3 @@ test('a corrupt store is reported and never overwritten', () => {
   assert.equal(s.data[KEY], '{"version":1,"favorites":"nope"}');
   assert.equal(r.toggleFavorite('Not An Id').code, 'invalid-tool-id');
 });
-
-test('starter favourites are added once; a later unstar stays', () => {
-  const s = memory(), r = store(s);
-  R.seedStarterFavorites(r, s);
-  assert.deepEqual(plain(r.read().state.favorites), plain(R.STARTER_FAVORITES));
-  r.toggleFavorite('loan_emi');
-  R.seedStarterFavorites(r, s);
-  assert.ok(!r.read().state.favorites.includes('loan_emi'));
-});
