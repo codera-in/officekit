@@ -584,6 +584,24 @@ export function audioCodeSource(html, audioTools, meetingCard) {
   return { cuts, audioTools, meetingCard };
 }
 
+// The side windows (Phase H: Quick controls, the Live Workspace, the meeting card, the reminder) are separate pages with
+// one stylesheet, officekit-side.css: the prototype's fonts, its light and dark colour tokens and a few primitives (icons,
+// buttons, links, switches, segments) cut from ui/proto/base.css, then ui/side-windows.css. Dark follows the window's
+// data-theme, or the system when the window sets none. A moved block stops the build by name.
+const SIDE_PRIMITIVES = ['svg.i{', '.link{', '.link:hover{', '.link.acc{', '.kc{', '.seg{', '.seg button{', '.seg button[aria-pressed=true]{', '.btn{', '.btn:hover{', '.btn:active{',
+  '.btn svg{', '.btn.primary{', '.btn.primary:hover{', '.btn[disabled]{', '.chip-n{', '.sw{', '.sw::after{', '[aria-checked=true]>.sw,', '[aria-checked=true]>.sw::after,'];
+export function sideWindowCssSource(base, side) {
+  const fail = why => { throw new Error(`build-app-ui: the side-window stylesheet could not be built from ui/proto/base.css (${why}). Update sideWindowCssSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const block = head => { const at = base.indexOf(`\n${head}\n`); const end = at < 0 ? -1 : base.indexOf('\n}', at); if (at < 0 || end < 0) fail(`no "${head}" block`); return base.slice(at + head.length + 2, end); };
+  const light = block(':root{'), dark = block('[data-theme=dark]{');
+  if (!/--accent:/.test(light) || !/--accent:/.test(dark)) fail('the token blocks have no --accent');
+  const lines = base.split('\n');
+  const rules = SIDE_PRIMITIVES.map(p => { const line = lines.find(l => l.startsWith(p)); if (!line) fail(`no "${p}" rule`); return line; });
+  if (!side.trim()) fail('ui/side-windows.css is empty');
+  const fonts = FONTS.map(([family, file, weight]) => `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
+  return `${fonts}\n:root{\n${light}\n}\n[data-theme=dark]{\n${dark}\n}\n@media (prefers-color-scheme:dark){:root:not([data-theme]){${dark.replace(/\n\s*/g, '')}}}\n${rules.join('\n')}\n${side}`;
+}
+
 let systemToolsCache = null;
 const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
 
@@ -889,6 +907,8 @@ ${wire}
   await Promise.all([
     writeFile(path.join(outDir, 'officekit-app.js'), js),
     writeFile(path.join(outDir, 'officekit-app.css'), css),
+    // The side windows' stylesheet (Phase H).
+    writeFile(path.join(outDir, 'officekit-side.css'), sideWindowCssSource(await read('proto', 'base.css'), await read('side-windows.css'))),
   ]);
   return { jsBytes: js.length, cssBytes: css.length };
 }

@@ -4,176 +4,185 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>OfficeKit Quick Controls</title>
-  <link rel="stylesheet" href="assets/officekit.css">
-  <link rel="stylesheet" href="assets/fontawesome/css/fontawesome.min.css">
-  <link rel="stylesheet" href="assets/fontawesome/css/solid.min.css">
+  <link rel="stylesheet" href="assets/officekit-side.css">
   <style>
-    /* Compact Quick controls (UI item 10, approved 2026-12-04): 300 px wide, 28 px rows, a subtitle only when it says
-       something useful, links instead of buttons, and labelled menu-bar chips. */
+    /* Quick controls in the approved prototype's look (design/mocks/officekit-app-prototype.html, scene qc; Phase H): the
+       glass card, the app icon and title, sentence-case group labels, icon + name + switch rows, labelled menu-bar chips and
+       one footer with the HUD position and All settings. 1.0.190's layout is kept where its window needs it: 300 px wide,
+       28 px rows, inside the 480 px window (workspace_native.rs fit_quick_controls_height). */
     html, body { width: 100%; min-width: 0; min-height: 100%; margin: 0; overflow: hidden; background: transparent; }
-    body { padding: 8px; font-family: var(--ok-font); }
-    #quick-controls { width: 100%; max-width: 300px; margin: 0 auto; max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid var(--ok-line); border-radius: 12px; box-shadow: var(--ok-shadow); }
-    #quick-controls .card-body { gap: 0; padding: 7px 12px; font-size: 12px; }
-    .quick-header { display: flex; align-items: center; gap: 8px; }
-    .quick-header h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 700; }
-    .quick-link { color: var(--ok-link, #8db4ff); font-size: 11px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
-    .quick-link:hover { text-decoration: underline; }
-    .quick-link:focus-visible { outline: 2px solid var(--ok-accent); outline-offset: 2px; border-radius: 3px; }
+    body { padding: 8px; font: 13px/18px var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
+    #quick-controls {
+      --ok-text: var(--ink); --ok-muted: var(--ink-3); --ok-line: var(--line); --ok-shadow: var(--shadow-pop); --qc-link: var(--accent-ink); --qc-hover: var(--hover); --qc-chip: var(--card); --qc-edge: var(--line-2);
+      width: 100%; max-width: 300px; margin: 0 auto; max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px 6px 6px; border-radius: 14px; color: var(--ok-text);
+      background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(1.5); backdrop-filter: blur(30px) saturate(1.5); box-shadow: var(--ok-shadow);
+    }
+    .quick-header { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; }
+    .quick-header .quick-app { width: 18px; height: 18px; flex: none; }
+    .quick-header h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
+    .quick-link { color: var(--qc-link); font-size: 12px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--accent-soft); text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
+    .quick-link:hover { color: var(--ok-text); }
+    .quick-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
     .quick-link[aria-disabled="true"] { opacity: .5; pointer-events: none; }
-    #quick-pause-note { margin: 0 0 2px; color: var(--ok-muted); font-size: 11px; }
+    #quick-pause-note { margin: -4px 8px 2px; color: var(--ok-muted); font-size: 11.5px; }
     #quick-pause-note[hidden] { display: none; }
-    /* Update row (approved 2026-12-05): one accent line under the title when a newer release exists. */
-    .quick-update { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; padding: 8px 10px; border-radius: 10px; background: rgb(79 140 255 / 14%); font-size: 12.5px; }
+    /* Update row: one accent line under the title when a newer release exists. */
+    .quick-update { display: flex; align-items: center; gap: 8px; margin: 0 2px 2px; padding: 4px 10px; border-radius: 9px; background: var(--accent-soft); font-size: 12px; }
     .quick-update[hidden] { display: none; }
-    .quick-update span { flex: 1; min-width: 0; font-weight: 600; }
-    .quick-group { display: grid; }
-    .quick-group-label { margin: 5px 0 1px; color: var(--ok-muted); font-size: 10px; line-height: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-    .quick-control-row { display: flex; align-items: center; gap: 8px; height: 28px; min-height: 28px; }
-    /* Window Manager row (option D): the name and chevron open Settings; the switch alone toggles. */
-    .quick-control-open { all: unset; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; border-radius: 6px; }
-    .quick-control-open:focus-visible { outline: 2px solid var(--ok-accent); outline-offset: 2px; }
-    .quick-control-open:hover .quick-control-chevron { color: var(--ok-text); }
-    .quick-control-chevron { flex: none; color: var(--ok-muted); font-size: 10px; margin-right: 4px; }
-    .quick-control-switch-wrap { flex: none; display: inline-flex; cursor: pointer; }
+    .quick-update .quick-link { margin-left: auto; }
+    .quick-group-label { margin: 0; padding: 5px 8px 1px; color: var(--ok-muted); font-size: 11.5px; line-height: 14px; font-weight: 600; }
+    .quick-control-row { display: flex; align-items: center; gap: 10px; height: 28px; min-height: 28px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+    .quick-control-row:not(.quick-stat-tile):hover { background: var(--qc-hover); }
     .quick-control-row[hidden] { display: none; }
-    .quick-control-icon { display: grid; width: 20px; flex: none; place-items: center; color: var(--ok-muted); font-size: 12px; }
-    .quick-control-row[data-enabled="true"] .quick-control-icon { color: var(--ok-text); }
+    .quick-control-icon { display: grid; width: 16px; flex: none; place-items: center; color: var(--ink-2); }
+    .quick-control-icon svg.i { width: 16px; height: 16px; }
+    .quick-control-row[data-enabled="true"] .quick-control-icon { color: var(--accent-ink); }
     .quick-control-copy { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
-    .quick-control-copy strong { font-size: 12px; font-weight: 500; }
+    .quick-control-copy strong { font-size: 13px; font-weight: 450; }
     /* The subtitle stays on one line; a long desktop name is cut with an ellipsis, never wrapped. */
-    .quick-control-copy small[data-state] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ok-muted); font-size: 11px; }
+    .quick-control-copy small[data-state] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ok-muted); font-size: 11.5px; }
     .quick-control-copy small[data-state]:empty { display: none; }
-    .quick-control-row[data-needs-access="true"] small[data-state] { color: var(--ok-warning, #ffcc00); }
-    .quick-control-switch { flex: none; }
+    .quick-control-row[data-needs-access="true"] small[data-state] { color: var(--warn); }
+    /* The switch: the checkbox stays the control (keyboard, screen readers); the prototype's switch is drawn beside it. */
+    .quick-switch { position: relative; flex: none; display: inline-flex; }
+    .quick-switch input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .quick-switch input:checked + .sw { background: var(--accent); }
+    .quick-switch input:checked + .sw::after { transform: translateX(12px); }
+    .quick-switch input:focus-visible + .sw { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .quick-switch input:disabled + .sw { opacity: .5; }
+    /* Window Manager row (option D): the name and chevron open Settings; the switch alone toggles. */
+    .quick-control-open { all: unset; display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 28px; cursor: pointer; border-radius: 6px; }
+    .quick-control-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .quick-control-chevron { flex: none; width: 12px; height: 12px; color: var(--ok-muted); margin-right: 4px; }
+    .quick-control-open:hover .quick-control-chevron { color: var(--ok-text); }
+    .quick-control-switch-wrap { cursor: pointer; }
+    #quick-meeting-record { color: var(--qc-link); font-size: 12px; }
     /* Menu-bar items are labelled chips, four across. */
-    .quick-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-    .quick-stat-tile { position: relative; display: grid; justify-items: center; gap: 1px; height: auto; min-height: 0; padding: 2px; border: 1px solid transparent; border-radius: 7px; background: color-mix(in srgb, var(--ok-text) 5%, transparent); color: var(--ok-muted); font-size: 10.5px; cursor: pointer; }
-    .quick-stat-tile .quick-control-icon { width: auto; font-size: 12px; line-height: 14px; }
-    .quick-stat-tile .quick-control-icon svg { width: 13px; height: 13px; }
+    .quick-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px; }
+    .quick-stat-tile { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; height: 36px; min-height: 0; padding: 0 2px; border-radius: 8px; color: var(--ink-2); font-size: 11px; }
+    .quick-stat-tile:hover { background: var(--qc-hover); }
+    .quick-stat-tile .quick-control-icon { width: auto; color: inherit; }
+    .quick-stat-tile .quick-control-icon svg { width: 14px; height: 14px; }
     .quick-chip-name { line-height: 12px; white-space: nowrap; }
-    .quick-stat-tile[data-enabled="true"] { border-color: color-mix(in srgb, var(--ok-success) 45%, transparent); background: color-mix(in srgb, var(--ok-success) 16%, transparent); color: var(--ok-text); }
-    .quick-stat-tile[data-enabled="true"] .quick-control-icon { color: var(--ok-text); }
+    .quick-stat-tile[data-enabled="true"] { background: var(--qc-chip); color: var(--ok-text); box-shadow: inset 0 0 0 .5px var(--qc-edge); }
+    .quick-stat-tile[data-enabled="true"] .quick-control-icon { color: var(--accent-ink); }
     .quick-tile-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; appearance: none; }
-    .quick-stat-tile:has(input:focus-visible) { outline: 2px solid var(--ok-accent); outline-offset: 2px; }
-    .quick-separator { height: 1px; margin: 6px 0 0; background: var(--ok-line); }
-    .quick-hud { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; }
-    .quick-hud label { color: var(--ok-muted); font-size: 12px; }
-    .quick-hud select { height: 22px; min-height: 22px; padding: 0 22px 0 7px; font-size: 11px; }
-    .quick-footer { display: flex; gap: 12px; margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--ok-line); }
-    #quick-control-status { margin: 6px 0 0; color: var(--ok-muted); font-size: 11px; }
+    .quick-stat-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    /* One footer: HUD position at the left, All settings at the right. */
+    .quick-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; margin-top: 4px; padding: 0 8px; border-top: 1px solid var(--ok-line); font-size: 12px; }
+    .quick-footer label { display: flex; align-items: center; gap: 4px; color: var(--ok-muted); }
+    .quick-footer select { height: 22px; padding: 0 2px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
+    .quick-footer select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 5px; }
+    #quick-control-status { margin: 0 8px; color: var(--ok-muted); font-size: 11.5px; }
     #quick-control-status:empty { display: none; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     /* Liquid Glass (approved 2026-12-11, DESIGN_SYSTEM.md "Native glass overlays"): with native glass behind it the
        card is see-through and follows the system light/dark theme; the macOS view draws the material and the Glass
-       setting's veil. Capsule rows, chips and select; links semibold in a colour that reads on glass. */
+       setting's veil. Capsule rows and chips; links semibold in a colour that reads on glass. */
     html[data-native-glass]:not([data-native-glass="none"]) #quick-controls {
       --qc-link: #8ec5ff; --qc-hover: rgb(255 255 255 / 12%); --qc-chip: rgb(255 255 255 / 8%); --qc-edge: rgb(255 255 255 / 14%);
       --ok-text: #ffffff; --ok-muted: rgb(255 255 255 / 78%); color: var(--ok-text);
-      background: transparent; border-color: transparent; border-radius: 18px;
+      background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 18px;
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), inset 0 0 0 1px var(--qc-edge), 0 18px 40px rgb(0 0 0 / 30%);
     }
     html[data-native-glass]:not([data-native-glass="none"])[data-theme="light"] #quick-controls {
       --qc-link: #0a52b5; --qc-hover: rgb(0 0 0 / 7%); --qc-chip: rgb(255 255 255 / 45%); --qc-edge: rgb(255 255 255 / 55%);
       --ok-text: #10161f; --ok-muted: rgb(16 22 31 / 74%);
     }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-link { color: var(--qc-link); font-weight: 600; }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-control-row:not(.quick-stat-tile) { margin: 0 -6px; padding: 0 6px; border-radius: 999px; }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-control-row:not(.quick-stat-tile):hover { background: var(--qc-hover); }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-stat-tile { border-radius: 999px; padding: 3px 2px; background: var(--qc-chip); box-shadow: inset 0 1px 0 var(--qc-edge); }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-hud select { border-radius: 999px; background-color: var(--qc-chip); }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-link { font-weight: 600; }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-control-row:not(.quick-stat-tile) { border-radius: 999px; }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-stat-tile { border-radius: 999px; }
     html[data-native-glass]:not([data-native-glass="none"]) .quick-update { border-radius: 999px; }
   </style>
 </head>
 <body>
-  <main id="quick-controls" class="card bg-base-100 text-base-content" data-native-glass-card>
-    <div class="card-body">
-      <header class="quick-header">
-        <h1>Quick controls</h1>
-        <a id="quick-controls-pause-all" class="quick-link" href="#" title="Turn every tool off for an hour; they come back on by themselves.">Pause all for 1 hour</a>
-      </header>
-      <p id="quick-pause-note" hidden></p>
-      <div id="quick-update-row" class="quick-update" hidden>
-        <span id="quick-update-text"></span>
-        <button type="button" id="quick-update-open" class="quick-link">What's new</button>
+  <main id="quick-controls" data-native-glass-card>
+    <header class="quick-header">
+      <svg class="quick-app" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="224" fill="#4f46e5"/><path fill="#fff" fill-rule="evenodd" d="M284 220H308A176 176 0 0 1 484 396V628A176 176 0 0 1 308 804H284A176 176 0 0 1 108 628V396A176 176 0 0 1 284 220ZM284 326H308A70 70 0 0 1 378 396V628A70 70 0 0 1 308 698H284A70 70 0 0 1 214 628V396A70 70 0 0 1 284 326Z"/><path d="M570 250V774M578 510L852 242M578 510L852 782" fill="none" stroke="#fff" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="#f59e0b"/></svg>
+      <h1>Quick controls</h1>
+      <a id="quick-controls-pause-all" class="quick-link" href="#" title="Turn every tool off for an hour; they come back on by themselves.">Pause all for 1 hour</a>
+    </header>
+    <p id="quick-pause-note" hidden></p>
+    <div id="quick-update-row" class="quick-update" hidden>
+      <span id="quick-update-text"></span>
+      <button type="button" id="quick-update-open" class="quick-link">What's new</button>
+    </div>
+    <section class="quick-group" aria-labelledby="quick-speech-heading">
+      <h2 id="quick-speech-heading" class="quick-group-label">Speech</h2>
+      <label class="quick-control-row" data-tool="speechToText" title="Enable or disable the global speech-to-text shortcut.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></span><span class="quick-control-copy"><strong>Speech to text</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Enable Speech to text" aria-describedby="quick-control-desc-speech-to-text"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-speech-to-text" class="sr-only">Enable or disable the global speech-to-text shortcut.</span>
+      </label>
+      <label class="quick-control-row" data-tool="speechCoach" title="Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></svg></span><span class="quick-control-copy"><strong>Speech Coach</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Enable Speech Coach" aria-describedby="quick-control-desc-speech-coach"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-speech-coach" class="sr-only">Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.</span>
+      </label>
+      <label class="quick-control-row" data-tool="listenIn" title="Start or stop free-form speaking practice. OfficeKit listens locally and shows live coaching in the floating HUD and the same private Live Workspace.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="quick-control-copy"><strong>Listen In</strong><small data-state>solo practice</small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Start or stop Listen In solo practice" aria-describedby="quick-control-desc-listen-in"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-listen-in" class="sr-only">Start or stop free-form speaking practice. OfficeKit listens locally and shows live coaching in the floating HUD and the same private Live Workspace.</span>
+      </label>
+      <div class="quick-control-row" data-tool="meetingRecorder" title="Start or stop a local meeting recording.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></span><span class="quick-control-copy"><strong>Meeting Recorder</strong><small data-state></small></span><a id="quick-meeting-record" class="quick-link" href="#" aria-label="Start a meeting recording" aria-describedby="quick-control-desc-meeting-recorder">Record</a><span id="quick-control-desc-meeting-recorder" class="sr-only">Start or stop a local meeting recording. Recording starts as soon as you choose Record.</span>
       </div>
-      <section class="quick-group" aria-labelledby="quick-speech-heading">
-        <h2 id="quick-speech-heading" class="quick-group-label">Speech</h2>
-        <label class="quick-control-row" data-tool="speechToText" title="Enable or disable the global speech-to-text shortcut.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-microphone"></i></span><span class="quick-control-copy"><strong>Speech to text</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Speech to text" aria-describedby="quick-control-desc-speech-to-text"><span id="quick-control-desc-speech-to-text" class="sr-only">Enable or disable the global speech-to-text shortcut.</span>
+    </section>
+    <section class="quick-group" aria-labelledby="quick-desktop-heading">
+      <h2 id="quick-desktop-heading" class="quick-group-label">Desktop</h2>
+      <!-- Approved option D (2026-12-05): tapping the name or the chevron opens Settings › Windows; only the switch toggles. -->
+      <div class="quick-control-row" data-tool="windowManager" title="Enable or disable Window Manager shortcuts; saved bindings are kept. Tap the name to change them in Settings.">
+        <a href="#" class="quick-control-open" data-open-setting="windows.layouts" aria-label="Window Manager: change shortcuts in Settings" title="Change the window shortcuts in Settings">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M12 9v11"/></svg></span><span class="quick-control-copy"><strong>Window Manager</strong><small data-state></small></span><svg class="i quick-control-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </a>
+        <label class="quick-control-switch-wrap quick-switch" title="Enable or disable Window Manager shortcuts; saved bindings are kept.">
+          <input class="quick-control-switch" type="checkbox" aria-label="Enable Window Manager" aria-describedby="quick-control-desc-window-manager"><span class="sw" aria-hidden="true"></span>
         </label>
-        <label class="quick-control-row" data-tool="speechCoach" title="Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-microphone-lines"></i></span><span class="quick-control-copy"><strong>Speech Coach</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Speech Coach" aria-describedby="quick-control-desc-speech-coach"><span id="quick-control-desc-speech-coach" class="sr-only">Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.</span>
+        <span id="quick-control-desc-window-manager" class="sr-only">Enable or disable Window Manager shortcuts; saved bindings are kept.</span>
+      </div>
+      <label class="quick-control-row" data-tool="clipboardHistory" title="Pause or resume saving what you copy; saved items stay.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h4"/></svg></span><span class="quick-control-copy"><strong>Clipboard history</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Enable Clipboard history" aria-describedby="quick-control-desc-clipboardhistory"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-clipboardhistory" class="sr-only">Pause or resume saving what you copy. Items already saved stay.</span>
+      </label>
+      <label class="quick-control-row" data-tool="ergonomics" title="Pause or resume the saved Ergonomics reminder schedule.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v7M8 10h8M9 21l3-7 3 7"/></svg></span><span class="quick-control-copy"><strong>Ergonomics</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Enable Ergonomics" aria-describedby="quick-control-desc-ergonomics"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-ergonomics" class="sr-only">Pause or resume the saved Ergonomics reminder schedule.</span>
+      </label>
+      <label class="quick-control-row" data-tool="desktops" title="Show your macOS desktops in the menu bar, with the current desktop's name. Off by default.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="2"/><rect x="14" y="4" width="6" height="6" rx="2"/><rect x="4" y="14" width="6" height="6" rx="2"/><rect x="14" y="14" width="6" height="6" rx="2"/></svg></span><span class="quick-control-copy"><strong>Desktops</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Show Desktops in the menu bar" aria-describedby="quick-control-desc-desktops"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-desktops" class="sr-only">Show or hide your macOS desktops in the menu bar, with the current desktop's name.</span>
+      </label>
+    </section>
+    <section class="quick-group" aria-labelledby="quick-menu-stats-heading">
+      <h2 id="quick-menu-stats-heading" class="quick-group-label">Show in the menu bar</h2>
+      <div class="quick-stat-grid">
+        <label class="quick-control-row quick-stat-tile" data-tool="menuCpu" title="Show CPU use in the macOS menu bar.">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></span><span class="quick-chip-name" aria-hidden="true">CPU</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show CPU in the menu bar" aria-describedby="quick-control-desc-menucpu"><span id="quick-control-desc-menucpu" class="sr-only">Show or hide CPU use in the macOS menu bar.</span>
         </label>
-        <label class="quick-control-row" data-tool="listenIn" title="Start or stop free-form speaking practice. OfficeKit listens locally and shows live coaching in the floating HUD and the same private Live Workspace.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-ear-listen"></i></span><span class="quick-control-copy"><strong>Listen In</strong><small data-state>solo practice</small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Start or stop Listen In solo practice" aria-describedby="quick-control-desc-listen-in"><span id="quick-control-desc-listen-in" class="sr-only">Start or stop free-form speaking practice. OfficeKit listens locally and shows live coaching in the floating HUD and the same private Live Workspace.</span>
+        <label class="quick-control-row quick-stat-tile" data-tool="menuGpu" title="Show GPU use in the macOS menu bar.">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="9" cy="12" r="3"/><path d="M15 10h4M15 14h4"/></svg></span><span class="quick-chip-name" aria-hidden="true">GPU</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show GPU in the menu bar" aria-describedby="quick-control-desc-menugpu"><span id="quick-control-desc-menugpu" class="sr-only">Show or hide GPU use in the macOS menu bar.</span>
         </label>
-        <div class="quick-control-row" data-tool="meetingRecorder" title="Start or stop a local meeting recording.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-circle-dot"></i></span><span class="quick-control-copy"><strong>Meeting Recorder</strong><small data-state></small></span><a id="quick-meeting-record" class="quick-link" href="#" aria-label="Start a meeting recording" aria-describedby="quick-control-desc-meeting-recorder">Record</a><span id="quick-control-desc-meeting-recorder" class="sr-only">Start or stop a local meeting recording. Recording starts as soon as you choose Record.</span>
-        </div>
-      </section>
-      <section class="quick-group" aria-labelledby="quick-desktop-heading">
-        <h2 id="quick-desktop-heading" class="quick-group-label">Desktop</h2>
-        <!-- Approved option D (2026-12-05): tapping the name or the chevron opens Settings › Windows; only the switch toggles. -->
-        <div class="quick-control-row" data-tool="windowManager" title="Enable or disable Window Manager shortcuts; saved bindings are kept. Tap the name to change them in Settings.">
-          <a href="#" class="quick-control-open" data-open-setting="windows.layouts" aria-label="Window Manager: change shortcuts in Settings" title="Change the window shortcuts in Settings">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-window-restore"></i></span><span class="quick-control-copy"><strong>Window Manager</strong><small data-state></small></span><i class="fa-solid fa-chevron-right quick-control-chevron" aria-hidden="true"></i>
-          </a>
-          <label class="quick-control-switch-wrap" title="Enable or disable Window Manager shortcuts; saved bindings are kept.">
-            <input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Window Manager" aria-describedby="quick-control-desc-window-manager">
-          </label>
-          <span id="quick-control-desc-window-manager" class="sr-only">Enable or disable Window Manager shortcuts; saved bindings are kept.</span>
-        </div>
-        <label class="quick-control-row" data-tool="clipboardHistory" title="Pause or resume saving what you copy; saved items stay.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-clipboard"></i></span><span class="quick-control-copy"><strong>Clipboard history</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Clipboard history" aria-describedby="quick-control-desc-clipboardhistory"><span id="quick-control-desc-clipboardhistory" class="sr-only">Pause or resume saving what you copy. Items already saved stay.</span>
+        <label class="quick-control-row quick-stat-tile" data-tool="menuTemperature" title="Show temperature, fans and power in the macOS menu bar.">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v7"/></svg></span><span class="quick-chip-name" aria-hidden="true">Temp</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Temperature in the menu bar" aria-describedby="quick-control-desc-menutemperature"><span id="quick-control-desc-menutemperature" class="sr-only">Show or hide temperature, fan speed and power in the macOS menu bar.</span>
         </label>
-        <label class="quick-control-row" data-tool="ergonomics" title="Pause or resume the saved Ergonomics reminder schedule.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-person-walking"></i></span><span class="quick-control-copy"><strong>Ergonomics</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Ergonomics" aria-describedby="quick-control-desc-ergonomics"><span id="quick-control-desc-ergonomics" class="sr-only">Pause or resume the saved Ergonomics reminder schedule.</span>
+        <label class="quick-control-row quick-stat-tile" data-tool="menuRam" title="Show memory use in the macOS menu bar.">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v10M11 7v10M15 7v10M6 20v-3M18 20v-3"/></svg></span><span class="quick-chip-name" aria-hidden="true">RAM</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show RAM in the menu bar" aria-describedby="quick-control-desc-menuram"><span id="quick-control-desc-menuram" class="sr-only">Show or hide memory use in the macOS menu bar.</span>
         </label>
-        <label class="quick-control-row" data-tool="desktops" title="Show your macOS desktops in the menu bar, with the current desktop's name. Off by default.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-desktop"></i></span><span class="quick-control-copy"><strong>Desktops</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Show Desktops in the menu bar" aria-describedby="quick-control-desc-desktops"><span id="quick-control-desc-desktops" class="sr-only">Show or hide your macOS desktops in the menu bar, with the current desktop's name.</span>
+        <label class="quick-control-row quick-stat-tile" data-tool="menuStorage" title="Show disk use in the macOS menu bar.">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 14h18"/><circle cx="17" cy="16.5" r=".8"/></svg></span><span class="quick-chip-name" aria-hidden="true">Disk</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Storage in the menu bar" aria-describedby="quick-control-desc-menustorage"><span id="quick-control-desc-menustorage" class="sr-only">Show or hide disk use in the macOS menu bar.</span>
         </label>
-      </section>
-      <section class="quick-group" aria-labelledby="quick-menu-stats-heading">
-        <h2 id="quick-menu-stats-heading" class="quick-group-label">Show in the menu bar</h2>
-        <div class="quick-stat-grid">
-          <label class="quick-control-row quick-stat-tile" data-tool="menuCpu" title="Show CPU use in the macOS menu bar.">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-microchip"></i></span><span class="quick-chip-name" aria-hidden="true">CPU</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show CPU in the menu bar" aria-describedby="quick-control-desc-menucpu"><span id="quick-control-desc-menucpu" class="sr-only">Show or hide CPU use in the macOS menu bar.</span>
-          </label>
-          <label class="quick-control-row quick-stat-tile" data-tool="menuGpu" title="Show GPU use in the macOS menu bar.">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-cube"></i></span><span class="quick-chip-name" aria-hidden="true">GPU</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show GPU in the menu bar" aria-describedby="quick-control-desc-menugpu"><span id="quick-control-desc-menugpu" class="sr-only">Show or hide GPU use in the macOS menu bar.</span>
-          </label>
-          <label class="quick-control-row quick-stat-tile" data-tool="menuTemperature" title="Show temperature, fans and power in the macOS menu bar.">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-temperature-half"></i></span><span class="quick-chip-name" aria-hidden="true">Temp</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Temperature in the menu bar" aria-describedby="quick-control-desc-menutemperature"><span id="quick-control-desc-menutemperature" class="sr-only">Show or hide temperature, fan speed and power in the macOS menu bar.</span>
-          </label>
-          <label class="quick-control-row quick-stat-tile" data-tool="menuRam" title="Show memory use in the macOS menu bar.">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-memory"></i></span><span class="quick-chip-name" aria-hidden="true">RAM</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show RAM in the menu bar" aria-describedby="quick-control-desc-menuram"><span id="quick-control-desc-menuram" class="sr-only">Show or hide memory use in the macOS menu bar.</span>
-          </label>
-          <label class="quick-control-row quick-stat-tile" data-tool="menuStorage" title="Show disk use in the macOS menu bar.">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-hard-drive"></i></span><span class="quick-chip-name" aria-hidden="true">Disk</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Storage in the menu bar" aria-describedby="quick-control-desc-menustorage"><span id="quick-control-desc-menustorage" class="sr-only">Show or hide disk use in the macOS menu bar.</span>
-          </label>
-          <label class="quick-control-row quick-stat-tile" data-tool="menuNetwork" title="Show network speed in the macOS menu bar.">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-network-wired"></i></span><span class="quick-chip-name" aria-hidden="true">Network</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Network in the menu bar" aria-describedby="quick-control-desc-menunetwork"><span id="quick-control-desc-menunetwork" class="sr-only">Show or hide network speed in the macOS menu bar.</span>
-          </label>
-          <label class="quick-control-row quick-stat-tile" data-tool="menuBluetooth" title="Show the battery level of connected Bluetooth devices in the macOS menu bar.">
-            <span class="quick-control-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6.5,7.5 17.5,16.5 12,21.5 12,2.5 17.5,7.5 6.5,16.5"/></svg></span><span class="quick-chip-name" aria-hidden="true">Bluetooth</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Bluetooth in the menu bar" aria-describedby="quick-control-desc-menubluetooth"><span id="quick-control-desc-menubluetooth" class="sr-only">Show or hide connected Bluetooth devices' battery levels in the macOS menu bar.</span>
-          </label>
-          <label class="quick-control-row quick-stat-tile" data-tool="menuBattery" title="Show battery charge in the macOS menu bar (Macs with a battery).">
-            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-battery-half"></i></span><span class="quick-chip-name" aria-hidden="true">Battery</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Battery in the menu bar" aria-describedby="quick-control-desc-menubattery"><span id="quick-control-desc-menubattery" class="sr-only">Show or hide battery charge in the macOS menu bar. Macs without a battery show nothing.</span>
-          </label>
-        </div>
-      </section>
-      <div class="quick-separator" aria-hidden="true"></div>
-      <div class="quick-hud">
-        <label for="quick-controls-hud-position">HUD position</label>
-        <select id="quick-controls-hud-position" class="select select-bordered select-xs w-36" aria-label="HUD position">
+        <label class="quick-control-row quick-stat-tile" data-tool="menuNetwork" title="Show network speed in the macOS menu bar.">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg></span><span class="quick-chip-name" aria-hidden="true">Network</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Network in the menu bar" aria-describedby="quick-control-desc-menunetwork"><span id="quick-control-desc-menunetwork" class="sr-only">Show or hide network speed in the macOS menu bar.</span>
+        </label>
+        <label class="quick-control-row quick-stat-tile" data-tool="menuBluetooth" title="Show the battery level of connected Bluetooth devices in the macOS menu bar.">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 7.5l11 9-5.5 5V2.5l5.5 5-11 9"/></svg></span><span class="quick-chip-name" aria-hidden="true">Bluetooth</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Bluetooth in the menu bar" aria-describedby="quick-control-desc-menubluetooth"><span id="quick-control-desc-menubluetooth" class="sr-only">Show or hide connected Bluetooth devices' battery levels in the macOS menu bar.</span>
+        </label>
+        <label class="quick-control-row quick-stat-tile" data-tool="menuBattery" title="Show battery charge in the macOS menu bar (Macs with a battery).">
+          <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="18" height="10" rx="2.5"/><path d="M22 11v2"/><rect x="4" y="9" width="11" height="6" rx="1" fill="currentColor" stroke="none"/></svg></span><span class="quick-chip-name" aria-hidden="true">Battery</span><small data-state class="sr-only">Loading…</small><input class="quick-tile-input" type="checkbox" aria-label="Show Battery in the menu bar" aria-describedby="quick-control-desc-menubattery"><span id="quick-control-desc-menubattery" class="sr-only">Show or hide battery charge in the macOS menu bar. Macs without a battery show nothing.</span>
+        </label>
+      </div>
+    </section>
+    <footer class="quick-footer">
+      <label for="quick-controls-hud-position">HUD position
+        <select id="quick-controls-hud-position" aria-label="HUD position">
           <option value="top_center">Top center</option><option value="top_left">Top left</option><option value="top_right">Top right</option>
           <option value="bottom_center">Bottom center</option><option value="bottom_left">Bottom left</option><option value="bottom_right">Bottom right</option>
         </select>
-      </div>
-      <footer class="quick-footer">
-        <a id="quick-controls-all-settings" class="quick-link" href="#">All settings ↗</a>
-      </footer>
-      <p id="quick-control-status" role="status" aria-live="polite"></p>
-    </div>
+      </label>
+      <a id="quick-controls-all-settings" class="quick-link" href="#">All settings ↗</a>
+    </footer>
+    <p id="quick-control-status" role="status" aria-live="polite"></p>
   </main>
   <script src="assets/officekit-release-feed.js"></script>
   <script src="assets/officekit-native-glass.js"></script>

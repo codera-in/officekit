@@ -25,7 +25,6 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
   const output = path.join(outputParent, 'assets');
   const stage = path.join(outputParent, `.assets-${process.pid}-${randomUUID()}`);
   const backup = path.join(outputParent, `.assets-old-${process.pid}-${randomUUID()}`);
-  const fontAwesome = path.join(nodeModules, '@fortawesome', 'fontawesome-free');
   const jakartaFont = path.join(nodeModules, '@fontsource-variable', 'plus-jakarta-sans');
   const jetbrainsFont = path.join(nodeModules, '@fontsource-variable', 'jetbrains-mono');
   const instrumentFont = path.join(nodeModules, '@fontsource-variable', 'instrument-sans');
@@ -37,9 +36,6 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
     [path.join(resolvedRoot, 'index.html'), 'OfficeKit UI source'],
     [path.join(resolvedRoot, 'quick-controls.html'), 'OfficeKit Quick Controls source'],
     [tailwindCli, 'Tailwind compiler'],
-    [path.join(fontAwesome, 'css', 'fontawesome.min.css'), 'Font Awesome base stylesheet'],
-    [path.join(fontAwesome, 'css', 'solid.min.css'), 'Font Awesome solid icon stylesheet'],
-    [path.join(fontAwesome, 'webfonts', 'fa-solid-900.woff2'), 'Font Awesome solid icon font'],
     [path.join(jakartaFont, 'files', 'plus-jakarta-sans-latin-wght-normal.woff2'), 'Plus Jakarta Sans font'],
     [path.join(jetbrainsFont, 'files', 'jetbrains-mono-latin-wght-normal.woff2'), 'JetBrains Mono font'],
     [path.join(instrumentFont, 'files', 'instrument-sans-latin-wght-normal.woff2'), 'Instrument Sans font'],
@@ -51,8 +47,6 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
   await mkdir(outputParent, { recursive: true });
   await rm(stage, { recursive: true, force: true });
   await mkdir(path.join(stage, 'fonts'), { recursive: true });
-  await mkdir(path.join(stage, 'fontawesome', 'css'), { recursive: true });
-  await mkdir(path.join(stage, 'fontawesome', 'webfonts'), { recursive: true });
   await mkdir(path.join(stage, 'licenses'), { recursive: true });
   await mkdir(path.join(stage, 'ergonomics'), { recursive: true });
 
@@ -113,13 +107,9 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       ...['coach-workspace.html', 'coach-workspace.js', 'coach-workspace.css', 'officekit-native-glass.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       ...['officekit-ergonomics.js', 'ergonomics-companion.html', 'ergonomics-companion.js', 'ergonomics.css', 'meeting-result.html', 'meeting-result.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       ...['water', 'stretch', 'eyes', 'meeting'].map(name => copyFile(path.join(resolvedRoot, 'assets', 'ergonomics', `${name}.png`), path.join(stage, 'ergonomics', `${name}.png`))),
-      copyFile(inputs[6][0], path.join(stage, 'fontawesome', 'webfonts', 'fa-solid-900.woff2')),
-      copyFile(inputs[7][0], path.join(stage, 'fonts', 'plus-jakarta-sans-latin-wght-normal.woff2')),
-      copyFile(inputs[8][0], path.join(stage, 'fonts', 'jetbrains-mono-latin-wght-normal.woff2')),
-      ...[9, 10, 11].map(i => copyFile(inputs[i][0], path.join(stage, 'fonts', path.basename(inputs[i][0])))),
-      copyFile(path.join(fontAwesome, 'css', 'fontawesome.min.css'), path.join(stage, 'fontawesome', 'css', 'fontawesome.min.css')),
-      copyFile(path.join(fontAwesome, 'css', 'solid.min.css'), path.join(stage, 'fontawesome', 'css', 'solid.min.css')),
-      copyFile(path.join(fontAwesome, 'LICENSE.txt'), path.join(stage, 'licenses', 'fontawesome.txt')),
+      copyFile(inputs[4][0], path.join(stage, 'fonts', 'plus-jakarta-sans-latin-wght-normal.woff2')),
+      copyFile(inputs[5][0], path.join(stage, 'fonts', 'jetbrains-mono-latin-wght-normal.woff2')),
+      ...[6, 7, 8].map(i => copyFile(inputs[i][0], path.join(stage, 'fonts', path.basename(inputs[i][0])))),
       copyFile(path.join(nodeModules, 'tailwindcss', 'LICENSE'), path.join(stage, 'licenses', 'tailwindcss.txt')),
       copyFile(path.join(nodeModules, 'daisyui', 'LICENSE'), path.join(stage, 'licenses', 'daisyui.txt')),
       copyFile(path.join(jakartaFont, 'LICENSE'), path.join(stage, 'licenses', 'plus-jakarta-sans.txt')),
