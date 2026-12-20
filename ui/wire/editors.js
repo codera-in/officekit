@@ -505,4 +505,199 @@ if(OfficeKitData.source==='real'){
   };
   // ⌘O in the converter opens the real picker, never the prototype's sample workbook.
   dcChoose=dcPick;
+
+  /* ── Clipboard & Snippets Studio: /api/clipboard/* as in 1.0.190 (officekit-clipboard.js). Clips and snippets are
+     secrets: never logged, never in History, and the page never reads the system clipboard. A locked Mac reads nothing. ── */
+  const CK={clips:[],total:0,snips:[],folders:[],seq:0,err:'',lastCopied:'',pal:null,tplSeq:0,qt:0,draft:null};
+  const ckSpec=()=>SPECS.clipboard_manager, ckFree=()=>!canRun(BYID.clipboard_manager);
+  const ckTab=()=>tstate(ckSpec()).tab||'History';
+  const ckFolder=id=>(CK.folders.find(f=>f.id===id)||{}).name||'General';
+  const ckText=x=>x?(x.content!==undefined?x.content:String(x.text_content||'')):'';
+  const ckImg=c=>c&&c.content_type==='image'&&typeof c.image_data==='string'&&/^[A-Za-z0-9+/=]+$/.test(c.image_data)?`data:image/png;base64,${c.image_data}`:'';
+  const ckPasteDone=async text=>{ try{ await invoke('dictation_paste_text',{text}); toast('Pasted into active app!'); }catch(_){ (typeof toast0==='function'?toast0:toast)('Copied! Press Cmd+V (or Ctrl+V) to paste.'); } };
+  // ↑ The plain toast: the polish layer would turn a "Copied…" message into a tick on the button and drop the Cmd+V hint.
+  async function ckCopy(text,notify=true){ try{ await resultCopy(text); CK.lastCopied=text; if(notify) toast('Copied'); return true; }catch(e){ toast('Could not copy to clipboard: '+e.message); return false; } }
+  // pasteActiveText: copy, then paste into the app in front; without Accessibility access the text stays copied.
+  async function ckPaste(text){ if(!text) return; await ckCopy(text,false); await ckPasteDone(text); }
+  async function ckLoad(){
+    const seq=++CK.seq, ts=tstate(ckSpec());
+    if(ckFree()){ CK.clips=[]; CK.snips=[]; CK.folders=[]; CK.total=0; CK.err=''; return; }
+    const snip=ckTab()==='Snippets', q=ts.q||'';
+    const [h,f,s]=await Promise.all([CB.call('GET',CB.historyPath({board:ts.board,search:snip?'':q})),CB.call('GET','/api/clipboard/folders'),CB.call('GET',CB.snippetsPath({search:snip?q:''}))]);
+    if(seq!==CK.seq) return;
+    const clips=h.ok&&CB.list(h.data,'clips'), folders=f.ok&&CB.list(f.data,'folders'), snips=s.ok&&CB.list(s.data,'snippets');
+    CK.err=clips&&folders&&snips?'':'The clipboard store could not be read. Try again in a moment.';
+    CK.clips=clips||[]; CK.total=clips?Number(h.data.total)||clips.length:0; CK.folders=folders||[]; CK.snips=snips||[];
+  }
+  BESPOKE.clipboard=(spec,v,t)=>{
+    const ts=tstate(spec); ts.sel=ts.sel??0; ts.board=ts.board||'All Clips'; ts.folder=ts.folder&&ts.folder!=='All Folders'?ts.folder:'all'; ts.q=ts.q||'';
+    const tab=ckTab;
+    const g=fn=>(...a)=>{ if(gate('Clipboard history','clip',()=>openTool(t.id,true))) fn(...a); };
+    const list=()=>tab()==='Snippets'?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):tab()==='Dictation'?[]:CK.clips;
+    const cur=()=>{ const l=list(); return l[Math.min(ts.sel,l.length-1)]||null; };
+    const icon=c=>c.content===undefined?(c.content_type==='link'?'link':c.content_type==='code'?'code':'text'):'snip';
+    const listHTML=()=>{ const l=list(), snip=tab()==='Snippets';
+      if(CK.err) return errLine(CK.err);
+      if(!l.length) return `<p class="muted pg-empty">${ts.q&&tab()!=='Dictation'?(snip?'No snippets found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
+      return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1), s=ckText(c), img=ckImg(c);
+        const meta=snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
+          :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} chars · ${pgWords(s)} words`].filter(Boolean).join(' · ');
+        return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
+    const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
+      const snip=tab()==='Snippets', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);
+      return `<div class="pg-ihead"><h3>${esc(snip?c.title:c.source_app?'Clip from '+c.source_app:'Clip')}</h3><p class="faint" id="pg-istats">${img?'Image':CB.stats(s)}</p></div>
+        ${img?(ckImg(c)?`<img class="thumbimg pg-bigimg" alt="Copied image" src="${ckImg(c)}" style="object-fit:contain">`:'<span class="thumbimg pg-bigimg"></span>'):`<textarea class="ta pg-ita" data-pgiedit aria-label="Preview, editable" spellcheck="false">${esc(s)}</textarea>`}
+        ${!img&&CB.hasTemplate(s)?`<div class="unlockfor pg-tplbox">${ico('star')}<span><b>Dynamic Template Detected</b> ${CB.templateVars(s).length?`Fill in ${esc(CB.templateVars(s).join(', '))} and paste.`:'Expand and paste.'} <a class="link acc" data-pgtpl>Expand &amp; paste →</a></span></div>`:''}
+        ${img?'':`<div class="fld" style="margin-top:12px"><label for="pg-tf">Transform</label><div class="input sel"><select id="pg-tf" data-pgtf aria-label="Transform the selected clip"><option value="">Choose…</option>${PG_TF.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select></div></div>`}
+        <div class="pg-ilinks">${snip?`<a class="link" data-pgsedit="${esc(c.id)}">Edit</a><a class="link red" data-pgsrm="${esc(c.id)}">Remove</a>`:`<a class="link" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</a>${img?'':`<a class="link" data-pgsas="${esc(c.id)}">Save as Snippet</a>`}<a class="link red" data-pgcdel="${esc(c.id)}">Delete</a>`}</div>`; };
+    const preview=()=>{ const ta=$('[data-pgiedit]',v); return ta?ta.value:''; };
+    const bar=()=>{ const c=cur(), has=!!(c&&c.content_type!=='image'&&ckText(c));
+      ownBar(c?esc(tab()==='Snippets'?ckFolder(c.folder_id):[c.source_app,CB.relativeTime(c.created_at)].filter(Boolean).join(' · ')):'',
+        [{l:'Copy',dis:!has,fn:paidOr(t,'Clipboard history',()=>{ const s=preview(); if(s) ckCopy(s); })},{l:'Paste',p:1,kc:['↩'],dis:!has,fn:paidOr(t,'Clipboard history',()=>ckPaste(preview()))}]); };
+    const paintList=()=>{ if(st.spec!==spec) return; const l=$('#pg-clist',v); if(l){ l.innerHTML=listHTML(); hydrate(l); } const i=$('#pg-insp',v); if(i){ i.innerHTML=inspHTML(); hydrate(i); } bar(); };
+    const counts=f=>f==='all'?CK.snips.length:CK.snips.filter(s=>s.folder_id===f).length;
+    const draw=()=>{
+      pgPage(spec,draw);
+      const more=ts.more?`<div class="pg-menu" role="menu" aria-label="More clipboard actions"><a role="menuitem" class="link" data-pgm2="new">New snippet</a><a role="menuitem" class="link" data-pgm2="import">Import Snippets (JSON)</a><a role="menuitem" class="link" data-pgm2="export">Export Snippets (JSON)</a><hr><a role="menuitem" class="link red" data-pgm2="unpinned">Clear Unpinned History</a><a role="menuitem" class="link red" data-pgm2="all">Clear Everything</a></div>`:'';
+      v.innerHTML=`<div class="tool wide" style="max-width:none">
+        <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><a class="link" data-act="gotoset" data-s="clipboard">← Clipboard settings</a><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
+        ${tabsHTML(spec,{tab:tab()})}${lockLine(t)}
+        <div class="pg-cgrid">
+        <div class="card" style="padding:8px">${Object.keys(CB.BOARDS).map(b=>`<button class="ni" data-board="${b}" ${tab()==='History'&&b===ts.board?'aria-current="page"':''}>${b}${tab()==='History'&&b===ts.board?`<small>${CK.total}</small>`:''}</button>`).join('')}
+          <div class="navlabel pg-fh">Snippet folders<a class="link" data-pgfolder title="New folder" aria-label="New folder">+</a></div>${[{id:'all',name:'All Folders'},...CK.folders].map(f=>`<button class="ni" data-pgfold="${esc(f.id)}" ${tab()==='Snippets'&&ts.folder===f.id?'aria-current="page"':''}>${esc(f.name)}<small>${counts(f.id)}</small></button>`).join('')}
+          <p class="faint" style="font-size:11.5px;line-height:15px;padding:10px 8px 4px">Password managers (1Password, Bitwarden, Keychain) automatically concealed &amp; ignored.</p></div>
+        <div class="card" style="padding:4px"><div class="input" style="margin:6px"><span class="pre">${ico('search')}</span><input id="pg-cq" placeholder="${tab()==='Snippets'?'Search snippets':'Search clips'}" value="${esc(ts.q)}" aria-label="Search" autocomplete="off" maxlength="256"></div><div id="pg-clist" role="listbox" aria-label="${tab()}">${listHTML()}</div></div>
+        <div class="card pg-insp" id="pg-insp">${inspHTML()}</div></div>
+        <p class="faint" style="font-size:12px;margin-top:10px">Auto-saved to a local database on this Mac. Backspace or Delete removes the selected item.</p></div>`;
+      hydrate(v); bar();
+    };
+    const reload=async(redraw=true)=>{ await ckLoad(); if(st.spec===spec) (redraw?draw:paintList)(); };
+    const editor=s=>{ const isNew=!s||!s.id; s=s||{};
+      CK.edit={id:isNew?null:s.id};
+      const folder=s.folder_id||(ts.folder!=='all'?ts.folder:'default');
+      const folders=CK.folders.length?CK.folders:[{id:'default',name:'General'}];
+      sheet(`<h2>${isNew?'New snippet':'Edit snippet'}</h2><div class="fields" style="margin-top:12px">
+        <div class="fld"><label for="sf-title">Snippet Title</label><div class="input"><input id="sf-title" value="${esc(s.title||'')}" placeholder="e.g. Standard Email Signature, SQL User Query" maxlength="200"></div></div>
+        <div class="pg-2col"><div class="fld"><label for="sf-folder">Folder</label><div class="input sel"><select id="sf-folder">${folders.map(f=>`<option value="${esc(f.id)}" ${f.id===folder?'selected':''}>${esc(f.name)}</option>`).join('')}</select></div></div>
+        <div class="fld"><label for="sf-trig">Trigger keyword (optional)</label><div class="input"><input id="sf-trig" class="mono" value="${esc(s.trigger_key||'')}" placeholder="e.g. :sig or ;email" maxlength="32"></div></div></div>
+        <div class="fld"><label for="sf-num">Quick number (optional)</label><div class="input sel"><select id="sf-num"><option value="">None</option>${[1,2,3,4,5,6,7,8,9].map(n=>`<option ${n===s.shortcut_number?'selected':''}>${n}</option>`).join('')}</select></div></div>
+        <div class="fld"><label for="sf-body">Content</label><textarea class="ta" id="sf-body" rows="6" placeholder="Enter snippet body or template…" style="min-height:120px">${esc(s.content||'')}</textarea><div class="help">Supports <code>{{date}}</code>, <code>{{time}}</code>, <code>{{clipboard}}</code>, <code>{{name}}</code></div></div></div>
+        <p class="amsg" id="sf-msg" role="alert"></p>
+        <div class="acts">${isNew?'':'<a class="link red pg-left" data-cksrm>Remove snippet</a>'}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-cksave>Save snippet</button></div>`);
+      setTimeout(()=>{ const i=$('#sf-title'); i&&i.focus(); },60); };
+    const save=async()=>{ const m=$('#sf-msg'); let body;
+      try{ body=CB.snippetBody({title:$('#sf-title').value,content:$('#sf-body').value,folderId:$('#sf-folder').value,trigger:$('#sf-trig').value,shortcut:$('#sf-num').value,id:CK.edit&&CK.edit.id}); }
+      catch(e){ m.className='amsg err'; m.textContent='Title and content are required.'; ($('#sf-title').value.trim()?$('#sf-body'):$('#sf-title')).focus(); return; }
+      const r=await CB.call('POST','/api/clipboard/snippets',body);
+      if(!r.ok){ m.className='amsg err'; m.textContent=r.detail||'Failed to save snippet.'; return; }
+      const wasNew=!body.snippet_id; closeSheet(); ts.tab='Snippets'; ts.sel=0; toast(wasNew?'Snippet added':'Snippet saved'); reload(); };
+    const dropSnip=async id=>{ const r=await CB.call('DELETE',`/api/clipboard/snippets/${encodeURIComponent(id)}`); if(!r.ok){ toast('Failed to remove snippet'); return false; } return true; };
+    const removeSnip=id=>{ const s=CK.snips.find(x=>x.id===id); if(!s) return; pgConfirm(`Remove “${s.title}”?`,'The snippet and its keyword are removed from this Mac.','Remove',async()=>{ if(await dropSnip(id)){ ts.sel=0; toast('Snippet removed'); reload(); } }); };
+    const dropClip=async id=>{ const r=await CB.call('DELETE',`/api/clipboard/clips/${encodeURIComponent(id)}`); if(!r.ok){ toast('Failed to delete clip'); return false; } return true; };
+    const deleteClip=async id=>{ if(await dropClip(id)){ toast('Clip deleted'); reload(false); } };
+    const pin=async id=>{ const c=CK.clips.find(x=>x.id===id), r=await CB.call('POST',`/api/clipboard/clips/${encodeURIComponent(id)}/pin`,{});
+      if(!r.ok){ toast('Failed to toggle pin'); return; } toast(c&&!c.pinned?'Pinned':'Unpinned'); reload(false); };
+    const clear=keep=>pgConfirm(keep?'Clear unpinned clipboard history?':'Clear all clipboard history, including pinned items?',keep?'Pinned clips are kept.':'Every clip is removed from this Mac. Snippets are kept.',keep?'Clear':'Clear everything',async()=>{
+      const r=await CB.call('POST','/api/clipboard/clear',{keep_pinned:keep}); if(!r.ok){ toast('Failed to clear history'); return; }
+      ts.sel=0; toast(`Cleared ${Number(r.data&&r.data.deleted_count)||0} items`); reload(); });
+    const folderSheet=()=>{ sheet(`<h2>New folder</h2><div class="fld" style="margin-top:12px"><label for="pg-fname">Folder name</label><div class="input"><input id="pg-fname" maxlength="100" placeholder="e.g. Support replies"></div></div><p class="amsg" id="pg-fmsg" role="alert"></p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-ckfold>Create folder</button></div>`); setTimeout(()=>$('#pg-fname')?.focus(),60); };
+    const mkFolder=async()=>{ const n=$('#pg-fname').value.trim(), m=$('#pg-fmsg'); if(!n){ m.className='amsg err'; m.textContent='Enter a folder name.'; return; }
+      const r=await CB.call('POST','/api/clipboard/folders',{name:n,icon:'fa-folder'}); if(!r.ok){ m.className='amsg err'; m.textContent=r.detail||'Failed to create folder.'; return; }
+      closeSheet(); ts.tab='Snippets'; ts.folder=r.data&&r.data.folder&&r.data.folder.id||r.data&&r.data.id||'all'; ts.sel=0; toast('Folder created'); reload(); };
+    const doImport=async()=>{ const f=await pickFile('.json'); if(!f) return;
+      try{ let data; try{ data=JSON.parse(await f.text()); }catch(_){ throw Error('Invalid snippets file format'); }
+        const r=await CB.call('POST','/api/clipboard/snippets/import',{data,merge:true}); if(!r.ok) throw Error('Invalid snippets file format');
+        toast(`Imported ${Number(r.data.imported_snippets)||0} snippets & ${Number(r.data.imported_folders)||0} folders!`); ts.tab='Snippets'; reload(); }
+      catch(e){ toast('Import error: '+e.message); } };
+    const doExport=async()=>{ const r=await CB.call('GET','/api/clipboard/snippets/export'); if(!r.ok||!r.data){ toast('Export failed: Export failed'); return; }
+      edSave(new Blob([JSON.stringify(r.data,null,2)],{type:'application/json'}),CB.exportName()); };
+    const transform=async name=>{ const c=cur(), text=ckText(c); if(!text) return; const label=(PG_TF.find(x=>x[0]===name)||[,name])[1];
+      const r=await CB.call('POST','/api/clipboard/transform',{text,transform:name});
+      if(!r.ok||typeof(r.data&&r.data.result)!=='string'){ toast('Transformation error: '+(r.detail||'Transform failed')); return; }
+      await ckCopy(r.data.result,false); toast(`Applied ${label} & copied to clipboard`);
+      CK.draft={id:c.id,text:r.data.result}; const ta=$('[data-pgiedit]',v); if(ta){ ta.value=r.data.result; $('#pg-istats',v).textContent=CB.stats(ta.value); } };
+    PG.clipApi={editor,removeSnip,deleteClip,draw,paintList,cur,list,ts,template:()=>ckTemplate(cur()),g};
+    v.onclick=e=>{
+      const q=s=>e.target.closest(s); let el;
+      if(!q('.pg-mwrap')&&ts.more){ ts.more=false; draw(); }
+      if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; ts.sel=0; CK.draft=null; draw(); reload(); return; }
+      if((el=q('[data-board]'))){ ts.tab='History'; ts.board=el.dataset.board; ts.sel=0; CK.draft=null; reload(); return; }
+      if((el=q('[data-pgfold]'))){ const was=ts.tab; ts.tab='Snippets'; ts.folder=el.dataset.pgfold; ts.sel=0; CK.draft=null; if(was==='Snippets') draw(); else reload(); return; }
+      if(q('[data-pgfolder]')){ g(folderSheet)(); return; }
+      if(q('[data-pgmore]')){ ts.more=!ts.more; draw(); return; }
+      if(q('[data-pgqp]')){ pgPalette(); return; }
+      if((el=q('[data-pgm2]'))){ const k=el.dataset.pgm2; ts.more=false; draw();
+        if(k==='new') g(()=>editor(null))(); else if(k==='import') g(doImport)(); else if(k==='export') g(doExport)();
+        else if(k==='unpinned') g(()=>clear(true))(); else if(k==='all') g(()=>clear(false))();
+        return; }
+      if((el=q('[data-pgpin]'))){ g(pin)(el.dataset.pgpin); return; }
+      if((el=q('[data-pgcdel]'))){ g(deleteClip)(el.dataset.pgcdel); return; }
+      if((el=q('[data-pgsas]'))){ g(()=>{ const c=CK.clips.find(x=>x.id===el.dataset.pgsas); editor({content:ckText(c)}); })(); return; }
+      if((el=q('[data-pgsedit]'))){ g(()=>editor(CK.snips.find(x=>x.id===el.dataset.pgsedit)))(); return; }
+      if((el=q('[data-pgsrm]'))){ g(removeSnip)(el.dataset.pgsrm); return; }
+      if(q('[data-pgtpl]')){ g(()=>ckTemplate(cur(),preview()))(); return; }
+      if((el=q('[data-pgclip]'))){ ts.sel=+el.dataset.pgclip; CK.draft=null; paintList(); $(`[data-pgclip="${ts.sel}"]`,v)?.focus({preventScroll:true}); return; }
+    };
+    v.oninput=e=>{
+      if(e.target.id==='pg-cq'){ ts.q=e.target.value; ts.sel=0; clearTimeout(CK.qt); CK.qt=setTimeout(()=>reload(false),200); return; }
+      if(e.target.matches('[data-pgiedit]')){ const c=cur(); if(!c) return; CK.draft={id:c.id,text:e.target.value}; $('#pg-istats',v).textContent=CB.stats(e.target.value); }
+    };
+    v.onchange=e=>{ if(!e.target.matches('[data-pgtf]')||!e.target.value) return; const val=e.target.value; e.target.value=''; g(transform)(val); };
+    v.onkeydown=e=>{ const r=e.target.closest('[data-pgclip]'); if(!r) return; const l=list();
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); ts.sel=Math.max(0,Math.min(l.length-1,ts.sel+(e.key==='ArrowDown'?1:-1))); CK.draft=null; paintList(); $(`[data-pgclip="${ts.sel}"]`,v)?.focus(); } };
+    CK.save=save; CK.removeSnip=()=>{ const id=CK.edit&&CK.edit.id; closeSheet(); if(id) removeSnip(id); }; CK.mkFolder=mkFolder; CK.reload=reload; CK.dropClip=dropClip; CK.dropSnip=dropSnip;
+    draw(); reload();
+  };
+  // Expand a template: the person fills its own variables; the API fills date, time, uuid and {{clipboard}} (the text this
+  // page last copied, never a read of the system clipboard). Insert pastes the rendered text.
+  function ckTemplate(item,text){
+    const s=text!==undefined?text:ckText(item); if(!s) return; const vars=CB.templateVars(s), values={};
+    sheet(`<h2>Expand Dynamic Template</h2><p class="sub">Fill in the prompt variables below to generate your customized snippet:</p><div class="fields" style="margin-top:12px">${vars.map((k,i)=>`<div class="fld"><label for="tv-${i}">${esc(k.replace(/_/g,' '))}</label><div class="input"><input id="tv-${i}" data-cktv="${esc(k)}" placeholder="Enter ${esc(k)}…"></div></div>`).join('')}</div>
+      <div class="pg-prev"><span class="lbl">Preview</span><pre class="out" id="pg-tprev"></pre></div>
+      <div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-ckins>Insert / Paste</button></div>`);
+    const render=async()=>{ const seq=++CK.tplSeq; $('#sheet').querySelectorAll('[data-cktv]').forEach(i=>{ values[i.dataset.cktv]=i.value; });
+      const r=await CB.call('POST','/api/clipboard/snippets/render',CB.renderBody(s,values,CK.lastCopied));
+      if(seq===CK.tplSeq&&r.ok&&r.data&&typeof r.data.rendered==='string'&&$('#pg-tprev')) $('#pg-tprev').textContent=r.data.rendered; };
+    $('#sheet').oninput=e=>{ if(e.target.matches('[data-cktv]')) render(); };
+    render(); setTimeout(()=>{ const i=$('[data-cktv]'); i&&i.focus(); },60);
+  }
+  // The sheets' own buttons (the prototype's data-pgsave and kin stay with fixture mode).
+  document.addEventListener('click',e=>{ const q=s=>e.target.closest(s); let el;
+    if(q('[data-cksave]')){ CK.save&&CK.save(); return; }
+    if(q('[data-cksrm]')){ CK.removeSnip&&CK.removeSnip(); return; }
+    if(q('[data-ckfold]')){ CK.mkFolder&&CK.mkFolder(); return; }
+    if(q('[data-ckins]')){ const txt=$('#pg-tprev')?$('#pg-tprev').textContent:''; closeSheet(); ckPaste(txt); return; }
+    if((el=q('[data-ckpal]'))){ pgPalPick(+el.dataset.ckpal); return; }
+  });
+  /* Quick paste (⌥V or ⌘⇧V in the studio): the clips or snippets the studio shows; 1–9 paste, ↑↓ move, ↵ picks, ⌫ removes. */
+  const ckPalItems=()=>{ const ts=tstate(ckSpec()); return CB.paletteItems(CK.pal.snip,CK.clips,CK.pal.snip?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):[],CK.pal.q); };
+  pgPalette=function(){
+    const snip=ckTab()==='Snippets'; CK.pal={i:0,q:'',snip};
+    sheet(`<div class="pg-pal"><div class="input pg-palq"><span class="pre">${ico('search')}</span><input id="pg-palq" type="search" placeholder="Type to search clips, or press 1–9 to paste…" autocomplete="off" aria-label="Search clips" aria-controls="pg-pallist"><span class="kc">esc</span></div>
+      <div id="pg-pallist" role="listbox" aria-label="${snip?'Snippets':'Clips'}"></div>
+      <div class="pg-palfoot"><span><span class="kc">1</span>–<span class="kc">9</span> Paste</span><span><span class="kc">↑↓</span> Navigate</span><span><span class="kc">↵</span> Select</span><span><span class="kc">⌫</span> Delete</span><span class="pg-conc">${ico('shield')}Concealed Data Filtered</span></div></div>`,true);
+    $('#sheet').classList.add('pg-palsheet');
+    pgPalPaint(); setTimeout(()=>$('#pg-palq')?.focus(),60);
+    $('#pg-palq').oninput=e=>{ CK.pal.q=e.target.value; CK.pal.i=0; pgPalPaint(); };
+  };
+  pgPalPaint=function(){ const l=$('#pg-pallist'); if(!l||!CK.pal) return; const it=ckPalItems();
+    l.innerHTML=it.length?it.slice(0,25).map((x,i)=>`<div class="pg-palrow" role="option" aria-selected="${i===CK.pal.i}" data-ckpal="${i}">${i<9?`<span class="kc">${i+1}</span>`:'<span class="kc pg-blank"></span>'}<span class="well">${ico(x.type==='snippet'?'snip':x.kind==='link'?'link':x.kind==='code'?'code':x.kind==='image'?'img':'text')}</span><span class="tx">${esc(x.title)}</span>${x.pinned?`<span class="pg-pin">${ico('star')}</span>`:''}</div>`).join(''):'<p class="muted pg-empty">No items found matching your search</p>';
+    hydrate(l); $('.pg-palrow[aria-selected="true"]',l)?.scrollIntoView({block:'nearest'}); };
+  pgPalPick=function(i){ if(!CK.pal) return; const x=ckPalItems()[i]; if(!x) return; closeSheet(); CK.pal=null;
+    if(ckFree()){ activate({label:'Clipboard history',icon:'clip'}); return; }
+    if(x.type==='snippet'&&CB.hasTemplate(x.text)){ ckTemplate(x.raw); return; }
+    ckPaste(x.text); };
+  async function ckPalDelete(){ const it=ckPalItems(), x=it[CK.pal.i]; if(!x||ckFree()) return;
+    if(!(x.type==='clip'?await CK.dropClip(x.id):await CK.dropSnip(x.id))) return;
+    if(x.type==='clip') toast('Clip deleted'); else toast('Snippet removed');
+    await ckLoad(); if(!CK.pal) return; CK.pal.i=Math.max(0,Math.min(CK.pal.i,ckPalItems().length-1)); pgPalPaint(); PG.clipApi&&st.spec===ckSpec()&&PG.clipApi.paintList(); }
+  window.addEventListener('keydown',e=>{
+    if(!CK.pal||!$('#sheet').classList.contains('on')||!$('#pg-pallist')) return;
+    const it=ckPalItems(), qi=$('#pg-palq'), emptyQ=!qi||qi.value==='', stop=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){ stop(); CK.pal.i=Math.max(0,Math.min(Math.min(it.length,25)-1,CK.pal.i+(e.key==='ArrowDown'?1:-1))); pgPalPaint(); return; }
+    if(e.key==='Enter'){ stop(); pgPalPick(CK.pal.i); return; }
+    if(/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&emptyQ){ stop(); pgPalPick(+e.key-1); return; }
+    if((e.key==='Backspace'||e.key==='Delete')&&(e.metaKey||e.altKey||emptyQ)){ stop(); ckPalDelete(); return; }
+    if(e.key==='Escape') CK.pal=null;
+  },true);
 }

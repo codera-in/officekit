@@ -319,3 +319,205 @@ test('Clean & explore: the table is uploaded once; the filter, sort, steps and t
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
+
+/* ── Clipboard & Snippets Studio ── */
+// A small clipboard store behind /api/clipboard/*: every request is logged (method, path with query, body).
+function clipStore() {
+  const db = {
+    clips: [{ id: 'c1', content_type: 'text', text_content: 'hello world', source_app: 'Notes', created_at: Date.now() / 1000 - 120, pinned: 0 },
+      { id: 'c2', content_type: 'code', text_content: '{"a":1}', source_app: 'Xcode', created_at: Date.now() / 1000 - 30, pinned: 1 },
+      { id: 'c3', content_type: 'text', text_content: 'Hi {{name}} on {{date}}', source_app: 'Mail', created_at: Date.now() / 1000 - 10, pinned: 0 }],
+    folders: [{ id: 'default', name: 'General' }, { id: 'f2', name: 'Work' }],
+    snippets: [{ id: 's1', title: 'Greeting', content: 'Hi {{name}} on {{date}}', folder_id: 'default', trigger_key: ';hi', shortcut_number: null },
+      { id: 's2', title: 'Sign-off', content: 'Best, Ana', folder_id: 'f2', trigger_key: null, shortcut_number: 2 }],
+  };
+  const log = [];
+  const handler = async (_b, _n, req) => {
+    const url = new URL(req.url()), p = url.pathname.replace('/api/clipboard', ''), m = req.method();
+    let body = null; try { body = req.postDataJSON(); } catch { body = null; }
+    log.push({ m, url: p + url.search, body });
+    if (p === '/history') return { clips: db.clips, total: db.clips.length };
+    if (p === '/folders' && m === 'GET') return { folders: db.folders };
+    if (p === '/folders') { const f = { id: 'f3', name: body.name }; db.folders.push(f); return { folder: f }; }
+    if (p === '/snippets' && m === 'GET') return { snippets: db.snippets };
+    if (p === '/snippets') return body.trigger_key === ';dup' ? { status: 409, json: { detail: 'The keyword ;dup is already used by “Greeting”.' } } : { snippet: { ...body, id: 's9' } };
+    if (p === '/snippets/render') return { rendered: body.template.replace('{{name}}', body.values.name || '').replace('{{date}}', '2026-12-20') };
+    if (p === '/snippets/export') return { version: 1, snippets: db.snippets };
+    if (p === '/snippets/import') return { status: 'imported', imported_snippets: 1, imported_folders: 0 };
+    if (p === '/transform') return body.transform === 'prettify_json' ? { status: 422, json: { detail: 'Invalid JSON' } } : { result: body.text.toUpperCase() };
+    if (p === '/clear') return { status: 'cleared', deleted_count: 2 };
+    if (/^\/clips\/[^/]+\/pin$/.test(p)) return { clip: {} };
+    if (/^\/(clips|snippets)\/[^/]+$/.test(p) && m === 'DELETE') return { status: 'deleted' };
+    return { status: 404, json: { detail: 'Not found' } };
+  };
+  return { log, routes: { '/api/clipboard/**': handler } };
+}
+const openStudio = async (page, lic = 'active') => {
+  const store = clipStore();
+  const { problems } = await start(page, { tool: 'clipboard_manager', lic, routes: store.routes });
+  await open(page, 'clipboard_manager');
+  return { ...store, problems };
+};
+const toastIs = (page, text) => expect(page.locator('#toastt')).toHaveText(text);
+
+test('Clipboard: boards and search send 1.0.190\'s history queries; Copy, Paste, Pin, Transform, Delete and Clear call the API and native commands', async ({ page }) => {
+  const { log, problems } = await openStudio(page);
+  await expect(page.locator('#pg-clist .pg-crow')).toHaveCount(3);
+  expect(log.some(r => r.url === '/history?limit=100')).toBe(true);
+  expect(log.some(r => r.url === '/snippets')).toBe(true);
+  await page.locator('[data-board="Pinned Items"]').click();
+  await expect.poll(() => log.filter(r => r.url.startsWith('/history')).at(-1).url).toBe('/history?pinned_only=true&limit=100');
+  await page.locator('[data-board="Code & JSON"]').click();
+  await expect.poll(() => log.filter(r => r.url.startsWith('/history')).at(-1).url).toBe('/history?category=code&limit=100');
+  await page.locator('#pg-cq').fill('hello');
+  await expect.poll(() => log.filter(r => r.url.startsWith('/history')).at(-1).url).toBe('/history?search=hello&category=code&limit=100');
+  await page.locator('#pg-cq').fill('');
+  await page.locator('[data-board="All Clips"]').click();
+  await expect(page.locator('#pg-insp h3')).toHaveText('Clip from Notes');
+  await expect(page.locator('#pg-istats')).toHaveText('11 chars · 2 words · 1 lines');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+
+  await page.locator('#b-dl').click();
+  await expect(page.locator('#b-dl')).toHaveClass(/copied/);
+  await page.locator('#b-act').click();
+  await toastIs(page, 'Pasted into active app!');
+  expect(await calls(page, 'result_copy_text')).toEqual([{ text: 'hello world' }, { text: 'hello world' }]);
+  expect(await calls(page, 'dictation_paste_text')).toEqual([{ text: 'hello world' }]);
+  await page.evaluate(() => { window.__pasteFails = true; });
+  await page.locator('.pg-ita').fill('edited');
+  await page.locator('#b-act').click();
+  await toastIs(page, 'Copied! Press Cmd+V (or Ctrl+V) to paste.');
+  expect((await calls(page, 'dictation_paste_text')).at(-1)).toEqual({ text: 'edited' });
+
+  await page.locator('#pg-insp [data-pgpin="c1"]').click();
+  await toastIs(page, 'Pinned');
+  expect(log.find(r => r.url === '/clips/c1/pin')).toEqual({ m: 'POST', url: '/clips/c1/pin', body: {} });
+  await page.locator('#pg-tf').selectOption('uppercase');
+  await toastIs(page, 'Applied UPPER & copied to clipboard');
+  expect(log.find(r => r.url === '/transform').body).toEqual({ text: 'hello world', transform: 'uppercase' });
+  await expect(page.locator('.pg-ita')).toHaveValue('HELLO WORLD');
+  expect((await calls(page, 'result_copy_text')).at(-1)).toEqual({ text: 'HELLO WORLD' });
+  await page.locator('#pg-tf').selectOption('prettify_json');
+  await toastIs(page, 'Transformation error: Invalid JSON');
+  await page.locator('#pg-insp [data-pgcdel="c1"]').click();
+  await toastIs(page, 'Clip deleted');
+  expect(log.some(r => r.m === 'DELETE' && r.url === '/clips/c1')).toBe(true);
+
+  await page.locator('[data-pgmore]').click();
+  await page.locator('[data-pgm2="unpinned"]').click();
+  await page.locator('#sheet [data-pgdo]').click();
+  await toastIs(page, 'Cleared 2 items');
+  expect(log.find(r => r.url === '/clear').body).toEqual({ keep_pinned: true });
+  await page.locator('[data-pgmore]').click();
+  await page.locator('[data-pgm2="all"]').click();
+  await page.locator('#sheet [data-pgdo]').click();
+  await expect.poll(() => log.filter(r => r.url === '/clear').at(-1).body).toEqual({ keep_pinned: false });
+  // Nothing in the store is ever logged to the console.
+  expect(problems.join('\n')).not.toContain('hello world');
+});
+
+test('Clipboard: the snippet form saves 1.0.190\'s body and shows a refusal; templates render through the API and paste; import, export and folders', async ({ page }) => {
+  const { log } = await openStudio(page);
+  await page.locator('[data-ttab="Snippets"]').click();
+  await expect(page.locator('#pg-clist .pg-crow')).toHaveCount(2);
+  await page.locator('[data-pgfold="f2"]').click();
+  await expect(page.locator('#pg-clist .pg-crow')).toHaveCount(1);
+  await page.locator('[data-pgfold="all"]').click();
+
+  await page.locator('.pg-chead [data-pgm2="new"]').click();
+  await page.locator('#sheet [data-cksave]').click();
+  await expect(page.locator('#sf-msg')).toHaveText('Title and content are required.');
+  await page.locator('#sf-title').fill('  Thanks ');
+  await page.locator('#sf-body').fill('Thanks {{name}}');
+  await page.locator('#sf-folder').selectOption('f2');
+  await page.locator('#sf-trig').fill(';dup');
+  await page.locator('#sheet [data-cksave]').click();
+  await expect(page.locator('#sf-msg')).toHaveText('The keyword ;dup is already used by “Greeting”.');
+  await page.locator('#sf-trig').fill(';ty');
+  await page.locator('#sf-num').selectOption('3');
+  await page.locator('#sheet [data-cksave]').click();
+  await toastIs(page, 'Snippet added');
+  expect(log.filter(r => r.m === 'POST' && r.url === '/snippets').at(-1).body).toEqual({ title: 'Thanks', content: 'Thanks {{name}}', folder_id: 'f2', trigger_key: ';ty', shortcut_number: 3, snippet_id: null });
+
+  await page.locator('[data-pgclip="0"]').click();
+  await page.locator('#pg-insp [data-pgtpl]').click();
+  await expect(page.locator('#sheet [data-cktv]')).toHaveCount(1);
+  await page.locator('#sheet [data-cktv="name"]').fill('Ana');
+  await expect(page.locator('#pg-tprev')).toHaveText('Hi Ana on 2026-12-20');
+  expect(log.filter(r => r.url === '/snippets/render').at(-1).body).toEqual({ template: 'Hi {{name}} on {{date}}', values: { name: 'Ana' }, current_clipboard: '' });
+  await page.locator('#sheet [data-ckins]').click();
+  await expect.poll(async () => (await calls(page, 'dictation_paste_text')).at(-1)).toEqual({ text: 'Hi Ana on 2026-12-20' });
+
+  await page.locator('#pg-insp [data-pgsedit="s1"]').click();
+  await expect(page.locator('#sf-trig')).toHaveValue(';hi');
+  await page.locator('#sheet [data-cksave]').click();
+  await toastIs(page, 'Snippet saved');
+  expect(log.filter(r => r.m === 'POST' && r.url === '/snippets').at(-1).body.snippet_id).toBe('s1');
+  await page.locator('#pg-insp [data-pgsrm="s1"]').click();
+  await page.locator('#sheet [data-pgdo]').click();
+  await toastIs(page, 'Snippet removed');
+  expect(log.some(r => r.m === 'DELETE' && r.url === '/snippets/s1')).toBe(true);
+
+  await page.locator('[data-pgmore]').click();
+  await page.locator('[data-pgm2="export"]').click();
+  await expect.poll(async () => (await saved(page)).length).toBe(1);
+  const [exp] = await saved(page);
+  expect(exp.name).toMatch(/^officekit-snippets-\d{4}-\d\d-\d\d\.json$/);
+  expect(JSON.parse(exp.text).snippets).toHaveLength(2);
+
+  await page.locator('[data-pgmore]').click();
+  let chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-pgm2="import"]').click();
+  await (await chooser).setFiles({ name: 'snips.json', mimeType: 'application/json', buffer: Buffer.from('{"snippets":[{"title":"A","content":"B"}]}') });
+  await toastIs(page, 'Imported 1 snippets & 0 folders!');
+  expect(log.find(r => r.url === '/snippets/import').body).toEqual({ data: { snippets: [{ title: 'A', content: 'B' }] }, merge: true });
+  await page.locator('[data-pgmore]').click();
+  chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-pgm2="import"]').click();
+  await (await chooser).setFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('not json') });
+  await toastIs(page, 'Import error: Invalid snippets file format');
+
+  await page.locator('[data-pgfolder]').click();
+  await page.locator('#sheet [data-ckfold]').click();
+  await expect(page.locator('#pg-fmsg')).toHaveText('Enter a folder name.');
+  await page.locator('#pg-fname').fill('Support');
+  await page.locator('#sheet [data-ckfold]').click();
+  await toastIs(page, 'Folder created');
+  expect(log.find(r => r.m === 'POST' && r.url === '/folders').body).toEqual({ name: 'Support', icon: 'fa-folder' });
+});
+
+test('Clipboard: Quick paste lists the studio\'s clips, 1–9 paste, Backspace deletes, a template snippet asks for its values', async ({ page }) => {
+  const { log } = await openStudio(page);
+  await expect(page.locator('#pg-clist .pg-crow')).toHaveCount(3);
+  await page.locator('[data-pgqp]').click();
+  await expect(page.locator('#pg-pallist .pg-palrow')).toHaveCount(3);
+  await expect(page.locator('#pg-pallist .pg-palrow').first()).toContainText('hello world');
+  await page.keyboard.press('2');
+  await expect.poll(async () => (await calls(page, 'dictation_paste_text')).at(-1)).toEqual({ text: '{"a":1}' });
+  await page.keyboard.press('Alt+KeyV');
+  await expect(page.locator('#pg-pallist .pg-palrow')).toHaveCount(3);
+  await page.locator('#pg-palq').fill('hi');
+  await expect(page.locator('#pg-pallist .pg-palrow')).toHaveCount(1);
+  await page.locator('#pg-palq').fill('');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => log.some(r => r.m === 'DELETE' && r.url === '/clips/c2')).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-ttab="Snippets"]').click();
+  await expect(page.locator('#pg-clist .pg-crow')).toHaveCount(2);
+  await page.locator('[data-pgqp]').click();
+  await page.locator('#pg-pallist [data-ckpal="0"]').click();
+  await expect(page.locator('#sheet [data-cktv="name"]')).toBeVisible();
+});
+
+test('Clipboard: a locked Mac reads nothing from the store and shows the lock line; actions ask to activate', async ({ page }) => {
+  const { log } = await openStudio(page, 'locked');
+  await expect(page.locator('#v-tool .freeline')).toBeVisible();
+  await expect(page.locator('#pg-clist')).toContainText('No clipboard items found');
+  await page.locator('[data-ttab="Snippets"]').click();
+  await expect(page.locator('#pg-clist')).toContainText('No snippets in this folder');
+  await page.locator('[data-ttab="Dictation"]').click();
+  await expect(page.locator('#pg-clist')).toContainText('No dictation transcripts yet.');
+  expect(log).toEqual([]);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
