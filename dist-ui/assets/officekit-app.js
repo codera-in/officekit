@@ -27644,6 +27644,8 @@ if(OfficeKitData.source==='real'){
 if(OfficeKitData.source==='real'){
   const MV=OfficeKitEditorCode.markdown, PDF=OfficeKitEditorCode.pdf, WB=OfficeKitEditorCode.data, DSL=OfficeKitDevCode.slice, DCORE=OfficeKitDevCode.core, CB=window.OfficeKitClipboard;
   const invoke=(...a)=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f(...a):Promise.reject(Error('unavailable')); };
+  // #v-tool keeps its on* handlers when another tool opens; each editor's handlers act only while its own page is shown.
+  const mine=(spec,fn)=>e=>st.view==='tool'&&st.spec===spec?fn(e):undefined;
   const errLine=m=>m?`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`:'';
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
   const edCopy=(text,msg)=>resultCopy(text).then(()=>{ toast('Copied'); say(msg,'ok'); return true; },e=>{ say(e.message,'bad'); return false; });
@@ -27786,7 +27788,7 @@ if(OfficeKitData.source==='real'){
       const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; };
     };
     function mdCopy(){ const text=S.pane==='HTML'?(MX.data&&S.text.trim()?MX.data.html:''):S.text; if(!text){ mdStatus(MV.MESSAGES.nothing,true); return; } edCopy(text,S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }
-    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+    v.onclick=mine(spec,e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('.ok-md-link'))){ if(!(e.metaKey||e.ctrlKey)) return; const url=MV.safeLink(el.dataset.href); if(!url) return; e.preventDefault(); invoke('external_link_open',{url}).catch(()=>mdStatus('The link could not be opened.',true)); return; }
       if((el=q('[data-dvm-mode]'))){ S.mode=el.dataset.dvmMode; draw(); if(S.mode==='Paste HTML') $('#dvm-html').focus(); return; }
       if((el=q('[data-dvm-pane]'))){ S.pane=el.dataset.dvmPane; draw(); return; }
@@ -27798,8 +27800,8 @@ if(OfficeKitData.source==='real'){
         else if(k==='use') mdUseHtml();
         else if(k==='toc') mdToc();
         return; }
-      dvClick(e); };
-    v.onchange=e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; };
+      dvClick(e); });
+    v.onchange=mine(spec,e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; });
     dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MiB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
     DV.copy=mdCopy;
     draw(); if(S.text.trim()&&!MX.data) mdRender();
@@ -28091,7 +28093,7 @@ if(OfficeKitData.source==='real'){
   BESPOKE.dataconv=(spec,v,t)=>{
     if(DV.lastId!==spec.id){ if(spec.id==='data_converter') DX.mode='Convert'; else { DX.mode='Clean & explore'; EX.tab={data_profile:'profile',data_validate:'rules',data_chart:'chart'}[spec.id]||'table'; if(spec.id==='data_duplicates') EX.highlight='duplicates'; } }
     DV.lastId=spec.id; DV.lastView=null; DV.regen=null; dcView=v;
-    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+    v.onclick=mine(spec,e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-dc-mode]'))){ if(DX.mode!==el.dataset.dcMode){ DX.mode=el.dataset.dcMode; dcChanged(); } return; }
       if((el=q('[data-dc-tab]'))){ EX.tab=el.dataset.dcTab; EX.menu=null; exRedraw(); exRefresh(); return; }
       if((el=q('[data-dc-show]'))){ const k=el.dataset.dcShow; EX.highlight=EX.highlight===k?'none':k; EX.view=null; exLoadView(0); exRedraw(); return; }
@@ -28127,8 +28129,8 @@ if(OfficeKitData.source==='real'){
           EX.savedRules=!EX.savedRules; EX.status=EX.savedRules?'Rules saved on this Mac for files with these columns.':'Saved rules removed.'; exRedraw(); }
         return; }
       if(EX.menu&&!q('.dc-pop')){ EX.menu=null; exRedraw(); }
-    };
-    v.onchange=e=>{ const T=e.target, d=T.dataset;
+    });
+    v.onchange=mine(spec,e=>{ const T=e.target, d=T.dataset;
       if(d.dcsel==='from'){ DX.from=key(FROM,T.value); dcChanged(); }
       else if(d.dcsel==='to'){ DX.to=key(TO,T.value); if(DX.mode==='Convert') runConvert(); else exRedraw(); }
       else if(d.dcsel==='sheet'){ DX.sheet=T.value; dcChanged(); }
@@ -28136,9 +28138,9 @@ if(OfficeKitData.source==='real'){
       else if(d.dcr&&EX.ruleForm){ EX.ruleForm[d.dcr]=d.dcr==='kind'?key(RULES,T.value):T.value; exRedraw(); }
       else if(d.dcc){ const val=d.dcc==='agg'?key(AGG,T.value):d.dcc==='format'?(T.value==='Save as SVG'?'svg':'png'):T.value;
         EX.chart[d.dcc]=val; if(d.dcc==='agg'&&val!=='count'&&!EX.chart.column) EX.chart.column=(exColumns()[0]||{}).name||'';
-        if(d.dcc==='format') exRedraw(); else exRefresh(); } };
-    v.ondragover=e=>{ if(e.target.closest('#dc-inpane,.drop')) e.preventDefault(); };
-    v.ondrop=e=>{ if(!e.target.closest('#dc-inpane,.drop')) return; e.preventDefault(); e.stopPropagation(); const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) useDataFile(f); };
+        if(d.dcc==='format') exRedraw(); else exRefresh(); } });
+    v.ondragover=mine(spec,e=>{ if(e.target.closest('#dc-inpane,.drop')) e.preventDefault(); });
+    v.ondrop=mine(spec,e=>{ if(!e.target.closest('#dc-inpane,.drop')) return; e.preventDefault(); e.stopPropagation(); const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) useDataFile(f); });
     dcDraw(); if(DX.mode==='Clean & explore'){ if(EX.table) exRefresh(); else if(dataSource()) exSourceChanged(dataSource()); }
     intakeFile(spec).then(useDataFile);
   };
@@ -28256,7 +28258,7 @@ if(OfficeKitData.source==='real'){
       await ckCopy(r.data.result,false); toast(`Applied ${label} & copied to clipboard`);
       CK.draft={id:c.id,text:r.data.result}; const ta=$('[data-pgiedit]',v); if(ta){ ta.value=r.data.result; $('#pg-istats',v).textContent=CB.stats(ta.value); } };
     PG.clipApi={editor,removeSnip,deleteClip,draw,paintList,cur,list,ts,template:()=>ckTemplate(cur()),g};
-    v.onclick=e=>{
+    v.onclick=mine(spec,e=>{
       const q=s=>e.target.closest(s); let el;
       if(!q('.pg-mwrap')&&ts.more){ ts.more=false; draw(); }
       if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; ts.sel=0; CK.draft=null; draw(); reload(); return; }
@@ -28276,14 +28278,14 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-pgsrm]'))){ g(removeSnip)(el.dataset.pgsrm); return; }
       if(q('[data-pgtpl]')){ g(()=>ckTemplate(cur(),preview()))(); return; }
       if((el=q('[data-pgclip]'))){ ts.sel=+el.dataset.pgclip; CK.draft=null; paintList(); $(`[data-pgclip="${ts.sel}"]`,v)?.focus({preventScroll:true}); return; }
-    };
-    v.oninput=e=>{
+    });
+    v.oninput=mine(spec,e=>{
       if(e.target.id==='pg-cq'){ ts.q=e.target.value; ts.sel=0; clearTimeout(CK.qt); CK.qt=setTimeout(()=>reload(false),200); return; }
       if(e.target.matches('[data-pgiedit]')){ const c=cur(); if(!c) return; CK.draft={id:c.id,text:e.target.value}; $('#pg-istats',v).textContent=CB.stats(e.target.value); }
-    };
-    v.onchange=e=>{ if(!e.target.matches('[data-pgtf]')||!e.target.value) return; const val=e.target.value; e.target.value=''; g(transform)(val); };
-    v.onkeydown=e=>{ const r=e.target.closest('[data-pgclip]'); if(!r) return; const l=list();
-      if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); ts.sel=Math.max(0,Math.min(l.length-1,ts.sel+(e.key==='ArrowDown'?1:-1))); CK.draft=null; paintList(); $(`[data-pgclip="${ts.sel}"]`,v)?.focus(); } };
+    });
+    v.onchange=mine(spec,e=>{ if(!e.target.matches('[data-pgtf]')||!e.target.value) return; const val=e.target.value; e.target.value=''; g(transform)(val); });
+    v.onkeydown=mine(spec,e=>{ const r=e.target.closest('[data-pgclip]'); if(!r) return; const l=list();
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); ts.sel=Math.max(0,Math.min(l.length-1,ts.sel+(e.key==='ArrowDown'?1:-1))); CK.draft=null; paintList(); $(`[data-pgclip="${ts.sel}"]`,v)?.focus(); } });
     CK.save=save; CK.removeSnip=()=>{ const id=CK.edit&&CK.edit.id; closeSheet(); if(id) removeSnip(id); }; CK.mkFolder=mkFolder; CK.reload=reload; CK.dropClip=dropClip; CK.dropSnip=dropSnip;
     draw(); reload();
   };

@@ -521,3 +521,22 @@ test('Clipboard: a locked Mac reads nothing from the store and shows the lock li
   expect(log).toEqual([]);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
+
+test('Convert: leaving the converter leaves its file drop behind; another tool\'s drop zone gets its own files', async ({ page }) => {
+  await shell(page, 'active');
+  await serveCatalogue(page, { tools: [TOOLS.find(t => t.id === 'data_converter'), rec('pdf_merge', 'Merge PDFs', 'PDF')] });
+  const converts = [];
+  await page.route('**/api/convert/data**', route => { converts.push(route.request().url()); return route.fulfill({ status: 200, body: '[]' }); });
+  await openApp(page);
+  await open(page, 'data_converter');
+  await open(page, 'pdf_merge');
+  const zone = page.locator('#v-tool .drop[data-drop]');
+  await expect(zone).toBeVisible();
+  await zone.evaluate(el => {
+    const dt = new DataTransfer(); dt.items.add(new File(['%PDF-1.4'], 'report.pdf', { type: 'application/pdf' }));
+    el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  });
+  await expect(page.locator('#v-tool')).toContainText('report.pdf');
+  await sleep(300);
+  expect(converts).toEqual([]);
+});
