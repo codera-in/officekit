@@ -254,8 +254,8 @@
    "category": "Developer & network",
    "new_home": "tool:data_converter",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 converter and data workbench code (officekit-slice-developer.js, officekit-data-workbench.js, bundled) and /api/convert/data and /api/data-tables through ui/wire/editors.js; Copy, Download and the file picker hold the real table."
   },
   {
    "id": "tool.voice_transcription",
@@ -742,8 +742,8 @@
    "category": "Developer & network",
    "new_home": "tool:clipboard_manager",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 clipboard client (moved to ui/data/clipboard.js) and /api/clipboard/* through ui/wire/editors.js; Paste uses result_copy_text then dictation_paste_text. A locked Mac reads nothing."
   },
   {
    "id": "tool.global_launcher",
@@ -1107,8 +1107,8 @@
    "category": "Developer & network",
    "new_home": "tool:data_clean_explore",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 converter and data workbench code (officekit-slice-developer.js, officekit-data-workbench.js, bundled) and /api/convert/data and /api/data-tables through ui/wire/editors.js; Copy, Download and the file picker hold the real table.",
    "search_only": true
   },
   {
@@ -1120,8 +1120,8 @@
    "category": "Developer & network",
    "new_home": "tool:data_profile",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 converter and data workbench code (officekit-slice-developer.js, officekit-data-workbench.js, bundled) and /api/convert/data and /api/data-tables through ui/wire/editors.js; Copy, Download and the file picker hold the real table.",
    "search_only": true
   },
   {
@@ -1133,8 +1133,8 @@
    "category": "Developer & network",
    "new_home": "tool:data_duplicates",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 converter and data workbench code (officekit-slice-developer.js, officekit-data-workbench.js, bundled) and /api/convert/data and /api/data-tables through ui/wire/editors.js; Copy, Download and the file picker hold the real table.",
    "search_only": true
   },
   {
@@ -1146,8 +1146,8 @@
    "category": "Developer & network",
    "new_home": "tool:data_validate",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 converter and data workbench code (officekit-slice-developer.js, officekit-data-workbench.js, bundled) and /api/convert/data and /api/data-tables through ui/wire/editors.js; Copy, Download and the file picker hold the real table.",
    "search_only": true
   },
   {
@@ -1159,8 +1159,8 @@
    "category": "Developer & network",
    "new_home": "tool:data_chart",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 converter and data workbench code (officekit-slice-developer.js, officekit-data-workbench.js, bundled) and /api/convert/data and /api/data-tables through ui/wire/editors.js; Copy, Download and the file picker hold the real table.",
    "search_only": true
   },
   {
@@ -1378,8 +1378,8 @@
    "category": "Developer & network",
    "new_home": "tool:markdown_editor",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 Markdown code (assets/officekit-markdown-view.js, and Documents to PDF from officekit-slice-pdf-tools.js, bundled) and the local API through ui/wire/editors.js; the draft, Open file, Save .md, Copy, Download (HTML or PDF) and the Quit question are real."
   },
   {
    "id": "tool.markdown_to_html",
@@ -1390,8 +1390,8 @@
    "category": "Developer & network",
    "new_home": "tool:markdown_to_html",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 Markdown code (assets/officekit-markdown-view.js, and Documents to PDF from officekit-slice-pdf-tools.js, bundled) and the local API through ui/wire/editors.js; the draft, Open file, Save .md, Copy, Download (HTML or PDF) and the Quit question are real.",
    "search_only": true
   },
   {
@@ -1403,8 +1403,8 @@
    "category": "Developer & network",
    "new_home": "tool:html_to_markdown",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 Markdown code (assets/officekit-markdown-view.js, and Documents to PDF from officekit-slice-pdf-tools.js, bundled) and the local API through ui/wire/editors.js; the draft, Open file, Save .md, Copy, Download (HTML or PDF) and the Quit question are real.",
    "search_only": true
   },
   {
@@ -1416,8 +1416,8 @@
    "category": "Developer & network",
    "new_home": "tool:markdown_toc",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 Markdown code (assets/officekit-markdown-view.js, and Documents to PDF from officekit-slice-pdf-tools.js, bundled) and the local API through ui/wire/editors.js; the draft, Open file, Save .md, Copy, Download (HTML or PDF) and the Quit question are real.",
    "search_only": true
   },
   {
@@ -3523,38 +3523,38 @@
    "prod_source": "legacy/index.html:1899",
    "new_home": "tool:clipboard_manager",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 clipboard client (moved to ui/data/clipboard.js) and /api/clipboard/* through ui/wire/editors.js; Paste uses result_copy_text then dictation_paste_text. A locked Mac reads nothing."
   },
   {
    "id": "screen.snippet-form",
    "kind": "screen",
    "name": "New / edit snippet form",
    "prod_source": "legacy/index.html:18012",
-   "new_home": "ui/proto/parity-pages.js:612",
+   "new_home": "ui/wire/editors.js:575",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 clipboard client (moved to ui/data/clipboard.js) and /api/clipboard/* through ui/wire/editors.js; Paste uses result_copy_text then dictation_paste_text. A locked Mac reads nothing."
   },
   {
    "id": "screen.snippet-templates",
    "kind": "screen",
    "name": "Snippet templates",
    "prod_source": "legacy/index.html:18055",
-   "new_home": "ui/proto/parity-pages.js:272",
+   "new_home": "ui/wire/editors.js:653",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 clipboard client (moved to ui/data/clipboard.js) and /api/clipboard/* through ui/wire/editors.js; Paste uses result_copy_text then dictation_paste_text. A locked Mac reads nothing."
   },
   {
    "id": "screen.quick-paste",
    "kind": "screen",
    "name": "Quick paste",
    "prod_source": "legacy/index.html:17988",
-   "new_home": "ui/proto/parity-pages.js:598",
+   "new_home": "ui/wire/editors.js:674",
    "phase": "D2",
-   "status": "sample",
-   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2b: runs on the 1.0.190 clipboard client (moved to ui/data/clipboard.js) and /api/clipboard/* through ui/wire/editors.js; Paste uses result_copy_text then dictation_paste_text. A locked Mac reads nothing."
   },
   {
    "id": "window.quick-controls",
