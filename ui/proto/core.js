@@ -106,7 +106,8 @@ const BYID=Object.fromEntries(TOOLS.map(t=>[t.id,t]));
 const st={lic:'locked',view:'start',tool:null,cat:null,recent:['loan_emi','pdf_merge','json_format'].filter(id=>BYID[id]),
   pinned:['pdf_merge','image_batch','voice_transcription','storage_analyzer'].filter(id=>BYID[id]),
   favs:['loan_emi','pdf_editor','screenshot_editor','voice_transcription','storage_analyzer','system_resources','clipboard_manager'].filter(id=>BYID[id]),pending:null,devices:1,setupDone:false};
-const unlocked=()=>st.lic==='active';
+// 'none': no native licence check to follow (a build without licensing); nothing is gated in the window.
+const unlocked=()=>st.lic==='active'||st.lic==='none';
 const isFree=t=>t&&t.free;
 const canRun=t=>unlocked()||isFree(t);
 
@@ -183,10 +184,12 @@ function navHTML(){
 }
 /* Macs on this license, as the licence service reports them (name, model, last check). */
 const LIC_MACS=[{n:'MacBook Pro',d:'Apple M3 Pro · macOS 26.2 · checked today',me:1},{n:'Mac mini',d:'Apple M2 · macOS 26.1 · last checked 3 days ago'}];
+/* Device slots in use and allowed; the app sets them from license_status. */
+const LIC={used:LIC_MACS.length,allowed:3};
 function sig(){
   const el=$('#sig');
-  if(unlocked()) { el.innerHTML=`${ico('mac')}<div>Files stay on this Mac<span>Activated · ${LIC_MACS.length} of 3 Macs</span></div>`; el.setAttribute('role','button'); el.tabIndex=0; el.dataset.act='licence'; el.title='See which Macs use this license'; }
-  else { el.removeAttribute('role'); el.removeAttribute('tabindex'); delete el.dataset.act; el.title=''; } if(!unlocked()) el.innerHTML=`${ico('lock')}<div>Free tools<span>Calculators, converters and developer tools. <a class="link acc" data-act="unlockpage">See what unlocks</a></span></div>`;
+  if(st.lic==='active') { el.innerHTML=`${ico('mac')}<div>Files stay on this Mac<span>Activated · ${LIC.used} of ${LIC.allowed} Macs</span></div>`; el.setAttribute('role','button'); el.tabIndex=0; el.dataset.act='licence'; el.title='See which Macs use this license'; }
+  else { el.removeAttribute('role'); el.removeAttribute('tabindex'); delete el.dataset.act; el.title=''; } if(st.lic==='none') el.innerHTML=`${ico('mac')}<div>Files stay on this Mac</div>`; else if(st.lic!=='active') el.innerHTML=`${ico('lock')}<div>Free tools<span>Calculators, converters and developer tools. <a class="link acc" data-act="unlockpage">See what unlocks</a></span></div>`;
 }
 const NOTICE={
   expired:['warn','Connect to the internet to keep using OfficeKit',"OfficeKit couldn’t check your license for 60 days. It checks again by itself as soon as this Mac is online.",'<a class="link acc" data-act="checknow">Check now</a>'],
@@ -201,7 +204,7 @@ function notice(){
 }
 function setLic(v,quiet){
   st.lic=v; $('#lic').value=v; sig(); notice(); render();
-  if(!quiet && v==='active') toast(`Activated. ${LIC_MACS.length} of 3 Macs on your license are in use.`);
+  if(!quiet && v==='active') toast(`Activated. ${LIC.used} of ${LIC.allowed} Macs on your license are in use.`);
 }
 function crumbs(parts){
   $('#crumbs').innerHTML=parts.map((p,i)=>i<parts.length-1?`<a data-crumb="${p[1]}">${esc(p[0])}</a>${ico('chev')}`:`<b>${esc(p[0])}</b>`).join('')+(parts.tip?`<span class="info" tabindex="0" aria-label="About this tool">${ico('info')}<span class="tip">${esc(parts.tip)}</span></span>`:'')+(parts.set?`<a class="tset" data-act="gotoset" data-s="${parts.set[0]}">${ico('sliders')}${esc(parts.set[1])}</a>`:'');
@@ -567,6 +570,8 @@ function sheet(html,wide){ const s=$('#sheet'); s.className='sheet on'+(wide?' w
 function closeSheet(){ $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); countButtons(); }
 function activate(forWhat){
   st.pending=forWhat||null;
+  // While the launch check runs the action waits; settleLic() carries it on, or opens this page, once it is known.
+  if(st.lic==='checking'){ st.awaitLic=true; return; }
   if(st.view==='activate'){ renderActivate(); return; }
   nav({view:'activate'});
 }
@@ -613,7 +618,7 @@ function activated(){
   let fade=null;
   const finish=()=>{
     form.outerHTML=`<div class="adone">${after}</div>`;
-    head.innerHTML=`<h1>OfficeKit is activated</h1><p>${LIC_MACS.length} of 3 Macs on your license are in use. ${paid} more tools are open now.</p>`;
+    head.innerHTML=`<h1>OfficeKit is activated</h1><p>${LIC.used} of ${LIC.allowed} Macs on your license are in use. ${paid} more tools are open now.</p>`;
     if(fade) fade.cancel();
     c.classList.add('done'); hydrate(c); countButtons();
     if(!rm) head.animate([{opacity:0,transform:'translateY(6px)',filter:'blur(4px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:420,easing:'cubic-bezier(.22,1,.36,1)'});
@@ -633,7 +638,7 @@ function licenceDetails(){
   winAway(false);
   const a=unlocked();
   sheet(`<h2>License</h2><p class="sub">${a?'OfficeKit is activated on this Mac.':'OfficeKit is not activated on this Mac.'}</p>
-  <dl class="dl"><dt>Status</dt><dd>${a?'<span class="chip-ok">Active</span>':'<span class="chip-n">Not activated</span>'}</dd><dt>Edition</dt><dd>${a?'Personal':'Free tools'}</dd><dt>Devices</dt><dd>${a?`${LIC_MACS.length} of 3 in use`:'—'}</dd><dt>Last checked</dt><dd>${a?'Today 09:41':'—'}</dd><dt>Works offline</dt><dd>${a?'Until 16 Feb 2027':'—'}</dd><dt>Activation ID</dt><dd class="mono">${a?'act_7Q2K…9F1':'—'}</dd></dl>
+  <dl class="dl"><dt>Status</dt><dd>${a?'<span class="chip-ok">Active</span>':'<span class="chip-n">Not activated</span>'}</dd><dt>Edition</dt><dd>${a?'Personal':'Free tools'}</dd><dt>Devices</dt><dd>${a?`${LIC.used} of ${LIC.allowed} in use`:'—'}</dd><dt>Last checked</dt><dd>${a?'Today 09:41':'—'}</dd><dt>Works offline</dt><dd>${a?'Until 16 Feb 2027':'—'}</dd><dt>Activation ID</dt><dd class="mono">${a?'act_7Q2K…9F1':'—'}</dd></dl>
   <div class="acts">${a?'<a class="link red" data-act="deactivate">Deactivate this Mac…</a><button class="btn" data-act="copydetails">Copy details</button>':'<a class="link" data-act="buy">Buy now ↗</a><button class="btn" data-act="activate">Activate…</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
   setScene('licence');
 }
@@ -670,7 +675,7 @@ function srow(r){
   if(k==='open') return BYID[b]?`<div class="srow"><span class="t"><b>${a}</b>${c?`<span>${c}</span>`:''}</span><a class="link acc" data-tool="${b}">Open ${esc(BYID[b].n)}</a></div>`:'';
   if(k==='val') return `<div class="srow"><span class="t"><b>${a}</b></span><span class="val">${b}</span></div>`;
   if(k==='perm') return `<div class="srow"><span class="t"><b>${a}</b><span>${b}</span></span>${c?'<span class="chip-ok">Allowed</span>':'<a class="link acc">Allow…</a>'}</div>`;
-  if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?`${LIC_MACS.length} of 3 Macs on your license`:'Calculators, converters and developer tools are free'}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
+  if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?`${LIC.used} of ${LIC.allowed} Macs on your license`:'Calculators, converters and developer tools are free'}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
   if(k==='setup') return `<div class="srow"><span class="t"><b>Run setup again</b><span>Permissions, background features and the speech model</span></span>${st.setupDone?'<span class="chip-ok">Done</span>':'<span class="chip-warn">Not finished</span>'}<a class="link acc" data-act="setup">Run setup</a></div>`;
   if(k==='mcp') return `<div class="mcp">{\n  "mcpServers": {\n    "officekit": { "command": "/Applications/OfficeKit.app/Contents/MacOS/officekit-mcp" }\n  }\n}</div><div class="srow"><span class="t"><span>Paste this into Claude Code, Claude Desktop, Cursor or Codex.</span></span><a class="link acc" data-act="copymcp">Copy</a></div>`;
   return '';

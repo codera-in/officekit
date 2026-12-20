@@ -237,7 +237,7 @@ function srow(r){
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></div><span class="faint" data-pgm="t">${esc(pgModelText())}</span></div><p class="snote">It keeps going if you leave this page.</p>`:''}
       ${m.state==='none'||m.state==='failed'||m.state==='checking'?`<div class="srow">${T(m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet',info[2])}<a class="link acc" data-ps-dl>Download</a></div>`:''}
       <p class="snote">${esc(info[2])}. ${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`; }
-  if(k==='lic') return `<div class="srow">${T(unlocked()?'Activated':'Not activated',unlocked()?`${LIC_MACS.length} of 3 Macs on your license`:'Calculators, converters and developer tools are free')}<a class="link acc" data-act="licence">License details</a></div>`;
+  if(k==='lic') return `<div class="srow">${T(unlocked()?'Activated':'Not activated',unlocked()?`${LIC.used} of ${LIC.allowed} Macs on your license`:'Calculators, converters and developer tools are free')}<a class="link acc" data-act="licence">License details</a></div>`;
   if(k==='setup') return `<div class="srow">${T(st.setupDone?'First-run setup':'This Mac is not set up yet',st.setupDone?'Done · 23 Oct 2026. Your choices are kept if you run it again.':'The launcher, clipboard, window layouts and speech model are off until you run setup.')}<a class="link acc" data-act="setup">${st.setupDone?'Run setup again':'Run setup'}</a></div>`;
   return '';
 }

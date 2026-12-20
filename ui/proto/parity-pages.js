@@ -132,7 +132,7 @@ function setLic(v,quiet){
   if(v==='locked-nobuy') L.noBuy=true; else if(v==='locked') L.noBuy=false;
   st.lic=v==='overdue'||v==='unreadable'?'active':v==='locked-nobuy'?'locked':v;
   $('#lic').value=v; sig(); notice(); render(); pgPill();
-  if(!quiet&&st.lic==='active') toast(`Activated. ${LIC_MACS.length} of 3 Macs on your license are in use.`);
+  if(!quiet&&st.lic==='active') toast(`Activated. ${LIC.used} of ${LIC.allowed} Macs on your license are in use.`);
 }
 function notice(){
   const el=$('#notice'), L=PG.lic; let n=null;
@@ -214,7 +214,7 @@ function activated(){
   let fade=null;
   const finish=()=>{
     form.outerHTML=`<div class="adone">${after}</div>`;
-    head.innerHTML=`<h1>OfficeKit is activated on this Mac</h1><p role="status">The service last reported ${LIC_MACS.length} of 3 Macs in use. Your signed license works offline.</p>`;
+    head.innerHTML=`<h1>OfficeKit is activated on this Mac</h1><p role="status">The service last reported ${LIC.used} of ${LIC.allowed} Macs in use. Your signed license works offline.</p>`;
     if(fade) fade.cancel();
     c.classList.add('done'); hydrate(c); countButtons();
     if(!rm) head.animate([{opacity:0,transform:'translateY(6px)',filter:'blur(4px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:420,easing:EASE_OUT});
@@ -230,10 +230,10 @@ function licenceDetails(){
   const L=PG.lic;
   if(unlocked()){
     const rows=L.unreadable?[['Status','Activated'],['Edition','Paid'],['Devices','—'],['Last checked','—'],['Activation ID','—']]
-      :[['Status','<span class="chip-ok">Activated</span>'],['Edition','Paid'],['Macs',`${LIC_MACS.length} of 3 in use`],['Last checked',L.overdue?`${PG_LAST}, 09:41`:'Today, 09:41'],...(L.overdue?[['Works offline',`Until ${PG_PAUSE}`]]:[]),['Activation ID','<span class="mono">act_7Q…9F1c</span>']];
+      :[['Status','<span class="chip-ok">Activated</span>'],['Edition','Paid'],['Macs',`${LIC.used} of ${LIC.allowed} in use`],['Last checked',L.overdue?`${PG_LAST}, 09:41`:'Today, 09:41'],...(L.overdue?[['Works offline',`Until ${PG_PAUSE}`]]:[]),['Activation ID','<span class="mono">act_7Q…9F1c</span>']];
     sheet(`<h2>OfficeKit is activated</h2><p class="sub">This Mac is licensed. OfficeKit checks your license once a week when you’re online, and keeps working offline for up to 60 days between checks.</p>
     <dl class="dl">${rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
-    ${L.unreadable?'<p class="amsg" role="status">License details are unavailable right now.</p>':`<div class="licmacs"><h3>Macs on this license</h3>${LIC_MACS.map(m=>`<div class="lm"><span class="lm-i">${ico('mac')}</span><div><b>${esc(m.n)}${m.me?' <span class="chip-ok">This Mac</span>':''}</b><span>${esc(m.d)}</span></div></div>`).join('')}<p class="faint">${3-LIC_MACS.length} of 3 free. To free one, open OfficeKit on that Mac and choose Deactivate.</p></div>`}
+    ${L.unreadable?'<p class="amsg" role="status">License details are unavailable right now.</p>':`<div class="licmacs"><h3>Macs on this license</h3>${LIC_MACS.map(m=>`<div class="lm"><span class="lm-i">${ico('mac')}</span><div><b>${esc(m.n)}${m.me?' <span class="chip-ok">This Mac</span>':''}</b><span>${esc(m.d)}</span></div></div>`).join('')}<p class="faint">${LIC.allowed-LIC.used} of ${LIC.allowed} free. To free one, open OfficeKit on that Mac and choose Deactivate.</p></div>`}
     <div class="acts"><a class="link red pg-left" data-act="deactivate">Deactivate this Mac…</a>${L.unreadable?'':'<button class="btn" data-act="copydetails">Copy details</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
   } else {
     const sub={checking:'Checking your license…',locked:'OfficeKit is not activated on this Mac.',expired:'OfficeKit couldn’t check your license for 60 days.',revoked:'This license is no longer active.',removed:'This Mac was removed from your license.'}[st.lic]||'OfficeKit is not activated on this Mac.';
