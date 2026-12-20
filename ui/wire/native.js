@@ -89,7 +89,7 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
 
   OfficeKitNative.bind(T.event,{
     view:k=>navTo(k), tool:toTool, settings:openSettings,
-    setting:id=>{ const sec=id.split('.')[0]; if(Object.prototype.hasOwnProperty.call(SET,sec)) openSettings(sec); else toast('That setting is not available in this build.'); },
+    setting:id=>{ front(); if(!(window.OfficeKitSettingsOpen&&window.OfficeKitSettingsOpen(id))) toast('That setting is not available in this build.'); },
     capture:()=>{ if(gate('Screenshot','img',shoot)) shoot(); },
     transcribe:()=>{ if(gate('Speech to text','mic',transcribe)) transcribe(); },
     editImage, quit, recording:on=>{ window.officekitTrayRecording=on; },

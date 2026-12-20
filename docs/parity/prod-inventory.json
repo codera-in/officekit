@@ -3455,7 +3455,8 @@
    "prod_source": "legacy/index.html:1098",
    "new_home": "view:settings",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: every pane reads this Mac; the category dots read quick_controls_status and the capture bar, the Permissions badge reads macOS; ⌘K, Home search and the launcher find settings in 1.0.190's list (assets/officekit-settings-index.js) and open the pane at the row (ui-tests/settings-search-real.spec.mjs)."
   },
   {
    "id": "screen.dictation-model-delete",

@@ -467,6 +467,20 @@ export function dictationCodeSource(html) {
 // (assets/officekit-setup.js) and the global desktop helpers (assets/officekit-global-desktop.js: shortcut labels, the
 // skip list and retention checks, the window layouts) run whole in a private scope; their page halves find no document.
 // Each is run and asked what 1.0.190 answered; a change stops the build by name.
+// The settings list ⌘K, the launcher and the inventory share (assets/officekit-settings-index.js, pure JSON after its
+// one assignment). Parsed here, so a broken list stops the build by name instead of leaving ⌘K without settings.
+export function settingsIndexSource(file) {
+  const fail = why => { throw new Error(`build-app-ui: the settings list in assets/officekit-settings-index.js could not be used (${why}). Update settingsIndexSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const m = /window\.OFFICEKIT_SETTINGS_INDEX\s*=\s*(\{[\s\S]*\});\s*$/.exec(file);
+  if (!m) fail('no window.OFFICEKIT_SETTINGS_INDEX = {…}; at the end');
+  let data; try { data = JSON.parse(m[1]); } catch (error) { fail(`not JSON: ${error.message}`); }
+  const cats = data && data.categories && Object.keys(data.categories);
+  if (!cats || cats.join() !== 'general,storage,permissions,agents,clipboard,launcher,screenshots,dictation,windows,ergonomics') fail('its categories changed');
+  if (!Array.isArray(data.settings) || data.settings.length < 100 || !Array.isArray(data.features)) fail('its settings or features are missing');
+  for (const e of data.settings) if (!e.id || !e.label || !cats.includes(e.category) || !Array.isArray(e.keywords || [])) fail(`entry ${e.id || '?'} is incomplete`);
+  return JSON.stringify(data);
+}
+
 export function settingsCodeSource(setup, desktop, agents) {
   const fail = (name, why) => { throw new Error(`build-app-ui: the 1.0.190 settings code in assets/${name} could not be used (${why}). Update settingsCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
   const doc = { readyState: 'complete', getElementById() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; }, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
@@ -795,6 +809,8 @@ return Object.freeze(${DICTATION_API});
 })();
 // The 1.0.190 Settings models (Phase F), unchanged in a private scope: first-run setup's permissions, tools and speech
 // model, and the global desktop helpers. Their page halves find no document. ui/wire/settings.js uses them.
+// The settings list (assets/officekit-settings-index.js) for ⌘K and the launcher's open-at-a-row (ui/wire/settings.js).
+const OfficeKitSettingsIndex=Object.freeze(${settingsIndexSource(await asset('officekit-settings-index.js'))});
 const OfficeKitSettingsCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const doc={readyState:'complete',getElementById(){ return null; },querySelector(){ return null; },querySelectorAll(){ return []; },addEventListener(){},removeEventListener(){},dispatchEvent(){}};

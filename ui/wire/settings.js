@@ -10,7 +10,7 @@ if(OfficeKitData.source==='real'){
   const call=async(c,a)=>{ const f=native(); if(!f) return null; try{ return await f(c,a); }catch(_){ return null; } };
   const errText=(e,fallback)=>typeof e==='string'&&e?e:(e&&e.message)||fallback;
   const LAST_KEY='officekit.settings.category';
-  const SR={loaded:{},msg:{},err:{},feat:{},rec:null};
+  const SR={loaded:{},loading:{},msg:{},err:{},feat:{},rec:null};
   let CUR='general';
   const say=(sec,msg,err=false)=>{ SR.msg[sec]=msg||''; SR.err[sec]=!!err; if(st.view==='settings'&&st.sset===sec) paintStatus(sec); };
   const redraw=sec=>{ if(st.view==='settings'&&(!sec||st.sset===sec)) renderSettings(st.sset); };
@@ -750,7 +750,7 @@ if(OfficeKitData.source==='real'){
     if(sec==='dictation'&&DXA) PS.dictDown=!!DXA.state.down;
     const r=rs_f.apply(this,[sec]);
     paintStatus(sec); if(sec==='general') setupChip();
-    if(!SR.loaded[sec]&&unlocked()&&PANE[sec]&&PANE[sec].load){ SR.loaded[sec]=true; Promise.resolve(PANE[sec].load()).catch(()=>{}).then(()=>redraw(sec)); }
+    if(!SR.loaded[sec]&&unlocked()&&PANE[sec]&&PANE[sec].load){ SR.loaded[sec]=true; SR.loading[sec]=Promise.resolve(PANE[sec].load()).catch(()=>{}).then(()=>redraw(sec)); }
     return r;
   };
   // 1.0.190 opened Settings on the last category used.
@@ -773,6 +773,51 @@ if(OfficeKitData.source==='real'){
   // The ? menu's Appearance shows the preference (Auto while following macOS), not the theme it resolved to.
   const helpMenu_f=helpMenu; helpMenu=function(){ const r=helpMenu_f.apply(this,arguments); const want=themePref()==='system'?'auto':themePref();
     $$('#helptheme [data-ht]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ht===want)); return r; };
+
+  /* ── ⌘K, Home search and the launcher find settings in 1.0.190's list (assets/officekit-settings-index.js) ── */
+  const IDX=OfficeKitSettingsIndex;
+  const idxWords=t=>String(t||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9⌘⌥⇧⌃]+/).filter(Boolean);
+  // 1.0.190 score(): every typed word must match the label (6 exact, 4 prefix), a keyword (3, 2) or the help (1, 3+ letters).
+  function idxScore(e,terms){ const L=idxWords(e.label), K=(e.keywords||[]).flatMap(idxWords), H=idxWords(e.help); let n=0;
+    for(const t of terms){ const v=L.includes(t)?6:L.some(w=>w.startsWith(t))?4:K.includes(t)?3:K.some(w=>w.startsWith(t))?2:t.length>=3&&H.some(w=>w.startsWith(t))?1:0; if(!v) return 0; n+=v; }
+    return n; }
+  // No On/Off beside a result: the value is only known once its pane has been read.
+  setSearch=function(q){ const terms=idxWords(String(q||'').slice(0,120)); if(!terms.length) return [];
+    return IDX.settings.map((e,order)=>({e,order,s:idxScore(e,terms)})).filter(x=>x.s>0&&SET[x.e.category]).sort((a,b)=>b.s-a.s||a.order-b.order).map(({e,s})=>({label:e.label,sec:e.category,s,on:null,id:e.id})); };
+  // Mac features: the list's names and help; no shortcut is shown, since the user may have changed it.
+  MAC_FEATURES.length=0;
+  for(const f of IDX.features) MAC_FEATURES.push([f.label,f.help,'',f.id]);
+  // The row a result names: the list's label, or the row's own wording where the pane words it differently.
+  const ROW_AS={'general.finder':'Open in OfficeKit','storage.frequency':'How often','storage.free-percent':'Notify me when free space is','storage.safe-gb':'…or when this much can be freed safely','storage.scope':'Scope','storage.old-downloads':'Old downloads','storage.skip-folders':'Folders to skip',
+    'agents.skill-targets':'Agent skill','agents.tools.pdf':'PDF','agents.tools.image':'Images','agents.tools.calc':'Calculators and units','agents.tools.privacy':'Privacy','agents.tools.dev':'Developer and security','agents.tools.system':'System info','agents.folders':'Read from','agents.output':'Save results to',
+    'clipboard.history':'Capture clipboard history','clipboard.skip-apps':'Skip these apps','screenshots.shortcut':'Take a screenshot from any app','screenshots.macos':'macOS screenshots','screenshots.officekit-shortcut':'OfficeKit capture shortcut','screenshots.corner':'Corner',
+    'dictation.key':'Key','dictation.app-modes':'Per app','ergonomics.pause':'.pnow','ergonomics.posture':'Head angle','ergonomics.companion':'Where it appears',
+    'clipboard.panel-filter':'Panel opens on','clipboard.keep-days':'Keep for','launcher.shortcut':'Shortcut','launcher.calculator':'Calculator','launcher.uuid':'UUID generator','launcher.password':'Password generator',
+    'launcher.password-length':'Default length','launcher.password-symbols':'Allowed special characters','launcher.filter-keys':'Filter keys',
+    'dictation.coach-context':'Practice context','dictation.coach-focus':'Next-session focus','dictation.coach-pace':'Pace zone','dictation.coach-placement':'HUD position','dictation.history-days':'Keep for'};
+  const rowTitle=r=>{ const b=r.querySelector('b'); return norm((b||r).textContent||''); };
+  function findRow(want){
+    if(want.startsWith('.')) return $('#v-settings '+want);
+    // Rows first, then card headings (a whole card, such as Agent skill or Personal dictionary).
+    const rows=[...$$('#v-settings .srow, #v-settings .checkrow, #v-settings .pk'),...$$('#v-settings .scard > h2')], ws=norm(want).replace(/\s*\(.*\)$/,'').split(/\s+/);
+    for(let n=ws.length;n>0;n--){ const w=ws.slice(0,n).join(' '); if(n<ws.length&&w.length<4) break;
+      const row=rows.find(r=>rowTitle(r)===w)||rows.find(r=>rowTitle(r).startsWith(w)); if(row) return row; }
+    return null; }
+  settingsAt=function(sec,label){
+    renderSettings(sec);
+    // A pane still reading this Mac draws its rows when the read ends; the row is found after that.
+    Promise.resolve(SR.loading[sec]).then(()=>{ if(st.view!=='settings'||st.sset!==sec) return;
+    const e=IDX.settings.find(x=>x.category===sec&&x.label===label), row=findRow((e&&ROW_AS[e.id])||label); if(!row) return;
+    row.scrollIntoView({block:'center'}); row.classList.add('ps-hl'); setTimeout(()=>row.classList.toggle('ps-hl',false),2000);
+    const ctl=row.matches('[role=switch],[role=checkbox]')?row:row.querySelector('select,input,[data-sk],a'); ctl&&ctl.focus({preventScroll:true}); });
+  };
+  // The launcher's "open this setting" (launcher-open-setting): Settings at that row, as ⌘K opens it.
+  window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;
+    const go=()=>settingsAt(e.category,e.label); if(st.view==='settings') go(); else { st.sset=e.category; navTo('settings'); setTimeout(go,260); } return true; };
+
+  // Menu bar items before this Mac's first reading: a dash, never "RAM NaN%", "null°" or "BT Infinity%".
+  const mbwText_f=mbwText; mbwText=function(k){ if(k==='net'&&(!Number.isFinite(M.up)||!Number.isFinite(M.down))) return '—'; const t=String(mbwText_f(k)); return /NaN|Infinity|null|undefined/.test(t)?'—':t; };
+  const mbwVal_f=mbwVal; mbwVal=function(k){ const v=mbwVal_f(k); return Number.isFinite(v)?v:0; };
 
   // 1.0.190's Global Launcher entry opened Settings › Launcher; the prototype's toast named a shortcut the user may have changed.
   BESPOKE.launcher=()=>renderSettings('launcher');
