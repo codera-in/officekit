@@ -181,7 +181,7 @@
   const boot = () => mount(doc.getElementById('officekit-sidebar-items'), {
     // Start clears a chosen category too: officekitShowToolsSection('') keeps the remembered chip.
     start() { update({ view: 'start' }); page('selectCategoryPill', ''); page('switchTab', 'tools'); page('officekitShowToolsSection', ''); },
-    allTools() { update({ view: 'all' }); page('selectCategoryPill', ''); page('switchTab', 'tools'); },
+    allTools() { page('selectCategoryPill', ''); page('switchTab', 'tools'); update({ view: 'all' }); },
     favorites() { page('switchTab', 'tools'); page('selectCategoryPill', FAVORITES_CHIP); },
     category(name) { page('openToolCategory', name); },
     activity() { page('switchTab', 'activity'); },

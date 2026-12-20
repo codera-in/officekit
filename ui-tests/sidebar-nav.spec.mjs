@@ -159,6 +159,18 @@ test('⌘2, ⌘, and ⌘1 move the current item', async ({ page }) => {
   expect(await currentItems(page)).toEqual(['start']);
 });
 
+test('⌘1 and the OfficeKit mark go back to Start from All tools', async ({ page }) => {
+  await open(page);
+  await item(page, 'allTools').click();
+  expect(await currentItems(page)).toEqual(['allTools']);
+  await page.keyboard.press('ControlOrMeta+1');
+  expect(await currentItems(page)).toEqual(['start']);
+  await expect(title(page)).toHaveText('Start');
+  await item(page, 'allTools').click();
+  await page.locator('.ok-side__brand').click();
+  expect(await currentItems(page)).toEqual(['start']);
+});
+
 test('the Favorites count follows the starred tools', async ({ page }) => {
   await open(page);
   const count = item(page, 'favorites').locator('.ok-side__count');

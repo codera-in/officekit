@@ -29,7 +29,9 @@ test('the bar holds exactly Back, search, the licence pill and ? (and nothing th
   const bar = header.slice(0, header.indexOf('id="officekit-help-menu"'));
   const ids = [...bar.matchAll(/<button[^>]*?(?:id="([^"]+)"|data-sidebar-tab="([^"]+)")/g)].map(match => match[1] || match[2]);
   assert.deepEqual(ids, ['officekit-back', 'global-search-trigger', 'license-badge-btn', 'officekit-help-button']);
-  assert.match(bar, /<h1 id="officekit-title"/, 'the screen title sits in the bar');
+  assert.match(bar, /id="officekit-title"/, 'the screen title sits in the bar');
+  // Every screen has its own h1; the bar's title repeats it (or is empty on tool pages), so it is not a heading.
+  assert.doesNotMatch(bar, /<h[1-6]\b/, 'the bar title is not a second, sometimes empty, heading');
   for (const removed of ['officekit-tour-trigger', 'officekit-theme-toggle', 'officekit-window-snap', 'update-check-button', 'officekit-privacy-badge', 'Help &amp; Bug Report']) {
     assert.ok(!header.includes(removed), `${removed} is gone from the bar`);
   }

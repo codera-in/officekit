@@ -52,6 +52,31 @@ test('text inks keep 4.5:1 on the page, sidebar, content and cards', () => {
   }
 });
 
+// Words on a filled accent, success or error button keep 4.5:1 too, in both themes (DESIGN_SYSTEM: the actual
+// combinations, not just the swatches). daisyUI's .btn-primary uses its own primary and primary-content.
+test('text on accent, success and error fills keeps 4.5:1', () => {
+  for (const [theme, blockText] of Object.entries({ light, dark })) {
+    const own = name => new RegExp(`${name}: ([^;]+);`).exec(blockText)?.[1];
+    const resolve = name => { const v = own(name) ?? new RegExp(`${name}: ([^;]+);`).exec(light)[1]; const alias = /^var\((--[\w-]+)\)$/.exec(v); return alias ? resolve(alias[1]) : v; };
+    const rgb = color => (color.startsWith('#') ? [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)) : oklchRgb(color));
+    for (const fill of ['--ok-accent', '--ok-success', '--ok-error']) {
+      const ratio = contrast(rgb(resolve('--ok-on-accent')), rgb(resolve(fill)));
+      assert.ok(ratio >= 4.5, `${theme} --ok-on-accent on ${fill} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+  const input = readFileSync(new URL('../assets/officekit.input.css', import.meta.url), 'utf8');
+  for (const name of ['light', 'dark']) {
+    const start = input.indexOf(`name: "${name}";`);
+    const theme = input.slice(start, input.indexOf('}', start));
+    const get = key => new RegExp(`${key}: ([^;]+);`).exec(theme)[1];
+    const rgb = color => (color.startsWith('#') ? [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)) : oklchRgb(color));
+    for (const [fill, ink] of [['--color-primary', '--color-primary-content'], ['--color-accent', '--color-accent-content']]) {
+      const ratio = contrast(rgb(get(ink)), rgb(get(fill)));
+      assert.ok(ratio >= 4.5, `daisyUI ${name} ${ink} on ${fill} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
 test('type uses the bundled redesign fonts, with system fallbacks', () => {
   assert.match(light, /--ok-font: "Instrument Sans Variable", -apple-system/);
   assert.match(light, /--ok-font-display: "Bricolage Grotesque Variable", "Instrument Sans Variable"/);

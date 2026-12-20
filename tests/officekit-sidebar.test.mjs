@@ -230,3 +230,8 @@ test('a screen change from the page moves the current item and the title', () =>
   assert.equal(items.querySelector('[data-sidebar-item="activity"]').getAttribute('aria-current'), 'page');
   assert.equal(heading.textContent, 'Activity');
 });
+
+test('the sidebar styles use tokens only, so dark mode and glass follow them', () => {
+  const css = fs.readFileSync(new URL('../assets/officekit-shell.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/i);
+});

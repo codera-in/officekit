@@ -24,7 +24,7 @@
 .ok-app .ok-side :is(button, [role="button"]):focus-visible { outline: 2px solid var(--ok-focus); outline-offset: -2px; }
 .ok-side__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ok-side__count, .ok-side__key { flex: none; padding: 0; border: 0; background: none; color: var(--ok-ink-3); font: 11.5px/1 var(--ok-font-mono); }
-.ok-side__badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ok-accent); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.ok-side__badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ok-accent); color: var(--ok-on-accent); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
 .ok-side__badge[hidden] { display: none; }
 /* A locked item keeps a small lock glyph, not the word. */
 .ok-side__item .ok-lock-chip { flex: none; min-height: 0; padding: 0; border: 0; background: none; color: var(--ok-ink-3); font-size: 0; }

@@ -1014,7 +1014,7 @@
     <!-- The title bar: Back, the screen's name, search and the ? menu. Its empty parts drag the window. -->
     <header id="officekit-topbar" class="ok-topbar" data-tauri-drag-region>
         <button type="button" id="officekit-back" class="ok-topbar__icon ok-topbar__back" aria-label="Back" title="Back · ⌘[" hidden><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
-        <h1 id="officekit-title" class="ok-topbar__title" data-tauri-drag-region></h1>
+        <p id="officekit-title" class="ok-topbar__title" data-tauri-drag-region></p>
         <div class="ok-topbar__search" data-tauri-drag-region>
             <button id="global-search-trigger" type="button" aria-label="Search tools" aria-haspopup="dialog" aria-controls="search-modal">
                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
@@ -7614,7 +7614,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const mappedTab = tab === 'pdf-editor' ? 'pdf' : (tab === 'clipboard' ? 'settings' : tab);
                 const sidebarTabs = ['tools', 'activity', 'settings'];
                 const selectedSidebarTab = sidebarTabs.includes(mappedTab) ? mappedTab : 'tools';
-                window.OfficeKitSidebar?.update({ route: selectedSidebarTab, tab });
+                // Coming back to the Tools page (⌘1, the mark, Back) lands on Start; All tools sets its own view after this.
+                window.OfficeKitSidebar?.update({ route: selectedSidebarTab, tab, ...(tab === 'tools' ? { view: 'start' } : {}) });
             }
             if (tab === 'tools') {
                 if (toolsSection !== null) officekitShowToolsSection(toolsSection);

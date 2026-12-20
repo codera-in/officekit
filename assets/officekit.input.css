@@ -52,11 +52,11 @@
   name: "dark";
   color-scheme: dark;
   --color-primary: oklch(64% .19 277);
-  --color-primary-content: #ffffff;
+  --color-primary-content: oklch(18% .02 277);
   --color-secondary: oklch(64% .19 277 / .2);
   --color-secondary-content: oklch(95% .004 270);
   --color-accent: oklch(64% .19 277);
-  --color-accent-content: #ffffff;
+  --color-accent-content: oklch(18% .02 277);
   --color-neutral: oklch(23% .006 270);
   --color-neutral-content: oklch(95% .004 270);
   --color-base-100: oklch(23% .006 270);
@@ -1685,6 +1685,8 @@
   /* Inputs, drop zones and read-only outputs use this; on glass they must not let the wallpaper through. */
   --ok-surface-glass: var(--ok-surface-opaque);
   /* Inks a step deeper than on solid surfaces: the clear glass over a bright wallpaper is the worst case. */
+  --ok-ink-2: oklch(36% .02 270);
+  --ok-ink-3: oklch(42% .02 270);
   --ok-muted: oklch(42% .02 270);
   --ok-accent: oklch(42% .2 277);
   --ok-focus: oklch(42% .2 277);
@@ -1698,6 +1700,8 @@
   --ok-pane: rgb(22 33 44 / 62%);
   --ok-pane-rim: rgb(255 255 255 / 14%);
   --ok-pane-sheen: rgb(255 255 255 / 22%);
+  --ok-ink-2: oklch(84% .008 270);
+  --ok-ink-3: oklch(80% .01 270);
   --ok-muted: oklch(80% .01 270);
   --ok-accent: oklch(78% .12 277);
   --ok-focus: oklch(78% .12 277);

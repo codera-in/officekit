@@ -138,7 +138,7 @@ test('every ink on the window glass keeps 4.5:1 at both levels on the worst wall
       const pane = rgba(sets[theme].pane[level]);
       const surfaces = { window, pane: over(pane.rgb, pane.alpha, window) };
       for (const [where, surface] of Object.entries(surfaces)) {
-        for (const name of ['--ok-text', '--ok-muted', '--ok-accent', '--ok-success', '--ok-warning', '--ok-error']) {
+        for (const name of ['--ok-text', '--ok-ink-2', '--ok-ink-3', '--ok-muted', '--ok-accent', '--ok-success', '--ok-warning', '--ok-error']) {
           const ratio = contrast(inkRgb(ink(name)), surface);
           assert.ok(ratio >= 4.5, `${theme} ${level} ${name} ${ink(name)} is ${ratio.toFixed(2)}:1 on the ${where} glass`);
         }
