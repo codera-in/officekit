@@ -3789,8 +3789,8 @@
    "prod_source": "src-tauri/macos-global.swift:505",
    "new_home": "scene:launcher",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: redrawn to the prototype in Swift (macos-global.swift; values in OfficeKitPanelSpec.Picker): 680 pt, 18 pt corners, 19 pt search, 46 pt rows, outline glyph wells, accent selection. Owner checks by eye."
   },
   {
    "id": "panel.clipboard",
@@ -3799,8 +3799,8 @@
    "prod_source": "src-tauri/src/global_clipboard.rs:520",
    "new_home": "scene:clipboard",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: redrawn to the prototype in Swift (same panel as the launcher): 680 pt, two-line 46 pt rows, 46×30 thumbnails, accent selection. Owner checks by eye."
   },
   {
    "id": "panel.snippets",
@@ -3809,8 +3809,8 @@
    "prod_source": "src-tauri/src/global_clipboard.rs:521",
    "new_home": "scene:snippets",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: redrawn to the prototype in Swift (same panel as the launcher). Owner checks by eye."
   },
   {
    "id": "panel.launcher-drop",
@@ -3828,8 +3828,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.cpu",
@@ -3838,7 +3838,8 @@
    "prod_source": "quick-controls.html:138",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.drawer.gpu",
@@ -3847,8 +3848,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.gpu",
@@ -3857,7 +3858,8 @@
    "prod_source": "quick-controls.html:141",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.drawer.temperature",
@@ -3866,8 +3868,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.temperature",
@@ -3876,7 +3878,8 @@
    "prod_source": "quick-controls.html:144",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.drawer.ram",
@@ -3885,8 +3888,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.ram",
@@ -3895,7 +3898,8 @@
    "prod_source": "quick-controls.html:147",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.drawer.storage",
@@ -3904,8 +3908,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.storage",
@@ -3914,7 +3918,8 @@
    "prod_source": "quick-controls.html:150",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.drawer.network",
@@ -3923,8 +3928,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.network",
@@ -3933,7 +3938,8 @@
    "prod_source": "quick-controls.html:153",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.drawer.battery",
@@ -3942,8 +3948,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.battery",
@@ -3952,7 +3958,8 @@
    "prod_source": "quick-controls.html:159",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.drawer.bluetooth",
@@ -3961,8 +3968,8 @@
    "prod_source": "assets/officekit-workspace.js:587",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
+   "status": "real",
+   "note": "Phase N feed; Phase I: the Swift drawer is redrawn to the prototype (macos-drawers.swift; OfficeKitPanelSpec.Drawer): stacked 4 pt meters, accent indigo, 6 pt rows, 540 pt cap. Owner checks by eye."
   },
   {
    "id": "setting.menubar.bluetooth",
@@ -3971,7 +3978,8 @@
    "prod_source": "quick-controls.html:156",
    "new_home": "settings:menubar",
    "phase": "I",
-   "status": "sample"
+   "status": "sample",
+   "note": "The switches are HTML: Quick controls (quick-controls.html, Phase H) and Settings › Menu bar (Phase F); Phase I found no native styling to change."
   },
   {
    "id": "panel.desktops",
@@ -3980,8 +3988,8 @@
    "prod_source": "src-tauri/macos-desktops.swift:499",
    "new_home": "ui/proto/parity-menubar.js:55",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: redrawn to the prototype in Swift (macos-desktops.swift): 320 pt, accent-wash current row, 32 pt rows, 16 pt swatches, accent-ink links. Owner checks by eye."
   },
   {
    "id": "panel.desktop-banner",
@@ -3990,8 +3998,8 @@
    "prod_source": "src-tauri/macos-desktops.swift:364",
    "new_home": "ui/proto/parity-menubar.js:245",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: redrawn to the prototype in Swift: 16 pt corners, 22 pt semibold name, 12 pt dot, 14×22 padding. Owner checks by eye."
   },
   {
    "id": "panel.capture-bar",
@@ -4000,8 +4008,8 @@
    "prod_source": "src-tauri/macos-capture-bar.swift:711",
    "new_home": "scene:capture",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: redrawn to the prototype in Swift (macos-capture-bar.swift): glass card, shot inset 6 pt, 14 pt corners, mono pill bottom left, accent Copy. Owner checks by eye."
   },
   {
    "id": "panel.capture-bar-menu",
@@ -4010,8 +4018,8 @@
    "prod_source": "src-tauri/macos-capture-bar.swift:161",
    "new_home": "scene:capture",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: stays the system NSMenu (the prototype's pop-up menu draws a macOS menu); items and shortcuts unchanged."
   },
   {
    "id": "panel.dictation-hud",
@@ -4020,8 +4028,8 @@
    "prod_source": "src-tauri/macos-dictation.swift:528",
    "new_home": "scene:hud",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: restyled to the prototype in Swift (macos-dictation.swift): 44 pt warming pill, 8 pt status dots, 13.5 pt text, flat stop button, prototype meter colours; the panel keeps its 1.0.190 shape (morning-decisions-i.md)."
   },
   {
    "id": "panel.coach-hud",
@@ -4030,8 +4038,8 @@
    "prod_source": "src-tauri/macos-dictation.swift:1303",
    "new_home": "scene:pocoach",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: restyled to the prototype in Swift: 6 pt pace track with a 3×12 marker, prototype zone colours, flat close; shares the dictation panel's shape (morning-decisions-i.md)."
   },
   {
    "id": "panel.color-sampler",
@@ -4177,7 +4185,8 @@
    "prod_source": "src-tauri/src/workspace_native.rs:639",
    "new_home": "scene:pftray",
    "phase": "I",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase I: the menu-bar menu stays the system NSMenu (macOS draws menus; the prototype's menu imitates it)."
   },
   {
    "id": "menu.tray.transcribe",
@@ -4186,8 +4195,8 @@
    "prod_source": "src-tauri/src/workspace_native.rs:639",
    "new_home": "scene:pftray",
    "phase": "I",
-   "status": "sample",
-   "note": "Works again (Phase N): quick_access_transcribe, gated. The menu itself is the native NSMenu until its Phase I redraw."
+   "status": "real",
+   "note": "Works again (Phase N): quick_access_transcribe, gated. Phase I: the menu-bar menu stays the system NSMenu (macOS draws menus; the prototype's menu imitates it)."
   },
   {
    "id": "menu.tray.coach",
@@ -4196,7 +4205,8 @@
    "prod_source": "src-tauri/src/workspace_native.rs:639",
    "new_home": "scene:pftray",
    "phase": "I",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase I: the menu-bar menu stays the system NSMenu (macOS draws menus; the prototype's menu imitates it)."
   },
   {
    "id": "menu.tray.screenshot",
@@ -4205,8 +4215,8 @@
    "prod_source": "src-tauri/src/workspace_native.rs:639",
    "new_home": "scene:pftray",
    "phase": "I",
-   "status": "sample",
-   "note": "Works again (Phase N): takes the capture. The menu is native until Phase I; the image reaches the editor in Phase H."
+   "status": "real",
+   "note": "Works again (Phase N): takes the capture.; the image reaches the editor in Phase H. Phase I: the menu-bar menu stays the system NSMenu (macOS draws menus; the prototype's menu imitates it)."
   },
   {
    "id": "menu.tray.system-stats",
@@ -4215,8 +4225,8 @@
    "prod_source": "src-tauri/src/workspace_native.rs:639",
    "new_home": "scene:pftray",
    "phase": "I",
-   "status": "sample",
-   "note": "Works again (Phase N): opens Start. The menu is native until Phase I."
+   "status": "real",
+   "note": "Works again (Phase N): opens Start. Phase I: the menu-bar menu stays the system NSMenu (macOS draws menus; the prototype's menu imitates it)."
   },
   {
    "id": "menu.tray.open",
@@ -4225,8 +4235,8 @@
    "prod_source": "src-tauri/src/workspace_native.rs:639",
    "new_home": "scene:pftray",
    "phase": "I",
-   "status": "sample",
-   "note": "Native code shows the window; works."
+   "status": "real",
+   "note": "Native code shows the window; works. Phase I: the menu-bar menu stays the system NSMenu (macOS draws menus; the prototype's menu imitates it)."
   },
   {
    "id": "menu.tray.quit",
@@ -4235,8 +4245,8 @@
    "prod_source": "src-tauri/src/workspace_native.rs:639",
    "new_home": "scene:pftray",
    "phase": "I",
-   "status": "sample",
-   "note": "Works again (Phase N): the quit guard. The menu is native until Phase I."
+   "status": "real",
+   "note": "Works again (Phase N): the quit guard. Phase I: the menu-bar menu stays the system NSMenu (macOS draws menus; the prototype's menu imitates it)."
   },
   {
    "id": "menu.app.about",
@@ -4958,8 +4968,8 @@
    "prod_source": "src-tauri/macos-drawers-logic.swift:208",
    "new_home": "scene:drawer",
    "phase": "I",
-   "status": "sample",
-   "note": "Works today as the 1.0.190 native panel; the prototype redraw lands in Phase I."
+   "status": "real",
+   "note": "Phase I: the redrawn drawers keep ↑/↓, Return, ⌘Q and Esc (macos-drawers-logic.swift)."
   },
   {
    "id": "shortcut.launcher.filters",
