@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { stubNativeLicense } from './license-state.mjs';
-import { CATALOGUE, buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
+import { routeAuthenticatedApi } from './authenticated-app.mjs';
+import { CATALOGUE, buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
 // All tools and the categories list the real catalogue (plan 2026-12-19-redesign-phase-c-catalogue, Task C1).
 const allTools = page => page.locator('#v-tools');
@@ -28,6 +29,41 @@ test('a tool listed in a second category shows in both', async ({ page }) => {
   await expect(page.locator('#v-group .tl[data-tool="network_diagnostics"]')).toBeVisible();
   await page.locator('#nav .ni[data-cat="File Utilities"]').click();
   await expect(page.locator('#v-group .tl[data-tool="folder_compare"]')).toBeVisible();
+});
+
+test('a category the prototype never had still shows its tools, after the known groups', async ({ page }) => {
+  // A new registry category, and one a tool reaches only through also_in.
+  await serveCatalogue(page, { tools: [...CATALOGUE, rec('sheet_diff', 'Compare sheets', 'Spreadsheets'), rec('pdf_notes', 'PDF notes', 'PDF & Documents', { also_in: ['Notes'] })] });
+  const problems = await openApp(page);
+  const names = await page.locator('#nav .ni[data-cat]').allTextContents();
+  expect(names.slice(-2)).toEqual(['Spreadsheets', 'Notes']);
+  await page.locator('#nav .ni[data-cat="Spreadsheets"]').click();
+  await expect(page.locator('#v-group .tl[data-tool="sheet_diff"]')).toBeVisible();
+  await page.locator('#nav .ni[data-cat="Notes"]').click();
+  await expect(page.locator('#v-group .tl[data-tool="pdf_notes"]')).toBeVisible();
+  await page.locator('.ni[data-nav="tools"]').click();
+  await expect(allTools(page).locator('.ok-sec[data-ok-cat="Spreadsheets"] .tl[data-tool="sheet_diff"]')).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+// Every tool the real catalogue browses is listed under some sidebar group and under some All tools section.
+test('every browsed tool of the real catalogue is under a sidebar group and an All tools section', async ({ page }) => {
+  await routeAuthenticatedApi(page);
+  await page.route('**/api/system/**', route => route.fulfill({ status: 503, json: { detail: 'off' } }));
+  await page.route('**/api/storage-scans/latest', route => route.fulfill({ status: 404, json: {} }));
+  await openApp(page);
+  const browsed = await page.evaluate(async () => (await OfficeKitApi.json('/api/tools/search?q=')).tools.filter(t => !t.search_only).map(t => t.id).sort());
+  expect(browsed.length).toBeGreaterThan(50);
+  await expect(page.locator('#nav .ni[data-cat]').first()).toBeVisible();
+  const inSidebar = new Set();
+  for (const item of await page.locator('#nav .ni[data-cat]').all()) {
+    await item.click();
+    for (const id of await page.locator('#v-group .tl[data-tool]').evaluateAll(els => els.map(e => e.dataset.tool))) inSidebar.add(id);
+  }
+  expect([...inSidebar].sort()).toEqual(browsed);
+  await page.locator('.ni[data-nav="tools"]').click();
+  const inAll = await page.locator('#v-tools .ok-sec[data-ok-cat] .tl[data-tool]').evaluateAll(els => [...new Set(els.map(e => e.dataset.tool))].sort());
+  expect(inAll).toEqual(browsed);
 });
 
 test('API down at launch: loading, then the failure line, then the list once the API answers', async ({ page }) => {

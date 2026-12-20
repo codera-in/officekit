@@ -100,6 +100,9 @@ const CAT_ICON={'PDF & Documents':'pdf','Images':'img','Audio & Dictation':'mic'
 const CAT_ORDER=['PDF & Documents','Images','Audio & Dictation','Video & audio','File Utilities','Storage & Cleanup','Privacy & Security','Finance & Documents','System','Ergonomics','Calculators','Unit Converters','Developer & network'];
 const FA={'fa-file-invoice-dollar':'money','fa-scissors':'split','fa-file-zipper':'zip','fa-code-compare':'code','fa-clone':'dup','fa-circle-info':'info','fa-magnifying-glass':'search','fa-shield-halved':'shield','fa-table':'table','fa-file-lines':'text','fa-table-cells-large':'table','fa-code':'code','fa-link':'link','fa-table-cells':'table','fa-images':'img','fa-trash-can':'trash','fa-crop-simple':'crop','fa-gauge-high':'cpu','fa-percent':'percent','fa-chart-pie':'chart','fa-calculator':'calc','fa-pen-to-square':'rename','fa-fingerprint':'key','fa-compress':'zip','fa-key':'key','fa-palette':'palette','fa-ethernet':'net','fa-calendar-days':'cal','fa-clock':'clock','fa-chart-column':'chart','fa-hashtag':'hash','fa-ruler-combined':'ruler','fa-arrow-down-a-z':'text','fa-shuffle':'text','fa-lock-open':'lock','fa-user-secret':'shield','fa-file-signature':'sign','fa-image':'img','fa-photo-film':'video','fa-location-dot':'globe','fa-file-shield':'shield','fa-microphone-lines':'mic','fa-clipboard-list':'clip','fa-landmark':'money','fa-chart-line':'chart','fa-user-tie':'user','fa-coins':'money','fa-hard-drive':'disk','fa-satellite-dish':'globe','fa-power-off':'power','fa-clipboard-check':'clip','fa-qrcode':'qr','fa-file-pdf':'pdf','fa-microphone':'mic','fa-broom':'broom','fa-window-restore':'window','fa-keyboard':'keyboard','fa-eye':'eye','fa-rocket':'apps','fa-display':'mac','fa-memory':'mem','fa-network-wired':'net','fa-wifi':'wifi'};
 const toolIcon=t=>t.ic||FA[SEARCH.icon[t.id]]||CAT_ICON[t.c]||'dot';
+/* The groups the sidebar and All tools list: CAT_ORDER, then any other category the catalogue has (a new registry
+   category, or one a tool reaches only through also_in), so every tool stays reachable. */
+function catGroups(){ const g=[...CAT_ORDER]; TOOLS.forEach(t=>[t.c,...(t.also||[])].forEach(c=>{ if(!g.includes(c)) g.push(c); })); return g.filter(c=>TOOLS.some(t=>inCat(t,c))); }
 
 /* ── state ── */
 const BYID=Object.fromEntries(TOOLS.map(t=>[t.id,t]));
@@ -202,7 +205,7 @@ function paintDisk(set){
 
 /* ── shell ── */
 function navHTML(){
-  return CAT_ORDER.filter(c=>TOOLS.some(t=>t.c===c)).map(c=>`<button class="ni" data-cat="${esc(c)}">${ico(CAT_ICON[c])}${esc(c.replace(' & Documents',''))}</button>`).join('');
+  return catGroups().map(c=>`<button class="ni" data-cat="${esc(c)}">${ico(CAT_ICON[c]||'grid')}${esc(c.replace(' & Documents',''))}</button>`).join('');
 }
 /* Macs on this license, as the licence service reports them (name, model, last check). */
 const LIC_MACS=[{n:'MacBook Pro',d:'Apple M3 Pro · macOS 26.2 · checked today',me:1},{n:'Mac mini',d:'Apple M2 · macOS 26.1 · last checked 3 days ago'}];
@@ -288,7 +291,7 @@ function renderAll(){
      the sidebar already lists every category. */
   const v=$('#v-tools'), T=st.tview||'Grid', q=(st.tq||'').trim();
   let mode=st.tchip||'All'; if(mode==='★ Favorites') mode='Favorites'; if(!['All','Favorites','Recent'].includes(mode)) mode='All';
-  const cats=CAT_ORDER.filter(c=>TOOLS.some(t=>t.c===c)), favs=st.favs.filter(id=>BYID[id]), open=st.topen||(st.topen={});
+  const cats=catGroups(), favs=st.favs.filter(id=>BYID[id]), open=st.topen||(st.topen={});
   const peek=T==='Grid'?6:5; /* grid: two rows of 3; list: five rows */
   const grid=(ids,attr='')=>`<div class="tools ${T==='Grid'?'ok-grid':''}"${attr}>${ids.map(id=>tile(BYID[id],attr.includes('data-ok-favs'))).join('')}</div>`;
   let body='';
@@ -304,7 +307,7 @@ function renderAll(){
     if(favs.length) body+=`<section class="ok-sec ok-favsec"><div class="gh">${ico('star')}Favorites<span class="faint ok-hint">Drag to reorder</span></div><div class="ok-grp">${grid(favs,' data-ok-favs')}</div></section>`;
     body+=cats.map(c=>{
       const ids=TOOLS.filter(t=>inCat(t,c)).map(t=>t.id), more=ids.length-peek, isOpen=!!open[c];
-      return `<section class="ok-sec${isOpen?' open':''}" data-ok-cat="${esc(c)}"><div class="gh">${ico(CAT_ICON[c])}${esc(c)}<span class="faint ok-hint">${ids.length}</span></div><div class="ok-grp">${grid(ids.slice(0,peek))}${more>0?`<div class="ok-extra"><div>${grid(ids.slice(peek))}</div></div><button type="button" class="ok-showall" data-ok-open="${esc(c)}" aria-expanded="${isOpen}">${isOpen?'Show fewer':`Show all ${ids.length}`}${ico('chev')}</button>`:''}</div></section>`;
+      return `<section class="ok-sec${isOpen?' open':''}" data-ok-cat="${esc(c)}"><div class="gh">${ico(CAT_ICON[c]||'grid')}${esc(c)}<span class="faint ok-hint">${ids.length}</span></div><div class="ok-grp">${grid(ids.slice(0,peek))}${more>0?`<div class="ok-extra"><div>${grid(ids.slice(peek))}</div></div><button type="button" class="ok-showall" data-ok-open="${esc(c)}" aria-expanded="${isOpen}">${isOpen?'Show fewer':`Show all ${ids.length}`}${ico('chev')}</button>`:''}</div></section>`;
     }).join('');
     body+=`<p class="faint ok-end">That’s everything · Can’t find a tool? <a class="link" data-ok-pal>Search <span class="kc">⌘</span><span class="kc">K</span></a></p>`;
   }
