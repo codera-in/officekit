@@ -8,18 +8,24 @@ if(OfficeKitData.source==='real'){
   async function intakeOpen(sel,source){
     if(!sel||typeof sel.id!=='string') return;
     let set;
-    try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
+    try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,tool:sel.intakeTool,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
     catch(e){ release(sel.id); toast(e&&/at most 30/.test(e.message)?e.message:'OfficeKit could not read the selected file list.'); return; }
     present(set);
   }
   // A batch that arrives while another is being asked about waits its turn, so every batch is asked about once.
   const waiting=[]; let asking=null;
   const next=()=>{ const s=waiting.shift(); if(s) present(s); };
+  // A tool picked in the launcher's drop list opens straight away while it fits these files; otherwise the choice stays.
+  function showSet(set){
+    intakeShow(set);
+    const t=typeof set.tool==='string'&&$(`#v-intake [data-ok-pick="${CSS.escape(set.tool)}"]`);
+    if(t&&t.getAttribute('aria-disabled')!=='true') t.click();
+  }
   function present(set){
     if(asking){ waiting.push(set); return; }
-    if(!(st.view==='intake'&&st.intake)){ intakeShow(set); return; }
+    if(!(st.view==='intake'&&st.intake)){ showSet(set); return; }
     const cur=st.intake, more=set.files.length-1;
-    asking={set,fn:()=>{ asking=null; release(cur.selection); intakeShow(set); next(); }};
+    asking={set,fn:()=>{ asking=null; release(cur.selection); showSet(set); next(); }};
     PG.confirmFn=asking.fn;
     sheet(`<h2>Replace this file?</h2><p class="sub">You also opened ${esc(set.files[0].name)}${more?` and ${more} more`:''}.</p><p class="sub">Replace ${esc(cur.files[0].name)} with it, or finish this one first.</p><div class="acts"><button class="btn" data-act="close" data-ok-keep>Keep current</button><button class="btn primary" data-pgdo>Replace</button></div>`);
   }

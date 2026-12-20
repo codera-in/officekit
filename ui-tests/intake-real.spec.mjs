@@ -134,6 +134,24 @@ test('batches queued together ask in turn; Keep current and Escape release each 
   expect((await calls(page, 'file_intake_ack')).map(c => c[1].selectionId)).toEqual(['sel-finder', 'sel-drop', 'sel-pick']);
 });
 
+test('a tool chosen in the launcher for Finder files opens straight away when it fits them', async ({ page }) => {
+  await native(page, { queue: [{ id: 'sel-finder', intakeSource: 'launcher', intakeTool: 'pdf_split' }] });
+  await serveCatalogue(page);
+  await serveSelections(page);
+  await openApp(page);
+  await expect(page.locator('#v-tool')).toBeVisible();
+  await expect(page.locator('#crumbs')).toContainText('Split PDF');
+});
+
+test('a launcher choice that does not fit the files leaves the tool choice on screen', async ({ page }) => {
+  await native(page, { queue: [{ id: 'sel-drop', intakeSource: 'launcher', intakeTool: 'pdf_merge' }] });
+  await serveCatalogue(page);
+  await serveSelections(page);
+  await openApp(page);
+  await expect(intakeNames(page)).toHaveText(['Interview.m4a']);
+  await expect(page.locator('#v-intake .ok-isum')).toContainText('Selected in Finder');
+});
+
 test('more than 30 files: the batch limit message, nothing listed', async ({ page }) => {
   await native(page, { pick: 'sel-many' });
   await serveCatalogue(page);
