@@ -72,6 +72,10 @@ enum OfficeKitGlassInkRole: CaseIterable {
     case accent
 }
 
+/// The capture card's format badge text, on its soft accent chip: the accent ink there fell to 4.08:1 on the worst
+/// clear glass, so the badge keeps the chip and reads in primary ink.
+let officeKitCaptureBadgeInk: OfficeKitGlassInkRole = .primary
+
 /// Text colours on glass (approved 2026-12-11 after the owner's Network drawer report: `.linkColor` stayed dark blue on
 /// dark glass). Values are primary; colour is kept for meaning only.
 func officeKitGlassInk(_ role: OfficeKitGlassInkRole, dark: Bool) -> OfficeKitGlassRGBA {

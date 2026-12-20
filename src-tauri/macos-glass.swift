@@ -54,6 +54,7 @@ enum OfficeKitGlassInk {
     static let primary = dynamic(.primary)
     static let secondary = dynamic(.secondary)
     static let link = dynamic(.link)
+    static let captureBadge = dynamic(officeKitCaptureBadgeInk)
     static let good = dynamic(.good)
     static let bad = dynamic(.bad)
     static let warn = dynamic(.warn)

@@ -50,6 +50,15 @@ struct MacOSGlassLogicTests {
                 require(amber >= 3, "The warming amber on \(level.name) glass (dark \(dark)) is \(String(format: "%.2f", amber)):1, needs 3:1")
             }
         }
+        // The capture card's format badge (PNG, JPEG…) sits on the soft accent chip: its text must still read at 4.5:1 on
+        // the worst glass of every level.
+        for level in OfficeKitGlassLevel.allCases {
+            for dark in [true, false] {
+                let chip = officeKitGlassComposite(OfficeKitPanelSpec.accentSoft(dark: dark), over: officeKitGlassWorstSurface(level, dark: dark))
+                let badge = officeKitGlassContrast(officeKitGlassInk(officeKitCaptureBadgeInk, dark: dark), on: chip)
+                require(badge >= 4.5, "The capture badge on \(level.name) glass (dark \(dark)) is \(String(format: "%.2f", badge)):1, needs 4.5:1")
+            }
+        }
         // The colour that failed in the report: the light-mode link colour on dark glass.
         let oldLink = OfficeKitGlassRGBA(hex: 0x0068DA, alpha: 1)
         require(officeKitGlassContrast(oldLink, on: officeKitGlassWorstDarkSurface) < 3, "The old dark-blue link is below 3:1 on dark glass")

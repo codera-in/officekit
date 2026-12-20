@@ -252,7 +252,7 @@ private final class CaptureBarContentView: NSView {
     /// "Masking personal details…" over the preview while the mask runs.
     private let detailOverlay = CaptureBarWorkingOverlay(text: captureBarWorkingText(masking: true), cornerRadius: 8)
     private let nameLabel = captureBarLabel(size: 12, weight: .semibold, color: OfficeKitGlassInk.primary)
-    private let badgeLabel = captureBarLabel(size: 10, weight: .semibold, color: OfficeKitGlassInk.link)
+    private let badgeLabel = captureBarLabel(size: 10, weight: .semibold, color: OfficeKitGlassInk.captureBadge)
     private let sizeLabel = captureBarLabel(color: OfficeKitGlassInk.secondary)
     private let dimsLabel = captureBarLabel(color: OfficeKitGlassInk.secondary)
     private let legendLabel = NSTextField(wrappingLabelWithString: "")

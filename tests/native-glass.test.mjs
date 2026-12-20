@@ -229,7 +229,7 @@ test('the capture bar card, the dictation HUD and the warming pill draw on glass
   assert.match(capture, /private let detailGlass = OfficeKitGlassBackground\(cornerRadius: captureBarDetailRadius\)/);
   assert.match(capture, /detail\.addSubview\(detailGlass\)/);
   for (const name of ['nameLabel', 'badgeLabel', 'sizeLabel', 'dimsLabel', 'privacyLabel']) {
-    assert.match(capture, new RegExp(`private let ${name} = captureBarLabel\\([^\\n]*color: OfficeKitGlassInk\\.(primary|secondary|link)\\)`), `${name} uses a glass ink (the badge: the accent ink, prototype .pbadge)`);
+    assert.match(capture, new RegExp(`private let ${name} = captureBarLabel\\([^\\n]*color: OfficeKitGlassInk\\.(primary|secondary|captureBadge)\\)`), `${name} uses a glass ink (the badge: officeKitCaptureBadgeInk, which the Swift glass tests hold to 4.5:1 on its chip)`);
   }
   const dictation = read('src-tauri/macos-dictation.swift');
   assert.match(dictation, /let dictationOverlayCornerRadius: CGFloat = 22\b/);
