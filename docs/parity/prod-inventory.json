@@ -34,8 +34,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_unlock",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_protect",
@@ -46,8 +46,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_protect",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_merge",
@@ -58,8 +58,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_merge",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_split",
@@ -70,8 +70,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_split",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_compress",
@@ -82,8 +82,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_compress",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_metadata_strip",
@@ -94,8 +94,8 @@
    "category": "Privacy & Security",
    "new_home": "tool:pdf_metadata_strip",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_to_images",
@@ -106,8 +106,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_to_images",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_delete_pages",
@@ -118,8 +118,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_delete_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: real page count and page images (/api/pdf/page-thumbnails), blank-page report and 1.0.190 delete/reorder requests through ui/wire/pdf.js (pages section); files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_reorder_pages",
@@ -130,8 +130,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_reorder_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: real page count and page images (/api/pdf/page-thumbnails), blank-page report and 1.0.190 delete/reorder requests through ui/wire/pdf.js (pages section); files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_editor",
@@ -154,8 +154,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_table_extractor",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_text_extract",
@@ -166,8 +166,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_text_extract",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.image_converter",
@@ -1792,8 +1792,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_rotate_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_from_images",
@@ -1804,8 +1804,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_from_images",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_metadata_view",
@@ -1816,8 +1816,8 @@
    "category": "Privacy & Security",
    "new_home": "tool:pdf_metadata_view",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_watermark",
@@ -1828,8 +1828,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_watermark",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_page_numbers",
@@ -1840,8 +1840,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_page_numbers",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_resize_pages",
@@ -1852,8 +1852,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_resize_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_grayscale",
@@ -1864,8 +1864,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_grayscale",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_flatten",
@@ -1876,8 +1876,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_flatten",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_n_up",
@@ -1888,8 +1888,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_n_up",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_booklet",
@@ -1900,8 +1900,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_booklet",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_crop_margins",
@@ -1912,8 +1912,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_crop_margins",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_interleave",
@@ -1924,8 +1924,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_interleave",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_header_footer",
@@ -1936,8 +1936,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_header_footer",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_bates",
@@ -1948,8 +1948,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_bates",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_compare",
@@ -1960,8 +1960,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_compare",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_from_documents",
@@ -1972,8 +1972,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_from_documents",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result."
   },
   {
    "id": "tool.pdf_odd_even_pages",
@@ -1984,8 +1984,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_odd_even_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result.",
    "search_only": true
   },
   {
@@ -1997,8 +1997,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_even_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result.",
    "search_only": true
   },
   {
@@ -2010,8 +2010,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_delete_blank_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D3: real page count and page images (/api/pdf/page-thumbnails), blank-page report and 1.0.190 delete/reorder requests through ui/wire/pdf.js (pages section); files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result.",
    "search_only": true
   },
   {
@@ -2023,8 +2023,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_reverse_pages",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D3: real page count and page images (/api/pdf/page-thumbnails), blank-page report and 1.0.190 delete/reorder requests through ui/wire/pdf.js (pages section); files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result.",
    "search_only": true
   },
   {
@@ -2036,8 +2036,8 @@
    "category": "PDF & Documents",
    "new_home": "tool:pdf_date_stamp",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result.",
    "search_only": true
   },
   {
@@ -2049,8 +2049,8 @@
    "category": "Privacy & Security",
    "new_home": "tool:pdf_restrict_permissions",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result.",
    "search_only": true
   },
   {
@@ -2062,8 +2062,8 @@
    "category": "Privacy & Security",
    "new_home": "tool:pdf_inspect",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D3: runs on the 1.0.190 PDF API client (cut from legacy/index.html into OfficeKitPdfCode) or the PDF slice (officekit-slice-pdf-tools.js) and /api/pdf/* through ui/wire/pdf.js and ui/data/pdf.js; files from the picker, a drop or the intake; Download, Copy and Show in Finder hold the real result.",
    "search_only": true
   },
   {
@@ -4828,7 +4828,8 @@
    "prod_source": "legacy/index.html:5364",
    "new_home": "tool:pdf_reorder_pages",
    "phase": "D3",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase D3: Alt+↑/↓ moves a page in Reorder/Reverse pages, and a file row in Merge and the other batch PDF tools (ui/wire/pdf.js)."
   },
   {
    "id": "shortcut.dev.workbench",
