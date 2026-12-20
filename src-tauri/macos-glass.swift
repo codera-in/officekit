@@ -74,6 +74,18 @@ enum OfficeKitGlassInk {
     static let meter = NSColor(name: nil) { appearance in
         officeKitGlassColor(officeKitGlassMeter(dark: officeKitGlassIsDark(appearance)))
     }
+    /// The redesign accent as a fill or mark (prototype `--accent`).
+    static let accentFill = NSColor(name: nil) { appearance in
+        officeKitGlassColor(OfficeKitPanelSpec.accent(dark: officeKitGlassIsDark(appearance)))
+    }
+    /// The accent wash behind a selected row or the current desktop (prototype `--accent-soft`).
+    static let accentSoft = NSColor(name: nil) { appearance in
+        officeKitGlassColor(OfficeKitPanelSpec.accentSoft(dark: officeKitGlassIsDark(appearance)))
+    }
+    /// Empty tracks and bars (prototype `--line`).
+    static let track = NSColor(name: nil) { appearance in
+        officeKitGlassColor(OfficeKitPanelSpec.line(dark: officeKitGlassIsDark(appearance)))
+    }
     /// The "Getting mic ready…" amber dot, ring and shimmer; darker on light glass.
     static let amber = NSColor(name: nil) { appearance in
         officeKitGlassColor(officeKitGlassAmber(dark: officeKitGlassIsDark(appearance)))

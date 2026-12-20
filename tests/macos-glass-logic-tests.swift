@@ -74,6 +74,25 @@ struct MacOSGlassLogicTests {
         require(officeKitGlassFrame(x: 0, y: 0, width: 9000, height: 20, radius: 4, containerHeight: 100, flipped: false) == nil, "A huge frame is refused")
         require(officeKitGlassFrame(x: 0, y: 0, width: 40, height: 20, radius: 4, containerHeight: 0, flipped: false) == nil, "A window with no height is refused")
 
+        // Redesign panel spec (prototype 2026-12-19): the values the panels draw with.
+        require(officeKitGlassInk(.link, dark: false) == OfficeKitGlassRGBA(hex: 0x463ECC, alpha: 1), "Light links are the prototype accent ink")
+        require(officeKitGlassInk(.link, dark: true) == OfficeKitGlassRGBA(hex: 0xA3AFFF, alpha: 1), "Dark links are the prototype accent ink")
+        for dark in [true, false] {
+            let surface = officeKitGlassWorstSurface(.clear, dark: dark)
+            require(officeKitGlassContrast(OfficeKitPanelSpec.accent(dark: dark), on: surface) >= 3, "The accent mark keeps 3:1 on the worst glass (dark \(dark))")
+            require(OfficeKitPanelSpec.accentSoft(dark: dark).alpha == (dark ? 0.2 : 0.12), "Accent soft is 12% light, 20% dark")
+        }
+        require(OfficeKitPanelSpec.accent(dark: false).hex == 0x4F49DF, "The light accent is the prototype's")
+        require(OfficeKitPanelSpec.Picker.width == 680 && OfficeKitPanelSpec.Picker.radius == 18, "Picker panels are 680 wide with 18 corners")
+        require(OfficeKitPanelSpec.Picker.searchHeight == 58 && OfficeKitPanelSpec.Picker.searchFont == 19, "The search row is 58 tall in 19 pt")
+        require(OfficeKitPanelSpec.Picker.rowHeight == 46 && OfficeKitPanelSpec.Picker.well == 30, "Picker rows are 46 tall with 30 wells")
+        require(OfficeKitPanelSpec.Drawer.radius == 14 && OfficeKitPanelSpec.Drawer.trackHeight == 4, "Drawers have 14 corners and 4 pt meter tracks")
+        require(OfficeKitPanelSpec.Desktops.drawerWidth == 320 && OfficeKitPanelSpec.Desktops.bannerRadius == 16, "Desktops drawer 320, banner 16")
+        require(OfficeKitPanelSpec.Capture.radius == 14 && OfficeKitPanelSpec.Capture.width == 220, "Capture cards are 220 wide with 14 corners")
+        require(OfficeKitPanelSpec.Capture.olderWidth < OfficeKitPanelSpec.Capture.width && OfficeKitPanelSpec.Capture.width < OfficeKitPanelSpec.Capture.hoverWidth, "Older cards shrink, hovered cards grow")
+        require(OfficeKitPanelSpec.HUD.height == 44 && OfficeKitPanelSpec.HUD.radius == 22, "The HUD is a 44 pt pill")
+        require(OfficeKitPanelSpec.HUD.coachWidth == 300 && OfficeKitPanelSpec.HUD.coachRadius == 16, "The Coach HUD is 300 wide with 16 corners")
+
         print("macOS glass logic tests passed: \(passed)")
     }
 
