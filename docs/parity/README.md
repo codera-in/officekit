@@ -15,11 +15,11 @@ Status meanings:
 - **sample**: has a home, but still runs on prototype sample data, or is still the 1.0.190 native panel waiting for its Phase I redraw.
 - **missing**: has no home anywhere.
 
-## Counts (2026-12-20, after Phases A–C, N, D1, D2, D2b and D3)
+## Counts (2026-12-20, after Phases A–C, N, D1, D2, D2b, D3 and D3b)
 
 | kind | real | sample | missing | total |
 |---|---|---|---|---|
-| tool | 101 | 69 | 0 | 170 |
+| tool | 102 | 68 | 0 | 170 |
 | setting | 0 | 119 | 0 | 119 |
 | screen | 19 | 30 | 0 | 49 |
 | side-window | 0 | 4 | 0 | 4 |
@@ -27,9 +27,9 @@ Status meanings:
 | menu-item | 16 | 12 | 0 | 28 |
 | shortcut | 41 | 29 | 0 | 70 |
 | action | 16 | 20 | 0 | 36 |
-| **all** | **196** | **299** | **0** | **495** |
+| **all** | **197** | **298** | **0** | **495** |
 
-The tools are all 170 registry tools, including the 80 search-only tools and the 36 tools merged into another (`search_only`, `merged_into`). They are listed, searched, starred and gated from the real catalogue. Phase D1 wired the 25 Calculators and Unit converters pages to the local API and the 1.0.190 logic. Phase D2 wired 31 Developer & network tools: the Developer utilities workbench (JSON & YAML, Base64, URL, JWT, Hash, Timestamp, Text, Lines, Find, UUID and every search alias of them), Compare › Text (Text Diff, JSON Compare) and Network diagnostics. Phase D2b wired the 11 tools D2 deferred: the Markdown editor (with Markdown to HTML, HTML to Markdown and the table of contents), the Spreadsheet & Data Converter with Clean & explore (profile, duplicates, validate, chart) and the Clipboard & Snippets Studio, with its snippet form, templates and Quick paste screens. Phase D3 wired 34 PDF & Documents tools to the 1.0.190 PDF API client and PDF slice and the local `/api/pdf/*` routes, with files from the picker, a drop or the intake (merge, split, odd and even pages, compress, PDF to images, remove metadata, protect, restrict, unlock, text, tables, inspect, compare, the page tools and the slice tools), plus the page list's ⌥↑/⌥↓. Still `sample` in D3: the PDF editor and its history shortcut, the Bank Statement Extractor and the 8 Invoices entries (see `.superpowers/sdd/2026-12-19-redesign-port-prototype/phase-d3-ledger.md`). Every other tool page still runs its prototype spec, so the other 69 count as `sample` until D3b–D6.
+The tools are all 170 registry tools, including the 80 search-only tools and the 36 tools merged into another (`search_only`, `merged_into`). They are listed, searched, starred and gated from the real catalogue. Phase D1 wired the 25 Calculators and Unit converters pages to the local API and the 1.0.190 logic. Phase D2 wired 31 Developer & network tools: the Developer utilities workbench (JSON & YAML, Base64, URL, JWT, Hash, Timestamp, Text, Lines, Find, UUID and every search alias of them), Compare › Text (Text Diff, JSON Compare) and Network diagnostics. Phase D2b wired the 11 tools D2 deferred: the Markdown editor (with Markdown to HTML, HTML to Markdown and the table of contents), the Spreadsheet & Data Converter with Clean & explore (profile, duplicates, validate, chart) and the Clipboard & Snippets Studio, with its snippet form, templates and Quick paste screens. Phase D3 wired 34 PDF & Documents tools to the 1.0.190 PDF API client and PDF slice and the local `/api/pdf/*` routes, with files from the picker, a drop or the intake (merge, split, odd and even pages, compress, PDF to images, remove metadata, protect, restrict, unlock, text, tables, inspect, compare, the page tools and the slice tools), plus the page list's ⌥↑/⌥↓. Phase D3b wired the Bank Statement Extractor to 1.0.190's statement client and `/api/extract/statement`. Still `sample` in D3: the PDF editor and its history shortcut and the 8 Invoices entries (see `.superpowers/sdd/2026-12-19-redesign-port-prototype/phase-d3-ledger.md` and `phase-d3b-ledger.md`). Every other tool page still runs its prototype spec, so the other 68 count as `sample` until D4–D6.
 
 The 119 settings are:
 - the 103 controls in the settings index (Phase F); the 10 Settings panes are counted as screens
@@ -40,7 +40,7 @@ Entries that aren't real, by phase:
 
 | Phase | Entries |
 |---|---|
-| D3 | 11 |
+| D3 | 10 |
 | D4 | 23 |
 | D5 | 28 |
 | D6 | 3 |

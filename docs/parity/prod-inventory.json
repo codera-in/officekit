@@ -22,8 +22,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:bank_statement",
    "phase": "D3",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D3b: 1.0.190's statement client (cut unchanged) on /api/extract/statement through ui/wire/statement.js: locale and date order, the reconciliation banner, excluded rows, the table, Review & correct (column re-read, corrections rechecked as CSV), Copy and Download (CSV, XLSX, XLS from /api/export/*, text, JSON)."
   },
   {
    "id": "tool.pdf_unlock",

@@ -65,6 +65,35 @@ export function pdfClientSource(html) {
   return source;
 }
 
+// The 1.0.190 Bank Statement Extractor client (form data, column mapping JSON and the corrected-rows CSV) is cut out of
+// legacy/index.html between its START/END markers, with its input-error copy and the mapping check it ran after a
+// re-read. If any part moves or stops checking, the build stops by name.
+const STATEMENT_CLIENT = ['officekitStatementFormData', 'officekitStatementMappingJson', 'officekitBuildStatementCorrectionCsv',
+  'officekitStatementInputErrorMessage', 'officekitStatementMappingMatchesResponse'];
+export function statementClientSource(html) {
+  const fail = why => { throw new Error(`build-app-ui: the statement client could not be cut out of legacy/index.html (${why}). Update statementClientSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const start = html.indexOf('/* STATEMENT LOCALE CLIENT START */'), end = html.indexOf('/* STATEMENT LOCALE CLIENT END */');
+  if (start < 0 || end < start) fail('no "/* STATEMENT LOCALE CLIENT START */ … /* STATEMENT LOCALE CLIENT END */" block');
+  const inputError = /function officekitStatementInputErrorMessage\(status, detail, fileName\) \{[\s\S]*?\n {8}\}/.exec(html);
+  if (!inputError) fail('no "function officekitStatementInputErrorMessage(status, detail, fileName) {" ending in an eight-space "}"');
+  const matches = /function officekitStatementMappingMatchesResponse\(data, mapping\) \{[\s\S]*?\n {8}\}/.exec(html);
+  if (!matches) fail('no "function officekitStatementMappingMatchesResponse(data, mapping) {" ending in an eight-space "}"');
+  const source = `${html.slice(start, end)}\n${inputError[0]}\n${matches[0]}`;
+  let api;
+  try { api = vm.runInNewContext(`${source};({${STATEMENT_CLIENT.join(',')}})`, { TextEncoder, Error, Array, Number, Set, Map, Object, String, JSON, Symbol }); }
+  catch (error) { fail(`the cut does not run: ${error.message}`); }
+  if (STATEMENT_CLIENT.some(name => typeof api[name] !== 'function')) fail(`the cut no longer defines ${STATEMENT_CLIENT.filter(name => typeof api[name] !== 'function').join(', ')}`);
+  const throws = fn => { try { fn(); return false; } catch { return true; } };
+  const mapping = { date: 0, desc: 1, debit: 2, credit: 3, amount: null, balance: 4 };
+  if (api.officekitStatementMappingJson(mapping) !== JSON.stringify(mapping) || !throws(() => api.officekitStatementMappingJson({ ...mapping, amount: 2 }))
+    || !throws(() => api.officekitStatementFormData(null, 'xx', 'auto', class {}))
+    || api.officekitStatementInputErrorMessage(413, '', 'a.pdf') !== 'a.pdf is larger than OfficeKit’s 64 MiB limit. Choose a smaller file.'
+    || !throws(() => api.officekitBuildStatementCorrectionCsv({ raw_rows: [['x']], column_mapping: {}, excluded_rows: [] }, [{ date: '1', description: 'x', debit: '1', credit: '2', balance: '', sourceRowIndex: null }], new Set()))) {
+    fail('the cut no longer checks the statement form, mapping and corrections');
+  }
+  return source;
+}
+
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
@@ -78,9 +107,10 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js'].map(f => read('data', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js'].map(f => read('wire', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
+  const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
   const menuFeed = `const OfficeKitMenuFeed=(()=>{
@@ -118,10 +148,17 @@ return Object.freeze({slice:window.OfficeKitDeveloperSlice,core:window.OfficeKit
 const OfficeKitPdfCode=(()=>{
 const fetch=(...a)=>globalThis.fetch(...a);
 const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
-${pdfClientSource(await readFile(path.join(root, 'legacy', 'index.html'), 'utf8'))}
+${pdfClientSource(legacyHtml)}
 ${csvToTsvSource(await asset('officekit-results.js'))}
 return Object.freeze({csvToTsv,runTask:officekitRunPdfTask,extractText:officekitExtractPdfText,tablePreview:officekitGetPdfTablePreview,exportTable:officekitExportPdfTable,
   thumbnails:officekitGetPdfPageThumbnails,passwordMessage:officekitPdfPasswordValidationMessage,parsePages:parsePdfPageSelection,compactPages:compactPdfPageNumbers});
+})();
+// The 1.0.190 Bank Statement Extractor client (Phase D3b), unchanged in a private scope: the statement form, column
+// mapping JSON, the corrected-rows CSV, the input-error copy and the re-read mapping check. No network, no page.
+const OfficeKitStatementCode=(()=>{
+${statementClientSource(legacyHtml)}
+return Object.freeze({formData:officekitStatementFormData,mappingJson:officekitStatementMappingJson,correctionCsv:officekitBuildStatementCorrectionCsv,
+  inputError:officekitStatementInputErrorMessage,mappingMatches:officekitStatementMappingMatchesResponse});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };

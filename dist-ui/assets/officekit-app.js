@@ -2209,6 +2209,124 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   });
 })(typeof window === 'undefined' ? globalThis : window);
 
+// The Bank Statement Extractor's pure half (Phase D3b): the prototype's select labels as 1.0.190's form values, and
+// 1.0.190's renderStatementResults copy (done headline, reconciliation banner, row status, excluded rows), its
+// correction draft (beginStatementCorrection), Copy's text (officekit-results.js snapshotText for this snapshot) and the
+// Download formats (the mounted result row's). No DOM, no network; statement contents are never kept here.
+(function (window) {
+  'use strict';
+  const LOCALE = Object.freeze({ Automatic: 'auto', 'United States · 1,234.56': 'en-US', 'India · 12,34,567.89': 'en-IN', 'Germany · 1.234,56': 'de-DE', 'France · 1 234,56': 'fr-FR' });
+  const DATE_ORDER = Object.freeze({ Automatic: 'auto', 'Day / Month / Year': 'DMY', 'Month / Day / Year': 'MDY', 'Year / Month / Day': 'YMD' });
+  // An unknown label passes through, so 1.0.190's own check refuses it with its message.
+  const pick = (map, label) => (Object.hasOwn(map, label) ? map[label] : String(label ?? ''));
+  const locale = label => pick(LOCALE, label ?? 'Automatic');
+  const dateOrder = label => pick(DATE_ORDER, label ?? 'Automatic');
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
+
+  // The reconciliation banner and the done card's headline.
+  function reconciliation(data) {
+    const recon = (data && data.reconciliation) || {};
+    const state = ['verified', 'partial', 'discrepancy', 'unverified'].includes(recon.status)
+      ? recon.status : recon.valid === true ? 'verified' : recon.valid === false ? 'discrepancy' : 'unverified';
+    const checked = count(recon.checked_rows), unchecked = count(recon.unverified_rows), mismatches = count(recon.discrepancies_count);
+    const n = Array.isArray(data && data.transactions) ? data.transactions.length : 0;
+    const check = { verified: 'balance check passed', partial: 'balance partly checked', discrepancy: 'balance check found differences', unverified: 'balance not checked' }[state];
+    const banner = {
+      verified: ['ok', 'All balance movements matched', `${checked} balance movement${checked === 1 ? '' : 's'} checked; no rows were left unchecked.`],
+      partial: ['warn', 'Some balance rows could not be checked', `${checked} balance movement${checked === 1 ? '' : 's'} checked; ${unchecked} row${unchecked === 1 ? '' : 's'} could not be checked. No mismatch was found in checked movements. Review unchecked rows before relying on this result.`],
+      discrepancy: ['bad', 'A balance mismatch needs review', `${mismatches} checked movement${mismatches === 1 ? '' : 's'} ${mismatches === 1 ? 'does' : 'do'} not match the reported running balance. Other unchecked rows are still shown below.`],
+      unverified: ['n', 'Balance math could not be verified', 'No complete balance movement was available. OfficeKit extracted rows, but it cannot report a pass or a mismatch.'],
+    }[state];
+    return {
+      state, checked, unchecked, mismatches, count: n, tone: banner[0], title: banner[1], message: banner[2],
+      headline: `${n.toLocaleString('en-US')} ${n === 1 ? 'transaction' : 'transactions'} · ${check}`,
+      detail: 'Review the table, then copy it or download CSV, XLS or XLSX.',
+      counts: `${checked} movements checked · ${unchecked} rows unchecked · ${mismatches} mismatches`,
+    };
+  }
+
+  // A row's status pill.
+  function rowState(tx) {
+    const s = {
+      ok: ['Balance matched', 'ok'], baseline: ['Starting balance', 'n'], reconciliation_warning: ['Mismatch', 'bad'],
+      unverified: [tx && tx.balance != null && tx.debit == null && tx.credit == null ? 'Amount not detected' : 'Not checked', 'warn'],
+    }[tx && tx.status] || ['Not checked', 'n'];
+    return { label: s[0], tone: s[1] };
+  }
+  const amount = value => (value != null ? Number(value).toFixed(2) : '-');
+
+  // Rows left out because their Date cell holds more than one date: the warning title, the first 20, the overflow line.
+  function excludedRows(data) {
+    const source = Array.isArray(data && data.raw_rows) ? data.raw_rows : [];
+    return Array.isArray(data && data.excluded_rows)
+      ? data.excluded_rows.filter(row => row && row.reason === 'multiple_dates' && Number.isSafeInteger(row.row_index) && row.row_index >= 0 && row.row_index < source.length && Array.isArray(source[row.row_index]))
+      : [];
+  }
+  function excluded(data) {
+    const rows = excludedRows(data), mapping = (data && data.column_mapping) || {}, source = (data && data.raw_rows) || [];
+    if (!rows.length) return null;
+    const shown = rows.slice(0, 20).map(row => {
+      const cells = source[row.row_index];
+      const date = Number.isSafeInteger(mapping.date) ? cells[mapping.date] : '', description = Number.isSafeInteger(mapping.desc) ? cells[mapping.desc] : '';
+      return `Dates: ${String(date || 'not detected')} · Description: ${String(description || 'not detected')}`;
+    });
+    return {
+      count: rows.length, items: shown,
+      title: `${rows.length} source row${rows.length === 1 ? ' was' : 's were'} left out of the transaction list because the Date cell contains multiple dates.`,
+      overflow: rows.length > shown.length ? `Showing ${shown.length} of ${rows.length} excluded rows.` : '',
+    };
+  }
+  // The Review & correct cards for the excluded rows: source index, its date and description cells.
+  function excludedCards(data) {
+    const mapping = (data && data.column_mapping) || {}, source = (data && data.raw_rows) || [];
+    return excludedRows(data).map(row => {
+      const cells = source[row.row_index];
+      return { index: row.row_index, date: String((Number.isSafeInteger(mapping.date) ? cells[mapping.date] : '') || ''), description: String((Number.isSafeInteger(mapping.desc) ? cells[mapping.desc] : '') || '') };
+    });
+  }
+
+  // beginStatementCorrection: one editable row per transaction, linked to its source row when the raw cells match one.
+  function draft(data) {
+    if (!data || !Array.isArray(data.transactions)) return [];
+    const raws = Array.isArray(data.raw_rows) ? data.raw_rows.map(row => JSON.stringify(row)) : null;
+    return data.transactions.map(tx => {
+      const raw = Array.isArray(tx.raw) ? JSON.stringify(tx.raw) : null, index = raw === null || !raws ? -1 : raws.indexOf(raw);
+      return {
+        date: String(tx.date ?? ''), description: String(tx.description ?? ''), debit: tx.debit == null ? '' : String(tx.debit),
+        credit: tx.credit == null ? '' : String(tx.credit), balance: tx.balance == null ? '' : String(tx.balance), sourceRowIndex: index >= 0 ? index : null,
+      };
+    });
+  }
+  // The column mapping editor: the source headers (1.0.190's bounds) and the six fields.
+  const MAP_FIELDS = Object.freeze([['date', 'Date', true], ['desc', 'Description', true], ['debit', 'Debit', false], ['credit', 'Credit', false], ['amount', 'Combined amount', false], ['balance', 'Balance', false]]);
+  const headersOk = data => Array.isArray(data && data.headers) && data.headers.length >= 2 && data.headers.length <= 80 && data.headers.every(h => typeof h === 'string' && h.length <= 8000);
+
+  // assets/officekit-results.js tableText/snapshotText for { title, inputs: { reconciliation_status }, result: { transactions } }.
+  const humanLabel = key => String(key).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+  const valueText = v => (v === null || v === undefined ? 'Unavailable' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const cellText = v => valueText(v).replace(/[\t\r\n]+/g, ' ');
+  function tableText(rows) {
+    const keys = [...new Set(rows.flatMap(row => Object.keys(row)))];
+    return [keys.map(humanLabel).join('\t'), ...rows.map(row => keys.map(key => cellText(row[key])).join('\t'))].join('\n');
+  }
+  const rowsOf = data => JSON.parse(JSON.stringify((data && data.transactions) || []));
+  function copyText(data) {
+    const status = (data && data.reconciliation && data.reconciliation.status) || 'unverified';
+    return ['Bank statement extraction', '', 'Inputs', `${humanLabel('reconciliation_status')}: ${valueText(status)}`, '', 'Results', humanLabel('transactions'), tableText(rowsOf(data))].join('\n');
+  }
+  // Download: 1.0.190's CSV, XLSX and XLS routes, and the result row's text and JSON. Saved as statement_export.<ext>.
+  const FORMATS = Object.freeze([
+    { id: 'csv', label: 'Export CSV', ext: 'csv', path: '/api/export/csv' },
+    { id: 'xlsx', label: 'Export Excel (XLSX)', ext: 'xlsx', path: '/api/export/excel' },
+    { id: 'xls', label: 'Legacy Excel (XLS)', ext: 'xls', path: '/api/export/xls' },
+    { id: 'txt', label: 'Text (tab-separated)', ext: 'txt', mime: 'text/plain;charset=utf-8', text: data => tableText(rowsOf(data)) },
+    { id: 'json', label: 'JSON data', ext: 'json', mime: 'application/json', text: data => JSON.stringify(rowsOf(data), null, 2) },
+  ]);
+
+  window.OfficeKitStatement = Object.freeze({ LOCALE, DATE_ORDER, locale, dateOrder, reconciliation, rowState, amount, excluded, excludedCards, draft, MAP_FIELDS, headersOk, copyText, tableText, FORMATS, plural });
+})(typeof window === 'undefined' ? globalThis : window);
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -7680,6 +7798,155 @@ function csvToTsv(csv) {
   }
 return Object.freeze({csvToTsv,runTask:officekitRunPdfTask,extractText:officekitExtractPdfText,tablePreview:officekitGetPdfTablePreview,exportTable:officekitExportPdfTable,
   thumbnails:officekitGetPdfPageThumbnails,passwordMessage:officekitPdfPasswordValidationMessage,parsePages:parsePdfPageSelection,compactPages:compactPdfPageNumbers});
+})();
+// The 1.0.190 Bank Statement Extractor client (Phase D3b), unchanged in a private scope: the statement form, column
+// mapping JSON, the corrected-rows CSV, the input-error copy and the re-read mapping check. No network, no page.
+const OfficeKitStatementCode=(()=>{
+/* STATEMENT LOCALE CLIENT START */
+        function officekitStatementFormData(file, numberLocale, dateOrder, FormDataClass = FormData, columnMapping = null) {
+            if (!['auto', 'en-US', 'en-IN', 'de-DE', 'fr-FR'].includes(numberLocale)) throw new Error('Choose a supported number format.');
+            if (!['auto', 'DMY', 'MDY', 'YMD'].includes(dateOrder)) throw new Error('Choose a supported date order.');
+            if (!file) throw new Error('Choose a statement file to extract.');
+            const formData = new FormDataClass();
+            formData.append('file', file);
+            formData.append('number_locale', numberLocale);
+            formData.append('date_order', dateOrder);
+            if (columnMapping !== null) formData.append('column_mapping', officekitStatementMappingJson(columnMapping));
+            return formData;
+        }
+
+        function officekitStatementMappingJson(mapping) {
+            const fields = ['date', 'desc', 'debit', 'credit', 'amount', 'balance'];
+            if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping) || Object.keys(mapping).sort().join(',') !== fields.slice().sort().join(',')) {
+                throw new Error('Statement column choices are incomplete.');
+            }
+            const used = new Set();
+            for (const field of fields) {
+                const index = mapping[field];
+                if (field === 'date' || field === 'desc') {
+                    if (!Number.isSafeInteger(index) || index < 0) throw new Error('Choose a Date and Description source column.');
+                } else if (index !== null && (!Number.isSafeInteger(index) || index < 0)) {
+                    throw new Error('Choose valid source columns.');
+                }
+                if (index !== null) {
+                    if (used.has(index)) throw new Error('Each source column can be assigned to only one field.');
+                    used.add(index);
+                }
+            }
+            if (mapping.amount !== null && (mapping.debit !== null || mapping.credit !== null)) {
+                throw new Error('Choose a combined amount or separate Debit and Credit columns.');
+            }
+            return JSON.stringify(mapping);
+        }
+
+        function officekitBuildStatementCorrectionCsv(data, draftTransactions, resolvedExcludedRowIndexes) {
+            if (!data || !Array.isArray(data.raw_rows) || !data.raw_rows.length ||
+                !data.column_mapping || !Array.isArray(data.excluded_rows) ||
+                !Array.isArray(draftTransactions) || draftTransactions.length > 10000 ||
+                !resolvedExcludedRowIndexes || typeof resolvedExcludedRowIndexes.has !== 'function' ||
+                typeof resolvedExcludedRowIndexes[Symbol.iterator] !== 'function') {
+                throw new Error('Statement source rows are unavailable or invalid.');
+            }
+            const excludedByIndex = new Map();
+            for (const item of data.excluded_rows) {
+                if (!item || item.reason !== 'multiple_dates' || !Number.isSafeInteger(item.row_index) ||
+                    item.row_index < 0 || item.row_index >= data.raw_rows.length ||
+                    !Array.isArray(data.raw_rows[item.row_index]) || excludedByIndex.has(item.row_index)) {
+                    throw new Error('Statement source rows contain an invalid excluded row.');
+                }
+                excludedByIndex.set(item.row_index, data.raw_rows[item.row_index]);
+            }
+            for (const index of resolvedExcludedRowIndexes) {
+                if (!Number.isSafeInteger(index) || !excludedByIndex.has(index)) {
+                    throw new Error('A reviewed source row is no longer available.');
+                }
+            }
+            const headers = ['Date', 'Description', 'Debit', 'Credit', 'Balance'];
+            const escapeCell = value => {
+                const text = String(value ?? '');
+                return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+            };
+            const rows = [headers];
+            const normalizedRows = [];
+            const allowedKeys = 'balance,credit,date,debit,description,sourceRowIndex';
+            for (const transaction of draftTransactions) {
+                if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction) ||
+                    Object.keys(transaction).sort().join(',') !== allowedKeys ||
+                    typeof transaction.date !== 'string' || transaction.date.length > 256 || transaction.date.includes('\0') ||
+                    typeof transaction.description !== 'string' || transaction.description.length > 10000 || transaction.description.includes('\0')) {
+                    throw new Error('A corrected transaction has an invalid date or description.');
+                }
+                const amount = (value, signed, label) => {
+                    if (typeof value !== 'string' || value.length > 32 || (value && !/^-?\d{1,13}(?:\.\d{1,4})?$/.test(value))) {
+                        throw new Error(`${label} amount must be a plain number with up to four decimal places.`);
+                    }
+                    if (!value) return '';
+                    const parsed = Number(value);
+                    if (!Number.isFinite(parsed) || Math.abs(parsed) > 1e12 || (!signed && parsed < 0)) {
+                        throw new Error(`${label} amount is outside the supported range.`);
+                    }
+                    return value;
+                };
+                const debit = amount(transaction.debit, false, 'Debit');
+                const credit = amount(transaction.credit, false, 'Credit');
+                const balance = amount(transaction.balance, true, 'Balance');
+                if (debit && credit) throw new Error('Enter a debit or a credit for a transaction, not both.');
+                if (!transaction.date.trim() && !transaction.description.trim()) throw new Error('Enter a date or description for each transaction.');
+                if (transaction.sourceRowIndex !== null &&
+                    (!Number.isSafeInteger(transaction.sourceRowIndex) || transaction.sourceRowIndex < 0 || transaction.sourceRowIndex >= data.raw_rows.length ||
+                     (excludedByIndex.has(transaction.sourceRowIndex) && !resolvedExcludedRowIndexes.has(transaction.sourceRowIndex)))) {
+                    throw new Error('A corrected transaction references an unknown or unresolved source row.');
+                }
+                normalizedRows.push({
+                    sourceRowIndex: transaction.sourceRowIndex,
+                    fields: [transaction.date, transaction.description, debit, credit, balance],
+                });
+            }
+            normalizedRows.sort((left, right) => {
+                if (left.sourceRowIndex === null) return right.sourceRowIndex === null ? 0 : 1;
+                if (right.sourceRowIndex === null) return -1;
+                return left.sourceRowIndex - right.sourceRowIndex;
+            });
+            normalizedRows.forEach(row => rows.push(row.fields));
+            const mapping = data.column_mapping;
+            for (const [index, sourceRow] of excludedByIndex) {
+                if (resolvedExcludedRowIndexes.has(index)) continue;
+                const readCell = field => {
+                    const column = mapping[field];
+                    return Number.isSafeInteger(column) && column >= 0 && column < sourceRow.length
+                        ? String(sourceRow[column] ?? '')
+                        : '';
+                };
+                rows.push([readCell('date'), readCell('desc'), readCell('debit'), readCell('credit'), readCell('balance')]);
+            }
+            const csv = rows.map(row => row.map(escapeCell).join(',')).join('\r\n') + '\r\n';
+            if (new TextEncoder().encode(csv).length > 7 * 1024 * 1024) throw new Error('Corrected statement data exceeds the 7 MiB safety limit.');
+            return csv;
+        }
+        
+function officekitStatementInputErrorMessage(status, detail, fileName) {
+            const name = String(fileName || 'This statement').slice(0, 120);
+            if (status === 413) return `${name} is larger than OfficeKit’s 64 MiB limit. Choose a smaller file.`;
+            if (status === 400 || status === 415) return 'This file type is not supported. Choose a PDF, image, CSV, or TSV statement.';
+            if (status !== 422) return null;
+            if (detail === 'The PDF could not be read. If it is password-protected, unlock it first.') {
+                return `Couldn’t read ${name}. Choose a readable PDF. If it is password-protected, unlock it first.`;
+            }
+            if (detail === 'No extractable text or tables found in document.') {
+                return `Couldn’t find transaction rows in ${name}. Choose a statement with readable rows.`;
+            }
+            return `Couldn’t process ${name}. Choose a readable statement file and try again.`;
+        }
+function officekitStatementMappingMatchesResponse(data, mapping) {
+            if (!data || !data.column_mapping || typeof data.column_mapping !== 'object' || !Array.isArray(data.transactions)) return false;
+            const expected = Object.fromEntries(Object.entries(mapping).filter(([, index]) => index !== null));
+            const actual = data.column_mapping;
+            const expectedKeys = Object.keys(expected).sort();
+            const actualKeys = Object.keys(actual).sort();
+            return expectedKeys.length === actualKeys.length && expectedKeys.every((key, index) => key === actualKeys[index] && actual[key] === expected[key]);
+        }
+return Object.freeze({formData:officekitStatementFormData,mappingJson:officekitStatementMappingJson,correctionCsv:officekitBuildStatementCorrectionCsv,
+  inputError:officekitStatementInputErrorMessage,mappingMatches:officekitStatementMappingMatchesResponse});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
@@ -29460,6 +29727,191 @@ if(OfficeKitData.source==='real'){
     const status=ts.perr?esc(ts.perr):ts.pdfMsg?esc(ts.pdfMsg):del?`${marked} page${marked===1?'':'s'} selected`:'1 PDF ready. Originals remain unchanged.';
     ownBar(status,[{l:label,p:1,dis:ts.pbusy||!N||(del&&(marked===0||marked>=N)),fn:run(()=>pagesRun(spec))}],ts.perr||ts.pdfMsg?'bad':'');
   };
+}
+
+/* ── Bank Statement Extractor (Phase D3b): 1.0.190's flow on /api/extract/statement and /api/export/{csv,excel,xls},
+   in the prototype's markup. The statement client is 1.0.190's (OfficeKitStatementCode, cut unchanged); the copy is
+   renderStatementResults' (OfficeKitStatement). Statements are private: the file and the answer stay in this page's
+   memory until another statement replaces them, as in 1.0.190; nothing is logged, stored, or put in a toast or a run
+   record. Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'&&SPECS.bank_statement){
+  const SC=OfficeKitStatementCode, SD=OfficeKitStatement, SPEC=SPECS.bank_statement;
+  const here=()=>st.view==='tool'&&st.spec===SPEC;
+  // The page's statement: file, the locale choices it was read with, the answer, and the correction draft.
+  const X={file:null,locale:'auto',order:'auto',data:null,busy:false,pct:0,err:'',again:false,resultMsg:'',draft:[],resolved:new Set(),fmt:'csv'};
+  const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
+  const readJson=async r=>{ try{ return await r.json(); }catch(_){ return {}; } };
+  const post=(path,init)=>window.fetch(OfficeKitApi.url(path),{method:'POST',cache:'no-store',...init});
+
+  /* ── extraction (1.0.190 uploadStatement) ── */
+  async function upload(file){
+    const ts=tstate(SPEC), t=BYID.bank_statement;
+    if(!canRun(t)){ gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); upload(file); }); return; }
+    if(X.busy) return;
+    X.file=file; X.locale=SD.locale(ts.values.number_locale); X.order=SD.dateOrder(ts.values.date_order); X.data=null; X.err=''; X.again=false; X.resultMsg=''; X.draft=[]; X.resolved=new Set();
+    let form;
+    try{ form=SC.formData(file,X.locale,X.order); }catch(e){ X.err=e.message; draw(); return; }
+    X.busy=true; X.pct=0; draw();
+    const t0=performance.now(), tick=setInterval(()=>{ X.pct=Math.round(90*(1-Math.exp(-(performance.now()-t0)/2500))); const b=$('#v-tool .stx-prog i'); if(b) b.style.width=X.pct+'%'; },120);
+    try{
+      const r=await post('/api/extract/statement',{body:form}), data=await readJson(r);
+      if(X.file!==file) return;
+      // 1.0.190: input errors stay on the page without a bug report; anything else went to its bug-report dialog.
+      if(!r.ok){ const input=SC.inputError(r.status,data.detail,file.name); X.err=input||(typeof data.detail==='string'&&data.detail)||'Statement Extraction Failure'; X.bug=!input; X.again=true; }
+      else X.data=data;
+    }catch(_){ if(X.file===file){ X.err='OfficeKit’s local service didn’t answer. Try again.'; X.bug=true; X.again=true; } }
+    finally{ clearInterval(tick); if(X.file===file) X.busy=false; }
+    if(X.file!==file) return;
+    draw();
+    if(X.err){ SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:X.err,tool:t.id,bad:true,away:!here()}); }
+    else{ SND.play('done'); notify({title:`${t.n} finished`,body:SD.reconciliation(X.data).headline,tool:t.id,away:!here()}); }
+  }
+  const pickFile=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=SPEC.input.accept.join(','); i.onchange=()=>res(i.files&&i.files[0]||null); i.click(); });
+  async function choose(){ const t=BYID.bank_statement; if(!canRun(t)){ gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); choose(); }); return; } const f=await pickFile(); if(f&&here()) upload(f); }
+  // A statement handed over from Start, ⌘O or Finder is read once from the selection.
+  const takenIntake=new WeakSet();
+  async function takeIntake(){
+    const set=st.intake; if(!set||st.fromIntake!==SPEC.id||takenIntake.has(set)||typeof set.selection!=='string') return;
+    takenIntake.add(set); const f=set.files.find(x=>x.on&&x.id); if(!f) return;
+    try{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
+      if(!r.ok) throw Error(); upload(new File([await r.blob()],f.name)); }
+    catch(_){ toast('OfficeKit could not open these files.'); }
+  }
+
+  /* ── the page ── */
+  const guidance=`<p class="faint mf-hint">Automatic keeps ambiguous amounts unverified and leaves ambiguous dates as written. Choose a format only when you know the statement’s conventions. These choices apply to this extraction; review each row and the reconciliation result before exporting.</p>`;
+  const top=ts=>`<div class="fields two" style="margin-bottom:4px">${mfFields({...SPEC,fields:SPEC.fields.map(f=>({...f,help:''}))},ts)}</div>${guidance}`;
+  const TONE={ok:'chip-ok',warn:'chip-warn',bad:'chip-bad',n:'chip-n'};
+  // 1.0.190 statementCellMarkup: long dates (24+) and descriptions (80+) show a preview that expands.
+  function cell(value,label){ const text=String(value??'').trim(); if(!text) return '-'; const e=esc(text);
+    if(text.length<(label==='Date'?24:80)) return e; const k=label.toLowerCase();
+    return `<details class="stx-cell"><summary><span class="stx-prev">${e}</span><span class="link stx-more">Show full ${k}</span></summary><div class="faint" aria-label="Full extracted ${k}">${e}</div></details>`; }
+  function draw(){
+    if(!here()) return;
+    const v=$('#v-tool'), ts=tstate(SPEC), t=BYID.bank_statement;
+    if(X.busy){ v.innerHTML=`<div class="tool" style="max-width:980px">${top(ts)}<div class="card"><b>${esc(X.file.name)}</b><p class="muted" style="margin-top:4px">Analyzing tables, extracting rows &amp; verifying balance checksums...</p><div class="prog stx-prog"><i style="width:${X.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
+    if(!X.data){
+      v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
+      hydrate(v); noBar(); countButtons(); return; }
+    const d=X.data, R=SD.reconciliation(d), ex=SD.excluded(d), rows=d.transactions||[];
+    v.innerHTML=`<div class="tool" style="max-width:none">${top(ts)}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(R.headline)}</b><div class="m">${esc(R.detail)}</div></div><a class="link" data-mfpick="again">Choose another statement</a></div>
+      ${X.resultMsg?`<div class="rnote" role="status" style="color:var(--ok)">${ico('check')}<span>${esc(X.resultMsg)}</span></div>`:''}
+      <div class="rnote" role="status" aria-live="polite"><span class="${TONE[R.tone]}">${esc(R.title)}</span><span>${esc(R.message)}<br><span class="faint" aria-label="Reconciliation counts">${esc(R.counts)}</span></span></div>
+      ${ex?`<div class="rnote" role="status" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(ex.title)} These source rows were not counted as transactions. <details class="mf-disc" style="margin-top:6px"><summary>Review excluded rows</summary><p>${ex.items.map(esc).join('<br>')}${ex.overflow?`<br>${esc(ex.overflow)}`:''}</p></details></span></div>`:''}
+      <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${['#','Date','Description','Debit (Out)','Credit (In)','Balance','Status'].map((c,i)=>`<th class="${i>=3&&i<=5?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(tx=>{ const s=SD.rowState(tx);
+        return `<tr class="${s.tone==='bad'?'mf-badrow':s.tone==='warn'?'mf-warnrow':''}"><td class="faint">${esc(tx.id)}</td><td>${cell(tx.date||'-','Date')}</td><td>${cell(tx.description||'-','Description')}</td><td class="r">${tx.debit!=null?SD.amount(tx.debit):'-'}</td><td class="r">${tx.credit!=null?SD.amount(tx.credit):'-'}</td><td class="r">${tx.balance!=null?SD.amount(tx.balance):'-'}</td><td><span class="${TONE[s.tone]}">${esc(s.label)}</span></td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="rfoot">${ico('mac')}Amounts have no currency symbol because the source currency is not inferred or converted. A balance check confirms arithmetic only. It does not verify the statement’s authenticity. Missing amounts stay unverified. Long values show two lines and expand; exports keep full values.</div></div></div>`;
+    hydrate(v);
+    ownBar(`${SD.plural(rows.length,'transaction')}`,[{l:'Review & correct',fn:paidOr(t,t.n,review)},{l:'Copy',fn:paidOr(t,t.n,copy)},{l:'Download',p:1,ic:'download',fn:paidOr(t,t.n,downloadSheet)}],'ok');
+  }
+
+  /* ── Copy and Download (1.0.190's result row: snapshot text; CSV/XLSX/XLS from the export routes, text and JSON) ── */
+  async function copy(){ try{ await resultCopy(SD.copyText(X.data)); toast('Copied'); say('Copied to clipboard.','ok'); }catch(e){ say(e.message,'bad'); } }
+  function downloadSheet(){
+    const paint=()=>sheet(`<h2>Download the table</h2><p class="sub">The file is named statement_export.</p><div class="fields" style="margin-top:12px" role="radiogroup" aria-label="File format">${SD.FORMATS.map(f=>`<div class="model" role="radio" tabindex="0" aria-checked="${f.id===X.fmt}" data-stfmt="${f.id}"><span class="rd"></span><span class="t"><b>${esc(f.label)}</b></span></div>`).join('')}</div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="stx-dl">Download</button></div>`);
+    paint();
+    const s=$('#sheet'); s.onclick=e=>{ const r=e.target.closest('[data-stfmt]'); if(r){ X.fmt=r.dataset.stfmt; $$('[data-stfmt]',s).forEach(x=>x.setAttribute('aria-checked',x===r)); } if(e.target.closest('#stx-dl')){ s.onclick=null; closeSheet(); exportAs(X.fmt); } };
+  }
+  async function exportAs(id){
+    const f=SD.FORMATS.find(x=>x.id===id), data=X.data; if(!f||!data) return;
+    try{
+      let blob;
+      if(f.path){ const r=await post(f.path,{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+        if(!r.ok){ const b=await readJson(r); throw Error(typeof b.detail==='string'?b.detail:'Export Failed'); }
+        blob=await r.blob(); }
+      else blob=new Blob([f.text(data)],{type:f.mime});
+      const o=await resultSave(blob,`statement_export.${f.ext}`);
+      if(o.state==='cancelled') return;
+      const m=o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`; toast(m); say(m,'ok');
+    }catch(e){ say(e.message||'The statement could not be downloaded.','bad'); }
+  }
+
+  /* ── Review & correct (1.0.190 beginStatementCorrection, the column mapping and applyStatementCorrection) ── */
+  function review(){
+    X.draft=SD.draft(X.data); X.resolved=new Set();
+    sheet(`<h2>Correct extracted transactions</h2><p class="sub">Edit values and recheck them locally before export. The source file stays unchanged. <span class="chip-warn" id="stc-unres" role="status"></span></p>
+      <details class="mf-disc" id="stc-map"><summary>Map source columns</summary><div class="fields two" style="margin-top:8px" id="stc-mapf" aria-label="Statement column mapping"></div><p class="faint mf-hint">Use separate Debit and Credit columns or one Combined amount column. Each source column can map once. Re-reading clears unsaved row edits.</p><a class="link acc" id="stc-reread" role="button">Re-read &amp; recalculate</a> <span class="faint" id="stc-mapmsg" role="status" aria-live="polite"></span></details>
+      <div style="max-height:320px;overflow:auto;margin-top:10px" id="stc-rows"></div>
+      <p class="faint mf-hint">Enter a debit or a credit for a transaction, not both. Enter a date or description for each transaction.</p><a class="link acc" id="stc-add" role="button">Add transaction</a>
+      <p class="faint" id="stc-msg" role="status" aria-live="polite" style="min-height:18px;margin-top:8px"></p>
+      <div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="stc-apply">Recheck and apply</button></div>`,true);
+    mapFields(); rowsEditor();
+    const s=$('#sheet');
+    $('#stc-map').ontoggle=e=>{ $('#stc-add').hidden=e.currentTarget.open; };
+    $('#stc-add').onclick=()=>{ X.draft.push({date:'',description:'',debit:'',credit:'',balance:'',sourceRowIndex:null}); rowsEditor(); };
+    $('#stc-reread').onclick=reread;
+    $('#stc-apply').onclick=apply;
+    s.oninput=e=>{ const f=e.target.dataset.stcf; if(f){ const [i,k]=f.split(':'); if(X.draft[+i]) X.draft[+i][k]=e.target.value; } };
+  }
+  const sheetMsg=(id,m,bad)=>{ const p=$('#'+id); if(p){ p.textContent=m; p.style.color=bad?'var(--bad)':''; if(bad) p.setAttribute('role','alert'); else p.setAttribute('role','status'); } };
+  function mapFields(){
+    const host=$('#stc-mapf'), btn=$('#stc-reread'); if(!host) return; const d=X.data;
+    if(!X.file||!SD.headersOk(d)){ host.innerHTML=''; btn.setAttribute('aria-disabled','true'); sheetMsg('stc-mapmsg','The original file or source column headers are unavailable. Select the statement again to remap columns.',true); return; }
+    const m=d.column_mapping||{};
+    host.innerHTML=SD.MAP_FIELDS.map(([k,l,req])=>{ const cur=Number.isSafeInteger(m[k])&&m[k]>=0&&m[k]<d.headers.length?String(m[k]):'';
+      return `<div class="fld"><label for="stc-map-${k}">${esc(l)}${req?' *':''}</label><div class="input sel"><select id="stc-map-${k}" aria-label="${esc(l)} source column">${req?'':`<option value="" ${cur===''?'selected':''}>Not mapped</option>`}${d.headers.map((h,i)=>`<option value="${i}" ${cur===String(i)?'selected':''}>${i+1}. ${esc(h)}</option>`).join('')}</select></div></div>`; }).join('');
+  }
+  function rowsEditor(){
+    const host=$('#stc-rows'); if(!host) return;
+    const fld=(i,k,l,val,num,min)=>`<div class="fld"><label for="stc-${i}-${k}">${l}</label><div class="input"><input id="stc-${i}-${k}" data-stcf="${i}:${k}" aria-label="${l}" value="${esc(val)}" ${num?`type="number" step="any" inputmode="decimal" ${min?'min="0"':''}`:''}></div></div>`;
+    const cards=X.draft.map((r,i)=>`<fieldset class="mf-txn"><legend><b>Transaction ${i+1}${r.sourceRowIndex===null?'':` · corrected source row ${r.sourceRowIndex+1}`}</b></legend><div class="fields two">${fld(i,'date','Date',r.date)}${fld(i,'description','Description',r.description)}${fld(i,'debit','Debit',r.debit,1,1)}${fld(i,'credit','Credit',r.credit,1,1)}${fld(i,'balance','Balance',r.balance,1,0)}</div><a class="link red" data-stcrm="${i}" role="button">Remove transaction</a></fieldset>`).join('');
+    const ex=SD.excludedCards(X.data).map(c=>{ const done=X.resolved.has(c.index), linked=X.draft.some(r=>r.sourceRowIndex===c.index);
+      return `<div class="mf-txn"><b>Excluded source row ${c.index+1} · ${done?'reviewed':'still excluded'}</b><p class="faint" style="font-size:12.5px">Date cell: ${esc(c.date||'not detected')} · Description: ${esc(c.description||'not detected')}</p><a class="link acc" data-stcadd="${c.index}" role="button">Add corrected transaction</a> · <a class="link" data-stcnot="${c.index}" role="button">${done&&!linked?'Undo “not a transaction”':'Confirm not a transaction'}</a></div>`; }).join('');
+    host.innerHTML=cards+ex;
+    const unres=SD.excludedCards(X.data).filter(c=>!X.resolved.has(c.index)).length, u=$('#stc-unres'); if(u){ u.textContent=`${unres} source row${unres===1?'':'s'} still unresolved`; }
+    host.onclick=e=>{ let el;
+      if((el=e.target.closest('[data-stcrm]'))){ const i=+el.dataset.stcrm, src=X.draft[i]&&X.draft[i].sourceRowIndex; X.draft.splice(i,1); if(src!==null&&!X.draft.some(r=>r.sourceRowIndex===src)) X.resolved.delete(src); rowsEditor(); return; }
+      if((el=e.target.closest('[data-stcadd]'))){ const i=+el.dataset.stcadd, c=SD.excludedCards(X.data).find(x=>x.index===i); X.draft.push({date:'',description:c?c.description:'',debit:'',credit:'',balance:'',sourceRowIndex:i}); X.resolved.add(i); rowsEditor(); return; }
+      if((el=e.target.closest('[data-stcnot]'))){ const i=+el.dataset.stcnot;
+        if(X.draft.some(r=>r.sourceRowIndex===i)){ sheetMsg('stc-msg','Remove linked corrected transactions before marking this source row as not a transaction.'); return; }
+        if(X.resolved.has(i)) X.resolved.delete(i); else X.resolved.add(i); rowsEditor(); } };
+  }
+  async function reread(){
+    const btn=$('#stc-reread'); if(!btn||btn.getAttribute('aria-disabled')==='true') return;
+    let mapping;
+    try{ if(!X.file) throw Error('Select the original statement again before remapping columns.');
+      mapping=Object.fromEntries(['date','desc','debit','credit','amount','balance'].map(k=>{ const v=$(`#stc-map-${k}`)?.value; return [k,v===''||v===undefined?null:Number(v)]; }));
+      SC.mappingJson(mapping); }
+    catch(e){ sheetMsg('stc-mapmsg',e.message||'Choose valid statement columns.',true); return; }
+    btn.setAttribute('aria-disabled','true'); sheetMsg('stc-mapmsg','Re-reading the selected file with these column choices…');
+    try{
+      const r=await post('/api/extract/statement',{body:SC.formData(X.file,X.locale,X.order,FormData,mapping)}), data=await readJson(r);
+      if(!r.ok) throw Error(data.detail||data.error||'OfficeKit could not re-read these columns.');
+      if(!SC.mappingMatches(data,mapping)) throw Error('The statement service returned a different column mapping.');
+      X.data=data; X.draft=[]; X.resolved=new Set(); X.resultMsg='Column mapping updated. Review the recalculated rows before exporting.';
+      closeSheet(); draw();
+    }catch(e){ sheetMsg('stc-mapmsg',typeof e.message==='string'&&e.message?e.message:'OfficeKit could not re-read these columns.',true); }
+    finally{ const b=$('#stc-reread'); if(b) b.removeAttribute('aria-disabled'); }
+  }
+  async function apply(){
+    const btn=$('#stc-apply'); let csv;
+    try{ csv=SC.correctionCsv(X.data,X.draft,X.resolved); }catch(e){ sheetMsg('stc-msg',e.message,true); return; }
+    btn.disabled=true; sheetMsg('stc-msg','Rechecking corrected transactions…');
+    try{
+      const r=await post('/api/extract/statement',{body:SC.formData(new File([csv],'statement-corrections.csv',{type:'text/csv'}),X.locale,X.order)}), data=await readJson(r);
+      if(!r.ok) throw Error(data.detail||data.error||'OfficeKit could not recheck the corrected statement.');
+      X.data=data; X.resultMsg='Corrections applied. Review the recalculated balance checks below.';
+      closeSheet(); draw();
+    }catch(e){ sheetMsg('stc-msg',typeof e.message==='string'&&e.message?e.message:'OfficeKit could not recheck the corrected statement.',true); }
+    finally{ const b=$('#stc-apply'); if(b) b.disabled=false; }
+  }
+
+  /* ── events: this page only (#v-tool keeps its on* handlers across tools) ── */
+  BESPOKE['bank-statement']=(spec,v)=>{
+    const ts=tstate(spec);
+    v.onclick=e=>{ if(!here()) return; const p=e.target.closest('[data-mfpick]'); if(!p) return; e.preventDefault();
+      if(p.dataset.mfpick==='again'){ X.data=null; X.file=null; X.err=''; X.again=false; X.resultMsg=''; X.draft=[]; X.resolved=new Set(); draw(); return; }
+      choose(); };
+    v.oninput=v.onchange=e=>{ if(!here()) return; const f=e.target.dataset&&e.target.dataset.mff; if(f) ts.values[f]=e.target.value; };
+    draw(); takeIntake();
+  };
+  // A drop on this page's drop zone (main.js would put sample rows in the generic file list).
+  document.addEventListener('dragover',e=>{ if(here()&&e.target.closest&&e.target.closest('#v-tool [data-drop]')) e.preventDefault(); },true);
+  document.addEventListener('drop',e=>{
+    if(!here()||!(e.target.closest&&e.target.closest('#v-tool [data-drop]'))) return;
+    e.preventDefault(); e.stopImmediatePropagation(); e.target.closest('[data-drop]').classList.remove('hot');
+    const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f&&!X.busy) upload(f);
+  },true);
 }
 
 });
