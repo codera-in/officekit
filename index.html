@@ -7614,7 +7614,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const mappedTab = tab === 'pdf-editor' ? 'pdf' : (tab === 'clipboard' ? 'settings' : tab);
                 const sidebarTabs = ['tools', 'activity', 'settings'];
                 const selectedSidebarTab = sidebarTabs.includes(mappedTab) ? mappedTab : 'tools';
-                window.OfficeKitSidebar?.update({ route: selectedSidebarTab, tab, toolTitle: globalThis.officekitActiveToolTitle || OFFICEKIT_PAID_TAB_NAMES[tab] || '' });
+                window.OfficeKitSidebar?.update({ route: selectedSidebarTab, tab });
             }
             if (tab === 'tools') {
                 if (toolsSection !== null) officekitShowToolsSection(toolsSection);
@@ -16088,7 +16088,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (destination.scrollId) document.getElementById(destination.scrollId)?.scrollIntoView?.({ block: 'start' });
             globalThis.officekitActiveToolId = canonicalId;
             globalThis.officekitActiveToolTitle = (typeof allToolsCache !== 'undefined' ? allToolsCache : []).find(tool => tool.id === canonicalId)?.name || '';
-            window.OfficeKitSidebar?.update({ toolTitle: globalThis.officekitActiveToolTitle });
             const systemResourcesButton = document.getElementById('system-resources-run');
             if (systemResourcesButton) systemResourcesButton.hidden = canonicalId !== 'system_resources';
             window.OfficeKitToolActions?.refresh?.();

@@ -74,14 +74,14 @@
   --noise: 0;
 }
 
-.ok-app { width: 100vw; min-width: 0; height: 100dvh; min-height: 0; display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; font-family: var(--ok-font); background: var(--ok-bg); color: var(--ok-text); }
+.ok-app { width: 100vw; min-width: 0; height: 100dvh; min-height: 0; display: grid; grid-template-columns: var(--ok-sidebar-width) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; font-family: var(--ok-font); background: var(--ok-bg); color: var(--ok-text); }
 /* Each part keeps its own row, so a hidden announcement banner never lets the footer take the stretchy row. */
 /* The sidebar takes the first column from the window top; the title bar, banner and content share the second. */
 .ok-app > #officekit-sidebar { grid-column: 1; grid-row: 1 / -1; }
 .ok-app > header { grid-column: 2; grid-row: 1; }
 .ok-app > #inapp-announcement-banner { grid-column: 2; grid-row: 2; }
 .ok-app > #app-shell { grid-column: 2; grid-row: 3; }
-/* Narrower than the window's 1100 px minimum (200% zoom): the sidebar becomes a row above the title bar. */
+/* Narrower than the window's 1100 px minimum (200% zoom, small screens): the sidebar becomes a row above the title bar. */
 @media (max-width: 1099px) {
   .ok-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); }
   .ok-app > #officekit-sidebar { grid-column: 1; grid-row: 1; }
@@ -375,7 +375,7 @@
 #screenshot-options-bar > * { flex: 0 0 auto; }
 #screenshot-options-bar > #screenshot-tool-description { flex: 0 0 auto; }
 #screenshot-options-bar label { height: 28px; line-height: 1; }
-#screenshot-options-bar :is(input, select, button):not(:where(.toggle)) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
+#screenshot-options-bar :is(input, select, button):not(:where(.toggle, .ok-swatch)) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
 /* A switch keeps its own proportions on the strip's 28 px line (approved mock screenshot-panel-crop, 2026-12-13). */
 #screenshot-options-bar .toggle { --size: 18px; align-self: center; }
 #screenshot-options-bar .screenshot-seg { height: 26px !important; min-height: 26px !important; padding: 0 8px; font-size: 12px; color: var(--ok-text); background: var(--ok-surface); }
@@ -384,7 +384,8 @@
 #screenshot-options-bar .ok-control-group { display: inline-flex; align-items: center; gap: 6px; }
 #screenshot-options-bar .ok-control-label { color: var(--ok-muted); font-size: 12px; }
 #screenshot-options-bar .ok-swatches { display: inline-flex; gap: 4px; }
-#screenshot-options-bar .ok-swatch { width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ok-control-line); cursor: pointer; padding: 0; display: inline-grid; place-items: center; }
+/* min-width/min-height: the swatches are buttons, and .ok-app button would stretch them to 40 px. */
+#screenshot-options-bar .ok-swatch { min-width: 0; min-height: 0; width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ok-control-line); cursor: pointer; padding: 0; display: inline-grid; place-items: center; }
 #screenshot-options-bar .ok-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ok-surface), 0 0 0 4px var(--ok-accent); }
 /* When the strip runs out of width (fitStrip), a swatch row keeps only its selected swatch; the custom picker stays beside it. */
 #screenshot-options-bar .ok-swatches[data-collapsed="true"] > .ok-swatch:not([aria-checked="true"]) { display: none; }

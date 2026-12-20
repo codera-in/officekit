@@ -105,7 +105,6 @@ test('navigation merges history into Activity and opens the old Home, Favorites 
   const sidebar = { update: state => { selected.clear(); selected.set(state.route, 'page'); } };
   const context = {
     window: { OfficeKitSidebar: sidebar },
-    OFFICEKIT_PAID_TAB_NAMES: {},
     officekitReleaseProfile: { profile: 'development', tool_ids: [] },
     officekitReleaseAllowsTab: () => true,
     officekitExtensionShellTabs: new Set(),

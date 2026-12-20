@@ -26,7 +26,7 @@ test('the bar holds the title, a centred search and ?, beside the sidebar, and i
   const box = await bar(page).boundingBox();
   expect(Math.round(box.height)).toBe(52);
   expect(Math.round(box.y)).toBe(0);
-  expect(Math.round(box.x)).toBe(224);
+  expect(Math.round(box.x)).toBe(Math.round((await side(page).boundingBox()).width));
   await expect(bar(page).locator('#officekit-title')).toHaveCount(1);
   await expect(bar(page).getByRole('button', { name: 'Help and more' })).toBeVisible();
   await expect(bar(page).locator('[data-sidebar-tab]')).toHaveCount(0);

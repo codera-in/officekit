@@ -28,11 +28,12 @@
     return id === 'start' ? view !== 'all' : view === 'all';
   }
 
-  // The title bar's name for the screen. A tool page (any tab switchTab maps onto Tools) is named after the tool.
+  // The title bar's name for the screen. A tool page (any tab switchTab maps onto Tools) names itself in its own
+  // header row, so the bar stays empty there (ponytail: until Phase 8 merges that row into the title bar).
   function title(s) {
     if (s.route === 'activity') return 'Activity';
     if (s.route === 'settings') return 'Settings';
-    if (s.tab && s.tab !== 'tools') return s.toolTitle || '';
+    if (s.tab && s.tab !== 'tools') return '';
     if (s.chip === FAVORITES_CHIP) return 'Favorites';
     if (s.chip) return s.chip;
     return s.view === 'all' ? 'All tools' : 'Start';

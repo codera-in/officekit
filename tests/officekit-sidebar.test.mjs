@@ -178,7 +178,7 @@ test('the Favorites chip is the one the Tools page uses', () => {
   assert.equal(load().FAVORITES_CHIP, chip);
 });
 
-test('the title names the screen: Start, All tools, Favorites, a category, Activity, Settings or the tool', () => {
+test('the title names the screen: Start, All tools, Favorites, a category, Activity or Settings; tool pages name themselves', () => {
   const title = state => load().model({ ...base, ...state }).title;
   assert.equal(title({}), 'Start');
   assert.equal(title({ view: 'all' }), 'All tools');
@@ -186,9 +186,10 @@ test('the title names the screen: Start, All tools, Favorites, a category, Activ
   assert.equal(title({ chip: 'Images' }), 'Images');
   assert.equal(title({ route: 'activity' }), 'Activity');
   assert.equal(title({ route: 'settings' }), 'Settings');
-  // A tool page keeps Tools' item (route 'tools', as switchTab maps it) and is titled with the tool's name.
-  assert.equal(title({ tab: 'pdf', toolTitle: 'Merge PDFs' }), 'Merge PDFs');
-  assert.equal(title({ tab: 'pdf', toolTitle: '' }), '');
+  // A tool page keeps Tools' item (route 'tools', as switchTab maps it); its own header row names it, so the title
+  // bar stays empty rather than show a name that may belong to the tool opened before.
+  assert.equal(title({ tab: 'pdf' }), '');
+  assert.equal(title({ tab: 'screenshot', toolTitle: 'Voice Transcription' }), '');
 });
 
 // The app wiring: the boot block mounts on the page and follows the page's events.

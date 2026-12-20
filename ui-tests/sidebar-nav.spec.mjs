@@ -43,25 +43,49 @@ test('the title bar has no navigation; the brand sits in the sidebar head', asyn
   await expect(page.locator('#officekit-topbar #officekit-help-button')).toBeVisible();
 });
 
-test('the sidebar is 224 px wide from the window top, and its top 48 px drag the window', async ({ page }) => {
-  await open(page);
-  const box = await page.locator('#officekit-sidebar').boundingBox();
-  expect(box.x).toBe(0);
-  expect(box.y).toBe(0);
-  expect(box.width).toBe(224);
-  expect(box.height).toBe(840);
+// Not tuned to one screen: from the 1100 px window minimum (short, too) to large and ultrawide displays, the sidebar
+// runs the full height with Settings and the licence line in view, the content fills the rest, and nothing overflows.
+const SIZES = [[1100, 700], [1440, 900], [1920, 1080], [2560, 1440], [3440, 1440]];
+for (const [width, height] of SIZES) test(`at ${width}×${height} the shell fills the window around a full-height sidebar`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await routeAuthenticatedApi(page);
+  await page.goto('/'); await waitForAppReady(page);
+  const side = await page.locator('#officekit-sidebar').boundingBox();
+  expect([side.x, side.y, side.height]).toEqual([0, 0, height]);
+  expect(side.width).toBeGreaterThanOrEqual(200);
+  expect(side.width).toBeLessThanOrEqual(280);
   const lights = page.locator('#officekit-sidebar > .ok-side__lights');
   await expect(lights).toHaveAttribute('data-tauri-drag-region', '');
   expect((await lights.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  const bar = await page.locator('#officekit-topbar').boundingBox();
+  expect(bar.x).toBe(side.width);
+  expect(bar.x + bar.width).toBe(width);
+  const shell = await page.locator('#app-shell').boundingBox();
+  expect(shell.x).toBe(side.width);
+  expect(Math.round(shell.y + shell.height)).toBe(height);
+  for (const selector of ['[data-sidebar-item="settings"]', '[data-sidebar-licence]']) {
+    await expect(page.locator(`#officekit-sidebar ${selector}`)).toBeInViewport({ ratio: 1 });
+  }
   // Rows are 30 px with 13 px labels, whatever the app-wide button rules say.
   for (const id of ['start', 'settings']) {
     const row = page.locator(`#officekit-sidebar [data-sidebar-item="${id}"]`);
     expect((await row.boundingBox()).height).toBe(30);
     expect(await row.evaluate(node => getComputedStyle(node).fontSize)).toBe('13px');
   }
-  // The content starts right of the sidebar.
-  expect((await page.locator('#officekit-topbar').boundingBox()).x).toBe(224);
-  expect((await page.locator('#app-main').boundingBox()).x).toBeGreaterThanOrEqual(224);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});
+
+test('the sidebar widens a little on large displays and never past its cap', async ({ page }) => {
+  await routeAuthenticatedApi(page);
+  const widthAt = async width => {
+    await page.setViewportSize({ width, height: 900 });
+    return (await page.locator('#officekit-sidebar').boundingBox()).width;
+  };
+  await page.goto('/'); await waitForAppReady(page);
+  const small = await widthAt(1100);
+  const large = await widthAt(2560);
+  expect(large).toBeGreaterThan(small);
+  expect(await widthAt(3440)).toBe(large);
 });
 
 // Narrower than the window's 1100 px minimum happens at 200% zoom (DESIGN_SYSTEM.md: support 200% zoom, inspect
@@ -115,10 +139,14 @@ test('each item opens its screen, becomes the one current item and names the scr
   await expect(title(page)).toHaveText('Start');
 });
 
-test('a tool page is titled with the tool name', async ({ page }) => {
+test('a tool page leaves the title bar to its own header, however it was opened', async ({ page }) => {
   await open(page);
   await page.evaluate(() => selectSearchTool('loan_emi'));
-  await expect(title(page)).toHaveText(await page.evaluate(() => allToolsCache.find(tool => tool.id === 'loan_emi').name));
+  await expect(page.locator('#ok-toolbar-title')).not.toHaveText('');
+  await expect(title(page)).toHaveText('');
+  // Opened straight by its tab (as the image editor is from a file), no earlier tool's name is shown.
+  await page.evaluate(() => switchTab('screenshot'));
+  await expect(title(page)).toHaveText('');
 });
 
 test('⌘2, ⌘, and ⌘1 move the current item', async ({ page }) => {

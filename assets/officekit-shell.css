@@ -1,6 +1,8 @@
 /* The redesigned sidebar (owner-approved prototype, 2026-12-19; DESIGN_SYSTEM.md → Shell). Tokens only, so the dark
    theme and window glass follow. The grid that places it is in officekit.input.css (.ok-app). */
-.ok-side { box-sizing: border-box; display: flex; flex-direction: column; width: 224px; min-height: 0; padding: 0 10px 10px; overflow: hidden; border-right: 1px solid var(--ok-line); background: var(--ok-side); color: var(--ok-ink); font-family: var(--ok-font); -webkit-user-select: none; user-select: none; }
+/* Fluid, not tuned to one screen: 208 px at the 1100 px window minimum, growing with the window to 256 px. */
+:root { --ok-sidebar-width: clamp(208px, 14vw, 256px); }
+.ok-side { box-sizing: border-box; display: flex; flex-direction: column; width: var(--ok-sidebar-width); min-height: 0; padding: 0 10px 10px; overflow: hidden; border-right: 1px solid var(--ok-line); background: var(--ok-side); color: var(--ok-ink); font-family: var(--ok-font); -webkit-user-select: none; user-select: none; }
 /* The macOS window buttons sit here (tauri.conf.json trafficLightPosition); the strip drags the window. */
 .ok-side__lights { flex: none; height: 52px; margin: 0 -10px; }
 /* .ok-app button gives every control a 40 px minimum and block padding; sidebar rows are 30 px. */

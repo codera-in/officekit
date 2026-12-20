@@ -981,6 +981,19 @@ test('a click with Stamp places one stamp, a second click another, and the tool 
   expect(await countedVisibleButtons(page)).toEqual(loadedButtons);
 });
 
+// The strip's swatches are the 18 px circles their rule sets, not stretched to the app-wide 40 px button minimum, so
+// every frame stays choosable at the 1100 px window minimum beside the sidebar (redesign, 2026-12-19).
+test('frame swatches are 18 px and all of them show at the window minimum', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await openSourceImage(page);
+  await page.keyboard.press('f');
+  await expect(page.locator('#screenshot-strip-frame')).toBeVisible();
+  const sizes = await page.locator('#screenshot-frame-swatches .ok-swatch').evaluateAll(nodes => nodes.map(node => [Math.round(node.getBoundingClientRect().width), Math.round(node.getBoundingClientRect().height)]));
+  expect(sizes.length).toBeGreaterThan(1);
+  for (const size of sizes) expect(size).toEqual([18, 18]);
+  await expect(page.getByRole('radio', { name: 'No frame' })).toBeVisible();
+});
+
 test('Frame previews the backdrop, reads "framed" in the file bar, and Save sends it as the last edit (SF-5 … SF-7)', async ({ page }) => {
   await openSourceImage(page);
   await page.keyboard.press('f');

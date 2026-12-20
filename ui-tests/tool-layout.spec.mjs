@@ -36,7 +36,8 @@ test('a tool shows one 42 px header row: All tools, the name and an info mark th
   // The tool's own title, eyebrow and description are not drawn a second time (the heading stays for screen readers).
   const heading = page.locator('#password-heading');
   expect((await heading.boundingBox()).width).toBeLessThanOrEqual(1);
-  await expect(page.getByText('Privacy & Security', { exact: true })).toHaveClass(/ok-title-source/);
+  // The sidebar lists the category too (redesign, 2026-12-19); this is the tool page's own eyebrow.
+  await expect(page.locator('#app-main').getByText('Privacy & Security', { exact: true })).toHaveClass(/ok-title-source/);
 });
 
 test('All tools and Esc go back to Tools; Esc is left alone while typing', async ({ page }) => {
@@ -254,6 +255,8 @@ test('form tools keep a centred column of at most 760 px', async ({ page }) => {
   await open(page, 'converter');
   const box = await page.locator('#tab-converter').boundingBox();
   expect(box.width).toBeLessThanOrEqual(760);
-  expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThan(40);
+  // Centred in the work area beside the sidebar (redesign, 2026-12-19).
+  const main = await page.locator('#app-main').boundingBox();
+  expect(Math.abs(box.x + box.width / 2 - (main.x + main.width / 2))).toBeLessThan(40);
   await expect(page.locator('#ok-toolbar-title')).toHaveText('Convert a file');
 });
