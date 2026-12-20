@@ -9,9 +9,9 @@ const api = fs.readFileSync(new URL('../ui/data/api.js', import.meta.url), 'utf8
 const source = fs.readFileSync(new URL('../ui/data/source.js', import.meta.url), 'utf8');
 const TOKEN = '0123456789abcdef0123456789abcdef';
 
-function load({ protocol = 'tauri:', hostname = 'localhost', search = '', invoke, fetch = async () => ({ ok: true }) } = {}) {
+function load({ protocol = 'tauri:', hostname = 'localhost', search = '', invoke, internals, fetch = async () => ({ ok: true }) } = {}) {
   const window = { location: { protocol, hostname, search, href: `${protocol}//${hostname}/${search}` }, setTimeout, clearTimeout, fetch,
-    __TAURI__: invoke ? { core: { invoke } } : undefined, addEventListener() {} };
+    __TAURI__: invoke ? { core: { invoke } } : undefined, __TAURI_INTERNALS__: internals, addEventListener() {} };
   const context = { window, URL, Headers, Request, Promise, AbortController, URLSearchParams, console };
   vm.runInNewContext(`${api}\n${source}`, context);
   return window;
@@ -21,6 +21,14 @@ test('Tauri sends API calls to the loopback sidecar; browser development keeps s
   assert.equal(load().OfficeKitApi.url('/api/health'), 'http://127.0.0.1:8000/api/health');
   assert.equal(load({ protocol: 'http:', hostname: 'tauri.localhost' }).OfficeKitApi.url('/api/health'), 'http://127.0.0.1:8000/api/health');
   assert.equal(load({ protocol: 'http:', hostname: '127.0.0.1' }).OfficeKitApi.url('/api/health'), '/api/health');
+});
+
+test('tauri dev serves the page over http from 127.0.0.1, and the app is still told apart by Tauri\'s own internals', () => {
+  const dev = load({ protocol: 'http:', hostname: '127.0.0.1', search: '?fixture=prototype', internals: {} });
+  assert.equal(dev.OfficeKitApi.url('/api/system/metrics'), 'http://127.0.0.1:8000/api/system/metrics');
+  assert.equal(dev.OfficeKitData.source, 'real');
+  // A browser test that stubs only __TAURI__ stays a browser page.
+  assert.equal(load({ protocol: 'http:', hostname: '127.0.0.1', invoke: async () => null }).OfficeKitApi.url('/api/x'), '/api/x');
 });
 
 test('API fetches carry the cached bearer token and go to the sidecar origin; other requests are untouched', async () => {

@@ -3,7 +3,8 @@
 // it fails closed when the token or the address is not what the shell should return.
 (function (window) {
   'use strict';
-  const isTauri = () => window.location.protocol === 'tauri:' || window.location.hostname === 'tauri.localhost';
+  // `tauri dev` serves the page over http://127.0.0.1, so the address alone misses it; Tauri's internals don't.
+  const isTauri = () => window.location.protocol === 'tauri:' || window.location.hostname === 'tauri.localhost' || !!window.__TAURI_INTERNALS__;
   const url = path => `${isTauri() ? 'http://127.0.0.1:8000' : ''}${path}`;
 
   let tokenPromise = null;

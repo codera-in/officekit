@@ -921,7 +921,10 @@ fn license_status() -> Result<Option<ActiveLicenseStatus>, String> {
 /// Lock state for the locked-app UI: one lowercase word, no email, key, ids or dates.
 #[tauri::command]
 fn license_state(gate: State<'_, LicenseGate>) -> LockState {
-    gate.state(unix_now())
+    license_gate::reported_state(
+        gate.state(unix_now()),
+        license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref()),
+    )
 }
 
 /// Seconds since the epoch, or `None` when the system clock is unreadable. The gate treats

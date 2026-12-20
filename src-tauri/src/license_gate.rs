@@ -1057,6 +1057,15 @@ pub fn dev_unlock_enabled(value: Option<&str>) -> bool {
     cfg!(debug_assertions) && value == Some("1")
 }
 
+/// The state the window is told: Active under the dev unlock, so a source build looks activated too.
+pub fn reported_state(state: LockState, dev_unlock: bool) -> LockState {
+    if dev_unlock {
+        LockState::Active
+    } else {
+        state
+    }
+}
+
 /// Decision for one webview invoke: exempt commands pass, paid commands need an Active licence,
 /// and an unclassified command is denied (fail closed).
 pub fn command_guard(
@@ -1081,6 +1090,19 @@ mod tests {
             assert!(!dev_unlock_enabled(Some(value)), "{value:?}");
         }
         assert_eq!(dev_unlock_enabled(Some("1")), cfg!(debug_assertions));
+    }
+
+    #[test]
+    fn dev_unlock_tells_the_window_the_app_is_active() {
+        for state in [
+            LockState::Checking,
+            LockState::Locked,
+            LockState::Expired,
+            LockState::Removed,
+        ] {
+            assert_eq!(reported_state(state, true), LockState::Active);
+            assert_eq!(reported_state(state, false), state);
+        }
     }
     use crate::license_client::{LicenseClientError, StoredLicenseReceipt};
     use std::cell::RefCell;
