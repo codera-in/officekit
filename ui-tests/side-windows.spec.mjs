@@ -140,3 +140,30 @@ test('a meeting reminder keeps the large countdown at the title right and the lo
   expect(box.card.bottom).toBeLessThanOrEqual(240);
   expect(await page.locator('body button:not(.ergonomics-link):not(.ergonomics-row-action):not(.pox):visible').count()).toBe(1);
 });
+
+test('the Live Workspace wears the prototype window in both appearances with its two counted buttons', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__TAURI__ = { core: { invoke: async command => command === 'coach_workspace_snapshot' ? { open: true, state: 'listening', checksAvailable: true, wordCount: 0, parts: [], fixes: [], paceWpm: null } : null } };
+  });
+  await page.setViewportSize({ width: 420, height: 620 });
+  const looks = [];
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto('/assets/coach-workspace.html');
+    await expect(page.locator('#ws-title')).toHaveText('Live Workspace');
+    looks.push(await page.evaluate(() => {
+      const css = selector => getComputedStyle(document.querySelector(selector));
+      return { font: css('body').fontFamily, radius: css('.ws').borderTopLeftRadius, card: css('.ws').backgroundColor, header: css('.ws header').height,
+        icons: document.querySelectorAll('header svg.i').length, moreInHeader: !!document.querySelector('header #ws-more') };
+    }));
+  }
+  for (const look of looks) {
+    expect(look.font).toMatch(/^"?Instrument Sans/);
+    expect(look.radius).toBe('14px');
+    expect(look.header).toBe('40px');
+    expect(look.icons).toBe(2);
+    expect(look.moreInHeader).toBe(true);
+  }
+  expect(looks[0].card).not.toBe(looks[1].card);
+  expect(await page.locator('button:visible:not(.row-act):not([role=tab]):not([role=menuitem])').count()).toBe(2);
+});
