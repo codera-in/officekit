@@ -54,8 +54,9 @@ test('someone using the app: favourites, the saved result, recent tools; never t
   await page.locator('#v-start [data-nav-fav]').click();
   await expect(page.locator('#v-tools h1')).toHaveText('Favorites');
   await page.locator('.ni[data-nav="start"]').click();
-  await page.locator('#home-pick [data-tool="loan_emi"]').click();
-  await expect(page.locator('#v-tool')).toBeVisible();
+  // A saved result opens in History (Phase E, the prototype's data-home-hist).
+  await page.locator(`#home-pick [data-home-hist="${ID(2)}"]`).click();
+  await expect(page.locator('#v-history .ok-hdet')).toContainText('Loan EMI calculation');
   expect(problems).toEqual([]);
 });
 
