@@ -534,6 +534,1176 @@
   window.OfficeKitRecords = Object.freeze({ create: createOfficeKitRecordStore, seedStarterFavorites, STARTER_FAVORITES });
 })();
 
+// The events the native shell sends the main window, as the 1.0.190 page answered them (assets/officekit-workspace.js
+// officekitBindQuickAccess, legacy/index.html, assets/officekit-global-desktop.js, assets/officekit-media.js). Each
+// payload is checked here as it was there, then handed to one named handler; ui/wire/native.js says what each does in
+// the new window. After every listener is in place the window tells the shell it answers Quit (quit_guard.rs).
+(() => {
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const pid = x => Number.isInteger(x.pid);
+  const osVersion = v => (typeof v === 'string' && /^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(v) ? v : 'unknown');
+  const message = (v, fallback) => (typeof v === 'string' && v.trim() ? v.slice(0, 200) : fallback);
+  const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/heic', 'image/tiff', 'image/gif', 'image/webp'];
+
+  // The menu-bar menu (workspace_native.rs), its drawers, Quick controls' "All settings", Desktops and the Storage notice.
+  const QUICK = {
+    transcribe: h => h.transcribe(),
+    screenshot: h => h.capture(),
+    'system-stats': h => h.view('start'),
+    open: h => h.view('tools'),
+    settings: h => h.settings('general'),
+    quit: h => h.quit(),
+    'drawer-quit': (h, x) => pid(x) && h.drawerQuit(x.pid),
+    'drawer-quit-cancel': (h, x) => pid(x) && h.drawerQuitCancel(x.pid),
+    'drawer-open': (h, x) => x.tool === 'storage' && h.tool('storage_analyzer'),
+    'network-check': h => h.networkCheck(),
+    'report-desktops': (h, x) => h.reportDesktops(osVersion(x.osVersion)),
+  };
+  const EVENTS = {
+    'quick-access': (h, x) => typeof x.action === 'string' && own(QUICK, x.action) && QUICK[x.action](h, x),
+    'quick-access-recording': (h, x) => h.recording(x.recording === true),
+    'menu-stats-changed': (h, x) => h.menuStats(x),
+    'screenshot-requested': h => h.capture(),
+    'capture-bar-edit': (h, x) => typeof x.image === 'string' && x.image && h.editImage({
+      image: x.image,
+      name: typeof x.name === 'string' && x.name.trim() ? x.name.slice(0, 255) : 'Screenshot.png',
+      mime: IMAGE_TYPES.includes(x.mime) ? x.mime : 'image/png',
+      tool: x.tool === 'crop' ? 'crop' : 'edit',
+    }),
+    'capture-bar-settings': h => h.settings('screenshots'),
+    'launcher-open-tool': (h, x) => typeof x.toolId === 'string' && /^[a-z0-9_-]{1,128}$/i.test(x.toolId) && h.tool(x.toolId),
+    'launcher-open-setting': (h, x) => typeof x.settingId === 'string' && /^[a-z0-9.-]{1,80}$/.test(x.settingId) && h.setting(x.settingId),
+    'global-desktop-notice': (h, x) => h.notice(message(x.message, 'OfficeKit could not finish that.')),
+    // Copy, retry and close act on a recording this window made (assets/officekit-meeting-card.js act()).
+    'meeting-result-action': (h, x) => /^open-(notes|transcript|coaching|recorder)$/.test(x.action) && h.tool('meeting_notes'),
+    'release-feed-open': h => h.whatsNew(),
+    'officekit-media-file-drop': (h, x) => typeof x.id === 'string' && x.id && h.mediaDrop(x),
+    'officekit-media-file-drop-error': (h, x) => h.notice(message(x.message, 'The dropped files could not be authorized.')),
+    'officekit-media-clipboard-hotkey': h => h.tool('media_toolkit'),
+  };
+
+  async function bind({ listen, emit }, handlers) {
+    for (const [name, route] of Object.entries(EVENTS)) {
+      try {
+        await listen(name, event => {
+          const payload = event && event.payload && typeof event.payload === 'object' ? event.payload : {};
+          route(handlers, payload);
+        });
+      } catch (_) { /* an older shell without this event: the rest still work */ }
+    }
+    try { await emit('officekit-quit-guard-ready'); } catch (_) { /* the shell then quits at once, as before */ }
+  }
+
+  window.OfficeKitNative = { EVENTS: Object.keys(EVENTS), QUICK: Object.keys(QUICK), bind };
+})();
+
+const OfficeKitMenuFeed=(()=>{
+const tauriInvoke=()=>window.__TAURI__.core.invoke;
+const officekitApiUrl=p=>window.OfficeKitApi.url(p);
+const hooks={refresh:()=>{}};
+/* Shared shell behavior. Tool drafts and jobs remain owned by their existing adapters. */
+function officekitInitWorkspaceUX() {
+  // Navigation is the top bar (assets/officekit-chrome.js); Alt+R and Alt+F open Tools at Recent and Favorites.
+  document.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    const editing = event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]');
+    if (event.altKey && !event.metaKey && !event.ctrlKey && !editing && ['r','f'].includes(event.key.toLowerCase())) {
+      event.preventDefault(); switchTab(event.key.toLowerCase() === 'r' ? 'recents' : 'favorites');
+    }
+  });
+  const chrome = document.querySelector('header');
+  const banner = document.getElementById('inapp-announcement-banner');
+  const updateChrome = () => document.documentElement.style.setProperty('--ok-chrome-height', `${chrome.getBoundingClientRect().height + (banner.classList.contains('hidden') ? 0 : banner.getBoundingClientRect().height)}px`);
+  if (typeof ResizeObserver === 'function') { const observer = new ResizeObserver(updateChrome); observer.observe(chrome); observer.observe(banner); }
+  updateChrome();
+  officekitBindQuickAccess();
+  void officekitLoadMenuStats();
+  const listen = window.__TAURI__?.event?.listen;
+  if (typeof listen === 'function') void listen('menu-stats-changed', event => officekitApplyMenuStats(event.payload));
+}
+
+// Which stats show in the menu bar is chosen in Quick controls and saved by the app, not by this page.
+let officekitMenuStats = { cpu: false, gpu: false, temperature: false, ram: false, storage: false, network: false, battery: false, bluetooth: false };
+const OFFICEKIT_DRAWER_STAT = { cpu: 'cpu', gpu: 'gpu', sensors: 'temperature', ram: 'ram', ssd: 'storage', net: 'network', battery: 'battery', bluetooth: 'bluetooth' };
+
+function officekitMenuStatsAny() {
+  return Object.values(officekitMenuStats).some(Boolean);
+}
+
+function officekitApplyMenuStats(stats) {
+  officekitMenuStats = {
+    cpu: !!stats?.cpu, gpu: !!stats?.gpu, temperature: !!stats?.temperature, ram: !!stats?.ram,
+    storage: !!stats?.storage, network: !!stats?.network, battery: !!stats?.battery, bluetooth: !!stats?.bluetooth,
+  };
+  if (!officekitMenuStatsAny() && typeof window.__TAURI__?.core?.invoke === 'function') {
+    void tauriInvoke()('tray_stats_update', { text: '' });
+    void tauriInvoke()('menu_drawers_remove');
+  }
+  void officekitRefreshQuickStats();
+}
+
+async function officekitLoadMenuStats() {
+  if (typeof window.__TAURI__?.core?.invoke !== 'function') return;
+  try {
+    let stats = await tauriInvoke()('menu_stats_status');
+    if (!stats?.configured) {
+      // First launch with the four switches: keep the menu bar the way the old single switch left it.
+      let wasOn = false;
+      try { wasOn = localStorage.getItem('officekit.stats.persistent') === 'true'; } catch { /* storage may be blocked */ }
+      stats = await tauriInvoke()('menu_stats_adopt_legacy', { wasOn });
+    }
+    officekitApplyMenuStats(stats);
+  } catch { void officekitRefreshQuickStats(); /* the menu bar simply stays off; history still builds */ }
+}
+
+async function officekitBindQuickAccess() {
+  const listen = window.__TAURI__?.event?.listen;
+  if (typeof listen !== 'function') return;
+  await listen('quick-access', async event => {
+    const action = event.payload?.action;
+    if (action === 'transcribe') {
+      try { const state=await tauriInvoke()('quick_access_transcribe');window.officekitTrayRecording=state.recording;await tauriInvoke()('quick_access_recording',{recording:state.recording}); }
+      catch(error){showAppFeedbackToast(error.message||'Transcription could not start. Open OfficeKit to check microphone/model setup.','error');}
+    } else if (action === 'screenshot') await officekitCaptureScreenshot();
+    else if (action === 'system-stats') { switchTab('quick-stats'); officekitRefreshQuickStats(); }
+    else if (action === 'drawer-quit') { const pid = event.payload?.pid; if (Number.isInteger(pid)) await officekitRunMenuDrawerQuit(pid); }
+    else if (action === 'drawer-quit-cancel') { const pid = event.payload?.pid; if (Number.isInteger(pid)) await officekitCancelMenuDrawerQuit(pid); }
+    else if (action === 'drawer-open') { if (event.payload?.tool === 'storage') { switchTab('workspace'); officekitOpenDirectFileTool('storage'); } }
+    else if (action === 'network-check') void officekitRunMenuNetworkHealthCheck();
+    else if (action === 'report-desktops') officekitReportDesktopsUnavailable(event.payload?.osVersion);
+    else if (action === 'open') switchTab('tools');
+    else if (action === 'settings') switchTab('settings');
+    else if (action === 'quit') await officekitRequestQuit();
+  });
+  await listen('quick-access-recording',event=>{window.officekitTrayRecording=event.payload?.recording===true;});
+  // From now on the app menu's Quit (⌘Q) is sent here too, instead of ending the app at once (src-tauri/src/quit_guard.rs).
+  await window.__TAURI__.event.emit?.('officekit-quit-guard-ready');
+}
+
+/** What quitting now would lose, in words; empty when it would lose nothing. */
+function officekitQuitWarning() {
+  const reasons = [];
+  if (window.OfficeKitMarkdownView?.hasUnsavedChanges?.()) reasons.push('The Markdown draft has changes that are not saved.');
+  const active = window.officekitTrayRecording || typeof meetingRecordingActive !== 'undefined' && meetingRecordingActive || typeof officekitDirectFilesState !== 'undefined' && officekitDirectFilesState.busy;
+  if (active) reasons.push('Quitting stops the active recording or file operations.');
+  return reasons.join(' ');
+}
+
+/** Asks in an in-app dialog. window.confirm cannot guard this: Tauri makes it return a promise, which reads as "yes". */
+function officekitConfirmQuit(message) {
+  const part = (tag, className, text) => { const node = document.createElement(tag); node.className = className; if (text) node.textContent = text; return node; };
+  const dialog = part('dialog', 'modal ok-quit-dialog'); dialog.id = 'ok-quit-dialog'; dialog.setAttribute('aria-labelledby', 'ok-quit-title');
+  const title = part('h2', '', 'Quit OfficeKit?'); title.id = 'ok-quit-title';
+  const cancel = part('button', 'btn btn-outline', 'Cancel'); cancel.type = 'button'; cancel.id = 'ok-quit-cancel';
+  const confirm = part('button', 'btn btn-primary', 'Quit'); confirm.type = 'button'; confirm.id = 'ok-quit-confirm';
+  const actions = part('div', 'modal-action'); actions.append(cancel, confirm);
+  const box = part('div', 'modal-box'); box.append(title, part('p', '', message), actions);
+  dialog.append(box); document.body.append(dialog);
+  return new Promise(resolve => {
+    let answer = false;
+    cancel.onclick = () => dialog.close();
+    confirm.onclick = () => { answer = true; dialog.close(); };
+    // Escape closes it too, which keeps the app open.
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(answer); });
+    dialog.showModal();
+    cancel.focus();
+  });
+}
+
+/** Quit from the menu-bar menu, the app menu or ⌘Q. */
+async function officekitRequestQuit() {
+  if (document.getElementById('ok-quit-dialog')) return;
+  const warning = officekitQuitWarning();
+  if (warning) {
+    const answer = officekitConfirmQuit(warning);
+    // The main window may be hidden: ask the native side to bring it forward with the question.
+    try { await window.__TAURI__?.event?.emit?.('officekit-quit-guard-asking'); } catch { /* the dialog is still there */ }
+    if (!await answer) return;
+  }
+  await tauriInvoke()('officekit_quit');
+}
+
+/** Opens Help & feedback as a bug report about Desktops being unavailable. Only the macOS version goes in; no desktop names. */
+function officekitReportDesktopsUnavailable(osVersion) {
+  const version = typeof osVersion === 'string' && /^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(osVersion) ? osVersion : 'unknown';
+  openSupportModal();
+  const title = document.getElementById('ticket-title');
+  const description = document.getElementById('ticket-desc');
+  // Help & feedback keeps an unsent draft, so the form is pre-filled only when it is empty.
+  const drafted = Boolean(title?.value.trim() || description?.value.trim());
+  if (drafted) return;
+  const type = document.getElementById('ticket-type');
+  if (type) type.value = 'bug';
+  if (typeof updateSupportFeedbackFields === 'function') updateSupportFeedbackFields();
+  if (title) title.value = `Desktops unavailable on macOS ${version}`;
+  if (description) {
+    description.value = `The Desktops menu-bar item could not read this Mac's desktop list. macOS ${version}.`;
+    description.focus();
+  }
+}
+
+let officekitDrawerNames = new Map();
+/** How often the menu-bar drawers refresh, in seconds: every 2 s while a stats page is open, otherwise every 5 s. */
+let officekitDrawerCadenceSeconds = 5;
+let officekitMenuQuitFeedback = null;
+let officekitMenuQuitBusy = false;
+
+/** A transfer rate in the unit that keeps it short: 512 B/s, 9.8 KB/s, 12.4 MB/s, 1.2 GB/s. `compact` drops the space and "/s". */
+function officekitFormatRate(value, compact, fallback = '—') {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
+  const units = ['B', 'K', 'M', 'G', 'T'];
+  let amount = value, index = 0;
+  while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index += 1; }
+  const digits = index === 0 || (compact && amount >= 10) ? 0 : 1;
+  const text = amount.toFixed(digits);
+  return compact ? `${text}${units[index]}` : `${text} ${index === 0 ? 'B' : `${units[index]}B`}/s`;
+}
+
+/** A byte count in the unit that keeps it short, to one decimal: 512 B, 9.8 KB, 12.4 MB, 1.2 GB, 3.1 TB. */
+function officekitFormatSize(value, fallback = '—') {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let amount = value, index = 0;
+  while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index += 1; }
+  return `${index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`;
+}
+
+/** The average temperature of the sensors whose name matches, or null when the Mac exposes none. Sensors are named by the hardware, e.g. "PMU tdie3". */
+function officekitSensorTemperature(sensors, pattern) {
+  if (!Array.isArray(sensors)) return null;
+  const readings = sensors
+    .filter(sensor => sensor && typeof sensor.name === 'string' && pattern.test(sensor.name) && typeof sensor.current_c === 'number' && Number.isFinite(sensor.current_c) && sensor.current_c > 0 && sensor.current_c < 150)
+    .map(sensor => sensor.current_c);
+  return readings.length ? readings.reduce((total, value) => total + value, 0) / readings.length : null;
+}
+
+/** History kept in memory for the graphs: one point every ten seconds for thirty minutes. Never saved. */
+const OFFICEKIT_STAT_INTERVAL_MS = 10000;
+const OFFICEKIT_STAT_SAMPLES = 180;
+let officekitStatHistory = { cpu: [], memory: [], gpu: [], battery: [], disk: [], network: [] };
+let officekitLastStatSampleAt = -Infinity;
+
+function officekitResetStatHistory() {
+  Object.values(officekitStatHistory).forEach(series => { series.length = 0; });
+  officekitLastStatSampleAt = -Infinity;
+}
+
+/** Records one point per interval; pass the clock reading (`at`) so faster polling does not crowd the graph. */
+function officekitRecordStatSample(data, at) {
+  if (typeof at === 'number') {
+    if (at - officekitLastStatSampleAt < OFFICEKIT_STAT_INTERVAL_MS) return;
+    officekitLastStatSampleAt = at;
+  }
+  const push = (name, value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return;
+    const series = officekitStatHistory[name];
+    series.push(value);
+    if (series.length > OFFICEKIT_STAT_SAMPLES) series.splice(0, series.length - OFFICEKIT_STAT_SAMPLES);
+  };
+  const sum = (a, b) => typeof a === 'number' && typeof b === 'number' ? a + b : null;
+  push('cpu', data.cpu_percent);
+  push('memory', data.memory_percent);
+  push('disk', sum(data.disk?.read_bytes_per_second, data.disk?.write_bytes_per_second));
+  push('network', sum(data.download_bytes_per_second, data.upload_bytes_per_second));
+  push('gpu', data.gpu?.utilization_percent);
+  push('battery', data.battery?.percent);
+}
+
+/** Graph heights (0 to 100) for one history series. Percentages stay as they are; rates scale to the busiest sample. */
+function officekitHistorySeries(name) {
+  const values = officekitStatHistory[name] || [];
+  if (name === 'cpu' || name === 'memory' || name === 'gpu' || name === 'battery') return values.map(value => Math.min(100, value));
+  const top = Math.max(1, ...values);
+  return values.map(value => Math.min(100, (value / top) * 100));
+}
+
+/** A small line-and-fill graph of 0 to 100 heights. Only numbers go into the markup. */
+function officekitRenderHistoryGraph(node, values) {
+  if (!values.length) { node.innerHTML = ''; return; }
+  const width = 360, height = 52;
+  const points = values.map((value, index) => `${(index / Math.max(1, values.length - 1) * width).toFixed(1)},${(height - Math.min(100, Math.max(0, value)) / 100 * height).toFixed(1)}`);
+  const line = points.join(' ');
+  const fill = `0,${height} ${line} ${width},${height}`;
+  node.innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img"><polygon points="${fill}"/><polyline points="${line}"/></svg>`;
+}
+
+const OFFICEKIT_CARD_TONES = new Set(['blue', 'orange', 'red', 'teal', 'violet', 'grey']);
+
+/**
+ * One stat card from a drawer model, so the in-app pages show exactly what the menu-bar panels show.
+ * Everything is set as text or a numeric style value; nothing from the model becomes markup.
+ */
+function officekitRenderStatCard(drawer) {
+  const make = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const tone = value => (OFFICEKIT_CARD_TONES.has(value) ? value : null);
+  const percent = value => Math.min(100, Math.max(0, Number(value) || 0));
+  const card = make('article', 'ok-system-card');
+  card.dataset.statCard = drawer.id;
+  card.append(make('h2', '', drawer.heading));
+  if (drawer.big) card.append(make('p', 'ok-system-metric', drawer.big));
+  if (drawer.rings?.length) {
+    const rings = make('div', 'ok-card-rings');
+    drawer.rings.forEach((ring, index) => {
+      const node = make('div', `ok-ring${drawer.rings.length === 3 && index === 1 ? ' ok-ring-large' : ''}`);
+      node.style.setProperty('--p', String(percent(ring.percent)));
+      if (tone(ring.tone)) node.dataset.tone = ring.tone;
+      node.append(make('span', '', ring.label));
+      if (ring.title) node.append(make('small', '', ring.title));
+      rings.append(node);
+    });
+    card.append(rings);
+  }
+  if (drawer.sub) card.append(make('p', 'ok-card-sub', drawer.sub));
+  const line = item => {
+    const row = make('div', 'ok-card-line');
+    const label = make('span');
+    if (tone(item.tone)) { const dot = make('i', 'ok-card-dot'); dot.dataset.tone = item.tone; label.append(dot); }
+    label.append(document.createTextNode(item.label));
+    row.append(label, make('b', '', item.value));
+    return row;
+  };
+  (drawer.summary || []).forEach(item => card.append(line(item)));
+  if (drawer.history?.length) {
+    card.append(make('div', 'ok-card-section', drawer.historyTitle || 'Usage history'));
+    const graph = make('div', 'ok-stat-history');
+    graph.setAttribute('aria-label', drawer.historyTitle || 'Usage history');
+    officekitRenderHistoryGraph(graph, drawer.history);
+    card.append(graph);
+  }
+  if (drawer.cores?.length) {
+    card.append(make('div', 'ok-card-section', 'Cores'));
+    const cores = make('div', 'ok-card-cores');
+    drawer.cores.forEach(core => {
+      const slot = make('i');
+      if (tone(core.tone)) slot.dataset.tone = core.tone;
+      const fill = make('b');
+      fill.style.height = `${percent(core.percent)}%`;
+      slot.append(fill);
+      cores.append(slot);
+    });
+    card.append(cores);
+  }
+  if (drawer.details?.length) {
+    card.append(make('div', 'ok-card-section', 'Details'));
+    drawer.details.forEach(item => {
+      if (item.heading) card.append(make('div', 'ok-card-section', item.heading));
+      else if (Array.isArray(item.bar)) {
+        const bar = make('div', 'ok-card-bar');
+        item.bar.forEach(segment => {
+          const part = make('i');
+          part.style.width = `${percent(segment.percent)}%`;
+          if (tone(segment.tone)) part.dataset.tone = segment.tone;
+          bar.append(part);
+        });
+        card.append(bar);
+      } else if (item.label) card.append(line(item));
+    });
+  }
+  if (drawer.rows?.length) {
+    card.append(make('div', 'ok-card-section', drawer.rowsTitle || 'Top processes'));
+    drawer.rows.forEach(row => card.append(line({ label: row.name, value: row.value })));
+  }
+  return card;
+}
+
+/** Cards for the in-app pages: the host's cards are replaced with the drawers whose ids are asked for. */
+function officekitRenderStatCards(hostId, drawers, ids) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  const wanted = ids ? drawers.filter(drawer => ids.includes(drawer.id)) : drawers;
+  host.replaceChildren(...wanted.map(officekitRenderStatCard));
+}
+
+function officekitFormatMetricBytes(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `${(value / OFFICEKIT_GIGABYTE).toFixed(1)} GB` : 'Unavailable';
+}
+
+function officekitFormatUptime(seconds) {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days} ${days === 1 ? 'day' : 'days'}, ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  if (hours > 0) return `${hours} ${hours === 1 ? 'hour' : 'hours'}, ${minutes} min`;
+  return `${minutes} min`;
+}
+
+const OFFICEKIT_PRESSURE_LABELS = { normal: 'Normal', warning: 'Warning', critical: 'Critical' };
+const OFFICEKIT_GIGABYTE = 1024 ** 3;
+
+/** Builds resource cards from a metrics snapshot and the in-memory history. */
+function officekitBuildDrawers(data, applications, { groupApplications = false } = {}) {
+  const cpuApplications = Array.isArray(applications) ? applications : applications?.cpu || [];
+  const memoryApplications = Array.isArray(applications) ? applications : applications?.memory || [];
+  const gpuApplications = Array.isArray(applications) ? applications : applications?.gpu || [];
+  const whole = value => typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
+  const precise = value => typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
+  // `bar` (0 to 100) is the small usage bar on a compact drawer row; `count` is the grey process count after the name.
+  const row = (application, value, bar) => {
+    const names = Array.isArray(application.process_names) ? application.process_names : [];
+    const fullDetail = groupApplications && application.process_count > 1
+      ? `${application.process_count} processes · ${names.join(', ')}${names.length < application.process_count ? ', …' : ''}`
+      : '';
+    const detail = Array.from(fullDetail).slice(0, 120).join('');
+    const compact = {
+      ...(groupApplications && Number.isInteger(application.process_count) && application.process_count > 1 ? { count: application.process_count } : {}),
+      ...(typeof bar === 'number' && Number.isFinite(bar) ? { bar: Math.max(0, Math.min(100, bar)) } : {}),
+    };
+    return { pid: application.pid, name: application.name || application.process_name || 'Process', detail, value, killable: application.is_killable === true, ...compact };
+  };
+  const byCpu = [...cpuApplications].sort((a, b) => b.cpu_percent - a.cpu_percent).slice(0, 8);
+  const byMemory = [...memoryApplications].sort((a, b) => b.memory_bytes - a.memory_bytes).slice(0, 8);
+  const topMemory = Math.max(1, ...byMemory.map(application => application.memory_bytes || 0));
+  const gpuAttributionAvailable = groupApplications && gpuApplications.some(application => typeof application.gpu_percent === 'number' && Number.isFinite(application.gpu_percent));
+  const byGpu = gpuAttributionAvailable
+    ? [...gpuApplications].filter(application => typeof application.gpu_percent === 'number' && Number.isFinite(application.gpu_percent)).sort((a, b) => b.gpu_percent - a.gpu_percent).slice(0, 8)
+    : [];
+  const time = new Date(data.captured_at).toLocaleTimeString();
+  const shortTime = new Date(data.captured_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
+  const compactRate = value => officekitFormatRate(value, true);
+  const fullRate = value => officekitFormatRate(value, false);
+  const gigabytes = bytes => `${(bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB`;
+  const share = (bytes, total) => total > 0 ? Math.min(100, (bytes / total) * 100) : 0;
+  const series = name => officekitHistorySeries(name);
+  const memory = data.memory || null;
+  const swap = data.swap || null;
+  const cpu = data.cpu_breakdown || null;
+  const disk = data.disk || null;
+  const pressure = OFFICEKIT_PRESSURE_LABELS[data.memory_pressure] || 'Unavailable';
+
+  const memoryRings = [];
+  const pressureLook = { normal: [100, 'teal'], warning: [66, 'orange'], critical: [33, 'red'] }[data.memory_pressure];
+  if (pressureLook) memoryRings.push({ label: pressure, percent: pressureLook[0], tone: pressureLook[1], title: 'Pressure' });
+  memoryRings.push({ label: whole(data.memory_percent), percent: Math.min(100, data.memory_percent ?? 0), tone: 'blue' });
+  if (swap) memoryRings.push({ label: `${(swap.used_bytes / OFFICEKIT_GIGABYTE).toFixed(1)}G`, percent: swap.percent, tone: 'orange', title: 'Swap' });
+  const memoryDetails = memory ? [
+    { label: 'Used', value: gigabytes(memory.used_bytes) },
+    { bar: [
+      { percent: share(memory.app_bytes, memory.total_bytes), tone: 'blue' },
+      { percent: share(memory.wired_bytes, memory.total_bytes), tone: 'orange' },
+      { percent: share(memory.compressed_bytes, memory.total_bytes), tone: 'red' },
+      { percent: share(memory.free_bytes, memory.total_bytes), tone: 'grey' },
+    ] },
+    { label: 'App', value: gigabytes(memory.app_bytes), tone: 'blue' },
+    { label: 'Wired', value: gigabytes(memory.wired_bytes), tone: 'orange' },
+    { label: 'Compressed', value: gigabytes(memory.compressed_bytes), tone: 'red' },
+    { label: 'Free', value: gigabytes(memory.free_bytes), tone: 'grey' },
+  ] : [];
+
+  const cpuDetails = cpu ? [
+    { label: 'System', value: `${Math.round(cpu.system_percent)}%`, tone: 'red' },
+    { label: 'User', value: `${Math.round(cpu.user_percent)}%`, tone: 'blue' },
+    { label: 'Idle', value: `${Math.round(cpu.idle_percent)}%`, tone: 'grey' },
+  ] : [];
+  const coreLoads = Array.isArray(data.cpu_cores_percent) ? data.cpu_cores_percent.filter(value => typeof value === 'number' && Number.isFinite(value)) : [];
+  const topology = data.cpu_topology || null;
+  const efficiencyCount = topology && Number.isInteger(topology.efficiency_cores) ? topology.efficiency_cores : 0;
+  const performanceCount = topology && Number.isInteger(topology.performance_cores) ? topology.performance_cores : 0;
+  // Efficiency cores come first in the per-core list, so the two groups can be told apart when the counts add up.
+  const splitCores = efficiencyCount > 0 && performanceCount > 0 && efficiencyCount + performanceCount === coreLoads.length;
+  const average = values => values.reduce((total, value) => total + value, 0) / values.length;
+  if (splitCores) {
+    cpuDetails.push({ label: 'Efficiency cores', value: `${Math.round(average(coreLoads.slice(0, efficiencyCount)))}%`, tone: 'teal' });
+    cpuDetails.push({ label: 'Performance cores', value: `${Math.round(average(coreLoads.slice(efficiencyCount)))}%`, tone: 'violet' });
+  }
+  if (typeof data.uptime_seconds === 'number') cpuDetails.push({ label: 'Uptime', value: officekitFormatUptime(data.uptime_seconds) });
+  const hardware = data.hardware || null;
+  const ghz = mhz => (typeof mhz === 'number' && Number.isFinite(mhz) && mhz > 0 ? `${(mhz / 1000).toFixed(2)} GHz` : null);
+  const frequency = hardware?.cpu_frequency_mhz || null;
+  const frequencyRows = frequency ? [['All cores', frequency.all], ['Efficiency cores', frequency.efficiency], ['Performance cores', frequency.performance]]
+    .filter(([, mhz]) => ghz(mhz)).map(([label, mhz]) => ({ label, value: ghz(mhz) })) : [];
+  if (frequencyRows.length) cpuDetails.push({ heading: 'Frequency' }, ...frequencyRows);
+  const thermal = { nominal: 'Normal', fair: 'Fair', serious: 'Serious', critical: 'Critical' }[hardware?.thermal_state];
+  if (topology || thermal) {
+    cpuDetails.push({ heading: 'Chip' });
+    if (topology) cpuDetails.push({ label: 'Model', value: topology.model });
+    if (topology && splitCores) cpuDetails.push({ label: 'Cores', value: `${performanceCount} performance · ${efficiencyCount} efficiency` });
+    if (thermal) cpuDetails.push({ label: 'Thermal state', value: thermal, tone: hardware.thermal_state === 'nominal' ? 'teal' : hardware.thermal_state === 'fair' ? 'orange' : 'red' });
+  }
+  if (Array.isArray(data.load_average) && data.load_average.length === 3) {
+    cpuDetails.push({ heading: 'Average load' });
+    ['1 minute', '5 minutes', '15 minutes'].forEach((label, index) => cpuDetails.push({ label, value: data.load_average[index].toFixed(2) }));
+  }
+  const cpuTemperature = officekitSensorTemperature(data.sensors, /tdie|cpu/i);
+  const cpuRings = [];
+  if (cpuTemperature !== null) cpuRings.push({ label: `${Math.round(cpuTemperature)}°`, percent: Math.min(100, cpuTemperature), tone: 'orange', title: 'Temp' });
+  cpuRings.push({ label: whole(data.cpu_percent), percent: Math.min(100, data.cpu_percent ?? 0), tone: 'blue' });
+  if (Array.isArray(data.load_average) && typeof data.load_average[0] === 'number' && coreLoads.length) {
+    const load = data.load_average[0];
+    cpuRings.push({ label: load.toFixed(2), percent: Math.min(100, load / coreLoads.length * 100), tone: 'teal', title: 'Load' });
+  }
+  const cpuCores = coreLoads.map((percent, index) => ({ percent, ...(splitCores ? { tone: index < efficiencyCount ? 'teal' : 'violet' } : {}) }));
+
+  const diskSummary = disk ? [
+    { label: 'Write', value: fullRate(disk.write_bytes_per_second), tone: 'red' },
+    { label: 'Read', value: fullRate(disk.read_bytes_per_second), tone: 'blue' },
+  ] : [];
+  const diskUsed = disk && disk.total_bytes > 0 && typeof disk.used_bytes === 'number' ? share(disk.used_bytes, disk.total_bytes) : null;
+  const diskGb = bytes => `${(bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB`;
+  const diskDetails = diskUsed === null ? [] : [
+    { bar: [{ percent: diskUsed, tone: 'blue' }, { percent: 100 - diskUsed, tone: 'grey' }] },
+    { label: 'Used', value: diskGb(disk.used_bytes) },
+    { label: 'Free', value: diskGb(Math.max(0, disk.total_bytes - disk.used_bytes)) },
+    { label: 'Total', value: diskGb(disk.total_bytes) },
+    ...diskSummary,
+  ];
+  const diskRings = typeof data.storage_percent === 'number' ? [{ label: whole(data.storage_percent), percent: Math.min(100, data.storage_percent), tone: 'blue' }] : [];
+  if (disk && typeof disk.read_total_bytes === 'number' && typeof disk.write_total_bytes === 'number') {
+    diskDetails.push({ heading: 'Since start-up' }, { label: 'Read', value: officekitFormatSize(disk.read_total_bytes) }, { label: 'Written', value: officekitFormatSize(disk.write_total_bytes) });
+  }
+  if (Array.isArray(disk?.volumes) && disk.volumes.length > 1) {
+    diskDetails.push({ heading: 'Volumes' }, ...disk.volumes.map(volume => ({ label: volume.name, value: `${officekitFormatSize(volume.used_bytes)} of ${officekitFormatSize(volume.total_bytes)}` })));
+  }
+
+  const power = hardware?.power_w || null;
+  const watts = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? `${value.toFixed(1)} W` : null);
+  const gpu = data.gpu || null;
+  const gpuTemperature = officekitSensorTemperature(data.sensors, /gpu/i);
+  const gpuRings = [];
+  if (gpuTemperature !== null) gpuRings.push({ label: `${Math.round(gpuTemperature)}°`, percent: Math.min(100, gpuTemperature), tone: 'orange', title: 'Temp' });
+  if (gpu) {
+    gpuRings.push({ label: whole(gpu.utilization_percent), percent: Math.min(100, gpu.utilization_percent ?? 0), tone: 'blue' });
+    if (typeof gpu.renderer_percent === 'number') gpuRings.push({ label: whole(gpu.renderer_percent), percent: gpu.renderer_percent, tone: 'teal', title: 'Render' });
+  }
+  const gpuDetails = [];
+  if (gpu?.model) gpuDetails.push({ label: 'Model', value: gpu.model });
+  if (gpu?.core_count) gpuDetails.push({ label: 'Cores', value: String(gpu.core_count) });
+  if (watts(power?.gpu)) gpuDetails.push({ label: 'Power', value: watts(power.gpu) });
+  if (gpu) gpuDetails.push({ heading: 'Utilization' }, { label: 'Device', value: whole(gpu.utilization_percent) }, { label: 'Renderer', value: whole(gpu.renderer_percent) }, { label: 'Tiler', value: whole(gpu.tiler_percent) });
+
+  const sensorRows = [['CPU', /tdie|cpu/i], ['GPU', /gpu/i], ['Storage', /nand|ssd/i], ['Battery', /battery|gauge/i]]
+    .map(([label, pattern]) => [label, officekitSensorTemperature(data.sensors, pattern)]).filter(([, value]) => value !== null)
+    .map(([label, value]) => ({ label, value: `${Math.round(value)}°C` }));
+  const fans = (Array.isArray(hardware?.fans) ? hardware.fans : []).filter(fan => fan && typeof fan.name === 'string' && Number.isFinite(fan.rpm));
+  const powerRows = [['System', power?.system], ['CPU', power?.cpu], ['GPU', power?.gpu]].filter(([, value]) => watts(value)).map(([label, value]) => ({ label, value: watts(value) }));
+  const sensorDetails = [
+    ...(sensorRows.length ? [{ heading: 'Temperatures' }, ...sensorRows] : []),
+    ...(fans.length ? [{ heading: 'Fans' }, ...fans.map(fan => ({ label: fan.name, value: `${Math.round(fan.rpm)} RPM` }))] : []),
+    ...(powerRows.length ? [{ heading: 'Power' }, ...powerRows] : []),
+  ];
+  const sensorsBar = cpuTemperature !== null ? `${Math.round(cpuTemperature)}°` : fans.length ? `${Math.round(fans[0].rpm)} RPM` : watts(power?.system) || '—';
+
+  const devices = (Array.isArray(data.bluetooth) ? data.bluetooth : []).filter(device => device && typeof device.name === 'string' && Number.isFinite(device.percent));
+  const lowest = devices.length ? Math.min(...devices.map(device => device.percent)) : null;
+
+  const network = data.network || null;
+  const networkScale = 12.5 * 1024 * 1024;
+  const rateRing = (value, title, tone) => ({ label: compactRate(value), percent: typeof value === 'number' ? Math.min(100, value / networkScale * 100) : 0, tone, title });
+  const networkDetails = network ? [
+    { label: 'Interface', value: network.interface },
+    ...(network.local_address ? [{ label: 'Local address', value: network.local_address }] : []),
+    { heading: 'Since start-up' },
+    { label: 'Received', value: officekitFormatSize(network.received_total_bytes) },
+    { label: 'Sent', value: officekitFormatSize(network.sent_total_bytes) },
+  ] : [];
+
+  const battery = data.battery && typeof data.battery.percent === 'number' ? data.battery : null;
+  const batteryRings = battery ? [{ label: whole(battery.percent), percent: battery.percent, tone: 'teal', title: 'Level' }] : [];
+  if (battery && typeof battery.health_percent === 'number') batteryRings.push({ label: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue', title: 'Health' });
+  const batteryDetails = battery ? [
+    { label: 'Power source', value: battery.power_source === 'ac' ? 'Power adapter' : battery.power_source === 'battery' ? 'Battery' : 'Unavailable' },
+    ...(battery.time_remaining_seconds == null ? [] : [{ label: battery.state === 'charging' ? 'Time to full' : 'Time remaining', value: officekitFormatUptime(battery.time_remaining_seconds) }]),
+    ...(battery.adapter_watts == null ? [] : [{ label: 'Adapter', value: `${Math.round(battery.adapter_watts)} W` }]),
+    ...(battery.power_w == null ? [] : [{ label: 'Power now', value: `${Math.abs(battery.power_w).toFixed(1)} W` }]),
+    ...(battery.voltage_v == null ? [] : [{ label: 'Voltage', value: `${battery.voltage_v.toFixed(2)} V` }]),
+    ...(battery.current_a == null ? [] : [{ label: 'Current', value: `${Math.abs(battery.current_a).toFixed(2)} A` }]),
+    ...(battery.temperature_c == null ? [] : [{ label: 'Temperature', value: `${battery.temperature_c.toFixed(1)}°C` }]),
+    ...(battery.cycle_count == null ? [] : [{ label: 'Cycle count', value: String(battery.cycle_count) }]),
+    ...(battery.condition ? [{ label: 'Condition', value: battery.condition }] : []),
+  ] : [];
+
+  // Compact menu-bar drawers (UI item 10): the headline number in the header, up to three small labelled meters,
+  // and short facts. The native drawer formats bytes and rates itself, so raw numbers go where units matter.
+  // These fields are extra; the in-app cards keep reading the rings, details and subtitle above.
+  const cpuMeters = [];
+  if (cpu && finite(cpu.user_percent) && finite(cpu.system_percent)) {
+    cpuMeters.push({ label: 'User / System', value: `${Math.round(cpu.user_percent)}% / ${Math.round(cpu.system_percent)}%`, percent: Math.min(100, cpu.user_percent + cpu.system_percent), tone: 'blue' });
+  }
+  if (cpuTemperature !== null) cpuMeters.push({ label: 'Temperature', value: `${Math.round(cpuTemperature)} °C`, percent: Math.min(100, cpuTemperature), tone: 'orange' });
+  if (Array.isArray(data.load_average) && finite(data.load_average[0]) && coreLoads.length) {
+    cpuMeters.push({ label: 'Load (1 min)', value: data.load_average[0].toFixed(1), percent: Math.min(100, data.load_average[0] / coreLoads.length * 100), tone: 'teal' });
+  }
+  const memoryMeters = [];
+  if (pressureLook) memoryMeters.push({ label: 'Pressure', pressure: data.memory_pressure });
+  if (finite(data.memory_percent)) memoryMeters.push({ label: 'Used', value: whole(data.memory_percent), percent: Math.min(100, data.memory_percent), tone: 'blue' });
+  if (swap && finite(swap.used_bytes)) memoryMeters.push({ label: 'Swap', value: officekitFormatSize(swap.used_bytes), percent: finite(swap.percent) ? swap.percent : 0, tone: 'orange' });
+  const gpuMeters = gpu ? [['Device', gpu.utilization_percent, 'blue'], ['Renderer', gpu.renderer_percent, 'teal'], ['Tiler', gpu.tiler_percent, 'orange']]
+    .filter(([, value]) => finite(value)).map(([label, value, tone]) => ({ label, value: whole(value), percent: Math.min(100, value), tone })) : [];
+  const gpuAside = [gpu?.model, gpu?.core_count ? `${gpu.core_count} cores` : null].filter(Boolean).join(' · ').slice(0, 60);
+  const networkHealthConnection = officekitMenuNetworkHealth?.connection;
+  const connection = networkHealthConnection && !['Checking…', 'Unavailable'].includes(networkHealthConnection) ? networkHealthConnection : network?.interface;
+  const networkNote = [connection, network?.local_address].filter(Boolean).join(' · ').slice(0, 120);
+  const networkFacts = network && finite(network.received_total_bytes) && finite(network.sent_total_bytes)
+    ? [{ label: 'Since start-up', value: `↓ ${officekitFormatSize(network.received_total_bytes)} · ↑ ${officekitFormatSize(network.sent_total_bytes)}` }] : [];
+  const rateOrZero = value => (finite(value) && value >= 0 ? value : 0);
+
+  return {
+    drawers: [
+      { id: 'cpu', bar: `CPU ${whole(data.cpu_percent)}`, heading: 'CPU', big: '', sub: `Updated ${time}`,
+        head: { text: whole(data.cpu_percent), aside: shortTime }, meters: cpuMeters,
+        rings: cpuRings, cores: cpuCores,
+        historyTitle: 'Usage history', history: series('cpu'), details: cpuDetails,
+        rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byCpu.map(p => row(p, `${p.cpu_percent.toFixed(0)}%`, p.cpu_percent)) },
+      // The GPU drawer has no per-app row when macOS does not attribute GPU time: rows that only say "Unavailable" are hidden.
+      ...(gpu ? [{ id: 'gpu', bar: `GPU ${whole(gpu.utilization_percent)}`, heading: 'GPU', big: '', sub: `Updated ${time}`,
+        head: { text: whole(gpu.utilization_percent), ...(gpuAside ? { aside: gpuAside } : {}) }, meters: gpuMeters,
+        facts: watts(power?.gpu) ? [{ label: 'Power', value: watts(power.gpu) }] : [],
+        rings: gpuRings, historyTitle: 'Usage history', history: series('gpu'),
+        details: gpuDetails,
+        ...(gpuAttributionAvailable ? { rowsTitle: 'Top applications by GPU', rows: byGpu.map(p => row(p, `${p.gpu_percent.toFixed(0)}%`, p.gpu_percent)) } : {}) }] : []),
+      ...(sensorDetails.length ? [{ id: 'sensors', bar: sensorsBar, heading: 'Sensors', big: '', sub: `Updated ${time}`,
+        head: { text: sensorsBar, aside: shortTime }, details: sensorDetails }] : []),
+      { id: 'ram', bar: `RAM ${whole(data.memory_percent)}`, heading: 'Memory', big: '',
+        sub: memory ? `${(memory.used_bytes / OFFICEKIT_GIGABYTE).toFixed(1)} of ${(memory.total_bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB used · Updated ${time}` : precise(data.memory_percent),
+        head: memory && finite(memory.used_bytes) && finite(memory.total_bytes) ? { usedBytes: memory.used_bytes, totalBytes: memory.total_bytes, aside: shortTime } : { text: whole(data.memory_percent), aside: shortTime },
+        meters: memoryMeters,
+        rings: memoryRings, historyTitle: 'Usage history', history: series('memory'), details: memoryDetails,
+        rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byMemory.map(p => row(p, p.memory_mb >= 1024 ? `${(p.memory_mb / 1024).toFixed(1)} GB` : `${p.memory_mb.toFixed(0)} MB`, (p.memory_bytes || 0) / topMemory * 100)) },
+      { id: 'ssd', bar: `SSD ${precise(data.storage_percent)}`, heading: 'Disk', big: '', sub: `${String(data.volume_label || 'Storage').slice(0, 60)}${diskUsed === null ? '' : ` · ${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)} used`}`,
+        head: { text: whole(data.storage_percent), aside: String(data.volume_label || 'Storage').slice(0, 60) },
+        meters: diskUsed === null ? [] : [{ label: 'Used', value: `${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)}`, percent: diskUsed, tone: 'blue' }],
+        rings: diskRings, historyTitle: 'Activity history', history: series('disk'), details: diskDetails, storage: true },
+      // No Quit buttons here: network use is not tied to one killable process.
+      { id: 'net', bar: `↑${compactRate(data.upload_bytes_per_second)} ↓${compactRate(data.download_bytes_per_second)}`, heading: 'Network', big: '', sub: `Updated ${time}`, settings: 'network',
+        head: { downBytes: rateOrZero(data.download_bytes_per_second), upBytes: rateOrZero(data.upload_bytes_per_second) },
+        ...(networkNote ? { note: networkNote } : {}), facts: networkFacts,
+        rings: [rateRing(data.download_bytes_per_second, 'Down', 'blue'), rateRing(data.upload_bytes_per_second, 'Up', 'orange')],
+        details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
+        networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
+        networkCheckAuto: !officekitNetworkCheckBusy && Date.now() - officekitNetworkCheckedAt > OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS },
+      ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: battery.state === 'unknown' ? 'Power state unavailable' : battery.state,
+        head: { text: whole(battery.percent), ...(battery.state === 'unknown' ? {} : { aside: String(battery.state).slice(0, 40) }) },
+        ...(finite(battery.health_percent) ? { meters: [{ label: 'Health', value: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue' }] } : {}),
+        rings: batteryRings, details: batteryDetails, historyTitle: 'Charge history', history: series('battery'), battery: true }] : []),
+      ...(devices.length ? [{ id: 'bluetooth', bar: `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
+        head: { aside: 'Connected devices' },
+        details: devices.slice(0, 8).map(device => ({ label: device.name, value: `${device.percent}%`, tone: device.percent <= 20 ? 'red' : device.percent <= 40 ? 'orange' : 'teal' })) }] : []),
+    ],
+  };
+}
+
+async function officekitUpdateDrawers(data) {
+  const applications = { cpu: [], memory: [], gpu: [] };
+  const activeSorts = [
+    ['cpu', officekitMenuStats.cpu], ['memory', officekitMenuStats.ram], ['gpu', officekitMenuStats.gpu],
+  ].filter(([, enabled]) => enabled).map(([sortBy]) => sortBy);
+  const results = await Promise.all(activeSorts.map(async sortBy => {
+    try {
+      const response = await fetch(officekitApiUrl(`/api/system/processes?limit=100&sort_by=${sortBy}`));
+      if (!response.ok) return [sortBy, []];
+      const processData = await response.json();
+      return [sortBy, processData.applications || []];
+    } catch { return [sortBy, []]; }
+  }));
+  results.forEach(([sortBy, rows]) => { applications[sortBy] = rows; });
+  officekitDrawerNames = new Map(Object.values(applications).flat().map(application => [application.pid, application.name || application.app_name || 'Application']));
+  const built = officekitBuildDrawers(data, applications, { groupApplications: true });
+  built.drawers = built.drawers.filter(drawer => {
+    return officekitMenuStats[OFFICEKIT_DRAWER_STAT[drawer.id]] === true;
+  });
+  const cpuDrawer = built.drawers.find(drawer => drawer.id === 'cpu');
+  if (cpuDrawer) cpuDrawer.foot = `Updates every ${officekitDrawerCadenceSeconds} s`;
+  if (officekitMenuQuitFeedback) {
+    const destinations = built.drawers.filter(drawer => drawer.rows?.some(row => row.pid === officekitMenuQuitFeedback.pid));
+    if (destinations.length) destinations.forEach(drawer => { drawer.quitFeedback = officekitMenuQuitFeedback; });
+    else officekitMenuQuitFeedback = null;
+  }
+  await tauriInvoke()('menu_drawers_update', { payload: JSON.stringify(built) });
+}
+
+async function officekitRefreshMenuDrawersAfterQuit() {
+  if (officekitLatestMetrics) await officekitUpdateDrawers(officekitLatestMetrics);
+  else await officekitRefreshQuickStats();
+}
+
+async function officekitRunMenuDrawerQuit(pid) {
+  if (officekitMenuQuitBusy || !Number.isInteger(pid) || pid < 2) return;
+  const name = officekitDrawerNames.get(pid) || `process ${pid}`;
+  officekitMenuQuitBusy = true;
+  officekitMenuQuitFeedback = { pid, state: 'working', message: `Closing ${name}…` };
+  try {
+    await officekitRefreshMenuDrawersAfterQuit();
+    const response = await fetch(officekitApiUrl('/api/system/processes/terminate'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid, force: false }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || `Could not quit ${name}.`);
+    officekitMenuQuitFeedback = null;
+    await officekitRefreshMenuDrawersAfterQuit();
+  } catch (error) {
+    officekitMenuQuitFeedback = { pid, state: 'error', message: (error.message || `Could not quit ${name}.`).slice(0, 120) };
+    await officekitRefreshMenuDrawersAfterQuit();
+  } finally {
+    officekitMenuQuitBusy = false;
+  }
+}
+
+async function officekitCancelMenuDrawerQuit(pid) {
+  if (officekitMenuQuitFeedback?.pid === pid && !officekitMenuQuitBusy) officekitMenuQuitFeedback = null;
+  await officekitRefreshMenuDrawersAfterQuit();
+}
+
+let officekitStatsTimer = null;
+let officekitStatsRequest = false;
+let officekitNetworkCheckBusy = false;
+// Opening the Network drawer re-runs the check unless one finished in the last minute.
+let officekitNetworkCheckedAt = 0;
+const OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS = 60 * 1000;
+let officekitLatestMetrics = null;
+let officekitMenuNetworkHealth = null;
+
+function officekitNetworkHealthPresentation(result) {
+  const connection = result.link_type === 'wifi' ? 'Wi-Fi' : result.link_type === 'wired' ? 'Wired' : 'Network';
+  const routerHasVerdict = ['healthy', 'internet_slow', 'router_slow'].includes(result.status);
+  const router = result.router_median_ms == null ? 'Not measured' : `${result.status === 'router_slow' ? 'Slow · ' : routerHasVerdict ? 'Fast · ' : ''}${result.router_median_ms} ms${result.router_loss_percent ? ` · ${result.router_loss_percent}% loss` : ''}`;
+  const internet = result.internet_median_ms == null ? 'No reply' : `${result.internet_median_ms} ms${result.internet_loss_percent ? ` · ${result.internet_loss_percent}% loss` : ''}`;
+  const tones = { healthy: 'teal', internet_slow: 'orange', router_slow: 'orange', offline: 'red', incomplete: 'grey', router_unmeasured: 'grey', no_route: 'grey' };
+  return {
+    headline: result.headline,
+    detail: result.detail.slice(0, 120),
+    tone: tones[result.status] || 'grey',
+    routerTone: result.router_median_ms == null || !routerHasVerdict ? 'grey' : result.status === 'router_slow' ? 'orange' : 'teal',
+    internetTone: ['internet_slow', 'offline'].includes(result.status) ? 'red' : result.internet_median_ms == null ? 'grey' : 'teal',
+    connection: `${connection}${result.interface ? ` · ${result.interface}` : ''}`,
+    router,
+    internet,
+    checked: new Date(result.checked_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+  };
+}
+
+function officekitNetworkHealthResponseIsValid(result) {
+  const allowed = ['healthy', 'router_slow', 'internet_slow', 'offline', 'incomplete', 'router_unmeasured', 'no_route'];
+  const bounded = (value, max) => value == null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max);
+  return result && allowed.includes(result.status) && typeof result.headline === 'string' && result.headline.length <= 80 &&
+    typeof result.detail === 'string' && result.detail.length <= 180 && ['wifi', 'wired', 'unknown'].includes(result.link_type) &&
+    bounded(result.router_median_ms, 10000) && bounded(result.router_loss_percent, 100) && bounded(result.internet_median_ms, 10000) &&
+    bounded(result.internet_loss_percent, 100) && (result.interface == null || (typeof result.interface === 'string' && result.interface.length <= 64)) &&
+    typeof result.checked_at === 'string' && Number.isFinite(Date.parse(result.checked_at));
+}
+
+async function officekitPublishMenuDrawers() {
+  if (!officekitMenuStats.network || !officekitLatestMetrics) return;
+  try { await officekitUpdateDrawers(officekitLatestMetrics); } catch { /* Keep the existing menu drawer responsive. */ }
+}
+
+async function officekitRunMenuNetworkHealthCheck() {
+  if (officekitNetworkCheckBusy) return;
+  officekitNetworkCheckBusy = true;
+  officekitMenuNetworkHealth = { headline: 'Network check in progress', detail: 'Measuring the gateway and internet response times.', tone: 'grey', routerTone: 'grey', internetTone: 'grey', connection: 'Checking…', router: 'Checking…', internet: 'Checking…', checked: '' };
+  await officekitPublishMenuDrawers();
+  try {
+    const response = await fetch(officekitApiUrl('/api/network/health'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || 'Network check is unavailable.');
+    if (!officekitNetworkHealthResponseIsValid(result)) throw new Error('Network check returned an invalid result.');
+    officekitMenuNetworkHealth = officekitNetworkHealthPresentation(result);
+  } catch (error) {
+    officekitMenuNetworkHealth = { headline: 'Network check unavailable', detail: (error.message || 'Try again when your network is available.').slice(0, 120), tone: 'red', routerTone: 'grey', internetTone: 'grey', connection: 'Unavailable', router: 'Unavailable', internet: 'Unavailable', checked: '' };
+  } finally {
+    officekitNetworkCheckBusy = false;
+    officekitNetworkCheckedAt = Date.now();
+    await officekitPublishMenuDrawers();
+  }
+}
+
+async function officekitRefreshQuickStats() {
+  if (officekitStatsRequest) return;
+  const panel = document.getElementById('tab-quick-stats');
+  const enabled = officekitMenuStatsAny();
+  if (!panel) { clearTimeout(officekitStatsTimer); return; }
+  const onScreen = !panel.classList.contains('hidden');
+  const needsFullStats = onScreen || enabled;
+  const showing = needsFullStats;
+  officekitStatsRequest = true;
+  const status = document.getElementById('quick-stats-status');
+  try {
+    const response = await fetch(officekitApiUrl('/api/system/metrics'));
+    if (!response.ok) throw new Error('System stats are unavailable. Try again.');
+    const data = await response.json();
+    officekitLatestMetrics = data;
+    // Keep the menu-bar graph current without collecting optional sensors unless the stats page is open.
+    if (!needsFullStats) { officekitRecordStatSample(data, Date.now()); return; }
+    if (typeof window.__TAURI__?.core?.invoke === 'function') {
+      try {
+        const nativeSensors = await tauriInvoke()('system_sensor_metrics');
+        if (Array.isArray(nativeSensors) && nativeSensors.length) data.sensors = nativeSensors;
+      } catch { /* native HID temperatures are optional; keep the API readings */ }
+      try {
+        const hardware = await tauriInvoke()('system_hardware_metrics');
+        if (hardware && typeof hardware === 'object') data.hardware = hardware;
+      } catch { /* clock speed, power and fans are optional; the panels hide those rows */ }
+    }
+    officekitRecordStatSample(data, Date.now());
+    await officekitShowStatCards(data);
+    officekitOutcome.show(status, { state: 'info', text: `Snapshot ${new Date(data.captured_at).toLocaleTimeString()} · updates while visible` });
+    if (enabled && typeof window.__TAURI__?.core?.invoke === 'function') {
+      // The network rates live in their own drawer item, so the OfficeKit icon carries no text.
+      await tauriInvoke()('tray_stats_update', { text: '' });
+      officekitDrawerCadenceSeconds = onScreen ? 2 : 5;
+      await officekitUpdateDrawers(data);
+    }
+    if (!panel.classList.contains('hidden')) {
+      const sortBy = document.getElementById('quick-processes-sort')?.value || 'cpu';
+      officekitFetchProcesses(sortBy);
+    }
+  } catch (error) { officekitOutcome.show(status, { state: 'error', text: error.message || 'System stats are unavailable.' }); }
+  finally {
+    officekitStatsRequest = false;
+    clearTimeout(officekitStatsTimer);
+    officekitStatsTimer = setTimeout(officekitRefreshQuickStats, !showing ? OFFICEKIT_STAT_INTERVAL_MS : onScreen ? 2000 : 5000);
+  }
+}
+
+/** Fills the System Stats page's cards from one snapshot; does nothing when the page is closed. System overview reads its own. */
+async function officekitShowStatCards(data) {
+  const statsPage = document.getElementById('tab-quick-stats');
+  const statsOpen = !!statsPage && !statsPage.classList.contains('hidden');
+  if (!statsOpen) return;
+  let processes = [];
+  try {
+    const response = await fetch(officekitApiUrl('/api/system/processes?limit=100&sort_by=cpu'));
+    if (response.ok) processes = (await response.json()).processes || [];
+  } catch { /* the cards still show the headline numbers */ }
+  const drawers = officekitBuildDrawers(data, processes).drawers;
+  officekitRenderStatCards('quick-stat-cards', drawers);
+}
+
+let officekitProcessData = [];
+let officekitProcessLoading = false;
+
+function officekitEscapeText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[c]);
+}
+
+async function officekitFetchProcesses(sortBy = 'cpu') {
+  const status = document.getElementById('quick-processes-status');
+  const tbody = document.getElementById('quick-processes-tbody');
+  if (!tbody || officekitProcessLoading) return;
+  officekitProcessLoading = true;
+  if (status) officekitOutcome.show(status, { state: 'working', text: 'Updating running processes…' });
+  try {
+    const url = officekitApiUrl(`/api/system/processes?limit=50&sort_by=${encodeURIComponent(sortBy)}`);
+    const res = await fetch(url);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Failed to read processes');
+    }
+    const data = await res.json();
+    officekitProcessData = data.processes || [];
+    officekitRenderProcessList();
+    if (status) officekitOutcome.show(status, { state: 'info', text: `${data.total_count} total processes · sorted by ${sortBy.toUpperCase()} · ${new Date(data.captured_at).toLocaleTimeString()}` });
+  } catch (error) {
+    if (status) officekitOutcome.show(status, { state: 'error', text: error.message || 'Could not load processes.' });
+    if (!officekitProcessData.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-rose-500">${officekitEscapeText(error.message || 'Could not load processes.')}</td></tr>`;
+    }
+  } finally {
+    officekitProcessLoading = false;
+  }
+}
+
+function officekitRenderProcessList() {
+  const tbody = document.getElementById('quick-processes-tbody');
+  const filterInput = document.getElementById('quick-processes-filter');
+  if (!tbody) return;
+  const filter = (filterInput?.value || '').toLowerCase().trim();
+
+  const filtered = officekitProcessData.filter(p => {
+    if (!filter) return true;
+    return p.name.toLowerCase().includes(filter) || String(p.pid).includes(filter);
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-400">No processes match "${officekitEscapeText(filter)}"</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(p => {
+    const cpuClass = p.cpu_percent > 50 ? 'text-rose-600 font-bold' : p.cpu_percent > 15 ? 'text-amber-600 font-semibold' : 'text-slate-700 dark:text-slate-300';
+    const actionBtn = p.is_killable
+      ? `<button type="button" class="btn btn-xs btn-outline border-rose-200 text-rose-600 hover:bg-rose-50 hover:border-rose-300 dark:border-rose-900/50 dark:hover:bg-rose-950/40" data-kill-pid="${p.pid}" data-kill-name="${officekitEscapeText(p.name)}">End Process</button>`
+      : `<span class="text-[11px] text-slate-400 font-mono">Protected</span>`;
+
+    return `
+      <tr class="hover:bg-slate-50/60 dark:hover:bg-white/5 transition-colors">
+        <td class="py-2.5 px-3 font-medium text-slate-900 dark:text-white flex items-center gap-2">
+          <i class="fa-solid fa-cube text-slate-400 text-xs"></i>
+          <span class="truncate max-w-[180px]" title="${officekitEscapeText(p.name)}">${officekitEscapeText(p.name)}</span>
+        </td>
+        <td class="py-2.5 px-3 font-mono text-slate-500 text-[11px]">${p.pid}</td>
+        <td class="py-2.5 px-3 tabular-nums ${cpuClass}">${p.cpu_percent.toFixed(1)}%</td>
+        <td class="py-2.5 px-3 tabular-nums text-slate-700 dark:text-slate-300">${p.memory_mb >= 1024 ? (p.memory_mb / 1024).toFixed(2) + ' GB' : p.memory_mb.toFixed(1) + ' MB'} <span class="text-[10px] text-slate-400">(${p.memory_percent.toFixed(1)}%)</span></td>
+        <td class="py-2.5 px-3 text-slate-500 capitalize text-[11px]">${officekitEscapeText(p.status)}</td>
+        <td class="py-2.5 px-3 text-right">${actionBtn}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function officekitConfirmAndKillProcess(pid, name) {
+  const confirmed = window.confirm(`End process "${name}" (PID: ${pid})?\n\nAny unsaved changes in that application may be lost.`);
+  if (!confirmed) return;
+
+  const status = document.getElementById('quick-processes-status');
+  if (status) officekitOutcome.show(status, { state: 'working', text: `Terminating ${name} (PID ${pid})…` });
+
+  try {
+    const res = await fetch(officekitApiUrl('/api/system/processes/terminate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pid, force: false }),
+    });
+    const result = await res.json();
+    if (!res.ok) {
+      throw new Error(result.detail || `Failed to terminate ${name}`);
+    }
+    if (typeof showAppFeedbackToast === 'function') {
+      showAppFeedbackToast(`Terminated ${name} (PID ${pid})`, 'success');
+    }
+    if (status) officekitOutcome.show(status, { state: 'success', text: result.message || `Successfully terminated ${name}.` });
+    const sortBy = document.getElementById('quick-processes-sort')?.value || 'cpu';
+    await officekitFetchProcesses(sortBy);
+  } catch (error) {
+    const msg = error.message || `Could not terminate process ${pid}.`;
+    if (typeof showAppFeedbackToast === 'function') {
+      showAppFeedbackToast(msg, 'error');
+    }
+    if (status) officekitOutcome.show(status, { state: 'error', text: msg });
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', event => {
+    const killBtn = event.target.closest('[data-kill-pid]');
+    if (killBtn) {
+      const pid = parseInt(killBtn.dataset.killPid, 10);
+      const name = killBtn.dataset.killName || `PID ${pid}`;
+      if (pid) officekitConfirmAndKillProcess(pid, name);
+    }
+    if (event.target.closest('#quick-processes-refresh-btn')) {
+      const sortBy = document.getElementById('quick-processes-sort')?.value || 'cpu';
+      officekitFetchProcesses(sortBy);
+    }
+  });
+
+  document.addEventListener('input', event => {
+    if (event.target.id === 'quick-processes-filter') {
+      officekitRenderProcessList();
+    }
+  });
+
+  document.addEventListener('change', event => {
+    if (event.target.id === 'quick-processes-sort') {
+      officekitFetchProcesses(event.target.value);
+    }
+  });
+}
+
+function officekitPublishComputedResult(container,data,title,toolId,inputs={}){
+  if(!container)return;
+  const snapshot={toolId,title,inputs:JSON.parse(JSON.stringify(inputs)),result:JSON.parse(JSON.stringify(data))};
+  const text=officekitResultSnapshotText(snapshot);
+  officekitRegisterResultCapability(toolId,{snapshot,text});
+  const actions=officekitMountResultActions(container,{toolId,title,text,formats:[{id:'txt',label:'Text report (.txt)',extension:'txt',mime:'text/plain;charset=utf-8',serialize:()=>text},{id:'json',label:'JSON data (.json)',extension:'json',mime:'application/json',serialize:()=>JSON.stringify(snapshot,null,2)}]});
+  container.append(actions.element);
+}
+function officekitPublishTextResult(container,text,title,toolId,extension='txt',fileName=toolId,options={}){
+  const capability={toolId,title,text,fileName,copyLabel:'Copy text',downloadLabel:options.downloadLabel,reveal:Boolean(options.reveal),formats:[{id:extension,label:`${extension.toUpperCase()} file`,extension,mime:'text/plain;charset=utf-8',serialize:()=>text}]};
+  officekitRegisterResultCapability(toolId,capability);const actions=officekitMountResultActions(container,capability);container.append(actions.element);
+}
+// options: { noCopy, downloadLabel, reveal } for the shared done state (assets/officekit-result-state.js).
+function officekitPublishBinaryResult(container,blob,fileName,title,copyImage=false,toolId=fileName,options={}){
+  const text=`${title}\nOutput: ${fileName}\nSize: ${blob.size.toLocaleString()} bytes`;
+  const actions=officekitMountResultActions(container,{toolId,title,text,copyLabel:copyImage?'Copy image':'Copy summary',copy:copyImage?async()=>{await officekitWriteScreenshotClipboardImage(blob);return{state:'copied'};}:undefined,download:()=>officekitDownloadResultBlob(blob,fileName),noCopy:Boolean(options.noCopy)&&!copyImage,downloadLabel:options.downloadLabel,reveal:Boolean(options.reveal)});container.append(actions.element);
+}
+
+let officekitScreenshotRenderSequence=0;
+async function officekitRenderScreenshotExact() {
+  const state=officekitScreenshot;const original=state.original;if(!original||!state.bitmap)return;
+  const sequence=++officekitScreenshotRenderSequence;const source=state.operations;const operations=JSON.parse(JSON.stringify(source));
+  let bitmap=state.bitmap,generated=false,output=null;
+  let previewUrl=null;
+  if(operations.length){
+    officekitValidateScreenshotOperations(operations,state.bitmap.width,state.bitmap.height);output=await officekitEditScreenshot(original,operations,'png');
+    if(typeof createImageBitmap==='function')bitmap=await createImageBitmap(output.blob);
+    else{previewUrl=URL.createObjectURL(output.blob);bitmap=new Image();try{await new Promise((resolve,reject)=>{bitmap.onload=resolve;bitmap.onerror=()=>reject(Error('Could not decode the edited preview.'));bitmap.src=previewUrl;});}catch(error){URL.revokeObjectURL(previewUrl);throw error;}}
+    generated=true;
+  }
+  if(sequence!==officekitScreenshotRenderSequence||original!==state.original){if(generated)bitmap.close?.();if(previewUrl)URL.revokeObjectURL(previewUrl);return;}
+  const canvas=document.getElementById('screenshot-canvas');const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  canvas.style.width='';canvas.style.height='';canvas.style.maxWidth='';canvas.style.maxHeight='';canvas.style.flex='';
+  if(state.zoom!==1){const fit=canvas.getBoundingClientRect();canvas.style.width=`${fit.width*state.zoom}px`;canvas.style.height=`${fit.height*state.zoom}px`;canvas.style.maxWidth='none';canvas.style.maxHeight='none';canvas.style.flex='none';}
+  state.width=bitmap.width;state.height=bitmap.height;state.lastExport=output;
+  // The unframed PNG of exactly these edits, for Auto crop and Remove background (Save overwrites lastExport).
+  state.rendered=output?{operations:source,original,blob:output.blob}:null;
+  if(generated)bitmap.close?.();
+  if(previewUrl)URL.revokeObjectURL(previewUrl);
+  document.getElementById('screenshot-dimensions').textContent=`${state.width} × ${state.height}`;
+  document.getElementById('screenshot-export-button').disabled=false;document.getElementById('screenshot-copy-button').disabled=false;
+  document.getElementById('screenshot-undo-button').disabled=state.undo.length===0;document.getElementById('screenshot-redo-button').disabled=state.redo.length===0;
+  officekitRefreshScreenshotObjectSelection();
+  // The frame preview and the "framed W × H" readout follow the new canvas size.
+  if(typeof officekitRenderScreenshotFrame==='function')officekitRenderScreenshotFrame();
+}
+
+officekitRefreshQuickStats=async()=>hooks.refresh();
+return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenuStats,any:officekitMenuStatsAny,build:officekitBuildDrawers,
+  record:officekitRecordStatSample,update:officekitUpdateDrawers,quit:officekitRunMenuDrawerQuit,cancelQuit:officekitCancelMenuDrawerQuit,
+  networkCheck:officekitRunMenuNetworkHealthCheck,quitWarning:officekitQuitWarning,
+  setLatest:data=>{ officekitLatestMetrics=data; },setCadence:seconds=>{ officekitDrawerCadenceSeconds=seconds; }});
+})();
+/* What's new (approved 2026-12-05, item 6). The feed comes from Rust (release_feed_fetch) as text. This file checks
+   its shape with the same limits the publisher uses (scripts/release-notes.mjs), keeps only the versions newer than
+   the installed one, and renders them with text nodes only, so nothing from the feed is ever written as markup. */
+(function (global) {
+  'use strict';
+
+  const SCHEMA = 1;
+  const MAX_VERSIONS = 20;
+  const MAX_LINES = 20;
+  const MAX_LINE_LENGTH = 200;
+  const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  const GROUPS = [['new', 'New'], ['improved', 'Improved'], ['fixed', 'Fixed']];
+
+  // Compares "1.0.154" with "1.0.153": negative, zero or positive, numerically per part.
+  function compareVersions(a, b) {
+    const x = String(a).split('.').map(Number);
+    const y = String(b).split('.').map(Number);
+    for (let index = 0; index < 3; index += 1) {
+      if (x[index] !== y[index]) return x[index] - y[index];
+    }
+    return 0;
+  }
+
+  function isValidEntry(entry) {
+    return Boolean(entry) && typeof entry === 'object'
+      && typeof entry.version === 'string' && VERSION.test(entry.version)
+      && typeof entry.date === 'string' && DATE.test(entry.date)
+      && GROUPS.every(([key]) => Array.isArray(entry[key])
+        && entry[key].length <= MAX_LINES
+        && entry[key].every(line => typeof line === 'string' && line.length > 0 && line.length <= MAX_LINE_LENGTH));
+  }
+
+  // The whole feed is refused unless every part of it is as the publisher writes it.
+  function isValidFeed(feed) {
+    return Boolean(feed) && typeof feed === 'object' && feed.schema === SCHEMA
+      && Array.isArray(feed.versions) && feed.versions.length <= MAX_VERSIONS
+      && feed.versions.every(isValidEntry);
+  }
+
+  // Parses the text the native side returns. Anything that is not a valid feed gives null.
+  function parseFeed(text) {
+    if (typeof text !== 'string' || text.length > 256 * 1024) return null;
+    let feed;
+    try { feed = JSON.parse(text); } catch { return null; }
+    return isValidFeed(feed) ? feed : null;
+  }
+
+  // The versions newer than the installed one, newest first. With no installed version known, the newest three.
+  function newerThan(feed, installed) {
+    const versions = feed?.versions || [];
+    if (!installed || !VERSION.test(String(installed))) return versions.slice(0, 3);
+    return versions.filter(entry => compareVersions(entry.version, installed) > 0);
+  }
+
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // "2026-12-13" reads as "13 Dec 2026". The date was checked against DATE when the feed was parsed.
+  function formatDate(date) {
+    const [year, month, day] = String(date).split('-').map(Number);
+    return MONTHS[month - 1] ? `${day} ${MONTHS[month - 1]} ${year}` : String(date);
+  }
+
+  // Older feeds carry raw commit subjects ("cancel a task…"); a line always starts with a capital.
+  function displayLine(line) {
+    const text = String(line);
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  // The versions between the installed one and the one on offer (both ends checked), newest first. The update
+  // dialog lists these so nothing in between is skipped. An unknown installed version gives just the offered one.
+  function between(feed, installed, latest) {
+    if (!VERSION.test(String(latest))) return [];
+    const offered = (feed?.versions || []).filter(entry => compareVersions(entry.version, latest) <= 0);
+    if (!VERSION.test(String(installed))) return offered.filter(entry => entry.version === latest);
+    return offered.filter(entry => compareVersions(entry.version, installed) > 0);
+  }
+
+  // The update manifest's notes are the release body the publisher writes (scripts/release-notes.mjs releaseBody):
+  // "### New" / "### Improved" / "### Fixed" headings over "- " lines. Gives { new, improved, fixed } with the same
+  // limits as the feed, or null when the text has none of those groups (plain prose is then shown as it is).
+  function parseReleaseBody(text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 16 * 1024) return null;
+    const notes = { new: [], improved: [], fixed: [] };
+    let kind = null;
+    for (const raw of text.replace(/\r\n/g, '\n').split('\n')) {
+      const heading = /^\s*#{1,6}\s+(.+?)\s*$/.exec(raw);
+      if (heading) {
+        const match = GROUPS.find(([, title]) => title.toLowerCase() === heading[1].toLowerCase());
+        kind = match ? match[0] : null;
+        continue;
+      }
+      const item = /^\s*[-*]\s+(.+)$/.exec(raw);
+      if (!kind || !item) continue;
+      const line = item[1].replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_LINE_LENGTH);
+      if (line && notes[kind].length < MAX_LINES) notes[kind].push(line);
+    }
+    return notes.new.length + notes.improved.length + notes.fixed.length ? notes : null;
+  }
+
+  // Builds the list as DOM nodes. Every feed string goes in through textContent. An entry with no date
+  // (notes read from the update manifest) shows the version alone.
+  function renderEntries(container, entries, documentRef = global.document) {
+    container.replaceChildren();
+    for (const entry of entries) {
+      const block = documentRef.createElement('section');
+      block.className = 'ok-whatsnew__version';
+      const heading = documentRef.createElement('h3');
+      heading.textContent = entry.version;
+      if (entry.date) {
+        const date = documentRef.createElement('span');
+        date.className = 'ok-whatsnew__date';
+        date.textContent = formatDate(entry.date);
+        heading.append(' ', date);
+      }
+      block.append(heading);
+      for (const [key, title] of GROUPS) {
+        if (!entry[key].length) continue;
+        const label = documentRef.createElement('p');
+        label.className = 'ok-whatsnew__group';
+        label.dataset.kind = key;
+        label.textContent = title;
+        const list = documentRef.createElement('ul');
+        for (const line of entry[key]) {
+          const item = documentRef.createElement('li');
+          item.textContent = displayLine(line);
+          list.append(item);
+        }
+        block.append(label, list);
+      }
+      container.append(block);
+    }
+    return entries.length;
+  }
+
+  global.OfficeKitReleaseFeed = Object.freeze({
+    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, between, parseReleaseBody, formatDate, displayLine, renderEntries,
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+
 const TOOLS=[{"id":"bank_statement","n":"Bank Statement Extractor","c":"Finance & Documents","d":"Convert supported bank PDF & image statements into CSV or Excel spreadsheets (XLS/XLSX) with balance checks","free":false},{"id":"pdf_unlock","n":"PDF Password Remover","c":"PDF & Documents","d":"Remove passwords and decrypt locked bank statements","free":false},{"id":"pdf_protect","n":"PDF AES-256 Protector","c":"PDF & Documents","d":"Encrypt documents with an offline AES-256 password, or restrict printing, copying and editing","free":false},{"id":"pdf_merge","n":"Merge PDFs","c":"PDF & Documents","d":"Combine 2–20 selected PDFs in input order into a new PDF","free":false},{"id":"pdf_split","n":"Extract PDF Pages","c":"PDF & Documents","d":"Extract selected pages and ranges, or only odd or even pages, in requested order into one PDF","free":false},{"id":"pdf_compress","n":"Compress PDF","c":"PDF & Documents","d":"Lossless stream recompression; output may be larger, so compare actual sizes","free":false},{"id":"pdf_metadata_strip","n":"Remove PDF Metadata","c":"Privacy & Security","d":"Remove document-info and root XMP metadata; embedded identifiers may remain","free":false},{"id":"pdf_to_images","n":"PDF Pages to PNG / JPEG","c":"PDF & Documents","d":"Render every PDF page to ordered PNG or JPEG images in a DPI-controlled ZIP","free":false},{"id":"pdf_delete_pages","n":"Delete PDF Pages","c":"PDF & Documents","d":"Select page thumbnails or find blank pages to remove from a new PDF; preview first and keep at least one page","free":false},{"id":"pdf_reorder_pages","n":"Reorder PDF Pages","c":"PDF & Documents","d":"Reorder or reverse mixed-size PDF pages with thumbnails, drag and drop, keyboard and preview","free":false},{"id":"pdf_editor","n":"Edit, Annotate & Sign PDF","c":"PDF & Documents","d":"Edit supported text and images, review scanned text with local OCR, annotate and sign with a certificate file or compatible USB DSC token","free":false},{"id":"pdf_table_extractor","n":"Extract PDF Tables","c":"PDF & Documents","d":"Preview selectable text tables in a PDF and export one table to CSV or Excel (legacy XLS/XLSX) without guessing cell types","free":false},{"id":"pdf_text_extract","n":"Extract PDF Text","c":"PDF & Documents","d":"Extract selectable PDF page text as plain text or Markdown; scanned image pages are reported without OCR","free":false},{"id":"image_converter","n":"Universal Image Converter","c":"Images","d":"Convert SVG, PNG/JPG, WebP, BMP, GIF, TIFF and ICO images to PNG/JPEG, WebP, BMP, TIFF, ICO or PDF","free":false},{"id":"media_toolkit","n":"Media Toolkit","c":"Video & audio","d":"Convert and compress video and audio, and prepare PDF and Office files, with a shared batch workflow; image work is in Resize, convert & compress","free":false},{"id":"image_resize","n":"Resize Images","c":"Images","d":"Resize one image or a batch to fit maximum pixel dimensions while preserving proportions and never upscaling","free":false},{"id":"image_exif_strip","n":"Strip EXIF & GPS Metadata","c":"Privacy & Security","d":"Wipe camera, GPS coordinates, and device data from photos","free":false},{"id":"pii_redaction","n":"Find & Mask Personal Information","c":"Privacy & Security","d":"Review likely names, email addresses, phone numbers, IDs and other sensitive values in one local file, then create a separate masked copy","free":false},{"id":"screenshot_editor","n":"Image editor","c":"Images","d":"Paste or choose a screenshot or any image, crop it, blur sensitive details, add opaque masks, undo edits and export a metadata-free image","free":false},{"id":"data_converter","n":"Spreadsheet & Data Converter","c":"Developer & network","d":"Convert CSV/TXT, TSV, Excel, JSON and YAML; clean, profile, validate and chart a table; export CSV, TSV, XLSX, JSON, YAML, HTML or SQL","free":true},{"id":"voice_transcription","n":"Voice Transcription","c":"Audio & Dictation","d":"Transcribe live speech or local audio files on this Mac, with optional English translation","free":false},{"id":"meeting_notes","n":"Meeting Notes","c":"Audio & Dictation","d":"Record or transcribe local audio, then review formatted meeting notes","free":false},{"id":"speech_coach","n":"Speech Coach","c":"Audio & Dictation","d":"Live pace and filler-word cues while you speak, with progress from sessions kept on this Mac","free":false},{"id":"loan_emi","n":"Loan & Mortgage EMI Calculator","c":"Calculators","d":"Monthly payment, total interest, and full amortization schedule","free":true},{"id":"compound_interest","n":"Compound Interest Simulator","c":"Calculators","d":"Future balance projections with monthly contributions","free":true},{"id":"vat_salestax","n":"VAT & Sales Tax Calculator","c":"Calculators","d":"Forward and reverse inclusive tax rate breakdowns","free":true},{"id":"freelance_rate","n":"Freelance Hourly Rate Planner","c":"Calculators","d":"Target income calculator with tax and sick leave overhead","free":true},{"id":"margin_markup","n":"Margin & Markup Calculator","c":"Calculators","d":"Calculate profit, gross margin over revenue and markup over cost; zero denominators are shown as undefined","free":true},{"id":"break_even","n":"Break-even Calculator","c":"Calculators","d":"Calculate required whole units and revenue from fixed costs, unit price and variable cost","free":true},{"id":"simple_interest","n":"Simple Interest Calculator","c":"Calculators","d":"Calculate simple interest and total amount for an explicit duration in years or months","free":true},{"id":"depreciation","n":"Straight-line Depreciation Calculator","c":"Calculators","d":"Build a cent-balanced annual depreciation schedule from asset cost, salvage value and useful life","free":true},{"id":"everyday_percentages","n":"Everyday Percentages","c":"Calculators","d":"Calculate a percentage of a value, percentage change, or discount savings and final price","free":true},{"id":"math_eval","n":"Scientific Calculator","c":"Calculators","d":"Evaluate bounded mathematical expressions with approved functions, constants, and radians or degrees","free":true},{"id":"units_convert","n":"Unit Converter","c":"Unit Converters","d":"Type a value with its unit, like 5 km or 72°F, and see every related unit at once across 15 categories","free":true},{"id":"batch_rename","n":"Rename files","c":"File Utilities","d":"Number, re-case, find and replace, add text or use the date taken, with a live old to new preview and undo","free":false},{"id":"dup_finder","n":"Find duplicate files","c":"Storage & Cleanup","d":"Exact copies in your files, in the storage results; one copy of each is always kept","free":false},{"id":"storage_analyzer","n":"Storage analyser & cleaner","c":"Storage & Cleanup","d":"Analyse local disks, caches and old downloads; review individual cleanup items","free":false},{"id":"applications","n":"Applications","c":"Storage & Cleanup","d":"Every app with its size and when you last used it; move apps you don't need, and their leftovers, to the Trash","free":false},{"id":"file_split_join","n":"Split & join","c":"File Utilities","d":"Break a big file into parts sized for a USB drive or email, then join the parts back and verify them with SHA-256 checksums","free":false},{"id":"folder_compare","n":"Compare","c":"File Utilities","d":"Two texts, JSON documents, files, folders or images: what differs, with JSON compared by structure","free":false},{"id":"file_hash","n":"File Checksum Generator","c":"File Utilities","d":"Calculate SHA-256 or SHA-512 checksums for selected local file copies","free":false},{"id":"file_type","n":"File Type Detector","c":"File Utilities","d":"Detect actual file types from content signatures and compare them with filename extensions","free":false},{"id":"archive_manager","n":"ZIP & archives","c":"File Utilities","d":"Make a ZIP, or look inside an archive and extract it into a new folder","free":false},{"id":"image_compress","n":"Compress Images","c":"Images","d":"Reduce photo and image file size with an adjustable quality setting; originals stay unchanged","free":false},{"id":"devtools_format","n":"JSON & YAML Formatter","c":"Developer & network","d":"Format, minify and validate JSON or YAML as you type, convert to YAML, and fix common errors in one click; Base64 is one link away","free":true},{"id":"url_codec","n":"URL Encoder & Decoder","c":"Developer & network","d":"Two linked fields that encode and decode URL text as you type, with a table of query parameters; malformed escapes are explained","free":true},{"id":"jwt_inspector","n":"Offline JWT Inspector","c":"Developer & network","d":"Decode a token on this Mac as you paste: coloured parts, when it expires, and readable dates; signatures are not checked","free":true},{"id":"crypto_hashes","n":"Cryptographic Hash Generator","c":"Privacy & Security","d":"Compute MD5, SHA-1, SHA-256, SHA-512, CRC32, HMAC","free":false},{"id":"password_generator","n":"Password & Passphrase Generator","c":"Privacy & Security","d":"Generate cryptographically random passwords and memorable passphrases; copy explicitly and keep secrets out of saved history","free":false},{"id":"similar_images","n":"Find similar photos","c":"Storage & Cleanup","d":"Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results; never selected for you","free":false},{"id":"color_converter","n":"Color Converter","c":"Unit Converters","d":"Paste any HEX, RGB, HSL or HSV color and see every format at once, pick a color from the screen and check WCAG contrast","free":true},{"id":"network_dns","n":"DNS Lookup","c":"Developer & network","d":"Network diagnostics: check a host's A, AAAA, CNAME, NS, MX, TXT, SPF or DKIM records together with a ping, with plain-language explanations, using the system resolver or a DNS server you choose","free":false},{"id":"network_ping","n":"Ping Diagnostics","c":"Developer & network","d":"Network diagnostics: check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records","free":false},{"id":"network_interfaces","n":"Network Interfaces","c":"Developer & network","d":"Network diagnostics, This Mac: the active connection, its addresses, router and DNS servers, read on open; nothing is sent","free":false},{"id":"system_info","n":"System Information","c":"System","d":"See this Mac's model, chip, memory, storage, macOS and uptime on the System overview; no serial number or user name","free":false},{"id":"system_resources","n":"CPU & Memory Overview","c":"System","d":"Live CPU, memory, disk and battery with what's using your Mac, on the System overview","free":false},{"id":"startup_items","n":"Startup items","c":"System","d":"Background helpers that start when you log in; switch one off or back on without deleting it","free":false},{"id":"security_check","n":"Security check","c":"System","d":"Checks that Firewall, FileVault, Gatekeeper, SIP, XProtect and security updates are on; read-only","free":false},{"id":"clipboard_manager","n":"Clipboard & Snippets Studio","c":"Developer & network","d":"Clipboard history with search, instant 1–9 paste, dynamic Espanso-style snippet expansion, and CopyQ transformations","free":false},{"id":"global_launcher","n":"Global Launcher","c":"Developer & network","d":"Find apps, OfficeKit tools and snippets from any app with one shortcut; choose what it lists and which quick results it computes","free":false},{"id":"ergonomics_break","n":"Break & Stretch Reminders","c":"Ergonomics","d":"Configurable movement breaks with a playful animated desktop companion, snooze and quiet hours","free":false},{"id":"ergonomics_eyes","n":"Eye Rest Reminders","c":"Ergonomics","d":"Configurable look-away intervals and eye-rest durations with an animated desktop companion","free":false},{"id":"ergonomics_water","n":"Water Reminders","c":"Ergonomics","d":"Choose your water reminder interval and snooze with a funny bottle-opening companion","free":false},{"id":"ergonomics_posture","n":"AirPods Head-Angle Nudges","c":"Ergonomics","d":"Optional calibrated AirPods Pro head-tilt reminders on supported Macs; adjustable dwell and cooldown","free":false},{"id":"meeting_countdown","n":"Meeting Countdown","c":"Ergonomics","d":"Local macOS calendars with a 30-minute countdown and animated watch-checking companion","free":false},{"id":"weighted_average","n":"Average & Weighted Average","c":"Calculators","d":"Mean of a pasted list, with optional weights and a skip-or-reject rule for blank values","free":true},{"id":"fractions_ratios","n":"Fractions & Ratios","c":"Calculators","d":"Exact fraction simplification, addition, subtraction, multiplication and division with mixed-number and decimal forms","free":true},{"id":"roi","n":"Return on Investment (ROI)","c":"Calculators","d":"Net gain and ROI percentage from the amount invested, amount returned and optional fees; not annualised","free":true},{"id":"cagr","n":"Growth Rate (CAGR)","c":"Calculators","d":"Compound annual growth rate and growth multiple from a start value, end value and fractional years","free":true},{"id":"date_difference","n":"Date Difference Calculator","c":"Calculators","d":"Days between two calendar dates with a years, months and days breakdown; calendar dates only","free":true},{"id":"age_calculator","n":"Age Calculator","c":"Calculators","d":"Exact age on a chosen date in years, months and days, with the next birthday","free":true},{"id":"business_days","n":"Business Days Calculator","c":"Calculators","d":"Working days between two dates with weekend choices and your own holiday list","free":true},{"id":"work_hours","n":"Work Hours Calculator","c":"Calculators","d":"Hours worked per shift with breaks, overnight shifts, weekly totals and optional time-zone rules","free":true},{"id":"time_zone_converter","n":"Time Zone Converter","c":"Calculators","d":"Convert a local date and time between time zones using that date's daylight-saving rules","free":true},{"id":"quadratic_solver","n":"Quadratic Equation Solver","c":"Calculators","d":"Real, repeated or complex roots of ax² + bx + c with a residual check","free":true},{"id":"gcd_lcm","n":"GCD & LCM Calculator","c":"Calculators","d":"Greatest common divisor and least common multiple of two to one hundred whole numbers","free":true},{"id":"descriptive_statistics","n":"Descriptive Statistics","c":"Calculators","d":"Mean, median, modes, range, variance and standard deviation for a sample or whole population","free":true},{"id":"geometry","n":"Geometry Calculator","c":"Calculators","d":"Area, perimeter, volume and surface area for common 2D and 3D shapes in one length unit","free":true},{"id":"developer_utilities","n":"Developer utilities","c":"Developer & network","d":"JSON, Base64, URL, JWT, hash, time, text and UUID tools that answer as you type; nothing is saved or sent","free":true},{"id":"network_diagnostics","n":"Network diagnostics","c":"Developer & network","d":"Check whether a host is reachable and what its DNS says, and see this Mac's connection","free":false},{"id":"json_compare","n":"JSON Compare","c":"Developer & network","d":"Compare two JSON texts by structure; this is Compare, Text: key order is ignored and changes are listed by path","free":true},{"id":"text_diff","n":"Text Diff","c":"Developer & network","d":"Compare two texts line by line, side by side or as a patch; this is Compare, Text","free":true},{"id":"timestamp_converter","n":"Timestamp Converter","c":"Developer & network","d":"Developer utilities, Timestamp: any date or Unix time in, every format and up to eight time zones out","free":true},{"id":"uuid_generator","n":"UUID Generator","c":"Developer & network","d":"Developer utilities, UUID: v4, v7 or v5 in batches of up to 1,000, with copy and export","free":true},{"id":"qr_generator","n":"QR code","c":"Images","d":"Make a QR code for a link, Wi-Fi network, text, contact or email as you type; copy it or save a PNG or SVG; generated on this Mac","free":true},{"id":"text_metrics","n":"Text Metrics","c":"Developer & network","d":"Developer utilities, Text: count characters, words, lines and bytes as you type","free":true},{"id":"text_case","n":"Change Case","c":"Developer & network","d":"Developer utilities, Text: every case style at once, with a language setting for Turkish and Azeri","free":true},{"id":"data_clean_explore","n":"Clean & explore a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: see every row, fix columns with steps you can undo, then export; the original file never changes","free":true},{"id":"data_profile","n":"Profile table columns","c":"Developer & network","d":"Spreadsheet & Data Converter, Profile: type, blanks, distinct values, min, max and the most common value of every column","free":true},{"id":"data_duplicates","n":"Find duplicate rows","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: find rows that repeat on every column or chosen columns and remove them, keeping the first","free":true},{"id":"data_validate","n":"Validate table data","c":"Developer & network","d":"Spreadsheet & Data Converter, Rules: required, unique, number and date ranges, lists, email, URL, phone and patterns, with the failing rows","free":true},{"id":"data_chart","n":"Chart a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Chart: a bar or line chart of a column summed, counted or averaged by group; copy it or save SVG or PNG","free":true},{"id":"text_lines","n":"Sort & clean lines","c":"Developer & network","d":"Developer utilities, Lines: trim, remove empty lines and duplicates, sort A to Z, naturally or by length, reverse or shuffle","free":true},{"id":"text_dedupe_lines","n":"Remove duplicate lines","c":"Developer & network","d":"Developer utilities, Lines: switched to remove repeated lines","free":true},{"id":"text_sort_lines","n":"Sort lines","c":"Developer & network","d":"Developer utilities, Lines: set to sort A to Z","free":true},{"id":"text_reverse_lines","n":"Reverse lines","c":"Developer & network","d":"Developer utilities, Lines: set to reverse the order","free":true},{"id":"text_shuffle_lines","n":"Shuffle lines","c":"Developer & network","d":"Developer utilities, Lines: set to shuffle","free":true},{"id":"text_trim_lines","n":"Trim spaces from lines","c":"Developer & network","d":"Developer utilities, Lines: switched to trim spaces","free":true},{"id":"text_remove_empty_lines","n":"Remove empty lines","c":"Developer & network","d":"Developer utilities, Lines: switched to drop empty lines","free":true},{"id":"text_find","n":"Find, replace & extract","c":"Developer & network","d":"Developer utilities, Find: replace text or a pattern with groups, or list every email, link, phone number, number or tag","free":true},{"id":"text_find_replace","n":"Find and replace","c":"Developer & network","d":"Developer utilities, Find: replace words or a pattern, with match case, whole words and $1 groups","free":true},{"id":"text_extract_emails","n":"Extract email addresses","c":"Developer & network","d":"Developer utilities, Find: list every email address in a text, without duplicates","free":true},{"id":"text_extract_links","n":"Extract links","c":"Developer & network","d":"Developer utilities, Find: list every web link in a text, without duplicates","free":true},{"id":"text_extract_phones","n":"Extract phone numbers","c":"Developer & network","d":"Developer utilities, Find: list every phone number of 7 to 15 digits in a text","free":true},{"id":"text_slug","n":"Slug from text","c":"Developer & network","d":"Developer utilities, Text: turn a title into a lowercase, hyphenated slug for a link or file name","free":true},{"id":"text_strip_html","n":"Remove HTML tags","c":"Developer & network","d":"Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run","free":true},{"id":"text_smart_quotes","n":"Smart & straight quotes","c":"Developer & network","d":"Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces","free":true},{"id":"text_placeholder","n":"Placeholder text","c":"Developer & network","d":"Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text","free":true},{"id":"markdown_editor","n":"Markdown editor","c":"Developer & network","d":"Developer utilities, Markdown: write with a live preview, outline and table of contents; save .md, or download it as a web page or a printable document","free":true},{"id":"markdown_to_html","n":"Markdown to HTML","c":"Developer & network","d":"Developer utilities, Markdown: the escaped HTML of a Markdown document, to copy or download as a page","free":true},{"id":"html_to_markdown","n":"HTML to Markdown","c":"Developer & network","d":"Developer utilities, Markdown: paste HTML and get Markdown; scripts, styles, forms and comments are removed","free":true},{"id":"markdown_toc","n":"Markdown table of contents","c":"Developer & network","d":"Developer utilities, Markdown: insert or update a linked table of contents from the headings","free":true},{"id":"file_inspector","n":"File inspector","c":"File Utilities","d":"Real type, size, dates, permissions and checksums for a file, with a check-against field","free":false},{"id":"find_files","n":"Find files","c":"File Utilities","d":"In one folder: files not opened for a while, empty files and folders, broken links, wrong extensions. Review only","free":false},{"id":"zip_create","n":"Create ZIP","c":"File Utilities","d":"Pack selected files and folders into a new ZIP. Originals stay unchanged","free":false},{"id":"zip_extract","n":"Extract ZIP","c":"File Utilities","d":"Extract selected entries from a ZIP or supported archive into a new folder. The archive is not changed","free":false},{"id":"archive_inspector","n":"Archive inspector","c":"File Utilities","d":"Browse the contents and sizes of a supported archive without extracting it","free":false},{"id":"file_info","n":"File info","c":"File Utilities","d":"See size, dates, permissions and hard-link counts for selected files. Links are shown, not followed","free":false},{"id":"file_compare","n":"Compare two files","c":"File Utilities","d":"Check whether two files are identical and see where they first differ, with a bounded text view","free":false},{"id":"file_age_finder","n":"File age finder","c":"File Utilities","d":"Find files whose modified or created date falls inside a range, using this Mac's time zone","free":false},{"id":"empty_file_finder","n":"Empty file finder","c":"File Utilities","d":"List zero-byte files for review. Nothing is removed","free":false},{"id":"empty_folder_finder","n":"Empty folder finder","c":"Storage & Cleanup","d":"Find empty folders from the deepest level up. Review only; nothing is removed","free":false},{"id":"symlink_inspector","n":"Symlink inspector","c":"File Utilities","d":"Find links in a folder and see where each one points, without following them","free":false},{"id":"trash_restore","n":"Restore from Trash","c":"Storage & Cleanup","d":"Put back files and folders that OfficeKit moved to Trash","free":false},{"id":"image_batch","n":"Resize, convert & compress","c":"Images","d":"Make a batch of photos smaller, another format, rotated, adjusted or bordered in one pass; presets for email, the web, Instagram and print","free":false},{"id":"image_collage_sheet","n":"Collage & contact sheet","c":"Images","d":"Put many images on one image, or on A4 or Letter pages as a PDF, with a live preview and drag to reorder","free":false},{"id":"image_rotate_flip","n":"Rotate & Flip Image","c":"Images","d":"Turn an image 90, 180 or 270 degrees clockwise and flip it horizontally or vertically; orientation is applied first and the EXIF tag is reset","free":false},{"id":"image_exif_view","n":"EXIF Viewer","c":"Images","d":"Read date, camera, exposure and location fields from a photo; GPS coordinates stay hidden until you choose to show them","free":false},{"id":"image_dpi","n":"Image DPI / PPI","c":"Images","d":"Set the print density tag of a photo in pixels per inch or centimetre without resampling its pixels","free":false},{"id":"image_grayscale","n":"Grayscale Image","c":"Images","d":"Make an image black and white using ITU-R 601 luma, keeping any transparency","free":false},{"id":"image_adjust","n":"Image Color Adjustments","c":"Images","d":"Adjust brightness, contrast and saturation from -100 to 100 with a live preview that matches the saved copy","free":false},{"id":"image_border","n":"Image Border & Rounded Corners","c":"Images","d":"Add a coloured border with optional rounded corners and opacity; works on single images or a batch","free":false},{"id":"image_palette","n":"Dominant Colors","c":"Images","d":"List the dominant colours of an image as HEX, RGB and share of pixels; transparent pixels are excluded","free":false},{"id":"image_data_uri","n":"Image ↔ Data URI","c":"Images","d":"Turn an image into a base64 data URI and back again; the round trip keeps every byte","free":false},{"id":"image_icon_pack","n":"App & web icons","c":"Images","d":"Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square","free":false},{"id":"image_collage","n":"Image Collage","c":"Images","d":"Arrange 2 to 50 images in a grid with set columns, cell size, gap, padding and background","free":false},{"id":"image_contact_sheet","n":"Contact Sheet","c":"Images","d":"Lay out many images on A4 or Letter pages as one document or a ZIP of page images, with optional file names","free":false},{"id":"image_text","n":"Image to text","c":"Images","d":"Read the text in a screenshot, photo or scan and copy it; read on this Mac (Apple Vision where available), nothing is uploaded","free":false},{"id":"image_compare","n":"Compare Images","c":"Images","d":"Compare two images side by side, as an overlay or as a difference map with pixel counts at a stated threshold","free":false},{"id":"pdf_rotate_pages","n":"Rotate PDF Pages","c":"PDF & Documents","d":"Turn selected pages 90, 180 or 270 degrees by setting the page rotation; page content is not redrawn","free":false},{"id":"pdf_from_images","n":"Images to PDF","c":"PDF & Documents","d":"Combine 1–200 ordered images into one PDF, one page per image, with page size, orientation, fit and margin","free":false},{"id":"pdf_metadata_view","n":"Inspect PDF","c":"Privacy & Security","d":"Read document properties, pages, fonts, attachments, permissions and JavaScript without changing the file","free":false},{"id":"pdf_watermark","n":"Watermark PDF","c":"PDF & Documents","d":"Stamp text or an image on selected pages of a new copy, with an engine-rendered preview","free":false},{"id":"pdf_page_numbers","n":"Add PDF Page Numbers","c":"PDF & Documents","d":"Number selected pages in a margin with optional roman numerals or a custom template, with an engine-rendered preview","free":false},{"id":"pdf_resize_pages","n":"Resize PDF Pages","c":"PDF & Documents","d":"Change page size to A4, Letter or a custom size, scaling content to fit or changing the canvas only","free":false},{"id":"pdf_grayscale","n":"Grayscale PDF","c":"PDF & Documents","d":"Convert colours to gray while keeping text selectable; refuses content it cannot convert unless you rasterize","free":false},{"id":"pdf_flatten","n":"Flatten PDF Forms & Annotations","c":"PDF & Documents","d":"Make form values and annotations part of the page so they can no longer be edited; this cannot be undone in the new copy","free":false},{"id":"pdf_n_up","n":"N-up PDF","c":"PDF & Documents","d":"Place 2, 4, 6 or 9 pages on each sheet, across or down, with sheet size, gap and borders","free":false},{"id":"pdf_booklet","n":"PDF Booklet","c":"PDF & Documents","d":"Impose pages two to a sheet for a folded booklet, padding with blank pages to a multiple of 4","free":false},{"id":"pdf_crop_margins","n":"Crop PDF Margins","c":"PDF & Documents","d":"Trim detected white space or fixed margins from the visible page area; hidden content stays in the file","free":false},{"id":"pdf_interleave","n":"Interleave PDFs","c":"PDF & Documents","d":"Alternate the pages of two PDFs, such as scanned fronts and reversed backs, into one PDF","free":false},{"id":"pdf_header_footer","n":"PDF Header & Footer","c":"PDF & Documents","d":"Add left, centre and right header and footer text with page number, page count, date and file name tokens","free":false},{"id":"pdf_bates","n":"Bates Numbering","c":"PDF & Documents","d":"Number every page across several PDFs in order with a prefix and digits, plus an index of each file's number range","free":false},{"id":"pdf_compare","n":"Compare PDFs","c":"PDF & Documents","d":"See text changes page by page or side by side, and save a report with changed areas highlighted","free":false},{"id":"pdf_from_documents","n":"Documents to PDF","c":"PDF & Documents","d":"Turn a Markdown, text or HTML document into a PDF with page size, margins, page numbers and contents","free":false},{"id":"pdf_odd_even_pages","n":"Odd PDF Pages","c":"PDF & Documents","d":"Save the odd or even pages of a PDF as a new PDF","free":false},{"id":"pdf_even_pages","n":"Even PDF Pages","c":"PDF & Documents","d":"Save the even pages of a PDF as a new PDF","free":false},{"id":"pdf_delete_blank_pages","n":"Delete Blank PDF Pages","c":"PDF & Documents","d":"Find blank pages, review them and delete them from a new copy","free":false},{"id":"pdf_reverse_pages","n":"Reverse PDF Pages","c":"PDF & Documents","d":"Put the pages of a PDF in reverse order","free":false},{"id":"pdf_date_stamp","n":"Date Stamp PDF","c":"PDF & Documents","d":"Stamp today's date in the header of each page, in the date format you choose","free":false},{"id":"pdf_restrict_permissions","n":"Restrict PDF Permissions","c":"Privacy & Security","d":"Allow or block printing, copying, editing and comments with an owner password","free":false},{"id":"pdf_inspect","n":"PDF Fonts, Attachments & Security","c":"Privacy & Security","d":"List the fonts, attached files, permissions and JavaScript in a PDF without opening attachments","free":false},{"id":"invoice_manager","n":"Invoices","c":"Finance & Documents","d":"Create branded invoices, quotes, receipts, credit notes, purchase orders, packing slips and expense reports with business profiles, currencies, saved contacts and items, payments and folder-based data","free":false},{"id":"invoice_proforma","n":"Proforma invoice","c":"Finance & Documents","d":"Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice","free":false},{"id":"invoice_receipt","n":"Receipt","c":"Finance & Documents","d":"Start a cash-sale receipt in Invoices, or make one from a recorded payment","free":false},{"id":"invoice_credit_note","n":"Credit note","c":"Finance & Documents","d":"Credit part or all of an issued invoice, capped at its balance, with a printed reason","free":false},{"id":"invoice_purchase_order","n":"Purchase order","c":"Finance & Documents","d":"Start a purchase order to a supplier in Invoices, numbered PO-","free":false},{"id":"invoice_packing_slip","n":"Packing slip","c":"Finance & Documents","d":"Start a packing slip with ordered and shipped quantities and no prices","free":false},{"id":"invoice_expense_report","n":"Expense report","c":"Finance & Documents","d":"Start an expense report for a period with dated, categorised lines and subtotals","free":false},{"id":"invoice_amount_in_words","n":"Amount in words","c":"Finance & Documents","d":"Print the invoice total in words, in million and billion or lakh and crore","free":false},{"id":"color_reader","n":"Color Reader","c":"Unit Converters","d":"Hold anything to the top of the screen and read its color, camera off; or read the room’s light","free":true},{"id":"window_layouts","n":"Window Layouts","c":"System","d":"Snap any app’s windows to halves, thirds, corners or another display, by shortcut or by dragging","free":false}];
 const SEARCH={"infl":{"pdfs":"pdf","images":"image","photos":"photo","pictures":"picture","duplicates":"duplicate","files":"file","folders":"folder","directories":"directory","pages":"page","tables":"table","colors":"color","colours":"color","colour":"color","units":"unit","checksums":"checksum","passwords":"password","passphrases":"passphrase","statements":"statement","archives":"archive","interfaces":"interface","records":"record","addresses":"address","percentages":"percentage","converters":"converter","unlocked":"unlock","unlocking":"unlock","decrypting":"decrypt","unprotected":"unprotect","unprotecting":"unprotect","removal":"remove","locked":"lock","locking":"lock","encrypted":"encrypt","encrypting":"encrypt","merging":"merge","splitting":"split","compressing":"compress","resizing":"resize","transcription":"transcribe","transcribing":"transcribe","searching":"search","locating":"locate","finding":"find","detecting":"detect","identifying":"identify","inspecting":"inspect","examining":"examine","reviewing":"review","calculating":"calculate","computing":"compute","solving":"solve","generating":"generate","creating":"create","building":"build","deleting":"delete","erasing":"erase","stripping":"strip","wiping":"wipe","scaling":"scale","capturing":"capture","formatting":"format","validating":"validate","verifying":"verify","checking":"check","statistics":"statistic","stats":"statistic","utilization":"usage"},"syn":[["jpeg","jpg"],["excel","xls","xlsx"],["csv","spreadsheet","table"],["conversion","convert","converter"],["combine","join","merge"],["extract","separate","split"],["encrypt","protect","secure"],["decrypt","delete","erase","remove","reset","strip","unlock","unprotect","wipe"],["image","photo","picture"],["compress","reduce","shrink"],["exif","geolocation","gps","metadata"],["compare","comparison","diff"],["directory","folder"],["rename","renamer","renaming"],["find","locate","look","search"],["detect","identify","recognize"],["examine","inspect","review"],["calculate","compute","solve","workout"],["build","create","generate","make"],["dimension","resize","scale"],["dictate","dictation","transcribe","transcription"],["capture","screen","screenshot","snap"],["beautify","format","pretty"],["check","validate","verify"],["statistics","stats","usage","utilization"],["measure","monitor","track","watch"]],"stop":["a","an","and","for","from","into","of","the","to","with"],"ctx":{"pdf_to_images":["pdf"],"pdf_table_extractor":["pdf"],"pdf_text_extract":["pdf"]},"kw":{"bank_statement":["pdf to csv","pdf to excel","statement to spreadsheet","transactions"],"pdf_unlock":["decrypt","decrypt pdf","remove pdf password","remove password from pdf","password removal pdf","reset pdf password","reset password pdf","unlock document","unlock pdf","unprotect pdf","pdf password remover","known password pdf"],"pdf_protect":["encrypt","add pdf password","add password to pdf","secure document","protect pdf","protect document","lock pdf","locked pdf","pdf protector","password protect pdf","password protect document","set pdf password"],"pdf_merge":["merge pdf","combine pdf","join documents"],"pdf_split":["split pdf","split pdf pages","extract pdf pages","separate pages"],"pdf_compress":["shrink pdf","reduce pdf size"],"pdf_metadata_strip":["remove pdf metadata","anonymize document"],"pdf_to_images":["pdf to png","pdf to jpg","pdf to jpeg","pdf to image","pdf pages to images","render pdf pages"],"pdf_delete_pages":["delete pages from pdf","remove pdf pages","delete pdf page","remove pages from document"],"pdf_reorder_pages":["reorder pdf pages","rearrange pdf pages","move pdf pages","change pdf page order"],"pdf_editor":["edit pdf","pdf editor","annotate pdf","pdf annotation","sign pdf","digital signature","dsc","usb dsc token","p12","pfx","edit scanned pdf","ocr pdf"],"pdf_table_extractor":["pdf to csv","pdf to xls","pdf to xlsx","pdf to excel","extract pdf table","pdf table extractor","pdf table to spreadsheet","pdf table to csv","pdf table to excel"],"pdf_text_extract":["pdf to text","pdf to txt","pdf to markdown","pdf to md","extract text from pdf","copy pdf text","pdf text extractor"],"image_converter":["jpeg","jpg","photo","picture","png","webp","gif","tiff","bmp","ico","pdf","image conversion","image to pdf","compress image","compress photo","shrink image","reduce image size"],"media_toolkit":["media optimizer","media conversion","compress video","compress audio","optimize media","batch media","media preparation"],"image_resize":["resize photo","resize image","resize images","batch image resize","image dimensions","scale image","reduce image dimensions","fit image","image size pixels","compress image","compress photo","shrink image","reduce image size"],"image_exif_strip":["photo metadata","remove gps","geolocation"],"pii_redaction":["personal information","pii redaction","mask sensitive data","redact private values"],"screenshot_editor":["image editor","edit image","markup image","paste screenshot","clipboard screenshot","crop screenshot","blur screenshot","redact screenshot","mask screenshot","hide screenshot information","annotate screenshot","remove background","remove bg","cut out","cutout","transparent background","background remover"],"data_converter":["spreadsheet","excel","xlsx","xls","csv","tsv","txt","tab","json","yaml","sql","html","data format","csv to sql","csv to html","json to yaml","excel to html","table to yaml"],"voice_transcription":["transcribe audio","voice typing","speech to text","dictation","audio transcription","translate audio"],"meeting_notes":["meeting notes","meeting minutes","record meeting","action items from meeting"],"speech_coach":["speech coach","speaking coach","speaking pace","filler words","um uh","words per minute","public speaking","presentation practice"],"loan_emi":["loan payment","mortgage calculator","emi","amortization schedule","compute loan payment","calculate mortgage payment"],"compound_interest":["compound interest","future savings balance","investment contributions"],"vat_salestax":["sales tax","vat calculator","inclusive tax","reverse tax"],"freelance_rate":["freelance rate","hourly rate","target income","billable hours"],"margin_markup":["gross margin","markup","margin calculator","markup calculator","profit margin","selling price margin"],"break_even":["break even","break-even","break even point","breakeven units","contribution margin break even"],"simple_interest":["simple interest","interest calculator","interest without compounding","principal rate time"],"depreciation":["depreciation","straight line depreciation","asset depreciation","salvage value schedule"],"everyday_percentages":["percentage of","percent of","what is percent","percentage change","percent increase","percent decrease","discount","discount calculator","sale price","savings","percent off"],"math_eval":["scientific calculator","math evaluator","evaluate expression","calculator expression","sin cos tan","square root calculator","radians degrees calculator"],"units_convert":["unit converter","convert units","km to miles","kilometers to miles","celsius fahrenheit","bytes to megabytes","unit conversion"],"batch_rename":["rename files","batch rename","file naming","prefix suffix filenames","batch file renamer","number files","find and replace in file names","change case of file names","use date taken","rename photos by date","sequence numbering"],"dup_finder":["duplicate files","find exact duplicates","identical file scanner"],"storage_analyzer":["storage analyzer","storage analyser","disk cleaner","mac cleaner","disk space","largest files","folder sizes","docker cache","node cache","python cache","old downloads"],"applications":["applications","uninstall app","uninstaller","remove app","delete app","app leftovers","app sizes","unused apps","app cleaner"],"file_split_join":["split large file","split file into parts","join split files","restore split archive","checksum parts","checksummed parts","sha256 file parts","split & join files","split for usb","split for email","fat32 4gb limit","join parts","gmail attachment limit"],"folder_compare":["compare folders","folder diff","directory compare","compare directory contents","find changed files between folders","compare","compare two files","compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files","compare folder","compare text","compare json","text diff","json diff","compare images"],"file_hash":["file hash","checksum file","sha256 file","sha-256 file","sha512 file","sha-512 file","file digest","verify file checksum","compare checksum","verify checksum against digest"],"file_type":["file type","detect file type","identify file format","file signature","mime type","extension mismatch","check actual file format"],"archive_manager":["zip","zip files","zip folder","create zip","make zip","compress files","compress folder","pack files","archive files","unzip","extract zip","extract archive","open zip","browse archive","7z","unarchive","compress & extract zip","archive inspector","inspect archive","archive contents","list archive contents","new zip","pack zip","zip selected files","unpack zip"],"image_compress":["compress image","compress images","compress photo","compress photos","reduce image size","shrink image","shrink photo","smaller image","optimize image","reduce photo size","image file size"],"devtools_format":["json formatter","format json","pretty print json","validate json","json to yaml","yaml to json","yaml converter","structured text","minify json","json validator","base64","base64 encode","base64 decode"],"url_codec":["url encode","url decode","percent encode","percent decode","uri component","encode url parameter","decode url parameter","query string","query parameters"],"jwt_inspector":["jwt","jwt decoder","decode jwt","inspect token","token claims","json web token","jwt payload"],"crypto_hashes":["hash","hash generator","sha256","sha-256","sha512","sha-512","md5","sha1","sha-1","crc32","hmac","text digest"],"password_generator":["password","password generator","random password","secure password","strong password","passphrase","diceware","memorable password","generate password","password creator"],"similar_images":["similar image","similar images","find similar photos","burst photos","camera burst","photo burst","near duplicate photos","visually similar","almost identical images","group burst shots"],"color_converter":["color picker","eyedropper","pick color from screen","contrast checker","wcag contrast","swiftui color","color conversion","color converter","convert color","hex to rgb","hex to rgba","hex to hsl","hex to hsv","rgb to hex","rgba to hex","hsl to hex","hsv to rgb","css color","color code","transparent color","alpha color"],"network_dns":["dns","dns lookup","dns record","a record","aaaa record","mx record","txt record","nameserver","name server","domain records","network diagnostics","check a host"],"network_ping":["ping","ping test","ping host","packet loss","latency","jitter","icmp","network reachability","is host reachable","network diagnostics"],"network_interfaces":["network interface","network interfaces","ip address","local ip","wifi address","ethernet status","network adapter","router address","gateway","dns servers","this mac network"],"system_info":["system information","system overview","mac system report","mac information","system summary","hardware overview","computer specs","about this mac"],"system_resources":["cpu usage","cpu monitor","memory usage","ram usage","resource overview","system resources","available memory","monitor cpu usage","track ram usage","calculate cpu usage","battery health","what's slowing my mac","quit apps"],"startup_items":["startup items","login items","launch agents","launch at login","background items","startup programs","disable startup app"],"security_check":["security check","firewall","filevault","gatekeeper","system integrity protection","xprotect","security updates","malware protection"],"clipboard_manager":["clipboard","clipboard manager","clipboard history","snippets","text expansion","paste","copy paste","copyq","maccy","clipy","pastebar","espanso","templates"],"global_launcher":["launcher","spotlight","quick launch","find apps","open app","global search","run tool","alfred","raycast"],"ergonomics_break":["ergonomics","break reminder","stretch reminder","movement break","take a break","stand up reminder"],"ergonomics_eyes":["ergonomics","eye rest","eye strain","eye exercise","look away","screen break","20 20 20"],"ergonomics_water":["ergonomics","water reminder","drink water","hydration","water break","sip reminder"],"ergonomics_posture":["ergonomics","airpods","airpods pro","head angle","head tilt","posture reminder","posture"],"meeting_countdown":["meeting","calendar","meeting countdown","meeting reminder","upcoming meeting","mascot timer"],"weighted_average":["average","mean","weighted average","weights","pasted list"],"fractions_ratios":["fraction","ratio","simplify fraction","mixed number","rational"],"roi":["return on investment","roi","investment return","net gain","fees"],"cagr":["cagr","growth rate","compound annual growth","annual growth","growth multiple"],"date_difference":["days between","date difference","days until","number of days","date gap"],"age_calculator":["age","birthday","how old","next birthday","date of birth"],"business_days":["working days","business days","workdays","holidays","weekends"],"work_hours":["work hours","shift hours","timesheet","overnight shift","break minutes","hours worked"],"time_zone_converter":["time zone","timezone","convert time","daylight saving","dst","utc"],"quadratic_solver":["quadratic","quadratic equation","roots","discriminant","ax2"],"gcd_lcm":["gcd","lcm","greatest common divisor","least common multiple","hcf"],"descriptive_statistics":["statistics","mean median mode","standard deviation","variance","descriptive statistics"],"geometry":["area","perimeter","volume","surface area","circle area","triangle area","cylinder volume"],"developer_utilities":["developer tools","dev tools","developer utilities","json","yaml","base64","jwt","hash","timestamp","uuid","text counts","case converter","url encode"],"network_diagnostics":["network diagnostics","dns","ping","check a host","is host reachable","network interfaces","ip address","this mac network","dns lookup","traceroute"],"json_compare":["json diff","compare json","json compare","json difference","diff json","structural diff","json changes","compare two json"],"text_diff":["text diff","diff text","compare text","patch","unified diff","side by side diff","line diff","markdown diff","compare two texts"],"timestamp_converter":["timestamp","unix time","epoch converter","epoch to date","unix timestamp","time zone converter","convert timestamp","iso 8601","date to epoch"],"uuid_generator":["uuid","guid","uuid generator","uuid v4","uuid v7","uuid v5","random id","bulk uuid"],"qr_generator":["qr code","qr generator","make qr","qr png","qr svg","barcode","two dimensional code","wifi qr","wi-fi qr code","share wifi","link qr","contact qr","vcard qr"],"text_metrics":["word count","character count","grapheme count","line count","text statistics","count characters","utf-8 bytes","text metrics"],"text_case":["change case","uppercase","lowercase","title case","camel case","snake case","kebab case","sentence case","constant case","turkish case"],"data_clean_explore":["clean csv","clean data","explore csv","csv viewer","view csv","filter rows","sort csv","split column","merge columns","trim spaces","fill blanks","missing values","fill missing values"],"data_profile":["profile csv","column profile","data profile","column statistics","blank values","distinct values"],"data_duplicates":["duplicate rows","remove duplicates","dedupe csv","find duplicates","duplicate records"],"data_validate":["validate csv","data validation","check data","validation rules","invalid rows","check emails"],"data_chart":["chart csv","bar chart","line chart","graph data","plot csv","chart from spreadsheet"],"text_lines":["clean lines","natural sort","line tools"],"text_dedupe_lines":["remove duplicate lines","dedupe lines","unique lines"],"text_sort_lines":["sort lines","alphabetize lines","sort a list"],"text_reverse_lines":["reverse lines","flip line order"],"text_shuffle_lines":["shuffle lines","randomize lines"],"text_trim_lines":["trim lines","strip spaces from lines"],"text_remove_empty_lines":["remove empty lines","delete blank lines"],"text_find":["find text","regex tester","regular expression","find matches","extract from text","search text pattern","hashtags","extract hashtags"],"text_find_replace":["find and replace","replace text","regex replace","search and replace","replace all"],"text_extract_emails":["extract emails","email extractor","find email addresses","list emails"],"text_extract_links":["extract links","url extractor","find urls","list links"],"text_extract_phones":["extract phone numbers","phone number extractor","find phone numbers","list phone numbers"],"text_slug":["slug","slugify","url slug","text to slug","permalink"],"text_strip_html":["strip html","remove html tags","html to text","plain text from html"],"text_smart_quotes":["smart quotes","curly quotes","straight quotes","single spaces","remove double spaces"],"text_placeholder":["placeholder text","lorem ipsum","dummy text","filler text"],"markdown_editor":["markdown","markdown editor","markdown preview","md editor","write markdown","readme editor"],"markdown_to_html":["markdown to html","md to html","render markdown","convert markdown"],"html_to_markdown":["html to markdown","html to md","convert html to markdown"],"markdown_toc":["table of contents","markdown toc","toc generator","headings outline"],"file_inspector":["inspect file","file info","file information","file properties","file size","file details","file type","detect file type","real file type","extension mismatch","checksum","file checksum","sha256","sha-256","sha512","sha-512","md5","file hash","file digest","verify checksum","compare checksum","permissions","file dates","symlink","symbolic link","photo details","exif","photo metadata","camera info","gps in photo","dominant colors","dominant colours","photo colors"],"find_files":["find files","old files","files not opened","files older than","recent files","empty files","zero byte files","find empty files","empty folders","find empty folders","empty directories","broken links","dangling links","symlinks","wrong extension","files by date","modified between","date range files"],"zip_create":["new zip","pack zip","zip selected files"],"zip_extract":["unpack zip","zip extraction","extract files from zip"],"archive_inspector":["inspect archive","archive contents","list archive contents"],"file_info":["file information","file properties","file size","file details","file attributes","hard links","permissions"],"file_compare":["compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files"],"file_age_finder":["old files","files by date","modified date","created date","date range files","files older than","recent files"],"empty_file_finder":["zero byte","zero byte files","empty files","find empty files","0 byte files"],"empty_folder_finder":["empty folders","find empty folders","empty directories","blank folders","empty dirs"],"symlink_inspector":["symlinks","symbolic links","find links","broken links","dangling links","link checker","where links point"],"trash_restore":["restore","put back","undelete","recover from trash","restore from trash","undo trash","trash restore"],"image_batch":["resize convert compress","make photos smaller","photos for email","shrink photos","batch images","batch resize","batch convert","batch compress","convert image","convert images","resize photo","resize image","compress image","compress photo","reduce image size","heic to jpeg","heic to jpg","webp","image to webp","instagram size","print 300 dpi","rotate photos","black and white photos","photo border","image dpi","strip exif","remove location from photo"],"image_collage_sheet":["collage","photo collage","contact sheet","thumbnail sheet","image grid","combine images","photos on one page","photo index"],"image_rotate_flip":["rotate image","flip image","mirror image","turn photo","orientation","rotate photo","flip photo"],"image_exif_view":["exif","photo metadata","camera info","image details","gps in photo","photo date","view metadata"],"image_dpi":["dpi","ppi","image density","print resolution","pixels per inch","set dpi"],"image_grayscale":["grayscale","greyscale","black and white","black white image","monochrome photo"],"image_adjust":["brightness","contrast","saturation","color adjust","colour adjust","image levels"],"image_border":["image border","photo border","rounded corners","round image corners","add frame to image"],"image_palette":["dominant color","dominant colour","color palette","colour palette","image colors","swatches from image"],"image_data_uri":["base64 image","data uri","image base64","data url","image to base64","base64 to image"],"image_icon_pack":["favicon","app icon","iconset","ico file","apple touch icon","icon generator"],"image_collage":["photo collage","image grid","combine images","photo grid","merge images"],"image_contact_sheet":["thumbnail sheet","thumbnail grid","contact sheet document","photo index","image index sheet"],"image_text":["ocr","image to text","extract text","copy text from image","screenshot to text","text from photo","read text in image","text recognition","live text","scan text"],"image_compare":["diff images","image difference","pixel diff","compare photos","visual diff","overlay images"],"pdf_rotate_pages":["rotate pdf","rotate pdf pages","turn pdf pages","pdf page rotation"],"pdf_from_images":["images to pdf","photos to pdf","combine images pdf","image batch pdf"],"pdf_metadata_view":["pdf properties","view pdf metadata","pdf document info","inspect pdf","pdf info","pdf metadata"],"pdf_watermark":["watermark pdf","pdf watermark","stamp pdf","confidential stamp pdf","draft stamp pdf"],"pdf_page_numbers":["page numbers pdf","number pdf pages","add page numbers","pdf page numbering"],"pdf_resize_pages":["resize pdf","pdf page size","change pdf page size","a4 pdf"],"pdf_grayscale":["grayscale pdf","greyscale pdf","black and white pdf","desaturate pdf"],"pdf_flatten":["flatten pdf","flatten form","flatten annotations","remove form fields pdf","non editable pdf"],"pdf_n_up":["n-up pdf","n up pdf","pages per sheet","multiple pages per sheet","2 up pdf","4 up pdf"],"pdf_booklet":["pdf booklet","booklet print","saddle stitch","fold pages booklet","imposition"],"pdf_crop_margins":["crop pdf","crop margins","trim pdf margins","remove white margins","crop box"],"pdf_interleave":["interleave pdf","merge front and back scans","alternate pages","collate scans","duplex scan merge"],"pdf_header_footer":["pdf header","pdf footer","header and footer","add header pdf","add footer pdf"],"pdf_bates":["bates numbering","bates numbers","bates stamp","legal page numbering","number documents"],"pdf_compare":["compare pdf","pdf diff","pdf differences","compare two pdfs","document compare"],"pdf_from_documents":["markdown to pdf","md to pdf","text to pdf","html to pdf","document to pdf"],"pdf_odd_even_pages":["odd pages pdf","extract odd pages","odd even pages"],"pdf_even_pages":["even pages","even pages pdf","extract even pages"],"pdf_delete_blank_pages":["delete blank pages","remove blank pages","blank page removal","remove empty pages pdf"],"pdf_reverse_pages":["reverse pdf","reverse page order","flip page order","back to front pdf"],"pdf_date_stamp":["date stamp pdf","stamp date on pdf","add date to pdf","pdf date"],"pdf_restrict_permissions":["restrict pdf","pdf permissions","prevent printing pdf","prevent copying pdf","owner password"],"pdf_inspect":["pdf inspector","pdf fonts","embedded fonts","pdf attachments","pdf javascript","pdf security info"],"invoice_manager":["invoice","invoicing","quote","estimate","billing","business profile","payment","client","item catalogue","recurring invoice"],"invoice_proforma":["proforma","pro forma","proforma invoice","advance invoice"],"invoice_receipt":["receipt","cash sale","payment receipt","sales receipt"],"invoice_credit_note":["credit note","credit memo","refund","invoice correction"],"invoice_purchase_order":["purchase order","po","supplier order","vendor order"],"invoice_packing_slip":["packing slip","packing list","delivery note","shipping slip"],"invoice_expense_report":["expense report","expenses","expense claim","reimbursement"],"invoice_amount_in_words":["amount in words","number to words","rupees in words","cheque words","lakh crore"]},"icon":{"bank_statement":"fa-file-invoice-dollar","pdf_unlock":"fa-lock-open","pdf_protect":"fa-shield-halved","pdf_merge":"fa-object-group","pdf_split":"fa-scissors","pdf_compress":"fa-file-zipper","pdf_metadata_strip":"fa-user-secret","pdf_to_images":"fa-images","pdf_delete_pages":"fa-trash-can","pdf_reorder_pages":"fa-arrow-up-wide-short","pdf_editor":"fa-file-signature","pdf_table_extractor":"fa-table","pdf_text_extract":"fa-file-lines","image_converter":"fa-image","media_toolkit":"fa-photo-film","image_resize":"fa-expand","image_exif_strip":"fa-location-dot","pii_redaction":"fa-file-shield","screenshot_editor":"fa-crop-simple","data_converter":"fa-table","voice_transcription":"fa-microphone-lines","meeting_notes":"fa-clipboard-list","speech_coach":"fa-gauge-high","loan_emi":"fa-landmark","compound_interest":"fa-chart-line","vat_salestax":"fa-percent","freelance_rate":"fa-user-tie","margin_markup":"fa-chart-pie","break_even":"fa-scale-balanced","simple_interest":"fa-coins","depreciation":"fa-arrow-trend-down","everyday_percentages":"fa-percent","math_eval":"fa-calculator","units_convert":"fa-arrows-left-right","batch_rename":"fa-pen-to-square","dup_finder":"fa-clone","storage_analyzer":"fa-hard-drive","applications":"fa-table-cells-large","file_split_join":"fa-scissors","folder_compare":"fa-code-compare","file_hash":"fa-fingerprint","file_type":"fa-file-circle-question","archive_manager":"fa-file-zipper","image_compress":"fa-compress","devtools_format":"fa-code","url_codec":"fa-link","jwt_inspector":"fa-key","crypto_hashes":"fa-fingerprint","password_generator":"fa-key","similar_images":"fa-clone","color_converter":"fa-palette","network_dns":"fa-magnifying-glass-location","network_ping":"fa-satellite-dish","network_interfaces":"fa-ethernet","system_info":"fa-circle-info","system_resources":"fa-gauge-high","startup_items":"fa-power-off","security_check":"fa-shield-halved","clipboard_manager":"fa-clipboard-check","global_launcher":"fa-magnifying-glass","ergonomics_break":"fa-person-walking","ergonomics_eyes":"fa-eye","ergonomics_water":"fa-glass-water","ergonomics_posture":"fa-headphones","meeting_countdown":"fa-calendar","weighted_average":"fa-calculator","fractions_ratios":"fa-divide","roi":"fa-chart-pie","cagr":"fa-arrow-trend-up","date_difference":"fa-calendar-days","age_calculator":"fa-cake-candles","business_days":"fa-briefcase","work_hours":"fa-clock","time_zone_converter":"fa-globe","quadratic_solver":"fa-function","gcd_lcm":"fa-table-cells","descriptive_statistics":"fa-chart-column","geometry":"fa-shapes","developer_utilities":"fa-terminal","network_diagnostics":"fa-ethernet","json_compare":"fa-code-compare","text_diff":"fa-file-lines","timestamp_converter":"fa-clock","uuid_generator":"fa-hashtag","qr_generator":"fa-qrcode","text_metrics":"fa-ruler-combined","text_case":"fa-font","data_clean_explore":"fa-table","data_profile":"fa-table-list","data_duplicates":"fa-clone","data_validate":"fa-list-check","data_chart":"fa-chart-column","text_lines":"fa-arrow-down-a-z","text_dedupe_lines":"fa-clone","text_sort_lines":"fa-arrow-down-a-z","text_reverse_lines":"fa-arrow-up","text_shuffle_lines":"fa-shuffle","text_trim_lines":"fa-scissors","text_remove_empty_lines":"fa-minus","text_find":"fa-magnifying-glass","text_find_replace":"fa-right-left","text_extract_emails":"fa-at","text_extract_links":"fa-link","text_extract_phones":"fa-phone","text_slug":"fa-link-slash","text_strip_html":"fa-code","text_smart_quotes":"fa-quote-left","text_placeholder":"fa-paragraph","markdown_editor":"fa-pen-to-square","markdown_to_html":"fa-file-code","html_to_markdown":"fa-file-lines","markdown_toc":"fa-list-ol","file_inspector":"fa-circle-info","find_files":"fa-magnifying-glass","zip_create":"fa-file-zipper","zip_extract":"fa-file-zipper","archive_inspector":"fa-file-zipper","file_info":"fa-circle-info","file_compare":"fa-code-compare","file_age_finder":"fa-calendar-days","empty_file_finder":"fa-file","empty_folder_finder":"fa-folder-open","symlink_inspector":"fa-link","trash_restore":"fa-trash-arrow-up","image_batch":"fa-compress","image_collage_sheet":"fa-table-cells-large","image_rotate_flip":"fa-rotate","image_exif_view":"fa-camera","image_dpi":"fa-ruler-combined","image_grayscale":"fa-circle-half-stroke","image_adjust":"fa-sliders","image_border":"fa-vector-square","image_palette":"fa-palette","image_data_uri":"fa-code","image_icon_pack":"fa-icons","image_collage":"fa-table-cells-large","image_contact_sheet":"fa-table-cells","image_text":"ok-scan-text","image_compare":"fa-code-compare","pdf_rotate_pages":"fa-rotate-right","pdf_from_images":"fa-images","pdf_metadata_view":"fa-circle-info","pdf_watermark":"fa-droplet","pdf_page_numbers":"fa-hashtag","pdf_resize_pages":"fa-up-right-and-down-left-from-center","pdf_grayscale":"fa-circle-half-stroke","pdf_flatten":"fa-layer-group","pdf_n_up":"fa-table-cells","pdf_booklet":"fa-book-open","pdf_crop_margins":"fa-crop-simple","pdf_interleave":"fa-shuffle","pdf_header_footer":"fa-heading","pdf_bates":"fa-barcode","pdf_compare":"fa-code-compare","pdf_from_documents":"fa-file-arrow-up","pdf_odd_even_pages":"fa-scissors","pdf_even_pages":"fa-scissors","pdf_delete_blank_pages":"fa-trash-can","pdf_reverse_pages":"fa-arrow-up-wide-short","pdf_date_stamp":"fa-calendar-day","pdf_restrict_permissions":"fa-shield-halved","pdf_inspect":"fa-magnifying-glass","invoice_manager":"fa-file-invoice-dollar","invoice_proforma":"fa-file-invoice-dollar","invoice_receipt":"fa-file-invoice-dollar","invoice_credit_note":"fa-file-invoice-dollar","invoice_purchase_order":"fa-file-invoice-dollar","invoice_packing_slip":"fa-file-invoice-dollar","invoice_expense_report":"fa-file-invoice-dollar","invoice_amount_in_words":"fa-file-invoice-dollar"}};
 // ponytail: the first-open intro arrives in Phase J; until then its scene is unreachable.
@@ -16189,7 +17359,7 @@ async function quitApp(pid,name){
 }
 ACT.doquit=el=>{ closeSheet(); const pid=+el.dataset.pid; if(OfficeKitData.source==='real'&&Number.isInteger(pid)&&pid>0) quitApp(pid,el.dataset.app); };
 // Old app's cadence (officekit-workspace.js:755): every 2 s while Start is on screen, apps every 5 s, nothing while hidden.
-const SYS={info:null,procs:null,energy:null,procsAt:0,storage:null,storageAt:0,busy:false};
+const SYS={raw:null,info:null,procs:null,energy:null,procsAt:0,storage:null,storageAt:0,busy:false};
 const sysHist=(arr,v)=>{ if(v==null) return; arr.push(v); if(arr.length>48) arr.shift(); };
 async function sysSample(){
   if(SYS.busy||document.visibilityState!=='visible'||st.view!=='start') return;
@@ -16198,6 +17368,7 @@ async function sysSample(){
     const now=Date.now(), get=p=>OfficeKitApi.json(p).catch(()=>null), invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
     const native=cmd=>invoke?Promise.resolve().then(()=>invoke(cmd)).catch(()=>null):null;
     const [metrics,sensors,hardware]=await Promise.all([get('/api/system/metrics'),native('system_sensor_metrics'),native('system_hardware_metrics')]);
+    if(metrics) SYS.raw={metrics,sensors,hardware,at:now}; // the menu-bar feed reuses these while Start is open (ui/wire/native.js)
     if(!SYS.info) SYS.info=await get('/api/system/info');
     if(now-SYS.procsAt>=5000){ SYS.procsAt=now; SYS.procs=await get('/api/system/processes?limit=8&sort_by=memory')||SYS.procs;
       if(M.batt!=null||SYS.energy==null) SYS.energy=await get('/api/system/processes?limit=3&sort_by=energy')||SYS.energy; }
@@ -16395,6 +17566,109 @@ if(OfficeKitData.source==='real'){
   }
   // Files handed over before the window was ready: read them once the licence is known (locked Macs leave them queued).
   (function startDrain(){ if(st.lic==='checking') return setTimeout(startDrain,250); if(unlocked()) drain(); })();
+}
+
+/* ── The native bridge (Phase N): what the shell sends the main window lands where the new window keeps it, and the
+   menu-bar meters get their readings again. 1.0.190 did this in assets/officekit-workspace.js and legacy/index.html.
+   Fixture mode and a browser without the shell are untouched. ── */
+// Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H, the Media
+// Toolkit takes dropped selections in Phase D4. Until then their page opens in its empty state.
+const NB={image:null,media:null,shooting:false};
+const MBF={timer:null,busy:false};
+if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
+  const T=window.__TAURI__, F=OfficeKitMenuFeed;
+  const call=(cmd,args)=>Promise.resolve().then(()=>T.core.invoke(cmd,args));
+  const emit=name=>Promise.resolve().then(()=>T.event.emit(name)).catch(()=>{});
+  const front=()=>{ closeAll(); winAway(false); };
+  const toTool=id=>{ if(BYID[id]) openToolNav(id); else toast('That tool is not available in this build.'); };
+  const openSettings=sec=>{ st.sset=sec; if(st.view==='settings'){ front(); renderSettings(sec); } else navTo('settings'); };
+
+  /* Quit from the menu-bar menu, the app menu or ⌘Q asks only when work would be lost (quit_guard.rs). */
+  async function quit(){
+    if($('#sheet.on [data-nb-quit]')) return;
+    const warning=F.quitWarning();
+    if(!warning){ call('officekit_quit').catch(()=>{}); return; }
+    front();
+    sheet(`<h2>Quit OfficeKit?</h2><p class="sub">${esc(warning)}</p><div class="acts"><button class="btn" data-act="close" id="ok-qcancel">Cancel</button><button class="btn primary" data-nb-quit>Quit</button></div>`);
+    setTimeout(()=>{ const c=$('#ok-qcancel'); c&&c.focus(); },40);
+    // The window may be hidden: the shell brings it forward with the question.
+    emit('officekit-quit-guard-asking');
+  }
+  okQuit=quit;
+  document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[data-nb-quit]')){ closeSheet(); call('officekit_quit').catch(()=>{}); } });
+
+  /* The screenshot shortcut and the menu-bar "Capture screenshot": macOS's area picker, then the capture bar (native)
+     or the Screenshot editor (legacy officekitCaptureScreenshot). */
+  async function shoot(){
+    if(NB.shooting) return; NB.shooting=true;
+    try{ const image=await call('screenshot_capture'); if(image) editImage({image,name:'screenshot.png',mime:'image/png',tool:'edit'}); }
+    catch(e){ toTool('screenshot_editor'); toast((e&&e.message)||(typeof e==='string'&&e!=='license_required'&&e)||'Screenshot capture could not start.'); }
+    finally{ NB.shooting=false; }
+  }
+  function editImage(img){ NB.image=img; front(); toTool('screenshot_editor'); }
+  async function transcribe(){
+    try{ const s=await call('quick_access_transcribe'); window.officekitTrayRecording=s&&s.recording===true; await call('quick_access_recording',{recording:window.officekitTrayRecording}); }
+    catch(e){ toast((e&&e.message)||'Transcription could not start. Open OfficeKit to check microphone/model setup.'); }
+  }
+
+  /* The paid start-up settings the old page applied, again once the licence turns active (legacy officekitReapplyNativeSettings). */
+  const stored=(key,ok,fallback)=>{ try{ const v=localStorage.getItem(key); return ok.includes(v)?v:fallback; }catch(_){ return fallback; } };
+  function applyNative(){
+    call('screenshot_shortcut_configure',{choice:Number(stored('officekit.screenshot-shortcut',['0','1','2'],'1'))}).catch(()=>{});
+    call('window_snap_set_edge_enabled',{enabled:stored('officekit.window-snap-edge-enabled',['true','false'],'true')==='true'}).catch(()=>{});
+    F.load();
+  }
+  const setLic_nb=setLic;
+  setLic=function(v){ const was=st.lic, r=setLic_nb.apply(this,arguments); if(v==='active'&&was!=='active') applyNative(); return r; };
+
+  /* The menu-bar meters (legacy officekitRefreshQuickStats): with none on, one reading every 10 s keeps the drawers'
+     history graphs; with any on, every 5 s, or every 2 s while Start is on screen, reusing Start's own readings. */
+  async function feed(){
+    clearTimeout(MBF.timer);
+    if(MBF.busy) return; MBF.busy=true;
+    const on=F.any(), onStart=st.view==='start'&&document.visibilityState==='visible'&&!$('#win').classList.contains('away');
+    try{
+      const now=Date.now(), fresh=SYS.raw&&now-SYS.raw.at<2500?SYS.raw:null;
+      const data=fresh?{...fresh.metrics}:await OfficeKitApi.json('/api/system/metrics');
+      if(on){
+        const sensors=fresh?fresh.sensors:await call('system_sensor_metrics').catch(()=>null);
+        const hardware=fresh?fresh.hardware:await call('system_hardware_metrics').catch(()=>null);
+        if(Array.isArray(sensors)&&sensors.length) data.sensors=sensors;
+        if(hardware&&typeof hardware==='object') data.hardware=hardware;
+      }
+      F.record(data,now); F.setLatest(data);
+      if(on){ F.setCadence(onStart?2:5); await call('tray_stats_update',{text:''}); await F.update(data); }
+    }catch(_){ /* the API is starting, or the Mac is locked: next round */ }
+    finally{ MBF.busy=false; MBF.timer=setTimeout(feed,!on?10000:onStart?2000:5000); }
+  }
+  F.hooks.refresh=feed;
+
+  /* What's new (legacy openWhatsNew): the release feed's versions newer than this one, written as text only. */
+  const RF=OfficeKitReleaseFeed, GROUPS=[['new','New'],['improved','Improved'],['fixed','Fixed']];
+  whatsNew=async function(){
+    sheet(`<h2>What’s new in OfficeKit</h2><p class="faint" id="ok-wn">Loading…</p><div class="acts"><button class="btn primary" data-act="close">Close</button></div>`); growFrom($('#sheet'));
+    let text=null, failed='What’s new could not be loaded.';
+    try{ text=await call('release_feed_fetch'); }catch(e){ if(typeof e==='string'&&e&&e!=='license_required') failed=e.slice(0,200); }
+    const w=$('#ok-wn'); if(!w) return; // closed, or another sheet took its place
+    const parsed=text==null?null:RF.parseFeed(text);
+    if(!parsed){ w.className='amsg err'; w.textContent=text==null?failed:'What’s new could not be read.'; return; }
+    const entries=RF.newerThan(parsed,OKV);
+    if(!entries.length){ w.textContent='You’re up to date.'; return; }
+    w.outerHTML=`<div class="ok-relbox">${entries.map(e=>`<div class="ok-rel"><b>${esc(e.version)}</b><span class="faint"> · ${esc(RF.formatDate(e.date))}</span>${GROUPS.filter(([k])=>e[k].length).map(([k,l])=>`<div class="ok-relg">${l}</div><ul>${e[k].map(x=>`<li>${esc(RF.displayLine(x))}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>`;
+  };
+
+  OfficeKitNative.bind(T.event,{
+    view:k=>navTo(k), tool:toTool, settings:openSettings,
+    setting:id=>{ const sec=id.split('.')[0]; if(Object.prototype.hasOwnProperty.call(SET,sec)) openSettings(sec); else toast('That setting is not available in this build.'); },
+    capture:()=>{ if(gate('Screenshot','img',shoot)) shoot(); },
+    transcribe:()=>{ if(gate('Speech to text','mic',transcribe)) transcribe(); },
+    editImage, quit, recording:on=>{ window.officekitTrayRecording=on; },
+    menuStats:stats=>F.apply(stats), drawerQuit:pid=>F.quit(pid), drawerQuitCancel:pid=>F.cancelQuit(pid), networkCheck:()=>F.networkCheck(),
+    reportDesktops:v=>{ front(); reportDialog({type:'Report a bug',title:`Desktops unavailable on macOS ${v}`,desc:`The Desktops menu-bar item could not read this Mac’s desktop list. macOS ${v}.`}); },
+    notice:m=>toast(m), whatsNew:()=>{ front(); whatsNew(); },
+    mediaDrop:sel=>{ NB.media=sel; front(); toTool('media_toolkit'); },
+  });
+  applyNative();
 }
 
 });
