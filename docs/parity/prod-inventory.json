@@ -2176,8 +2176,8 @@
    "prod_source": "legacy/index.html:1103",
    "new_home": "settings:general",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: reads and writes through 1.0.190's commands; spec ui-tests/settings-general-real.spec.mjs. A Mac that is not activated reads none of these (every one is a paid command)."
   },
   {
    "id": "settings.pane.storage",
@@ -2186,8 +2186,8 @@
    "prod_source": "legacy/index.html:1106",
    "new_home": "settings:storage",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: reads and writes through 1.0.190's commands; spec ui-tests/settings-general-real.spec.mjs. A Mac that is not activated reads none of these (every one is a paid command)."
   },
   {
    "id": "settings.pane.permissions",
@@ -2276,7 +2276,8 @@
    "prod_source": "assets/officekit-settings-index.js:29",
    "new_home": "settings:general#Open at login",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.general.crash-restart",
@@ -2285,7 +2286,8 @@
    "prod_source": "assets/officekit-settings-index.js:30",
    "new_home": "settings:general#Restart after a crash",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.general.theme",
@@ -2294,7 +2296,8 @@
    "prod_source": "assets/officekit-settings-index.js:31",
    "new_home": "settings:general#Theme",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's preference: Light or Dark kept in localStorage officekit.theme, Follow macOS removes it and tracks the system (ui/wire/settings.js setTheme)."
   },
   {
    "id": "setting.general.glass",
@@ -2303,7 +2306,8 @@
    "prod_source": "assets/officekit-settings-index.js:32",
    "new_home": "settings:general#Glass",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.general.finder",
@@ -2312,7 +2316,8 @@
    "prod_source": "assets/officekit-settings-index.js:33",
    "new_home": "settings:general#Open in OfficeKit (Finder)",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.general.setup",
@@ -2321,7 +2326,8 @@
    "prod_source": "assets/officekit-settings-index.js:34",
    "new_home": "settings:general#First-run setup",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.storage.auto-check",
@@ -2330,7 +2336,8 @@
    "prod_source": "assets/officekit-settings-index.js:35",
    "new_home": "settings:storage#Check storage automatically",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.storage.frequency",
@@ -2339,7 +2346,8 @@
    "prod_source": "assets/officekit-settings-index.js:36",
    "new_home": "settings:storage#How often to check storage",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.storage.free-percent",
@@ -2348,7 +2356,8 @@
    "prod_source": "assets/officekit-settings-index.js:37",
    "new_home": "settings:storage#Notify when free space is low",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.storage.safe-gb",
@@ -2357,7 +2366,8 @@
    "prod_source": "assets/officekit-settings-index.js:38",
    "new_home": "settings:storage#Notify when space can be freed",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.storage.scope",
@@ -2366,7 +2376,8 @@
    "prod_source": "assets/officekit-settings-index.js:39",
    "new_home": "settings:storage#What the storage check looks at",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.storage.old-downloads",
@@ -2375,7 +2386,8 @@
    "prod_source": "assets/officekit-settings-index.js:40",
    "new_home": "settings:storage#Old downloads age",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.storage.skip-folders",
@@ -2384,7 +2396,8 @@
    "prod_source": "assets/officekit-settings-index.js:41",
    "new_home": "settings:storage#Folders the storage check skips",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.permissions.accessibility",
@@ -4123,7 +4136,8 @@
    "prod_source": "legacy/index.html:1031",
    "new_home": "ui/proto/parity-fix-app.js:13",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's preference: Light or Dark kept in localStorage officekit.theme, Follow macOS removes it and tracks the system (ui/wire/settings.js setTheme)."
   },
   {
    "id": "menu.help.licence",
@@ -5272,7 +5286,8 @@
    "prod_source": "assets/officekit-chrome.js:75",
    "new_home": "settings:general#Theme",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's preference: Light or Dark kept in localStorage officekit.theme, Follow macOS removes it and tracks the system (ui/wire/settings.js setTheme)."
   }
  ]
 }

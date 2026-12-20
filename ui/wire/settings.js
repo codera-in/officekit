@@ -483,12 +483,85 @@ if(OfficeKitData.source==='real'){
       if(k==='tg'&&l==='Mask every new screenshot') return R.tg(r,priv(c).maskNew,'cb.maskNew');
     }};
 
+  /* ── General (1.0.190 officekit-general-settings.js): startup, appearance, Finder, license and setup ── */
+  const GLASS=[['clear','Clear','Most see-through'],['tinted','Tinted','Frosted, easier to read'],['solid','Solid','No transparency']];
+  const THEMES=[['light','Light'],['dark','Dark'],['system','Follow macOS']];
+  const dateText=iso=>{ const d=new Date(`${iso}T00:00:00`); return Number.isNaN(d.getTime())?'':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}); };
+  // Every General read is a paid command: a Mac that isn't activated sees what each row does, not a value.
+  const unread=(r,why)=>`<div class="srow"><span class="t"><b>${r[1]}</b><span>${why}</span></span></div>`;
+  const LOCKED_LINE='Read and changed once OfficeKit is activated.';
+  PANE.general={
+    load:async()=>{ const [saved,finder,crash]=await Promise.all([SU.readSaved(),call('finder_open_in_status'),call('crash_restart_status'),readDesk()]);
+      SR.saved=saved&&typeof saved==='object'?saved:null; SR.finder=typeof finder==='boolean'?finder:null; SR.crash=typeof crash==='boolean'?crash:null;
+      if(SR.saved) st.setupDone=SR.saved.setupDone===true; },
+    row(r){
+      const [k,l]=r, locked=!unlocked();
+      if(k==='tg'&&l==='Open at login') return locked?unread(r,LOCKED_LINE):ds()?R.tg(r,ds().openAtLogin,'desk.openAtLogin'):'';
+      if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
+      if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
+      // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
+      if(k==='seg'&&l==='Glass'){ const g=SR.saved&&SR.saved.glass; return GLASS.some(x=>x[0]===g)?R.seg(r,GLASS.map(([v,n])=>[v,n]),GLASS.findIndex(x=>x[0]===g),'gen.glass'):''; }
+      if(k==='glass') return GLASS.some(x=>x[0]===(SR.saved&&SR.saved.glass))?srow0(r):'';
+      if(k==='tg'&&l==='Open in OfficeKit') return locked?unread(r,LOCKED_LINE):SR.finder===null||SR.finder===undefined?'':R.tg(r,SR.finder,'gen.finder');
+      // The free list is the one the notice uses (refinements R2), so the two never disagree.
+      if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?(Number.isInteger(LIC.used)&&Number.isInteger(LIC.allowed)?`${LIC.used} of ${LIC.allowed} Macs on your license`:'This Mac is activated'):`${PG_FREE} are free`}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
+      if(k==='setup'){ const sv=SR.saved, done=!!sv&&sv.setupDone===true, when=done&&sv.setupCompletedAt?dateText(sv.setupCompletedAt):'';
+        if(!sv) return `<div class="srow"><span class="t"><b>First-run setup</b><span>Permissions, background features and the speech model.</span></span><a class="link acc" data-act="setup">Run setup</a></div>`;
+        return `<div class="srow"><span class="t"><b>${done?'First-run setup':'This Mac is not set up yet'}</b><span>${done?`Done${when?` · ${esc(when)}`:''}. Your choices are kept if you run it again.`:'The launcher, clipboard, window layouts and speech model are off until you run setup.'}</span></span><a class="link acc" data-act="setup">${done?'Run setup again':'Run setup'}</a></div>`; }
+    }};
+  // The heading chip: setup done and its date from this Mac's saved settings, never the prototype's date.
+  function setupChip(){
+    const chip=$('#v-settings .ps-hchip'); if(!chip) return; const sv=SR.saved;
+    if(!sv){ chip.remove(); return; }
+    const done=sv.setupDone===true, when=done&&sv.setupCompletedAt?dateText(sv.setupCompletedAt):'';
+    chip.className=`${done?'chip-ok':'chip-warn'} ps-hchip`; chip.textContent=done?`Setup done${when?` · ${when}`:''}`:'Setup not done';
+  }
+
+  /* ── Storage (1.0.190 officekit-storage-settings.js): the automatic check's settings file, owned by the menu-bar process ── */
+  const ST_CH={frequencyDays:[[1,'Daily'],[7,'Weekly'],[30,'Monthly']],freePercent:[[5,'Under 5%'],[10,'Under 10%'],[15,'Under 15%'],[20,'Under 20%']],
+    safeGb:[[5,'Over 5 GB'],[10,'Over 10 GB'],[20,'Over 20 GB'],[50,'Over 50 GB']],scope:[['system','Entire computer · local disks'],['home','My home folder']],
+    olderThanDays:[[30,'Not opened in 30 days'],[60,'Not opened in 60 days'],[90,'Not opened in 90 days'],[180,'Not opened in 6 months'],[365,'Not opened in a year']]};
+  const ST_DEF={version:1,autoCheck:true,frequencyDays:7,freePercent:10,safeGb:10,scope:'system',olderThanDays:90,skipFolders:[]};
+  // Only known keys with allowed values survive; anything else falls back to the default (1.0.190 normalise).
+  function stNorm(v){ const r={...ST_DEF,skipFolders:[]}; if(!v||typeof v!=='object') return r;
+    if(typeof v.autoCheck==='boolean') r.autoCheck=v.autoCheck;
+    for(const k of Object.keys(ST_CH)) if(ST_CH[k].some(([a])=>a===v[k])) r[k]=v[k];
+    if(Array.isArray(v.skipFolders)) r.skipFolders=v.skipFolders.filter(x=>typeof x==='string'&&x.startsWith('/')&&x.length<=4096).slice(0,32);
+    return r; }
+  async function readStorage(){ try{ SR.storage=stNorm(await native()('storage_settings_get')); }catch(_){ SR.storage=stNorm(null); } }
+  let stSaving=Promise.resolve();
+  function saveStorage(change){
+    const f=native(); if(!f||!SR.storage) return stSaving; const next={...SR.storage,...change}; SR.storage=next; redraw('storage');
+    stSaving=stSaving.then(()=>f('storage_settings_set',{settings:next})).then(v=>{ SR.storage=stNorm(v); say('storage',''); redraw('storage'); })
+      .catch(async e=>{ say('storage',typeof e==='string'&&e?e:'The setting could not be saved.',true); await readStorage(); redraw('storage'); });
+    return stSaving; }
+  const ST_ROW={'How often':'frequencyDays','Notify me when free space is':'freePercent','…or when this much can be freed safely':'safeGb','Scope':'scope','Old downloads':'olderThanDays'};
+  PANE.storage={
+    load:readStorage,
+    row(r){
+      const [k,l]=r, v=SR.storage; if(!v) return ['tg','sel','expand'].includes(k)?'':undefined;
+      if(k==='tg'&&l==='Check storage automatically') return R.tg(r,v.autoCheck,'st.autoCheck');
+      if(k==='sel'&&ST_ROW[l]){ const key=ST_ROW[l]; return R.sel(r,ST_CH[key],optIdx(ST_CH[key],v[key]),'st.'+key,['frequencyDays','freePercent','safeGb'].includes(key)&&!v.autoCheck); }
+      if(k==='expand'&&r[2]==='skip'){ const n=v.skipFolders.length;
+        return expandRow(['expand',l,'skip',[['stskip']]],n?`${n} folder${n===1?'':'s'}`:'None'); }
+      if(k==='stskip') return `<div class="srow plist"><span class="t"><b>Folders the check skips</b><span>The check never looks in these folders or drives. Up to 32.</span></span><span class="pchips">${v.skipFolders.map(x=>`<span class="pchip mono">${esc(x)}<a class="px" data-sk="st.skip.rm" data-v="${esc(x)}" aria-label="Remove ${esc(x)}">×</a></span>`).join('')}<span class="pnone"${v.skipFolders.length?' hidden':''}>None</span><a class="link acc" data-sk="st.skip.add">Add folder…</a></span></div>`;
+    }};
+
   /* ── Their actions ── */
   async function macAct(key,el){
     const sec=st.sset, on=el.getAttribute('aria-checked')!=='true', f=native();
     if(key.startsWith('desk.')&&['enabled','snippetsEnabled','launcherEnabled','quickCalculator','quickUuid','quickPassword','windowsEnabled','edgeDrag','launcherShowApps','launcherShowTools','launcherShowSnippets'].includes(key.slice(5))){
       // From the stored value: parity-settings.js has already flipped a .pck box's aria-checked by now.
       const ok=await saveDesk(sec,{[key.slice(5)]:!(ds()&&ds()[key.slice(5)])}); if(ok&&key==='desk.edgeDrag') syncEdge(); return; }
+    if(key==='st.autoCheck'){ saveStorage({autoCheck:!SR.storage.autoCheck}); return; }
+    if(key==='st.skip.rm'){ saveStorage({skipFolders:SR.storage.skipFolders.filter(x=>x!==el.dataset.v)}); return; }
+    // The native folder panel adds the path; the page may only remove (1.0.190).
+    if(key==='st.skip.add'){ try{ SR.storage=stNorm(await f('storage_skip_folder_add')); PS.open.skip=true; say(sec,''); }catch(e){ say(sec,typeof e==='string'&&e?e:'The folder could not be added.',true); } redraw(sec); return; }
+    if(key==='desk.openAtLogin'){ saveDesk(sec,{openAtLogin:!(ds()&&ds().openAtLogin)}); return; }
+    if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
+    if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
+    if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
+      if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }
     if(key==='desk.wreset'){ try{ const def=await f('global_desktop_default_shortcuts'), sc={...ds().shortcuts};
         for(const a of Object.keys(sc)) if(a.startsWith('window.')) delete sc[a]; for(const [a,v] of Object.entries(def)) if(a.startsWith('window.')) sc[a]=v; await saveDesk(sec,{shortcuts:sc}); }
@@ -520,6 +593,7 @@ if(OfficeKitData.source==='real'){
   function syncEdge(){ const edge=!!(ds()&&ds().edgeDrag); call('window_snap_set_edge_enabled',{enabled:edge?false:edgeLocal()}); }
   async function macChange(key,x){
     const sec=st.sset;
+    if(key.startsWith('st.')&&ST_CH[key.slice(3)]){ const k=key.slice(3); saveStorage({[k]:typeof ST_DEF[k]==='number'?Number(x.value):x.value}); return; }
     if(key==='py.retention'){ const a=$('#v-settings [aria-label="Keep up to"]'), b=$('#v-settings [aria-label="Keep for"]'), r=GD.parseRetention(a.value,b.value); if(r.error) return; savePy(sec,{retention_clips:r.clips,retention_days:r.days}); return; }
     if(key==='desk.quickPasswordLength'){ const n=x.valueAsNumber; if(!Number.isInteger(n)||n<8||n>128) return; saveDesk(sec,{quickPasswordLength:n}); return; }
     if(key==='desk.quickPasswordSymbols'){ const v=x.value, ok=[...v].every(ch=>{ const c=ch.codePointAt(0); return (c>=33&&c<=47)||(c>=58&&c<=64)||(c>=91&&c<=96)||(c>=123&&c<=126); });
@@ -559,7 +633,7 @@ if(OfficeKitData.source==='real'){
     try{ localStorage.setItem(LAST_KEY,sec); }catch(_){ /* only a convenience */ }
     if(sec==='dictation'&&DXA) PS.dictDown=!!DXA.state.down;
     const r=rs_f.apply(this,[sec]);
-    paintStatus(sec);
+    paintStatus(sec); if(sec==='general') setupChip();
     if(!SR.loaded[sec]&&unlocked()&&PANE[sec]&&PANE[sec].load){ SR.loaded[sec]=true; Promise.resolve(PANE[sec].load()).catch(()=>{}).then(()=>redraw(sec)); }
     return r;
   };
@@ -568,6 +642,21 @@ if(OfficeKitData.source==='real'){
   // "Read from macOS each time you open Settings": leaving Settings forgets what was read.
   const show_f=show; show=function(v){ if(v!=='settings'&&st.view==='settings') SR.loaded={}; return show_f.apply(this,arguments); };
   window.addEventListener('focus',()=>{ readPerms().then(()=>{ if(st.view==='settings'&&!SR.rec){ SR.loaded[st.sset]=false; renderSettings(st.sset); } }); });
+
+  /* ── Theme (1.0.190 officekitApplyThemePreference): Light or Dark is kept in officekit.theme; Follow macOS removes it ── */
+  const THEME_KEY='officekit.theme', ROOT=document.documentElement, DARK=matchMedia('(prefers-color-scheme: dark)');
+  const themePref=()=>ROOT.dataset.themePreference||'system';
+  const setTheme_f=setTheme;
+  setTheme=function(t){ const pref=t==='light'||t==='dark'?t:'system'; ROOT.dataset.themePreference=pref;
+    try{ if(pref==='system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY,pref); }catch(_){ /* this session only */ }
+    return setTheme_f.call(this,pref==='system'?'auto':pref); };
+  { let pref='system'; try{ const v=localStorage.getItem(THEME_KEY); if(v==='light'||v==='dark') pref=v; }catch(_){ /* Follow macOS */ }
+    ROOT.dataset.themePreference=pref; ROOT.dataset.theme=pref==='system'?(DARK.matches?'dark':'light'):pref;
+    DARK.addEventListener('change',e=>{ if(themePref()==='system') ROOT.dataset.theme=e.matches?'dark':'light'; }); }
+
+  // The ? menu's Appearance shows the preference (Auto while following macOS), not the theme it resolved to.
+  const helpMenu_f=helpMenu; helpMenu=function(){ const r=helpMenu_f.apply(this,arguments); const want=themePref()==='system'?'auto':themePref();
+    $$('#helptheme [data-ht]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ht===want)); return r; };
 
   // 1.0.190's Global Launcher entry opened Settings › Launcher; the prototype's toast named a shortcut the user may have changed.
   BESPOKE.launcher=()=>renderSettings('launcher');
