@@ -35,10 +35,21 @@ if(OfficeKitData.source==='real'){
     return r;
   }
   const dropSelection=id=>{ if(!id||FT.undo.some(u=>u.selectionId===id)) return; api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  // The scans a page starts on its own (not under withBusy) are runs too, with their job's Cancel (Phase E).
+  const SCAN={'find-files':'Search','file-inspect':'Inspect','compare-files':'Compare files','compare-folders':'Compare folders'};
   async function runJob(kind,selectionIds,options={},grant=null,hooks={}){
     const request={kind,selectionIds,options}; if(grant) request.outputGrantId=grant.id;
     const created=await (await api('/api/file-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)})).json();
     if(hooks.onCreated) hooks.onCreated(created.id);
+    if(!SCAN[kind]||hooks.onCreated) return poll(created,hooks);
+    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title:SCAN[kind],state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',
+      cancel:()=>cancelJob(created.id)};
+    RUNS.unshift(run); RUNS.splice(50);
+    try{ const out=await poll(created,{onProgress:p=>{ if(Number.isFinite(p.progress)) run.done=p.progress; if(Number.isFinite(p.total)) run.total=p.total; }}); run.state='done'; return out; }
+    catch(e){ run.state=e.cancelled?'cancelled':'failed'; run.error=e.cancelled?'':e.message; throw e; }
+    finally{ run.finished=new Date().toISOString(); delete run.cancel; }
+  }
+  async function poll(created,hooks){
     for(;;){
       const p=await (await api(`/api/file-jobs/${created.id}`)).json(); if(hooks.onProgress) hooks.onProgress(p);
       if(p.state==='ready'||(p.state==='failed'&&p.resultRef)){
