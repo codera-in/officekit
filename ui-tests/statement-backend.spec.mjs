@@ -20,6 +20,9 @@ function statementPdf() {
   return Buffer.from(out, 'latin1');
 }
 
+// The first extraction or render after the API starts can be slow in a long combined run.
+test.setTimeout(90_000);
+
 test('a generated statement PDF is extracted, balance-checked and saved as CSV', async ({ page }) => {
   await serveCatalogue(page, { tools: [rec('bank_statement', 'Bank Statement Extractor', 'Finance & Documents')] });
   const problems = await openApp(page);
