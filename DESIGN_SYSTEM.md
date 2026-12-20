@@ -76,27 +76,23 @@ This is a comparison of code behavior, not a visual before/after screenshot. The
 
 Use semantic `--ok-*` tokens; no literal colors, spacing, radius or type sizes in production components except inside token definitions. The reference CSS includes every value for both themes. Mode choice: System / Light / Dark, default System; persist only the user's explicit override. Observe OS changes only in System. Theme affects app chrome, not the report background. Resolve the stored preference before first paint; map shared Tailwind utility surfaces and native controls across every tool; keep image pixels and exported paper readable and faithful. Test every registered tool destination, all settings and dialogs, plus desktop and compact widths.
 
-### Apple Pro optical architecture & Space Black dark mode
+### Redesign palette and type (owner decision 2026-12-19)
 
-The visual revamp follows Apple Human Interface Guidelines for desktop utilities on macOS Sequoia / Sonoma:
+Approved with the redesign prototype (Phase 1 of `docs/superpowers/plans/2026-12-19-redesign-phase-1-shell.md`). Every value lives in `design/officekit-tokens.css` (v2.0.0) as OKLCH; the older `--ok-*` names (`--ok-text`, `--ok-muted`, `--ok-surface*`, `--ok-canvas`, `--ok-success`, …) are aliases of these, so screens not yet redesigned follow them. `tests/redesign-tokens.test.mjs` keeps every text ink at 4.5:1 or better on the page, sidebar, content and cards in both themes; `tests/main-window-glass.test.mjs` does the same on window glass, where the inks are a step deeper.
 
-1. **Optical specular hairline lighting (`--hairline`):** In place of heavy, solid 1px borders (`border-slate-300`, `border-slate-800`), surfaces utilize subtle edge reflections (`inset 0 1px 0 rgba(255, 255, 255, 0.90)` in Light Glass and `inset 0 1px 0 rgba(255, 255, 255, 0.12)` in Space Black). This simulates physical glass edges catching overhead ambient lighting, producing crisp squircle elevation without visual fatigue.
-2. **Liquid Glass split-pane materials:** App window chrome, sidebar navigation and persistent status overlays use frosted translucency (`backdrop-filter: blur(28px) saturate(180%)`).
-3. **Space Black contrast engine:** Dark mode adopts deep obsidian canvas (`#090E17`), elevated glass cards (`rgba(24, 34, 48, 0.85)`), and an automatic primary accent shift from San Francisco Blue (`#0284c7`) in Light Glass to Electric Azure (`#38bdf8`) in Space Black, meeting WCAG AAA contrast requirements against dark backgrounds.
-4. **Design invariants:** Standard button height is 40px on desktop and $\ge 44$px at compact/touch widths (900px and below); page titles consistently inherit the 28px `--ok-title` token; zero horizontal document overflow is enforced across all viewports.
+| Role | Token | Light | Dark |
+| --- | --- | --- | --- |
+| Window behind the sidebar | `--ok-page` | oklch(93.4% .004 270) | oklch(12% .006 270) |
+| Sidebar | `--ok-side` | oklch(96.6% .003 270) | oklch(17% .006 270) |
+| Content | `--ok-bg` | oklch(98.8% .002 270) | oklch(19.5% .006 270) |
+| Card | `--ok-card` | white | oklch(23% .006 270) |
+| Text, secondary, tertiary | `--ok-ink`, `--ok-ink-2`, `--ok-ink-3` | oklch(21%) … oklch(52%) | oklch(95%) … oklch(64%) |
+| Accent (OfficeKit indigo) | `--ok-accent` | oklch(51% .22 277) | oklch(64% .19 277) |
+| Status swatches | `--ok-good`, `--ok-warn`, `--ok-bad` | green 46%, amber 62%, red 50% | green 72%, amber 78%, red 70% |
+| Warning text | `--ok-warning` | oklch(50% .11 65) (the amber swatch is too light for words) | `--ok-warn` |
+| Image editor backdrop | `--ok-canvas` | oklch(94% .004 270) | oklch(14% .006 270) |
 
-| Role | Light Glass | Space Black |
-| --- | --- | --- |
-| Canvas | #EDF2F7 (`--bg-canvas`) | #090E17 (`--bg-canvas`) |
-| Window surface | rgba(255, 255, 255, 0.88) | rgba(18, 26, 38, 0.90) |
-| Sidebar surface | rgba(246, 248, 251, 0.78) | rgba(14, 20, 30, 0.85) |
-| Card / Panel surface | rgba(255, 255, 255, 0.92) | rgba(24, 34, 48, 0.85) |
-| Input well / track | rgba(238, 242, 246, 0.90) | rgba(30, 42, 58, 0.92) |
-| Hairline reflection | inset 0 1px 0 rgba(255,255,255,0.90) | inset 0 1px 0 rgba(255,255,255,0.12) |
-| Text | #0F172A | #F8FAFC |
-| Muted text | #475569 | #94A3B8 |
-| Accent | #0284C7 (San Francisco Blue) | #38BDF8 (Electric Azure) |
-| Text on accent | #FFFFFF | #090E17 |
+Type is bundled, never fetched: Instrument Sans (interface, `--ok-font`), Bricolage Grotesque (display headings, `--ok-font-display`) and Spline Sans Mono (numbers, keys and code, `--ok-font-mono`), each OFL-1.1 from `@fontsource-variable` and copied by `scripts/build-ui-assets.mjs` with its licence (`docs/THIRD-PARTY-LICENSE-AUDIT.md`). System fonts are the fallback. Separators are straight inset hairlines, never a border bent around a rounded box.
 
 Success, warning and error have independent semantic tokens and always a textual label. Accent never means “success.” Decorative separators may be subtle; interactive input boundaries and focus indicators must meet nontext contrast requirements.
 
@@ -110,15 +106,15 @@ The selected app mark is a geometric O/K monogram: a white rounded O loop and K 
 
 ## Shell and navigation
 
-Desktop rail: 196px expanded, 64px collapsed. Main column: at most 1080px for forms/reports, left aligned, 32px page padding; canvas and wide tables may use available width. Navigation: Home, All tools, Favorites, Recent tools, History; Help & feedback and Settings at the bottom. History includes All and Saved filters; tool history is another filter of the same dataset, not a separate storage system. Recent tools are deduplicated tool shortcuts, not recent results.
+Window shell (owner decision 2026-12-19, redesign Phase 1): a sidebar runs from the window top. It is fluid, not tuned to one screen: `--ok-sidebar-width` is clamp(208px, 14vw, 256px), so 208 px at the 1100 px window minimum, growing to 256 px on large displays; the work area takes the rest at every size (checked from 1100×700 to 3440×1440). Its first 52 px hold the macOS window buttons (overlay title bar, `trafficLightPosition` x 20 y 28) and drag the window; then the OfficeKit mark, then Start, All tools, Activity and Favorites (with its count, "99+" past 99), a "Tools" label over the catalogue's categories in the Tools page's chip order, and, pinned below the scrolling list, Settings (⌘,) and the licence line ("Activated · Files stay on this Mac", "Checking your license…", the attention states, or "Free tools"). Items are 30 px rows with 13 px labels and 16 px flat gray icons that turn accent on hover; the current item has the `--ok-sel` fill. The title bar beside it is 52 px: Back (hidden until navigation history exists), the screen's name (empty on a tool page, whose own header row names it), search and the ? menu. `assets/officekit-sidebar.js` owns the current item and the title; `switchTab` tells it the screen, and the page announces `officekit:favorites-changed` and `officekit:license-changed`. Below the 1100 px window minimum (200% zoom) the sidebar becomes one labelled row above the title bar.
 
 Home MUST show at most five distinct recent tools, newest first, beside favorites where width permits. All tools owns catalogue filters/Gallery/List. Favorites and Recent tools have full views. Empty states provide one useful next action. Never fill Home with the entire history or catalogue.
 
-Title bar, notice when present and navigation MUST remain visible while main content scrolls. Size the shell from actual layout; no hardcoded banner offsets. Sidebar categories may scroll independently. The sidebar has an explicit Collapse/Expand button, accessible icon names/tooltips when collapsed, preserved focus and remembered explicit preference. Tool entry may collapse the rail by default until the user chooses otherwise. Route changes and collapse MUST preserve drafts, active jobs and result state.
+Title bar, notice when present and navigation MUST remain visible while main content scrolls. Size the shell from actual layout; no hardcoded banner offsets. Sidebar categories may scroll independently. Route changes and collapse MUST preserve drafts, active jobs and result state.
 
 At 900–1100px, reduce rail/padding and stack the result form if needed. Below 760px, use a compact navigation row or drawer with textual labels; do not rely on hover or unlabelled icons. The mock uses a wrapping row to inspect compact behavior. Support 200% zoom without clipping actions. Actual desktop minimum width is 900px; inspect 390px as a resilience case, not a new mobile-product commitment.
 
-One back/breadcrumb control per screen. Title, Favorite tool and Tool history serve different roles and never duplicate another destination. Search is local, supports aliases, and opens a specific tool. Cmd/Ctrl+K focuses search; display the platform-appropriate shortcut. Enter opens the first matching tool; production arrow-key selection needs a complete accessible list pattern. Escape dismisses transient UI. Cmd/Ctrl+B toggles navigation; proposed Option/Alt+R and Option/Alt+F open recent tools and favorites, subject to platform-conflict checks. Bare-letter tool shortcuts work only in that workspace outside editable controls, composition and modified key events. Every shortcut has a visible control equivalent. Do not invent an LLM or online search to browse tools.
+One back/breadcrumb control per screen. Title, Favorite tool and Tool history serve different roles and never duplicate another destination. Search is local, supports aliases, and opens a specific tool. Cmd/Ctrl+K focuses search; display the platform-appropriate shortcut. Enter opens the first matching tool; production arrow-key selection needs a complete accessible list pattern. Escape dismisses transient UI. proposed Option/Alt+R and Option/Alt+F open recent tools and favorites, subject to platform-conflict checks. Bare-letter tool shortcuts work only in that workspace outside editable controls, composition and modified key events. Every shortcut has a visible control equivalent. Do not invent an LLM or online search to browse tools.
 
 ### Liquid Glass In-App System Banner
 
