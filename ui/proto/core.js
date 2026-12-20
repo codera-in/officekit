@@ -103,6 +103,8 @@ const toolIcon=t=>t.ic||FA[SEARCH.icon[t.id]]||CAT_ICON[t.c]||'dot';
 
 /* ── state ── */
 const BYID=Object.fromEntries(TOOLS.map(t=>[t.id,t]));
+/* A tool can also be listed in a second category (the catalogue's also_in). */
+const inCat=(t,c)=>t.c===c||(t.also||[]).includes(c);
 const st={lic:'locked',view:'start',tool:null,cat:null,recent:['loan_emi','pdf_merge','json_format'].filter(id=>BYID[id]),
   pinned:['pdf_merge','image_batch','voice_transcription','storage_analyzer'].filter(id=>BYID[id]),
   favs:['loan_emi','pdf_editor','screenshot_editor','voice_transcription','storage_analyzer','system_resources','clipboard_manager'].filter(id=>BYID[id]),pending:null,devices:1,setupDone:false};
@@ -274,10 +276,10 @@ function renderStart(){
   ${free?`<div class="freeline">${ico('info')}<span>These readings are free. Freeing up space, quitting apps and the file tools come with the full version.</span><a class="link acc" data-act="activate">Activate</a><a class="link" data-act="buy">Buy now ↗</a></div>`:''}
   <div class="sechead"><h2>Work on files</h2></div>
   <div class="tray" id="tray"><div class="tray-in"><div class="stack"><i></i><i></i><i></i></div><div><h2>Drop files here</h2><p>PDFs, photos, recordings, spreadsheets or a folder. OfficeKit shows what it can do with them.</p></div><div class="acts"><button class="btn" data-act="choose">${ico('plus')}Choose files…</button><span class="faint" style="font-size:13px">or <span class="kc">⌘</span><span class="kc">O</span></span></div></div></div>
-  <div class="sechead"><h2>Your tools</h2><span>From what you picked when you set up</span></div>
-  <div class="tasks">${st.pinned.map(id=>task(BYID[id])).join('')}</div>
-  <div class="sechead"><h2>Recent</h2></div>
-  <div class="tools">${st.recent.slice(0,6).map(id=>tile(BYID[id])).join('')}</div>`;
+  ${st.pinned.length?`<div class="sechead"><h2>Your tools</h2><span>${esc(st.pinnedNote||'From what you picked when you set up')}</span></div>
+  <div class="tasks">${st.pinned.map(id=>task(BYID[id])).join('')}</div>`:''}
+  ${st.recent.length?`<div class="sechead"><h2>Recent</h2></div>
+  <div class="tools">${st.recent.slice(0,6).map(id=>tile(BYID[id])).join('')}</div>`:''}`;
   paintDash();
 }
 function renderAll(){
@@ -301,7 +303,7 @@ function renderAll(){
     if(!st.recent.length&&!favs.length) body+=`<div class="card ok-welcome"><h2>Welcome to OfficeKit</h2><p>Everyday tools for PDFs, images, audio, numbers and your Mac. Everything runs on this Mac, and your files never leave it.</p><p class="faint">Star a tool to keep it at the top of this page.</p></div>`;
     if(favs.length) body+=`<section class="ok-sec ok-favsec"><div class="gh">${ico('star')}Favorites<span class="faint ok-hint">Drag to reorder</span></div><div class="ok-grp">${grid(favs,' data-ok-favs')}</div></section>`;
     body+=cats.map(c=>{
-      const ids=TOOLS.filter(t=>t.c===c).map(t=>t.id), more=ids.length-peek, isOpen=!!open[c];
+      const ids=TOOLS.filter(t=>inCat(t,c)).map(t=>t.id), more=ids.length-peek, isOpen=!!open[c];
       return `<section class="ok-sec${isOpen?' open':''}" data-ok-cat="${esc(c)}"><div class="gh">${ico(CAT_ICON[c])}${esc(c)}<span class="faint ok-hint">${ids.length}</span></div><div class="ok-grp">${grid(ids.slice(0,peek))}${more>0?`<div class="ok-extra"><div>${grid(ids.slice(peek))}</div></div><button type="button" class="ok-showall" data-ok-open="${esc(c)}" aria-expanded="${isOpen}">${isOpen?'Show fewer':`Show all ${ids.length}`}${ico('chev')}</button>`:''}</div></section>`;
     }).join('');
     body+=`<p class="faint ok-end">That’s everything · Can’t find a tool? <a class="link" data-ok-pal>Search <span class="kc">⌘</span><span class="kc">K</span></a></p>`;
@@ -335,7 +337,7 @@ document.addEventListener('dragover',e=>{ if(dragFav&&e.target.closest('[data-ok
 document.addEventListener('drop',e=>{ const w=dragFav&&e.target.closest('[data-ok-fav]'); if(!w) return; e.preventDefault(); e.stopImmediatePropagation(); const a=st.favs.filter(x=>x!==dragFav); a.splice(a.indexOf(w.dataset.okFav)+(st.favs.indexOf(dragFav)<st.favs.indexOf(w.dataset.okFav)?1:0),0,dragFav); st.favs=a; dragFav=null; renderAll(); },true);
 document.addEventListener('dragend',()=>{ dragFav=null; });
 function renderGroup(c){
-  const ts=TOOLS.filter(t=>t.c===c), free=ts.every(isFree);
+  const ts=TOOLS.filter(t=>inCat(t,c)), free=ts.every(isFree);
   $('#v-group').innerHTML=`<div class="pagehead"><div><h1>${esc(c)}</h1><p>${free?'Free in every version.':unlocked()?'Runs on this Mac.':'Part of the full version. Open any tool to look around.'}</p></div></div><div class="tools">${ts.map(t=>tile(t)).join('')}</div>`;
 }
 /* ── Activity: running tasks and recent results (session only: finished tasks stay 30 min, at most 20) ── */
@@ -470,7 +472,8 @@ const norm=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const toks=s=>new Set((norm(s).match(/[a-z0-9]+/g)||[]).map(t=>INFL[t]||t));
 const group=t=>SYN.find(g=>g.has(t))||new Set([t]);
 const pref=(t,set,min)=>t.length>=min&&[...set].some(x=>x.startsWith(t));
-const IDX=TOOLS.map(t=>({t,name:toks(t.n),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks((SEARCH.kw[t.id]||[]).join(' ')),id:toks(t.id)}));
+const idxOf=t=>({t,name:toks(t.n),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks((SEARCH.kw[t.id]||[]).join(' ')),id:toks(t.id)});
+const IDX=TOOLS.map(idxOf);
 /* Fuzzy matching, tried only when a word has no exact, synonym or prefix match, so typed words still rank first.
    Typos: Damerau (optimal string alignment) distance with a cutoff, against the whole word and against its
    start (a word still being typed): 1 edit for 4–6 letters, 2 for 7+. Skipped letters: an in-order subsequence
@@ -549,7 +552,7 @@ function closePal(){ $('#win').classList.remove('staged'); $('#pal').classList.r
 function palRender(){
   const q=$('#pin').value, r=$('#presults'); palItems=[];
   if(!q.trim()){
-    palItems=st.recent.map(id=>({k:'tool',t:BYID[id]}));
+    palItems=st.recent.slice(0,8).map(id=>({k:'tool',t:BYID[id]}));
     r.innerHTML=`<div class="rlabel">Recent</div>`+palItems.map((it,i)=>palRow(it,i)).join('');
   } else {
     const words=norm(q).split(/\s+/).filter(Boolean);
