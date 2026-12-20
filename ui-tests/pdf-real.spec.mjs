@@ -1,0 +1,278 @@
+import { expect, test } from '@playwright/test';
+import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+
+// PDF tools on a stubbed API (plan 2026-12-20-redesign-phase-d3-pdf, Task D3-2): pages open empty, files come from the
+// picker, a drop or the intake, the 1.0.190 bounds and messages hold, the multipart requests are 1.0.190's, and Download,
+// Show in Finder and Copy hold the real result. Passwords never reach a toast, the status line or a run record.
+const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_compress', 'Compress PDF'], ['pdf_protect', 'Protect PDF'], ['pdf_unlock', 'Unlock PDF'],
+  ['pdf_rotate_pages', 'Rotate pages'], ['pdf_text_extract', 'Extract PDF text'], ['pdf_metadata_view', 'Inspect PDF'], ['pdf_to_images', 'PDF to images'],
+  ['pdf_table_extractor', 'Extract PDF tables'], ['pdf_compare', 'Compare PDFs']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
+const PDF = { status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF' };
+const ZIP = { status: 200, headers: { 'content-type': 'application/zip', 'x-officekit-page-count': '3' }, body: Buffer.from('PK\u0003\u0004rest-of-zip') };
+const pdfFile = (name, text = '%PDF-1.4 sample') => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(text) });
+
+async function start(page, { tool, lic = 'active', routes = {}, queue = [], selections = {} } = {}) {
+  await page.addInitScript(([lic, queue]) => {
+    Object.assign(window, { __lic: lic, __calls: [], __queue: queue });
+    const exempt = new Set(['license_state', 'license_status', 'result_copy_text', 'result_save', 'result_reveal']);
+    window.__TAURI__ = {
+      core: { invoke: async (cmd, args) => {
+        window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
+        if (cmd === 'license_state') return window.__lic;
+        if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
+        if (!exempt.has(cmd) && window.__lic !== 'active') throw 'license_required';
+        if (cmd === 'result_save') return { state: 'saved', name: args.suggestedName };
+        if (cmd === 'file_intake_pending') { const q = window.__queue; window.__queue = []; return q; }
+        return null;
+      } },
+      event: { listen: async () => () => {} },
+    };
+  }, [lic, queue]);
+  await serveCatalogue(page, { tools: TOOLS.filter(t => t.id === tool) });
+  const posts = [];
+  for (const [path, answer] of Object.entries(routes)) {
+    await page.route(`**${path}`, async route => {
+      const req = route.request();
+      posts.push({ path, body: req.postData() || '' });
+      const a = typeof answer === 'function' ? await answer(req.postData() || '', posts.filter(p => p.path === path).length) : answer;
+      if (a === 'down') return route.abort();
+      return route.fulfill(a);
+    });
+  }
+  for (const [id, files] of Object.entries(selections)) {
+    await page.route(`**/api/file-selections/${id}**`, route => {
+      const url = new URL(route.request().url());
+      if (route.request().method() === 'DELETE') return route.fulfill({ status: 204 });
+      if (url.pathname.endsWith('/content')) return route.fulfill({ status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.4 from Finder' });
+      return route.fulfill({ json: { id, displayNames: [], access: 'read', expiresAt: 0, files, offset: 0, hasMore: false } });
+    });
+  }
+  const problems = await openApp(page);
+  return { posts, problems };
+}
+const open = async (page, id) => {
+  await page.locator('.ni[data-nav="tools"]').click();
+  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await expect(page.locator('#v-tool')).toBeVisible();
+};
+const choose = async (page, files) => {
+  const fc = page.waitForEvent('filechooser');
+  await page.locator('#v-tool [data-tact="choose"]').first().click();
+  await (await fc).setFiles(files);
+};
+const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
+const fileNames = page => page.locator('#tinput .frow .fn b').allTextContents();
+
+test('Merge opens empty, takes 2–20 PDFs in the order shown, and Download saves the merged file, then Show in Finder', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_merge', routes: { '/api/pdf/merge': PDF } });
+  await open(page, 'pdf_merge');
+  await expect(page.locator('#tinput .frow')).toHaveCount(0);
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await expect(page.locator('#status')).toHaveText('Select a PDF to begin.');
+  await choose(page, [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+  await expect(page.locator('#status')).toHaveText('Select non-empty PDF files only.');
+  await choose(page, [pdfFile('a.pdf')]);
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await choose(page, [pdfFile('b.pdf')]);
+  expect(await fileNames(page)).toEqual(['a.pdf', 'b.pdf']);
+  await page.locator('#tinput [data-pdf-mv="0"][data-d="1"]').click();
+  expect(await fileNames(page)).toEqual(['b.pdf', 'a.pdf']);
+  await page.locator('#tinput .frow').nth(1).focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  expect(await fileNames(page)).toEqual(['a.pdf', 'b.pdf']);
+  await expect(page.locator('#b-act')).toBeEnabled();
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rcard')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#tresult .rhead b')).toHaveText('a_merged.pdf');
+  await expect(page.locator('#tresult .rhead .m')).toContainText('2 PDFs merged into 1 · In the order shown');
+  await expect(page.locator('#tresult .rfoot')).not.toContainText('1.4 s');
+  const body = posts.find(p => p.path === '/api/pdf/merge').body;
+  expect(body.indexOf('filename="a.pdf"')).toBeGreaterThan(-1);
+  expect(body.indexOf('filename="a.pdf"')).toBeLessThan(body.indexOf('filename="b.pdf"'));
+  await expect(page.locator('#tresult [data-tact="reveal"]')).toHaveCount(0);
+  await page.locator('#b-dl').click();
+  await expect.poll(() => calls(page, 'result_save')).toHaveLength(1);
+  const [saved] = await calls(page, 'result_save');
+  expect(saved.suggestedName).toBe('a_merged.pdf');
+  expect(Buffer.from(saved.base64Data, 'base64').toString()).toContain('%PDF-1.7');
+  await page.locator('#tresult [data-tact="reveal"]').click();
+  await expect.poll(() => calls(page, 'result_reveal')).toHaveLength(1);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  const runs = await page.evaluate(() => window.OfficeKitPdfRuns.list());
+  expect(runs[0]).toMatchObject({ tool: 'pdf_merge', state: 'done', output: 'a_merged.pdf' });
+  expect(problems).toEqual([]);
+});
+
+test('A drop on the page and files from the intake reach the tool; other pages keep their own drops', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_compress', routes: { '/api/pdf/compress': { ...PDF, headers: { ...PDF.headers, 'x-officekit-output-input-ratio': '0.5' } } },
+    queue: [{ id: 'sel-finder', intakeSource: 'launcher', intakeTool: 'pdf_compress' }], selections: { 'sel-finder': [{ id: 'f3', name: 'Lease.pdf', size_bytes: 20 }] } });
+  await expect(page.locator('#v-tool')).toBeVisible();
+  await expect(page.locator('#tinput .frow .fn b')).toHaveText(['Lease.pdf']);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('Lease_compressed.pdf', { timeout: 10_000 });
+  expect(posts.find(p => p.path === '/api/pdf/compress').body).toMatch(/name="preset"\r\n\r\nfast/);
+  await page.locator('#tresult [data-tact="again"]').click();
+  await expect(page.locator('#tinput .frow')).toHaveCount(0);
+  await page.locator('#v-tool [data-drop]').evaluate(z => {
+    const dt = new DataTransfer(); dt.items.add(new File(['%PDF-1.4 dropped'], 'dropped.pdf', { type: 'application/pdf' }));
+    z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('#tinput .frow .fn b')).toHaveText(['dropped.pdf']);
+  expect(problems).toEqual([]);
+});
+
+test('Protect: the confirm checks block the run; the password goes in the form once and is cleared everywhere after', async ({ page }) => {
+  const secret = 'Tr0ub4dor&3-zebra';
+  const { posts, problems } = await start(page, { tool: 'pdf_protect', routes: { '/api/pdf/protect': PDF } });
+  await open(page, 'pdf_protect');
+  await choose(page, [pdfFile('payroll.pdf')]);
+  await page.locator('#f-password').fill(secret);
+  await page.locator('#f-confirm').fill('different');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await expect(page.locator('#status')).toHaveText('Passwords do not match.');
+  await page.locator('#f-confirm').fill(secret);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('payroll_protected.pdf', { timeout: 10_000 });
+  await expect(page.locator('#tresult .rhead .m')).toContainText('PDF protected · AES-256 encryption');
+  expect(posts[0].body).toContain(`name="password"\r\n\r\n${secret}`);
+  for (const id of ['#f-password', '#f-confirm']) await expect(page.locator(id)).toHaveValue('');
+  const visible = await page.evaluate(() => [document.querySelector('#status').textContent, document.querySelector('#toastt').textContent, JSON.stringify(window.OfficeKitPdfRuns.list()), document.querySelector('#v-tool').innerHTML]);
+  for (const text of visible) expect(text).not.toContain(secret);
+  expect(problems).toEqual([]);
+});
+
+test('Unlock: a wrong password is said under the field and nothing is saved; a PDF with no password has nothing to unlock', async ({ page }) => {
+  let check = { encrypted: true, password_required: true };
+  const { problems } = await start(page, { tool: 'pdf_unlock', routes: {
+    '/api/pdf/password-checks': () => ({ json: check }),
+    '/api/pdf/unlock': { status: 422, json: { detail: 'Incorrect password. Please enter the valid password provided by your bank or institution.' } } } });
+  await open(page, 'pdf_unlock');
+  await choose(page, [pdfFile('statement.pdf')]);
+  await expect(page.locator('#status')).toHaveText('Press Return to unlock');
+  await page.locator('#f-password').fill('wrong-one');
+  await page.locator('#f-password').press('Enter');
+  await expect(page.locator('.pdf-uerr')).toHaveText('That password didn’t open this PDF. Check caps lock and try again.');
+  await expect(page.locator('#status')).toHaveText('Nothing was saved');
+  // As 1.0.190: the wrong password stays selected so it can be typed over; it never reaches the status or a toast.
+  await expect(page.locator('#f-password')).toHaveValue('wrong-one');
+  expect(await page.locator('#f-password').evaluate(i => [i.selectionStart, i.selectionEnd, document.activeElement === i])).toEqual([0, 9, true]);
+  expect(await page.locator('#toastt').textContent()).not.toContain('wrong-one');
+  check = { encrypted: false, password_required: false };
+  await page.locator('#tinput .x').click();
+  await choose(page, [pdfFile('open.pdf')]);
+  await expect(page.locator('#status')).toHaveText('Nothing to unlock');
+  await expect(page.locator('#b-act')).toBeHidden();
+  await expect(page.locator('#pcx')).toContainText('This PDF already opens without a password');
+  expect(problems).toEqual([]);
+});
+
+test('Rotate runs the slice: its checks first, then its options and done line', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_rotate_pages', routes: { '/api/pdf/page-rotations': async () => { await new Promise(r => setTimeout(r, 900)); return { ...PDF, headers: { ...PDF.headers, 'x-officekit-affected-pages': '2' } }; } } });
+  await open(page, 'pdf_rotate_pages');
+  await choose(page, [pdfFile('scan.pdf')]);
+  await page.locator('#f-angle').selectOption('90° left');
+  await page.locator('#f-pages').fill('5, 1-3');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#status')).toHaveText('Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.');
+  expect(posts).toHaveLength(0);
+  await page.locator('#f-pages').fill('1-2');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .jeta')).toHaveText('Rotating…');
+  await expect(page.locator('#tresult .rhead b')).toHaveText('scan-rotated.pdf', { timeout: 10_000 });
+  await expect(page.locator('#tresult .rhead .m')).toContainText('Pages rotated · 2 pages turned');
+  expect(JSON.parse(/name="options"\r\n\r\n(.*)\r\n/.exec(posts[0].body)[1])).toEqual({ angle: 270, page_ranges: '1-2' });
+  expect(problems).toEqual([]);
+});
+
+test('Extract text: Copy copies the whole text and Download saves the .txt', async ({ page }) => {
+  const text = 'Invoice 42\nTotal 10.00\n';
+  const { problems } = await start(page, { tool: 'pdf_text_extract', routes: { '/api/pdf/text': { status: 200, headers: { 'content-type': 'text/plain', 'x-officekit-page-count': '2', 'x-officekit-extracted-characters': String(text.length),
+    'x-officekit-selected-pages': '1,2', 'x-officekit-missing-text-pages': '2' }, body: text } } });
+  await open(page, 'pdf_text_extract');
+  await choose(page, [pdfFile('bill.pdf')]);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult pre.out')).toHaveText(text.trimEnd(), { timeout: 10_000 });
+  await expect(page.locator('#tresult .rhead .m')).toContainText('no selectable text on page 2');
+  await page.locator('#b-copy').click();
+  await expect.poll(() => calls(page, 'result_copy_text')).toEqual([{ text }]);
+  await page.locator('#b-dl').click();
+  await expect.poll(async () => (await calls(page, 'result_save')).map(a => a.suggestedName)).toEqual(['bill_text.txt']);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('Inspect shows the real report on each tab, and an API error is the API\'s', async ({ page }) => {
+  const report = { pdf_version: '1.7', page_count: 3, encrypted: false, docinfo: [{ label: 'Title', standard: true, present: true, value: 'Real title', truncated: false }],
+    page_sizes: [{ count: 3, width_pt: 595, height_pt: 842, rotate: 0 }], other_count: 0, xmp: { present: false, entries: [] },
+    forms: { fields: 0, signed: false, signature_fields: 0, xfa: false }, annotations: 1, fonts: [{ name: 'Inter', subtype: 'TrueType', embedded: true, subset: true, pages: '1-3' }],
+    attachments: [], javascript: false, permissions: null, truncated: false };
+  let fail = true;
+  const { problems } = await start(page, { tool: 'pdf_metadata_view', routes: { '/api/pdf/inspections': () => (fail ? { status: 422, json: { detail: { code: 'pdf_invalid', message: 'The PDF file is invalid or the requested operation is unsupported.' } } } : { json: report }) } });
+  await open(page, 'pdf_metadata_view');
+  await choose(page, [pdfFile('report.pdf')]);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .errline')).toHaveText('The PDF file is invalid or the requested operation is unsupported.', { timeout: 10_000 });
+  fail = false;
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rbody')).toContainText('Real title', { timeout: 10_000 });
+  await expect(page.locator('#tresult')).not.toContainText('Quarterly report Q3 2026');
+  await page.locator('[data-ttab="Fonts"]').click();
+  await expect(page.locator('#tresult')).toContainText('TrueType · embedded subset · pages 1-3');
+  await page.locator('#b-copy').click();
+  await expect.poll(async () => (await calls(page, 'result_copy_text'))[0]?.text || '').toContain('Title: Real title');
+  expect(problems).toEqual([]);
+});
+
+test('Find tables lists the real tables; Copy table and the export use the chosen one', async ({ page }) => {
+  const preview = { page_count: 2, tables: [
+    { page_number: 1, table_number: 1, row_count: 3, column_count: 2, preview_rows: [['Item', 'Price'], ['Tea', '2'], ['=SUM(1)', '3']] },
+    { page_number: 2, table_number: 1, row_count: 2, column_count: 2, preview_rows: [['A', 'B'], ['1', '2']] }] };
+  const { posts, problems } = await start(page, { tool: 'pdf_table_extractor', routes: { '/api/pdf/tables': { json: preview },
+    '/api/pdf/tables/export': body => (/name="format"\r\n\r\ncsv/.test(body) ? { status: 200, headers: { 'content-type': 'text/csv' }, body: '\ufeffA,B\n1,2\n' }
+      : { status: 200, headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: Buffer.from('PK\u0003\u0004xlsx') }) } });
+  await open(page, 'pdf_table_extractor');
+  await choose(page, [pdfFile('prices.pdf')]);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#pcx [data-pdf-table]')).toHaveCount(2, { timeout: 10_000 });
+  await expect(page.locator('#tresult table')).toContainText('Tea');
+  await page.locator('#pcx [data-pdf-table="1"]').click();
+  await expect(page.locator('#tresult .rhead b')).toContainText('Page 2 · Table 1');
+  await page.locator('#b-copy').click();
+  await expect.poll(() => calls(page, 'result_copy_text')).toEqual([{ text: 'A\tB\n1\t2' }]);
+  expect(posts.filter(p => p.path === '/api/pdf/tables/export').at(-1).body).toMatch(/name="page_number"\r\n\r\n2/);
+  await page.locator('#pcx [data-pcfmt="XLSX"]').click();
+  await page.locator('#b-dl').click();
+  await expect.poll(async () => (await calls(page, 'result_save')).map(a => a.suggestedName)).toEqual(['prices_page_02_table_01.xlsx']);
+  expect(problems).toEqual([]);
+});
+
+test('PDF to images sends format, DPI and quality; an unreachable API says so and nothing is saved', async ({ page }) => {
+  let down = true;
+  const { posts, problems } = await start(page, { tool: 'pdf_to_images', routes: { '/api/pdf/images': () => (down ? 'down' : ZIP) } });
+  await open(page, 'pdf_to_images');
+  await choose(page, [pdfFile('deck.pdf')]);
+  await page.locator('#f-format').selectOption('JPEG');
+  await page.locator('#f-dpi').selectOption('150 DPI');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .errline')).toBeVisible({ timeout: 10_000 });
+  expect(await calls(page, 'result_save')).toEqual([]);
+  down = false;
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('deck_pages.zip', { timeout: 10_000 });
+  await expect(page.locator('#tresult .rhead .m')).toContainText('3 pages saved as images · JPEG · 150 DPI · in one ZIP file');
+  const body = posts.at(-1).body;
+  expect(body).toMatch(/name="target_format"\r\n\r\njpeg/); expect(body).toMatch(/name="dpi"\r\n\r\n150/); expect(body).toMatch(/name="quality"\r\n\r\n90/);
+  expect(problems.filter(p => !/Load failed|network/i.test(p))).toEqual([]);
+});
+
+test('A locked Mac can look at a PDF tool but running it asks to activate and sends nothing', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_compress', lic: 'locked', routes: { '/api/pdf/compress': PDF } });
+  await open(page, 'pdf_compress');
+  await expect(page.locator('#v-tool .freeline')).toContainText('part of the full version');
+  await choose(page, [pdfFile('a.pdf')]);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-activate, #sheet.on, .activate')).not.toHaveCount(0);
+  expect(posts).toHaveLength(0);
+  expect(problems).toEqual([]);
+});
+
