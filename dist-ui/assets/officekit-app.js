@@ -19091,10 +19091,9 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
   applyNative();
 }
 
-/* ── Calculators and Unit converters (Phase D1): the real API and the 1.0.190 logic; fixture mode keeps the prototype's ── */
-const CALC={seq:0,timer:null,zones:null,twice:null,panel:null};
+/* Result actions shared by the tool pages (Phase D1, generalised in D2): one POST, Copy and the file save. */
 // One POST with a bounded wait, as the page's fetch: {status, body}; status 0 when the API could not be reached.
-async function calcPost(path,body){
+async function resultPost(path,body){
   const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),15000);
   try{
     const r=await window.fetch(OfficeKitApi.url(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:ctl.signal});
@@ -19103,39 +19102,15 @@ async function calcPost(path,body){
   }catch(_){ return {status:0,body:null}; }
   finally{ clearTimeout(timer); }
 }
-const calcHere=spec=>st.spec===spec&&st.view==='tool';
-// The age calculator's "on this date" starts as today on this Mac (slice onShown).
-const calcToday=()=>{ const t=new Date(), p=n=>String(n).padStart(2,'0'); return `${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}`; };
-const tzKey=v=>[v.date,v.time,v.from].map(x=>String(x??'').trim()).join('|');
-// One live run (slice runLive): the latest edit wins, an older answer never replaces a newer one.
-async function calcRun(spec){
-  const ts=tstate(spec), t=BYID[spec.id], seq=++CALC.seq;
-  ts.calcPending=false;
-  if(!canRun(t)){ ts.result=null; ts.error=null; ts.snap=null; if(calcHere(spec)){ paintResult(spec); bar(spec); } return; }
-  let req;
-  try{ req=OfficeKitCalculators.request(spec.id,ts.values); }
-  catch(e){ ts.result=null; ts.snap=null; ts.error=e.message; if(calcHere(spec)){ paintResult(spec); bar(spec); } return; }
-  ts.calcPending=true; if(calcHere(spec)) bar(spec);
-  const {status,body}=await calcPost(req.path,req.body);
-  if(seq!==CALC.seq) return;
-  ts.calcPending=false;
-  if(spec.id==='time_zone_converter') CALC.twice=status===422&&body&&/^AMBIGUOUS_TIME: /.test(body.detail||'')?tzKey(ts.values):(CALC.twice===tzKey(ts.values)?CALC.twice:null);
-  if(status===200){
-    try{ ts.result=OfficeKitCalculators.answer(spec.id,req,body,ts.values); ts.error=null; ts.snap=OfficeKitCalculators.snapshot(spec.id,req,body,new Date().toISOString()); }
-    catch(e){ ts.result=null; ts.snap=null; ts.error=e.message; }
-  } else { ts.result=null; ts.snap=null; ts.error=OfficeKitCalculators.readError(spec.id,status,body,ts.values); }
-  if(calcHere(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); }
-}
-
 /* Copy (assets/officekit-results.js copyText) and the file save (downloadBlob): native in the app, the browser's otherwise. */
-async function calcCopyText(text){
+async function resultCopy(text){
   if(typeof text!=='string'||!text.length) throw Error('There is no result to copy.');
   if(new TextEncoder().encode(text).byteLength>8*1024*1024) throw Error('Too large to copy—download the complete result.');
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
   try{ if(typeof invoke==='function') await invoke('result_copy_text',{text}); else await navigator.clipboard.writeText(text); }
   catch(_){ throw Error('Clipboard access failed. Download the result instead.'); }
 }
-async function calcSaveBlob(blob,fileName){
+async function resultSave(blob,fileName){
   if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MiB save limit.');
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
   if(typeof invoke==='function'){
@@ -19155,6 +19130,33 @@ async function calcSaveBlob(blob,fileName){
   return {state:'download-started',name:fileName};
 }
 
+
+/* ── Calculators and Unit converters (Phase D1): the real API and the 1.0.190 logic; fixture mode keeps the prototype's ── */
+const CALC={seq:0,timer:null,zones:null,twice:null,panel:null};
+const calcHere=spec=>st.spec===spec&&st.view==='tool';
+// The age calculator's "on this date" starts as today on this Mac (slice onShown).
+const calcToday=()=>{ const t=new Date(), p=n=>String(n).padStart(2,'0'); return `${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}`; };
+const tzKey=v=>[v.date,v.time,v.from].map(x=>String(x??'').trim()).join('|');
+// One live run (slice runLive): the latest edit wins, an older answer never replaces a newer one.
+async function calcRun(spec){
+  const ts=tstate(spec), t=BYID[spec.id], seq=++CALC.seq;
+  ts.calcPending=false;
+  if(!canRun(t)){ ts.result=null; ts.error=null; ts.snap=null; if(calcHere(spec)){ paintResult(spec); bar(spec); } return; }
+  let req;
+  try{ req=OfficeKitCalculators.request(spec.id,ts.values); }
+  catch(e){ ts.result=null; ts.snap=null; ts.error=e.message; if(calcHere(spec)){ paintResult(spec); bar(spec); } return; }
+  ts.calcPending=true; if(calcHere(spec)) bar(spec);
+  const {status,body}=await resultPost(req.path,req.body);
+  if(seq!==CALC.seq) return;
+  ts.calcPending=false;
+  if(spec.id==='time_zone_converter') CALC.twice=status===422&&body&&/^AMBIGUOUS_TIME: /.test(body.detail||'')?tzKey(ts.values):(CALC.twice===tzKey(ts.values)?CALC.twice:null);
+  if(status===200){
+    try{ ts.result=OfficeKitCalculators.answer(spec.id,req,body,ts.values); ts.error=null; ts.snap=OfficeKitCalculators.snapshot(spec.id,req,body,new Date().toISOString()); }
+    catch(e){ ts.result=null; ts.snap=null; ts.error=e.message; }
+  } else { ts.result=null; ts.snap=null; ts.error=OfficeKitCalculators.readError(spec.id,status,body,ts.values); }
+  if(calcHere(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); }
+}
+
 /* Download…: the prototype's Export result sheet with the real snapshot, then POST /api/export/result. */
 const EXPORT_FORMAT={md:'markdown',jpg:'jpeg'};
 async function calcExport(){
@@ -19170,7 +19172,7 @@ async function calcExport(){
     if(!(r.headers.get('content-type')||'').toLowerCase().startsWith(OfficeKitResults.MEDIA_TYPES[format])) throw Error('OfficeKit returned a file in an unexpected format. Nothing was downloaded.');
     const blob=await r.blob();
     if(!(blob instanceof Blob)||blob.size<1||blob.size>64*1024*1024) throw Error('The export response was empty or exceeded the 64 MiB output limit.');
-    const name=OfficeKitResults.exportFileName(x.snap.toolId,format), outcome=await calcSaveBlob(blob,name);
+    const name=OfficeKitResults.exportFileName(x.snap.toolId,format), outcome=await resultSave(blob,name);
     if(outcome.state==='cancelled'){ m.textContent=''; return; }
     lastPress={el:b,t:performance.now()}; closeSheet(); toast(outcome.state==='saved'?`Saved ${outcome.name}.`:`Download started: ${name}.`);
   }catch(e){ m.className='amsg err'; m.textContent=e&&e.message||'The result could not be exported.'; }
@@ -19215,7 +19217,7 @@ function colorRemember(ts){ const C=window.OfficeKitColor; ts.recent=(ts.recent|
 function colorSet(hex){ const i=$('#cpin'); if(!i) return; i.value=hex; i.dispatchEvent(new Event('input',{bubbles:true})); }
 async function colorCopy(spec,k){
   const ts=tstate(spec), v=$('#v-tool'), row=(ts.last&&ts.last.items||[]).find(x=>x[0]===k); if(!row) return;
-  try{ await calcCopyText(row[1]); }catch(_){ toast('Could not copy. Try again.'); const s=$('#status'); if(s) s.textContent='Could not copy. Try again.'; return; }
+  try{ await resultCopy(row[1]); }catch(_){ toast('Could not copy. Try again.'); const s=$('#status'); if(s) s.textContent='Could not copy. Try again.'; return; }
   if(v&&v._copy) v._copy(k); colorRemember(ts);
 }
 async function colorPick(spec){
@@ -19271,7 +19273,7 @@ if(OfficeKitData.source==='real'){
     if(spec&&spec.id==='color_converter'&&id==='b-act'&&!(tstate(spec).generic)){ colorCopy(spec,tstate(spec).fmt||'HEX'); return; }
     if(spec&&OfficeKitCalculators.has(spec.id)&&id==='b-copy'){
       const ts=tstate(spec); if(!ts.snap||ts.calcPending) return;
-      calcCopyText(OfficeKitResults.snapshotText(ts.snap)).then(()=>toast('Result copied with inputs and units.'),e=>toast(e.message));
+      resultCopy(OfficeKitResults.snapshotText(ts.snap)).then(()=>toast('Result copied with inputs and units.'),e=>toast(e.message));
       return;
     }
     return barClick_calc.apply(this,arguments);
@@ -19292,7 +19294,7 @@ if(OfficeKitData.source==='real'){
         return;
       }
       if((el=q('[data-pccopy]'))){ e.preventDefault(); e.stopImmediatePropagation(); const t=el.dataset.pccopy;
-        calcCopyText(t).then(()=>{ toast(`Copied ${t}`); const s=$('#status'); if(s) s.textContent=`Copied ${t}`; },()=>{ const s=$('#status'); if(s) s.textContent='Could not copy. Try again.'; }); return; }
+        resultCopy(t).then(()=>{ toast(`Copied ${t}`); const s=$('#status'); if(s) s.textContent=`Copied ${t}`; },()=>{ const s=$('#status'); if(s) s.textContent='Could not copy. Try again.'; }); return; }
     }
     if(spec.id==='color_converter'&&(el=q('#v-tool [data-cp]'))){
       const k=el.dataset.cp;
