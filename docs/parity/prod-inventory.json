@@ -446,8 +446,8 @@
    "category": "Storage & Cleanup",
    "new_home": "tool:dup_finder",
    "phase": "D5",
-   "status": "sample",
-   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
+   "status": "real",
+   "note": "Phase D5b: real. Opens Storage analyser & cleaner on its Duplicate files group (1.0.190's openOn): byte-identical sets, one copy always kept, the keep rule and Keep this, moved to the Trash only."
   },
   {
    "id": "tool.storage_analyzer",
@@ -458,8 +458,8 @@
    "category": "Storage & Cleanup",
    "new_home": "tool:storage_analyzer",
    "phase": "D5",
-   "status": "sample",
-   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
+   "status": "real",
+   "note": "Phase D5b: real. 1.0.190's assets/officekit-storage.js and -storage-map.js run whole (OfficeKitStorageCode): the last check or a new one on open, the early cache pass, Safe / Developer devices / Your files / Leftovers groups, the one confirmation before caches are deleted, your files to the Trash, the engine's 409s and per-item results, Empty Trash after a sheet, the Space map. A locked Mac reads only the free /api/storage-scans/latest."
   },
   {
    "id": "tool.applications",
@@ -470,8 +470,8 @@
    "category": "Storage & Cleanup",
    "new_home": "tool:applications",
    "phase": "D5",
-   "status": "sample",
-   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
+   "status": "real",
+   "note": "Phase D5b: real. 1.0.190's assets/officekit-applications.js flow (OfficeKitAppsCode): the 25-minute check, Apple and running apps not selectable, the 50 apps / 200 leftover groups limit, the sheet naming the apps, removal to the Trash with its leftovers (shared leftovers kept by the engine), the uninstaller button. Quit asks while a removal runs."
   },
   {
    "id": "tool.file_split_join",
@@ -628,8 +628,8 @@
    "category": "Storage & Cleanup",
    "new_home": "tool:similar_images",
    "phase": "D5",
-   "status": "sample",
-   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
+   "status": "real",
+   "note": "Phase D5b: real. Opens Storage analyser & cleaner on its Similar photos group: one set at a time, the sharpest kept, thumbnails from the check, moved to the Trash only."
   },
   {
    "id": "tool.color_converter",
@@ -1579,8 +1579,8 @@
    "category": "Storage & Cleanup",
    "new_home": "tool:trash_restore",
    "phase": "D5",
-   "status": "sample",
-   "note": "Phase D5: deferred to a follow-up (D5-4). The page still runs the prototype's sample storage data in real mode; 1.0.190's assets/officekit-storage.js, officekit-applications.js and officekit-files.js (scan, plans, Trash moves, deletes, restore) are not wired yet. See phase-d5-ledger.md."
+   "status": "real",
+   "note": "Phase D5b: real. 1.0.190's assets/officekit-files.js Trash code (OfficeKitTrashCode): the 30-day records, Restore selected and Restore to… through the shell's own confirmation dialogs (trash_restore_confirm / trash_restore_apply), Forget through the shell's dialog."
   },
   {
    "id": "tool.image_batch",
