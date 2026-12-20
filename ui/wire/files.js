@@ -23,6 +23,9 @@ if(OfficeKitData.source==='real'){
   // Runs for Activity (Phase E): tool, title, state and times only. Never a name, a path or file contents.
   const RUNS=[];
   window.OfficeKitFileRuns=Object.freeze({list:()=>RUNS.map(r=>({...r}))});
+  // 1.0.190's officekitDirectFilesState.busy: a running file job here, or an app removal (ui/wire/storage.js). The quit
+  // guard asks while it is true, and the storage pages wait for it.
+  window.OfficeKitFilesBusy=()=>FT.busy||OfficeKitAppsCode.filesState.busy;
 
   /* ── the file-job API (1.0.190 api, runJob, cancelJob, choose, reveal) ── */
   async function api(path,init){
