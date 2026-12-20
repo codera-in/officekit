@@ -338,6 +338,35 @@ export function storageCodeSource(file, source) {
   return source;
 }
 
+// The 1.0.190 Settings › Ergonomics file (Phase D6) runs whole in a private scope for its model: defaults, the native
+// schema check, the status line, the step menus and "until tomorrow". Its page half finds no root and stays inert. It is
+// run and asked what 1.0.190 answered; a change stops the build by name.
+export function ergonomicsCodeSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 ergonomics code in assets/officekit-ergonomics.js could not be used (${why}). Update ergonomicsCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  let core;
+  try {
+    const window = {};
+    vm.runInNewContext(source, { window, document: { readyState: 'complete', getElementById() { return null; }, addEventListener() {} }, TextEncoder, Date, JSON, Number, Math, Set, Array, Object, String });
+    core = window.OfficeKitErgonomicsCore;
+  } catch (error) { fail(`the file does not run: ${error.message}`); }
+  if (!core) fail('it no longer exports OfficeKitErgonomicsCore');
+  let ok = false;
+  try {
+    const d = core.defaults(), quiet = { ...d, quietHours: { enabled: true, startMinutes: 60, endMinutes: 60 } };
+    const on = { ...d, eyes: { ...d.eyes, enabled: true } };
+    ok = core.validate(d) && !core.validate(quiet) && d.breaks.intervalMinutes === 50 && d.eyes.intervalMinutes === 20 && d.water.intervalMinutes === 60
+      && core.summary({ settings: d }).text === 'Off · switch on a reminder below'
+      && core.summary({ settings: on, nextDue: [{ kind: 'eyes', seconds: 600 }] }).text === 'On · Rest your eyes in 10 min · active time only'
+      && core.summary(null).text === 'Checking reminders…'
+      && core.STEPS['eyes.intervalMinutes'].values.join() === '10,15,20,30,45,60,90,120' && core.STEPS.quiet.values.length === 48
+      && core.stepOptions('eyes.intervalMinutes', 25).some(o => o.custom && o.label === 'Custom: 25 min')
+      && core.formatSeconds(90) === '1 min 30 s' && core.clockLabel(1320) === '10:00 PM' && core.motionText.ready === 'Calibrated ·'
+      && new Date(core.nextMorning(new Date(2026, 0, 1, 23, 0).getTime(), d)).getHours() === 8;
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return source;
+}
+
 let systemToolsCache = null;
 const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
 
@@ -354,7 +383,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -523,6 +552,15 @@ officekitTrashRender=()=>hooks.render();
 officekitTrashSync=()=>hooks.render();
 return Object.freeze({hooks,state:officekitTrashState,copy:officekitTrashCopy,states:officekitTrashStates,load:officekitTrashLoad,restoreSelected:officekitTrashRestoreSelected,
   restoreTo:officekitTrashRestoreTo,forget:officekitTrashForget,reveal:officekitTrashReveal,done:officekitTrashDone,bytes:officekitInspectBytes,when:officekitTrashWhen,count:officekitTrashCount});
+})();
+// The 1.0.190 Settings › Ergonomics model (Phase D6), unchanged in a private scope: its page half finds no root and
+// stays inert. The Ergonomics page (ui/wire/ergonomics.js) calls the same native commands with it.
+const OfficeKitErgoCode=(()=>{
+const window={};
+(function(window,document){
+${ergonomicsCodeSource(await asset('officekit-ergonomics.js'))}
+})(window,{readyState:'complete',getElementById(){ return null; },addEventListener(){}});
+return Object.freeze(window.OfficeKitErgonomicsCore);
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
