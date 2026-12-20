@@ -3405,9 +3405,10 @@
    "kind": "screen",
    "name": "Licence check overdue: connect within 7 days",
    "prod_source": "legacy/index.html:14827",
-   "new_home": "ui/proto/parity-pages.js:144",
+   "new_home": "ui/wire/licence.js:36",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: check_overdue, offline_until_epoch and last_checked_epoch from license_status."
   },
   {
    "id": "screen.activity",
@@ -3485,34 +3486,37 @@
    "prod_source": "legacy/index.html:3291",
    "new_home": "view:activate",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: license_activate with the shell's error text; both fields cleared on success and on leaving."
   },
   {
    "id": "screen.licence-modal",
    "kind": "screen",
    "name": "Licence key modal",
    "prod_source": "legacy/index.html:17712",
-   "new_home": "view:activate",
+   "new_home": "ui/wire/licence.js:46",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: the prototype's Activate page is the licence key entry."
   },
   {
    "id": "screen.licence-details",
    "kind": "screen",
    "name": "License details (Macs in use, last checked)",
    "prod_source": "legacy/index.html:17777",
-   "new_home": "scene:licence",
+   "new_home": "ui/wire/licence.js:71",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: license_status record, counts only (no Mac names: no source)."
   },
   {
    "id": "screen.licence-deactivate",
    "kind": "screen",
    "name": "Remove this Mac from the licence",
    "prod_source": "legacy/index.html:17747",
-   "new_home": "scene:licence",
+   "new_home": "ui/wire/licence.js:97",
    "phase": "G",
-   "status": "sample"
+   "status": "real"
   },
   {
    "id": "screen.setup",
@@ -4168,7 +4172,8 @@
    "prod_source": "legacy/index.html:1031",
    "new_home": "ui/proto/parity-fix-app.js:13",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: opens the real License details, Check now or Activate."
   },
   {
    "id": "menu.tray.paused",
@@ -5243,36 +5248,37 @@
    "kind": "action",
    "name": "Activate with email and licence key",
    "prod_source": "legacy/index.html:15227",
-   "new_home": "view:activate",
+   "new_home": "ui/wire/licence.js:46",
    "phase": "G",
-   "status": "sample"
+   "status": "real"
   },
   {
    "id": "action.licence-buy",
    "kind": "action",
    "name": "Buy (open checkout page; hidden in store builds)",
    "prod_source": "legacy/index.html:14554",
-   "new_home": "view:activate",
+   "new_home": "ui/wire/licence.js:127",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: open_checkout_page; hidden while checking and in private beta (ui/wire/help.js)."
   },
   {
    "id": "action.licence-check-now",
    "kind": "action",
    "name": "Check licence now (expired / overdue)",
    "prod_source": "legacy/index.html:15065",
-   "new_home": "scene:licence",
+   "new_home": "ui/wire/licence.js:116",
    "phase": "G",
-   "status": "sample"
+   "status": "real"
   },
   {
    "id": "action.licence-deactivate",
    "kind": "action",
    "name": "Remove this Mac from the licence",
    "prod_source": "legacy/index.html:15021",
-   "new_home": "scene:licence",
+   "new_home": "ui/wire/licence.js:97",
    "phase": "G",
-   "status": "sample"
+   "status": "real"
   },
   {
    "id": "action.update-check",

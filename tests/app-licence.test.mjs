@@ -85,3 +85,16 @@ test('a shell without the event still polls', async () => {
   assert.deepEqual(h.applied, ['checking', 'active']);
   assert.equal(h.timers.length, 1);
 });
+
+test('a read that finds the licence still active calls stayed, and read() can be asked for again', async () => {
+  const h = harness(['active', 'active', 'locked']);
+  let kept = 0;
+  const f = h.follow({ invoke: h.invoke, listen: h.listen, stayed: () => kept++ });
+  await h.tick();
+  assert.equal(kept, 0);
+  assert.equal(await f.read(), 'active');
+  assert.equal(kept, 1);
+  assert.equal(await f.read(), 'locked');
+  assert.equal(kept, 1);
+  assert.equal(await h.win.OfficeKitLicence.follow({ apply() {} }).read(), 'none');
+});
