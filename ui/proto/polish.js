@@ -722,7 +722,7 @@ const fTone=p=>p<=20?'var(--bad)':p<=40?'var(--warn)':'var(--ok)';
 function factBody(k){
   if(k==='batt'){ const h=Math.floor(M.battMin/60), m=M.battMin%60;
     const en=battEnergy().slice(0,3);
-    const state=[M.onBattery===true?'On battery':M.onBattery===false?'On power':'',M.battMin!=null?`${h} h ${m} min left`:''].filter(Boolean).join(' · ');
+    const state=[M.onBattery===true?'On battery':M.charging?'Charging':M.onBattery===false?'On power':'',M.battMin!=null?`${h} h ${m} min ${M.charging?'to full':'left'}`:''].filter(Boolean).join(' · ');
     return `<div class="fp-hero"><span class="fp-batt"><i style="width:${M.batt}%"></i></span><b>${M.batt}%</b><span>${state}</span></div>
       ${battView()}
       <div class="fp-sub">Using the most energy</div>

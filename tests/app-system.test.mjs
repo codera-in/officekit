@@ -129,3 +129,21 @@ test('the four apps shown never share a colour', () => {
   const apps = { applications: ['Dia', 'T3 Code (Beta)', 'Playwright', 'Raycast', 'Mail', 'Notes'].map((name, i) => ({ name, pid: 900 + i, memory_bytes: (6 - i) * GIB })) };
   assert.equal(new Set(toReadings(METRICS, INFO, apps).procs.slice(0, 4).map(p => p[2])).size, 4);
 });
+
+// Final review (Phase B): charging time, power sign, and apps macOS won't let OfficeKit quit.
+test('while charging, the time macOS gives is time to full, not time left', () => {
+  const charging = toReadings({ ...METRICS, battery: { ...METRICS.battery, power_source: 'ac', state: 'charging', time_remaining_seconds: 83 * 60 } }, INFO, PROCESSES);
+  assert.deepEqual([charging.charging, charging.battMin, charging.onBattery], [true, 83, false]);
+  assert.equal(toReadings(METRICS, INFO, PROCESSES).charging, false);
+  assert.equal(toReadings({ ...METRICS, battery: null }, INFO, PROCESSES).charging, null);
+});
+
+test('power drawn on battery reads as a positive number of watts', () => {
+  const r = toReadings({ ...METRICS, battery: { ...METRICS.battery, power_w: -6.8, current_a: -0.548 } }, INFO, PROCESSES);
+  assert.equal(r.battDetail.watts, 6.8);
+});
+
+test('each app says whether it can be quit; only is_killable true allows it', () => {
+  const apps = { applications: [{ name: 'Finder', pid: 1, memory_bytes: 2 * GIB, is_killable: false }, { name: 'Notes', pid: 2, memory_bytes: GIB, is_killable: true }, { name: 'Odd', pid: 3, memory_bytes: 0.5 * GIB }] };
+  assert.deepEqual(toReadings(METRICS, INFO, apps).procs.map(p => [p[0], p[4]]), [['Finder', false], ['Notes', true], ['Odd', false]]);
+});

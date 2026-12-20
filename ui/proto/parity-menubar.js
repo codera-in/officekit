@@ -26,7 +26,8 @@ const MB_COLOURS=['blue','teal','green','yellow','orange','red','pink','violet']
 const MB_COUNT={Safari:7,Xcode:3,Slack:4};
 const MB_BT=[['AirPods Pro',64],['Magic Mouse',18],['Magic Keyboard',72]];
 const BATT={max:5687,design:6249,cycles:212,temp:30.4,watts:6.8,mA:-548,volts:12.41};
-const battHealth=()=>BATT.max!=null&&BATT.design!=null?Math.round(BATT.max/BATT.design*100):M.battHealth;
+/* macOS's own figure first (Maximum Capacity in System Settings), so the tile and the panel agree. */
+const battHealth=()=>M.battHealth!=null?M.battHealth:BATT.max!=null&&BATT.design!=null?Math.round(BATT.max/BATT.design*100):null;
 /* Energy impact, as Activity Monitor's Energy tab shows it. */
 function battView(){
   /* Tiles this Mac has no reading for are left out. */

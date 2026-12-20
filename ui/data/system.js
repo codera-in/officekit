@@ -36,14 +36,16 @@
       battHealth: round(num(b.health_percent, 0, 100), 0),
       cycles: Number.isInteger(b.cycle_count) && b.cycle_count >= 0 ? b.cycle_count : null,
       onBattery: b.power_source === 'battery' ? true : b.power_source === 'ac' ? false : null,
+      // While charging, macOS's time remaining is the time to full (the old window said "Time to full").
+      charging: m.battery ? b.state === 'charging' : null,
       battDetail: { design: num(b.designed_capacity_mah, 1), max: num(b.full_charge_capacity_mah, 1), temp: num(b.temperature_c, -20, 150),
-        watts: num(b.power_w), volts: num(b.voltage_v), mA: num(b.current_a, -100, 100) == null ? null : Math.round(b.current_a * 1000) },
+        watts: typeof b.power_w === 'number' ? num(Math.abs(b.power_w)) : null, volts: num(b.voltage_v), mA: num(b.current_a, -100, 100) == null ? null : Math.round(b.current_a * 1000) },
       temp: { cpu: meanTemp(sensors, /tdie|cpu/i), gpu: meanTemp(sensors, /gpu/i), ssd: meanTemp(sensors, /nand|ssd/i), batt: meanTemp(sensors, /batt/i) },
       gpu: num(m.gpu && m.gpu.utilization_percent, 0, 100),
       uptime: Number.isInteger(m.uptime_seconds) && m.uptime_seconds >= 0 ? m.uptime_seconds : null,
       bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name) && Number.isInteger(x.percent) && x.percent >= 0 && x.percent <= 100).map(x => [x.name, x.percent]),
       procs: apps.filter(a => a && text(a.name) && Number.isInteger(a.pid) && num(a.memory_bytes) != null)
-        .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colourAt(k), a.pid]),
+        .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colourAt(k), a.pid, a.is_killable === true]),
       model: text(i.model_name),
       chip: text(m.cpu_topology && m.cpu_topology.model) || text(m.gpu && m.gpu.model),
       memGB: num(i.memory_total_gb, 0.001),

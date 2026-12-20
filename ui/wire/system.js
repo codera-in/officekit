@@ -24,7 +24,7 @@ async function sysSample(){
     if(now-SYS.storageAt>=60000){ SYS.storageAt=now; SYS.storage=OfficeKitSystem.toStorage(await get('/api/storage-scans/latest')); }
     const r=OfficeKitSystem.toReadings(metrics,SYS.info,SYS.procs,sensors), hw=OfficeKitSystem.toHardware(hardware);
     Object.assign(M,{cpu:r.cpu,cores:r.cores,load:r.load,memUsed:r.memUsed,memTot:r.memTot,app:r.app,wired:r.wired,comp:r.comp,pressure:r.pressure,swap:r.swap,
-      down:r.down,up:r.up,batt:r.batt,battMin:r.battMin,battHealth:r.battHealth,cycles:r.cycles,onBattery:r.onBattery,temp:r.temp,gpu:r.gpu,uptime:r.uptime,
+      down:r.down,up:r.up,batt:r.batt,battMin:r.battMin,battHealth:r.battHealth,cycles:r.cycles,onBattery:r.onBattery,charging:r.charging,temp:r.temp,gpu:r.gpu,uptime:r.uptime,
       procs:r.procs,model:r.model,chip:r.chip,memGB:r.memGB,os:r.os,volume:r.volume,thermal:hw.thermal,fans:hw.fans,energy:OfficeKitSystem.toEnergy(SYS.energy),since:r.uptime==null?null:sinceText(now-r.uptime*1000)});
     M.disk={...(r.disk||{tot:null,free:null}),...(SYS.storage||{sys:null,apps:null,docs:null,other:null,freeable:null})};
     sysHist(M.cpuH,r.cpu); sysHist(M.downH,r.down); sysHist(M.upH,r.up);
@@ -37,7 +37,7 @@ if(OfficeKitData.source==='real'){
   // Nothing from the prototype's sample Mac is shown: every reading starts empty and fills from this Mac.
   Object.assign(M,{cpu:null,cpuH:[],cores:[],load:[],memUsed:null,memTot:null,app:null,wired:null,comp:null,pressure:null,swap:null,
     disk:{tot:null,free:null,sys:null,apps:null,docs:null,other:null,freeable:null},freeable:null,down:null,up:null,downH:[],upH:[],batt:null,battMin:null,
-    battHealth:null,cycles:null,onBattery:null,temp:{cpu:null,gpu:null,ssd:null,batt:null},gpu:null,uptime:null,procs:[],model:null,chip:null,memGB:null,
+    battHealth:null,cycles:null,onBattery:null,charging:null,temp:{cpu:null,gpu:null,ssd:null,batt:null},gpu:null,uptime:null,procs:[],model:null,chip:null,memGB:null,
     since:null,netLabel:null,volume:null,os:null,thermal:null,fans:null,lastUpdate:null,energy:[]});
   MB_BT.length=0; Object.assign(BATT,{max:null,design:null,cycles:null,temp:null,watts:null,mA:null,volts:null});
   Object.values(BT_DEV).forEach(d=>delete d.parts); // macOS gives one level per device (owner ruling 5)

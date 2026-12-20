@@ -16,7 +16,7 @@ const METRICS = {
 };
 const INFO = { os_version: '26.1', model_name: 'Mac Studio', memory_total_gb: 18 };
 const ENERGY = { applications: [{ name: 'Keynote', pid: 77, memory_bytes: GIB }, { name: 'Music', pid: 78, memory_bytes: GIB }] };
-const PROCESSES = { applications: [{ name: 'Numbers', pid: 4242, memory_bytes: 2.5 * GIB }, { name: 'Pages', pid: 4343, memory_bytes: 1.25 * GIB }] };
+const PROCESSES = { applications: [{ name: 'Numbers', pid: 4242, memory_bytes: 2.5 * GIB, is_killable: true }, { name: 'Pages', pid: 4343, memory_bytes: 1.25 * GIB, is_killable: true }] };
 
 async function serve(page, { metrics = METRICS, down = false } = {}) {
   const calls = [];
@@ -201,4 +201,42 @@ test('Bluetooth panel: each device with the one level macOS gives', async ({ pag
   await expect(p.locator('.fp-dev').first()).toContainText('70%');
   await expect(p.locator('.fp-dev').nth(1)).toContainText('Charge soon');
   for (const part of ['Left', 'Right', 'Case']) expect(await p.innerText()).not.toContain(part);
+});
+
+// Final review (Phase B).
+test('charging: the tile and panel say time to full, and health matches in both', async ({ page }) => {
+  await serve(page, { metrics: { ...METRICS, battery: { ...METRICS.battery, power_source: 'ac', state: 'charging', time_remaining_seconds: 83 * 60, health_percent: 100, designed_capacity_mah: 6000, full_charge_capacity_mah: 5580 } } });
+  await open(page);
+  await expect(page.locator('#d-batts')).toHaveText('1 h 23 min to full · health 100%');
+  const p = await fact(page, 'batt');
+  await expect(p).toContainText('Charging · 1 h 23 min to full');
+  await expect(p).toContainText('Health100%');
+  expect(await p.innerText()).not.toContain('left');
+});
+
+test('the CPU tile names its cores once the first reading arrives', async ({ page }) => {
+  await serve(page);
+  await open(page);
+  await expect(page.locator('#v-start .tile').first()).toContainText('8 cores');
+});
+
+test('Quit shows only on apps macOS lets OfficeKit quit', async ({ page }) => {
+  await routeAuthenticatedApi(page);
+  await serve(page);
+  await page.route('**/api/system/processes**', route => route.fulfill({ json: { applications: [
+    { name: 'Finder', pid: 1, memory_bytes: 3 * GIB, is_killable: false }, { name: 'Notes', pid: 2, memory_bytes: GIB, is_killable: true }] } }));
+  await open(page);
+  await expect(page.locator('#d-procs .prow')).toHaveCount(2);
+  await expect(page.locator('#d-procs .prow').first().locator('[data-paid="quit"]')).toHaveCount(0);
+  await expect(page.locator('#d-procs .prow').nth(1).locator('[data-paid="quit"]')).toHaveCount(1);
+});
+
+test('System overview never prints null, undefined or a made-up zero uptime', async ({ page }) => {
+  await serve(page, { down: true });
+  await open(page);
+  await page.locator('[data-nav="tools"]').click();
+  await page.locator('[data-tool="system_resources"]:visible').first().click();
+  await expect(page.locator('#v-tool')).toContainText('What’s using your Mac');
+  const text = await page.locator('#v-tool').innerText();
+  for (const junk of ['null', 'undefined', 'NaN', '0 h 0 min']) expect(text).not.toContain(junk);
 });

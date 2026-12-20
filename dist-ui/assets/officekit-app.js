@@ -157,14 +157,16 @@
       battHealth: round(num(b.health_percent, 0, 100), 0),
       cycles: Number.isInteger(b.cycle_count) && b.cycle_count >= 0 ? b.cycle_count : null,
       onBattery: b.power_source === 'battery' ? true : b.power_source === 'ac' ? false : null,
+      // While charging, macOS's time remaining is the time to full (the old window said "Time to full").
+      charging: m.battery ? b.state === 'charging' : null,
       battDetail: { design: num(b.designed_capacity_mah, 1), max: num(b.full_charge_capacity_mah, 1), temp: num(b.temperature_c, -20, 150),
-        watts: num(b.power_w), volts: num(b.voltage_v), mA: num(b.current_a, -100, 100) == null ? null : Math.round(b.current_a * 1000) },
+        watts: typeof b.power_w === 'number' ? num(Math.abs(b.power_w)) : null, volts: num(b.voltage_v), mA: num(b.current_a, -100, 100) == null ? null : Math.round(b.current_a * 1000) },
       temp: { cpu: meanTemp(sensors, /tdie|cpu/i), gpu: meanTemp(sensors, /gpu/i), ssd: meanTemp(sensors, /nand|ssd/i), batt: meanTemp(sensors, /batt/i) },
       gpu: num(m.gpu && m.gpu.utilization_percent, 0, 100),
       uptime: Number.isInteger(m.uptime_seconds) && m.uptime_seconds >= 0 ? m.uptime_seconds : null,
       bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name) && Number.isInteger(x.percent) && x.percent >= 0 && x.percent <= 100).map(x => [x.name, x.percent]),
       procs: apps.filter(a => a && text(a.name) && Number.isInteger(a.pid) && num(a.memory_bytes) != null)
-        .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colourAt(k), a.pid]),
+        .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colourAt(k), a.pid, a.is_killable === true]),
       model: text(i.model_name),
       chip: text(m.cpu_topology && m.cpu_topology.model) || text(m.gpu && m.gpu.model),
       memGB: num(i.memory_total_gb, 0.001),
@@ -6887,7 +6889,7 @@ function toast(msg){ $('#toastt').textContent=msg; const t=$('#toast'); t.classL
 /* ── live metrics (sample readings; the app reads /api/system/metrics) ── */
 const M={cpu:14,cpuH:[],cores:Array.from({length:12},(_,i)=>i<8?18:9),load:[2.1,2.4,2.6],memUsed:11.4,memTot:18,app:6.9,wired:2.6,comp:1.9,pressure:'Normal',swap:.4,
   disk:{tot:494.4,sys:38.2,apps:61.5,docs:142.7,other:99.6},freeable:20.0,down:420,up:36,downH:[],upH:[],batt:82,battMin:312,temp:{cpu:48,gpu:44,ssd:39,batt:31},gpu:9,uptime:3*86400+4*3600+12*60,
-  battHealth:91,onBattery:true,thermal:'Normal',fans:'Off, too cool to need them',os:'26.2',lastUpdate:'Fri 12 Dec',model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
+  battHealth:91,onBattery:true,charging:false,thermal:'Normal',fans:'Off, too cool to need them',os:'26.2',lastUpdate:'Fri 12 Dec',model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
   procs:[['Safari',2.41,'oklch(62% .15 240)'],['Xcode',1.88,'oklch(60% .15 250)'],['Slack',0.92,'oklch(52% .18 320)'],['Figma',0.81,'oklch(58% .2 20)'],['Mail',0.38,'oklch(62% .15 240)']]};
 for(let i=0;i<48;i++){M.cpuH.push(10+Math.random()*12);M.downH.push(200+Math.random()*500);M.upH.push(20+Math.random()*40)}
 const walk=(v,lo,hi,step)=>Math.min(hi,Math.max(lo,v+(Math.random()-.5)*step));
@@ -6934,6 +6936,7 @@ function paintDash(){
   /* A reading this Mac doesn't give is a dash; a fact it doesn't have is hidden. */
   const NA='—', has=v=>v!=null, show=(k,on)=>{ const e=document.querySelector(`#v-start [data-fact="${k}"]`); if(e) e.hidden=!on; };
   const css=getComputedStyle(document.documentElement), c1=css.getPropertyValue('--chart').trim(), c2=css.getPropertyValue('--chart-2').trim();
+  set('d-cores',M.cores.length?M.cores.length+' cores':'');
   set('d-cpu',has(M.cpu)?`${Math.round(M.cpu)}<small>%</small>`:NA);
   set('d-cpus',M.load.length?`Load ${M.load.map(x=>x.toFixed(2)).join(' · ')}`:'');
   const cpuCap=niceCap(Math.max(...M.cpuH),[25,50,100]); const drawCpu=v=>set('d-cpug',grid()+spark(M.cpuH,v,c1)); drawCpu(capNow('cpu',cpuCap,drawCpu)); set('d-cpucap',cpuCap+'%');
@@ -6944,7 +6947,7 @@ function paintDash(){
   set('d-nets',has(M.up)?`${fmtRate(M.up)} up${M.netLabel?' · '+M.netLabel:''}`:'');
   const netCap=niceCap(Math.max(...M.downH,...M.upH),[250,500,1000,2000,5000,10000]); const drawNet=v=>set('d-netg',grid()+spark(M.downH,v,c1)+spark(M.upH,v,c2,false)); drawNet(capNow('net',netCap,drawNet)); set('d-netcap',netCap>=1000?netCap/1000+' MB/s':netCap+' KB/s');
   show('batt',has(M.batt)); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
-  set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`:M.onBattery===false?'On power':'',has(M.battHealth)?`health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
+  set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min ${M.charging?'to full':'left'}`:M.onBattery===false?'On power':'',has(M.battHealth)?`health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
   show('temp',has(M.temp.cpu)); set('d-temp',has(M.temp.cpu)?`${M.temp.cpu}<small>°C</small>`:NA);
   set('d-temps',has(M.temp.cpu)?`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`:'');
   set('d-up',has(M.uptime)?fmtUp(M.uptime):NA); set('d-since',M.since?'Since '+M.since:'');
@@ -6954,7 +6957,7 @@ function paintDash(){
   set('d-bts',(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })());
   if('free' in M.disk) paintDisk(set);
   const procs=[...M.procs].sort((a,b)=>b[1]-a[1]).slice(0,4);
-  set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span><button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button></div>`).join(''));
+  set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span>${p[4]===false?'':`<button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button>`}</div>`).join(''));
 }
 /* The storage tile from this Mac: free of total, and the split once a storage check has run (owner ruling 1). */
 function paintDisk(set){
@@ -7027,7 +7030,7 @@ function renderStart(){
   v.innerHTML=`
   <div class="sechead"><h2>This Mac</h2><span>Live, read on this Mac</span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
   <div class="dash rise">
-    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
+    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r" id="d-cores">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
     <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
     <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
@@ -8085,14 +8088,14 @@ BESPOKE['system-monitor']=(spec,v,t)=>{
     v.innerHTML=`<div class="tool" style="max-width:none"><div style="display:flex;gap:10px;align-items:center;margin-bottom:14px"><span class="chip-ok">Live</span><span class="faint" style="font-size:12.5px">Updates every 2 s while open · read from this Mac only, nothing is sent or kept</span></div>
     <div class="split" style="grid-template-columns:1fr 300px"><div>
       <div class="dash" style="grid-template-columns:repeat(4,1fr)">
-        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${M.cpu==null?'—':Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${M.temp.cpu} °C · load ${M.load[0]}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
+        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${M.cpu==null?'—':Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${[M.temp.cpu!=null?M.temp.cpu+' °C':'',M.load.length?'load '+M.load[0]:''].filter(Boolean).join(' · ')}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
         <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${(M.memUsed==null?'—':M.memUsed.toFixed(1))}</span><small>of 18 GB</small></div><div class="sub">Pressure Normal · swap 0.4 GB</div></div>
         <div class="tile"><h3>${ico('disk')}Disk</h3><div class="big">152<small>GB free</small></div><div class="sub">69% full · <a class="link" data-tool="storage_analyzer">Free up space</a></div></div>
-        <div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${M.batt}<small>%</small></div><div class="sub">On battery · health 91% · 214 cycles</div></div></div>
+        <div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${M.batt==null?'—':`${M.batt}<small>%</small>`}</div><div class="sub">On battery · health 91% · 214 cycles</div></div></div>
       <div class="card" style="margin-top:12px"><div style="display:flex;align-items:center;margin-bottom:6px"><h2 style="margin:0">What’s using your Mac</h2><div class="seg" style="margin-left:auto">${['CPU','Memory','Energy'].map(s=>`<button aria-pressed="${s===ts.sort}" data-ss="${s}">${s}</button>`).join('')}</div></div>
         <table class="tb"><thead><tr><th>App</th><th>CPU</th><th class="r">Memory</th><th></th></tr></thead><tbody>${list.map(a=>`<tr><td>${a[0]}${a[1]>1?` <span class="faint">${a[1]}</span>`:''}</td><td><span style="display:inline-block;width:60px;height:5px;border-radius:3px;background:var(--raised);vertical-align:middle;margin-right:8px"><i style="display:block;height:100%;width:${a[2]*3}%;border-radius:3px;background:var(--chart)"></i></span>${a[2]}%</td><td class="r">${a[3]>=1?a[3].toFixed(1)+' GB':Math.round(a[3]*1024)+' MB'}</td><td class="r">${a[0]==='Finder'?'':`<a class="link" data-quit="${a[0]}">Quit</a>`}</td></tr>`).join('')}</tbody></table></div></div>
     <div><div class="card"><h2>For this Mac · 1 suggestion</h2><div class="rlist"><div class="li" style="color:var(--warn)"><b style="color:var(--ink)">Xcode is using 3.1 GB of memory</b></div><div class="li"><b>✓ Disk has room</b></div><div class="li"><b>✓ Ready for on-device dictation</b></div><div class="li"><b>✓ All OfficeKit tools are supported</b></div></div></div>
-      <div class="card"><h2>This Mac</h2><div class="kv">${[['Model','MacBook Pro'],['Chip','Apple M3 Pro · 12 CPU · 18 GPU cores'],['Memory','18 GB'],['Storage','494 GB · 152 GB free'],['Up for',fmtUp(M.uptime)]].map(x=>`<div class="row"><span>${x[0]}</span><b style="font-size:13px">${x[1]}</b></div>`).join('')}</div><p class="faint" style="font-size:12px;margin-top:8px">No serial number, user name or network details.</p></div></div></div></div>`;
+      <div class="card"><h2>This Mac</h2><div class="kv">${[['Model','MacBook Pro'],['Chip','Apple M3 Pro · 12 CPU · 18 GPU cores'],['Memory','18 GB'],['Storage','494 GB · 152 GB free'],['Up for',M.uptime==null?'—':fmtUp(M.uptime)]].map(x=>`<div class="row"><span>${x[0]}</span><b style="font-size:13px">${x[1]}</b></div>`).join('')}</div><p class="faint" style="font-size:12px;margin-top:8px">No serial number, user name or network details.</p></div></div></div></div>`;
     hydrate(v);
     ownBar('Read from this Mac · nothing sent',[{l:'Copy summary',p:1,fn:()=>toast('Copied: This Mac, CPU, Memory, Disk, Battery')}]);
   };
@@ -12219,7 +12222,8 @@ const MB_COLOURS=['blue','teal','green','yellow','orange','red','pink','violet']
 const MB_COUNT={Safari:7,Xcode:3,Slack:4};
 const MB_BT=[['AirPods Pro',64],['Magic Mouse',18],['Magic Keyboard',72]];
 const BATT={max:5687,design:6249,cycles:212,temp:30.4,watts:6.8,mA:-548,volts:12.41};
-const battHealth=()=>BATT.max!=null&&BATT.design!=null?Math.round(BATT.max/BATT.design*100):M.battHealth;
+/* macOS's own figure first (Maximum Capacity in System Settings), so the tile and the panel agree. */
+const battHealth=()=>M.battHealth!=null?M.battHealth:BATT.max!=null&&BATT.design!=null?Math.round(BATT.max/BATT.design*100):null;
 /* Energy impact, as Activity Monitor's Energy tab shows it. */
 function battView(){
   /* Tiles this Mac has no reading for are left out. */
@@ -15450,7 +15454,7 @@ const fTone=p=>p<=20?'var(--bad)':p<=40?'var(--warn)':'var(--ok)';
 function factBody(k){
   if(k==='batt'){ const h=Math.floor(M.battMin/60), m=M.battMin%60;
     const en=battEnergy().slice(0,3);
-    const state=[M.onBattery===true?'On battery':M.onBattery===false?'On power':'',M.battMin!=null?`${h} h ${m} min left`:''].filter(Boolean).join(' · ');
+    const state=[M.onBattery===true?'On battery':M.charging?'Charging':M.onBattery===false?'On power':'',M.battMin!=null?`${h} h ${m} min ${M.charging?'to full':'left'}`:''].filter(Boolean).join(' · ');
     return `<div class="fp-hero"><span class="fp-batt"><i style="width:${M.batt}%"></i></span><b>${M.batt}%</b><span>${state}</span></div>
       ${battView()}
       <div class="fp-sub">Using the most energy</div>
@@ -15853,7 +15857,7 @@ async function sysSample(){
     if(now-SYS.storageAt>=60000){ SYS.storageAt=now; SYS.storage=OfficeKitSystem.toStorage(await get('/api/storage-scans/latest')); }
     const r=OfficeKitSystem.toReadings(metrics,SYS.info,SYS.procs,sensors), hw=OfficeKitSystem.toHardware(hardware);
     Object.assign(M,{cpu:r.cpu,cores:r.cores,load:r.load,memUsed:r.memUsed,memTot:r.memTot,app:r.app,wired:r.wired,comp:r.comp,pressure:r.pressure,swap:r.swap,
-      down:r.down,up:r.up,batt:r.batt,battMin:r.battMin,battHealth:r.battHealth,cycles:r.cycles,onBattery:r.onBattery,temp:r.temp,gpu:r.gpu,uptime:r.uptime,
+      down:r.down,up:r.up,batt:r.batt,battMin:r.battMin,battHealth:r.battHealth,cycles:r.cycles,onBattery:r.onBattery,charging:r.charging,temp:r.temp,gpu:r.gpu,uptime:r.uptime,
       procs:r.procs,model:r.model,chip:r.chip,memGB:r.memGB,os:r.os,volume:r.volume,thermal:hw.thermal,fans:hw.fans,energy:OfficeKitSystem.toEnergy(SYS.energy),since:r.uptime==null?null:sinceText(now-r.uptime*1000)});
     M.disk={...(r.disk||{tot:null,free:null}),...(SYS.storage||{sys:null,apps:null,docs:null,other:null,freeable:null})};
     sysHist(M.cpuH,r.cpu); sysHist(M.downH,r.down); sysHist(M.upH,r.up);
@@ -15866,7 +15870,7 @@ if(OfficeKitData.source==='real'){
   // Nothing from the prototype's sample Mac is shown: every reading starts empty and fills from this Mac.
   Object.assign(M,{cpu:null,cpuH:[],cores:[],load:[],memUsed:null,memTot:null,app:null,wired:null,comp:null,pressure:null,swap:null,
     disk:{tot:null,free:null,sys:null,apps:null,docs:null,other:null,freeable:null},freeable:null,down:null,up:null,downH:[],upH:[],batt:null,battMin:null,
-    battHealth:null,cycles:null,onBattery:null,temp:{cpu:null,gpu:null,ssd:null,batt:null},gpu:null,uptime:null,procs:[],model:null,chip:null,memGB:null,
+    battHealth:null,cycles:null,onBattery:null,charging:null,temp:{cpu:null,gpu:null,ssd:null,batt:null},gpu:null,uptime:null,procs:[],model:null,chip:null,memGB:null,
     since:null,netLabel:null,volume:null,os:null,thermal:null,fans:null,lastUpdate:null,energy:[]});
   MB_BT.length=0; Object.assign(BATT,{max:null,design:null,cycles:null,temp:null,watts:null,mA:null,volts:null});
   Object.values(BT_DEV).forEach(d=>delete d.parts); // macOS gives one level per device (owner ruling 5)
