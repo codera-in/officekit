@@ -738,9 +738,12 @@ function factBody(k){
   if(k==='bt') return `<div class="fp-list">${MB_BT.map(([n,p])=>{ const d=BT_DEV[n]||{ic:'bt'};
       return `<div class="fp-dev"><span class="fp-ic">${ico(d.ic)}</span><div class="fp-dn"><b>${esc(n)}</b><span>${d.parts?d.parts.map(([l,v])=>`${l} ${v}%`).join(' · '):p<=20?'<span class="f-low">Charge soon</span>':'Connected'}</span></div>${fBar(p,fTone(p))}<b class="fp-pc">${p}%</b></div>`; }).join('')}</div>
       <p class="fp-why">${ico('info')}<span>Connected now. Battery levels come from each device.</span></p>`;
+  /* The apps using the most memory, with Quit; paintDash fills and refreshes the list while the panel is open. */
+  if(k==='apps') return `<div class="plist fp-procs" id="d-procs"></div>
+      <p class="fp-why">${ico('info')}<span>Quitting an app asks first. Unsaved changes in it may be lost.</span></p>`;
   return '';
 }
-const FACT_T={batt:'Battery',temp:'Temperature',up:'Up for',bt:'Bluetooth'};
+const FACT_T={batt:'Battery',temp:'Temperature',up:'Up for',bt:'Bluetooth',apps:'Using the most memory'};
 let factOpen=null;
 function factClose(back){ const p=$('#factpop'); if(!p||!factOpen) return; const row=factOpen; factOpen=null; row.setAttribute('aria-expanded','false');
   if(RM.matches) p.hidden=true; else p.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-4px) scale(.98)'}],{duration:140,easing:'ease-in'}).onfinish=()=>{ if(!factOpen) p.hidden=true; };
@@ -749,14 +752,14 @@ function factShow(row){
   let p=$('#factpop'); if(!p){ p=document.createElement('div'); p.id='factpop'; p.className='factpop'; p.setAttribute('role','dialog'); $('#win').appendChild(p); }
   if(factOpen===row){ factClose(); return; } if(factOpen) factOpen.setAttribute('aria-expanded','false');
   const k=row.dataset.fact; factOpen=row; row.setAttribute('aria-expanded','true');
-  p.setAttribute('aria-label',FACT_T[k]); p.innerHTML=`<div class="fp-h">${ico({batt:'batt',temp:'temp',up:'clock',bt:'bt'}[k])}<b>${FACT_T[k]}</b>${k==='bt'?`<span>${MB_BT.length} connected</span>`:''}</div>${factBody(k)}`;
-  p.hidden=false;
+  p.setAttribute('aria-label',FACT_T[k]); p.innerHTML=`<div class="fp-h">${ico({batt:'batt',temp:'temp',up:'clock',bt:'bt',apps:'apps'}[k])}<b>${FACT_T[k]}</b>${k==='bt'?`<span>${MB_BT.length} connected</span>`:''}</div>${factBody(k)}`;
+  p.hidden=false; if(k==='apps') paintDash();
   /* Below the row, else above; if neither fits, beside the card, always inside the visible page. */
   const w=$('#win').getBoundingClientRect(), r=row.getBoundingClientRect(), sc=$('#scroll').getBoundingClientRect(), card=row.closest('.tile')||row, c=card.getBoundingClientRect(), pw=340;
   const lo=sc.top-w.top+8, hi=sc.bottom-w.top-8;
   p.style.width=pw+'px'; p.style.maxHeight=(hi-lo)+'px'; p.style.left='0px'; p.style.top='0px';
   const ph=p.offsetHeight, below=r.bottom-w.top+6, above=r.top-w.top-ph-6;
-  let left=Math.min(r.left-w.left+110,w.width-pw-12), top, origin='top left';
+  let left=Math.max(12,Math.min(r.left-w.left,w.width-pw-12)), top, origin='top left';
   if(below+ph<=hi) top=below;
   else if(above>=lo){ top=above; origin='bottom left'; }
   else {

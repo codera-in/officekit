@@ -7291,6 +7291,7 @@ function paintDash(){
   if('free' in M.disk) paintDisk(set);
   const procs=[...M.procs].sort((a,b)=>b[1]-a[1]).slice(0,4);
   set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span>${p[4]===false?'':`<button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button>`}</div>`).join(''));
+  show('apps',procs.length>0); set('d-top',procs.length?esc(procs[0][0]):NA); set('d-tops',procs.length?procs[0][1].toFixed(2)+' GB':'');
 }
 /* The storage tile from this Mac: free of total, and the split once a storage check has run (owner ruling 1). */
 function paintDisk(set){
@@ -7361,25 +7362,25 @@ function renderStart(){
   const free=!unlocked();
   const v=$('#v-start');
   v.innerHTML=`
-  <div class="sechead"><h2>This Mac</h2><span>Live, read on this Mac</span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
-  <div class="dash rise">
-    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r" id="d-cores">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
-    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
-    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
-    <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
-    <div class="tile tfacts"><h3>${ico('mac')}<span id="d-model"></span><span class="r" id="d-chip"></span></h3><div class="facts">
-      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="temp" aria-haspopup="dialog"><span class="fl">${ico('temp')}Temperature</span><b id="d-temp"></b><span class="fs" id="d-temps"></span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs" id="d-since"></span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b id="d-bt"></b><span class="fs" id="d-bts"></span>${ico('chev','i fc')}</button>
-    </div></div>
-    <div class="tile tprocs"><h3>${ico('apps')}Using the most memory</h3><div class="plist" id="d-procs"></div></div>
-  </div>
-  ${free?`<div class="freeline">${ico('info')}<span>These readings are free. Freeing up space, quitting apps and the file tools come with the full version.</span><a class="link acc" data-act="activate">Activate</a><a class="link" data-act="buy">Buy now ↗</a></div>`:''}
   <div class="sechead"><h2>Work on files</h2></div>
   <div class="tray" id="tray"><div class="tray-in"><div class="stack"><i></i><i></i><i></i></div><div><h2>Drop files here</h2><p>PDFs, photos, recordings, spreadsheets or a folder. OfficeKit shows what it can do with them.</p></div><div class="acts"><button class="btn" data-act="choose">${ico('plus')}Choose files…</button><span class="faint" style="font-size:13px">or <span class="kc">⌘</span><span class="kc">O</span></span></div></div></div>
   ${st.pinned.length?`<div class="sechead"><h2>Your tools</h2><span>${esc(st.pinnedNote||'From what you picked when you set up')}</span></div>
   <div class="tasks">${st.pinned.map(id=>task(BYID[id])).join('')}</div>`:''}
+  <div class="sechead"><h2>This Mac</h2><span class="mline"><b id="d-model"></b><span id="d-chip"></span><span>Live, read on this Mac</span></span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
+  <div class="dash slim rise">
+    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r" id="d-cores">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
+    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
+    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
+    <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
+    <div class="mfacts" role="group" aria-label="More about this Mac">
+      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="temp" aria-haspopup="dialog"><span class="fl">${ico('temp')}Temperature</span><b id="d-temp"></b><span class="fs" id="d-temps"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs" id="d-since"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b id="d-bt"></b><span class="fs" id="d-bts"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="apps" aria-haspopup="dialog"><span class="fl">${ico('apps')}Using the most memory</span><b id="d-top"></b><span class="fs" id="d-tops"></span>${ico('chev','i fc')}</button>
+    </div>
+  </div>
+  ${free?`<div class="freeline">${ico('info')}<span>These readings are free. Freeing up space, quitting apps and the file tools come with the full version.</span><a class="link acc" data-act="activate">Activate</a><a class="link" data-act="buy">Buy now ↗</a></div>`:''}
   ${st.recent.length?`<div class="sechead"><h2>Recent</h2></div>
   <div class="tools">${st.recent.slice(0,6).map(id=>tile(BYID[id])).join('')}</div>`:''}`;
   paintDash();
@@ -15804,9 +15805,12 @@ function factBody(k){
   if(k==='bt') return `<div class="fp-list">${MB_BT.map(([n,p])=>{ const d=BT_DEV[n]||{ic:'bt'};
       return `<div class="fp-dev"><span class="fp-ic">${ico(d.ic)}</span><div class="fp-dn"><b>${esc(n)}</b><span>${d.parts?d.parts.map(([l,v])=>`${l} ${v}%`).join(' · '):p<=20?'<span class="f-low">Charge soon</span>':'Connected'}</span></div>${fBar(p,fTone(p))}<b class="fp-pc">${p}%</b></div>`; }).join('')}</div>
       <p class="fp-why">${ico('info')}<span>Connected now. Battery levels come from each device.</span></p>`;
+  /* The apps using the most memory, with Quit; paintDash fills and refreshes the list while the panel is open. */
+  if(k==='apps') return `<div class="plist fp-procs" id="d-procs"></div>
+      <p class="fp-why">${ico('info')}<span>Quitting an app asks first. Unsaved changes in it may be lost.</span></p>`;
   return '';
 }
-const FACT_T={batt:'Battery',temp:'Temperature',up:'Up for',bt:'Bluetooth'};
+const FACT_T={batt:'Battery',temp:'Temperature',up:'Up for',bt:'Bluetooth',apps:'Using the most memory'};
 let factOpen=null;
 function factClose(back){ const p=$('#factpop'); if(!p||!factOpen) return; const row=factOpen; factOpen=null; row.setAttribute('aria-expanded','false');
   if(RM.matches) p.hidden=true; else p.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-4px) scale(.98)'}],{duration:140,easing:'ease-in'}).onfinish=()=>{ if(!factOpen) p.hidden=true; };
@@ -15815,14 +15819,14 @@ function factShow(row){
   let p=$('#factpop'); if(!p){ p=document.createElement('div'); p.id='factpop'; p.className='factpop'; p.setAttribute('role','dialog'); $('#win').appendChild(p); }
   if(factOpen===row){ factClose(); return; } if(factOpen) factOpen.setAttribute('aria-expanded','false');
   const k=row.dataset.fact; factOpen=row; row.setAttribute('aria-expanded','true');
-  p.setAttribute('aria-label',FACT_T[k]); p.innerHTML=`<div class="fp-h">${ico({batt:'batt',temp:'temp',up:'clock',bt:'bt'}[k])}<b>${FACT_T[k]}</b>${k==='bt'?`<span>${MB_BT.length} connected</span>`:''}</div>${factBody(k)}`;
-  p.hidden=false;
+  p.setAttribute('aria-label',FACT_T[k]); p.innerHTML=`<div class="fp-h">${ico({batt:'batt',temp:'temp',up:'clock',bt:'bt',apps:'apps'}[k])}<b>${FACT_T[k]}</b>${k==='bt'?`<span>${MB_BT.length} connected</span>`:''}</div>${factBody(k)}`;
+  p.hidden=false; if(k==='apps') paintDash();
   /* Below the row, else above; if neither fits, beside the card, always inside the visible page. */
   const w=$('#win').getBoundingClientRect(), r=row.getBoundingClientRect(), sc=$('#scroll').getBoundingClientRect(), card=row.closest('.tile')||row, c=card.getBoundingClientRect(), pw=340;
   const lo=sc.top-w.top+8, hi=sc.bottom-w.top-8;
   p.style.width=pw+'px'; p.style.maxHeight=(hi-lo)+'px'; p.style.left='0px'; p.style.top='0px';
   const ph=p.offsetHeight, below=r.bottom-w.top+6, above=r.top-w.top-ph-6;
-  let left=Math.min(r.left-w.left+110,w.width-pw-12), top, origin='top left';
+  let left=Math.max(12,Math.min(r.left-w.left,w.width-pw-12)), top, origin='top left';
   if(below+ph<=hi) top=below;
   else if(above>=lo){ top=above; origin='bottom left'; }
   else {

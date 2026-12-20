@@ -322,18 +322,30 @@ svg.mbw-g{width:30px;height:16px;overflow:visible}
 body:not(.rv-demo) :is(.pg-demo,.fi-demo,.mf-demo,.pcx-msgs,.proto-only){display:none!important}
 .rv-tg{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin-right:4px}
 
-/* Start › This Mac: readings with no action sit as compact rows, not tall empty tiles. */
-.dash .tfacts,.dash .tprocs{grid-column:span 2}
-.tfacts .facts{margin-top:6px;display:grid;grid-template-columns:116px auto minmax(0,1fr);column-gap:12px}
-.tfacts .fact{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:baseline;gap:10px;min-height:34px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
-.tfacts .fact:first-child{border-top:0}
-.tfacts .fl{display:flex;align-items:center;gap:7px;color:var(--ink-2);align-self:center}
-.tfacts .fl svg{width:14px;height:14px;color:var(--ink-3)}
-.tfacts .fact b{font:600 15px var(--display);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
-.tfacts .fact b small{font:500 12px var(--font);color:var(--ink-3);margin-left:1px}
-.tfacts .fs{color:var(--ink-3);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tfacts .fr{font:11.5px var(--mono);color:var(--ink-3)}
-@media (max-width:900px){.dash .tfacts,.dash .tprocs{grid-column:1/-1}}
+/* Start › This Mac (owner, 2026-12-20): a slim strip below Work on files and Your tools. The model line sits in the
+   heading, the charts are shorter, and the facts and the memory list are one row whose items open a panel. */
+.sechead .mline>*+*::before{content:" · ";font-weight:400}
+.sechead .mline>:empty{display:none}
+.sechead .mline b{font-weight:500;color:var(--ink-2)}
+.dash.slim .tile .chart{min-height:30px;margin-top:8px}
+.mfacts{grid-column:1/-1;display:flex;padding:4px;border-radius:14px;background:var(--card);box-shadow:var(--shadow)}
+.mfacts .fact{flex:1 1 0;min-width:0;position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) 12px;align-items:baseline;column-gap:8px;row-gap:2px;padding:8px 12px;border-radius:10px;text-align:left;font:inherit;color:inherit;background:none;cursor:pointer;transition:background-color .15s var(--ease)}
+.mfacts .fl{grid-column:1/3;grid-row:1;display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mfacts .fl svg{width:14px;height:14px;flex:none;color:var(--ink-3)}
+.mfacts .fact b{grid-column:1;grid-row:2;font:600 15px var(--display);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap;max-width:14ch;overflow:hidden;text-overflow:ellipsis}
+.mfacts .fact b small{font:500 12px var(--font);color:var(--ink-3);margin-left:1px}
+.mfacts .fs{grid-column:2/4;grid-row:2;min-width:0;color:var(--ink-3);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Separators are straight hairlines inset to the text, never a border on the rounded item (which curves at its ends). */
+.mfacts .fact+.fact::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:1px;background:var(--line);pointer-events:none}
+.mfacts .fact[hidden]+.fact::before{display:none}
+.mfacts .fact:hover,.mfacts .fact[aria-expanded=true]{background:var(--hover)}
+.mfacts .fact:hover::before,.mfacts .fact[aria-expanded=true]::before,.mfacts .fact:hover+.fact::before,.mfacts .fact[aria-expanded=true]+.fact::before{opacity:0}
+.mfacts .fact:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.mfacts .fc{grid-column:3;grid-row:1;align-self:center;width:12px;height:12px;color:var(--ink-3);opacity:0;transition:opacity .15s var(--ease),transform .2s var(--ease)}
+.mfacts .fact:hover .fc,.mfacts .fact:focus-visible .fc,.mfacts .fact[aria-expanded=true] .fc{opacity:1}
+.mfacts .fact[aria-expanded=true] .fc{transform:rotate(90deg)}
+@media (max-width:900px){.mfacts{flex-wrap:wrap}.mfacts .fact{flex-basis:30%}}
+.fp-procs{margin:0 0 4px}
 /* Menu-bar stats: locked until activation. */
 .mbw-lock{margin:0 0 14px}
 
@@ -356,18 +368,6 @@ body:not(.rv-demo) :is(.pg-demo,.fi-demo,.mf-demo,.pcx-msgs,.proto-only){display
 /* A done state never reads as disabled. */
 .cm-on{pointer-events:none}
 
-/* This Mac rows open a details panel. */
-.tfacts .facts{grid-template-columns:116px auto minmax(0,1fr) 14px}
-.tfacts .fact{width:calc(100% + 16px);margin:0 -8px;padding:7px 8px;border-radius:8px;text-align:left;font:inherit;color:inherit;background:none;cursor:pointer;transition:background-color .15s var(--ease)}
-/* Separators are straight hairlines inset to the text, never a border on the rounded row (which curves at its ends). */
-.tfacts .fact{position:relative;border-top:0!important}
-.tfacts .fact+.fact::before{content:"";position:absolute;left:8px;right:8px;top:0;height:1px;background:var(--line);pointer-events:none}
-.tfacts .fact:hover,.tfacts .fact[aria-expanded=true]{background:var(--hover)}
-.tfacts .fact:hover::before,.tfacts .fact[aria-expanded=true]::before,.tfacts .fact:hover+.fact::before,.tfacts .fact[aria-expanded=true]+.fact::before{opacity:0}
-.tfacts .fact:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.tfacts .fc{width:12px;height:12px;color:var(--ink-3);opacity:0;align-self:center;transition:opacity .15s var(--ease),transform .2s var(--ease)}
-.tfacts .fact:hover .fc,.tfacts .fact:focus-visible .fc,.tfacts .fact[aria-expanded=true] .fc{opacity:1}
-.tfacts .fact[aria-expanded=true] .fc{transform:rotate(90deg)}
 .f-low{color:var(--bad)}
 .factpop{position:absolute;z-index:40;overflow:auto;overscroll-behavior:contain;padding:14px;border-radius:14px;background:var(--card);box-shadow:var(--shadow-pop),0 0 0 .5px var(--line-2);font-size:13px}
 .fp-h{display:flex;align-items:center;gap:8px;margin-bottom:10px}

@@ -192,6 +192,7 @@ function paintDash(){
   if('free' in M.disk) paintDisk(set);
   const procs=[...M.procs].sort((a,b)=>b[1]-a[1]).slice(0,4);
   set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span>${p[4]===false?'':`<button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button>`}</div>`).join(''));
+  show('apps',procs.length>0); set('d-top',procs.length?esc(procs[0][0]):NA); set('d-tops',procs.length?procs[0][1].toFixed(2)+' GB':'');
 }
 /* The storage tile from this Mac: free of total, and the split once a storage check has run (owner ruling 1). */
 function paintDisk(set){
@@ -262,25 +263,25 @@ function renderStart(){
   const free=!unlocked();
   const v=$('#v-start');
   v.innerHTML=`
-  <div class="sechead"><h2>This Mac</h2><span>Live, read on this Mac</span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
-  <div class="dash rise">
-    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r" id="d-cores">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
-    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
-    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
-    <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
-    <div class="tile tfacts"><h3>${ico('mac')}<span id="d-model"></span><span class="r" id="d-chip"></span></h3><div class="facts">
-      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="temp" aria-haspopup="dialog"><span class="fl">${ico('temp')}Temperature</span><b id="d-temp"></b><span class="fs" id="d-temps"></span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs" id="d-since"></span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b id="d-bt"></b><span class="fs" id="d-bts"></span>${ico('chev','i fc')}</button>
-    </div></div>
-    <div class="tile tprocs"><h3>${ico('apps')}Using the most memory</h3><div class="plist" id="d-procs"></div></div>
-  </div>
-  ${free?`<div class="freeline">${ico('info')}<span>These readings are free. Freeing up space, quitting apps and the file tools come with the full version.</span><a class="link acc" data-act="activate">Activate</a><a class="link" data-act="buy">Buy now ↗</a></div>`:''}
   <div class="sechead"><h2>Work on files</h2></div>
   <div class="tray" id="tray"><div class="tray-in"><div class="stack"><i></i><i></i><i></i></div><div><h2>Drop files here</h2><p>PDFs, photos, recordings, spreadsheets or a folder. OfficeKit shows what it can do with them.</p></div><div class="acts"><button class="btn" data-act="choose">${ico('plus')}Choose files…</button><span class="faint" style="font-size:13px">or <span class="kc">⌘</span><span class="kc">O</span></span></div></div></div>
   ${st.pinned.length?`<div class="sechead"><h2>Your tools</h2><span>${esc(st.pinnedNote||'From what you picked when you set up')}</span></div>
   <div class="tasks">${st.pinned.map(id=>task(BYID[id])).join('')}</div>`:''}
+  <div class="sechead"><h2>This Mac</h2><span class="mline"><b id="d-model"></b><span id="d-chip"></span><span>Live, read on this Mac</span></span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
+  <div class="dash slim rise">
+    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r" id="d-cores">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
+    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
+    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
+    <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
+    <div class="mfacts" role="group" aria-label="More about this Mac">
+      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="temp" aria-haspopup="dialog"><span class="fl">${ico('temp')}Temperature</span><b id="d-temp"></b><span class="fs" id="d-temps"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs" id="d-since"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b id="d-bt"></b><span class="fs" id="d-bts"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="apps" aria-haspopup="dialog"><span class="fl">${ico('apps')}Using the most memory</span><b id="d-top"></b><span class="fs" id="d-tops"></span>${ico('chev','i fc')}</button>
+    </div>
+  </div>
+  ${free?`<div class="freeline">${ico('info')}<span>These readings are free. Freeing up space, quitting apps and the file tools come with the full version.</span><a class="link acc" data-act="activate">Activate</a><a class="link" data-act="buy">Buy now ↗</a></div>`:''}
   ${st.recent.length?`<div class="sechead"><h2>Recent</h2></div>
   <div class="tools">${st.recent.slice(0,6).map(id=>tile(BYID[id])).join('')}</div>`:''}`;
   paintDash();

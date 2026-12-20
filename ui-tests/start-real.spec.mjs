@@ -45,6 +45,19 @@ async function open(page) {
 }
 
 const start = page => page.locator('#v-start');
+// The memory list sits in the panel of the strip's "Using the most memory" item (owner, 2026-12-20).
+const memory = async page => { await page.locator('[data-fact="apps"]').click(); await expect(page.locator('#factpop #d-procs')).toBeVisible(); };
+
+test('Start puts Work on files and Your tools first, with This Mac as a strip below them', async ({ page }) => {
+  await serve(page);
+  await open(page);
+  await expect(page.locator('#v-start .sechead h2')).toHaveText(['Work on files', 'Your tools', 'This Mac']);
+  // The strip keeps every reading: the four tiles and one row of facts, the memory list among them.
+  await expect(page.locator('#v-start .dash .tile')).toHaveCount(4);
+  await expect(page.locator('#v-start .mfacts [data-fact]')).toHaveCount(5);
+  await expect(page.locator('#d-top')).toHaveText('Numbers');
+  await expect(page.locator('#d-tops')).toHaveText('2.50 GB');
+});
 
 test('Start shows this Mac\'s readings, not the prototype\'s', async ({ page }) => {
   await serve(page);
@@ -61,6 +74,7 @@ test('Start shows this Mac\'s readings, not the prototype\'s', async ({ page }) 
   await expect(page.locator('#d-up')).toHaveText('2 d 3 h 5 min');
   await expect(start(page)).toContainText('Mac Studio');
   await expect(start(page)).toContainText('Apple M4 · 18 GB');
+  await memory(page);
   await expect(page.locator('#d-procs .prow').first()).toContainText('Numbers2.50 GB');
   // The prototype's samples and the label the API cannot know (owner ruling 6) are gone.
   const shown = await start(page).innerText();
@@ -81,6 +95,7 @@ test('with the API down every reading is a dash, with no sample numbers and no e
   const problems = await open(page);
   await page.waitForTimeout(2500);
   for (const id of ['#d-cpu', '#d-mem', '#d-net', '#d-up']) await expect(page.locator(id)).toHaveText('—');
+  await expect(page.locator('[data-fact="apps"]')).toBeHidden();
   await expect(page.locator('#d-procs .prow')).toHaveCount(0);
   const shown = await start(page).innerText();
   for (const sample of ['MacBook Pro', 'Safari', 'Wi-Fi', '82%']) expect(shown).not.toContain(sample);
@@ -102,6 +117,7 @@ test('no requests while the window is hidden; one fresh read on return', async (
 test('Quit asks first, then quits that app by its process id', async ({ page }) => {
   const calls = await serve(page);
   await open(page);
+  await memory(page);
   await page.locator('#d-procs [data-paid="quit"]').first().click();
   await expect(page.locator('#sheet')).toContainText('Quit Numbers?');
   await page.locator('#sheet [data-act="doquit"]').click();
@@ -121,6 +137,7 @@ test('Quit on a locked Mac opens Activate and quits nothing', async ({ page }) =
   });
   const calls = await serve(page);
   await open(page);
+  await memory(page);
   await page.locator('#d-procs [data-paid="quit"]').first().click();
   await expect(page.locator('#v-activate')).toBeVisible();
   expect(calls.some(c => c.path.endsWith('/terminate'))).toBe(false);
@@ -226,6 +243,7 @@ test('Quit shows only on apps macOS lets OfficeKit quit', async ({ page }) => {
   await page.route('**/api/system/processes**', route => route.fulfill({ json: { applications: [
     { name: 'Finder', pid: 1, memory_bytes: 3 * GIB, is_killable: false }, { name: 'Notes', pid: 2, memory_bytes: GIB, is_killable: true }] } }));
   await open(page);
+  await memory(page);
   await expect(page.locator('#d-procs .prow')).toHaveCount(2);
   await expect(page.locator('#d-procs .prow').first().locator('[data-paid="quit"]')).toHaveCount(0);
   await expect(page.locator('#d-procs .prow').nth(1).locator('[data-paid="quit"]')).toHaveCount(1);
