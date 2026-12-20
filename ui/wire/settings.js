@@ -604,6 +604,65 @@ if(OfficeKitData.source==='real'){
   document.addEventListener('change',e=>{ const x=e.target; if(!EG||!x.matches||!x.matches('#v-settings [data-ercal]')||!can('ergonomics')) return; const id=x.dataset.ercal, on=x.checked;
     EG.save(s=>{ const ids=new Set(s.meetings.calendarIds); if(on) ids.add(id); else ids.delete(id); s.meetings.calendarIds=[...ids]; }); });
 
+  /* ── AI agents (1.0.190 officekit-agents.js, its helpers run whole as SC.agents): skill, MCP, tool groups, folders ── */
+  const AG=SC.agents, AG_NOTE='Saved. Changes apply the next time your agent app starts.';
+  const AG_TAB={'Claude Code':'claude-code','Claude Desktop':'claude-desktop','Cursor':'cursor','Codex':'codex'};
+  const AG_GROUPS=[['pdf','PDF','Text, tables, merge, split, compress, protect'],['image','Images','Convert, resize, remove metadata'],['calc','Calculators and units','Loans, tax, percentages, conversions'],['privacy','Privacy','Find and redact personal information'],['dev','Developer and security','JSON, Base64, JWT, hashes'],['system','System info','Read-only machine details']];
+  const agErr=e=>e&&e.message?e.message:String(e);
+  const agSay=(card,text,err=false)=>{ SR.ag.msg[card]={text,err}; redraw('agents'); };
+  SR.ag={helper:null,settings:null,defaults:null,targets:null,sel:null,msg:{}};
+  async function readAgents(){
+    const f=native(); if(!f) return;
+    try{ const [helper,loaded,skill]=await Promise.all([f('agent_helper_status'),f('agent_settings_read'),f('agent_skill_status')]);
+      SR.ag.helper=helper; SR.ag.settings=loaded.settings; SR.ag.defaults=loaded.defaults; agTargets(skill); SR.ag.msg.skill=null; }
+    catch(e){ SR.ag.msg.skill={text:agErr(e),err:true}; }
+  }
+  // Only a skill that is missing or out of date can be (re)installed, and only for an agent on this Mac (1.0.190 canInstall).
+  const agCan=t=>t.present&&(t.state==='not-installed'||t.state==='outdated');
+  function agTargets(skill){ const list=Array.isArray(skill&&skill.targets)?skill.targets:[], first=SR.ag.sel===null;
+    SR.ag.targets=list; SR.ag.sel=new Set(list.filter(t=>agCan(t)&&(first||SR.ag.sel.has(t.id))).map(t=>t.id)); }
+  const agNote=t=>t.state==='unavailable'?AG.skillMessage('unavailable'):!t.present&&t.state!=='installed'?'Not found on this Mac':AG.skillMessage(t.state);
+  async function agSave(next,card){ try{ SR.ag.settings=await native()('agent_settings_write',{settings:next}); agSay(card,AG_NOTE); }catch(e){ agSay(card,agErr(e),true); } }
+  const agLine=card=>{ const m=SR.ag.msg[card]; return m&&m.text?`<p class="snote${m.err?' ps-warn':''}" role="status">${esc(m.text)}</p>`:''; };
+  // The free list is the notice's (refinements R2), narrowed to what agents reach: calculators, units and developer tools.
+  const AG_FREE='Agents can use the free tools now: the calculators, unit converters and most developer tools. PDF, images, privacy and system info come with the full version.';
+  renderAgents=function(){
+    const locked=!unlocked(), A=SR.ag, head=`<div class="pagehead"><div><h1>AI agents</h1><p>${SET_SUB.agents}</p></div></div>`;
+    const free=locked?`<div class="freeline" style="margin:0 0 14px">${ico('lock')}<span>${AG_FREE}</span><a class="link acc" data-act="activate">Activate</a></div>`:'';
+    const wait=`<p class="snote">${locked?'Read and changed once OfficeKit is activated.':'Checking…'}</p>`;
+    const skill=A.targets&&!locked?`${A.targets.map(t=>{ const can=agCan(t); return `<div class="checkrow" role="checkbox" tabindex="0" data-sk="ag.target" data-v="${esc(t.id)}" aria-checked="${can&&A.sel.has(t.id)}" ${can?'':'aria-disabled="true"'} aria-label="${esc(t.label)}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:500">${esc(t.label)}</b><span class="mono">${esc(t.path||'')}</span></span><span class="${t.state==='installed'?'chip-ok':'chip-n'}">${esc(agNote(t))}</span></div>`; }).join('')}
+      <div class="srow"><span class="t"><span>An agent that is not on this Mac is skipped. A skill with another author is never overwritten.</span></span>${A.sel.size?`<a class="link acc" data-sk="ag.install">${A.targets.some(t=>A.sel.has(t.id)&&t.state==='outdated')?'Update skill':'Install skill'}</a>`:''}</div>`:wait;
+    const client=AG_TAB[AGENTS.tab]||'claude-code', h=A.helper, cfg=h&&h.available?AG.clientConfig(client,h.path):null;
+    const mcp=h&&!locked?`<div class="ttabs" role="tablist" style="margin:4px 12px 0">${Object.keys(AG_TAB).map(k=>`<button role="tab" aria-selected="${k===AGENTS.tab}" data-mcp="${k}">${k}</button>`).join('')}</div>
+      <div class="mcp" style="margin-top:10px">${esc(cfg?cfg.text:'The agent helper ships with the macOS app. Run the packaged OfficeKit build to connect an agent.')}</div><div class="srow"><span class="t"><span>${esc(cfg?cfg.note:'')}</span></span><span class="${h.available?'chip-ok':'chip-warn'}">${h.available?'Agent helper found':'Agent helper not available in this build'}</span>${cfg?'<a class="link acc" data-sk="ag.copy">Copy</a>':''}</div>`:wait;
+    const on=A.settings?AG.enabledGroups(A.settings):[];
+    const groups=A.settings&&!locked?AG_GROUPS.map(([id,n,hint])=>`<div class="srow swrow" role="switch" aria-checked="${on.includes(id)}" tabindex="0" data-sk="ag.group" data-tog="1" data-v="${id}"><span class="t"><b>${n}</b><span>${hint}</span></span><span class="sw"></span></div>`).join(''):wait;
+    const custom=A.settings&&Array.isArray(A.settings.allowed_dirs), dirs=A.settings?(custom?A.settings.allowed_dirs:(A.defaults&&A.defaults.allowed_dirs)||[]):[];
+    const out=A.settings?A.settings.output_dir||(A.defaults&&A.defaults.output_dir)||'':'';
+    const files=A.settings&&!locked?`<div class="srow"><span class="t"><b>Read from</b><span title="${esc(dirs.join('\n'))}">${esc(dirs.map(AG.folderLabel).join(', ')+(custom?'':' (default)'))}</span></span><a class="link acc" data-sk="ag.folders">Change…</a></div>
+      <div class="srow"><span class="t"><b>Save results to</b><span class="mono">${esc(out)}</span></span><a class="link" data-sk="ag.reveal">Show output folder</a></div>`:wait;
+    return `${head}${free}
+  <div class="scard"><h2 style="display:flex;gap:8px;align-items:center">Agent skill <span class="chip-ok">Recommended</span></h2>
+    <p class="snote">A short guide that tells your AI agent when to use OfficeKit instead of reading large files itself. It costs about 80 tokens until it is used. Pick the agents you use.</p>${skill}${agLine('skill')}</div>
+  <div class="scard"><h2>Connect through MCP</h2><p class="snote">For apps without skills, or for tasks with many calls. Adds about 770 tokens of tool descriptions per session. Copy the setting for your app, paste it once, then restart that app.</p>${mcp}${agLine('copy')}</div>
+  <div class="scard"><h2>What agents can use</h2><p class="snote">Fewer groups keeps the agent’s context small. These choices apply to the skill and to MCP.</p>${groups}${agLine('tools')||(A.settings&&!locked?'<p class="snote" role="status">Changes apply the next time the agent app starts.</p>':'')}</div>
+  <div class="scard"><h2>Files agents can use</h2><p class="snote">Agents read only from these folders. Results are saved as new files; originals are never changed.</p>${files}${agLine('folders')}</div>
+  <div class="scard"><h2>Try asking your agent</h2>${[['“Merge the three invoices in Downloads and pull out the tables.”','The PDFs stay out of the chat; only the saved file’s path comes back.'],['“Find personal information in contract.pdf and make a redacted copy.”','You approve which findings are redacted.'],['“What is the EMI on 40 lakh at 8.5% over 20 years?”','Exact maths from OfficeKit instead of the model’s estimate.']].map(x=>`<div class="srow"><span class="t"><b>${x[0]}</b><span>${x[1]}</span></span></div>`).join('')}</div>
+  <div class="freeline" style="max-width:740px">${ico('shield')}<span><b style="color:var(--ink)">Privacy:</b> OfficeKit works offline, but what an agent receives back (extracted text, numbers, file names) goes to that agent’s AI provider under their terms. A password you give an agent is visible to it. Clipboard history, snippets, dictation and transcripts are never shared with agents.</span></div>`;
+  };
+  PANE.agents={load:readAgents};
+  async function agAct(key,el){
+    const f=native(), A=SR.ag; if(!f) return;
+    if(key==='ag.target'){ if(el.getAttribute('aria-disabled')==='true') return; const id=el.dataset.v; if(A.sel.has(id)) A.sel.delete(id); else A.sel.add(id); redraw('agents'); return; }
+    if(key==='ag.install'){ const ids=[...A.sel], names=A.targets.filter(t=>ids.includes(t.id)).map(t=>t.label);
+      try{ agTargets(await f('agent_skill_install',{targets:ids})); agSay('skill',`Skill installed for ${names.join(' and ')}. ${names.length>1?'They load':'It loads'} it automatically.`); }catch(e){ agSay('skill',agErr(e),true); } return; }
+    if(key==='ag.copy'){ const cfg=AG.clientConfig(AG_TAB[AGENTS.tab]||'claude-code',A.helper.path);
+      try{ await navigator.clipboard.writeText(cfg.text); agSay('copy','Copied.'); }catch(_){ agSay('copy','Copy failed. Select the text above and copy it.',true); } return; }
+    if(key==='ag.group'){ const id=el.dataset.v, on=AG.enabledGroups(A.settings); agSave(AG.withTools(A.settings,on.includes(id)?on.filter(x=>x!==id):[...on,id]),'tools'); return; }
+    if(key==='ag.folders'){ try{ const dirs=await f('agent_choose_folders',{purpose:'read'}); if(dirs.length) await agSave(AG.withAllowedDirs(A.settings,dirs),'folders'); }catch(e){ agSay('folders',agErr(e),true); } return; }
+    if(key==='ag.reveal'){ f('agent_reveal_output').catch(e=>agSay('folders',agErr(e),true)); return; }
+  }
+
   /* ── Their actions ── */
   async function macAct(key,el){
     const sec=st.sset, on=el.getAttribute('aria-checked')!=='true', f=native();
@@ -723,7 +782,7 @@ if(OfficeKitData.source==='real'){
     const el=e.target.closest&&e.target.closest('#v-settings [data-sk]'); if(!el||el.matches('select,input')) return;
     if(!can(st.sset)) return; // polish.js asks to activate
     e.preventDefault(); const key=el.dataset.sk;
-    if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el); else if(key.startsWith('erg.')) ergAct(key,el); else macAct(key,el);
+    if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el); else if(key.startsWith('erg.')) ergAct(key,el); else if(key.startsWith('ag.')) agAct(key,el); else macAct(key,el);
   },true);
   document.addEventListener('change',e=>{
     const x=e.target; if(!x.closest||!x.closest('#v-settings')||!x.dataset||!x.dataset.sk) return;
@@ -731,6 +790,9 @@ if(OfficeKitData.source==='real'){
     const key=x.dataset.sk;
     if(key.startsWith('dict.')||key.startsWith('coach.')) dictChange(key,x); else if(key.startsWith('erg.')) ergChange(key,x); else macChange(key,x);
   });
+  // Space or Return works a tagged switch, box or corner, as a click does.
+  document.addEventListener('keydown',e=>{ const t=e.target; if(SR.rec||(e.key!==' '&&e.key!=='Enter')||!t.matches||!t.matches('#v-settings [data-sk][role=switch],#v-settings [data-sk][role=checkbox],#v-settings [data-sk][role=radio]')) return;
+    e.preventDefault(); e.stopPropagation(); t.click(); },true);
   document.addEventListener('keydown',e=>{
     if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();
     if(e.key==='Escape'){ const was=SR.rec; SR.rec=null; SR.snapHint=''; say(st.sset,was.startsWith('snap.')?'':was==='dict.custom'?'Shortcut capture cancelled.':'Shortcut unchanged.'); redraw(); return; }

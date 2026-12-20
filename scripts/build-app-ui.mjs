@@ -467,7 +467,7 @@ export function dictationCodeSource(html) {
 // (assets/officekit-setup.js) and the global desktop helpers (assets/officekit-global-desktop.js: shortcut labels, the
 // skip list and retention checks, the window layouts) run whole in a private scope; their page halves find no document.
 // Each is run and asked what 1.0.190 answered; a change stops the build by name.
-export function settingsCodeSource(setup, desktop) {
+export function settingsCodeSource(setup, desktop, agents) {
   const fail = (name, why) => { throw new Error(`build-app-ui: the 1.0.190 settings code in assets/${name} could not be used (${why}). Update settingsCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
   const doc = { readyState: 'complete', getElementById() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; }, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
   let g;
@@ -494,7 +494,20 @@ export function settingsCodeSource(setup, desktop) {
       && D.windowLayouts.length === 27 && D.windowLayoutGroups.length > 0;
   } catch (_) { ok = false; }
   if (!ok) fail('officekit-global-desktop.js', 'it no longer answers as 1.0.190 did');
-  return { setup, desktop };
+  const a = {};
+  try { vm.runInNewContext(agents, { window: a, Object, Array, String, JSON, Promise, Set, Error }); }
+  catch (error) { fail('officekit-agents.js', `the file does not run: ${error.message}`); }
+  const A = a.OfficeKitAgents;
+  ok = false;
+  try {
+    ok = !!A && A.GROUP_IDS.join() === 'pdf,image,calc,privacy,dev,system' && A.CLIENTS.join() === 'claude-code,claude-desktop,cursor,codex'
+      && A.clientConfig('claude-code', "/A/it's").text === "claude mcp add officekit -- '/A/it'\\''s' --agent-mcp"
+      && A.enabledGroups({ tools: ['pdf', 'nope'] }).join() === 'pdf' && A.enabledGroups({}).length === 6
+      && JSON.stringify(A.withTools({ allowed_dirs: ['/x'], output_dir: '/o' }, ['dev', 'pdf'])) === '{"version":1,"tools":["pdf","dev"],"allowed_dirs":["/x"],"output_dir":"/o"}'
+      && A.skillMessage('outdated') === 'Installed, an update is available' && A.folderLabel('/Users/me/Documents') === 'Documents';
+  } catch (_) { ok = false; }
+  if (!ok) fail('officekit-agents.js', 'it no longer answers as 1.0.190 did');
+  return { setup, desktop, agents };
 }
 
 // The 1.0.190 audio code (Phase D6): the transcript History store and the "How it was made" helpers are cut from
@@ -577,7 +590,7 @@ export async function writeAppBundle({ root, outDir }) {
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
-  const settings = settingsCodeSource(await asset('officekit-setup.js'), await asset('officekit-global-desktop.js'));
+  const settings = settingsCodeSource(await asset('officekit-setup.js'), await asset('officekit-global-desktop.js'), await asset('officekit-agents.js'));
   const audio = audioCodeSource(legacyHtml, await asset('officekit-audio-tools.js'), await asset('officekit-meeting-card.js'));
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
@@ -799,7 +812,11 @@ const g={document:doc,addEventListener(){},location:{search:''},navigator:{webdr
 (function(window){
 ${settings.setup}
 })(g);
-return Object.freeze({setup:g.officekitSetup,desktop:desk.officekitGlobalDesktop});
+const ag={};
+(function(window){
+${settings.agents}
+})(ag);
+return Object.freeze({setup:g.officekitSetup,desktop:desk.officekitGlobalDesktop,agents:ag.OfficeKitAgents});
 })();
 // The 1.0.190 invoice workbench (Phase D6b), unchanged in a private scope: create(deps) is its whole page, view and
 // flows, mounted by ui/wire/invoices.js. Its launcher destinations are kept for the entry presets.

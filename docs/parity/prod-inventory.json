@@ -2206,8 +2206,8 @@
    "prod_source": "legacy/index.html:1112",
    "new_home": "settings:agents",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: spec ui-tests/settings-agents-real.spec.mjs; a locked Mac sends no agent command (all Paid) and its free line matches the notice."
   },
   {
    "id": "settings.pane.clipboard",
@@ -2446,7 +2446,8 @@
    "prod_source": "assets/officekit-settings-index.js:46",
    "new_home": "settings:agents#Agent skill",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.skill-targets",
@@ -2455,7 +2456,8 @@
    "prod_source": "assets/officekit-settings-index.js:47",
    "new_home": "settings:agents#Agents that get the skill",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.mcp",
@@ -2464,7 +2466,8 @@
    "prod_source": "assets/officekit-settings-index.js:48",
    "new_home": "settings:agents#Connect through MCP",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.tools.pdf",
@@ -2473,7 +2476,8 @@
    "prod_source": "assets/officekit-settings-index.js:49",
    "new_home": "settings:agents#Agents can use PDF tools",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.tools.image",
@@ -2482,7 +2486,8 @@
    "prod_source": "assets/officekit-settings-index.js:50",
    "new_home": "settings:agents#Agents can use image tools",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.tools.calc",
@@ -2491,7 +2496,8 @@
    "prod_source": "assets/officekit-settings-index.js:51",
    "new_home": "settings:agents#Agents can use calculators and units",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.tools.privacy",
@@ -2500,7 +2506,8 @@
    "prod_source": "assets/officekit-settings-index.js:52",
    "new_home": "settings:agents#Agents can use privacy tools",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.tools.dev",
@@ -2509,7 +2516,8 @@
    "prod_source": "assets/officekit-settings-index.js:53",
    "new_home": "settings:agents#Agents can use developer and security tools",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.tools.system",
@@ -2518,7 +2526,8 @@
    "prod_source": "assets/officekit-settings-index.js:54",
    "new_home": "settings:agents#Agents can use system info",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.folders",
@@ -2527,7 +2536,8 @@
    "prod_source": "assets/officekit-settings-index.js:55",
    "new_home": "settings:agents#Files agents can use",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.agents.output",
@@ -2536,7 +2546,8 @@
    "prod_source": "assets/officekit-settings-index.js:56",
    "new_home": "settings:agents#Agent output folder",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: 1.0.190's agent_* commands and officekit-agents.js helpers (run whole, GROUP_IDS unchanged), drawn by ui/wire/settings.js renderAgents."
   },
   {
    "id": "setting.clipboard.any-app",
