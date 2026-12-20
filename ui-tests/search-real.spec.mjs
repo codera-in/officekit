@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+
+// ⌘K and the All tools filter ask the local API, as the old page did (plan 2026-12-19-redesign-phase-c-catalogue, Task C3).
+const results = page => page.locator('#presults');
+async function palette(page, q) {
+  await page.keyboard.press('Meta+k');
+  await expect(page.locator('#pal')).toHaveClass(/on/);
+  await page.locator('#pin').fill(q);
+}
+
+test('⌘K lists the API\'s tools in the API\'s order', async ({ page }) => {
+  const calls = await serveCatalogue(page, { search: q => (q === 'merge' ? [rec('pdf_split', 'Split PDF', 'PDF & Documents'), rec('pdf_merge', 'Merge PDFs', 'PDF & Documents')] : []) });
+  const problems = await openApp(page);
+  await palette(page, 'merge');
+  await expect(results(page).locator('.res b')).toHaveText(['Split PDF', 'Merge PDFs']);
+  expect(calls).toContain('merge');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#v-tool')).toBeVisible();
+  await expect(page.locator('#crumbs')).toContainText('Split PDF');
+  expect(problems).toEqual([]);
+});
+
+test('tool search down: the unavailable line with Retry, settings still listed; Retry finds the tools', async ({ page }) => {
+  const state = {};
+  await serveCatalogue(page, state);
+  await openApp(page);
+  await expect(page.locator('#nav .ni[data-cat]').first()).toBeVisible();
+  state.down = true;
+  await palette(page, 'clipboard');
+  await expect(results(page)).toContainText('Tool search is unavailable right now. Check that OfficeKit is ready, then try again.');
+  await expect(results(page)).toContainText('Clipboard history');
+  state.down = false;
+  await results(page).locator('[data-ok-retry]').click();
+  await expect(results(page).locator('.res b', { hasText: 'Clipboard' }).first()).toBeVisible();
+  await expect(results(page)).not.toContainText('Tool search is unavailable');
+});
+
+test('a slow answer for an earlier query never replaces a later one', async ({ page }) => {
+  await serveCatalogue(page, { delay: q => (q === 'zq' ? 1500 : 0), search: q => [rec(`t_${q}`, `Result for ${q}`, 'PDF & Documents')] });
+  await openApp(page);
+  await palette(page, 'zq');
+  await page.locator('#pin').fill('zqx');
+  await expect(results(page).locator('.res b')).toHaveText(['Result for zqx']);
+  await page.waitForTimeout(1800);
+  await expect(results(page).locator('.res b')).toHaveText(['Result for zqx']);
+});
+
+test('no match offers Request this tool, which opens Help & feedback with the request filled in', async ({ page }) => {
+  await serveCatalogue(page, { search: () => [] });
+  await openApp(page);
+  await palette(page, 'zebra stripes');
+  await expect(results(page)).toContainText('No matching tools found');
+  await results(page).locator('[data-act="psrequest"]').click();
+  await expect(page.locator('#sheet')).toHaveClass(/on/);
+  await expect(page.locator('#fb-title')).toHaveValue('Request tool: zebra stripes');
+});
+
+test('the All tools filter shows the API\'s results, search-only tools included', async ({ page }) => {
+  await serveCatalogue(page, { search: () => [rec('image_converter', 'Image converter', 'Images', { search_only: true })] });
+  await openApp(page);
+  await page.locator('.ni[data-nav="tools"]').click();
+  await page.locator('#ok-tq').fill('convert');
+  await expect(page.locator('#v-tools .tl[data-tool="image_converter"]')).toBeVisible();
+  await expect(page.locator('#v-tools .gh').last()).toContainText('1 tool');
+});

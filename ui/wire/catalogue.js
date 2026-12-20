@@ -51,6 +51,39 @@ function recStart(){
     return out; };
   document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[data-ok-h="clear"]')&&REC){ const r=REC.clearRecents(); if(!r.ok) recFail(r.code); recSync(); } });
 }
+/* ── Tool search (Phase C3): ⌘K and the All tools filter ask the API, as the old page did; the latest query wins ── */
+const SR={q:null,tools:[],down:false,seq:0};
+function toolSearch(q,then){
+  const seq=++SR.seq;
+  OfficeKitApi.json(`/api/tools/search?q=${encodeURIComponent(q)}`).then(r=>OfficeKitCatalogue.toCatalogue(r).all.map(t=>BYID[t.id]||t),()=>null).then(tools=>{
+    if(seq!==SR.seq) return;
+    Object.assign(SR,{q,tools:tools||[],down:!tools}); then();
+  });
+}
+const searchAnswered=q=>SR.q===q;
+function searchStart(){
+  const searchTools_local=searchTools;
+  // The launcher panel (Phase I) still ranks on this Mac; the window's searches read the API's answer.
+  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.tools:searchTools_local(q); };
+  const palRender_api=palRender;
+  palRender=function(){
+    const q=$('#pin').value.trim();
+    if(!q||searchAnswered(q)){ st.searchDown=!!q&&SR.down; return palRender_api.apply(this,arguments); }
+    toolSearch(q,()=>{ if($('#pal').classList.contains('on')&&$('#pin').value.trim()===q) palRender(); });
+  };
+  const renderAll_api=renderAll;
+  renderAll=function(){
+    const q=(st.tq||'').trim();
+    if(!q||searchAnswered(q)||CAT.state!=='ready'){
+      const r=renderAll_api.apply(this,arguments);
+      if(q&&SR.down){ const p=$('#v-tools .ok-empty'); if(p) p.innerHTML='Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a>'; }
+      return r;
+    }
+    toolSearch(q,()=>{ if(st.view==='tools'&&(st.tq||'').trim()===q){ const i=$('#ok-tq'), at=i&&document.activeElement===i; renderAll(); if(at){ const n=$('#ok-tq'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); } } });
+  };
+  // Retry forgets the failed answer before the prototype redraws, so it asks again.
+  window.addEventListener('click',e=>{ if(!(e.target.closest&&e.target.closest('[data-ok-retry]'))) return; SR.q=null; if(st.view==='tools'&&(st.tq||'').trim()) setTimeout(renderAll,0); },true);
+}
 if(OfficeKitData.source==='real'){
   // Nothing from the prototype's catalogue or its sample lists is shown.
   catApply({all:[],browse:[]}); recStart();
@@ -61,5 +94,5 @@ if(OfficeKitData.source==='real'){
     $('#v-tools').innerHTML=`<div class="pagehead"><div><h1>${fav?'Favorites':'All tools'}</h1><p>${CAT.state==='failed'?'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.':'Loading tools…'}</p></div></div>`;
     sideFavs();
   };
-  catRepaint(); catLoad();
+  searchStart(); catRepaint(); catLoad();
 }
