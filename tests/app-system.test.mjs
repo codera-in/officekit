@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+// Start's readings from the real API, in the prototype's units (plan 2026-12-19-redesign-phase-b-start, Task B2).
+const code = fs.readFileSync(new URL('../ui/data/system.js', import.meta.url), 'utf8');
+const window = {};
+vm.runInNewContext(code, { window });
+// Plain copies: objects made inside the sandbox fail deepStrictEqual on their prototype alone.
+const toReadings = (...args) => JSON.parse(JSON.stringify(window.OfficeKitSystem.toReadings(...args)));
+
+const GIB = 1024 ** 3;
+// The shape of SystemMetricsResponse (app.py:2305), SystemInfoResponse and ProcessListResponse.
+const METRICS = {
+  cpu_percent: 14.4, cpu_cores_percent: [20, 18.5, 9, 7], load_average: [2.1, 2.4, 2.6],
+  memory: { total_bytes: 18 * GIB, used_bytes: 11.4 * GIB, app_bytes: 6.9 * GIB, wired_bytes: 2.6 * GIB, compressed_bytes: 1.9 * GIB, free_bytes: 6.6 * GIB },
+  memory_pressure: 'normal', swap: { used_bytes: 0.4 * GIB, total_bytes: 2 * GIB, percent: 20 },
+  download_bytes_per_second: 420_000, upload_bytes_per_second: 36_000,
+  disk: { total_bytes: 494_400_000_000, used_bytes: 341_000_000_000 },
+  battery: { percent: 82.4, power_source: 'battery', state: 'discharging', time_remaining_seconds: 312 * 60, cycle_count: 212, health_percent: 91 },
+  sensors: [{ name: 'PMU tdie1', current_c: 47 }, { name: 'PMU tdie2', current_c: 49 }, { name: 'GPU MTR Temp', current_c: 44 }, { name: 'NAND CH0 temp', current_c: 39 }, { name: 'Battery 1', current_c: 31 }],
+  gpu: { utilization_percent: 9.2, model: 'Apple M3 Pro' }, uptime_seconds: 273_120,
+  cpu_topology: { model: 'Apple M3 Pro', performance_cores: 6, efficiency_cores: 6 },
+  bluetooth: [{ name: 'AirPods Pro', percent: 64 }, { name: 'Magic Mouse', percent: 18 }],
+};
+const INFO = { os_version: '26.2', model_name: 'MacBook Pro', memory_total_gb: 18 };
+const PROCESSES = { applications: [
+  { name: 'Xcode', pid: 501, memory_bytes: 1.88 * GIB }, { name: 'Safari', pid: 502, memory_bytes: 2.41 * GIB },
+  { name: 'Slack', pid: 503, memory_bytes: 0.92 * GIB }, { name: 'Figma', pid: 504, memory_bytes: 0.81 * GIB }, { name: 'Mail', pid: 505, memory_bytes: 0.38 * GIB },
+] };
+
+test('a full macOS sample maps to the prototype\'s units', () => {
+  const r = toReadings(METRICS, INFO, PROCESSES);
+  assert.equal(r.cpu, 14.4);
+  assert.deepEqual(r.cores, [20, 18.5, 9, 7]);
+  assert.deepEqual(r.load, [2.1, 2.4, 2.6]);
+  assert.deepEqual([r.memUsed, r.memTot, r.app, r.wired, r.comp, r.swap], [11.4, 18, 6.9, 2.6, 1.9, 0.4]);
+  assert.equal(r.pressure, 'Normal');
+  assert.deepEqual([r.down, r.up], [420, 36]);
+  assert.deepEqual(r.disk, { tot: 494.4, free: 153.4 });
+  assert.deepEqual([r.batt, r.battMin, r.battHealth, r.cycles, r.onBattery], [82, 312, 91, 212, true]);
+  assert.deepEqual(r.temp, { cpu: 48, gpu: 44, ssd: 39, batt: 31 });
+  assert.equal(r.gpu, 9.2);
+  assert.equal(r.uptime, 273_120);
+  assert.deepEqual(r.bt, [['AirPods Pro', 64], ['Magic Mouse', 18]]);
+  assert.deepEqual([r.model, r.chip, r.memGB, r.os], ['MacBook Pro', 'Apple M3 Pro', 18, '26.2']);
+});
+
+test('apps come largest first, in GB, with their pid and a colour that stays with the name', () => {
+  const r = toReadings(METRICS, INFO, PROCESSES);
+  assert.deepEqual(r.procs.map(p => [p[0], p[1], p[3]]), [['Safari', 2.41, 502], ['Xcode', 1.88, 501], ['Slack', 0.92, 503], ['Figma', 0.81, 504], ['Mail', 0.38, 505]]);
+  const again = toReadings(METRICS, INFO, { applications: [PROCESSES.applications[1]] });
+  assert.equal(again.procs[0][2], r.procs[0][2]);
+  const PALETTE = ['oklch(62% .15 240)', 'oklch(60% .15 250)', 'oklch(52% .18 320)', 'oklch(58% .2 20)'];
+  for (const p of r.procs) assert.ok(PALETTE.includes(p[2]), p[2]);
+});
+
+test('a desktop Mac, no Bluetooth devices and no sensors leave those readings empty', () => {
+  const r = toReadings({ ...METRICS, battery: null, bluetooth: null, sensors: null }, INFO, PROCESSES);
+  assert.deepEqual([r.batt, r.battMin, r.battHealth, r.cycles, r.onBattery], [null, null, null, null, null]);
+  assert.deepEqual(r.bt, []);
+  assert.deepEqual(r.temp, { cpu: null, gpu: null, ssd: null, batt: null });
+});
+
+test('native sensors replace the API\'s when the shell answers', () => {
+  const r = toReadings(METRICS, INFO, PROCESSES, [{ name: 'CPU die', current_c: 61.6 }]);
+  assert.deepEqual(r.temp, { cpu: 62, gpu: null, ssd: null, batt: null });
+});
+
+test('nothing at all, or values out of range, give empty readings instead of numbers', () => {
+  const empty = toReadings(null, null, null);
+  for (const k of ['cpu', 'memUsed', 'memTot', 'down', 'up', 'batt', 'gpu', 'uptime', 'model', 'chip', 'pressure', 'swap']) assert.equal(empty[k], null, k);
+  assert.deepEqual([empty.cores, empty.load, empty.procs, empty.bt], [[], [], [], []]);
+  assert.equal(empty.disk, null);
+  const odd = toReadings({ cpu_percent: NaN, download_bytes_per_second: -5, battery: { percent: 140 }, disk: { total_bytes: 0, used_bytes: 1 }, uptime_seconds: -1 }, { model_name: 7 }, { applications: [{ name: '', pid: 1, memory_bytes: 5 }] });
+  assert.deepEqual([odd.cpu, odd.down, odd.batt, odd.disk, odd.uptime, odd.model], [null, null, null, null, null, null]);
+  assert.deepEqual(odd.procs, []);
+});

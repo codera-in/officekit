@@ -28,7 +28,7 @@ export async function writeAppBundle({ root, outDir }) {
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = await read('wire', 'licence.js');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js'].map(f => read('data', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js'].map(f => read('data', f)))).join('\n');
   const js = `'use strict';
 ${data}
 const TOOLS=${jsJson(tools)};
