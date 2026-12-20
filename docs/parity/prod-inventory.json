@@ -230,8 +230,8 @@
    "category": "Privacy & Security",
    "new_home": "tool:pii_redaction",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: 1.0.190 PII REDACTION REVIEW FLOW (scan check and output name cut from legacy/index.html) on POST /api/privacy/pii/scan and /redact: one file up to 64 MiB, the preview (text with marked values, image, PDF page 1), detected items selected and possible ones not, context matches flagged, Mask by default and Redact on request, Copy summary/Copy image, Download and Show in Finder. Annotate or mask manually waits for the Screenshot editor (Phase H)."
   },
   {
    "id": "tool.screenshot_editor",
@@ -616,8 +616,8 @@
    "category": "Privacy & Security",
    "new_home": "tool:password_generator",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: 1.0.190 createOfficekitPasswordClient and officekitPasswordBits (cut from legacy/index.html) on POST /api/crypto/password and /api/crypto/passphrase: 12–256 characters, symbols switch, 6–12 words, Space/Period/Underscore, the exact estimate before generating, the API’s bits after. Copy only on Copy (result_copy_text). The secret stays in page memory: never toasted, notified, recorded or stored; a setting change, Clear, another tab and leaving the page forget it. Paid."
   },
   {
    "id": "tool.similar_images",

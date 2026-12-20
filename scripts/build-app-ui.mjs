@@ -191,6 +191,41 @@ export function mediaCodeSource(source) {
   return `const OfficeKitMediaCode=(()=>{\n${code}\nreturn Object.freeze({setCapabilities:c=>{capabilities=c;},${MEDIA_NAMES}});\n})();`;
 }
 
+// The 1.0.190 Privacy code (Phase D5) is cut out of legacy/index.html: the password client (its bounds, requests and
+// response checks), the exact bit estimate, and the PII scan-report check and output name. Each cut is run and asked
+// what 1.0.190 answered; a move or a change stops the build by name.
+const PRIVACY_CUTS = [
+  [/async function officekitReadApiResponse\(response\) \{[\s\S]*?\n {8}\}/, 'async function officekitReadApiResponse(response) {'],
+  [/function createOfficekitPasswordClient\([\s\S]*?\n {8}\}/, 'function createOfficekitPasswordClient('],
+  [/function officekitPasswordBits\(length, includeSymbols\) \{[\s\S]*?\n {8}\}/, 'function officekitPasswordBits(length, includeSymbols) {'],
+  [/const OFFICEKIT_PII_TYPES = [^\n]*\n[\s\S]*?(?=\n {8}function officekitPiiStatus)/, 'const OFFICEKIT_PII_TYPES … officekitPiiValidateScan'],
+  [/function officekitPiiFileType\(file\) \{[\s\S]*?(?=\n {8}function officekitPiiReset)/, 'function officekitPiiFileType … officekitPiiOutputFilename'],
+  [/async function officekitWriteScreenshotClipboardImage\([\s\S]*?\n {8}\}/, 'async function officekitWriteScreenshotClipboardImage('],
+];
+const PRIVACY_NAMES = 'officekitWriteScreenshotClipboardImage,createOfficekitPasswordClient,officekitPasswordBits,officekitPiiValidateScan,officekitPiiFileType,officekitPiiOutputFilename,OFFICEKIT_PII_TYPES';
+export function privacyCodeSource(html) {
+  const fail = why => { throw new Error(`build-app-ui: the Privacy code could not be cut out of legacy/index.html (${why}). Update privacyCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const code = PRIVACY_CUTS.map(([re, name]) => { const m = re.exec(html); if (!m) fail(`“${name}” is missing`); return m[0]; }).join('\n');
+  let api;
+  try { api = vm.runInNewContext(`${code}\n({${PRIVACY_NAMES}})`, { BigInt, Math, Number, Error, Object, URLSearchParams, JSON, Set, Array, String }); }
+  catch (error) { fail(`the cut does not run: ${error.message}`); }
+  let ok = false;
+  try {
+    const file = { name: 'notes.csv' };
+    const match = { id: 'a'.repeat(24), type: 'email', label: 'Email address', confidence: 'high', value: 'a@b.co', location: 'Line 1' };
+    const scan = { filename: 'notes.csv', format: 'CSV', matches: [match], page_count: null };
+    let refused = false;
+    try { api.officekitPiiValidateScan({ ...scan, matches: [{ ...match, type: 'cloud' }] }, file); } catch (_) { refused = true; }
+    ok = Math.abs(api.officekitPasswordBits(20, true) - 127.4) < 0.1 && Math.abs(api.officekitPasswordBits(12, false) - 71.3) < 0.1
+      && api.officekitPiiValidateScan(scan, file) === scan && refused && api.OFFICEKIT_PII_TYPES.has('ip_address')
+      && api.officekitPiiOutputFilename(file, '', 'mask', 'text/csv') === 'notes-masked.csv'
+      && api.officekitPiiOutputFilename({ name: 'scan.jpg' }, '', 'redact', 'image/png') === 'scan-redacted.png'
+      && typeof api.officekitWriteScreenshotClipboardImage === 'function' && typeof api.createOfficekitPasswordClient({ fetchImpl: () => null, readResponse: () => null, apiUrl: p => p }).generatePassword === 'function';
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return code;
+}
+
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
@@ -204,7 +239,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -278,6 +313,13 @@ ${imageCodeSource('officekit-image-text.js', await asset('officekit-image-text.j
 return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
 })();
 ${mediaCodeSource(await asset('officekit-media.js'))}
+// The 1.0.190 Privacy code (Phase D5), unchanged in a private scope: the password client reads through the window's
+// (authenticated) fetch; the PII report check and output name are pure.
+const OfficeKitPrivacyCode=(()=>{
+${privacyCodeSource(legacyHtml)}
+const passwords=createOfficekitPasswordClient({fetchImpl:(...a)=>globalThis.fetch(...a),readResponse:officekitReadApiResponse,apiUrl:p=>globalThis.OfficeKitApi.url(p)});
+return Object.freeze({passwords,bits:officekitPasswordBits,readResponse:officekitReadApiResponse,validateScan:officekitPiiValidateScan,fileType:officekitPiiFileType,outputName:officekitPiiOutputFilename,copyImage:blob=>officekitWriteScreenshotClipboardImage(blob)});
+})();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};
