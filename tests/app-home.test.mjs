@@ -14,7 +14,7 @@ const saved = extra => ({ id: 's', toolId: 'calculator.loan-emi', title: 'Loan E
 test('finished runs show the file they made, newest first with saved results', () => {
   assert.deepEqual(rows({ runs: [run()], saved: [saved()], summary: () => [['Monthly payment', '$1,200.00'], ['Total', '$9']] }), [
     { id: 'pdf_merge', t: 'report.pdf', m: '', w: 'Today 10:40' },
-    { id: 'loan_emi', t: 'Loan EMI calculation', m: 'Monthly payment $1,200.00', w: 'Yesterday 15:40' },
+    { id: 'loan_emi', t: 'Loan EMI calculation', m: 'Monthly payment $1,200.00', w: 'Yesterday 15:40', hist: 's' },
   ]);
 });
 

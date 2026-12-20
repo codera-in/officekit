@@ -715,11 +715,58 @@
     return def.view(data, request.body, values, request);
   }
 
+  /* ── Reuse inputs (Phase E): 1.0.190 reuseSavedResultInputs and the slice's restore(), as this page's field values ── */
+  const S = value => (value === null || value === undefined ? '' : String(value));
+  const L = list => (Array.isArray(list) ? list.map(S).join('\n') : '');
+  const cap = value => S(value).charAt(0).toUpperCase() + S(value).slice(1);
+  const PERCENT = { percent_of: i => ({ percent: S(i.percent), value: S(i.value) }), percentage_change: i => ({ original: S(i.original_value), newValue: S(i.new_value) }),
+    discount: i => ({ price: S(i.price), discount: S(i.discount_percent) }) };
+  const RESTORE = {
+    'calculator.loan-emi': ['loan_emi', i => ({ principal: S(i.principal), rate: S(i.annual_interest_rate), years: S(i.tenure_years) })],
+    'calculator.compound-interest': ['compound_interest', i => ({ principal: S(i.principal), rate: S(i.annual_rate), years: S(i.years), monthly: S(i.monthly_contribution),
+      freq: Object.keys(FREQ).find(k => FREQ[k] === i.compound_freq) || 'Monthly' })],
+    'calculator.vat-sales-tax': ['vat_salestax', i => ({ amount: S(i.amount), rate: S(i.tax_rate_percent), inclusive: i.is_inclusive === true })],
+    'calculator.freelance-rate': ['freelance_rate', i => ({ target: S(i.target_annual_take_home), hours: S(i.billable_hours_per_week), vacation: S(i.vacation_weeks),
+      tax: S(i.tax_rate_percent), expenses: S(i.business_expenses_annual) })],
+    margin_markup: ['margin_markup', i => ({ cost: S(i.cost), revenue: S(i.revenue) })],
+    break_even: ['break_even', i => ({ fixed: S(i.fixed_costs), price: S(i.price_per_unit), cost: S(i.cost_per_unit) })],
+    simple_interest: ['simple_interest', i => ({ principal: S(i.principal), rate: S(i.annual_rate_percent), time: S(i.time_value), unit: i.time_unit === 'months' ? 'Months' : 'Years' })],
+    depreciation: ['depreciation', i => ({ cost: S(i.asset_cost), salvage: S(i.salvage_value), life: S(i.useful_life_years) })],
+    everyday_percentages: ['everyday_percentages', i => Object.hasOwn(PERCENT, i.operation) && { mode: Object.keys(PERCENT_MODE).find(k => PERCENT_MODE[k] === i.operation), ...PERCENT[i.operation](i) }],
+    math_eval: ['math_eval', i => ({ expr: S(i.expression), angle: i.angle_mode === 'degrees' ? 'Degrees' : 'Radians' })],
+    // Older saves hold a value and a unit id; the one field reads them as "5.6 kilometer" (1.0.190 did the same).
+    units_convert: ['units_convert', i => ({ query: typeof i.query === 'string' ? i.query : `${S(i.value)} ${S(i.from_unit)}` })],
+    roi: ['roi', i => ({ invested: S(i.invested), returned: S(i.returned), fees: S(i.fees) })],
+    cagr: ['cagr', i => ({ start: S(i.start_value), end: S(i.end_value), years: S(i.years) })],
+    weighted_average: ['weighted_average', i => ({ values: L(i.values), weights: L(i.weights), missing: i.missing === 'skip' ? 'Skip them' : 'Reject the list' })],
+    fractions_ratios: ['fractions_ratios', i => ({ op: cap(i.operation), ln: S(i.left && i.left.numerator), ld: S(i.left && i.left.denominator),
+      ...(i.right ? { rn: S(i.right.numerator), rd: S(i.right.denominator) } : {}) })],
+    gcd_lcm: ['gcd_lcm', i => ({ ints: L(i.integers) })],
+    descriptive_statistics: ['descriptive_statistics', i => ({ values: L(i.values), kind: i.kind === 'population' ? 'Whole population' : 'Sample' })],
+    date_difference: ['date_difference', i => ({ start: S(i.start_date), end: S(i.end_date), inclusive: i.inclusive === true })],
+    age_calculator: ['age_calculator', i => ({ birth: S(i.birth_date), asOf: S(i.as_of_date) })],
+    business_days: ['business_days', i => ({ start: S(i.start_date), end: S(i.end_date), inclusive: i.inclusive !== false,
+      weekend: Object.keys(WEEKEND).find(k => JSON.stringify(WEEKEND[k]) === JSON.stringify(i.weekend)) || 'Saturday and Sunday', holidays: L(i.holidays) })],
+    work_hours: ['work_hours', i => ({ rows: Array.isArray(i.rows) ? i.rows.map(r => [r && r.date, r && r.start, r && r.end, r && r.break_minutes].filter(p => p !== null && p !== undefined).join(' ')).join('\n') : '',
+      zone: S(i.time_zone) })],
+    time_zone_converter: ['time_zone_converter', i => ({ date: S(i.date), time: S(i.time), from: S(i.from_zone), to: L(i.to_zones),
+      fold: i.fold === 'later' ? 'Later' : i.fold === 'earlier' ? 'Earlier (before clocks go back)' : null })],
+    quadratic_solver: ['quadratic_solver', i => ({ a: S(i.a), b: S(i.b), c: S(i.c) })],
+    geometry: ['geometry', i => Object.hasOwn(GEOMETRY, i.shape) && { shape: cap(i.shape), unit: S(i.unit), ...Object.fromEntries(GEOMETRY[i.shape].map((f, k) => [`d${k + 1}`, S(i[f])])) }],
+  };
+  // {id, values} for the calculator page, or null when the saved inputs can't be put back.
+  function restore(snapshot) {
+    const entry = snapshot && Object.hasOwn(RESTORE, snapshot.toolId) ? RESTORE[snapshot.toolId] : null, inputs = snapshot && snapshot.inputs;
+    if (!entry || !inputs || typeof inputs !== 'object' || Array.isArray(inputs)) return null;
+    const values = entry[1](inputs);
+    return values ? { id: entry[0], values } : null;
+  }
+
   const has = id => Object.hasOwn(LEGACY, id);
   window.OfficeKitCalculators = Object.freeze({
     has, ids: Object.keys(LEGACY),
     request: (id, values) => LEGACY[id].request(values),
-    answer, readError, snapshot,
+    answer, readError, snapshot, restore,
     answerOnly: id => LEGACY[id].answerOnly === true,
     HINT, OPERATION,
   });
