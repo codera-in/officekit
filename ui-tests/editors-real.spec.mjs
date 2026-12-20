@@ -180,3 +180,142 @@ test('Markdown: Download saves the API\'s full HTML page or the Documents to PDF
   expect(form).toContain('name="text"\r\n\r\n# Report');
   expect(form).toContain('"page":"letter","margin_mm":20,"font_size":11,"page_numbers":true,"toc":false,"title":"Report"');
 });
+
+/* ── Spreadsheet & Data Converter ── */
+const CSV = 'name,city,amount\nAda,London,10\nBo,Leeds,\n';
+const form = p => p.raw.toString();
+const field = (p, name) => (form(p).match(new RegExp(`name="${name}"(?:; filename="([^"]*)")?\\r\\n(?:Content-Type: [^\\r]*\\r\\n)?\\r\\n([\\s\\S]*?)\\r\\n--`)) || []).slice(1);
+
+test('Convert: pasted text posts the 1.0.190 form; the latest answer wins; Copy and Download hold the answer', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'data_converter', routes: { '/api/convert/data': async (b, n, req) => {
+    const target = field({ raw: req.postDataBuffer() }, 'target_format')[1];
+    if (n === 1) await sleep(700);
+    if (target === 'tsv') return { status: 200, body: 'name\tcity\nAda\tLondon\n' };
+    if (target === 'xlsx') return { status: 200, body: Buffer.alloc(3000, 1) };
+    if (target === 'csv') return { status: 200, body: 'name,city\nAda,London\n' };
+    return { status: 200, body: `[{"n":${n}}]` };
+  } } });
+  await open(page, 'data_converter');
+  await page.locator('#dc-in').fill('name\nA');
+  await sleep(300);
+  await page.locator('#dc-in').fill(CSV);
+  await expect(page.locator('#dc-prev pre')).toHaveText('[{"n":2}]');
+  await sleep(700);
+  await expect(page.locator('#dc-prev pre')).toHaveText('[{"n":2}]');
+  await expect(page.locator('#dc-det')).toHaveText('CSV detected');
+  await expect(page.locator('#dc-badge')).toHaveText('✓ JSON');
+  const last = posts.at(-1);
+  expect(field(last, 'target_format')[1]).toBe('json');
+  // WebKit hides a Blob part's bytes from request interception; the real-backend spec checks the file reaches the API.
+  expect(field(last, 'file')[0]).toBe('pasted.csv');
+  await expect(page.locator('[data-dcsel="to"] option', { hasText: /^CSV$/ })).toBeDisabled();
+  await page.locator('#b-dl').click();
+  await page.locator('#b-act').click();
+  await expect.poll(() => calls(page, 'result_copy_text')).toEqual([{ text: '[{"n":2}]' }]);
+  await expect.poll(() => saved(page)).toEqual([{ name: 'converted.json', text: '[{"n":2}]' }]);
+  await page.locator('[data-dcsel="to"]').selectOption('TSV');
+  await expect(page.locator('#dc-prev table tbody tr')).toHaveCount(1);
+  await page.locator('[data-dcsel="to"]').selectOption('Excel');
+  await expect(page.locator('#dc-prev')).toContainText('Excel workbook · 3,000 bytes. The table it holds:');
+  await expect(page.locator('#b-dl')).toBeDisabled();
+  await expect(page.locator('#b-act')).toHaveText(/Download \.xlsx/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('Convert: a refusal shows the API\'s detail; an unreachable API its own message', async ({ page }) => {
+  await start(page, { tool: 'data_converter', routes: { '/api/convert/data': (b, n) => (n === 1 ? { status: 422, json: { detail: 'The table has duplicate column names.' } } : 'down') } });
+  await open(page, 'data_converter');
+  await page.locator('#dc-in').fill('a,a\n1,2\n');
+  await expect(page.locator('#dc-prev .errline')).toHaveText('The table has duplicate column names.');
+  await expect(page.locator('#status')).toHaveText('✕ Check the input and the From menu');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await page.locator('#dc-in').fill('a,b\n1,2\n');
+  await expect(page.locator('#dc-prev .errline')).toContainText('OfficeKit could not reach its local service.');
+});
+
+test('Convert: a chosen workbook lists its worksheets and converts the chosen one', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'data_converter', routes: { '/api/convert/data/sheets': { sheets: ['Budget', 'Notes'] }, '/api/convert/data': { status: 200, body: '[]' } } });
+  await open(page, 'data_converter');
+  const fc = page.waitForEvent('filechooser');
+  await page.locator('[data-dc="choose"]').click();
+  await (await fc).setFiles({ name: 'team-budget.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK\u0003\u0004') });
+  await expect(page.locator('[data-dcsel="sheet"]')).toHaveValue('Budget');
+  await expect(page.locator('#dc-det')).toHaveText('XLSX file');
+  await expect.poll(() => posts.filter(p => p.path === '/api/convert/data').length).toBe(1);
+  expect(field(posts.find(p => p.path === '/api/convert/data'), 'sheet_name')[1]).toBe('Budget');
+  await page.locator('[data-dcsel="sheet"]').selectOption('Notes');
+  await expect.poll(() => posts.filter(p => p.path === '/api/convert/data').length).toBe(2);
+  expect(field(posts.filter(p => p.path === '/api/convert/data')[1], 'sheet_name')[1]).toBe('Notes');
+  await page.locator('#b-act').click();
+  await expect.poll(async () => (await saved(page)).map(s => s.name)).toEqual(['team-budget.json']);
+});
+
+const TABLE = { id: 't1', name: 'pasted.csv', row_count: 2, columns: [{ name: 'name', type: 'text', blank: 0, distinct: 2 }, { name: 'city', type: 'text', blank: 0, distinct: 2 }, { name: 'amount', type: 'number', blank: 1, distinct: 1 }] };
+const VIEW = { columns: TABLE.columns, rows: [['Ada', 'London', '10'], ['Bo', 'Leeds', null]], row_numbers: [1, 2], total_rows: 2, matching_rows: 2, offset: 0, step_counts: [], step_failures: [], marks: { duplicates: 0, blanks: 1, rule_failures: null } };
+
+test('Clean & explore: the table is uploaded once; the filter, sort, steps and tabs send 1.0.190\'s bodies; an expired table is opened again', async ({ page }) => {
+  let expire = false;
+  const { posts, problems } = await start(page, { tool: 'data_converter', routes: {
+    '/api/data-tables': TABLE,
+    '/api/data-tables/t1/views': b => { if (expire) { expire = false; return { status: 404, json: { detail: 'This table is no longer open.', code: 'table_expired' } }; } return { ...VIEW, step_counts: b.steps.map(() => 2) }; },
+    '/api/data-tables/t1/profiles': { columns: [{ name: 'amount', type: 'number', blank: 1, distinct: 1, min: '10', max: '10', top: '10', top_count: 1, mean: '10' }] },
+    '/api/data-tables/t1/rule-checks': { rules: [{ index: 0, failing: 1 }], failing_rows: [2], total_failing: 1 },
+    '/api/data-tables/t1/charts': { series: [{ label: 'London', value: 1 }, { label: 'Leeds', value: 1 }], other: null },
+    '/api/data-tables/t1/exports': { status: 200, body: 'name,city\nAda,London\n' },
+    '/api/data-tables/t1': { status: 204, body: '' } } });
+  await page.evaluate(() => localStorage.removeItem('officekit.dataWorkbench.savedRules.v1'));
+  await open(page, 'data_converter');
+  await page.locator('#dc-in').fill(CSV);
+  await page.locator('[data-dc-mode="Clean & explore"]').click();
+  await expect(page.locator('#dc-grid tbody tr')).toHaveCount(2);
+  await expect(page.locator('#dc-grid tbody tr').nth(1).locator('td.dc-blank')).toHaveText('blank');
+  await expect(page.locator('#status')).toHaveText('Opened. The original file is never changed.');
+  expect(posts.filter(p => p.path === '/api/data-tables').length).toBe(1);
+  expect(posts.find(p => p.path.endsWith('/views')).body).toEqual({ steps: [], highlight: 'none', offset: 0, limit: 500 });
+  await page.locator('#dc-filter').fill('city = London and amount >');
+  await expect(page.locator('.dc-main .errline')).toContainText('Write a filter as column, operator and value');
+  await page.locator('#dc-filter').fill('city = London');
+  await expect.poll(() => posts.filter(p => p.path.endsWith('/views')).at(-1).body.filter).toEqual([{ column: 'city', op: 'eq', value: 'London' }]);
+  await page.locator('[data-dc-sort="amount"]').click();
+  await expect.poll(() => posts.filter(p => p.path.endsWith('/views')).at(-1).body.sort).toEqual({ column: 'amount', direction: 'asc' });
+  await page.locator('[data-dc-menu="city"]').click();
+  await page.locator('[data-dc-op="trim"]').click();
+  await expect(page.locator('.dc-steps li')).toContainText('1. Trim spaces · city · 2 rows');
+  await page.locator('[data-dc-menu="name"]').click();
+  await page.locator('[data-dc-op="rename"]').click();
+  await page.locator('[data-dcf="to"]').fill('city');
+  await page.locator('[data-dc="addstep"]').click();
+  await expect(page.locator('.dv-cform .errline')).toHaveText('Another column already has that name.');
+  await page.locator('[data-dcf="to"]').fill('person');
+  await page.locator('[data-dc="addstep"]').click();
+  await expect.poll(() => posts.filter(p => p.path.endsWith('/views')).at(-1).body.steps).toEqual([{ op: 'trim', columns: ['city'] }, { op: 'rename', column: 'name', to: 'person' }]);
+  expire = true;
+  await page.locator('[data-dc-rmstep="1"]').click();
+  await expect.poll(() => posts.filter(p => p.path === '/api/data-tables').length).toBe(2);
+  await expect(page.locator('.dc-steps li')).toHaveCount(1);
+  await page.locator('#b-act').click();
+  await expect.poll(async () => (await saved(page)).map(s => s.name)).toEqual(['pasted.json']);
+  expect(posts.find(p => p.path.endsWith('/exports')).body).toEqual({ steps: [{ op: 'trim', columns: ['city'] }], target_format: 'json', filter: [{ column: 'city', op: 'eq', value: 'London' }], sort: { column: 'amount', direction: 'asc' } });
+  await page.locator('[data-dc-tab="profile"]').click();
+  await expect(page.locator('.dc-wb table tbody tr')).toHaveText([/amount\s*number\s*1\s*1\s*10\s*10\s*average 10; every value is different/]);
+  await page.locator('#b-dl').click();
+  await expect.poll(async () => (await calls(page, 'result_copy_text')).at(-1).text).toBe('Column\tType\tBlank\tDistinct\tMin\tMax\tNotes\namount\tnumber\t1\t1\t10\t10\taverage 10; every value is different\n');
+  await page.locator('[data-dc-tab="rules"]').click();
+  await page.locator('[data-dc="newrule"]').click();
+  await page.locator('[data-dcr="column"]').selectOption('amount');
+  await page.locator('[data-dc="addrule"]').click();
+  await expect(page.locator('.dc-wb')).toContainText('1 row fail at least one rule.');
+  expect(posts.find(p => p.path.endsWith('/rule-checks')).body.rules).toEqual([{ column: 'amount', kind: 'required' }]);
+  await page.locator('[data-dc-tab="chart"]').click();
+  await expect(page.locator('#dc-chart rect')).toHaveCount(2);
+  expect(posts.find(p => p.path.endsWith('/charts')).body).toEqual({ steps: [{ op: 'trim', columns: ['city'] }], kind: 'bar', group_by: 'name', value: { agg: 'count' }, filter: [{ column: 'city', op: 'eq', value: 'London' }] });
+  await page.locator('[data-dcc="agg"]').selectOption('Sum of');
+  await expect.poll(() => posts.filter(p => p.path.endsWith('/charts')).at(-1).body.value).toEqual({ agg: 'sum', column: 'amount' });
+  await page.locator('[data-dcc="format"]').selectOption('Save as SVG');
+  await page.locator('#b-act').click();
+  await expect.poll(async () => (await saved(page)).at(-1).name).toBe('pasted-chart.svg');
+  expect((await saved(page)).at(-1).text).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
