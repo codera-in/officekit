@@ -29,10 +29,11 @@ async function native(page, { lic = 'active', pick = 'sel-pick', queue = [] } = 
     };
   }, [lic, pick, queue]);
 }
-async function serveSelections(page) {
+async function serveSelections(page, delays = {}) {
   const deleted = [];
-  await page.route('**/api/file-selections/**', route => {
+  await page.route('**/api/file-selections/**', async route => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3]);
+    if (delays[id]) await new Promise(r => setTimeout(r, delays[id]));
     if (route.request().method() === 'DELETE') { deleted.push(id); return route.fulfill({ status: 204 }); }
     const files = SELECTIONS[id];
     return files ? route.fulfill({ json: { id, displayNames: [], access: 'read', expiresAt: 0, files, offset: 0, hasMore: false } }) : route.fulfill({ status: 404, json: { detail: 'gone' } });
@@ -103,6 +104,18 @@ test('a second batch asks before replacing; Replace releases the first selection
   await page.locator('#sheet [data-pgdo]').click();
   await expect(intakeNames(page)).toHaveText(['Interview.m4a']);
   expect(deleted).toEqual(['sel-pick']);
+});
+
+test('a batch dropped while another is being read still arrives', async ({ page }) => {
+  await native(page);
+  await serveCatalogue(page);
+  await serveSelections(page, { 'sel-finder': 800 });
+  await openApp(page);
+  await page.evaluate(() => { window.__queue = [{ id: 'sel-finder', intakeSource: 'open_with' }]; window.__listeners['officekit-file-intake']({}); });
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { window.__queue = [{ id: 'sel-drop', intakeSource: 'drop' }]; window.__listeners['officekit-file-intake']({}); });
+  await expect(intakeNames(page)).toHaveText(['Lease.pdf']);
+  await expect(page.locator('#sheet')).toContainText('You also opened Interview.m4a.');
 });
 
 test('more than 30 files: the batch limit message, nothing listed', async ({ page }) => {

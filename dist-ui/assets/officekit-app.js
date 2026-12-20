@@ -16336,18 +16336,21 @@ if(OfficeKitData.source==='real'){
   }
   // file_selection_open and file_intake_* are paid native commands: a locked Mac asks to activate, checking waits.
   intake=function(){ if(gate('Work on files','drop',()=>pick())) pick(); };
-  let draining=false;
+  // One drain at a time; a batch that arrives during one is read when it ends (its event would otherwise be lost).
+  let draining=false, again=false;
   async function drain(){
-    if(typeof invoke!=='function'||draining) return;
+    if(typeof invoke!=='function') return;
+    if(draining){ again=true; return; }
     draining=true;
     try{
       const pending=await invoke('file_intake_pending');
       for(const sel of Array.isArray(pending)?pending:[]){
-        if(sel&&typeof sel.id==='string') Promise.resolve(invoke('file_intake_ack',{selectionId:sel.id})).catch(()=>{});
+        // Acknowledged before the next read, so the queue never hands the same selection over twice.
+        if(sel&&typeof sel.id==='string') await Promise.resolve(invoke('file_intake_ack',{selectionId:sel.id})).catch(()=>{});
         await intakeOpen(sel,sel&&sel.intakeSource);
       }
     }catch(_){ /* locked, or the shell has none: the queue keeps them */ }
-    finally{ draining=false; }
+    finally{ draining=false; if(again){ again=false; drain(); } }
   }
   if(typeof listen==='function'){
     Promise.resolve().then(()=>listen('officekit-file-intake',()=>{ if(gate('Work on files','drop',()=>drain())) drain(); })).catch(()=>{});
