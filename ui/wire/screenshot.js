@@ -209,6 +209,8 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const section=document.importNode(tpl.content.firstElementChild,true), byId=id=>section.querySelector('#'+CSS.escape(id));
   const openCaptureSettings=()=>{ st.sset='screenshots'; if(st.view==='settings') renderSettings('screenshots'); else navTo('settings'); };
   window.officekitOpenCaptureBarSettings=openCaptureSettings;
+  // Copy text (G) reads these two 1.0.190 window globals: the /api/image-texts client and the result copy.
+  window.officekitImageText=OfficeKitImageCode.text; window.officekitCopyResultText=resultCopy;
   const C=OfficeKitScreenshotCode({ root:section,
     officekitApiUrl:p=>OfficeKitApi.url(p),
     officekitOutcome:{show:(node,{text})=>{ node.textContent=text||''; }},
@@ -275,6 +277,15 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     if(!here()||canRun(T())||/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')) return;
     if([...(e.clipboardData&&e.clipboardData.items||[])].some(i=>['image/png','image/jpeg'].includes(i.type))){ stop(e); ask(); }
   },true);
+  // Esc first cancels what 1.0.190's handler cancels (an open menu, a pending crop, a selected mark) and stays; with
+  // nothing pending it goes back, as the prototype's editor does. 1.0.190 never consumed Esc, so the shell's back() would run.
+  const MENUS=['screenshot-save-menu','screenshot-image-menu','screenshot-shape-picker','screenshot-stamp-picker','screenshot-strip-outline','screenshot-strip-border'];
+  let keepEsc=false;
+  document.addEventListener('keydown',e=>{ keepEsc=e.key==='Escape'&&here()&&Boolean(C.state.bitmap)
+    &&(MENUS.some(id=>byId(id).open)||Boolean(C.state.crop)||!byId('screenshot-selection').hidden); },true);
+  window.addEventListener('keydown',()=>{ keepEsc=false; });
+  const back_se=back;
+  back=function(){ if(keepEsc){ keepEsc=false; return; } return back_se.apply(this,arguments); };
   // Without the shell there is no capture (1.0.190 hid the link too).
   if(!native()){ byId('screenshot-capture-button').hidden=true; byId('screenshot-capture-separator').hidden=true; }
 

@@ -650,14 +650,13 @@ test('the routine starts only once the break is active and stops when it ends',a
 
 test('companion controls follow a predictable keyboard focus order',async({page})=>{
   await mount(page,{companion:true,prompt:{id:'keyboard-water',kind:'water',phase:'ready',remainingSeconds:null,preview:false}});
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-primary')).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-snooze')).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-more')).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-close')).toBeFocused();
+  // WebKit on macOS skips buttons on a plain Tab unless Full Keyboard Access is on (the app's WKWebView too, in 1.0.190 as
+  // now); ⌥Tab reaches every control, so it checks the order the window gives either way.
+  const next = test.info().project.name.includes('webkit') && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  for (const id of ['companion-primary','companion-snooze','companion-more','companion-close']) {
+    await page.keyboard.press(next);
+    await expect(page.locator(`#${id}`)).toBeFocused();
+  }
 });
 
 test('the page has no Save button and nothing in the action dock: changes save themselves',async({page})=>{
