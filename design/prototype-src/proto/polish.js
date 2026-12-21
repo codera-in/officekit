@@ -461,7 +461,7 @@ document.addEventListener('click',e=>{
   let to;
   if(closing){ d.classList.add('dt-closing'); d.open=false; to=d.offsetHeight; d.open=true; }
   else { d.classList.toggle('dt-closing',false); d.open=true; to=d.offsetHeight; }
-  d.style.overflow='hidden';
+  d.style.overflow='clip'; // hidden could still be scrolled from code, which moves what is under the pointer
   const a=d._anim=d.animate({height:[from+'px',to+'px']},{duration:closing?220:300,easing:'cubic-bezier(.22,1,.36,1)'});
   a.onfinish=()=>{ d._anim=null; d.style.overflow=''; if(closing){ d.open=false; d.classList.toggle('dt-closing',false); } };
 },true);
@@ -499,6 +499,8 @@ const dzH=el=>{ const a=el._dz; if(a){ const cur=el.getBoundingClientRect().heig
     if(Math.abs(nat-el._dzTo)<2){ el._dz=el.animate(a.effect.getKeyframes(),a.effect.getTiming()); el._dz.currentTime=tm; el._dz.onfinish=()=>{ el._dz=null; }; return {cur:nat,nat,keep:true}; }
     return {cur,nat}; }
   const h=el.getBoundingClientRect().height; return {cur:h,nat:h}; };
+/* The height an element has or is easing to: mid-motion it is clipped, and that height would play the motion again. */
+const dzGoal=el=>el._dz?el._dzTo:el.getBoundingClientRect().height;
 const dzVis=(el,set)=>{ for(const x of el.querySelectorAll('*')) if(x.getClientRects().length) set.add(dzSig(x)); };
 function dzGrow(el,h0,h1,old,skip){
   const ms=Math.min(460,Math.max(260,Math.abs(h1-h0)*.9+200))*(h1>h0?1:.75);
@@ -520,8 +522,8 @@ function dzWatch(t){
   if(dzMO){ dzMO.disconnect(); dzMO=null; }
   const place=dzPlace(), tpath=dzPath(t,root), old=new Set();
   dzVis(root,old);
-  const base=new Map(); for(const [k,el] of dzMap(root)) base.set(k,el.getBoundingClientRect().height);
-  let rootH=root.getBoundingClientRect().height, caretDone=false; const seen=new WeakSet();
+  const base=new Map(); for(const [k,el] of dzMap(root)) base.set(k,dzGoal(el));
+  let rootH=dzGoal(root), caretDone=false; const seen=new WeakSet();
   const check=()=>{
     if(dzPlace()!==place||!root.isConnected||performance.now()>dzEnd){ if(dzMO){ dzMO.disconnect(); dzMO=null; } return; }
     const nt=tpath&&dzAt(root,tpath);
@@ -540,7 +542,7 @@ function dzWatch(t){
     }
     const rh=root.getBoundingClientRect().height;
     if(!moved&&!now.size&&Math.abs(rh-rootH)>=6&&!root._dz) dzGrow(root,rootH,rh,old,nt);
-    rootH=rh;
+    rootH=dzGoal(root);
   };
   dzEnd=performance.now()+700;
   dzMO=new MutationObserver(check);

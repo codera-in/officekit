@@ -1,6 +1,6 @@
 # OfficeKit Tauri patch
 
-Base crate: Tauri 2.12.1, MIT or Apache-2.0.
+Base crate: Tauri 2.13.0, MIT or Apache-2.0.
 
 `src/manager/window.rs` and `src/manager/webview.rs` keep native
 drag-and-drop paths in Rust. Tauri's upstream managers serialize dropped

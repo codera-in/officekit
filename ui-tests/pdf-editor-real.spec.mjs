@@ -135,6 +135,23 @@ test('dropping a PDF on the editor opens it', async ({ page }) => {
   expect(api.calls[0].path).toBe('/api/pdf-documents');
 });
 
+test('a click during an opening motion does not make it play again on the next change', async ({ page }) => {
+  await start(page);
+  await page.waitForTimeout(800); // the opening motion and its watch are over
+  const replayed = await page.evaluate(async () => {
+    const view = document.querySelector('#v-tool'), animate = Element.prototype.animate, wait = ms => new Promise(r => setTimeout(r, ms));
+    const tool = name => [...view.querySelectorAll('button')].find(b => b.textContent.trim() === name || b.getAttribute('aria-label') === name);
+    // A motion is running (the view opens from 460 px) when a tool is chosen; it ends while the page is still watched.
+    const h = view.getBoundingClientRect().height;
+    view._dz = view.animate({ height: ['300px', `${h}px`], overflow: ['clip', 'clip'] }, 300); view._dzTo = h; view._dz.onfinish = () => { view._dz = null; };
+    await wait(60); tool('Pan').click(); await wait(400);
+    let n = 0; Element.prototype.animate = function (...a) { if (this === view) n++; return animate.apply(this, a); };
+    view.classList.add('t1'); await wait(60); view.classList.remove('t1'); Element.prototype.animate = animate;
+    return n;
+  });
+  expect(replayed).toBe(0);
+});
+
 test('text placement, undo and a stale revision keep the document consistent', async ({ page }) => {
   const { api } = await start(page);
   await page.getByRole('button', { name: 'Text', exact: true }).click();

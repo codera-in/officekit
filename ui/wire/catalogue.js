@@ -1,5 +1,5 @@
 /* ── The real catalogue (Phase C): tools come from /api/tools/search; fixture mode keeps the prototype's ── */
-const CAT={state:'loading'};
+const CAT={state:'loading',wanted:null}; // wanted: a tool asked for before the list came (ui/wire/native.js toTool)
 function catRepaint(){
   recSync(); $('#nav').innerHTML=navHTML(); sideFavs();
   if(['start','tools','group'].includes(st.view)) render();
@@ -15,6 +15,7 @@ async function catLoad(){
   try{ catApply(OfficeKitCatalogue.toCatalogue(await OfficeKitApi.json('/api/tools/search?q='))); CAT.state='ready'; }
   catch(_){ if(CAT.state!=='failed'){ CAT.state='failed'; if(st.view==='tools') renderAll(); } setTimeout(catLoad,2000); return; }
   catRepaint();
+  const wanted=CAT.wanted; CAT.wanted=null; if(wanted) wanted();
 }
 /* ── Favourites and recent tools (Phase C2): the old page's record store, so an upgraded Mac keeps them ── */
 let REC=null;

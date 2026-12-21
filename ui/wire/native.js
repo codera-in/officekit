@@ -10,7 +10,8 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
   const call=(cmd,args)=>Promise.resolve().then(()=>T.core.invoke(cmd,args));
   const emit=name=>Promise.resolve().then(()=>T.event.emit(name)).catch(()=>{});
   const front=()=>{ closeAll(); winAway(false); };
-  const toTool=id=>{ if(BYID[id]) openToolNav(id); else toast('That tool is not available in this build.'); };
+  // While the tool list is still loading (the sidecar is starting) the last tool asked for waits, and opens when it comes.
+  const toTool=id=>{ if(BYID[id]) openToolNav(id); else if(CAT.state!=='ready') CAT.wanted=()=>toTool(id); else toast('That tool is not available in this build.'); };
   const openSettings=sec=>{ st.sset=sec; if(st.view==='settings'){ front(); renderSettings(sec); } else navTo('settings'); };
 
   /* Quit from the menu-bar menu, the app menu or ⌘Q asks only when work would be lost (quit_guard.rs). */
