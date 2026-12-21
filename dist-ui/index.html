@@ -17620,6 +17620,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 officekitStartUpdateChecks();
                 void officekitShowInstallOutcome();
             }
+            // A tool or page opened while the app was starting opens now, instead of being dropped.
+            officekitFlushStartupNavigation();
             if (typeof OfficeKitTour !== 'undefined' && typeof OfficeKitTour.checkAutoStart === 'function') {
                 OfficeKitTour.checkAutoStart();
             }

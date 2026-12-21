@@ -361,6 +361,7 @@ test.describe('QR code', () => {
 test.describe('Developer & network category and old names', () => {
   test('lists the developer tools; Compare is also under Files; QR code is under Images', async ({ page }) => {
     await page.evaluate(() => switchTab('tools'));
+    await expect(page.locator('#tool-gallery-status')).toHaveText(/^\d+ tools$/);
     const browse = category => page.evaluate(name => officekitBrowsableTools(allToolsCache).filter(tool => officekitToolCategories(tool).includes(name)).map(tool => tool.name).sort(), category);
     expect(await browse('Developer & network')).toEqual(['Clipboard & Snippets Studio', 'Compare', 'Developer utilities', 'Find, replace & extract', 'Global Launcher', 'Markdown editor', 'Network diagnostics', 'Sort & clean lines', 'Spreadsheet & Data Converter']);
     expect(await browse('File Utilities')).toContain('Compare');
