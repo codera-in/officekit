@@ -181,6 +181,26 @@ test('Markdown: Download saves the API\'s full HTML page or the Documents to PDF
   expect(form).toContain('"page":"letter","margin_mm":20,"font_size":11,"page_numbers":true,"toc":false,"title":"Report"');
 });
 
+test('Markdown on a locked Mac: the web page downloads; only the PDF asks to activate, and the draft stays', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'markdown_editor', lic: 'locked', routes: {
+    '/api/developer/markdown-renderings': b => ({ ...RENDER(b.markdown), html: b.full_page ? '<!DOCTYPE html><title>Report</title>' : '<h1>x</h1>' }),
+    '/api/pdf/document-pdfs': { status: 403, json: { error: { code: 'license_required' } } } } });
+  await open(page, 'markdown_editor');
+  await page.locator('#dvm-in').fill('# Report');
+  await page.locator('#b-dl').click();
+  await page.locator('#dvdl-go').click();
+  await expect.poll(async () => (await saved(page)).length).toBe(1);
+  await expect(page.locator('#v-activate')).toBeHidden();
+  await page.locator('#b-dl').click();
+  await page.locator('[data-dvdl="PDF"]').click();
+  await page.locator('#dvdl-go').click();
+  await expect(page.locator('#v-activate')).toBeVisible();
+  expect(posts.some(p => p.path === '/api/pdf/document-pdfs')).toBe(false);
+  await page.locator('.ni[data-nav="tools"]').click();
+  await open(page, 'markdown_editor');
+  await expect(page.locator('#dvm-in')).toHaveValue('# Report');
+});
+
 /* ── Spreadsheet & Data Converter ── */
 const CSV = 'name,city,amount\nAda,London,10\nBo,Leeds,\n';
 const form = p => p.raw.toString();

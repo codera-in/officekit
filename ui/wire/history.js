@@ -43,8 +43,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ toast(e.message); }
       return;
     }
-    const open=()=>{ const r=recOf(x.id); if(r) exportDialog({tool:r.snap.toolId,title:r.title,calc:r.calc,sum:OfficeKitResults.summary(r.snap),rows:OfficeKitResults.tableRows(r.snap),snap:r.snap}); };
-    if(gate('Export result','download',()=>{ navTo('history'); open(); })) open();
+    const r=recOf(x.id); if(r) exportDialog({tool:r.snap.toolId,title:r.title,calc:r.calc,sum:OfficeKitResults.summary(r.snap),rows:OfficeKitResults.tableRows(r.snap),snap:r.snap});
   }
   // 1.0.190 reuseSavedResultInputs: the saved inputs go into the calculator, which then works them out afresh.
   function reuse(x){

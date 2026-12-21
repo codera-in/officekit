@@ -8,7 +8,7 @@
 const VALID_FOR_SECONDS = 3600;
 const RENEW_EVERY_MS = 20 * 60 * 1000;
 
-async function pushEntitlement() {
+export async function pushEntitlement() {
   const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || '19873';
   const response = await fetch(`http://127.0.0.1:${apiPort}/api/license/entitlement`, {
     method: 'PUT',

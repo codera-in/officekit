@@ -232,6 +232,8 @@ def test_exempt_list_is_exactly_the_documented_set():
 
 
 FREE_CALCULATOR_ROUTES = {
+    # Download… of any calculator's answer (owner decision 2026-12-20).
+    ("POST", "/api/export/result"),
     ("POST", "/api/calculator/break-even"),
     ("POST", "/api/calculator/compound-interest"),
     ("POST", "/api/calculator/depreciation"),
@@ -333,7 +335,6 @@ CLIPBOARD_ROUTES = {
 # these stay gated until the owner decides; see the S3 notes in the LLD.
 SHARED_WITH_PAID_ROUTES = {
     ("POST", "/api/crypto/hashes"),
-    ("POST", "/api/export/result"),
     # The Markdown view's PDF download shares the paid PDF tools' document route.
     ("POST", "/api/pdf/document-pdfs"),
     ("POST", "/api/pdf/document-pdfs/previews"),
@@ -344,7 +345,7 @@ SHARED_WITH_PAID_ROUTES = {
 # with every route gated. A new tool in a free category fails the coverage test until it is added.
 FREE_CATEGORIES = {"Calculators", "Unit Converters", "Developer & network"}
 TOOL_ROUTES = {
-    "loan_emi": {("POST", "/api/calculator/loan-emi")},
+    "loan_emi": {("POST", "/api/calculator/loan-emi"), ("POST", "/api/export/result")},
     "compound_interest": {("POST", "/api/calculator/compound-interest")},
     "vat_salestax": {("POST", "/api/calculator/vat-sales-tax")},
     "freelance_rate": {("POST", "/api/calculator/freelance-rate")},
@@ -723,7 +724,12 @@ def test_free_classification_is_per_method_and_exact_path(client, locked):
 
 def test_routes_shared_with_paid_tools_stay_gated(client, locked):
     assert client.post("/api/crypto/hashes", json={"text": "a"}).json()["error"]["code"] == "license_required"
-    assert client.post("/api/export/result", json={}).json()["error"]["code"] == "license_required"
+
+
+def test_a_free_calculator_result_downloads_without_a_licence(client, locked):
+    # Owner decision 2026-12-20: every part of a free tool works without a key. The export route only
+    # renders calculator results, and every calculator is free. 422 is the route's own validation.
+    assert client.post("/api/export/result", json={}).status_code == 422
 
 
 def test_tool_catalog_listing_is_free_so_a_locked_app_can_render_free_and_locked_tools(client, locked):

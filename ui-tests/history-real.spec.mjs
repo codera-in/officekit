@@ -105,11 +105,12 @@ test('meeting notes download as the Markdown saved; Delete removes a result', as
   expect(stored).toEqual([ID(2)]);
 });
 
-test('a locked Mac asks to activate before an export reaches the API', async ({ page }) => {
+test('a locked Mac exports a saved calculator result too: calculators are free', async ({ page }) => {
   const { exports } = await start(page, { lic: 'locked' });
   await v(page).locator('.ok-hrec').nth(0).locator('[data-ok-h="export"]').click();
-  await expect(page.locator('#v-activate')).toBeVisible();
-  expect(exports).toEqual([]);
+  await page.locator('[data-ok-xgo]').click();
+  await expect.poll(() => exports.length).toBe(1);
+  await expect(page.locator('#v-activate')).toBeHidden();
 });
 
 test('Home lists the same saved results and opens them in History', async ({ page }) => {

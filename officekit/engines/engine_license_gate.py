@@ -94,6 +94,9 @@ FREE_ROUTES = frozenset({
     ("POST", "/api/calculator/gcd-lcm"),
     ("POST", "/api/calculator/statistics"),
     ("POST", "/api/calculator/geometry"),
+    # Download… of a calculator's answer (and of one saved in History). It renders only calculator
+    # results, and every calculator is free. Owner decision 2026-12-20.
+    ("POST", "/api/export/result"),
     # Developer & network tools added with the developer slice: JSON Compare, Text Diff, Text Case,
     # Text Metrics, Timestamp Converter, UUID Generator, QR Generator.
     ("POST", "/api/developer/json-diffs"),
@@ -168,7 +171,6 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/dictate/format-notes"): None,
     ("POST", "/api/export/csv"): None,
     ("POST", "/api/export/excel"): None,
-    ("POST", "/api/export/result"): None,
     ("POST", "/api/export/xls"): None,
     ("POST", "/api/extract/statement"): None,
     ("POST", "/api/file-jobs"): None,

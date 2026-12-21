@@ -106,6 +106,8 @@ if(OfficeKitData.source==='real'){
       s.onchange=e=>{ const k=e.target.dataset.dvsel; if(k) D[k]=e.target.value; };
       $('#dvdl-name').oninput=e=>{ D.name=e.target.value; };
       $('#dvdl-go').onclick=async()=>{ const name=MV.baseName(D.name), title=name==='Untitled'?'':name; closeSheet(); s.onclick=null; s.onchange=null;
+        // The editor is free; its PDF goes through the paid Documents to PDF route. The draft stays while they activate.
+        if(D.fmt==='PDF'&&!gate('Markdown to PDF','pdf',()=>openTool('markdown_editor',true))) return;
         try{
           if(D.fmt==='PDF'){
             const opts=MV.pdfOptions({page:D.page==='US Letter'?'letter':'a4',marginMm:MARGIN[D.margin]||20,pageNumbers:D.nums,toc:D.toc,title});

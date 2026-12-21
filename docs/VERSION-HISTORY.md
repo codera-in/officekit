@@ -2598,3 +2598,5 @@
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.66 → 1.9.67 | Recorder Start and Stop share one button in the card; redraws never replay a result's entrance; Settings › General › Sidebar (owner). |
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.67 → 1.9.68 | The first launch fades the Mac's screen to black, plays a film of the app's own screens and lands on the real Home, with the setup card over it (owner-approved; the mock file is removed, the prototype's First open scene runs the app's own page). |
 | 2026-12-20 | docs/TESTING.md | 1.12.454 → 1.12.455 | The new first-open film's tests. |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.68 → 1.9.69 | The 62 free tools work in full without a license, calculator downloads included; only Markdown to PDF asks (owner decision). |
+| 2026-12-20 | docs/TESTING.md | 1.12.455 → 1.12.456 | The locked free-tools sweep. |

@@ -142,15 +142,19 @@ test('a failed export keeps the sheet open with the API\'s message', async ({ pa
   await expect(page.locator('#sheet')).toHaveClass(/on/);
 });
 
-test('locked: the free calculator still computes, Copy and Save work, and Download… asks to activate', async ({ page }) => {
-  const { posts } = await start(page, { lic: 'locked', routes: { '/api/calculator/loan-emi': LOAN, '/api/export/result': { status: 403, json: { detail: 'license_required' } } } });
+test('locked: the free calculator computes, and Copy, Save and Download… all work without a key', async ({ page }) => {
+  const { posts } = await start(page, { lic: 'locked', routes: { '/api/calculator/loan-emi': LOAN,
+    '/api/export/result': { status: 200, contentType: 'text/csv; charset=utf-8', body: 'a,b\n1,2\n' } } });
   await open(page, 'loan_emi');
   await expect(page.locator('#tresult')).toContainText(EMI);
   await page.locator('[data-pcsave]').click();
   await expect(page.locator('#toastt')).toHaveText('Saved on this device. Find it in History → Saved results.');
   await page.locator('#b-dl').click();
-  await expect(page.locator('#v-activate')).toBeVisible();
-  expect(posts.some(p => p.path === '/api/export/result')).toBe(false);
+  await page.locator('#ok-xf').selectOption('csv');
+  await page.locator('[data-ok-xgo]').click();
+  await expect.poll(async () => (await calls(page)).some(c => c.command === 'result_save')).toBe(true);
+  expect(posts.some(p => p.path === '/api/export/result')).toBe(true);
+  await expect(page.locator('#v-activate')).toBeHidden();
 });
 
 test('VAT is answer-only: Copy, no Save result and no Download', async ({ page }) => {

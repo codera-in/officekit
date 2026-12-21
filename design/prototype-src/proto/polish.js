@@ -80,14 +80,14 @@ function doneWord(el,msg){
 }
 let sheetOpener=null;
 const sheet_done=sheet;
-sheet=function(){ const p=lastPress, sh=$('#sheet'); if(!sh.classList.contains('on')) sheetOpener=p&&performance.now()-p.t<900&&!sh.contains(p.el)&&p.el.matches(ACTION_EL)?p.el:null; return sheet_done.apply(this,arguments); };
+sheet=function(){ const p=lastPress, sh=$('#sheet'); if(!sh.classList.contains('on')) sheetOpener=p&&performance.now()-p.t<900&&!sh.contains(p.el)&&p.el.matches(ACTION_EL)?p.el:null; clearTimeout(sh._closeT); sh._closing=false; return sheet_done.apply(this,arguments); }; // a new sheet is never closed by the last one's "✓ Saved" timer
 const closeSheet_done=closeSheet;
 closeSheet=function(){
   const p=lastPress, sh=$('#sheet'), el=p&&p.el;
   const act=el&&performance.now()-p.t<900&&sh.contains(el)&&el.matches('.acts .btn')&&!/^(cancel|close|not now|back|keep|no\b|done)/i.test(el.textContent.trim())&&el.dataset.act!=='close';
   if(act&&!sh._closing){
     const lbl=doneWord(el), op=sheetOpener; sh._closing=true; copyMorph(el,lbl);
-    setTimeout(()=>{ sh._closing=false; if(sh.classList.contains('on')) closeSheet_done(); if(op&&op.isConnected&&op.offsetParent) copyMorph(op,lbl); sheetOpener=null; },RM.matches?0:700);
+    sh._closeT=setTimeout(()=>{ sh._closing=false; if(sh.classList.contains('on')) closeSheet_done(); if(op&&op.isConnected&&op.offsetParent) copyMorph(op,lbl); sheetOpener=null; },RM.matches?0:700);
     return;
   }
   if(sh._closing) return;

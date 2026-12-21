@@ -42863,14 +42863,14 @@ function doneWord(el,msg){
 }
 let sheetOpener=null;
 const sheet_done=sheet;
-sheet=function(){ const p=lastPress, sh=$('#sheet'); if(!sh.classList.contains('on')) sheetOpener=p&&performance.now()-p.t<900&&!sh.contains(p.el)&&p.el.matches(ACTION_EL)?p.el:null; return sheet_done.apply(this,arguments); };
+sheet=function(){ const p=lastPress, sh=$('#sheet'); if(!sh.classList.contains('on')) sheetOpener=p&&performance.now()-p.t<900&&!sh.contains(p.el)&&p.el.matches(ACTION_EL)?p.el:null; clearTimeout(sh._closeT); sh._closing=false; return sheet_done.apply(this,arguments); }; // a new sheet is never closed by the last one's "✓ Saved" timer
 const closeSheet_done=closeSheet;
 closeSheet=function(){
   const p=lastPress, sh=$('#sheet'), el=p&&p.el;
   const act=el&&performance.now()-p.t<900&&sh.contains(el)&&el.matches('.acts .btn')&&!/^(cancel|close|not now|back|keep|no\b|done)/i.test(el.textContent.trim())&&el.dataset.act!=='close';
   if(act&&!sh._closing){
     const lbl=doneWord(el), op=sheetOpener; sh._closing=true; copyMorph(el,lbl);
-    setTimeout(()=>{ sh._closing=false; if(sh.classList.contains('on')) closeSheet_done(); if(op&&op.isConnected&&op.offsetParent) copyMorph(op,lbl); sheetOpener=null; },RM.matches?0:700);
+    sh._closeT=setTimeout(()=>{ sh._closing=false; if(sh.classList.contains('on')) closeSheet_done(); if(op&&op.isConnected&&op.offsetParent) copyMorph(op,lbl); sheetOpener=null; },RM.matches?0:700);
     return;
   }
   if(sh._closing) return;
@@ -44614,8 +44614,6 @@ if(OfficeKitData.source==='real'){
       if(q('#b-dl')){
         e.preventDefault(); e.stopImmediatePropagation();
         const ts=tstate(spec), snap=ts.snap; if(!snap||ts.calcPending) return;
-        // The export route needs a licence (engine_license_gate ROUTE_FEATURES); checking waits.
-        if(!gate(st.tool.n,toolIcon(st.tool),()=>{ openTool(spec.id,true); })) return;
         exportDialog({tool:snap.toolId,title:snap.title,calc:new Date(snap.createdAt).toLocaleString(),sum:OfficeKitResults.summary(snap),rows:OfficeKitResults.tableRows(snap),snap});
         return;
       }
@@ -45185,6 +45183,8 @@ if(OfficeKitData.source==='real'){
       s.onchange=e=>{ const k=e.target.dataset.dvsel; if(k) D[k]=e.target.value; };
       $('#dvdl-name').oninput=e=>{ D.name=e.target.value; };
       $('#dvdl-go').onclick=async()=>{ const name=MV.baseName(D.name), title=name==='Untitled'?'':name; closeSheet(); s.onclick=null; s.onchange=null;
+        // The editor is free; its PDF goes through the paid Documents to PDF route. The draft stays while they activate.
+        if(D.fmt==='PDF'&&!gate('Markdown to PDF','pdf',()=>openTool('markdown_editor',true))) return;
         try{
           if(D.fmt==='PDF'){
             const opts=MV.pdfOptions({page:D.page==='US Letter'?'letter':'a4',marginMm:MARGIN[D.margin]||20,pageNumbers:D.nums,toc:D.toc,title});
@@ -51439,8 +51439,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ toast(e.message); }
       return;
     }
-    const open=()=>{ const r=recOf(x.id); if(r) exportDialog({tool:r.snap.toolId,title:r.title,calc:r.calc,sum:OfficeKitResults.summary(r.snap),rows:OfficeKitResults.tableRows(r.snap),snap:r.snap}); };
-    if(gate('Export result','download',()=>{ navTo('history'); open(); })) open();
+    const r=recOf(x.id); if(r) exportDialog({tool:r.snap.toolId,title:r.title,calc:r.calc,sum:OfficeKitResults.summary(r.snap),rows:OfficeKitResults.tableRows(r.snap),snap:r.snap});
   }
   // 1.0.190 reuseSavedResultInputs: the saved inputs go into the calculator, which then works them out afresh.
   function reuse(x){

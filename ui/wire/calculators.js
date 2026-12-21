@@ -155,8 +155,6 @@ if(OfficeKitData.source==='real'){
       if(q('#b-dl')){
         e.preventDefault(); e.stopImmediatePropagation();
         const ts=tstate(spec), snap=ts.snap; if(!snap||ts.calcPending) return;
-        // The export route needs a licence (engine_license_gate ROUTE_FEATURES); checking waits.
-        if(!gate(st.tool.n,toolIcon(st.tool),()=>{ openTool(spec.id,true); })) return;
         exportDialog({tool:snap.toolId,title:snap.title,calc:new Date(snap.createdAt).toLocaleString(),sum:OfficeKitResults.summary(snap),rows:OfficeKitResults.tableRows(snap),snap});
         return;
       }
