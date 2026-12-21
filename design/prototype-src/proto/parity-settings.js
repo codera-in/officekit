@@ -265,7 +265,7 @@ function renderSettings(sec){
   const foot=SET_ERR[sec]?`<p class="snote ps-status${PS.err===sec?' err':''}" role="status" aria-live="polite">${PS.err===sec?esc(SET_ERR[sec]):PS.saved[sec]?'Saved.':''}</p>${pgDemo([['pserr','show a save error'],...(sec==='dictation'?[['psdict','dictation controls could not connect']]:[]),...(sec==='ergonomics'?[['psmotion','next motion status']]:[])])}`:'';
   const recov=sec==='dictation'&&PS.dictDown?`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Dictation controls could not connect.</b><small>The shortcut and model list may be out of date.</small></span><a class="link acc" data-ps-retry>Retry connection</a></div>`:'';
   $('#v-settings').innerHTML=`<div class="settings"><nav class="snav"><div class="navlabel">OfficeKit</div>${nav('OfficeKit')}<div class="navlabel">Mac features</div>${nav('Mac features')}</nav>
-  <div>${sec==='agents'?renderAgents():`${head}${recov}${s.cards.map(([h,rows,note])=>`<div class="scard"><h2>${h}</h2>${rows.map(srow).join('')}${note?`<p class="snote">${note}</p>`:''}</div>`).join('')}${foot}`}</div></div>`;
+  <div>${sec==='agents'?renderAgents():`${head}${recov}${s.cards.map(([h,rows,note])=>{ const body=rows.map(srow).join(''); return body||note?`<div class="scard"><h2>${h}</h2>${body}${note?`<p class="snote">${note}</p>`:''}</div>`:''; }).join('')}${foot}`}</div></div>`;
   hydrate($('#v-settings'));
   crumbs([['Settings']]);
   if(st.view!=='settings') show('settings');

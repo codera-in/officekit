@@ -21,11 +21,14 @@ test('the window loads the redesigned app only: no Font Awesome, no old styleshe
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/, 'no inline scripts, so the CSP needs no hashes');
 });
 
-test('the sidebar is the prototype\'s: Start, All tools, Activity, History, the Tools group, Settings', () => {
+test('the sidebar is the prototype\'s: Start, All tools, Activity, History, the Tools group, Settings', async () => {
   const side = /<nav class="side" aria-label="OfficeKit">([\s\S]*?)<\/nav>/.exec(html)[1];
   assert.deepEqual([...side.matchAll(/data-nav="([a-z]+)"/g)].map(m => m[1]), ['start', 'tools', 'activity', 'history', 'settings']);
   assert.match(side, /<div class="navlabel">Tools<\/div>\s*<div id="nav"><\/div>/);
-  assert.match(side, /<div class="lights" data-tauri-drag-region>/, 'the title strip drags the window');
+  assert.match(side, /<div class="lights" data-tauri-drag-region="deep">/, 'the title strip drags the window');
+  assert.match(html, /<div class="tbar" data-tauri-drag-region="deep">/, 'so does the whole top bar');
+  const allowed = JSON.parse(await readFile(path.join(root, 'src-tauri/capabilities/default.json'), 'utf8')).permissions;
+  for (const p of ['core:window:allow-start-dragging', 'core:window:allow-internal-toggle-maximize']) assert.ok(allowed.includes(p), p);
 });
 
 // Every icon the screens name is drawn from the prototype's own set; none falls back to the dot.
@@ -76,4 +79,14 @@ test('the page carries the app version, and the prototype reads it', async () =>
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   assert.match(html, new RegExp(`<meta name="officekit-version" content="${pkg.version.replace(/\./g, '\\.')}">`));
   assert.match(js, /const OKV=document\.querySelector\('meta\[name="officekit-version"\]'\)\.content/);
+});
+
+test("the app is silent: only the first-open film may make sound", async () => {
+  const { readdir, readFile: read } = await import("node:fs/promises");
+  for (const dir of ["ui/proto/", "ui/wire/", "design/prototype-src/proto/"]) {
+    for (const name of (await readdir(new URL(`../${dir}`, import.meta.url))).filter((file) => file.endsWith(".js"))) {
+      const code = await read(new URL(`../${dir}${name}`, import.meta.url), "utf8");
+      assert.doesNotMatch(code, /AudioContext|new Audio\(/, `${dir}${name} makes sound`);
+    }
+  }
 });

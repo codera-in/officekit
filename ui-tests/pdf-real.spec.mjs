@@ -111,6 +111,9 @@ test('A drop on the page and files from the intake reach the tool; other pages k
   await expect(page.locator('#tinput .frow .fn b')).toHaveText(['Lease.pdf']);
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('Lease_compressed.pdf', { timeout: 10_000 });
+  // The page says it finished, so nothing pops up over it; the bell keeps it.
+  await expect(page.locator('#bellbtn .bdot')).toBeVisible();
+  await expect(page.locator('.nb, #inote.on')).toHaveCount(0);
   expect(posts.find(p => p.path === '/api/pdf/compress').body).toMatch(/name="preset"\r\n\r\nfast/);
   await page.locator('#tresult [data-tact="again"]').click();
   await expect(page.locator('#tinput .frow')).toHaveCount(0);
@@ -120,6 +123,29 @@ test('A drop on the page and files from the intake reach the tool; other pages k
   });
   await expect(page.locator('#tinput .frow .fn b')).toHaveText(['dropped.pdf']);
   expect(problems).toEqual([]);
+});
+
+test('A job that finishes while you are elsewhere shows one small card under the top bar', async ({ page }) => {
+  let done; const wait = new Promise(r => { done = r; });
+  await start(page, { tool: 'pdf_compress', routes: { '/api/pdf/compress': async () => { await wait; return { ...PDF, headers: { ...PDF.headers, 'x-officekit-output-input-ratio': '0.5' } }; } },
+    queue: [{ id: 'sel-finder', intakeSource: 'launcher', intakeTool: 'pdf_compress' }], selections: { 'sel-finder': [{ id: 'f3', name: 'self-improve-quarterly-report-final.pdf', size_bytes: 20 }] } });
+  await expect(page.locator('#tinput .frow')).toHaveCount(1);
+  await page.locator('#b-act').click();
+  await page.locator('.ni[data-nav="tools"]').click();
+  done();
+  const note = page.locator('#win .nb');
+  await expect(note).toHaveCount(1);
+  await expect(note.locator('.nb-tx')).toHaveText('Compress PDF finishedself-improve-quarterly-report-final_compressed.pdf');
+  await page.waitForTimeout(600); // it slides in
+  const [card, bar] = [await note.boundingBox(), await page.locator('.tbar').boundingBox()];
+  expect(card.y).toBeGreaterThanOrEqual(bar.y + bar.height + 8);
+  expect(card.x + card.width).toBeLessThanOrEqual(page.viewportSize().width - 12);
+  expect(card.height).toBeLessThan(90);
+  await expect(page.locator('#inote.on')).toHaveCount(0);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await note.locator('.nb-tx').click();
+  await expect(page.locator('#tresult')).toContainText('_compressed.pdf');
+  await expect(note).toHaveCount(0);
 });
 
 test('Protect: the confirm checks block the run; the password goes in the form once and is cleared everywhere after', async ({ page }) => {

@@ -121,7 +121,7 @@ button.mi:hover,button.mi[aria-expanded=true]{background:oklch(50% 0 0 / .2)}
 .desk-hint .kcs{min-width:92px}
 
 /* ── app window ── */
-.win{position:absolute;z-index:5;left:50%;top:44px;width:1220px;height:820px;margin-left:-610px;border-radius:12px;overflow:hidden;display:grid;grid-template-columns:224px 1fr;background:var(--bg);box-shadow:var(--shadow-win);transition:opacity .25s var(--ease),transform .3s var(--ease)}
+.win{position:absolute;z-index:5;left:50%;top:44px;width:1220px;height:820px;margin-left:-610px;border-radius:12px;overflow:clip;display:grid;grid-template-columns:224px 1fr;background:var(--bg);box-shadow:var(--shadow-win);transition:opacity .25s var(--ease),transform .3s var(--ease)}
 .win.away{opacity:0;transform:scale(.96) translateY(16px);pointer-events:none}
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0 10px 10px;min-height:0}
 .lights{height:48px;flex:none;display:flex;gap:8px;align-items:center;padding-left:8px}
@@ -144,7 +144,7 @@ button.mi:hover,button.mi[aria-expanded=true]{background:oklch(50% 0 0 / .2)}
 .sig span{display:block;color:var(--ink-3);font-size:12px;line-height:16px}
 .sig .link{font-size:12px}
 
-.content{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.content{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:clip}
 .tbar{height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px 0 28px;border-bottom:1px solid var(--line)}
 .crumbs{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink-3);min-width:0;white-space:nowrap}
 .crumbs a{color:var(--ink-2);text-decoration:none;border-radius:4px;cursor:pointer}
@@ -2293,7 +2293,7 @@ input.serange{width:90px;accent-color:var(--accent)}
 .pg-pill:disabled{cursor:default;opacity:.8}
 .pg-pill .spin{margin:0;width:12px;height:12px}
 .pg-notice{flex-wrap:wrap;line-height:19px}
-.pg-notice>span{flex:1;min-width:0}
+.pg-notice>span:not(.spin){flex:1;min-width:0}
 .pg-notice .link{font-size:13px}
 .pg-afine{font-size:12px;line-height:17px;color:var(--ink-3);margin-top:12px}
 .amsg.pg-work{color:var(--ink-2)}
@@ -2491,6 +2491,18 @@ body.scrubbing,body.scrubbing *{cursor:ew-resize!important;user-select:none}
 .nb-top{display:flex;justify-content:space-between;margin-bottom:1px;font-size:11px;color:var(--ink-2)}
 .nb b{display:block;font-size:13px;font-weight:600;line-height:17px}
 .nb-tx>span{display:block;overflow:hidden;font-size:12.5px;line-height:16px;white-space:nowrap;text-overflow:ellipsis;opacity:.85}
+
+/* In the window: a solid card under the top bar, its whole text readable. */
+#win>#nbstack{top:60px;right:16px;width:min(340px,calc(100% - 32px))}
+.nb.in{align-items:flex-start;gap:10px;padding:12px 10px 12px 12px;border-radius:12px;cursor:pointer;background:color-mix(in oklab,var(--card),var(--ink) 4%);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:var(--shadow-pop)}
+.nb-ic{flex:none;display:grid;place-items:center;width:18px;height:18px;margin-top:-1px;color:var(--ok)}
+.nb.bad .nb-ic{color:var(--bad)}
+.nb-ic svg{width:16px;height:16px}
+.nb.in b{font-weight:500}
+.nb.in .nb-tx>span{margin-top:2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere;white-space:normal;color:var(--ink-2);opacity:1}
+.nb-x{flex:none;display:grid;place-items:center;width:22px;height:22px;margin:-2px 0 0;border-radius:6px;color:var(--ink-3)}
+.nb-x:hover{background:var(--hover);color:var(--ink)}
+.nb-x svg{width:13px;height:13px}
 
 /* Running jobs: a card with a small file stack in perspective that acts out the work. */
 .job{display:grid;grid-template-columns:168px minmax(0,1fr);gap:22px;align-items:center;padding:16px 22px 16px 14px;border-radius:14px;background:var(--card);box-shadow:var(--shadow)}
@@ -2854,9 +2866,9 @@ body:not(.rv-demo) :is(.pg-demo,.fi-demo,.mf-demo,.pcx-msgs,.proto-only){display
 /* The app window. In the prototype, .win sits on a mock Mac desktop; in the app it is the whole window, and the
    desktop around it (wallpaper, menu bar, hints) is not drawn. macOS draws the real traffic lights where the
    prototype paints its own (.lights), so those dots keep their space but are not shown. */
-html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: var(--bg); }
+html, body { height: 100%; margin: 0; padding: 0; overflow: clip; background: var(--bg); }
 .frame { width: auto; height: 100%; margin: 0; }
-.mac { position: fixed; inset: 0; height: auto; border-radius: 0; background: var(--bg); }
+.mac { position: fixed; inset: 0; overflow: clip; height: auto; border-radius: 0; background: var(--bg); }
 .menubar, .desk-hint { display: none !important; }
 .win { position: fixed; inset: 0; width: auto; height: auto; margin: 0; border-radius: 0; box-shadow: none; }
 .lights i { visibility: hidden; }

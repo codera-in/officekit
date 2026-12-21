@@ -5,6 +5,10 @@ pub fn profile_enabled(profile: &str) -> bool {
 
 /// The secondary reminder webview never receives the main window's IPC authority.
 pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
+    // Settings in the main window shows and sets the same switches; the panel's other actions stay its own.
+    if matches!(command, "quick_controls_status" | "quick_controls_set_tool") {
+        return matches!(window, "quick-controls" | "main");
+    }
     if command.starts_with("quick_controls_") {
         return window == "quick-controls";
     }
@@ -107,6 +111,34 @@ mod tests {
                     "{window} {command}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_main_window_reads_the_switches_and_sets_the_ones_its_settings_show() {
+        // Settings shows the on/off dots, Desktops in the menu bar and the menu bar items (owner report 2026-12-20).
+        for command in ["quick_controls_status", "quick_controls_set_tool"] {
+            assert!(command_allowed("main", command, "production"), "{command}");
+            assert!(command_allowed("quick-controls", command, "production"));
+            for window in [
+                "ergonomics",
+                "coach-workspace",
+                "meeting-result",
+                "intro-film",
+            ] {
+                assert!(
+                    !command_allowed(window, command, "production"),
+                    "{window} {command}"
+                );
+            }
+        }
+        // The panel's own actions stay the panel's.
+        for command in [
+            "quick_controls_disable_all",
+            "quick_controls_pause_all",
+            "quick_controls_open_settings",
+        ] {
+            assert!(!command_allowed("main", command, "production"), "{command}");
         }
     }
 

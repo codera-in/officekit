@@ -5,7 +5,7 @@ import { openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 // `native` maps a command to a value or a function (args, window) => value; `fail` names commands that reject.
 const TOOLS = [rec('voice_transcription', 'Voice Transcription', 'Audio'), rec('loan_emi', 'Loan EMI', 'Calculators'), rec('storage_analyzer', 'Storage analyser', 'Storage'),
   rec('screenshot_editor', 'Screenshot Editor', 'Images'), rec('window_layouts', 'Window Layouts', 'System'), rec('clipboard_manager', 'Clipboard & Snippets Studio', 'Text')];
-export async function startSettings(page, { lic = 'active', storage = {}, native = {}, api = {} } = {}) {
+export async function startSettings(page, { lic = 'active', storage = {}, native = {}, api = {}, without = [] } = {}) {
   await page.addInitScript(([lic, storage, native]) => {
     if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); }
     Object.assign(window, { __lic: lic, __calls: [], __listeners: {}, __fail: {}, __n: native });
@@ -24,7 +24,7 @@ export async function startSettings(page, { lic = 'active', storage = {}, native
     };
     window.__TAURI__ = { core: { invoke }, event: { listen: async (n, fn) => { (window.__listeners[n] ||= []).push(fn); return () => {}; }, emit: async () => {} } };
   }, [lic, storage, native]);
-  await serveCatalogue(page, { tools: TOOLS });
+  await serveCatalogue(page, { tools: TOOLS.filter(t => !without.includes(t.id)) });
   for (const [route, handler] of Object.entries(api)) await page.route(`**${route}`, handler);
   return openApp(page);
 }

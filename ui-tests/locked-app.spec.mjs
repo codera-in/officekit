@@ -73,6 +73,9 @@ test('an active app shows no notice and no pill, and counts the Macs the licence
 test('checking at launch: the notice says so, and an action asked for meanwhile waits instead of opening Activate', async ({ page }) => {
   await openApp(page, 'locked', { delayMs: 1500 });
   await expect(notice(page)).toContainText('Checking your license.');
+  // The spinner once stretched across the strip and turned as two long lines over the window (owner report 2026-12-20).
+  const spin = await notice(page).locator('.spin').evaluate(e => [e.offsetWidth, e.offsetHeight]);
+  expect(spin).toEqual([14, 14]);
   await expect(footer(page)).not.toContainText('Activated');
   await page.locator('#tray [data-act="choose"]').click();
   await expect(page.locator('#v-activate')).toBeHidden();

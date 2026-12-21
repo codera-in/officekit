@@ -105,6 +105,18 @@ body.scrubbing,body.scrubbing *{cursor:ew-resize!important;user-select:none}
 .nb b{display:block;font-size:13px;font-weight:600;line-height:17px}
 .nb-tx>span{display:block;overflow:hidden;font-size:12.5px;line-height:16px;white-space:nowrap;text-overflow:ellipsis;opacity:.85}
 
+/* In the window: a solid card under the top bar, its whole text readable. */
+#win>#nbstack{top:60px;right:16px;width:min(340px,calc(100% - 32px))}
+.nb.in{align-items:flex-start;gap:10px;padding:12px 10px 12px 12px;border-radius:12px;cursor:pointer;background:color-mix(in oklab,var(--card),var(--ink) 4%);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:var(--shadow-pop)}
+.nb-ic{flex:none;display:grid;place-items:center;width:18px;height:18px;margin-top:-1px;color:var(--ok)}
+.nb.bad .nb-ic{color:var(--bad)}
+.nb-ic svg{width:16px;height:16px}
+.nb.in b{font-weight:500}
+.nb.in .nb-tx>span{margin-top:2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere;white-space:normal;color:var(--ink-2);opacity:1}
+.nb-x{flex:none;display:grid;place-items:center;width:22px;height:22px;margin:-2px 0 0;border-radius:6px;color:var(--ink-3)}
+.nb-x:hover{background:var(--hover);color:var(--ink)}
+.nb-x svg{width:13px;height:13px}
+
 /* Running jobs: a card with a small file stack in perspective that acts out the work. */
 .job{display:grid;grid-template-columns:168px minmax(0,1fr);gap:22px;align-items:center;padding:16px 22px 16px 14px;border-radius:14px;background:var(--card);box-shadow:var(--shadow)}
 .jstage{position:relative;height:150px;display:grid;place-items:center;perspective:760px}

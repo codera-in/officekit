@@ -118,11 +118,11 @@ if(OfficeKitData.source==='real'){
       const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,jobs,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; run.done=RB.progress[0]; run.total=p.total; batchBar(); } }});
       RUNS.end(run,'done');
       const line=IM.saveLine(report); RB.status=line.text; RB.tone=line.bad?'bad':'ok'; RB.done=true;
-      SND.play('done'); notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
+      notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
     }catch(e){
       RB.status=e.cancelled?'Cancelled. Nothing was saved.':`${e.message} Nothing was saved.`; RB.tone='bad';
       RUNS.end(run,e.cancelled?'cancelled':'failed',{error:e.cancelled?'':e.message});
-      SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:'Nothing was saved',tool:spec.id,bad:true,away:!here(spec)});
+      notify({title:`${t.n} couldn’t finish`,body:'Nothing was saved',tool:spec.id,bad:true,away:!here(spec)});
       schedule(true);
     }finally{ RB.busy=false; RB.progress=null; st.running=null; $('#actbadge').hidden=true; if(RB.draw) RB.draw(); }
   }

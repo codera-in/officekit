@@ -36755,16 +36755,16 @@ BESPOKE.windows=(spec,v,t)=>{
 
 /* ── Color Reader: the holdhue flow inside OfficeKit. It opens full screen on the MacBook's own display: the glow
    at the top lights what you hold, the screen goes white, black, white, and the color pours down from the camera.
-   Timings, words and sounds follow holdhue.swift. Here a click or Space stands in for holding something up. ── */
+   Timings and words follow holdhue.swift. Here a click or Space stands in for holding something up. ── */
 if(BYID.color_reader) BYID.color_reader.ic='drop';
 SPEC({
   id:'color_reader',
-  src:'github.com/Rishikhesh/holdhue holdhue.swift: light sensor via IOKit HID, glow and pour drawn in Metal (EDR), scan white/black/white 0.55/0.45/0.45 s, pour 1.25 s, sounds synthesized',
+  src:'github.com/Rishikhesh/holdhue holdhue.swift: light sensor via IOKit HID, glow and pour drawn in Metal (EDR), scan white/black/white 0.55/0.45/0.45 s, pour 1.25 s',
   lede:'Hold something against the top of the screen and read its color. The camera stays off: the screen lights it and the light sensor beside the camera reads what bounces back.',
   custom:'color-reader', layout:'form', input:{kind:'live'}, fields:[], live:false, result:{kind:'stats',items:[]}
 });
 
-const CR={picks:[{hex:'#D42E3F',n:1,when:'Dec 18, 21:04'},{hex:'#3E6B48',n:2,when:'Dec 18, 21:06'}],fmt:0,sound:true,next:0};
+const CR={picks:[{hex:'#D42E3F',n:1,when:'Dec 18, 21:04'},{hex:'#3E6B48',n:2,when:'Dec 18, 21:06'}],fmt:0,next:0};
 const CR_SAMPLES=['#E3B23C','#2F5D9E','#C9A27A','#7A4E9C','#3E6B48','#D42E3F'];
 const CR_FMT=[h=>h,h=>hexRgb(h),h=>hexToOklch(h)];
 const CR_HOLD=.45, CR_STEPS=[.55,.45,.45], CR_RAMP=.12, CR_POUR=1.25;
@@ -36777,22 +36777,6 @@ function crInk(h){
   return lum(h)>.55?`hsl(${hue} 40% 12%)`:`hsl(${hue} 30% 96%)`;
 }
 
-/* sounds: short tones made here, like holdhue (mallet notes, a rising chord, a drop) */
-const CRS={ac:null,
-  a(){ return this.ac||(this.ac=new (window.AudioContext||window.webkitAudioContext)()); },
-  tone(t0,f,d,g,type='sine',f2){ const a=this.a(), o=a.createOscillator(), v=a.createGain(); o.type=type; o.frequency.setValueAtTime(f,t0); if(f2) o.frequency.exponentialRampToValueAtTime(f2,t0+d);
-    v.gain.setValueAtTime(0,t0); v.gain.linearRampToValueAtTime(g,t0+.006); v.gain.exponentialRampToValueAtTime(.0001,t0+d); o.connect(v).connect(a.destination); o.start(t0); o.stop(t0+d+.02); },
-  mallet(t0,f,d,g){ [[1,1],[3.93,.3],[9.2,.1]].forEach(([m,k],i)=>this.tone(t0,f*m,d*7/(1+i*1.5),g*k)); },
-  play(n){ if(!CR.sound) return; try{ const t=this.a().currentTime+.01;
-    if(n==='tick') this.mallet(t,2637,.02,.07);
-    else if(n==='lock'){ this.mallet(t,1318.5,.12,.14); this.mallet(t+.06,1975.5,.14,.11); }
-    else if(n==='blink') this.tone(t,170,.3,.22,'sine',60);
-    else if(n==='rise'){ [523.25,659.25,783.99].forEach(f=>this.tone(t,f,1.9,.035,'sine',f*2)); }
-    else if(n==='done'){ [1046.5,1318.5,1568,2093].forEach((f,i)=>this.mallet(t+i*.07,f,.1,.12)); [523.25,659.25,783.99].forEach(f=>this.tone(t+.2,f,1.2,.03)); }
-    else if(n==='pop') this.tone(t,520,.12,.16,'sine',1400);
-    else if(n==='fail'){ this.mallet(t,880,.15,.12); this.mallet(t+.12,698.5,.2,.12); }
-  }catch(e){} }
-};
 
 function crOpen(view){
   const mac=$('#mac'); let el=$('#cr');
@@ -36802,7 +36786,7 @@ function crOpen(view){
     <div class="cr-prog"><i></i></div><div class="cr-pill"></div>
     <div class="cr-name"></div><div class="cr-meta"></div>
     <div class="cr-brand"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg><span>OfficeKit <b>Color Reader</b></span></div>
-    <div class="cr-keys">${[['esc','Close'],['D','Your colors'],['C','Copy as hex, rgb or oklch'],['L','Room light'],['?','How it works'],['M',CR.sound?'Sound on':'Sound off']].map(k=>`<button data-crk="${k[0]}"><b>${k[0]}</b>${k[1]}</button>`).join('')}</div>
+    <div class="cr-keys">${[['esc','Close'],['D','Your colors'],['C','Copy as hex, rgb or oklch'],['L','Room light'],['?','How it works']].map(k=>`<button data-crk="${k[0]}"><b>${k[0]}</b>${k[1]}</button>`).join('')}</div>
     <div class="cr-sensor"></div>
     <section class="cr-deck" hidden></section><section class="cr-how" hidden></section><section class="cr-room" hidden></section>`;
   const cv=$('canvas',el), ctx=cv.getContext('2d'), q=s=>$(s,el), rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -36813,7 +36797,7 @@ function crOpen(view){
   const sayIdle=()=>{ if(!S.chip){ say('Hold something against the top of the screen',{sub:'Press it flat on the glass, right where it glows.\nThe screen blinks once, then shows its color.'}); fade(q('.cr-arrow'),1); } else { say('Hold up the next thing',{gray:true}); fade(q('.cr-arrow'),0); } };
   const paintChrome=()=>{ const k=S.chip?crInk(S.chip):'hsl(0 0% 14%)'; el.style.setProperty('--crink',k); q('.cr-arrow').style.color=S.chip?k:'hsl(0 0% 7% / .5)'; };
   const chrome=(on,d=.45)=>['.cr-brand','.cr-keys','.cr-sensor'].forEach(s=>fade(q(s),on,d));
-  const pill=(text,sound='pop')=>{ const p=q('.cr-pill'); p.textContent=text; const k=S.chip?crInk(S.chip):'hsl(0 0% 12%)'; p.style.color=k; p.style.borderColor=`color-mix(in oklab,${k} 22%,transparent)`; p.style.background=`color-mix(in oklab,${k} 10%,transparent)`; fade(p,1,.25); CRS.play(sound); clearTimeout(S.pt); S.pt=setTimeout(()=>fade(p,0,.6),2000); };
+  const pill=(text)=>{ const p=q('.cr-pill'); p.textContent=text; const k=S.chip?crInk(S.chip):'hsl(0 0% 12%)'; p.style.color=k; p.style.borderColor=`color-mix(in oklab,${k} 22%,transparent)`; p.style.background=`color-mix(in oklab,${k} 10%,transparent)`; fade(p,1,.25); clearTimeout(S.pt); S.pt=setTimeout(()=>fade(p,0,.6),2000); };
   const setValue=()=>{ if(!S.chip) return; const v=CR_FMT[CR.fmt](S.chip), n=q('.cr-name'); n.textContent=v; n.style.fontSize=CR.fmt?'38px':'54px'; };
   const showChip=h=>{ const p={hex:h,n:(CR.picks.at(-1)?.n||0)+1,when:new Date().toLocaleString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}; CR.picks.push(p);
     q('.cr-name').style.color=crInk(h); q('.cr-meta').style.color=crInk(h); q('.cr-meta').textContent=String(p.n).padStart(4,'0')+' · '+p.when; setValue(); paintChrome();
@@ -36823,17 +36807,17 @@ function crOpen(view){
     S.state='hold'; S.t0=performance.now(); S.newC=CR_SAMPLES[CR.next++%CR_SAMPLES.length];
     fade(q('.cr-name'),0,.3); fade(q('.cr-meta'),0,.3); fade(q('.cr-sub'),0); fade(q('.cr-arrow'),0);
     const pr=q('.cr-prog'); pr.style.setProperty('--trk',S.chip?crInk(S.chip):'hsl(0 0% 45%)'); progress(0,S.chip?crInk(S.chip):'hsl(0 0% 45%)'); fade(pr,1,.2);
-    say('Hold still',{gray:true}); CRS.play('lock'); CRS.play('rise'); };
+    say('Hold still',{gray:true}); };
   const startScan=()=>{ S.state='scan'; S.t0=performance.now(); S.step=-1;
     [q('.cr-sub'),q('.cr-arrow'),q('.cr-pill'),q('.cr-name'),q('.cr-meta'),q('.cr-brand'),q('.cr-keys'),q('.cr-sensor')].forEach(n=>{ n.style.transition='none'; n.style.opacity=0; });
     scanWord('Lighting it',false); q('.cr-prog').style.setProperty('--trk','hsl(0 0% 50%)'); progress(HOLDF(),'hsl(0 0% 50%)'); };
   const HOLDF=()=>CR_HOLD/(CR_HOLD+CR_STEPS.reduce((a,b)=>a+b,0));
   const scanWord=(s,black)=>{ const p=q('.cr-prompt'); p.style.transition='none'; p.textContent=s; p.style.color=black?'hsl(0 0% 42%)':'hsl(0 0% 30%)'; p.style.opacity=1; };
-  const finish=()=>{ progress(1); fade(q('.cr-prog'),0,.9); scanWord('Got it',false); CRS.play('done');
+  const finish=()=>{ progress(1); fade(q('.cr-prog'),0,.9); scanWord('Got it',false);
     setTimeout(()=>{ if(S.state==='pour') fade(q('.cr-prompt'),0,.7); },450);
     S.state='pour'; S.t0=performance.now(); S.chip=null; S.bg='#ececea'; paintChrome(); };
   const overlay=()=>['.cr-deck','.cr-how','.cr-room'].some(s=>!q(s).hidden);
-  const toggle=(sel,render)=>{ if(S.state!=='watching') return; const n=q(sel), open=n.hidden; ['.cr-deck','.cr-how','.cr-room'].forEach(s=>q(s).hidden=true); if(open){ render(n); n.hidden=false; } CRS.play('tick'); el.classList.toggle('over',overlay()); el.classList.toggle('dark',!q('.cr-room').hidden); };
+  const toggle=(sel,render)=>{ if(S.state!=='watching') return; const n=q(sel), open=n.hidden; ['.cr-deck','.cr-how','.cr-room'].forEach(s=>q(s).hidden=true); if(open){ render(n); n.hidden=false; } el.classList.toggle('over',overlay()); el.classList.toggle('dark',!q('.cr-room').hidden); };
   const deck=n=>{ const shown=CR.picks.slice(-5); S.sel=Math.min(S.sel,Math.max(0,shown.length-1));
     n.innerHTML=shown.length?`<div class="cr-cards">${shown.map((p,i)=>`<div class="cr-card${i===S.sel?' sel':''}" data-crc="${i}"><i style="background:${p.hex}"></i><b>${esc(CR_FMT[CR.fmt](p.hex))}</b><span>${String(p.n).padStart(4,'0')}</span></div>`).join('')}</div><p class="cr-today">Today: ${CR.picks.length} color${CR.picks.length===1?'':'s'}</p><p class="cr-help">Click or ← → to choose · return copies · delete removes · esc goes back</p>`
       :`<p class="cr-today" style="margin:auto">No colors yet. Press esc and hold something against the top of the screen.</p>`; };
@@ -36849,18 +36833,17 @@ function crOpen(view){
     $('.cr-orb',n).style.setProperty('--t',tint(k)); $('.cr-k',n).textContent=k+' K'; $('.cr-kn',n).textContent=tempName(k); $('.cr-lux',n).textContent=`${l} lux  ·  ${roomName(l)}`; $('.cr-bar i',n).style.left=((k-2000)/6000*100)+'%'; };
   const close=()=>{ cancelAnimationFrame(S.raf); clearInterval(S.tk); document.removeEventListener('keydown',onKey,true); el.classList.add('out'); setTimeout(()=>{ el.remove(); if(st.tool&&st.tool.id==='color_reader') openTool('color_reader',true); },rm?0:320); };
   const key=k=>{
-    if(k==='esc'){ if(overlay()){ ['.cr-deck','.cr-how','.cr-room'].forEach(s=>q(s).hidden=true); el.classList.remove('over','dark'); CRS.play('tick'); } else close(); return; }
+    if(k==='esc'){ if(overlay()){ ['.cr-deck','.cr-how','.cr-room'].forEach(s=>q(s).hidden=true); el.classList.remove('over','dark'); } else close(); return; }
     if(k==='D') return toggle('.cr-deck',deck);
     if(k==='?') return toggle('.cr-how',how);
     if(k==='L') return toggle('.cr-room',room);
-    if(k==='M'){ CR.sound=!CR.sound; const b=$('[data-crk="M"]',el); b.lastChild.textContent=CR.sound?'Sound on':'Sound off'; CRS.play('tick'); return; }
     if(k==='C'){ if(S.state!=='watching') return; CR.fmt=(CR.fmt+1)%3; const d=!q('.cr-deck').hidden, p=d?CR.picks.slice(-5)[S.sel]:null, h=d?p&&p.hex:S.chip; if(d) deck(q('.cr-deck')); else setValue(); if(h) pill('✓  Copied '+CR_FMT[CR.fmt](h)); return; }
   };
   const onKey=e=>{ if(e.metaKey||e.ctrlKey) return; const k=e.key==='Escape'?'esc':e.key==='?'||e.key==='/'?'?':e.key.toUpperCase();
     const d=!q('.cr-deck').hidden, shown=CR.picks.slice(-5);
     if(d&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ S.sel=Math.max(0,Math.min(shown.length-1,S.sel+(e.key==='ArrowLeft'?-1:1))); deck(q('.cr-deck')); }
     else if(d&&e.key==='Enter'&&shown[S.sel]) pill('✓  Copied '+CR_FMT[CR.fmt](shown[S.sel].hex));
-    else if(d&&(e.key==='Backspace'||e.key==='Delete')&&shown[S.sel]){ CR.picks.splice(CR.picks.length-shown.length+S.sel,1); deck(q('.cr-deck')); CRS.play('tick'); }
+    else if(d&&(e.key==='Backspace'||e.key==='Delete')&&shown[S.sel]){ CR.picks.splice(CR.picks.length-shown.length+S.sel,1); deck(q('.cr-deck')); }
     else if(e.code==='Space') measure();
     else if(['esc','D','?','L','M','C'].includes(k)) key(k);
     else return;
@@ -36886,7 +36869,7 @@ function crOpen(view){
       let acc=0, step=0; while(step<3&&e>=acc+CR_STEPS[step]){ acc+=CR_STEPS[step]; step++; }
       if(step>=3) finish();
       else { const x=e-acc;
-        if(step!==S.step){ S.step=step; if(step===1){ CRS.play('blink'); scanWord('Reading the room',true); } else if(step===2){ CRS.play('tick'); scanWord('Reading its color',false); } }
+        if(step!==S.step){ S.step=step; if(step===1){ scanWord('Reading the room',true); } else if(step===2){ scanWord('Reading its color',false); } }
         scanB=step===0?.95+.05*crEase(x/.3):step===1?1-crEase(x/CR_RAMP):crEase(x/CR_RAMP);
         progress((CR_HOLD+e)/(CR_HOLD+1.45), step>=1||x>.35?S.newC:null); }
     }
@@ -40829,7 +40812,6 @@ function poReview(groups,owner){
 new MutationObserver(()=>{ const r=$('#poreview'); if(r&&!r.hidden&&PO.reviewFor&&$('#caplbl').textContent!==PO.reviewFor) r.hidden=true; }).observe($('#caplbl')||document.createElement('i'),{childList:true,characterData:true,subtree:true});
 function poReviewOff(){ const r=$('#poreview'); if(r) r.hidden=true; }
 function poCloseAll(){ if($('#hud').classList.contains('on')) hudStop(true); ['pocoach','powork','pomeet','pocomp'].forEach(poHide); poMenuClose(); poReviewOff(); clearInterval(PO_COACH.iv); clearInterval(PO_WS.iv); clearInterval(PO_COMP.iv); PO_MEET.run++; PO.coachHidden=false; if(typeof PF!=='undefined') PF.trayRec=false; poRecTitle(false); }
-function poTick(){ if(RM.matches) return; try{ const A=PO.ac||(PO.ac=new (window.AudioContext||window.webkitAudioContext)()); const o=A.createOscillator(), g=A.createGain(); o.frequency.value=1900; g.gain.setValueAtTime(.04,A.currentTime); g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.07); o.connect(g).connect(A.destination); o.start(); o.stop(A.currentTime+.08); }catch(_){} }
 function poRecTitle(on){ let el=$('#porec'); if(on&&!el){ el=document.createElement('span'); el.id='porec'; el.className='porec'; el.setAttribute('aria-label','Recording'); const r=$('#menubar .r'); if(r) r.insertBefore(el,$('#mb-ok')); } if(el) el.hidden=!on; const ok=$('#mb-ok'); if(ok) ok.title=on?'OfficeKit · Recording':'OfficeKit quick access'; }
 poRecTitle(false);
 
@@ -41045,7 +41027,7 @@ async function hud(){
   const startErr={perm:'Allow microphone access before recording',model:'Prepare the local speech model before recording',cache:'The cached speech model is incomplete. Prepare it again before recording',busy:'Dictation is already recording',unavail:'The microphone is unavailable'}[PO_HUD.out];
   if(startErr) return poHudFail(startErr);
   if(PO_HUD.out==='nosound'||PO_HUD.out==='silence') return; // nothing arrives: it stays on "Getting mic ready…" with flat bars
-  poTick(); $('#hudd').classList.add('live'); $('#hudt').textContent='Listening — speak now';
+  $('#hudd').classList.add('live'); $('#hudt').textContent='Listening — speak now';
   hudTimer=setInterval(()=>$$('#hudlv i').forEach(i=>i.style.height=(4+Math.random()*16)+'px'),110);
   if(PO_HUD.coach==='on'){ let s=0; const sub=$('#hudsub'); sub.hidden=false; h.classList.add('pocoachon');
     const paint=()=>{ if(s<10){ sub.textContent=`Measuring your pace · ${s} of 10 s of speech`; return; } const w=128+Math.round(Math.random()*30); sub.innerHTML=`<span class="pozone sm"><i></i><i></i><i></i><b style="left:${Math.min(96,Math.max(4,(w-60)/1.4))}%"></b></span>${w} WPM`; };
@@ -42682,7 +42664,7 @@ function renderSettings(sec){
   const foot=SET_ERR[sec]?`<p class="snote ps-status${PS.err===sec?' err':''}" role="status" aria-live="polite">${PS.err===sec?esc(SET_ERR[sec]):PS.saved[sec]?'Saved.':''}</p>${pgDemo([['pserr','show a save error'],...(sec==='dictation'?[['psdict','dictation controls could not connect']]:[]),...(sec==='ergonomics'?[['psmotion','next motion status']]:[])])}`:'';
   const recov=sec==='dictation'&&PS.dictDown?`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Dictation controls could not connect.</b><small>The shortcut and model list may be out of date.</small></span><a class="link acc" data-ps-retry>Retry connection</a></div>`:'';
   $('#v-settings').innerHTML=`<div class="settings"><nav class="snav"><div class="navlabel">OfficeKit</div>${nav('OfficeKit')}<div class="navlabel">Mac features</div>${nav('Mac features')}</nav>
-  <div>${sec==='agents'?renderAgents():`${head}${recov}${s.cards.map(([h,rows,note])=>`<div class="scard"><h2>${h}</h2>${rows.map(srow).join('')}${note?`<p class="snote">${note}</p>`:''}</div>`).join('')}${foot}`}</div></div>`;
+  <div>${sec==='agents'?renderAgents():`${head}${recov}${s.cards.map(([h,rows,note])=>{ const body=rows.map(srow).join(''); return body||note?`<div class="scard"><h2>${h}</h2>${body}${note?`<p class="snote">${note}</p>`:''}</div>`:''; }).join('')}${foot}`}</div></div>`;
   hydrate($('#v-settings'));
   crumbs([['Settings']]);
   if(st.view!=='settings') show('settings');
@@ -42781,7 +42763,7 @@ window.addEventListener('keydown',e=>{
   if((e.key===' '||e.key==='Enter')&&e.target.matches&&e.target.matches('#v-settings .pck,#v-settings .pcorner i')){ e.preventDefault(); e.stopPropagation(); e.target.click(); }
 },true);
 
-/* ── Polish: fields that know their type, copy feedback, sounds, notifications,
+/* ── Polish: fields that know their type, copy feedback, notifications,
    running-job motion and the theme reveal. Loads after the parity files, before main.js. ── */
 Object.assign(I,{
   bheart:'<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
@@ -42796,31 +42778,9 @@ Object.assign(I,{
   spark:'<path d="M12 3.5 13.6 9 19 10.5 13.6 12 12 17.5 10.4 12 5 10.5 10.4 9z"/><path d="M18.5 16.5l.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6z"/>'
 });
 
-/* Preferences shown in Settings › General › Notifications and sounds. */
-const PREF={sound:1 /* 0 off · 1 when work finishes · 2 also copy and small actions */, mac:'always' /* always · bg · never */};
+/* Preferences shown in Settings › General › Notifications. */
+const PREF={mac:'always' /* always · bg · never */};
 
-/* ── Sounds: synthesised, quiet, short. Nothing is downloaded. ── */
-const SND=(()=>{
-  let ac=null, out=null;
-  const ctx=()=>{ try{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ return null; }
-    if(ac.state==='suspended') ac.resume();
-    if(!out){ out=ac.createGain(); out.gain.value=.9; const lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=7000; out.connect(lp).connect(ac.destination); }
-    return ac; };
-  const tone=(c,f,t0,dur,{type='sine',gain=.06,attack=.005}={})=>{ const o=c.createOscillator(), g=c.createGain(); o.type=type; o.frequency.value=f;
-    g.gain.setValueAtTime(0,t0); g.gain.linearRampToValueAtTime(gain,t0+attack); g.gain.exponentialRampToValueAtTime(.0001,t0+dur);
-    o.connect(g).connect(out); o.start(t0); o.stop(t0+dur+.05); };
-  const bell=(c,f,t,len,g)=>{ tone(c,f,t,len,{gain:g}); tone(c,f*2.001,t,len*.55,{gain:g*.18}); tone(c,f*3.01,t,len*.3,{gain:g*.07}); };
-  const S={
-    done:(c,t)=>{ bell(c,659.25,t,.9,.06); bell(c,987.77,t+.085,1.1,.05); },                       /* a fifth up: finished */
-    big:(c,t)=>{ [523.25,659.25,783.99,1046.5].forEach((f,i)=>bell(c,f,t+i*.07,1.2-i*.12,.05)); },     /* activation */
-    notify:(c,t)=>{ bell(c,1318.5,t,.55,.035); bell(c,1975.5,t+.06,.7,.025); },
-    error:(c,t)=>{ tone(c,392,t,.22,{type:'triangle',gain:.045}); tone(c,311.13,t+.12,.32,{type:'triangle',gain:.045}); },
-    copy:(c,t)=>{ tone(c,1760,t,.06,{type:'triangle',gain:.022}); tone(c,2637,t+.028,.07,{gain:.014}); },
-    tick:(c,t)=>{ tone(c,1500,t,.035,{type:'triangle',gain:.016}); }
-  };
-  const LEVEL={done:1,big:1,notify:1,error:1,copy:2,tick:2};
-  return {play(n,force){ if(!force&&PREF.sound<(LEVEL[n]||1)) return; const c=ctx(); if(c) S[n](c,c.currentTime+.01); }};
-})();
 
 /* ── Copy feedback: the control itself dissolves into a tick (and “Copied” when it fits) for 2 s. ── */
 let lastPress=null;
@@ -42879,9 +42839,9 @@ closeSheet=function(){
 const toast0=toast;
 toast=function(msg){
   const p=lastPress, fresh=p&&performance.now()-p.t<900&&p.el.isConnected;
-  if(/^Copied\b/.test(msg)||/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)){ SND.play('copy'); if(fresh&&(isCopyEl(p.el)||p.el.matches(ACTION_EL))){ copyMorph(p.el,'Copied'); return; } }
+  if(/^Copied\b/.test(msg)||/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)){ if(fresh&&(isCopyEl(p.el)||p.el.matches(ACTION_EL))){ copyMorph(p.el,'Copied'); return; } }
   else if(fresh&&p.el.matches(ACTION_EL)&&!NOT_DONE.test(msg)&&DONE_RE.test(msg)) copyMorph(p.el,doneWord(p.el,msg));
-  else if(/^(Saved|Exported|Created|Merged|Compressed|Converted|Freed|Moved|Cleaned|Recorded|Renamed|Signed|Encrypted|Unlocked)\b/.test(msg)){ SND.play('done'); notify({title:msg,tool:st.tool&&st.tool.id,banner:false}); }
+  else if(/^(Saved|Exported|Created|Merged|Compressed|Converted|Freed|Moved|Cleaned|Recorded|Renamed|Signed|Encrypted|Unlocked)\b/.test(msg)){ notify({title:msg,tool:st.tool&&st.tool.id,banner:false}); }
   toast0(msg);
 };
 
@@ -42900,17 +42860,19 @@ function bellList(){
     :`<div class="nempty">${ico('bell')}<b>Nothing yet</b><span>When a job finishes it shows up here, and as a macOS notification.</span></div>`);
 }
 function macBanner(n){
-  const mac=$('#mac'); if(!mac) return;
-  let stack=$('#nbstack'); if(!stack){ stack=document.createElement('div'); stack.id='nbstack'; mac.appendChild(stack); }
+  // While the window shows, it is a card in the page under the top bar; only a closed window gets the macOS look.
+  const win=$('#win'), inside=!!win&&!win.classList.contains('away'), host=inside?win:$('#mac'); if(!host) return;
+  let stack=$('#nbstack'); if(!stack){ stack=document.createElement('div'); stack.id='nbstack'; } if(stack.parentNode!==host){ stack.innerHTML=''; host.appendChild(stack); }
   const b=document.createElement('div'); b.className='nb'+(n.bad?' bad':''); b.setAttribute('role','status');
   b.innerHTML=`<svg class="nb-app" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg><div class="nb-tx"><div class="nb-top"><span>OfficeKit</span><span>now</span></div><b>${esc(n.title)}</b>${n.body?`<span>${esc(n.body)}</span>`:''}</div>`;
+  if(inside){ b.classList.add('in'); b.innerHTML=`<span class="nb-ic">${ico(n.icon||'check')}</span><div class="nb-tx"><b>${esc(n.title)}</b>${n.body?`<span>${esc(n.bad?n.body:n.body.split(' · ')[0])}</span>`:''}</div><button class="nb-x" aria-label="Dismiss">${ico('x')}</button>`; }
   b.dataset.tool=n.tool||''; stack.prepend(b);
   [...stack.children].slice(3).forEach(x=>x.remove());
   if(!RM.matches) b.animate([{transform:'translateX(calc(100% + 24px))',opacity:.4},{transform:'translateX(-6px)',opacity:1,offset:.75},{transform:'none',opacity:1}],{duration:520,easing:EASE_OUT});
   let hold=false; b.onmouseenter=()=>hold=true; b.onmouseleave=()=>{ hold=false; later(); };
   const gone=()=>{ if(hold||!b.isConnected) return; const a=RM.matches?null:b.animate([{transform:'none',opacity:1},{transform:'translateX(calc(100% + 24px))',opacity:0}],{duration:320,easing:'ease-in',fill:'forwards'}); a?a.finished.then(()=>b.remove()):b.remove(); };
   const later=()=>setTimeout(gone,5200); later();
-  b.onclick=()=>{ b.remove(); if(n.tool&&BYID[n.tool]){ winAway(false); openTool(n.tool); } };
+  b.onclick=e=>{ b.remove(); if(e.target.closest('.nb-x')) return; if(n.tool&&BYID[n.tool]){ winAway(false); openTool(n.tool); } };
 }
 function inAppNote(n){
   const w=$('#win'); if(!w) return; let c=$('#inote'); if(!c){ c=document.createElement('div'); c.id='inote'; w.appendChild(c); }
@@ -42921,8 +42883,10 @@ function notify({title,body='',tool=null,icon,bad=false,banner=true,away=false})
   const n={title,body,tool,icon:icon||(bad?'x':'check'),bad,at:Date.now(),read:false};
   NOTES.unshift(n); NOTES.splice(30); bellPaint();
   const hidden=$('#win')&&$('#win').classList.contains('away');
+  // Looking at the tool: its page already says so, and the bell keeps it. Elsewhere in the window: one small card.
+  if(!hidden&&!away) return;
   if(banner&&(PREF.mac==='always'||(PREF.mac==='bg'&&(hidden||away)))) macBanner(n);
-  if(away&&!hidden) inAppNote(n);
+  else if(away&&!hidden) inAppNote(n);
 }
 
 /* ── Running jobs: a job card with a small 3D file stack that acts out the work ── */
@@ -42998,8 +42962,8 @@ async function runAction(){
   ts.done=!ts.error; ts.took=((performance.now()-t0)/1000).toFixed(1);
   if(here()){ paintResult(spec); bar(spec); hydrate($('#v-tool')); const r=$('#tresult'); if(r&&!RM.matches) r.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:340,easing:EASE_OUT}); }
   const r=ts.result||{}, body=[r.title,r.meta].filter(Boolean).join(' · ');
-  if(ts.error){ SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:ts.error,tool:t.id,bad:true,away:!here()}); }
-  else{ SND.play('done'); notify({title:`${t.n} finished`,body,tool:t.id,away:!here()}); }
+  if(ts.error){ notify({title:`${t.n} couldn’t finish`,body:ts.error,tool:t.id,bad:true,away:!here()}); }
+  else{ notify({title:`${t.n} finished`,body,tool:t.id,away:!here()}); }
 }
 
 /* Files arriving: each row settles in, its type badge drops onto the list, and a short read bar runs. */
@@ -43021,7 +42985,6 @@ document.addEventListener('pointerdown',e=>{
   const x=e.clientX, y=e.clientY, r=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))+80, s=document.documentElement.style;
   s.setProperty('--vx',x+'px'); s.setProperty('--vy',y+'px'); s.setProperty('--vmax',r+'px');
 },true);
-document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('#theme button,[data-ht]')) SND.play('tick'); },true);
 
 /* ── Fields that know what they hold ── */
 function fieldKind(f,spec){
@@ -43064,7 +43027,7 @@ function fxUpdate(inp,fromUser){
   if(k==='newpass'){
     const {s,bits}=pwScore(v), m=$('.fx-meter',fld), prev=+(m.dataset.s||0);
     m.dataset.s=s; [...m.children].forEach((x,i)=>x.classList.toggle('on',i<s));
-    if(s===4&&prev<4&&fromUser&&!RM.matches){ m.classList.remove('peak'); void m.offsetWidth; m.classList.add('peak'); SND.play('tick'); }
+    if(s===4&&prev<4&&fromUser&&!RM.matches){ m.classList.remove('peak'); void m.offsetWidth; m.classList.add('peak'); }
     const tm=guessTime(bits);
     fxNote(fld,!v?`Use a passphrase of 4 or more words. <a class="link acc" data-suggest>${ico('spark')}Suggest one</a>`
       :v.length<8?`Too short · ${8-v.length} more character${8-v.length>1?'s':''}`
@@ -43098,7 +43061,6 @@ function fxUpdate(inp,fromUser){
     walk(r); const hit=clean&&pairs.find(([,h])=>(h.match(/[0-9a-f]{32,}/gi)||[]).some(x=>x.toLowerCase()===clean));
     fxNote(fld,!clean?'':hit?`${ico('check')}Matches ${esc(hit[0]||'the hash')}`:clean.length>=32?`${ico('x')}Doesn’t match any hash above`:'',hit?'okt':clean.length>=32?'badt':'');
     fxState(fld,hit?'ok':clean.length>=32?'bad':null);
-    if(hit&&fromUser) SND.play('done');
   } else if(k==='ip'){
     const ok=/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v)||(/^[0-9a-f:]+$/i.test(v)&&v.includes('::')||/^([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}$/i.test(v));
     fxNote(fld,v&&!ok?'Not an IP address, for example 1.1.1.1':'',v&&!ok?'badt':''); fxState(fld,!v?null:ok?'ok':'bad');
@@ -43171,23 +43133,21 @@ document.addEventListener('input',e=>{ const x=e.target; if(!(x.tagName==='TEXTA
 new MutationObserver(ms=>{ if(ms.some(m=>[...m.addedNodes].some(n=>n.nodeType===1&&(n.matches('[data-fk]')||n.querySelector&&n.querySelector('input[data-fk]'))))) fxRefresh($('#v-tool')); })
   .observe($('#v-tool'),{childList:true,subtree:true});
 
-/* ── Settings › General › Notifications and sounds ── */
-if(SET.general&&!SET.general.cards.some(c=>c[0]==='Notifications and sounds'))
-  SET.general.cards.splice(2,0,['Notifications and sounds',[
-    ['seg','Sound effects','A soft chime when work finishes. Small actions are copying and switching.',[['Off','data-snd="0"'],['When work finishes','data-snd="1"'],['Also small actions','data-snd="2"']],1],
+/* ── Settings › General › Notifications ── */
+if(SET.general&&!SET.general.cards.some(c=>c[0]==='Notifications'))
+  SET.general.cards.splice(2,0,['Notifications',[
     ['seg','macOS notifications','Finished jobs always appear under the bell in OfficeKit.',[['Always','data-mac="always"'],['When OfficeKit is in the background','data-mac="bg"'],['Never','data-mac="never"']],0]]]);
 document.addEventListener('click',e=>{
-  const s=e.target.closest&&e.target.closest('[data-snd],[data-mac]'); if(!s) return;
-  if(s.dataset.snd!==undefined){ PREF.sound=+s.dataset.snd; if(PREF.sound) SND.play('done',true); }
-  else PREF.mac=s.dataset.mac;
-  $$(`[${s.dataset.snd!==undefined?'data-snd':'data-mac'}]`).forEach(b=>b.setAttribute('aria-pressed',b===s));
+  const s=e.target.closest&&e.target.closest('[data-mac]'); if(!s) return;
+  PREF.mac=s.dataset.mac;
+  document.querySelectorAll('[data-mac]').forEach(b=>b.setAttribute('aria-pressed',b===s));
 },true);
 
 /* Toolbar bell, next to Help. */
 (()=>{ const h=$('#helpbtn'); if(!h||$('#bellbtn')) return;
   h.insertAdjacentHTML('beforebegin',`<button class="tbtn" id="bellbtn" aria-label="Notifications" aria-haspopup="true">${ico('bell')}<span class="bdot" hidden></span></button>`);
   ($('#helpmenu')||h).insertAdjacentHTML('afterend','<div class="bellmenu" id="bellmenu" role="dialog" aria-label="Notifications"></div>'); })();
-new MutationObserver(()=>{ $$('[data-snd]').forEach(b=>{ const on=+b.dataset.snd===PREF.sound; if(b.getAttribute('aria-pressed')!==String(on)) b.setAttribute('aria-pressed',on); });
+new MutationObserver(()=>{
   $$('[data-mac]').forEach(b=>{ const on=b.dataset.mac===PREF.mac; if(b.getAttribute('aria-pressed')!==String(on)) b.setAttribute('aria-pressed',on); }); }).observe($('#v-settings'),{childList:true,subtree:true});
 
 /* Icons on bar buttons where they say what happens at a glance: copy, download or save, open, delete. */
@@ -43195,8 +43155,6 @@ const BAR_IC=[[/^copy/i,'copy'],[/^(download|save)/i,'download'],[/^(open|show i
 const ownBar0=ownBar;
 ownBar=function(status,btns,cls){ (btns||[]).forEach(x=>{ if(!x.ic&&x.l){ const m=BAR_IC.find(([re])=>re.test(x.l)); if(m) x.ic=m[1]; } }); return ownBar0(status,btns,cls); };
 (()=>{ const c=$('#b-copy'); if(c&&!c.querySelector('svg')) c.innerHTML=ico('copy')+`<span>${c.textContent.trim()||'Copy'}</span>`; })();
-/* Activation earns the fuller chime. */
-const activated0=activated; activated=function(...a){ SND.play('big'); return activated0.apply(this,a); };
 
 /* ── Segmented controls and tabs: the selection slides to the new choice ──
    One pseudo-element per group, placed with CSS variables. Screens redraw their
@@ -45967,8 +45925,8 @@ if(OfficeKitData.source==='real'){
     }
     ts.result=ts.done?resultFor(spec,ts,done):null;
     if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
-    if(ts.error||ts.unlockWrong){ SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:ts.error||'Nothing was saved',tool:id,bad:true,away:!here(spec)}); }
-    else{ SND.play('done'); notify({title:`${t.n} finished`,body:[ts.result.title,ts.result.meta].filter(Boolean).join(' · '),tool:id,away:!here(spec)}); }
+    if(ts.error||ts.unlockWrong){ notify({title:`${t.n} couldn’t finish`,body:ts.error||'Nothing was saved',tool:id,bad:true,away:!here(spec)}); }
+    else{ notify({title:`${t.n} finished`,body:[ts.result.title,ts.result.meta].filter(Boolean).join(' · '),tool:id,away:!here(spec)}); }
   }
   // The prototype's result card for a real outcome.
   function resultFor(spec,ts,d){
@@ -46182,9 +46140,9 @@ if(OfficeKitData.source==='real'){
     ts.pbusy=true; ts.perr=''; st.running=t.n; $('#actbadge').hidden=false; redrawPages(spec);
     try{ const r=await CL.runTask(req.task,[file],req.options), name=PD.outputName(req.task,[file]);
       ts.out={blob:r.blob,name}; ts.pdone=PD.done(spec.id,{deleted:sel.length,pageCount:ts.pn}); run.state='done'; run.output=name;
-      SND.play('done'); notify({title:`${t.n} finished`,body:`${name} · ${ts.pdone.detail}`,tool:spec.id,away:!here(spec)});
+      notify({title:`${t.n} finished`,body:`${name} · ${ts.pdone.detail}`,tool:spec.id,away:!here(spec)});
     }catch(e){ ts.perr=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.'; run.state='failed'; run.error=ts.perr;
-      SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:ts.perr,tool:spec.id,bad:true,away:!here(spec)}); }
+      notify({title:`${t.n} couldn’t finish`,body:ts.perr,tool:spec.id,bad:true,away:!here(spec)}); }
     finally{ run.finished=new Date().toISOString(); ts.pbusy=false; st.running=null; $('#actbadge').hidden=true; }
     redrawPages(spec);
   }
@@ -46285,10 +46243,10 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
     finally{ clearInterval(tick); if(X.file===file) X.busy=false; }
     if(X.file!==file) return;
     draw();
-    if(X.err){ SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:X.err,tool:t.id,bad:true,away:!here()}); }
+    if(X.err){ notify({title:`${t.n} couldn’t finish`,body:X.err,tool:t.id,bad:true,away:!here()}); }
     // 1.0.190 opened "This operation didn't finish" for any failure that wasn't the file's (showAppleCrashReport).
     if(X.err&&X.bug&&here()&&window.OfficeKitOpError) window.OfficeKitOpError(X.err,X.trace);
-    else{ SND.play('done'); notify({title:`${t.n} finished`,body:SD.reconciliation(X.data).headline,tool:t.id,away:!here()}); }
+    else{ notify({title:`${t.n} finished`,body:SD.reconciliation(X.data).headline,tool:t.id,away:!here()}); }
   }
   const pickFile=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=SPEC.input.accept.join(','); i.onchange=()=>res(i.files&&i.files[0]||null); i.click(); });
   async function choose(){ const t=BYID.bank_statement; if(!canRun(t)){ gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); choose(); }); return; } const f=await pickFile(); if(f&&here()) upload(f); }
@@ -47360,11 +47318,11 @@ if(OfficeKitData.source==='real'){
       const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,jobs,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; run.done=RB.progress[0]; run.total=p.total; batchBar(); } }});
       RUNS.end(run,'done');
       const line=IM.saveLine(report); RB.status=line.text; RB.tone=line.bad?'bad':'ok'; RB.done=true;
-      SND.play('done'); notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
+      notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
     }catch(e){
       RB.status=e.cancelled?'Cancelled. Nothing was saved.':`${e.message} Nothing was saved.`; RB.tone='bad';
       RUNS.end(run,e.cancelled?'cancelled':'failed',{error:e.cancelled?'':e.message});
-      SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:'Nothing was saved',tool:spec.id,bad:true,away:!here(spec)});
+      notify({title:`${t.n} couldn’t finish`,body:'Nothing was saved',tool:spec.id,bad:true,away:!here(spec)});
       schedule(true);
     }finally{ RB.busy=false; RB.progress=null; st.running=null; $('#actbadge').hidden=true; if(RB.draw) RB.draw(); }
   }
@@ -48015,7 +47973,7 @@ if(OfficeKitData.source==='real'){
         else if(final.state==='partial'&&ok){ R.status=`✓ ${head} · ${all.length-ok} failed`; R.tone=''; }
         else { R.status=`Job ${final.state}.${final.state==='cancelled'?'':' Review each file result below.'}`; R.tone=final.state==='cancelled'?'':'bad'; }
         R.latest=`${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} · ${label} · ${final.progress} of ${final.total} files · ${final.state}. Detailed results are shown in Prepare.`;
-        SND.play(ok?'done':'error'); notify({title:ok?`${t.n} finished`:`${t.n} couldn’t finish`,body:head,tool:'media_toolkit',bad:!ok,away:!here()}); }
+        notify({title:ok?`${t.n} finished`:`${t.n} couldn’t finish`,body:head,tool:'media_toolkit',bad:!ok,away:!here()}); }
       R.progress=''; if(here()) R.draw(); syncDrop(); }
   }
   const itemKind=x=>{ const f=R.files.find(y=>y.id===x.fileId); return f?kindOfFile(f):M.kindOf(MC,x.name); };
@@ -50482,8 +50440,9 @@ if(OfficeKitData.source==='real'){
   // On/off dots (1.0.190 refreshFeatures: quick_controls_status and the capture bar).
   async function readFeatures(){
     if(!unlocked()) return;
-    const [q,cb]=await Promise.all([call('quick_controls_status'),call('capture_bar_settings')]);
-    const f={}; if(q&&typeof q==='object') for(const k of ['clipboardHistory','speechToText','windowManager','ergonomics','launcher']) if(typeof q[k]==='boolean') f[k]=q[k];
+    const [q,cb,gd]=await Promise.all([call('quick_controls_status'),call('capture_bar_settings'),call('global_desktop_status')]);
+    const f={}; if(q&&typeof q==='object') for(const k of ['clipboardHistory','speechToText','windowManager','ergonomics']) if(typeof q[k]==='boolean') f[k]=q[k];
+    if(gd&&gd.settings&&typeof gd.settings.launcherEnabled==='boolean') f.launcher=gd.settings.launcherEnabled;
     if(cb&&typeof cb.enabled==='boolean') f.captureBar=cb.enabled; SR.feat=f;
   }
   const dot=k=>()=>SR.feat[k]===true;

@@ -48,7 +48,6 @@ function poReview(groups,owner){
 new MutationObserver(()=>{ const r=$('#poreview'); if(r&&!r.hidden&&PO.reviewFor&&$('#caplbl').textContent!==PO.reviewFor) r.hidden=true; }).observe($('#caplbl'),{childList:true,characterData:true,subtree:true});
 function poReviewOff(){ const r=$('#poreview'); if(r) r.hidden=true; }
 function poCloseAll(){ if($('#hud').classList.contains('on')) hudStop(true); ['pocoach','powork','pomeet','pocomp'].forEach(poHide); poMenuClose(); poReviewOff(); clearInterval(PO_COACH.iv); clearInterval(PO_WS.iv); clearInterval(PO_COMP.iv); PO_MEET.run++; PO.coachHidden=false; if(typeof PF!=='undefined') PF.trayRec=false; poRecTitle(false); }
-function poTick(){ if(RM.matches) return; try{ const A=PO.ac||(PO.ac=new (window.AudioContext||window.webkitAudioContext)()); const o=A.createOscillator(), g=A.createGain(); o.frequency.value=1900; g.gain.setValueAtTime(.04,A.currentTime); g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.07); o.connect(g).connect(A.destination); o.start(); o.stop(A.currentTime+.08); }catch(_){} }
 function poRecTitle(on){ let el=$('#porec'); if(on&&!el){ el=document.createElement('span'); el.id='porec'; el.className='porec'; el.setAttribute('aria-label','Recording'); const r=$('#menubar .r'); r?r.insertBefore(el,$('#mb-ok')):$('#menubar').appendChild(el); } if(el) el.hidden=!on; const ok=$('#mb-ok'); if(ok) ok.title=on?'OfficeKit · Recording':'OfficeKit quick access'; }
 poRecTitle(false);
 
@@ -264,7 +263,7 @@ async function hud(){
   const startErr={perm:'Allow microphone access before recording',model:'Prepare the local speech model before recording',cache:'The cached speech model is incomplete. Prepare it again before recording',busy:'Dictation is already recording',unavail:'The microphone is unavailable'}[PO_HUD.out];
   if(startErr) return poHudFail(startErr);
   if(PO_HUD.out==='nosound'||PO_HUD.out==='silence') return; // nothing arrives: it stays on "Getting mic ready…" with flat bars
-  poTick(); $('#hudd').classList.add('live'); $('#hudt').textContent='Listening — speak now';
+  $('#hudd').classList.add('live'); $('#hudt').textContent='Listening — speak now';
   hudTimer=setInterval(()=>$$('#hudlv i').forEach(i=>i.style.height=(4+Math.random()*16)+'px'),110);
   if(PO_HUD.coach==='on'){ let s=0; const sub=$('#hudsub'); sub.hidden=false; h.classList.add('pocoachon');
     const paint=()=>{ if(s<10){ sub.textContent=`Measuring your pace · ${s} of 10 s of speech`; return; } const w=128+Math.round(Math.random()*30); sub.innerHTML=`<span class="pozone sm"><i></i><i></i><i></i><b style="left:${Math.min(96,Math.max(4,(w-60)/1.4))}%"></b></span>${w} WPM`; };

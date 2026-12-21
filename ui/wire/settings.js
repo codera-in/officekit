@@ -61,8 +61,9 @@ if(OfficeKitData.source==='real'){
   // On/off dots (1.0.190 refreshFeatures: quick_controls_status and the capture bar).
   async function readFeatures(){
     if(!unlocked()) return;
-    const [q,cb]=await Promise.all([call('quick_controls_status'),call('capture_bar_settings')]);
-    const f={}; if(q&&typeof q==='object') for(const k of ['clipboardHistory','speechToText','windowManager','ergonomics','launcher']) if(typeof q[k]==='boolean') f[k]=q[k];
+    const [q,cb,gd]=await Promise.all([call('quick_controls_status'),call('capture_bar_settings'),call('global_desktop_status')]);
+    const f={}; if(q&&typeof q==='object') for(const k of ['clipboardHistory','speechToText','windowManager','ergonomics']) if(typeof q[k]==='boolean') f[k]=q[k];
+    if(gd&&gd.settings&&typeof gd.settings.launcherEnabled==='boolean') f.launcher=gd.settings.launcherEnabled;
     if(cb&&typeof cb.enabled==='boolean') f.captureBar=cb.enabled; SR.feat=f;
   }
   const dot=k=>()=>SR.feat[k]===true;

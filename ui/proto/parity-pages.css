@@ -266,7 +266,7 @@
 .pg-pill:disabled{cursor:default;opacity:.8}
 .pg-pill .spin{margin:0;width:12px;height:12px}
 .pg-notice{flex-wrap:wrap;line-height:19px}
-.pg-notice>span{flex:1;min-width:0}
+.pg-notice>span:not(.spin){flex:1;min-width:0}
 .pg-notice .link{font-size:13px}
 .pg-afine{font-size:12px;line-height:17px;color:var(--ink-3);margin-top:12px}
 .amsg.pg-work{color:var(--ink-2)}

@@ -33,10 +33,10 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
     finally{ clearInterval(tick); if(X.file===file) X.busy=false; }
     if(X.file!==file) return;
     draw();
-    if(X.err){ SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:X.err,tool:t.id,bad:true,away:!here()}); }
+    if(X.err){ notify({title:`${t.n} couldn’t finish`,body:X.err,tool:t.id,bad:true,away:!here()}); }
     // 1.0.190 opened "This operation didn't finish" for any failure that wasn't the file's (showAppleCrashReport).
     if(X.err&&X.bug&&here()&&window.OfficeKitOpError) window.OfficeKitOpError(X.err,X.trace);
-    else{ SND.play('done'); notify({title:`${t.n} finished`,body:SD.reconciliation(X.data).headline,tool:t.id,away:!here()}); }
+    else{ notify({title:`${t.n} finished`,body:SD.reconciliation(X.data).headline,tool:t.id,away:!here()}); }
   }
   const pickFile=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=SPEC.input.accept.join(','); i.onchange=()=>res(i.files&&i.files[0]||null); i.click(); });
   async function choose(){ const t=BYID.bank_statement; if(!canRun(t)){ gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); choose(); }); return; } const f=await pickFile(); if(f&&here()) upload(f); }

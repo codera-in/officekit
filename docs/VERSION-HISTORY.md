@@ -2600,3 +2600,5 @@
 | 2026-12-20 | docs/TESTING.md | 1.12.454 → 1.12.455 | The new first-open film's tests. |
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.68 → 1.9.69 | The 62 free tools work in full without a license, calculator downloads included; only Markdown to PDF asks (owner decision). |
 | 2026-12-20 | docs/TESTING.md | 1.12.455 → 1.12.456 | The locked free-tools sweep. |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.69 → 1.9.70 | No app sounds, quieter finished-job notices, a top bar that drags the window, no empty settings cards (owner). |
+| 2026-12-20 | docs/TESTING.md | 1.12.456 → 1.12.457 | Window frame spec, silent-app and drag-region checks. |

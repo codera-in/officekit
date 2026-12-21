@@ -26,8 +26,8 @@
   <div class="mac" id="mac">
     <div class="win" id="win">
       <nav class="side" aria-label="OfficeKit">
-        <div class="lights" data-tauri-drag-region><i id="closewin" title="Close window"></i><i></i><i></i></div>
-        <div class="brand"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>OfficeKit</div>
+        <div class="lights" data-tauri-drag-region="deep"><i id="closewin" title="Close window"></i><i></i><i></i></div>
+        <div class="brand" data-tauri-drag-region="deep"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>OfficeKit</div>
         <div class="navscroll">
           <div style="height:10px"></div>
           <button class="ni" data-nav="start"><i data-i="home"></i>Home</button>
@@ -41,7 +41,7 @@
         <div class="sig" id="sig"></div>
       </nav>
       <div class="content">
-        <div class="tbar">
+        <div class="tbar" data-tauri-drag-region="deep">
           <button class="tbtn back" id="backbtn" aria-label="Back" title="Back (⌘[)" disabled><i data-i="chevl"></i></button>
           <div class="crumbs" id="crumbs"></div>
           <div class="search" id="search" role="button" tabindex="0" aria-label="Search tools, settings and tasks"><i data-i="search"></i>Search tools, settings and tasks<span class="kcs"><span class="kc">⌘</span><span class="kc">K</span></span></div>

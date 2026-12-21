@@ -1,4 +1,4 @@
-/* ── Polish: fields that know their type, copy feedback, sounds, notifications,
+/* ── Polish: fields that know their type, copy feedback, notifications,
    running-job motion and the theme reveal. Loads after the parity files, before main.js. ── */
 Object.assign(I,{
   bheart:'<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
@@ -13,31 +13,9 @@ Object.assign(I,{
   spark:'<path d="M12 3.5 13.6 9 19 10.5 13.6 12 12 17.5 10.4 12 5 10.5 10.4 9z"/><path d="M18.5 16.5l.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6z"/>'
 });
 
-/* Preferences shown in Settings › General › Notifications and sounds. */
-const PREF={sound:1 /* 0 off · 1 when work finishes · 2 also copy and small actions */, mac:'always' /* always · bg · never */};
+/* Preferences shown in Settings › General › Notifications. */
+const PREF={mac:'always' /* always · bg · never */};
 
-/* ── Sounds: synthesised, quiet, short. Nothing is downloaded. ── */
-const SND=(()=>{
-  let ac=null, out=null;
-  const ctx=()=>{ try{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ return null; }
-    if(ac.state==='suspended') ac.resume();
-    if(!out){ out=ac.createGain(); out.gain.value=.9; const lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=7000; out.connect(lp).connect(ac.destination); }
-    return ac; };
-  const tone=(c,f,t0,dur,{type='sine',gain=.06,attack=.005}={})=>{ const o=c.createOscillator(), g=c.createGain(); o.type=type; o.frequency.value=f;
-    g.gain.setValueAtTime(0,t0); g.gain.linearRampToValueAtTime(gain,t0+attack); g.gain.exponentialRampToValueAtTime(.0001,t0+dur);
-    o.connect(g).connect(out); o.start(t0); o.stop(t0+dur+.05); };
-  const bell=(c,f,t,len,g)=>{ tone(c,f,t,len,{gain:g}); tone(c,f*2.001,t,len*.55,{gain:g*.18}); tone(c,f*3.01,t,len*.3,{gain:g*.07}); };
-  const S={
-    done:(c,t)=>{ bell(c,659.25,t,.9,.06); bell(c,987.77,t+.085,1.1,.05); },                       /* a fifth up: finished */
-    big:(c,t)=>{ [523.25,659.25,783.99,1046.5].forEach((f,i)=>bell(c,f,t+i*.07,1.2-i*.12,.05)); },     /* activation */
-    notify:(c,t)=>{ bell(c,1318.5,t,.55,.035); bell(c,1975.5,t+.06,.7,.025); },
-    error:(c,t)=>{ tone(c,392,t,.22,{type:'triangle',gain:.045}); tone(c,311.13,t+.12,.32,{type:'triangle',gain:.045}); },
-    copy:(c,t)=>{ tone(c,1760,t,.06,{type:'triangle',gain:.022}); tone(c,2637,t+.028,.07,{gain:.014}); },
-    tick:(c,t)=>{ tone(c,1500,t,.035,{type:'triangle',gain:.016}); }
-  };
-  const LEVEL={done:1,big:1,notify:1,error:1,copy:2,tick:2};
-  return {play(n,force){ if(!force&&PREF.sound<(LEVEL[n]||1)) return; const c=ctx(); if(c) S[n](c,c.currentTime+.01); }};
-})();
 
 /* ── Copy feedback: the control itself dissolves into a tick (and “Copied” when it fits) for 2 s. ── */
 let lastPress=null;
@@ -96,9 +74,9 @@ closeSheet=function(){
 const toast0=toast;
 toast=function(msg){
   const p=lastPress, fresh=p&&performance.now()-p.t<900&&p.el.isConnected;
-  if(/^Copied\b/.test(msg)||/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)){ SND.play('copy'); if(fresh&&(isCopyEl(p.el)||p.el.matches(ACTION_EL))){ copyMorph(p.el,'Copied'); return; } }
+  if(/^Copied\b/.test(msg)||/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)){ if(fresh&&(isCopyEl(p.el)||p.el.matches(ACTION_EL))){ copyMorph(p.el,'Copied'); return; } }
   else if(fresh&&p.el.matches(ACTION_EL)&&!NOT_DONE.test(msg)&&DONE_RE.test(msg)) copyMorph(p.el,doneWord(p.el,msg));
-  else if(/^(Saved|Exported|Created|Merged|Compressed|Converted|Freed|Moved|Cleaned|Recorded|Renamed|Signed|Encrypted|Unlocked)\b/.test(msg)){ SND.play('done'); notify({title:msg,tool:st.tool&&st.tool.id,banner:false}); }
+  else if(/^(Saved|Exported|Created|Merged|Compressed|Converted|Freed|Moved|Cleaned|Recorded|Renamed|Signed|Encrypted|Unlocked)\b/.test(msg)){ notify({title:msg,tool:st.tool&&st.tool.id,banner:false}); }
   toast0(msg);
 };
 
@@ -117,17 +95,19 @@ function bellList(){
     :`<div class="nempty">${ico('bell')}<b>Nothing yet</b><span>When a job finishes it shows up here, and as a macOS notification.</span></div>`);
 }
 function macBanner(n){
-  const mac=$('#mac'); if(!mac) return;
-  let stack=$('#nbstack'); if(!stack){ stack=document.createElement('div'); stack.id='nbstack'; mac.appendChild(stack); }
+  // While the window shows, it is a card in the page under the top bar; only a closed window gets the macOS look.
+  const win=$('#win'), inside=!!win&&!win.classList.contains('away'), host=inside?win:$('#mac'); if(!host) return;
+  let stack=$('#nbstack'); if(!stack){ stack=document.createElement('div'); stack.id='nbstack'; } if(stack.parentNode!==host){ stack.innerHTML=''; host.appendChild(stack); }
   const b=document.createElement('div'); b.className='nb'+(n.bad?' bad':''); b.setAttribute('role','status');
   b.innerHTML=`<svg class="nb-app" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg><div class="nb-tx"><div class="nb-top"><span>OfficeKit</span><span>now</span></div><b>${esc(n.title)}</b>${n.body?`<span>${esc(n.body)}</span>`:''}</div>`;
+  if(inside){ b.classList.add('in'); b.innerHTML=`<span class="nb-ic">${ico(n.icon||'check')}</span><div class="nb-tx"><b>${esc(n.title)}</b>${n.body?`<span>${esc(n.bad?n.body:n.body.split(' · ')[0])}</span>`:''}</div><button class="nb-x" aria-label="Dismiss">${ico('x')}</button>`; }
   b.dataset.tool=n.tool||''; stack.prepend(b);
   [...stack.children].slice(3).forEach(x=>x.remove());
   if(!RM.matches) b.animate([{transform:'translateX(calc(100% + 24px))',opacity:.4},{transform:'translateX(-6px)',opacity:1,offset:.75},{transform:'none',opacity:1}],{duration:520,easing:EASE_OUT});
   let hold=false; b.onmouseenter=()=>hold=true; b.onmouseleave=()=>{ hold=false; later(); };
   const gone=()=>{ if(hold||!b.isConnected) return; const a=RM.matches?null:b.animate([{transform:'none',opacity:1},{transform:'translateX(calc(100% + 24px))',opacity:0}],{duration:320,easing:'ease-in',fill:'forwards'}); a?a.finished.then(()=>b.remove()):b.remove(); };
   const later=()=>setTimeout(gone,5200); later();
-  b.onclick=()=>{ b.remove(); if(n.tool&&BYID[n.tool]){ winAway(false); openTool(n.tool); } };
+  b.onclick=e=>{ b.remove(); if(e.target.closest('.nb-x')) return; if(n.tool&&BYID[n.tool]){ winAway(false); openTool(n.tool); } };
 }
 function inAppNote(n){
   const w=$('#win'); if(!w) return; let c=$('#inote'); if(!c){ c=document.createElement('div'); c.id='inote'; w.appendChild(c); }
@@ -138,8 +118,10 @@ function notify({title,body='',tool=null,icon,bad=false,banner=true,away=false})
   const n={title,body,tool,icon:icon||(bad?'x':'check'),bad,at:Date.now(),read:false};
   NOTES.unshift(n); NOTES.splice(30); bellPaint();
   const hidden=$('#win')&&$('#win').classList.contains('away');
+  // Looking at the tool: its page already says so, and the bell keeps it. Elsewhere in the window: one small card.
+  if(!hidden&&!away) return;
   if(banner&&(PREF.mac==='always'||(PREF.mac==='bg'&&(hidden||away)))) macBanner(n);
-  if(away&&!hidden) inAppNote(n);
+  else if(away&&!hidden) inAppNote(n);
 }
 
 /* ── Running jobs: a job card with a small 3D file stack that acts out the work ── */
@@ -215,8 +197,8 @@ async function runAction(){
   ts.done=!ts.error; ts.took=((performance.now()-t0)/1000).toFixed(1);
   if(here()){ paintResult(spec); bar(spec); hydrate($('#v-tool')); const r=$('#tresult'); if(r&&!RM.matches) r.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:340,easing:EASE_OUT}); }
   const r=ts.result||{}, body=[r.title,r.meta].filter(Boolean).join(' · ');
-  if(ts.error){ SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:ts.error,tool:t.id,bad:true,away:!here()}); }
-  else{ SND.play('done'); notify({title:`${t.n} finished`,body,tool:t.id,away:!here()}); }
+  if(ts.error){ notify({title:`${t.n} couldn’t finish`,body:ts.error,tool:t.id,bad:true,away:!here()}); }
+  else{ notify({title:`${t.n} finished`,body,tool:t.id,away:!here()}); }
 }
 
 /* Files arriving: each row settles in, its type badge drops onto the list, and a short read bar runs. */
@@ -238,7 +220,6 @@ document.addEventListener('pointerdown',e=>{
   const x=e.clientX, y=e.clientY, r=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))+80, s=document.documentElement.style;
   s.setProperty('--vx',x+'px'); s.setProperty('--vy',y+'px'); s.setProperty('--vmax',r+'px');
 },true);
-document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('#theme button,[data-ht]')) SND.play('tick'); },true);
 
 /* ── Fields that know what they hold ── */
 function fieldKind(f,spec){
@@ -281,7 +262,7 @@ function fxUpdate(inp,fromUser){
   if(k==='newpass'){
     const {s,bits}=pwScore(v), m=$('.fx-meter',fld), prev=+(m.dataset.s||0);
     m.dataset.s=s; [...m.children].forEach((x,i)=>x.classList.toggle('on',i<s));
-    if(s===4&&prev<4&&fromUser&&!RM.matches){ m.classList.remove('peak'); void m.offsetWidth; m.classList.add('peak'); SND.play('tick'); }
+    if(s===4&&prev<4&&fromUser&&!RM.matches){ m.classList.remove('peak'); void m.offsetWidth; m.classList.add('peak'); }
     const tm=guessTime(bits);
     fxNote(fld,!v?`Use a passphrase of 4 or more words. <a class="link acc" data-suggest>${ico('spark')}Suggest one</a>`
       :v.length<8?`Too short · ${8-v.length} more character${8-v.length>1?'s':''}`
@@ -315,7 +296,6 @@ function fxUpdate(inp,fromUser){
     walk(r); const hit=clean&&pairs.find(([,h])=>(h.match(/[0-9a-f]{32,}/gi)||[]).some(x=>x.toLowerCase()===clean));
     fxNote(fld,!clean?'':hit?`${ico('check')}Matches ${esc(hit[0]||'the hash')}`:clean.length>=32?`${ico('x')}Doesn’t match any hash above`:'',hit?'okt':clean.length>=32?'badt':'');
     fxState(fld,hit?'ok':clean.length>=32?'bad':null);
-    if(hit&&fromUser) SND.play('done');
   } else if(k==='ip'){
     const ok=/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v)||(/^[0-9a-f:]+$/i.test(v)&&v.includes('::')||/^([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}$/i.test(v));
     fxNote(fld,v&&!ok?'Not an IP address, for example 1.1.1.1':'',v&&!ok?'badt':''); fxState(fld,!v?null:ok?'ok':'bad');
@@ -388,23 +368,21 @@ document.addEventListener('input',e=>{ const x=e.target; if(!(x.tagName==='TEXTA
 new MutationObserver(ms=>{ if(ms.some(m=>[...m.addedNodes].some(n=>n.nodeType===1&&(n.matches('[data-fk]')||n.querySelector&&n.querySelector('input[data-fk]'))))) fxRefresh($('#v-tool')); })
   .observe($('#v-tool'),{childList:true,subtree:true});
 
-/* ── Settings › General › Notifications and sounds ── */
-if(SET.general&&!SET.general.cards.some(c=>c[0]==='Notifications and sounds'))
-  SET.general.cards.splice(2,0,['Notifications and sounds',[
-    ['seg','Sound effects','A soft chime when work finishes. Small actions are copying and switching.',[['Off','data-snd="0"'],['When work finishes','data-snd="1"'],['Also small actions','data-snd="2"']],1],
+/* ── Settings › General › Notifications ── */
+if(SET.general&&!SET.general.cards.some(c=>c[0]==='Notifications'))
+  SET.general.cards.splice(2,0,['Notifications',[
     ['seg','macOS notifications','Finished jobs always appear under the bell in OfficeKit.',[['Always','data-mac="always"'],['When OfficeKit is in the background','data-mac="bg"'],['Never','data-mac="never"']],0]]]);
 document.addEventListener('click',e=>{
-  const s=e.target.closest&&e.target.closest('[data-snd],[data-mac]'); if(!s) return;
-  if(s.dataset.snd!==undefined){ PREF.sound=+s.dataset.snd; if(PREF.sound) SND.play('done',true); }
-  else PREF.mac=s.dataset.mac;
-  $$(`[${s.dataset.snd!==undefined?'data-snd':'data-mac'}]`).forEach(b=>b.setAttribute('aria-pressed',b===s));
+  const s=e.target.closest&&e.target.closest('[data-mac]'); if(!s) return;
+  PREF.mac=s.dataset.mac;
+  document.querySelectorAll('[data-mac]').forEach(b=>b.setAttribute('aria-pressed',b===s));
 },true);
 
 /* Toolbar bell, next to Help. */
 (()=>{ const h=$('#helpbtn'); if(!h||$('#bellbtn')) return;
   h.insertAdjacentHTML('beforebegin',`<button class="tbtn" id="bellbtn" aria-label="Notifications" aria-haspopup="true">${ico('bell')}<span class="bdot" hidden></span></button>`);
   ($('#helpmenu')||h).insertAdjacentHTML('afterend','<div class="bellmenu" id="bellmenu" role="dialog" aria-label="Notifications"></div>'); })();
-new MutationObserver(()=>{ $$('[data-snd]').forEach(b=>{ const on=+b.dataset.snd===PREF.sound; if(b.getAttribute('aria-pressed')!==String(on)) b.setAttribute('aria-pressed',on); });
+new MutationObserver(()=>{
   $$('[data-mac]').forEach(b=>{ const on=b.dataset.mac===PREF.mac; if(b.getAttribute('aria-pressed')!==String(on)) b.setAttribute('aria-pressed',on); }); }).observe($('#v-settings'),{childList:true,subtree:true});
 
 /* Icons on bar buttons where they say what happens at a glance: copy, download or save, open, delete. */
@@ -412,8 +390,6 @@ const BAR_IC=[[/^copy/i,'copy'],[/^(download|save)/i,'download'],[/^(open|show i
 const ownBar0=ownBar;
 ownBar=function(status,btns,cls){ (btns||[]).forEach(x=>{ if(!x.ic&&x.l){ const m=BAR_IC.find(([re])=>re.test(x.l)); if(m) x.ic=m[1]; } }); return ownBar0(status,btns,cls); };
 (()=>{ const c=$('#b-copy'); if(c&&!c.querySelector('svg')) c.innerHTML=ico('copy')+`<span>${c.textContent.trim()||'Copy'}</span>`; })();
-/* Activation earns the fuller chime. */
-const activated0=activated; activated=function(...a){ SND.play('big'); return activated0.apply(this,a); };
 
 /* ── Segmented controls and tabs: the selection slides to the new choice ──
    One pseudo-element per group, placed with CSS variables. Screens redraw their

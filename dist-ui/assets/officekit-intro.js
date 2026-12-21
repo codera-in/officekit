@@ -30,7 +30,7 @@ const FX=(()=>{
    make sound before the first click still joins in step instead of playing everything it missed at once. */
 const S=(()=>{
   let c=null, out=null, buf=null, src=null, vol=null, on=true, began=null;
-  const AC=window.AudioContext||window.webkitAudioContext;
+  const AC=navigator.webdriver?null:window.AudioContext||window.webkitAudioContext; // tests stay silent
   const chain=x=>{ const g=x.createGain(), k=x.createDynamicsCompressor(); g.gain.value=1.5; k.threshold.value=-14; k.ratio.value=3; k.knee.value=10; g.connect(k); k.connect(x.destination); return g; };
   const ok=()=>on&&c&&c.state==='running', now=()=>c.currentTime+.01;
   const join=()=>{ if(!ok()||!buf||src||began===null) return; const at=(performance.now()-began)/1000; if(at>=buf.duration) return;
