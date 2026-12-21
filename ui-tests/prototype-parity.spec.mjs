@@ -42,7 +42,7 @@ async function openPrototype(page, hash = '') {
 async function openApp(page, hash = '') {
   await page.setViewportSize(SIZE);
   await prepare(page);
-  await page.goto('/?fixture=prototype' + hash);
+  await page.goto('/fixture/?fixture=prototype' + hash);
   await page.waitForTimeout(600);
 }
 

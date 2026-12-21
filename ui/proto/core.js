@@ -165,7 +165,7 @@ function capNow(k,target,redraw){
 }
 const grid=()=>`<path d="M0 2H200M0 23H200" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" vector-effect="non-scaling-stroke" fill="none"/>`;
 function paintMetrics(){
-  $('#mb-cpu-v').textContent=Math.round(M.cpu)+'%'; $('#mb-ram-v').textContent=Math.round(M.memUsed/M.memTot*100)+'%';
+  const mbc=$('#mb-cpu-v'), mbr=$('#mb-ram-v'); if(mbc) mbc.textContent=Math.round(M.cpu)+'%'; if(mbr) mbr.textContent=Math.round(M.memUsed/M.memTot*100)+'%';
   if(st.view==='start') paintDash();
   if($('#drawer').classList.contains('on')) drawer(drawerKind,true);
   if(window.BESPOKE_TICK) window.BESPOKE_TICK();
@@ -235,7 +235,7 @@ function notice(){
   el.innerHTML=`${ico('lock')}<span><b>${n[1]}.</b> ${n[2]} Calculators, converters and developer tools stay free.</span><span style="margin-left:auto;white-space:nowrap">${n[3]}</span>`;
 }
 function setLic(v,quiet){
-  st.lic=v; $('#lic').value=v; sig(); notice(); render();
+  st.lic=v; const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render();
   if(!quiet && v==='active') toast(`Activated. ${LIC.used} of ${LIC.allowed} Macs on your license are in use.`);
 }
 function crumbs(parts){
@@ -890,9 +890,9 @@ function qc(){
   <h3>Desktop</h3>${row('window','Window layouts','⌃⌥← → and drag to an edge',true,'win')}${row('clip','Clipboard history','⌘⌥V',true,'clip')}${row('heart','Ergonomics','Eye rest in 12 min',true,'erg')}${row('apps','Desktops','',false,'desk')}
   <h3>Show in the menu bar</h3><div class="meters">${[['cpu','CPU',1],['gpu','GPU'],['temp','Temp'],['mem','RAM',1],['disk','Disk'],['net','Network'],['wifi','Bluetooth'],['batt','Battery']].map(m=>`<button class="mchip" aria-pressed="${!!m[2]}" data-meter="${m[0]}">${ico(m[0])}${m[1]}</button>`).join('')}</div>
   <div class="qfoot"><select aria-label="HUD position"><option>HUD at the bottom</option><option>HUD at the top</option></select><a class="link" data-act="allsettings">All settings ↗</a></div>`;
-  q.classList.add('on'); $('#mb-ok').setAttribute('aria-expanded','true'); setScene('qc');
+  q.classList.add('on'); const ok=$('#mb-ok'); if(ok) ok.setAttribute('aria-expanded','true'); setScene('qc');
 }
-function closeQC(){ $('#qc').classList.remove('on'); $('#mb-ok').setAttribute('aria-expanded','false'); }
+function closeQC(){ $('#qc').classList.remove('on'); const ok=$('#mb-ok'); if(ok) ok.setAttribute('aria-expanded','false'); }
 let drawerKind='cpu';
 function drawer(kind,repaint){
   drawerKind=kind; const d=$('#drawer'), css=getComputedStyle(document.documentElement).getPropertyValue('--chart').trim();
@@ -933,16 +933,16 @@ const SCENE_DESC={start:['Home','Returning user: favourites, where you left off,
 function setScene(k){
   if(!k) return;
   $$('#scenes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===k));
-  const d=SCENE_DESC[k]; if(d){ $('#caplbl').textContent=d[0]; $('#capdesc').textContent=d[1]; }
+  const d=SCENE_DESC[k]; if(d&&$('#caplbl')){ $('#caplbl').textContent=d[0]; $('#capdesc').textContent=d[1]; }
 }
 function go(k){
   if(k==='start'||k==='homefirst'){ const was=!!st.homeFirst, now=k==='homefirst'; homeState(now); k='start';
     /* A new user has not activated yet; Home puts back the licence that was chosen. */
-    if(now&&!was){ HOME_SAMPLE.lic=$('#lic').value; setLic('locked',true); } else if(was&&!now&&HOME_SAMPLE.lic) setLic(HOME_SAMPLE.lic,true); }
+    if(now&&!was){ HOME_SAMPLE.lic=($('#lic')||{value:st.lic}).value; setLic('locked',true); } else if(was&&!now&&HOME_SAMPLE.lic) setLic(HOME_SAMPLE.lic,true); }
   closeAll(); hist.length=0; backBtn();
   $('#intro').hidden=k!=='intro';
   if(['start','tools','activity','settings'].includes(k)){ winAway(false); if(k==='settings') renderSettings(st.sset); else { crumbs([[k==='start'?'Home':k==='tools'?'All tools':'Activity']]); show(k); render(); } return; }
-  if(k==='intro'){ const f=$('#intro'); if(!f.src&&!f.srcdoc) f.srcdoc=INTRO_HTML; setScene('intro'); return; }
+  if(k==='intro'){ const f=$('#intro'); f.src='assets/officekit-intro.html'; setScene('intro'); return; }
   if(k==='setup') return setup(1);
   if(k==='activate'){ if(unlocked()) setLic('locked',true); return activate(null); }
   if(k==='licence') return licenceDetails();
@@ -957,6 +957,7 @@ function closeAll(){ closePanels(); closeQC(); $('#drawer').classList.remove('on
 /* ── button count: every screen ≤ 3 (AGENTS.md) ── */
 function visible(el){ if(!el||el.hidden||(el.closest('.abar')&&!el.closest('.abar.on'))) return false; const r=el.getBoundingClientRect(); if(!r.width||!r.height) return false; for(let e=el;e&&e!==document.body;e=e.parentElement){ const cs=getComputedStyle(e); if(cs.display==='none'||cs.visibility==='hidden'||+cs.opacity===0) return false; if(e.classList.contains('away')) return false; } return true; }
 function countButtons(){
+  if(!$('#count')) return; // the review caption is in the parity tests' fixture build only
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     let root;
     const overlay=['#sheet','#setup','#pal','#launcher','#clip','#snip','#qc','#drawer','#capcard'].map(s=>$(s)).find(e=>e.classList.contains('on'));

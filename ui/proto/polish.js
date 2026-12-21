@@ -690,7 +690,6 @@ const drawer_mb=drawer;
 drawer=function(kind){ const r=drawer_mb.apply(this,arguments); const f=$('#drawer .foot'); if(f&&kind&&kind!=='desk'&&MB.w[kind]&&!f.querySelector('[data-mbcust]')) f.insertAdjacentHTML('afterbegin',`<a class="link" data-mbcust="${kind}">Customize…</a>`); return r; };
 mbBarItems();
 
-$('#rvdemo').addEventListener('change',e=>document.body.classList.toggle('rv-demo',e.target.checked));
 
 /* Menu-bar stats need the full version: the meters stay out of the menu bar and their drawers ask to activate. */
 const drawer_lic=drawer;

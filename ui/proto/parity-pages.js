@@ -134,7 +134,7 @@ function setLic(v,quiet){
   L.overdue=v==='overdue'; L.unreadable=v==='unreadable';
   if(v==='locked-nobuy') L.noBuy=true; else if(v==='locked') L.noBuy=false;
   st.lic=v==='overdue'||v==='unreadable'?'active':v==='locked-nobuy'?'locked':v;
-  $('#lic').value=v; sig(); notice(); render(); pgPill();
+  const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render(); pgPill();
   if(!quiet&&st.lic==='active') toast(`Activated. ${LIC.used} of ${LIC.allowed} Macs on your license are in use.`);
 }
 function notice(){

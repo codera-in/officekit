@@ -13,7 +13,18 @@ await writeAppBundle({ root, outDir: out });
 const js = await readFile(path.join(out, 'officekit-app.js'), 'utf8');
 const css = await readFile(path.join(out, 'officekit-app.css'), 'utf8');
 const body = await readFile(path.join(root, 'index.html'), 'utf8');
-test.after(() => rm(out, { recursive: true, force: true }));
+const fixtureOut = await mkdtemp(path.join(os.tmpdir(), 'officekit-app-ui-fixture-'));
+await writeAppBundle({ root, outDir: fixtureOut, fixture: true });
+const fixtureJs = await readFile(path.join(fixtureOut, 'officekit-app.js'), 'utf8');
+test.after(() => Promise.all([out, fixtureOut].map(dir => rm(dir, { recursive: true, force: true }))));
+
+// The data source a bundle picks when a page outside the app asks for the prototype's sample data.
+function sourceFor(bundle, search) {
+  const window = { location: { protocol: 'http:', hostname: '127.0.0.1', search }, fetch: async () => ({}) };
+  const sandbox = { window, document: { addEventListener() {} }, URL, URLSearchParams, Headers, Request };
+  vm.runInNewContext(`${bundle}; this.data = window.OfficeKitData;`, sandbox);
+  return sandbox.data.source;
+}
 
 test('the bundle runs under the app CSP: no eval, no inline handlers, no remote fonts', () => {
   assert.doesNotMatch(js, /\bFunction\(|\beval\(/);
@@ -21,14 +32,39 @@ test('the bundle runs under the app CSP: no eval, no inline handlers, no remote 
   assert.doesNotMatch(js + css + body, /fonts\.googleapis|fonts\.gstatic/);
 });
 
-// Code that Phase J removes still reads the review controls, so they stay as empty stand-ins: hidden and inert.
-test('the review-only parts of the prototype are gone or inert', () => {
-  assert.doesNotMatch(body, /class="review"|id="notes"|Review shortcuts/);
-  const stubs = /<div id="review-stubs" hidden inert>(.*?)<\/div>\n/.exec(body);
-  assert.ok(stubs, 'one inert stand-in block');
-  for (const id of ['lic', 'scenes', 'rvdemo']) assert.equal(body.split(`id="${id}"`).length - 1, 1, id), assert.ok(stubs[1].includes(`id="${id}"`), `${id} only as a stand-in`);
-  assert.match(body, /<div class="cap" hidden>[^\n]*id="count"/, 'the review caption and its button count are hidden');
-  assert.doesNotMatch(js, /window\.__ok\s*=|renderNotes\(\)/);
+// Global Constraint (plan 2026-12-19-redesign-port-prototype; Phase J): a shipped build never shows fixture data, and
+// the prototype's review harness is not in it. Only the test-only fixture build (served under /fixture/ to the parity
+// and motion specs) has either.
+test('the shipped bundle has no way into the sample data, whatever the address asks', () => {
+  assert.equal(sourceFor(js, '?fixture=prototype'), 'real');
+  assert.equal(sourceFor(js, ''), 'real');
+  assert.match(js, /const fixture = false;/);
+  assert.doesNotMatch(js, /get\('fixture'\)/);
+  // The fixture build still answers the parity tests.
+  assert.equal(sourceFor(fixtureJs, '?fixture=prototype'), 'fixture');
+  assert.equal(sourceFor(fixtureJs, ''), 'real');
+});
+
+test('the review harness is in neither the window markup nor the shipped bundle', () => {
+  assert.doesNotMatch(body, /class="review"|id="notes"|Review shortcuts|review-stubs|class="cap"|\binert\b/);
+  for (const id of ['count', 'lic', 'scenes', 'rvdemo', 'theme', 'caplbl', 'capdesc', 'menubar', 'deskhint', 'openapp', 'clock', 'mb-ok']) {
+    assert.doesNotMatch(body, new RegExp(`id="${id}"`), `#${id} is review chrome`);
+  }
+  // The harness file, the demo-links switch, the review notes and the prototype's test hook.
+  for (const bundle of [js]) {
+    assert.doesNotMatch(bundle, /review harness, for the parity|rv-demo|renderNotes\(\)|window\.__ok\s*=|srcdoc|INTRO_HTML/);
+  }
+  assert.match(fixtureJs, /review harness, for the parity/, 'the fixture build puts the harness back');
+  assert.match(fixtureJs, /id=\\"count\\"/);
+  // With no caption on the page the button counter does nothing at all.
+  assert.match(js, /function countButtons\(\)\{\n  if\(!\$\('#count'\)\) return;/);
+});
+
+test('the fixture switch is cut by name and a moved switch stops the build', async () => {
+  const { shippedSourceSwitch } = await import('../scripts/build-app-ui.mjs');
+  assert.match(shippedSourceSwitch("const fixture = a && b;\nx();"), /^const fixture = false;/);
+  assert.throws(() => shippedSourceSwitch('const isFixture = true;'), /fixture switch could not be found in ui\/data\/source\.js/);
+  assert.throws(() => shippedSourceSwitch('const fixture = 1;const fixture = 2;'), /fixture switch could not be found/);
 });
 
 test('every one of the 170 tool specs is in the bundle and names a catalogue tool', () => {

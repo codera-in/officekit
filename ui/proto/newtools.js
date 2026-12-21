@@ -102,7 +102,7 @@ BESPOKE.windows=(spec,v,t)=>{
     if(typeof poReview==='function'&&(ts.tab==='Layouts'||ts.tab==='Snapping')) poReview([
       {l:'Front window',v:ts.front,o:[['normal','Can move and resize'],['full','In full screen'],['fixed','Fixed size']],f:x=>{ ts.front=x; }},
       {l:'Displays',v:String(ts.displays),o:[['2','Two'],['1','One']],f:x=>{ ts.displays=+x; }}
-    ],$('#caplbl').textContent);
+    ],($('#caplbl')||{}).textContent);
     else if(typeof poReviewOff==='function') poReviewOff();
     if(ts.tab==='Workspaces') ownBar('3 workspaces',[{l:'Save current windows…',p:1,fn:paidOr(t,'Workspaces',()=>{ ts.ws.push(['Workspace '+(ts.ws.length+1),['⌃','⌥',String(ts.ws.length+1)],[['Safari',[0,0,.5,1]],['Notes',[.5,0,.5,1]]],'']); draw(); toast('Saved the 2 windows on this display'); })}]);
     else ownBar(`${Object.keys(WLBY).length} layouts · in every app`,[]);

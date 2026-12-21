@@ -77,7 +77,7 @@ test('every click animates in the app exactly as in the prototype', async ({ bro
   await proto.waitForTimeout(800);
   const app = await (await browser.newContext({ baseURL: info.project.use.baseURL })).newPage();
   await prepare(app);
-  await app.goto('/?fixture=prototype');
+  await app.goto('/fixture/?fixture=prototype');
   await app.waitForTimeout(800);
 
   const [expected, actual] = [await motion(proto), await motion(app)];

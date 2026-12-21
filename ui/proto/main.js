@@ -227,16 +227,7 @@ document.addEventListener('drop',e=>{
   if(st.view==='tool'&&st.spec){ const ts=tstate(st.spec); ts.files=files; ts.done=false; ts.result=null; redrawInput(st.spec); }
 });
 
-/* The intro ends by handing over to the real window at Start: free readings, or the full app if a key was entered. */
-addEventListener('message',e=>{
-  const f=$('#intro'); if(e.source!==f.contentWindow||!e.data||e.data.type!=='officekit-intro-done') return;
-  setLic(e.data.unlocked?'active':'locked',true); hist.length=0; backBtn();
-  homeState(true); crumbs([['Home']]); show('start'); renderStart(); winAway(false); setScene('homefirst');
-  const done=()=>{ f.hidden=true; f.removeAttribute('srcdoc'); };
-  if(RM.matches){ done(); return; }
-  $('#win').animate([{opacity:0,transform:'scale(.98)',filter:'blur(6px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:520,delay:300,easing:EASE_OUT,fill:'backwards'});
-  f.animate([{opacity:1},{opacity:0}],{duration:800,easing:'ease-out'}).finished.then(done);
-});
+/* The first-open intro hands over to the window in ui/wire/intro.js (Phase J). */
 
 /* theme */
 function setTheme(t){
@@ -245,7 +236,7 @@ function setTheme(t){
 }
 
 /* clock */
-function clock(){ const d=new Date(); $('#clock').textContent=d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})+'  '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}); }
+function clock(){ const d=new Date(), c=$('#clock'); if(c) c.textContent=d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})+'  '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}); }
 
 /* start */
 Object.entries(CUSTOM_OVERRIDE).forEach(([id,c])=>{ if(SPECS[id]) SPECS[id].custom=c; });

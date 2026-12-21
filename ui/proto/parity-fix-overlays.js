@@ -14,7 +14,7 @@ function pfTrayItems(){
     ...(coach?[{l:PO.coachHidden?'Show Speech Coach':'Hide Speech Coach',a:'coach'},'-']:[]),
     {l:'Capture screenshot',a:'shot'},{l:'System stats',a:'stats'},{l:'Open OfficeKit',a:'open'},{l:'Quit OfficeKit',a:'quit'}];
 }
-function pfTrayMenu(){ const ok=$('#mb-ok'); closeQC(); $('#drawer').classList.remove('on'); ok.setAttribute('aria-expanded','true');
+function pfTrayMenu(){ const ok=$('#mb-ok'); if(!ok) return; closeQC(); $('#drawer').classList.remove('on'); ok.setAttribute('aria-expanded','true');
   poMenu(ok,pfTrayItems(),pfTrayAct,()=>ok.setAttribute('aria-expanded',$('#qc').classList.contains('on')?'true':'false')); }
 function pfTrayAct(a){
   if(a==='transcribe'){
@@ -55,12 +55,12 @@ document.addEventListener('click',e=>{
 },true);
 setTimeout(()=>{
   const b=$('#menubar > b'); if(b){ b.setAttribute('data-pomenu-anchor',''); b.setAttribute('role','button'); b.setAttribute('aria-label','OfficeKit menu'); b.classList.add('pf-appmenu'); }
-  $('#mb-ok').setAttribute('data-pomenu-anchor','');
+  const ok=$('#mb-ok'); if(ok) ok.setAttribute('data-pomenu-anchor','');
   ACT.pfquit=()=>{ closeSheet(); pfQuitNow(); };
   /* A review entry that opens the menu-bar menu, with the states that change it. */
   PO_SCENES.pftray=()=>{ pfTrayMenu(); pfTrayReview(); };
   SCENE_DESC.pftray=['Menu-bar menu','Right-click the OfficeKit icon · left click opens Quick controls'];
-  const nav=$('#scenes'), qcb=nav.querySelector('[data-go="drawer"]'), btn=document.createElement('button');
+  const nav=$('#scenes'); if(!nav) return; const qcb=nav.querySelector('[data-go="drawer"]'), btn=document.createElement('button');
   btn.dataset.go='pftray'; btn.setAttribute('aria-pressed','false'); btn.textContent='Menu-bar menu'; nav.insertBefore(btn,qcb);
 },0);
 function pfTrayReview(){

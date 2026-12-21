@@ -39,17 +39,17 @@ document.addEventListener('pointerdown',e=>{ if(!e.target.closest('#pomenu')&&!e
 /* Review-only state pickers, in the frame caption (never on the mock screen itself). */
 function poReview(groups,owner){
   PO.reviewFor=owner||null;
-  let r=$('#poreview'); if(!r){ r=document.createElement('span'); r.id='poreview'; r.className='poreview'; $('#f-app .cap').insertBefore(r,$('#count')); }
+  let r=$('#poreview'); if(!r){ r=document.createElement('span'); r.id='poreview'; r.className='poreview'; const cap=$('#f-app .cap'); if(!cap) return; cap.insertBefore(r,$('#count')); }
   r.innerHTML=`<span class="porl">Review states</span>`+groups.map((g,i)=>`<label>${esc(g.l)}<select data-porg="${i}">${g.o.map(o=>`<option value="${esc(o[0])}"${o[0]===g.v?' selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`).join('');
   r.onchange=e=>{ const s=e.target.closest('[data-porg]'); if(s){ const g=groups[+s.dataset.porg]; g.v=s.value; g.f(s.value); } };
   r.hidden=false;
 }
 /* The pickers belong to one scene: they go when the caption names another screen. */
-new MutationObserver(()=>{ const r=$('#poreview'); if(r&&!r.hidden&&PO.reviewFor&&$('#caplbl').textContent!==PO.reviewFor) r.hidden=true; }).observe($('#caplbl'),{childList:true,characterData:true,subtree:true});
+new MutationObserver(()=>{ const r=$('#poreview'); if(r&&!r.hidden&&PO.reviewFor&&$('#caplbl').textContent!==PO.reviewFor) r.hidden=true; }).observe($('#caplbl')||document.createElement('i'),{childList:true,characterData:true,subtree:true});
 function poReviewOff(){ const r=$('#poreview'); if(r) r.hidden=true; }
 function poCloseAll(){ if($('#hud').classList.contains('on')) hudStop(true); ['pocoach','powork','pomeet','pocomp'].forEach(poHide); poMenuClose(); poReviewOff(); clearInterval(PO_COACH.iv); clearInterval(PO_WS.iv); clearInterval(PO_COMP.iv); PO_MEET.run++; PO.coachHidden=false; if(typeof PF!=='undefined') PF.trayRec=false; poRecTitle(false); }
 function poTick(){ if(RM.matches) return; try{ const A=PO.ac||(PO.ac=new (window.AudioContext||window.webkitAudioContext)()); const o=A.createOscillator(), g=A.createGain(); o.frequency.value=1900; g.gain.setValueAtTime(.04,A.currentTime); g.gain.exponentialRampToValueAtTime(.0001,A.currentTime+.07); o.connect(g).connect(A.destination); o.start(); o.stop(A.currentTime+.08); }catch(_){} }
-function poRecTitle(on){ let el=$('#porec'); if(on&&!el){ el=document.createElement('span'); el.id='porec'; el.className='porec'; el.setAttribute('aria-label','Recording'); const r=$('#menubar .r'); r?r.insertBefore(el,$('#mb-ok')):$('#menubar').appendChild(el); } if(el) el.hidden=!on; const ok=$('#mb-ok'); if(ok) ok.title=on?'OfficeKit · Recording':'OfficeKit quick access'; }
+function poRecTitle(on){ let el=$('#porec'); if(on&&!el){ el=document.createElement('span'); el.id='porec'; el.className='porec'; el.setAttribute('aria-label','Recording'); const r=$('#menubar .r'); if(r) r.insertBefore(el,$('#mb-ok')); } if(el) el.hidden=!on; const ok=$('#mb-ok'); if(ok) ok.title=on?'OfficeKit · Recording':'OfficeKit quick access'; }
 poRecTitle(false);
 
 /* ── Scenes: new review entries, and the HUD scene keeps listening until you stop ── */
@@ -70,7 +70,7 @@ Object.assign(SCENE_DESC,{
   pocomp:['Reminder','The ergonomics companion: water, eyes, posture, a meeting or a call'],
   pose:['Screenshot Editor','Full editor (exempt from the 3-button limit) · ? shows every shortcut']
 });
-(()=>{ const nav=$('#scenes'), desk=nav.querySelector('[data-go="desktop"]');
+(()=>{ const nav=$('#scenes'); if(!nav) return; const desk=nav.querySelector('[data-go="desktop"]');
   [['pose','Screenshot Editor'],['pocoach','Speech Coach HUD'],['powork','Live Workspace'],['pomeet','Meeting card'],['pocomp','Reminder']].forEach(([k,l])=>{ const b=document.createElement('button'); b.dataset.go=k; b.setAttribute('aria-pressed','false'); b.textContent=l; nav.insertBefore(b,desk); });
 })();
 document.addEventListener('click',e=>{

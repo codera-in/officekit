@@ -95,7 +95,7 @@ function qc(){
   <h3>Show in the menu bar${unlocked()?'':` <span class="lockchip">${ico('lock')}Full version</span>`}</h3><div class="meters">${MB_STATS.filter(([k])=>k!=='battery'||M.batt!=null).map(([k,l,ic])=>`<button class="mchip" aria-pressed="${MB.on[k]}" data-mstat="${k}" aria-label="Show ${l} in the menu bar">${ico(ic)}${l}</button>`).join('')}</div>
   <div class="qfoot mb-qfoot"><label>HUD position <select data-mq-hud aria-label="HUD position">${[['top_center','Top center'],['top_left','Top left'],['top_right','Top right'],['bottom_center','Bottom center'],['bottom_left','Bottom left'],['bottom_right','Bottom right']].map(([v,l])=>`<option value="${v}"${v===MB.hud?' selected':''}>${l}</option>`).join('')}</select></label><a class="link" data-act="allsettings">All settings ↗</a></div>
   <p class="mb-status" role="status" aria-live="polite">${esc(MB.status)}</p>`;
-  q.classList.add('on'); $('#mb-ok').setAttribute('aria-expanded','true'); setScene('qc');
+  q.classList.add('on'); const ok=$('#mb-ok'); if(ok) ok.setAttribute('aria-expanded','true'); setScene('qc');
 }
 function mbSay(t){ MB.status=t; const s=$('#qc .mb-status'); if(s) s.textContent=t; }
 async function mbAllow(need){ if(MB.access[need]) return; mbSay(`Asking for ${need==='microphone'?'Microphone':'Accessibility'} access…`); await sleep(500); MB.access[need]=true; }

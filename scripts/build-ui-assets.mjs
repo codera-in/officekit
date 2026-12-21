@@ -121,6 +121,8 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
 
     // The redesigned app (the approved prototype, ui/): officekit-app.js, .css and the window markup.
     await writeAppBundle({ root: resolvedRoot, outDir: stage });
+    // The parity and motion tests' fixture build (sample data and the review harness), outside dist-ui: never shipped.
+    await writeAppBundle({ root: resolvedRoot, outDir: path.join(resolvedRoot, '.build', 'ui-fixture', 'assets'), fixture: true });
 
     let hadPrevious = false;
     try {

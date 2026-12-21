@@ -689,7 +689,17 @@ return Object.freeze({state:officekitScreenshot,load:officekitLoadScreenshot,set
 let systemToolsCache = null;
 const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
 
-export async function writeAppBundle({ root, outDir }) {
+// The shipped bundle can never show the prototype's sample data: the one switch into it (ui/data/source.js, which the
+// parity tests turn on with ?fixture=prototype) is compiled to false. If the switch moves, the build stops by name.
+export function shippedSourceSwitch(source) {
+  const found = source.match(/const fixture = [^;\n]+;/g) || [];
+  if (found.length !== 1) throw new Error('build-app-ui: the fixture switch could not be found in ui/data/source.js (expected one "const fixture = …;"). Update shippedSourceSwitch in scripts/build-app-ui.mjs to its new shape.');
+  return source.replace(found[0], 'const fixture = false; // the shipped build has no fixture source');
+}
+
+// fixture: the test-only build for the parity and motion specs (served under /fixture/ by ui-test-static-server).
+// It keeps the fixture switch and adds the prototype's review harness (ui/fixture/harness.js). Never shipped.
+export async function writeAppBundle({ root, outDir, fixture = false }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
   const protoFiles = await readdir(path.join(ui, 'proto'));
@@ -703,7 +713,10 @@ export async function writeAppBundle({ root, outDir }) {
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)))).join('\n');
+  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)));
+  if (!fixture) dataFiles[1] = shippedSourceSwitch(dataFiles[1]);
+  const data = dataFiles.join('\n');
+  const harness = fixture ? await read('fixture', 'harness.js') : '';
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
   const settings = settingsCodeSource(await asset('officekit-setup.js'), await asset('officekit-global-desktop.js'), await asset('officekit-agents.js'));
@@ -985,12 +998,11 @@ ${menuFeed}
 ${screenshot}
 const TOOLS=${jsJson(tools)};
 const SEARCH=${jsJson(search)};
-// ponytail: the first-open intro arrives in Phase J; until then its scene is unreachable.
-const INTRO_HTML='';
 const SPECS={};
 function SPEC(s){ SPECS[s.id]=s; }
 ${specs}
 document.addEventListener('DOMContentLoaded',()=>{
+${harness}
 ${app}
 ${wire}
 });
