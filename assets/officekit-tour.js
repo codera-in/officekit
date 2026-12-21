@@ -63,18 +63,41 @@
   }
 
   let autoStartExecuted = false;
+  let waitingForSetup = false;
+  let startScheduled = false;
+  let afterTour = null;
+
+  // Runs the callback now, or when the tour closes if one is open or about to start.
+  function whenFinished(callback) {
+    afterTour = callback;
+    runAfterTour();
+  }
+
+  function runAfterTour() {
+    if (isOpen || startScheduled || waitingForSetup) return;
+    const callback = afterTour;
+    afterTour = null;
+    callback?.();
+  }
 
   function checkAutoStart(options = {}) {
     if (autoStartExecuted && !options.force) return false;
     if (!shouldAutoStart(options)) return false;
     // First-run setup comes first; the tour starts when the setup dialog closes.
     if (global.officekitSetup?.isOpen?.()) {
-      global.document.addEventListener('officekit:setup-closed', () => checkAutoStart(options), { once: true });
+      waitingForSetup = true;
+      global.document.addEventListener('officekit:setup-closed', () => {
+        waitingForSetup = false;
+        checkAutoStart(options);
+        runAfterTour();
+      }, { once: true });
       return false;
     }
     autoStartExecuted = true;
+    startScheduled = true;
     const delay = options.immediate ? 0 : 350;
     setTimeout(() => {
+      startScheduled = false;
       if (!isOpen) {
         start(0);
       }
@@ -485,6 +508,7 @@
         window.switchTab(initialTab);
       } catch (_) {}
     }
+    runAfterTour();
   }
 
   function isRunning() {
@@ -502,20 +526,13 @@
     isRunning,
     getSteps,
     checkAutoStart,
+    whenFinished,
     shouldAutoStart,
     getAppVersion,
     resetTourPreferences,
   };
   global.startAppTour = start;
 
-  if (typeof window !== 'undefined') {
-    if (typeof document !== 'undefined' && document.readyState === 'complete') {
-      setTimeout(() => checkAutoStart(), 350);
-    } else if (typeof window.addEventListener === 'function') {
-      window.addEventListener('load', () => {
-        setTimeout(() => checkAutoStart(), 350);
-      });
-    }
-  }
-
+  // index.html calls checkAutoStart() once the app is ready. Starting on page load instead would let the
+  // tour's own tab switch replace a tool the user opened during startup.
 })(typeof window !== 'undefined' ? window : globalThis);
