@@ -5180,10 +5180,10 @@
    "kind": "action",
    "name": "Desktops unavailable › Report it (Help & feedback)",
    "prod_source": "assets/officekit-workspace.js:59",
-   "new_home": "ui/proto/parity-menubar.js:256",
+   "new_home": "ui/wire/native.js:99",
    "phase": "I",
-   "status": "sample",
-   "note": "Phase N: opens Help & feedback prefilled with the macOS version; sending is Phase G."
+   "status": "real",
+   "note": "Phase N: opens Help & feedback prefilled with the macOS version (native-real spec); Phase G made sending real through support_ticket_submit (help-real spec). Marked real in Phase J, which found both halves wired."
   },
   {
    "id": "action.quick-access.tray-settings",

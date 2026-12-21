@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.65 → 1.9.66 | The shipped window is the redesign (no review harness); the first-open intro plays once, then the crash notice or setup, then Home (approved mock `officekit-first-open`). |
+| 2026-12-20 | docs/TESTING.md | 1.12.453 → 1.12.454 | The redesigned window's tests: shipped and fixture bundles, the /fixture/ route, spec families, the intro, the headphone-motion lockfile. |
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.64 → 1.9.65 | Start becomes Home: favorites row, pick up where you left off, slim drop bar, recent tools, This Mac; a separate first page for someone new (owner-approved mock). |
 | 2026-12-16 | DESIGN_SYSTEM.md | 1.9.61 → 1.9.62 | update-install-progress: install steps with a copy bar, failure at its step with Try again, one-time "Updated to" banner (approved mock recorded here; mock file removed). The reminder card header row (mock `meeting-reminder-layout`, option A) is recorded in design/README.md. |
 | 2026-12-16 | DESIGN_SYSTEM.md | 1.9.60 → 1.9.61 | update-dialog-release-notes: every version since the installed one, grouped like What's new, 300 px notes box (approved mock recorded here; mock file removed). |
