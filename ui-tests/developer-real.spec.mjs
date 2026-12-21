@@ -25,7 +25,7 @@ async function start(page, { lic = 'active', routes = {}, tool } = {}) {
       return invoke(command, args);
     };
   });
-  await serveCatalogue(page, { tools: TOOLS.filter(t => t.id === tool) });
+  await serveCatalogue(page, { tools: TOOLS.filter(t => [tool].flat().includes(t.id)) });
   const posts = [];
   for (const [path, answer] of Object.entries(routes)) {
     await page.route(`**${path}`, async route => {
@@ -44,6 +44,8 @@ const open = async (page, id) => {
   await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
   await expect(page.locator('#v-tool')).toBeVisible();
 };
+// From one tool straight to another, as a ⌘K result does.
+const jump = (page, id) => page.evaluate(id => { const b = document.createElement('button'); b.dataset.tool = id; document.querySelector('#v-start').append(b); b.click(); b.remove(); }, id);
 const calls = page => page.evaluate(() => window.__calls);
 const copied = async page => (await calls(page)).filter(c => c.command === 'result_copy_text').map(c => c.args.text);
 const HASHES = { md5: '5d41402abc4b2a76b9719d911017c592', sha1: 'aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d', sha256: 'c'.repeat(64), sha512: 'd'.repeat(128), crc32: '3610a686' };
@@ -130,6 +132,37 @@ test('Find: a bad pattern reads as 1.0.190 wrote it; extraction lists the answer
   await expect(page.locator('#dvf-out')).toHaveValue('a@x.com\nb@y.org');
   expect(posts.at(-1).body).toEqual({ text: 'mail a@x.com b@y.org a@x.com', kind: 'emails', unique: true, sort: false });
   await expect(page.locator('#status')).toContainText('3 found, 2 unique');
+});
+
+test('Saved stays with the tool it was pressed in: the next tool\'s Download is ready at once', async ({ page }) => {
+  await start(page, { tool: ['text_lines', 'text_find'], routes: { '/api/developer/line-operations': b => ({ result: b.text, lines_in: 2, lines_out: 2, removed_empty: 0, removed_duplicates: 0 }) } });
+  await open(page, 'text_lines');
+  await page.locator('#v-tool textarea').first().fill('a\nb');
+  await expect(page.locator('#b-dl')).toBeEnabled();
+  await page.locator('#b-dl').click();
+  await expect(page.locator('#b-dl')).toHaveClass(/cm-on/);
+  await jump(page, 'text_find');
+  await expect(page.locator('#v-tool, #crumbs').filter({ hasText: 'Find, replace' }).first()).toBeVisible({ timeout: 1000 });
+  expect(await page.locator('#b-dl').getAttribute('class')).not.toContain('cm-on');
+});
+
+test('until a new tool has its first answer, the last tool\'s Copy and Download are off', async ({ page }) => {
+  let release; const held = new Promise(r => { release = r; });
+  await start(page, { tool: ['text_lines', 'text_find'], routes: {
+    '/api/developer/line-operations': b => ({ result: b.text, lines_in: 2, lines_out: 2, removed_empty: 0, removed_duplicates: 0 }),
+    '/api/developer/text-extractions': async () => { await held; return { items: ['a@x.com'], total: 1, unique_count: 1, spans: [], spans_truncated: false }; },
+  } });
+  await open(page, 'text_find');
+  await page.locator('[data-dvf-mode="Extract"]').click();
+  await page.locator('#dvf-in').fill('a@x.com');
+  await open(page, 'text_lines');
+  await page.locator('#dvl-in').fill('a');
+  await expect(page.locator('#b-dl')).toBeEnabled();
+  await jump(page, 'text_find');
+  await expect(page.locator('#dvf-in')).toBeVisible();
+  await expect(page.locator('#b-dl')).toBeDisabled();
+  release();
+  await expect(page.locator('#b-dl')).toBeEnabled();
 });
 
 test('UUID: new ones on open from the API; Copy holds them', async ({ page }) => {

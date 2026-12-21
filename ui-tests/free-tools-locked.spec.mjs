@@ -49,12 +49,13 @@ async function lockedApp(page, request) {
 async function useTool(page, id) {
   // The same press as a tool row or a ⌘K result: search-only tools have no row of their own.
   // (repeated while the first list of tools is still loading)
+  await page.evaluate(() => document.querySelector('#v-tool').firstElementChild?.setAttribute('data-last', ''));
   await expect(async () => {
     await page.evaluate(id => { const b = document.createElement('button'); b.dataset.tool = id; document.querySelector('#v-start').append(b); b.click(); b.remove(); }, id);
     await expect(page.locator('#v-tool')).toBeVisible({ timeout: 800 });
   }).toPass();
+  await expect(page.locator('#v-tool > [data-last]')).toHaveCount(0); // the last tool leaves the screen after a short fade
   await expect(page.locator('#v-tool')).not.toContainText(/part of the full version|Activate OfficeKit/);
-  await expect(page.locator('#abar .cm-on')).toHaveCount(0); // the last tool's Copied or Saved has left the bar
   if (FILE.test(id)) {
     await page.locator('#v-tool .drop').or(page.locator('#v-tool .dc-wbhead')).first().waitFor();
     if (await page.locator('#v-tool .drop').isVisible()) { // the table stays open from one of these tools to the next
@@ -67,6 +68,7 @@ async function useTool(page, id) {
     const areas = page.locator('#v-tool textarea:not([readonly]):visible'), n = await areas.count();
     const blank = n && !(await areas.first().inputValue());
     for (let i = 0; i < n; i++) if (TEXT[id] ? TEXT[id][i] : blank) await areas.nth(i).fill(TEXT[id] ? TEXT[id][i] : 'One line, two\nBo');
+    if (n) await page.waitForTimeout(400); // tools answer a moment after typing stops
   }
   if (id === 'text_find' || id === 'text_find_replace') await page.locator('#v-tool input[type=text], #v-tool input:not([type])').first().fill('Bo');
   if (id === 'qr_generator') await page.locator('#v-tool input[type=text]:visible, #v-tool input[type=url]:visible, #v-tool input:not([type]):visible').first().fill('https://example.com');

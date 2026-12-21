@@ -17455,7 +17455,7 @@ function copyMorph(el,label='Copied',quiet=false,ms=2000){
   if(el._cm){ clearTimeout(el._cm.t); }
   else{
     const w=el.offsetWidth, html=el.innerHTML;
-    el._cm={html,w,label,at:performance.now()}; el.style.width=w+'px'; el.classList.add('cm-on');
+    el._cm={html,w,label,at:performance.now(),place:dzPlace()}; el.style.width=w+'px'; el.classList.add('cm-on');
     el.innerHTML=`<span class="cm-stack"><span class="cm-a">${html}</span><span class="cm-b">${ico('check')}<span class="cm-t">${label}</span></span></span>`;
     const a=$('.cm-a',el), b=$('.cm-b',el), room=el.clientWidth-14;
     if(!el.textContent.replace(label,'').trim()||b.scrollWidth>room) $('.cm-t',b).remove();
@@ -18118,7 +18118,7 @@ setLic=function(){ const r=setLic_mb.apply(this,arguments); mbBarItems(); if(st.
 function barKeep(fn){ return function(){
   const keep=['b-copy','b-dl','b-act'].map(id=>$('#'+id)).filter(b=>b&&b._cm).map(b=>{ const c=b._cm; clearTimeout(c.t); b.innerHTML=c.html; b.style.width=''; b.classList.toggle('copied',false); b.classList.toggle('cm-on',false); b._cm=null; return {b,c}; });
   const r=fn.apply(this,arguments);
-  keep.forEach(({b,c})=>{ const left=2000-(performance.now()-c.at); if(!b.hidden&&b.innerHTML===c.html&&left>150) copyMorph(b,c.label,true,left); });
+  keep.forEach(({b,c})=>{ const left=2000-(performance.now()-c.at); if(!b.hidden&&b.innerHTML===c.html&&c.place===dzPlace()&&left>150) copyMorph(b,c.label,true,left); });
   return r; }; }
 ownBar=barKeep(ownBar); bar=barKeep(bar);
 
