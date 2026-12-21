@@ -272,7 +272,7 @@ function okQuit(){
 document.addEventListener('click',e=>{
   const q=s=>e.target.closest(s); let el;
   if((el=q('[data-ok-menu]'))){ okMenu(el); return; }
-  if(!q('#ok-amenu')) $('#ok-amenu').classList.remove('on');
+  if(!q('#ok-amenu')) $('#ok-amenu')?.classList.remove('on'); // no app menu without the review menu bar
   if((el=q('[data-ok-am]'))){ $('#ok-amenu').classList.remove('on'); const a=el.dataset.okAm;
     if(a==='about') sheet(`<div style="text-align:center"><svg viewBox="0 0 1024 1024" width="64" height="64" aria-hidden="true"><use href="#icon"/></svg><h2>OfficeKit</h2><p class="sub">Version ${OKV}</p></div><div class="acts"><button class="btn primary" data-act="close">Close</button></div>`);
     else if(a==='quit') okQuit(); else if(a==='hide'){ winAway(true); setScene('desktop'); countButtons(); } else if(a==='full') toast('OfficeKit fills the screen'); else if(a==='svc') toast('No services apply'); return; }
