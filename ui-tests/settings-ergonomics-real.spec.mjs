@@ -36,7 +36,7 @@ test('Ergonomics shows the live reminder line and this Mac\'s reminders, and sav
   await expect(p).not.toContainText('Off · switch on a reminder below');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 
-  await p.locator('[data-sk="erg.sw.eyes"]').click();
+  await p.locator('[data-sk="erg.sw.eyes"] .sw').click(); // the row's middle is its duration menu in a small window
   await expect(p.locator('[data-sk="erg.sw.eyes"]')).toHaveAttribute('aria-checked', 'true');
   expect((await calls(page, 'ergonomics_update_settings')).at(-1).settings.eyes.enabled).toBe(true);
   await p.locator('[aria-label="Water interval"]').selectOption('90');
