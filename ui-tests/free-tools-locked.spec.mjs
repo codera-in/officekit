@@ -54,6 +54,7 @@ async function useTool(page, id) {
     await expect(page.locator('#v-tool')).toBeVisible({ timeout: 800 });
   }).toPass();
   await expect(page.locator('#v-tool')).not.toContainText(/part of the full version|Activate OfficeKit/);
+  await expect(page.locator('#abar .cm-on')).toHaveCount(0); // the last tool's Copied or Saved has left the bar
   if (FILE.test(id)) {
     await page.locator('#v-tool .drop').or(page.locator('#v-tool .dc-wbhead')).first().waitFor();
     if (await page.locator('#v-tool .drop').isVisible()) { // the table stays open from one of these tools to the next

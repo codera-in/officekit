@@ -222,8 +222,8 @@ test('Copy changes only its label and the message: the result does not animate i
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 66 });
   const text = v(page).locator('[data-audedit]');
   await expect(text).toBeVisible();
+  await page.waitForTimeout(450); // its own entrance is over
   await page.evaluate(() => { window.__rise = 0; document.addEventListener('animationstart', e => { if (e.animationName === 'rise') window.__rise++; }, true); });
-  await page.waitForTimeout(450);
   await text.evaluate(e => { e.scrollTop = 120; });
   await bar(page).getByRole('button', { name: 'Copy' }).click();
   await expect(bar(page).getByRole('button', { name: 'Copied ✓' })).toBeVisible();
