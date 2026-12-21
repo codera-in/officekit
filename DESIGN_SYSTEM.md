@@ -188,7 +188,7 @@ The windows OfficeKit shows outside its main window use the system's glass, so t
   | Warn | `#FFB340` | `#7C4000` | Warnings, upload speed |
   | Accent | `#9FD6F2` | `#0D5878` | Speech Coach status |
 
-  Non-text marks keep at least 3:1: the dictation level meter (`#AAB6FF` / `#463ECC`, held to 4.5:1 because it is a glyph string) and the "Getting mic ready…" amber (`#FFB021` / `#9A5B00`). The web glass pages use the same values (`--ok-*` and `--qc-link` in `assets/coach-workspace.css` and `quick-controls.html`), and a node test checks them against the same worst-case glass. Until the HTML side windows are redrawn (Phase H), their links keep the earlier blue.
+  Non-text marks keep at least 3:1: the dictation level meter (`#AAB6FF` / `#463ECC`, held to 4.5:1 because it is a glyph string) and the "Getting mic ready…" amber (`#FFB021` / `#9A5B00`). The web glass pages use the same values (`--ok-*` and `--qc-link` in `assets/coach-workspace.css` and `quick-controls.html`), and a node test checks them against the same worst-case glass. Since Phase H the HTML side windows' links and accent take the same accent ink (`#A3AFFF` / `#463ECC`).
 - **Values stay primary.** A status colour goes on a dot or a single status word, never on a thin value. Drawer fact lines put the tone as a dot before a primary, semibold value. A status word (Memory pressure's Normal, Warning or Critical; a failed Quit) uses the Good, Warn or Bad ink, never a system colour; fills and dots may keep the system tint.
 - **Speech Coach workspace.** The transcript keeps a near-opaque sheet (dark 62%, light 80%) so it always reads; Done and Copy corrected are capsules, Copy corrected keeps the accent.
 

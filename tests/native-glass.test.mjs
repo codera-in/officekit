@@ -221,6 +221,12 @@ test('the web glass text colours keep the same contrast as the native ink (7:1 t
     }
   }
   assert.ok(contrast('#11743d', worstSurface(false)) < 4.5, 'the old light success green failed on light glass');
+  // Phase H redrew these pages: their links and accent take the prototype's accent ink, as the native glass links do
+  // (Phase I: #A3AFFF dark, #463ECC light), no longer the earlier blue.
+  for (const [page, set, dark, names] of [['coach', coachDark, true, ['--ok-accent']], ['coach', coachLight, false, ['--ok-accent', '--ok-focus']],
+    ['quick access', quickDark, true, ['--qc-link']], ['quick access', quickLight, false, ['--qc-link']]]) {
+    for (const name of names) assert.equal(set[name].toUpperCase(), dark ? '#A3AFFF' : '#463ECC', `${page} ${dark ? 'dark' : 'light'} glass ${name}`);
+  }
 });
 
 test('the capture bar card, the dictation HUD and the warming pill draw on glass with the approved radii and glass ink', () => {
