@@ -42,7 +42,7 @@
 .ok-swatch--custom{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);overflow:hidden}
 .ok-swatch--custom input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .sedot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;box-shadow:inset 0 0 0 1px var(--line-2)}
-.serange{width:96px}
+input.serange{width:96px}
 .sepx{min-width:38px}
 .se-check{display:inline-flex;gap:6px;align-items:center}
 .se-bad{color:var(--bad)!important}

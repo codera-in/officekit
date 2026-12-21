@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { openApp, serveCatalogue } from './catalogue-real.mjs';
 
-// The first-open intro (plan 2026-12-20-redesign-phase-j-intro-ship, J3): the approved mock in its own page in the
-// window's #intro frame. The shell is stubbed (no Keychain, no licence server); every invoke is logged in __calls.
+// The first-open intro (approved mock design/mocks/officekit-first-open.html): a film of the app's own screens in the
+// window's #intro frame, landing on the real Home with the setup card over it. The shell is stubbed (no Keychain, no licence server); every invoke is logged in __calls.
 // Under automation the intro plays only with ?intro=auto (setup's ?setup=auto rule).
 async function shell(page, { lic = 'locked', path = '/?intro=auto', crash = null, activate = 'ok', profile = 'development' } = {}) {
   await page.addInitScript(([lic, crash, activate]) => {
@@ -35,31 +35,35 @@ async function shell(page, { lic = 'locked', path = '/?intro=auto', crash = null
 }
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x[0] === c).map(x => x[1]), cmd);
 const intro = page => page.frameLocator('#intro');
-const step = (page, n) => intro(page).locator(`.step.on[data-s="${n}"]`);
-// Buttons on show in the intro, counted as AGENTS.md counts them (toggles excluded).
+const step = (page, n) => intro(page).locator(`.okstep.on[data-s="${n}"]`);
+// Buttons on show in the intro, counted as AGENTS.md counts them (toggles, and the film's inert pictures, excluded).
 const introButtons = page => page.frame({ url: /officekit-intro\.html/ }).evaluate(() => [...document.querySelectorAll('button')]
-  .filter(b => !b.hasAttribute('aria-pressed') && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden' && !b.closest('[style*="display: none"]')).length);
+  .filter(b => !b.closest('[inert]') && !b.hasAttribute('aria-pressed') && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden' && !b.closest('[style*="display: none"]')).length);
 async function toSteps(page) {
-  await expect(intro(page).locator('#lbar')).toBeVisible();
+  await expect(intro(page).locator('#film')).toBeVisible();
   await intro(page).locator('#skipi').click();
-  await expect(step(page, 2)).toBeVisible();
+  await expect(step(page, 1)).toBeVisible();
 }
 
 test('the first open plays the opening, keeps the picks, lets a locked Mac go on free and lands on Home for a new user', async ({ page }) => {
   const problems = await shell(page, { activate: 'That email and license key don’t match. Check both and try again.' });
   await expect(page.locator('#intro')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('officekit.intro.seen_v1'))).toBe('true');
-  // The opening types the first request into the launcher bar.
-  await expect(intro(page).locator('#sline')).toHaveText('Type what you need');
-  await expect(intro(page).locator('#qres .row').first()).toContainText('Bank Statement Extractor', { timeout: 5000 });
   await toSteps(page);
   expect(await introButtons(page)).toBeLessThanOrEqual(3);
 
-  await intro(page).locator('.pick[data-g="files"]').click();
-  await intro(page).locator('.pick[data-g="privacy"]').click();
-  await expect(intro(page).locator('.pick[data-g="files"]')).toHaveAttribute('aria-pressed', 'true');
+  // The card sits over the real Home: the real sidebar changes as the picks are ticked, before anything is finished.
+  await expect(page.locator('#v-start h1')).toHaveText('Welcome to OfficeKit');
+  const first = page.locator('#nav .ni[data-cat]').nth(0), before = await first.getAttribute('data-cat');
+  const box = name => intro(page).getByRole('checkbox', { name });
+  await box('Files and folders').check();
+  await expect(first).toHaveAttribute('data-cat', 'File Utilities');
+  await box('Files and folders').uncheck();
+  await expect(first).toHaveAttribute('data-cat', before);
+  await box('Files and folders').check();
+  await box('Private information').check();
   await intro(page).locator('#next').click();
-  await expect(step(page, 3)).toBeVisible();
+  await expect(step(page, 2)).toBeVisible();
   await expect(intro(page).locator('#buy')).toBeVisible();
   expect(await introButtons(page)).toBeLessThanOrEqual(3);
 
@@ -71,15 +75,15 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   await intro(page).locator('#next').click();
   await expect(intro(page).locator('#amsg')).toHaveText('That email and license key don’t match. Check both and try again.');
   expect(await calls(page, 'license_activate')).toEqual([{ email: 'me@example.com', licenseKey: 'OK1-WRONG-KEY' }]);
-  await expect(intro(page).locator('#nextlbl')).toHaveText('Try again');
+  await expect(intro(page).locator('#next')).toHaveText('Try again');
 
   await intro(page).locator('#buy').click();
   await expect.poll(() => calls(page, 'open_checkout_page')).toHaveLength(1);
 
   await intro(page).locator('#skip').click(); // "Use the free tools for now"
-  await expect(step(page, 4)).toBeVisible();
+  await expect(step(page, 3)).toBeVisible();
   expect(await introButtons(page)).toBeLessThanOrEqual(3);
-  await intro(page).locator('#next').click(); // Open OfficeKit
+  await intro(page).locator('#next').click(); // Start using OfficeKit
   await expect(page.locator('#intro')).toBeHidden();
   await expect(page.locator('#intro')).not.toHaveAttribute('src', /.+/);
   await expect(page.locator('#crumbs')).toHaveText('Home');
@@ -118,6 +122,44 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   expect(await page.evaluate(() => localStorage.getItem('officekit.intro.picks_v1'))).toBe('["files"]');
 });
 
+test('the film shows the app’s own screens, then lands on this Mac’s real Home, which its last window already showed', async ({ page }) => {
+  test.setTimeout(60_000);
+  const problems = await shell(page);
+  const film = intro(page).locator('#film');
+  await expect(film.locator('[data-win="voice"] .pg-live')).toContainText('board pack goes out', { timeout: 6000 });
+  await expect(film.locator('[data-win="mask"] pre .masked')).toHaveCount(3, { timeout: 8000 });
+  await expect(film.locator('[data-win="home"] #v-start h1')).toHaveText('Welcome to OfficeKit', { timeout: 12000 });
+  // Its screens are pictures: nothing in them takes focus or a click.
+  expect(await film.locator('.win').evaluateAll(all => all.length === 6 && all.every(w => w.inert))).toBe(true);
+  await expect(step(page, 1)).toBeVisible({ timeout: 15000 });
+  await expect(film).toBeHidden();
+  // The page around the card is see-through and the same scheme as the window, so the real Home shows behind it.
+  const look = f => f.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).colorScheme]);
+  const [html, body, scheme] = await look(page.frame({ url: /officekit-intro\.html/ }));
+  expect([html, body]).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+  expect(await page.locator('#intro').evaluate(f => [getComputedStyle(f).backgroundColor, getComputedStyle(f).colorScheme])).toEqual(['rgba(0, 0, 0, 0)', scheme]);
+  // Behind the card the window can't be used yet; afterwards it can.
+  expect(await page.locator('#win').evaluate(w => w.inert)).toBe(true);
+  await intro(page).locator('#skip').click();
+  await expect(page.locator('#intro')).toBeHidden();
+  expect(await page.locator('#win').evaluate(w => w.inert)).toBe(false);
+  expect(problems).toEqual([]);
+});
+
+test('Esc skips the film; Sound can be turned off; the shortcut step knows its keys', async ({ page }) => {
+  await shell(page, { lic: 'active' });
+  const snd = intro(page).locator('#snd');
+  await expect(snd).toHaveAttribute('aria-pressed', 'true');
+  await snd.click();
+  await expect(snd).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(step(page, 1)).toBeVisible();
+  await intro(page).locator('#next').click();
+  await expect(step(page, 3)).toBeVisible();
+  await page.keyboard.press('Control+Alt+Space');
+  await expect(intro(page).locator('#keyline')).toHaveText('That’s the one. It works from any app.');
+});
+
 test('Unlock activates through the licence, then setup follows the intro', async ({ page }) => {
   await shell(page, { path: '/?intro=auto&setup=auto' });
   await toSteps(page);
@@ -134,7 +176,7 @@ test('Unlock activates through the licence, then setup follows the intro', async
   await page.waitForTimeout(600);
   await expect(page.locator('#setup.on')).toHaveCount(0);
   await intro(page).locator('#next').click();
-  await expect(step(page, 4)).toBeVisible();
+  await expect(step(page, 3)).toBeVisible();
   await intro(page).locator('#next').click();
   await expect(page.locator('#intro')).toBeHidden();
   await expect(page.locator('#setup.on #pg-st')).toHaveText('What OfficeKit needs, and why');
@@ -144,14 +186,14 @@ test('a Mac that is already activated skips Unlock; a private beta never asks', 
   await shell(page, { lic: 'active' });
   await toSteps(page);
   await intro(page).locator('#next').click();
-  await expect(step(page, 4)).toBeVisible();
+  await expect(step(page, 3)).toBeVisible();
   expect(await calls(page, 'license_activate')).toEqual([]);
 
   const beta = await page.context().newPage();
   await shell(beta, { profile: 'private-beta' });
   await toSteps(beta);
   await intro(beta).locator('#next').click();
-  await expect(step(beta, 4)).toBeVisible();
+  await expect(step(beta, 3)).toBeVisible();
 });
 
 test('a pending crash notice waits for the intro, and that launch skips setup', async ({ page }) => {
@@ -178,9 +220,9 @@ test('with Reduce motion nothing moves: only fades, in the intro and at the hand
   });
   await shell(page, { lic: 'active' });
   await toSteps(page);
-  await intro(page).locator('.pick[data-g="pdf"]').click();
+  await intro(page).getByRole('checkbox', { name: 'PDFs' }).check();
   await intro(page).locator('#next').click();
-  await expect(step(page, 4)).toBeVisible();
+  await expect(step(page, 3)).toBeVisible();
   // The init script runs in the intro's frame too: each page keeps its own record.
   expect(await page.frame({ url: /officekit-intro\.html/ }).evaluate(() => window.__moved())).toEqual([]);
   await intro(page).locator('#next').click();

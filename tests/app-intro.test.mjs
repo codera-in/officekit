@@ -7,10 +7,10 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { writeAppBundle } from '../scripts/build-app-ui.mjs';
 
-// Phase J (plan 2026-12-20-redesign-phase-j-intro-ship): the first-open intro, the approved mock in its own page.
+// The first-open intro: the approved mock (design/mocks/officekit-first-open.html) in its own page.
 const root = new URL('..', import.meta.url).pathname;
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
-const mock = read('design/mocks/officekit-first-open.html');
+const SCREENS = ['voice', 'mask', 'shot', 'invoice', 'storage'];
 const ctx = { window: {}, URLSearchParams, JSON, Array, Object, Set };
 vm.runInNewContext(read('ui/data/intro.js'), ctx);
 const D = ctx.window.OfficeKitIntroData;
@@ -33,46 +33,47 @@ test('picks: only the six known groups, once each; a broken store reads as none'
   assert.deepEqual(j(D.readPicks(null)), []);
 });
 
-test('the intro and Settings › General › Sidebar know the same six picks', () => {
+test('the picks setting lists the six known picks (the intro asks the window for the same list)', () => {
   const list = /const PICKS=(\[[\s\S]*?\]\]\]);/.exec(read('ui/proto/parity-settings.js'));
   assert.ok(list, 'the setting lists its picks');
   const picks = vm.runInNewContext(list[1]).map(p => p[0]);
+  assert.equal(picks.length, 6);
   assert.deepEqual(j(D.validPicks(picks)), j(picks));
-  for (const id of picks) assert.match(read('ui/intro/intro.html'), new RegExp(`data-g="${id}"`), id);
 });
 
 test('the page runs under the app CSP: external script only, no inline handlers, no remote fonts', () => {
-  const html = read('ui/intro/intro.html'), js = read('ui/intro/intro.js'), css = read('ui/intro/intro.css');
+  const html = read('ui/intro/intro.html'), js = read('ui/intro/intro.js') + read('ui/intro/sound.js'), css = read('ui/intro/intro.css');
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   assert.equal(scripts.length, 1);
   assert.match(scripts[0][1], /src="officekit-intro\.js"/);
   assert.equal(scripts[0][2].trim(), '');
   assert.doesNotMatch(html, /\son[a-z]+=|srcdoc|https?:\/\//);
   assert.doesNotMatch(js + css, /fonts\.googleapis|fonts\.gstatic|\bFunction\(|\beval\(/);
-  // The mock's Dock, desktop and fake app window are not part of the app; its fake unlock outcomes are gone.
-  assert.doesNotMatch(html, /id="okapp"|class="desk"|id="appwin"|id="replay"/);
-  assert.doesNotMatch(js, /OK1'\)|includes\('OFF'\)|includes\('FULL'\)/);
+  // The mock's stand-ins are not part of the app: its click-to-play cover, replay link and ready-made unlock.
+  assert.doesNotMatch(html + js, /id="go"|id="replay"|1 of 3 on your license/);
 });
 
-test('every style rule is the mock\'s, apart from the marked app block', () => {
-  const [mine, app] = read('ui/intro/intro.css').split('/* ── The app (not in the mock)');
-  assert.ok(app, 'the app block is marked');
-  for (const line of mine.split('\n').slice(1)) if (line.trim()) assert.ok(mock.includes(line), `not in the mock: ${line.slice(0, 80)}`);
-  // The mock's markup for the opening and the steps, unchanged but for the Buy link's inline handler.
-  const html = read('ui/intro/intro.html');
-  for (const id of ['story', 'lbar', 'qres', 'skipi', 'snd', 'stage', 'picks', 'keyart', 'act', 'em', 'lk', 'amsg', 'alt', 'bigkeys', 'keyline', 'skip', 'next']) {
-    assert.match(html, new RegExp(`id="${id}"`), id);
+test('the film’s screens are inert markup: no scripts, handlers, remote files or real people’s data', () => {
+  for (const name of SCREENS) {
+    const html = read(`ui/intro/screens/${name}.html`);
+    assert.match(html, /^\s*<\w+[^>]*class="win/, name);
+    assert.doesNotMatch(html, /<script|<iframe|\son[a-z]+="|https?:\/\/(?!www\.w3\.org)/i, name);
+    for (const mail of html.match(/[\w.+-]+@[\w-]+\.[a-z.]+/gi) || []) assert.match(mail, /example/, `${name}: ${mail}`);
   }
-  for (const h of ['What do you work with most?', 'Unlock OfficeKit', 'One shortcut opens everything']) assert.ok(html.includes(h) && mock.includes(h), h);
 });
 
-test('the build writes the intro page, its script and its styles with the bundled fonts', async () => {
+test('the build writes the intro page, its script with the film’s screens, and its styles; the page uses the app’s own styles', async () => {
   const out = await mkdtemp(path.join(os.tmpdir(), 'officekit-intro-'));
   try {
     await writeAppBundle({ root, outDir: out });
     assert.equal(await readFile(path.join(out, 'officekit-intro.html'), 'utf8'), read('ui/intro/intro.html'));
-    assert.equal(await readFile(path.join(out, 'officekit-intro.js'), 'utf8'), read('ui/intro/intro.js'));
-    const css = await readFile(path.join(out, 'officekit-intro.css'), 'utf8');
+    const intro = await readFile(path.join(out, 'officekit-intro.js'), 'utf8');
+    assert.ok(intro.endsWith(read('ui/intro/sound.js') + read('ui/intro/intro.js')));
+    const screens = {}; vm.runInNewContext(`${intro.split('\n')[0]};out.s=SCREENS`, { out: screens });
+    assert.deepEqual(Object.keys(screens.s), SCREENS);
+    assert.equal(screens.s.voice, read('ui/intro/screens/voice.html'));
+    assert.match(read('ui/intro/intro.html'), /href="officekit-app\.css"[\s\S]*href="officekit-intro\.css"/);
+    const css = await readFile(path.join(out, 'officekit-app.css'), 'utf8');
     for (const name of ['Instrument Sans', 'Bricolage Grotesque', 'Spline Sans Mono']) assert.match(css, new RegExp(`font-family:'${name}'[^}]*url\\(\\./fonts/`));
     const js = await readFile(path.join(out, 'officekit-app.js'), 'utf8');
     assert.match(js, /window\.OfficeKitIntroData = /);

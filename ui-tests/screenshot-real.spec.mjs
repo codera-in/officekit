@@ -168,6 +168,8 @@ test('a chosen image opens in the prototype editor; a drawn rectangle is 1.0.190
   await page.locator('#screenshot-shape-picker > summary').click();
   await page.locator('#screenshot-tool-rectangle').click();
   await expect(page.locator('#screenshot-tool-description')).toContainText('Rectangle');
+  // The Width slider keeps its own short length: it once took the whole strip's width and ran off the toolbar.
+  expect((await page.locator('#screenshot-width-slider').boundingBox()).width).toBeLessThan(120);
   await dragOnCanvas(page, [0.1, 0.1], [0.5, 0.6]);
   await expect.poll(() => edits(api).length).toBeGreaterThan(0);
   const drawn = edits(api).at(-1);

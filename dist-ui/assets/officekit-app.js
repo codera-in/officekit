@@ -44021,7 +44021,7 @@ if(OfficeKitData.source==='real'){
    (assets/officekit-intro.html, external script: the CSP allows 'self' only, so the page is not inlined). It is marked seen as it
    starts, so a crash during it never replays it in a loop. The page reaches the window through OfficeKitIntroHost
    (same origin) while it plays: the licence state, Unlock (the licence's own license_activate), Buy (open_checkout_page,
-   hidden in a private beta) and the end, with the picks.
+   hidden in a private beta), the picks as they are ticked, and the end. The film lands on this window's real Home.
    Launch order: the intro first; the crash notice and setup wait for it (OfficeKitIntroDone, help.js and setup.js).
    When it ends the window is at Home, which shows its new-user page to someone with nothing starred, opened or run;
    setup then opens on an unlocked Mac whose setup isn't done (Phase G), and after it the tour (1.0.190's rule). ── */
@@ -44041,20 +44041,22 @@ if(OfficeKitData.source==='real'){
     ls.set(D.SEEN,'true');
     const f=$('#intro');
     let ended=false;
+    // The film ends on this window's own Home and its card sits over it, so Home is ready behind the intro and can't be
+    // used until the card is done.
+    const w=$('#win'); w.inert=true;
     window.OfficeKitIntroHost=Object.freeze({
       state:()=>({unlocked:unlocked(),noBuy:!!(PG.lic&&PG.lic.noBuy)}),
+      home:()=>{ closeAll(); winAway(false); goRoute({view:'start'}); hist.length=0; backBtn(); return w; },
+      // The groups are named as this Mac's sidebar names them; one it doesn't have is left out.
+      picks:()=>PICKS.map(([id,label,cats])=>({id,label,on:pickGet().includes(id),groups:cats.map(c=>$$('#nav .ni[data-cat]').find(b=>b.dataset.cat===c)).filter(Boolean).map(b=>b.textContent.trim())})),
+      pick:list=>{
+        const rows=()=>$$('#nav .ni[data-cat]'), was=new Map(rows().map(b=>[b.dataset.cat,b.offsetTop]));
+        pickSet(D.validPicks(list)); if(RM.matches) return;
+        rows().forEach(b=>{ const d=was.get(b.dataset.cat)-b.offsetTop; if(d) b.animate([{transform:`translateY(${d}px)`},{transform:'none'}],{duration:480,easing:EASE_OUT}); });
+      },
       activate:(email,key)=>window.OfficeKitLicActivate?window.OfficeKitLicActivate(email,key):Promise.resolve({ok:false,message:'Activation could not be completed. Try again.'}),
       buy:()=>{ if(!(PG.lic&&PG.lic.noBuy)&&ACT.buy) ACT.buy(); },
-      done:picks=>{
-        if(ended) return; ended=true;
-        const p=D.validPicks(picks); if(p.length) pickSet(p);
-        // The prototype's handover (ui/proto main.js): Home, the window rising in as the intro fades.
-        closeAll(); hist.length=0; backBtn(); winAway(false); navTo('start');
-        const out=()=>{ f.hidden=true; f.removeAttribute('src'); delete window.OfficeKitIntroHost; finish(); };
-        if(RM.matches) return out();
-        $('#win').animate([{opacity:0,transform:'scale(.98)',filter:'blur(6px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:520,delay:300,easing:EASE_OUT,fill:'backwards'});
-        f.animate([{opacity:1},{opacity:0}],{duration:800,easing:'ease-out'}).finished.then(out,out);
-      },
+      done:()=>{ if(ended) return; ended=true; w.inert=false; f.hidden=true; delete window.OfficeKitIntroHost; finish(); setTimeout(()=>f.removeAttribute('src'),1500); }, // its last notes ring out first
     });
     f.src='assets/officekit-intro.html'; f.hidden=false;
     f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); }catch(_){ /* focus stays with the window */ } },{once:true});
