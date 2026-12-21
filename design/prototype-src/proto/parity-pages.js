@@ -191,7 +191,7 @@ function renderActivate(){
     </div></div></div>`;
   hydrate($('#v-activate'));
   setScene('activate'); countButtons();
-  setTimeout(()=>{ const e=$('#a-email'); e&&e.focus({preventScroll:true}); },60);
+  setTimeout(()=>{ const e=$('#a-email'); e&&!$('#v-activate').contains(document.activeElement)&&e.focus({preventScroll:true}); },60); // never out of a field already in use
 }
 async function doActivate(){
   const ei=$('#a-email'), ki=$('#a-key'), m=$('#amsg'), b=$('#a-go'); if(!b||b.disabled) return;

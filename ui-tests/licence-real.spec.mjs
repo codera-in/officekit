@@ -85,6 +85,16 @@ for (const [name, error] of [
   });
 }
 
+test('opening Activate puts the cursor in the email field, but never takes it out of the key field', async ({ page }) => {
+  await shell(page, 'locked');
+  await activatePage(page);
+  await expect(page.locator('#a-email')).toBeFocused();
+  await page.locator('.side [data-nav="tools"]').click();
+  await pill(page).evaluate(b => { b.click(); document.querySelector('#a-key').focus(); });
+  await page.waitForTimeout(150);
+  await expect(page.locator('#a-key')).toBeFocused();
+});
+
 test('activation checks the email and key before asking the shell, and leaving the page drops what was typed', async ({ page }) => {
   await shell(page, 'locked');
   await activatePage(page);
