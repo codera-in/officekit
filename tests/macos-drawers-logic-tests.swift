@@ -123,6 +123,31 @@ struct MacOSDrawersLogicTests {
         require(ram?.rows.last?.count == nil && ram?.rows.last?.bar == nil, "Malformed counts and bars are dropped")
         require(ram.map { menuDrawerButtonCount($0) } == 0, "A drawer shows no counted buttons")
 
+        // How each item looks in the menu bar (Settings › Menu bar, owner request 2026-12-20).
+        let looks = Data("""
+        {"drawers":[
+          {"id":"cpu","bar":"CPU 91%","heading":"CPU","big":"","sub":"s","look":{"style":"graph","label":"CPU","icon":true,"color":"load","value":91,"text":"91%"}},
+          {"id":"ram","bar":"RAM 88%","heading":"Memory","big":"","sub":"s","look":{"style":"text","label":"RAM","icon":false,"color":"mono","value":88,"text":"88%"}},
+          {"id":"ssd","bar":"SSD 33%","heading":"Disk","big":"","sub":"s","look":{"style":"hologram","color":"mono","value":33,"text":"33%"}},
+          {"id":"net","bar":"n","heading":"Network","big":"","sub":"s","look":{"style":"mini","color":"accent","value":900,"text":"a b","lines":["a","b","c"]}},
+          {"id":"gpu","bar":"GPU 5%","heading":"GPU","big":"","sub":"s"}]}
+        """.utf8)
+        let looked = menuDrawerModels(fromJSON: looks) ?? []
+        require(looked.count == 5, "A bad look never drops the item")
+        require(looked[0].look == MenuBarLook(style: "graph", label: "CPU", icon: true, tone: "red", value: 91, text: "91%"), "A look parses, and By load is red past 85%")
+        require(looked[1].look == MenuBarLook(style: "text", label: "RAM", icon: false, tone: nil, value: 88, text: "88%"), "Monochrome follows the menu bar")
+        require(looked[1].look?.isPlainText == true && looked[0].look?.isPlainText == false, "Plain text stays a title")
+        require(looked[2].look == nil && looked[4].look == nil, "An unknown or missing style falls back to the plain text")
+        require(looked[3].look?.value == 100 && looked[3].look?.lines == ["a", "b"] && looked[3].look?.tone == "accent", "Values are clamped and at most two lines are kept")
+        require(menuBarLoadTone("cpu", 59) == "green" && menuBarLoadTone("cpu", 60) == "yellow" && menuBarLoadTone("cpu", 85) == "red", "Load colours change at 60 and 85")
+        require(menuBarLoadTone("battery", 10) == "red" && menuBarLoadTone("battery", 90) == "green", "A low battery is red")
+        require(menuBarLoadTone("sensors", 45) == "green" && menuBarLoadTone("sensors", 95) == "red", "Temperature is judged from 40 degrees up")
+
+        // Order: a new item can only be added at the left, so any other change builds the row again.
+        require(!menuBarNeedsRebuild(shown: ["ram", "ssd"], wanted: ["cpu", "ram", "ssd"]), "A new first item is simply added")
+        require(!menuBarNeedsRebuild(shown: [], wanted: ["cpu", "ram"]) && !menuBarNeedsRebuild(shown: ["cpu"], wanted: ["cpu"]), "Nothing to move")
+        require(menuBarNeedsRebuild(shown: ["cpu", "ssd"], wanted: ["cpu", "ram", "ssd"]) && menuBarNeedsRebuild(shown: ["cpu", "ram"], wanted: ["ram", "cpu"]), "A middle item or a new order rebuilds")
+
         print("\(passed) drawer logic checks passed")
     }
 

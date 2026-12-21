@@ -628,6 +628,130 @@ private final class DrawerDotView: NSView, DrawerAdoptable {
     }
 }
 
+private let menuBarSymbols = ["cpu": "cpu", "gpu": "display", "sensors": "thermometer.medium", "ram": "memorychip", "ssd": "internaldrive",
+                              "net": "arrow.up.arrow.down", "battery": "battery.75percent", "bluetooth": "headphones"]
+
+/// One menu-bar item in the look chosen in Settings › Menu bar. Monochrome is a template image, so macOS draws it in the
+/// menu bar's own ink; a coloured one draws its text in the label colour of the menu bar it sits in.
+private func menuBarItemImage(_ id: String, _ look: MenuBarLook, history: [Double], cores: [Double]) -> NSImage {
+    let height: CGFloat = 18
+    let ink: NSColor = look.tone == nil ? .black : .labelColor
+    let tint: NSColor
+    switch look.tone {
+    case "accent": tint = OfficeKitGlassInk.accentFill
+    case .some(let tone): tint = drawerColor(tone) ?? ink
+    case nil: tint = ink
+    }
+    var width: CGFloat = 0
+    var parts: [(CGFloat, () -> Void)] = []
+    func add(_ size: CGFloat, _ draw: @escaping (CGFloat) -> Void) {
+        let x = width + (parts.isEmpty ? 0 : 4)
+        parts.append((x, { draw(x) }))
+        width = x + size
+    }
+    func words(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight), .foregroundColor: color])
+    }
+    func addWords(_ text: NSAttributedString) {
+        let size = text.size()
+        add(ceil(size.width)) { x in text.draw(at: NSPoint(x: x, y: (height - size.height) / 2)) }
+    }
+    func addStack(_ top: NSAttributedString, _ bottom: NSAttributedString) {
+        let upper = top.size(), lower = bottom.size()
+        add(ceil(max(upper.width, lower.width))) { x in
+            bottom.draw(at: NSPoint(x: x, y: -0.5))
+            top.draw(at: NSPoint(x: x, y: height - upper.height + 0.5))
+        }
+    }
+
+    if look.icon, let name = menuBarSymbols[id],
+       let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) {
+        add(ceil(symbol.size.width)) { x in
+            let box = NSRect(x: x, y: (height - symbol.size.height) / 2, width: symbol.size.width, height: symbol.size.height)
+            symbol.draw(in: box)
+            ink.set()
+            box.fill(using: .sourceAtop)
+        }
+    }
+    let value = words(look.text, 12, .regular, ink)
+    if look.style != "mini", look.style != "batt", let label = look.label { addWords(words(label, 12, .medium, ink)) }
+    switch look.style {
+    case "mini":
+        if look.lines.count == 2 {
+            addStack(words(look.lines[0], 8.5, .medium, ink), words(look.lines[1], 8.5, .medium, ink))
+        } else if let label = look.label {
+            addStack(words(label, 7.5, .semibold, ink), words(look.text, 10.5, .semibold, tint))
+        } else {
+            addWords(words(look.text, 10.5, .semibold, tint))
+        }
+    case "graph":
+        let points = Array(history.suffix(24))
+        add(30) { x in
+            guard points.count > 1 else { return }
+            let top = max(points.max() ?? 1, 1)
+            let line = NSBezierPath()
+            for (index, point) in points.enumerated() {
+                let at = NSPoint(x: x + CGFloat(index) / CGFloat(points.count - 1) * 30, y: 2 + CGFloat(point / top) * 13)
+                if index == 0 { line.move(to: at) } else { line.line(to: at) }
+            }
+            if let area = line.copy() as? NSBezierPath {
+                area.line(to: NSPoint(x: x + 30, y: 1))
+                area.line(to: NSPoint(x: x, y: 1))
+                tint.withAlphaComponent(0.22).setFill()
+                area.fill()
+            }
+            line.lineWidth = 1.2
+            line.lineJoinStyle = .round
+            tint.setStroke()
+            line.stroke()
+        }
+        addWords(value)
+    case "bars":
+        let bars = cores.isEmpty ? [look.value] : cores
+        add(CGFloat(bars.count) * 3.5 - 1) { x in
+            for (index, bar) in bars.enumerated() {
+                let box = NSRect(x: x + CGFloat(index) * 3.5, y: 2, width: 2.5, height: 14)
+                ink.withAlphaComponent(0.2).setFill()
+                NSBezierPath(roundedRect: box, xRadius: 1, yRadius: 1).fill()
+                tint.setFill()
+                NSBezierPath(roundedRect: NSRect(x: box.minX, y: 2, width: 2.5, height: max(1, 14 * CGFloat(bar) / 100)), xRadius: 1, yRadius: 1).fill()
+            }
+        }
+    case "ring":
+        add(13) { x in
+            let centre = NSPoint(x: x + 6.5, y: height / 2)
+            for (share, color) in [(1.0, ink.withAlphaComponent(0.22)), (look.value / 100, tint)] where share > 0 {
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: centre, radius: 5, startAngle: 90, endAngle: 90 - 360 * CGFloat(min(share, 0.9999)), clockwise: true)
+                arc.lineWidth = 3
+                color.setStroke()
+                arc.stroke()
+            }
+        }
+        addWords(value)
+    case "batt":
+        add(25) { x in
+            ink.withAlphaComponent(0.55).set()
+            let shell = NSBezierPath(roundedRect: NSRect(x: x + 0.5, y: 4, width: 21, height: 10), xRadius: 2.5, yRadius: 2.5)
+            shell.lineWidth = 1
+            shell.stroke()
+            NSBezierPath(roundedRect: NSRect(x: x + 23, y: 7, width: 1.5, height: 4), xRadius: 0.5, yRadius: 0.5).fill()
+            tint.setFill()
+            NSBezierPath(roundedRect: NSRect(x: x + 2, y: 5.5, width: max(1, 18 * CGFloat(look.value) / 100), height: 7), xRadius: 1.5, yRadius: 1.5).fill()
+        }
+        addWords(value)
+    default:
+        addWords(value)
+    }
+    let image = NSImage(size: NSSize(width: max(1, width), height: height), flipped: false) { _ in
+        parts.forEach { $0.1() }
+        return true
+    }
+    image.isTemplate = look.tone == nil
+    image.cacheMode = .never
+    return image
+}
+
 private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     static let shared = MenuDrawerController()
 
@@ -638,6 +762,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     private var order: [String] = []
     private var models: [String: MenuDrawerModel] = [:]
     private var items: [String: NSStatusItem] = [:]
+    /// The items as they stand in the menu bar, left to right.
+    private var placed: [String] = []
     private var popover: NSPopover?
     private var openID: String?
     private var activityProcess: Process?
@@ -668,6 +794,13 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             items[stale] = nil
             if openID == stale { closePopover() }
         }
+        placed.removeAll { models[$0] == nil }
+        if menuBarNeedsRebuild(shown: placed, wanted: order) {
+            closePopover()
+            for item in items.values { NSStatusBar.system.removeStatusItem(item) }
+            items = [:]
+        }
+        placed = order
         // Items are created in reverse so the first drawer ends up leftmost.
         for id in order.reversed() where items[id] == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -677,7 +810,18 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             items[id] = item
         }
         for (id, model) in models {
-            items[id]?.button?.title = model.barText
+            guard let button = items[id]?.button else { continue }
+            if let look = model.look, !look.isPlainText {
+                button.title = ""
+                button.image = menuBarItemImage(id, look, history: model.history, cores: model.cores.map(\.percent))
+                button.imagePosition = .imageOnly
+                button.setAccessibilityLabel(model.barText)
+            } else {
+                button.image = nil
+                button.imagePosition = .noImage
+                button.title = model.look.map { [$0.label, $0.text].compactMap { $0 }.joined(separator: " ") } ?? model.barText
+                button.setAccessibilityLabel(nil)
+            }
         }
         if openID != nil, popover?.isShown == true {
             refreshOpenPopover()
@@ -690,6 +834,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         items = [:]
         models = [:]
         order = []
+        placed = []
     }
 
     @objc private func toggle(_ sender: NSStatusBarButton) {

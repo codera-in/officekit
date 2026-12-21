@@ -4,7 +4,7 @@
 // Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
 // Toolkit takes dropped selections when its page opens (ui/wire/media.js).
 const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null};
-const MBF={timer:null,busy:false};
+const MBF={timer:null,busy:false,again:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;
   const call=(cmd,args)=>Promise.resolve().then(()=>T.core.invoke(cmd,args));
@@ -54,24 +54,26 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
   setLic=function(v){ const was=unlocked(), r=setLic_nb.apply(this,arguments); if(!was&&unlocked()) applyNative(); return r; };
 
   /* The menu-bar meters (legacy officekitRefreshQuickStats): with none on, one reading every 10 s keeps the drawers'
-     history graphs; with any on, every 5 s, or every 2 s while Start is on screen, reusing Start's own readings. */
+     history graphs; with any on, every 5 s, or every 2 s while Start is on screen, reusing Start's own readings.
+     Settings › Menu bar reads every 2 s too, for its live preview (ui/wire/menubar.js). */
   async function feed(){
     clearTimeout(MBF.timer);
-    if(MBF.busy) return; MBF.busy=true;
-    const on=F.any(), onStart=st.view==='start'&&document.visibilityState==='visible'&&!$('#win').classList.contains('away');
+    if(MBF.busy){ MBF.again=true; return; } MBF.busy=true;
+    const on=F.any(), seen=document.visibilityState==='visible'&&!$('#win').classList.contains('away');
+    const looks=seen&&st.view==='settings'&&st.sset==='menubar', fast=looks||seen&&st.view==='start';
     try{
       const now=Date.now(), fresh=SYS.raw&&now-SYS.raw.at<2500?SYS.raw:null;
       const data=fresh?{...fresh.metrics}:await OfficeKitApi.json('/api/system/metrics');
-      if(on){
+      if(on||looks){
         const sensors=fresh?fresh.sensors:await call('system_sensor_metrics').catch(()=>null);
         const hardware=fresh?fresh.hardware:await call('system_hardware_metrics').catch(()=>null);
         if(Array.isArray(sensors)&&sensors.length) data.sensors=sensors;
         if(hardware&&typeof hardware==='object') data.hardware=hardware;
       }
-      F.record(data,now); F.setLatest(data);
-      if(on){ F.setCadence(onStart?2:5); await call('tray_stats_update',{text:''}); await F.update(data); }
+      F.record(data,now); F.setLatest(data); if(looks) F.hooks.read(data);
+      if(on){ F.setCadence(fast?2:5); await call('tray_stats_update',{text:''}); await F.update(data); }
     }catch(_){ /* the API is starting, or the Mac is locked: next round */ }
-    finally{ MBF.busy=false; MBF.timer=setTimeout(feed,!on?10000:onStart?2000:5000); }
+    finally{ const again=MBF.again; MBF.busy=MBF.again=false; MBF.timer=setTimeout(feed,again?0:looks?2000:!on?10000:fast?2000:5000); }
   }
   F.hooks.refresh=feed;
 

@@ -715,6 +715,57 @@
   window.OfficeKitNative = { EVENTS: Object.keys(EVENTS), QUICK: Object.keys(QUICK), bind };
 })();
 
+// How each menu-bar item looks (Settings › Menu bar). The saved looks are checked here and added to the drawers the
+// 1.0.190 builder makes, so the native item, its drawer and the Settings preview all show the same reading.
+(() => {
+  // The window's item → the shell's switch (menu_stats.rs) and its Quick controls name.
+  const SHELL = { cpu: ['cpu', 'menuCpu'], gpu: ['gpu', 'menuGpu'], sensors: ['temperature', 'menuTemperature'], ram: ['ram', 'menuRam'],
+    ssd: ['storage', 'menuStorage'], net: ['network', 'menuNetwork'], battery: ['battery', 'menuBattery'], bluetooth: ['bluetooth', 'menuBluetooth'] };
+  const SHORT = { cpu: 'CPU', gpu: 'GPU', sensors: 'TEMP', ram: 'RAM', ssd: 'SSD', net: 'NET', battery: 'BAT', bluetooth: 'BT' };
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // `styles` is the prototype's list of styles per item; the first one is that item's default.
+  function clean(raw, styles) {
+    const saved = obj(raw), looks = obj(saved.w), ids = Object.keys(styles);
+    const order = [...new Set(Array.isArray(saved.order) ? saved.order.filter(id => ids.includes(id)) : [])];
+    return {
+      order: [...order, ...ids.filter(id => !order.includes(id))],
+      w: Object.fromEntries(ids.map(id => {
+        const w = obj(looks[id]);
+        return [id, { style: styles[id].includes(w.style) ? w.style : styles[id][0], label: w.label !== false, icon: w.icon === true, color: ['mono', 'accent', 'load'].includes(w.color) ? w.color : 'mono' }];
+      })),
+    };
+  }
+
+  // "1.2M" → KB a second.
+  const kilobytes = t => { const m = /^([\d.]+)([BKMGT])$/.exec(t); return m ? Number(m[1]) * 1024 ** ('BKMGT'.indexOf(m[2]) - 1) : 0; };
+  // The reading out of a drawer's own menu-bar text ("CPU 37%").
+  function read(drawer) {
+    const text = drawer.bar.replace(/^(CPU|GPU|RAM|SSD|BT|Battery) /, '');
+    if (drawer.id === 'net') {
+      const rates = text.replace(/[↑↓]/g, '').split(' ');
+      return { text, value: Math.min(100, Math.round(rates.reduce((sum, r) => sum + kilobytes(r), 0) / 24)), lines: rates.map((r, i) => `${'↑↓'[i]} ${r}${r === '—' ? '' : '/s'}`) };
+    }
+    return { text, value: /[%°]$/.test(text) ? parseFloat(text) || 0 : 0 };
+  }
+
+  function look(drawers, saved) {
+    const place = id => { const at = saved.order.indexOf(id); return at < 0 ? saved.order.length : at; };
+    return drawers.map(d => {
+      const w = saved.w[d.id];
+      if (!w) return d;
+      const plainText = w.style === 'text', label = plainText && ['net', 'sensors'].includes(d.id) ? null : plainText && d.id === 'battery' ? 'Battery' : SHORT[d.id];
+      return { ...d, look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon, color: w.color, ...read(d) } };
+    }).sort((a, b) => place(a.id) - place(b.id));
+  }
+
+  const fromShell = stats => Object.fromEntries(Object.entries(SHELL).map(([id, [key]]) => [id, obj(stats)[key] === true]));
+  // [item, Quick controls name, on] for every switch that differs from what the shell last said (fromShell).
+  const changes = (on, shell) => Object.keys(SHELL).filter(id => id in on && !!on[id] !== shell[id]).map(id => [id, SHELL[id][1], !!on[id]]);
+
+  window.OfficeKitMenuBar = { clean, read, look, fromShell, changes };
+})();
+
 // Saved-result snapshots, moved unchanged from the 1.0.190 page: field units (legacy/index.html
 // officekitResultFieldUnit + the calculators slice's OfficeKitCalculatorFieldUnit), labels and display values
 // (officekitResultFieldLabel/DisplayValue/SavedResultSummary), the copy text (assets/officekit-results.js
@@ -2843,9 +2894,10 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
 })();
 
 const OfficeKitMenuFeed=(()=>{
-const tauriInvoke=()=>window.__TAURI__.core.invoke;
+// The looks chosen in Settings › Menu bar go in as the drawers leave for the shell (ui/wire/menubar.js sets the hooks).
+const hooks={refresh:()=>{},look:drawers=>drawers,stats:()=>{},read:()=>{}};
+const tauriInvoke=()=>(cmd,args)=>window.__TAURI__.core.invoke(cmd,cmd==='menu_drawers_update'?{payload:JSON.stringify({drawers:hooks.look(JSON.parse(args.payload).drawers)})}:args);
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
-const hooks={refresh:()=>{}};
 // 1.0.190's quit guard asks while a file operation runs (officekitDirectFilesState.busy): the File utilities' running job
 // or an app removal (ui/wire/files.js OfficeKitFilesBusy).
 const officekitDirectFilesState={get busy(){ return typeof globalThis.OfficeKitFilesBusy==='function'&&globalThis.OfficeKitFilesBusy()===true; }};
@@ -3809,6 +3861,8 @@ async function officekitRenderScreenshotExact() {
 }
 
 officekitRefreshQuickStats=async()=>hooks.refresh();
+const applyStats=officekitApplyMenuStats;
+officekitApplyMenuStats=stats=>{ hooks.stats(stats); return applyStats(stats); };
 return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenuStats,any:officekitMenuStatsAny,build:officekitBuildDrawers,
   record:officekitRecordStatSample,update:officekitUpdateDrawers,quit:officekitRunMenuDrawerQuit,cancelQuit:officekitCancelMenuDrawerQuit,
   networkCheck:officekitRunMenuNetworkHealthCheck,quitWarning:officekitQuitWarning,
@@ -44272,7 +44326,7 @@ if(OfficeKitData.source==='real'){
 // Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
 // Toolkit takes dropped selections when its page opens (ui/wire/media.js).
 const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null};
-const MBF={timer:null,busy:false};
+const MBF={timer:null,busy:false,again:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;
   const call=(cmd,args)=>Promise.resolve().then(()=>T.core.invoke(cmd,args));
@@ -44322,24 +44376,26 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
   setLic=function(v){ const was=unlocked(), r=setLic_nb.apply(this,arguments); if(!was&&unlocked()) applyNative(); return r; };
 
   /* The menu-bar meters (legacy officekitRefreshQuickStats): with none on, one reading every 10 s keeps the drawers'
-     history graphs; with any on, every 5 s, or every 2 s while Start is on screen, reusing Start's own readings. */
+     history graphs; with any on, every 5 s, or every 2 s while Start is on screen, reusing Start's own readings.
+     Settings › Menu bar reads every 2 s too, for its live preview (ui/wire/menubar.js). */
   async function feed(){
     clearTimeout(MBF.timer);
-    if(MBF.busy) return; MBF.busy=true;
-    const on=F.any(), onStart=st.view==='start'&&document.visibilityState==='visible'&&!$('#win').classList.contains('away');
+    if(MBF.busy){ MBF.again=true; return; } MBF.busy=true;
+    const on=F.any(), seen=document.visibilityState==='visible'&&!$('#win').classList.contains('away');
+    const looks=seen&&st.view==='settings'&&st.sset==='menubar', fast=looks||seen&&st.view==='start';
     try{
       const now=Date.now(), fresh=SYS.raw&&now-SYS.raw.at<2500?SYS.raw:null;
       const data=fresh?{...fresh.metrics}:await OfficeKitApi.json('/api/system/metrics');
-      if(on){
+      if(on||looks){
         const sensors=fresh?fresh.sensors:await call('system_sensor_metrics').catch(()=>null);
         const hardware=fresh?fresh.hardware:await call('system_hardware_metrics').catch(()=>null);
         if(Array.isArray(sensors)&&sensors.length) data.sensors=sensors;
         if(hardware&&typeof hardware==='object') data.hardware=hardware;
       }
-      F.record(data,now); F.setLatest(data);
-      if(on){ F.setCadence(onStart?2:5); await call('tray_stats_update',{text:''}); await F.update(data); }
+      F.record(data,now); F.setLatest(data); if(looks) F.hooks.read(data);
+      if(on){ F.setCadence(fast?2:5); await call('tray_stats_update',{text:''}); await F.update(data); }
     }catch(_){ /* the API is starting, or the Mac is locked: next round */ }
-    finally{ MBF.busy=false; MBF.timer=setTimeout(feed,!on?10000:onStart?2000:5000); }
+    finally{ const again=MBF.again; MBF.busy=MBF.again=false; MBF.timer=setTimeout(feed,again?0:looks?2000:!on?10000:fast?2000:5000); }
   }
   F.hooks.refresh=feed;
 
@@ -51198,10 +51254,6 @@ if(OfficeKitData.source==='real'){
   window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;
     const go=()=>settingsAt(e.category,e.label); if(st.view==='settings') go(); else { st.sset=e.category; navTo('settings'); setTimeout(go,260); } return true; };
 
-  // Menu bar items before this Mac's first reading: a dash, never "RAM NaN%", "null°" or "BT Infinity%".
-  const mbwText_f=mbwText; mbwText=function(k){ if(k==='net'&&(!Number.isFinite(M.up)||!Number.isFinite(M.down))) return '—'; const t=String(mbwText_f(k)); return /NaN|Infinity|null|undefined/.test(t)?'—':t; };
-  const mbwVal_f=mbwVal; mbwVal=function(k){ const v=mbwVal_f(k); return Number.isFinite(v)?v:0; };
-
   // 1.0.190's Global Launcher entry opened Settings › Launcher; the prototype's toast named a shortcut the user may have changed.
   BESPOKE.launcher=()=>renderSettings('launcher');
 
@@ -51235,6 +51287,60 @@ if(OfficeKitData.source==='real'){
   const setLic_s=setLic; setLic=function(){ const was=unlocked(), r=setLic_s.apply(this,arguments); if(!was&&unlocked()){ SR.loaded={}; readPerms().then(()=>pgRefresh()); readFeatures(); } return r; };
   // At start: permissions for the badge and banners, and the feature dots.
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); readPerms().then(()=>{ if(st.view==='settings') renderSettings(st.sset); }); readFeatures(); })();
+}
+
+/* ── Settings › Menu bar on this Mac: each item's switch is the shell's own (menu_stats.rs, shared with Quick controls),
+   its style, label, icon, colour and order are saved here and go out with the drawers (ui/data/menubar.js), and the
+   preview shows the same readings the menu bar does. Fixture mode keeps the prototype's samples. ── */
+if(OfficeKitData.source==='real'){
+  const B=OfficeKitMenuBar, F=OfficeKitMenuFeed, KEY='officekit.menu-bar.looks.v1';
+  const stored=()=>{ try{ return JSON.parse(localStorage.getItem(KEY)); }catch(_){ return null; } };
+  const onPane=()=>st.view==='settings'&&st.sset==='menubar';
+  const styles=Object.fromEntries(MB_STATS.map(([k])=>[k,MBW_FOR[k]]));
+  Object.assign(MB,B.clean(stored(),styles));
+  let saved=JSON.stringify({order:MB.order,w:MB.w}), shell=null, sending=false, told=null, READ=null;
+
+  F.hooks.look=drawers=>B.look(drawers,MB);
+  F.hooks.stats=stats=>{ if(sending){ told=stats; return; } shell=B.fromShell(stats); Object.assign(MB.on,shell); if(onPane()) renderMenubarSettings(); };
+
+  /* A changed look is saved and drawn in the menu bar at once; a changed switch goes to the shell, one at a time. A switch
+     the shell refuses goes back. Nothing is sent before the shell has said what is on, or on a Mac that isn't activated. */
+  async function sync(){
+    const now=JSON.stringify({order:MB.order,w:MB.w});
+    if(now!==saved){ saved=now; try{ localStorage.setItem(KEY,now); }catch(_){ toast('How the menu bar looks could not be saved.'); } if(F.any()) F.hooks.refresh(); }
+    if(!shell||sending||!unlocked()) return;
+    sending=true; let refused=false;
+    for(let next;(next=B.changes(MB.on,shell)[0]);){
+      const [k,tool,on]=next;
+      try{ await window.__TAURI__.core.invoke('quick_controls_set_tool',{tool,enabled:on}); shell[k]=on; }
+      catch(e){ MB.on[k]=shell[k]; refused=true; toast(typeof e==='string'&&e&&e!=='license_required'?e.slice(0,200):'The menu bar could not be changed.'); }
+    }
+    sending=false; const last=told; told=null;
+    if(last) F.hooks.stats(last); else if(refused&&onPane()) renderMenubarSettings();
+  }
+  const mbBarItems_nb=mbBarItems; mbBarItems=function(){ mbBarItems_nb.apply(this,arguments); sync(); };
+
+  /* The readings, out of the same drawers the menu bar gets. Before the first one, a dash. */
+  const got=k=>READ&&READ[k]||{text:'—',value:0,lines:['↑ —','↓ —'],history:[]};
+  mbwText=k=>esc(got(k).text); mbwVal=k=>got(k).value;
+  mbwHist=k=>{ const h=got(k).history.slice(-24); return h.length>1?h:[got(k).value,got(k).value]; };
+  const mbWidget_f=mbWidget;
+  mbWidget=function(k,w){ return k==='net'&&w.style==='mini'?`${w.icon?ico('net'):''}<span class="mbw-mini mbw-net">${got(k).lines.map(l=>`<i>${esc(l)}</i>`).join('')}</span>`:mbWidget_f.apply(this,arguments); };
+  function paint(){
+    mbwPreview();
+    $$('#v-settings [data-mbw-row]').forEach(row=>{ const k=row.dataset.mbwRow, w=MB.w[k], now=row.querySelector('.mbw-now .mbw');
+      row.hidden=k==='battery'&&!!READ&&!READ.battery; // a Mac without a battery has nothing to show
+      if(now) now.innerHTML=mbWidget(k,w);
+      row.querySelectorAll('.mbw-pick').forEach(p=>{ p.querySelector('.mbw-sample').innerHTML=mbWidget(k,{...w,style:p.dataset.v}); }); });
+  }
+  F.hooks.read=data=>{
+    READ=Object.fromEntries(F.build(data,{cpu:[],memory:[],gpu:[]},{groupApplications:true}).drawers.map(d=>[d.id,{...B.read(d),history:d.history||[]}]));
+    if(Array.isArray(data.cpu_cores_percent)&&data.cpu_cores_percent.length) M.cores=data.cpu_cores_percent;
+    paint();
+  };
+  let opened=false;
+  const renderMenubar_f=renderMenubarSettings; renderMenubarSettings=function(){ renderMenubar_f.apply(this,arguments); if(READ) paint(); };
+  const renderSettings_nb=renderSettings; renderSettings=function(){ const r=renderSettings_nb.apply(this,arguments), on=onPane(); if(on&&!opened) F.hooks.refresh(); opened=on; return r; };
 }
 
 /* ── Invoices (Phase D6b): the 8 Invoices entries run 1.0.190's invoice workbench (assets/officekit-slice-invoices.js,

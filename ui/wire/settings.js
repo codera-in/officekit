@@ -819,10 +819,6 @@ if(OfficeKitData.source==='real'){
   window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;
     const go=()=>settingsAt(e.category,e.label); if(st.view==='settings') go(); else { st.sset=e.category; navTo('settings'); setTimeout(go,260); } return true; };
 
-  // Menu bar items before this Mac's first reading: a dash, never "RAM NaN%", "null°" or "BT Infinity%".
-  const mbwText_f=mbwText; mbwText=function(k){ if(k==='net'&&(!Number.isFinite(M.up)||!Number.isFinite(M.down))) return '—'; const t=String(mbwText_f(k)); return /NaN|Infinity|null|undefined/.test(t)?'—':t; };
-  const mbwVal_f=mbwVal; mbwVal=function(k){ const v=mbwVal_f(k); return Number.isFinite(v)?v:0; };
-
   // 1.0.190's Global Launcher entry opened Settings › Launcher; the prototype's toast named a shortcut the user may have changed.
   BESPOKE.launcher=()=>renderSettings('launcher');
 

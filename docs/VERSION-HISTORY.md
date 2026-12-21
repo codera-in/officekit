@@ -2602,3 +2602,5 @@
 | 2026-12-20 | docs/TESTING.md | 1.12.455 → 1.12.456 | The locked free-tools sweep. |
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.69 → 1.9.70 | No app sounds, quieter finished-job notices, a top bar that drags the window, no empty settings cards (owner). |
 | 2026-12-20 | docs/TESTING.md | 1.12.456 → 1.12.457 | Window frame spec, silent-app and drag-region checks. |
+| 2026-12-21 | DESIGN_SYSTEM.md | 1.9.70 → 1.9.71 | Settings › Menu bar changes the real menu bar: switches, style, label, icon, colour, order (owner). |
+| 2026-12-21 | docs/TESTING.md | 1.12.457 → 1.12.458 | Menu bar looks: Node, browser and Swift checks. |

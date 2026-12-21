@@ -609,6 +609,8 @@ struct MenuDrawerModel: Equatable {
     var facts: [MenuDrawerLine] = []
     /// Grey text at the right of the footer ("Updates every 5 s").
     var footNote: String? = nil
+    /// How the item itself is drawn in the menu bar; nil shows `barText`.
+    var look: MenuBarLook? = nil
 }
 
 /// The only System Settings panes a drawer can open: fixed names and addresses, nothing taken from the model.
@@ -756,7 +758,8 @@ func menuDrawerModels(fromJSON data: Data) -> [MenuDrawerModel]? {
             note: menuDrawerText(drawer["note"], allowEmpty: false),
             meters: menuDrawerMeters(from: drawer["meters"]),
             facts: (drawer["facts"] as? [[String: Any]] ?? []).prefix(menuDrawerMaxFacts).compactMap(menuDrawerLine),
-            footNote: menuDrawerText(drawer["foot"], allowEmpty: false)
+            footNote: menuDrawerText(drawer["foot"], allowEmpty: false),
+            look: menuBarLook(id: id, from: drawer["look"])
         ))
     }
     return models

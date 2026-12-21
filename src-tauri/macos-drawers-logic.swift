@@ -256,3 +256,59 @@ func menuDrawerLinkTitle(_ link: MenuDrawerLink) -> String {
     case .activityMonitor: return "Activity Monitor ↗"
     }
 }
+
+// MARK: How an item looks in the menu bar (Settings › Menu bar)
+
+let menuBarStyles: Set<String> = ["text", "mini", "graph", "bars", "ring", "batt"]
+let menuBarMaxText = 24
+
+/// One item's look. `tone` is nil for Monochrome, which follows the menu bar's own ink.
+struct MenuBarLook: Equatable {
+    let style: String
+    var label: String? = nil
+    var icon = false
+    var tone: String? = nil
+    var value = 0.0
+    var text = ""
+    /// Two short lines for Network's compact style.
+    var lines: [String] = []
+
+    /// Text without an icon stays a normal menu-bar title.
+    var isPlainText: Bool { style == "text" && !icon }
+}
+
+/// Green, then yellow from 60, red from 85. Battery and Bluetooth count what is missing; a temperature counts from 40°.
+func menuBarLoadTone(_ id: String, _ value: Double) -> String {
+    let load: Double
+    switch id {
+    case "battery", "bluetooth": load = 100 - value
+    case "sensors": load = (value - 40) * 1.6
+    default: load = value
+    }
+    return load >= 85 ? "red" : load >= 60 ? "yellow" : "green"
+}
+
+/// Nil when the style is unknown, so the item falls back to its plain text.
+func menuBarLook(id: String, from value: Any?) -> MenuBarLook? {
+    guard let look = value as? [String: Any], let style = look["style"] as? String, menuBarStyles.contains(style) else { return nil }
+    func text(_ value: Any?) -> String? {
+        guard let value = value as? String, !value.isEmpty, value.count <= menuBarMaxText,
+              !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return value
+    }
+    let number = (look["value"] as? NSNumber)?.doubleValue ?? 0
+    let amount = number.isFinite ? menuDrawerClampPercent(number) : 0
+    let tone: String?
+    switch look["color"] as? String {
+    case "accent": tone = "accent"
+    case "load": tone = menuBarLoadTone(id, amount)
+    default: tone = nil
+    }
+    return MenuBarLook(style: style, label: text(look["label"]), icon: look["icon"] as? Bool ?? false, tone: tone, value: amount,
+                       text: text(look["text"]) ?? "", lines: Array((look["lines"] as? [Any] ?? []).compactMap(text).prefix(2)))
+}
+
+/// macOS adds a new item at the left of ours. True when the wanted order cannot be reached that way.
+func menuBarNeedsRebuild(shown: [String], wanted: [String]) -> Bool {
+    Array(wanted.suffix(shown.count)) != shown
+}

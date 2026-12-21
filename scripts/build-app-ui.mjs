@@ -712,8 +712,8 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
-  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
+  const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
+  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
   if (!fixture) dataFiles[1] = shippedSourceSwitch(dataFiles[1]);
   const data = dataFiles.join('\n');
   const harness = fixture ? await read('fixture', 'harness.js') : '';
@@ -724,9 +724,10 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
   const menuFeed = `const OfficeKitMenuFeed=(()=>{
-const tauriInvoke=()=>window.__TAURI__.core.invoke;
+// The looks chosen in Settings › Menu bar go in as the drawers leave for the shell (ui/wire/menubar.js sets the hooks).
+const hooks={refresh:()=>{},look:drawers=>drawers,stats:()=>{},read:()=>{}};
+const tauriInvoke=()=>(cmd,args)=>window.__TAURI__.core.invoke(cmd,cmd==='menu_drawers_update'?{payload:JSON.stringify({drawers:hooks.look(JSON.parse(args.payload).drawers)})}:args);
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
-const hooks={refresh:()=>{}};
 // 1.0.190's quit guard asks while a file operation runs (officekitDirectFilesState.busy): the File utilities' running job
 // or an app removal (ui/wire/files.js OfficeKitFilesBusy).
 const officekitDirectFilesState={get busy(){ return typeof globalThis.OfficeKitFilesBusy==='function'&&globalThis.OfficeKitFilesBusy()===true; }};
@@ -734,6 +735,8 @@ const officekitDirectFilesState={get busy(){ return typeof globalThis.OfficeKitF
 let meetingRecordingActive=false;
 ${await asset('officekit-workspace.js')}
 officekitRefreshQuickStats=async()=>hooks.refresh();
+const applyStats=officekitApplyMenuStats;
+officekitApplyMenuStats=stats=>{ hooks.stats(stats); return applyStats(stats); };
 return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenuStats,any:officekitMenuStatsAny,build:officekitBuildDrawers,
   record:officekitRecordStatSample,update:officekitUpdateDrawers,quit:officekitRunMenuDrawerQuit,cancelQuit:officekitCancelMenuDrawerQuit,
   networkCheck:officekitRunMenuNetworkHealthCheck,quitWarning:officekitQuitWarning,
