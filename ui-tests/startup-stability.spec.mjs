@@ -33,3 +33,30 @@ test('a tool opened while the app is starting opens once it is ready', async ({ 
   release();
   await expect(page.locator('#calc-form-emi')).toBeVisible();
 });
+
+test('a tool opened while the app is starting opens after the first-run tour closes', async ({ page }) => {
+  await page.addInitScript(() => { window.OFFICEKIT_ENABLE_AUTO_TOUR = true; });
+  const release = await openWithHeld(page, '/api/release');
+  await page.evaluate(() => { selectSearchTool('loan_emi'); });
+  // Longer than the tour's start delay: it must not start until the app is ready.
+  await page.waitForTimeout(800);
+  await expect(page.locator('#officekit-tour-modal')).toBeHidden();
+  release();
+  await expect(page.locator('#officekit-tour-modal')).toBeVisible();
+  await page.locator('#officekit-tour-close').click();
+  await expect(page.locator('#officekit-tour-modal')).toBeHidden();
+  await expect(page.locator('#calc-form-emi')).toBeVisible();
+});
+
+test('a tool opened while the app is starting waits for first-run setup and then the tour', async ({ page }) => {
+  await page.addInitScript(() => { window.OFFICEKIT_ENABLE_AUTO_TOUR = true; });
+  const release = await openWithHeld(page, '/api/release');
+  await page.evaluate(() => { selectSearchTool('loan_emi'); return window.officekitSetup.open(); });
+  release();
+  await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
+  await expect(page.locator('#calc-form-emi')).toBeHidden();
+  await page.evaluate(() => window.officekitSetup.close());
+  await expect(page.locator('#officekit-tour-modal')).toBeVisible();
+  await page.locator('#officekit-tour-close').click();
+  await expect(page.locator('#calc-form-emi')).toBeVisible();
+});
