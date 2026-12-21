@@ -2605,3 +2605,4 @@
 | 2026-12-21 | DESIGN_SYSTEM.md | 1.9.70 → 1.9.71 | Settings › Menu bar changes the real menu bar: switches, style, label, icon, colour, order (owner). |
 | 2026-12-21 | docs/TESTING.md | 1.12.457 → 1.12.458 | Menu bar looks: Node, browser and Swift checks. |
 | 2026-12-21 | docs/TESTING.md | 1.12.458 → 1.12.459 | Patched Tauri, startup tool and replayed-motion checks. |
+| 2026-12-21 | docs/TESTING.md | 1.12.459 → 1.12.460 | macOS ping prints `nan` for the deviation of near-equal times; the ping keeps its times and shows zero jitter instead of dropping them |
