@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { searchGallery } from './gallery-count.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +39,7 @@ test.beforeEach(async ({ context, page }) => {
 async function openInvoices(page) {
   await page.goto('/?tour=off');
   await page.locator('[data-sidebar-tab="tools"]').click();
-  await page.locator('#tool-gallery-search').fill('invoice');
+  await searchGallery(page, expect, 'invoice');
   await page.locator('[data-open-tool="invoice_manager"]:visible').first().click();
   await expect(page.locator('#tab-invoices')).toBeVisible();
 }

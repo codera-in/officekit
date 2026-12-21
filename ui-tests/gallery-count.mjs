@@ -18,3 +18,12 @@ export async function expectGalleryMatchesCatalog(page, expect) {
   await expect(page.locator('#tool-gallery-results [data-image-tools-card]')).toHaveCount(0);
   return count;
 }
+
+// Types a gallery search and waits until the list shows it. The search applies 180 ms after typing and redraws
+// the list, so a tile picked before that is replaced or hidden under the click.
+export async function searchGallery(page, expect, text) {
+  await expect(page.locator('#tool-gallery-status')).toHaveText(/^\d+ tools?$/);
+  await page.locator('#tool-gallery-search').fill(text);
+  // The "at a glance" row shows only without a search.
+  await expect(page.locator('#tools-glance')).toBeHidden();
+}

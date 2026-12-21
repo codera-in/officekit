@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { expectPdfNavToolSelected } from './pdf-nav.mjs';
 import fs from 'node:fs/promises';
+import { searchGallery } from './gallery-count.mjs';
 const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
@@ -23,7 +24,7 @@ test('converts selected PDF pages to JPEG and recovers safely from invalid PDFs'
   await page.goto('/');
   await page.locator('[data-sidebar-tab="tools"]').click();
   await page.locator('[data-sidebar-tab="tools"]').click();
-  await page.locator('#tool-gallery-search').fill('PDF to JPEG');
+  await searchGallery(page, expect, 'PDF to JPEG');
   await expect(page.locator('#tool-gallery-results')).toContainText('PDF Pages to PNG / JPEG');
   await page.locator('#tool-gallery-results [data-open-tool="pdf_to_images"]').click();
   await expect(page.locator('#tab-pdf')).toBeVisible();
@@ -59,7 +60,7 @@ test('converts selected PDF pages to JPEG and recovers safely from invalid PDFs'
   expect(await fs.readFile(sourcePath)).toEqual(source);
 
   await page.locator('[data-sidebar-tab="tools"]').click();
-  await page.locator('#tool-gallery-search').fill('PDF to JPEG');
+  await searchGallery(page, expect, 'PDF to JPEG');
   await page.locator('#tool-gallery-results [data-open-tool="pdf_to_images"]').click();
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'invalid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF document'),

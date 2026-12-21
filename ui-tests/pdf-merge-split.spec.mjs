@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
+import { searchGallery } from './gallery-count.mjs';
 const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
@@ -22,7 +23,7 @@ test.beforeEach(async ({ context, page }) => {
 test('search opens PDF merge and downloads a new PDF from selected files', async ({ page }) => {
   const first = await fs.readFile(new URL('../tests/fixtures/pdf-page-management-source.pdf', import.meta.url));
   const second = await fs.readFile(new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url));
-  await page.locator('#tool-gallery-search').fill('merge pdf');
+  await searchGallery(page, expect, 'merge pdf');
   await expect(page.locator('#tool-gallery-results [data-open-tool="pdf_merge"]')).toBeVisible();
   await page.locator('#tool-gallery-results [data-open-tool="pdf_merge"]').click();
   await expect(page.locator('#pdf-task-title')).toHaveText('Merge PDFs');

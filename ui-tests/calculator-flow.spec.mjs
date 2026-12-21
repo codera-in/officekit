@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { expectGalleryMatchesCatalog } from './gallery-count.mjs';
+import { expectGalleryMatchesCatalog, searchGallery } from './gallery-count.mjs';
 const API_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const UI_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
@@ -41,7 +41,9 @@ test.beforeEach(async ({ context, page }) => {
   expect(errors).toEqual([]);
 });
 
-test.afterEach(() => {
+test.afterEach(async ({ context }) => {
+  // Requests still in flight when a test ends must not fail it or the next one.
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
   expect(externalRequests).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -51,7 +53,7 @@ test('find, calculate, save, export and reopen an immutable result', async ({ pa
   page.on('request', request => {
     if (request.url().includes('/api/calculator/loan-emi')) calculationRequests.push(request.postDataJSON());
   });
-  await page.locator('#tool-gallery-search').fill('loan emi');
+  await searchGallery(page, expect, 'loan emi');
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="loan_emi"]') });
   await expect(card).toHaveCount(1);
   await card.locator('[data-open-tool]').click();
@@ -72,14 +74,16 @@ test('find, calculate, save, export and reopen an immutable result', async ({ pa
   expect(calculationRequests.at(-1)).toEqual({ principal: 1200, annual_interest_rate: 0, tenure_years: 1 });
   await page.getByRole('button', { name: 'Save result', exact: true }).click();
   await expect(page.locator('[data-calculation-action-status]')).toContainText('Saved');
+  // Live results: slow typing can calculate more than once, so the count is taken here.
+  const calculatedBeforeReopen = calculationRequests.length;
 
   await page.locator('[data-sidebar-tab="activity"]').click();
   await expect(page.locator('[data-saved-result]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Open result', exact: true }).click();
   await expect(page.locator('#saved-result-detail-content [data-result-field="monthly_emi"]')).toHaveText('$100.00');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults[0].result.monthly_emi)).toBe(100);
-  // One request for the default values when the form opened, one for the values typed.
-  expect(calculationRequests).toHaveLength(2);
+  // Reopening the saved result never recalculates it.
+  expect(calculationRequests).toHaveLength(calculatedBeforeReopen);
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: testInfo.outputPath('saved-result.png'), fullPage: true });
 
@@ -102,8 +106,8 @@ test('find, calculate, save, export and reopen an immutable result', async ({ pa
   await page.getByRole('button', { name: 'Open result', exact: true }).click();
   await expect(page.locator('#saved-result-detail-content [data-result-field="monthly_emi"]')).toHaveText('$100.00');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults[0].result.monthly_emi)).toBe(100);
-  // One request for the default values when the form opened, one for the values typed.
-  expect(calculationRequests).toHaveLength(2);
+  // Reopening the saved result never recalculates it.
+  expect(calculationRequests).toHaveLength(calculatedBeforeReopen);
 });
 
 test('freelance rate calculation shows the answer first and keeps its assumptions in the header info', async ({ page }, testInfo) => {
@@ -111,7 +115,7 @@ test('freelance rate calculation shows the answer first and keeps its assumption
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().includes('/api/calculator/freelance-rate')) requests.push(request.postDataJSON());
   });
-  await page.locator('#tool-gallery-search').fill('freelance rate');
+  await searchGallery(page, expect, 'freelance rate');
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="freelance_rate"]') });
   await expect(card).toHaveCount(1);
   await card.locator('[data-open-tool]').click();
@@ -139,7 +143,7 @@ test('everyday percentage modes use local APIs and show one answer', async ({ pa
   page.on('request', request => {
     if (['/api/calculator/percent-of', '/api/calculator/percentage-change', '/api/calculator/discount'].some(path => request.url().includes(path))) requests.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
   });
-  await page.locator('#tool-gallery-search').fill('percentage change');
+  await searchGallery(page, expect, 'percentage change');
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="everyday_percentages"]') });
   await expect(card).toHaveCount(1);
   await card.locator('[data-open-tool]').click();
@@ -198,6 +202,7 @@ test('loan EMI schedule lists every month on compact screens and saved JSON reta
   await expect(page.locator('[data-calculation-action-status]')).toContainText('Saved');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults[0].result.schedule.length)).toBe(24);
   expect(calculationRequests.at(-1)).toEqual({ principal: 2400, annual_interest_rate: 12, tenure_years: 2 });
+  const calculatedBeforeReopen = calculationRequests.length;
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-sidebar-tab="activity"]').click();
@@ -212,8 +217,8 @@ test('loan EMI schedule lists every month on compact screens and saved JSON reta
   expect(exported.tables).toHaveLength(1);
   expect(exported.tables[0].rows).toHaveLength(24);
   expect(exported.tables[0].rows.at(-1)[4]).toBe(0);
-  // One request for the default values when the form opened, one for the values typed.
-  expect(calculationRequests).toHaveLength(2);
+  // Reopening the saved result never recalculates it.
+  expect(calculationRequests).toHaveLength(calculatedBeforeReopen);
 });
 
 test('gallery remains readable at supported desktop widths', async ({ page }, testInfo) => {
@@ -268,7 +273,8 @@ for (const entry of reuseCases) {
     if (kind === 'select') await first.selectOption({ index: 1 });
     else await first.fill(kind === 'date' ? '2000-01-01' : kind === 'time' ? '01:00' : '1');
     await page.locator('[data-sidebar-tab="activity"]').click();
-    await page.getByRole('button', { name: 'Reuse inputs', exact: true }).click();
+    // The list moves when the live recalculation above finishes, so the click is sent to the button itself.
+    await page.getByRole('button', { name: 'Reuse inputs', exact: true }).dispatchEvent('click');
     await expect(page.locator(`#calc-form-${entry.form}`)).toBeVisible();
     // List fields restore one value per line, the form the app writes; `restored` names that form when it differs from the typed text.
     for (const [id, value] of Object.entries(entry.fields)) await expect(page.locator(`#${id}`)).toHaveValue(entry.restored?.[id] ?? value);
