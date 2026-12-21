@@ -47129,6 +47129,8 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const section=document.importNode(tpl.content.firstElementChild,true), byId=id=>section.querySelector('#'+CSS.escape(id));
   const openCaptureSettings=()=>{ st.sset='screenshots'; if(st.view==='settings') renderSettings('screenshots'); else navTo('settings'); };
   window.officekitOpenCaptureBarSettings=openCaptureSettings;
+  // Copy text (G) reads these two 1.0.190 window globals: the /api/image-texts client and the result copy.
+  window.officekitImageText=OfficeKitImageCode.text; window.officekitCopyResultText=resultCopy;
   const C=OfficeKitScreenshotCode({ root:section,
     officekitApiUrl:p=>OfficeKitApi.url(p),
     officekitOutcome:{show:(node,{text})=>{ node.textContent=text||''; }},

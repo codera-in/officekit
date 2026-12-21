@@ -308,3 +308,29 @@ test('⌃⇧C is not registered unless it was turned on', async ({ page }) => {
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.__calls.filter(c => c.command === 'media_clipboard_hotkey_set_enabled'))).toEqual([]);
 });
+
+// AGENTS.md: Copy text (G) reads the image's text through POST /api/image-texts and copies the chosen lines or all of it.
+test('Copy text (G) reads the text through /api/image-texts and copies all of it, or the chosen line, as 1.0.190 did', async ({ page }) => {
+  const { problems } = await start(page);
+  const reads = [];
+  await page.route('**/api/image-texts', route => { reads.push(route.request().method());
+    return route.fulfill({ json: { text: 'Invoice 42\nTotal 9.50', engine: 'vision', language: 'en', width: 200, height: 120,
+      lines: [{ text: 'Invoice 42', x: 10, y: 10, width: 80, height: 14 }, { text: 'Total 9.50', x: 10, y: 40, width: 80, height: 14 }] } }); });
+  await openEditor(page);
+  await choose(page);
+  await expect(page.locator('#screenshot-file-name')).toHaveText('Board.png');
+  await page.locator('#screenshot-canvas').focus();
+  await page.keyboard.press('g');
+  await expect.poll(() => reads).toEqual(['POST']);
+  await expect(page.locator('#screenshot-copy-text-button')).toBeEnabled();
+  await page.locator('#screenshot-copy-text-button').click();
+  const copied = () => page.evaluate(() => window.__calls.filter(c => c.command === 'result_copy_text').map(c => c.args.text));
+  await expect.poll(copied).toEqual(['Invoice 42\nTotal 9.50']);
+  await expect(page.locator('#screenshot-dock-hint')).toContainText('Copied 2 lines');
+  // A clicked line is the choice; ⌘C copies just it.
+  const box = await page.locator('#screenshot-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width * 50 / 200, box.y + box.height * 47 / 120);
+  await page.keyboard.press('Meta+c');
+  await expect.poll(copied).toEqual(['Invoice 42\nTotal 9.50', 'Total 9.50']);
+  expect(problems).toEqual([]);
+});
