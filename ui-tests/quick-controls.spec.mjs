@@ -3,9 +3,9 @@ import { test, expect } from '@playwright/test';
 const shots = process.env.OFFICEKIT_UI_SHOTS_DIR;
 
 // The Quick controls window is 316 px wide (a 300 px card on an 8 px transparent margin).
-const panel = { width: 316, height: 480 };
+const panel = { width: 316, height: 720 };
 
-test('Quick controls is compact: 28 px rows, labelled menu-bar chips, links instead of buttons (UI item 10)', async ({ page }) => {
+test('Quick controls matches the prototype: 38 px rows with the state under the name, labelled menu-bar chips, links instead of buttons (UI item 10)', async ({ page }) => {
   await page.addInitScript(() => {
     const state = {
       speechToText: true, speechCoach: true, listenIn: false, meetingRecorder: false, windowManager: true, clipboardHistory: true,
@@ -39,10 +39,10 @@ test('Quick controls is compact: 28 px rows, labelled menu-bar chips, links inst
     { heading: 'Show in the menu bar', tools: ['menuCpu', 'menuGpu', 'menuTemperature', 'menuRam', 'menuStorage', 'menuNetwork', 'menuBluetooth', 'menuBattery'] },
   ]);
 
-  // Rows are 28 px.
+  // Rows are at least 38 px, the prototype's size.
   const rowHeights = await page.locator('.quick-control-row:not(.quick-stat-tile)').evaluateAll(rows => rows.map(row => Math.round(row.getBoundingClientRect().height)));
   expect(rowHeights).toHaveLength(8);
-  expect(rowHeights.every(height => height === 28)).toBe(true);
+  expect(rowHeights.every(height => height >= 38 && height <= 44)).toBe(true);
 
   // Subtitles only where they say something: the shortcut, the practice mode, the current desktop. Never "Enabled".
   await expect(page.locator('[data-tool="speechToText"] [data-state]')).toHaveText('hold Right ⌥');
@@ -67,13 +67,13 @@ test('Quick controls is compact: 28 px rows, labelled menu-bar chips, links inst
   await expect(page.locator('[data-tool="menuCpu"]')).toHaveAttribute('data-enabled', 'true');
   await expect(page.locator('[data-tool="menuStorage"]')).toHaveAttribute('data-enabled', 'false');
 
-  // 300 px wide and about 430 px tall, with nothing to scroll.
+  // 300 px wide and at most 660 px tall, with nothing to scroll.
   const card = await page.locator('#quick-controls').evaluate(element => {
     const box = element.getBoundingClientRect();
     return { width: Math.round(box.width), height: Math.round(box.height), scrolls: element.scrollHeight - element.clientHeight };
   });
   expect(card.width).toBe(300);
-  expect(card.height).toBeLessThanOrEqual(440);
+  expect(card.height).toBeLessThanOrEqual(660);
   expect(card.scrolls).toBeLessThanOrEqual(0);
 
   for (const row of await page.locator('.quick-control-row').all()) {
@@ -272,6 +272,17 @@ test('Meeting Recorder is a Record link that starts and stops a recording', asyn
   await expect(page.getByRole('button')).toHaveCount(0);
 });
 
+test('"Needs Microphone · tap to allow" is readable in full under the name (owner, 2026-12-20)', async ({ page }) => {
+  await page.goto('/quick-controls.html');
+  for (const tool of ['speechToText', 'windowManager']) {
+    const state = page.locator(`[data-tool="${tool}"] small[data-state]`);
+    await state.evaluate(node => { node.textContent = 'Needs Accessibility · tap to allow'; });
+    expect(await state.evaluate(node => node.scrollWidth - node.clientWidth), tool).toBeLessThanOrEqual(0);
+    const name = await page.locator(`[data-tool="${tool}"] strong`).boundingBox();
+    expect((await state.boundingBox()).y, tool).toBeGreaterThanOrEqual(name.y + name.height - 1);
+  }
+});
+
 test('a long current desktop name stays on one line and does not scroll the panel', async ({ page }) => {
   const name = 'AbcdefghijklmnopqrstuvwxyzABCDEF'; // 32 ASCII letters
   await page.setViewportSize(panel);
@@ -286,7 +297,7 @@ test('a long current desktop name stays on one line and does not scroll the pane
   const row = page.locator('label.quick-control-row[data-tool="desktops"]');
   const state = row.locator('[data-state]');
   await expect(state).toHaveText(name);
-  expect(Math.round((await row.boundingBox()).height)).toBe(28);
+  expect(Math.round((await row.boundingBox()).height)).toBeLessThanOrEqual(44);
   const box = await state.boundingBox();
   const line = await state.evaluate(element => {
     const style = getComputedStyle(element);

@@ -8,39 +8,39 @@
   <style>
     /* Quick controls in the approved prototype's look (design/mocks/officekit-app-prototype.html, scene qc; Phase H): the
        glass card, the app icon and title, sentence-case group labels, icon + name + switch rows, labelled menu-bar chips and
-       one footer with the HUD position and All settings. 1.0.190's layout is kept where its window needs it: 300 px wide,
-       28 px rows, inside the 480 px window (workspace_native.rs fit_quick_controls_height). */
+       one footer with the HUD position and All settings. Sizes are the prototype's: 300 px wide, 38 px rows with the
+       state under the name, 50 px chips. The window is 720 px tall (workspace_native.rs fit_quick_controls_height). */
     html, body { width: 100%; min-width: 0; min-height: 100%; margin: 0; overflow: hidden; background: transparent; }
     body { padding: 8px; font: 13px/18px var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
     #quick-controls {
       --ok-text: var(--ink); --ok-muted: var(--ink-3); --ok-line: var(--line); --ok-shadow: var(--shadow-pop); --qc-link: var(--accent-ink); --qc-hover: var(--hover); --qc-chip: var(--card); --qc-edge: var(--line-2);
-      width: 100%; max-width: 300px; margin: 0 auto; max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px 6px 6px; border-radius: 14px; color: var(--ok-text);
+      width: 100%; max-width: 300px; margin: 0 auto; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border-radius: 14px; color: var(--ok-text);
       background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(1.5); backdrop-filter: blur(30px) saturate(1.5); box-shadow: var(--ok-shadow);
     }
-    .quick-header { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; }
+    .quick-header { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; }
     .quick-header .quick-app { width: 18px; height: 18px; flex: none; }
     .quick-header h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
-    .quick-link { color: var(--qc-link); font-size: 12px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--accent-soft); text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
+    .quick-link { color: var(--qc-quiet, var(--ink-2)); font-size: 12px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--ok-line); text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
     .quick-link:hover { color: var(--ok-text); }
     .quick-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
     .quick-link[aria-disabled="true"] { opacity: .5; pointer-events: none; }
     #quick-pause-note { margin: -4px 8px 2px; color: var(--ok-muted); font-size: 11.5px; }
     #quick-pause-note[hidden] { display: none; }
     /* Update row: one accent line under the title when a newer release exists. */
-    .quick-update { display: flex; align-items: center; gap: 8px; margin: 0 2px 2px; padding: 4px 10px; border-radius: 9px; background: var(--accent-soft); font-size: 12px; }
+    .quick-update { display: flex; align-items: center; gap: 8px; margin: 2px 4px 4px; padding: 7px 10px; border-radius: 9px; background: var(--accent-soft); font-size: 12.5px; }
     .quick-update[hidden] { display: none; }
     .quick-update .quick-link { margin-left: auto; }
-    .quick-group-label { margin: 0; padding: 5px 8px 1px; color: var(--ok-muted); font-size: 11.5px; line-height: 14px; font-weight: 600; }
-    .quick-control-row { display: flex; align-items: center; gap: 10px; height: 28px; min-height: 28px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+    .quick-group-label { margin: 0; padding: 10px 8px 2px; color: var(--ok-muted); font-size: 11.5px; line-height: 16px; font-weight: 600; }
+    .quick-control-row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
     .quick-control-row:not(.quick-stat-tile):hover { background: var(--qc-hover); }
     .quick-control-row[hidden] { display: none; }
     .quick-control-icon { display: grid; width: 16px; flex: none; place-items: center; color: var(--ink-2); }
     .quick-control-icon svg.i { width: 16px; height: 16px; }
     .quick-control-row[data-enabled="true"] .quick-control-icon { color: var(--accent-ink); }
-    .quick-control-copy { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
-    .quick-control-copy strong { font-size: 13px; font-weight: 450; }
-    /* The subtitle stays on one line; a long desktop name is cut with an ellipsis, never wrapped. */
-    .quick-control-copy small[data-state] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ok-muted); font-size: 11.5px; }
+    .quick-control-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
+    .quick-control-copy strong { font-size: 13.5px; line-height: 20px; font-weight: 400; }
+    /* The state sits under the name, on one line; a long desktop name is cut with an ellipsis, never wrapped. */
+    .quick-control-copy small[data-state] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ok-muted); font-size: 11.5px; line-height: 15px; }
     .quick-control-copy small[data-state]:empty { display: none; }
     .quick-control-row[data-needs-access="true"] small[data-state] { color: var(--warn); }
     /* The switch: the checkbox stays the control (keyboard, screen readers); the prototype's switch is drawn beside it. */
@@ -51,48 +51,46 @@
     .quick-switch input:focus-visible + .sw { outline: 2px solid var(--accent); outline-offset: 2px; }
     .quick-switch input:disabled + .sw { opacity: .5; }
     /* Window Manager row (option D): the name and chevron open Settings; the switch alone toggles. */
-    .quick-control-open { all: unset; display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 28px; cursor: pointer; border-radius: 6px; }
+    .quick-control-open { all: unset; display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 30px; cursor: pointer; border-radius: 6px; }
     .quick-control-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .quick-control-chevron { flex: none; width: 12px; height: 12px; color: var(--ok-muted); margin-right: 4px; }
     .quick-control-open:hover .quick-control-chevron { color: var(--ok-text); }
     .quick-control-switch-wrap { cursor: pointer; }
-    #quick-meeting-record { color: var(--qc-link); font-size: 12px; }
+    #quick-meeting-record { color: var(--qc-link); font-size: 12px; text-decoration: none; }
     /* Menu-bar items are labelled chips, four across. */
     .quick-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px; }
-    .quick-stat-tile { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; height: 36px; min-height: 0; padding: 0 2px; border-radius: 8px; color: var(--ink-2); font-size: 11px; }
+    .quick-stat-tile { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: 50px; min-height: 0; padding: 0 2px; border-radius: 8px; color: var(--ink-2); font-size: 11.5px; }
     .quick-stat-tile:hover { background: var(--qc-hover); }
     .quick-stat-tile .quick-control-icon { width: auto; color: inherit; }
-    .quick-stat-tile .quick-control-icon svg { width: 14px; height: 14px; }
-    .quick-chip-name { line-height: 12px; white-space: nowrap; }
+    .quick-stat-tile .quick-control-icon svg { width: 15px; height: 15px; }
+    .quick-chip-name { line-height: 16px; white-space: nowrap; }
     .quick-stat-tile[data-enabled="true"] { background: var(--qc-chip); color: var(--ok-text); box-shadow: inset 0 0 0 .5px var(--qc-edge); }
     .quick-stat-tile[data-enabled="true"] .quick-control-icon { color: var(--accent-ink); }
     .quick-tile-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; appearance: none; }
     .quick-stat-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
     /* One footer: HUD position at the left, All settings at the right. */
-    .quick-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; margin-top: 4px; padding: 0 8px; border-top: 1px solid var(--ok-line); font-size: 12px; }
-    .quick-footer label { display: flex; align-items: center; gap: 4px; color: var(--ok-muted); }
-    .quick-footer select { height: 22px; padding: 0 2px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
+    .quick-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; margin-top: 4px; padding: 0 8px; border-top: 1px solid var(--ok-line); font-size: 12.5px; }
+    .quick-footer label { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ok-muted); white-space: nowrap; }
+    .quick-footer select { min-width: 0; height: 22px; padding: 0 2px; border: 0; background: none; color: var(--ok-text); font: inherit; font-size: 12.5px; cursor: pointer; }
     .quick-footer select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 5px; }
     #quick-control-status { margin: 0 8px; color: var(--ok-muted); font-size: 11.5px; }
+    #quick-control-status:not(:empty) { padding: 2px 0 6px; }
     #quick-control-status:empty { display: none; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     /* Liquid Glass (approved 2026-12-11, DESIGN_SYSTEM.md "Native glass overlays"): with native glass behind it the
        card is see-through and follows the system light/dark theme; the macOS view draws the material and the Glass
-       setting's veil. Capsule rows and chips; links semibold in a colour that reads on glass. */
+       setting's veil. Links semibold, in the text ink that reads on glass. */
     html[data-native-glass]:not([data-native-glass="none"]) #quick-controls {
       --qc-link: #A3AFFF; --qc-hover: rgb(255 255 255 / 12%); --qc-chip: rgb(255 255 255 / 8%); --qc-edge: rgb(255 255 255 / 14%);
-      --ok-text: #ffffff; --ok-muted: rgb(255 255 255 / 78%); color: var(--ok-text);
+      --ok-text: #ffffff; --ok-muted: rgb(255 255 255 / 78%); --qc-quiet: rgb(255 255 255 / 78%); --ok-line: rgb(255 255 255 / 14%); color: var(--ok-text);
       background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 18px;
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), inset 0 0 0 1px var(--qc-edge), 0 18px 40px rgb(0 0 0 / 30%);
     }
     html[data-native-glass]:not([data-native-glass="none"])[data-theme="light"] #quick-controls {
       --qc-link: #463ECC; --qc-hover: rgb(0 0 0 / 7%); --qc-chip: rgb(255 255 255 / 45%); --qc-edge: rgb(255 255 255 / 55%);
-      --ok-text: #10161f; --ok-muted: rgb(16 22 31 / 74%);
+      --ok-text: #10161f; --ok-muted: rgb(16 22 31 / 74%); --qc-quiet: rgb(16 22 31 / 74%); --ok-line: rgb(0 0 0 / 12%);
     }
     html[data-native-glass]:not([data-native-glass="none"]) .quick-link { font-weight: 600; }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-control-row:not(.quick-stat-tile) { border-radius: 999px; }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-stat-tile { border-radius: 999px; }
-    html[data-native-glass]:not([data-native-glass="none"]) .quick-update { border-radius: 999px; }
   </style>
 </head>
 <body>

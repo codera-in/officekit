@@ -2755,9 +2755,10 @@ fn rebuild_quick_access_menu(app: &tauri::AppHandle) {
     }
 }
 
-/// The compact panel (UI item 10): a 300 px card on an 8 px transparent margin, about 430 px tall.
+/// The compact panel (UI item 10): a 300 px card on an 8 px transparent margin, the approved prototype's rows
+/// and chips with room for the update, paused and status lines.
 const QUICK_CONTROLS_WIDTH: f64 = 316.0;
-const QUICK_CONTROLS_HEIGHT: f64 = 480.0;
+const QUICK_CONTROLS_HEIGHT: f64 = 720.0;
 /// Room kept for the menu bar and the Dock on a short screen.
 const QUICK_CONTROLS_SCREEN_MARGIN: f64 = 96.0;
 
@@ -2967,8 +2968,9 @@ mod tests {
 
     #[test]
     fn quick_controls_height_fits_short_screens() {
-        assert_eq!(fit_quick_controls_height(1440.0), 480.0);
-        assert_eq!(fit_quick_controls_height(900.0), 480.0);
+        assert_eq!(fit_quick_controls_height(1440.0), 720.0);
+        assert_eq!(fit_quick_controls_height(900.0), 720.0);
+        assert_eq!(fit_quick_controls_height(800.0), 704.0);
         assert_eq!(fit_quick_controls_height(500.0), 404.0);
         assert_eq!(fit_quick_controls_height(100.0), 320.0);
     }
