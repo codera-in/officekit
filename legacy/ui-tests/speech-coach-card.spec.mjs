@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { searchGallery } from './gallery-count.mjs';
 
 async function openApp(page) {
   await page.route('**/api/**', route => {
@@ -14,7 +15,7 @@ async function openApp(page) {
 
 test('Speech Coach has its own card in Audio & Dictation and opens its section', async ({ page }) => {
   await openApp(page);
-  await page.locator('#tool-gallery-search').fill('speech coach');
+  await searchGallery(page, expect, 'speech coach');
   const card = page.locator('#tool-gallery-results [data-open-tool="speech_coach"]');
   await expect(card).toBeVisible();
   await expect(page.locator('#tool-gallery-results')).toContainText('Speech Coach');

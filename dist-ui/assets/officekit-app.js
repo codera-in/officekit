@@ -16664,18 +16664,41 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
   }
 
   let autoStartExecuted = false;
+  let waitingForSetup = false;
+  let startScheduled = false;
+  let afterTour = null;
+
+  // Runs the callback now, or when the tour closes if one is open or about to start.
+  function whenFinished(callback) {
+    afterTour = callback;
+    runAfterTour();
+  }
+
+  function runAfterTour() {
+    if (isOpen || startScheduled || waitingForSetup) return;
+    const callback = afterTour;
+    afterTour = null;
+    callback?.();
+  }
 
   function checkAutoStart(options = {}) {
     if (autoStartExecuted && !options.force) return false;
     if (!shouldAutoStart(options)) return false;
     // First-run setup comes first; the tour starts when the setup dialog closes.
     if (global.officekitSetup?.isOpen?.()) {
-      global.document.addEventListener('officekit:setup-closed', () => checkAutoStart(options), { once: true });
+      waitingForSetup = true;
+      global.document.addEventListener('officekit:setup-closed', () => {
+        waitingForSetup = false;
+        checkAutoStart(options);
+        runAfterTour();
+      }, { once: true });
       return false;
     }
     autoStartExecuted = true;
+    startScheduled = true;
     const delay = options.immediate ? 0 : 350;
     setTimeout(() => {
+      startScheduled = false;
       if (!isOpen) {
         start(0);
       }
@@ -17086,6 +17109,7 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
         window.switchTab(initialTab);
       } catch (_) {}
     }
+    runAfterTour();
   }
 
   function isRunning() {
@@ -17103,22 +17127,15 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
     isRunning,
     getSteps,
     checkAutoStart,
+    whenFinished,
     shouldAutoStart,
     getAppVersion,
     resetTourPreferences,
   };
   global.startAppTour = start;
 
-  if (typeof window !== 'undefined') {
-    if (typeof document !== 'undefined' && document.readyState === 'complete') {
-      setTimeout(() => checkAutoStart(), 350);
-    } else if (typeof window.addEventListener === 'function') {
-      window.addEventListener('load', () => {
-        setTimeout(() => checkAutoStart(), 350);
-      });
-    }
-  }
-
+  // index.html calls checkAutoStart() once the app is ready. Starting on page load instead would let the
+  // tour's own tab switch replace a tool the user opened during startup.
 })(typeof window !== 'undefined' ? window : globalThis);
 
 })(win,doc,globalThis.navigator,ls);
@@ -39847,7 +39864,7 @@ const isPdf=s=>!!s&&/^pdf_/.test(s.id)&&!s.custom;
 const here=s=>st.view==='tool'&&st.spec===s;
 
 /* Today's output preview and output name per workbench task (index.html PDF_TOOL_COPY). */
-const PREVIEW={pdf_merge:['pages will remain in the order above','merged.pdf'],pdf_split:['Create named page groups in one ZIP','split-pages.zip'],pdf_compress:['Lossless output may be smaller or larger than the original','compressed.pdf'],pdf_to_images:['Every page is exported in order to one ZIP','pages.zip'],pdf_table_extractor:['Find selectable text tables',''],pdf_text_extract:['Extract selectable text from the selected pages',''],pdf_unlock:['Password is used locally for this operation and is not saved','unlocked.pdf'],pdf_protect:['AES-256 protection · OfficeKit cannot recover a lost password','protected.pdf'],pdf_rotate_pages:['Selected pages turn by the chosen angle','rotated.pdf'],pdf_from_images:['One page per image, in the order shown','images.pdf'],pdf_watermark:['The preview is rendered by the engine','watermarked.pdf'],pdf_page_numbers:['The preview is rendered by the engine','numbered.pdf'],pdf_resize_pages:['Pages are resized in a new copy','resized.pdf'],pdf_grayscale:['Keep text and vectors where the file allows it','grayscale.pdf'],pdf_flatten:['Fields and annotations become page content','flattened.pdf'],pdf_n_up:['Pages are placed on sheets in the order shown','n-up.pdf'],pdf_booklet:['Blank pages pad the booklet to a multiple of 4','booklet.pdf'],pdf_crop_margins:['Hidden content stays in the file','cropped.pdf'],pdf_interleave:['A1, B1, A2, B2, …','interleaved.pdf'],pdf_header_footer:['The preview is rendered by the engine','stamped.pdf'],pdf_date_stamp:['The preview is rendered by the engine','stamped.pdf'],pdf_bates:['A ZIP of numbered PDFs and an index CSV','bates-numbered.zip'],pdf_compare:['Text changes and a highlighted report','comparison-report.pdf'],pdf_from_documents:['The preview is rendered by the engine','document.pdf'],pdf_odd_even_pages:['One PDF with the odd pages, in order','odd-pages.pdf'],pdf_even_pages:['One PDF with the even pages, in order','even-pages.pdf']};
+const PREVIEW={pdf_merge:['pages will remain in the order above','merged.pdf'],pdf_split:['Create named page groups in one ZIP','split-pages.zip'],pdf_compress:['Usually smaller, but can end up larger','compressed.pdf'],pdf_to_images:['Every page is exported in order to one ZIP','pages.zip'],pdf_table_extractor:['Find selectable text tables',''],pdf_text_extract:['Extract selectable text from the selected pages',''],pdf_unlock:['Password is used locally for this operation and is not saved','unlocked.pdf'],pdf_protect:['AES-256 protection · OfficeKit cannot recover a lost password','protected.pdf'],pdf_rotate_pages:['Selected pages turn by the chosen angle','rotated.pdf'],pdf_from_images:['One page per image, in the order shown','images.pdf'],pdf_watermark:['The preview is rendered by the engine','watermarked.pdf'],pdf_page_numbers:['The preview is rendered by the engine','numbered.pdf'],pdf_resize_pages:['Pages are resized in a new copy','resized.pdf'],pdf_grayscale:['Keep text and vectors where the file allows it','grayscale.pdf'],pdf_flatten:['Fields and annotations become page content','flattened.pdf'],pdf_n_up:['Pages are placed on sheets in the order shown','n-up.pdf'],pdf_booklet:['Blank pages pad the booklet to a multiple of 4','booklet.pdf'],pdf_crop_margins:['Hidden content stays in the file','cropped.pdf'],pdf_interleave:['A1, B1, A2, B2, …','interleaved.pdf'],pdf_header_footer:['The preview is rendered by the engine','stamped.pdf'],pdf_date_stamp:['The preview is rendered by the engine','stamped.pdf'],pdf_bates:['A ZIP of numbered PDFs and an index CSV','bates-numbered.zip'],pdf_compare:['Text changes and a highlighted report','comparison-report.pdf'],pdf_from_documents:['The preview is rendered by the engine','document.pdf'],pdf_odd_even_pages:['One PDF with the odd pages, in order','odd-pages.pdf'],pdf_even_pages:['One PDF with the even pages, in order','even-pages.pdf']};
 const AGAIN={pdf_merge:'Merge more PDFs',pdf_split:'Split another PDF',pdf_odd_even_pages:'Split another PDF',pdf_even_pages:'Split another PDF',pdf_compress:'Compress another PDF',pdf_to_images:'Convert another PDF',pdf_table_extractor:'Find tables in another PDF',pdf_text_extract:'Extract from another PDF',pdf_unlock:'Unlock another PDF',pdf_protect:'Protect another PDF',pdf_rotate_pages:'Rotate another PDF',pdf_from_images:'Combine more images',pdf_watermark:'Watermark another PDF',pdf_page_numbers:'Number another PDF',pdf_resize_pages:'Resize another PDF',pdf_grayscale:'Convert another PDF',pdf_flatten:'Flatten another PDF',pdf_n_up:'Lay out another PDF',pdf_booklet:'Make another booklet',pdf_crop_margins:'Crop another PDF',pdf_interleave:'Interleave two more PDFs',pdf_header_footer:'Stamp another PDF',pdf_date_stamp:'Stamp another PDF',pdf_bates:'Number more PDFs',pdf_compare:'Compare two more PDFs',pdf_from_documents:'Convert another document'};
 /* States that are not errors but only show on some files. */
 const MORE={pdf_text_extract:['[Preview shortened. Download the full extracted text.]'],pdf_grayscale:['Rasterize instead (offered with the refusal above; it switches the method)'],pdf_flatten:['This PDF has a signed signature field … no longer verifies. · I understand the signature will no longer be valid'],pdf_unlock:['This PDF already opens without a password, so there’s nothing to unlock. · Protect it instead','This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.'],pdf_delete_pages:['No blank pages found. Nothing will be deleted.','Preview unavailable'],pdf_compress:['This PDF was already well compressed.']};
@@ -43280,7 +43297,7 @@ document.addEventListener('click',e=>{
   let to;
   if(closing){ d.classList.add('dt-closing'); d.open=false; to=d.offsetHeight; d.open=true; }
   else { d.classList.toggle('dt-closing',false); d.open=true; to=d.offsetHeight; }
-  d.style.overflow='hidden';
+  d.style.overflow='clip'; // hidden could still be scrolled from code, which moves what is under the pointer
   const a=d._anim=d.animate({height:[from+'px',to+'px']},{duration:closing?220:300,easing:'cubic-bezier(.22,1,.36,1)'});
   a.onfinish=()=>{ d._anim=null; d.style.overflow=''; if(closing){ d.open=false; d.classList.toggle('dt-closing',false); } };
 },true);
@@ -43318,6 +43335,8 @@ const dzH=el=>{ const a=el._dz; if(a){ const cur=el.getBoundingClientRect().heig
     if(Math.abs(nat-el._dzTo)<2){ el._dz=el.animate(a.effect.getKeyframes(),a.effect.getTiming()); el._dz.currentTime=tm; el._dz.onfinish=()=>{ el._dz=null; }; return {cur:nat,nat,keep:true}; }
     return {cur,nat}; }
   const h=el.getBoundingClientRect().height; return {cur:h,nat:h}; };
+/* The height an element has or is easing to: mid-motion it is clipped, and that height would play the motion again. */
+const dzGoal=el=>el._dz?el._dzTo:el.getBoundingClientRect().height;
 const dzVis=(el,set)=>{ for(const x of el.querySelectorAll('*')) if(x.getClientRects().length) set.add(dzSig(x)); };
 function dzGrow(el,h0,h1,old,skip){
   const ms=Math.min(460,Math.max(260,Math.abs(h1-h0)*.9+200))*(h1>h0?1:.75);
@@ -43339,8 +43358,8 @@ function dzWatch(t){
   if(dzMO){ dzMO.disconnect(); dzMO=null; }
   const place=dzPlace(), tpath=dzPath(t,root), old=new Set();
   dzVis(root,old);
-  const base=new Map(); for(const [k,el] of dzMap(root)) base.set(k,el.getBoundingClientRect().height);
-  let rootH=root.getBoundingClientRect().height, caretDone=false; const seen=new WeakSet();
+  const base=new Map(); for(const [k,el] of dzMap(root)) base.set(k,dzGoal(el));
+  let rootH=dzGoal(root), caretDone=false; const seen=new WeakSet();
   const check=()=>{
     if(dzPlace()!==place||!root.isConnected||performance.now()>dzEnd){ if(dzMO){ dzMO.disconnect(); dzMO=null; } return; }
     const nt=tpath&&dzAt(root,tpath);
@@ -43359,7 +43378,7 @@ function dzWatch(t){
     }
     const rh=root.getBoundingClientRect().height;
     if(!moved&&!now.size&&Math.abs(rh-rootH)>=6&&!root._dz) dzGrow(root,rootH,rh,old,nt);
-    rootH=rh;
+    rootH=dzGoal(root);
   };
   dzEnd=performance.now()+700;
   dzMO=new MutationObserver(check);
@@ -44149,7 +44168,7 @@ if(OfficeKitData.source==='real'){
 }
 
 /* ── The real catalogue (Phase C): tools come from /api/tools/search; fixture mode keeps the prototype's ── */
-const CAT={state:'loading'};
+const CAT={state:'loading',wanted:null}; // wanted: a tool asked for before the list came (ui/wire/native.js toTool)
 function catRepaint(){
   recSync(); $('#nav').innerHTML=navHTML(); sideFavs();
   if(['start','tools','group'].includes(st.view)) render();
@@ -44165,6 +44184,7 @@ async function catLoad(){
   try{ catApply(OfficeKitCatalogue.toCatalogue(await OfficeKitApi.json('/api/tools/search?q='))); CAT.state='ready'; }
   catch(_){ if(CAT.state!=='failed'){ CAT.state='failed'; if(st.view==='tools') renderAll(); } setTimeout(catLoad,2000); return; }
   catRepaint();
+  const wanted=CAT.wanted; CAT.wanted=null; if(wanted) wanted();
 }
 /* ── Favourites and recent tools (Phase C2): the old page's record store, so an upgraded Mac keeps them ── */
 let REC=null;
@@ -44332,7 +44352,8 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
   const call=(cmd,args)=>Promise.resolve().then(()=>T.core.invoke(cmd,args));
   const emit=name=>Promise.resolve().then(()=>T.event.emit(name)).catch(()=>{});
   const front=()=>{ closeAll(); winAway(false); };
-  const toTool=id=>{ if(BYID[id]) openToolNav(id); else toast('That tool is not available in this build.'); };
+  // While the tool list is still loading (the sidecar is starting) the last tool asked for waits, and opens when it comes.
+  const toTool=id=>{ if(BYID[id]) openToolNav(id); else if(CAT.state!=='ready') CAT.wanted=()=>toTool(id); else toast('That tool is not available in this build.'); };
   const openSettings=sec=>{ st.sset=sec; if(st.view==='settings'){ front(); renderSettings(sec); } else navTo('settings'); };
 
   /* Quit from the menu-bar menu, the app menu or ⌘Q asks only when work would be lost (quit_guard.rs). */

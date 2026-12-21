@@ -70,6 +70,9 @@ const earlyFolders = candidates.filter(item => item.method === 'delete');
 const colours = ['#7cc0ef', '#f472b6', '#a78bfa'];
 const svg = index => `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${colours[index % 3]}"/><circle cx="${60 + index * 12}" cy="60" r="30" fill="#fff8"/></svg>`;
 
+// Requests still in flight when a test ends must not fail the next test.
+test.afterEach(async ({ page }) => { await page.context().unrouteAll({ behavior: 'ignoreErrors' }); });
+
 async function setup(page, { latest = 'ready', fastPass = false, devices = false } = {}) {
   const state = { latest, fastPass, polls: 0, plans: new Map(), planBodies: [], cleaned: new Set() };
   await page.context().route('**/api/**', async route => {
@@ -125,6 +128,8 @@ async function setup(page, { latest = 'ready', fastPass = false, devices = false
   return state;
 }
 async function openStorage(page, group = null) {
+  // The page is built during startup, which is done once the tools are listed.
+  await expect(page.locator('#tool-gallery-status')).toHaveText(/^\d+ tools$/);
   await page.evaluate(group => { switchTab('workspace'); if (group) officekitStorageOpenGroup(group); else officekitOpenDirectFileTool('storage'); }, group);
 }
 // AGENTS.md "Button Limit": counted buttons are .btn buttons; links, row actions and tabs are not counted.

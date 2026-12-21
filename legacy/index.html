@@ -17635,8 +17635,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 officekitStartUpdateChecks();
                 void officekitShowInstallOutcome();
             }
-            if (typeof OfficeKitTour !== 'undefined' && typeof OfficeKitTour.checkAutoStart === 'function') {
+            // A tool or page opened while the app was starting opens now, or when the first-run tour closes.
+            if (typeof OfficeKitTour !== 'undefined') {
                 OfficeKitTour.checkAutoStart();
+                OfficeKitTour.whenFinished(officekitFlushStartupNavigation);
+            } else {
+                officekitFlushStartupNavigation();
             }
         });
         window.addEventListener('beforeunload', () => {

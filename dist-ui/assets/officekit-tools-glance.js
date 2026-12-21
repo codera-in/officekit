@@ -64,8 +64,8 @@
   }
 
   const TILES = [
-    { id: 'storage', title: 'Storage', icon: 'fa-hard-drive', tone: 'amber', tool: 'storage_analyzer' },
-    { id: 'cpu-memory', title: 'CPU & memory', icon: 'fa-gauge', tone: 'sky', tool: 'system_resources' },
+    { id: 'storage', title: 'Storage', icon: 'fa-hard-drive', tone: 'amber', tool: 'storage_analyzer', meter: true },
+    { id: 'cpu-memory', title: 'CPU & memory', icon: 'fa-gauge', tone: 'sky', tool: 'system_resources', meter: true },
     { id: 'clipboard', title: 'Clipboard', icon: 'fa-clipboard', tone: 'teal', tool: 'clipboard_manager' },
     { id: 'dictation', title: 'Dictation', icon: 'fa-microphone', tone: 'rose', tool: 'voice_transcription' },
   ];
@@ -73,11 +73,14 @@
   const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
   // One tile: a title, the headline value, an optional meter, and the sub line. Unavailable data reads as a dash.
+  // Without data the meter and sub line still take their space: the row must not grow when the numbers arrive,
+  // or every tool tile below it moves under the pointer.
   function tileMarkup(tile, data) {
     const value = data ? `${escapeHtml(data.value)}${data.unit ? ` <small>${escapeHtml(data.unit)}</small>` : ''}` : '—';
     const meter = data && Number.isFinite(data.meter)
-      ? `<span class="ok-glance__meter" aria-hidden="true"><i style="width:${Math.round(data.meter)}%"></i></span>` : '';
-    const sub = data?.sub ? `<span class="ok-glance__sub">${escapeHtml(data.sub)}</span>` : '';
+      ? `<span class="ok-glance__meter" aria-hidden="true"><i style="width:${Math.round(data.meter)}%"></i></span>`
+      : (!data && tile.meter ? '<span class="ok-glance__meter" style="visibility:hidden" aria-hidden="true"></span>' : '');
+    const sub = data?.sub ? `<span class="ok-glance__sub">${escapeHtml(data.sub)}</span>` : (data ? '' : '<span class="ok-glance__sub" aria-hidden="true">&nbsp;</span>');
     return `<button type="button" class="ok-glance__tile" data-glance-tool="${escapeHtml(tile.tool)}" data-glance-id="${tile.id}" aria-label="Open ${escapeHtml(tile.title)}">`
       + `<span class="ok-glance__head"><i class="fa-solid ${tile.icon} ok-glance__icon ok-tone-${tile.tone}" aria-hidden="true"></i>${escapeHtml(tile.title)}<i class="fa-solid fa-arrow-right ok-glance__go" aria-hidden="true"></i></span>`
       + `<span class="ok-glance__value">${value}</span>${meter}${sub}</button>`;
@@ -107,7 +110,8 @@
     // so requests go through officekitApiUrl, which the authenticated fetch wrapper recognises.
     const apiUrl = path => (typeof global.officekitApiUrl === 'function' ? global.officekitApiUrl(path) : path);
     const fetchJson = options.fetchJson ?? (path => global.fetch(apiUrl(path)).then(response => { if (!response.ok) throw new Error('unavailable'); return response.json(); }));
-    container.innerHTML = TILES.map(tile => tileMarkup(tile, null)).join('');
+    // A later visit keeps the last numbers until the new ones arrive.
+    if (!container.innerHTML) container.innerHTML = TILES.map(tile => tileMarkup(tile, null)).join('');
     return load(invoke, fetchJson, options.labelOf).then(data => {
       container.innerHTML = TILES.map(tile => tileMarkup(tile, data[tile.id])).join('');
       return data;
