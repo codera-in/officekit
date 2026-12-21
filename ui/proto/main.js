@@ -206,7 +206,7 @@ document.addEventListener('keydown',e=>{
   if(mod&&e.key==='['&&!typing){ e.preventDefault(); back(); return; }
   if(mod&&e.key==='/'){ e.preventDefault(); shortcutsDialog(); return; }
   if(mod&&e.key==='o'){ e.preventDefault(); intake(); return; }
-  if(mod&&e.key==='Enter'&&st.view==='tool'){ e.preventDefault(); const b=$('#b-act'); if(!b.hidden&&!b.disabled) barClick('b-act'); return; }
+  if(mod&&e.key==='Enter'&&st.view==='tool'){ e.preventDefault(); const b=$('#b-act'), r=$('#v-tool .recbtn'); if(r) r.click(); else if(!b.hidden&&!b.disabled) barClick('b-act'); return; }
 });
 document.addEventListener('keyup',e=>{ if(e.key==='Alt'){ clearTimeout(altTimer); if($('#hud').classList.contains('on')&&altAlone) hudStop(); altAlone=false; } });
 function recordKeys(el){ if(recKeysEl) return; recKeysEl=el; el.dataset.prev=el.innerHTML; el.classList.add('rec'); el.innerHTML='<span class="rectext">Type the new shortcut…</span>'; }

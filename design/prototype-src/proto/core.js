@@ -94,7 +94,9 @@ const I={
   dot:'<circle cx="12" cy="12" r="3"/>'
 };
 const ico=(n,cls='i')=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]||I.dot}</svg>`;
-const hydrate=root=>$$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
+const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
+  // A result animates in once. A redraw of the same tool (Copy, a tab, a message) must not replay it: that reads as a flicker.
+  if(root.id==='v-tool'){ const r=$$('.rise',root); if(r.length&&root._rose===st.spec) r.forEach(e=>e.classList.toggle('rise',false)); root._rose=r.length?st.spec:null; } };
 
 const CAT_ICON={'PDF & Documents':'pdf','Images':'img','Audio & Dictation':'mic','File Utilities':'folder','Storage & Cleanup':'disk','Privacy & Security':'shield','Finance & Documents':'money','Calculators':'calc','Unit Converters':'ruler','Developer & network':'code','Ergonomics':'heart','System':'cpu','Video & audio':'video','Audio & video':'wave'};
 /* Display groups (owner, 2026-12-20): the sidebar and All tools show these registry categories as one group. Only the

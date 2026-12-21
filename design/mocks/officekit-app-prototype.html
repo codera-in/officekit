@@ -2083,6 +2083,9 @@ button.calcrow.mb-calc[aria-selected=true]{box-shadow:inset 0 0 0 1.5px var(--ac
 /* recorder */
 .pg-rec .recbtn:disabled{opacity:.45;cursor:not-allowed}
 .pg-mict{margin-top:14px;font-weight:600}
+.pg-rec .timer{margin-top:16px}
+.pg-rec .recbtn.on svg{width:38px;height:38px;fill:currentColor}
+.card[inert]{opacity:.55}
 .pg-mich{font-size:13px;margin-top:4px;text-align:center}
 .pg-livelbl{font-size:11.5px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em;margin-top:6px}
 .pg-live{max-width:52ch;min-height:44px;text-align:center}
@@ -2383,6 +2386,11 @@ button.calcrow.mb-calc[aria-selected=true]{box-shadow:inset 0 0 0 1.5px var(--ac
 .ps-glass i{height:30px;border-radius:7px;margin-bottom:4px;background:linear-gradient(135deg,var(--chart),var(--chart-2))}
 .ps-glass .g0 i{opacity:.35}.ps-glass .g1 i{opacity:.65}
 .ps-glass small{color:var(--ink-2)}
+/* General › Sidebar: what you work with most, as Mac checkboxes in columns */
+.srow.ps-picks{flex-wrap:wrap}.srow.ps-picks>*{flex:1 1 100%}
+.ps-picks>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 16px;padding-bottom:6px}
+.ps-picks label{display:flex;align-items:center;gap:8px;min-height:28px;font-size:13px;cursor:pointer}
+.ps-picks input{accent-color:var(--accent);margin:0}
 
 /* ── Polish: fields, copy feedback, notifications, job motion, theme reveal ── */
 :root{--sheet:oklch(100% 0 0);--mc0:var(--line-2)}
@@ -9510,7 +9518,9 @@ const I={
   dot:'<circle cx="12" cy="12" r="3"/>'
 };
 const ico=(n,cls='i')=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]||I.dot}</svg>`;
-const hydrate=root=>$$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
+const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
+  // A result animates in once. A redraw of the same tool (Copy, a tab, a message) must not replay it: that reads as a flicker.
+  if(root.id==='v-tool'){ const r=$$('.rise',root); if(r.length&&root._rose===st.spec) r.forEach(e=>e.classList.toggle('rise',false)); root._rose=r.length?st.spec:null; } };
 
 const CAT_ICON={'PDF & Documents':'pdf','Images':'img','Audio & Dictation':'mic','File Utilities':'folder','Storage & Cleanup':'disk','Privacy & Security':'shield','Finance & Documents':'money','Calculators':'calc','Unit Converters':'ruler','Developer & network':'code','Ergonomics':'heart','System':'cpu','Video & audio':'video','Audio & video':'wave'};
 /* Display groups (owner, 2026-12-20): the sidebar and All tools show these registry categories as one group. Only the
@@ -16556,6 +16566,8 @@ function pgStepsView(h){
   }
   return `<div class="card pg-detail" role="region" aria-label="How this transcript was made"><a class="link" data-pgv="back">← History</a><p class="pg-dtitle">${esc(h.when)} · Push-to-talk</p><ol class="pg-secs">${parts.join('')}</ol><p class="faint pg-fine">Esc closes this view.</p></div>`;
 }
+/* A redraw keeps the reader's place in the transcript and the keyboard on the round Start/Stop button. */
+const pgKeep=v=>{ const top=$('.pg-ta',v)?.scrollTop||0, rec=!!document.activeElement?.closest?.('.recbtn'); return ()=>{ if(top&&$('.pg-ta',v)) $('.pg-ta',v).scrollTop=top; if(rec) $('.recbtn',v)?.focus(); }; };
 BESPOKE.dictation=(spec,v,t)=>{
   const ts=tstate(spec); ts.tab=ts.tab||'Record';
   const panel=()=>({Record:'record','Transcribe a file':'file',History:'history'})[ts.tab];
@@ -16577,7 +16589,7 @@ BESPOKE.dictation=(spec,v,t)=>{
         ${ts.msg?`<p class="pg-msg ${ts.msgTone||''}" role="status">${esc(ts.msg)}</p>`:''}</div></div>`;
     } else if(p==='record'){
       if(steps) body=steps;
-      else body=`<div class="card rec pg-rec">${mine()?`<div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-pglive role="status" aria-live="polite">Waiting for speech…</p>`
+      else body=`<div class="card rec pg-rec">${mine()?`<button class="recbtn on" data-pgv="stop" aria-label="Stop recording">${ico('stop')}</button><b class="pg-mict">Stop recording</b><div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-pglive role="status" aria-live="polite">Waiting for speech…</p>`
         :`<button class="recbtn" data-pgv="start" aria-label="Start recording" ${other()?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other()?`Recording in ${esc(pgRecName())}`:'Start recording'}</b><p class="faint pg-mich">${other()?'Stop that recording first.':PG.setupOn.dictation?`Or hold ${esc(PG.keys.dictation)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>`}
         ${ts.recErr?`<p class="pg-err" role="alert">${esc(ts.recErr)}</p>`:''}</div>${mine()?'':pgDemo([['recerr','show a recording that heard nothing']])}`;
     } else if(p==='file'){
@@ -16594,11 +16606,12 @@ BESPOKE.dictation=(spec,v,t)=>{
         :'<p class="muted pg-empty">Recordings, files and dictation from other apps appear here.</p>'}
         <p class="pg-foot">${n} ${n===1?'transcript':'transcripts'} · stored on this Mac · ${PG.autoClear?`Kept ${PG.autoClear} days`:'Kept until you remove them'} · <a class="link" data-act="gotoset" data-s="dictation">Change in Settings</a>${n?' · <a class="link red" data-pgv="clearall">Clear all</a>':''}</p></div>`;
     }
+    const keep=pgKeep(v);
     v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}<p class="faint" style="font-size:12.5px;margin-top:16px">Related: <a class="link" data-tool="meeting_notes">Meeting Notes</a> records a call and gets decisions and action items. <a class="link" data-tool="speech_coach">Speech Coach</a> shows how you’re pacing.</p></div>`;
-    hydrate(v);
-    if(mine()) ownBar('Recording on this Mac',[{l:'Stop',red:1,fn:stop}]);
+    hydrate(v); keep();
+    if(mine()) ownBar('Recording on this Mac',[]);
     else if(r) ownBar(`${ico('check')}Transcribed on this Mac`,[{l:ts.copied?'Copied ✓':'Copy',fn:copy},{l:'Download .txt',p:1,ic:'download',fn:download}],'ok');
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'',[{l:'Start recording',p:1,dis:!!steps||other(),fn:paidOr(t,'Speech to text',start)}]);
+    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('voice','record')) return; PG.rec={owner:spec.id,t0:Date.now()}; ts.recErr=''; draw(); };
@@ -16626,6 +16639,7 @@ BESPOKE.dictation=(spec,v,t)=>{
     if((el=q('[data-pgdemo]'))){ const k=el.dataset.pgdemo; if(k==='recerr'){ ts.recErr='No sound from “AirPods Pro” · check System Settings › Sound › Input'; } else if(k==='nospeech'){ ts.fileMsg='No speech was recognized in this audio file.'; ts.fileTone='err'; } draw(); return; }
     if((el=q('[data-pgv]'))){ const k=el.dataset.pgv;
       if(k==='start') paidOr(t,'Speech to text',start)();
+      else if(k==='stop'){ if(e.detail<2) stop(); } // the second half of a double-click on Start lands here
       else if(k==='back'){ ts.detail=null; draw(); }
       else if(k==='edit'){ const a=$('[data-pgedit]',v); a&&a.focus(); }
       else if(k==='again'){ const from=ts.result.from; ts.result=null; ts.msg=''; if(from==='file') ts.tab='Transcribe a file'; else if(from!=='history') ts.tab='Record'; else ts.tab='Record'; draw(); }
@@ -16673,20 +16687,21 @@ BESPOKE['meeting-notes']=(spec,v,t)=>{
         <p class="pg-meta">${r.mins} min · ${r.items} action items · ${r.saved?'Saved to Saved meetings':'Not saved yet'} · <a class="link" data-pgmn="edit">Edit notes</a> · <a class="link" data-pgmn="again">Record another</a> · <a class="link red" data-pgmn="del">Delete</a></p>
         ${ts.msg?`<p class="pg-msg ${ts.msgTone||''}" role="status">${esc(ts.msg)}</p>`:''}</div></div>`;
     } else if(p==='record'){
-      const src=`<div class="card"><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['both','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['mic','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${ts.src===o[0]}" data-src="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
-      body=(mine()?'':src)+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine()?`<div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted">“…so the board pack is final, and the review moves to Thursday…”</p>`
+      const src=`<div class="card" ${mine()?'inert':''}><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['both','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['mic','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${ts.src===o[0]}" data-src="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
+      body=src+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine()?`<button class="recbtn on" data-pgmn="stop" aria-label="Stop recording">${ico('stop')}</button><b class="pg-mict">Stop recording</b><div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted">“…so the board pack is final, and the review moves to Thursday…”</p>`
         :`<button class="recbtn" data-pgmn="start" aria-label="Start the meeting recording" ${other()?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other()?`Recording in ${esc(pgRecName())}`:'Start the meeting recording'}</b><p class="faint pg-mich">${other()?'Stop that recording first.':'Your calendar meeting: <b>Team sync</b> at 14:30. Its title is used as the note’s name.'}</p>`}</div>`);
     } else if(p==='import'){
       body=steps||`<div class="drop" data-drop><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-pgmn="file">Choose file…</a></span></div></div>`;
     } else {
       body=`<div class="card">${PG.meetings.length?`<ul class="pg-mlist" aria-label="Saved meetings">${PG.meetings.map(m=>`<li><span class="pg-kind" data-kind="MEETING">MEETING</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${esc(m.when)} · ${m.mins} min · ${m.items} action items</span></span><a class="link" data-pgmopen="${m.id}" aria-label="Open ${esc(m.title)}">Open</a></li>`).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`;
     }
+    const keep=pgKeep(v);
     v.innerHTML=`<div class="tool">${ts.phase?'':tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}</div>`;
-    hydrate(v);
-    if(mine()) ownBar('Recording · notes are made when you stop',[{l:'Stop',red:1,fn:stop}]);
+    hydrate(v); keep();
+    if(mine()) ownBar('Recording · notes are made when you stop',[]);
     else if(ts.phase) ownBar('Making the notes…',[]);
     else if(r){ const rt=ts.rt||'Notes'; ownBar(r.saved?`${ico('check')}Notes saved`:'Saving…',[{l:ts.copied?'Copied ✓':rt==='Notes'?'Copy notes':'Copy',fn:copy},{l:rt==='Notes'?'Download .md':'Download .txt',p:1,ic:'download',fn:download}],r.saved?'ok':''); }
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[{l:'Start recording',p:1,dis:!!steps||other(),fn:paidOr(t,'Meeting Notes',start)}]);
+    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('meeting','record',ts.src)) return; PG.rec={owner:spec.id,t0:Date.now(),src:ts.src}; draw(); };
@@ -16707,6 +16722,7 @@ BESPOKE['meeting-notes']=(spec,v,t)=>{
     if((el=q('[data-pgmopen]'))){ const m=PG.meetings.find(x=>x.id===el.dataset.pgmopen); ts.result={title:m.title,notes:PG_NOTES.replace('Team sync · 18 Dec',m.title),transcript:PG_TRANSCRIPT,mins:m.mins,items:m.items,saved:true,coached:m.id==='m1',id:m.id,from:'saved'}; ts.rt='Notes'; ts.edited=false; ts.msg=''; draw(); return; }
     if((el=q('[data-pgmn]'))){ const k=el.dataset.pgmn;
       if(k==='start') paidOr(t,'Meeting Notes',start)();
+      else if(k==='stop'){ if(e.detail<2) stop(); }
       else if(k==='file') paidOr(t,'Meeting Notes',()=>make('import'))();
       else if(k==='edit'){ ts.rt='Notes'; draw(); const a=$('[data-pgnotes]',v); a&&a.focus(); }
       else if(k==='again'){ ts.result=null; ts.tab='Record'; ts.msg=''; draw(); }
@@ -17100,6 +17116,7 @@ Object.assign(SET,{
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
       ['seg','Glass','How see-through the capture bar, dictation HUD, Quick Access, Stats and the Speech Coach workspace are. Reduce Transparency in macOS settings always wins.',[['Clear','title="Most see-through"'],['Tinted','title="Frosted, easier to read"'],['Solid','title="No transparency"']],0],
       ['glass']]],
+    ['Sidebar',[['picks','What you work with most','Those tools come first in the sidebar. Choose as many as you like.']]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
@@ -17290,11 +17307,24 @@ function srow(r){
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></div><span class="faint" data-pgm="t">${esc(pgModelText())}</span></div><p class="snote">It keeps going if you leave this page.</p>`:''}
       ${m.state==='none'||m.state==='failed'||m.state==='checking'?`<div class="srow">${T(m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet',info[2])}<a class="link acc" data-ps-dl>Download</a></div>`:''}
       <p class="snote">${esc(info[2])}. ${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`; }
+  if(k==='picks') return `<div class="srow ps-picks">${T(a,b)}<div role="group" aria-label="${esc(a)}">${PICKS.map(([id,n])=>`<label><input type="checkbox" data-ps-pick="${id}"${pickGet().includes(id)?' checked':''}>${n}</label>`).join('')}</div></div>`;
   if(k==='lic') return `<div class="srow">${T(unlocked()?'Activated':'Not activated',unlocked()?`${LIC_MACS.length} of 3 Macs on your license`:'Calculators, converters and developer tools are free')}<a class="link acc" data-act="licence">License details</a></div>`;
   if(k==='setup') return `<div class="srow">${T(st.setupDone?'First-run setup':'This Mac is not set up yet',st.setupDone?'Done · 23 Oct 2026. Your choices are kept if you run it again.':'The launcher, clipboard, window layouts and speech model are off until you run setup.')}<a class="link acc" data-act="setup">${st.setupDone?'Run setup again':'Run setup'}</a></div>`;
   return '';
 }
 const permBadge=()=>['microphone','accessibility','screen'].filter(p=>!pgOk(p)).length;
+/* What you work with most: the first-open intro asks, Settings › General changes it. Those groups come first in the sidebar. */
+const PICKS=[['pdf','PDFs',['PDF & Documents']],['img','Photos and images',['Images']],['voice','Recordings and meetings',['Audio & video']],['files','Files and folders',['File Utilities','Storage & Cleanup']],
+  ['privacy','Private information',['Privacy & Security']],['num','Numbers and money',['Calculators','Finance & Documents','Unit Converters']]];
+let pickGet=()=>st.picks||[], pickKeep=p=>{ st.picks=p; };
+const navHTML_pk=navHTML;
+navHTML=function(){
+  const html=navHTML_pk.apply(this,arguments), on=pickGet(), first=PICKS.filter(p=>on.includes(p[0])).flatMap(p=>p[2]); if(!first.length) return html;
+  const btns=html.match(/<button class="ni" data-cat="[^"]*">[\s\S]*?<\/button>/g)||[], at=b=>{ const i=first.findIndex(c=>b.includes(`data-cat="${esc(c)}"`)); return i<0?first.length:i; };
+  return btns.join('').length===html.length?btns.sort((x,y)=>at(x)-at(y)).join(''):html;
+};
+function pickSet(p){ pickKeep(PICKS.map(x=>x[0]).filter(id=>p.includes(id))); $('#nav').innerHTML=navHTML(); if(typeof sideFavs==='function') sideFavs(); }
+document.addEventListener('change',e=>{ if(e.target.matches&&e.target.matches('[data-ps-pick]')) pickSet($$('#v-settings [data-ps-pick]').filter(x=>x.checked).map(x=>x.dataset.psPick)); });
 /* Each Mac feature shows a green dot while it is on (today's nav reads quick-controls status). */
 const SET_ON={clipboard:()=>true,launcher:()=>true,screenshots:()=>false,dictation:()=>dictOn(),windows:()=>pgOk('accessibility'),ergonomics:()=>false};
 function renderSettings(sec){
@@ -17397,7 +17427,7 @@ document.addEventListener('change',e=>{
   psSaved();
 },true);
 
-SETTINGS_INDEX.push(...[["Open at login","general"],["Restart after a crash","general"],["Theme","general"],["Glass","general"],["Open in OfficeKit (Finder)","general"],["First-run setup","general"],["Check storage automatically","storage"],["How often to check storage","storage"],["Notify when free space is low","storage"],["Notify when space can be freed","storage"],["What the storage check looks at","storage"],["Old downloads age","storage"],["Folders the storage check skips","storage"],["Accessibility permission","permissions"],["Microphone permission","permissions"],["Screen Recording permission","permissions"],["Calendar permission","permissions"],["Agent skill","agents"],["Agents that get the skill","agents"],["Connect through MCP","agents"],["Agents can use PDF tools","agents"],["Agents can use image tools","agents"],["Agents can use calculators and units","agents"],["Agents can use privacy tools","agents"],["Agents can use developer and security tools","agents"],["Agents can use system info","agents"],["Files agents can use","agents"],["Agent output folder","agents"],["Use OfficeKit from any app","clipboard"],["Save clipboard history","clipboard"],["Clipboard history shortcut","clipboard"],["Pause clipboard history","clipboard"],["Clipboard panel opens on","clipboard"],["Apps to skip","clipboard"],["Keep up to … clips","clipboard"],["Keep clips for … days","clipboard"],["Trim copied text","clipboard"],["Snippets panel","clipboard"],["Snippets shortcut","clipboard"],["Expand snippet keywords while typing","clipboard"],["Use OfficeKit from any app (Launcher)","launcher"],["Launcher","launcher"],["Launcher shortcut","launcher"],["Show in launcher results","launcher"],["Launcher calculator","launcher"],["Launcher UUID generator","launcher"],["Launcher password generator","launcher"],["Password default length","launcher"],["Password special characters","launcher"],["Launcher filter keys","launcher"],["Screenshot shortcut","screenshots"],["Show the capture bar","screenshots"],["Capture bar for macOS screenshots","screenshots"],["Capture bar for the OfficeKit shortcut","screenshots"],["Images copied to the clipboard","screenshots"],["Auto-compress screenshots","screenshots"],["Close the preview after","screenshots"],["Keep originals","screenshots"],["Mask style","screenshots"],["Also mask faces","screenshots"],["Also mask QR codes and barcodes","screenshots"],["Mask every new screenshot","screenshots"],["Capture bar corner","screenshots"],["Speech to text shortcut","dictation"],["Speech model","dictation"],["Dictation key","dictation"],["Custom key combination","dictation"],["Spoken language","dictation"],["Transcript output","dictation"],["Smart cleanup","dictation"],["Fix grammar","dictation"],["Use the app you are typing in","dictation"],["Use text around the cursor","dictation"],["Faster results","dictation"],["Ready sound","dictation"],["Keep mic ready","dictation"],["Keep raw audio for 24 hours","dictation"],["Per-app dictation","dictation"],["Personal dictionary","dictation"],["Speech Coach","dictation"],["Speech Coach practice context","dictation"],["Speech Coach focus","dictation"],["Speech Coach pace zone","dictation"],["Speech Coach HUD position","dictation"],["Show the Speech Coach HUD","dictation"],["Automatically clear old transcripts","dictation"],["Keep transcripts for","dictation"],["Window shortcuts work in every app","windows"],["Desktops in the menu bar","windows"],["Window layout","windows"],["Snap while dragging","windows"],["Snap by dragging to a screen edge","windows"],["Gap between windows","windows"],["Window shortcuts","windows"],["Pause reminders","ergonomics"],["Rest your eyes reminders","ergonomics"],["Move & stretch reminders","ergonomics"],["Have some water reminders","ergonomics"],["Head-angle nudges","ergonomics"],["Meeting countdowns","ergonomics"],["Offer to record calls","ergonomics"],["Quiet hours","ergonomics"],["Companion position","ergonomics"],["Reduce companion motion","ergonomics"]]
+SETTINGS_INDEX.push(...[["Open at login","general"],["What you work with most","general"],["Restart after a crash","general"],["Theme","general"],["Glass","general"],["Open in OfficeKit (Finder)","general"],["First-run setup","general"],["Check storage automatically","storage"],["How often to check storage","storage"],["Notify when free space is low","storage"],["Notify when space can be freed","storage"],["What the storage check looks at","storage"],["Old downloads age","storage"],["Folders the storage check skips","storage"],["Accessibility permission","permissions"],["Microphone permission","permissions"],["Screen Recording permission","permissions"],["Calendar permission","permissions"],["Agent skill","agents"],["Agents that get the skill","agents"],["Connect through MCP","agents"],["Agents can use PDF tools","agents"],["Agents can use image tools","agents"],["Agents can use calculators and units","agents"],["Agents can use privacy tools","agents"],["Agents can use developer and security tools","agents"],["Agents can use system info","agents"],["Files agents can use","agents"],["Agent output folder","agents"],["Use OfficeKit from any app","clipboard"],["Save clipboard history","clipboard"],["Clipboard history shortcut","clipboard"],["Pause clipboard history","clipboard"],["Clipboard panel opens on","clipboard"],["Apps to skip","clipboard"],["Keep up to … clips","clipboard"],["Keep clips for … days","clipboard"],["Trim copied text","clipboard"],["Snippets panel","clipboard"],["Snippets shortcut","clipboard"],["Expand snippet keywords while typing","clipboard"],["Use OfficeKit from any app (Launcher)","launcher"],["Launcher","launcher"],["Launcher shortcut","launcher"],["Show in launcher results","launcher"],["Launcher calculator","launcher"],["Launcher UUID generator","launcher"],["Launcher password generator","launcher"],["Password default length","launcher"],["Password special characters","launcher"],["Launcher filter keys","launcher"],["Screenshot shortcut","screenshots"],["Show the capture bar","screenshots"],["Capture bar for macOS screenshots","screenshots"],["Capture bar for the OfficeKit shortcut","screenshots"],["Images copied to the clipboard","screenshots"],["Auto-compress screenshots","screenshots"],["Close the preview after","screenshots"],["Keep originals","screenshots"],["Mask style","screenshots"],["Also mask faces","screenshots"],["Also mask QR codes and barcodes","screenshots"],["Mask every new screenshot","screenshots"],["Capture bar corner","screenshots"],["Speech to text shortcut","dictation"],["Speech model","dictation"],["Dictation key","dictation"],["Custom key combination","dictation"],["Spoken language","dictation"],["Transcript output","dictation"],["Smart cleanup","dictation"],["Fix grammar","dictation"],["Use the app you are typing in","dictation"],["Use text around the cursor","dictation"],["Faster results","dictation"],["Ready sound","dictation"],["Keep mic ready","dictation"],["Keep raw audio for 24 hours","dictation"],["Per-app dictation","dictation"],["Personal dictionary","dictation"],["Speech Coach","dictation"],["Speech Coach practice context","dictation"],["Speech Coach focus","dictation"],["Speech Coach pace zone","dictation"],["Speech Coach HUD position","dictation"],["Show the Speech Coach HUD","dictation"],["Automatically clear old transcripts","dictation"],["Keep transcripts for","dictation"],["Window shortcuts work in every app","windows"],["Desktops in the menu bar","windows"],["Window layout","windows"],["Snap while dragging","windows"],["Snap by dragging to a screen edge","windows"],["Gap between windows","windows"],["Window shortcuts","windows"],["Pause reminders","ergonomics"],["Rest your eyes reminders","ergonomics"],["Move & stretch reminders","ergonomics"],["Have some water reminders","ergonomics"],["Head-angle nudges","ergonomics"],["Meeting countdowns","ergonomics"],["Offer to record calls","ergonomics"],["Quiet hours","ergonomics"],["Companion position","ergonomics"],["Reduce companion motion","ergonomics"]]
 .filter(([l])=>!SETTINGS_INDEX.some(s=>s[0].toLowerCase()===l.toLowerCase())));
 window.addEventListener('keydown',e=>{
   if((e.key===' '||e.key==='Enter')&&e.target.matches&&e.target.matches('#v-settings .pck,#v-settings .pcorner i')){ e.preventDefault(); e.stopPropagation(); e.target.click(); }
@@ -18522,7 +18552,7 @@ document.addEventListener('keydown',e=>{
   if(mod&&e.key==='['&&!typing){ e.preventDefault(); back(); return; }
   if(mod&&e.key==='/'){ e.preventDefault(); shortcutsDialog(); return; }
   if(mod&&e.key==='o'){ e.preventDefault(); intake(); return; }
-  if(mod&&e.key==='Enter'&&st.view==='tool'){ e.preventDefault(); const b=$('#b-act'); if(!b.hidden&&!b.disabled) barClick('b-act'); return; }
+  if(mod&&e.key==='Enter'&&st.view==='tool'){ e.preventDefault(); const b=$('#b-act'), r=$('#v-tool .recbtn'); if(r) r.click(); else if(!b.hidden&&!b.disabled) barClick('b-act'); return; }
 });
 document.addEventListener('keyup',e=>{ if(e.key==='Alt'){ clearTimeout(altTimer); if($('#hud').classList.contains('on')&&altAlone) hudStop(); altAlone=false; } });
 function recordKeys(el){ if(recKeysEl) return; recKeysEl=el; el.dataset.prev=el.innerHTML; el.classList.add('rec'); el.innerHTML='<span class="rectext">Type the new shortcut…</span>'; }

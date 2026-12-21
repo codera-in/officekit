@@ -257,7 +257,7 @@ if(OfficeKitData.source==='real'){
     try{ await f(cmd); }catch(e){ A[view].recErr=errText(e,'Permission request failed.'); }
     A.reading=false; readNative(view,t);
   }
-  const live=view=>`<div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(A.rec.seconds)}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-audlive role="status" aria-live="polite">${esc(A.rec.draft||'Recording; recognized words will appear here as each segment is transcribed.')}</p>`;
+  const live=view=>`<button class="recbtn on" ${view==='voice'?'data-aud':'data-audmn'}="stop" aria-label="Stop recording">${ico('stop')}</button><b class="pg-mict">Stop recording</b><div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(A.rec.seconds)}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-audlive role="status" aria-live="polite">${esc(A.rec.draft||'Recording; recognized words will appear here as each segment is transcribed.')}</p>`;
   const recName=()=>A.rec?(BYID[TOOL[A.rec.owner]]||{n:'another tool'}).n:'';
   const resTabs=(tabs,cur)=>tabs.length<2?'':`<div class="ttabs pg-rtabs" role="tablist" aria-label="Result">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${k===cur}" data-audrt="${k}">${l}</button>`).join('')}</div>`;
   const msgLine=V=>V.msg?`<p class="pg-msg ${V.tone==='bad'?'err':V.tone||''}" role="status">${esc(V.msg)}</p>`:'';
@@ -363,15 +363,16 @@ if(OfficeKitData.source==='real'){
         body=steps||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
           <p class="faint pg-hint">A recorded meeting? <a class="link" data-audgo="meeting">Make meeting notes from it in Meeting Notes</a></p>`;
       } else { const h=ts.detail&&histList().find(x=>x.id===ts.detail&&x.steps); if(!h) ts.detail=null; body=h?stepsView(h):historyHTML(); }
+      const keep=pgKeep(v);
       v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${steps&&!mine?'':readyHTML('voice',panel)}${lockLine(t)}${body}${mine?'':'<p class="faint" style="font-size:12.5px;margin-top:16px">Related: <a class="link" data-tool="meeting_notes">Meeting Notes</a> records a call and gets decisions and action items. <a class="link" data-tool="speech_coach">Speech Coach</a> shows how you’re pacing.</p>'}</div>`;
-      hydrate(v);
-      if(mine) ownBar('Recording on this Mac',[{l:'Stop',red:1,dis:V.busy,fn:()=>toggle('voice')}]);
+      hydrate(v); keep();
+      if(mine) ownBar('Recording on this Mac',[]);
       else if(A.rec&&A.rec.stopping&&A.rec.owner==='voice') ownBar('Recording stopped. The transcript is being finished.',[]);
       else if(r){ const text=r.tab==='translation'?r.translation:r.text;
         ownBar(`${ico('check')}Transcribed on this Mac`,[{l:V.copied?'Copied ✓':'Copy',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>copyText('voice',r.tab==='translation'?r.translation:r.text))},
           {l:'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>r.tab==='translation'?saveText('voice',r.translation,`officekit-translation-${day()}.txt`,'text/plain;charset=utf-8','English translation downloaded as a text file.','English translation saved.')
             :saveText('voice',r.text,`transcript-${day()}.txt`,'text/plain;charset=utf-8','Transcript downloaded as a text file.','Transcript saved.'))}],'ok'); }
-      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'',[{l:'Start recording',p:1,dis:!!steps||other||V.busy||!!A.rec,fn:paidOr(t,'Speech to text',()=>toggle('voice'))}]);
+      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'',[]);
       else ownBar('',[]);
     };
     const histById=id=>histList().find(x=>x.id===id);
@@ -391,6 +392,7 @@ if(OfficeKitData.source==='real'){
         if(!text) return; ask(t,'Speech to text',async()=>{ try{ await resultCopy(text); A.hist.fb.detail=`${raw?'Raw':'Final'} text copied.`; }catch(x){ A.hist.fb.detail=x.message; } draw(); }); return; }
       if((el=q('[data-aud]'))){ const k=el.dataset.aud;
         if(k==='start') paidOr(t,'Speech to text',()=>toggle('voice'))();
+        else if(k==='stop'){ if(e.detail<2) toggle('voice'); } // the second half of a double-click on Start lands here
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Speech to text',()=>transcribeFile('voice'))(); }
         else if(k==='back'){ ts.detail=null; draw(); }
         else if(k==='rawaudio') ask(t,'Speech to text',()=>{ native()&&native()('raw_audio_show').catch(()=>{ A.hist.fb.detail='The raw audio folder could not be opened.'; draw(); }); });
@@ -437,24 +439,25 @@ if(OfficeKitData.source==='real'){
           <p class="pg-meta">${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}${rt==='transcript'?`<span data-audwords>${words(r.transcript)} words</span> · `:''}${r.snapshotId?'Saved to Saved meetings':'Not saved yet'}${rt==='coaching'?'':` · <a class="link" data-audmn="edit">${rt==='notes'?'Edit notes':'Edit'}</a>`} · <a class="link" data-audmn="again">Record another</a> · <a class="link red" data-audmn="del">Delete</a></p>
           ${msgLine(V)}</div></div>`;
       } else if(panel==='record'){
-        const src=`<div class="card"><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['dual','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['microphone','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${V.source===o[0]}" data-audsrc="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
+        const src=`<div class="card" ${mine?'inert':''}><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['dual','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['microphone','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${(mine?A.rec.source:V.source)===o[0]}" data-audsrc="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
         const ev=A.calendar, at=ev&&Number.isFinite(ev.start)?new Date(ev.start*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):'';
         const hint=other?'Stop that recording first.':ev?`Your calendar meeting: <b>${esc(ev.title)}</b>${at?` at ${esc(at)}`:''}. Its title is used as the note’s name.`:'Notes are made when you stop. Decisions and action items are picked out of the transcript.';
-        body=(mine?'':src)+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine?live('meeting'):`<button class="recbtn" data-audmn="start" aria-label="Start the meeting recording" ${other||(A.rec&&A.rec.stopping)?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start the meeting recording'}</b><p class="faint pg-mich">${hint}</p>`}${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`);
+        body=src+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine?live('meeting'):`<button class="recbtn" data-audmn="start" aria-label="Start the meeting recording" ${other||(A.rec&&A.rec.stopping)?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start the meeting recording'}</b><p class="faint pg-mich">${hint}</p>`}${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`);
       } else if(panel==='import'){
         body=steps||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
       } else { const list=savedMeetings();
         body=`<div class="card">${list.length?`<ul class="pg-mlist" aria-label="Saved meetings">${list.map(m=>{ const d=new Date(m.createdAt||m.savedAt||''); return `<li><span class="pg-kind" data-kind="MEETING">MEETING</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${Number.isNaN(d.getTime())?'':esc(d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</span></span><a class="link" data-audmopen="${esc(m.id)}" aria-label="Open ${esc(m.title)}">Open</a></li>`; }).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`; }
       const ready=mine||(!steps&&!r&&panel!=='saved')?readyHTML('meeting',panel):'';
+      const keep=pgKeep(v);
       v.innerHTML=`<div class="tool">${making?'':tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}</div>`;
-      hydrate(v);
-      if(mine) ownBar('Recording · notes are made when you stop',[{l:'Stop',red:1,dis:V.busy,fn:()=>toggle('meeting')}]);
+      hydrate(v); keep();
+      if(mine) ownBar('Recording · notes are made when you stop',[]);
       else if(A.rec&&A.rec.stopping&&A.rec.owner==='meeting') ownBar('Recording stopped. The transcript is being finished.',[]);
       else if(making) ownBar('Making the notes…',[]);
       else if(r){ const rt=r.shown, text=activeMeetingText(r);
         ownBar(r.snapshotId?`${ico('check')}Notes saved`:'',[{l:V.copied?'Copied ✓':rt==='notes'?'Copy notes':'Copy',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>copyText('meeting',activeMeetingText(r)))},
           {l:rt==='notes'?'Download .md':'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>downloadMeeting(r))}],r.snapshotId?'ok':''); }
-      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[{l:'Start recording',p:1,dis:!!steps||other||V.busy||!!A.rec,fn:paidOr(t,'Meeting Notes',()=>toggle('meeting'))}]);
+      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[]);
       else ownBar('',[]);
     };
     v.onclick=e=>{
@@ -468,6 +471,7 @@ if(OfficeKitData.source==='real'){
         V.msg=''; draw(); return; }
       if((el=q('[data-audmn]'))){ const k=el.dataset.audmn;
         if(k==='start') paidOr(t,'Meeting Notes',()=>toggle('meeting'))();
+        else if(k==='stop'){ if(e.detail<2) toggle('meeting'); }
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Meeting Notes',()=>transcribeFile('meeting'))(); }
         else if(k==='remake') paidOr(t,'Meeting Notes',makeNotes)();
         else if(k==='edit'){ const f=$('[data-audnotes],[data-audtr]',v); f&&f.focus(); }

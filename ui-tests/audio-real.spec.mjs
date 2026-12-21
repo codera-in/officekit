@@ -64,6 +64,9 @@ const fire = (page, name, payload) => page.evaluate(([n, p]) => Promise.all((win
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
 const v = page => page.locator('#v-tool');
 const bar = page => page.locator('#abar');
+// Start and Stop are one round button in the card (owner, 2026-12-20); the bar never carries either.
+const record = page => v(page).getByRole('button', { name: /^Start (the meeting )?recording$/ }).click();
+const stopRec = page => v(page).getByRole('button', { name: 'Stop recording' }).click();
 const SAMPLE = /Prototype:|Q3 planning|Priya|Kickoff/;
 
 test('Voice Transcription opens on this Mac\'s speech setup and an empty History, never the sample', async ({ page }) => {
@@ -82,20 +85,20 @@ test('missing setup shows the steps; Download and Allow call the native commands
   await start(page, { native: { ...READY, model: { state: 'missing', model: 'Parakeet v3', message: 'Download the model to start.' }, mic: { permission: 'not_determined' } } });
   await open(page, 'Voice Transcription');
   await expect(v(page).locator('.pg-stt')).toHaveText('2 steps before you can record');
-  await expect(bar(page).getByRole('button', { name: 'Start recording' })).toBeDisabled();
+  await expect(v(page).locator('.recbtn')).toHaveCount(0);
   await v(page).locator('[data-aud="model"]').click();
   await expect.poll(() => calls(page, 'dictation_prepare_model').then(c => c.length)).toBe(1);
   await expect(v(page).locator('.pg-stt')).toHaveText('1 step before you can record');
   await v(page).locator('[data-audperm="microphone"]').click();
   await expect.poll(() => calls(page, 'dictation_request_microphone_permission').then(c => c.length)).toBe(1);
   await expect(v(page).locator('.pg-setup')).toHaveCount(0);
-  await expect(bar(page).getByRole('button', { name: 'Start recording' })).toBeEnabled();
+  await expect(v(page).locator('.recbtn')).toBeEnabled();
 });
 
 test('a recording streams its words, saves to History on stop, and asks before Quit while it runs', async ({ page }) => {
   const { problems } = await start(page);
   await open(page, 'Voice Transcription');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await record(page);
   expect(await calls(page, 'dictation_meeting_record_start')).toEqual([{ source: 'microphone' }]);
   await expect(v(page).locator('[data-audlive]')).toContainText('Recording; recognized words');
   await fire(page, 'dictation-meeting-chunk', { text: 'hello there', translated_text: '' });
@@ -107,7 +110,7 @@ test('a recording streams its words, saves to History on stop, and asks before Q
   await expect(page.locator('#sheet.on')).toContainText('Quitting stops the active recording or file operations.');
   await page.locator('#sheet.on').getByRole('button', { name: 'Cancel' }).click();
   expect(await calls(page, 'officekit_quit')).toEqual([]);
-  await bar(page).getByRole('button', { name: 'Stop' }).click();
+  await stopRec(page);
   expect(await calls(page, 'dictation_meeting_record_stop')).toHaveLength(1);
   await fire(page, 'dictation-meeting-chunk', { text: 'general kenobi' });
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 66 });
@@ -128,7 +131,7 @@ test('a recording streams its words, saves to History on stop, and asks before Q
 test('a recording whose stopped event arrives before the stop command returns keeps its transcript and shows no error', async ({ page }) => {
   const { problems } = await start(page);
   await open(page, 'Voice Transcription');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await record(page);
   await fire(page, 'dictation-meeting-chunk', { text: 'quick note' });
   await page.evaluate(() => {
     const invoke = window.__TAURI__.core.invoke;
@@ -139,7 +142,7 @@ test('a recording whose stopped event arrives before the stop command returns ke
       return { is_recording: false };
     };
   });
-  await bar(page).getByRole('button', { name: 'Stop' }).click();
+  await stopRec(page);
   await expect(v(page).locator('[data-audedit]')).toHaveValue('quick note');
   await v(page).locator('[data-aud="again"]').click();
   await expect(v(page).locator('.recbtn')).toBeVisible();
@@ -186,14 +189,57 @@ test('History lists 1.0.190 entries with their source and removes one', async ({
   await expect(v(page).locator('[data-audedit]')).toHaveValue('typed by voice');
 });
 
+for (const name of ['Voice Transcription', 'Meeting Notes']) test(`${name}: Stop takes the exact place of Start, and the bar has no button while recording`, async ({ page }) => {
+  await start(page);
+  await open(page, name);
+  await expect(v(page).locator('.pg-ready')).toContainText('Ready');
+  await expect(bar(page).locator('button:visible')).toHaveCount(0);
+  const settled = () => page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity));
+  await settled();
+  const before = await v(page).locator('.recbtn').boundingBox();
+  await v(page).locator('.recbtn').focus();
+  await page.keyboard.press('Meta+Enter');
+  await expect(v(page).getByRole('button', { name: 'Stop recording' })).toBeFocused();
+  await settled();
+  const after = await v(page).locator('.recbtn').boundingBox();
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  await expect(bar(page).locator('button:visible')).toHaveCount(0);
+  // The second half of a double-click on Start lands on Stop: it must not end the recording.
+  await v(page).locator('.recbtn').evaluate(b => b.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })));
+  expect(await calls(page, 'dictation_meeting_record_stop')).toEqual([]);
+  await page.keyboard.press('Meta+Enter');
+  await expect.poll(() => calls(page, 'dictation_meeting_record_stop').then(c => c.length)).toBe(1);
+});
+
+test('Copy changes only its label and the message: the result does not animate in again or lose its place', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } }));
+  await open(page, 'Voice Transcription');
+  await record(page);
+  await fire(page, 'dictation-meeting-chunk', { text: 'a long line of words. '.repeat(400) });
+  await stopRec(page);
+  await fire(page, 'dictation-meeting-stopped', { duration_seconds: 66 });
+  const text = v(page).locator('[data-audedit]');
+  await expect(text).toBeVisible();
+  await page.evaluate(() => { window.__rise = 0; document.addEventListener('animationstart', e => { if (e.animationName === 'rise') window.__rise++; }, true); });
+  await page.waitForTimeout(450);
+  await text.evaluate(e => { e.scrollTop = 120; });
+  await bar(page).getByRole('button', { name: 'Copy' }).click();
+  await expect(bar(page).getByRole('button', { name: 'Copied ✓' })).toBeVisible();
+  await expect(bar(page).getByRole('button', { name: 'Copy', exact: true })).toBeVisible(); // and back again
+  expect(await page.evaluate(() => window.__rise)).toBe(0);
+  expect(await text.evaluate(e => e.scrollTop)).toBe(120);
+});
+
 test('a meeting recording makes notes, saves them to Saved meetings, and a coached meeting gets a Coaching tab', async ({ page }) => {
   const { formats, problems } = await start(page, { notes: [session({ id: 'c1', meeting: true, corrections: [{ said: 'more better', better: 'better', why: 'Comparative' }] })] });
   await open(page, 'Meeting Notes');
   await expect(v(page).locator('[data-audsrc="dual"]')).toHaveAttribute('aria-checked', 'true');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await record(page);
   expect(await calls(page, 'dictation_meeting_record_start')).toEqual([{ source: 'dual' }]);
   await fire(page, 'dictation-meeting-chunk', { text: 'we decided to ship on friday' });
-  await bar(page).getByRole('button', { name: 'Stop' }).click();
+  await stopRec(page);
   await fire(page, 'speech-coach-meeting-saved', { sessionId: 'c1' });
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 30 });
   await expect(v(page).locator('[data-audnotes]')).toHaveValue(/# Meeting notes/);
@@ -221,13 +267,13 @@ test('a meeting recording makes notes, saves them to Saved meetings, and a coach
 test('a notes failure is said inline and the card is told; an empty recording says nothing was heard', async ({ page }) => {
   await start(page);
   await open(page, 'Meeting Notes');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
-  await bar(page).getByRole('button', { name: 'Stop' }).click();
+  await record(page);
+  await stopRec(page);
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 3 });
   await expect(v(page).locator('.pg-err')).toContainText('Recording stopped. No speech has been recognized yet.');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await record(page);
   await fire(page, 'dictation-meeting-chunk', { text: 'FAIL please' });
-  await bar(page).getByRole('button', { name: 'Stop' }).click();
+  await stopRec(page);
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 3 });
   await expect(v(page).locator('.pg-msg')).toContainText('Error processing notes');
   // 1.0.190 also opened "This operation didn't finish" for a notes failure (showAppleCrashReport).
@@ -259,7 +305,7 @@ test('a locked Mac reads nothing native and asks to activate before recording', 
   await start(page, { lic: 'locked', history: [{ id: 'h1', text: 'kept locally', source: 'audio-file', createdAt: new Date().toISOString() }] });
   for (const name of ['Voice Transcription', 'Meeting Notes', 'Speech Coach']) await open(page, name);
   await open(page, 'Voice Transcription');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await record(page);
   await expect(page.locator('#v-activate')).toBeVisible();
   const sent = await page.evaluate(() => window.__calls.map(c => c.command).filter(c => /^(dictation_|speech_coach_|quick_controls_|global_panel_)/.test(c)));
   expect(sent).toEqual([]);
@@ -268,9 +314,9 @@ test('a locked Mac reads nothing native and asks to activate before recording', 
 test('real backend: the local notes formatter turns a recorded transcript into saved Markdown', async ({ page }) => {
   const { problems } = await start(page, { realNotes: true });
   await open(page, 'Meeting Notes');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await record(page);
   await fire(page, 'dictation-meeting-chunk', { text: 'We decided to launch on Friday. Sam will update the release notes by Thursday.' });
-  await bar(page).getByRole('button', { name: 'Stop' }).click();
+  await stopRec(page);
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 12 });
   await expect(v(page).locator('.pg-msg')).toHaveText('Meeting notes are ready. Review or edit them before sharing.', { timeout: 20_000 });
   const md = await v(page).locator('[data-audnotes]').inputValue();
@@ -283,7 +329,7 @@ test('real backend: the local notes formatter turns a recorded transcript into s
 test('away from the page, the meeting card follows the notes and its Copy and Open come back to this window', async ({ page }) => {
   await start(page);
   await open(page, 'Meeting Notes');
-  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await record(page);
   await fire(page, 'dictation-meeting-chunk', { text: 'we agreed on the budget' });
   await page.getByRole('button', { name: 'Home' }).click();
   await fire(page, 'dictation-meeting-stopping', {});

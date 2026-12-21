@@ -331,6 +331,8 @@ function pgStepsView(h){
   }
   return `<div class="card pg-detail" role="region" aria-label="How this transcript was made"><a class="link" data-pgv="back">← History</a><p class="pg-dtitle">${esc(h.when)} · Push-to-talk</p><ol class="pg-secs">${parts.join('')}</ol><p class="faint pg-fine">Esc closes this view.</p></div>`;
 }
+/* A redraw keeps the reader's place in the transcript and the keyboard on the round Start/Stop button. */
+const pgKeep=v=>{ const top=$('.pg-ta',v)?.scrollTop||0, rec=!!document.activeElement?.closest?.('.recbtn'); return ()=>{ if(top&&$('.pg-ta',v)) $('.pg-ta',v).scrollTop=top; if(rec) $('.recbtn',v)?.focus(); }; };
 BESPOKE.dictation=(spec,v,t)=>{
   const ts=tstate(spec); ts.tab=ts.tab||'Record';
   const panel=()=>({Record:'record','Transcribe a file':'file',History:'history'})[ts.tab];
@@ -352,7 +354,7 @@ BESPOKE.dictation=(spec,v,t)=>{
         ${ts.msg?`<p class="pg-msg ${ts.msgTone||''}" role="status">${esc(ts.msg)}</p>`:''}</div></div>`;
     } else if(p==='record'){
       if(steps) body=steps;
-      else body=`<div class="card rec pg-rec">${mine()?`<div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-pglive role="status" aria-live="polite">Waiting for speech…</p>`
+      else body=`<div class="card rec pg-rec">${mine()?`<button class="recbtn on" data-pgv="stop" aria-label="Stop recording">${ico('stop')}</button><b class="pg-mict">Stop recording</b><div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-pglive role="status" aria-live="polite">Waiting for speech…</p>`
         :`<button class="recbtn" data-pgv="start" aria-label="Start recording" ${other()?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other()?`Recording in ${esc(pgRecName())}`:'Start recording'}</b><p class="faint pg-mich">${other()?'Stop that recording first.':PG.setupOn.dictation?`Or hold ${esc(PG.keys.dictation)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>`}
         ${ts.recErr?`<p class="pg-err" role="alert">${esc(ts.recErr)}</p>`:''}</div>${mine()?'':pgDemo([['recerr','show a recording that heard nothing']])}`;
     } else if(p==='file'){
@@ -369,11 +371,12 @@ BESPOKE.dictation=(spec,v,t)=>{
         :'<p class="muted pg-empty">Recordings, files and dictation from other apps appear here.</p>'}
         <p class="pg-foot">${n} ${n===1?'transcript':'transcripts'} · stored on this Mac · ${PG.autoClear?`Kept ${PG.autoClear} days`:'Kept until you remove them'} · <a class="link" data-act="gotoset" data-s="dictation">Change in Settings</a>${n?' · <a class="link red" data-pgv="clearall">Clear all</a>':''}</p></div>`;
     }
+    const keep=pgKeep(v);
     v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}<p class="faint" style="font-size:12.5px;margin-top:16px">Related: <a class="link" data-tool="meeting_notes">Meeting Notes</a> records a call and gets decisions and action items. <a class="link" data-tool="speech_coach">Speech Coach</a> shows how you’re pacing.</p></div>`;
-    hydrate(v);
-    if(mine()) ownBar('Recording on this Mac',[{l:'Stop',red:1,fn:stop}]);
+    hydrate(v); keep();
+    if(mine()) ownBar('Recording on this Mac',[]);
     else if(r) ownBar(`${ico('check')}Transcribed on this Mac`,[{l:ts.copied?'Copied ✓':'Copy',fn:copy},{l:'Download .txt',p:1,ic:'download',fn:download}],'ok');
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'',[{l:'Start recording',p:1,dis:!!steps||other(),fn:paidOr(t,'Speech to text',start)}]);
+    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('voice','record')) return; PG.rec={owner:spec.id,t0:Date.now()}; ts.recErr=''; draw(); };
@@ -401,6 +404,7 @@ BESPOKE.dictation=(spec,v,t)=>{
     if((el=q('[data-pgdemo]'))){ const k=el.dataset.pgdemo; if(k==='recerr'){ ts.recErr='No sound from “AirPods Pro” · check System Settings › Sound › Input'; } else if(k==='nospeech'){ ts.fileMsg='No speech was recognized in this audio file.'; ts.fileTone='err'; } draw(); return; }
     if((el=q('[data-pgv]'))){ const k=el.dataset.pgv;
       if(k==='start') paidOr(t,'Speech to text',start)();
+      else if(k==='stop'){ if(e.detail<2) stop(); } // the second half of a double-click on Start lands here
       else if(k==='back'){ ts.detail=null; draw(); }
       else if(k==='edit'){ const a=$('[data-pgedit]',v); a&&a.focus(); }
       else if(k==='again'){ const from=ts.result.from; ts.result=null; ts.msg=''; if(from==='file') ts.tab='Transcribe a file'; else if(from!=='history') ts.tab='Record'; else ts.tab='Record'; draw(); }
@@ -448,20 +452,21 @@ BESPOKE['meeting-notes']=(spec,v,t)=>{
         <p class="pg-meta">${r.mins} min · ${r.items} action items · ${r.saved?'Saved to Saved meetings':'Not saved yet'} · <a class="link" data-pgmn="edit">Edit notes</a> · <a class="link" data-pgmn="again">Record another</a> · <a class="link red" data-pgmn="del">Delete</a></p>
         ${ts.msg?`<p class="pg-msg ${ts.msgTone||''}" role="status">${esc(ts.msg)}</p>`:''}</div></div>`;
     } else if(p==='record'){
-      const src=`<div class="card"><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['both','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['mic','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${ts.src===o[0]}" data-src="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
-      body=(mine()?'':src)+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine()?`<div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted">“…so the board pack is final, and the review moves to Thursday…”</p>`
+      const src=`<div class="card" ${mine()?'inert':''}><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['both','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['mic','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${ts.src===o[0]}" data-src="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
+      body=src+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine()?`<button class="recbtn on" data-pgmn="stop" aria-label="Stop recording">${ico('stop')}</button><b class="pg-mict">Stop recording</b><div class="timer" data-pgtimer role="timer" aria-label="Recording time">${pgClock(Math.floor((Date.now()-PG.rec.t0)/1000))}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted">“…so the board pack is final, and the review moves to Thursday…”</p>`
         :`<button class="recbtn" data-pgmn="start" aria-label="Start the meeting recording" ${other()?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other()?`Recording in ${esc(pgRecName())}`:'Start the meeting recording'}</b><p class="faint pg-mich">${other()?'Stop that recording first.':'Your calendar meeting: <b>Team sync</b> at 14:30. Its title is used as the note’s name.'}</p>`}</div>`);
     } else if(p==='import'){
       body=steps||`<div class="drop" data-drop><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-pgmn="file">Choose file…</a></span></div></div>`;
     } else {
       body=`<div class="card">${PG.meetings.length?`<ul class="pg-mlist" aria-label="Saved meetings">${PG.meetings.map(m=>`<li><span class="pg-kind" data-kind="MEETING">MEETING</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${esc(m.when)} · ${m.mins} min · ${m.items} action items</span></span><a class="link" data-pgmopen="${m.id}" aria-label="Open ${esc(m.title)}">Open</a></li>`).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`;
     }
+    const keep=pgKeep(v);
     v.innerHTML=`<div class="tool">${ts.phase?'':tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}</div>`;
-    hydrate(v);
-    if(mine()) ownBar('Recording · notes are made when you stop',[{l:'Stop',red:1,fn:stop}]);
+    hydrate(v); keep();
+    if(mine()) ownBar('Recording · notes are made when you stop',[]);
     else if(ts.phase) ownBar('Making the notes…',[]);
     else if(r){ const rt=ts.rt||'Notes'; ownBar(r.saved?`${ico('check')}Notes saved`:'Saving…',[{l:ts.copied?'Copied ✓':rt==='Notes'?'Copy notes':'Copy',fn:copy},{l:rt==='Notes'?'Download .md':'Download .txt',p:1,ic:'download',fn:download}],r.saved?'ok':''); }
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[{l:'Start recording',p:1,dis:!!steps||other(),fn:paidOr(t,'Meeting Notes',start)}]);
+    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('meeting','record',ts.src)) return; PG.rec={owner:spec.id,t0:Date.now(),src:ts.src}; draw(); };
@@ -482,6 +487,7 @@ BESPOKE['meeting-notes']=(spec,v,t)=>{
     if((el=q('[data-pgmopen]'))){ const m=PG.meetings.find(x=>x.id===el.dataset.pgmopen); ts.result={title:m.title,notes:PG_NOTES.replace('Team sync · 18 Dec',m.title),transcript:PG_TRANSCRIPT,mins:m.mins,items:m.items,saved:true,coached:m.id==='m1',id:m.id,from:'saved'}; ts.rt='Notes'; ts.edited=false; ts.msg=''; draw(); return; }
     if((el=q('[data-pgmn]'))){ const k=el.dataset.pgmn;
       if(k==='start') paidOr(t,'Meeting Notes',start)();
+      else if(k==='stop'){ if(e.detail<2) stop(); }
       else if(k==='file') paidOr(t,'Meeting Notes',()=>make('import'))();
       else if(k==='edit'){ ts.rt='Notes'; draw(); const a=$('[data-pgnotes]',v); a&&a.focus(); }
       else if(k==='again'){ ts.result=null; ts.tab='Record'; ts.msg=''; draw(); }

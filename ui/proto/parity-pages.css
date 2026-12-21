@@ -49,6 +49,9 @@
 /* recorder */
 .pg-rec .recbtn:disabled{opacity:.45;cursor:not-allowed}
 .pg-mict{margin-top:14px;font-weight:600}
+.pg-rec .timer{margin-top:16px}
+.pg-rec .recbtn.on svg{width:38px;height:38px;fill:currentColor}
+.card[inert]{opacity:.55}
 .pg-mich{font-size:13px;margin-top:4px;text-align:center}
 .pg-livelbl{font-size:11.5px;font-weight:600;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em;margin-top:6px}
 .pg-live{max-width:52ch;min-height:44px;text-align:center}

@@ -2595,3 +2595,4 @@
 | 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |
 | 2026-12-19 | API-CONTRACT.md | 1.123.2 → 1.123.3 | Start's This Mac reading routes (`/api/system/metrics`, `/info`, `/processes`, `/api/storage-scans/latest`) are free routes (owner). |
 | 2026-12-19 | DESIGN_SYSTEM.md | 1.9.63 → 1.9.64 | Start's readings are free; Temperature keeps the thermal state (owner). |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.66 → 1.9.67 | Recorder Start and Stop share one button in the card; redraws never replay a result's entrance; Settings › General › Sidebar (owner). |
