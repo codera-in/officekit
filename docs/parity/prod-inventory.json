@@ -2320,6 +2320,16 @@
    "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
+   "id": "setting.general.sidebar",
+   "kind": "setting",
+   "name": "What you work with most",
+   "prod_source": "assets/officekit-settings-index.js:132",
+   "new_home": "settings:general#What you work with most",
+   "phase": "J",
+   "status": "real",
+   "note": "New in the redesign, not a 1.0.190 feature: changes the first-open intro's picks (ui/proto/parity-settings.js, ui/wire/intro.js)."
+  },
+  {
    "id": "setting.general.setup",
    "kind": "setting",
    "name": "First-run setup",

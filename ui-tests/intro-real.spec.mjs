@@ -102,6 +102,20 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   await expect(page.locator('#v-start')).toBeVisible();
   await expect(page.locator('#intro')).toBeHidden();
   await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'File Utilities');
+
+  // "You can change this any time": Settings › General › Sidebar, on a Mac that isn't activated too.
+  await page.locator('.ni[data-nav="settings"]').click();
+  const pick = name => page.locator('#v-settings').getByRole('checkbox', { name, exact: true });
+  await expect(pick('Files and folders')).toBeChecked();
+  await expect(pick('PDFs')).not.toBeChecked();
+  await pick('Files and folders').uncheck();
+  await pick('Private information').uncheck();
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'PDF & Documents');
+  await pick('Files and folders').check();
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'File Utilities');
+  await page.goto('/');
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'File Utilities');
+  expect(await page.evaluate(() => localStorage.getItem('officekit.intro.picks_v1'))).toBe('["files"]');
 });
 
 test('Unlock activates through the licence, then setup follows the intro', async ({ page }) => {

@@ -11,17 +11,11 @@ if(OfficeKitData.source==='real'){
   const D=OfficeKitIntroData;
   const ls={ get:k=>{ try{ return localStorage.getItem(k); }catch(_){ return null; } }, set:(k,v)=>{ try{ localStorage.setItem(k,v); }catch(_){ /* not kept */ } } };
 
-  // "What do you work with most?": those groups' categories first in the sidebar's Tools list, on every visit.
-  const navHTML_i=navHTML;
-  navHTML=function(){
-    const html=navHTML_i.apply(this,arguments), picks=D.readPicks(ls.get(D.PICKS)); if(!picks.length) return html;
-    const btns=html.match(/<button class="ni" data-cat="[^"]*">[\s\S]*?<\/button>/g)||[];
-    const by=new Map(btns.map(b=>[/data-cat="([^"]*)"/.exec(b)[1],b]));
-    const ordered=D.orderCategories(catGroups(),picks).map(c=>by.get(esc(c))).filter(Boolean);
-    return ordered.length===btns.length&&btns.join('').length===html.length?ordered.join(''):html;
-  };
-  const redrawNav=()=>{ $('#nav').innerHTML=navHTML(); if(typeof sideFavs==='function') sideFavs(); };
-  if(D.readPicks(ls.get(D.PICKS)).length) redrawNav();
+  // "What do you work with most?" is kept on this Mac; Settings › General › Sidebar changes it (ui/proto/parity-settings.js
+  // draws the setting and puts those groups first in the sidebar).
+  pickGet=()=>D.readPicks(ls.get(D.PICKS));
+  pickKeep=p=>ls.set(D.PICKS,JSON.stringify(D.validPicks(p)));
+  if(pickGet().length) pickSet(pickGet());
 
   if(D.shouldPlay({seen:ls.get(D.SEEN),webdriver:navigator.webdriver===true,search:location.search})){
     let finish; OfficeKitIntroDone=new Promise(r=>{ finish=r; });
@@ -34,7 +28,7 @@ if(OfficeKitData.source==='real'){
       buy:()=>{ if(!(PG.lic&&PG.lic.noBuy)&&ACT.buy) ACT.buy(); },
       done:picks=>{
         if(ended) return; ended=true;
-        const p=D.validPicks(picks); if(p.length){ ls.set(D.PICKS,JSON.stringify(p)); redrawNav(); }
+        const p=D.validPicks(picks); if(p.length) pickSet(p);
         // The prototype's handover (ui/proto main.js): Home, the window rising in as the intro fades.
         closeAll(); hist.length=0; backBtn(); winAway(false); navTo('start');
         const out=()=>{ f.hidden=true; f.removeAttribute('src'); delete window.OfficeKitIntroHost; finish(); };

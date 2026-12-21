@@ -73,3 +73,8 @@
 .ps-glass i{height:30px;border-radius:7px;margin-bottom:4px;background:linear-gradient(135deg,var(--chart),var(--chart-2))}
 .ps-glass .g0 i{opacity:.35}.ps-glass .g1 i{opacity:.65}
 .ps-glass small{color:var(--ink-2)}
+/* General › Sidebar: what you work with most, as Mac checkboxes in columns */
+.srow.ps-picks{flex-wrap:wrap}.srow.ps-picks>*{flex:1 1 100%}
+.ps-picks>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 16px;padding-bottom:6px}
+.ps-picks label{display:flex;align-items:center;gap:8px;min-height:28px;font-size:13px;cursor:pointer}
+.ps-picks input{accent-color:var(--accent);margin:0}

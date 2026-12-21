@@ -33,14 +33,12 @@ test('picks: only the six known groups, once each; a broken store reads as none'
   assert.deepEqual(j(D.readPicks(null)), []);
 });
 
-test('the picked groups come first in the sidebar, the rest keep their order', () => {
-  const cats = ['PDF & Documents', 'Images', 'Audio & video', 'File Utilities', 'Storage & Cleanup', 'Privacy & Security', 'Calculators', 'Unit Converters', 'Developer & network'];
-  assert.deepEqual(j(D.orderCategories(cats, [])), cats);
-  assert.deepEqual(j(D.orderCategories(cats, ['privacy', 'files'])).slice(0, 4), ['File Utilities', 'Storage & Cleanup', 'Privacy & Security', 'PDF & Documents']);
-  // A group whose categories aren't in the catalogue changes nothing; nothing is lost or repeated.
-  const out = D.orderCategories(cats, ['num', 'voice']);
-  assert.deepEqual(j(out).slice(0, 4), ['Audio & video', 'Calculators', 'Unit Converters', 'PDF & Documents']);
-  assert.equal(new Set(out).size, cats.length);
+test('the intro and Settings › General › Sidebar know the same six picks', () => {
+  const list = /const PICKS=(\[[\s\S]*?\]\]\]);/.exec(read('ui/proto/parity-settings.js'));
+  assert.ok(list, 'the setting lists its picks');
+  const picks = vm.runInNewContext(list[1]).map(p => p[0]);
+  assert.deepEqual(j(D.validPicks(picks)), j(picks));
+  for (const id of picks) assert.match(read('ui/intro/intro.html'), new RegExp(`data-g="${id}"`), id);
 });
 
 test('the page runs under the app CSP: external script only, no inline handlers, no remote fonts', () => {
