@@ -1275,7 +1275,7 @@ pub(crate) fn return_to_previous_app<R: TauriRuntime>(_app: &AppHandle<R>) {}
 /// Runs AppKit work so that an Objective-C exception becomes an error instead of unwinding into
 /// Rust, where it aborts the process.
 #[cfg(target_os = "macos")]
-fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     objc2::exception::catch(std::panic::AssertUnwindSafe(work)).map_err(|exception| {
         exception
             .map(|e| format!("AppKit exception: {e:?}"))
@@ -1283,7 +1283,7 @@ fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 #[cfg(not(target_os = "macos"))]
-fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     Ok(work())
 }
 /// Actions that leave the user in OfficeKit on purpose: Record and Coach show OfficeKit's

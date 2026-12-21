@@ -44046,6 +44046,7 @@ if(OfficeKitData.source==='real'){
     const w=$('#win'); w.inert=true;
     window.OfficeKitIntroHost=Object.freeze({
       state:()=>({unlocked:unlocked(),noBuy:!!(PG.lic&&PG.lic.noBuy)}),
+      covered(){ if(f.classList.contains('blackout')){ f.classList.remove('blackout'); f.hidden=true; } }, // the film's own window is over the whole screen
       home:()=>{ closeAll(); winAway(false); goRoute({view:'start'}); hist.length=0; backBtn(); return w; },
       // The groups are named as this Mac's sidebar names them; one it doesn't have is left out.
       picks:()=>PICKS.map(([id,label,cats])=>({id,label,on:pickGet().includes(id),groups:cats.map(c=>$$('#nav .ni[data-cat]').find(b=>b.dataset.cat===c)).filter(Boolean).map(b=>b.textContent.trim())})),
@@ -44058,8 +44059,19 @@ if(OfficeKitData.source==='real'){
       buy:()=>{ if(!(PG.lic&&PG.lic.noBuy)&&ACT.buy) ACT.buy(); },
       done:()=>{ if(ended) return; ended=true; w.inert=false; f.hidden=true; delete window.OfficeKitIntroHost; finish(); setTimeout(()=>f.removeAttribute('src'),1500); }, // its last notes ring out first
     });
-    f.src='assets/officekit-intro.html'; f.hidden=false;
-    f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); }catch(_){ /* focus stays with the window */ } },{once:true});
+    const page=hash=>{ f.classList.remove('blackout'); f.src='assets/officekit-intro.html'+hash; f.hidden=false; f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); }catch(_){ /* focus stays with the window */ } },{once:true}); };
+    // The whole Mac screen fades to black and the film plays there, in a window of its own (src-tauri/src/intro_film.rs):
+    // this window is black until that one covers it, then waits at Home underneath and shows the card. If that window
+    // can't open, the film plays inside this one.
+    const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+    if(!invoke) page('');
+    else{
+      const host=window.OfficeKitIntroHost, view=()=>({home:($('svg defs')||{parentNode:{outerHTML:''}}).parentNode.outerHTML+w.outerHTML,theme:document.documentElement.dataset.theme==='dark'?'dark':'light',side:$('.side',w).offsetWidth});
+      f.classList.add('blackout'); f.hidden=false;
+      // Home fills in after launch (its tools, this Mac's readings), so the film is handed a newer copy while it plays.
+      const again=setInterval(()=>invoke('intro_film_view',{view:view()}).catch(()=>{}),1500);
+      setTimeout(()=>{ host.home(); invoke('intro_film_open',{view:view()}).then(()=>page('#card'),()=>page('')).finally(()=>clearInterval(again)); },0);
+    }
   }
 }
 

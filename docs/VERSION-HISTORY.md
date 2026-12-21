@@ -2596,5 +2596,5 @@
 | 2026-12-19 | API-CONTRACT.md | 1.123.2 → 1.123.3 | Start's This Mac reading routes (`/api/system/metrics`, `/info`, `/processes`, `/api/storage-scans/latest`) are free routes (owner). |
 | 2026-12-19 | DESIGN_SYSTEM.md | 1.9.63 → 1.9.64 | Start's readings are free; Temperature keeps the thermal state (owner). |
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.66 → 1.9.67 | Recorder Start and Stop share one button in the card; redraws never replay a result's entrance; Settings › General › Sidebar (owner). |
-| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.67 → 1.9.68 | The first-open intro is a film of the app's own screens landing on the real Home, with the setup card over it (owner-approved mock `officekit-first-open`, replaced). |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.67 → 1.9.68 | The first launch fades the Mac's screen to black, plays a film of the app's own screens and lands on the real Home, with the setup card over it (owner-approved; the mock file is removed, the prototype's First open scene runs the app's own page). |
 | 2026-12-20 | docs/TESTING.md | 1.12.454 → 1.12.455 | The new first-open film's tests. |

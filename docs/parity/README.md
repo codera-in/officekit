@@ -73,7 +73,7 @@ Not done in Phase J: retiring `legacy/` and the bundled 1.0.190 files under `ass
 ## Prototype-only (not 1.0.190 features, so not inventoried)
 
 These have no 1.0.190 counterpart, so the inventory doesn't list them:
-- The first-open intro (Phase J, approved mock `design/mocks/officekit-first-open.html`)
+- The first-open intro (`ui/intro`, shown in the prototype's First open scene)
 - The Color Reader and Window Layouts tools
 - ⌘O "Open files"
 - A History item in the sidebar

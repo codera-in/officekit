@@ -2,10 +2,10 @@
    film ends, the window's real Home is behind the card. */
 html,body{background:none;overflow:hidden}
 body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
-.film{position:fixed;inset:0;z-index:1;overflow:hidden;background:#0b0b0f}
-.film[hidden]{display:none}
-.world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
-.world .win{position:absolute;inset:auto;margin:0;transform:none;transition:none;visibility:hidden;color:var(--ink);font:14px/20px var(--font);box-shadow:0 0 0 1px oklch(100% 0 0 / .1),0 30px 80px -20px #000}
+.film{position:fixed;inset:0;z-index:1;overflow:hidden;background:#000}
+.film[hidden],.filmbar[hidden]{display:none}
+.world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;transition:none!important} /* the app's Reduce motion rule gives everything a short transition */
+.world .win{position:absolute;inset:auto;margin:0;transform:none;transition:none;visibility:hidden;border-radius:12px;color:var(--ink);font:14px/20px var(--font);box-shadow:0 0 0 1px oklch(100% 0 0 / .1),0 30px 80px -20px #000}
 .world .win,.world .win *{pointer-events:none}
 .world .win *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .world .win .toasts,.world .win .toast{display:none!important}
@@ -16,8 +16,8 @@ body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
 .filmbar>:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #snd[aria-pressed=false]{color:#ffffff8c;text-decoration:line-through}
 /* the setup card, over the real Home; the sidebar stays clear because the picks reorder it */
-.veil{position:fixed;left:var(--sidew,224px);right:0;top:0;bottom:0;background:color-mix(in oklch,var(--bg) 72%,transparent);display:none}
-.okset{position:fixed;left:calc(50% + var(--sidew,224px) / 2);top:50%;width:540px;transform:translate(-50%,-50%);background:var(--card);border-radius:14px;box-shadow:var(--shadow-pop);display:none;overflow:hidden}
+.veil{position:fixed;left:calc(var(--win-x) + var(--win-side));top:var(--win-y);width:calc(var(--win-w) - var(--win-side));height:var(--win-h);border-radius:0 12px 12px 0;background:color-mix(in oklch,var(--bg) 72%,transparent);display:none}
+.okset{position:fixed;left:calc(var(--win-x) + var(--win-w) / 2 + var(--win-side) / 2);top:calc(var(--win-y) + var(--win-h) / 2);width:540px;transform:translate(-50%,-50%);background:var(--card);border-radius:14px;box-shadow:var(--shadow-pop);display:none;overflow:hidden}
 .okset.on,.veil.on{display:block}
 .okstep{display:none;padding:32px 34px 26px}.okstep.on{display:block}
 .okstep h1{font:600 28px/34px var(--display);letter-spacing:-.025em;margin:0 0 6px}

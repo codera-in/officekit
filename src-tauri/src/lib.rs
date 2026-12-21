@@ -329,6 +329,7 @@ mod file_intake_catalogue;
 mod global_clipboard;
 mod global_desktop;
 mod headphone_motion;
+mod intro_film;
 mod invoice_native;
 mod launcher_apps;
 mod license_checkin;
@@ -7106,7 +7107,9 @@ pub fn run() {
     let guard_gate = gate.clone();
     let builder = builder.manage(gate);
     // Before setup: Finder can hand OfficeKit files before startup has run (see `open_files_from_finder`).
-    let builder = builder.manage(PendingOpenedFiles::default());
+    let builder = builder
+        .manage(PendingOpenedFiles::default())
+        .manage(intro_film::IntroFilm::default());
     let builder = if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
         builder.invoke_handler(restrict_companion_invoke(license_guarded(
             guard_gate,
@@ -7148,6 +7151,12 @@ pub fn run() {
                 workspace_native::finder_open_in_set,
                 crash_restart::crash_restart_status,
                 crash_restart::crash_restart_set,
+                intro_film::intro_film_open,
+                intro_film::intro_film_view,
+                intro_film::intro_film_shot,
+                intro_film::intro_film_show,
+                intro_film::intro_film_covered,
+                intro_film::intro_film_end,
                 crash_restart::crash_notice_pending,
                 crash_restart::crash_notice_dismiss,
                 workspace_native::media_folder_watch_open,
@@ -7333,6 +7342,12 @@ pub fn run() {
                 workspace_native::finder_open_in_set,
                 crash_restart::crash_restart_status,
                 crash_restart::crash_restart_set,
+                intro_film::intro_film_open,
+                intro_film::intro_film_view,
+                intro_film::intro_film_shot,
+                intro_film::intro_film_show,
+                intro_film::intro_film_covered,
+                intro_film::intro_film_end,
                 crash_restart::crash_notice_pending,
                 crash_restart::crash_notice_dismiss,
                 workspace_native::media_folder_watch_open,

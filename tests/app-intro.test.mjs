@@ -7,7 +7,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { writeAppBundle } from '../scripts/build-app-ui.mjs';
 
-// The first-open intro: the approved mock (design/mocks/officekit-first-open.html) in its own page.
+// The first-open intro: a film of the app's own screens in its own page.
 const root = new URL('..', import.meta.url).pathname;
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const SCREENS = ['voice', 'mask', 'shot', 'invoice', 'storage'];
@@ -49,8 +49,6 @@ test('the page runs under the app CSP: external script only, no inline handlers,
   assert.equal(scripts[0][2].trim(), '');
   assert.doesNotMatch(html, /\son[a-z]+=|srcdoc|https?:\/\//);
   assert.doesNotMatch(js + css, /fonts\.googleapis|fonts\.gstatic|\bFunction\(|\beval\(/);
-  // The mock's stand-ins are not part of the app: its click-to-play cover, replay link and ready-made unlock.
-  assert.doesNotMatch(html + js, /id="go"|id="replay"|1 of 3 on your license/);
 });
 
 test('the film’s screens are inert markup: no scripts, handlers, remote files or real people’s data', () => {

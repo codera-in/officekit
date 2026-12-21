@@ -7,7 +7,7 @@ SCRATCH = HERE.parent
 REPO = HERE.parents[2]
 import os
 OUT = Path(os.environ.get('OUT') or REPO / 'design/mocks/officekit-app-prototype.html')
-INTRO = REPO / 'design/mocks/officekit-first-open.html'
+INTRO = REPO / 'ui/intro'
 
 
 def js_json(value):
@@ -15,14 +15,32 @@ def js_json(value):
     return json.dumps(value, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('\u2028', '\\u2028')
 
 
+def intro_page():
+    # The app's own first-open page (ui/intro), in one piece. It borrows the prototype's styles and fonts as it opens.
+    page = (INTRO / 'intro.html').read_text()
+    screens = {n: (INTRO / 'screens' / f'{n}.html').read_text() for n in ('voice', 'mask', 'shot', 'invoice', 'storage')}
+    script = f'const SCREENS={js_json(screens)};\n' + (INTRO / 'sound.js').read_text() + (INTRO / 'intro.js').read_text()
+    if '</script' in script.lower():
+        sys.exit('ui/intro: contains text the page cannot embed; write <\\/script')
+    borrow = "<script>for(const n of parent.document.querySelectorAll('head style,head link')) document.head.append(n.cloneNode(true));</script>"
+    for tag, inline in (('<link rel="stylesheet" href="officekit-app.css">', borrow),
+                        ('<link rel="stylesheet" href="officekit-intro.css">', ''),
+                        ('<script src="officekit-intro.js"></script>', f'<script>{script}</script>'),
+                        ('<body>', f'<body>\n<style>{(INTRO / "intro.css").read_text()}</style>')):
+        if page.count(tag) != 1:
+            sys.exit(f'ui/intro/intro.html: expected one {tag}')
+        page = page.replace(tag, inline)
+    return page
+
+
 def main():
     tools = [{k: t[k] for k in ('id', 'n', 'c', 'd', 'free')} for t in json.loads((SCRATCH / 'tools.json').read_text())]
     search = json.loads((SCRATCH / 'search.json').read_text())
-    intro = INTRO.read_text()
-    defs = re.search(r'<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>.*?</defs></svg>', intro, re.S).group(0)
+    intro = intro_page()
+    defs = re.search(r'<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>.*?</defs></svg>', (REPO / 'index.html').read_text(), re.S).group(0)
     specs = '\n'.join((SCRATCH / 'specs' / f).read_text() for f in sorted(p.name for p in (SCRATCH / 'specs').glob('specs-*.js')))
     parity_js = sorted(p.name for p in HERE.glob('parity-*.js'))
-    order = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js', *parity_js, 'polish.js', 'notes.js', 'main.js']
+    order = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js', *parity_js, 'polish.js', 'notes.js', 'main.js', 'intro-host.js']
     app = '\n'.join((HERE / f).read_text() for f in order)
     css = '\n'.join((HERE / f).read_text() for f in ['base.css', *sorted(p.name for p in HERE.glob('parity-*.css')), 'polish.css'])
     for name, src in (('specs', specs), ('app', app)):

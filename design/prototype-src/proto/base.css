@@ -715,7 +715,7 @@ select:not(.input select):not(.qfoot select):focus-visible{outline:0;box-shadow:
 .prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
 
 /* intro scene */
-.intro{position:absolute;inset:0;z-index:70;border:0;width:100%;height:100%;background:#000}
+.intro{position:absolute;inset:0;z-index:70;border:0;width:100%;height:100%}
 
 /* bespoke tool surfaces */
 .split{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start}

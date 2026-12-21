@@ -844,6 +844,13 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("support_ticket_list", Exempt),
     // The "closed unexpectedly" notice offers that same report, so it is open to a locked Mac too.
     ("crash_notice_pending", Exempt),
+    // The first launch plays before anything is activated.
+    ("intro_film_open", Exempt),
+    ("intro_film_view", Exempt),
+    ("intro_film_shot", Exempt),
+    ("intro_film_show", Exempt),
+    ("intro_film_covered", Exempt),
+    ("intro_film_end", Exempt),
     ("crash_notice_dismiss", Exempt),
     ("license_state", Exempt),
     // Opens the public checkout page in the browser; a locked Mac must still be able to buy.

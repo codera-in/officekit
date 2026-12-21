@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Welcome to OfficeKit</title>
-<!-- The first-open intro (approved mock design/mocks/officekit-first-open.html): a film of the app's own screens, in the
+<!-- The first-open intro (ui/intro/intro.js): a film of the app's own screens, in the
      app's own styles, then the setup card over the window's real Home. Shown once in the window's #intro frame; the
      window's side is ui/wire/intro.js. No inline script: the CSP allows 'self' only. -->
 <link rel="stylesheet" href="officekit-app.css">
@@ -28,8 +28,8 @@
   <div class="okft"><a class="link" id="skip" href="#">Skip</a><button class="btn primary" id="next" type="button">Continue</button></div>
 </div>
 <!-- Last, so the card's own ids come first: the film's windows are copies of real screens and keep their ids. -->
-<div class="film" id="film">
-  <div class="world" id="world" role="img" aria-label="A look at OfficeKit’s own screens"></div>
+<div class="film" id="film" style="opacity:0">
+  <div class="world" id="world" style="opacity:0" role="img" aria-label="A look at OfficeKit’s own screens"></div>
   <div class="filmbar"><button id="snd" type="button" aria-pressed="true">Sound</button><a id="skipi" href="#">Skip</a></div>
 </div>
 </body>
