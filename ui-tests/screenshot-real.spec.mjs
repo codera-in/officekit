@@ -334,3 +334,53 @@ test('Copy text (G) reads the text through /api/image-texts and copies all of it
   await expect.poll(copied).toEqual(['Invoice 42\nTotal 9.50', 'Total 9.50']);
   expect(problems).toEqual([]);
 });
+
+// AGENTS.md "Approved Privacy and Image Annotation Behavior": the editor's keys reach 1.0.190's code inside the new shell.
+test('the editor keys pick 1.0.190 tools, a stamp places on a click, mask is an operation, Esc cancels before it goes back, ⌘S saves', async ({ page }) => {
+  const { api } = await start(page);
+  await openEditor(page);
+  await choose(page);
+  await expect(page.locator('#screenshot-dimensions')).toHaveText('200 × 120');
+  await page.locator('#screenshot-canvas').focus();
+  const tool = () => page.locator('#screenshot-tool-description');
+  for (const [key, name] of [['v', 'Select'], ['p', 'Pen'], ['a', 'Arrow'], ['h', 'Highlight'], ['t', 'Text'], ['e', 'Eraser'], ['b', 'Blur'], ['x', 'Pixelate'], ['c', 'Crop'], ['m', 'Mask']]) {
+    await page.keyboard.press(key);
+    await expect(tool(), `key ${key}`).toContainText(name);
+  }
+  await page.keyboard.press('Enter');
+  await expect.poll(() => edits(api).at(-1)?.operations.map(o => o.type)).toEqual(['mask']);
+  expect(edits(api).at(-1).operations[0]).toMatchObject({ type: 'mask', color: expect.stringMatching(/^#[0-9a-f]{6}$/i) });
+  await expect(page.locator('#screenshot-undo-button')).toBeEnabled();
+  await page.locator('#screenshot-canvas').focus();
+  await page.keyboard.press('n');
+  await expect(tool()).toContainText('Stamp');
+  const box = await page.locator('#screenshot-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2 + 20, box.y + box.height / 2 + 10);
+  await expect.poll(() => edits(api).at(-1)?.operations.map(o => o.type)).toEqual(['mask', 'stamp']);
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => edits(api).at(-1)?.operations.map(o => o.type)).toEqual(['mask']);
+  await page.keyboard.press('Shift+C');
+  await expect(page.locator('#screenshot-strip-crop')).toBeVisible();
+  const c = await page.locator('#screenshot-canvas').boundingBox(), mid = [c.x + c.width / 2, c.y + c.height / 2];
+  await page.mouse.move(mid[0] - 40, mid[1] - 25); await page.mouse.down(); await page.mouse.move(mid[0] + 30, mid[1] + 20, { steps: 5 }); await page.mouse.up();
+  await expect(page.locator('#screenshot-crop-actions')).toBeVisible();
+  await page.locator('#screenshot-canvas').focus();
+  // Esc cancels the pending crop and stays in the editor (1.0.190); it does not also go back.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#screenshot-crop-actions')).toBeHidden();
+  await expect(page.locator('#v-tool #tab-screenshot')).toBeVisible();
+  await page.keyboard.press('f');
+  await expect(tool()).toContainText('Frame');
+  await page.keyboard.press('v');
+  await page.keyboard.press('Meta+s');
+  await expect.poll(() => page.evaluate(() => window.__calls.filter(c => c.command === 'result_save').length)).toBe(1);
+  expect(edits(api).at(-1).operations.map(o => o.type)).toEqual(['mask', 'frame']);
+  // An open menu closes on Esc and the editor stays; with nothing left to cancel, Esc goes back as everywhere in the app.
+  await page.locator('#screenshot-save-menu > summary').click();
+  await page.locator('#screenshot-canvas').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#screenshot-save-menu')).not.toHaveAttribute('open', '');
+  await expect(page.locator('#v-tool #tab-screenshot')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#tab-screenshot')).toHaveCount(0);
+});
