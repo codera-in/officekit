@@ -7,6 +7,8 @@ if(OfficeKitData.source==='real'){
   // One selection on screen at a time; a new one asks first, as the prototype does (Keep current releases the new one).
   async function intakeOpen(sel,source){
     if(!sel||typeof sel.id!=='string') return;
+    // One image dropped on the empty Image editor opens in it (ui/wire/screenshot.js; 1.0.190 openDroppedImageInEditor).
+    if(source==='drop'&&typeof NB.dropImage==='function'&&await NB.dropImage(sel.id)) return;
     let set;
     try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,tool:sel.intakeTool,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
     catch(e){ release(sel.id); toast(e&&/at most 30/.test(e.message)?e.message:'OfficeKit could not read the selected file list.'); return; }

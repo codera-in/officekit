@@ -42,10 +42,12 @@ test('every named icon exists in the prototype icon set', () => {
   assert.deepEqual(missing, []);
 });
 
-test('the side windows that are not redesigned yet still get their assets', async () => {
-  const quick = await readFile(path.join(root, 'quick-controls.html'), 'utf8');
+test('Font Awesome has left the build: no shipped page links it (Phase H moved Quick controls to stroke icons)', async () => {
   const build = await readFile(path.join(root, 'scripts/build-ui-assets.mjs'), 'utf8');
-  if (/fontawesome/.test(quick)) assert.match(build, /fontawesome/, 'Font Awesome stays bundled until Quick controls is redesigned (Phase H)');
+  assert.doesNotMatch(build, /fontawesome|fortawesome/i);
+  for (const page of ['quick-controls.html', 'assets/coach-workspace.html', 'assets/meeting-result.html', 'assets/ergonomics-companion.html']) {
+    assert.doesNotMatch(await readFile(path.join(root, page), 'utf8'), /fontawesome|fa-solid|class="fa-/, page);
+  }
 });
 
 test('a page with no inline scripts gets a CSP of script-src self alone', async () => {

@@ -105,7 +105,7 @@ test('meeting card, What\'s new and the Media Toolkit', async () => {
   assert.deepEqual(fire('officekit-media-file-drop', {}), []);
   assert.deepEqual(fire('officekit-media-file-drop-error', { message: 'Drop at most 30 files at a time' }), [['notice', 'Drop at most 30 files at a time']]);
   assert.deepEqual(fire('officekit-media-file-drop-error', null), [['notice', 'The dropped files could not be authorized.']]);
-  assert.deepEqual(fire('officekit-media-clipboard-hotkey', null), [['tool', 'media_toolkit']]);
+  assert.deepEqual(fire('officekit-media-clipboard-hotkey', null), [['mediaClipboard']]);
 });
 
 test('the bundle feeds the menu bar with the 1.0.190 drawer builder, unchanged', async () => {

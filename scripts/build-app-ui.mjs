@@ -608,6 +608,84 @@ export function audioCodeSource(html, audioTools, meetingCard) {
   return { cuts, audioTools, meetingCard };
 }
 
+// The side windows (Phase H: Quick controls, the Live Workspace, the meeting card, the reminder) are separate pages with
+// one stylesheet, officekit-side.css: the prototype's fonts, its light and dark colour tokens and a few primitives (icons,
+// buttons, links, switches, segments) cut from ui/proto/base.css, then ui/side-windows.css. Dark follows the window's
+// data-theme, or the system when the window sets none. A moved block stops the build by name.
+const SIDE_PRIMITIVES = ['svg.i{', '.link{', '.link:hover{', '.link.acc{', '.kc{', '.seg{', '.seg button{', '.seg button[aria-pressed=true]{', '.btn{', '.btn:hover{', '.btn:active{',
+  '.btn svg{', '.btn.primary{', '.btn.primary:hover{', '.btn[disabled]{', '.chip-n{', '.sw{', '.sw::after{', '[aria-checked=true]>.sw,', '[aria-checked=true]>.sw::after,'];
+export function sideWindowCssSource(base, side) {
+  const fail = why => { throw new Error(`build-app-ui: the side-window stylesheet could not be built from ui/proto/base.css (${why}). Update sideWindowCssSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const block = head => { const at = base.indexOf(`\n${head}\n`); const end = at < 0 ? -1 : base.indexOf('\n}', at); if (at < 0 || end < 0) fail(`no "${head}" block`); return base.slice(at + head.length + 2, end); };
+  const light = block(':root{'), dark = block('[data-theme=dark]{');
+  if (!/--accent:/.test(light) || !/--accent:/.test(dark)) fail('the token blocks have no --accent');
+  const lines = base.split('\n');
+  const rules = SIDE_PRIMITIVES.map(p => { const line = lines.find(l => l.startsWith(p)); if (!line) fail(`no "${p}" rule`); return line; });
+  if (!side.trim()) fail('ui/side-windows.css is empty');
+  const fonts = FONTS.map(([family, file, weight]) => `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
+  return `${fonts}\n:root{\n${light}\n}\n[data-theme=dark]{\n${dark}\n}\n@media (prefers-color-scheme:dark){:root:not([data-theme]){${dark.replace(/\n\s*/g, '')}}}\n${rules.join('\n')}\n${side}`;
+}
+
+// The 1.0.190 Screenshot Editor (Phase H) runs whole: its page code in legacy/index.html (from the client block to
+// bindScreenshotEditor), the preview render from officekit-workspace.js and the five officekit-screenshot*.js modules,
+// in one private scope, on 1.0.190's own markup ids (ui/wire/screenshot.js lays them out in the prototype's look). The
+// pure halves are run and asked what 1.0.190 answered; the modules must still export what the page calls. A change stops
+// the build by name.
+export const SCREENSHOT_MODULES = ['officekit-screenshot.js', 'officekit-screenshot-remove-bg.js', 'officekit-screenshot-frame.js', 'officekit-screenshot-autocrop.js', 'officekit-screenshot-text.js'];
+const SCREENSHOT_EXPORTS = {
+  'officekit-screenshot.js': ['officekitBindScreenshotObjects', 'officekitRefreshScreenshotObjectSelection', 'officekitRenderScreenshotCrop', 'officekitRepositionScreenshotLayers', 'officekitShowScreenshotHint'],
+  'officekit-screenshot-remove-bg.js': ['officekitScreenshotRemoveBackground'],
+  'officekit-screenshot-frame.js': ['officekitScreenshotFrameOperation', 'officekitRenderScreenshotFrame'],
+  'officekit-screenshot-autocrop.js': ['officekitAutoCropScreenshot', 'officekitScreenshotChoosePanel'],
+  'officekit-screenshot-text.js': ['officekitScreenshotCopyText'],
+};
+export function screenshotEditorSource(html, workspace, modules) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 Screenshot Editor could not be used (${why}). Update screenshotEditorSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const start = html.indexOf('/* SCREENSHOT EDITOR CLIENT START */'), end = html.indexOf('let currentExtractedData = null;', start);
+  if (start < 0 || end < 0) fail('its page code in legacy/index.html is missing');
+  const page = html.slice(start, end);
+  for (const name of ['officekitScreenshot =', 'function officekitLoadScreenshot', 'function clearScreenshotEditor', 'function bindScreenshotShortcut', 'function bindScreenshotEditor', 'function officekitValidateScreenshotOperations']) {
+    if (!page.includes(name)) fail(`“${name}” is missing from its page code`);
+  }
+  const render = /let officekitScreenshotRenderSequence=0;\nasync function officekitRenderScreenshotExact\(\) \{[\s\S]*?\n\}\n/.exec(workspace);
+  if (!render) fail('officekitRenderScreenshotExact is missing from assets/officekit-workspace.js');
+  for (const file of SCREENSHOT_MODULES) {
+    if (typeof modules[file] !== 'string') fail(`assets/${file} is missing`);
+    try { new vm.Script(modules[file]); } catch (error) { fail(`assets/${file} does not parse: ${error.message}`); }
+    for (const name of SCREENSHOT_EXPORTS[file]) if (!new RegExp(`\\b${name}\\b`).test(modules[file])) fail(`assets/${file} no longer exports ${name}`);
+  }
+  let ok = false;
+  try {
+    const s = vm.runInNewContext(`${page}\n({validate:officekitValidateScreenshotOperations,formats:OFFICEKIT_SAVE_FORMATS,state:officekitScreenshot})`,
+      { TextEncoder, Error, Array, Number, JSON, Object, Math, String });
+    const refused = (ops, w = 100, h = 100) => { try { s.validate(ops, w, h); return false; } catch (_) { return true; } };
+    const rect = { type: 'rectangle', x: 0, y: 0, width: 10, height: 10, color: '#ff0000' };
+    const frame = { type: 'frame', preset: 'ocean', padding: 'M', corners: 12, shadow: true };
+    ok = JSON.stringify(s.validate([{ type: 'crop', x: 10, y: 10, width: 50, height: 40 }, { type: 'rotate', quarter_turns: 1 }], 100, 100)) === '{"width":40,"height":50}'
+      && refused([rect, frame, rect]) && refused([{ ...rect, x: 95 }]) && refused([]) && refused([{ type: 'blur', x: 0, y: 0, width: 5, height: 5, radius: 0 }])
+      && s.formats['png-optimized'] === 'PNG' && s.state.saveFormat === 'png' && s.state.tool === 'crop';
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return `const OfficeKitScreenshotCode=(shim)=>{
+const {officekitApiUrl,officekitOutcome,officekitDownloadResultBlob,officekitDirectFetch,setConverterMode,switchTab,showAppFeedbackToast,tauriInvoke,officekitIsLicenseRequiredError,officekitReadLicenseState,root}=shim;
+// The editor's section is in the document only while its page is open; its lookups by id and selector are answered
+// from the section itself, so they work while it is away and never reach another page's elements.
+const document=new Proxy(globalThis.document,{get(doc,key){
+  if(key==='getElementById') return id=>(root.id===id?root:root.querySelector('#'+CSS.escape(id)));
+  if(key==='querySelector'||key==='querySelectorAll') return selector=>root[key](selector);
+  const value=Reflect.get(doc,key); return typeof value==='function'?value.bind(doc):value; }});
+${page}
+${render[0]}
+// 1.0.190's page functions were window properties; the modules reach these through globalThis.
+Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,officekitRenderScreenshotPreview,officekitScreenshotCoordinates});
+${SCREENSHOT_MODULES.map(file => modules[file]).join('\n')}
+// The shell's capture events and the shortcut choice are ui/wire/native.js's and Settings' now.
+bindScreenshotShortcut=async()=>{};
+bindScreenshotEditor();
+return Object.freeze({state:officekitScreenshot,load:officekitLoadScreenshot,setTool:officekitScreenshotSetTool,clear:clearScreenshotEditor,status:officekitScreenshotStatus,
+  busy:()=>officekitScreenshotLoads>0,readClipboard:()=>officekitReadScreenshotClipboardFile(),writeClipboard:blob=>officekitWriteScreenshotClipboardImage(blob)});
+};`;
+}
 let systemToolsCache = null;
 const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
 
@@ -624,7 +702,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -899,9 +977,12 @@ ${await asset('officekit-data-workbench.js')}
 })(workbench);
 return Object.freeze({markdown:window.OfficeKitMarkdownView,pdf:window.OfficeKitPdfSlice,data:workbench.OfficeKitDataWorkbenchCore});
 })();`;
+  const screenshot = screenshotEditorSource(legacyHtml, await asset('officekit-workspace.js'),
+    Object.fromEntries(await Promise.all(SCREENSHOT_MODULES.map(async f => [f, await asset(f)]))));
   const js = `'use strict';
 ${data}
 ${menuFeed}
+${screenshot}
 const TOOLS=${jsJson(tools)};
 const SEARCH=${jsJson(search)};
 // ponytail: the first-open intro arrives in Phase J; until then its scene is unreachable.
@@ -918,12 +999,14 @@ ${wire}
     `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
   const cssFiles = ['base.css', ...parity('.css'), 'polish.css'];
   // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
-  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}`;
+  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}`;
 
   await mkdir(outDir, { recursive: true });
   await Promise.all([
     writeFile(path.join(outDir, 'officekit-app.js'), js),
     writeFile(path.join(outDir, 'officekit-app.css'), css),
+    // The side windows' stylesheet (Phase H).
+    writeFile(path.join(outDir, 'officekit-side.css'), sideWindowCssSource(await read('proto', 'base.css'), await read('side-windows.css'))),
   ]);
   return { jsBytes: js.length, cssBytes: css.length };
 }

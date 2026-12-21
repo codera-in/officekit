@@ -17,7 +17,7 @@ if(OfficeKitData.source==='real'){
   const release=id=>{ if(id) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
 
   const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
-    link:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
+    link:null,staged:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
     running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',q:'',tab:'Prepare',pendingOp:'',dropOn:null};
   const ops=()=>M.operations(R.caps);
   const op=id=>M.operation(R.caps,id);
@@ -129,6 +129,75 @@ if(OfficeKitData.source==='real'){
     i.click();
   }
 
+  /* ── the Screenshot Editor's edited copy (1.0.190 addStagedImage / clearStagedImage): a one-job staging grant ── */
+  async function clearStaged(){
+    const g=R.staged; R.staged=null;
+    if(g){ const r=await window.fetch(OfficeKitApi.url(`/api/media-image-stagings/${encodeURIComponent(g.stagingId)}`),{method:'DELETE'}).catch(()=>null);
+      if(!r||(!r.ok&&r.status!==404)) say('The edited-image grant could not be cleared immediately; it expires automatically in five minutes.','bad'); }
+  }
+  window.officekitMediaToolkit=Object.freeze({async addStagedImage(g){
+    if(R.running||!g||!/^[0-9a-f-]{36}$/i.test(g.stagingId||'')||typeof g.filename!=='string'||!Number.isSafeInteger(g.sizeBytes)) return false;
+    await clearStaged(); await loadCaps(); R.staged=g; R.finished=false;
+    if(R.caps) selectKind('image');
+    say('Edited copy ready. Choose an image operation and prepare a new copy; the editor export remains unchanged.');
+    return true;
+  }});
+
+  /* ── ⌃⇧C (1.0.190 initClipboardHotkey / runClipboardHotkey / prepareClipboardImage): with the shortcut on (its saved
+     preference), a press prepares the clipboard image with the pinned clipboard pipeline, or Optimize, and puts the copy
+     back on the clipboard. The switch itself is on the Automations panel, which is still to come (Phase H ruling). ── */
+  const HOTKEY_KEY='officekit.media.clipboardHotkey';
+  let hotkeyBusy=false;
+  async function clipboardPipeline(){
+    const bindings=await (await api('/api/media-pipeline-triggers',undefined,'Saved media trigger settings could not be read.')).json();
+    const id=bindings&&bindings.clipboard; if(!id) return null;
+    const list=await (await api('/api/media-pipelines',undefined,'The pinned media pipeline could not be loaded.')).json();
+    const p=Array.isArray(list)?list.find(x=>x.id===id):null; await loadCaps();
+    if(!p||!Array.isArray(p.operations)||!p.operations.length||p.operations.some(s=>(op(s.operationId)||{}).available!==true)) throw Error('The pinned media pipeline is unavailable or has unsupported steps.');
+    if(p.media!=='image') throw Error('The pinned clipboard pipeline must contain image operations.');
+    return p;
+  }
+  async function prepareClipboardImage(file){
+    let stagingId=null;
+    try{
+      const p=await clipboardPipeline();
+      const body=new FormData(); body.append('file',file,file.name||'clipboard-image.png');
+      stagingId=(await (await api('/api/media-image-stagings',{method:'POST',body},'Clipboard image staging failed.')).json()).stagingId;
+      const operations=p?p.operations:[{operationId:'image-optimize',options:{quality:82,preserveMetadata:false}}];
+      const {id}=await (await api('/api/media-jobs',json('',{items:[{source:{kind:'staged-image',stagingId},operations,...(p&&p.outputNameTemplate?{outputNameTemplate:p.outputNameTemplate}:{})}]}),'Clipboard image preparation could not start.')).json();
+      stagingId=null;
+      let res;
+      for(let i=0;i<300;i++){ res=await (await api(`/api/media-jobs/${encodeURIComponent(id)}`,undefined,'Clipboard preparation status is unavailable.')).json();
+        if(['ready','partial','failed','cancelled'].includes(res.state)) break; await new Promise(r=>setTimeout(r,350)); }
+      const item=res&&res.items&&res.items[0];
+      if(!res||res.state!=='ready'||!item||item.state!=='ready'||!item.artifactId) throw Error((item&&item.errorCode)||'Clipboard image could not be prepared.');
+      const blob=await (await api(`/api/media-artifacts/${encodeURIComponent(item.artifactId)}`,undefined,'Prepared clipboard image is unavailable.')).blob();
+      await NB.clipboardImage.write(blob);
+      return {outputBytes:blob.size,outputName:item.outputName};
+    }catch(e){
+      if(stagingId) await window.fetch(OfficeKitApi.url(`/api/media-image-stagings/${encodeURIComponent(stagingId)}`),{method:'DELETE'}).catch(()=>null);
+      throw e;
+    }
+  }
+  async function runClipboardHotkey(){
+    if(hotkeyBusy){ toast('Clipboard preparation is already in progress.'); return; }
+    hotkeyBusy=true;
+    try{
+      const file=NB.clipboardImage&&await NB.clipboardImage.read();
+      if(!file){ toast('The clipboard does not contain a readable image; no content was changed.'); return; }
+      const r=await prepareClipboardImage(file);
+      toast(`Prepared ${r.outputName||'clipboard image'} · ${M.size(r.outputBytes)}. The prepared image is on the clipboard; the source file is unchanged.`);
+    }catch(e){
+      toast(/clipboard.*image|image.*clipboard|clipboard.*contain/i.test((e&&e.message)||'')||(e&&e.name)==='NotAllowedError'?'The clipboard does not contain a readable image; no content was changed.':(e&&e.message)||'Clipboard image preparation failed.');
+    }finally{ hotkeyBusy=false; }
+  }
+  // The press arrives through ui/wire/native.js (officekit-media-clipboard-hotkey); a shortcut left on is registered again.
+  NB.mediaClipboard=()=>{ void runClipboardHotkey(); };
+  { const inv=nativeInvoke(); let on=false; try{ on=localStorage.getItem(HOTKEY_KEY)==='true'; }catch(_){}
+    if(inv&&on) Promise.resolve(inv('media_clipboard_hotkey_set_enabled',{enabled:true}))
+      .then(r=>{ if(r!==true) throw Error('unconfirmed'); })
+      .catch(()=>{ try{ localStorage.setItem(HOTKEY_KEY,'false'); }catch(_){} }); }
+
   /* ── run, cancel, save (1.0.190 run / cancel / saveReady / saveOne) ── */
   // Jobs for Activity (Phase E): the operation, state, times and file count only (1.0.190 started its activity the same way).
   const RUNS=OfficeKitTasks.recorder();
@@ -141,7 +210,7 @@ if(OfficeKitData.source==='real'){
     return [{operationId:first.id,options:startOptions(first.id)}];
   }
   async function run({retryFileId=null}={}){
-    const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link)) return;
+    const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link&&!R.staged)) return;
     const why=M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
     remember();
     const files=R.files.filter(f=>retryFileId?f.id===retryFileId:f.checked!==false);
@@ -150,6 +219,8 @@ if(OfficeKitData.source==='real'){
       if(items.some(x=>x.operations.some(s=>!(op(s.operationId)||{}).available))) throw Error('One selected media type has no available operation. Review its settings.'); }
     catch(e){ say(e.message,'bad'); return; }
     if(!retryFileId&&R.link) items.push({source:{kind:'import',importId:R.link.importId},operations:[{operationId:R.opId,options:clone(R.options)}]});
+    try{ if(!retryFileId&&R.staged) items.push({source:{kind:'staged-image',stagingId:R.staged.stagingId},operations:operationsFor({name:R.staged.filename})}); }
+    catch(e){ say(e.message,'bad'); return; }
     if(!items.length){ say('Select at least one file to prepare.','bad'); return; }
     const overlay=items.some(x=>x.operations.some(s=>/watermark-overlay$/.test(s.operationId)));
     if(overlay&&!R.watermark){ say('Choose a logo before preparing watermark copies.','bad'); return; }
@@ -161,6 +232,7 @@ if(OfficeKitData.source==='real'){
     try{
       R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
       if(overlay){ R.watermark=null; R.wmMsg='Logo submitted for this job. Choose it again for another run.'; R.wmBad=false; }
+      if(!retryFileId) R.staged=null;
       if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
       while(R.jobId){
         const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
@@ -203,7 +275,7 @@ if(OfficeKitData.source==='real'){
   }
   async function reset(){
     if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
-    clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; }
+    clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; } await clearStaged();
     Object.assign(R,{files:[],items:[],retained:[],drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear();
     if(R.caps) selectKind(R.kind,true); say('Selection cleared. Original files and prepared copies remain in place.');
   }
@@ -263,11 +335,11 @@ if(OfficeKitData.source==='real'){
       <p style="margin-top:12px;font-size:13px"><a class="link" data-fi="again">Change the tasks and run again</a> · <a class="link" data-fi="more">Prepare more ${esc(many)}</a></p></div>`;
   }
   function prepareHTML(){
-    const present=R.files.length||R.link;
+    const present=R.files.length||R.link||R.staged;
     const drop=`<div class="drop fi-tall" data-drop><span class="di">${ico('drop')}</span><div><b>Drop images, videos, PDFs or audio</b><span>Up to 30 files. Types can be mixed. Originals are never changed.</span></div><button class="btn" data-fi="choose">${ico('plus')}Choose files…</button></div>`;
     if(!present) return `${drop}${linkHTML()}`;
-    const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link?1:0);
-    const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:''].filter(Boolean).join(' · ');
+    const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0)+(R.staged?R.staged.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link?1:0)+(R.staged?1:0);
+    const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:'',R.staged?`${R.staged.filename} · edited copy · expires in ${Number(R.staged.expiresInSeconds)||0} seconds`:''].filter(Boolean).join(' · ');
     const strip=`<div class="mt-strip"><span class="mt-sum">${esc(sum)}</span><a class="link" data-fi="panel" aria-expanded="${R.panel}">${R.panel?'Done':'Add or remove'}</a></div>`;
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
@@ -302,7 +374,7 @@ if(OfficeKitData.source==='real'){
         if(missing) btns.push({l:`Retry ${(R.files.find(f=>f.id===missing.fileId)||missing).name}`,fn:paidOr(t,t.n,()=>run({retryFileId:missing.fileId}))});
         if(n) btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))});
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
-      const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0);
+      const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
       const lbl=M.runLabel(MC,total,batchKinds(),R.opId);
       ownBar(err?esc('Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
         [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
