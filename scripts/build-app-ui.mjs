@@ -712,8 +712,8 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
-  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)));
+  const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
+  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
   if (!fixture) dataFiles[1] = shippedSourceSwitch(dataFiles[1]);
   const data = dataFiles.join('\n');
   const harness = fixture ? await read('fixture', 'harness.js') : '';
@@ -1017,6 +1017,10 @@ ${wire}
   await Promise.all([
     writeFile(path.join(outDir, 'officekit-app.js'), js),
     writeFile(path.join(outDir, 'officekit-app.css'), css),
+    // The first-open intro (Phase J): its own page in the window's #intro frame, with external script and styles.
+    writeFile(path.join(outDir, 'officekit-intro.html'), await read('intro', 'intro.html')),
+    writeFile(path.join(outDir, 'officekit-intro.js'), await read('intro', 'intro.js')),
+    writeFile(path.join(outDir, 'officekit-intro.css'), `${fontFaces}\n${await read('intro', 'intro.css')}`),
     // The side windows' stylesheet (Phase H).
     writeFile(path.join(outDir, 'officekit-side.css'), sideWindowCssSource(await read('proto', 'base.css'), await read('side-windows.css'))),
   ]);

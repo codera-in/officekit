@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Welcome to OfficeKit</title>
+<!-- The first-open intro (Phase J): the approved mock design/mocks/officekit-first-open.html, its Mac screen from the
+     opening on (the app is already open, so there is no Dock click). Shown once in the window's #intro frame; the
+     window's side is ui/wire/intro.js. No inline script: the CSP allows 'self' only. -->
+<link rel="stylesheet" href="officekit-intro.css">
+<script src="officekit-intro.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="gBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5850ee"/><stop offset="1" stop-color="#463cda"/></linearGradient>
+  <radialGradient id="gSheen" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <filter id="fMark" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#160f6e" flood-opacity=".45"/></filter>
+  <!-- Today's OfficeKit icon, kept: src-tauri/icons/officekit-icon.svg -->
+  <symbol id="okshape" viewBox="0 0 1024 1024"><path fill="#fff" fill-rule="evenodd" d="M284 220H308A176 176 0 0 1 484 396V628A176 176 0 0 1 308 804H284A176 176 0 0 1 108 628V396A176 176 0 0 1 284 220ZM284 326H308A70 70 0 0 1 378 396V628A70 70 0 0 1 308 698H284A70 70 0 0 1 214 628V396A70 70 0 0 1 284 326Z"/><path d="M570 250V774M578 510L852 242M578 510L852 782" fill="none" stroke="#fff" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="#f59e0b"/></symbol>
+  <symbol id="icon" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="url(#gBody)"/><rect width="1024" height="1024" rx="224" fill="url(#gSheen)"/><rect x="2" y="2" width="1020" height="1020" rx="222" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="4"/><use href="#okshape" width="1024" height="1024" filter="url(#fMark)"/></symbol>
+  <symbol id="mark" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#4f46e5"/><use href="#okshape" width="1024" height="1024"/></symbol>
+  <symbol id="glyph" viewBox="80 200 820 720"><path fill="currentColor" fill-rule="evenodd" d="M284 220H308A176 176 0 0 1 484 396V628A176 176 0 0 1 308 804H284A176 176 0 0 1 108 628V396A176 176 0 0 1 284 220ZM284 326H308A70 70 0 0 1 378 396V628A70 70 0 0 1 308 698H284A70 70 0 0 1 214 628V396A70 70 0 0 1 284 326Z"/><path d="M570 250V774M578 510L852 242M578 510L852 782" fill="none" stroke="currentColor" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="currentColor"/></symbol>
+  <linearGradient id="kmetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#e6e7f5"/><stop offset="1" stop-color="#b9bbd6"/></linearGradient>
+  <radialGradient id="kglowg"><stop offset="0" stop-color="#8b86ff" stop-opacity=".55"/><stop offset="1" stop-color="#8b86ff" stop-opacity="0"/></radialGradient>
+</defs></svg>
+<div class="scr" id="scr">
+      <div class="story" id="story">
+        <h2 class="sline" id="sline"></h2>
+        <div class="lbar" id="lbar"><div class="q"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg><span class="txt" id="qtxt"></span><span class="caret"></span><span class="kcap">⌃ ⌥ Space</span></div><div id="qres" aria-live="polite"></div></div>
+        <a class="link skipi" href="#" id="skipi">Skip intro</a>
+      </div>
+      <button class="snd" id="snd" aria-pressed="true" aria-label="Sound"><span class="on"><i data-i="on"></i></span><span class="off"><i data-i="off"></i></span>Sound</button>
+      <div class="stage" id="stage">
+        <svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg>
+        <div class="steps">
+          <section class="step" data-s="2" aria-label="Your work">
+            <h1>What do you work with most?</h1>
+            <p class="sub">We’ll put those tools first. You can change this any time.</p>
+            <div class="picks" id="picks">
+              <button class="pick" aria-pressed="false" data-g="pdf"><i data-i="pdf"></i>PDFs<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="img"><i data-i="img"></i>Photos and images<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="voice"><i data-i="mic"></i>Recordings and meetings<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="files"><i data-i="folder"></i>Files and folders<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="privacy"><i data-i="lock"></i>Private information<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="num"><i data-i="num"></i>Numbers and money<span class="ck"><i data-i="check"></i></span></button>
+            </div>
+          </section>
+          <section class="step" data-s="3" aria-label="Unlock">
+            <div class="keyart" id="keyart" aria-hidden="true">
+              <svg viewBox="0 0 640 220">
+                <circle id="kglow" cx="320" cy="110" r="150" fill="url(#kglowg)" opacity="0" style="transform-box:view-box;transform-origin:320px 110px"/>
+                <g id="ktile" opacity="0"><rect x="225" y="15" width="190" height="190" rx="41.6" fill="url(#gBody)"/><rect x="225" y="15" width="190" height="190" rx="41.6" fill="url(#gSheen)"/></g>
+                <g id="kturn"><g id="kwrap">
+                  <g id="kblade"><path id="kpath" fill="url(#kmetal)"/><path d="M204 104H560" stroke="#a7a9c6" stroke-width="3" stroke-linecap="round" opacity=".6"/></g>
+                  <g id="kk" opacity="0" fill="none" stroke="#fff" stroke-width="24.6" stroke-linecap="round"><path class="kk" d="M192 31.4V188.6"/><path class="kk" d="M194.6 109.4L276.8 29"/><path class="kk" d="M194.6 109.4L276.8 191"/></g>
+                  <rect id="kcur" x="230" y="209" width="51.6" height="9.6" rx="4.8" fill="#f59e0b" opacity="0"/>
+                  <path fill="url(#kmetal)" fill-rule="evenodd" d="M106.4 22.4H113.6A52.8 52.8 0 0 1 166.4 75.2V144.8A52.8 52.8 0 0 1 113.6 197.6H106.4A52.8 52.8 0 0 1 53.6 144.8V75.2A52.8 52.8 0 0 1 106.4 22.4ZM106.4 54.2H113.6A21 21 0 0 1 134.6 75.2V144.8A21 21 0 0 1 113.6 165.8H106.4A21 21 0 0 1 85.4 144.8V75.2A21 21 0 0 1 106.4 54.2Z"/>
+                </g></g>
+                <g id="ksparks"></g>
+              </svg>
+            </div>
+            <h1>Unlock OfficeKit</h1>
+            <p class="sub">Enter the email you bought with and the license key we sent you. Neither is saved.</p>
+            <form class="act" id="act" novalidate>
+              <label class="fld"><span>Purchase email</span><input id="em" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" spellcheck="false"></label>
+              <label class="fld"><span>License key</span><input id="lk" type="password" autocomplete="off" maxlength="512" placeholder="OK1…" spellcheck="false"></label>
+            </form>
+            <p class="amsg" id="amsg" role="status" aria-live="polite"></p>
+            <p class="alt" id="alt">No key yet? <a class="link" href="#" id="buy">Buy OfficeKit ↗</a></p>
+          </section>
+          <section class="step" data-s="4" aria-label="Shortcut">
+            <h1>One shortcut opens everything</h1>
+            <p class="sub">Press Control, Option and Space in any app to find a tool by what you want to do. You can change it in Settings.</p>
+            <div class="bigkeys" id="bigkeys"><span class="kc">⌃</span><span class="kc">⌥</span><span class="kc wide">Space</span></div>
+            <p class="keyline" id="keyline">Press them on your keyboard</p>
+          </section>
+        </div>
+        <div class="foot">
+          <div class="prog" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="sp"></span>
+          <a class="link" href="#" id="skip">Skip</a>
+          <button class="btn primary" id="next"><span class="lbl" id="nextlbl"></span></button>
+        </div>
+      </div>
+</div>
+</body>
+</html>

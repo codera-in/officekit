@@ -6,7 +6,7 @@
    Home, where the new-user page takes over. The tour starts by itself on 1.0.190's rule (a fresh install or a new
    major.minor version, never after "Don't show on start" in the same one) and remembers it was seen.
    Rulings: setup waits for an unlocked licence (every setup step is paid) and for Continue after activating; a launch
-   that shows the crash notice skips setup and the tour. ── */
+   that shows the crash notice skips setup and the tour. Both wait for the first-open intro (ui/wire/intro.js). ── */
 if(OfficeKitData.source==='real'){
   const SU=OfficeKitSettingsCode.setup, DXA=window.OfficeKitDictation, TC=OfficeKitTourCode;
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -116,6 +116,7 @@ if(OfficeKitData.source==='real'){
 
   /* ── at launch: once the licence is unlocked and any activation is continued from ── */
   async function decide(){
+    await OfficeKitIntroDone; // setup never opens under the first-open intro (Phase J): it follows it
     if(SS.decided) return;
     if(st.lic==='checking') return setTimeout(decide,250);
     if(!unlocked()||st.view==='activate') return;

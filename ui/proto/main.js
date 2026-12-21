@@ -16,7 +16,7 @@ function goRoute(r){
 }
 /* Go to a page. `card` is the tile that was clicked: only a card opening its own page grows to cover the content. */
 function nav(r,card){
-  closeAll(); $('#intro').hidden=true; winAway(false);
+  closeAll(); if(!window.OfficeKitIntroHost) $('#intro').hidden=true; winAway(false); // the first-open intro stays until it hands over
   const cur=route(); if(sameRoute(cur,r)) return;
   hist.push(cur); if(hist.length>40) hist.shift(); backBtn();
   const card2=card&&card.closest('.tl,.tile');

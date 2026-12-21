@@ -22,32 +22,8 @@
   <linearGradient id="kmetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#e6e7f5"/><stop offset="1" stop-color="#b9bbd6"/></linearGradient>
   <radialGradient id="kglowg"><stop offset="0" stop-color="#8b86ff" stop-opacity=".55"/><stop offset="1" stop-color="#8b86ff" stop-opacity="0"/></radialGradient>
 </defs></svg>
-<!-- Stand-ins for the prototype's review controls, read by code that Phase J removes; never shown. -->
-<div id="review-stubs" hidden inert><select id="lic"><option value="locked"></option></select><input type="checkbox" id="rvdemo"><nav id="scenes"></nav><div id="theme"></div></div>
-
 <div class="frame" id="f-app">
-  <div class="cap" hidden><span class="mock-label" id="caplbl">Start</span><span id="capdesc">Free version: live readings from this Mac; actions ask to unlock</span><span class="count" id="count">Buttons: 3/3</span></div>
   <div class="mac" id="mac">
-    <div class="menubar" id="menubar">
-      <b>OfficeKit</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
-      <span class="r">
-        <button class="mi" id="mb-cpu" data-drawer="cpu" aria-expanded="false" title="CPU"><i data-i="cpu"></i><span id="mb-cpu-v">12%</span></button>
-        <button class="mi" id="mb-ram" data-drawer="ram" aria-expanded="false" title="Memory"><i data-i="mem"></i><span id="mb-ram-v">62%</span></button>
-        <button class="mi" id="mb-ok" aria-expanded="false" aria-label="OfficeKit quick controls"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph"/></svg></button>
-        <i data-i="wifi"></i><i data-i="batt"></i><span id="clock">Fri 18 Dec 10:40</span>
-      </span>
-    </div>
-
-    <div class="desk-hint" id="deskhint">
-      <b>Try OfficeKit from any app</b>
-      <div><span class="kcs"><span class="kc">⌃</span><span class="kc">⌥</span><span class="kc">Space</span></span>Launcher</div>
-      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">V</span></span>Clipboard history</div>
-      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">S</span></span>Snippets</div>
-      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⇧</span><span class="kc">6</span></span>Screenshot</div>
-      <div><span class="kcs"><span class="kc">Hold ⌥</span></span>Speech to text</div>
-      <a class="link" id="openapp">Open the OfficeKit window</a>
-    </div>
-
     <div class="win" id="win">
       <nav class="side" aria-label="OfficeKit">
         <div class="lights" data-tauri-drag-region><i id="closewin" title="Close window"></i><i></i><i></i></div>

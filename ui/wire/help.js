@@ -296,8 +296,10 @@ if(OfficeKitData.source==='real'){
   const setLic_h=setLic;
   setLic=function(){ const r=setLic_h.apply(this,arguments); launchCheck(); return r; };
   call('support_ticket_updates').then(f=>{ const t=H.fixedToast(f); if(t) toast(t); }).catch(()=>{ /* offline: next launch */ });
-  window.OfficeKitCrashCheck=call('crash_notice_pending').then(n=>{
+  // The crash notice waits for the first-open intro to hand over (Phase J), then shows over Home.
+  window.OfficeKitCrashCheck=call('crash_notice_pending').then(async n=>{
     if(!n||typeof n!=='object') return false;
+    await OfficeKitIntroDone;
     Object.assign(CR,{notice:n,view:H.crashView(n)}); crashSheet(); return true;
   }).catch(()=>false);
   OfficeKitRelease.then(p=>{
