@@ -14,7 +14,7 @@ use tauri::Manager;
 
 pub const LABEL: &str = "intro-film";
 const READY_WITHIN: Duration = Duration::from_secs(6);
-const FILM_WITHIN: Duration = Duration::from_secs(35);
+const FILM_WITHIN: Duration = Duration::from_secs(20);
 const RING_OUT: Duration = Duration::from_millis(2200);
 /// NSScreenSaverWindowLevel: over the menu bar and the Dock.
 const OVER_EVERYTHING: isize = 1000;

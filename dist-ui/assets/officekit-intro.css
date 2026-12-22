@@ -4,7 +4,6 @@ html,body{background:none;overflow:hidden}
 body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
 .film{position:fixed;inset:0;z-index:1;overflow:hidden;background:#000}
 .film[hidden],.filmbar[hidden]{display:none}
-.film canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .filmbar{position:absolute;right:20px;bottom:18px;display:flex;gap:8px}
 .filmbar>*{font:500 13px/18px var(--font);padding:6px 12px;border:0;border-radius:8px;background:#0b0b0fb8;color:#fff;text-decoration:none;cursor:pointer}
 .filmbar>:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -13,6 +12,8 @@ body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
 .wel{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);padding:52px 44px 0;user-select:none;-webkit-user-select:none;cursor:default;--bar:#17171b}
 :root[data-theme=dark] .wel{--bar:#4a4a54}
 .wel[hidden]{display:none}
+/* over the whole Mac screen: on black, above the blackout, and nothing to press but Sound and Skip */
+.wel.whole{z-index:1;background:#000;padding:7vh 6vw 9vh}.wel.whole .wfoot{display:none}.wel.whole~.film{background:none;z-index:2;pointer-events:none}.wel.whole~.film .filmbar{pointer-events:auto}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .wstage{flex:1;min-height:0;position:relative}
 .wwall{position:relative;height:100%;margin:0;overflow:hidden;visibility:hidden;font-family:var(--display);font-weight:700;line-height:1.22;letter-spacing:-.035em}

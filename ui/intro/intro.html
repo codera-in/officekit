@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Welcome to OfficeKit</title>
-<!-- The first-open intro (ui/intro/intro.js): a film, the welcome page,
-     then the setup card over the window's real Home. Shown once in the
+<!-- The first-open intro (ui/intro/intro.js): private text breaks up into the
+     tools, then the setup card sits over the window's real Home. Shown once in the
      window's #intro frame, or over the whole Mac screen; the window's side is ui/wire/intro.js. No inline script: the
      CSP allows 'self' only. -->
 <link rel="stylesheet" href="officekit-app.css">
@@ -36,7 +36,6 @@
     <button class="wsnd" type="button" aria-pressed="true">Sound</button><button class="btn primary" id="go" type="button">Get started</button></div>
 </main>
 <div class="film" id="film" style="opacity:0">
-  <canvas role="img" aria-label="A sheet of paper hops about: it is squeezed smaller, joined with others, has its private details covered, listens and writes, climbs down a loan chart, and opens into the window."></canvas>
   <div class="filmbar"><button class="wsnd" id="snd" type="button" aria-pressed="true">Sound</button><a id="skipi" href="#">Skip</a></div>
 </div>
 </body>

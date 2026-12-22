@@ -124,174 +124,13 @@ pdf_split: pg(24, 17, 5) + pg(30, 13, 5) + mv(7, 0, 5, pg(68, 17, 5, 'a')) + d('
 };
 
 const NAMES = {"pdf_merge":"Merge","pdf_split":"Take pages out","pdf_interleave":"Interleave two scans","pdf_n_up":"Several pages per sheet","pdf_booklet":"Booklet","pdf_delete_pages":"Delete pages","pdf_reorder_pages":"Reorder pages","pdf_rotate_pages":"Rotate pages","pdf_resize_pages":"Resize pages","pdf_crop_margins":"Crop margins","pdf_editor":"Edit, annotate and sign","pdf_watermark":"Watermark","pdf_page_numbers":"Page numbers","pdf_header_footer":"Header, footer and date","pdf_bates":"Bates numbers","pdf_compress":"Compress","pdf_to_images":"Pages to images","pdf_from_images":"Images to PDF","pdf_from_documents":"Documents to PDF","pdf_table_extractor":"Tables to Excel or CSV","pdf_text_extract":"Text from a PDF","pdf_grayscale":"Make it gray","pdf_protect":"Add a password","pdf_unlock":"Remove a password","pdf_compare":"Compare two PDFs","pdf_metadata_view":"Inspect a PDF","pdf_flatten":"Flatten forms and notes","image_batch":"Resize or convert photos","screenshot_editor":"Edit an image","image_collage_sheet":"Collage or contact sheet","image_icon_pack":"App and web icons","image_text":"Text from an image","image_compare":"Compare two images","image_data_uri":"Image to data URI","qr_generator":"QR code","voice_transcription":"Speech to text","meeting_notes":"Meeting notes","speech_coach":"Speech coach","media_toolkit":"Media toolkit","storage_analyzer":"Clean up storage","dup_finder":"Duplicate files","similar_images":"Similar photos","applications":"Applications","trash_restore":"Restore from Trash","batch_rename":"Rename files","find_files":"Find files","archive_manager":"Zip and unzip","file_split_join":"Split or join a file","file_inspector":"File details","folder_compare":"Compare files or folders","data_converter":"Convert a spreadsheet","data_clean_explore":"Clean and explore a table","text_metrics":"Count and tidy text","text_lines":"Sort and clean lines","text_find":"Find, replace and extract","markdown_editor":"Markdown","bank_statement":"Bank statement to table","invoice_manager":"Invoices and receipts","loan_emi":"Loan payments","compound_interest":"Compound interest","simple_interest":"Simple interest","roi":"Return on investment","cagr":"Growth rate","vat_salestax":"VAT and sales tax","margin_markup":"Margin and markup","break_even":"Break-even","freelance_rate":"Hourly rate","depreciation":"Depreciation","date_difference":"Days between dates","business_days":"Business days","work_hours":"Work hours","age_calculator":"Age","time_zone_converter":"Time zones","units_convert":"Convert units","math_eval":"Scientific calculator","everyday_percentages":"Percentages","weighted_average":"Average","fractions_ratios":"Fractions and ratios","descriptive_statistics":"Statistics","geometry":"Geometry","quadratic_solver":"Quadratic equation","gcd_lcm":"GCD and LCM","pii_redaction":"Hide personal details","pdf_metadata_strip":"Remove details stored in a PDF","image_exif_strip":"Remove location from photos","password_generator":"Make a password","security_check":"Security check","system_info":"About this Mac","system_resources":"CPU and memory","startup_items":"Startup items","clipboard_manager":"Clipboard and snippets","global_launcher":"Launcher","window_layouts":"Window layouts","ergonomics_break":"Break reminders","ergonomics_eyes":"Eye rest reminders","ergonomics_water":"Water reminders","ergonomics_posture":"Head angle with AirPods","meeting_countdown":"Meeting countdown","devtools_format":"JSON and YAML","jwt_inspector":"JWT","url_codec":"URL encode and decode","developer_utilities":"Base64 and hashes","uuid_generator":"UUID","timestamp_converter":"Timestamp","network_diagnostics":"Network check","color_converter":"Convert a colour","color_reader":"Pick a colour"};
-/* The first-open film, "The paper that won't sit still" (owner, 2026-12-21): one sheet of paper with a folded ear, drawn
-   live on a canvas. Each moment is a function of the time in seconds, so any of them can be drawn on its own; only the
-   pointer adds something of its own: the sheet leans to it, and jumps when it is pressed. It ends by opening into the
-   window, where the welcome page is (ui/intro/welcome.js). */
-const FILM_SAID='Send the plan by Thursday. Sam checks the numbers first.'.split(' ');
-/* The scenes are written in their own seconds. The film plays them a little slower than that, and stays longer where
-   there is something to read (owner, 2026-12-22: "feels a bit fast"). [from, to, seconds longer] */
-const FILM_PACE=1.1, FILM_HOLD=[[1.5,1.86,.5],[3,3.24,.3],[4.32,4.48,.7],[5.5,5.9,.5],[6.5,6.86,.9],[7.3,7.6,1],[8.8,9.2,.7],[10,11.3,.9],[12.4,13.8,1],[13.9,14.12,.6]];
-const filmTime=s=>FILM_HOLD.reduce((t,[a,b,more])=>t+more*Math.min(1,Math.max(0,(s-a)/(b-a))),s*FILM_PACE);
-const sceneTime=t=>{ for(const [a,b,more] of FILM_HOLD){ if(t<=a*FILM_PACE) break; const long=(b-a)*FILM_PACE+more; if(t<a*FILM_PACE+long) return a+(t-a*FILM_PACE)*(b-a)/long; t-=more; } return t/FILM_PACE; };
-/* frame: where the OfficeKit window is on this page. dark: whether it is dark. hop: the sheet was pressed. */
-function makeFilm(cv, { frame, dark, hop }) {
-let playing = false;
-const g = cv.getContext('2d'), IND = '#4f46e5', LAV = '#cfccff', PAPER = '#fff', INK = '#17171b', DARK = '#000', MIST = '#e9e9ec';
-const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif', OPEN = 14.66, END = 15.66;
-let W, H, k, DPR;
-const size = () => { DPR = Math.min(2, devicePixelRatio || 1, 3200 / innerWidth); // a very large screen is drawn a little softer, so it stays smooth
-  W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; k = Math.min(W / 1440, H / 900); };
-size(); addEventListener('resize', size);
-const X = x => W / 2 + x * k, FLOOR = () => H * .5 + 300 * k;
-
-/* time helpers */
-const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, p) => a + (b - a) * p;
-const at = (t, a, b) => cl((t - a) / (b - a)), out = p => 1 - (1 - p) ** 3, inn = p => p ** 3, io = p => p < .5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2;
-const back = p => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;                          // goes past, then settles
-const ring = (t, t0, a, d = 7, f = 24) => t < t0 ? 0 : a * Math.exp(-d * (t - t0)) * Math.cos(f * (t - t0)); // what a landing leaves behind
-const track = (t, ks) => { let v = ks[0][1]; for (let i = 1; i < ks.length; i++) { const [a, to, d = .4, e = back] = ks[i]; if (t >= a) v = mix(v, to, e(at(t, a, a + d))); } return v; };
-const rnd = i => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
-
-/* ── the sheet: a soft body. (a, b) is a place on it: a from -0.5 to 0.5 across, b from 0 at its foot to 1 at its head ── */
-function sheet(o) {
-  const { x, y, w = 170, h = 220, sx = 1, sy = 1, lean = 0, rot = 0, ripple = 0, rt = 0, ear = .3, earTurn = 0, pinch = 0, fill = PAPER, alpha = 1, draw, big = 1, cut = .17 } = o;
-  const ww = w * k * sx, hh = h * k * sy, cr = Math.cos(rot), sr = Math.sin(rot), cy = y - hh / 2;
-  const M = (a, b) => {
-    const bow = 1 - pinch * Math.sin(Math.PI * b), rp = ripple * Math.sin(b * 9 + rt) * 10 * k;
-    const px = a * ww * bow + lean * hh * b * b + rp, py = -hh * b + hh / 2 + Math.abs(lean) * hh * .16 * b * b + ripple * Math.sin(a * 7 + rt * 1.3) * 7 * k;
-    return [x + px * cr - py * sr, cy + px * sr + py * cr];
-  };
-  const line = (pts, close) => { g.beginPath(); pts.forEach((p, i) => { const q = M(...p); i ? g.lineTo(...q) : g.moveTo(...q); }); if (close) g.closePath(); };
-  const edge = (a0, b0, a1, b1, n = 10) => Array.from({ length: n }, (_, i) => [mix(a0, a1, i / n), mix(b0, b1, i / n)]);
-  const block = (a, b, bw, bh, c, r = 0) => { line([...edge(a, b, a + bw, b, 8), ...edge(a + bw, b, a + bw, b - bh, 3), ...edge(a + bw, b - bh, a, b - bh, 8), ...edge(a, b - bh, a, b, 3)], true); g.fillStyle = c; g.fill(); if (r) { g.strokeStyle = c; g.lineJoin = 'round'; g.lineWidth = r * k * big; g.stroke(); } };
-  const text = (s, a, b, px, c, wt = 600) => { const p = M(a, b), q = M(a + .01, b), u = M(a, b - .01); g.save(); const tx = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ty = Math.hypot(u[0] - p[0], u[1] - p[1]) || 1, fw = w * k * .01, fh = h * k * .01;
-    g.transform((q[0] - p[0]) / tx * (tx / fw), (q[1] - p[1]) / tx * (tx / fw), (u[0] - p[0]) / ty * (ty / fh), (u[1] - p[1]) / ty * (ty / fh), p[0], p[1]); g.fillStyle = c; g.font = `${wt} ${px * k}px ${FONT}`; g.textBaseline = 'middle'; g.fillText(s, 0, 0); g.restore(); };
-  // the folded ear: the corner is cut, and its flap swings on the cut
-  const e = cut, ew = e, eh = e * w / h, C = [.5 - ew, 1], D = [.5, 1 - eh];
-  g.save(); g.globalAlpha = alpha;
-  line([...edge(-.5, 0, .5, 0), ...edge(.5, 0, ...D), D, C, ...edge(...C, -.5, 1), ...edge(-.5, 1, -.5, 0)], true);
-  g.save(); g.shadowColor = '#00000038'; g.shadowBlur = 26 * k * DPR; g.shadowOffsetY = 10 * k * DPR; g.fillStyle = fill; g.fill(); g.restore();
-  g.lineJoin = 'round'; g.lineWidth = 7 * k; g.strokeStyle = fill; g.stroke();
-  if (draw) draw({ block, text, M, line, big });
-  if (cut < .01) { g.restore(); return; }
-  const P = M(...C), Q = M(...D), mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2, nx = -(Q[1] - P[1]), ny = Q[0] - P[0], s = mix(.62, -1.15, ear);
-  const tip = [mx + nx * s + (Q[0] - P[0]) * earTurn, my + ny * s + (Q[1] - P[1]) * earTurn];
-  g.beginPath(); g.moveTo(...P); g.quadraticCurveTo(mix(mx, tip[0], .55) + (P[0] - mx) * .5, mix(my, tip[1], .55) + (P[1] - my) * .5, ...tip); g.quadraticCurveTo(mix(mx, tip[0], .55) + (Q[0] - mx) * .5, mix(my, tip[1], .55) + (Q[1] - my) * .5, ...Q); g.closePath();
-  g.fillStyle = o.earFill || '#a9a5f5'; g.fill(); g.strokeStyle = o.earFill || '#a9a5f5'; g.lineWidth = 5 * k; g.stroke();
-  g.restore(); return { M, ww, hh };
-}
-const ROW = '#c9c9d4';
-const lines = n => p => { p.block(-.36, .84, .3, .05, INK, 3); for (let i = 0; i < n; i++) p.block(-.36, .69 - i * .115, i % 4 === 3 ? .46 : .72, .028, ROW, 3); };
-const KINDS = [
-  p => { p.block(-.42, .9, .84, .72, '#c4d6ff'); p.block(-.42, .5, .84, .32, '#f0dcf3'); p.line([[-.42, .18], [-.42, .44], [-.18, .62], [.12, .18]], true); g.fillStyle = '#5b53e4'; g.fill(); p.line([[-.12, .18], [.16, .5], [.42, .28], [.42, .18]], true); g.fillStyle = '#9a9cf2'; g.fill(); },
-  p => { p.block(-.36, .84, .3, .05, INK, 3); [.2, .34, .27, .46, .55].forEach((v, i) => p.block(-.36 + i * .155, .12 + v, .1, v, i === 4 ? IND : '#b9b7e6', 2)); },
-  p => { p.block(-.38, .86, .76, .1, IND, 3); for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) p.block(-.38 + c * .27, .68 - r * .12, .2, .035, ROW, 2); },
-  p => { lines(3)(p); p.line(Array.from({ length: 34 }, (_, i) => [-.3 + i * .017, .24 + .07 * Math.sin(i * .9) * (1 - i / 44)])); g.strokeStyle = IND; g.lineWidth = 5 * k; g.lineCap = 'round'; g.stroke(); }
-];
-const shadow = (x, y, w, up) => { const q = cl(1 - up / (420 * k), .12); g.save(); g.globalAlpha = .2 * q; g.fillStyle = '#000'; g.beginPath(); g.ellipse(x, y + 5 * k, w * .56 * (1.35 - .35 * q), 11 * k * q + 2, 0, 0, 7); g.fill(); g.restore(); };
-
-/* ── the score of the film: grounds, hops and words ── */
-const GROUND = [[0, DARK], [2.2, LAV, 0], [4.8, IND, 0], [7.15, MIST, 0], [9.55, IND, 0], [11.8, LAV, -400]];
-const STEP = i => ({ x: -390 + i * 130, y: 340 - i * 46 }), STAIR = [0, 1, 2, 3, 4, 5, 6].map(STEP);
-const HOPS = [ // from, to (s); from x,y to x,y; how high
-  [1.88, 2.2, 0, 0, 0, 0, 70], [3.86, 4.3, 0, 0, 0, 0, 250], [4.5, 4.8, 0, 0, 0, 0, 80], [6.02, 6.36, 0, 0, 0, 0, 60], [6.86, 7.15, 0, 0, 0, 0, 80], [9.22, 9.55, 0, 0, 0, 0, 90],
-  [11.44, 11.8, 0, 0, -540, 0, 150], ...STAIR.map((s, i) => { const p = i ? STAIR[i - 1] : { x: -540, y: 0 }; return [i ? 12.2 + i * .23 : 12.02, 12.4 + i * .23, p.x, p.y, s.x, s.y, i ? 58 : 90]; }), [14.16, 14.6, 390, 64, 0, 190, 200]
-];
-const WORDS = [[1.3, 2.12, 'This is a file.', PAPER], [2.46, 3.7, 'It’s too big.', INK], [3.96, 4.7, 'Much better.', INK], [4.95, 6.1, 'It has friends.', PAPER, 64], [6.36, 6.92, 'Best friends.', PAPER, 64], [7.3, 8.4, 'It says too much.', INK], [8.66, 9.3, 'Not any more.', INK], [9.72, 11.5, 'It’s a good listener.', PAPER], [12, 14.08, 'And good with money.', INK]];
-const mood = { x: 0, y: 0, in: false, lean: 0, vl: 0, jump: 0, vj: 0, sq: 0, vs: 0 };
-
-function words(t) {
-  const px = 92 * k; g.textBaseline = 'alphabetic';
-  for (const [a, b, s, c, down = 0] of WORDS) {
-    if (t < a || t > b + .25) continue;
-    g.font = `800 ${px}px ${FONT}`; g.letterSpacing = -3.4 * k + 'px'; const parts = s.split(' '), sp = 24 * k, ws = parts.map(w => g.measureText(w).width); let x = W / 2 - (ws.reduce((m, n) => m + n, 0) + sp * (ws.length - 1)) / 2;
-    const y = H * .5 - (270 - down) * k;
-    parts.forEach((w, i) => { const p = at(t, a + i * .07, a + i * .07 + .42), q = inn(at(t, b + i * .025, b + .2 + i * .025)); if (p > 0) { g.save(); g.globalAlpha = cl(p * 4) * (1 - q); g.translate(x + ws[i] / 2, y + (1 - back(p)) * 70 * k - q * 50 * k); g.rotate((1 - back(p)) * (i % 2 ? .22 : -.22)); g.fillStyle = c; g.fillText(w, -ws[i] / 2, 0); g.restore(); } x += ws[i] + sp; });
-    g.letterSpacing = '0px';
-  }
-}
-const tag = (s, x, y, c, ink, p = 1) => { g.save(); g.font = `700 ${25 * k}px ${FONT}`; const w = g.measureText(s).width + 32 * k, h = 46 * k; g.translate(x, y); g.scale(back(p), back(p)); g.fillStyle = c; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 23 * k); g.fill(); g.fillStyle = ink; g.textBaseline = 'middle'; g.fillText(s, -w / 2 + 16 * k, 1 * k); g.restore(); };
-
-/* where the star is, and what its body does */
-function star(t) {
-  let x = 0, y = 0, sy = 1, rot = 0, lean = 0, ear = .3, turn = 0, up = 0;
-  if (t < 1.12) { const p = at(t, .25, 1.12); up = (1 - p ** 1.5) * 900; rot = Math.sin(p * 9) * .5 * (1 - p); x = Math.sin(p * 7.5) * 130 * (1 - p); ear = .7; }
-  sy += ring(t, 1.12, -.34);
-  for (const [a, b, x0, y0, x1, y1, h] of HOPS) {
-    if (t >= a) { const p = at(t, a, b); x = mix(x0, x1, p); up = mix(y0, y1, p) + 4 * h * p * (1 - p); if (p < 1) { sy = 1 + .16 * Math.abs(1 - 2 * p); rot = (x1 - x0) / 900 * Math.sin(Math.PI * p); ear = .3 + .7 * (p - .3); } else sy = 1 + ring(t, b, -.24); }
-    if (t > a - .13 && t < a) sy *= 1 - .2 * Math.sin(Math.PI * at(t, a - .13, a + .03));
-  }
-  const size = track(t, [[0, 1.3], [2.34, 1.45, .3], [2.62, 1.62, .3], [2.9, 2.02, .34], [3.86, .86, .36], [4.9, 1.04, .3], [7.2, 1.86, .45], [9.6, 1.5, .4], [11.44, .62, .36], [14.16, 1, .4]]);
-  const sq = at(t, 3.22, 3.62) * (1 - at(t, 3.82, 3.9)), sx = 1 - .62 * out(sq); if (sq) { sy *= 1 + .1 * sq; x += Math.sin(t * 95) * 5 * sq; ear = 1; }
-  // It looks about, listens, and is startled.
-  lean += track(t, [[0, 0], [1.38, -.16, .2], [1.62, .16, .22], [1.82, 0, .12], [2.4, 0], [5.02, -.2, .22], [5.3, .2, .22], [5.6, -.12, .22], [5.85, 0, .14], [7.8, .1, .16], [8.05, -.1, .14], [8.3, .08, .14], [8.5, 0, .2], [9.8, -.13, .35], [11.2, 0, .2]]);
-  if (t > 9.6 && t < 11.45) { ear = mix(.4, 1, back(at(t, 9.68, 10.05))) + Math.sin(t * 19) * .06; turn = -.24 + Math.sin(t * 11) * .07; lean += Math.sin(t * 7.4) * .022; }
-  else if (t > 1.3 && t < 1.9) ear = .9; else if (t > 5 && t < 6) ear = .75 + Math.sin(t * 16) * .12; else if (t > 7.8 && t < 8.55) ear = 1.05;
-  // The page turns over in the middle of a hop, so what it shows never changes in sight.
-  const turning = t > 6.86 && t < 7.15 ? at(t, 6.86, 7.15) : t > 9.22 && t < 9.55 ? at(t, 9.22, 9.55) : 0;
-  return { x, up, size, sx: sx * (1 + (1 - sy) * .75) * Math.max(.05, Math.abs(Math.cos(Math.PI * turning))), sy, rot, lean, ear, turn };
-}
-function page(t) {
-  if (t < 7.005) return lines(6);
-  if (t < 9.385) return p => { p.text('Jordan Ellis', -.38, .86, 24, INK, 700); [['Phone', '+44 20 7946 0958'], ['Email', 'jordan@northwind.example'], ['Card', '4539 1488 0323 4821']].forEach(([l, v], i) => { const b = .7 - i * .2; p.text(l, -.38, b + .012, 13, '#77777f', 500); const hid = t >= 8.2 + i * .2; if (!hid) p.text(v, -.38, b - .068, 19, INK, 600); else p.block(-.4, b - .028, .8, .08, IND, 5); }); p.block(-.38, .12, .5, .02, ROW, 3); };
-  if (t < 11.6) return p => { const n = Math.floor(cl((t - 10) / .115, 0, FILM_SAID.length)), rows = [[]]; g.font = `600 ${22 * k}px ${FONT}`; FILM_SAID.slice(0, n).forEach(w => { const r = rows[rows.length - 1]; if (g.measureText([...r, w].join(' ')).width > 190 * k) rows.push([w]); else r.push(w); }); rows.forEach((r, i) => p.text(r.join(' '), -.37, .76 - i * .13, 22, INK, 600)); };
-  return lines(6);
-}
-
-function draw(t) {
-  g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.textAlign = 'left';
-  const floor = FLOOR();
-  if (t < OPEN) {
-    // Each ground spills out from where the sheet lands.
-    for (const [a, c, x = 0] of GROUND) if (t >= a) { const p = at(t, a, a + .62); g.fillStyle = c; if (p >= 1 || !a) g.fillRect(0, 0, W, H); else { g.beginPath(); g.ellipse(X(x), floor, Math.hypot(W, H) * 1.05 * io(p) + 1, Math.hypot(W, H) * io(p) + 1, 0, 0, 7); g.fill(); } }
-  }
-  words(t);
-  // A loan: what is left of it, month by month. The sheet hops down it.
-  if (t > 11.9 && t < 14.6) { STAIR.forEach((s, i) => { const h = (s.y * back(at(t, 11.9 + i * .06, 12.35 + i * .06)) + ring(t, 12.4 + i * .23, -12)) * (1 - inn(at(t, 14.16, 14.5))) * k; g.fillStyle = i === 6 ? IND : '#8f89f0'; g.beginPath(); g.roundRect(X(s.x) - 54 * k, floor - h, 108 * k, Math.max(0, h), [12 * k, 12 * k, 0, 0]); g.fill(); }); const gone = 1 - at(t, 14.16, 14.28), paid = at(t, 13.9, 14.12); if (paid) tag('Paid off', X(230), floor - 390 * k, IND, PAPER, paid * gone); else if (t > 12.4) tag('Loan: $867.82 a month', X(230), floor - 390 * k, INK, PAPER, at(t, 12.4, 12.7)); }
-  // Friends: they drop in, then all jump together.
-  if (t > 5 && t < 6.72) [-430, -215, 215, 430].forEach((fx, i) => { const a = 5 + [1, 0, 2, 3][i] * .13, p = at(t, a, a + .42), land = a + .42, j = at(t, 6.02, 6.36), up = (1 - inn(p) * 1) * 760 + 4 * 190 * j * (1 - j), one = io(at(t, 6.5, 6.7)); if (!p) return;
-    const x = X(mix(fx, [-18, -9, 9, 18][i], io(j)) * (1 - one * (j ? 1 : 0))), sy = p < 1 ? 1.12 : 1 + ring(t, land, -.26) + ring(t, 6.36, -.2); if (!j) shadow(x, floor, 176 * k, up * k);
-    sheet({ x, y: floor - up * k, w: 170 * 1.04, h: 220 * 1.04, big: 1.04, sy, sx: 1 + (1 - sy) * .7, rot: (1 - p) * (i - 1.5) * .3 + (j ? [-.09, -.045, .045, .09][i] * j * (1 - one) : 0), lean: Math.sin(t * 9 + i) * .03 * (p >= 1 && !j), ear: .5 + Math.sin(t * 12 + i * 2) * .25, draw: KINDS[i], earFill: ['#c9c6f8', '#a9a5f5', '#c9c6f8', '#a9a5f5'][i] }); });
-  // The press: two walls close in.
-  if (t > 3 && t < 4.3) { const p = io(at(t, 3, 3.24)), c = out(at(t, 3.24, 3.62)), o = inn(at(t, 3.86, 4.2)), gap = mix(mix(W / k / 2 + 20, 178, p), 70, c) + o * (W / k / 2); g.fillStyle = IND; [-1, 1].forEach(s => { g.beginPath(); g.roundRect(X(s * gap) - (s < 0 ? W : 0), floor - 470 * k, W, 470 * k, 22 * k); g.fill(); }); }
-  if (t > 6.4 && t < 7.1) tag('5 files, now 1 PDF', X(0), floor + 52 * k, PAPER, INK, at(t, 6.38, 6.6) * (1 - at(t, 6.84, 6.94)));
-  if (t < OPEN) {
-    const s = star(t), S = s.size, x = X(s.x), y = floor - (s.up + mood.jump) * k; shadow(x, floor - (t > 12.3 && t < 14.3 ? STAIR[cl(Math.floor((t - 12.3) / .23), 0, 6)].y * k : 0), 170 * k * S * s.sx, Math.max(0, floor - y - (t > 12.3 && t < 14.3 ? STAIR[cl(Math.floor((t - 12.3) / .23), 0, 6)].y * k : 0)));
-    const listening = t > 9.7 && t < 11.4;
-    if (listening) for (let i = 0; i < 15; i++) { const u = (i / 15 + t * .42) % 1, e = Math.sin(Math.PI * u), hh = (24 + 120 * Math.abs(Math.sin(i * 2.3 + Math.floor(t * 9 + i) * 1.1))) * e * cl((t - 9.7) * 4) * cl((11.4 - t) * 6); g.fillStyle = `rgba(255,255,255,${.85 * e})`; g.beginPath(); g.roundRect(X(690 - u * 520), floor - 330 * k - hh * k / 2, 10 * k, Math.max(4, hh) * k, 5 * k); g.fill(); }
-    sheet({ x, y, w: 170 * S, h: 220 * S, big: S, sx: s.sx * (1 - mood.sq * .6), sy: s.sy * (1 + mood.sq), rot: s.rot, lean: s.lean + mood.lean, ear: s.ear + Math.abs(mood.lean) * .8, earTurn: s.turn, pinch: 0, ripple: listening ? .32 : t < 1.12 ? .8 : 0, rt: t * 11, draw: page(t) });
-    // What hides the details hops up from the floor.
-    if (t > 7.8 && t < 8.7) [0, 1, 2].forEach(i => { const a = 7.95 + i * .2 - .34, p = at(t, a, a + .59); if (p <= 0 || p >= 1) return; const w = 170 * S * .8 * k, tx = x, ty = floor - 220 * S * k * (.7 - i * .2 - .068), sx = X(i % 2 ? 620 : -620), yy = mix(floor + 60 * k, ty, p) - Math.sin(Math.PI * p) * 230 * k; g.save(); g.translate(mix(sx, tx, p), yy); g.rotate((1 - p) * (i % 2 ? 5 : -5)); g.fillStyle = IND; g.beginPath(); g.roundRect(-w * mix(.18, .5, p), -17 * k, w * mix(.36, 1, p), 34 * k, 8 * k); g.fill(); g.restore(); });
-    if (t > 2.5 && t < 4.85) { const n = t < 3.24 ? mix(2.1, 18.2, out(at(t, 2.4, 3.1))) : mix(18.2, 6.1, out(at(t, 3.3, 3.8))); tag(n.toFixed(1) + ' MB', x + (170 * S * s.sx / 2 + 96) * k * (t > 3.1 && t < 4.1 ? 0 : 1), t > 3.1 && t < 4.1 ? floor + 48 * k : y - 120 * S * k, t < 3.3 ? '#d6336c' : INK, PAPER, at(t, 2.5, 2.8) * (1 - at(t, 4.7, 4.85))); }
-  } else if (t < OPEN + .9) {
-    // At the top of its last jump the sheet opens into the window. The welcome page is behind it.
-    const o = io(at(t, OPEN, OPEN + .7)), a = 1 - at(t, OPEN + .5, OPEN + .9), F = frame();
-    g.save(); g.globalAlpha = 1 - at(t, OPEN + .28, OPEN + .66); g.fillStyle = LAV; g.fillRect(0, 0, W, H); g.restore();
-    const w = mix(170 * k, F.w, o), h = mix(220 * k, F.h, o), cx = mix(W / 2, F.x + F.w / 2, o), cy = mix(H / 2, F.y + F.h / 2, o), q = at(t, OPEN, OPEN + .3);
-    // Its lines fade and its ear unfolds as it grows, then it is the window.
-    if (q < 1) sheet({ x: cx, y: cy + h / 2, w: w / k, h: h / k, cut: .17 * (1 - q), ear: mix(.79, -.2, q), draw: p => { g.globalAlpha = 1 - q; lines(6)(p); g.globalAlpha = 1; } });
-    g.save(); g.globalAlpha = a * (q < 1 ? q * (dark() ? 1 : 0) : 1); g.fillStyle = dark() ? '#1d1d20' : PAPER; g.beginPath(); g.roundRect(cx - w / 2, cy - h / 2, w, h, mix(4, 12, o)); g.fill(); g.restore();
-  }
-}
-
-/* ── the pointer: it leans to you, and jumps when pressed ── */
-addEventListener('pointermove', e => { mood.x = e.clientX; mood.y = e.clientY; mood.in = true; }); document.documentElement.addEventListener('pointerleave', () => { mood.in = false; });
-addEventListener('pointerdown', e => { if (!playing || e.target.closest('.filmbar')) return; mood.x = e.clientX; mood.y = e.clientY; mood.in = true; mood.vj = 900; mood.vs = 5; mood.vl += (Math.random() - .5) * 5; hop(); });
-function live(dt, t) { const to = mood.in && t > 1.3 ? cl((mood.x - W / 2) / W, -.5, .5) * .26 : 0; mood.vl += ((to - mood.lean) * 160 - mood.vl * 12) * dt; mood.lean += mood.vl * dt; mood.vs += (-mood.sq * 420 - mood.vs * 15) * dt; mood.sq += mood.vs * dt; mood.vj -= 3600 * dt; mood.jump += mood.vj * dt; if (mood.jump <= 0) { if (mood.vj < -300) mood.vs -= 4.5; mood.jump = 0; mood.vj = 0; } }
-
-const show = t => draw(sceneTime(t));
-return { END: filmTime(END), OPEN: filmTime(OPEN), draw: show,
-  play(over) { playing = true; let t0 = null, last = 0; requestAnimationFrame(function f(now) { if (!playing) return; if (t0 === null) t0 = now; const t = (now - t0) / 1000, dt = cl(t - last, 0, .033); last = t; live(dt, sceneTime(t)); show(t); if (t < filmTime(END)) requestAnimationFrame(f); else { playing = false; over(); } }); },
-  stop() { playing = false; } };
-}
-/* The welcome page (owner, 2026-12-22: the website's first screen, in the app). A private paragraph is covered by black
-   bars, all but the words that say what OfficeKit promises. Then the bars break up, and each piece becomes one of this
-   Mac's tools. The pointer looks under the bars, and later lifts the tools and says their names. After
-   ~/officekit-website src/lib/hero.ts, which does it by scrolling; here it plays by itself. PICS and NAMES (each tool's
-   drawing and name) are bundled ahead by scripts/build-app-ui.mjs. */
-const WELCOME_TEXT='Nice try. This part is private. *Your* payslip is too, and so are the tax return and all those *files* named final, final two and really final this time. We will *never* know which one was last. Contracts may *leave* only when you send them. Read, sign, shrink and tidy them on *your* own desk. Still peeking? Good. The only other thing on this *Mac* is a very calm person with nothing to upload.';
-const WELCOME={cover:.35,lit:2.4,cut:5.6,wait:11,land:3.4}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), and how long the pieces take
+/* The first open (owner, 2026-12-22: OfficeKit is not only about paper, and the intro must be short). A private paragraph
+   is covered by black bars, all but the words that say what OfficeKit promises. Then the bars break up, and each piece
+   becomes one of this Mac's tools. The pointer looks under the bars, and later lifts the tools and says their names.
+   After the website's first screen (officekit-website src/lib/hero.ts). PICS and NAMES (each tool's drawing and name)
+   are bundled ahead by scripts/build-app-ui.mjs. */
+const WELCOME_TEXT='Nice try. This part is private. *Your* salary sums are too, and so are the voice notes, the holiday photos and all those *files* named final, final two and really final. We will *never* hear that call or read that password. Contracts may *leave* only when you send them. Count, record, sign and tidy on *your* own desk. Still peeking? Good. The only other thing on this *Mac* is a very calm person with nothing to upload.';
+const WELCOME={cover:.2,lit:1.6,cut:3.2,wait:6,land:2.4,hold:1100}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), how long the pieces take; then ms before it is over
 /* The grid the tools stand in: the largest cells that leave one for each tool around the words in the middle. */
 function welcomePlaces(total,w,h,midW,midH){
   const ratio=1.24, l=(w-midW)/2-10, r=(w+midW)/2+10, t=(h-midH)/2-4, b=(h+midH)/2+4;
@@ -306,7 +145,9 @@ function welcomePlaces(total,w,h,midW,midH){
   const spare=new Set(at.map(([u,v],i)=>[Math.hypot(u-w/2,v-h/2),i]).sort((a,b)=>b[0]-a[0]).slice(0,over).map(a=>a[1]));
   return {cell,at:at.filter((_,i)=>!spare.has(i))};
 }
-function makeWelcome(el,{calm=false,sound=()=>{}}={}){
+function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
+  let rest=calm; // already at its end: nothing is covered or broken up again
+  const sound=(...a)=>{ if(!rest) play(...a); };
   const $=s=>el.querySelector(s), stage=$('.wstage'), wall=$('.wwall'), field=$('.wfield'), mid=$('.wmid'), name=$('.wname'), line=name.textContent, AWAY=-1e4;
   const cl=v=>Math.max(0,Math.min(1,v)), io=v=>v<.5?4*v**3:1-(2-2*v)**3/2, bell=(d,r)=>d>=r?0:(1+Math.cos(Math.PI*d/r))/2;
   const words=WELCOME_TEXT.split(' ').map(w=>{ const open=w[0]==='*', e=document.createElement(open?'b':'span'); e.textContent=open?w.slice(1,-1):w; if(!open) e.append(document.createElement('i')); return e; });
@@ -335,16 +176,16 @@ function makeWelcome(el,{calm=false,sound=()=>{}}={}){
   }
   const call=i=>{ if(i===hit) return; hit=i; name.textContent=i<0?line:NAMES[list[i]]; name.classList.toggle('on',i>=0); };
   function draw(now){
-    frame=0; if(began===null) return; const dt=Math.min(.05,(now-last)/1000||.016); last=now; const t=calm?1e3:(now-began)/1000;
+    frame=0; if(began===null) return; const dt=Math.min(.05,(now-last)/1000||.016); last=now; const t=rest?1e3:(now-began)/1000;
     // Someone looking under the bars is given a little longer.
-    if(cutAt===null&&t>=WELCOME.cut&&(now-moved>1300||t>=WELCOME.wait)){ cutAt=t; if(!calm) [0,4,7,12,7,4,12,16].forEach((n,i)=>sound('plink',n,.25+i*.17)); }
-    const part=cutAt===null?0:cl((t-cutAt)/(calm?.01:WELCOME.land)), cut=part>0, live=part>=1; let busy=!live;
+    if(cutAt===null&&t>=WELCOME.cut&&(now-moved>1300||t>=WELCOME.wait)){ cutAt=t; [0,4,7,12,7,4,12,16].forEach((n,i)=>sound('plink',n,.2+i*.12)); }
+    const part=cutAt===null?0:rest?1:cl((t-cutAt)/WELCOME.land), cut=part>0, live=part>=1; let busy=!live;
     const u=cut?AWAY:x-ox, v=y-oy, tw=wall.clientWidth;
     for(const b of bars){
-      const due=cut||t>WELCOME.cover+b.y/H*1.5+b.x/tw*.5, near=Math.hypot(Math.max(0,Math.abs(u-b.x)-b.w/2),v-b.y), want=due?1-Math.min(1,bell(near,reach)*1.5):0;
+      const due=cut||t>WELCOME.cover+b.y/H+b.x/tw*.35, near=Math.hypot(Math.max(0,Math.abs(u-b.x)-b.w/2),v-b.y), want=due?1-Math.min(1,bell(near,reach)*1.5):0;
       if(due&&!cut&&b.top>row){ row=b.top; sound('plop',0,0); }
       if(b.cover>.985||b.cover<.015) b.right=!(b.cover<.015&&!b.drawn)&&u>-9e3&&u<b.x; // a bar opens away from the pointer
-      b.cover=calm?want:b.cover+(want-b.cover)*(1-Math.exp(-dt*(want<b.cover?12:6))); if(Math.abs(want-b.cover)<.003) b.cover=want; if(b.cover>.98) b.drawn=true;
+      b.cover=rest?want:b.cover+(want-b.cover)*(1-Math.exp(-dt*(want<b.cover?12:9))); if(Math.abs(want-b.cover)<.003) b.cover=want; if(b.cover>.98) b.drawn=true;
       b.bar.style.transformOrigin=b.right?'100% 50%':'0 50%'; b.bar.style.transform=`scaleX(${b.cover})`;
     }
     wall.classList.toggle('lit',t>=WELCOME.lit); wall.classList.toggle('broken',cut); field.classList.toggle('on',cut);
@@ -365,10 +206,10 @@ function makeWelcome(el,{calm=false,sound=()=>{}}={}){
         o.art.style.opacity=cl((e-.22)/.2)*(1-.12*landed*(1-hot)); o.el.style.zIndex=hot>.5?1:0;
       });
       call(near);
-      if(live&&!chord){ chord=true; if(!calm) [0,4,7,12].forEach((n,i)=>sound('plink',n,i*.07)); }
+      if(live&&!chord){ chord=true; [0,4,7,12].forEach((n,i)=>sound('plink',n,i*.07)); if(over) setTimeout(over,WELCOME.hold); }
     }
     if(ring){ busy=true; if(now-ring.at>1800) ring=null; }
-    if(live&&!swept){ swept=true; if(!calm) setTimeout(sweep,500); }
+    if(live&&!swept){ swept=true; if(!rest&&!over) setTimeout(sweep,500); }
     if(busy) frame=requestAnimationFrame(draw);
   }
   const wake=()=>{ if(frame||began===null) return; last=performance.now(); frame=requestAnimationFrame(draw); };
@@ -376,9 +217,9 @@ function makeWelcome(el,{calm=false,sound=()=>{}}={}){
   function sweep(){ if(touched) return; const from=performance.now(); requestAnimationFrame(function f(now){ if(touched||began===null) return; const k=(now-from)/3400; if(k>=1){ x=y=AWAY; return wake(); } const e=k<.5?2*k*k:1-(2-2*k)**2/2; x=W*(-.1+1.2*e); y=H*(.5+.36*Math.sin(e*5)); wake(); requestAnimationFrame(f); }); }
   const point=e=>{ const s=stage.getBoundingClientRect(); touched=true; moved=performance.now(); x=e.clientX-s.left; y=e.clientY-s.top; wake(); };
   stage.addEventListener('pointermove',point); stage.addEventListener('pointerleave',()=>{ x=y=AWAY; wake(); });
-  stage.addEventListener('pointerdown',e=>{ point(e); if(!field.classList.contains('on')) return; ring={x,y,at:performance.now()}; sound('plink',[0,2,4,7,9,12,14,16][Math.min(7,Math.floor(x/W*8))],0); wake(); });
+  stage.addEventListener('pointerdown',e=>{ point(e); if(!field.classList.contains('on')) return; ring={x,y,at:performance.now()}; play('plink',[0,2,4,7,9,12,14,16][Math.min(7,Math.floor(x/W*8))],0); wake(); });
   const sized=new ResizeObserver(layout); sized.observe(stage);
-  return { start(){ if(began!==null) return; began=performance.now(); layout(); }, stop(){ began=null; sized.disconnect(); cancelAnimationFrame(frame); } };
+  return { start(atRest){ if(began!==null) return; rest=calm||!!atRest; began=performance.now(); layout(); }, stop(){ began=null; sized.disconnect(); cancelAnimationFrame(frame); } };
 }
 /* The intro's sound: synthesised on this Mac, no audio files. */
 const FX=(()=>{
@@ -392,48 +233,32 @@ const FX=(()=>{
     note:(c,o,t,f,v=.16,d=1.1)=>{ osc(c,env(c,o,t,.006,v,d),'sine',f,t,d); osc(c,env(c,o,t,.004,v*.28,d*.4),'triangle',f*2,t,d*.5); },
   };
   const slide=(c,o,t,f,to,d,v,type='sine')=>osc(c,env(c,o,t,.005,v,d),type,f,t,d,to);
-  /* The sheet of paper's own voice: wooden plinks, a squeak and a boing. n is a step of the scale, in semitones. */
+  /* A bar comes down, and a wooden plink. n is a step of the scale, in semitones. */
   const v={
-    plop:(c,o,t)=>{ slide(c,o,t,210,95,.16,.4); slide(c,o,t,640,300,.05,.12,'triangle'); }, pop:(c,o,t)=>slide(c,o,t,300,1100,.09,.32),
-    plink:(c,o,t,n=0)=>{ const f=392*2**(n/12); slide(c,o,t,f,f*.995,.5,.24); slide(c,o,t,f*3.98,f*3.9,.09,.08); }, blow:(c,o,t,n=0)=>slide(c,o,t,240*2**(n/12),430*2**(n/12),.2,.22,'triangle'),
-    boing:(c,o,t)=>{ slide(c,o,t,190,520,.13,.22,'triangle'); slide(c,o,t+.12,520,250,.22,.16,'triangle'); }, squeak:(c,o,t)=>{ slide(c,o,t,420,1250,.34,.07,'triangle'); slide(c,o,t+.2,700,1500,.2,.05); },
-    slap:(c,o,t)=>{ slide(c,o,t,150,60,.2,.5); slide(c,o,t,1900,400,.04,.1,'square'); } };
-  /* What is heard and when, in the scenes' seconds (filmTime in ui/intro/film.js). */
-  const run=(t,by,notes,w='plink')=>notes.map((n,i)=>[t+i*by,w,n]);
-  const SCORE=[[1.12,'plop'],[1.38,'plink',7],[1.62,'plink',3],[2.2,'plop'],[2.34,'blow',0],[2.62,'blow',4],[2.9,'blow',7],[3.24,'slap'],[3.3,'squeak'],[3.86,'pop'],[4.3,'plop'],[4.8,'plop'],...run(5.42,.13,[0,4,7,12]),[6.36,'slap'],
-    [7.15,'plop'],...run(8.2,.2,[0,0,0],'slap'),[8.72,'plink',12],[9.55,'plop'],...run(10.05,.115,[5,9,12,9,14,12,9,7,9,5]),[11.8,'plop'],...run(12.4,.23,[12,11,9,7,5,4,2]),...run(13.9,.06,[0,4,7,12]),[14.16,'boing'],[14.66,'blow',-5],...run(15.05,.06,[0,4,7,12])];
-  const score=(c,o,t0)=>SCORE.forEach(([t,w,n])=>v[w](c,o,t0+filmTime(t),n));
-  return {m,v,score};
+    plop:(c,o,t)=>{ slide(c,o,t,210,95,.16,.4); slide(c,o,t,640,300,.05,.12,'triangle'); },
+    plink:(c,o,t,n=0)=>{ const f=392*2**(n/12); slide(c,o,t,f,f*.995,.5,.24); slide(c,o,t,f*3.98,f*3.9,.09,.08); } };
+  return {m,v};
 })();
-/* The film's score is rendered once, ahead of the film, and played from wherever the picture is. So a page that may not
-   make sound before the first click still joins in step instead of playing everything it missed at once. */
 const S=(()=>{
   let changed=()=>{}; // told when sound starts or stops being possible
-  let c=null, out=null, buf=null, src=null, vol=null, on=true, began=null;
+  let c=null, out=null, on=true;
   const AC=navigator.webdriver?null:window.AudioContext||window.webkitAudioContext; // tests stay silent
   const chain=x=>{ const g=x.createGain(), k=x.createDynamicsCompressor(); g.gain.value=2.4; k.threshold.value=-14; k.ratio.value=3; k.knee.value=10; g.connect(k); k.connect(x.destination); return g; };
   const ok=()=>on&&c&&c.state==='running', now=()=>c.currentTime+.01;
-  const join=()=>{ if(!ok()||!buf||src||began===null) return; const at=(performance.now()-began)/1000; if(at>=buf.duration) return;
-    vol=c.createGain(); vol.connect(c.destination); src=c.createBufferSource(); src.buffer=buf; src.connect(vol); src.start(0,at); };
-  const hush=()=>{ if(!src) return; vol.gain.setTargetAtTime(0,c.currentTime,.06); src.stop(c.currentTime+.4); src=null; };
   return {
     /* ready: an audio context the page around this one was already allowed to start */
-    init(ready){ if(!AC) return; if(!c){ c=ready||new AC(); out=chain(c); c.addEventListener('statechange',()=>{ join(); changed(); }); } if(c.state!=='running') c.resume().then(join,()=>{}); },
-    async prepare(seconds){ const O=window.OfflineAudioContext||window.webkitOfflineAudioContext; if(!O) return; const x=new O(2,Math.ceil(44100*(seconds+1.5)),44100); FX.score(x,chain(x),0); buf=await x.startRendering(); join(); },
+    init(ready){ if(!AC) return; if(!c){ c=ready||new AC(); out=chain(c); c.addEventListener('statechange',()=>changed()); } if(c.state!=='running') c.resume().catch(()=>{}); },
     /* A browser keeps a page silent until it is clicked. The Mac app never does. */
     blocked:()=>!!AC&&on&&(!c||c.state!=='running'), watch(f){ changed=f; },
     voice(w,n,after){ ok()&&FX.v[w](c,out,now()+after,n); },
-    film(){ began=performance.now(); join(); },
-    stop(){ began=null; hush(); },
-    set(v){ on=v; v?join():hush(); },
-    boing(){ ok()&&FX.v.boing(c,out,now()); },
+    set(v){ on=v; },
     tap(){ ok()&&FX.m.tap(c,out,now(),.2); }, thock(){ ok()&&FX.m.thock(c,out,now(),.3); }, done(){ ok()&&[293.66,369.99,440].forEach((f,i)=>FX.m.note(c,out,now()+i*.07,f,.15,1.2)); } };
 })();
-/* The first-open intro (owner, 2026-12-21: "very unique and playful"): the screen fades to black, a sheet of paper hops
-   through what OfficeKit does (ui/intro/film.js), and it opens into the window, at the welcome page
-   (ui/intro/welcome.js). Get started puts that away: the setup card then sits over this Mac's real Home. The app plays the film in a window of its own over the whole Mac screen (#film,
-   src-tauri/src/intro_film.rs) and shows the welcome page and the card in its main window (#welcome); where that window can't open, and in the
-   prototype, one page does both. The tools' drawings and names, the film, the welcome page and the sound (sound.js) are bundled ahead of this file by
+/* The first-open intro: the screen fades to black, private text is covered by bars, and the bars break up into this Mac's
+   tools (ui/intro/welcome.js). Get started puts that away: the setup card then sits over this Mac's real Home. The app
+   plays the opening in a window of its own over the whole Mac screen (#film,
+   src-tauri/src/intro_film.rs) and has the page at rest underneath in its main window (#welcome), where the card is too; where that window can't open, and in the
+   prototype, one page does both. The tools' drawings and names, the page and the sound (sound.js) are bundled ahead of this file by
    scripts/build-app-ui.mjs. Everything real comes from the window that shows this page (ui/wire/intro.js,
    window.OfficeKitIntroHost, same origin): its Home, its tool groups, the licence's own activation with its answer word
    for word, and Buy. A Mac that is already activated skips Unlock; a private beta shows no Buy link. The email and key
@@ -451,35 +276,33 @@ const host=await (async()=>{ try{ return window.parent!==window&&window.parent.O
 if(!host) return;
 const state=()=>{ try{ return host.state(); }catch(_){ return {unlocked:false,noBuy:false}; } };
 
-/* The window's theme and its place on this page: the card and the film match them. */
-const root=document.documentElement, up=host.alone?null:window.parent.document, theme=()=>{ root.dataset.theme=(up?up.documentElement.dataset.theme:host.theme())||'light'; };
+/* The window's theme, and its place on this page: the card matches them. The opening over the whole screen is on black. */
+const root=document.documentElement, up=host.alone?null:window.parent.document, theme=()=>{ root.dataset.theme=up?up.documentElement.dataset.theme||'light':'dark'; };
 theme(); if(up) new MutationObserver(theme).observe(up.documentElement,{attributes:true,attributeFilter:['data-theme']});
 let F; // where the OfficeKit window is on this page
 const place=()=>{ F=host.frame?host.frame():{x:0,y:0,w:innerWidth,h:innerHeight}; for(const [k,v] of Object.entries({x:F.x,y:F.y,w:F.w,h:F.h})) root.style.setProperty('--win-'+k,v+'px'); };
 place();
 
-/* ── The film ── */
-const bar=$('.filmbar'), film=$('#film'), show=makeFilm($('canvas',film),{frame:()=>F,dark:()=>root.dataset.theme==='dark',hop:()=>S.boing()});
+/* ── The opening ── */
+const bar=$('.filmbar'), film=$('#film'), wel=$('#wel');
 let landed=false;
 const still=ms=>new Promise(r=>setTimeout(r,ms));
 async function play(){
-  // The blackout: everything on the page's screen fades to black, a beat, then the sheet drops in.
+  // The blackout: everything on the page's screen fades to black, a beat, then the words.
   if(host.begin) await host.begin(); if(landed) return; asks();
-  film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:700,easing:'ease-in-out'}); await still(700); if(host.alone) host.covered(); else{ host.home(); wel.hidden=false; } await still(250); if(landed) return;
-  if(reduce) return land(); // Reduce motion: straight to the welcome page, already in its place
-  S.film(); setTimeout(()=>{ film.style.background='none'; },show.OPEN*1000-300); // the sheet opens onto the welcome page: from here the film draws its own black
-  show.play(land);
+  film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:500,easing:'ease-in-out'}); await still(500); if(host.alone) host.covered(); await still(200); if(landed) return;
+  if(!host.alone||reduce) return land(); // in the window itself the page plays there
+  wel.classList.add('whole'); wel.hidden=false; hello.start();
 }
+/* The black goes, and the page is in the window. */
 function land(early){
-  if(landed) return; landed=true; if(early===true){ show.stop(); S.stop(); }
-  if(!host.alone){ host.home(); wel.hidden=false; }
-  bar.hidden=true;
-  film.animate([{opacity:getComputedStyle(film).opacity},{opacity:0}],{duration:early===true||reduce?300:120,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ film.hidden=true; if(host.end) host.end(); });
-  if(!host.alone) welcome();
+  if(landed) return; landed=true; bar.hidden=true; if(!host.alone) welcome();
+  const gone=[film,...host.alone?[wel]:[]].map(e=>e.animate([{opacity:getComputedStyle(e).opacity},{opacity:0}],{duration:early===true||reduce?250:450,easing:'ease-in-out',fill:'forwards'}).finished);
+  Promise.all(gone).then(()=>{ film.hidden=true; if(host.alone){ hello.stop(); wel.hidden=true; host.end(); } });
 }
-/* The welcome page stays until Get started. */
-const wel=$('#wel'), hello=host.alone?null:makeWelcome(wel,{calm:reduce,sound:(w,k,after)=>S.voice(w,k,after)}); let met=false;
-function welcome(){ wel.hidden=false; asks(); hello.start(); $('#go').focus({preventScroll:true,focusVisible:false}); }
+const hello=makeWelcome(wel,{calm:reduce,sound:(w,k,after)=>S.voice(w,k,after),over:host.alone?()=>land():null}); let met=false;
+function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
+/* It stays until Get started. */
 function started(){ if(met) return; met=true; wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
 $('#go').onclick=started;
 function card(wait){
@@ -542,10 +365,9 @@ addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
   if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); S.thock(); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
-// The film's own window may have been told to be quiet.
+// The whole-screen window may have been told to be quiet.
 const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };
-if(location.hash==='#welcome'){ landed=true; film.hidden=true; wel.hidden=false; host.over.then(()=>{ if(quiet()) pressed(false); welcome(); }); return; }
+if(location.hash==='#welcome'){ landed=true; film.hidden=true; welcome(true); host.over.then(()=>{ if(quiet()) pressed(false); }); return; }
 try{ localStorage.removeItem(QUIET); }catch(_){ /* nothing kept */ }
-if(!reduce) await Promise.race([S.prepare(show.END).catch(()=>{}),still(700)]);
 play();
 });

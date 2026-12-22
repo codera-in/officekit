@@ -1018,9 +1018,9 @@ ${wire}
     writeFile(path.join(outDir, 'officekit-app.js'), js),
     writeFile(path.join(outDir, 'officekit-app.css'), css),
     // The first-open intro: its own page in the window's #intro frame, with external script and styles. The tools'
-    // drawings and names (ui/look), its film, its welcome page and its sound go ahead of the script.
+    // drawings and names (ui/look), its page and its sound go ahead of the script.
     writeFile(path.join(outDir, 'officekit-intro.html'), await read('intro', 'intro.html')),
-    writeFile(path.join(outDir, 'officekit-intro.js'), `${(await read('look', 'pics.mjs')).replace(/^export /gm, '')}\n${names}${await read('intro', 'film.js')}${await read('intro', 'welcome.js')}${await read('intro', 'sound.js')}${await read('intro', 'intro.js')}`),
+    writeFile(path.join(outDir, 'officekit-intro.js'), `${(await read('look', 'pics.mjs')).replace(/^export /gm, '')}\n${names}${await read('intro', 'welcome.js')}${await read('intro', 'sound.js')}${await read('intro', 'intro.js')}`),
     writeFile(path.join(outDir, 'officekit-intro.css'), await read('intro', 'intro.css')),
     // The side windows' stylesheet (Phase H).
     writeFile(path.join(outDir, 'officekit-side.css'), sideWindowCssSource(await read('proto', 'base.css'), await read('side-windows.css'))),

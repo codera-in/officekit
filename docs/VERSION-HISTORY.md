@@ -1,7 +1,7 @@
 # Version history
 
-| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.73 → 1.9.74 | The first-open film is slower and opens into a welcome page, where black bars over private text break up into the tools. |
-| 2026-12-22 | docs/TESTING.md | 1.12.462 → 1.12.463 | The film's clocks, the welcome page, and how to check the sound. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.73 → 1.9.74 | A short first open about every tool: bars over private text break up into them. The paper film is gone. |
+| 2026-12-22 | docs/TESTING.md | 1.12.462 → 1.12.463 | The new opening's checks, and how to check the sound. |
 | 2026-12-21 | DESIGN_SYSTEM.md | 1.9.72 → 1.9.73 | A new first-open film (one sheet of paper with a folded ear); opening a tool glides its drawing instead of zooming the page. |
 | 2026-12-21 | docs/TESTING.md | 1.12.461 → 1.12.462 | The new film's checks; no captured film screens any more. |
 | 2026-12-21 | DESIGN_SYSTEM.md | 1.9.71 → 1.9.72 | The new look (owner-approved): top bar instead of the sidebar, Home for the whole app, tools one group at a time with a drawing each, plain names, values on hover, Copied beside the value, one Mac per license. |

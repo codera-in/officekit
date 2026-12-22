@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { openApp, serveCatalogue } from './catalogue-real.mjs';
 
-// The first-open intro (ui/intro): a film drawn on a canvas in the
-// window's #intro frame, opening into the real Home with the setup card over it. The shell is stubbed (no Keychain, no licence server); every invoke is logged in __calls.
+// The first-open intro (ui/intro): private text breaks up into the tools in the
+// window's #intro frame, then the setup card sits over the real Home. The shell is stubbed (no Keychain, no licence server); every invoke is logged in __calls.
 // Under automation the intro plays only with ?intro=auto (setup's ?setup=auto rule).
 async function shell(page, { lic = 'locked', path = '/?intro=auto', crash = null, activate = 'ok', profile = 'development', film = 'in-page' } = {}) {
   await page.addInitScript(([lic, crash, activate, film]) => {
@@ -41,7 +41,7 @@ const step = (page, n) => intro(page).locator(`.okstep.on[data-s="${n}"]`);
 // Buttons on show in the intro, counted as AGENTS.md counts them (toggles excluded).
 const introButtons = page => page.frame({ url: /officekit-intro\.html/ }).evaluate(() => [...document.querySelectorAll('button')]
   .filter(b => !b.hasAttribute('aria-pressed') && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden' && !b.closest('[style*="display: none"]')).length);
-// The film opens into the welcome page, which stays until Get started.
+// The screen goes black, then the opening plays on the welcome page, which stays until Get started.
 async function getStarted(page, timeout = 5000) {
   await expect(intro(page).locator('#film')).toBeHidden({ timeout });
   await expect(intro(page).locator('#wel')).toBeVisible();
@@ -51,11 +51,7 @@ async function getStarted(page, timeout = 5000) {
   await expect(step(page, 1)).toBeVisible();
   await expect(intro(page).locator('#wel')).toBeHidden();
 }
-async function toSteps(page) {
-  await expect(intro(page).locator('#film')).toBeVisible();
-  await intro(page).locator('#skipi').click();
-  await getStarted(page);
-}
+const toSteps = getStarted;
 
 test('the first open plays the opening, keeps the picks, lets a locked Mac go on free and lands on Home for a new user', async ({ page }) => {
   const problems = await shell(page, { activate: 'That email and license key don’t match. Check both and try again.' });
@@ -133,18 +129,11 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   expect(await page.evaluate(() => localStorage.getItem('officekit.intro.picks_v1'))).toBe('["files"]');
 });
 
-test('the film plays to its end and opens into this Mac’s real Home', async ({ page }) => {
-  test.setTimeout(60_000);
+test('the opening plays, and Get started leads to the card over this Mac’s real Home', async ({ page }) => {
   const problems = await shell(page);
   const film = intro(page).locator('#film');
   await expect(film).toBeVisible();
-  // Something is on the canvas, and it is not the same thing a moment later.
-  const look2 = () => film.locator('canvas').evaluate(c => c.toDataURL());
-  await expect.poll(async () => { const a = await look2(); await page.waitForTimeout(250); return a !== await look2(); }, { timeout: 8000 }).toBe(true);
-  // Pressing it makes the sheet jump and never leaves the film.
-  await film.click({ position: { x: 300, y: 300 } });
-  await expect(film).toBeVisible();
-  await getStarted(page, 35_000);
+  await getStarted(page);
   await expect(page.locator('#v-start h1')).toHaveText('Finish the paperwork you keep putting off');
   await expect(film).toBeHidden();
   // The page around the card is see-through and the same scheme as the window, so the real Home shows behind it.
@@ -160,7 +149,7 @@ test('the film plays to its end and opens into this Mac’s real Home', async ({
   expect(problems).toEqual([]);
 });
 
-test('on a Mac the film has the whole screen: this window goes black, waits underneath with the welcome page, then starts it', async ({ page }) => {
+test('on a Mac the film has the whole screen: this window goes black, waits underneath with the tools at rest', async ({ page }) => {
   const problems = await shell(page, { film: 'own' });
   // Until the film's window covers it, this window is black.
   await expect(page.locator('#intro')).toBeVisible();
@@ -169,15 +158,15 @@ test('on a Mac the film has the whole screen: this window goes black, waits unde
   const [{ view }] = await calls(page, 'intro_film_open');
   expect(Object.keys(view).sort()).toEqual(['theme']);
   expect(view.theme).toMatch(/^(light|dark)$/);
-  // Covered (the shell says so): the welcome page is in place and hasn't begun; Home is behind it and can't be used yet.
+  // Covered (the shell says so): the tools are in place, with nothing left to play; Home is behind it and can't be used yet.
   await page.evaluate(() => window.OfficeKitIntroHost.covered());
   await expect(intro(page).locator('#wel')).toBeVisible();
   await page.waitForTimeout(600);
-  await expect(intro(page).locator('.wwall')).not.toHaveClass(/ready/);
+  await expect(intro(page).locator('.wfield')).toHaveClass(/on/);
+  await expect(intro(page).locator('.wmid')).toHaveCSS('opacity', '1');
   await expect(page.locator('#v-start h1')).toHaveText('Finish the paperwork you keep putting off');
   expect(await page.locator('#win').evaluate(w => w.inert)).toBe(true);
   await page.evaluate(() => window.__filmOver());
-  await expect(intro(page).locator('.wwall')).toHaveClass(/ready/);
   await getStarted(page);
   await expect(intro(page).locator('#film')).toBeHidden();
   await intro(page).locator('#skip').click();
@@ -186,7 +175,7 @@ test('on a Mac the film has the whole screen: this window goes black, waits unde
   expect(problems).toEqual([]);
 });
 
-for (const how of ['plays to its end', 'is skipped']) test(`the film's own window: black first, then the whole film, and ${how}`, async ({ page }) => {
+for (const how of ['plays to its end', 'is skipped']) test(`the film's own window: the opening on black, and ${how}`, async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1728, height: 1117 });
   const problems = []; page.on('pageerror', e => problems.push(e.message));
@@ -197,10 +186,12 @@ for (const how of ['plays to its end', 'is skipped']) test(`the film's own windo
   });
   await page.goto('/assets/officekit-intro.html#film');
   await expect(page.locator('#film')).toHaveCSS('opacity', '1');
-  await expect(page.locator('#film')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(page.locator('#wel')).toBeVisible();
+  await expect(page.locator('#wel')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(page.locator('#go')).toBeHidden(); // nothing to press here but Sound and Skip
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   if (how === 'is skipped') await page.locator('#skipi').click();
-  await expect.poll(() => page.evaluate(() => window.__calls.at(-1)), { timeout: 30_000 }).toBe('intro_film_end');
+  await expect.poll(() => page.evaluate(() => window.__calls.at(-1)), { timeout: 15_000 }).toBe('intro_film_end');
   const said = await page.evaluate(() => window.__calls.filter(c => c !== 'intro_film_shot'));
   expect(said[0]).toBe('intro_film_show');
   await expect(page.locator('#film')).toBeHidden();
@@ -211,8 +202,6 @@ for (const how of ['plays to its end', 'is skipped']) test(`the film's own windo
 
 test('the welcome page covers the private text, breaks into the tools, and says the name of the one pointed at', async ({ page }) => {
   const problems = await shell(page);
-  await expect(intro(page).locator('#film')).toBeVisible();
-  await intro(page).locator('#skipi').click();
   const wall = intro(page).locator('.wwall'), field = intro(page).locator('.wfield'), name = intro(page).locator('.wname');
   await expect(wall).toHaveClass(/lit/);
   expect((await wall.locator('b').allTextContents()).join(' ')).toBe('Your files never leave your Mac');
@@ -226,15 +215,14 @@ test('the welcome page covers the private text, breaks into the tools, and says 
   expect(problems).toEqual([]);
 });
 
-test('Esc skips the film; Sound can be turned off; the shortcut step knows its keys', async ({ page }) => {
+test('Esc leaves the opening; Sound can be turned off; the shortcut step knows its keys', async ({ page }) => {
   await shell(page, { lic: 'active' });
-  const snd = intro(page).locator('#snd');
+  const snd = intro(page).locator('#wel .wsnd');
   await expect(snd).toHaveAttribute('aria-pressed', 'true');
   await snd.click();
   await expect(snd).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Escape');
-  await expect(intro(page).locator('#wel .wsnd')).toHaveAttribute('aria-pressed', 'false'); // still off on the next page
-  await getStarted(page);
+  await expect(step(page, 1)).toBeVisible();
   await intro(page).locator('#next').click();
   await expect(step(page, 3)).toBeVisible();
   await page.keyboard.press('Control+Alt+Space');
@@ -300,7 +288,8 @@ test('with Reduce motion nothing moves: only fades, in the intro and at the hand
     requestAnimationFrame(watch);
   });
   await shell(page, { lic: 'active' });
-  await getStarted(page); // no film: straight to the welcome page
+  await expect(intro(page).locator('.wmid')).toHaveCSS('opacity', '1');
+  await getStarted(page); // straight to the tools, already in their places
   await intro(page).getByRole('checkbox', { name: 'PDFs' }).check();
   await intro(page).locator('#next').click();
   await expect(step(page, 3)).toBeVisible();
