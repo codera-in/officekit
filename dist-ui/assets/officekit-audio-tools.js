@@ -815,8 +815,6 @@
   const DRAFTS_KEY = 'officekit.meeting.own-notes.v1';
   const DRAFTS_KEPT = 5;
   const DRAFT_DAYS = 7;
-  /** A recording starts within this long of its draft. */
-  const DRAFT_NEAR_MS = 60_000;
 
   function readDrafts(now = Date.now()) {
     try {
@@ -831,26 +829,22 @@
   }
 
   function saveDrafts(drafts) {
-    try { global.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); } catch { /* The box still holds the text. */ }
+    try { global.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); return true; } catch { return false; /* The box still holds the text. */ }
   }
 
   /**
    * Saves the draft that started at `at`; an empty one is removed. `link` ties it to its `recording`, and to the
-   * `history` entry with its transcript once there is one.
+   * `history` entry with its transcript once there is one. False when it could not be saved.
    */
   function writeDraft(at, text, link = {}) {
     const drafts = readDrafts();
     const others = drafts.filter(draft => draft.at !== at);
     const draft = { ...drafts.find(other => other.at === at), at, text, ...link };
-    saveDrafts((text.trim() ? [draft, ...others] : others).slice(0, DRAFTS_KEPT));
+    return saveDrafts((text.trim() ? [draft, ...others] : others).slice(0, DRAFTS_KEPT));
   }
 
-  /** The draft of an interrupted recording. Only one written before its recording had a name is matched by time. */
-  function draftOf({ id, startedAt }) {
-    const drafts = readDrafts();
-    return drafts.find(draft => id && draft.recording === id)
-      || drafts.find(draft => !draft.recording && !draft.history && Math.abs(draft.at - startedAt * 1000) <= DRAFT_NEAR_MS) || null;
-  }
+  /** The draft of an interrupted recording. Never guessed by time: it could belong to the meeting before. */
+  const draftOf = ({ id }) => readDrafts().find(draft => id && draft.recording === id) || null;
 
   /** Goes on with a meeting whose notes were not saved when OfficeKit closed. False when `historyId` is not one. */
   function resumeNotes(historyId) {
@@ -886,8 +880,11 @@
     renderHealth(state.view, recordingActive() && state.owner === state.view);
   }
 
-  /** Called when a recording stops and its transcript is saved. Meeting recordings go on to make notes. */
-  function recordingFinished({ owner, historyId, text, failedSeconds = 0, canRetry = true, recovered = null }) {
+  /**
+   * Called when a recording stops and its transcript is saved. Meeting recordings go on to make notes. `release` deletes
+   * the recording's audio: at once, or only with the saved notes when what the person wrote could not be tied to History.
+   */
+  function recordingFinished({ owner, historyId, text, failedSeconds = 0, canRetry = true, recovered = null, release = null }) {
     const view = viewFor(owner || state.owner || state.view);
     const seconds = state.seconds;
     const draft = view !== 'meeting' ? null
@@ -895,7 +892,9 @@
         : state.draftAt ? { at: state.draftAt, text: String(byId('meeting-own-notes')?.value || '') } : null;
     const own = draft?.text.trim() || '';
     // The recording goes once its transcript is in History, so from here the entry leads back to what was written.
-    if (own && typeof historyId === 'string') writeDraft(draft.at, draft.text, { history: historyId });
+    const safe = !own || (typeof historyId === 'string' && writeDraft(draft.at, draft.text, { history: historyId }));
+    state.held = safe ? null : { at: draft.at, release };
+    if (safe) release?.();
     state.draftAt = null;
     state.owner = null;
     state.health = null;
@@ -928,7 +927,11 @@
       if (id) {
         state.result.snapshotId = id;
         state.result.title = state.result.title || meetingTitle();
-        if (state.result.draftAt) { writeDraft(state.result.draftAt, ''); state.result.draftAt = null; }
+        if (state.result.draftAt) {
+          if (state.held?.at === state.result.draftAt) { state.held.release?.(); state.held = null; }
+          writeDraft(state.result.draftAt, '');
+          state.result.draftAt = null;
+        }
       }
     }
     render();

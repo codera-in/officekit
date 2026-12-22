@@ -308,11 +308,13 @@ test('own notes sit beside the transcript, go into the notes, and guide the summ
 
 test('own notes survive a crash with the recording they belong to, and are kept when nothing was heard', async ({ page }) => {
   const startedAt = Math.floor(Date.now() / 1000) - 3600;
-  await page.addInitScript(at => localStorage.setItem('officekit.meeting.own-notes.v1', JSON.stringify([{ at: (at + 2) * 1000, text: 'Ask about pricing' }, { at: (at - 900) * 1000, text: 'Another meeting' }])), startedAt);
+  await page.addInitScript(at => localStorage.setItem('officekit.meeting.own-notes.v1', JSON.stringify([{ at: (at + 1) * 1000, text: 'Another meeting' }, { at: (at + 2) * 1000, text: 'Ask about pricing', recording: '7d9f2c1e-52ab-4c3d-9e8f-0123456789ab' }])), startedAt);
   await openTool(page, 'meeting_notes', { interrupted: [{ id: RECORDING, startedAt, seconds: 1440, owner: 'meeting' }] });
   await page.locator('#audio-interrupted-finish').click();
   const notes = page.locator('#notes-markdown-output');
   await expect(notes).toHaveValue(/## Your Notes\n\nAsk about pricing/);
+  const left = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.meeting.own-notes.v1')).map(draft => draft.text));
+  expect(left, 'a draft without a recording is never guessed or removed').toEqual(['Another meeting']);
   await page.locator('#audio-result-new').click();
 
   await page.locator('#meeting-record-toggle').click();
@@ -356,6 +358,28 @@ test('own notes belong to one recording, and History leads back to them when the
   await expect(notes).toHaveValue(/## Your Notes\n\nAsk about pricing/);
   await expect(page.locator('#audio-result-saved')).toHaveText('Saved to Saved meetings');
   expect((await drafts()).map(draft => draft.recording), 'saved with the notes').toEqual([OTHER]);
+});
+
+test('the audio stays until the notes are saved when the own notes could not be tied to History', async ({ page }) => {
+  await openTool(page, 'meeting_notes', true);
+  let release; const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/dictate/format-notes', async route => { await held; await route.fallback(); });
+  await page.locator('#meeting-record-toggle').click();
+  await page.locator('#meeting-own-notes').fill('Ask about pricing');
+  await page.evaluate(id => {
+    handleNativeMeetingProgress({ payload: { duration_seconds: 5, recording_id: id } });
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'officekit.meeting.own-notes.v1' && value.includes('"history"')) throw new DOMException('Full', 'QuotaExceededError');
+      return save.call(this, key, value);
+    };
+    handleNativeMeetingStopped({ payload: { duration_seconds: 60, text: '[00:05] You: We agreed to ship on Monday.', translated_text: null, owner: 'meeting', recording_id: id, failed_seconds: 0 } });
+  }, RECORDING);
+  await page.waitForTimeout(500);
+  expect(await deleted(page), 'nothing else leads back to the notes yet').toEqual([]);
+  release();
+  await expect(page.locator('#notes-markdown-output')).toHaveValue(/## Your Notes\n\nAsk about pricing/);
+  await expect.poll(() => deleted(page)).toEqual([RECORDING]);
 });
 
 test('an interrupted meeting can be finished or deleted from Record, with two buttons at most', async ({ page }) => {

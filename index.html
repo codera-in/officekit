@@ -10754,9 +10754,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             meetingRecordingOwner = null;
             const button = document.getElementById('meeting-record-toggle');
             if (button) { delete button.dataset.busy; button.disabled = false; }
-            window.OfficeKitAudio?.recordingFinished({ owner, historyId, text: completedTranscript, failedSeconds, canRetry, recovered });
-            // Last: the person's own notes are tied to the History entry by now.
-            releaseMeetingRecording(payload, !!historyId || !completedTranscript);
+            const release = () => releaseMeetingRecording(payload, !!historyId || !completedTranscript);
+            window.OfficeKitAudio?.recordingFinished({ owner, historyId, text: completedTranscript, failedSeconds, canRetry, recovered, release });
         }
         window.officekitFinishMeetingRecording = finishMeetingRecording;
 

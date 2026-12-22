@@ -286,6 +286,7 @@ pub fn interrupted(root: &Path, active: Option<&str>) -> Vec<Interrupted> {
             // What is safe: the saved audio, or the words when saving the audio stopped earlier.
             let said = pieces(&directory)
                 .iter()
+                .filter(|piece| piece.lines.iter().any(|line| !line.text.trim().is_empty()))
                 .map(|piece| piece.start + piece.frames)
                 .max();
             let seconds = total_frames(&directory).ok()?.max(said.unwrap_or(0)) / SAMPLE_RATE;
@@ -572,17 +573,28 @@ mod tests {
         let root = root("words");
         let writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
         note_extent(writer.directory(), 90 * SAMPLE_RATE).unwrap();
+        let stretch = |start: u64, lines| Piece {
+            start: start * SAMPLE_RATE,
+            frames: 60 * SAMPLE_RATE,
+            lines,
+        };
+        add_piece(writer.directory(), &stretch(60, Vec::new())).unwrap();
         assert!(
             interrupted(&root, None).is_empty(),
-            "nothing of it was saved"
+            "neither its audio nor any words were saved"
         );
-        let piece = Piece {
-            start: 0,
-            frames: 60 * SAMPLE_RATE,
-            lines: Vec::new(),
-        };
-        add_piece(writer.directory(), &piece).unwrap();
-        assert_eq!(interrupted(&root, None)[0].seconds, 60);
+        let words = vec![Line {
+            at: 0,
+            speaker: None,
+            text: "We agreed to ship".into(),
+            translated: None,
+        }];
+        add_piece(writer.directory(), &stretch(0, words)).unwrap();
+        assert_eq!(
+            interrupted(&root, None)[0].seconds,
+            60,
+            "silence is not counted"
+        );
         let _ = fs::remove_dir_all(root);
     }
 
