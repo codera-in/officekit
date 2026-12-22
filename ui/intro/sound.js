@@ -1,4 +1,4 @@
-/* The intro's sound: synthesised on this Mac, no audio files. Low and soft. */
+/* The intro's sound: synthesised on this Mac, no audio files. */
 const FX=(()=>{
   const env=(c,out,t,a,pk,d)=>{ const g=c.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(pk,t+a); g.gain.exponentialRampToValueAtTime(.0001,t+a+d); g.connect(out); return g; };
   const osc=(c,out,type,f,t,d,to)=>{ const o=c.createOscillator(); o.type=type; o.frequency.setValueAtTime(f,t); if(to) o.frequency.exponentialRampToValueAtTime(to,t+d); o.connect(out); o.start(t); o.stop(t+d+.1); };
@@ -8,22 +8,20 @@ const FX=(()=>{
     tap:(c,o,t,v=.12)=>{ noise(c,filt(c,env(c,o,t,.002,v*2.2,.035),'bandpass',900+Math.random()*350,1.2),t,.06); osc(c,env(c,o,t,.002,v*.7,.05),'sine',190,t,.06,140); },
     thock:(c,o,t,v=.4,f=170)=>{ noise(c,filt(c,env(c,o,t,.001,v,.05),'lowpass',1500),t,.08); osc(c,env(c,o,t,.002,v,.12),'sine',f,t,.14,f*.6); },
     note:(c,o,t,f,v=.16,d=1.1)=>{ osc(c,env(c,o,t,.006,v,d),'sine',f,t,d); osc(c,env(c,o,t,.004,v*.28,d*.4),'triangle',f*2,t,d*.5); },
-    air:(c,o,t,d,v=.3,up=true)=>{ const g=c.createGain(); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(v,t+d*.52); g.gain.exponentialRampToValueAtTime(.0001,t+d); g.connect(o); const b=filt(c,g,'bandpass',300,.8); b.frequency.setValueAtTime(up?220:1300,t); b.frequency.exponentialRampToValueAtTime(up?1300:750,t+d*.52); b.frequency.exponentialRampToValueAtTime(200,t+d); noise(c,b,t,d); },
-    sub:(c,o,t,v=.5)=>osc(c,env(c,o,t,.006,v,.4),'sine',92,t,.42,48),
-    pad:(c,o,t,d,fs,v=.05)=>fs.forEach((f,i)=>[-5,5].forEach(dt=>{ const g=c.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+d*.35); g.gain.setValueAtTime(v,t+d*.6); g.gain.linearRampToValueAtTime(0,t+d); g.connect(filt(c,o,'lowpass',780)); const x=c.createOscillator(); x.type='sawtooth'; x.frequency.value=f; x.detune.value=dt+i; x.connect(g); x.start(t); x.stop(t+d+.05); }))
   };
-  /* at: when each camera move starts, in seconds. */
-  const score=(c,o,t0,at,words)=>{ const D=[146.83,220,293.66], end=at[10];
-    m.pad(c,o,t0,at[7]+.5,[73.42,110,146.83],.045);                                   // one low bed holds the film together
-    m.note(c,o,t0+.05,293.66,.14,.5); m.note(c,o,t0+.17,440,.14,.7);                  // recording on
-    for(let i=0;i<words;i++) m.tap(c,o,t0+.18+i*.092,.075+(i%3===0?.035:0));
-    [1,3,5].forEach(k=>{ m.air(c,o,t0+at[k]-.04,.86,.3); m.sub(c,o,t0+at[k]+.6,.34); });
-    [0,1,2].forEach(i=>m.thock(c,o,t0+at[2]+.1+i*.33,.34,200-i*28));                   // each detail covered
-    m.tap(c,o,t0+at[4]+.42,.2); m.air(c,o,t0+at[4]+.46,.56,.1); m.thock(c,o,t0+at[4]+1.03,.36,185); // press, drag, release
-    [146.83,164.81,185,220,246.94,293.66,329.63].forEach((f,i)=>m.note(c,o,t0+at[6]-.2+i*.085,f,.12,.5)); m.note(c,o,t0+at[6]+.72,440,.16,1);
-    m.air(c,o,t0+at[7],1.3,.36,false); m.pad(c,o,t0+at[7]+.1,2.9,[146.83,220,293.66,369.99],.05); m.air(c,o,t0+at[9],.95,.34);
-    m.sub(c,o,t0+end-.12,.55); D.concat(369.99).forEach((f,i)=>m.note(c,o,t0+end-.1+i*.035,f,.13,2.2)); };
-  return {m,score};
+  const slide=(c,o,t,f,to,d,v,type='sine')=>osc(c,env(c,o,t,.005,v,d),type,f,t,d,to);
+  /* The sheet of paper's own voice: wooden plinks, a squeak and a boing. n is a step of the scale, in semitones. */
+  const v={
+    plop:(c,o,t)=>{ slide(c,o,t,210,95,.16,.4); slide(c,o,t,640,300,.05,.12,'triangle'); }, pop:(c,o,t)=>slide(c,o,t,300,1100,.09,.32),
+    plink:(c,o,t,n=0)=>{ const f=392*2**(n/12); slide(c,o,t,f,f*.995,.5,.24); slide(c,o,t,f*3.98,f*3.9,.09,.08); }, blow:(c,o,t,n=0)=>slide(c,o,t,240*2**(n/12),430*2**(n/12),.2,.22,'triangle'),
+    boing:(c,o,t)=>{ slide(c,o,t,190,520,.13,.22,'triangle'); slide(c,o,t+.12,520,250,.22,.16,'triangle'); }, squeak:(c,o,t)=>{ slide(c,o,t,420,1250,.34,.07,'triangle'); slide(c,o,t+.2,700,1500,.2,.05); },
+    slap:(c,o,t)=>{ slide(c,o,t,150,60,.2,.5); slide(c,o,t,1900,400,.04,.1,'square'); } };
+  /* What is heard and when, in the scenes' seconds (filmTime in ui/intro/film.js). */
+  const run=(t,by,notes,w='plink')=>notes.map((n,i)=>[t+i*by,w,n]);
+  const SCORE=[[1.12,'plop'],[1.38,'plink',7],[1.62,'plink',3],[2.2,'plop'],[2.34,'blow',0],[2.62,'blow',4],[2.9,'blow',7],[3.24,'slap'],[3.3,'squeak'],[3.86,'pop'],[4.3,'plop'],[4.8,'plop'],...run(5.42,.13,[0,4,7,12]),[6.36,'slap'],
+    [7.15,'plop'],...run(8.2,.2,[0,0,0],'slap'),[8.72,'plink',12],[9.55,'plop'],...run(10.05,.115,[5,9,12,9,14,12,9,7,9,5]),[11.8,'plop'],...run(12.4,.23,[12,11,9,7,5,4,2]),...run(13.9,.06,[0,4,7,12]),[14.16,'boing'],[14.72,'pop'],[14.74,'slap'],...run(14.88,.06,[0,4,7,12,16]),[16.55,'blow',-5],...run(17.4,.05,[0,4,7,12])];
+  const score=(c,o,t0)=>SCORE.forEach(([t,w,n])=>v[w](c,o,t0+filmTime(t),n));
+  return {m,v,score};
 })();
 /* The film's score is rendered once, ahead of the film, and played from wherever the picture is. So a page that may not
    make sound before the first click still joins in step instead of playing everything it missed at once. */
@@ -37,9 +35,10 @@ const S=(()=>{
   const hush=()=>{ if(!src) return; vol.gain.setTargetAtTime(0,c.currentTime,.06); src.stop(c.currentTime+.4); src=null; };
   return {
     init(){ if(!AC) return; if(!c){ c=new AC(); out=chain(c); c.onstatechange=join; } if(c.state!=='running') c.resume().then(join,()=>{}); },
-    async prepare(at,words){ const O=window.OfflineAudioContext||window.webkitOfflineAudioContext; if(!O) return; const x=new O(2,Math.ceil(44100*(at[10]+2.6)),44100); FX.score(x,chain(x),.02,at,words); buf=await x.startRendering(); join(); },
+    async prepare(seconds){ const O=window.OfflineAudioContext||window.webkitOfflineAudioContext; if(!O) return; const x=new O(2,Math.ceil(44100*(seconds+1.5)),44100); FX.score(x,chain(x),0); buf=await x.startRendering(); join(); },
     film(){ began=performance.now(); join(); },
     stop(){ began=null; hush(); },
     set(v){ on=v; v?join():hush(); },
+    boing(){ ok()&&FX.v.boing(c,out,now()); },
     tap(){ ok()&&FX.m.tap(c,out,now(),.2); }, thock(){ ok()&&FX.m.thock(c,out,now(),.3); }, done(){ ok()&&[293.66,369.99,440].forEach((f,i)=>FX.m.note(c,out,now()+i*.07,f,.15,1.2)); } };
 })();

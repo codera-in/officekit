@@ -7,10 +7,9 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { writeAppBundle } from '../scripts/build-app-ui.mjs';
 
-// The first-open intro: a film of the app's own screens in its own page.
+// The first-open intro: a film drawn on a canvas, then the setup card, in their own page.
 const root = new URL('..', import.meta.url).pathname;
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
-const SCREENS = ['voice', 'mask', 'shot', 'invoice', 'storage'];
 const ctx = { window: {}, URLSearchParams, JSON, Array, Object, Set };
 vm.runInNewContext(read('ui/data/intro.js'), ctx);
 const D = ctx.window.OfficeKitIntroData;
@@ -42,7 +41,7 @@ test('the picks setting lists the six known picks (the intro asks the window for
 });
 
 test('the page runs under the app CSP: external script only, no inline handlers, no remote fonts', () => {
-  const html = read('ui/intro/intro.html'), js = read('ui/intro/intro.js') + read('ui/intro/sound.js'), css = read('ui/intro/intro.css');
+  const html = read('ui/intro/intro.html'), js = read('ui/intro/intro.js') + read('ui/intro/film.js') + read('ui/intro/sound.js'), css = read('ui/intro/intro.css');
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   assert.equal(scripts.length, 1);
   assert.match(scripts[0][1], /src="officekit-intro\.js"/);
@@ -51,25 +50,44 @@ test('the page runs under the app CSP: external script only, no inline handlers,
   assert.doesNotMatch(js + css, /fonts\.googleapis|fonts\.gstatic|\bFunction\(|\beval\(/);
 });
 
-test('the film’s screens are inert markup: no scripts, handlers, remote files or real people’s data', () => {
-  for (const name of SCREENS) {
-    const html = read(`ui/intro/screens/${name}.html`);
-    assert.match(html, /^\s*<\w+[^>]*class="win/, name);
-    assert.doesNotMatch(html, /<script|<iframe|\son[a-z]+="|https?:\/\/(?!www\.w3\.org)/i, name);
-    for (const mail of html.match(/[\w.+-]+@[\w-]+\.[a-z.]+/gi) || []) assert.match(mail, /example/, `${name}: ${mail}`);
+// A canvas that only remembers what was drawn: every moment of the film must draw, on any screen, without a browser.
+function drawFilm(w, h, times) {
+  const said = [], bad = [];
+  const g = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === 'measureText' ? s => ({ width: String(s).length * 20 }) : (...a) => {
+    if (k === 'fillText') said.push(a[0]);
+    if (a.some(x => typeof x === 'number' && !Number.isFinite(x))) bad.push(k);
+  } });
+  class Image { complete = true; naturalWidth = 360; decode() { return Promise.resolve(); } }
+  const c = { Math, Image, encodeURIComponent, innerWidth: w, innerHeight: h, devicePixelRatio: 2, addEventListener() {}, requestAnimationFrame() {}, performance, document: { documentElement: { addEventListener() {} } }, out: {} };
+  vm.runInNewContext(`${read('ui/look/pics.mjs').replace(/^export /gm, '')}\n${read('ui/intro/film.js')}\nout.make=makeFilm;`, c);
+  const cv = { getContext: () => g }, film = c.out.make(cv, { frame: () => ({ x: 10, y: 10, w: w / 2, h: h / 2 }), dark: () => true, hop() {} });
+  for (const t of times(film)) film.draw(t);
+  return { film, said, bad, cv };
+}
+test('every moment of the film draws, on a small, a wide and a very large screen', () => {
+  for (const [w, h] of [[900, 600], [2560, 1080], [5120, 2880]]) {
+    const { film, said, bad, cv } = drawFilm(w, h, f => Array.from({ length: Math.ceil(f.END * 20) + 1 }, (_, i) => i / 20));
+    assert.deepEqual(bad, [], `${w}x${h}`);
+    assert.ok(cv.width <= 5120, 'a very large screen is not drawn at twice its size');
+    for (const text of ['65+ tools', 'All of them run on this Mac']) assert.ok(said.includes(text), text);
+    assert.ok(film.OPEN < film.END && film.END < 22, 'it ends well inside the 25 seconds the shell allows it');
   }
 });
+test('the people and numbers in the film are made up', () => {
+  const js = read('ui/intro/film.js');
+  for (const mail of js.match(/[\w.+-]+@[\w-]+\.[a-z.]+/gi) || []) assert.match(mail, /\.example$/);
+  assert.doesNotMatch(js, /https?:\/\/(?!www\.w3\.org)/);
+});
 
-test('the build writes the intro page, its script with the film’s screens, and its styles; the page uses the app’s own styles', async () => {
+test('the build writes the intro page, its script with the tools’ drawings and the film, and its styles; the page uses the app’s own styles', async () => {
   const out = await mkdtemp(path.join(os.tmpdir(), 'officekit-intro-'));
   try {
     await writeAppBundle({ root, outDir: out });
     assert.equal(await readFile(path.join(out, 'officekit-intro.html'), 'utf8'), read('ui/intro/intro.html'));
     const intro = await readFile(path.join(out, 'officekit-intro.js'), 'utf8');
-    assert.ok(intro.endsWith(read('ui/intro/sound.js') + read('ui/intro/intro.js')));
-    const screens = {}; vm.runInNewContext(`${intro.split('\n')[0]};out.s=SCREENS`, { out: screens });
-    assert.deepEqual(Object.keys(screens.s), SCREENS);
-    assert.equal(screens.s.voice, read('ui/intro/screens/voice.html'));
+    assert.ok(intro.endsWith(read('ui/intro/film.js') + read('ui/intro/sound.js') + read('ui/intro/intro.js')));
+    assert.match(intro, /^const PICS = \{/m);
+    new vm.Script(intro);
     assert.match(read('ui/intro/intro.html'), /href="officekit-app\.css"[\s\S]*href="officekit-intro\.css"/);
     const css = await readFile(path.join(out, 'officekit-app.css'), 'utf8');
     assert.match(css, /--font:-apple-system,BlinkMacSystemFont,system-ui,sans-serif/);

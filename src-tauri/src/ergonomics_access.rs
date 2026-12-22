@@ -24,7 +24,7 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
     if command.starts_with("meeting_result_") {
         return window == "main";
     }
-    // The first-open film reaches only its own commands; the main window opens it and hands it its Home.
+    // The first-open film reaches only its own commands; the main window opens it.
     if window == crate::intro_film::LABEL {
         return matches!(
             command,
@@ -32,7 +32,7 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
         );
     }
     if command.starts_with("intro_film_") {
-        return window == "main" && matches!(command, "intro_film_open" | "intro_film_view");
+        return window == "main" && command == "intro_film_open";
     }
     // Native glass behind a web card: only the two floating windows that draw one (approved 2026-12-11).
     if command == "glass_place" {

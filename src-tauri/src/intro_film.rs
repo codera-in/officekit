@@ -16,24 +16,19 @@ pub const LABEL: &str = "intro-film";
 const READY_WITHIN: Duration = Duration::from_secs(6);
 const FILM_WITHIN: Duration = Duration::from_secs(25);
 const RING_OUT: Duration = Duration::from_millis(2200);
-const MAX_HOME_BYTES: usize = 4 * 1024 * 1024;
 /// NSScreenSaverWindowLevel: over the menu bar and the Dock.
 const OVER_EVERYTHING: isize = 1000;
 
-/// The main window's own Home, theme and sidebar width: the film's last screen is a copy of it.
+/// The main window's theme: the film's last sheet of paper opens into a window of the same colour.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct View {
-    home: String,
     theme: String,
-    side: f64,
 }
 
 impl View {
     fn check(&self) -> Result<(), String> {
-        let known_theme = matches!(self.theme.as_str(), "light" | "dark");
-        if self.home.len() > MAX_HOME_BYTES || !known_theme || !(0.0..=2000.0).contains(&self.side)
-        {
+        if !matches!(self.theme.as_str(), "light" | "dark") {
             return Err("The first-open film could not use that view.".into());
         }
         Ok(())
@@ -188,18 +183,6 @@ pub async fn intro_film_open(window: tauri::WebviewWindow, view: View) -> Result
     answer.map(|_| ())
 }
 
-/// Main window: its Home as it is now. The film copies it late, once readings and tools have arrived.
-#[tauri::command]
-pub fn intro_film_view(state: tauri::State<'_, IntroFilm>, view: View) -> Result<(), String> {
-    view.check()?;
-    state.with(|film| {
-        if let Some(film) = film {
-            film.view = view;
-        }
-    });
-    Ok(())
-}
-
 /// Film window: what to land on.
 #[tauri::command]
 pub fn intro_film_shot(state: tauri::State<'_, IntroFilm>) -> Result<Shot, String> {
@@ -266,11 +249,9 @@ pub fn intro_film_end(state: tauri::State<'_, IntroFilm>) {
 mod tests {
     use super::*;
 
-    fn view(home: &str, theme: &str, side: f64) -> View {
+    fn view(theme: &str) -> View {
         View {
-            home: home.into(),
             theme: theme.into(),
-            side,
         }
     }
 
@@ -311,18 +292,15 @@ mod tests {
     }
 
     #[test]
-    fn a_view_is_bounded() {
-        assert!(view("<div></div>", "dark", 224.0).check().is_ok());
-        assert!(view("", "blue", 224.0).check().is_err());
-        assert!(view("", "light", f64::NAN).check().is_err());
-        assert!(view("", "light", -1.0).check().is_err());
-        assert!(view(&"x".repeat(MAX_HOME_BYTES + 1), "light", 224.0)
-            .check()
-            .is_err());
+    fn a_view_names_a_known_theme() {
+        assert!(view("dark").check().is_ok());
+        assert!(view("light").check().is_ok());
+        assert!(view("blue").check().is_err());
+        assert!(view("").check().is_err());
     }
 
     #[test]
-    fn the_film_gets_the_newest_home_and_nothing_once_it_is_over() {
+    fn the_film_knows_where_to_land_and_nothing_once_it_is_over() {
         let app = tauri::test::mock_app();
         app.manage(IntroFilm::default());
         assert!(intro_film_shot(app.state()).is_err());
@@ -335,15 +313,13 @@ mod tests {
         };
         app.state::<IntroFilm>().with(|film| {
             *film = Some(Film {
-                view: view("old", "light", 224.0),
+                view: view("dark"),
                 frame,
                 said,
             })
         });
-        assert!(intro_film_view(app.state(), view("new", "neon", 224.0)).is_err());
-        intro_film_view(app.state(), view("new", "dark", 224.0)).unwrap();
         let shot = serde_json::to_value(intro_film_shot(app.state()).unwrap()).unwrap();
-        assert_eq!(shot["home"], "new");
+        assert_eq!(shot["theme"], "dark");
         assert_eq!(shot["frame"]["w"], 3.0);
         intro_film_end(app.state());
         assert_eq!(heard.try_recv(), Ok(Said::Ended));
@@ -364,14 +340,13 @@ mod tests {
                 "{command}"
             );
         }
-        for command in ["intro_film_open", "intro_film_view"] {
-            assert!(command_allowed("main", command, "development"), "{command}");
-            assert!(!command_allowed(LABEL, command, "development"), "{command}");
-            assert!(
-                !command_allowed("quick-controls", command, "development"),
-                "{command}"
-            );
-        }
+        assert!(command_allowed("main", "intro_film_open", "development"));
+        assert!(!command_allowed(LABEL, "intro_film_open", "development"));
+        assert!(!command_allowed(
+            "quick-controls",
+            "intro_film_open",
+            "development"
+        ));
         assert!(!command_allowed(LABEL, "license_activate", "development"));
     }
 }

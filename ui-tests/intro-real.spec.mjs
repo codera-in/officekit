@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { openApp, serveCatalogue } from './catalogue-real.mjs';
 
-// The first-open intro (ui/intro): a film of the app's own screens in the
-// window's #intro frame, landing on the real Home with the setup card over it. The shell is stubbed (no Keychain, no licence server); every invoke is logged in __calls.
+// The first-open intro (ui/intro): a film drawn on a canvas in the
+// window's #intro frame, opening into the real Home with the setup card over it. The shell is stubbed (no Keychain, no licence server); every invoke is logged in __calls.
 // Under automation the intro plays only with ?intro=auto (setup's ?setup=auto rule).
 async function shell(page, { lic = 'locked', path = '/?intro=auto', crash = null, activate = 'ok', profile = 'development', film = 'in-page' } = {}) {
   await page.addInitScript(([lic, crash, activate, film]) => {
@@ -23,7 +23,7 @@ async function shell(page, { lic = 'locked', path = '/?intro=auto', crash = null
       dictation_hotkey_status: () => ({ state: 'disabled', key: 'right_option' }),
       dictation_model_status: () => ({ model_id: 'parakeet_v3', state: 'missing', message: '', progress: null }),
     };
-    const free = new Set(['intro_film_open', 'intro_film_view', 'license_state', 'license_status', 'license_activate', 'crash_notice_pending', 'support_ticket_updates', 'update_install_outcome', 'app_version', 'open_checkout_page']);
+    const free = new Set(['intro_film_open', 'license_state', 'license_status', 'license_activate', 'crash_notice_pending', 'support_ticket_updates', 'update_install_outcome', 'app_version', 'open_checkout_page']);
     const invoke = async (cmd, args) => {
       window.__calls.push([cmd, args === undefined ? null : JSON.parse(JSON.stringify(args))]);
       if (!free.has(cmd) && window.__lic !== 'active') throw 'license_required';
@@ -38,9 +38,9 @@ async function shell(page, { lic = 'locked', path = '/?intro=auto', crash = null
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x[0] === c).map(x => x[1]), cmd);
 const intro = page => page.frameLocator('#intro');
 const step = (page, n) => intro(page).locator(`.okstep.on[data-s="${n}"]`);
-// Buttons on show in the intro, counted as AGENTS.md counts them (toggles, and the film's inert pictures, excluded).
+// Buttons on show in the intro, counted as AGENTS.md counts them (toggles excluded).
 const introButtons = page => page.frame({ url: /officekit-intro\.html/ }).evaluate(() => [...document.querySelectorAll('button')]
-  .filter(b => !b.closest('[inert]') && !b.hasAttribute('aria-pressed') && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden' && !b.closest('[style*="display: none"]')).length);
+  .filter(b => !b.hasAttribute('aria-pressed') && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden' && !b.closest('[style*="display: none"]')).length);
 async function toSteps(page) {
   await expect(intro(page).locator('#film')).toBeVisible();
   await intro(page).locator('#skipi').click();
@@ -123,16 +123,19 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   expect(await page.evaluate(() => localStorage.getItem('officekit.intro.picks_v1'))).toBe('["files"]');
 });
 
-test('the film shows the app’s own screens, then lands on this Mac’s real Home, which its last window already showed', async ({ page }) => {
+test('the film plays to its end and opens into this Mac’s real Home', async ({ page }) => {
   test.setTimeout(60_000);
   const problems = await shell(page);
   const film = intro(page).locator('#film');
-  await expect(film.locator('[data-win="voice"] .pg-live')).toContainText('board pack goes out', { timeout: 6000 });
-  await expect(film.locator('[data-win="mask"] pre .masked')).toHaveCount(3, { timeout: 8000 });
-  await expect(film.locator('[data-win="home"] #v-start h1')).toHaveText('Finish the paperwork you keep putting off', { timeout: 12000 });
-  // Its screens are pictures: nothing in them takes focus or a click.
-  expect(await film.locator('.win').evaluateAll(all => all.length === 6 && all.every(w => w.inert))).toBe(true);
-  await expect(step(page, 1)).toBeVisible({ timeout: 15000 });
+  await expect(film).toBeVisible();
+  // Something is on the canvas, and it is not the same thing a moment later.
+  const look2 = () => film.locator('canvas').evaluate(c => c.toDataURL());
+  await expect.poll(async () => { const a = await look2(); await page.waitForTimeout(250); return a !== await look2(); }, { timeout: 8000 }).toBe(true);
+  // Pressing it makes the sheet jump and never leaves the film.
+  await film.click({ position: { x: 300, y: 300 } });
+  await expect(film).toBeVisible();
+  await expect(step(page, 1)).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#v-start h1')).toHaveText('Finish the paperwork you keep putting off');
   await expect(film).toBeHidden();
   // The page around the card is see-through and the same scheme as the window, so the real Home shows behind it.
   const look = f => f.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).colorScheme]);
@@ -154,15 +157,13 @@ test('on a Mac the film has the whole screen: this window goes black, waits at H
   expect(await page.locator('#intro').evaluate(f => getComputedStyle(f).backgroundColor)).toBe('rgb(0, 0, 0)');
   await expect.poll(() => calls(page, 'intro_film_open')).toHaveLength(1);
   const [{ view }] = await calls(page, 'intro_film_open');
-  expect(Object.keys(view).sort()).toEqual(['home', 'side', 'theme']);
+  expect(Object.keys(view).sort()).toEqual(['theme']);
   expect(view.theme).toMatch(/^(light|dark)$/);
   // Covered (the shell says so): Home is in place, and it can't be used yet.
   await page.evaluate(() => window.OfficeKitIntroHost.covered());
   await expect(page.locator('#intro')).toBeHidden();
   await expect(page.locator('#v-start h1')).toHaveText('Finish the paperwork you keep putting off');
   expect(await page.locator('#win').evaluate(w => w.inert)).toBe(true);
-  // The film is handed this Mac's Home as it fills in.
-  await expect.poll(async () => (await calls(page, 'intro_film_view')).at(-1)?.view.home || '').toContain('Finish the paperwork you keep putting off');
   await page.evaluate(() => window.__filmOver());
   await expect(step(page, 1)).toBeVisible();
   await expect(intro(page).locator('#film')).toBeHidden();
@@ -172,28 +173,26 @@ test('on a Mac the film has the whole screen: this window goes black, waits at H
   expect(problems).toEqual([]);
 });
 
-for (const how of ['plays to its end', 'is skipped']) test(`the film's own window: black first, lands where the OfficeKit window sits, and ${how}`, async ({ page }) => {
+for (const how of ['plays to its end', 'is skipped']) test(`the film's own window: black first, then the whole film, and ${how}`, async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1728, height: 1117 });
   const problems = []; page.on('pageerror', e => problems.push(e.message));
   await page.addInitScript(() => {
     window.__calls = [];
-    const shot = { home: '<svg><defs></defs></svg><div class="win" id="win"><nav class="side"></nav><main><h1>My own Home</h1></main></div>', theme: 'dark', side: 224, frame: { x: 244, y: 130, w: 1240, h: 840 } };
+    const shot = { theme: 'dark', frame: { x: 244, y: 130, w: 1240, h: 840 } };
     window.__TAURI__ = { core: { invoke: async c => { window.__calls.push(c); return c === 'intro_film_shot' ? shot : null; } } };
-    // Where its Home was in the last frame before the film went away.
-    requestAnimationFrame(function f() { const h = document.querySelector('[data-win="home"] .win h1'); if (h) { const r = h.closest('.win').getBoundingClientRect(); window.__landed = [r.x, r.y, r.width, r.height].map(Math.round); } requestAnimationFrame(f); });
   });
   await page.goto('/assets/officekit-intro.html#film');
   await expect(page.locator('#film')).toHaveCSS('opacity', '1');
   await expect(page.locator('#film')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   if (how === 'is skipped') await page.locator('#skipi').click();
-  await expect.poll(() => page.evaluate(() => window.__calls.at(-1)), { timeout: 20_000 }).toBe('intro_film_end');
+  await expect.poll(() => page.evaluate(() => window.__calls.at(-1)), { timeout: 30_000 }).toBe('intro_film_end');
   const said = await page.evaluate(() => window.__calls.filter(c => c !== 'intro_film_shot'));
   expect(said[0]).toBe('intro_film_show');
   await expect(page.locator('#film')).toBeHidden();
   await expect(page.locator('#card')).toBeHidden(); // the card belongs to the main window
-  if (how === 'plays to its end') { expect(said).toEqual(['intro_film_show', 'intro_film_covered', 'intro_film_end']); expect(await page.evaluate(() => window.__landed)).toEqual([244, 130, 1240, 840]); }
+  if (how === 'plays to its end') expect(said).toEqual(['intro_film_show', 'intro_film_covered', 'intro_film_end']);
   expect(problems).toEqual([]);
 });
 

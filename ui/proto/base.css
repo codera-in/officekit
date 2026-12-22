@@ -879,10 +879,11 @@ button.mrow:hover{background:var(--hover)}
 /* ⌘K stages the focus: the window steps back under the scrim while search drops in */
 .win.staged{transform:scale(.985)}
 
-/* the grow-and-cover layer: a tile opening its page */
-.frozen{position:absolute;left:0;right:0;flex:none;overflow:hidden!important;pointer-events:none;background:var(--bg);will-change:clip-path}
-.scroll.morph{position:relative;z-index:2;transform-origin:0 0;will-change:transform,clip-path}
-.frozen.morphing{transform-origin:0 0;will-change:transform,clip-path}
+/* a still copy of the page being left, fading over the new one while the tool's drawing glides to its place */
+.frozen *{animation:none!important;transition:none!important}
+.frozen{position:absolute;left:0;right:0;flex:none;overflow:hidden!important;pointer-events:none;background:var(--bg);will-change:opacity}
+.frozen [data-gone]{visibility:hidden}
+.art.gliding{position:relative;z-index:31;transition:none!important}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 
 .kv .hero b.long{font:500 15px/22px var(--mono);letter-spacing:0;overflow-wrap:anywhere;margin-top:4px}

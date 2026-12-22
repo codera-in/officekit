@@ -879,10 +879,11 @@ button.mrow:hover{background:var(--hover)}
 /* ⌘K stages the focus: the window steps back under the scrim while search drops in */
 .win.staged{transform:scale(.985)}
 
-/* the grow-and-cover layer: a tile opening its page */
-.frozen{position:absolute;left:0;right:0;flex:none;overflow:hidden!important;pointer-events:none;background:var(--bg);will-change:clip-path}
-.scroll.morph{position:relative;z-index:2;transform-origin:0 0;will-change:transform,clip-path}
-.frozen.morphing{transform-origin:0 0;will-change:transform,clip-path}
+/* a still copy of the page being left, fading over the new one while the tool's drawing glides to its place */
+.frozen *{animation:none!important;transition:none!important}
+.frozen{position:absolute;left:0;right:0;flex:none;overflow:hidden!important;pointer-events:none;background:var(--bg);will-change:opacity}
+.frozen [data-gone]{visibility:hidden}
+.art.gliding{position:relative;z-index:31;transition:none!important}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 
 .kv .hero b.long{font:500 15px/22px var(--mono);letter-spacing:0;overflow-wrap:anywhere;margin-top:4px}
@@ -3575,7 +3576,7 @@ input.serange{width:96px}
 @keyframes nl-rise{from{opacity:0;transform:translateY(10px)}}
 .ok-tw .nl-tc{display:block;min-height:0;padding:0;border-radius:14px}.nl-tc:hover{background:none}
 .nl-tc .art{height:112px;border-radius:14px}.nl-tc .art svg:not(.i){width:144px;height:91px}.nl-tc .art svg.i{width:40px;height:40px;stroke-width:1.2}
-.nl-tc:active .art{transform:scale(.97)}
+.nl-tc:active .art{background:var(--art2)}
 .nl-tc .nm b{display:flex;gap:6px;align-items:center;padding-top:8px;font-size:14px;line-height:1.3;font-weight:600}
 .nl-tc:hover .nm b{color:var(--accent-ink)}
 .nl-tc:focus-visible{outline:0}.nl-tc:focus-visible .art{outline:2px solid var(--accent);outline-offset:2px}
@@ -3608,8 +3609,10 @@ input.serange{width:96px}
 .nl-head:not([hidden])~.v-tool .lede{display:none}
 
 /* everything pressable answers the press */
-:is(.btn,.tl,.nl-tile,.ni,.tbtn,.search,.link,.fact,button.tile,.seg button,.pcorner i,.keys,.row-act,summary,.picks button,.res):active{scale:.975}
+/* a card or tile holds still under the press and only darkens; small controls give a little */
+:is(.btn,.ni,.tbtn,.search,.link,.fact,.seg button,.pcorner i,.keys,.row-act,summary,.picks button):active{scale:.975}
 :is(.btn,.tl,.nl-tile,.ni,.tbtn,.search,.link,.fact,button.tile,.seg button,.keys,.row-act,.picks button,.res){transition-property:background-color,color,box-shadow,opacity,transform,scale;transition-duration:.18s;transition-timing-function:cubic-bezier(.2,1.1,.4,1)}
+:is(.tl:not(.nl-tc),.nl-tile,button.tile,.res):active{filter:brightness(.96)}
 a.link:active{display:inline-block}
 .btn{border-radius:9px;font-weight:600}
 @media(max-width:1180px){.nl-tiles{gap:10px}.nl-tile{padding:14px}.nl-tile .big b,.nl-tile .big:not(#hm-disk) b{font-size:34px}.nl-hub .nl-wrap{gap:28px}.nl-put .fan{width:180px;height:180px}.nl-put .fan .pg{width:112px;left:36px}.nl-ask h1{font-size:38px}.nl-desk{grid-template-columns:200px minmax(0,1fr) 320px}.nl-low{gap:36px}.wall{padding-inline:32px}}

@@ -846,7 +846,6 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("crash_notice_pending", Exempt),
     // The first launch plays before anything is activated.
     ("intro_film_open", Exempt),
-    ("intro_film_view", Exempt),
     ("intro_film_shot", Exempt),
     ("intro_film_show", Exempt),
     ("intro_film_covered", Exempt),

@@ -4,13 +4,7 @@ html,body{background:none;overflow:hidden}
 body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
 .film{position:fixed;inset:0;z-index:1;overflow:hidden;background:#000}
 .film[hidden],.filmbar[hidden]{display:none}
-.world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;transition:none!important} /* the app's Reduce motion rule gives everything a short transition */
-.world .win{position:absolute;inset:auto;margin:0;transform:none;transition:none;visibility:hidden;border-radius:12px;color:var(--ink);font:14px/20px var(--font);box-shadow:0 0 0 1px oklch(100% 0 0 / .1),0 30px 80px -20px #000}
-.world .win,.world .win *{pointer-events:none}
-.world .win *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.world .win .toasts,.world .win .toast{display:none!important}
-.world .oki-mark{position:absolute;border:3px solid #2f7de1;border-radius:4px;opacity:0}
-.world .oki-cur{position:absolute;left:0;top:0;width:20px;height:22px;opacity:0;filter:drop-shadow(0 1px 1.5px #0006)}
+.film canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .filmbar{position:absolute;right:20px;bottom:18px;display:flex;gap:8px}
 .filmbar>*{font:500 13px/18px var(--font);padding:6px 12px;border:0;border-radius:8px;background:#0b0b0fb8;color:#fff;text-decoration:none;cursor:pointer}
 .filmbar>:focus-visible{outline:2px solid #fff;outline-offset:2px}

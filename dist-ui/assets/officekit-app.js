@@ -36763,8 +36763,8 @@ BESPOKE['screenshot-editor']=(spec,v,t)=>{
 /* AI agents, the after-unlock agent setup, Help menu and dialogs, History, the unlock page, and transitions. */
 
 /* ── transitions ──
-   Most page changes are a quiet fade. Only a card that opens its own page (a tool tile, a dashboard tile)
-   grows to cover the content area, and Back shrinks the page into that card again. */
+   Page changes are a quiet fade. When a card opens its page, the card's drawing glides to the head of that page, and
+   Back takes it home again. The pages themselves never zoom. */
 const RM=matchMedia('(prefers-reduced-motion: reduce)');
 const EASE_OUT='cubic-bezier(.22,1,.36,1)', EASE_COVER='cubic-bezier(.32,.72,0,1)';
 function fadeSwap(update){
@@ -36772,9 +36772,7 @@ function fadeSwap(update){
   if(RM.matches) return;
   const v=$('#scroll>.view.on'); if(v) v.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:220,easing:EASE_OUT});
 }
-const coverColors=()=>{ const cs=getComputedStyle(document.documentElement); return [cs.getPropertyValue('--card').trim(),cs.getPropertyValue('--bg').trim()]; };
 const EASE_EMPH='cubic-bezier(.45,0,.15,1)';
-function insetOf(el){ const r=el.getBoundingClientRect(), b=$('#scroll').getBoundingClientRect(); return `inset(${r.top-b.top}px ${b.right-r.right}px ${b.bottom-r.bottom}px ${r.left-b.left}px round 14px)`; }
 const onScreen=el=>{ const r=el.getBoundingClientRect(), b=$('#scroll').getBoundingClientRect(); return r.width>0&&r.top>=b.top-4&&r.bottom<=b.bottom+4; };
 /* A still copy of the scroll area as it looks now, laid over (or under) the live one while the page changes. */
 function freeze(z){
@@ -36784,40 +36782,38 @@ function freeze(z){
   $('.content').appendChild(c); c.scrollTop=y; return c;
 }
 const drop=el=>el.parentNode&&el.parentNode.removeChild(el);
-/* Where a card sits, as a transform of the whole content area: the page scaled down to the card's width,
-   moved onto it, and cut to its height with its rounded corners. */
-function cardFrame(card){
-  const b=$('#scroll').getBoundingClientRect(), r=card.getBoundingClientRect(), k=r.width/b.width;
-  return {transform:`translate(${r.left-b.left}px,${r.top-b.top}px) scale(${k})`, clipPath:`inset(0px 0px ${Math.max(0,b.height-r.height/k)}px 0px round ${14/k}px)`};
+/* The drawing that a card and its page share: on the page it heads the tool; on a card it is the card's picture. */
+const headArt=()=>$$('#toolhead:not([hidden]) .art, #v-tool .nl-in header .art').find(e=>e.offsetWidth);
+/* It glides from where it was to where it is now. Nothing else moves or changes size (owner, 2026-12-21). */
+function artGlide(art,from){
+  const tw=art.closest('.nl-tw'); if(tw) tw.style.animation='none'; // this card is already here: only the others arrive
+  const b=art.getBoundingClientRect(); if(!b.width||!from||!from.width) return;
+  art.classList.add('gliding');
+  const done=()=>art.classList.remove('gliding');
+  art.animate([{transformOrigin:'0 0',transform:`translate(${from.left-b.left}px,${from.top-b.top}px) scale(${from.width/b.width},${from.height/b.height})`},{transformOrigin:'0 0',transform:'none'}],{duration:420,easing:EASE_COVER}).finished.then(done,done);
 }
-const FULL={transform:'none',clipPath:'inset(0px 0px 0px 0px round 0px)'};
-/* Into a page: the new page is drawn at once and scales up out of the card until it fills the content area.
-   The old page stays underneath and steps back a little, so there is never a blank frame. */
+/* The old page fades where it stands, over the new one, without the drawing that is already on its way. */
+function swapPage(art,update){
+  const from=art&&art.getBoundingClientRect(); if(art) art.dataset.gone='';
+  const over=freeze(30); if(art) delete art.dataset.gone;
+  update();
+  over.animate([{opacity:1},{opacity:0}],{duration:130,easing:'ease-out',fill:'forwards'}).finished.then(()=>drop(over),()=>drop(over));
+  // One page at a time: the new one comes in as the old one leaves, so their words never overlap.
+  $$('#v-tool.on, #toolhead>:not(.art), #v-start.on, #v-files.on, #v-activity.on').forEach(comeIn);
+  return from;
+}
+function comeIn(e){ e.animate([{opacity:0},{opacity:1}],{duration:240,delay:90,easing:'ease-out',fill:'backwards'}); }
 function growCover(card,update){
   if(RM.matches||!card||!card.animate||!onScreen(card)){ fadeSwap(update); return; }
-  const [cardBg,pageBg]=coverColors(), sc=$('#scroll'), from=cardFrame(card), D=560;
-  const under=freeze(1);
-  update();
-  sc.classList.add('morph');
-  const a=sc.animate([{...from,backgroundColor:cardBg},{...FULL,backgroundColor:pageBg}],{duration:D,easing:EASE_EMPH});
-  const v=$('#scroll>.view.on'); if(v) v.animate([{opacity:0},{opacity:0,offset:.15},{opacity:1,offset:.75},{opacity:1}],{duration:D,easing:'linear'});
-  under.style.transformOrigin='50% 40%';
-  under.animate([{opacity:1,transform:'none'},{opacity:.35,transform:'scale(.97)'}],{duration:D,easing:EASE_EMPH,fill:'forwards'});
-  const end=()=>{ sc.classList.remove('morph'); drop(under); };
-  a.finished.then(end,end);
+  const from=swapPage($('.art',card),update), h=$('#toolhead'), t=$('#v-tool .tool'); if(h&&t) h.style.maxWidth=t.offsetWidth+'px'; // its final width, before it is measured
+  const to=headArt(); if(to) artGlide(to,from);
 }
-/* Back: the page you leave scales down into the card it came from, over the page you return to. */
 function shrinkCover(update,sel){
   if(RM.matches){ update(); return; }
-  const [cardBg,pageBg]=coverColors(), over=freeze(30);
-  over.style.backgroundColor=pageBg;
-  update();
-  const card=sel&&$(sel,$('#scroll>.view.on'));
-  if(!card||!onScreen(card)){ over.animate([{opacity:1},{opacity:0}],{duration:240,easing:'ease-out',fill:'forwards'}).finished.then(()=>drop(over)); return; }
-  const to=cardFrame(card), D=480;
-  over.classList.add('morphing');
-  [...over.children].forEach(k=>k.animate([{opacity:1},{opacity:0,offset:.6},{opacity:0}],{duration:D,easing:'linear',fill:'forwards'}));
-  over.animate([{...FULL,backgroundColor:pageBg,opacity:1},{...to,backgroundColor:cardBg,opacity:1,offset:.9},{...to,backgroundColor:cardBg,opacity:0}],{duration:D,easing:EASE_EMPH,fill:'forwards'}).finished.then(()=>drop(over));
+  const from=swapPage(headArt(),update), card=sel&&$(sel,$('#scroll>.view.on')), to=card&&onScreen(card)&&$('.art',card);
+  // Tools comes in around the drawing, which stays whole on its way.
+  if(to&&to.closest('#v-tools')) for(let e=to;!e.matches('#v-tools');e=e.parentElement) [...e.parentElement.children].filter(x=>x!==e).forEach(comeIn);
+  if(to) artGlide(to,from);
 }
 
 /* Sheets, menus and panels: a short fade and settle, no zoom. */
@@ -43387,8 +43383,10 @@ const nlTip=(()=>{
   function hide(){ const b=$('#nl-tip'); if(b) b.classList.remove('on'); if(on) on.classList.remove('at'); on=null; $$('.nl-at').forEach(x=>x.remove()); }
   return {show,hide};
 })();
-/* A share bar is a few pixels tall: pointing just above or below it counts. */
+/* A share bar is a few pixels tall: pointing just above or below it counts. Between two bars, the one on the left answers,
+   so the readout never blinks on its way across. */
 function nearBar(e){
+  if(e.target.matches('.nl-bars')) return [...e.target.querySelectorAll('[data-tip]')].filter(i=>i.getBoundingClientRect().left<=e.clientX).pop();
   const b=[...(e.target.closest('.tile,.card')||document.createElement('i')).querySelectorAll('.bar')].find(b=>{ const r=b.getBoundingClientRect(); return Math.abs(e.clientY-(r.top+r.height/2))<14; });
   return b&&[...b.children].find(i=>{ const r=i.getBoundingClientRect(); return e.clientX>=r.left&&e.clientX<r.right; });
 }
@@ -44814,11 +44812,9 @@ if(OfficeKitData.source==='real'){
     const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
     if(!invoke) page('');
     else{
-      const host=window.OfficeKitIntroHost, view=()=>({home:($('svg defs')||{parentNode:{outerHTML:''}}).parentNode.outerHTML+w.outerHTML,theme:document.documentElement.dataset.theme==='dark'?'dark':'light',side:$('.side',w).offsetWidth});
+      const theme=document.documentElement.dataset.theme==='dark'?'dark':'light';
       f.classList.add('blackout'); f.hidden=false;
-      // Home fills in after launch (its tools, this Mac's readings), so the film is handed a newer copy while it plays.
-      const again=setInterval(()=>invoke('intro_film_view',{view:view()}).catch(()=>{}),1500);
-      setTimeout(()=>{ host.home(); invoke('intro_film_open',{view:view()}).then(()=>page('#card'),()=>page('')).finally(()=>clearInterval(again)); },0);
+      setTimeout(()=>{ window.OfficeKitIntroHost.home(); invoke('intro_film_open',{view:{theme}}).then(()=>page('#card'),()=>page('')); },0);
     }
   }
 }

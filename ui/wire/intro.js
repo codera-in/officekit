@@ -47,11 +47,9 @@ if(OfficeKitData.source==='real'){
     const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
     if(!invoke) page('');
     else{
-      const host=window.OfficeKitIntroHost, view=()=>({home:($('svg defs')||{parentNode:{outerHTML:''}}).parentNode.outerHTML+w.outerHTML,theme:document.documentElement.dataset.theme==='dark'?'dark':'light',side:$('.side',w).offsetWidth});
+      const theme=document.documentElement.dataset.theme==='dark'?'dark':'light';
       f.classList.add('blackout'); f.hidden=false;
-      // Home fills in after launch (its tools, this Mac's readings), so the film is handed a newer copy while it plays.
-      const again=setInterval(()=>invoke('intro_film_view',{view:view()}).catch(()=>{}),1500);
-      setTimeout(()=>{ host.home(); invoke('intro_film_open',{view:view()}).then(()=>page('#card'),()=>page('')).finally(()=>clearInterval(again)); },0);
+      setTimeout(()=>{ window.OfficeKitIntroHost.home(); invoke('intro_film_open',{view:{theme}}).then(()=>page('#card'),()=>page('')); },0);
     }
   }
 }

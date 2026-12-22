@@ -1010,17 +1010,14 @@ ${wire}
   // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
   const css = `${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}\n${await read('look', 'look.css')}\n${await read('look', 'settings.css')}`;
 
-  const introScreens = {};
-  for (const name of ['voice', 'mask', 'shot', 'invoice', 'storage']) introScreens[name] = await read('intro', 'screens', `${name}.html`);
-
   await mkdir(outDir, { recursive: true });
   await Promise.all([
     writeFile(path.join(outDir, 'officekit-app.js'), js),
     writeFile(path.join(outDir, 'officekit-app.css'), css),
-    // The first-open intro: its own page in the window's #intro frame, with external script and styles. The film's
-    // screens (ui/intro/screens, copies of the app's own windows) and its sound go ahead of the script.
+    // The first-open intro: its own page in the window's #intro frame, with external script and styles. The tools'
+    // drawings (ui/look/pics.mjs), its film and its sound go ahead of the script.
     writeFile(path.join(outDir, 'officekit-intro.html'), await read('intro', 'intro.html')),
-    writeFile(path.join(outDir, 'officekit-intro.js'), `const SCREENS=${jsJson(introScreens)};\n${await read('intro', 'sound.js')}${await read('intro', 'intro.js')}`),
+    writeFile(path.join(outDir, 'officekit-intro.js'), `${(await read('look', 'pics.mjs')).replace(/^export /gm, '')}\n${await read('intro', 'film.js')}${await read('intro', 'sound.js')}${await read('intro', 'intro.js')}`),
     writeFile(path.join(outDir, 'officekit-intro.css'), await read('intro', 'intro.css')),
     // The side windows' stylesheet (Phase H).
     writeFile(path.join(outDir, 'officekit-side.css'), sideWindowCssSource(await read('proto', 'base.css'), await read('side-windows.css'))),

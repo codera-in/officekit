@@ -38,8 +38,10 @@ const nlTip=(()=>{
   function hide(){ const b=$('#nl-tip'); if(b) b.classList.remove('on'); if(on) on.classList.remove('at'); on=null; $$('.nl-at').forEach(x=>x.remove()); }
   return {show,hide};
 })();
-/* A share bar is a few pixels tall: pointing just above or below it counts. */
+/* A share bar is a few pixels tall: pointing just above or below it counts. Between two bars, the one on the left answers,
+   so the readout never blinks on its way across. */
 function nearBar(e){
+  if(e.target.matches('.nl-bars')) return [...e.target.querySelectorAll('[data-tip]')].filter(i=>i.getBoundingClientRect().left<=e.clientX).pop();
   const b=[...(e.target.closest('.tile,.card')||document.createElement('i')).querySelectorAll('.bar')].find(b=>{ const r=b.getBoundingClientRect(); return Math.abs(e.clientY-(r.top+r.height/2))<14; });
   return b&&[...b.children].find(i=>{ const r=i.getBoundingClientRect(); return e.clientX>=r.left&&e.clientX<r.right; });
 }
