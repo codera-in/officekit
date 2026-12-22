@@ -8,8 +8,6 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfgen import canvas
 
 from .engine_conversion_errors import ConversionInputError
 from .engine_media_devices import resolve_device_aspect, resolve_paper_aspect
@@ -287,6 +285,9 @@ class MediaPdfEngine:
                     finally:
                         bitmap.close()
                         page.close()
+
+                from reportlab.lib.utils import ImageReader
+                from reportlab.pdfgen import canvas
 
                 output = _BoundedBuffer()
                 pdf = canvas.Canvas(output, pageCompression=1, invariant=1)

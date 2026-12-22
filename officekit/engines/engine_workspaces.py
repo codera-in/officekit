@@ -13,6 +13,7 @@ import zipfile
 from pathlib import PurePosixPath
 from typing import BinaryIO, Iterable
 
+from officekit.engines import engine_temp_roots
 from officekit.engines.engine_file_ops import FileOpsEngine, StorageAnalyzerEngine
 from officekit.engines.engine_file_type import FileTypeDetector
 from officekit.engines.engine_similar_images import SimilarImageEngine
@@ -59,7 +60,7 @@ class FileWorkspaceStore:
     ):
         if max_upload_bytes <= 0 or max_upload_files <= 0 or max_archive_bytes <= 0 or max_archive_files <= 0:
             raise ValueError("Workspace limits must be positive integers")
-        self._temporary_root = tempfile.TemporaryDirectory(prefix="officekit-workspaces-") if root is None else None
+        self._temporary_root = tempfile.TemporaryDirectory(prefix=engine_temp_roots.owned_prefix(engine_temp_roots.WORKSPACES)) if root is None else None
         self.root = os.path.abspath(root if root is not None else self._temporary_root.name)
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         self.max_upload_bytes = max_upload_bytes

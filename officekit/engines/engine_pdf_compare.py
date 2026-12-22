@@ -14,8 +14,6 @@ from contextlib import ExitStack, contextmanager
 import pikepdf
 import pypdfium2 as pdfium
 from PIL import Image, ImageChops
-from reportlab.lib.colors import Color
-from reportlab.pdfgen import canvas as reportlab_canvas
 
 from officekit.engines import _myers
 from officekit.engines import engine_developer as developer
@@ -255,6 +253,8 @@ def changed_regions(old_image: Image.Image, new_image: Image.Image) -> list[tupl
 
 def _summary_pages(result: dict) -> bytes:
     """Summary page(s): counts and one line per page pair. Only numbers and fixed words, never document text."""
+    from reportlab.pdfgen import canvas as reportlab_canvas
+
     output = io.BytesIO()
     width, height = 595.28, 841.89
     canvas = reportlab_canvas.Canvas(output, pagesize=(width, height))
@@ -289,6 +289,9 @@ def _summary_pages(result: dict) -> bytes:
 
 
 def _highlight_overlay(boxes_pt, display_w, display_h) -> bytes:
+    from reportlab.lib.colors import Color
+    from reportlab.pdfgen import canvas as reportlab_canvas
+
     output = io.BytesIO()
     canvas = reportlab_canvas.Canvas(output, pagesize=(display_w, display_h))
     red, green, blue, alpha = HIGHLIGHT_RGBA

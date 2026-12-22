@@ -12,7 +12,6 @@ import random
 import unicodedata
 
 import regex
-from lxml import etree, html as lxml_html
 
 from officekit.engines.engine_patterns import (  # noqa: F401 - PatternInvalid/PatternTimeout re-exported
     MAX_PATTERN_CHARS,
@@ -124,6 +123,8 @@ def _strip_html(text: str) -> str:
     cleaned = _CONTROL_RE.sub("", text)
     if not cleaned.strip():
         return cleaned.strip()
+    from lxml import etree, html as lxml_html
+
     parser = lxml_html.HTMLParser(remove_comments=True, remove_pis=True, no_network=True, recover=True)
     root = lxml_html.fragment_fromstring(cleaned, create_parent="div", parser=parser)
     parts: list[str] = []

@@ -110,7 +110,20 @@ OfficeKit maintains **61 passing unit & end-to-end integration tests**:
 
 ---
 
-## 6. How to Re-Run Benchmarks
+## 6. Python API Start and Memory (2026-12-22)
+
+Two packaged helpers built on the same Mac with the same tools: release commit 452c9b4 (v1.0.192) and the same commit with tool-only libraries loaded on first use. Eight starts each, alternating, after one uncounted start. Start is process launch to the first `/api/health` answer; memory is the physical footprint after two idle seconds.
+
+| Packaged helper | Before | After | Change |
+| :--- | :--- | :--- | :--- |
+| **Start, median (range)** | 1,397 ms (1,262–1,789) | 1,161 ms (1,013–1,440) | −236 ms (−17%) |
+| **Memory, median (range)** | 132.3 MB (128.4–133.1) | 109.6 MB (107.3–112.0) | −22.7 MB (−17%) |
+
+Loaded on first use: aiohttp, ReportLab, openpyxl, lxml and dnspython. Still loaded at start: Pillow, pikepdf and pypdfium2 (2 to 2.5 MB each, used across the engines' error handling) and numpy (needed by the JPEG XL plugin, which registers before any image is opened). With every tool library stubbed out the app still needs about 84 MB from source, against 121 MB, so this change takes a little over half of what lazy loading could give. `tests/test_startup_imports_unittest.py` keeps the list out of startup.
+
+---
+
+## 7. How to Re-Run Benchmarks
 
 ```bash
 # Activate virtual environment
