@@ -1,0 +1,365 @@
+//! The local API as the page sees it: a loopback listener in the app process.
+//!
+//! It checks who is asking, answers the routes the app owns, and streams everything else to the
+//! Python API on its private port. A request that arrives while Python is starting again waits for
+//! it. Nothing here logs a body, a query, a token or a file name.
+
+use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use http_body_util::{combinators::UnsyncBoxBody, BodyExt, Full, LengthLimitError, Limited};
+use hyper::body::{Body as _, Bytes, Incoming};
+use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode, Uri};
+use hyper_util::rt::TokioIo;
+use serde_json::{json, Value};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{watch, Semaphore};
+
+/// How long a request waits for a Python API that is starting.
+const START_WAIT: Duration = Duration::from_secs(60);
+/// How long it waits for the licence to reach a new Python API before it is sent anyway.
+const LICENCE_WAIT: Duration = Duration::from_secs(10);
+const CONNECT_RETRY: Duration = Duration::from_millis(100);
+/// Requests handed to Python at the same time.
+const MAX_IN_FLIGHT: usize = 64;
+/// The largest body read for a route the app answers itself.
+const MAX_NATIVE_BODY_BYTES: usize = 64 * 1024 * 1024;
+
+const TRUSTED_ORIGINS: [&str; 3] = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "http://127.0.0.1:8000",
+];
+const NATIVE_GRANT: HeaderName = HeaderName::from_static("x-officekit-native-grant");
+/// Headers that describe one connection, not the request or response.
+const HOP_BY_HOP: [HeaderName; 8] = [
+    header::CONNECTION,
+    HeaderName::from_static("keep-alive"),
+    header::PROXY_AUTHENTICATE,
+    header::PROXY_AUTHORIZATION,
+    header::TE,
+    header::TRAILER,
+    header::TRANSFER_ENCODING,
+    header::UPGRADE,
+];
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+type Body = UnsyncBoxBody<Bytes, BoxError>;
+
+/// Answers a route the app owns, from method, path with query, and JSON body, with a status and a
+/// JSON answer. Runs on a blocking thread.
+pub type NativeRoutes = dyn Fn(&str, &str, Option<&Value>) -> (u16, Value) + Send + Sync;
+
+pub struct Gateway {
+    token: String,
+    backend: SocketAddr,
+    /// True once the running Python API has the licence.
+    ready: watch::Receiver<bool>,
+    in_flight: Semaphore,
+    owns: fn(&str, &str) -> bool,
+    native: Arc<NativeRoutes>,
+}
+
+impl Gateway {
+    /// `owns` says, from method and path, whether `native` answers a request.
+    pub fn new(
+        token: String,
+        backend: SocketAddr,
+        ready: watch::Receiver<bool>,
+        owns: fn(&str, &str) -> bool,
+        native: Arc<NativeRoutes>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            token,
+            backend,
+            ready,
+            in_flight: Semaphore::new(MAX_IN_FLIGHT),
+            owns,
+            native,
+        })
+    }
+
+    /// Serves until the process ends.
+    pub async fn serve(self: Arc<Self>, listener: std::net::TcpListener) -> std::io::Result<()> {
+        listener.set_nonblocking(true)?;
+        let listener = TcpListener::from_std(listener)?;
+        loop {
+            let stream = match listener.accept().await {
+                Ok((stream, _)) => stream,
+                // Out of file handles, or the caller already left: neither ends the listener.
+                Err(_) => {
+                    tokio::time::sleep(CONNECT_RETRY).await;
+                    continue;
+                }
+            };
+            let _ = stream.set_nodelay(true);
+            let gateway = self.clone();
+            tokio::spawn(async move {
+                let service = service_fn(move |request| {
+                    let gateway = gateway.clone();
+                    async move { Ok::<_, Infallible>(gateway.answer(request).await) }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), service)
+                    .await;
+            });
+        }
+    }
+
+    async fn answer(&self, request: Request<Incoming>) -> Response<Body> {
+        let origin = request.headers().get(header::ORIGIN).cloned();
+        let trusted = match &origin {
+            None => true,
+            Some(origin) => TRUSTED_ORIGINS.iter().any(|known| origin == known),
+        };
+        if !host_is_loopback(request.headers()) {
+            return detail(StatusCode::BAD_REQUEST, "Invalid host header");
+        }
+        if !trusted {
+            return detail(
+                StatusCode::FORBIDDEN,
+                "Browser request origin is not allowed.",
+            );
+        }
+        // Python adds these to its own answers, so only the ones made here need them.
+        let mut response = match self.checked(request).await {
+            Answer::Python(response) => return response,
+            Answer::Own(response) => response,
+        };
+        if let Some(origin) = origin {
+            let headers = response.headers_mut();
+            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        }
+        response
+    }
+
+    async fn checked(&self, request: Request<Incoming>) -> Answer {
+        let path = request.uri().path();
+        if !path.starts_with("/api/") {
+            return Answer::Own(detail(StatusCode::NOT_FOUND, "Not Found"));
+        }
+        // A browser's preflight carries no token and starts no work.
+        if request.method() == Method::OPTIONS {
+            return Answer::Own(preflight());
+        }
+        if !token_is_valid(request.headers(), &self.token) {
+            return Answer::Own(detail(
+                StatusCode::UNAUTHORIZED,
+                "OfficeKit desktop authentication is required.",
+            ));
+        }
+        if (self.owns)(request.method().as_str(), path) {
+            return Answer::Own(self.answer_natively(request).await);
+        }
+        self.forward(request).await
+    }
+
+    async fn answer_natively(&self, request: Request<Incoming>) -> Response<Body> {
+        let (parts, body) = request.into_parts();
+        let too_large = || detail(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.");
+        // A declared size is refused before anything is read; the limit below covers the rest.
+        if body.size_hint().lower() > MAX_NATIVE_BODY_BYTES as u64 {
+            return too_large();
+        }
+        let bytes = match Limited::new(body, MAX_NATIVE_BODY_BYTES).collect().await {
+            Ok(body) => body.to_bytes(),
+            Err(error) if error.is::<LengthLimitError>() => return too_large(),
+            Err(_) => return detail(StatusCode::BAD_REQUEST, "The request was cut off."),
+        };
+        let native = self.native.clone();
+        let answer = tokio::task::spawn_blocking(move || {
+            let body = if bytes.is_empty() {
+                None
+            } else {
+                match serde_json::from_slice::<Value>(&bytes) {
+                    Ok(body) => Some(body),
+                    Err(_) => {
+                        return (
+                            422,
+                            json!({"detail": "Request contains invalid or unsupported values."}),
+                        )
+                    }
+                }
+            };
+            let target = parts.uri.path_and_query().map_or("/", |path| path.as_str());
+            native(parts.method.as_str(), target, body.as_ref())
+        })
+        .await;
+        match answer {
+            Ok((status, value)) => reply(
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                &value,
+            ),
+            Err(_) => detail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "OfficeKit could not complete the request.",
+            ),
+        }
+    }
+
+    async fn forward(&self, request: Request<Incoming>) -> Answer {
+        let Ok(_slot) = self.in_flight.try_acquire() else {
+            return Answer::Own(problem(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "backend_busy",
+                "OfficeKit is busy. Try again in a moment.",
+            ));
+        };
+        let mut ready = self.ready.clone();
+        let _ = tokio::time::timeout(LICENCE_WAIT, ready.wait_for(|ready| *ready)).await;
+        // Nothing has been sent yet, so trying again cannot run a request twice.
+        let connected = tokio::time::timeout(START_WAIT, async {
+            loop {
+                match TcpStream::connect(self.backend).await {
+                    Ok(stream) => return stream,
+                    Err(_) => tokio::time::sleep(CONNECT_RETRY).await,
+                }
+            }
+        })
+        .await;
+        let Ok(stream) = connected else {
+            return Answer::Own(problem(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "backend_unavailable",
+                "OfficeKit could not start this tool.",
+            ));
+        };
+        let _ = stream.set_nodelay(true);
+        match send(stream, request).await {
+            Ok(response) => Answer::Python(response),
+            Err(_) => Answer::Own(problem(
+                StatusCode::BAD_GATEWAY,
+                "backend_restarted",
+                "OfficeKit had to restart this tool.",
+            )),
+        }
+    }
+}
+
+enum Answer {
+    /// Made here.
+    Own(Response<Body>),
+    /// Passed on from Python.
+    Python(Response<Body>),
+}
+
+async fn send(stream: TcpStream, request: Request<Incoming>) -> hyper::Result<Response<Body>> {
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let (mut parts, body) = request.into_parts();
+    // Only the app itself may use the native grant, and it calls Python directly.
+    parts.headers.remove(NATIVE_GRANT);
+    parts.headers.remove(header::EXPECT);
+    drop_connection_headers(&mut parts.headers);
+    parts.uri = parts
+        .uri
+        .path_and_query()
+        .map_or(Uri::from_static("/"), |path| Uri::from(path.clone()));
+    let mut response = sender
+        .send_request(Request::from_parts(parts, body))
+        .await?;
+    drop_connection_headers(response.headers_mut());
+    Ok(response.map(|body| body.map_err(BoxError::from).boxed_unsync()))
+}
+
+fn drop_connection_headers(headers: &mut HeaderMap) {
+    let named: Vec<HeaderName> = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|name| name.trim().parse().ok())
+        .collect();
+    for name in named.iter().chain(&HOP_BY_HOP) {
+        headers.remove(name);
+    }
+}
+
+fn host_is_loopback(headers: &HeaderMap) -> bool {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .unwrap_or("");
+    let name = host.split_once(':').map_or(host, |(name, _)| name);
+    name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost")
+}
+
+fn token_is_valid(headers: &HeaderMap, expected: &str) -> bool {
+    let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let mut parts = value.split_ascii_whitespace();
+    let (Some(scheme), Some(given), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    // Every byte is compared, so the time taken says nothing about where they differ.
+    let differences = given
+        .bytes()
+        .zip(expected.bytes())
+        .fold(0_u8, |seen, (a, b)| seen | (a ^ b));
+    scheme.eq_ignore_ascii_case("bearer")
+        && !expected.is_empty()
+        && given.len() == expected.len()
+        && std::hint::black_box(differences) == 0
+}
+
+fn reply(status: StatusCode, value: &Value) -> Response<Body> {
+    let body = Full::new(Bytes::from(value.to_string()));
+    let mut response = Response::new(body.map_err(BoxError::from).boxed_unsync());
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
+fn detail(status: StatusCode, message: &str) -> Response<Body> {
+    reply(status, &json!({ "detail": message }))
+}
+
+fn problem(status: StatusCode, code: &str, message: &str) -> Response<Body> {
+    reply(
+        status,
+        &json!({"error": {"code": code, "message": message}}),
+    )
+}
+
+fn preflight() -> Response<Body> {
+    let mut response = Response::new(
+        Full::new(Bytes::new())
+            .map_err(BoxError::from)
+            .boxed_unsync(),
+    );
+    for (name, value) in [
+        (
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            "GET, POST, PUT, PATCH, DELETE",
+        ),
+        (
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            "Accept, Accept-Language, Authorization, Content-Language, Content-Type",
+        ),
+        (header::ACCESS_CONTROL_MAX_AGE, "600"),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+#[cfg(test)]
+#[path = "gateway_tests.rs"]
+mod tests;

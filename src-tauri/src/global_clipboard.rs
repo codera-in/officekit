@@ -149,7 +149,10 @@ impl ClipboardClient {
         body: Option<&Value>,
     ) -> Result<(u16, Value), String> {
         if !self.licensed {
-            return Ok((403, json!({"error": {"code": "license_required"}})));
+            return Ok((
+                403,
+                json!({"error": {"code": "license_required", "message": "An active OfficeKit licence is required."}}),
+            ));
         }
         let store = self
             .store
@@ -161,6 +164,18 @@ impl ClipboardClient {
     fn ok(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
         accepted(self.request(method, path, body)?)
     }
+}
+
+/// Answers the page's `/api/clipboard/*` requests.
+pub fn answer_api(
+    app: &AppHandle,
+    method: &str,
+    target: &str,
+    body: Option<&Value>,
+) -> (u16, Value) {
+    ClipboardClient::for_app(app)
+        .request(method, target, body)
+        .unwrap_or_else(|message| (500, json!({ "detail": message })))
 }
 
 fn valid_id(id: &str) -> bool {

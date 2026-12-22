@@ -39,8 +39,8 @@ class TauriBackendSidecarTests(unittest.TestCase):
         self.assertIn(".kill()", source)
         self.assertIn("RunEvent::Exit", source)
         self.assertIn('.env("OFFICEKIT_API_PORT", address.port().to_string())', source)
-        self.assertIn('fn officekit_api_origin(address: State<\'_, BackendApiAddress>)', source)
-        self.assertIn('fn select_backend_address_from(preferred: SocketAddr)', source)
+        self.assertIn('fn officekit_api_origin(address: State<\'_, GatewayAddress>)', source)
+        self.assertIn('fn bind_gateway_from(preferred: SocketAddr)', source)
         self.assertIn('.env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))', source)
         self.assertRegex(source, r'#\[cfg\(target_os = "macos"\)\]\s+let backend_command =\s+'
                          r'backend_command\.env\("OFFICEKIT_PARENT_PID", std::process::id\(\)\.to_string\(\)\);')

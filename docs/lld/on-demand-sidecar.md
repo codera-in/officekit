@@ -1,8 +1,8 @@
 # On-demand Python API — LLD
 
-**Version:** 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
-Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
+Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1, 4 and 5; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
 
 ## Step 1 — libraries on first use, and the temp-folder sweep
@@ -52,3 +52,20 @@ its process has ended. A reused process id only delays removal.
 
 Tests in `backend.rs`: restart at once, growing waits, a process that ends soon after every start, no start while
 quitting, and a wait ended by a nudge, by sleep and by a clock set back.
+
+## Step 5 — the gateway
+
+| File | Change |
+|---|---|
+| `src-tauri/src/gateway.rs` (new) | `Gateway::serve` on `hyper` and `tokio`: `Host`, `Origin` and token checks, own routes on a blocking thread, everything else streamed to Python on a fresh loopback connection |
+| `src-tauri/src/lib.rs` | `bind_gateway_from` opens port 8000 (or a free one) and keeps it. Python gets a free port of its own. `officekit_api_origin` returns the gateway. `is_own_route` and `answer_own_route` are the list of routes the app answers |
+| `src-tauri/src/global_clipboard.rs` | `answer_api`: the page's clipboard requests, with the licence rule |
+
+- `BackendApiAddress` is now Python's private port; the Rust features that call Python use it directly.
+- `BackendReady` turns false when Python ends and true when the licence has reached the new process. A forwarded
+  request waits for it, up to 10 s, then up to 60 s for the port to open. Nothing has been sent by then, so waiting
+  cannot run a request twice. Once sent, a request is never repeated.
+
+Tests (`gateway_tests.rs`) use real sockets: refused callers never reach Python; the page can read refusals; own
+routes work with Python down; forwarded requests keep method, path, query, headers and body and lose the native grant;
+waiting for a restart and its licence; a dropped request; the limit of 64. `measure_the_added_time` is the measurement.

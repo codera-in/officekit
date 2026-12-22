@@ -328,6 +328,7 @@ mod ergonomics_access;
 mod ergonomics_access_tests;
 mod external_link;
 mod file_intake_catalogue;
+mod gateway;
 mod global_clipboard;
 mod global_desktop;
 mod headphone_motion;
@@ -385,7 +386,12 @@ struct BackendSlot {
 struct LicencePushNudge(mpsc::Sender<()>);
 
 struct BackendApiToken(String);
+/// Python's private port, for calls the app itself makes.
 struct BackendApiAddress(SocketAddr);
+/// The address the page uses.
+struct GatewayAddress(SocketAddr);
+/// True once the running Python API has the licence.
+struct BackendReady(tokio::sync::watch::Sender<bool>);
 
 const WINDOW_MIN_WIDTH: f64 = 1100.0;
 const WINDOW_MIN_HEIGHT: f64 = 760.0;
@@ -894,20 +900,34 @@ fn apply_window_bounds(
         .map_err(|_| "The window could not move to that layout".to_string())
 }
 
-fn select_backend_address_from(preferred: SocketAddr) -> std::io::Result<SocketAddr> {
+/// Opens the local API's port and keeps it until exit: the usual one, or another when it is taken.
+fn bind_gateway_from(preferred: SocketAddr) -> std::io::Result<TcpListener> {
     if TcpStream::connect_timeout(&preferred, BACKEND_CONNECT_TIMEOUT).is_err() {
         if let Ok(listener) = TcpListener::bind(preferred) {
-            return listener.local_addr();
+            return Ok(listener);
         }
     }
-    TcpListener::bind("127.0.0.1:0")?.local_addr()
+    TcpListener::bind("127.0.0.1:0")
 }
 
-fn select_backend_address() -> std::io::Result<SocketAddr> {
-    let preferred = BACKEND_ADDRESS
-        .parse::<SocketAddr>()
-        .expect("valid loopback address");
-    select_backend_address_from(preferred)
+/// Requests the app answers itself instead of passing them to Python.
+fn is_own_route(method: &str, path: &str) -> bool {
+    path.starts_with("/api/clipboard/") || (method == "GET" && path == "/api/health")
+}
+
+fn answer_own_route(
+    app: &tauri::AppHandle,
+    method: &str,
+    target: &str,
+    body: Option<&serde_json::Value>,
+) -> (u16, serde_json::Value) {
+    if target.starts_with("/api/clipboard/") {
+        return global_clipboard::answer_api(app, method, target, body);
+    }
+    let health = serde_json::json!({
+        "status": "ok", "service": "officekit-api", "version": env!("CARGO_PKG_VERSION"),
+    });
+    (200, health)
 }
 
 fn license_public_keys() -> Result<BTreeMap<String, String>, LicenseClientError> {
@@ -6436,7 +6456,7 @@ fn officekit_api_token(token: State<'_, BackendApiToken>) -> String {
 }
 
 #[tauri::command]
-fn officekit_api_origin(address: State<'_, BackendApiAddress>) -> String {
+fn officekit_api_origin(address: State<'_, GatewayAddress>) -> String {
     format!("http://{}", address.0)
 }
 
@@ -6780,6 +6800,7 @@ impl backend::Host for BackendHost {
                 break;
             }
         }
+        self.0.state::<BackendReady>().0.send_replace(false);
         started.elapsed()
     }
 
@@ -7144,14 +7165,32 @@ pub fn run() {
                 std::io::Error::other(format!("Speech Coach analyzer could not start: {error}"))
             })?;
 
-        let address = select_backend_address()?;
+        let preferred = BACKEND_ADDRESS
+            .parse::<SocketAddr>()
+            .expect("valid loopback address");
+        let gateway_listener = bind_gateway_from(preferred)?;
+        app.manage(GatewayAddress(gateway_listener.local_addr()?));
+        let address = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
         app.manage(BackendApiAddress(address));
+        let (ready, ready_updates) = tokio::sync::watch::channel(false);
+        app.manage(BackendReady(ready.clone()));
 
         let api_token = Uuid::new_v4().to_string();
         let native_token = Uuid::new_v4().to_string();
         app.manage(BackendApiToken(api_token.clone()));
         app.manage(workspace_native::NativeGrantToken(native_token.clone()));
         app.manage(BackendProcess::default());
+        let own_routes = app.handle().clone();
+        let gateway = gateway::Gateway::new(
+            api_token.clone(),
+            address,
+            ready_updates,
+            is_own_route,
+            Arc::new(move |method, target, body| {
+                answer_own_route(&own_routes, method, target, body)
+            }),
+        );
+        tauri::async_runtime::spawn(gateway.serve(gateway_listener));
         let mut events = start_backend(app.handle())
             .and_then(|events| events.ok_or_else(|| "OfficeKit is quitting".to_string()))
             .map_err(std::io::Error::other)?;
@@ -7210,7 +7249,13 @@ pub fn run() {
         thread::spawn(move || {
             license_gate::run_push_loop(
                 |delay| backend::wait_or_nudge(&nudges, delay, std::time::SystemTime::now),
-                || license_push_tick(&gate, &push_client),
+                || {
+                    let pushed = license_push_tick(&gate, &push_client);
+                    if pushed {
+                        ready.send_replace(true);
+                    }
+                    pushed
+                },
             );
         });
         let host = BackendHost(app.handle().clone());
@@ -8600,10 +8645,12 @@ mod tests {
             std::time::Duration::from_millis(50)
         )
         .is_ok());
-        let selected = super::select_backend_address_from(preferred).unwrap();
+        let selected = super::bind_gateway_from(preferred)
+            .unwrap()
+            .local_addr()
+            .unwrap();
         assert_ne!(selected, preferred);
-        let second_listener = std::net::TcpListener::bind(selected).unwrap();
-        assert_eq!(second_listener.local_addr().unwrap(), selected);
+        assert!(selected.ip().is_loopback());
     }
 
     #[test]
