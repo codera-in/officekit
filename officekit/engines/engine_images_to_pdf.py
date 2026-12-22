@@ -9,8 +9,6 @@ import io
 import math
 
 from PIL import Image, ImageOps
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfgen import canvas as reportlab_canvas
 
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_security import BoundedPdfBuffer
@@ -45,6 +43,8 @@ class ImagesToPdfEngine:
 
     @classmethod
     def build(cls, images: list[bytes], page_size: str, orientation: str, fit: str, margin_mm: int) -> bytes:
+        from reportlab.pdfgen import canvas as reportlab_canvas
+
         cls._validate_options(images, page_size, orientation, fit, margin_mm)
         records = cls._read_headers(images)
         margin = 0.0 if page_size == "image" else margin_mm * MM_TO_PT
@@ -173,7 +173,10 @@ class ImagesToPdfEngine:
         canvas.restoreState()
 
     @classmethod
-    def _reader(cls, record) -> ImageReader:
+    def _reader(cls, record):
+        """The image as a ReportLab ImageReader."""
+        from reportlab.lib.utils import ImageReader
+
         data = record["data"]
         if record["format"] == "JPEG" and not record["alpha"] and record["orientation"] == 1:
             with Image.open(io.BytesIO(data)) as header:

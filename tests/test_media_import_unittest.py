@@ -215,8 +215,8 @@ def test_https_transport_revalidates_and_pins_each_redirect_hop(monkeypatch):
 
     import officekit.engines.engine_media_import as module
 
-    monkeypatch.setattr(module.aiohttp, "TCPConnector", FakeConnector)
-    monkeypatch.setattr(module.aiohttp, "ClientSession", FakeSession)
+    monkeypatch.setattr("aiohttp.TCPConnector", FakeConnector)
+    monkeypatch.setattr("aiohttp.ClientSession", FakeSession)
 
     async def lookup(host):
         return {"origin.example": ["8.8.8.8"], "cdn.example": ["1.1.1.1"]}[host]
@@ -271,8 +271,8 @@ def test_https_media_download_streams_to_exclusive_file(monkeypatch, tmp_path):
             return FakeResponse()
 
     import officekit.engines.engine_media_import as module
-    monkeypatch.setattr(module.aiohttp, "TCPConnector", FakeConnector)
-    monkeypatch.setattr(module.aiohttp, "ClientSession", FakeSession)
+    monkeypatch.setattr("aiohttp.TCPConnector", FakeConnector)
+    monkeypatch.setattr("aiohttp.ClientSession", FakeSession)
 
     async def lookup(_host):
         return ["8.8.8.8"]
@@ -327,8 +327,8 @@ def test_https_media_file_download_removes_partial_file_on_failure(monkeypatch, 
         def is_set(self): return self.cancelled
 
     import officekit.engines.engine_media_import as module
-    monkeypatch.setattr(module.aiohttp, "TCPConnector", FakeConnector)
-    monkeypatch.setattr(module.aiohttp, "ClientSession", FakeSession)
+    monkeypatch.setattr("aiohttp.TCPConnector", FakeConnector)
+    monkeypatch.setattr("aiohttp.ClientSession", FakeSession)
     if failure == "overflow": monkeypatch.setattr(module, "MAX_MEDIA_IMPORT_BYTES", 8)
 
     async def lookup(_host): return ["8.8.8.8"]
