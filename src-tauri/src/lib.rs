@@ -290,7 +290,6 @@ const BACKEND_START_TIMEOUT: Duration = Duration::from_secs(120);
 const BACKEND_CONNECT_TIMEOUT: Duration = Duration::from_millis(150);
 const MAX_HEALTH_RESPONSE_BYTES: usize = 16 * 1024;
 const BACKEND_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MAX_DICTATION_CLEANUP_RESPONSE_BYTES: usize = 1_200_000;
 
 #[cfg(target_os = "macos")]
 fn should_keep_background_after_main_window_close(window_label: &str) -> bool {
@@ -320,6 +319,7 @@ mod companion_position;
 mod crash_restart;
 mod desktops;
 mod dictation;
+mod dictation_cleanup;
 mod dictation_quality;
 mod ergonomics;
 mod ergonomics_access;
@@ -340,6 +340,7 @@ mod license_gate;
 #[cfg(test)]
 mod license_guard_tests;
 mod licensing;
+mod media_pipelines;
 mod meeting_calendar;
 mod meeting_notes;
 #[cfg(target_os = "macos")]
@@ -4922,8 +4923,6 @@ async fn dictation_cleanup_and_paste(
     words: Option<Vec<String>>,
     fix_grammar: Option<bool>,
     app_modes: Option<BTreeMap<String, dictation_quality::AppMode>>,
-    token: State<'_, BackendApiToken>,
-    backend_address: State<'_, BackendApiAddress>,
     runtime: State<'_, DictationRuntime>,
 ) -> Result<DictationTranscript, String> {
     let fix_grammar = fix_grammar.unwrap_or(false);
@@ -4953,8 +4952,6 @@ async fn dictation_cleanup_and_paste(
         dictation_quality::resolve_app_mode(&app_modes, focus_context.as_ref(), smart, fix_grammar);
     let focused_app = dictation_quality::focused_app_label(focus_context.as_ref())
         .map(|(name, bundle_id)| DictationFocusedApp { name, bundle_id });
-    let token = token.0.clone();
-    let address = backend_address.0;
     let result = tauri::async_runtime::spawn_blocking(move || {
         if let Some(generation) = capture_generation {
             if unsafe { officekit_dictation_overlay_valid(generation) } == 0 {
@@ -4965,18 +4962,8 @@ async fn dictation_cleanup_and_paste(
             .map_err(|_| "The local transcript is invalid".to_string())?;
         validate_dictionary(&dictionary)
             .map_err(|_| "The personal dictionary is invalid".to_string())?;
-        let outcome = cleanup_dictation_text_with(
-            address,
-            &token,
-            &text,
-            &dictionary,
-            &dictation_quality::CleanupOptions {
-                smart,
-                language: language.as_deref(),
-                context: focus_context.as_ref(),
-            },
-            &words,
-        )?;
+        let outcome =
+            cleanup_dictation_text(&text, &dictionary, smart, language.as_deref(), &words)?;
         let rules_text = outcome.text;
         // Harper's clear grammar fixes, only when asked. Anything the person keeps in their
         // dictionary or word list is never changed.
@@ -6520,24 +6507,6 @@ fn health_response_is_accepted(response: &[u8]) -> bool {
         && payload.get("version").and_then(|value| value.as_str()) == Some(BACKEND_VERSION)
 }
 
-#[cfg(test)]
-fn cleanup_dictation_text(
-    address: SocketAddr,
-    token: &str,
-    transcript: &str,
-    dictionary: &BTreeMap<String, String>,
-) -> Result<String, String> {
-    cleanup_dictation_text_with(
-        address,
-        token,
-        transcript,
-        dictionary,
-        &dictation_quality::CleanupOptions::default(),
-        &[],
-    )
-    .map(|outcome| outcome.text)
-}
-
 const POLISH_TIMEOUT_MILLISECONDS: u64 = 4_000;
 
 #[cfg(target_os = "macos")]
@@ -6560,116 +6529,29 @@ fn polish_with_system_model(text: &str) -> Result<String, &'static str> {
     dictation_quality::accept_llm_output(text, rewritten)
 }
 
-fn cleanup_dictation_text_with(
-    address: SocketAddr,
-    token: &str,
+/// Cleans the transcript in the app and checks the result can be pasted.
+fn cleanup_dictation_text(
     transcript: &str,
     dictionary: &BTreeMap<String, String>,
-    options: &dictation_quality::CleanupOptions<'_>,
+    smart: bool,
+    language: Option<&str>,
     words: &[String],
 ) -> Result<CleanupOutcome, String> {
-    if !address.ip().is_loopback()
-        || !token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        || validate_dictionary(dictionary).is_err()
-        || transcript.len() > 262_144
-    {
-        return Err("Dictation cleanup input is invalid".into());
-    }
-    let mut request = dictation_quality::cleanup_request_body(transcript, dictionary, options);
-    request["include_steps"] = true.into();
-    if !words.is_empty() {
-        request["words"] = serde_json::json!(words);
-    }
-    let body =
-        serde_json::to_vec(&request).map_err(|_| "Local transcript cleanup failed".to_string())?;
-    if body.len() > MAX_DICTATION_CLEANUP_RESPONSE_BYTES {
-        return Err("Dictation cleanup input is too large".into());
-    }
-
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500))
-        .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-    write!(
-        stream,
-        "POST /api/dictate/cleanup HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    )
-    .and_then(|_| stream.write_all(&body))
-    .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-
-    let mut response = Vec::new();
-    stream
-        .take((MAX_DICTATION_CLEANUP_RESPONSE_BYTES + 1) as u64)
-        .read_to_end(&mut response)
-        .map_err(|_| "Local transcript cleanup failed".to_string())?;
-    if response.len() > MAX_DICTATION_CLEANUP_RESPONSE_BYTES {
-        return Err("Local transcript cleanup returned an oversized response".into());
-    }
-    let boundary = response
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .ok_or_else(|| "Local transcript cleanup returned an invalid response".to_string())?;
-    let headers = std::str::from_utf8(&response[..boundary])
-        .map_err(|_| "Local transcript cleanup returned an invalid response".to_string())?;
-    let status = headers
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<u16>().ok());
-    let response_body = &response[boundary + 4..];
-    if status != Some(200) {
-        return Err("Local transcript cleanup failed".into());
-    }
-    let content_length = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("content-length")
-            .then(|| value.trim().parse::<usize>().ok())
-            .flatten()
-    });
-    if content_length != Some(response_body.len()) {
-        return Err("Local transcript cleanup returned an incomplete response".into());
-    }
-    let payload: serde_json::Value = serde_json::from_slice(response_body)
-        .map_err(|_| "Local transcript cleanup returned an invalid response".to_string())?;
-    let cleaned = payload
-        .get("cleaned_text")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| "Local transcript cleanup returned an invalid response".to_string())?;
-    validate_paste_text(cleaned)
+    let cleaned = dictation_cleanup::clean(transcript, dictionary, smart, language, words)
+        .map_err(|_| "Dictation cleanup input is invalid".to_string())?;
+    validate_paste_text(&cleaned.text)
         .map_err(|_| "Local transcript cleanup returned an invalid result".to_string())?;
-    // The steps are best-effort: a missing or odd shape never blocks the paste.
-    let steps = payload.get("steps");
-    let after_smart = steps
-        .and_then(|steps| steps.get("after_smart"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string);
-    let dictionary_changes = steps
-        .and_then(|steps| steps.get("dictionary_changes"))
-        .and_then(serde_json::Value::as_array)
-        .map(|changes| {
-            changes
-                .iter()
-                .filter_map(|change| {
-                    Some(DictionaryChange {
-                        from: change.get("from")?.as_str()?.to_string(),
-                        to: change.get("to")?.as_str()?.to_string(),
-                    })
-                })
-                .take(50)
-                .collect()
-        })
-        .unwrap_or_default();
     Ok(CleanupOutcome {
-        text: cleaned.to_string(),
-        after_smart,
-        dictionary_changes,
+        text: cleaned.text,
+        after_smart: cleaned.after_smart,
+        dictionary_changes: cleaned
+            .changes
+            .into_iter()
+            .map(|change| DictionaryChange {
+                from: change.from,
+                to: change.to,
+            })
+            .collect(),
     })
 }
 
@@ -7200,6 +7082,7 @@ pub fn run() {
                 address,
                 api_token: api_token.clone(),
                 native_token: native_token.clone(),
+                pipelines: media_pipelines::default_path(),
             },
             Box::new(move || {
                 capture_dev_unlock || license_gate::require_paid(&capture_gate, unix_now()).is_ok()
@@ -7668,7 +7551,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::battery_in_power_report;
-    use super::cleanup_dictation_text_with;
 
     // Opening a file with OfficeKit from Finder while it is not running: macOS sends the file before
     // startup has stored the backend address. Reading it then panicked inside a macOS callback, which
@@ -7716,7 +7598,7 @@ mod tests {
         cleanup_dictation_text, dictation_accessibility_status_for,
         dictation_microphone_status_for, dictation_permission_settings_url, health_request,
         health_response_is_accepted, startup_event_is_failure, with_capture_numbers, CommandEvent,
-        DictionaryChange, TerminatedPayload,
+        TerminatedPayload,
     };
     use crate::dictation::MicrophonePermission;
     use crate::dictation_quality;
@@ -8682,10 +8564,6 @@ mod tests {
             .unwrap_err()
             .contains("push-to-talk"));
     }
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::sync::mpsc;
-    use std::thread;
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -8702,56 +8580,6 @@ mod tests {
         assert!(!should_show_main_window_after_reopen(false, true));
     }
 
-    fn mock_cleanup_server(response: Vec<u8>) -> (std::net::SocketAddr, mpsc::Receiver<Vec<u8>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind local cleanup fixture");
-        let address = listener.local_addr().expect("read fixture address");
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept local cleanup request");
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let mut byte = [0_u8];
-                stream.read_exact(&mut byte).expect("read cleanup header");
-                request.push(byte[0]);
-                assert!(request.len() < 16384);
-            }
-            let headers = std::str::from_utf8(&request).expect("UTF-8 cleanup headers");
-            let length = headers
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    name.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().unwrap())
-                })
-                .expect("request content length");
-            let mut body = vec![0_u8; length];
-            stream.read_exact(&mut body).expect("read cleanup body");
-            request.extend(body);
-            let _ = sender.send(request);
-            // Match the packaged ASGI server: a client EOF before the response
-            // is a disconnect, not a request-body delimiter.
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_millis(30)))
-                .unwrap();
-            if matches!(stream.peek(&mut [0_u8]), Ok(0)) {
-                return;
-            }
-            stream.write_all(&response).expect("write cleanup response");
-        });
-        (address, receiver)
-    }
-
-    fn cleanup_response(status: u16, body: &[u8]) -> Vec<u8> {
-        format!(
-            "HTTP/1.0 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-            body.len()
-        )
-        .into_bytes()
-        .into_iter()
-        .chain(body.iter().copied())
-        .collect()
-    }
-
     #[test]
     fn supported_local_profiles_register_dictation_commands() {
         assert!(super::dictation_commands_enabled("development"));
@@ -8762,68 +8590,51 @@ mod tests {
     }
 
     #[test]
-    fn local_cleanup_sends_only_authenticated_loopback_json_and_reads_typed_text() {
-        let response = cleanup_response(200, br#"{"cleaned_text":"Hello, OfficeKit."}"#);
-        let (address, request_receiver) = mock_cleanup_server(response);
+    fn cleanup_runs_in_the_app_and_reports_each_stage() {
         let dictionary =
             std::collections::BTreeMap::from([("offis kit".to_string(), "OfficeKit".to_string())]);
-        let cleaned = cleanup_dictation_text(address, "local-test-token", "hello", &dictionary)
-            .expect("cleanup result");
-        assert_eq!(cleaned, "Hello, OfficeKit.");
-
-        let request = String::from_utf8(request_receiver.recv().expect("captured request"))
-            .expect("UTF-8 request");
-        assert!(request.starts_with("POST /api/dictate/cleanup HTTP/1.0\r\n"));
-        assert!(request.contains("Authorization: Bearer local-test-token\r\n"));
-        assert!(request.contains(r#""transcript":"hello""#));
-        assert!(request.contains(r#""offis kit":"OfficeKit""#));
-    }
-
-    #[test]
-    fn local_cleanup_asks_for_steps_sends_the_word_list_and_reads_each_stage() {
-        let response = cleanup_response(
-            200,
-            br#"{"cleaned_text":"Ship easydp.","steps":{"after_smart":"ship easy D P","dictionary_changes":[{"from":"easy D P","to":"easydp"},{"from":1}]}}"#,
-        );
-        let (address, request_receiver) = mock_cleanup_server(response);
-        let outcome = cleanup_dictation_text_with(
-            address,
-            "local-test-token",
-            "um ship easy D P",
-            &std::collections::BTreeMap::new(),
-            &dictation_quality::CleanupOptions::default(),
+        let outcome = cleanup_dictation_text(
+            "um ship easy D P with offis kit",
+            &dictionary,
+            true,
+            Some("en"),
             &["easydp".to_string()],
         )
         .expect("cleanup outcome");
-        assert_eq!(outcome.text, "Ship easydp.");
-        assert_eq!(outcome.after_smart.as_deref(), Some("ship easy D P"));
+        assert_eq!(outcome.text, "Ship easydp with OfficeKit.");
         assert_eq!(
-            outcome.dictionary_changes,
-            vec![DictionaryChange {
-                from: "easy D P".into(),
-                to: "easydp".into()
-            }]
+            outcome.after_smart.as_deref(),
+            Some("ship easy D P with offis kit")
         );
-        let request = String::from_utf8(request_receiver.recv().expect("captured request"))
-            .expect("UTF-8 request");
-        assert!(request.contains(r#""include_steps":true"#));
-        assert!(request.contains(r#""words":["easydp"]"#));
+        let changes: Vec<_> = outcome
+            .dictionary_changes
+            .iter()
+            .map(|change| (change.from.as_str(), change.to.as_str()))
+            .collect();
+        assert_eq!(
+            changes,
+            [("easy D P", "easydp"), ("offis kit", "OfficeKit")]
+        );
+        let plain = cleanup_dictation_text("hello", &dictionary, false, None, &[]).unwrap();
+        assert_eq!(plain.text, "Hello.");
+        assert!(plain.after_smart.is_none() && plain.dictionary_changes.is_empty());
     }
 
     #[test]
-    fn local_cleanup_without_steps_in_the_response_still_returns_the_text() {
-        let (address, _) = mock_cleanup_server(cleanup_response(200, br#"{"cleaned_text":"Hi."}"#));
-        let outcome = cleanup_dictation_text_with(
-            address,
-            "token",
-            "hi",
-            &std::collections::BTreeMap::new(),
-            &dictation_quality::CleanupOptions::default(),
-            &[],
-        )
-        .expect("cleanup outcome");
-        assert_eq!(outcome.text, "Hi.");
-        assert!(outcome.after_smart.is_none() && outcome.dictionary_changes.is_empty());
+    fn cleanup_refuses_unusable_input_and_results_too_long_to_paste() {
+        let none = std::collections::BTreeMap::new();
+        for text in ["", " \n ", "bad\0text"] {
+            assert_eq!(
+                cleanup_dictation_text(text, &none, false, None, &[]).map(|outcome| outcome.text),
+                Err("Dictation cleanup input is invalid".into())
+            );
+        }
+        // Within the character limit, but longer than a paste in bytes.
+        assert_eq!(
+            cleanup_dictation_text(&"é".repeat(140_000), &none, false, None, &[])
+                .map(|outcome| outcome.text),
+            Err("Local transcript cleanup returned an invalid result".into())
+        );
     }
 
     #[test]
@@ -8872,65 +8683,6 @@ mod tests {
         assert_eq!(
             with_capture_numbers("Audio capture failed".into(), &capture),
             "Audio capture failed"
-        );
-    }
-
-    #[test]
-    fn local_cleanup_rejects_bad_status_incomplete_and_oversized_responses() {
-        let (address, _) = mock_cleanup_server(cleanup_response(401, b"{}"));
-        assert_eq!(
-            cleanup_dictation_text(
-                address,
-                "token",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Local transcript cleanup failed".into())
-        );
-
-        let (address, _) =
-            mock_cleanup_server(b"HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\n{}".to_vec());
-        assert_eq!(
-            cleanup_dictation_text(
-                address,
-                "token",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Local transcript cleanup returned an incomplete response".into())
-        );
-
-        let (address, _) =
-            mock_cleanup_server(vec![b'x'; super::MAX_DICTATION_CLEANUP_RESPONSE_BYTES + 1]);
-        assert_eq!(
-            cleanup_dictation_text(
-                address,
-                "token",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Local transcript cleanup returned an oversized response".into())
-        );
-    }
-
-    #[test]
-    fn local_cleanup_rejects_remote_addresses_and_header_injection() {
-        let remote = "192.0.2.1:8000"
-            .parse()
-            .expect("parse documentation address");
-        assert_eq!(
-            cleanup_dictation_text(remote, "token", "hello", &std::collections::BTreeMap::new()),
-            Err("Dictation cleanup input is invalid".into())
-        );
-        let local = "127.0.0.1:8000".parse().expect("parse loopback address");
-        assert_eq!(
-            cleanup_dictation_text(
-                local,
-                "token\r\nX-Test: forged",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Dictation cleanup input is invalid".into())
         );
     }
 

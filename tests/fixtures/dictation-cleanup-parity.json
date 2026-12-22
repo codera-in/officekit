@@ -1,0 +1,1090 @@
+[
+ {
+  "transcript": "  hello   comma world period new paragraph we will ship Friday  ",
+  "answer": {
+   "text": "Hello, world.\n\nWe will ship Friday.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um, ship it Friday, actually Monday.",
+  "answer": {
+   "text": "Um, ship it Friday, actually Monday.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "meet at 4:15 and pay 3.5 or 1,000 then go.Next",
+  "answer": {
+   "text": "Meet at 4:15 and pay 3.5 or 1,000 then go. Next.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "it is 5 .6 later",
+  "answer": {
+   "text": "It is 5. 6 later.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um comma I will ship it Friday",
+  "answer": {
+   "text": "Um, I will ship it Friday.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "is it done question mark yes exclamation point great exclamation mark",
+  "answer": {
+   "text": "Is it done? Yes! Great!",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "one semicolon two colon three full stop four",
+  "answer": {
+   "text": "One; two: three. Four.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "New Line starts here new line and here",
+  "answer": {
+   "text": "Starts here\nAnd here.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "a\n\n\n\n\nb \n c",
+  "answer": {
+   "text": "A\n\nB\nC.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "Commander period pieces periodical",
+  "answer": {
+   "text": "Commander. Pieces periodical.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "he said \"hello\"",
+  "answer": {
+   "text": "He said \"hello\"",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "wait…",
+  "answer": {
+   "text": "Wait…",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "done)",
+  "answer": {
+   "text": "Done)",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "tabs\tand\t\tspaces",
+  "answer": {
+   "text": "Tabs and spaces.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "über alles. élan vital. ok then",
+  "answer": {
+   "text": "über alles. élan vital. Ok then.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "hello ,world ;again !really ?yes",
+  "answer": {
+   "text": "Hello, world; again! Really? Yes.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "...",
+  "answer": {
+   "text": ". . .",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "!!!",
+  "answer": {
+   "text": "! ! !",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "a.b.c",
+  "answer": {
+   "text": "A. B. C.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "line one\r\nline two",
+  "answer": {
+   "text": "Line one\nLine two.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": ". , ;",
+  "answer": {
+   "text": ". , ;.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "new paragraph",
+  "answer": {
+   "text": "",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "comma",
+  "answer": {
+   "text": ",.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "नमस्ते दुनिया comma ठीक है",
+  "answer": {
+   "text": "नमस्ते दुनिया, ठीक है.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "你好 comma 世界",
+  "answer": {
+   "text": "你好, 世界.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "price 1 , 000 and 2 .5",
+  "answer": {
+   "text": "Price 1, 000 and 2. 5.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "x comma, y",
+  "answer": {
+   "text": "X, , y.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "bad\u0000text",
+  "answer": {
+   "error": true
+  }
+ },
+ {
+  "transcript": " \n ",
+  "answer": {
+   "error": true
+  }
+ },
+ {
+  "transcript": "",
+  "answer": {
+   "error": true
+  }
+ },
+ {
+  "transcript": "٣,٤ and ٣ ,٤",
+  "answer": {
+   "text": "٣,٤ and ٣, ٤.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um, we should ship the build",
+  "smart": true,
+  "answer": {
+   "text": "We should ship the build.",
+   "after_smart": "we should ship the build",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "I think, uh, we should wait for the team",
+  "smart": true,
+  "answer": {
+   "text": "I think, we should wait for the team.",
+   "after_smart": "I think, we should wait for the team",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "so erm that is the plan",
+  "smart": true,
+  "answer": {
+   "text": "So that is the plan.",
+   "after_smart": "so that is the plan",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "we agreed to ship it umm",
+  "smart": true,
+  "answer": {
+   "text": "We agreed to ship it.",
+   "after_smart": "we agreed to ship it",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "the umbrella and the uhura crew are in the summit",
+  "smart": true,
+  "answer": {
+   "text": "The umbrella and the uhura crew are in the summit.",
+   "after_smart": "the umbrella and the uhura crew are in the summit",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "let us meet at three, no, four",
+  "smart": true,
+  "answer": {
+   "text": "Let us meet at four.",
+   "after_smart": "let us meet at four",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "the room is 12 no wait 14 on the left",
+  "smart": true,
+  "answer": {
+   "text": "The room is 14 on the left.",
+   "after_smart": "the room is 14 on the left",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "call at 3:30 I mean 4:15 to confirm",
+  "smart": true,
+  "answer": {
+   "text": "Call at 4:15 to confirm.",
+   "after_smart": "call at 4:15 to confirm",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "I have one, no problem at all with the plan",
+  "smart": true,
+  "answer": {
+   "text": "I have one, no problem at all with the plan.",
+   "after_smart": "I have one, no problem at all with the plan",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "that is a no brainer for the team",
+  "smart": true,
+  "answer": {
+   "text": "That is a no brainer for the team.",
+   "after_smart": "that is a no brainer for the team",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "We ship Friday. Scratch that. We ship Monday.",
+  "smart": true,
+  "answer": {
+   "text": "We ship Monday.",
+   "after_smart": "We ship Monday.",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "send it to the team scratch that send it to the client",
+  "smart": true,
+  "answer": {
+   "text": "Send it to the client.",
+   "after_smart": "send it to the client",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "Scratch that. Send it to the client.",
+  "smart": true,
+  "answer": {
+   "text": "Send it to the client.",
+   "after_smart": "Send it to the client.",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "She will scratch that sofa when the cat wakes up",
+  "smart": true,
+  "answer": {
+   "text": "She will scratch that sofa when the cat wakes up.",
+   "after_smart": "She will scratch that sofa when the cat wakes up",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "Please do not scratch that email draft again",
+  "smart": true,
+  "answer": {
+   "text": "Please do not scratch that email draft again.",
+   "after_smart": "Please do not scratch that email draft again",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "strike that. We ship on Monday.",
+  "smart": true,
+  "answer": {
+   "text": "We ship on Monday.",
+   "after_smart": "We ship on Monday.",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "We ship Friday, strike that, we ship Monday",
+  "smart": true,
+  "answer": {
+   "text": "We ship Monday.",
+   "after_smart": "we ship Monday",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "the plan is good\nscratch that\nand we go",
+  "smart": true,
+  "answer": {
+   "text": "The plan is good\n\nAnd we go.",
+   "after_smart": "the plan is good\n\nand we go",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "Ich weiss in diesem Fall nicht, was er will, um zu helfen",
+  "smart": true,
+  "answer": {
+   "text": "Ich weiss in diesem Fall nicht, was er will, um zu helfen.",
+   "after_smart": "Ich weiss in diesem Fall nicht, was er will, um zu helfen",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "It is the one, no one else was there at five",
+  "smart": true,
+  "answer": {
+   "text": "It is the one, no one else was there at five.",
+   "after_smart": "It is the one, no one else was there at five",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "I I think the the plan is good",
+  "smart": true,
+  "answer": {
+   "text": "I think the plan is good.",
+   "after_smart": "I think the plan is good",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "he said that that was the plan and the end",
+  "smart": true,
+  "answer": {
+   "text": "He said that that was the plan and the end.",
+   "after_smart": "he said that that was the plan and the end",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "The the THE plan and and we go",
+  "smart": true,
+  "answer": {
+   "text": "The plan and we go.",
+   "after_smart": "The plan and we go",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "ich komme um drei und er kommt um vier",
+  "smart": true,
+  "answer": {
+   "text": "Ich komme um drei und er kommt um vier.",
+   "after_smart": "ich komme um drei und er kommt um vier",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "we meet at fourteen no fifteen with the team",
+  "smart": true,
+  "answer": {
+   "text": "We meet at fifteen with the team.",
+   "after_smart": "we meet at fifteen with the team",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "it is at four no fourteen and we go",
+  "smart": true,
+  "answer": {
+   "text": "It is at fourteen and we go.",
+   "after_smart": "it is at fourteen and we go",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "take 10 rather 12 of the boxes",
+  "smart": true,
+  "answer": {
+   "text": "Take 12 of the boxes.",
+   "after_smart": "take 12 of the boxes",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "five sorry six of the boxes are here",
+  "smart": true,
+  "answer": {
+   "text": "Six of the boxes are here.",
+   "after_smart": "six of the boxes are here",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "the time is 12:30 make that 1:45 for you",
+  "smart": true,
+  "answer": {
+   "text": "The time is 1:45 for you.",
+   "after_smart": "the time is 1:45 for you",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "the room 1:2 no 3:4 for you",
+  "smart": true,
+  "answer": {
+   "text": "The room 1:2 no 3:4 for you.",
+   "after_smart": "the room 1:2 no 3:4 for you",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "well-um the uh's and that is it",
+  "smart": true,
+  "answer": {
+   "text": "Well-um the uh's and that is it.",
+   "after_smart": "well-um the uh's and that is it",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "okay scratch that let’s go to the shop",
+  "smart": true,
+  "answer": {
+   "text": "Let’s go to the shop.",
+   "after_smart": "let’s go to the shop",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "the team is here and scratch that let's go",
+  "smart": true,
+  "answer": {
+   "text": "Let's go.",
+   "after_smart": "let's go",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "this is it. and so the plan scratch that please send the file",
+  "smart": true,
+  "answer": {
+   "text": "This is it. Please send the file.",
+   "after_smart": "this is it.please send the file",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "we go to the shop scratch that",
+  "smart": true,
+  "answer": {
+   "text": "We go to the shop scratch that.",
+   "after_smart": "we go to the shop scratch that",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um uh the",
+  "smart": true,
+  "answer": {
+   "text": "Um uh the.",
+   "after_smart": "um uh the",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "an an apple and a an apple for the team",
+  "smart": true,
+  "answer": {
+   "text": "An apple and a an apple for the team.",
+   "after_smart": "an apple and a an apple for the team",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "to to to the shop is it is it",
+  "smart": true,
+  "answer": {
+   "text": "To the shop is it is it.",
+   "after_smart": "to the shop is it is it",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um uh",
+  "smart": true,
+  "language": "en",
+  "answer": {
+   "text": "Um uh.",
+   "after_smart": "um uh",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um we should ship the build",
+  "smart": true,
+  "language": "de",
+  "answer": {
+   "text": "Um we should ship the build.",
+   "after_smart": "um we should ship the build",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um we should ship the build",
+  "smart": true,
+  "language": "en-GB",
+  "answer": {
+   "text": "We should ship the build.",
+   "after_smart": "we should ship the build",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "um we should ship",
+  "smart": true,
+  "language": "EN",
+  "answer": {
+   "text": "We should ship.",
+   "after_smart": "we should ship",
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "jason, send jsonish to Jason.",
+  "dictionary": {
+   "jason": "JSON"
+  },
+  "answer": {
+   "text": "JSON, send jsonish to JSON.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "jason",
+     "to": "JSON"
+    },
+    {
+     "from": "Jason",
+     "to": "JSON"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "um jason comma we ship it at three no four",
+  "dictionary": {
+   "jason": "JSON"
+  },
+  "smart": true,
+  "answer": {
+   "text": "JSON, we ship it at four.",
+   "after_smart": "jason comma we ship it at four",
+   "dictionary_changes": [
+    {
+     "from": "jason",
+     "to": "JSON"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "c++ and C# and .net",
+  "dictionary": {
+   "c++": "C plus plus",
+   ".net": "dotnet"
+  },
+  "answer": {
+   "text": "C plus plus and C# and dotnet.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": ".net",
+     "to": "dotnet"
+    },
+    {
+     "from": "c++",
+     "to": "C plus plus"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "open source opens",
+  "dictionary": {
+   "open": "shut",
+   "open source": "FOSS"
+  },
+  "answer": {
+   "text": "FOSS opens.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "open source",
+     "to": "FOSS"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "pay $1 now",
+  "dictionary": {
+   "now": "$1 \\1 ${x}"
+  },
+  "answer": {
+   "text": "Pay $1 $1 \\1 ${x}",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "now",
+     "to": "$1 \\1 ${x}"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "aa aa aa",
+  "dictionary": {
+   "aa": "b",
+   "b": "c"
+  },
+  "answer": {
+   "text": "C c c.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "aa",
+     "to": "b"
+    },
+    {
+     "from": "aa",
+     "to": "b"
+    },
+    {
+     "from": "aa",
+     "to": "b"
+    },
+    {
+     "from": "b",
+     "to": "c"
+    },
+    {
+     "from": "b",
+     "to": "c"
+    },
+    {
+     "from": "b",
+     "to": "c"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "ÜBER über",
+  "dictionary": {
+   "über": "Uber"
+  },
+  "answer": {
+   "text": "Uber Uber.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "ÜBER",
+     "to": "Uber"
+    },
+    {
+     "from": "über",
+     "to": "Uber"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "the_name name",
+  "dictionary": {
+   "name": "Name"
+  },
+  "answer": {
+   "text": "The_name Name.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "name",
+     "to": "Name"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "we shipped easy D P today",
+  "words": [
+   "easydp"
+  ],
+  "answer": {
+   "text": "We shipped easydp today.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "easy D P",
+     "to": "easydp"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "run cubernetes and kubernetes",
+  "words": [
+   "Kubernetes"
+  ],
+  "answer": {
+   "text": "Run Kubernetes and Kubernetes.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "cubernetes",
+     "to": "Kubernetes"
+    },
+    {
+     "from": "kubernetes",
+     "to": "Kubernetes"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "we should ship it today",
+  "words": [
+   "Sedhu",
+   "easydp",
+   "API"
+  ],
+  "answer": {
+   "text": "We should ship it today.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "the whisper was quiet",
+  "words": [
+   "whisper.cpp"
+  ],
+  "answer": {
+   "text": "The whisper was quiet.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "we use post every day",
+  "words": [
+   "postgres"
+  ],
+  "answer": {
+   "text": "We use post every day.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "open source is fine",
+  "words": [
+   "OpenAI Codex"
+  ],
+  "answer": {
+   "text": "Open source is fine.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "we run postgres here",
+  "words": [
+   "PostgreSQL"
+  ],
+  "answer": {
+   "text": "We run PostgreSQL here.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "postgres",
+     "to": "PostgreSQL"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "ask open a i",
+  "words": [
+   "OpenAI"
+  ],
+  "answer": {
+   "text": "Ask OpenAI.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "open a i",
+     "to": "OpenAI"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "ask open, a i",
+  "words": [
+   "OpenAI"
+  ],
+  "answer": {
+   "text": "Ask open, a i.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "ship ecdp now",
+  "dictionary": {
+   "ecdp": "EasyDP"
+  },
+  "words": [
+   "easydp"
+  ],
+  "answer": {
+   "text": "Ship EasyDP now.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "ecdp",
+     "to": "EasyDP"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "um ship easy D P and ecdp",
+  "dictionary": {
+   "ecdp": "EasyDP"
+  },
+  "smart": true,
+  "language": "en",
+  "words": [
+   "easydp"
+  ],
+  "answer": {
+   "text": "Ship easydp and EasyDP.",
+   "after_smart": "ship easy D P and ecdp",
+   "dictionary_changes": [
+    {
+     "from": "easy D P",
+     "to": "easydp"
+    },
+    {
+     "from": "ecdp",
+     "to": "EasyDP"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "ask filip about the fone and quik zebra",
+  "words": [
+   "Philip",
+   "phone",
+   "quick"
+  ],
+  "answer": {
+   "text": "Ask Philip about the phone and quick zebra.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "filip",
+     "to": "Philip"
+    },
+    {
+     "from": "fone",
+     "to": "phone"
+    },
+    {
+     "from": "quik",
+     "to": "quick"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "o'brien's team met obrien",
+  "words": [
+   "O'Brien"
+  ],
+  "answer": {
+   "text": "O'Brien's team met O'Brien.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "o'brien",
+     "to": "O'Brien"
+    },
+    {
+     "from": "obrien",
+     "to": "O'Brien"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "post hog and posthogs and past hog",
+  "words": [
+   "PostHog",
+   "Post Hoc"
+  ],
+  "answer": {
+   "text": "PostHog and PostHog and PostHog.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "post hog",
+     "to": "PostHog"
+    },
+    {
+     "from": "posthogs",
+     "to": "PostHog"
+    },
+    {
+     "from": "past hog",
+     "to": "PostHog"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P",
+  "words": [
+   "easydp"
+  ],
+  "answer": {
+   "text": "Easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P easy D P.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "hello there",
+  "words": [
+   "",
+   "a"
+  ],
+  "answer": {
+   "error": true
+  }
+ },
+ {
+  "transcript": "hello there",
+  "words": [
+   "a\u0000b"
+  ],
+  "answer": {
+   "error": true
+  }
+ },
+ {
+  "transcript": "hello there",
+  "dictionary": {
+   "a": ""
+  },
+  "answer": {
+   "error": true
+  }
+ },
+ {
+  "transcript": "api and Api",
+  "words": [
+   "API",
+   "api"
+  ],
+  "answer": {
+   "text": "API and API.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "api",
+     "to": "API"
+    },
+    {
+     "from": "Api",
+     "to": "API"
+    }
+   ]
+  }
+ }
+]

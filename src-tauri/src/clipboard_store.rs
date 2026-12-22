@@ -94,6 +94,12 @@ pub fn default_path() -> Option<PathBuf> {
     if let Some(directory) = set("OFFICEKIT_DATA_DIR") {
         return Some(PathBuf::from(directory).join("clipboard.db"));
     }
+    Some(support_directory()?.join("clipboard.db"))
+}
+
+/// The folder OfficeKit keeps its own files in, by the same rules as the Python API.
+pub fn support_directory() -> Option<PathBuf> {
+    let set = |key: &str| std::env::var_os(key).filter(|value| !value.is_empty());
     let home = || set(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let root = if cfg!(target_os = "macos") {
         home()?.join("Library").join("Application Support")
@@ -108,7 +114,7 @@ pub fn default_path() -> Option<PathBuf> {
             None => home()?.join(".local").join("state"),
         }
     };
-    Some(root.join("OfficeKit").join("clipboard.db"))
+    Some(root.join("OfficeKit"))
 }
 
 impl ClipboardStore {

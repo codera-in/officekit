@@ -541,7 +541,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn("Retain the complete transcript", swift)
         self.assertIn("target-changed-clipboard-retained", rust)
         self.assertIn("POST /api/dictate/cleanup", contract)
-        self.assertIn("authenticated `POST /api/dictate/cleanup` at `127.0.0.1:8000`", contract)
+        self.assertIn("Cleans the text in the app with the rules of `POST /api/dictate/cleanup`", contract)
 
     def test_statement_export_routes_reject_untyped_or_unbounded_payloads(self):
         tree = ast.parse((ROOT / "app.py").read_text(encoding="utf-8"))

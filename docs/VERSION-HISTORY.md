@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | API-CONTRACT.md | 1.127.0 → 1.128.0 | Dictation cleanup runs inside the app; the capture bar reads saved pipelines from their file. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.3 → 1.1.4 | Dictation cleanup and pipeline reads built; the folder watcher gets its own pull request. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.3.0 → 1.4.0 | Step 7: dictation cleanup and saved pipelines. |
 | 2026-12-23 | API-CONTRACT.md | 1.126.0 → 1.127.0 | Release, tool search, update check, system stats and processes answered by the app. |
 | 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.2 → 1.1.3 | Step 6 built on macOS; other systems keep Python for system stats. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.2.0 → 1.3.0 | Step 6: app data. |

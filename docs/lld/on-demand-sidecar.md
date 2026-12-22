@@ -1,8 +1,8 @@
 # On-demand Python API — LLD
 
-**Version:** 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
-Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1, 4, 5 and 6; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
+Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4 to 7; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
 
 ## Step 1 — libraries on first use, and the temp-folder sweep
@@ -94,3 +94,18 @@ waiting for a restart and its licence; a dropped request; the limit of 64. `meas
 
 On one Mac the two sides gave the same values field by field. A reading took 47 ms in a debug build and 250 ms in
 Python. `cargo test --lib print_the_answers -- --ignored --nocapture` prints the app's side.
+
+## Step 7 — dictation cleanup and saved pipelines
+
+| File | Change |
+|---|---|
+| `src-tauri/src/dictation_cleanup.rs` (new) | Python's cleanup rules: smart removals, word list, dictionary, spoken punctuation |
+| `src-tauri/src/media_pipelines.rs` (new) | Reads and checks `media-pipelines.json` |
+| `src-tauri/src/lib.rs`, `dictation_quality.rs` | `dictation_cleanup_and_paste` calls the function; the HTTP request and its body are gone |
+| `src-tauri/src/capture_bar/media.rs` | The capture bar's pipeline menu and runs use the file |
+| `tests/fixtures/dictation-cleanup-parity.json` (new) | Cases with Python's answers; the Python and Rust tests both replay them |
+
+- **A rule that gives up changes nothing.** The patterns that look around a match have a step limit. Past it the rule
+  is skipped and the words stay.
+- **An unusable pipelines file** gives an empty menu, as a failed request did. The app never writes the file. Python
+  replaces it whole, so a read needs no lock, and still checks every operation when a job is submitted.
