@@ -2925,6 +2925,7 @@ fn transcribe_samples_buffer(
 }
 
 /// Decodes audio already known to be speech, without checking it for silence again.
+#[cfg(target_os = "macos")]
 fn decode_speech(
     engine: &mut speech_model::SpeechModel<DictationEngine>,
     model: DictationModel,

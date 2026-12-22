@@ -331,6 +331,8 @@ fn level(samples: &[f32]) -> f32 {
 
 #[derive(Clone, Serialize)]
 struct Progress {
+    /// The person's own notes are kept under it, so a crash cannot mix up two meetings.
+    recording_id: String,
     duration_seconds: f64,
     microphone_level: f32,
     system_level: f32,
@@ -648,6 +650,7 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
             let _ = app.emit(
                 "dictation-meeting-progress",
                 Progress {
+                    recording_id: id.clone(),
                     duration_seconds: elapsed,
                     microphone_level: levels.0,
                     system_level: levels.1,

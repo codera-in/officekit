@@ -26,6 +26,7 @@ MAX_PDF_BYTES = 256 * 1024 * 1024
 MAX_PDF_PAGES_READ = 2
 # Drawing commands on one page. Text pages stay far below this; a map or a plan would take seconds and has little text.
 MAX_PDF_PAGE_COMMANDS = 512 * 1024
+MAX_PDF_PAGE_FORMS = 500
 MIN_TEXT = 40
 MAX_DIRECTORY_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_EDGE = 1600
@@ -75,14 +76,26 @@ def _clip(parts):
 def _page_text(page):
     contents = page.get_contents()
     size = len(contents.get_data()) if contents is not None else 0
-    forms = ((page.get('/Resources') or {}).get('/XObject') or {}).values() if size <= MAX_PDF_PAGE_COMMANDS else ()
-    for form in forms:
-        form = form.get_object()
-        if form.get('/Subtype') == '/Form':
+    if size > MAX_PDF_PAGE_COMMANDS:
+        return ''
+    # Forms can hold further forms, and extract_text reads them all.
+    seen, pending = {}, [page]
+    while pending:
+        for form in _entry(_entry(pending.pop(), '/Resources'), '/XObject').values():
+            form = form.get_object()
+            if id(form) in seen or form.get('/Subtype') != '/Form':
+                continue
+            seen[id(form)] = form
             size += len(form.get_data())
-        if size > MAX_PDF_PAGE_COMMANDS:
-            break
-    return '' if size > MAX_PDF_PAGE_COMMANDS else page.extract_text() or ''
+            if size > MAX_PDF_PAGE_COMMANDS or len(seen) > MAX_PDF_PAGE_FORMS:
+                return ''
+            pending.append(form)
+    return page.extract_text() or ''
+
+
+def _entry(owner, name):
+    value = owner.get(name)
+    return value.get_object() if value is not None else {}
 
 
 def _pdf(source, _name, size):
@@ -221,6 +234,13 @@ def _xlsx(archive):
     # The first shared strings are the first text cells written, usually the headings.
     for name, element in _elements(_member(archive, 'xl/sharedStrings.xml', HEAD_BYTES)):
         if name == 'si':
+            cells.append(''.join(element.itertext()))
+            if len(cells) >= 40:
+                break
+    if not cells:
+        # Some programs write the text into the cells instead.
+        first = next((name for name in archive.namelist() if re.fullmatch(r'xl/worksheets/[^/]+\.xml', name)), '')
+        for _name, element in _blocks(_member(archive, first) if first else b'', {'is'}):
             cells.append(''.join(element.itertext()))
             if len(cells) >= 40:
                 break

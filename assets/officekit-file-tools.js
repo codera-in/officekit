@@ -734,11 +734,12 @@
   }
   // Runs one long job with a Cancel link in the status line; the bar button waits meanwhile.
   async function withBusy(text, task) {
-    state.busy = true; markBusy(true); let jobId = null;
-    const cancel = link('Cancel', () => { if (jobId) cancelJob(jobId); }, 'ft-cancel');
+    state.busy = true; markBusy(true); let jobId = null, cancelled = false;
+    // Kept when it is pressed between two jobs or before the first one has its id.
+    const cancel = link('Cancel', () => { cancelled = true; if (jobId) cancelJob(jobId); }, 'ft-cancel');
     setStatus(text); state.statusNode.append(' ', cancel);
     if (state.primary) state.primary.disabled = true;
-    try { await task({ onCreated: id => { jobId = id; }, onProgress: progress => { const node = state.statusNode.firstChild; if (node && node.nodeType === 3) node.textContent = `${text} ${progress.progress ? `${progress.progress.toLocaleString('en-US')} done` : ''}`.trim(); } }); }
+    try { await task({ cancelled: () => cancelled, onCreated: id => { jobId = id; if (cancelled) cancelJob(id); }, onProgress: progress => { const node = state.statusNode.firstChild; if (node && node.nodeType === 3) node.textContent = `${text} ${progress.progress ? `${progress.progress.toLocaleString('en-US')} done` : ''}`.trim(); } }); }
     catch (error) { setStatus(error.cancelled ? 'Cancelled. Nothing was changed.' : error.message, error.cancelled ? '' : 'bad'); }
     finally { state.busy = false; markBusy(false); if (state.primary) state.primary.disabled = false; }
   }
@@ -1018,7 +1019,7 @@
     if (!state.statusNode.textContent) setStatus(split.selection ? 'Saved wherever you choose next. The original is not changed.' : '');
   }
   // By content: read the start of each file, suggest names where the current one doesn't fit, rename only what is ticked.
-  const content = { subfolders: true, phase: 'idle', rows: [], report: null, sourceId: null, timer: null, body: null, readyAt: 0, scroll: 0 };
+  const content = { subfolders: true, phase: 'idle', rows: [], report: null, sourceId: null, timer: null, body: null, readyAt: 0, scroll: 0, edits: new Map() };
   // Stop turns into Rename in the same place; a click meant for Stop must not rename.
   const CLICK_GUARD_MS = 500;
   // Progress arrives several times a second, so it waits while a message like this is read.
@@ -1028,17 +1029,23 @@
   const GROUPS = Object.freeze([['random', 'Random names', ''], ['mismatch', 'Name doesn’t match the contents', ', tick the ones you agree with']]);
   const SKIP_TEXT = Object.freeze({ media: 'audio and video', password: 'password-protected', cloud: 'only in iCloud', unfinished: 'unfinished downloads', unreadable: 'couldn’t be read', other: 'other types' });
   const MODEL_TEXT = Object.freeze({ off: 'Apple Intelligence is turned off', preparing: 'Apple Intelligence is still getting ready', unsupported: 'Apple Intelligence isn’t available' });
-  function contentReset() { clearTimeout(content.timer); content.phase = 'idle'; content.rows = []; content.report = null; content.sourceId = null; content.scroll = 0; }
+  // `edits` outlives a new reading of the same files.
+  function contentReset(sameFiles = false) { clearTimeout(content.timer); if (!sameFiles) content.edits = new Map(); content.phase = 'idle'; content.rows = []; content.report = null; content.sourceId = null; content.scroll = 0; }
   const contentRow = row => ({ ...row, suggested: row.newName, on: row.group === 'random', clash: null, note: null, input: null });
   const contentChosen = () => content.rows.filter(row => row.on);
   const contentClash = row => (row.on && !row.newName.trim() ? 'invalid' : row.clash);
   const contentClashes = () => content.rows.filter(row => row.on && contentClash(row)).length;
   const contentSaveScroll = () => { content.scroll = content.body?.querySelector('.ok-ft-table')?.scrollTop || 0; };
-  // Ticks and names the person changed, by file. A name listed twice (two chosen folders) is ambiguous and is not carried over.
+  // Ticks and names the person changed, by file, with those of files the last reading left out. A name listed twice (two
+  // chosen folders) is ambiguous and is not carried over.
   function contentChanges() {
     const seen = new Map();
     for (const row of content.rows) seen.set(row.oldName, seen.has(row.oldName) ? null : row);
-    return new Map([...seen].filter(([, row]) => row && (row.on !== (row.group === 'random') || row.newName !== row.suggested)));
+    for (const [name, row] of seen) {
+      if (row && (row.on !== (row.group === 'random') || row.newName !== row.suggested)) content.edits.set(name, { on: row.on, newName: row.newName, suggested: row.suggested });
+      else content.edits.delete(name);
+    }
+    return content.edits;
   }
   function contentRestore(changes) {
     const times = new Map();
@@ -1062,7 +1069,7 @@
   async function contentRead() {
     if (!rename.selection || state.busy) return;
     const changes = contentChanges(); const refocus = document.activeElement?.id === 'ft-rename-subfolders';
-    contentReset();
+    contentReset(true);
     const token = stale(); const selectionId = rename.selection.id;
     let jobId = null, stopping = false;
     state.busy = true; markBusy(true); content.phase = 'reading';
@@ -1082,7 +1089,7 @@
       });
       contentSaveScroll();
       content.rows = report.files.map(contentRow); contentRestore(changes); content.report = report; content.sourceId = id; content.phase = 'ready'; content.readyAt = Date.now();
-    } catch (error) { contentReset(); failure = error.cancelled ? null : error.message; }
+    } catch (error) { contentReset(true); failure = error.cancelled ? null : error.message; }
     finally { state.busy = false; markBusy(false); content.stop = null; }
     if (!current(token) || state.tool !== 'rename') return;
     renameRender();
@@ -1107,13 +1114,13 @@
     state.primary.disabled = !chosen.length || Boolean(clashes) || state.busy;
   }
   // The names as they stand now, checked by the engine. Marks each clash beside its name.
-  async function contentCheck() {
+  async function contentCheck(hooks = {}) {
     const run = content.check = (content.check || 0) + 1;
     const chosen = contentChosen().filter(row => row.newName.trim());
     for (const row of content.rows) row.clash = null;
     let plan = null;
     if (chosen.length) {
-      plan = (await runJob('rename-choices', [rename.selection.id], { sourceJobId: content.sourceId, names: chosen.map(row => ({ fileId: row.id, name: row.newName.trim() })), declined: content.rows.filter(row => !row.on).map(row => row.id) })).report;
+      plan = (await runJob('rename-choices', [rename.selection.id], { sourceJobId: content.sourceId, names: chosen.map(row => ({ fileId: row.id, name: row.newName.trim() })), declined: content.rows.filter(row => !row.on).map(row => row.id) }, null, { onCreated: hooks.onCreated })).report;
       if (run !== content.check) return plan;
       const clashes = new Map(plan.files.map(file => [file.id, file.clash]));
       for (const row of chosen) row.clash = clashes.get(row.id) || null;
@@ -1132,18 +1139,22 @@
     contentStatus();
     const source = content.sourceId;
     content.timer = setTimeout(async () => {
-      if (state.busy || content.sourceId !== source) return;
+      if (state.busy || content.sourceId !== source || state.tool !== 'rename' || rename.mode !== 'content') return;
       const token = stale();
       try { await contentCheck(); if (current(token) && content.sourceId === source) contentStatus(); }
       catch (error) { if (current(token)) setStatus(error.message, 'bad'); }
     }, 300);
   }
+  // What is being renamed is what was on screen at the click.
+  function contentLock(on) { for (const node of state.root.querySelectorAll('#ft-rename-content input, #ft-rename-subfolders')) node.disabled = on; }
   async function contentApply() {
     if (state.busy || content.phase !== 'ready' || !contentChosen().length || contentClashes() || Date.now() - content.readyAt < CLICK_GUARD_MS) return;
     clearTimeout(content.timer); stale();
     const selectionId = rename.selection.id; let clashed = false;
     await withBusy('Renaming…', async hooks => {
-      const plan = await contentCheck();
+      contentLock(true);
+      const plan = await contentCheck(hooks);
+      if (hooks.cancelled()) throw Object.assign(Error('Cancelled.'), { cancelled: true });
       if (!plan || plan.clashes || contentClashes()) { clashed = true; return; }
       const { report } = await runJob('rename-apply', [selectionId], { previewId: plan.previewId }, null, hooks);
       if (report.undoId) state.undo.push({ undoId: report.undoId, selectionId, count: report.renamed });
@@ -1151,6 +1162,7 @@
       setStatus(`Renamed ${count(report.renamed, 'file')}. `);
       if (report.undoId) appendUndoLink();
     });
+    if (content.phase === 'ready') contentLock(false);
     if (clashed) contentStatus();
   }
   function contentPaint() {
@@ -1236,7 +1248,7 @@
     if (!key) return false;
     if (state.busy) { setStatus('Wait for this operation or cancel it before switching file tools.', 'bad'); return false; }
     ensureRoot(); show(true);
-    stale(); state.tool = key; state.primary = null;
+    clearTimeout(content.timer); stale(); state.tool = key; state.primary = null;
     if (key === 'find' && view) find.chip = view;
     if (key !== 'compare') global.officekitCompareText?.reset();
     if (key === 'compare' && view === 'text') compare.tab = 'text';

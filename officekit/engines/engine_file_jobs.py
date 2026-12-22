@@ -1227,7 +1227,7 @@ class FileJobStore:
         """The files as they are now. Opening a file changes its times on a Mac, so only its place, size and contents
         count. An undo also accepts an edited file. It leaves out one that was moved or deleted since, and never touches
         another file that has taken its name."""
-        present, missing = [], 0
+        present, missing, away = [], 0, False
         for item, target in mapping:
             self.selections.get(item.selection_id)
             try:
@@ -1237,6 +1237,7 @@ class FileJobStore:
                 if not undoing:
                     raise
                 missing += 1
+                away = away or drive_is_away(item.path)
                 continue
             now = identity(value)
             if undoing:
@@ -1249,8 +1250,8 @@ class FileJobStore:
             elif not stat.S_ISREG(value.st_mode) or now[:4] != item.signature[:4]:
                 raise ValueError('Selected file changed; select it again')
             present.append((dataclasses.replace(item, signature=now), target))
-        if undoing and not present and any(drive_is_away(item.path) for item, _ in mapping):
-            # Not deleted files: keep the undo for when the drive is back.
+        if away:
+            # Not deleted files: keep the whole undo for when the drive is back.
             raise FileNotFoundError('The folder is not available. Reconnect its drive and try again')
         return present, missing
 

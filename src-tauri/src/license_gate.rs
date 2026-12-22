@@ -1044,7 +1044,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("dictation_meeting_restart_source", Paid),
     ("dictation_meeting_interrupted", Paid),
     ("dictation_meeting_finish_interrupted", Paid),
-    ("dictation_meeting_delete_recording", Paid),
+    // Removes a recording's temporary audio. It must not stay behind when the licence ends during a meeting.
+    ("dictation_meeting_delete_recording", Exempt),
     ("dictation_screen_recording_permission", Paid),
     ("dictation_request_screen_recording_permission", Paid),
 ];

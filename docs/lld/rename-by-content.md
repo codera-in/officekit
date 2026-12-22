@@ -1,6 +1,6 @@
 # Rename files: By content — low-level design
 
-**Version:** 1.0.3 · `engine_name_marks.py`; undo and unpacked files, ejected drives, 2026-12-22. Earlier: 1.0.2 · Undo touches only the same file (review round 2), 2026-12-22. Earlier: 1.0.1 · Review round 1: undo and descriptor behaviour, 404 for an expired scan, 2026-12-22. Earlier: 1.0.0 · First version, 2026-12-22. Design: `docs/hld/rename-by-content.md`.
+**Version:** 1.0.4 · Undo waits when any file is on a drive that is away, 2026-12-22. Earlier: 1.0.3 · `engine_name_marks.py`; undo and unpacked files, ejected drives, 2026-12-22. Earlier: 1.0.2 · Undo touches only the same file (review round 2), 2026-12-22. Earlier: 1.0.1 · Review round 1: undo and descriptor behaviour, 404 for an expired scan, 2026-12-22. Earlier: 1.0.0 · First version, 2026-12-22. Design: `docs/hld/rename-by-content.md`.
 
 ## Files
 
@@ -21,7 +21,7 @@
 
 ## Fixed on the way
 
-Undo was promised for the session, but its selection expired after 30 minutes without use, and Undo then failed. `_remember_undo` now holds the selection as long as the undo record, and releases it when no other undo needs it. An undo record is removed only after the undo worked, a file that was opened or edited in between can still be undone, and one that was moved, deleted or replaced by another file no longer blocks the others (`missing` in the report). "Same file" means the same inode, or the same creation time for apps that save by replacing the file; a whole-second creation time proves nothing, because unpacked files share them. When the drive is not connected, the undo fails and is kept; a deleted folder ends it. A rename holds one descriptor per folder instead of one per file, so a large batch stays within the 256 open files macOS allows by default.
+Undo was promised for the session, but its selection expired after 30 minutes without use, and Undo then failed. `_remember_undo` now holds the selection as long as the undo record, and releases it when no other undo needs it. An undo record is removed only after the undo worked, a file that was opened or edited in between can still be undone, and one that was moved, deleted or replaced by another file no longer blocks the others (`missing` in the report). "Same file" means the same inode, or the same creation time for apps that save by replacing the file; a whole-second creation time proves nothing, because unpacked files share them. When the drive of any of its files is not connected, the undo fails and is kept whole; a deleted folder ends it. A rename holds one descriptor per folder instead of one per file, so a large batch stays within the 256 open files macOS allows by default.
 
 ## Errors
 

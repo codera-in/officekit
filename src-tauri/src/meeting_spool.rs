@@ -283,7 +283,12 @@ pub fn interrupted(root: &Path, active: Option<&str>) -> Vec<Interrupted> {
         .filter(|(id, _)| Some(id.as_str()) != active)
         .filter_map(|(id, directory)| {
             let meta = meta(&directory).ok()?;
-            let seconds = total_frames(&directory).ok()? / SAMPLE_RATE;
+            // What is safe: the saved audio, or the words when saving the audio stopped earlier.
+            let said = pieces(&directory)
+                .iter()
+                .map(|piece| piece.start + piece.frames)
+                .max();
+            let seconds = total_frames(&directory).ok()?.max(said.unwrap_or(0)) / SAMPLE_RATE;
             (seconds > 0).then_some(Interrupted {
                 id,
                 started_at: meta.started_at,
@@ -559,6 +564,25 @@ mod tests {
             "other folders are left alone"
         );
         assert!(remove(&root, ID).is_ok(), "already gone is fine");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_recording_whose_audio_could_not_be_saved_is_offered_for_its_words() {
+        let root = root("words");
+        let writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
+        note_extent(writer.directory(), 90 * SAMPLE_RATE).unwrap();
+        assert!(
+            interrupted(&root, None).is_empty(),
+            "nothing of it was saved"
+        );
+        let piece = Piece {
+            start: 0,
+            frames: 60 * SAMPLE_RATE,
+            lines: Vec::new(),
+        };
+        add_piece(writer.directory(), &piece).unwrap();
+        assert_eq!(interrupted(&root, None)[0].seconds, 60);
         let _ = fs::remove_dir_all(root);
     }
 

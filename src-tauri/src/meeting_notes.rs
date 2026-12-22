@@ -274,7 +274,7 @@ pub fn summarize(
         return Err(NONE);
     }
     summary.points = condense(summary.points, own_notes, &stop, &mut ask);
-    if cancelled() {
+    if stop() {
         return Err(NONE);
     }
     Ok(summary)
@@ -293,6 +293,9 @@ fn condense(
         let mut shorter = Vec::new();
         let groups = self::parts(&points.join(".\n"));
         for group in &groups {
+            if stop() {
+                return points;
+            }
             let input = if own.is_empty() {
                 group.clone()
             } else {
@@ -495,6 +498,22 @@ mod tests {
         for line in ["Will I see it?", "Let's ship", "Hi, willpower"] {
             assert!(!takes_a_task(line), "{line}");
         }
+    }
+
+    #[test]
+    fn shortening_the_points_stops_as_soon_as_it_is_told_to() {
+        let points: Vec<String> = (0..40)
+            .map(|index| format!("Point {index} {}", "about the release ".repeat(15)))
+            .collect();
+        let groups = parts(&points.join(".\n")).len();
+        assert!(groups > 2, "{groups} groups");
+        let asked = std::cell::Cell::new(0);
+        let kept = condense(points.clone(), "", &|| asked.get() == 1, &mut |_, _| {
+            asked.set(asked.get() + 1);
+            Some(serde_json::json!({"points": ["About the release"]}).to_string())
+        });
+        assert_eq!(asked.get(), 1, "the other groups are not sent");
+        assert_eq!(kept, points);
     }
 
     #[test]

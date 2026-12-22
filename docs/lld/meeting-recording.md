@@ -1,6 +1,6 @@
 # Meeting recording — low-level design
 
-**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.1 · Speech found once, call end reset; 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.1 · Folder deletion, polling, restart and length rules; 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
+**Version:** 1.2.1 · Order of own notes, History and release, 2026-12-22. Earlier: 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.1 · Speech found once, call end reset; 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.1 · Folder deletion, polling, restart and length rules; 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
 
 | File | Responsibility |
 | --- | --- |
@@ -30,6 +30,7 @@
 - Once audio can no longer be saved, `extent` in the folder keeps the real length, so a recovery reports the missing part. `can_retry` is false when none of the missing part has saved audio.
 - A stretch too short to hold a word (0.3 s) counts as silence. The speech models reject it, and it must not be reported as failed.
 - The runtime lock is held only to read settings, never while transcribing, so Stop is immediate.
+- `finishMeetingRecording` releases the audio last: `recordingFinished` must first tie the own-notes draft to the History entry (`history`), which is how `resumeNotes` finds it after a crash. Until then the draft is found by `recording`, the id in `dictation-meeting-progress`.
 
 - The line label `[11:42] Others: ` is read in three places: `meeting_turns.rs` writes it, `officekit-meeting-card.js` (`LINE_LABEL`) and `engine_dictate.py` (`TRANSCRIPT_LINE_PATTERN`) read it. Change them together.
 

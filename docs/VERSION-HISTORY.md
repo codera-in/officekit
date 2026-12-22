@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: order of own notes, History and release. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.20 → 1.2.21 | PR 93 review: Meeting summary ADR: what the transcript check does not catch. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: Own notes tied to their recording and History entry. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.3 → 1.0.4 | PR 93 review: Undo waits when any file is on a drive that is away. |
 | 2026-12-22 | docs/PRD.md | 1.0.66 → 1.0.67 | RBC-12 names the two owner exceptions. |
 | 2026-12-22 | docs/hld/rename-by-content.md | 1.0.2 → 1.0.3 | Settled names are not suggested again; old Office files skipped. |
 | 2026-12-22 | docs/lld/rename-by-content.md | 1.0.2 → 1.0.3 | `engine_name_marks.py`; undo and unpacked files, ejected drives. |

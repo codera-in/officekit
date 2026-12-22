@@ -1,6 +1,6 @@
 # Meeting recording — high-level design
 
-**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.1 · Echo keeps replies; 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.1 · `can_retry`; 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
+**Version:** 1.2.1 · Own notes tied to their recording and History entry; echo wording, 2026-12-22. Earlier: 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.1 · Echo keeps replies; 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.1 · `can_retry`; 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
 
 ## Problem and scope
 
@@ -42,7 +42,7 @@ The microphone is "You" and this Mac's audio is "Others". No voice is recognised
 
 1. Each ten-second chunk is cut into turns: a side's speech is one turn across pauses, unless the pause is longer than 0.7 s and the other side speaks in it. At most two turns a side, because each costs a pass of the speech model.
 2. Each turn is transcribed from its own side only.
-3. **Echo.** Without headphones the microphone also hears the speakers. Words of a "You" turn that repeat four or more words in a row from an overlapping "Others" turn are dropped, and the whole turn when that is half of it. A shorter turn is dropped only when all of it repeats what the other side said at that moment.
+3. **Echo.** Without headphones the microphone also hears the speakers. Words of a "You" turn that repeat four or more words in a row from an overlapping "Others" turn are dropped. What the person said themselves in that turn stays. A shorter turn is dropped only when all of it repeats what the other side said at that moment.
 4. Turns are written as `[11:42] Others: …`. A new line starts at a sentence end after 30 seconds, at the latest after a minute.
 
 The Basic notes read these lines: an action item keeps who and when, a decision keeps when. Times and names are not counted as words.
@@ -51,9 +51,9 @@ Alternative considered: a speaker-separation model. It would tell several people
 
 ## Own notes and the summary
 
-- **Your notes** are typed beside the live transcript. Each recording has its own draft in this window's storage, saved on every change, so a crash does not lose it and "Make the notes" finds it again. The draft is removed when the notes that hold it are saved, or after seven days.
+- **Your notes** are typed beside the live transcript. Each recording has its own draft in this window's storage, saved on every change with the recording's id, so a crash does not lose it and "Make the notes" finds it again. Once the transcript is in History the draft is tied to that entry: if OfficeKit closes before the notes are saved, opening the entry makes them. The draft is removed when the notes that hold it are saved, or after seven days.
 - **Summary.** `meeting_notes_summarize` cuts the transcript into parts of at most 4,000 bytes, asks Apple's on-device model for points, tasks and decisions of each, then shortens the points, with the person's own notes as a hint of what mattered.
-- **Nothing is taken on trust.** An item is kept only when all its numbers and at least half of its longer words are in that part. Its time and speaker come from the line it matches best. A "decision" whose line says "I will" is a task.
+- **Nothing is taken on trust.** An item is kept only when all its numbers and at least half of its longer words are in that part. This compares words, not meaning, so a wrong statement in the transcript's own words can pass. Its time and speaker come from the line it matches best. A "decision" whose line says "I will" is a task.
 - **Fallback.** Without the model, after two failures in a row at the start, when more than half of the parts fail, or after eight minutes, the keyword rules make the notes. The notes always say which one made them, and how many parts were left out.
 - **Rendering** stays in `POST /api/dictate/format-notes`, which now also takes `own_notes` and `summary` (bounded and typed). Text from the model is escaped like the transcript's.
 
@@ -73,11 +73,11 @@ No API route and no stored entity: Tauri commands and events only.
 | `dictation_meeting_restart_source {source}` | `microphone` or `system` |
 | `dictation_meeting_interrupted` | `[{id, startedAt, seconds, owner}]`, newest first; empty while recording |
 | `dictation_meeting_finish_interrupted {id}` | The same payload as `dictation-meeting-stopped` |
-| `dictation_meeting_delete_recording {id}` | Refused for the recording in progress |
+| `dictation_meeting_delete_recording {id}` | Refused for the recording in progress; works without a licence, so no audio stays behind when one ends |
 
 | Event | Payload |
 | --- | --- |
-| `dictation-meeting-progress` | Duration, a level and state (`off`, `ok`, `missing`) for each side, `recoverable` |
+| `dictation-meeting-progress` | `recording_id`, duration, a level and state (`off`, `ok`, `missing`) for each side, `recoverable` |
 | `dictation-meeting-chunk` | Live lines of one chunk, and the owner |
 | `meeting-call-ended` / `meeting-call-back` | The call app's name, or null for a browser / nothing |
 | `dictation-meeting-stopped` | Duration, whole transcript and translation, `recording_id`, `failed_seconds`, `can_retry` (some of those seconds have saved audio), owner. After a model failure only the duration: the page then keeps the live words and the folder stays |

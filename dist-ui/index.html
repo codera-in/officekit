@@ -10347,6 +10347,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 dictationEditBaseline = entry.text;
                 setDictationLiveTranscript(entry.text);
                 updateDictationWordCount();
+                if (window.OfficeKitAudio?.resumeNotes?.(entry.id)) return;
                 window.OfficeKitAudio?.showResult({ view: 'voice', historyId: entry.id, from: 'history' });
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Transcript reopened from this Mac’s history.' });
             } catch (error) {
@@ -10739,7 +10740,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     problem.classList.remove('hidden');
                 }
             }
-            releaseMeetingRecording(payload, !!historyId || !completedTranscript);
             if (owner === 'meeting' && !recovered) {
                 void officekitMeetingCard()?.transcriptSaved({
                     text: completedTranscript,
@@ -10755,6 +10755,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const button = document.getElementById('meeting-record-toggle');
             if (button) { delete button.dataset.busy; button.disabled = false; }
             window.OfficeKitAudio?.recordingFinished({ owner, historyId, text: completedTranscript, failedSeconds, canRetry, recovered });
+            // Last: the person's own notes are tied to the History entry by now.
+            releaseMeetingRecording(payload, !!historyId || !completedTranscript);
         }
         window.officekitFinishMeetingRecording = finishMeetingRecording;
 

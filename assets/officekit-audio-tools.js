@@ -492,7 +492,7 @@
       state.finishing = false;
       state.interrupted = state.interrupted.filter(other => other.id !== item.id);
       const title = item.owner === 'meeting' ? `Meeting notes · ${new Date(item.startedAt * 1000).toLocaleDateString()}` : '';
-      global.officekitFinishMeetingRecording?.(payload, { title, startedAt: item.startedAt });
+      global.officekitFinishMeetingRecording?.(payload, { id: item.id, title, startedAt: item.startedAt });
       if (!payload?.text?.trim() && !(payload?.failed_seconds > 0)) recordError('No speech was found in that recording, so it was deleted.');
     } catch (error) {
       state.finishing = false;
@@ -821,24 +821,47 @@
   function readDrafts(now = Date.now()) {
     try {
       const drafts = JSON.parse(global.localStorage.getItem(DRAFTS_KEY) || '[]');
-      return (Array.isArray(drafts) ? drafts : [])
+      const kept = (Array.isArray(drafts) ? drafts : [])
         .filter(draft => Number.isFinite(draft?.at) && typeof draft.text === 'string' && draft.text.length <= 20_000 && now - draft.at < DRAFT_DAYS * 86_400_000)
         .slice(0, DRAFTS_KEPT);
+      // Expired ones are deleted, not only hidden.
+      if (kept.length !== drafts.length) saveDrafts(kept);
+      return kept;
     } catch { return []; }
   }
 
-  /** Saves the draft that started at `at`; an empty one is removed. */
-  function writeDraft(at, text) {
-    const others = readDrafts().filter(draft => draft.at !== at);
-    const drafts = (text.trim() ? [{ at, text }, ...others] : others).slice(0, DRAFTS_KEPT);
+  function saveDrafts(drafts) {
     try { global.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); } catch { /* The box still holds the text. */ }
   }
 
-  function draftNear(startedAt) {
-    return readDrafts().find(draft => Math.abs(draft.at - startedAt * 1000) <= DRAFT_NEAR_MS) || null;
+  /**
+   * Saves the draft that started at `at`; an empty one is removed. `link` ties it to its `recording`, and to the
+   * `history` entry with its transcript once there is one.
+   */
+  function writeDraft(at, text, link = {}) {
+    const drafts = readDrafts();
+    const others = drafts.filter(draft => draft.at !== at);
+    const draft = { ...drafts.find(other => other.at === at), at, text, ...link };
+    saveDrafts((text.trim() ? [draft, ...others] : others).slice(0, DRAFTS_KEPT));
+  }
+
+  /** The draft of an interrupted recording. Only one written before its recording had a name is matched by time. */
+  function draftOf({ id, startedAt }) {
+    const drafts = readDrafts();
+    return drafts.find(draft => id && draft.recording === id)
+      || drafts.find(draft => !draft.recording && !draft.history && Math.abs(draft.at - startedAt * 1000) <= DRAFT_NEAR_MS) || null;
+  }
+
+  /** Goes on with a meeting whose notes were not saved when OfficeKit closed. False when `historyId` is not one. */
+  function resumeNotes(historyId) {
+    const draft = readDrafts().find(other => other.history && other.history === historyId);
+    if (!draft) return false;
+    finishTranscript('meeting', { historyId, ownNotes: draft.text, draftAt: draft.at, title: `Meeting notes · ${new Date(draft.at).toLocaleDateString()}`, from: 'recovered' });
+    return true;
   }
 
   function startOwnNotes(owner) {
+    state.draftRecording = null;
     state.draftAt = owner === 'meeting' ? Date.now() : null;
     const box = byId('meeting-own-notes');
     if (box) box.value = '';
@@ -854,6 +877,10 @@
     state.seconds = Math.max(0, Number(seconds) || 0);
     const timer = byId('meeting-timer');
     if (timer) timer.textContent = clockText(state.seconds);
+    if (typeof health?.recording_id === 'string' && state.draftAt && state.draftRecording !== health.recording_id) {
+      state.draftRecording = health.recording_id;
+      writeDraft(state.draftAt, String(byId('meeting-own-notes')?.value || ''), { recording: health.recording_id });
+    }
     if (!health?.microphone) return;
     state.health = health;
     renderHealth(state.view, recordingActive() && state.owner === state.view);
@@ -864,9 +891,11 @@
     const view = viewFor(owner || state.owner || state.view);
     const seconds = state.seconds;
     const draft = view !== 'meeting' ? null
-      : recovered ? draftNear(recovered.startedAt)
+      : recovered ? draftOf(recovered)
         : state.draftAt ? { at: state.draftAt, text: String(byId('meeting-own-notes')?.value || '') } : null;
     const own = draft?.text.trim() || '';
+    // The recording goes once its transcript is in History, so from here the entry leads back to what was written.
+    if (own && typeof historyId === 'string') writeDraft(draft.at, draft.text, { history: historyId });
     state.draftAt = null;
     state.owner = null;
     state.health = null;
@@ -1134,7 +1163,8 @@
       clearTimeout(state.saveTimer);
       state.saveTimer = setTimeout(() => { if (notes.value.trim() && state.result?.view === 'meeting') notesReady(); }, EDIT_SAVE_MS);
     });
-    byId('meeting-own-notes')?.addEventListener('input', event => { if (state.draftAt) writeDraft(state.draftAt, event.target.value); });
+    byId('meeting-own-notes')?.addEventListener('input', event => { if (state.draftAt) writeDraft(state.draftAt, event.target.value, state.draftRecording ? { recording: state.draftRecording } : {}); });
+    readDrafts();
     for (const id of ['dictate-transcript', 'dictation-translation-text', 'notes-markdown-output']) byId(id)?.addEventListener('input', () => renderResult(state.view));
     doc().addEventListener('officekit:tab-shown', () => { if (visible()) readNative(); });
     global.addEventListener('focus', () => { if (visible()) readNative(); });
@@ -1146,7 +1176,7 @@
     // The saved-meeting card's Open notes / Open transcript pick the tab; its title is the calendar event's.
     setResultTab: tab => { state.resultTab = String(tab || ''); render(); },
     calendarTitle: () => state.calendar?.title || '',
-    coachSaved, ownNotes,
+    coachSaved, ownNotes, resumeNotes,
     notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
     resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
     // Pure helpers, exported for tests.

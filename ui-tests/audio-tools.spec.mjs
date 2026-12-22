@@ -213,9 +213,12 @@ test('a meeting shows both sides, names the one that went silent and lets the pe
   await progress({});
   await expect(page.locator('#audio-source-warning')).toBeHidden();
   // Stop recording stays readable on glass, where panels are see-through.
-  const ink = () => page.locator('#meeting-record-toggle').evaluate(button => getComputedStyle(button).color);
   await page.evaluate(() => { document.documentElement.dataset.windowGlass = 'clear'; });
-  await expect.poll(ink).toMatch(/^rgb\(/);
+  await expect.poll(() => page.locator('#meeting-record-toggle').evaluate(button => {
+    const probe = document.createElement('i'); probe.style.color = 'var(--ok-on-accent)'; button.parentNode.append(probe);
+    const wanted = getComputedStyle(probe).color; probe.remove();
+    return /^rgb\(/.test(wanted) && getComputedStyle(button).color === wanted;
+  })).toBe(true);
 });
 
 test('the recorder’s transcript replaces the live words, and its audio is deleted only once that is saved', async ({ page }) => {
@@ -316,6 +319,43 @@ test('own notes survive a crash with the recording they belong to, and are kept 
   await page.locator('#meeting-own-notes').fill('Nobody joined');
   await page.evaluate(() => handleNativeMeetingStopped({ payload: { duration_seconds: 9, text: '', translated_text: null, owner: 'meeting', recording_id: null, failed_seconds: 0 } }));
   await expect(notes).toHaveValue(/## Your Notes\n\nNobody joined/);
+});
+
+test('own notes belong to one recording, and History leads back to them when the notes were never saved', async ({ page }) => {
+  const OTHER = '8d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
+  const startedAt = Math.floor(Date.now() / 1000) - 3600;
+  await page.addInitScript(([at, other]) => {
+    if (localStorage.getItem('seeded')) return;
+    localStorage.setItem('seeded', '1');
+    localStorage.setItem('officekit.meeting.own-notes.v1', JSON.stringify([{ at: (at + 2) * 1000, text: 'Of the other meeting', recording: other }, { at: Date.now() - 8 * 86_400_000, text: 'Expired' }]));
+  }, [startedAt, OTHER]);
+  const drafts = () => page.evaluate(() => JSON.parse(localStorage.getItem('officekit.meeting.own-notes.v1') || '[]'));
+  await openTool(page, 'meeting_notes', { interrupted: [{ id: RECORDING, startedAt, seconds: 1440, owner: 'meeting' }] });
+  expect((await drafts()).map(draft => draft.text), 'an expired draft is deleted, not hidden').toEqual(['Of the other meeting']);
+  await page.locator('#audio-interrupted-finish').click();
+  const notes = page.locator('#notes-markdown-output');
+  await expect(notes).toHaveValue(/ship on Friday/);
+  await expect(notes).not.toHaveValue(/Of the other meeting/);
+  expect((await drafts()).map(draft => draft.recording)).toEqual([OTHER]);
+  await page.locator('#audio-result-new').click();
+
+  // OfficeKit closes while the notes are being made: the transcript is in History and the recording is gone.
+  await page.route('**/api/dictate/format-notes', () => {});
+  await page.locator('#meeting-record-toggle').click();
+  await page.locator('#meeting-own-notes').fill('Ask about pricing');
+  await page.evaluate(id => handleNativeMeetingProgress({ payload: { duration_seconds: 5, recording_id: id } }), RECORDING);
+  expect((await drafts())[0]).toMatchObject({ text: 'Ask about pricing', recording: RECORDING });
+  await page.evaluate(id => handleNativeMeetingStopped({ payload: { duration_seconds: 60, text: '[00:05] You: We agreed to ship on Monday.', translated_text: null, owner: 'meeting', recording_id: id, failed_seconds: 0 } }), RECORDING);
+  await expect.poll(async () => (await deleted(page)).length).toBe(2);
+  const { history } = (await drafts())[0];
+  expect(history).toBeTruthy();
+  await page.unroute('**/api/dictate/format-notes');
+  await openTool(page, 'voice_transcription', true);
+  await page.evaluate(id => openDictationHistoryEntry(id), history);
+  await expect(page.locator('#audio-tool-title')).toHaveText('Meeting Notes');
+  await expect(notes).toHaveValue(/## Your Notes\n\nAsk about pricing/);
+  await expect(page.locator('#audio-result-saved')).toHaveText('Saved to Saved meetings');
+  expect((await drafts()).map(draft => draft.recording), 'saved with the notes').toEqual([OTHER]);
 });
 
 test('an interrupted meeting can be finished or deleted from Record, with two buttons at most', async ({ page }) => {

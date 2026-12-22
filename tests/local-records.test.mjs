@@ -188,7 +188,8 @@ test('a meeting whose notes match another meeting never takes over or deletes th
 });
 
 test('linking a coach note in a nearly full store swaps the copy in one write, and a failed swap keeps the first', () => {
-  const { store } = makeStore();
+  const options = {};
+  const { store, values } = makeStore(null, options);
   const context = notesSaver(store);
   let last;
   for (let index = 0; index < 7; index += 1) {
@@ -205,6 +206,12 @@ test('linking a coach note in a nearly full store swaps the copy in one write, a
   assert.equal(context.save({ quiet: true, newRecording: true }), null, 'an eighth does not fit');
   assert.deepEqual(context.errors, ['storage-full']);
   assert.ok(store.read().state.savedResults.some(item => item.id === linked), 'what was saved is still there');
+
+  const before = values.get('officekit.records.v1');
+  options.failWrites = true;
+  context.setNotes('An edit that cannot be written');
+  assert.equal(context.save({ quiet: true, newRecording: true, replaceId: linked }), null);
+  assert.equal(values.get('officekit.records.v1'), before, 'the copy it would have replaced is untouched');
 });
 
 test('meeting-note bookmark accepts the declared maximum and returns a clean error one character over', () => {

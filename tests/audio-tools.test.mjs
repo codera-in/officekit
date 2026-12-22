@@ -138,11 +138,13 @@ test('an interrupted recording says when it was and how much is safe', () => {
   const audio = loadAudio();
   const now = new Date(2026, 11, 22, 15, 0);
   const at = (day, seconds, owner = 'meeting') => audio.interruptedText({ startedAt: new Date(2026, 11, day, 10, 42).getTime() / 1000, seconds, owner }, now);
-  assert.match(at(22, 24 * 60).title, /^A meeting was interrupted today at .*10.42/);
+  const time = new Date(2026, 11, 22, 10, 42).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  assert.equal(at(22, 24 * 60).title, `A meeting was interrupted today at ${time}`);
   assert.equal(at(22, 24 * 60).detail, '24 minutes are safe on this Mac.');
   assert.match(at(21, 60, 'voice').title, /^A recording was interrupted yesterday at /);
   assert.equal(at(21, 60).detail, '1 minute is safe on this Mac.');
-  assert.match(at(18, 40).title, /interrupted on .*18/);
+  const date = new Date(2026, 11, 18).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+  assert.equal(at(18, 40).title, `A meeting was interrupted on ${date} at ${time}`);
   assert.equal(at(18, 40).detail, '40 seconds are safe on this Mac.');
   assert.equal(at(18, 1).detail, '1 second is safe on this Mac.');
 });

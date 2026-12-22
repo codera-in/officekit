@@ -428,6 +428,18 @@ test('by content: a group ticks together, and leaving out subfolders reads again
     expect(scans).toBe(1);
     await expect(typed).toHaveValue('Typed by hand.txt');
     await expect(page.locator('#ft-rename-subfolders')).toBeFocused();
+    // A file the reading left out comes back as the person left it.
+    const nested = page.getByRole('textbox', { name: 'New name for Work/download.md', exact: true });
+    await page.keyboard.press('Space');
+    await nested.fill('Garden handover.md');
+    await page.getByRole('checkbox', { name: 'Rename Work/download.md', exact: true }).uncheck();
+    for (const shown of [false, true]) {
+      await page.locator('#ft-rename-subfolders').click();
+      await expect(nested).toHaveCount(shown ? 1 : 0);
+      await expect(page.locator('#ft-rename-subfolders')).toBeEnabled();
+    }
+    await expect(nested).toHaveValue('Garden handover.md');
+    await expect(page.getByRole('checkbox', { name: 'Rename Work/download.md', exact: true })).not.toBeChecked();
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -513,6 +525,38 @@ test('by content: typing ticks a row, and a clash found on the click stops the r
   await expect(status(page)).toHaveText('1 clash to fix · 1 of 1 selected');
   await expect(page.locator('#ft-primary')).toBeDisabled();
   expect(applied).toBe(0);
+});
+
+test('by content: while renaming the names are fixed, and Cancel during the last check renames nothing', async ({ page }) => {
+  await stubScan(page, { report: REPORT });
+  const field = page.getByRole('textbox', { name: 'New name for meeting notes.pdf' });
+  await field.fill('Other.pdf');
+  await page.waitForResponse('**/results**');
+  await page.waitForTimeout(600);
+  let applied = 0; page.on('request', request => { if (request.method() === 'POST' && request.postData()?.includes('rename-apply')) applied += 1; });
+  let release; const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/file-jobs/22222222-2222-4222-8222-222222222222/results**', async route => { await held; await route.fallback(); });
+  await page.route('**/api/file-jobs/*/cancellations', route => route.fulfill({ status: 202, json: {} }));
+  await page.locator('#ft-primary').click();
+  await expect(field).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'Rename meeting notes.pdf' })).toBeDisabled();
+  await expect(page.locator('#ft-rename-subfolders')).toBeDisabled();
+  await page.locator('#ft-cancel').click();
+  release();
+  await expect(status(page)).toHaveText('Cancelled. Nothing was changed.');
+  await expect(field).toBeEnabled();
+  await expect(page.locator('#ft-rename-subfolders')).toBeEnabled();
+  await expect(page.locator('#ft-primary')).toBeEnabled();
+  expect(applied).toBe(0);
+});
+
+test('by content: a name check that is still waiting never writes into the next tool', async ({ page }) => {
+  await stubScan(page, { report: REPORT });
+  await page.getByRole('textbox', { name: 'New name for meeting notes.pdf' }).fill('Other.pdf');
+  await page.evaluate(() => window.officekitFileTools.open('inspect'));
+  const before = await status(page).textContent();
+  await page.waitForTimeout(600);
+  expect(await status(page).textContent()).toBe(before);
 });
 
 test('by content: a click meant for Stop never renames', async ({ page }) => {

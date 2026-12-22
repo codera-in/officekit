@@ -192,6 +192,10 @@ def test_each_document_type_gives_its_title_or_first_text():
              'xl/sharedStrings.xml': '<sst><si><t>Region</t></si><si><t>Revenue</t></si></sst>'}
     found = peek('a.xlsx', zipped(sheet))
     assert (found.title, found.basis) == ('Sales by region', 'table') and 'Region, Revenue' in found.text
+    inline = {'xl/workbook.xml': '<workbook><sheets><sheet name="Sheet1"/></sheets></workbook>',
+              'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row><c t="inlineStr"><is><t>Tenant</t></is></c><c><v>4</v></c>'
+                                          '<c t="inlineStr"><is><r><t>Rent </t></r><r><t>due</t></r></is></c></row></sheetData></worksheet>'}
+    assert peek('a.xlsx', zipped(inline)).text == 'Tenant, Rent due'
     odt = {'meta.xml': '<m/>', 'content.xml': '<o xmlns:text="t"><text:h>Garden plan</text:h><text:p>Plant beans</text:p></o>'}
     assert peek('a.odt', zipped(odt)).title == 'Garden plan'
     epub = {'META-INF/container.xml': '<c><rootfiles><rootfile full-path="b.opf"/></rootfiles></c>',
@@ -1021,6 +1025,43 @@ def test_a_pdf_page_full_of_drawing_is_not_searched_for_text(monkeypatch):
     assert peek('a.pdf', output.getvalue()).basis == 'scan'
 
 
+def nested_forms_pdf(commands, loop=False):
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 200)
+
+    def form(data, inner=None):
+        stream = DecodedStreamObject()
+        stream.set_data(data)
+        stream.update({NameObject('/Type'): NameObject('/XObject'), NameObject('/Subtype'): NameObject('/Form')})
+        if inner is not None:
+            stream[NameObject('/Resources')] = DictionaryObject({NameObject('/XObject'): DictionaryObject({NameObject('/In'): inner})})
+        return writer._add_object(stream)
+
+    inner = form(commands)
+    outer = form(b'/In Do', inner)
+    if loop:
+        inner.get_object()[NameObject('/Resources')] = DictionaryObject({NameObject('/XObject'): DictionaryObject({NameObject('/Out'): outer})})
+    page[NameObject('/Resources')] = DictionaryObject({NameObject('/XObject'): DictionaryObject({NameObject('/Out'): outer})})
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def test_drawing_inside_nested_pdf_forms_counts_too(monkeypatch):
+    from pypdf import PageObject
+
+    searched = []
+    monkeypatch.setattr(PageObject, 'extract_text', lambda *_args, **_options: searched.append(1) or '')
+    peek('a.pdf', nested_forms_pdf(b'0 0 m '))
+    peek('a.pdf', nested_forms_pdf(b'0 0 m ', loop=True))
+    assert len(searched) == 2, 'small forms are read, and forms that hold each other end'
+    peek('a.pdf', nested_forms_pdf(b'0 0 m ' * 100_000))
+    assert len(searched) == 2
+
+
 def test_an_opened_file_can_still_be_renamed_and_undone(tmp_path, fake_model):
     for name in ('a1b2c3d4.txt', 'b1c2d3e4.txt', 'c1d2e3f4.txt'):
         (tmp_path / name).write_text(STATEMENT)
@@ -1235,3 +1276,28 @@ def test_undo_waits_for_a_drive_that_is_away(tmp_path, monkeypatch):
     (tmp_path / 'away').rename(drive)
     _key, status, undone = run(jobs, ref, 'rename-undo', {'previewId': undo})
     assert status['state'] == 'ready' and undone['renamed'] == 1
+
+
+def test_undo_waits_when_only_some_files_are_on_the_drive_that_is_away(tmp_path, monkeypatch):
+    volumes = tmp_path / 'volumes'
+    drive, local = volumes / 'drive', tmp_path / 'local'
+    drive.mkdir(parents=True)
+    local.mkdir()
+    monkeypatch.setattr(jobs_module, 'VOLUMES', str(volumes))
+    (drive / 'a.txt').write_text('on the drive')
+    (local / 'b.txt').write_text('on this Mac')
+    selections = FileSelectionStore(native_token='secret')
+    ref = selections.register_native([str(drive / 'a.txt'), str(local / 'b.txt')], access='read-write', credential='secret')['id']
+    jobs = FileJobStore(selections, release_profile='private-beta')
+    _key, _status, plan = run(jobs, ref, 'rename-preview', {'prefix': 'new-'})
+    _key, _status, applied = run(jobs, ref, 'rename-apply', {'previewId': plan['previewId']})
+    names = lambda: {path.name for folder in (drive, local) for path in folder.iterdir()}
+    renamed = names()
+    drive.rename(volumes / 'away')
+    _key, status, _result = run(jobs, ref, 'rename-undo', {'previewId': applied['undoId']})
+    assert status['state'] == 'failed'
+    (volumes / 'away').rename(drive)
+    assert names() == renamed, 'nothing was undone by halves'
+    _key, status, undone = run(jobs, ref, 'rename-undo', {'previewId': applied['undoId']})
+    assert status['state'] == 'ready' and undone['renamed'] == 2
+    assert names() == {'a.txt', 'b.txt'}
