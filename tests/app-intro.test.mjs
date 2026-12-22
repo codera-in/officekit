@@ -59,7 +59,7 @@ function drawFilm(w, h, times) {
   } });
   class Image { complete = true; naturalWidth = 360; decode() { return Promise.resolve(); } }
   const c = { Math, Image, encodeURIComponent, innerWidth: w, innerHeight: h, devicePixelRatio: 2, addEventListener() {}, requestAnimationFrame() {}, performance, document: { documentElement: { addEventListener() {} } }, out: {} };
-  vm.runInNewContext(`${read('ui/look/pics.mjs').replace(/^export /gm, '')}\n${read('ui/intro/film.js')}\nout.make=makeFilm;`, c);
+  vm.runInNewContext(`${read('ui/intro/film.js')}\nout.make=makeFilm;`, c);
   const cv = { getContext: () => g }, film = c.out.make(cv, { frame: () => ({ x: 10, y: 10, w: w / 2, h: h / 2 }), dark: () => true, hop() {} });
   for (const t of times(film)) film.draw(t);
   return { film, said, bad, cv };
@@ -69,8 +69,21 @@ test('every moment of the film draws, on a small, a wide and a very large screen
     const { film, said, bad, cv } = drawFilm(w, h, f => Array.from({ length: Math.ceil(f.END * 20) + 1 }, (_, i) => i / 20));
     assert.deepEqual(bad, [], `${w}x${h}`);
     assert.ok(cv.width <= 5120, 'a very large screen is not drawn at twice its size');
-    for (const text of ['65+ tools', 'All of them run on this Mac']) assert.ok(said.includes(text), text);
-    assert.ok(film.OPEN < film.END && film.END < 22, 'it ends well inside the 25 seconds the shell allows it');
+    for (const text of ['file.', '5 files, now 1 PDF', 'Paid off']) assert.ok(said.includes(text), text);
+    assert.ok(film.OPEN < film.END && film.END > 21 && film.END < 30, 'unhurried, and well inside the 35 seconds the shell allows it');
+  }
+});
+test('the film’s two clocks agree, so its sound stays with the picture; it is never faster than its scenes', () => {
+  const [film, scene] = vm.runInNewContext(`${read('ui/intro/film.js')};[filmTime,sceneTime]`);
+  let last = -1;
+  for (let s = 0; s <= 16; s += .05) { const t = film(s); assert.ok(t > last && t >= s); assert.ok(Math.abs(scene(t) - s) < 1e-6, `${s}`); last = t; }
+});
+test('the welcome page has a place for every tool around its words, whatever the window', () => {
+  const places = vm.runInNewContext(`${read('ui/intro/welcome.js')};welcomePlaces`);
+  for (const [w, h, mw, mh] of [[1012, 620, 540, 260], [1152, 700, 600, 290], [2400, 1200, 900, 340]]) {
+    const { cell, at } = places(107, w, h, mw, mh);
+    assert.equal(at.length, 107, `${w}x${h}`); assert.ok(cell > 45);
+    for (const [x, y] of at) assert.ok(Math.abs(x - w / 2) >= mw / 2 || Math.abs(y - h / 2) >= mh / 2, 'never over the words');
   }
 });
 test('the people and numbers in the film are made up', () => {
@@ -85,7 +98,11 @@ test('the build writes the intro page, its script with the tools’ drawings and
     await writeAppBundle({ root, outDir: out });
     assert.equal(await readFile(path.join(out, 'officekit-intro.html'), 'utf8'), read('ui/intro/intro.html'));
     const intro = await readFile(path.join(out, 'officekit-intro.js'), 'utf8');
-    assert.ok(intro.endsWith(read('ui/intro/film.js') + read('ui/intro/sound.js') + read('ui/intro/intro.js')));
+    assert.ok(intro.endsWith(read('ui/intro/film.js') + read('ui/intro/welcome.js') + read('ui/intro/sound.js') + read('ui/intro/intro.js')));
+    // Every tool on the welcome page has its drawing and its name.
+    const { PICS, NAMES } = vm.runInNewContext(`${intro.slice(0, intro.indexOf(read('ui/intro/film.js')))};({PICS,NAMES})`);
+    assert.ok(Object.keys(PICS).length >= 65);
+    assert.deepEqual(Object.keys(PICS).filter(id => !NAMES[id]), []);
     assert.match(intro, /^const PICS = \{/m);
     new vm.Script(intro);
     assert.match(read('ui/intro/intro.html'), /href="officekit-app\.css"[\s\S]*href="officekit-intro\.css"/);

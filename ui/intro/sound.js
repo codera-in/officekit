@@ -19,23 +19,28 @@ const FX=(()=>{
   /* What is heard and when, in the scenes' seconds (filmTime in ui/intro/film.js). */
   const run=(t,by,notes,w='plink')=>notes.map((n,i)=>[t+i*by,w,n]);
   const SCORE=[[1.12,'plop'],[1.38,'plink',7],[1.62,'plink',3],[2.2,'plop'],[2.34,'blow',0],[2.62,'blow',4],[2.9,'blow',7],[3.24,'slap'],[3.3,'squeak'],[3.86,'pop'],[4.3,'plop'],[4.8,'plop'],...run(5.42,.13,[0,4,7,12]),[6.36,'slap'],
-    [7.15,'plop'],...run(8.2,.2,[0,0,0],'slap'),[8.72,'plink',12],[9.55,'plop'],...run(10.05,.115,[5,9,12,9,14,12,9,7,9,5]),[11.8,'plop'],...run(12.4,.23,[12,11,9,7,5,4,2]),...run(13.9,.06,[0,4,7,12]),[14.16,'boing'],[14.72,'pop'],[14.74,'slap'],...run(14.88,.06,[0,4,7,12,16]),[16.55,'blow',-5],...run(17.4,.05,[0,4,7,12])];
+    [7.15,'plop'],...run(8.2,.2,[0,0,0],'slap'),[8.72,'plink',12],[9.55,'plop'],...run(10.05,.115,[5,9,12,9,14,12,9,7,9,5]),[11.8,'plop'],...run(12.4,.23,[12,11,9,7,5,4,2]),...run(13.9,.06,[0,4,7,12]),[14.16,'boing'],[14.66,'blow',-5],...run(15.05,.06,[0,4,7,12])];
   const score=(c,o,t0)=>SCORE.forEach(([t,w,n])=>v[w](c,o,t0+filmTime(t),n));
   return {m,v,score};
 })();
 /* The film's score is rendered once, ahead of the film, and played from wherever the picture is. So a page that may not
    make sound before the first click still joins in step instead of playing everything it missed at once. */
 const S=(()=>{
+  let changed=()=>{}; // told when sound starts or stops being possible
   let c=null, out=null, buf=null, src=null, vol=null, on=true, began=null;
   const AC=navigator.webdriver?null:window.AudioContext||window.webkitAudioContext; // tests stay silent
-  const chain=x=>{ const g=x.createGain(), k=x.createDynamicsCompressor(); g.gain.value=1.5; k.threshold.value=-14; k.ratio.value=3; k.knee.value=10; g.connect(k); k.connect(x.destination); return g; };
+  const chain=x=>{ const g=x.createGain(), k=x.createDynamicsCompressor(); g.gain.value=2.4; k.threshold.value=-14; k.ratio.value=3; k.knee.value=10; g.connect(k); k.connect(x.destination); return g; };
   const ok=()=>on&&c&&c.state==='running', now=()=>c.currentTime+.01;
   const join=()=>{ if(!ok()||!buf||src||began===null) return; const at=(performance.now()-began)/1000; if(at>=buf.duration) return;
     vol=c.createGain(); vol.connect(c.destination); src=c.createBufferSource(); src.buffer=buf; src.connect(vol); src.start(0,at); };
   const hush=()=>{ if(!src) return; vol.gain.setTargetAtTime(0,c.currentTime,.06); src.stop(c.currentTime+.4); src=null; };
   return {
-    init(){ if(!AC) return; if(!c){ c=new AC(); out=chain(c); c.onstatechange=join; } if(c.state!=='running') c.resume().then(join,()=>{}); },
+    /* ready: an audio context the page around this one was already allowed to start */
+    init(ready){ if(!AC) return; if(!c){ c=ready||new AC(); out=chain(c); c.addEventListener('statechange',()=>{ join(); changed(); }); } if(c.state!=='running') c.resume().then(join,()=>{}); },
     async prepare(seconds){ const O=window.OfflineAudioContext||window.webkitOfflineAudioContext; if(!O) return; const x=new O(2,Math.ceil(44100*(seconds+1.5)),44100); FX.score(x,chain(x),0); buf=await x.startRendering(); join(); },
+    /* A browser keeps a page silent until it is clicked. The Mac app never does. */
+    blocked:()=>!!AC&&on&&(!c||c.state!=='running'), watch(f){ changed=f; },
+    voice(w,n,after){ ok()&&FX.v[w](c,out,now()+after,n); },
     film(){ began=performance.now(); join(); },
     stop(){ began=null; hush(); },
     set(v){ on=v; v?join():hush(); },

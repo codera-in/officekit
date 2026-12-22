@@ -123,22 +123,22 @@ pdf_split: pg(24, 17, 5) + pg(30, 13, 5) + mv(7, 0, 5, pg(68, 17, 5, 'a')) + d('
   color_reader: [0, 1, 2, 3, 4].map(x => [0, 1, 2].map(y => r(26 + x * 14, 16 + y * 15, 12, 13, ['p1', 'p4', 'p2', 's'][(x + y * 2) % 4], 2)).join('')).join('') + mv(0, 0, 0, r(53, 30, 14, 15, 'ap', 3))
 };
 
+const NAMES = {"pdf_merge":"Merge","pdf_split":"Take pages out","pdf_interleave":"Interleave two scans","pdf_n_up":"Several pages per sheet","pdf_booklet":"Booklet","pdf_delete_pages":"Delete pages","pdf_reorder_pages":"Reorder pages","pdf_rotate_pages":"Rotate pages","pdf_resize_pages":"Resize pages","pdf_crop_margins":"Crop margins","pdf_editor":"Edit, annotate and sign","pdf_watermark":"Watermark","pdf_page_numbers":"Page numbers","pdf_header_footer":"Header, footer and date","pdf_bates":"Bates numbers","pdf_compress":"Compress","pdf_to_images":"Pages to images","pdf_from_images":"Images to PDF","pdf_from_documents":"Documents to PDF","pdf_table_extractor":"Tables to Excel or CSV","pdf_text_extract":"Text from a PDF","pdf_grayscale":"Make it gray","pdf_protect":"Add a password","pdf_unlock":"Remove a password","pdf_compare":"Compare two PDFs","pdf_metadata_view":"Inspect a PDF","pdf_flatten":"Flatten forms and notes","image_batch":"Resize or convert photos","screenshot_editor":"Edit an image","image_collage_sheet":"Collage or contact sheet","image_icon_pack":"App and web icons","image_text":"Text from an image","image_compare":"Compare two images","image_data_uri":"Image to data URI","qr_generator":"QR code","voice_transcription":"Speech to text","meeting_notes":"Meeting notes","speech_coach":"Speech coach","media_toolkit":"Media toolkit","storage_analyzer":"Clean up storage","dup_finder":"Duplicate files","similar_images":"Similar photos","applications":"Applications","trash_restore":"Restore from Trash","batch_rename":"Rename files","find_files":"Find files","archive_manager":"Zip and unzip","file_split_join":"Split or join a file","file_inspector":"File details","folder_compare":"Compare files or folders","data_converter":"Convert a spreadsheet","data_clean_explore":"Clean and explore a table","text_metrics":"Count and tidy text","text_lines":"Sort and clean lines","text_find":"Find, replace and extract","markdown_editor":"Markdown","bank_statement":"Bank statement to table","invoice_manager":"Invoices and receipts","loan_emi":"Loan payments","compound_interest":"Compound interest","simple_interest":"Simple interest","roi":"Return on investment","cagr":"Growth rate","vat_salestax":"VAT and sales tax","margin_markup":"Margin and markup","break_even":"Break-even","freelance_rate":"Hourly rate","depreciation":"Depreciation","date_difference":"Days between dates","business_days":"Business days","work_hours":"Work hours","age_calculator":"Age","time_zone_converter":"Time zones","units_convert":"Convert units","math_eval":"Scientific calculator","everyday_percentages":"Percentages","weighted_average":"Average","fractions_ratios":"Fractions and ratios","descriptive_statistics":"Statistics","geometry":"Geometry","quadratic_solver":"Quadratic equation","gcd_lcm":"GCD and LCM","pii_redaction":"Hide personal details","pdf_metadata_strip":"Remove details stored in a PDF","image_exif_strip":"Remove location from photos","password_generator":"Make a password","security_check":"Security check","system_info":"About this Mac","system_resources":"CPU and memory","startup_items":"Startup items","clipboard_manager":"Clipboard and snippets","global_launcher":"Launcher","window_layouts":"Window layouts","ergonomics_break":"Break reminders","ergonomics_eyes":"Eye rest reminders","ergonomics_water":"Water reminders","ergonomics_posture":"Head angle with AirPods","meeting_countdown":"Meeting countdown","devtools_format":"JSON and YAML","jwt_inspector":"JWT","url_codec":"URL encode and decode","developer_utilities":"Base64 and hashes","uuid_generator":"UUID","timestamp_converter":"Timestamp","network_diagnostics":"Network check","color_converter":"Convert a colour","color_reader":"Pick a colour"};
 /* The first-open film, "The paper that won't sit still" (owner, 2026-12-21): one sheet of paper with a folded ear, drawn
    live on a canvas. Each moment is a function of the time in seconds, so any of them can be drawn on its own; only the
-   pointer adds something of its own: the sheet leans to it, jumps when it is pressed, and scatters the tools at the end.
-   PICS (ui/look/pics.mjs) are the tools' own drawings, bundled ahead by scripts/build-app-ui.mjs. */
-const FILM_ART='text{font-family:-apple-system,system-ui,sans-serif;font-weight:700;letter-spacing:-.02em}.w{fill:#fff;stroke:#c9c9d2;stroke-width:1.2}.g{fill:#c3c3cd}.a{fill:#4f46e5}.s{fill:#bdb9f8}.x{opacity:.5}.n{fill:none;stroke:#4f46e5;stroke-width:2.4}.sq{fill:none;stroke:#55555f;stroke-width:2.6}.ap{fill:#4f46e5;stroke:#fff;stroke-width:2.5}.o,.o2{fill:none;stroke:#c3c3cd;stroke-width:1.2;stroke-linecap:round}.o2{stroke-width:2.4}.l,.l2,.l3,.arc,.arc2,.dash,.dash2,.ring{fill:none;stroke:#4f46e5;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.l2{stroke-width:3}.l3,.arc2{stroke-width:4.5}.ring,.arc{stroke:#c3c3cd;stroke-width:4.5}.dash,.dash2{stroke-width:1.6;stroke-dasharray:4 4}.dash{stroke:#c3c3cd}.k{fill:#17171b}.k2{fill:#6c6c77}.c{fill:#fff}.p1{fill:#c4d6ff}.p2{fill:#f0dcf3}.p3{fill:#fff}.p4{fill:#9a9cf2}.p5{fill:#5b53e4}';
+   pointer adds something of its own: the sheet leans to it, and jumps when it is pressed. It ends by opening into the
+   window, where the welcome page is (ui/intro/welcome.js). */
 const FILM_SAID='Send the plan by Thursday. Sam checks the numbers first.'.split(' ');
-/* Two moments are held so they can be read: the scenes are written in their own seconds, and these stretch them.
-   [from, to, seconds longer] */
-const FILM_HOLD=[[6.5,6.9,.6],[11.1,11.3,.3]];
-const filmTime=s=>FILM_HOLD.reduce((t,[a,b,more])=>t+more*Math.min(1,Math.max(0,(s-a)/(b-a))),s);
-const sceneTime=t=>{ for(const [a,b,more] of FILM_HOLD){ if(t<=a) return t; const long=b-a+more; if(t<a+long) return a+(t-a)*(b-a)/long; t-=more; } return t; };
+/* The scenes are written in their own seconds. The film plays them a little slower than that, and stays longer where
+   there is something to read (owner, 2026-12-22: "feels a bit fast"). [from, to, seconds longer] */
+const FILM_PACE=1.1, FILM_HOLD=[[1.5,1.86,.5],[3,3.24,.3],[4.32,4.48,.7],[5.5,5.9,.5],[6.5,6.86,.9],[7.3,7.6,1],[8.8,9.2,.7],[10,11.3,.9],[12.4,13.8,1],[13.9,14.12,.6]];
+const filmTime=s=>FILM_HOLD.reduce((t,[a,b,more])=>t+more*Math.min(1,Math.max(0,(s-a)/(b-a))),s*FILM_PACE);
+const sceneTime=t=>{ for(const [a,b,more] of FILM_HOLD){ if(t<=a*FILM_PACE) break; const long=(b-a)*FILM_PACE+more; if(t<a*FILM_PACE+long) return a+(t-a*FILM_PACE)*(b-a)/long; t-=more; } return t/FILM_PACE; };
 /* frame: where the OfficeKit window is on this page. dark: whether it is dark. hop: the sheet was pressed. */
 function makeFilm(cv, { frame, dark, hop }) {
 let playing = false;
 const g = cv.getContext('2d'), IND = '#4f46e5', LAV = '#cfccff', PAPER = '#fff', INK = '#17171b', DARK = '#000', MIST = '#e9e9ec';
-const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif', END = 18.1;
+const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif', OPEN = 14.66, END = 15.66;
 let W, H, k, DPR;
 const size = () => { DPR = Math.min(2, devicePixelRatio || 1, 3200 / innerWidth); // a very large screen is drawn a little softer, so it stays smooth
   W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; k = Math.min(W / 1440, H / 900); };
@@ -199,7 +199,6 @@ const HOPS = [ // from, to (s); from x,y to x,y; how high
   [11.44, 11.8, 0, 0, -540, 0, 150], ...STAIR.map((s, i) => { const p = i ? STAIR[i - 1] : { x: -540, y: 0 }; return [i ? 12.2 + i * .23 : 12.02, 12.4 + i * .23, p.x, p.y, s.x, s.y, i ? 58 : 90]; }), [14.16, 14.6, 390, 64, 0, 190, 200]
 ];
 const WORDS = [[1.3, 2.12, 'This is a file.', PAPER], [2.46, 3.7, 'It’s too big.', INK], [3.96, 4.7, 'Much better.', INK], [4.95, 6.1, 'It has friends.', PAPER, 64], [6.36, 6.92, 'Best friends.', PAPER, 64], [7.3, 8.4, 'It says too much.', INK], [8.66, 9.3, 'Not any more.', INK], [9.72, 11.5, 'It’s a good listener.', PAPER], [12, 14.08, 'And good with money.', INK]];
-const BURST = 14.72, FALL = 16.55, OPEN = 17.1;
 const mood = { x: 0, y: 0, in: false, lean: 0, vl: 0, jump: 0, vj: 0, sq: 0, vs: 0 };
 
 function words(t) {
@@ -223,7 +222,7 @@ function star(t) {
     if (t >= a) { const p = at(t, a, b); x = mix(x0, x1, p); up = mix(y0, y1, p) + 4 * h * p * (1 - p); if (p < 1) { sy = 1 + .16 * Math.abs(1 - 2 * p); rot = (x1 - x0) / 900 * Math.sin(Math.PI * p); ear = .3 + .7 * (p - .3); } else sy = 1 + ring(t, b, -.24); }
     if (t > a - .13 && t < a) sy *= 1 - .2 * Math.sin(Math.PI * at(t, a - .13, a + .03));
   }
-  const size = track(t, [[0, 1.3], [2.34, 1.45, .3], [2.62, 1.62, .3], [2.9, 2.02, .34], [3.86, .86, .36], [4.9, 1.04, .3], [7.2, 1.86, .45], [9.6, 1.5, .4], [11.44, .62, .36], [14.16, 1, .4], [14.6, 1.4, .12, out]]);
+  const size = track(t, [[0, 1.3], [2.34, 1.45, .3], [2.62, 1.62, .3], [2.9, 2.02, .34], [3.86, .86, .36], [4.9, 1.04, .3], [7.2, 1.86, .45], [9.6, 1.5, .4], [11.44, .62, .36], [14.16, 1, .4]]);
   const sq = at(t, 3.22, 3.62) * (1 - at(t, 3.82, 3.9)), sx = 1 - .62 * out(sq); if (sq) { sy *= 1 + .1 * sq; x += Math.sin(t * 95) * 5 * sq; ear = 1; }
   // It looks about, listens, and is startled.
   lean += track(t, [[0, 0], [1.38, -.16, .2], [1.62, .16, .22], [1.82, 0, .12], [2.4, 0], [5.02, -.2, .22], [5.3, .2, .22], [5.6, -.12, .22], [5.85, 0, .14], [7.8, .1, .16], [8.05, -.1, .14], [8.3, .08, .14], [8.5, 0, .2], [9.8, -.13, .35], [11.2, 0, .2]]);
@@ -240,27 +239,7 @@ function page(t) {
   return lines(6);
 }
 
-/* the tools, let out of the sheet */
-const ART = Object.values(PICS).map(s => { const i = new Image(); i.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="360" height="228" viewBox="0 0 120 76"><style>${FILM_ART}</style>${s}</svg>`); return i; });
-const PLACES = (() => { const a = []; for (let r = 0; r < 7; r++) for (let c = 0; c < 9; c++) { const x = (c - 4) * 178 + (r % 2 ? 44 : -44), y = (r - 3) * 142; if (Math.abs(x) < 430 && Math.abs(y) < 150) continue; a.push([x, y]); } return a; })();
-const push = PLACES.map(() => ({ x: 0, y: 0, vx: 0, vy: 0 }));
-function tools(t, dt) {
-  if (t < BURST) return; const f = Math.max(1, W / k / 1440, H / k / 900);
-  PLACES.forEach(([px, py], i) => {
-    const d = Math.hypot(px, py) / 900, a = BURST + d * .12, p = at(t, a, a + .7), e = back(p); if (p <= 0) return;
-    const fx = FALL + rnd(i) * .3 - py / 5000, q = Math.max(0, t - fx), s = push[i], bx = X(px * f * e), by = H / 2 + (py * f * e - Math.sin(p * Math.PI) * 60) * k;
-    if (mood.in) { const dx = bx + s.x - mood.x, dy = by + s.y - mood.y, m = Math.hypot(dx, dy) || 1, r = 190 * k; if (m < r) { s.vx += dx / m * (r - m) * 26 * dt; s.vy += dy / m * (r - m) * 26 * dt; } }
-    s.vx += (-s.x * 90 - s.vx * 11) * dt; s.vy += (-s.y * 90 - s.vy * 11) * dt; s.x += s.vx * dt; s.y += s.vy * dt;
-    const y = by + s.y + (q ? -260 * q + 2300 * q * q : 0) * k; if (y > H + 160 * k) return;
-    const w = 152 * k * mix(.2, 1, out(p)), h = 104 * k * mix(.2, 1, out(p)), im = ART[(i * 17 + 3) % ART.length];
-    g.save(); g.translate(bx + s.x, y); g.rotate((1 - p) * (rnd(i) - .5) * 9 + (rnd(i + 50) - .5) * .16 + s.x * .003 / k + q * (rnd(i + 9) - .5) * 5); g.fillStyle = '#f4f4fb'; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 15 * k); g.fill();
-    if (im.complete && im.naturalWidth) g.drawImage(im, -w * .43, -w * .43 * .633, w * .86, w * .86 * .633); g.restore();
-  });
-  const p = at(t, BURST + .16, BURST + .75), q = inn(at(t, FALL - .05, FALL + .3)); if (p <= 0 || q >= 1) return;
-  g.save(); g.globalAlpha = cl(p * 3) * (1 - q); g.translate(W / 2, H / 2 + q * 120 * k); const s = mix(.5, 1, back(p)) ; g.scale(s, s); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = PAPER; g.letterSpacing = -6 * k + 'px'; g.font = `800 ${140 * k}px ${FONT}`; g.fillText('65+ tools', 0, -22 * k); g.letterSpacing = -.6 * k + 'px'; g.font = `600 ${34 * k}px ${FONT}`; g.fillStyle = '#bdb9f8'; g.fillText('All of them run on this Mac', 0, 78 * k); g.restore(); g.letterSpacing = '0px';
-}
-
-function draw(t, dt = 1 / 60) {
+function draw(t) {
   g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.textAlign = 'left';
   const floor = FLOOR();
   if (t < OPEN) {
@@ -270,8 +249,6 @@ function draw(t, dt = 1 / 60) {
   words(t);
   // A loan: what is left of it, month by month. The sheet hops down it.
   if (t > 11.9 && t < 14.6) { STAIR.forEach((s, i) => { const h = (s.y * back(at(t, 11.9 + i * .06, 12.35 + i * .06)) + ring(t, 12.4 + i * .23, -12)) * (1 - inn(at(t, 14.16, 14.5))) * k; g.fillStyle = i === 6 ? IND : '#8f89f0'; g.beginPath(); g.roundRect(X(s.x) - 54 * k, floor - h, 108 * k, Math.max(0, h), [12 * k, 12 * k, 0, 0]); g.fill(); }); const gone = 1 - at(t, 14.16, 14.28), paid = at(t, 13.9, 14.12); if (paid) tag('Paid off', X(230), floor - 390 * k, IND, PAPER, paid * gone); else if (t > 12.4) tag('Loan: $867.82 a month', X(230), floor - 390 * k, INK, PAPER, at(t, 12.4, 12.7)); }
-  // The burst covers all of it.
-  if (t >= BURST && t < OPEN) { const p = at(t, BURST, BURST + .5); g.fillStyle = DARK; g.beginPath(); g.arc(W / 2, H / 2, Math.hypot(W, H) * .6 * io(p) + 1, 0, 7); g.fill(); }
   // Friends: they drop in, then all jump together.
   if (t > 5 && t < 6.72) [-430, -215, 215, 430].forEach((fx, i) => { const a = 5 + [1, 0, 2, 3][i] * .13, p = at(t, a, a + .42), land = a + .42, j = at(t, 6.02, 6.36), up = (1 - inn(p) * 1) * 760 + 4 * 190 * j * (1 - j), one = io(at(t, 6.5, 6.7)); if (!p) return;
     const x = X(mix(fx, [-18, -9, 9, 18][i], io(j)) * (1 - one * (j ? 1 : 0))), sy = p < 1 ? 1.12 : 1 + ring(t, land, -.26) + ring(t, 6.36, -.2); if (!j) shadow(x, floor, 176 * k, up * k);
@@ -279,8 +256,7 @@ function draw(t, dt = 1 / 60) {
   // The press: two walls close in.
   if (t > 3 && t < 4.3) { const p = io(at(t, 3, 3.24)), c = out(at(t, 3.24, 3.62)), o = inn(at(t, 3.86, 4.2)), gap = mix(mix(W / k / 2 + 20, 178, p), 70, c) + o * (W / k / 2); g.fillStyle = IND; [-1, 1].forEach(s => { g.beginPath(); g.roundRect(X(s * gap) - (s < 0 ? W : 0), floor - 470 * k, W, 470 * k, 22 * k); g.fill(); }); }
   if (t > 6.4 && t < 7.1) tag('5 files, now 1 PDF', X(0), floor + 52 * k, PAPER, INK, at(t, 6.38, 6.6) * (1 - at(t, 6.84, 6.94)));
-  tools(t, dt);
-  if (t < BURST) {
+  if (t < OPEN) {
     const s = star(t), S = s.size, x = X(s.x), y = floor - (s.up + mood.jump) * k; shadow(x, floor - (t > 12.3 && t < 14.3 ? STAIR[cl(Math.floor((t - 12.3) / .23), 0, 6)].y * k : 0), 170 * k * S * s.sx, Math.max(0, floor - y - (t > 12.3 && t < 14.3 ? STAIR[cl(Math.floor((t - 12.3) / .23), 0, 6)].y * k : 0)));
     const listening = t > 9.7 && t < 11.4;
     if (listening) for (let i = 0; i < 15; i++) { const u = (i / 15 + t * .42) % 1, e = Math.sin(Math.PI * u), hh = (24 + 120 * Math.abs(Math.sin(i * 2.3 + Math.floor(t * 9 + i) * 1.1))) * e * cl((t - 9.7) * 4) * cl((11.4 - t) * 6); g.fillStyle = `rgba(255,255,255,${.85 * e})`; g.beginPath(); g.roundRect(X(690 - u * 520), floor - 330 * k - hh * k / 2, 10 * k, Math.max(4, hh) * k, 5 * k); g.fill(); }
@@ -289,27 +265,120 @@ function draw(t, dt = 1 / 60) {
     if (t > 7.8 && t < 8.7) [0, 1, 2].forEach(i => { const a = 7.95 + i * .2 - .34, p = at(t, a, a + .59); if (p <= 0 || p >= 1) return; const w = 170 * S * .8 * k, tx = x, ty = floor - 220 * S * k * (.7 - i * .2 - .068), sx = X(i % 2 ? 620 : -620), yy = mix(floor + 60 * k, ty, p) - Math.sin(Math.PI * p) * 230 * k; g.save(); g.translate(mix(sx, tx, p), yy); g.rotate((1 - p) * (i % 2 ? 5 : -5)); g.fillStyle = IND; g.beginPath(); g.roundRect(-w * mix(.18, .5, p), -17 * k, w * mix(.36, 1, p), 34 * k, 8 * k); g.fill(); g.restore(); });
     if (t > 2.5 && t < 4.85) { const n = t < 3.24 ? mix(2.1, 18.2, out(at(t, 2.4, 3.1))) : mix(18.2, 6.1, out(at(t, 3.3, 3.8))); tag(n.toFixed(1) + ' MB', x + (170 * S * s.sx / 2 + 96) * k * (t > 3.1 && t < 4.1 ? 0 : 1), t > 3.1 && t < 4.1 ? floor + 48 * k : y - 120 * S * k, t < 3.3 ? '#d6336c' : INK, PAPER, at(t, 2.5, 2.8) * (1 - at(t, 4.7, 4.85))); }
   } else if (t < OPEN + .9) {
-    // One last sheet floats down and opens into the window. Home is behind it.
-    const d = at(t, FALL + .1, OPEN); if (d > 0) { const o = io(at(t, OPEN, OPEN + .62)), a = 1 - at(t, OPEN + .34, OPEN + .9), F = frame();
-      if (t >= OPEN) {
-        g.save(); g.globalAlpha = 1 - at(t, OPEN + .28, OPEN + .6); g.fillStyle = DARK; g.fillRect(0, 0, W, H); g.restore();
-        const w = mix(170 * k, F.w, o), h = mix(220 * k, F.h, o), cx = mix(W / 2, F.x + F.w / 2, o), cy = mix(H / 2, F.y + F.h / 2, o), q = at(t, OPEN, OPEN + .26);
-        // Its lines fade and its ear unfolds as it grows, then it is the window.
-        if (q < 1) sheet({ x: cx, y: cy + h / 2, w: w / k, h: h / k, cut: .17 * (1 - q), ear: mix(.6, -.2, q), draw: p => { g.globalAlpha = 1 - q; lines(6)(p); g.globalAlpha = 1; } });
-        g.save(); g.globalAlpha = a * (q < 1 ? q * (dark() ? 1 : 0) : 1); g.fillStyle = dark() ? '#1d1d20' : PAPER; g.beginPath(); g.roundRect(cx - w / 2, cy - h / 2, w, h, mix(4, 12, o)); g.fill(); g.restore(); }
-      else sheet({ x: W / 2 + Math.sin(d * 8) * 190 * k * (1 - d), y: mix(-160 * k, H / 2 + 110 * k, out(d)), rot: Math.sin(d * 8 + 1) * .5 * (1 - d), ripple: .8 * (1 - d), rt: t * 10, ear: .6, draw: lines(6) }); }
+    // At the top of its last jump the sheet opens into the window. The welcome page is behind it.
+    const o = io(at(t, OPEN, OPEN + .7)), a = 1 - at(t, OPEN + .5, OPEN + .9), F = frame();
+    g.save(); g.globalAlpha = 1 - at(t, OPEN + .28, OPEN + .66); g.fillStyle = LAV; g.fillRect(0, 0, W, H); g.restore();
+    const w = mix(170 * k, F.w, o), h = mix(220 * k, F.h, o), cx = mix(W / 2, F.x + F.w / 2, o), cy = mix(H / 2, F.y + F.h / 2, o), q = at(t, OPEN, OPEN + .3);
+    // Its lines fade and its ear unfolds as it grows, then it is the window.
+    if (q < 1) sheet({ x: cx, y: cy + h / 2, w: w / k, h: h / k, cut: .17 * (1 - q), ear: mix(.79, -.2, q), draw: p => { g.globalAlpha = 1 - q; lines(6)(p); g.globalAlpha = 1; } });
+    g.save(); g.globalAlpha = a * (q < 1 ? q * (dark() ? 1 : 0) : 1); g.fillStyle = dark() ? '#1d1d20' : PAPER; g.beginPath(); g.roundRect(cx - w / 2, cy - h / 2, w, h, mix(4, 12, o)); g.fill(); g.restore();
   }
 }
 
 /* ── the pointer: it leans to you, and jumps when pressed ── */
 addEventListener('pointermove', e => { mood.x = e.clientX; mood.y = e.clientY; mood.in = true; }); document.documentElement.addEventListener('pointerleave', () => { mood.in = false; });
-addEventListener('pointerdown', e => { if (!playing || e.target.closest('.filmbar')) return; mood.x = e.clientX; mood.y = e.clientY; mood.in = true; mood.vj = 900; mood.vs = 5; mood.vl += (Math.random() - .5) * 5; hop(); push.forEach((s, i) => { const [px, py] = PLACES[i], dx = X(px) - e.clientX, dy = H / 2 + py * k - e.clientY, m = Math.hypot(dx, dy) || 1; if (m < 420 * k) { s.vx += dx / m * 1500 * k; s.vy += dy / m * 1500 * k; } }); });
+addEventListener('pointerdown', e => { if (!playing || e.target.closest('.filmbar')) return; mood.x = e.clientX; mood.y = e.clientY; mood.in = true; mood.vj = 900; mood.vs = 5; mood.vl += (Math.random() - .5) * 5; hop(); });
 function live(dt, t) { const to = mood.in && t > 1.3 ? cl((mood.x - W / 2) / W, -.5, .5) * .26 : 0; mood.vl += ((to - mood.lean) * 160 - mood.vl * 12) * dt; mood.lean += mood.vl * dt; mood.vs += (-mood.sq * 420 - mood.vs * 15) * dt; mood.sq += mood.vs * dt; mood.vj -= 3600 * dt; mood.jump += mood.vj * dt; if (mood.jump <= 0) { if (mood.vj < -300) mood.vs -= 4.5; mood.jump = 0; mood.vj = 0; } }
 
-const show = (t, dt) => draw(sceneTime(t), dt);
-return { END: filmTime(END), OPEN: filmTime(OPEN), STILL: filmTime(16.2), draw: show, art: () => Promise.all(ART.map(i => i.decode().catch(() => {}))),
-  play(over) { playing = true; let t0 = null, last = 0; requestAnimationFrame(function f(now) { if (!playing) return; if (t0 === null) t0 = now; const t = (now - t0) / 1000, dt = cl(t - last, 0, .033); last = t; live(dt, t); show(t, dt); if (t < filmTime(END)) requestAnimationFrame(f); else { playing = false; over(); } }); },
+const show = t => draw(sceneTime(t));
+return { END: filmTime(END), OPEN: filmTime(OPEN), draw: show,
+  play(over) { playing = true; let t0 = null, last = 0; requestAnimationFrame(function f(now) { if (!playing) return; if (t0 === null) t0 = now; const t = (now - t0) / 1000, dt = cl(t - last, 0, .033); last = t; live(dt, sceneTime(t)); show(t); if (t < filmTime(END)) requestAnimationFrame(f); else { playing = false; over(); } }); },
   stop() { playing = false; } };
+}
+/* The welcome page (owner, 2026-12-22: the website's first screen, in the app). A private paragraph is covered by black
+   bars, all but the words that say what OfficeKit promises. Then the bars break up, and each piece becomes one of this
+   Mac's tools. The pointer looks under the bars, and later lifts the tools and says their names. After
+   ~/officekit-website src/lib/hero.ts, which does it by scrolling; here it plays by itself. PICS and NAMES (each tool's
+   drawing and name) are bundled ahead by scripts/build-app-ui.mjs. */
+const WELCOME_TEXT='Nice try. This part is private. *Your* payslip is too, and so are the tax return and all those *files* named final, final two and really final this time. We will *never* know which one was last. Contracts may *leave* only when you send them. Read, sign, shrink and tidy them on *your* own desk. Still peeking? Good. The only other thing on this *Mac* is a very calm person with nothing to upload.';
+const WELCOME={cover:.35,lit:2.4,cut:5.6,wait:11,land:3.4}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), and how long the pieces take
+/* The grid the tools stand in: the largest cells that leave one for each tool around the words in the middle. */
+function welcomePlaces(total,w,h,midW,midH){
+  const ratio=1.24, l=(w-midW)/2-10, r=(w+midW)/2+10, t=(h-midH)/2-4, b=(h+midH)/2+4;
+  let cell=160, at=[];
+  for(;cell>12;cell-=.5){
+    const across=Math.floor(w/(cell*ratio)), down=Math.floor(h/cell), x=cell*ratio*.46, y=cell*.42; if(across*down<total) continue;
+    at=[]; for(let j=0;j<down;j++) for(let i=0;i<across;i++){ const u=(i+.5)*w/across, v=(j+.5)*h/down; if(u+x<l||u-x>r||v+y<t||v-y>b) at.push([u,v]); }
+    if(at.length>=total) break;
+  }
+  // The places left over stay empty: the corners, or the end of the last row when there are too few for that.
+  const over=at.length-total; if(over<4) return {cell,at:at.slice(0,total)};
+  const spare=new Set(at.map(([u,v],i)=>[Math.hypot(u-w/2,v-h/2),i]).sort((a,b)=>b[0]-a[0]).slice(0,over).map(a=>a[1]));
+  return {cell,at:at.filter((_,i)=>!spare.has(i))};
+}
+function makeWelcome(el,{calm=false,sound=()=>{}}={}){
+  const $=s=>el.querySelector(s), stage=$('.wstage'), wall=$('.wwall'), field=$('.wfield'), mid=$('.wmid'), name=$('.wname'), line=name.textContent, AWAY=-1e4;
+  const cl=v=>Math.max(0,Math.min(1,v)), io=v=>v<.5?4*v**3:1-(2-2*v)**3/2, bell=(d,r)=>d>=r?0:(1+Math.cos(Math.PI*d/r))/2;
+  const words=WELCOME_TEXT.split(' ').map(w=>{ const open=w[0]==='*', e=document.createElement(open?'b':'span'); e.textContent=open?w.slice(1,-1):w; if(!open) e.append(document.createElement('i')); return e; });
+  wall.replaceChildren(...words.flatMap(w=>[w,' ']));
+  const bars=words.filter(w=>w.tagName==='SPAN').map(e=>({el:e,bar:e.lastElementChild,cover:0,drawn:false})), said=words.filter(w=>w.tagName==='B');
+  // Tools of one kind don't stand side by side.
+  const ids=Object.keys(PICS).filter(id=>NAMES[id]), list=ids.map((_,i)=>ids[(i*41+3)%ids.length]);
+  const bits=list.map(id=>{ const e=document.createElement('span'); e.className='art'; e.innerHTML=`<i></i><svg viewBox="0 0 120 76">${PICS[id]}</svg>`; return {el:e,chip:e.firstChild,art:e.lastChild,scale:1,speed:0,px:0,py:0}; });
+  field.replaceChildren(...bits.map(b=>b.el));
+
+  let W=1, H=1, cell=60, reach=150, ox=0, oy=0, x=AWAY, y=AWAY, hit=-1, ring=null, began=null, cutAt=null, moved=-1e9, touched=false, last=0, frame=0, row=-1, chord=false, swept=false;
+  function layout(){
+    if(began===null||!stage.clientWidth) return; W=stage.clientWidth; H=stage.clientHeight; bars.forEach(b=>{ b.bar.style.right=''; });
+    let lo=12, hi=150; const end=words[words.length-1]; // the largest words that fit
+    for(let n=0;n<12;n++){ const s=(lo+hi)/2; wall.style.fontSize=s+'px'; end.offsetTop+end.offsetHeight+s*.07<=wall.clientHeight&&wall.scrollWidth<=wall.clientWidth+1?lo=s:hi=s; }
+    wall.style.fontSize=lo+'px'; reach=Math.max(90,lo*2.6);
+    const s=stage.getBoundingClientRect(), w=wall.getBoundingClientRect(), tw=wall.clientWidth; ox=w.left-s.left; oy=w.top-s.top;
+    // The last bar of a line runs to the edge.
+    bars.forEach(b=>{ const e=b.el, next=e.nextElementSibling; if(!next||next.offsetTop>e.offsetTop+4) b.bar.style.right=e.offsetLeft+e.offsetWidth-tw+'px'; });
+    bars.forEach(b=>{ const e=b.el, i=b.bar; Object.assign(b,{x:e.offsetLeft+e.offsetWidth/2,y:e.offsetTop+e.offsetHeight/2,w:e.offsetWidth,left:e.offsetLeft+i.offsetLeft,top:e.offsetTop+i.offsetTop,width:i.offsetWidth,height:i.offsetHeight}); });
+    const grid=welcomePlaces(bits.length,W,H,mid.offsetWidth,mid.offsetHeight); cell=grid.cell;
+    // One piece for each tool: the widest bars break into more.
+    const cuts=bars.map(()=>1); for(let n=bars.length;n<bits.length;n++){ let k=0; bars.forEach((b,i)=>{ if(b.width/cuts[i]>bars[k].width/cuts[k]) k=i; }); cuts[k]++; }
+    let n=0; bars.forEach((bar,i)=>{ for(let nth=0;nth<cuts[i]&&n<bits.length;nth++,n++){ const o=bits[n], [px,py]=grid.at[n]||[AWAY,AWAY]; Object.assign(o,{x:px,y:py,bar,nth,of:cuts[i],late:.26*(bar.left+bar.width*nth/cuts[i])/tw+.1*(n*7919%97)/97}); o.el.style.cssText=`left:${px}px;top:${py}px;--w:${cell*2.44}px`; } });
+    wall.classList.add('ready'); wake();
+  }
+  const call=i=>{ if(i===hit) return; hit=i; name.textContent=i<0?line:NAMES[list[i]]; name.classList.toggle('on',i>=0); };
+  function draw(now){
+    frame=0; if(began===null) return; const dt=Math.min(.05,(now-last)/1000||.016); last=now; const t=calm?1e3:(now-began)/1000;
+    // Someone looking under the bars is given a little longer.
+    if(cutAt===null&&t>=WELCOME.cut&&(now-moved>1300||t>=WELCOME.wait)){ cutAt=t; if(!calm) [0,4,7,12,7,4,12,16].forEach((n,i)=>sound('plink',n,.25+i*.17)); }
+    const part=cutAt===null?0:cl((t-cutAt)/(calm?.01:WELCOME.land)), cut=part>0, live=part>=1; let busy=!live;
+    const u=cut?AWAY:x-ox, v=y-oy, tw=wall.clientWidth;
+    for(const b of bars){
+      const due=cut||t>WELCOME.cover+b.y/H*1.5+b.x/tw*.5, near=Math.hypot(Math.max(0,Math.abs(u-b.x)-b.w/2),v-b.y), want=due?1-Math.min(1,bell(near,reach)*1.5):0;
+      if(due&&!cut&&b.top>row){ row=b.top; sound('plop',0,0); }
+      if(b.cover>.985||b.cover<.015) b.right=!(b.cover<.015&&!b.drawn)&&u>-9e3&&u<b.x; // a bar opens away from the pointer
+      b.cover=calm?want:b.cover+(want-b.cover)*(1-Math.exp(-dt*(want<b.cover?12:6))); if(Math.abs(want-b.cover)<.003) b.cover=want; if(b.cover>.98) b.drawn=true;
+      b.bar.style.transformOrigin=b.right?'100% 50%':'0 50%'; b.bar.style.transform=`scaleX(${b.cover})`;
+    }
+    wall.classList.toggle('lit',t>=WELCOME.lit); wall.classList.toggle('broken',cut); field.classList.toggle('on',cut);
+    const gone=cl(1-(part-.1)/.25); said.forEach((w,i)=>{ w.style.opacity=cut?cl(gone*2-i*.17):1; });
+    const shown=io(cl((part-.5)/.4)); mid.style.opacity=shown; mid.style.transform=calm?'none':`translateY(${(1-shown)*28}px)`;
+    if(cut){
+      let near=-1, best=cell*.8; const lens=Math.max(90,cell*1.75), dw=cell*1.22, dh=dw*.633;
+      bits.forEach((o,i)=>{
+        const b=o.bar; if(!b) return; const e=io(cl((part-o.late)/.62)), w=b.width*b.cover/o.of, fx=ox+b.left+(b.right?b.width*(1-b.cover):0)+w*(o.nth+.5), fy=oy+b.top+b.height/2, sq=Math.min(1,e*2.2);
+        let d=Infinity, lift=0;
+        if(live){ d=Math.hypot(o.x-x,o.y-y); lift=bell(d,lens); if(d<best){ best=d; near=i; } if(ring) lift=Math.max(lift,.6*bell(Math.abs(Math.hypot(o.x-ring.x,o.y-ring.y)-(now-ring.at)*.8),cell*1.22)); }
+        const want=1+.7*lift; if(calm) o.scale=want; else{ o.speed+=((want-o.scale)*190-o.speed*23.7)*dt; o.scale+=o.speed*dt; } if(Math.abs(want-o.scale)+Math.abs(o.speed)>.004) busy=true;
+        const push=live&&d<lens?Math.sin(Math.PI*d/lens)*cell*.4/(d||1):0, f=calm?1:Math.min(1,dt*14); o.px+=(push*(o.x-x)-o.px)*f; o.py+=(push*(o.y-y)-o.py)*f; if(!push&&Math.abs(o.px)+Math.abs(o.py)>.05) busy=true;
+        const landed=cl((e-.72)/.24), hot=cl((o.scale-1)/.7);
+        o.el.style.transform=`translate(${((fx-o.x)*(1-e)+o.px).toFixed(2)}px,${((fy-o.y)*(1-e)-Math.sin(Math.PI*e)*H*.06+o.py).toFixed(2)}px)`;
+        o.chip.style.transform=`scale(${((w+.6)*(1-sq)+dw*.96*sq)/40},${(b.height*(1-sq)+dh*1.04*sq)/40})`; o.chip.style.opacity=1-landed;
+        o.art.style.transform=`scale(${Math.max(0,o.scale/2).toFixed(3)})`; // drawn at twice its size, so it is sharp when lifted
+        o.art.style.opacity=cl((e-.22)/.2)*(1-.12*landed*(1-hot)); o.el.style.zIndex=hot>.5?1:0;
+      });
+      call(near);
+      if(live&&!chord){ chord=true; if(!calm) [0,4,7,12].forEach((n,i)=>sound('plink',n,i*.07)); }
+    }
+    if(ring){ busy=true; if(now-ring.at>1800) ring=null; }
+    if(live&&!swept){ swept=true; if(!calm) setTimeout(sweep,500); }
+    if(busy) frame=requestAnimationFrame(draw);
+  }
+  const wake=()=>{ if(frame||began===null) return; last=performance.now(); frame=requestAnimationFrame(draw); };
+  /* Once by itself, to show that the tools answer the pointer. */
+  function sweep(){ if(touched) return; const from=performance.now(); requestAnimationFrame(function f(now){ if(touched||began===null) return; const k=(now-from)/3400; if(k>=1){ x=y=AWAY; return wake(); } const e=k<.5?2*k*k:1-(2-2*k)**2/2; x=W*(-.1+1.2*e); y=H*(.5+.36*Math.sin(e*5)); wake(); requestAnimationFrame(f); }); }
+  const point=e=>{ const s=stage.getBoundingClientRect(); touched=true; moved=performance.now(); x=e.clientX-s.left; y=e.clientY-s.top; wake(); };
+  stage.addEventListener('pointermove',point); stage.addEventListener('pointerleave',()=>{ x=y=AWAY; wake(); });
+  stage.addEventListener('pointerdown',e=>{ point(e); if(!field.classList.contains('on')) return; ring={x,y,at:performance.now()}; sound('plink',[0,2,4,7,9,12,14,16][Math.min(7,Math.floor(x/W*8))],0); wake(); });
+  const sized=new ResizeObserver(layout); sized.observe(stage);
+  return { start(){ if(began!==null) return; began=performance.now(); layout(); }, stop(){ began=null; sized.disconnect(); cancelAnimationFrame(frame); } };
 }
 /* The intro's sound: synthesised on this Mac, no audio files. */
 const FX=(()=>{
@@ -332,23 +401,28 @@ const FX=(()=>{
   /* What is heard and when, in the scenes' seconds (filmTime in ui/intro/film.js). */
   const run=(t,by,notes,w='plink')=>notes.map((n,i)=>[t+i*by,w,n]);
   const SCORE=[[1.12,'plop'],[1.38,'plink',7],[1.62,'plink',3],[2.2,'plop'],[2.34,'blow',0],[2.62,'blow',4],[2.9,'blow',7],[3.24,'slap'],[3.3,'squeak'],[3.86,'pop'],[4.3,'plop'],[4.8,'plop'],...run(5.42,.13,[0,4,7,12]),[6.36,'slap'],
-    [7.15,'plop'],...run(8.2,.2,[0,0,0],'slap'),[8.72,'plink',12],[9.55,'plop'],...run(10.05,.115,[5,9,12,9,14,12,9,7,9,5]),[11.8,'plop'],...run(12.4,.23,[12,11,9,7,5,4,2]),...run(13.9,.06,[0,4,7,12]),[14.16,'boing'],[14.72,'pop'],[14.74,'slap'],...run(14.88,.06,[0,4,7,12,16]),[16.55,'blow',-5],...run(17.4,.05,[0,4,7,12])];
+    [7.15,'plop'],...run(8.2,.2,[0,0,0],'slap'),[8.72,'plink',12],[9.55,'plop'],...run(10.05,.115,[5,9,12,9,14,12,9,7,9,5]),[11.8,'plop'],...run(12.4,.23,[12,11,9,7,5,4,2]),...run(13.9,.06,[0,4,7,12]),[14.16,'boing'],[14.66,'blow',-5],...run(15.05,.06,[0,4,7,12])];
   const score=(c,o,t0)=>SCORE.forEach(([t,w,n])=>v[w](c,o,t0+filmTime(t),n));
   return {m,v,score};
 })();
 /* The film's score is rendered once, ahead of the film, and played from wherever the picture is. So a page that may not
    make sound before the first click still joins in step instead of playing everything it missed at once. */
 const S=(()=>{
+  let changed=()=>{}; // told when sound starts or stops being possible
   let c=null, out=null, buf=null, src=null, vol=null, on=true, began=null;
   const AC=navigator.webdriver?null:window.AudioContext||window.webkitAudioContext; // tests stay silent
-  const chain=x=>{ const g=x.createGain(), k=x.createDynamicsCompressor(); g.gain.value=1.5; k.threshold.value=-14; k.ratio.value=3; k.knee.value=10; g.connect(k); k.connect(x.destination); return g; };
+  const chain=x=>{ const g=x.createGain(), k=x.createDynamicsCompressor(); g.gain.value=2.4; k.threshold.value=-14; k.ratio.value=3; k.knee.value=10; g.connect(k); k.connect(x.destination); return g; };
   const ok=()=>on&&c&&c.state==='running', now=()=>c.currentTime+.01;
   const join=()=>{ if(!ok()||!buf||src||began===null) return; const at=(performance.now()-began)/1000; if(at>=buf.duration) return;
     vol=c.createGain(); vol.connect(c.destination); src=c.createBufferSource(); src.buffer=buf; src.connect(vol); src.start(0,at); };
   const hush=()=>{ if(!src) return; vol.gain.setTargetAtTime(0,c.currentTime,.06); src.stop(c.currentTime+.4); src=null; };
   return {
-    init(){ if(!AC) return; if(!c){ c=new AC(); out=chain(c); c.onstatechange=join; } if(c.state!=='running') c.resume().then(join,()=>{}); },
+    /* ready: an audio context the page around this one was already allowed to start */
+    init(ready){ if(!AC) return; if(!c){ c=ready||new AC(); out=chain(c); c.addEventListener('statechange',()=>{ join(); changed(); }); } if(c.state!=='running') c.resume().then(join,()=>{}); },
     async prepare(seconds){ const O=window.OfflineAudioContext||window.webkitOfflineAudioContext; if(!O) return; const x=new O(2,Math.ceil(44100*(seconds+1.5)),44100); FX.score(x,chain(x),0); buf=await x.startRendering(); join(); },
+    /* A browser keeps a page silent until it is clicked. The Mac app never does. */
+    blocked:()=>!!AC&&on&&(!c||c.state!=='running'), watch(f){ changed=f; },
+    voice(w,n,after){ ok()&&FX.v[w](c,out,now()+after,n); },
     film(){ began=performance.now(); join(); },
     stop(){ began=null; hush(); },
     set(v){ on=v; v?join():hush(); },
@@ -356,10 +430,10 @@ const S=(()=>{
     tap(){ ok()&&FX.m.tap(c,out,now(),.2); }, thock(){ ok()&&FX.m.thock(c,out,now(),.3); }, done(){ ok()&&[293.66,369.99,440].forEach((f,i)=>FX.m.note(c,out,now()+i*.07,f,.15,1.2)); } };
 })();
 /* The first-open intro (owner, 2026-12-21: "very unique and playful"): the screen fades to black, a sheet of paper hops
-   through what OfficeKit does (ui/intro/film.js), and it opens into the window, at this Mac's real Home. The setup card
-   then sits over it. The app plays the film in a window of its own over the whole Mac screen (#film,
-   src-tauri/src/intro_film.rs) and shows the card in its main window (#card); where that window can't open, and in the
-   prototype, one page does both. The tools' drawings, the film and the sound (sound.js) are bundled ahead of this file by
+   through what OfficeKit does (ui/intro/film.js), and it opens into the window, at the welcome page
+   (ui/intro/welcome.js). Get started puts that away: the setup card then sits over this Mac's real Home. The app plays the film in a window of its own over the whole Mac screen (#film,
+   src-tauri/src/intro_film.rs) and shows the welcome page and the card in its main window (#welcome); where that window can't open, and in the
+   prototype, one page does both. The tools' drawings and names, the film, the welcome page and the sound (sound.js) are bundled ahead of this file by
    scripts/build-app-ui.mjs. Everything real comes from the window that shows this page (ui/wire/intro.js,
    window.OfficeKitIntroHost, same origin): its Home, its tool groups, the licence's own activation with its answer word
    for word, and Buy. A Mac that is already activated skips Unlock; a private beta shows no Buy link. The email and key
@@ -390,25 +464,36 @@ let landed=false;
 const still=ms=>new Promise(r=>setTimeout(r,ms));
 async function play(){
   // The blackout: everything on the page's screen fades to black, a beat, then the sheet drops in.
-  if(host.begin) await host.begin(); if(landed) return;
-  film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:700,easing:'ease-in-out'}); await still(700); host.alone?host.covered():host.home(); await still(250); if(landed) return;
-  if(reduce){ await show.art(); if(landed) return; show.draw(show.STILL); setTimeout(land,2400); return; } // Reduce motion: the tools, held, then the card
-  S.film(); setTimeout(()=>{ film.style.background='none'; },show.OPEN*1000-300); // the last sheet opens onto the real Home: from here the film draws its own black
+  if(host.begin) await host.begin(); if(landed) return; asks();
+  film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:700,easing:'ease-in-out'}); await still(700); if(host.alone) host.covered(); else{ host.home(); wel.hidden=false; } await still(250); if(landed) return;
+  if(reduce) return land(); // Reduce motion: straight to the welcome page, already in its place
+  S.film(); setTimeout(()=>{ film.style.background='none'; },show.OPEN*1000-300); // the sheet opens onto the welcome page: from here the film draws its own black
   show.play(land);
 }
 function land(early){
   if(landed) return; landed=true; if(early===true){ show.stop(); S.stop(); }
-  if(!host.alone) host.home();
+  if(!host.alone){ host.home(); wel.hidden=false; }
   bar.hidden=true;
   film.animate([{opacity:getComputedStyle(film).opacity},{opacity:0}],{duration:early===true||reduce?300:120,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ film.hidden=true; if(host.end) host.end(); });
-  if(!host.alone) card(150);
+  if(!host.alone) welcome();
 }
+/* The welcome page stays until Get started. */
+const wel=$('#wel'), hello=host.alone?null:makeWelcome(wel,{calm:reduce,sound:(w,k,after)=>S.voice(w,k,after)}); let met=false;
+function welcome(){ wel.hidden=false; asks(); hello.start(); $('#go').focus({preventScroll:true,focusVisible:false}); }
+function started(){ if(met) return; met=true; wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
+$('#go').onclick=started;
 function card(wait){
   setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(1); v.animate([{opacity:0},{opacity:1}],{duration:300});
     s.animate(reduce?[{opacity:0},{opacity:1}]:[{opacity:0,transform:'translate(-50%,-48%) scale(.98)'},{opacity:1,transform:'translate(-50%,-50%)'}],{duration:420,easing:E}); },wait);
 }
 $('#skipi').onclick=e=>{ e.preventDefault(); land(true); };
-$('#snd').onclick=()=>{ const v=$('#snd').getAttribute('aria-pressed')!=='true'; $('#snd').setAttribute('aria-pressed',v); S.set(v); };
+/* Sound is on or off for the whole intro. Where a browser holds it back, the button asks for the click it needs. */
+const QUIET='officekit.intro.quiet_v1', snds=$$('.wsnd'); let asking=false, asked=false;
+const pressed=v=>{ snds.forEach(b=>b.setAttribute('aria-pressed',v)); S.set(v); };
+function asks(){ asking=S.blocked(); snds.forEach(b=>{ b.textContent=asking?'Turn on sound':'Sound'; b.classList.toggle('ask',asking); }); }
+S.watch(asks);
+snds.forEach(b=>{ for(const e of ['pointerdown','keydown']) b.addEventListener(e,()=>{ asked=asking; },true);
+  b.onclick=()=>{ if(asked){ asked=false; return S.init(); } const v=b.getAttribute('aria-pressed')!=='true'; pressed(v); asks(); try{ v?localStorage.removeItem(QUIET):localStorage.setItem(QUIET,'1'); }catch(_){ /* not kept */ } }; });
 addEventListener('resize',place);
 
 /* ── The setup card, over the real Home ── */
@@ -450,13 +535,17 @@ function end(){
 }
 
 /* The app window may play sound at once; a browser waits for the first click or key, which starts it too. */
-const wake=()=>S.init();
-addEventListener('pointerdown',wake,true);
+const wake=()=>S.init(host.audio&&host.audio());
+for(const e of ['pointerdown','pointerup','click']) addEventListener(e,wake,true); // Safari counts the click, not the press
 addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!landed){ e.preventDefault(); return land(true); }
+  if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
   if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); S.thock(); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
-if(location.hash==='#card'){ landed=true; film.hidden=true; host.home(); document.fonts.ready.then(()=>card(0)); return; }
+// The film's own window may have been told to be quiet.
+const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };
+if(location.hash==='#welcome'){ landed=true; film.hidden=true; wel.hidden=false; host.over.then(()=>{ if(quiet()) pressed(false); welcome(); }); return; }
+try{ localStorage.removeItem(QUIET); }catch(_){ /* nothing kept */ }
 if(!reduce) await Promise.race([S.prepare(show.END).catch(()=>{}),still(700)]);
 play();
 });

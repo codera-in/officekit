@@ -1,7 +1,7 @@
 //! The first launch: the Mac's screen fades to black, the first-open film plays over the whole of it, and its last shot
 //! lands exactly where the OfficeKit window sits (ui/intro/intro.js; owner, 2026-12-20). The film has its own
 //! borderless, see-through window above the menu bar; its page draws the black and both fades. The main window waits
-//! underneath at Home, and shows the setup card once `intro_film_open` answers.
+//! underneath with the welcome page, which starts once `intro_film_open` answers.
 //!
 //! It can never keep the screen: a page that isn't ready in time is closed before it is ever shown, and a film that
 //! runs past its limit is closed too.
@@ -14,7 +14,7 @@ use tauri::Manager;
 
 pub const LABEL: &str = "intro-film";
 const READY_WITHIN: Duration = Duration::from_secs(6);
-const FILM_WITHIN: Duration = Duration::from_secs(25);
+const FILM_WITHIN: Duration = Duration::from_secs(35);
 const RING_OUT: Duration = Duration::from_millis(2200);
 /// NSScreenSaverWindowLevel: over the menu bar and the Dock.
 const OVER_EVERYTHING: isize = 1000;
@@ -227,7 +227,7 @@ pub fn intro_film_show(
     Ok(())
 }
 
-/// Film window: the screen is black, so the main window can put Home behind it.
+/// Film window: the screen is black, so the main window can put the welcome page behind it.
 #[tauri::command]
 pub fn intro_film_covered(app: tauri::AppHandle) {
     if let Some(main) = app.get_webview_window("main") {

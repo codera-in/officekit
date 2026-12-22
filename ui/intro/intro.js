@@ -1,8 +1,8 @@
 /* The first-open intro (owner, 2026-12-21: "very unique and playful"): the screen fades to black, a sheet of paper hops
-   through what OfficeKit does (ui/intro/film.js), and it opens into the window, at this Mac's real Home. The setup card
-   then sits over it. The app plays the film in a window of its own over the whole Mac screen (#film,
-   src-tauri/src/intro_film.rs) and shows the card in its main window (#card); where that window can't open, and in the
-   prototype, one page does both. The tools' drawings, the film and the sound (sound.js) are bundled ahead of this file by
+   through what OfficeKit does (ui/intro/film.js), and it opens into the window, at the welcome page
+   (ui/intro/welcome.js). Get started puts that away: the setup card then sits over this Mac's real Home. The app plays the film in a window of its own over the whole Mac screen (#film,
+   src-tauri/src/intro_film.rs) and shows the welcome page and the card in its main window (#welcome); where that window can't open, and in the
+   prototype, one page does both. The tools' drawings and names, the film, the welcome page and the sound (sound.js) are bundled ahead of this file by
    scripts/build-app-ui.mjs. Everything real comes from the window that shows this page (ui/wire/intro.js,
    window.OfficeKitIntroHost, same origin): its Home, its tool groups, the licence's own activation with its answer word
    for word, and Buy. A Mac that is already activated skips Unlock; a private beta shows no Buy link. The email and key
@@ -33,25 +33,36 @@ let landed=false;
 const still=ms=>new Promise(r=>setTimeout(r,ms));
 async function play(){
   // The blackout: everything on the page's screen fades to black, a beat, then the sheet drops in.
-  if(host.begin) await host.begin(); if(landed) return;
-  film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:700,easing:'ease-in-out'}); await still(700); host.alone?host.covered():host.home(); await still(250); if(landed) return;
-  if(reduce){ await show.art(); if(landed) return; show.draw(show.STILL); setTimeout(land,2400); return; } // Reduce motion: the tools, held, then the card
-  S.film(); setTimeout(()=>{ film.style.background='none'; },show.OPEN*1000-300); // the last sheet opens onto the real Home: from here the film draws its own black
+  if(host.begin) await host.begin(); if(landed) return; asks();
+  film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:700,easing:'ease-in-out'}); await still(700); if(host.alone) host.covered(); else{ host.home(); wel.hidden=false; } await still(250); if(landed) return;
+  if(reduce) return land(); // Reduce motion: straight to the welcome page, already in its place
+  S.film(); setTimeout(()=>{ film.style.background='none'; },show.OPEN*1000-300); // the sheet opens onto the welcome page: from here the film draws its own black
   show.play(land);
 }
 function land(early){
   if(landed) return; landed=true; if(early===true){ show.stop(); S.stop(); }
-  if(!host.alone) host.home();
+  if(!host.alone){ host.home(); wel.hidden=false; }
   bar.hidden=true;
   film.animate([{opacity:getComputedStyle(film).opacity},{opacity:0}],{duration:early===true||reduce?300:120,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ film.hidden=true; if(host.end) host.end(); });
-  if(!host.alone) card(150);
+  if(!host.alone) welcome();
 }
+/* The welcome page stays until Get started. */
+const wel=$('#wel'), hello=host.alone?null:makeWelcome(wel,{calm:reduce,sound:(w,k,after)=>S.voice(w,k,after)}); let met=false;
+function welcome(){ wel.hidden=false; asks(); hello.start(); $('#go').focus({preventScroll:true,focusVisible:false}); }
+function started(){ if(met) return; met=true; wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
+$('#go').onclick=started;
 function card(wait){
   setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(1); v.animate([{opacity:0},{opacity:1}],{duration:300});
     s.animate(reduce?[{opacity:0},{opacity:1}]:[{opacity:0,transform:'translate(-50%,-48%) scale(.98)'},{opacity:1,transform:'translate(-50%,-50%)'}],{duration:420,easing:E}); },wait);
 }
 $('#skipi').onclick=e=>{ e.preventDefault(); land(true); };
-$('#snd').onclick=()=>{ const v=$('#snd').getAttribute('aria-pressed')!=='true'; $('#snd').setAttribute('aria-pressed',v); S.set(v); };
+/* Sound is on or off for the whole intro. Where a browser holds it back, the button asks for the click it needs. */
+const QUIET='officekit.intro.quiet_v1', snds=$$('.wsnd'); let asking=false, asked=false;
+const pressed=v=>{ snds.forEach(b=>b.setAttribute('aria-pressed',v)); S.set(v); };
+function asks(){ asking=S.blocked(); snds.forEach(b=>{ b.textContent=asking?'Turn on sound':'Sound'; b.classList.toggle('ask',asking); }); }
+S.watch(asks);
+snds.forEach(b=>{ for(const e of ['pointerdown','keydown']) b.addEventListener(e,()=>{ asked=asking; },true);
+  b.onclick=()=>{ if(asked){ asked=false; return S.init(); } const v=b.getAttribute('aria-pressed')!=='true'; pressed(v); asks(); try{ v?localStorage.removeItem(QUIET):localStorage.setItem(QUIET,'1'); }catch(_){ /* not kept */ } }; });
 addEventListener('resize',place);
 
 /* ── The setup card, over the real Home ── */
@@ -93,13 +104,17 @@ function end(){
 }
 
 /* The app window may play sound at once; a browser waits for the first click or key, which starts it too. */
-const wake=()=>S.init();
-addEventListener('pointerdown',wake,true);
+const wake=()=>S.init(host.audio&&host.audio());
+for(const e of ['pointerdown','pointerup','click']) addEventListener(e,wake,true); // Safari counts the click, not the press
 addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!landed){ e.preventDefault(); return land(true); }
+  if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
   if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); S.thock(); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
-if(location.hash==='#card'){ landed=true; film.hidden=true; host.home(); document.fonts.ready.then(()=>card(0)); return; }
+// The film's own window may have been told to be quiet.
+const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };
+if(location.hash==='#welcome'){ landed=true; film.hidden=true; wel.hidden=false; host.over.then(()=>{ if(quiet()) pressed(false); welcome(); }); return; }
+try{ localStorage.removeItem(QUIET); }catch(_){ /* nothing kept */ }
 if(!reduce) await Promise.race([S.prepare(show.END).catch(()=>{}),still(700)]);
 play();
 });

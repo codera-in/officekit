@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
@@ -1010,14 +1011,16 @@ ${wire}
   // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
   const css = `${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}\n${await read('look', 'look.css')}\n${await read('look', 'settings.css')}`;
 
+  const { LIST } = await import(pathToFileURL(path.join(root, 'ui', 'look', 'catalog.mjs')));
+  const names = `const NAMES = ${JSON.stringify(Object.assign({}, ...Object.values(LIST).flatMap(kinds => Object.values(kinds))))};\n`;
   await mkdir(outDir, { recursive: true });
   await Promise.all([
     writeFile(path.join(outDir, 'officekit-app.js'), js),
     writeFile(path.join(outDir, 'officekit-app.css'), css),
     // The first-open intro: its own page in the window's #intro frame, with external script and styles. The tools'
-    // drawings (ui/look/pics.mjs), its film and its sound go ahead of the script.
+    // drawings and names (ui/look), its film, its welcome page and its sound go ahead of the script.
     writeFile(path.join(outDir, 'officekit-intro.html'), await read('intro', 'intro.html')),
-    writeFile(path.join(outDir, 'officekit-intro.js'), `${(await read('look', 'pics.mjs')).replace(/^export /gm, '')}\n${await read('intro', 'film.js')}${await read('intro', 'sound.js')}${await read('intro', 'intro.js')}`),
+    writeFile(path.join(outDir, 'officekit-intro.js'), `${(await read('look', 'pics.mjs')).replace(/^export /gm, '')}\n${names}${await read('intro', 'film.js')}${await read('intro', 'welcome.js')}${await read('intro', 'sound.js')}${await read('intro', 'intro.js')}`),
     writeFile(path.join(outDir, 'officekit-intro.css'), await read('intro', 'intro.css')),
     // The side windows' stylesheet (Phase H).
     writeFile(path.join(outDir, 'officekit-side.css'), sideWindowCssSource(await read('proto', 'base.css'), await read('side-windows.css'))),

@@ -2,7 +2,8 @@
    (assets/officekit-intro.html, external script: the CSP allows 'self' only, so the page is not inlined). It is marked seen as it
    starts, so a crash during it never replays it in a loop. The page reaches the window through OfficeKitIntroHost
    (same origin) while it plays: the licence state, Unlock (the licence's own license_activate), Buy (open_checkout_page,
-   hidden in a private beta), the picks as they are ticked, and the end. The film lands on this window's real Home.
+   hidden in a private beta), the picks as they are ticked, and the end. The film opens into the welcome
+   page, and the setup card after it sits over this window's real Home.
    Launch order: the intro first; the crash notice and setup wait for it (OfficeKitIntroDone, help.js and setup.js).
    When it ends the window is at Home, which shows its new-user page to someone with nothing starred, opened or run;
    setup then opens on an unlocked Mac whose setup isn't done (Phase G), and after it the tour (1.0.190's rule). ── */
@@ -22,12 +23,14 @@ if(OfficeKitData.source==='real'){
     ls.set(D.SEEN,'true');
     const f=$('#intro');
     let ended=false;
-    // The film ends on this window's own Home and its card sits over it, so Home is ready behind the intro and can't be
+    // The card sits over this window's own Home, so Home is ready behind the intro and can't be
     // used until the card is done.
     const w=$('#win'); w.inert=true;
+    let filmOver; const over=new Promise(r=>{ filmOver=r; });
     window.OfficeKitIntroHost=Object.freeze({
+      over, // the film's own window has closed
       state:()=>({unlocked:unlocked(),noBuy:!!(PG.lic&&PG.lic.noBuy)}),
-      covered(){ if(f.classList.contains('blackout')){ f.classList.remove('blackout'); f.hidden=true; } }, // the film's own window is over the whole screen
+      covered(){ if(f.classList.contains('blackout')) page('#welcome'); }, // the film's own window is over the whole screen: the welcome page waits underneath
       home:()=>{ closeAll(); winAway(false); goRoute({view:'start'}); hist.length=0; backBtn(); return w; },
       // The groups are named as this Mac's sidebar names them; one it doesn't have is left out.
       picks:()=>PICKS.map(([id,label,cats])=>({id,label,on:pickGet().includes(id),groups:cats.map(c=>$$('#nav .ni[data-cat]').find(b=>b.dataset.cat===c)).filter(Boolean).map(b=>b.textContent.trim())})),
@@ -42,14 +45,14 @@ if(OfficeKitData.source==='real'){
     });
     const page=hash=>{ f.classList.remove('blackout'); f.src='assets/officekit-intro.html'+hash; f.hidden=false; f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); }catch(_){ /* focus stays with the window */ } },{once:true}); };
     // The whole Mac screen fades to black and the film plays there, in a window of its own (src-tauri/src/intro_film.rs):
-    // this window is black until that one covers it, then waits at Home underneath and shows the card. If that window
+    // this window is black until that one covers it, then has the welcome page waiting underneath. If that window
     // can't open, the film plays inside this one.
     const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
     if(!invoke) page('');
     else{
       const theme=document.documentElement.dataset.theme==='dark'?'dark':'light';
       f.classList.add('blackout'); f.hidden=false;
-      setTimeout(()=>{ window.OfficeKitIntroHost.home(); invoke('intro_film_open',{view:{theme}}).then(()=>page('#card'),()=>page('')); },0);
+      setTimeout(()=>{ window.OfficeKitIntroHost.home(); invoke('intro_film_open',{view:{theme}}).then(()=>{ window.OfficeKitIntroHost.covered(); filmOver(); },()=>page('')); },0);
     }
   }
 }

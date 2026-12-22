@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Welcome to OfficeKit</title>
-<!-- The first-open intro (ui/intro/intro.js): a film, then the setup card over the window's real Home. Shown once in the
+<!-- The first-open intro (ui/intro/intro.js): a film, the welcome page,
+     then the setup card over the window's real Home. Shown once in the
      window's #intro frame, or over the whole Mac screen; the window's side is ui/wire/intro.js. No inline script: the
      CSP allows 'self' only. -->
 <link rel="stylesheet" href="officekit-app.css">
@@ -27,9 +28,16 @@
     <p class="amsg ok" id="keyline" role="status" aria-live="polite"></p></section>
   <div class="okft"><a class="link" id="skip" href="#">Skip</a><button class="btn primary" id="next" type="button">Continue</button></div>
 </div>
+<main class="wel" id="wel" hidden>
+  <h1 class="vh">Your files never leave your Mac</h1>
+  <div class="wstage"><p class="wwall" aria-hidden="true"></p><div class="wfield" aria-hidden="true"></div>
+    <div class="wmid"><h2>65+ tools.<br>Zero uploads.</h2><p class="wname">Everything runs on your Mac.</p></div></div>
+  <div class="wfoot"><p>PDFs, images, spreadsheets, speech and the Mac itself. Point at a tool to see what it does.</p>
+    <button class="wsnd" type="button" aria-pressed="true">Sound</button><button class="btn primary" id="go" type="button">Get started</button></div>
+</main>
 <div class="film" id="film" style="opacity:0">
-  <canvas role="img" aria-label="A sheet of paper hops about: it is squeezed smaller, joined with others, has its private details covered, listens and writes, climbs a loan chart, and lets out more than 65 tools."></canvas>
-  <div class="filmbar"><button id="snd" type="button" aria-pressed="true">Sound</button><a id="skipi" href="#">Skip</a></div>
+  <canvas role="img" aria-label="A sheet of paper hops about: it is squeezed smaller, joined with others, has its private details covered, listens and writes, climbs down a loan chart, and opens into the window."></canvas>
+  <div class="filmbar"><button class="wsnd" id="snd" type="button" aria-pressed="true">Sound</button><a id="skipi" href="#">Skip</a></div>
 </div>
 </body>
 </html>
