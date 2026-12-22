@@ -309,6 +309,8 @@ mod agent_settings;
 mod app_settings;
 mod call_detect;
 mod capture_bar;
+mod clipboard_store;
+mod clipboard_text;
 mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
@@ -984,10 +986,15 @@ fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlem
             pushed = license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store);
         }
     }
-    if pushed {
-        global_clipboard::licence_pushed();
-    }
     pushed
+}
+
+/// True while the licence is live, or in a development build unlocked on purpose.
+fn paid_features_unlocked(app: &tauri::AppHandle) -> bool {
+    license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref())
+        || app
+            .try_state::<LicenseGate>()
+            .is_some_and(|gate| license_gate::require_paid(&gate, unix_now()).is_ok())
 }
 
 /// "Check now" on the badge: a check-in at once, whatever the schedule. Returns the lock state it
@@ -6953,6 +6960,8 @@ pub fn run() {
             let _ = state_handle.emit(license_gate::STATE_CHANGED_EVENT, state);
             // Desktops starts its native side when the licence becomes Active and stops it when it lapses.
             desktops::licence_changed(&state_handle);
+            // Clipboard history starts and stops with the licence too.
+            global_clipboard::request_refresh();
         });
         if ergonomics_access::profile_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             ergonomics::start(app.handle());

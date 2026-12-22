@@ -1,6 +1,6 @@
 # HLD: Global desktop tools (clipboard, snippets, window manager)
 
-Version: 1.0.1 · 2026-10-20
+Version: 1.1.0 · 2026-12-23: the app itself stores clipboard history (see "Store" below). Earlier: 1.0.1 · 2026-10-20
 
 ## Goal
 
@@ -12,6 +12,15 @@ Replace several separate Mac utilities with one local-first background tool. The
 - Dictation has observe-only NSEvent monitors, an Accessibility flow, a non-key overlay panel and a native Cmd+V paster in `src-tauri/macos-dictation.swift`.
 - Clipboard history and snippets are Python-owned (`engine_clipboard.py`, `/api/clipboard/*`) but capture only runs from the webview when the window regains focus, text only. `trigger_key` is stored and never expands.
 - Rectangle-style snapping in `lib.rs` moves only OfficeKit's own window; its layout math (`snap_target_bounds`, `edge_snap_action`) is tested and reusable.
+
+## Store (2026-12-23)
+
+The app process reads and writes `clipboard.db` itself (`src-tauri/src/clipboard_store.rs`). Capture, the history
+and snippet panels, pasting and keyword expansion no longer need the Python API, so a copy is kept while it is
+starting, restarting or stopped. The licence is checked in the app before every request.
+
+Until the loopback gateway answers the `/api/clipboard/*` routes, the Python API still serves them to the page from
+the same file. SQLite locking keeps the two apart, and both answer `tests/fixtures/clipboard-parity.json` the same way.
 
 ## Boundaries
 

@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | docs/hld/global-desktop-tools.md | 1.0.1 → 1.1.0 | The app process stores clipboard history itself. |
+| 2026-12-23 | docs/lld/global-desktop-tools.md | 1.0.0 → 1.1.0 | `clipboard_store.rs`, `clipboard_text.rs` and the shared request file. |
 | 2026-12-22 | docs/lld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: order of own notes, History and release. |
 | 2026-12-22 | docs/ARCHITECTURE.md | 1.2.20 → 1.2.21 | PR 93 review: Meeting summary ADR: what the transcript check does not catch. |
 | 2026-12-22 | docs/hld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: Own notes tied to their recording and History entry. |
