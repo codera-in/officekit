@@ -111,6 +111,25 @@ pub fn default_path() -> Option<PathBuf> {
     Some(root.join("OfficeKit").join("clipboard.db"))
 }
 
+/// For databases made before the global desktop layer.
+fn add_bundle_column(connection: &Connection) -> rusqlite::Result<()> {
+    let exists = || -> rusqlite::Result<bool> {
+        connection.query_row(
+            "SELECT count(*) > 0 FROM pragma_table_info('clips') WHERE name = 'source_bundle_id'",
+            [],
+            |row| row.get(0),
+        )
+    };
+    if exists()? {
+        return Ok(());
+    }
+    match connection.execute("ALTER TABLE clips ADD COLUMN source_bundle_id TEXT", []) {
+        // Another process that opened the file at the same time may have added it first.
+        Err(error) if !exists()? => Err(error),
+        _ => Ok(()),
+    }
+}
+
 impl ClipboardStore {
     pub fn open(path: &Path) -> Answer<Self> {
         Self::open_with(path, DEFAULT_MAX_CLIPS, wall_clock)
@@ -128,14 +147,7 @@ impl ClipboardStore {
         };
         let connection = store.connect()?;
         connection.execute_batch(include_str!("clipboard_store.sql"))?;
-        let has_bundle: bool = connection.query_row(
-            "SELECT count(*) > 0 FROM pragma_table_info('clips') WHERE name = 'source_bundle_id'",
-            [],
-            |row| row.get(0),
-        )?;
-        if !has_bundle {
-            connection.execute("ALTER TABLE clips ADD COLUMN source_bundle_id TEXT", [])?;
-        }
+        add_bundle_column(&connection)?;
         connection.execute(
             "INSERT OR IGNORE INTO snippet_folders (id, name, icon, created_at) VALUES ('default', 'General', 'fa-folder', ?)",
             [now()],
