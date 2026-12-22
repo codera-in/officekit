@@ -4,7 +4,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -307,6 +307,7 @@ fn should_show_main_window_after_reopen(
 
 mod agent_settings;
 mod app_settings;
+mod backend;
 mod call_detect;
 mod capture_bar;
 mod clipboard_store;
@@ -370,7 +371,19 @@ mod window_runtime;
 mod workspace_native;
 pub use dictation::transcribe_qwen3_chunks;
 
-struct BackendProcess(Mutex<Option<CommandChild>>);
+/// The running Python API. After `stop_backend` it is never started again.
+#[derive(Default)]
+struct BackendProcess(Mutex<BackendSlot>);
+
+#[derive(Default)]
+struct BackendSlot {
+    child: Option<CommandChild>,
+    stopped: bool,
+}
+
+/// Tells the licence loop to push now: a restarted API has no licence yet.
+struct LicencePushNudge(mpsc::Sender<()>);
+
 struct BackendApiToken(String);
 struct BackendApiAddress(SocketAddr);
 
@@ -6653,11 +6666,129 @@ fn cleanup_dictation_text_with(
 
 fn stop_backend(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<BackendProcess>() {
-        if let Ok(mut child_slot) = state.0.lock() {
-            if let Some(child) = child_slot.take() {
-                let _ = child.kill();
+        let mut slot = state.0.lock().unwrap_or_else(|error| error.into_inner());
+        slot.stopped = true;
+        if let Some(child) = slot.child.take() {
+            let _ = child.kill();
+        }
+    }
+}
+
+type BackendEvents = tauri::async_runtime::Receiver<CommandEvent>;
+
+/// Starts the Python API and keeps its handle. `None` once the app is quitting: the slot stays
+/// locked during the start, so a quit cannot miss a process that is just being made.
+fn start_backend(app: &tauri::AppHandle) -> Result<Option<BackendEvents>, String> {
+    let state = app.state::<BackendProcess>();
+    let mut slot = state.0.lock().unwrap_or_else(|error| error.into_inner());
+    if slot.stopped {
+        return Ok(None);
+    }
+    let address = app.state::<BackendApiAddress>().0;
+    let backend_command = app
+        .shell()
+        .sidecar("officekit-backend")
+        .map_err(|error| format!("OfficeKit backend sidecar is missing: {error}"))?
+        .env("OFFICEKIT_API_TOKEN", &app.state::<BackendApiToken>().0)
+        .env(
+            "OFFICEKIT_NATIVE_GRANT_TOKEN",
+            &app.state::<workspace_native::NativeGrantToken>().0,
+        )
+        .env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))
+        .env(
+            "OFFICEKIT_RELEASE_MANIFEST_URL",
+            "https://officekit.app/releases/latest.json",
+        )
+        .env(
+            "OFFICEKIT_RELEASE_PROFILE",
+            env!("OFFICEKIT_RELEASE_PROFILE"),
+        )
+        .env("OFFICEKIT_API_PORT", address.port().to_string());
+    // The sidecar exits on its own when this process is gone without a clean shutdown. macOS only:
+    // its sidecar is a PyInstaller --onedir build exec'd directly, so the app is its parent; the
+    // --onefile builds elsewhere run under a bootloader parent and would exit at once.
+    #[cfg(target_os = "macos")]
+    let backend_command =
+        backend_command.env("OFFICEKIT_PARENT_PID", std::process::id().to_string());
+    #[cfg(debug_assertions)]
+    let backend_command = {
+        let candidate = format!(
+            "{}/../.build/backend-sidecar/dist/officekit-backend/officekit-backend",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        if std::path::Path::new(&candidate).is_file() {
+            backend_command.env("OFFICEKIT_BACKEND_EXECUTABLE", candidate)
+        } else {
+            backend_command
+        }
+    };
+    let (events, child) = backend_command
+        .spawn()
+        .map_err(|error| format!("OfficeKit backend failed to start: {error}"))?;
+    slot.child = Some(child);
+    Ok(Some(events))
+}
+
+/// Waits until the Python API answers its health check, or stops it.
+fn wait_for_backend(app: &tauri::AppHandle, events: &mut BackendEvents) -> Result<(), String> {
+    let address = app.state::<BackendApiAddress>().0;
+    let token = app.state::<BackendApiToken>().0.clone();
+    let deadline = Instant::now() + BACKEND_START_TIMEOUT;
+    let mut result = Err("OfficeKit backend did not become healthy within 120 seconds".to_string());
+    while Instant::now() < deadline {
+        if events
+            .try_recv()
+            .is_ok_and(|event| startup_event_is_failure(&event))
+        {
+            result = Err("OfficeKit backend exited before it became healthy".into());
+            break;
+        }
+        if backend_is_ready(address, &token) {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let state = app.state::<BackendProcess>();
+    let mut slot = state.0.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(child) = slot.child.take() {
+        let _ = child.kill();
+    }
+    result
+}
+
+struct BackendHost(tauri::AppHandle);
+
+impl backend::Host for BackendHost {
+    type Child = BackendEvents;
+
+    fn start(&self) -> Result<Option<BackendEvents>, String> {
+        start_backend(&self.0)
+    }
+
+    fn wait_until_ready(&self, events: &mut BackendEvents) -> Result<(), String> {
+        wait_for_backend(&self.0, events)
+    }
+
+    fn wait_until_ended(&self, mut events: BackendEvents) -> Duration {
+        let started = Instant::now();
+        while let Some(event) = events.blocking_recv() {
+            if let CommandEvent::Terminated(end) = event {
+                eprintln!(
+                    "OfficeKit local API ended (code {:?}, signal {:?})",
+                    end.code, end.signal
+                );
+                break;
             }
         }
+        started.elapsed()
+    }
+
+    fn restarted(&self) {
+        let _ = self.0.state::<LicencePushNudge>().0.send(());
+    }
+
+    fn wait(&self, delay: Duration) {
+        thread::sleep(delay);
     }
 }
 
@@ -7018,46 +7149,12 @@ pub fn run() {
 
         let api_token = Uuid::new_v4().to_string();
         let native_token = Uuid::new_v4().to_string();
-        let backend_command = app
-            .shell()
-            .sidecar("officekit-backend")
-            .map_err(|error| {
-                std::io::Error::other(format!("OfficeKit backend sidecar is missing: {error}"))
-            })?
-            .env("OFFICEKIT_API_TOKEN", &api_token)
-            .env("OFFICEKIT_NATIVE_GRANT_TOKEN", &native_token)
-            .env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))
-            .env(
-                "OFFICEKIT_RELEASE_MANIFEST_URL",
-                "https://officekit.app/releases/latest.json",
-            )
-            .env(
-                "OFFICEKIT_RELEASE_PROFILE",
-                env!("OFFICEKIT_RELEASE_PROFILE"),
-            )
-            .env("OFFICEKIT_API_PORT", address.port().to_string());
-        // The sidecar exits on its own when this process is gone without a clean shutdown. macOS only:
-        // its sidecar is a PyInstaller --onedir build exec'd directly, so the app is its parent; the
-        // --onefile builds elsewhere run under a bootloader parent and would exit at once.
-        #[cfg(target_os = "macos")]
-        let backend_command =
-            backend_command.env("OFFICEKIT_PARENT_PID", std::process::id().to_string());
-        #[cfg(debug_assertions)]
-        let backend_command = {
-            let candidate = format!(
-                "{}/../.build/backend-sidecar/dist/officekit-backend/officekit-backend",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            if std::path::Path::new(&candidate).is_file() {
-                backend_command.env("OFFICEKIT_BACKEND_EXECUTABLE", candidate)
-            } else {
-                backend_command
-            }
-        };
-        let (mut events, child) = backend_command.spawn().map_err(|error| {
-            std::io::Error::other(format!("OfficeKit backend failed to start: {error}"))
-        })?;
         app.manage(BackendApiToken(api_token.clone()));
+        app.manage(workspace_native::NativeGrantToken(native_token.clone()));
+        app.manage(BackendProcess::default());
+        let mut events = start_backend(app.handle())
+            .and_then(|events| events.ok_or_else(|| "OfficeKit is quitting".to_string()))
+            .map_err(std::io::Error::other)?;
         let push_client =
             license_gate::LoopbackEntitlementClient::new(address, &api_token, &native_token)
                 .map(Arc::new)
@@ -7096,60 +7193,36 @@ pub fn run() {
                 capture_dev_unlock || license_gate::require_paid(&storage_gate, unix_now()).is_ok()
             }),
         );
-        app.manage(workspace_native::NativeGrantToken(native_token));
-        app.manage(BackendProcess(Mutex::new(Some(child))));
         if let Err(error) = workspace_native::install_tray(app.handle()) {
             stop_backend(app.handle());
             return Err(error.into());
         }
 
-        let deadline = Instant::now() + BACKEND_START_TIMEOUT;
-        while Instant::now() < deadline {
-            if events
-                .try_recv()
-                .is_ok_and(|event| startup_event_is_failure(&event))
-            {
-                stop_backend(app.handle());
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe,
-                    "OfficeKit backend exited before it became healthy",
-                )
-                .into());
-            }
-            if backend_is_ready(address, &api_token) {
-                // Startup push (the API answers /api/health), then every PUSH_INTERVAL.
-                let gate = app.state::<LicenseGate>().inner().clone();
-                thread::spawn(move || {
-                    license_gate::run_push_loop(
-                        |delay| {
-                            thread::sleep(delay);
-                            true
-                        },
-                        || license_push_tick(&gate, &push_client),
-                    );
-                });
-                tauri::async_runtime::spawn(async move {
-                    while let Some(event) = events.recv().await {
-                        if let CommandEvent::Terminated(_) = event {
-                            break;
-                        }
-                    }
-                });
-                // Files Finder sent before startup finished are opened now that the backend answers.
-                let waiting = app.state::<PendingOpenedFiles>().take();
-                if !waiting.is_empty() {
-                    open_files_from_finder(app.handle(), waiting);
-                }
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(100));
+        if let Err(error) = wait_for_backend(app.handle(), &mut events) {
+            stop_backend(app.handle());
+            return Err(std::io::Error::other(error).into());
         }
-        stop_backend(app.handle());
-        Err(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "OfficeKit backend did not become healthy within 120 seconds",
-        )
-        .into())
+        // Startup push (the API answers /api/health), then every PUSH_INTERVAL, after a sleep that
+        // outlasted it, and after every restart of the API.
+        let gate = app.state::<LicenseGate>().inner().clone();
+        let (nudge, nudges) = mpsc::channel();
+        app.manage(LicencePushNudge(nudge));
+        thread::spawn(move || {
+            license_gate::run_push_loop(
+                |delay| backend::wait_or_nudge(&nudges, delay, std::time::SystemTime::now),
+                || license_push_tick(&gate, &push_client),
+            );
+        });
+        let host = BackendHost(app.handle().clone());
+        thread::Builder::new()
+            .name("officekit-backend-supervisor".into())
+            .spawn(move || backend::supervise(&host, events))?;
+        // Files Finder sent before startup finished are opened now that the backend answers.
+        let waiting = app.state::<PendingOpenedFiles>().take();
+        if !waiting.is_empty() {
+            open_files_from_finder(app.handle(), waiting);
+        }
+        Ok(())
     });
     // Every webview invoke passes `command_guard` first: exempt commands run, paid and
     // unclassified commands are rejected with `license_required` unless the licence is Active.
