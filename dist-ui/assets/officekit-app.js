@@ -35438,7 +35438,7 @@ document.addEventListener('click',e=>{
   if((el=q('[data-ok-view]'))){ st.tview=el.dataset.okView; renderAll(); return; }
   if((el=q('[data-ok-chip]'))){ st.tchip=el.dataset.okChip; st.tq=''; renderAll(); return; }
   if((el=q('[data-ok-open]'))){ const c=el.dataset.okOpen, s=el.closest('.ok-sec'), on=!(st.topen||(st.topen={}))[c]; st.topen[c]=on; s.classList.toggle('open',on); el.setAttribute('aria-expanded',on); el.firstChild.textContent=on?'Show fewer':`Show all ${s.querySelectorAll('.tl').length}`; return; }
-  if((el=q('[data-ok-pal]'))){ openPal(); return; }
+  if((el=q('[data-ok-pal]'))){ openPal(); if(el.dataset.okPal){ $('#pin').value=el.dataset.okPal; palRender(); } return; }
   if((el=q('[data-ok-set]'))){ settingsAt(el.dataset.okSet,el.dataset.okLabel); return; }
 });
 let tqT;
@@ -43211,29 +43211,30 @@ function renderAll(){
   const w=$('#wall'), list=(st.tview||'Grid')==='List', q=(st.tq||'').trim(), favs=st.favs.filter(id=>BYID[id]);
   let mode=st.tchip||'All'; if(!['All','Favorites','Recent'].includes(mode)) mode='All';
   const c=curCat(), grid=(ids,o={})=>`<div class="tcs${list?' list':''}"${o.fav?' data-ok-favs':''}>${ids.map((id,i)=>toolCard(id,{...o,i})).join('')}</div>`;
-  let title=c, sub='', body='';
-  if(q){ const se=setSearch(q).slice(0,4), ts=searchTools(q); title='Search'; sub=ts.length?`${ts.length} tool${ts.length>1?'s':''} for “${esc(q)}”`:'';
-    body=(se.length?`<div class="nl-job"><h2>Settings</h2><div class="rlist">${se.map(s=>`<div class="li"><b>${esc(s.label)}</b><span>${esc(SET[s.sec].t)}</span><a class="link acc" data-ok-set="${s.sec}" data-ok-label="${esc(s.label)}">Open</a></div>`).join('')}</div></div>`:'')+
-      (ts.length?`<div class="nl-job">${grid(ts.map(t=>t.id),{full:1})}</div>`:`<p class="muted ok-empty">No tools match “${esc(q)}”. Try fewer words, or search everything with <a class="link" data-ok-pal><span class="kc">⌘</span><span class="kc">K</span></a>.</p>`);
-  } else if(mode==='Favorites'){ title='Favorites'; sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
-    body=favs.length?grid(favs,{fav:1,full:1}):'<p class="muted ok-empty">Star a tool to keep it here and on Home.</p>';
-  } else if(mode==='Recent'){ title='Recent'; body=st.recent.length?grid(st.recent.slice(0,12),{full:1}):'<p class="muted ok-empty">Tools you open show up here.</p>';
+  // The filter narrows what this page shows; the search in the top bar (⌘K) is the one that looks everywhere.
+  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
+  const title=mode==='All'?c:mode, everywhere=text=>`<a class="link acc" data-ok-pal="${esc(q)}">${text}</a>`;
+  let sub='', body='', all=0, shown=0; const keep=ids=>{ const on=ids.filter(hit); all+=ids.length; shown+=on.length; return on; };
+  if(mode==='Favorites'){ const on=keep(favs); sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
+    body=favs.length?grid(on,{fav:!q,full:1}):'<p class="muted ok-empty">Star a tool to keep it here and on Home.</p>';
+  } else if(mode==='Recent'){ const ids=st.recent.filter(id=>BYID[id]).slice(0,12); body=ids.length?grid(keep(ids),{full:1}):'<p class="muted ok-empty">Tools you open show up here.</p>';
   } else {
     const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>!canRun(BYID[id]));
     sub=paid?'These need a key. Open any to look.':'';
-    body=jobs.map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('');
+    body=`<div class="nl-jobs">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
   }
-  const key=q?'q':mode+c+list; w.classList.toggle('still',w._key===key); w._key=key;
+  if(q&&all){ sub=shown?`${shown} of ${all} here · ${everywhere('Search all tools')}`:''; if(!shown) body=`<p class="muted ok-empty">Nothing in ${esc(title)} matches “${esc(q)}”. ${everywhere('Search all tools')}</p>`; }
+  const key=mode+c+list; w.classList.toggle('still',w._key===key); w._key=key;
   w.innerHTML=`<div class="nl-wh"><div><h1>${esc(title)}</h1>${sub?`<p>${sub}</p>`:''}</div>
-    <div class="input ok-filter">${ico('search')}<input id="ok-tq" type="search" placeholder="Filter tools" aria-label="Filter tools" value="${esc(st.tq||'')}" autocomplete="off" spellcheck="false"></div>
+    ${all?`<div class="input ok-filter"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7.500 12h9M10.500 17h3"/></svg><input id="ok-tq" type="search" placeholder="Filter this page" aria-label="Filter ${esc(title)}" value="${esc(st.tq||'')}" autocomplete="off" spellcheck="false"></div>`:''}
     <span class="seg ok-view" role="group" aria-label="Layout">${[['Grid','grid'],['List','text']].map(([x,ic])=>`<button type="button" data-ok-view="${x}" aria-pressed="${x===(list?'List':'Grid')}" aria-label="${x}" title="${x}">${ico(ic)}</button>`).join('')}</span></div>${body}`;
   sideFavs();
 }
 /* The side list: which of Favorites, Recent and the groups is open, with the marker sliding to it. */
 function sideMark(){
-  const s=$('#v-tools .side'); if(!s) return; const n=st.favs.filter(id=>BYID[id]).length, q=(st.tq||'').trim(), m=['Favorites','Recent'].includes(st.tchip)?st.tchip:'All', c=curCat();
+  const s=$('#v-tools .side'); if(!s) return; const n=st.favs.filter(id=>BYID[id]).length, m=['Favorites','Recent'].includes(st.tchip)?st.tchip:'All', c=curCat();
   $('#favcount').textContent=n||'';
-  $$('.ni',s).forEach(b=>{ const on=!q&&(m==='All'?b.dataset.cat===c:b.dataset.okChip===m); on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'); });
+  $$('.ni',s).forEach(b=>{ const on=m==='All'?b.dataset.cat===c:b.dataset.okChip===m; on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'); });
   sideGlide();
 }
 /* Favorites move under the hand and the others make room, on one spring-like curve; the order is kept on release. */
@@ -44935,7 +44936,7 @@ function recStart(){
     return out; };
   document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[data-ok-h="clear"]')&&REC){ const r=REC.clearRecents(); if(!r.ok) recFail(r.code); recSync(); } });
 }
-/* ── Tool search (Phase C3): ⌘K and the All tools filter ask the API, as the old page did; the latest query wins ── */
+/* ── Tool search (Phase C3): ⌘K asks the API, as the old page did; the latest query wins ── */
 const SR={q:null,tools:[],down:false,seq:0};
 function toolSearch(q,then){
   const seq=++SR.seq;
@@ -44961,18 +44962,8 @@ function searchStart(){
     if(!q||searchAnswered(q)){ st.searchDown=!!q&&SR.down; return palRender_api.apply(this,arguments); }
     toolSearch(q,()=>{ if($('#pal').classList.contains('on')&&$('#pin').value.trim()===q) palRender(); });
   };
-  const renderAll_api=renderAll;
-  renderAll=function(){
-    const q=(st.tq||'').trim();
-    if(!q||searchAnswered(q)||CAT.state!=='ready'){
-      const r=renderAll_api.apply(this,arguments);
-      if(q&&SR.down){ const p=$('#wall .ok-empty'); if(p) p.innerHTML='Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a>'; }
-      return r;
-    }
-    toolSearch(q,()=>{ if(st.view==='tools'&&(st.tq||'').trim()===q){ const i=$('#ok-tq'), at=i&&document.activeElement===i; renderAll(); if(at){ const n=$('#ok-tq'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); } } });
-  };
   // Retry forgets the failed answer before the prototype redraws, so it asks again.
-  window.addEventListener('click',e=>{ if(!(e.target.closest&&e.target.closest('[data-ok-retry]'))) return; SR.q=null; if(st.view==='tools'&&(st.tq||'').trim()) setTimeout(renderAll,0); },true);
+  window.addEventListener('click',e=>{ if(!(e.target.closest&&e.target.closest('[data-ok-retry]'))) return; SR.q=null; },true);
 }
 if(OfficeKitData.source==='real'){
   // Nothing from the prototype's catalogue or its sample lists is shown.
@@ -44980,7 +44971,7 @@ if(OfficeKitData.source==='real'){
   const renderAll_cat=renderAll;
   renderAll=function(){
     if(CAT.state==='ready') return renderAll_cat.apply(this,arguments);
-    const fav=st.tchip==='Favorites'&&!(st.tq||'').trim();
+    const fav=st.tchip==='Favorites';
     $('#wall').innerHTML=`<div class="nl-wh"><div><h1>${fav?'Favorites':'Tools'}</h1><p>${CAT.state==='failed'?'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.':'Loading tools…'}</p></div></div>`;
     sideFavs();
   };

@@ -32,7 +32,7 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
   const bits=list.map(id=>{ const e=document.createElement('span'); e.className='art'; e.innerHTML=`<i></i><svg viewBox="0 0 120 76">${PICS[id]}</svg>`; return {el:e,chip:e.firstChild,art:e.lastChild,scale:1,speed:0,px:0,py:0}; });
   field.replaceChildren(...bits.map(b=>b.el));
 
-  let W=1, H=1, cell=60, reach=150, ox=0, oy=0, x=AWAY, y=AWAY, hit=-1, ring=null, began=null, cutAt=null, moved=-1e9, touched=false, last=0, frame=0, row=-1, chord=false, swept=false;
+  let W=1, H=1, cell=60, reach=150, ox=0, oy=0, x=AWAY, y=AWAY, hit=-1, ring=null, began=null, cutAt=null, moved=-1e9, touched=false, last=0, frame=0, ended=false, swept=false;
   function layout(){
     if(began===null||!stage.clientWidth) return; W=stage.clientWidth; H=stage.clientHeight; bars.forEach(b=>{ b.bar.style.right=''; });
     let lo=12, hi=150; const end=words[words.length-1]; // the largest words that fit
@@ -52,12 +52,12 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
   function draw(now){
     frame=0; if(began===null) return; const dt=Math.min(.05,(now-last)/1000||.016); last=now; const t=rest?1e3:(now-began)/1000;
     // Someone looking under the bars is given a little longer.
-    if(cutAt===null&&t>=WELCOME.cut&&(now-moved>1300||t>=WELCOME.wait)){ cutAt=t; [0,4,7,12,7,4,12,16].forEach((n,i)=>sound('plink',n,.2+i*.12)); }
+    if(cutAt===null&&t>=WELCOME.cut&&(now-moved>1300||t>=WELCOME.wait)){ cutAt=t; sound('bloom'); }
     const part=cutAt===null?0:rest?1:cl((t-cutAt)/WELCOME.land), cut=part>0, live=part>=1; let busy=!live;
     const u=cut?AWAY:x-ox, v=y-oy, tw=wall.clientWidth;
     for(const b of bars){
       const due=cut||t>WELCOME.cover+b.y/H+b.x/tw*.35, near=Math.hypot(Math.max(0,Math.abs(u-b.x)-b.w/2),v-b.y), want=due?1-Math.min(1,bell(near,reach)*1.5):0;
-      if(due&&!cut&&b.top>row){ row=b.top; sound('plop',0,0); }
+     
       if(b.cover>.985||b.cover<.015) b.right=!(b.cover<.015&&!b.drawn)&&u>-9e3&&u<b.x; // a bar opens away from the pointer
       b.cover=rest?want:b.cover+(want-b.cover)*(1-Math.exp(-dt*(want<b.cover?12:9))); if(Math.abs(want-b.cover)<.003) b.cover=want; if(b.cover>.98) b.drawn=true;
       b.bar.style.transformOrigin=b.right?'100% 50%':'0 50%'; b.bar.style.transform=`scaleX(${b.cover})`;
@@ -80,7 +80,7 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
         o.art.style.opacity=cl((e-.22)/.2)*(1-.12*landed*(1-hot)); o.el.style.zIndex=hot>.5?1:0;
       });
       call(near);
-      if(live&&!chord){ chord=true; [0,4,7,12].forEach((n,i)=>sound('plink',n,i*.07)); if(over) setTimeout(over,WELCOME.hold); }
+      if(live&&!ended){ ended=true; if(over) setTimeout(over,WELCOME.hold); }
     }
     if(ring){ busy=true; if(now-ring.at>1800) ring=null; }
     if(live&&!swept){ swept=true; if(!rest&&!over) setTimeout(sweep,500); }
@@ -91,7 +91,7 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
   function sweep(){ if(touched) return; const from=performance.now(); requestAnimationFrame(function f(now){ if(touched||began===null) return; const k=(now-from)/3400; if(k>=1){ x=y=AWAY; return wake(); } const e=k<.5?2*k*k:1-(2-2*k)**2/2; x=W*(-.1+1.2*e); y=H*(.5+.36*Math.sin(e*5)); wake(); requestAnimationFrame(f); }); }
   const point=e=>{ const s=stage.getBoundingClientRect(); touched=true; moved=performance.now(); x=e.clientX-s.left; y=e.clientY-s.top; wake(); };
   stage.addEventListener('pointermove',point); stage.addEventListener('pointerleave',()=>{ x=y=AWAY; wake(); });
-  stage.addEventListener('pointerdown',e=>{ point(e); if(!field.classList.contains('on')) return; ring={x,y,at:performance.now()}; play('plink',[0,2,4,7,9,12,14,16][Math.min(7,Math.floor(x/W*8))],0); wake(); });
+  stage.addEventListener('pointerdown',e=>{ point(e); if(!field.classList.contains('on')) return; ring={x,y,at:performance.now()}; wake(); });
   const sized=new ResizeObserver(layout); sized.observe(stage);
-  return { start(atRest){ if(began!==null) return; rest=calm||!!atRest; began=performance.now(); layout(); }, stop(){ began=null; sized.disconnect(); cancelAnimationFrame(frame); } };
+  return { start(atRest){ if(began!==null) return; rest=calm||!!atRest; began=performance.now(); sound('build'); layout(); }, stop(){ began=null; sized.disconnect(); cancelAnimationFrame(frame); } };
 }

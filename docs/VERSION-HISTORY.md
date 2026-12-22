@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.74 → 1.9.75 | Wide windows, a local filter on Tools, and music instead of sound effects in the opening. |
+| 2026-12-22 | docs/TESTING.md | 1.12.463 → 1.12.464 | Wide-window, local-filter and music checks. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.73 → 1.9.74 | A short first open about every tool: bars over private text break up into them. The paper film is gone. |
 | 2026-12-22 | docs/TESTING.md | 1.12.462 → 1.12.463 | The new opening's checks, and how to check the sound. |
 | 2026-12-21 | DESIGN_SYSTEM.md | 1.9.72 → 1.9.73 | A new first-open film (one sheet of paper with a folded ear); opening a tool glides its drawing instead of zooming the page. |

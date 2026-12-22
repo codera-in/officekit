@@ -158,7 +158,7 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
   const bits=list.map(id=>{ const e=document.createElement('span'); e.className='art'; e.innerHTML=`<i></i><svg viewBox="0 0 120 76">${PICS[id]}</svg>`; return {el:e,chip:e.firstChild,art:e.lastChild,scale:1,speed:0,px:0,py:0}; });
   field.replaceChildren(...bits.map(b=>b.el));
 
-  let W=1, H=1, cell=60, reach=150, ox=0, oy=0, x=AWAY, y=AWAY, hit=-1, ring=null, began=null, cutAt=null, moved=-1e9, touched=false, last=0, frame=0, row=-1, chord=false, swept=false;
+  let W=1, H=1, cell=60, reach=150, ox=0, oy=0, x=AWAY, y=AWAY, hit=-1, ring=null, began=null, cutAt=null, moved=-1e9, touched=false, last=0, frame=0, ended=false, swept=false;
   function layout(){
     if(began===null||!stage.clientWidth) return; W=stage.clientWidth; H=stage.clientHeight; bars.forEach(b=>{ b.bar.style.right=''; });
     let lo=12, hi=150; const end=words[words.length-1]; // the largest words that fit
@@ -178,12 +178,12 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
   function draw(now){
     frame=0; if(began===null) return; const dt=Math.min(.05,(now-last)/1000||.016); last=now; const t=rest?1e3:(now-began)/1000;
     // Someone looking under the bars is given a little longer.
-    if(cutAt===null&&t>=WELCOME.cut&&(now-moved>1300||t>=WELCOME.wait)){ cutAt=t; [0,4,7,12,7,4,12,16].forEach((n,i)=>sound('plink',n,.2+i*.12)); }
+    if(cutAt===null&&t>=WELCOME.cut&&(now-moved>1300||t>=WELCOME.wait)){ cutAt=t; sound('bloom'); }
     const part=cutAt===null?0:rest?1:cl((t-cutAt)/WELCOME.land), cut=part>0, live=part>=1; let busy=!live;
     const u=cut?AWAY:x-ox, v=y-oy, tw=wall.clientWidth;
     for(const b of bars){
       const due=cut||t>WELCOME.cover+b.y/H+b.x/tw*.35, near=Math.hypot(Math.max(0,Math.abs(u-b.x)-b.w/2),v-b.y), want=due?1-Math.min(1,bell(near,reach)*1.5):0;
-      if(due&&!cut&&b.top>row){ row=b.top; sound('plop',0,0); }
+     
       if(b.cover>.985||b.cover<.015) b.right=!(b.cover<.015&&!b.drawn)&&u>-9e3&&u<b.x; // a bar opens away from the pointer
       b.cover=rest?want:b.cover+(want-b.cover)*(1-Math.exp(-dt*(want<b.cover?12:9))); if(Math.abs(want-b.cover)<.003) b.cover=want; if(b.cover>.98) b.drawn=true;
       b.bar.style.transformOrigin=b.right?'100% 50%':'0 50%'; b.bar.style.transform=`scaleX(${b.cover})`;
@@ -206,7 +206,7 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
         o.art.style.opacity=cl((e-.22)/.2)*(1-.12*landed*(1-hot)); o.el.style.zIndex=hot>.5?1:0;
       });
       call(near);
-      if(live&&!chord){ chord=true; [0,4,7,12].forEach((n,i)=>sound('plink',n,i*.07)); if(over) setTimeout(over,WELCOME.hold); }
+      if(live&&!ended){ ended=true; if(over) setTimeout(over,WELCOME.hold); }
     }
     if(ring){ busy=true; if(now-ring.at>1800) ring=null; }
     if(live&&!swept){ swept=true; if(!rest&&!over) setTimeout(sweep,500); }
@@ -217,42 +217,77 @@ function makeWelcome(el,{calm=false,sound:play=()=>{},over=null}={}){
   function sweep(){ if(touched) return; const from=performance.now(); requestAnimationFrame(function f(now){ if(touched||began===null) return; const k=(now-from)/3400; if(k>=1){ x=y=AWAY; return wake(); } const e=k<.5?2*k*k:1-(2-2*k)**2/2; x=W*(-.1+1.2*e); y=H*(.5+.36*Math.sin(e*5)); wake(); requestAnimationFrame(f); }); }
   const point=e=>{ const s=stage.getBoundingClientRect(); touched=true; moved=performance.now(); x=e.clientX-s.left; y=e.clientY-s.top; wake(); };
   stage.addEventListener('pointermove',point); stage.addEventListener('pointerleave',()=>{ x=y=AWAY; wake(); });
-  stage.addEventListener('pointerdown',e=>{ point(e); if(!field.classList.contains('on')) return; ring={x,y,at:performance.now()}; play('plink',[0,2,4,7,9,12,14,16][Math.min(7,Math.floor(x/W*8))],0); wake(); });
+  stage.addEventListener('pointerdown',e=>{ point(e); if(!field.classList.contains('on')) return; ring={x,y,at:performance.now()}; wake(); });
   const sized=new ResizeObserver(layout); sized.observe(stage);
-  return { start(atRest){ if(began!==null) return; rest=calm||!!atRest; began=performance.now(); layout(); }, stop(){ began=null; sized.disconnect(); cancelAnimationFrame(frame); } };
+  return { start(atRest){ if(began!==null) return; rest=calm||!!atRest; began=performance.now(); sound('build'); layout(); }, stop(){ began=null; sized.disconnect(); cancelAnimationFrame(frame); } };
 }
-/* The intro's sound: synthesised on this Mac, no audio files. */
-const FX=(()=>{
-  const env=(c,out,t,a,pk,d)=>{ const g=c.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(pk,t+a); g.gain.exponentialRampToValueAtTime(.0001,t+a+d); g.connect(out); return g; };
-  const osc=(c,out,type,f,t,d,to)=>{ const o=c.createOscillator(); o.type=type; o.frequency.setValueAtTime(f,t); if(to) o.frequency.exponentialRampToValueAtTime(to,t+d); o.connect(out); o.start(t); o.stop(t+d+.1); };
-  const filt=(c,out,type,f,q=.7)=>{ const b=c.createBiquadFilter(); b.type=type; b.frequency.value=f; b.Q.value=q; b.connect(out); return b; };
-  const noise=(c,out,t,d)=>{ if(!c._n){ const b=c._n=c.createBuffer(1,c.sampleRate*2,c.sampleRate), x=b.getChannelData(0); for(let i=0;i<x.length;i++) x[i]=Math.random()*2-1; } const s=c.createBufferSource(); s.buffer=c._n; s.loop=true; s.connect(out); s.start(t,Math.random()); s.stop(t+d); };
-  const m={
-    tap:(c,o,t,v=.12)=>{ noise(c,filt(c,env(c,o,t,.002,v*2.2,.035),'bandpass',900+Math.random()*350,1.2),t,.06); osc(c,env(c,o,t,.002,v*.7,.05),'sine',190,t,.06,140); },
-    thock:(c,o,t,v=.4,f=170)=>{ noise(c,filt(c,env(c,o,t,.001,v,.05),'lowpass',1500),t,.08); osc(c,env(c,o,t,.002,v,.12),'sine',f,t,.14,f*.6); },
-    note:(c,o,t,f,v=.16,d=1.1)=>{ osc(c,env(c,o,t,.006,v,d),'sine',f,t,d); osc(c,env(c,o,t,.004,v*.28,d*.4),'triangle',f*2,t,d*.5); },
-  };
-  const slide=(c,o,t,f,to,d,v,type='sine')=>osc(c,env(c,o,t,.005,v,d),type,f,t,d,to);
-  /* A bar comes down, and a wooden plink. n is a step of the scale, in semitones. */
-  const v={
-    plop:(c,o,t)=>{ slide(c,o,t,210,95,.16,.4); slide(c,o,t,640,300,.05,.12,'triangle'); },
-    plink:(c,o,t,n=0)=>{ const f=392*2**(n/12); slide(c,o,t,f,f*.995,.5,.24); slide(c,o,t,f*3.98,f*3.9,.09,.08); } };
-  return {m,v};
+/* The opening's music (owner, 2026-12-22: a film score, no sound effects). An original piece, played by this Mac from the
+   notes below: no audio files. `build` rises out of the black; `bloom` starts when the bars break up, and lands with the
+   tools 2.4 seconds later. Each part is worked out ahead, so it never stutters while the page moves. */
+const SCORE=(()=>{
+  const hz=n=>440*2**((n-69)/12);
+  const node=(c,out,type,set={})=>{ const x=c['create'+type](); for(const [k,v] of Object.entries(set)) x[k] instanceof AudioParam?x[k].value=v:x[k]=v; x.connect(out); return x; };
+  const noise=(c,secs,shape)=>{ const b=c.createBuffer(2,Math.ceil(secs*c.sampleRate),c.sampleRate); for(let ch=0;ch<2;ch++){ const x=b.getChannelData(ch); for(let i=0;i<x.length;i++) x[i]=(Math.random()*2-1)*(shape?shape(i/x.length):1); } return b; };
+  /* The room: everything plays into it, and into a long soft hall. */
+  function room(c){
+    const out=node(c,c.destination,'Gain'), hall=node(c,node(c,out,'Gain',{gain:.55}),'Convolver'), dull=node(c,hall,'BiquadFilter',{type:'lowpass',frequency:4200}), lean=node(c,dull,'BiquadFilter',{type:'highpass',frequency:170});
+    hall.buffer=noise(c,4.8,k=>Math.min(1,k*60)*(1-k)**3.4); const mix=node(c,out,'Gain'); mix.connect(lean); return mix;
+  }
+  /* Strings: each note is six players, a little apart in tune and place. */
+  function strings(c,o,notes,t,{up=.5,hold=1,down=1.2,loud=.1,from=400,to=2200}={}){
+    const g=node(c,o,'Gain',{gain:0}), f=node(c,g,'BiquadFilter',{type:'lowpass',frequency:from,Q:.3}), end=t+up+hold+down;
+    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(loud,t+up); g.gain.setValueAtTime(loud,t+up+hold); g.gain.setTargetAtTime(0,t+up+hold,down/4);
+    f.frequency.setValueAtTime(from,t); f.frequency.exponentialRampToValueAtTime(to,t+up+hold*.4); f.frequency.exponentialRampToValueAtTime(from*1.4,end);
+    for(const n of notes) for(let i=0;i<6;i++){ const p=node(c,f,'StereoPanner',{pan:(i-2.5)/3.2}), v=node(c,p,'Gain',{gain:n<48?.5:.34}), s=node(c,v,'Oscillator',{type:'sawtooth',frequency:hz(n),detune:(i-2.5)*4.4+Math.sin(n*7+i)*2}), sway=node(c,s.detune,'Gain',{gain:4}), slow=node(c,sway,'Oscillator',{frequency:4.3+i*.23}); for(const x of [s,slow]){ x.start(t+i*.012); x.stop(end+.4); } }
+  }
+  /* A soft piano: the higher parts of each note go first. */
+  function piano(c,o,n,t,loud=.2,ring=2.6){
+    const p=node(c,o,'StereoPanner',{pan:(n-74)/40});
+    [[1,1,1],[2.001,.34,.6],[3.004,.13,.36],[4.01,.06,.22],[.5,.12,.8]].forEach(([k,v,r])=>{ const g=node(c,p,'Gain',{gain:0}), s=node(c,g,'Oscillator',{frequency:hz(n)*k}); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(loud*v,t+.012); g.gain.setTargetAtTime(0,t+.012,ring*r/3.2); s.start(t); s.stop(t+ring*2); });
+  }
+  function low(c,o,n,t,loud,ring){ const g=node(c,o,'Gain',{gain:0}), s=node(c,g,'Oscillator'); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(loud,t+.05); g.gain.setTargetAtTime(0,t+.05,ring/3); s.frequency.setValueAtTime(hz(n)*1.5,t); s.frequency.exponentialRampToValueAtTime(hz(n),t+.16); s.start(t); s.stop(t+ring*2); }
+  /* Air, rising. */
+  function air(c,o,t,secs,loud){ const g=node(c,o,'Gain',{gain:0}), f=node(c,g,'BiquadFilter',{type:'bandpass',Q:.6}), s=node(c,f,'BufferSource',{buffer:noise(c,secs+1)}); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(loud,t+secs); g.gain.setTargetAtTime(0,t+secs,.18); f.frequency.setValueAtTime(500,t); f.frequency.exponentialRampToValueAtTime(5200,t+secs); s.start(t); }
+  return {
+    build:{secs:9,peak:.34,play(c,o){
+      strings(c,o,[38,45,50],0,{up:2.4,hold:4.4,down:2,loud:.1,from:160,to:620}); strings(c,o,[57,62,64,69],.5,{up:2.8,hold:3.6,down:2,loud:.07,from:260,to:2100});
+      [[69,.3],[74,.95],[76,1.6],[81,2.45],[78,4.1],[76,5.1]].forEach(([n,t])=>piano(c,o,n,t,.2,3)); air(c,o,.4,2.8,.05);
+    }},
+    bloom:{secs:11,peak:.8,play(c,o){
+      low(c,o,31,0,.55,1.5); low(c,o,33,1.2,.35,1.3); low(c,o,26,2.4,.7,3.4);
+      strings(c,o,[43,50,59,66,69,74],0,{up:.22,hold:.95,down:.7,loud:.1,from:700,to:3000});
+      strings(c,o,[45,52,59,64,69,73],1.15,{up:.25,hold:.95,down:.7,loud:.105,from:800,to:3600});
+      strings(c,o,[38,45,54,57,64,69,74,78],2.36,{up:.3,hold:2.4,down:4.4,loud:.12,from:900,to:4200});
+      [67,71,74,78,81,83,86,90, 69,73,76,81,83,85,88,93].forEach((n,i)=>piano(c,o,n,.05+i*.146,.06+i*.003,1.3));
+      [[83,0],[81,.6],[76,1.2],[85,1.8],[86,2.4],[74,2.4],[81,3.6],[78,4.4],[76,5.2],[74,6.2]].forEach(([n,t])=>piano(c,o,n,t,t<2.4?.2:.24,3.4)); air(c,o,1,1.4,.04);
+    }},
+  // Worked out faster than it plays, away from the page, then brought to its level with its end faded.
+  async make(name){
+    const {secs,peak,play}=this[name], c=new OfflineAudioContext(2,secs*44100,44100); play(c,room(c)); const b=await c.startRendering(), sides=[b.getChannelData(0),b.getChannelData(1)];
+    let top=1e-6; for(const x of sides) for(const v of x) top=Math.max(top,Math.abs(v)); const end=b.length, fade=1.5*44100; for(const x of sides) for(let i=0;i<end;i++) x[i]*=peak/top*Math.min(1,(end-i)/fade); return b;
+  }};
 })();
 const S=(()=>{
-  let changed=()=>{}; // told when sound starts or stops being possible
-  let c=null, out=null, on=true;
-  const AC=navigator.webdriver?null:window.AudioContext||window.webkitAudioContext; // tests stay silent
-  const chain=x=>{ const g=x.createGain(), k=x.createDynamicsCompressor(); g.gain.value=2.4; k.threshold.value=-14; k.ratio.value=3; k.knee.value=10; g.connect(k); k.connect(x.destination); return g; };
-  const ok=()=>on&&c&&c.state==='running', now=()=>c.currentTime+.01;
+  const AC=navigator.webdriver?null:window.AudioContext||window.webkitAudioContext, made={}; // tests stay silent
+  let c=null, out=null, on=true, cue=null, changed=()=>{}; // changed is told when sound starts or stops being possible
+  const part=name=>made[name]||=SCORE.make(name), going=()=>!!cue&&performance.now()-cue.at<SCORE[cue.name].secs*1000;
+  const quiet=(q,secs)=>{ if(q&&q.gain){ q.gain.gain.cancelScheduledValues(c.currentTime); q.gain.gain.setTargetAtTime(0,c.currentTime,secs/4); q.src.stop(c.currentTime+secs*1.6); q.gain=null; } };
+  /* Plays the part that is due, from where it should be by now: sound may be allowed only later on. */
+  async function sync(){
+    const q=cue; if(!q||!c||c.state!=='running'||q.on) return; q.on=true; const b=await part(q.name).catch(()=>null); if(!b||cue!==q) return;
+    const at=(performance.now()-q.at)/1000; if(at>=b.duration) return;
+    q.gain=c.createGain(); q.gain.connect(out); q.gain.gain.setValueAtTime(0,c.currentTime); q.gain.gain.linearRampToValueAtTime(1,c.currentTime+(at<.15?.01:.5)); q.src=c.createBufferSource(); q.src.buffer=b; q.src.connect(q.gain); q.src.start(0,at<.15?0:at);
+  }
   return {
     /* ready: an audio context the page around this one was already allowed to start */
-    init(ready){ if(!AC) return; if(!c){ c=ready||new AC(); out=chain(c); c.addEventListener('statechange',()=>changed()); } if(c.state!=='running') c.resume().catch(()=>{}); },
+    init(ready){ if(!AC) return; if(!c){ c=ready||new AC(); out=c.createGain(); out.gain.value=on?1:0; out.connect(c.destination); c.addEventListener('statechange',()=>{ changed(); sync(); }); } if(c.state!=='running') c.resume().catch(()=>{}); sync(); },
     /* A browser keeps a page silent until it is clicked. The Mac app never does. */
     blocked:()=>!!AC&&on&&(!c||c.state!=='running'), watch(f){ changed=f; },
-    voice(w,n,after){ ok()&&FX.v[w](c,out,now()+after,n); },
-    set(v){ on=v; },
-    tap(){ ok()&&FX.m.tap(c,out,now(),.2); }, thock(){ ok()&&FX.m.thock(c,out,now(),.3); }, done(){ ok()&&[293.66,369.99,440].forEach((f,i)=>FX.m.note(c,out,now()+i*.07,f,.15,1.2)); } };
+    ready(){ if(AC) for(const name of ['build','bloom']) part(name).catch(()=>{}); },
+    play(name){ if(!AC) return; quiet(cue,1); cue={name,at:performance.now()}; sync(); },
+    set(v){ on=v; if(out) out.gain.setTargetAtTime(v?1:0,c.currentTime,.06); },
+    again(){ if(!going()) this.play('bloom'); }, // asked for once it is over
+    stop(){ quiet(cue,.5); cue=null; } };
 })();
 /* The first-open intro: the screen fades to black, private text is covered by bars, and the bars break up into this Mac's
    tools (ui/intro/welcome.js). Get started puts that away: the setup card then sits over this Mac's real Home. The app
@@ -289,18 +324,18 @@ let landed=false;
 const still=ms=>new Promise(r=>setTimeout(r,ms));
 async function play(){
   // The blackout: everything on the page's screen fades to black, a beat, then the words.
-  if(host.begin) await host.begin(); if(landed) return; asks();
+  if(!reduce) S.ready(); if(host.begin) await host.begin(); if(landed) return; asks();
   film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:500,easing:'ease-in-out'}); await still(500); if(host.alone) host.covered(); await still(200); if(landed) return;
   if(!host.alone||reduce) return land(); // in the window itself the page plays there
   wel.classList.add('whole'); wel.hidden=false; hello.start();
 }
 /* The black goes, and the page is in the window. */
 function land(early){
-  if(landed) return; landed=true; bar.hidden=true; if(!host.alone) welcome();
+  if(landed) return; landed=true; bar.hidden=true; if(early===true) S.stop(); if(!host.alone) welcome(); // left to its end, the music rings out over the page
   const gone=[film,...host.alone?[wel]:[]].map(e=>e.animate([{opacity:getComputedStyle(e).opacity},{opacity:0}],{duration:early===true||reduce?250:450,easing:'ease-in-out',fill:'forwards'}).finished);
   Promise.all(gone).then(()=>{ film.hidden=true; if(host.alone){ hello.stop(); wel.hidden=true; host.end(); } });
 }
-const hello=makeWelcome(wel,{calm:reduce,sound:(w,k,after)=>S.voice(w,k,after),over:host.alone?()=>land():null}); let met=false;
+const hello=makeWelcome(wel,{calm:reduce,sound:part=>S.play(part),over:host.alone?()=>land():null}); let met=false;
 function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
 /* It stays until Get started. */
 function started(){ if(met) return; met=true; wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
@@ -316,14 +351,17 @@ const pressed=v=>{ snds.forEach(b=>b.setAttribute('aria-pressed',v)); S.set(v); 
 function asks(){ asking=S.blocked(); snds.forEach(b=>{ b.textContent=asking?'Turn on sound':'Sound'; b.classList.toggle('ask',asking); }); }
 S.watch(asks);
 snds.forEach(b=>{ for(const e of ['pointerdown','keydown']) b.addEventListener(e,()=>{ asked=asking; },true);
-  b.onclick=()=>{ if(asked){ asked=false; return S.init(); } const v=b.getAttribute('aria-pressed')!=='true'; pressed(v); asks(); try{ v?localStorage.removeItem(QUIET):localStorage.setItem(QUIET,'1'); }catch(_){ /* not kept */ } }; });
+  b.onclick=()=>{ if(asked){ asked=false; S.init(); return S.again(); } const v=b.getAttribute('aria-pressed')!=='true'; pressed(v); if(v) S.again(); asks(); try{ v?localStorage.removeItem(QUIET):localStorage.setItem(QUIET,'1'); }catch(_){ /* not kept */ } }; });
+// The window over the whole screen plays on for a moment after it has gone: the page under it can turn it off.
+addEventListener('storage',e=>{ if(host.alone&&e.key===QUIET) pressed(!e.newValue); });
+if(reduce) snds.forEach(b=>{ b.hidden=true; }); // nothing moves, and nothing plays
 addEventListener('resize',place);
 
 /* ── The setup card, over the real Home ── */
 const next=$('#next'), em=$('#em'), lk=$('#lk'), msg=$('#amsg');
 let n=0, unlocked=false, busy=false;
 function drawPicks(){ $('#picks').replaceChildren(...host.picks().map(p=>{ const l=document.createElement('label'), i=document.createElement('input'), s=document.createElement('span'); i.type='checkbox'; i.value=p.id; i.checked=p.on; s.textContent=p.groups.join(', '); i.setAttribute('aria-label',p.label); l.append(i,p.label,s); return l; })); }
-$('#picks').onchange=()=>{ host.pick($$('#picks input').filter(x=>x.checked).map(x=>x.value)); S.tap(); };
+$('#picks').onchange=()=>{ host.pick($$('#picks input').filter(x=>x.checked).map(x=>x.value)); };
 function step(k){ n=k; if(k===1) drawPicks(); $$('.okstep').forEach(s=>s.classList.toggle('on',+s.dataset.s===k)); next.textContent=['','Continue','Unlock','Start using OfficeKit'][k]; $('#skip').textContent=k===2?'Use the free tools for now':'Skip'; if(k===2) $('#alt').hidden=!!state().noBuy;
   (k===2?em:next).focus(); if(!reduce&&k>1) $(`.okstep[data-s="${k}"]`).animate([{opacity:0,transform:'translateX(14px)'},{opacity:1,transform:'none'}],{duration:300,easing:E}); }
 // A Mac that is already activated (or has no licence lock) has nothing to unlock.
@@ -345,13 +383,13 @@ async function unlock(){
   let a; try{ a=await host.activate(email,key); }catch(_){ a=null; }
   busy=false; next.removeAttribute('aria-busy'); em.disabled=lk.disabled=false;
   if(!a||!a.ok){ next.textContent='Try again'; return wrong(String(a&&a.message||'Activation could not be completed. Try again.'),lk); }
-  em.value=lk.value=''; unlocked=true; next.textContent='Continue'; next.focus(); S.done();
+  em.value=lk.value=''; unlocked=true; next.textContent='Continue'; next.focus();
   // The slot counts license_activate returned, when it returned them.
   const {used,allowed}=a; say(Number.isInteger(used)&&Number.isInteger(allowed)&&used>0&&allowed>=used?`Unlocked. This Mac is ${used} of ${allowed} on your license.`:'Unlocked.','ok');
   $('#alt').hidden=true; $('#skip').style.visibility='hidden';
 }
 function end(){
-  if(busy) return; busy=true; em.value=lk.value=''; if(n===3) S.done();
+  if(busy) return; busy=true; em.value=lk.value='';
   const s=$('#card'); $('#veil').animate([{opacity:1},{opacity:0}],{duration:260,fill:'forwards'});
   s.animate(reduce?[{opacity:1},{opacity:0}]:[{opacity:1,transform:'translate(-50%,-50%)'},{opacity:0,transform:'translate(-50%,-50%) scale(.98)'}],{duration:220,easing:'ease-in',fill:'forwards'});
   setTimeout(()=>host.done(),280);
@@ -363,7 +401,7 @@ for(const e of ['pointerdown','pointerup','click']) addEventListener(e,wake,true
 addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!landed){ e.preventDefault(); return land(true); }
   if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
-  if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); S.thock(); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
+  if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
 // The whole-screen window may have been told to be quiet.
 const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };

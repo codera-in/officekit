@@ -104,3 +104,21 @@ test('Home without a key opens on turning a call into notes; no name says EMI', 
   await expect(page.locator('#v-start')).toContainText('Loan payments');
   await expect(page.locator('#v-start')).not.toContainText('EMI');
 });
+
+test('a very wide window is used: Settings in columns, Tools across, and the filter away from the top search', async ({ page }) => {
+  const problems = await open(page);
+  const edges = sel => page.locator(sel).evaluateAll(all => [...new Set(all.filter(e => e.offsetHeight).map(e => Math.round(e.getBoundingClientRect().left)))].length);
+  for (const [width, columns] of [[1240, 1], [1920, 2], [3440, 3]]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(() => window.__okReview.nav('settings'));
+    await expect.poll(() => edges('.settings > div > .scard'), { message: `${width}` }).toBe(columns);
+    const over = await page.locator('.settings > div > .scard').evaluateAll(all => { const r = all.filter(e => e.offsetHeight).map(e => e.getBoundingClientRect()); return r.some((a, i) => r.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)); });
+    expect(over, 'no card over another').toBe(false);
+    await page.evaluate(() => window.__okReview.nav('tools'));
+    const [filter, search] = await page.evaluate(() => ['.ok-filter', '.nl-find, #top [data-ok-pal], .nl-search'].map(s => { const e = [...document.querySelectorAll(s)].find(x => x.offsetHeight); return e ? e.getBoundingClientRect().toJSON() : null; }));
+    expect(filter).not.toBeNull(); if (search) expect(filter.right).toBeLessThanOrEqual(search.left + 1);
+    await noHorizontalOverflow(page);
+  }
+  expect(await edges('#wall .nl-job')).toBeGreaterThan(1);
+  expect(problems).toEqual([]);
+});

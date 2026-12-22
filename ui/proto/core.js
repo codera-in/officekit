@@ -385,7 +385,7 @@ document.addEventListener('click',e=>{
   if((el=q('[data-ok-view]'))){ st.tview=el.dataset.okView; renderAll(); return; }
   if((el=q('[data-ok-chip]'))){ st.tchip=el.dataset.okChip; st.tq=''; renderAll(); return; }
   if((el=q('[data-ok-open]'))){ const c=el.dataset.okOpen, s=el.closest('.ok-sec'), on=!(st.topen||(st.topen={}))[c]; st.topen[c]=on; s.classList.toggle('open',on); el.setAttribute('aria-expanded',on); el.firstChild.textContent=on?'Show fewer':`Show all ${s.querySelectorAll('.tl').length}`; return; }
-  if((el=q('[data-ok-pal]'))){ openPal(); return; }
+  if((el=q('[data-ok-pal]'))){ openPal(); if(el.dataset.okPal){ $('#pin').value=el.dataset.okPal; palRender(); } return; }
   if((el=q('[data-ok-set]'))){ settingsAt(el.dataset.okSet,el.dataset.okLabel); return; }
 });
 let tqT;

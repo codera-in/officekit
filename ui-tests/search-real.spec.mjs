@@ -64,11 +64,21 @@ test('no match offers Request this tool, which opens Help & feedback with the re
   await expect(page.locator('#fb-title')).toHaveValue('Request tool: zebra stripes');
 });
 
-test('the All tools filter shows the API\'s results, search-only tools included, then plain-name matches', async ({ page }) => {
-  await serveCatalogue(page, { search: () => [rec('image_converter', 'Image converter', 'Images', { search_only: true })] });
+test('the filter on Tools narrows the open group only; ⌘K is the search that looks everywhere', async ({ page }) => {
+  let asked = 0;
+  await serveCatalogue(page, { search: () => { asked += 1; return []; } });
   await openApp(page);
   await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#ok-tq').fill('convert');
-  await expect(page.locator('#v-tools .tl[data-tool="image_converter"]')).toBeVisible();
-  await expect(page.locator('#v-tools .nl-wh p')).toHaveText(/^[2-9] tools for “convert”$/);
+  await page.locator('#nav [data-cat="PDF"]').click();
+  const title = page.locator('#v-tools .nl-wh h1'), group = await title.textContent(), all = await page.locator('#wall .tl').count();
+  await page.locator('#ok-tq').fill('merge');
+  await expect(page.locator('#wall .tl[data-tool="pdf_merge"]')).toBeVisible();
+  await expect(page.locator('#v-tools .nl-wh p')).toHaveText(new RegExp(`^\\d+ of ${all} here · Search all tools$`));
+  await expect(title).toHaveText(group); // still the same page, still marked in the list
+  await expect(page.locator('#nav [data-cat="PDF"]')).toHaveAttribute('aria-current', 'page');
+  await page.locator('#ok-tq').fill('mortgage');
+  await expect(page.locator('#wall .tl')).toHaveCount(0);
+  expect(asked).toBe(0);
+  await page.locator('#wall [data-ok-pal]').click();
+  await expect(page.locator('#pin')).toHaveValue('mortgage');
 });

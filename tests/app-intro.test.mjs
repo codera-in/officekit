@@ -55,6 +55,16 @@ test('the opening is short: words, bars and tools in under 9 seconds', () => {
   assert.ok(.7 + W.cut + W.land + W.hold / 1000 + .5 < 9);
   assert.equal(text.match(/\*\w+\*/g).join(' ').replaceAll('*', ''), 'Your files never leave your Mac');
 });
+test('the opening has music and no sound effects, and it is on time', () => {
+  const page = read('ui/intro/welcome.js') + read('ui/intro/intro.js'), sound = read('ui/intro/sound.js');
+  const W = vm.runInNewContext(`${read('ui/intro/welcome.js')};WELCOME`), score = vm.runInNewContext(`${sound.split('const S=')[0]};SCORE`, {});
+  assert.deepEqual([...page.matchAll(/\bsound\('(\w+)'/g)].map(m => m[1]).sort(), ['bloom', 'build']); // two parts, nothing else
+  assert.ok(score.build.secs > W.wait, 'the first part lasts as long as someone may look under the bars');
+  // The window over the whole screen stays (unseen) until the last note is over.
+  const ring = +/RING_OUT: Duration = Duration::from_millis\((\d+)\)/.exec(read('src-tauri/src/intro_film.rs'))[1];
+  assert.ok(W.land + (W.hold + 450 + ring) / 1000 > score.bloom.secs - .7);
+  assert.doesNotMatch(sound, /https?:|\.mp3|\.wav|\.m4a/);
+});
 test('the welcome page has a place for every tool around its words, whatever the window', () => {
   const places = vm.runInNewContext(`${read('ui/intro/welcome.js')};welcomePlaces`);
   for (const [w, h, mw, mh] of [[1012, 620, 540, 260], [1152, 700, 600, 290], [2400, 1200, 900, 340]]) {

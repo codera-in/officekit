@@ -33,18 +33,18 @@ let landed=false;
 const still=ms=>new Promise(r=>setTimeout(r,ms));
 async function play(){
   // The blackout: everything on the page's screen fades to black, a beat, then the words.
-  if(host.begin) await host.begin(); if(landed) return; asks();
+  if(!reduce) S.ready(); if(host.begin) await host.begin(); if(landed) return; asks();
   film.style.opacity=''; film.animate([{opacity:0},{opacity:1}],{duration:500,easing:'ease-in-out'}); await still(500); if(host.alone) host.covered(); await still(200); if(landed) return;
   if(!host.alone||reduce) return land(); // in the window itself the page plays there
   wel.classList.add('whole'); wel.hidden=false; hello.start();
 }
 /* The black goes, and the page is in the window. */
 function land(early){
-  if(landed) return; landed=true; bar.hidden=true; if(!host.alone) welcome();
+  if(landed) return; landed=true; bar.hidden=true; if(early===true) S.stop(); if(!host.alone) welcome(); // left to its end, the music rings out over the page
   const gone=[film,...host.alone?[wel]:[]].map(e=>e.animate([{opacity:getComputedStyle(e).opacity},{opacity:0}],{duration:early===true||reduce?250:450,easing:'ease-in-out',fill:'forwards'}).finished);
   Promise.all(gone).then(()=>{ film.hidden=true; if(host.alone){ hello.stop(); wel.hidden=true; host.end(); } });
 }
-const hello=makeWelcome(wel,{calm:reduce,sound:(w,k,after)=>S.voice(w,k,after),over:host.alone?()=>land():null}); let met=false;
+const hello=makeWelcome(wel,{calm:reduce,sound:part=>S.play(part),over:host.alone?()=>land():null}); let met=false;
 function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
 /* It stays until Get started. */
 function started(){ if(met) return; met=true; wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
@@ -60,14 +60,17 @@ const pressed=v=>{ snds.forEach(b=>b.setAttribute('aria-pressed',v)); S.set(v); 
 function asks(){ asking=S.blocked(); snds.forEach(b=>{ b.textContent=asking?'Turn on sound':'Sound'; b.classList.toggle('ask',asking); }); }
 S.watch(asks);
 snds.forEach(b=>{ for(const e of ['pointerdown','keydown']) b.addEventListener(e,()=>{ asked=asking; },true);
-  b.onclick=()=>{ if(asked){ asked=false; return S.init(); } const v=b.getAttribute('aria-pressed')!=='true'; pressed(v); asks(); try{ v?localStorage.removeItem(QUIET):localStorage.setItem(QUIET,'1'); }catch(_){ /* not kept */ } }; });
+  b.onclick=()=>{ if(asked){ asked=false; S.init(); return S.again(); } const v=b.getAttribute('aria-pressed')!=='true'; pressed(v); if(v) S.again(); asks(); try{ v?localStorage.removeItem(QUIET):localStorage.setItem(QUIET,'1'); }catch(_){ /* not kept */ } }; });
+// The window over the whole screen plays on for a moment after it has gone: the page under it can turn it off.
+addEventListener('storage',e=>{ if(host.alone&&e.key===QUIET) pressed(!e.newValue); });
+if(reduce) snds.forEach(b=>{ b.hidden=true; }); // nothing moves, and nothing plays
 addEventListener('resize',place);
 
 /* ── The setup card, over the real Home ── */
 const next=$('#next'), em=$('#em'), lk=$('#lk'), msg=$('#amsg');
 let n=0, unlocked=false, busy=false;
 function drawPicks(){ $('#picks').replaceChildren(...host.picks().map(p=>{ const l=document.createElement('label'), i=document.createElement('input'), s=document.createElement('span'); i.type='checkbox'; i.value=p.id; i.checked=p.on; s.textContent=p.groups.join(', '); i.setAttribute('aria-label',p.label); l.append(i,p.label,s); return l; })); }
-$('#picks').onchange=()=>{ host.pick($$('#picks input').filter(x=>x.checked).map(x=>x.value)); S.tap(); };
+$('#picks').onchange=()=>{ host.pick($$('#picks input').filter(x=>x.checked).map(x=>x.value)); };
 function step(k){ n=k; if(k===1) drawPicks(); $$('.okstep').forEach(s=>s.classList.toggle('on',+s.dataset.s===k)); next.textContent=['','Continue','Unlock','Start using OfficeKit'][k]; $('#skip').textContent=k===2?'Use the free tools for now':'Skip'; if(k===2) $('#alt').hidden=!!state().noBuy;
   (k===2?em:next).focus(); if(!reduce&&k>1) $(`.okstep[data-s="${k}"]`).animate([{opacity:0,transform:'translateX(14px)'},{opacity:1,transform:'none'}],{duration:300,easing:E}); }
 // A Mac that is already activated (or has no licence lock) has nothing to unlock.
@@ -89,13 +92,13 @@ async function unlock(){
   let a; try{ a=await host.activate(email,key); }catch(_){ a=null; }
   busy=false; next.removeAttribute('aria-busy'); em.disabled=lk.disabled=false;
   if(!a||!a.ok){ next.textContent='Try again'; return wrong(String(a&&a.message||'Activation could not be completed. Try again.'),lk); }
-  em.value=lk.value=''; unlocked=true; next.textContent='Continue'; next.focus(); S.done();
+  em.value=lk.value=''; unlocked=true; next.textContent='Continue'; next.focus();
   // The slot counts license_activate returned, when it returned them.
   const {used,allowed}=a; say(Number.isInteger(used)&&Number.isInteger(allowed)&&used>0&&allowed>=used?`Unlocked. This Mac is ${used} of ${allowed} on your license.`:'Unlocked.','ok');
   $('#alt').hidden=true; $('#skip').style.visibility='hidden';
 }
 function end(){
-  if(busy) return; busy=true; em.value=lk.value=''; if(n===3) S.done();
+  if(busy) return; busy=true; em.value=lk.value='';
   const s=$('#card'); $('#veil').animate([{opacity:1},{opacity:0}],{duration:260,fill:'forwards'});
   s.animate(reduce?[{opacity:1},{opacity:0}]:[{opacity:1,transform:'translate(-50%,-50%)'},{opacity:0,transform:'translate(-50%,-50%) scale(.98)'}],{duration:220,easing:'ease-in',fill:'forwards'});
   setTimeout(()=>host.done(),280);
@@ -107,7 +110,7 @@ for(const e of ['pointerdown','pointerup','click']) addEventListener(e,wake,true
 addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!landed){ e.preventDefault(); return land(true); }
   if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
-  if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); S.thock(); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
+  if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
 // The whole-screen window may have been told to be quiet.
 const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };

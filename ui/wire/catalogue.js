@@ -50,7 +50,7 @@ function recStart(){
     return out; };
   document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('[data-ok-h="clear"]')&&REC){ const r=REC.clearRecents(); if(!r.ok) recFail(r.code); recSync(); } });
 }
-/* ── Tool search (Phase C3): ⌘K and the All tools filter ask the API, as the old page did; the latest query wins ── */
+/* ── Tool search (Phase C3): ⌘K asks the API, as the old page did; the latest query wins ── */
 const SR={q:null,tools:[],down:false,seq:0};
 function toolSearch(q,then){
   const seq=++SR.seq;
@@ -76,18 +76,8 @@ function searchStart(){
     if(!q||searchAnswered(q)){ st.searchDown=!!q&&SR.down; return palRender_api.apply(this,arguments); }
     toolSearch(q,()=>{ if($('#pal').classList.contains('on')&&$('#pin').value.trim()===q) palRender(); });
   };
-  const renderAll_api=renderAll;
-  renderAll=function(){
-    const q=(st.tq||'').trim();
-    if(!q||searchAnswered(q)||CAT.state!=='ready'){
-      const r=renderAll_api.apply(this,arguments);
-      if(q&&SR.down){ const p=$('#wall .ok-empty'); if(p) p.innerHTML='Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a>'; }
-      return r;
-    }
-    toolSearch(q,()=>{ if(st.view==='tools'&&(st.tq||'').trim()===q){ const i=$('#ok-tq'), at=i&&document.activeElement===i; renderAll(); if(at){ const n=$('#ok-tq'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); } } });
-  };
   // Retry forgets the failed answer before the prototype redraws, so it asks again.
-  window.addEventListener('click',e=>{ if(!(e.target.closest&&e.target.closest('[data-ok-retry]'))) return; SR.q=null; if(st.view==='tools'&&(st.tq||'').trim()) setTimeout(renderAll,0); },true);
+  window.addEventListener('click',e=>{ if(!(e.target.closest&&e.target.closest('[data-ok-retry]'))) return; SR.q=null; },true);
 }
 if(OfficeKitData.source==='real'){
   // Nothing from the prototype's catalogue or its sample lists is shown.
@@ -95,7 +85,7 @@ if(OfficeKitData.source==='real'){
   const renderAll_cat=renderAll;
   renderAll=function(){
     if(CAT.state==='ready') return renderAll_cat.apply(this,arguments);
-    const fav=st.tchip==='Favorites'&&!(st.tq||'').trim();
+    const fav=st.tchip==='Favorites';
     $('#wall').innerHTML=`<div class="nl-wh"><div><h1>${fav?'Favorites':'Tools'}</h1><p>${CAT.state==='failed'?'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.':'Loading tools…'}</p></div></div>`;
     sideFavs();
   };

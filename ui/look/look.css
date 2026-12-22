@@ -45,7 +45,8 @@
 .win.editing .path{background:var(--bg);border-bottom:1px solid var(--line)}
 
 /* pages: work sits on the gray stage, reading sits on white */
-.scroll{overscroll-behavior:none;padding:32px max(48px,calc((100% - 1400px)/2)) 112px}
+:root{--page:max(1400px,56vw)} /* how wide a page's content gets: a very wide window gives it more */
+.scroll{overscroll-behavior:none;padding:32px max(48px,calc((100% - var(--page))/2)) 112px}
 .win:is([data-view=start],[data-view=files],[data-view=tools],[data-view=intake]) .scroll{padding:0}
 .win:is([data-view=files],[data-view=tools],[data-view=intake]) .scroll{overflow:hidden}
 .win:is([data-view=files],[data-view=tool],[data-view=intake]) .scroll{background:var(--stage)}
@@ -79,7 +80,7 @@
 .stage{position:relative;min-width:0;min-height:0;background:var(--stage)}
 
 /* Home */
-.nl-wrap,.nl-body{padding-inline:max(48px,calc((100% - 1400px)/2))}
+.nl-wrap,.nl-body{padding-inline:max(48px,calc((100% - var(--page))/2))}
 .nl-body{padding-block:28px 48px;display:grid;gap:32px}
 .nl-body h2{display:flex;align-items:baseline;justify-content:space-between;gap:16px;font-size:14px;line-height:20px;font-weight:600;color:var(--ink-2)}
 .nl-body .link{font-weight:500;text-decoration:none;color:var(--accent-ink)}.nl-body .link:hover{text-decoration:underline}
@@ -248,10 +249,13 @@
 .v-tools .side .mk{position:absolute;left:12px;right:12px;top:0;height:0;border-radius:9px;background:var(--sel)}.v-tools .side .mk.set{transition:transform .32s var(--ease)}
 .v-tools .side hr{border:0;height:1px;margin:10px;background:var(--line)}
 .wall{overflow:auto;overscroll-behavior:none;padding:28px 40px 60px}
-.nl-wh{display:flex;align-items:flex-end;gap:12px;margin-bottom:26px}.nl-wh>div:first-child{flex:1;min-width:0}
+.nl-wh{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin-bottom:26px}.nl-wh>div:first-child{display:contents}
+/* the filter stands beside the title, in one place whatever the group is called, and away from the search in the top bar */
+.nl-wh h1{flex:none;min-width:288px}.nl-wh p{order:1;flex:0 0 100%}
 .nl-wh h1{font-size:34px;line-height:1.1;letter-spacing:-.028em;font-weight:700}.nl-wh p{margin-top:6px;color:var(--ink-2)}
 .nl-wh .ok-filter{flex:0 1 220px;height:34px}.nl-wh .ok-view{align-self:auto;margin:0}.nl-wh .ok-view svg{width:16px;height:16px}
-.nl-job{margin-bottom:30px}.nl-job h2{margin-bottom:12px;font-size:14px;font-weight:600;color:var(--ink-3)}
+.nl-jobs{display:grid;display:grid-lanes;grid-template-columns:repeat(auto-fit,minmax(min(900px,100%),1fr));gap:0 40px;align-items:start}
+.nl-job{min-width:0;margin-bottom:30px}.nl-job h2{margin-bottom:12px;font-size:14px;font-weight:600;color:var(--ink-3)}
 .tcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:18px 14px}
 .nl-tw{animation:nl-rise .42s calc(var(--i)*28ms) var(--ease) backwards}.still .nl-tw{animation:none}
 @keyframes nl-rise{from{opacity:0;transform:translateY(10px)}}
@@ -414,8 +418,8 @@ a.link:active{display:inline-block}
 .art{background:var(--wash)}:is(.tl,.res):hover .art,.res[aria-selected=true] .art{background:var(--wash2)}
 .art svg:not(.i){filter:var(--lift)}
 .nl-head .art{background:var(--card)}
-.tcs:not(.list){grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:22px 16px}
-.tcs:not(.list) .nl-tc .art{height:132px}.tcs:not(.list) .nl-tc .art svg:not(.i){width:176px;height:112px}
+.tcs:not(.list){grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:22px 16px}
+.tcs:not(.list) .nl-tc .art{height:132px}.tcs:not(.list) .nl-tc .art svg:not(.i){width:176px;max-width:94%;height:112px}
 .nl-tile{background:var(--wash)}.nl-tile:hover{background:var(--wash2)}
 .nl-tile .shot{width:216px;margin:0 -34px -16px 0;filter:var(--lift)}
 .nl-tile .sum{display:flex;align-items:flex-end;justify-content:space-between;flex-direction:row-reverse;gap:8px}.nl-tile .sum svg{width:64px;height:64px;flex:none}.sum circle{fill:none;stroke-width:9}.sum .rg{stroke:var(--line-2)}.sum .ra{stroke:var(--art-acc);transition:stroke-dasharray .5s var(--ease)}.nl-tile:hover .ra{stroke-dasharray:26 100}

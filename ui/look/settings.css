@@ -3,6 +3,12 @@
 .v-settings .settings{display:grid;grid-template-columns:232px minmax(0,1fr);gap:0;align-items:start}
 .v-settings .snav{position:sticky;top:0;height:calc(100vh - 61px);overflow:auto;padding:16px 12px;border-right:1px solid var(--line)}
 .v-settings .settings>div{padding:32px 48px 80px;max-width:896px}
+/* a wide window has the cards in two columns, a very wide one in three; each goes where there is room first */
+@media(min-width:1500px){.v-settings .settings>div:has(>.scard~.scard){max-width:1800px;display:grid;display:grid-lanes;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;align-items:start}
+  .v-settings .settings>div>:not(.scard){grid-column:1/-1}}
+@media(min-width:1500px){.v-settings .settings>div:has(>.scard [data-perm]){max-width:1800px}.scard:has([data-perm]){display:grid;grid-template-columns:1fr 1fr;column-gap:24px}.scard:has([data-perm])>:not([data-perm]){grid-column:1/-1}
+  .scard [data-perm]:nth-child(3)::before{display:none}.v-settings .settings>div>.freeline{margin-top:0}}
+@media(min-width:2500px){.v-settings .settings>div:has(>.scard~.scard~.scard){max-width:2760px;grid-template-columns:repeat(3,minmax(0,1fr))}}
 .snav .navlabel{padding:14px 10px 6px;font-size:13px;font-weight:600;color:var(--ink-3)}
 .snav .mk+.navlabel{padding-top:4px}
 .snav .ni{position:relative;height:36px;padding:0 10px;gap:10px;font-size:14px;font-weight:500;border-radius:9px;color:var(--ink);background:none!important}

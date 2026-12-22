@@ -122,29 +122,30 @@ function renderAll(){
   const w=$('#wall'), list=(st.tview||'Grid')==='List', q=(st.tq||'').trim(), favs=st.favs.filter(id=>BYID[id]);
   let mode=st.tchip||'All'; if(!['All','Favorites','Recent'].includes(mode)) mode='All';
   const c=curCat(), grid=(ids,o={})=>`<div class="tcs${list?' list':''}"${o.fav?' data-ok-favs':''}>${ids.map((id,i)=>toolCard(id,{...o,i})).join('')}</div>`;
-  let title=c, sub='', body='';
-  if(q){ const se=setSearch(q).slice(0,4), ts=searchTools(q); title='Search'; sub=ts.length?`${ts.length} tool${ts.length>1?'s':''} for “${esc(q)}”`:'';
-    body=(se.length?`<div class="nl-job"><h2>Settings</h2><div class="rlist">${se.map(s=>`<div class="li"><b>${esc(s.label)}</b><span>${esc(SET[s.sec].t)}</span><a class="link acc" data-ok-set="${s.sec}" data-ok-label="${esc(s.label)}">Open</a></div>`).join('')}</div></div>`:'')+
-      (ts.length?`<div class="nl-job">${grid(ts.map(t=>t.id),{full:1})}</div>`:`<p class="muted ok-empty">No tools match “${esc(q)}”. Try fewer words, or search everything with <a class="link" data-ok-pal><span class="kc">⌘</span><span class="kc">K</span></a>.</p>`);
-  } else if(mode==='Favorites'){ title='Favorites'; sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
-    body=favs.length?grid(favs,{fav:1,full:1}):'<p class="muted ok-empty">Star a tool to keep it here and on Home.</p>';
-  } else if(mode==='Recent'){ title='Recent'; body=st.recent.length?grid(st.recent.slice(0,12),{full:1}):'<p class="muted ok-empty">Tools you open show up here.</p>';
+  // The filter narrows what this page shows; the search in the top bar (⌘K) is the one that looks everywhere.
+  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
+  const title=mode==='All'?c:mode, everywhere=text=>`<a class="link acc" data-ok-pal="${esc(q)}">${text}</a>`;
+  let sub='', body='', all=0, shown=0; const keep=ids=>{ const on=ids.filter(hit); all+=ids.length; shown+=on.length; return on; };
+  if(mode==='Favorites'){ const on=keep(favs); sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
+    body=favs.length?grid(on,{fav:!q,full:1}):'<p class="muted ok-empty">Star a tool to keep it here and on Home.</p>';
+  } else if(mode==='Recent'){ const ids=st.recent.filter(id=>BYID[id]).slice(0,12); body=ids.length?grid(keep(ids),{full:1}):'<p class="muted ok-empty">Tools you open show up here.</p>';
   } else {
     const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>!canRun(BYID[id]));
     sub=paid?'These need a key. Open any to look.':'';
-    body=jobs.map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('');
+    body=`<div class="nl-jobs">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
   }
-  const key=q?'q':mode+c+list; w.classList.toggle('still',w._key===key); w._key=key;
+  if(q&&all){ sub=shown?`${shown} of ${all} here · ${everywhere('Search all tools')}`:''; if(!shown) body=`<p class="muted ok-empty">Nothing in ${esc(title)} matches “${esc(q)}”. ${everywhere('Search all tools')}</p>`; }
+  const key=mode+c+list; w.classList.toggle('still',w._key===key); w._key=key;
   w.innerHTML=`<div class="nl-wh"><div><h1>${esc(title)}</h1>${sub?`<p>${sub}</p>`:''}</div>
-    <div class="input ok-filter">${ico('search')}<input id="ok-tq" type="search" placeholder="Filter tools" aria-label="Filter tools" value="${esc(st.tq||'')}" autocomplete="off" spellcheck="false"></div>
+    ${all?`<div class="input ok-filter"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7.500 12h9M10.500 17h3"/></svg><input id="ok-tq" type="search" placeholder="Filter this page" aria-label="Filter ${esc(title)}" value="${esc(st.tq||'')}" autocomplete="off" spellcheck="false"></div>`:''}
     <span class="seg ok-view" role="group" aria-label="Layout">${[['Grid','grid'],['List','text']].map(([x,ic])=>`<button type="button" data-ok-view="${x}" aria-pressed="${x===(list?'List':'Grid')}" aria-label="${x}" title="${x}">${ico(ic)}</button>`).join('')}</span></div>${body}`;
   sideFavs();
 }
 /* The side list: which of Favorites, Recent and the groups is open, with the marker sliding to it. */
 function sideMark(){
-  const s=$('#v-tools .side'); if(!s) return; const n=st.favs.filter(id=>BYID[id]).length, q=(st.tq||'').trim(), m=['Favorites','Recent'].includes(st.tchip)?st.tchip:'All', c=curCat();
+  const s=$('#v-tools .side'); if(!s) return; const n=st.favs.filter(id=>BYID[id]).length, m=['Favorites','Recent'].includes(st.tchip)?st.tchip:'All', c=curCat();
   $('#favcount').textContent=n||'';
-  $$('.ni',s).forEach(b=>{ const on=!q&&(m==='All'?b.dataset.cat===c:b.dataset.okChip===m); on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'); });
+  $$('.ni',s).forEach(b=>{ const on=m==='All'?b.dataset.cat===c:b.dataset.okChip===m; on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'); });
   sideGlide();
 }
 /* Favorites move under the hand and the others make room, on one spring-like curve; the order is kept on release. */
