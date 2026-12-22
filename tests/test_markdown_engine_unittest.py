@@ -335,7 +335,7 @@ def test_html_block_limit_and_parser_failure(monkeypatch):
     def broken(*_args, **_kwargs):
         raise ValueError("broken")
 
-    monkeypatch.setattr(md.etree, "fromstring", broken)
+    monkeypatch.setattr("lxml.etree.fromstring", broken)
     with pytest.raises(MarkdownInputError):
         md.convert_html("<p>a</p>")
 

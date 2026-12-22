@@ -14,6 +14,7 @@ import uuid
 
 from PIL import Image, UnidentifiedImageError
 
+from . import engine_temp_roots
 from .engine_conversion_errors import ConversionInputError
 
 
@@ -58,7 +59,7 @@ class MediaStagingStore:
         self.clock = clock
         self.max_image_bytes = max_image_bytes
         self.max_images = max_images
-        self.root = root or tempfile.mkdtemp(prefix="officekit-media-staging-")
+        self.root = root or tempfile.mkdtemp(prefix=engine_temp_roots.owned_prefix(engine_temp_roots.MEDIA_STAGING))
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         os.chmod(self.root, 0o700)
         self.records = {}

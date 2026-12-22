@@ -16,7 +16,6 @@ import math
 import re
 from dataclasses import dataclass
 
-from lxml import etree, html as lxml_html
 
 MAX_MARKDOWN_BYTES = 1_048_576
 MAX_BLOCKS = 50_000
@@ -867,6 +866,8 @@ def parse_html(source: str) -> tuple[list, dict]:
     cleaned = _XML_DECLARATION_RE.sub("", _CONTROL_RE.sub("", source))
     if not cleaned.strip():
         return [], removed
+    from lxml import etree, html as lxml_html
+
     parser = lxml_html.HTMLParser(remove_comments=False, remove_pis=True, no_network=True, recover=True)
     try:
         root = etree.fromstring(f"<html><body>{cleaned}</body></html>", parser)
