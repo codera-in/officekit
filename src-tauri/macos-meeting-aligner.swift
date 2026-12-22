@@ -25,7 +25,12 @@ struct MeetingAudioAligner {
     private var system: [Float] = []
 
     /// Samples taken but not returned yet. The longer side decides how many Stop will add.
-    var waiting: Int { max(microphone.count, system.count) }
+    var waiting: Int { waiting(addingMicrophone: 0) }
+
+    /// What `waiting` would count with these samples too. The two sides of one moment count once.
+    func waiting(addingMicrophone newMicrophone: Int = 0, addingSystem newSystem: Int = 0) -> Int {
+        max(microphone.count + newMicrophone, system.count + newSystem)
+    }
 
     init(maximumWait: Int = MeetingAudioAligner.defaultMaximumWait) {
         self.maximumWait = maximumWait

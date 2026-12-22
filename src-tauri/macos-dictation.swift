@@ -2379,9 +2379,9 @@ private final class OfficeKitAudioCapture {
         lock.lock()
         defer { lock.unlock() }
         // No aligner means no recording wants this Mac's audio, such as a buffer that lands after Stop.
-        guard let waiting = meetingAligner?.waiting else { return }
+        guard let waiting = meetingAligner?.waiting(addingSystem: external.count) else { return }
         lastSystemBufferUptime = ProcessInfo.processInfo.systemUptime
-        guard samples.count + waiting + external.count <= Self.meetingSampleLimit else { return }
+        guard samples.count + waiting <= Self.meetingSampleLimit else { return }
         if let ready = meetingAligner?.addSystem(external.map(Self.cleanSample)) { appendLocked(ready) }
     }
 
@@ -2519,7 +2519,7 @@ private final class OfficeKitAudioCapture {
             lastMicrophoneBufferUptime = uptime
             // The recorder empties this several times a second. If it ever stalls for minutes, the newest audio is
             // dropped rather than the recording ended. What the aligner still holds is added at Stop, so it counts.
-            if samples.count + (meetingAligner?.waiting ?? 0) + frameCount <= Self.meetingSampleLimit {
+            if samples.count + (meetingAligner?.waiting(addingMicrophone: frameCount) ?? frameCount) <= Self.meetingSampleLimit {
                 let clean = UnsafeBufferPointer(start: channel, count: frameCount).map(Self.cleanSample)
                 if let ready = meetingAligner?.addMicrophone(clean) { appendLocked(ready) } else { samples.append(contentsOf: clean) }
             }

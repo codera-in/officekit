@@ -437,7 +437,7 @@ struct MacOSDictationHotkeyStateTests {
         return MeetingAudio(microphone: microphone, system: system)
     }
 
-    private static func isAll(_ samples: [Float], _ value: Float) -> Bool {
+    private static func isAll(_ samples: some Sequence<Float>, _ value: Float) -> Bool {
         samples.allSatisfy { abs($0 - value) < 0.001 }
     }
 
@@ -514,6 +514,21 @@ struct MacOSDictationHotkeyStateTests {
         officekitDictationClearSamples()
         require(ages() == [-1, -1], "Nothing is measured after Stop")
         require(officekitDictationRestartMeetingSource(0) == 1, "Try again after Stop must not open the microphone")
+
+        // At the limit, the other side of audio that is still waiting adds no length, so it is kept.
+        for microphoneFirst in [true, false] {
+            meetingCaptureStartForTesting(systemAudio: true)
+            for _ in 0..<(limit / buffer - 1) {
+                meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+                meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: buffer))
+            }
+            if microphoneFirst { meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer)) }
+            meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: buffer))
+            if !microphoneFirst { meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer)) }
+            _ = officekitDictationStopCapture()
+            let last = drainCapture()
+            require(last.microphone.count == limit && isAll(last.microphone.suffix(buffer), 0.25) && isAll(last.system.suffix(buffer), 0.5), "Both sides of the last moment must be kept at the limit")
+        }
 
         // Stop keeps the last moments that were still waiting for the other side.
         meetingCaptureStartForTesting(systemAudio: true)
