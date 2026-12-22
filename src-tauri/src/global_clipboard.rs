@@ -1687,13 +1687,34 @@ pub fn pause_remaining(paused_until: f64, now: f64) -> Option<Duration> {
 
 /// How long to wait before asking again when the store did not answer.
 const SETTINGS_RETRY: Duration = Duration::from_secs(5);
+static SETTINGS_RETRY_QUEUED: AtomicBool = AtomicBool::new(false);
+
+/// Runs `task` after `delay`, unless one is already waiting. Returns whether it was queued.
+fn queue_once(queued: &'static AtomicBool, delay: Duration, task: fn()) -> bool {
+    if queued.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let started = std::thread::Builder::new()
+        .name("officekit-clipboard-retry".into())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            queued.store(false, Ordering::SeqCst);
+            task();
+        })
+        .is_ok();
+    if !started {
+        queued.store(false, Ordering::SeqCst);
+    }
+    started
+}
 
 #[derive(Debug, PartialEq)]
 enum SettingsRead {
     Ready(Value),
     /// No live licence: capture is off until the licence state changes.
     Locked,
-    /// No usable answer. This says nothing about the user's choice, so capture keeps its state.
+    /// No usable answer. Capture stops, because the user may just have paused it, and the settings
+    /// are read again shortly. Nothing is lost: saving a copy needs the same store.
     Unavailable,
 }
 
@@ -1784,7 +1805,12 @@ impl Worker {
             SettingsRead::Ready(settings) => settings,
             SettingsRead::Locked => Value::Null,
             SettingsRead::Unavailable => {
-                schedule_refresh_after(SETTINGS_RETRY);
+                CAPTURE_PAUSED.store(true, Ordering::Relaxed);
+                native::capture_stop();
+                native::keywords_configure(b"[]", false);
+                queue_once(&SETTINGS_RETRY_QUEUED, SETTINGS_RETRY, || {
+                    send(Event::Refresh);
+                });
                 return;
             }
         };
@@ -2438,6 +2464,41 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_store_stops_capture_until_one_later_read_succeeds() {
+        let source = include_str!("global_clipboard.rs");
+        let branch = source
+            .split("SettingsRead::Unavailable => {")
+            .nth(1)
+            .unwrap();
+        let branch = branch.split("return;").next().unwrap();
+        for stop in [
+            "CAPTURE_PAUSED.store(true",
+            "native::capture_stop()",
+            "native::keywords_configure(b\"[]\", false)",
+            "queue_once(&SETTINGS_RETRY_QUEUED",
+        ] {
+            assert!(branch.contains(stop), "{stop}");
+        }
+    }
+
+    #[test]
+    fn failed_reads_share_one_pending_retry() {
+        static QUEUED: AtomicBool = AtomicBool::new(false);
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let retry = || {
+            queue_once(&QUEUED, Duration::from_millis(50), || {
+                RUNS.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        assert!(retry());
+        assert!(!retry() && !retry());
+        while RUNS.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(retry(), "a finished retry makes room for the next");
+    }
+
+    #[test]
     fn capture_settings_come_from_the_app_and_follow_the_licence() {
         let (mut client, directory) = client(false);
         assert_eq!(read_settings(&client), SettingsRead::Locked);
@@ -2462,7 +2523,7 @@ mod tests {
         assert_eq!(
             read_settings(&client),
             SettingsRead::Unavailable,
-            "a store that cannot be opened is not the user's choice to turn capture off"
+            "a store that cannot be opened is told apart from a locked app"
         );
         std::fs::remove_dir_all(directory).unwrap();
     }

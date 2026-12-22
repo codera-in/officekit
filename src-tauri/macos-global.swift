@@ -164,18 +164,25 @@ private final class OfficeKitPasteboardWatcher {
             return
         }
         let types = pasteboard.types?.map(\.rawValue) ?? []
-        // Announced text that is not there yet counts as empty too.
-        let textPending = pasteboard.availableType(from: [.string]) != nil && (pasteboard.string(forType: .string) ?? "").isEmpty
+        let source = change.sourceApp(count) {
+            let front = NSWorkspace.shared.frontmostApplication
+            return (front?.bundleIdentifier, front?.localizedName)
+        }
+        guard globalPasteboardShouldCapture(types: types, frontmostBundleID: source.bundleID, skipBundleIDs: skipBundleIDs) else {
+            change.finishRead(count, foundContent: true)
+            return
+        }
+        let text = pasteboard.string(forType: .string) ?? ""
+        // Announced text that is not there yet counts as empty too, unless an image is.
+        let hasImage = pasteboard.availableType(from: [.png, .tiff]) != nil
+        let textPending = text.isEmpty && !hasImage && pasteboard.availableType(from: [.string]) != nil
         change.finishRead(count, foundContent: !types.isEmpty && !textPending)
         guard !change.isNew(count) else { return }
-        let front = NSWorkspace.shared.frontmostApplication
-        guard globalPasteboardShouldCapture(types: types, frontmostBundleID: front?.bundleIdentifier, skipBundleIDs: skipBundleIDs) else { return }
-        if let text = pasteboard.string(forType: .string), !text.isEmpty {
-            guard text.utf8.count <= globalMaxClipTextBytes else { return }
-            deliver(kind: 0, payload: Data(text.utf8), bundleID: front?.bundleIdentifier, name: front?.localizedName)
-        } else if let png = pngData(), png.count <= globalMaxClipImageBytes {
-            deliver(kind: 1, payload: png, bundleID: front?.bundleIdentifier, name: front?.localizedName)
-        }
+        let payload = text.isEmpty ? pngData() : Data(text.utf8)
+        // Another app may have written since the types were checked; the next poll reads that change.
+        guard let payload, pasteboard.changeCount == count,
+              payload.count <= (text.isEmpty ? globalMaxClipImageBytes : globalMaxClipTextBytes) else { return }
+        deliver(kind: text.isEmpty ? 1 : 0, payload: payload, bundleID: source.bundleID, name: source.name)
     }
 
     private func pngData() -> Data? {
