@@ -2913,6 +2913,25 @@ fn transcribe_samples_buffer(
         return Ok(String::new());
     }
     let samples = &samples[trimmed.range];
+    decode_speech(
+        engine,
+        model,
+        samples,
+        translate_to_english,
+        spoken_language,
+        hints,
+    )
+}
+
+/// Decodes audio already known to be speech, without checking it for silence again.
+fn decode_speech(
+    engine: &mut speech_model::SpeechModel<DictationEngine>,
+    model: DictationModel,
+    samples: &[f32],
+    translate_to_english: bool,
+    spoken_language: Option<&str>,
+    hints: &dictation_quality::DecodeHints,
+) -> Result<String, String> {
     let engine = engine.get_or_load()?;
     match model {
         DictationModel::Qwen3Asr => match engine {
@@ -3623,6 +3642,7 @@ fn dictation_meeting_record_start(
     }
 
     current.meeting_recording = true;
+    forget_last_call();
     current.set_capture_active(true);
     let (tx, rx) = std::sync::mpsc::channel();
     current.meeting_stop_tx = Some(tx);
@@ -3897,10 +3917,19 @@ pub(crate) fn coach_me_call_tick(app: &tauri::AppHandle) {
     speech_coach::coach_me_tick(&coach, call_detect::current_call().is_some());
 }
 
+static CALL_END: Mutex<Option<call_detect::CallEnd>> = Mutex::new(None);
+
+/// A new recording knows nothing of the last one's call, even when it starts before the next tick.
+#[cfg(target_os = "macos")]
+fn forget_last_call() {
+    *CALL_END
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
 /// Called every second. While a meeting is recorded it notices the call app letting go of the microphone and tells
 /// the page, which asks whether to stop. Which app holds the microphone is read only while recording.
 pub(crate) fn meeting_call_tick(app: &tauri::AppHandle) {
-    static END: Mutex<Option<call_detect::CallEnd>> = Mutex::new(None);
     #[derive(Clone, serde::Serialize)]
     struct Ended {
         app: Option<&'static str>,
@@ -3911,7 +3940,7 @@ pub(crate) fn meeting_call_tick(app: &tauri::AppHandle) {
     } else {
         None
     };
-    let change = END
+    let change = CALL_END
         .lock()
         .ok()
         .and_then(|mut end| end.get_or_insert_default().tick(recording, call));
@@ -8902,6 +8931,18 @@ mod tests {
         response.extend(std::iter::repeat(b' ').take(16 * 1024));
 
         assert!(!health_response_is_accepted(&response));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_recording_started_at_once_forgets_the_last_ones_call() {
+        let mut end = super::call_detect::CallEnd::default();
+        for _ in 0..60 {
+            end.tick(true, Some(Some("Zoom")));
+        }
+        *super::CALL_END.lock().unwrap() = Some(end);
+        super::forget_last_call();
+        assert_eq!(*super::CALL_END.lock().unwrap(), None);
     }
 
     #[test]

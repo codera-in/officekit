@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.1.0 → 1.1.1 | meeting-recording-speakers review: echo keeps replies. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.1.0 → 1.1.1 | meeting-recording-speakers review: speech found once, call end reset. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.63 → 1.9.64 | meeting-recording-speakers: timed lines, the call-ended card and its setting are built. |
 | 2026-12-22 | docs/hld/meeting-recording.md | 1.0.1 → 1.1.0 | meeting-recording-speakers: who said what, echo, when a call ends. |
 | 2026-12-22 | docs/lld/meeting-recording.md | 1.0.1 → 1.1.0 | meeting-recording-speakers: files, the shared line label, tests. |

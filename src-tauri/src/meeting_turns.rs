@@ -93,7 +93,8 @@ pub fn overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
     left.start < right.end + PAUSE && right.start < left.end + PAUSE
 }
 
-/// What the microphone heard, without the words it picked up from the speakers.
+/// What the microphone heard, without the words it picked up from the speakers. Only words both sides share, and ones
+/// misheard among them, are removed: a reply in the same breath stays.
 pub fn without_echo(you: &str, others: &str) -> String {
     let heard = words(you);
     let played: Vec<String> = words(others).into_iter().map(|(word, _)| word).collect();
@@ -101,32 +102,95 @@ pub fn without_echo(you: &str, others: &str) -> String {
     if run == 0 {
         return String::new();
     }
-    let mut echo = vec![false; heard.len()];
+    // For each word heard, the word played that it repeats.
+    let mut echo: Vec<Option<usize>> = vec![None; heard.len()];
+    let mut next = 0;
     for start in 0..=heard.len() - run {
-        let same = |played: &[String]| {
-            played
+        let same = |from: usize| {
+            played[from..]
                 .iter()
-                .zip(&heard[start..])
+                .zip(&heard[start..start + run])
                 .all(|(played, (word, _))| played == word)
         };
-        if played.windows(run).any(same) {
-            echo[start..start + run].fill(true);
+        let places = 0..(played.len() + 1).saturating_sub(run);
+        // The place that goes on from the last one, otherwise the next, otherwise any.
+        let expected = echo[start].unwrap_or(next);
+        let found = (expected..places.end)
+            .chain(places.start..expected.min(places.end))
+            .find(|from| same(*from));
+        if let Some(from) = found {
+            for offset in 0..run {
+                echo[start + offset] = Some(from + offset);
+            }
+            next = from + run;
         }
     }
-    // Mostly an echo: the rest is the same words misheard.
-    if echo.iter().filter(|echo| **echo).count() * 2 >= heard.len() {
-        return String::new();
-    }
+    let misheard = misheard(&heard, &played, &echo);
     let mut kept = String::new();
     let mut at = 0;
-    for ((_, range), echo) in heard.iter().zip(&echo) {
-        if *echo {
+    for (index, (_, range)) in heard.iter().enumerate() {
+        if echo[index].is_some() || misheard.contains(&index) {
             kept.push_str(&you[at..range.start]);
             at = range.end;
         }
     }
     kept.push_str(&you[at..]);
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Words between, before or after repeated ones that sound like what was played at that very place.
+fn misheard(
+    heard: &[(String, Range<usize>)],
+    played: &[String],
+    echo: &[Option<usize>],
+) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    while start < heard.len() {
+        if echo[start].is_some() {
+            start += 1;
+            continue;
+        }
+        let end = (start..heard.len())
+            .find(|index| echo[*index].is_some())
+            .unwrap_or(heard.len());
+        let before = start.checked_sub(1).and_then(|index| echo[index]);
+        let after = echo.get(end).copied().flatten();
+        let length = end - start;
+        let place = match (before, after) {
+            (Some(before), Some(after)) => before + 1..after,
+            (Some(before), None) => before + 1..(before + 1 + length).min(played.len()),
+            (None, Some(after)) => after.saturating_sub(length)..after,
+            (None, None) => 0..0,
+        };
+        let there = played.get(place).unwrap_or_default().concat();
+        let here: String = heard[start..end].iter().map(|(word, _)| &**word).collect();
+        if sounds_alike(&here, &there) {
+            found.extend(start..end);
+        }
+        start = end;
+    }
+    found
+}
+
+/// Whether at least half of the letters agree, in order.
+fn sounds_alike(left: &str, right: &str) -> bool {
+    let (left, right): (Vec<char>, Vec<char>) = (left.chars().collect(), right.chars().collect());
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    // Edit distance, one row at a time.
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (index, from) in left.iter().enumerate() {
+        let mut corner = row[0];
+        row[0] = index + 1;
+        for (at, to) in right.iter().enumerate() {
+            let changed = corner + usize::from(from != to);
+            corner = row[at + 1];
+            row[at + 1] = changed.min(corner + 1).min(row[at] + 1);
+        }
+    }
+    row[right.len()] * 2 <= left.len().max(right.len())
 }
 
 /// Words in lower case without punctuation, with their place in the text. Chinese and Japanese are written
@@ -311,6 +375,29 @@ mod tests {
                 others
             ),
             "No, I think Friday works for the whole team."
+        );
+        // A short reply after a long echo is what the person said.
+        let release = "Ship the release today";
+        assert_eq!(
+            without_echo("Ship the release today? No, cancel it.", release),
+            "No, cancel it."
+        );
+        assert_eq!(
+            without_echo("Wait. Ship the release today?", release),
+            "Wait."
+        );
+        assert_eq!(
+            without_echo(
+                "Ship the release today? No way.",
+                "Ship the release today or tomorrow?"
+            ),
+            "No way.",
+            "as many words as they went on to say, but not theirs"
+        );
+        assert_eq!(
+            without_echo("ship the release today, ship the release today", release),
+            "",
+            "said once, heard twice"
         );
         for own in [
             "Yes, we can ship it on Friday.",
