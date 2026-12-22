@@ -3565,15 +3565,63 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
     }
 }
 
+/// How a meeting recording ended: `Stopped` keeps its transcript, `Abandoned` has nothing to keep.
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq, Eq)]
+enum MeetingRecorderEnd {
+    Stopped,
+    Abandoned,
+}
+
+/// Runs `step` until the recording ends; `step` gets true on its last pass and returns false to give up.
+/// Only the channel ends the loop. The runtime's `meeting_recording` flag is cleared as Stop is sent, so
+/// reading it here could end the thread before the last words were transcribed and the transcript saved.
+/// A message sent before its sender is dropped is always received first.
+#[cfg(target_os = "macos")]
+fn meeting_recorder_loop(
+    rx: &std::sync::mpsc::Receiver<()>,
+    interval: Duration,
+    mut step: impl FnMut(bool) -> bool,
+) -> MeetingRecorderEnd {
+    loop {
+        thread::sleep(interval);
+        let is_stop_requested = match rx.try_recv() {
+            Ok(()) => true,
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                return MeetingRecorderEnd::Abandoned
+            }
+        };
+        if !step(is_stop_requested) {
+            return MeetingRecorderEnd::Abandoned;
+        }
+        if is_stop_requested {
+            return MeetingRecorderEnd::Stopped;
+        }
+    }
+}
+
+/// Closes the capture, then tells the recorder: its last pass then has every sample, including those the
+/// mixer was still holding.
+#[cfg(target_os = "macos")]
+fn finish_meeting_capture(
+    stop_capture: impl FnOnce(),
+    recorder: Option<std::sync::mpsc::Sender<()>>,
+) {
+    stop_capture();
+    if let Some(recorder) = recorder {
+        let _ = recorder.send(());
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>) {
     let start_instant = std::time::Instant::now();
     let mut last_progress_instant = std::time::Instant::now();
-    loop {
-        thread::sleep(Duration::from_millis(200));
-
-        let is_stop_requested = rx.try_recv().is_ok();
-        let elapsed = start_instant.elapsed().as_secs_f64();
+    // Read as each pass starts, so the last transcription is not counted as recorded time.
+    let mut elapsed = 0.0;
+    let end = meeting_recorder_loop(&rx, Duration::from_millis(200), |is_stop_requested| {
+        elapsed = start_instant.elapsed().as_secs_f64();
 
         if last_progress_instant.elapsed() >= Duration::from_millis(500) {
             last_progress_instant = std::time::Instant::now();
@@ -3650,27 +3698,18 @@ fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>
             chunk.fill(0.0);
             if let Some((engine, error)) = initialization_failure {
                 report_speech_model_failure(&app, &engine, &error, elapsed);
-                break;
+                return false;
             }
         }
-
-        if is_stop_requested {
-            let _ = app.emit(
-                "dictation-meeting-stopped",
-                DictationMeetingProgress {
-                    duration_seconds: elapsed,
-                },
-            );
-            break;
-        }
-
-        if let Some(runtime) = app.try_state::<DictationRuntime>() {
-            if let Ok(current) = runtime.0.lock() {
-                if !current.meeting_recording {
-                    break;
-                }
-            }
-        }
+        true
+    });
+    if end == MeetingRecorderEnd::Stopped {
+        let _ = app.emit(
+            "dictation-meeting-stopped",
+            DictationMeetingProgress {
+                duration_seconds: elapsed,
+            },
+        );
     }
 }
 
@@ -3777,9 +3816,7 @@ fn dictation_meeting_record_stop(
         });
     }
 
-    if let Some(tx) = current.meeting_stop_tx.take() {
-        let _ = tx.send(());
-    }
+    let recorder = current.meeting_stop_tx.take();
     current.meeting_recording = false;
     current.set_capture_active(false);
     drop(current);
@@ -3787,8 +3824,14 @@ fn dictation_meeting_record_stop(
     // meeting-saved-popup, 2026-12-16); "dictation-meeting-stopped" follows once the last seconds are transcribed.
     let _ = _app.emit("dictation-meeting-stopping", ());
 
+    finish_meeting_capture(
+        || {
+            unsafe { officekit_dictation_stop_capture() };
+        },
+        recorder,
+    );
+    // Long enough for the recorder to take the last samples before another recording can clear them.
     thread::sleep(Duration::from_millis(350));
-    unsafe { officekit_dictation_stop_capture() };
     // Saves the one coaching note for this meeting, with its corrections.
     finish_meeting_coaching(&_app);
 
@@ -8010,6 +8053,55 @@ mod tests {
                 .is_err()
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn stop_during_a_transcription_still_takes_the_last_words() {
+        use super::{meeting_recorder_loop, MeetingRecorderEnd};
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let mut stop = Some(tx);
+        let mut passes = Vec::new();
+        // Stop lands while the second pass is busy transcribing; its sender is gone by the next pass.
+        let end = meeting_recorder_loop(&rx, std::time::Duration::ZERO, |last| {
+            passes.push(last);
+            if passes.len() == 2 {
+                stop.take().unwrap().send(()).unwrap();
+            }
+            true
+        });
+        assert_eq!(end, MeetingRecorderEnd::Stopped);
+        assert_eq!(
+            passes,
+            [false, false, true],
+            "one last pass drains the rest"
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_failed_recording_ends_without_reporting_a_saved_meeting() {
+        use super::{meeting_recorder_loop, MeetingRecorderEnd};
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        drop(tx);
+        let end = meeting_recorder_loop(&rx, std::time::Duration::ZERO, |_| {
+            panic!("nothing is left to transcribe")
+        });
+        assert_eq!(end, MeetingRecorderEnd::Abandoned);
+        let (_tx, rx) = std::sync::mpsc::channel::<()>();
+        let end = meeting_recorder_loop(&rx, std::time::Duration::ZERO, |_| false);
+        assert_eq!(end, MeetingRecorderEnd::Abandoned);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn stop_closes_the_capture_before_the_recorder_takes_its_last_pass() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        super::finish_meeting_capture(
+            || assert!(rx.try_recv().is_err(), "the recorder must not be told yet"),
+            Some(tx),
+        );
+        assert!(rx.try_recv().is_ok());
     }
 
     #[test]

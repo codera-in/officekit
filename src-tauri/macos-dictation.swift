@@ -242,6 +242,12 @@ func dictationCaptureStateForTesting() -> (warmIdle: Bool, holdsEngine: Bool, wa
 }
 func dictationReleaseWarmMicrophone(token: UInt64?) { OfficeKitAudioCapture.shared.releaseWarmMicrophone(token: token) }
 
+/// Test hooks for a meeting recording: start one on a stand-in engine, then feed it buffers through the same
+/// paths the microphone tap and the system audio stream use.
+func meetingCaptureStartForTesting(systemAudio: Bool) { OfficeKitAudioCapture.shared.meetingForTesting(systemAudio: systemAudio) }
+func meetingCaptureMicrophoneForTesting(_ samples: [Float]) { OfficeKitAudioCapture.shared.consumeForTesting(samples) }
+func meetingCaptureSystemAudioForTesting(_ samples: [Float]) { OfficeKitAudioCapture.shared.appendExternalSamples(samples) }
+
 /// Test hooks for the overlay's motion (main thread): stand in for Reduce motion, read the stage.
 func dictationOverlaySetReduceMotionForTesting(_ reduce: Bool?) { OfficeKitDictationOverlay.shared.reduceMotionForTesting = reduce }
 func dictationOverlayStageForTesting() -> (pillShown: Bool, shimmerShown: Bool, animationKeys: [String]) {
@@ -1666,6 +1672,8 @@ private final class OfficeKitAudioCapture {
     private let coachWindowLimit = Int(dictationSampleRate * 15.0)
     private let coachWindowMinimum = Int(dictationSampleRate * 10.0)
     private var systemAudioCapture: Any?
+    /// Set while a meeting records the microphone and this Mac's audio together.
+    private var meetingMixer: MeetingAudioMixer?
     private var receivedBuffer = false
     /// The engine is running with no owner, kept warm after a dictation (Keep mic ready, see dictationWarmMicrophoneChoices).
     private var warmIdle = false
@@ -1774,6 +1782,7 @@ private final class OfficeKitAudioCapture {
         overflowed = false
         conversionFailed = false
         isMeetingMode = meetingMode
+        meetingMixer = meetingMode && captureSystemAudio ? MeetingAudioMixer() : nil
         receivedBuffer = false
         heardSignal = false
         warmIdle = false
@@ -1841,6 +1850,9 @@ private final class OfficeKitAudioCapture {
         lock.lock()
         guard dictationActive else { lock.unlock(); return 1 }
         dictationActive = false
+        // The last moments may still be waiting for the other side of the call.
+        if let rest = meetingMixer?.finish() { samples.append(contentsOf: rest) }
+        meetingMixer = nil
         let ownership = dictationCoachOwnershipAfterDictationStops(
             coachActive: coachActive,
             attachedByDictation: coachAttachedByDictation
@@ -2024,6 +2036,36 @@ private final class OfficeKitAudioCapture {
             warmToken &+= 1
             return warmToken
         }
+    }
+
+    /// Test seam: a meeting recording that is running on a never-started stand-in engine.
+    func meetingForTesting(systemAudio: Bool) {
+        lifecycleLock.withLock {
+            releaseWarmMicrophoneLocked(token: nil)
+            lock.lock()
+            defer { lock.unlock() }
+            let standIn = AVAudioEngine()
+            standInEngine = standIn
+            engine = standIn
+            samples.removeAll()
+            overflowed = false
+            conversionFailed = false
+            receivedBuffer = true
+            dictationActive = true
+            isMeetingMode = true
+            meetingMixer = systemAudio ? MeetingAudioMixer() : nil
+        }
+    }
+
+    /// Test seam: hands `consume` a buffer that is already 16 kHz mono.
+    func consumeForTesting(_ input: [Float]) {
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: dictationSampleRate, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: format, to: format),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(input.count)),
+              let channel = buffer.floatChannelData?[0] else { fatalError("The test buffer could not be made") }
+        buffer.frameLength = AVAudioFrameCount(input.count)
+        for (index, sample) in input.enumerated() { channel[index] = sample }
+        consume(buffer, converter: converter, outputFormat: format)
     }
 
     /// What the native tests read back after driving the real paths.
@@ -2231,16 +2273,11 @@ private final class OfficeKitAudioCapture {
     func appendExternalSamples(_ external: [Float]) {
         lock.lock()
         defer { lock.unlock() }
-        guard !overflowed, !conversionFailed else { return }
-        let maxSamples = isMeetingMode ? Int(dictationSampleRate * 180.0) : dictationMaxSamples
-        let room = max(0, maxSamples - samples.count)
-        let take = min(room, external.count)
-        if take > 0 {
-            for sample in external[0..<take] {
-                guard sample.isFinite else { continue }
-                samples.append(max(-1.0, min(1.0, sample)))
-            }
-        }
+        // No mixer means no recording wants this Mac's audio, such as a buffer that lands after Stop.
+        guard !overflowed, !conversionFailed, meetingMixer != nil else { return }
+        let mixed = meetingMixer?.addSystem(external.map { $0.isFinite ? max(-1.0, min(1.0, $0)) : 0 }) ?? []
+        let room = max(0, Int(dictationSampleRate * 180.0) - samples.count)
+        samples.append(contentsOf: mixed.prefix(room))
     }
 
     func copySamples(into destination: UnsafeMutablePointer<Float>?, capacity: UInt64) -> UInt64 {
@@ -2374,15 +2411,15 @@ private final class OfficeKitAudioCapture {
             DispatchQueue.main.async { [weak self] in _ = self?.stop() }
             return
         }
-        for sample in UnsafeBufferPointer(start: channel, count: frameCount) {
-            guard sample.isFinite else {
-                conversionFailed = true
-                lock.unlock()
-                DispatchQueue.main.async { [weak self] in _ = self?.stop() }
-                return
-            }
-            samples.append(max(-1.0, min(1.0, sample)))
+        let microphone = UnsafeBufferPointer(start: channel, count: frameCount)
+        guard microphone.allSatisfy(\.isFinite) else {
+            conversionFailed = true
+            lock.unlock()
+            DispatchQueue.main.async { [weak self] in _ = self?.stop() }
+            return
         }
+        let clamped = microphone.map { max(-1.0, min(1.0, $0)) }
+        samples.append(contentsOf: meetingMixer?.addMicrophone(clamped) ?? clamped)
         lock.unlock()
     }
 

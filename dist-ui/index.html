@@ -117,7 +117,9 @@
                 if (!Object.hasOwn(snapshot, 'kind')) return true;
                 return snapshot.kind === 'meeting-notes' && snapshot.toolId === 'dictate_stt' &&
                     snapshot.inputs && typeof snapshot.inputs === 'object' && !Array.isArray(snapshot.inputs) &&
-                    Object.keys(snapshot.inputs).length === 0 && snapshot.result && typeof snapshot.result === 'object' &&
+                    // The only input is the id of a coached meeting's coach note.
+                    Object.keys(snapshot.inputs).every(key => key === 'coachSessionId' && typeof snapshot.inputs[key] === 'string' && UUID.test(snapshot.inputs[key])) &&
+                    snapshot.result && typeof snapshot.result === 'object' &&
                     !Array.isArray(snapshot.result) && Object.keys(snapshot.result).length === 1 &&
                     typeof snapshot.result.markdown === 'string' && snapshot.result.markdown.trim().length > 0 &&
                     snapshot.result.markdown.length <= 262144;
@@ -10868,7 +10870,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!markdown.trim() || markdown.length > 262144) return null;
             const loaded = officekitRecordStore?.read();
             if (!loaded?.ok) { showRecordStoreError(loaded?.code || 'storage-unavailable'); return null; }
-            const existing = loaded.state.savedResults.find(item => item.kind === 'meeting-notes' && item.result?.markdown === markdown);
+            const coachSessionId = typeof options.coachSessionId === 'string' ? options.coachSessionId : '';
+            // The same notes without their coach note are saved again with it, replacing the unlinked copy.
+            const existing = loaded.state.savedResults.find(item => item.kind === 'meeting-notes' && item.result?.markdown === markdown
+                && (!coachSessionId || item.inputs?.coachSessionId === coachSessionId));
             if (existing) {
                 if (!options.quiet) officekitOutcome.show(status, { state: 'success', text: 'These exact notes are already saved.' });
                 return existing.id;
@@ -10878,7 +10883,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const saved = officekitRecordStore.saveResultSnapshot({
                 // A coached meeting keeps the id of its coach note, so the saved meeting opens with its Coaching tab.
                 kind: 'meeting-notes', toolId: 'dictate_stt', title, createdAt,
-                inputs: typeof options.coachSessionId === 'string' && options.coachSessionId ? { coachSessionId: options.coachSessionId.slice(0, 64) } : {},
+                inputs: coachSessionId ? { coachSessionId } : {},
                 result: { markdown },
             });
             if (!saved.ok) {

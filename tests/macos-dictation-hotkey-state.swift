@@ -421,7 +421,69 @@ struct MacOSDictationHotkeyStateTests {
         state.update(eventKeyCode: 58, selectedKeyCode: 58, keyIsDown: true)
         state.reset()
         require(!state.isPressed, "Reset must clear held-key state")
+        meetingAudioIsMixed()
         print("macOS dictation, screenshot shortcut, cancellation and audio exception, mic-ready cue and warm hold state: all checks passed")
+    }
+
+    private static func drainCapture() -> [Float] {
+        let count = officekitDictationSampleCount()
+        guard count > 0 else { return [] }
+        var output = [Float](repeating: 0, count: Int(count))
+        let drained = output.withUnsafeMutableBufferPointer { officekitDictationDrainSamples($0.baseAddress, count) }
+        return Array(output.prefix(Int(drained)))
+    }
+
+    private static func meetingAudioIsMixed() {
+        let second = 16_000
+        let buffer = second / 10
+
+        // One second of call: both people speak at once. It must stay one second long, both voices in each sample.
+        meetingCaptureStartForTesting(systemAudio: true)
+        for _ in 0..<10 {
+            meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+            meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: buffer))
+        }
+        _ = officekitDictationStopCapture()
+        let both = drainCapture()
+        require(both.count == second, "One second of microphone and Mac audio must record as one second, not \(both.count) samples")
+        require(both.allSatisfy { abs($0 - 0.75) < 0.001 }, "Speech on both sides at once must be mixed together")
+
+        // Loud on both sides stays in range.
+        meetingCaptureStartForTesting(systemAudio: true)
+        meetingCaptureMicrophoneForTesting([Float](repeating: 0.9, count: buffer))
+        meetingCaptureSystemAudioForTesting([Float](repeating: 0.9, count: buffer))
+        _ = officekitDictationStopCapture()
+        require(drainCapture().allSatisfy { $0 <= 1 }, "Mixed audio must not go past full scale")
+
+        // Either side alone still records in full: Mac audio that never starts, or a microphone that stalls.
+        for microphoneOnly in [true, false] {
+            meetingCaptureStartForTesting(systemAudio: true)
+            for _ in 0..<10 {
+                let samples = [Float](repeating: 0.25, count: buffer)
+                if microphoneOnly { meetingCaptureMicrophoneForTesting(samples) } else { meetingCaptureSystemAudioForTesting(samples) }
+            }
+            require(officekitDictationSampleCount() >= UInt64(second / 2), "A side with no partner must not wait until Stop")
+            _ = officekitDictationStopCapture()
+            let alone = drainCapture()
+            require(alone.count == second && alone.allSatisfy { abs($0 - 0.25) < 0.001 }, "One side alone must record unchanged")
+        }
+
+        // Stop keeps the last moments that were still waiting for the other side.
+        meetingCaptureStartForTesting(systemAudio: true)
+        meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+        _ = officekitDictationStopCapture()
+        require(drainCapture().count == buffer, "Stop must keep audio still waiting to be mixed")
+
+        // A system audio buffer that lands after Stop belongs to no recording.
+        meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: buffer))
+        require(officekitDictationSampleCount() == 0, "Mac audio after Stop must be dropped")
+
+        // Microphone only is untouched.
+        meetingCaptureStartForTesting(systemAudio: false)
+        meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+        require(officekitDictationSampleCount() == UInt64(buffer), "A microphone-only meeting records at once")
+        _ = officekitDictationStopCapture()
+        officekitDictationClearSamples()
     }
 
     /// Runs the blocks the overlay queued on the main thread (panel build, stage changes).

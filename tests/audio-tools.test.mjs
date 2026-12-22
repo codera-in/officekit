@@ -155,7 +155,7 @@ test('the Coaching tab is a fourth result tab, kept out of the notes, with the b
   // A stop's coach note links to that stop's result, and the saved meeting keeps its id.
   assert.match(moduleSource, /coachSessionId: state\.result\.coachSessionId/);
   assert.match(moduleSource, /item\?\.inputs\?\.coachSessionId/);
-  assert.match(html, /inputs: typeof options\.coachSessionId === 'string'/);
+  assert.match(html, /inputs: coachSessionId \? \{ coachSessionId \} : \{\}/);
   // Notes Copy and Download never include coaching: the Coaching tab has its own text.
   assert.match(moduleSource, /if \(state\.resultTab === 'coaching'\) \{\s*const session = coachingSession\(\);/);
 });
