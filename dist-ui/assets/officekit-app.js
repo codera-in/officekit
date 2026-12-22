@@ -35569,6 +35569,7 @@ document.addEventListener('click',e=>{ const el=e.target.closest('[data-ok-pick]
   if(el.getAttribute('aria-disabled')==='true'){ toast(el.title); return; }
   const id=el.dataset.okPick; if(!BYID[id]||!SPECS[id]){ toast('This tool is not available in the current release.'); return; }
   const files=st.intake.files.filter(x=>x.on).map(x=>({name:x.name,meta:`${fmtBytes(x.bytes)}${x.meta?' · '+x.meta:''}`}));
+  st.intake={...st.intake,_takenBy:undefined}; // each pick hands the files over again: a tool takes one hand-over once
   const ts=tstate(SPECS[id]); ts.files=files; ts.done=false; ts.result=null; st.fromIntake=id; openToolNav(id); },true);
 document.addEventListener('keydown',e=>{ const el=e.target.closest&&e.target.closest('.ok-itile'); if(!el||!['ArrowDown','ArrowUp'].includes(e.key)) return; e.preventDefault(); const all=$$('.ok-itile'), i=all.indexOf(el); const n=all[Math.max(0,Math.min(all.length-1,i+(e.key==='ArrowDown'?1:-1)))]; n&&n.focus(); });
 /* Files dropped on the in-tray from Finder use the same choice. Registered before main.js, so it runs first. */
@@ -37550,7 +37551,7 @@ function okCornerNote(text){ let n=$('#ok-corner'); if(!n){ n=document.createEle
 /* "Report bug" beside error text on tool pages (not beside input errors in a field). */
 new MutationObserver(()=>{ $$('#v-tool [role=alert], #v-tool .amsg.err, #v-tool .pg-msg.err').forEach(x=>{ if(x.closest('.fld')||x.querySelector('.ok-rb')||!x.textContent.trim()) return; x.insertAdjacentHTML('beforeend',' <a class="link red ok-rb" data-ok-bug="error" data-ctx="'+esc(x.textContent.trim().slice(0,300))+'">Report bug</a>'); });
   const t=st.view==='tool'&&st.tool&&st.fromIntake===st.tool.id&&hist.length&&hist[hist.length-1].view==='intake', v=$('#v-tool');
-  if(t&&!$('.ok-iback',v)) v.insertAdjacentHTML('afterbegin','<a class="link ok-iback" data-ok-iback>‹ Back to tool choice <span class="kc">esc</span></a>');
+  if(t&&!$('.ok-iback',v)) ($('.tool',v)||v).insertAdjacentHTML('afterbegin','<a class="link ok-iback" data-ok-iback>‹ Back to tool choice <span class="kc">esc</span></a>');
 }).observe($('#v-tool'),{childList:true,subtree:true});
 document.addEventListener('click',e=>{ if(e.target.closest('[data-ok-iback]')) back(); });
 
@@ -48014,7 +48015,7 @@ if(OfficeKitData.source==='real'){
       const e=Error(typeof d==='string'?d:(fallback||'The photos could not be processed. Review the selection and try again.')); e.status=r.status; throw e; }
     return r;
   }
-  const dropSelection=id=>{ if(id) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  const dropSelection=id=>{ if(id&&!(st.intake&&st.intake.selection===id)) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
   async function runJob(kind,selectionIds,options,{grant=null,jobs=null,onProgress=null}={}){
     const request={kind,selectionIds,options}; if(grant) request.outputGrantId=grant.id;
     const created=await (await api('/api/file-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)})).json();
@@ -49355,7 +49356,8 @@ if(OfficeKitData.source==='real'){
       const e=Error(typeof d==='string'?d:'The file operation failed. Review the selection and try again.'); e.status=r.status; throw e; }
     return r;
   }
-  const dropSelection=id=>{ if(!id||FT.undo.some(u=>u.selectionId===id)) return; api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  // The files on the tool choice stay: another tool may be picked for them.
+  const dropSelection=id=>{ if(!id||(st.intake&&st.intake.selection===id)||FT.undo.some(u=>u.selectionId===id)) return; api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
   // The scans a page starts on its own (not under withBusy) are runs too, with their job's Cancel (Phase E).
   const SCAN={'find-files':'Search','file-inspect':'Inspect','compare-files':'Compare files','compare-folders':'Compare folders'};
   async function runJob(kind,selectionIds,options={},grant=null,hooks={}){
@@ -49812,7 +49814,7 @@ if(OfficeKitData.source==='real'){
     if(c==='mf-zip') return zipAccept(sel,'');
     if(c==='mf-rename'){ const prev=R.selection; R.selection=sel; R.preview=null; if(prev) dropSelection(prev.id); repaint(c); return renamePreview(); }
     if(c==='mf-split') return splitTake(sel);
-    if(c==='mf-compare'){ const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun(); }
+    if(c==='mf-compare'){ if(C.slots.some(s=>s&&s.id===sel.id)) return; const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun(); }
   }
   const openTool_ft=openTool;
   openTool=function(id,rerender){

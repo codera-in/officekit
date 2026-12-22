@@ -34,7 +34,8 @@ if(OfficeKitData.source==='real'){
       const e=Error(typeof d==='string'?d:'The file operation failed. Review the selection and try again.'); e.status=r.status; throw e; }
     return r;
   }
-  const dropSelection=id=>{ if(!id||FT.undo.some(u=>u.selectionId===id)) return; api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  // The files on the tool choice stay: another tool may be picked for them.
+  const dropSelection=id=>{ if(!id||(st.intake&&st.intake.selection===id)||FT.undo.some(u=>u.selectionId===id)) return; api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
   // The scans a page starts on its own (not under withBusy) are runs too, with their job's Cancel (Phase E).
   const SCAN={'find-files':'Search','file-inspect':'Inspect','compare-files':'Compare files','compare-folders':'Compare folders'};
   async function runJob(kind,selectionIds,options={},grant=null,hooks={}){
@@ -491,7 +492,7 @@ if(OfficeKitData.source==='real'){
     if(c==='mf-zip') return zipAccept(sel,'');
     if(c==='mf-rename'){ const prev=R.selection; R.selection=sel; R.preview=null; if(prev) dropSelection(prev.id); repaint(c); return renamePreview(); }
     if(c==='mf-split') return splitTake(sel);
-    if(c==='mf-compare'){ const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun(); }
+    if(c==='mf-compare'){ if(C.slots.some(s=>s&&s.id===sel.id)) return; const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun(); }
   }
   const openTool_ft=openTool;
   openTool=function(id,rerender){

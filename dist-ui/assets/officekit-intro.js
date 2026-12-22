@@ -130,7 +130,7 @@ const NAMES = {"pdf_merge":"Merge","pdf_split":"Take pages out","pdf_interleave"
    After the website's first screen (officekit-website src/lib/hero.ts). PICS and NAMES (each tool's drawing and name)
    are bundled ahead by scripts/build-app-ui.mjs. */
 const WELCOME_TEXT='Nice try. This part is private. *Your* salary sums are too, and so are the voice notes, the holiday photos and all those *files* named final, final two and really final. We will *never* hear that call or read that password. Contracts may *leave* only when you send them. Count, record, sign and tidy on *your* own desk. Still peeking? Good. The only other thing on this *Mac* is a very calm person with nothing to upload.';
-const WELCOME={cover:.2,lit:1.6,cut:3.2,wait:6,land:2.4,hold:1100}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), how long the pieces take; then ms before it is over
+const WELCOME={cover:1.5,lit:2.5,cut:4.2,wait:7,land:2.4,hold:1000}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), how long the pieces take; then ms before it is over
 /* The grid the tools stand in: the largest cells that leave one for each tool around the words in the middle. */
 function welcomePlaces(total,w,h,midW,midH){
   const ratio=1.24, l=(w-midW)/2-10, r=(w+midW)/2+10, t=(h-midH)/2-4, b=(h+midH)/2+4;
@@ -249,9 +249,9 @@ const SCORE=(()=>{
   /* Air, rising. */
   function air(c,o,t,secs,loud){ const g=node(c,o,'Gain',{gain:0}), f=node(c,g,'BiquadFilter',{type:'bandpass',Q:.6}), s=node(c,f,'BufferSource',{buffer:noise(c,secs+1)}); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(loud,t+secs); g.gain.setTargetAtTime(0,t+secs,.18); f.frequency.setValueAtTime(500,t); f.frequency.exponentialRampToValueAtTime(5200,t+secs); s.start(t); }
   return {
-    build:{secs:9,peak:.34,play(c,o){
-      strings(c,o,[38,45,50],0,{up:2.4,hold:4.4,down:2,loud:.1,from:160,to:620}); strings(c,o,[57,62,64,69],.5,{up:2.8,hold:3.6,down:2,loud:.07,from:260,to:2100});
-      [[69,.3],[74,.95],[76,1.6],[81,2.45],[78,4.1],[76,5.1]].forEach(([n,t])=>piano(c,o,n,t,.2,3)); air(c,o,.4,2.8,.05);
+    build:{secs:10,peak:.34,play(c,o){
+      strings(c,o,[38,45,50],0,{up:3.4,hold:4.4,down:2,loud:.1,from:160,to:620}); strings(c,o,[57,62,64,69],.5,{up:3.7,hold:3.6,down:2,loud:.07,from:260,to:2100});
+      [[69,.4],[74,1.3],[76,2.2],[81,3.3],[78,5],[76,6]].forEach(([n,t])=>piano(c,o,n,t,.2,3)); air(c,o,.8,3.4,.05);
     }},
     bloom:{secs:11,peak:.8,play(c,o){
       low(c,o,31,0,.55,1.5); low(c,o,33,1.2,.35,1.3); low(c,o,26,2.4,.7,3.4);
@@ -312,7 +312,8 @@ if(!host) return;
 const state=()=>{ try{ return host.state(); }catch(_){ return {unlocked:false,noBuy:false}; } };
 
 /* The window's theme, and its place on this page: the card matches them. The opening over the whole screen is on black. */
-const root=document.documentElement, up=host.alone?null:window.parent.document, theme=()=>{ root.dataset.theme=up?up.documentElement.dataset.theme||'light':'dark'; };
+let night=!reduce&&location.hash!=='#welcome'; // the opening is on black
+const root=document.documentElement, up=host.alone?null:window.parent.document, theme=()=>{ root.dataset.theme=up&&!night?up.documentElement.dataset.theme||'light':'dark'; };
 theme(); if(up) new MutationObserver(theme).observe(up.documentElement,{attributes:true,attributeFilter:['data-theme']});
 let F; // where the OfficeKit window is on this page
 const place=()=>{ F=host.frame?host.frame():{x:0,y:0,w:innerWidth,h:innerHeight}; for(const [k,v] of Object.entries({x:F.x,y:F.y,w:F.w,h:F.h})) root.style.setProperty('--win-'+k,v+'px'); };
@@ -335,10 +336,12 @@ function land(early){
   const gone=[film,...host.alone?[wel]:[]].map(e=>e.animate([{opacity:getComputedStyle(e).opacity},{opacity:0}],{duration:early===true||reduce?250:450,easing:'ease-in-out',fill:'forwards'}).finished);
   Promise.all(gone).then(()=>{ film.hidden=true; if(host.alone){ hello.stop(); wel.hidden=true; host.end(); } });
 }
-const hello=makeWelcome(wel,{calm:reduce,sound:part=>S.play(part),over:host.alone?()=>land():null}); let met=false;
+const hello=makeWelcome(wel,{calm:reduce,sound:part=>{ S.play(part); if(part==='bloom') day(); },over:host.alone?()=>land():null}); let met=false;
+function day(){ night=false; wel.classList.remove('night'); theme(); }
+if(night) wel.classList.add('night');
 function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
 /* It stays until Get started. */
-function started(){ if(met) return; met=true; wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
+function started(){ if(met) return; met=true; day(); wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
 $('#go').onclick=started;
 function card(wait){
   setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(1); v.animate([{opacity:0},{opacity:1}],{duration:300});

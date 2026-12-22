@@ -26,9 +26,9 @@ const SCORE=(()=>{
   /* Air, rising. */
   function air(c,o,t,secs,loud){ const g=node(c,o,'Gain',{gain:0}), f=node(c,g,'BiquadFilter',{type:'bandpass',Q:.6}), s=node(c,f,'BufferSource',{buffer:noise(c,secs+1)}); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(loud,t+secs); g.gain.setTargetAtTime(0,t+secs,.18); f.frequency.setValueAtTime(500,t); f.frequency.exponentialRampToValueAtTime(5200,t+secs); s.start(t); }
   return {
-    build:{secs:9,peak:.34,play(c,o){
-      strings(c,o,[38,45,50],0,{up:2.4,hold:4.4,down:2,loud:.1,from:160,to:620}); strings(c,o,[57,62,64,69],.5,{up:2.8,hold:3.6,down:2,loud:.07,from:260,to:2100});
-      [[69,.3],[74,.95],[76,1.6],[81,2.45],[78,4.1],[76,5.1]].forEach(([n,t])=>piano(c,o,n,t,.2,3)); air(c,o,.4,2.8,.05);
+    build:{secs:10,peak:.34,play(c,o){
+      strings(c,o,[38,45,50],0,{up:3.4,hold:4.4,down:2,loud:.1,from:160,to:620}); strings(c,o,[57,62,64,69],.5,{up:3.7,hold:3.6,down:2,loud:.07,from:260,to:2100});
+      [[69,.4],[74,1.3],[76,2.2],[81,3.3],[78,5],[76,6]].forEach(([n,t])=>piano(c,o,n,t,.2,3)); air(c,o,.8,3.4,.05);
     }},
     bloom:{secs:11,peak:.8,play(c,o){
       low(c,o,31,0,.55,1.5); low(c,o,33,1.2,.35,1.3); low(c,o,26,2.4,.7,3.4);

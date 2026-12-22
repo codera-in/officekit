@@ -25,7 +25,7 @@ if(OfficeKitData.source==='real'){
       const e=Error(typeof d==='string'?d:(fallback||'The photos could not be processed. Review the selection and try again.')); e.status=r.status; throw e; }
     return r;
   }
-  const dropSelection=id=>{ if(id) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  const dropSelection=id=>{ if(id&&!(st.intake&&st.intake.selection===id)) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
   async function runJob(kind,selectionIds,options,{grant=null,jobs=null,onProgress=null}={}){
     const request={kind,selectionIds,options}; if(grant) request.outputGrantId=grant.id;
     const created=await (await api('/api/file-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)})).json();

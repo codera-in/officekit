@@ -4,7 +4,7 @@
    After the website's first screen (officekit-website src/lib/hero.ts). PICS and NAMES (each tool's drawing and name)
    are bundled ahead by scripts/build-app-ui.mjs. */
 const WELCOME_TEXT='Nice try. This part is private. *Your* salary sums are too, and so are the voice notes, the holiday photos and all those *files* named final, final two and really final. We will *never* hear that call or read that password. Contracts may *leave* only when you send them. Count, record, sign and tidy on *your* own desk. Still peeking? Good. The only other thing on this *Mac* is a very calm person with nothing to upload.';
-const WELCOME={cover:.2,lit:1.6,cut:3.2,wait:6,land:2.4,hold:1100}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), how long the pieces take; then ms before it is over
+const WELCOME={cover:1.5,lit:2.5,cut:4.2,wait:7,land:2.4,hold:1000}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), how long the pieces take; then ms before it is over
 /* The grid the tools stand in: the largest cells that leave one for each tool around the words in the middle. */
 function welcomePlaces(total,w,h,midW,midH){
   const ratio=1.24, l=(w-midW)/2-10, r=(w+midW)/2+10, t=(h-midH)/2-4, b=(h+midH)/2+4;

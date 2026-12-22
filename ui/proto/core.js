@@ -516,6 +516,7 @@ document.addEventListener('click',e=>{ const el=e.target.closest('[data-ok-pick]
   if(el.getAttribute('aria-disabled')==='true'){ toast(el.title); return; }
   const id=el.dataset.okPick; if(!BYID[id]||!SPECS[id]){ toast('This tool is not available in the current release.'); return; }
   const files=st.intake.files.filter(x=>x.on).map(x=>({name:x.name,meta:`${fmtBytes(x.bytes)}${x.meta?' · '+x.meta:''}`}));
+  st.intake={...st.intake,_takenBy:undefined}; // each pick hands the files over again: a tool takes one hand-over once
   const ts=tstate(SPECS[id]); ts.files=files; ts.done=false; ts.result=null; st.fromIntake=id; openToolNav(id); },true);
 document.addEventListener('keydown',e=>{ const el=e.target.closest&&e.target.closest('.ok-itile'); if(!el||!['ArrowDown','ArrowUp'].includes(e.key)) return; e.preventDefault(); const all=$$('.ok-itile'), i=all.indexOf(el); const n=all[Math.max(0,Math.min(all.length-1,i+(e.key==='ArrowDown'?1:-1)))]; n&&n.focus(); });
 /* Files dropped on the in-tray from Finder use the same choice. Registered before main.js, so it runs first. */

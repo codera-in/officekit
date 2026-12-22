@@ -30,7 +30,7 @@ async function start(page, { tool, lic = 'active', routes = {}, queue = [], sele
       event: { listen: async () => () => {} },
     };
   }, [lic, queue]);
-  await serveCatalogue(page, { tools: TOOLS.filter(t => t.id === tool) });
+  await serveCatalogue(page, { tools: TOOLS.filter(t => [].concat(tool).includes(t.id)) });
   const posts = [];
   for (const [path, answer] of Object.entries(routes)) {
     await page.route(`**${path}`, async route => {
@@ -122,6 +122,17 @@ test('A drop on the page and files from the intake reach the tool; other pages k
     z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
   await expect(page.locator('#tinput .frow .fn b')).toHaveText(['dropped.pdf']);
+  expect(problems).toEqual([]);
+});
+
+test('Back to tool choice: the next tool, and the same one again, still has the file', async ({ page }) => {
+  const { problems } = await start(page, { tool: ['pdf_compress', 'pdf_protect'], queue: [{ id: 'sel-finder', intakeSource: 'pick' }], selections: { 'sel-finder': [{ id: 'f3', name: 'Lease.pdf', size_bytes: 20 }] } });
+  for (const tool of ['pdf_compress', 'pdf_protect', 'pdf_compress']) {
+    await page.locator(`#v-intake [data-ok-pick="${tool}"]`).first().click();
+    await expect(page.locator('#tinput .frow .fn b'), tool).toHaveText(['Lease.pdf']);
+    await page.locator('#v-tool [data-ok-iback]').click();
+    await expect(page.locator('#v-intake')).toBeVisible();
+  }
   expect(problems).toEqual([]);
 });
 

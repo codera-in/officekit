@@ -3531,7 +3531,7 @@ input.serange{width:96px}
 .nl-drop .btn{height:44px;padding:0 24px;margin-top:10px;font-size:16px;font-weight:600;border-radius:12px}
 .nl-do{display:flex;flex-direction:column;gap:2px;min-height:0;overflow:auto;padding:22px 14px;background:var(--bg);border-left:1px solid var(--line)}
 .nl-do :is(h1,h3){font-size:20px;line-height:26px;font-weight:700;letter-spacing:-.015em;padding:0 8px}
-.nl-do>p{color:var(--ink-2);padding:2px 8px 12px}
+.nl-do>p{overflow-wrap:anywhere;color:var(--ink-2);padding:2px 8px 12px}
 .nl-do .tl{flex:none;min-height:0;padding:8px;gap:12px;font-size:13px;line-height:18px;color:var(--ink-2)}
 .nl-do .tl .art{width:62px;height:44px}
 .nl-do .tl b{display:flex;font-size:14.5px;line-height:20px;font-weight:600;color:var(--ink)}

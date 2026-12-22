@@ -21,7 +21,8 @@ if(!host) return;
 const state=()=>{ try{ return host.state(); }catch(_){ return {unlocked:false,noBuy:false}; } };
 
 /* The window's theme, and its place on this page: the card matches them. The opening over the whole screen is on black. */
-const root=document.documentElement, up=host.alone?null:window.parent.document, theme=()=>{ root.dataset.theme=up?up.documentElement.dataset.theme||'light':'dark'; };
+let night=!reduce&&location.hash!=='#welcome'; // the opening is on black
+const root=document.documentElement, up=host.alone?null:window.parent.document, theme=()=>{ root.dataset.theme=up&&!night?up.documentElement.dataset.theme||'light':'dark'; };
 theme(); if(up) new MutationObserver(theme).observe(up.documentElement,{attributes:true,attributeFilter:['data-theme']});
 let F; // where the OfficeKit window is on this page
 const place=()=>{ F=host.frame?host.frame():{x:0,y:0,w:innerWidth,h:innerHeight}; for(const [k,v] of Object.entries({x:F.x,y:F.y,w:F.w,h:F.h})) root.style.setProperty('--win-'+k,v+'px'); };
@@ -44,10 +45,12 @@ function land(early){
   const gone=[film,...host.alone?[wel]:[]].map(e=>e.animate([{opacity:getComputedStyle(e).opacity},{opacity:0}],{duration:early===true||reduce?250:450,easing:'ease-in-out',fill:'forwards'}).finished);
   Promise.all(gone).then(()=>{ film.hidden=true; if(host.alone){ hello.stop(); wel.hidden=true; host.end(); } });
 }
-const hello=makeWelcome(wel,{calm:reduce,sound:part=>S.play(part),over:host.alone?()=>land():null}); let met=false;
+const hello=makeWelcome(wel,{calm:reduce,sound:part=>{ S.play(part); if(part==='bloom') day(); },over:host.alone?()=>land():null}); let met=false;
+function day(){ night=false; wel.classList.remove('night'); theme(); }
+if(night) wel.classList.add('night');
 function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
 /* It stays until Get started. */
-function started(){ if(met) return; met=true; wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
+function started(){ if(met) return; met=true; day(); wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
 $('#go').onclick=started;
 function card(wait){
   setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(1); v.animate([{opacity:0},{opacity:1}],{duration:300});
