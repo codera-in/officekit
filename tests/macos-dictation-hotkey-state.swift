@@ -488,6 +488,21 @@ struct MacOSDictationHotkeyStateTests {
         _ = officekitDictationStopCapture()
         require(drainCapture().count == limit, "Stop must not go past the capture limit")
 
+        // At the limit, the other side of audio that is still waiting adds no length, so it is kept.
+        for microphoneFirst in [true, false] {
+            meetingCaptureStartForTesting(systemAudio: true)
+            for _ in 0..<(limit / buffer - 1) {
+                meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+                meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: buffer))
+            }
+            if microphoneFirst { meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer)) }
+            meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: buffer))
+            if !microphoneFirst { meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer)) }
+            _ = officekitDictationStopCapture()
+            let last = drainCapture()
+            require(last.count == limit && last.suffix(buffer).allSatisfy { abs($0 - 0.75) < 0.001 }, "Both sides of the last moment must be kept at the limit")
+        }
+
         // Stop keeps the last moments that were still waiting for the other side.
         meetingCaptureStartForTesting(systemAudio: true)
         meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))

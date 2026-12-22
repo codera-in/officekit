@@ -3585,7 +3585,8 @@ struct MeetingRecorderBusy;
 #[cfg(target_os = "macos")]
 impl MeetingRecorderBusy {
     fn take() -> Option<Self> {
-        (!MEETING_RECORDER_BUSY.swap(true, Ordering::SeqCst)).then_some(Self)
+        // Built only when it was free: a guard made and dropped here would free the running recording.
+        (!MEETING_RECORDER_BUSY.swap(true, Ordering::SeqCst)).then(|| Self)
     }
 }
 
@@ -8128,6 +8129,10 @@ mod tests {
     fn the_next_recording_waits_until_the_last_words_are_transcribed() {
         let first = super::MeetingRecorderBusy::take().expect("free");
         assert!(super::MeetingRecorderBusy::take().is_none());
+        assert!(
+            super::MeetingRecorderBusy::take().is_none(),
+            "a refused recording must not free the one still running"
+        );
         drop(first);
         assert!(super::MeetingRecorderBusy::take().is_some());
     }

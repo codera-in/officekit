@@ -2274,8 +2274,8 @@ private final class OfficeKitAudioCapture {
         lock.lock()
         defer { lock.unlock() }
         // No mixer means no recording wants this Mac's audio, such as a buffer that lands after Stop.
-        guard !overflowed, !conversionFailed, let waiting = meetingMixer?.waiting,
-              samples.count + waiting + external.count <= Int(dictationSampleRate * 180.0) else { return }
+        guard !overflowed, !conversionFailed, let waiting = meetingMixer?.waiting(addingSystem: external.count),
+              samples.count + waiting <= Int(dictationSampleRate * 180.0) else { return }
         let mixed = meetingMixer?.addSystem(external.map { $0.isFinite ? max(-1.0, min(1.0, $0)) : 0 }) ?? []
         samples.append(contentsOf: mixed)
     }
@@ -2406,7 +2406,7 @@ private final class OfficeKitAudioCapture {
         guard dictationActive else { lock.unlock(); return }
         let maxSamples = isMeetingMode ? Int(dictationSampleRate * 180.0) : dictationMaxSamples
         // What the mixer still holds is added at Stop, so it counts too.
-        if samples.count + (meetingMixer?.waiting ?? 0) + frameCount > maxSamples {
+        if samples.count + (meetingMixer?.waiting(addingMicrophone: frameCount) ?? frameCount) > maxSamples {
             overflowed = true
             lock.unlock()
             DispatchQueue.main.async { [weak self] in _ = self?.stop() }
