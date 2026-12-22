@@ -437,7 +437,7 @@
     const box = byId('audio-source-warning');
     if (!box) return;
     // Written only when it changes, so it is announced once and not twice a second.
-    if (warning && byId('audio-source-warning-title').textContent !== warning.title) {
+    if (warning && (byId('audio-source-warning-title').textContent !== warning.title || byId('audio-source-warning-detail').textContent !== warning.detail)) {
       byId('audio-source-warning-title').textContent = warning.title;
       byId('audio-source-warning-detail').textContent = warning.detail;
     } else if (!warning) {
@@ -561,7 +561,7 @@
     if (saved) {
       const where = view === 'meeting' ? (result.snapshotId ? 'Saved to Saved meetings' : 'Not saved yet') : (result.historyId ? 'Saved to History' : 'Not in History');
       // Part of the sound had no transcript: say so for as long as the result is shown.
-      saved.textContent = result.failedSeconds > 0 ? `${where} · ${durationText(result.failedSeconds)} not transcribed, try again in Record` : where;
+      saved.textContent = result.failedSeconds > 0 ? `${where} · ${durationText(result.failedSeconds)} not transcribed${result.canRetry ? ', try again in Record' : ''}` : where;
     }
     const again = byId('audio-result-new');
     if (again) again.textContent = view === 'meeting' ? 'Record another' : result.from === 'file' ? 'Transcribe another file' : 'Start a new recording';
@@ -791,7 +791,7 @@
       coachSessionId = state.pendingCoach.id;
     }
     if (view === 'meeting' && from === 'record') state.pendingCoach = null;
-    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId, title: result.title || '', failedSeconds: Number(result.failedSeconds) || 0, ownNotes: String(result.ownNotes || ''), draftAt: result.draftAt || null };
+    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId, title: result.title || '', failedSeconds: Number(result.failedSeconds) || 0, canRetry: result.canRetry !== false, ownNotes: String(result.ownNotes || ''), draftAt: result.draftAt || null };
     state.resultTab = view === 'meeting' ? 'notes' : 'transcript';
     global.officekitAudioToolView = view;
     render();
@@ -860,7 +860,7 @@
   }
 
   /** Called when a recording stops and its transcript is saved. Meeting recordings go on to make notes. */
-  function recordingFinished({ owner, historyId, text, failedSeconds = 0, recovered = null }) {
+  function recordingFinished({ owner, historyId, text, failedSeconds = 0, canRetry = true, recovered = null }) {
     const view = viewFor(owner || state.owner || state.view);
     const seconds = state.seconds;
     const draft = view !== 'meeting' ? null
@@ -870,10 +870,11 @@
     state.draftAt = null;
     state.owner = null;
     state.health = null;
-    // A recording that could not be finished shows up once the recorder has let go of it.
-    if (failedSeconds > 0 || !text) setTimeout(() => { if (visible()) readNative(); }, 1000);
+    // A recording that could not be finished, or whose transcript could not be saved, shows up once the recorder has
+    // let go of it.
+    if (failedSeconds > 0 || !text || !historyId) setTimeout(() => { if (visible()) readNative(); }, 1000);
     if (!text && !own) { render(); return; }
-    finishTranscript(view, { historyId, seconds, failedSeconds, ownNotes: own, draftAt: own ? draft.at : null, title: recovered?.title, from: recovered ? 'recovered' : 'record' });
+    finishTranscript(view, { historyId, seconds, failedSeconds, canRetry, ownNotes: own, draftAt: own ? draft.at : null, title: recovered?.title, from: recovered ? 'recovered' : 'record' });
   }
 
   function fileTranscribed({ view, historyId }) {

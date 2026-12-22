@@ -1,6 +1,6 @@
 # Meeting recording — high-level design
 
-**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
+**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.1 · `can_retry`; 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
 
 ## Problem and scope
 
@@ -80,7 +80,7 @@ No API route and no stored entity: Tauri commands and events only.
 | `dictation-meeting-progress` | Duration, a level and state (`off`, `ok`, `missing`) for each side, `recoverable` |
 | `dictation-meeting-chunk` | Live lines of one chunk, and the owner |
 | `meeting-call-ended` / `meeting-call-back` | The call app's name, or null for a browser / nothing |
-| `dictation-meeting-stopped` | Duration, whole transcript and translation, `recording_id`, `failed_seconds`, owner. After a model failure only the duration: the page then keeps the live words and the folder stays |
+| `dictation-meeting-stopped` | Duration, whole transcript and translation, `recording_id`, `failed_seconds`, `can_retry` (some of those seconds have saved audio), owner. After a model failure only the duration: the page then keeps the live words and the folder stays |
 
 Agents: excluded, as the recorder already was (it captures the user's private speech). No route was added.
 

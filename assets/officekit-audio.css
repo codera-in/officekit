@@ -43,7 +43,7 @@
 .ok-audio-timer { color: var(--ok-text); font: 600 18px ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
 .ok-audio-meter { flex-wrap: wrap; }
 /* The theme's text on the error colour is dark on dark in the light theme. */
-#meeting-record-toggle.btn-error { color: var(--ok-surface); }
+#meeting-record-toggle.btn-error { color: var(--ok-on-accent); }
 .ok-audio-sides { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .ok-audio-sides li { display: flex; align-items: center; gap: 6px; }
 .ok-audio-sides li[data-state="missing"] { color: var(--ok-error); font-weight: 600; }

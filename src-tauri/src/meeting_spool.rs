@@ -19,6 +19,9 @@ const SYNC_FRAMES: u64 = SAMPLE_RATE * 5;
 const META: &str = "meta.json";
 const AUDIO: &str = "audio.pcm";
 const TRANSCRIPT: &str = "transcript.jsonl";
+/// How long the recording really ran, in frames, a line for each update. Written only once its audio could no
+/// longer be saved.
+const EXTENT: &str = "extent";
 
 /// The tool that started the recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,9 +193,36 @@ pub fn total_frames(directory: &Path) -> std::io::Result<u64> {
     Ok(fs::metadata(directory.join(AUDIO))?.len() / (channels * 2))
 }
 
+/// Notes that the recording has run for `frames`, for the part whose audio could not be saved. Added on its own line,
+/// so a write that fails or is cut short leaves the earlier ones readable.
+pub fn note_extent(directory: &Path, frames: u64) -> std::io::Result<()> {
+    append_line(&directory.join(EXTENT), frames.to_string().into_bytes())
+}
+
+/// How long the recording ran: its saved audio, and what was recorded after saving stopped.
+pub fn recorded_frames(directory: &Path, pieces: &[Piece]) -> std::io::Result<u64> {
+    // A line without its end was cut short, and so may be its number.
+    let noted = fs::read_to_string(directory.join(EXTENT))
+        .unwrap_or_default()
+        .split_inclusive('\n')
+        .filter_map(|line| line.strip_suffix('\n')?.parse().ok())
+        .max()
+        .unwrap_or(0);
+    let transcribed = pieces.iter().map(|piece| piece.start + piece.frames).max();
+    Ok(total_frames(directory)?
+        .max(noted)
+        .max(transcribed.unwrap_or(0)))
+}
+
 /// Adds one transcribed stretch, on its own line.
 pub fn add_piece(directory: &Path, piece: &Piece) -> std::io::Result<()> {
-    let mut line = serde_json::to_vec(piece)?;
+    append_line(&directory.join(TRANSCRIPT), serde_json::to_vec(piece)?)
+}
+
+/// Adds a line. It starts on a fresh one, so it never joins what an earlier write left unfinished; readers skip the
+/// empty lines.
+fn append_line(path: &Path, mut line: Vec<u8>) -> std::io::Result<()> {
+    line.insert(0, b'\n');
     line.push(b'\n');
     let mut options = fs::OpenOptions::new();
     options.append(true).create(true);
@@ -201,7 +231,7 @@ pub fn add_piece(directory: &Path, piece: &Piece) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(directory.join(TRANSCRIPT))?.write_all(&line)
+    options.open(path)?.write_all(&line)
 }
 
 /// What was transcribed before the interruption, in order. A line cut short by a crash is skipped.
@@ -450,6 +480,34 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_whose_audio_stopped_being_saved_keeps_its_real_length() {
+        let root = root("extent");
+        let mut writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
+        writer.append(&audio(100), None).unwrap();
+        let directory = writer.directory();
+        assert_eq!(recorded_frames(directory, &[]).unwrap(), 100);
+        // Nothing noted (the disk refused even that): the last words still show how long it ran.
+        let later = [piece(0, 100, "first"), piece(200, 100, "later")];
+        assert_eq!(recorded_frames(directory, &later).unwrap(), 300);
+        note_extent(directory, 200).unwrap();
+        note_extent(directory, 350).unwrap();
+        let total = recorded_frames(directory, &later).unwrap();
+        assert_eq!(total, 350);
+        // A crash in the middle of the next update: the last whole one still counts.
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(directory.join(EXTENT))
+            .unwrap();
+        file.write_all(b"45").unwrap();
+        assert_eq!(recorded_frames(directory, &later).unwrap(), 350);
+        note_extent(directory, 460).unwrap();
+        assert_eq!(recorded_frames(directory, &later).unwrap(), 460);
+        assert_eq!(missing(&later, total, u64::MAX), [(100, 100), (300, 50)]);
+        assert_eq!(total_frames(directory).unwrap(), 100, "what is safe");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn a_transcript_line_cut_short_is_skipped_and_only_the_gaps_are_left() {
         let root = root("pieces");
         let writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
@@ -473,6 +531,9 @@ mod tests {
             missing(&found, 450, 100),
             [(100, 100), (300, 100), (400, 50)]
         );
+        // The next line is whole again, not joined to the one cut short.
+        add_piece(&directory, &piece(300, 100, "last")).unwrap();
+        assert_eq!(pieces(&directory).len(), 3);
         assert_eq!(missing(&[], 0, 100), []);
         assert_eq!(missing(&[piece(0, 500, "all")], 450, 100), []);
         let _ = fs::remove_dir_all(root);
@@ -527,10 +588,11 @@ mod tests {
         let root = root("private");
         let writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
         add_piece(writer.directory(), &piece(0, 1, "x")).unwrap();
+        note_extent(writer.directory(), 1).unwrap();
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&root), 0o700);
         assert_eq!(mode(writer.directory()), 0o700);
-        for name in [META, AUDIO, TRANSCRIPT] {
+        for name in [META, AUDIO, TRANSCRIPT, EXTENT] {
             assert_eq!(mode(&writer.directory().join(name)), 0o600, "{name}");
         }
         let _ = fs::remove_dir_all(root);
