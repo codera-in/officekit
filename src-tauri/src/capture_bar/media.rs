@@ -550,7 +550,7 @@ impl Sidecar {
 /// A loopback fake of the sidecar's job API, shared with the runtime tests (MP-3 records the
 /// operations of every job a card runs).
 #[cfg(test)]
-pub(super) mod fake_sidecar {
+pub(crate) mod fake_sidecar {
     use super::Sidecar;
     use serde_json::Value;
     use std::io::{BufRead, BufReader, Read, Write};

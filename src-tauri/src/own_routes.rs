@@ -1,5 +1,6 @@
 //! The `/api` routes the app answers itself. Everything not listed here goes to Python through the gateway, so this
 //! list and `API-CONTRACT.md` ("Routes answered by Rust") must agree.
+use crate::folder_watches::{FolderWatches, WatchError};
 use crate::{
     global_clipboard, license_gate, paid_features_unlocked, tool_search, unix_now, update_check,
 };
@@ -11,6 +12,16 @@ use std::sync::LazyLock;
 use tauri::Manager;
 
 const CLIPBOARD: &str = "/api/clipboard/";
+const FOLDER_WATCHES: &str = "/api/media-folder-watches";
+const PIPELINES: &str = "/api/media-pipelines/";
+
+/// The id in `<collection>/<id>`, when the path is exactly that.
+fn item_id<'a>(path: &'a str, collection: &str) -> Option<&'a str> {
+    let id = path
+        .strip_prefix(collection.trim_end_matches('/'))?
+        .strip_prefix('/')?;
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
 
 /// What a private beta build ships (`release-profile.json`).
 #[derive(Deserialize)]
@@ -41,8 +52,54 @@ fn is_listed(method: &str, path: &str) -> bool {
             | "/api/system/processes",
         )
         | ("POST", "/api/system/processes/terminate") => cfg!(target_os = "macos"),
+        ("GET", FOLDER_WATCHES) => true,
+        ("PATCH" | "DELETE", _) if item_id(path, FOLDER_WATCHES).is_some() => true,
         _ => path.starts_with(CLIPBOARD),
     }
+}
+
+/// Whether a request deletes a pipeline a watched folder uses. The app refuses those; Python handles the rest.
+pub fn deletes_watched_pipeline(watches: &FolderWatches, method: &str, path: &str) -> bool {
+    method == "DELETE"
+        && item_id(path, PIPELINES)
+            .and_then(|id| id.parse().ok())
+            .is_some_and(|id| watches.uses_pipeline(id))
+}
+
+fn folder_watches(
+    watches: &FolderWatches,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> (u16, Value) {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Update {
+        paused: bool,
+    }
+    if method == "GET" {
+        return (200, watches.list());
+    }
+    let id = item_id(path, FOLDER_WATCHES).and_then(|id| id.parse().ok());
+    let answer = match (method, id) {
+        (_, None) => Err(WatchError::Missing),
+        ("PATCH", Some(id)) => {
+            let Some(update) = body.and_then(|body| Update::deserialize(body).ok()) else {
+                return refusal(422, "The watched-folder state is invalid.");
+            };
+            watches
+                .set_paused(id, update.paused)
+                .map(|watch| (200, watch))
+        }
+        (_, Some(id)) => watches.remove(id).map(|()| (204, Value::Null)),
+    };
+    answer.unwrap_or_else(|error| match error {
+        WatchError::Missing => refusal(404, "Watched folder is unavailable."),
+        WatchError::Busy => refusal(
+            409,
+            "Wait for active folder jobs to finish before removing this folder.",
+        ),
+    })
 }
 
 /// Whether the app answers this route. A private beta build leaves out some routes; Python refuses those.
@@ -174,6 +231,13 @@ pub fn answer(
         }
         "/api/tools/search" => search(target),
         _ if !paid_features_unlocked(app) => (403, global_clipboard::license_required()),
+        _ if path.starts_with(PIPELINES) => refusal(
+            409,
+            "Remove or reconfigure watched folders before deleting this pipeline.",
+        ),
+        _ if path.starts_with(FOLDER_WATCHES) => {
+            folder_watches(&app.state::<FolderWatches>(), method, path, body)
+        }
         _ => answer_licensed(method, path, target, body),
     }
 }
@@ -197,6 +261,9 @@ mod tests {
             ("GET", "/api/system/check-update"),
             ("GET", "/api/clipboard/items"),
             ("DELETE", "/api/clipboard/items/x"),
+            ("GET", "/api/media-folder-watches"),
+            ("PATCH", "/api/media-folder-watches/x"),
+            ("DELETE", "/api/media-folder-watches/x"),
         ] {
             assert!(owns(method, path), "{method} {path}");
         }
@@ -207,12 +274,86 @@ mod tests {
             ("GET", "/api/system/metrics/x"),
             ("POST", "/api/pdf/merge"),
             ("GET", "/api/clipboard"),
+            ("POST", "/api/media-folder-watches"),
+            ("GET", "/api/media-folder-watches/x"),
+            ("DELETE", "/api/media-folder-watches"),
+            ("DELETE", "/api/media-folder-watches/x/y"),
+            ("DELETE", "/api/media-pipelines/x"),
         ] {
             assert!(!owns(method, path), "{method} {path}");
         }
         let is_mac = cfg!(target_os = "macos");
         assert_eq!(owns("GET", "/api/system/metrics"), is_mac);
         assert_eq!(owns("POST", "/api/system/processes/terminate"), is_mac);
+    }
+
+    #[test]
+    fn watched_folders_are_listed_changed_and_removed_and_keep_their_pipeline() {
+        use crate::folder_watches::{Job, Prepare, Progress, SubmitError};
+        struct Idle;
+        impl Prepare for Idle {
+            fn submit(
+                &self,
+                _: &std::path::Path,
+                _: &crate::media_pipelines::Pipeline,
+                _: u32,
+            ) -> Result<Job, SubmitError> {
+                Err(SubmitError::Unavailable)
+            }
+            fn progress(&self, _: &Job) -> Progress {
+                Progress::Working
+            }
+            fn copy(&self, _: &str, _: u64, _: &mut std::fs::File) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn finished(&self, _: &Job) {}
+        }
+        let folder =
+            std::env::temp_dir().join(format!("officekit-routes-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(folder.join("incoming")).unwrap();
+        let pipelines = folder.join("media-pipelines.json");
+        let pipeline = "4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b";
+        let saved = json!([{ "id": pipeline, "name": "Web", "media": "image", "state": "paused",
+            "operations": [{ "operationId": "image-optimize", "options": {} }] }]);
+        std::fs::write(&pipelines, saved.to_string()).unwrap();
+        let watches = FolderWatches::new(std::sync::Arc::new(Idle), Some(pipelines));
+        let watch = watches
+            .add(&folder.join("incoming"), pipeline.parse().unwrap())
+            .unwrap();
+        let path = format!("{FOLDER_WATCHES}/{}", watch["id"].as_str().unwrap());
+        let call = |method: &str, path: &str, body: Option<Value>| {
+            folder_watches(&watches, method, path, body.as_ref())
+        };
+
+        assert_eq!(call("GET", FOLDER_WATCHES, None), (200, json!([watch])));
+        for body in [
+            None,
+            Some(json!({})),
+            Some(json!({"paused": 1})),
+            Some(json!({"paused": true, "x": 1})),
+        ] {
+            assert_eq!(call("PATCH", &path, body).0, 422);
+        }
+        let (status, paused) = call("PATCH", &path, Some(json!({"paused": true})));
+        assert_eq!((status, &paused["state"]), (200, &json!("paused")));
+        for id in ["x".to_string(), uuid::Uuid::new_v4().to_string()] {
+            let missing = format!("{FOLDER_WATCHES}/{id}");
+            assert_eq!(call("DELETE", &missing, None).0, 404);
+            assert_eq!(
+                call("PATCH", &missing, Some(json!({"paused": true}))).0,
+                404
+            );
+        }
+
+        let deletes = |method: &str, id: &str| {
+            deletes_watched_pipeline(&watches, method, &format!("{PIPELINES}{id}"))
+        };
+        assert!(deletes("DELETE", pipeline));
+        assert!(!deletes("PUT", pipeline));
+        assert!(!deletes("DELETE", "x"));
+        assert_eq!(call("DELETE", &path, None), (204, Value::Null));
+        assert!(!deletes("DELETE", pipeline), "nothing uses it any more");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

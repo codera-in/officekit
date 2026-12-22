@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | API-CONTRACT.md | 1.128.0 → 1.129.0 | Watched folders move into the app; the route that added one is gone; `outputSequenceStart` on media jobs. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.4 → 1.1.5 | Folder watcher built in Rust; a watch no longer keeps Python running. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.4.0 → 1.5.0 | Step 7: watched folders. |
 | 2026-12-23 | API-CONTRACT.md | 1.127.0 → 1.128.0 | Dictation cleanup runs inside the app; the capture bar reads saved pipelines from their file. |
 | 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.3 → 1.1.4 | Dictation cleanup and pipeline reads built; the folder watcher gets its own pull request. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.3.0 → 1.4.0 | Step 7: dictation cleanup and saved pipelines. |

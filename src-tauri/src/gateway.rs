@@ -54,13 +54,16 @@ type Body = UnsyncBoxBody<Bytes, BoxError>;
 /// JSON answer. Runs on a blocking thread.
 pub type NativeRoutes = dyn Fn(&str, &str, Option<&Value>) -> (u16, Value) + Send + Sync;
 
+/// Whether the app answers a request, from method and path.
+pub type OwnsRoute = dyn Fn(&str, &str) -> bool + Send + Sync;
+
 pub struct Gateway {
     token: String,
     backend: SocketAddr,
     /// True once the running Python API has the licence.
     ready: watch::Receiver<bool>,
     in_flight: Semaphore,
-    owns: fn(&str, &str) -> bool,
+    owns: Box<OwnsRoute>,
     native: Arc<NativeRoutes>,
 }
 
@@ -70,7 +73,7 @@ impl Gateway {
         token: String,
         backend: SocketAddr,
         ready: watch::Receiver<bool>,
-        owns: fn(&str, &str) -> bool,
+        owns: impl Fn(&str, &str) -> bool + Send + Sync + 'static,
         native: Arc<NativeRoutes>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -78,7 +81,7 @@ impl Gateway {
             backend,
             ready,
             in_flight: Semaphore::new(MAX_IN_FLIGHT),
-            owns,
+            owns: Box::new(owns),
             native,
         })
     }
@@ -315,7 +318,12 @@ fn token_is_valid(headers: &HeaderMap, expected: &str) -> bool {
 }
 
 fn reply(status: StatusCode, value: &Value) -> Response<Body> {
-    let body = Full::new(Bytes::from(value.to_string()));
+    let text = if status == StatusCode::NO_CONTENT {
+        String::new()
+    } else {
+        value.to_string()
+    };
+    let body = Full::new(Bytes::from(text));
     let mut response = Response::new(body.map_err(BoxError::from).boxed_unsync());
     *response.status_mut() = status;
     response.headers_mut().insert(

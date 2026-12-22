@@ -5074,6 +5074,7 @@ dependencies = [
  "regex",
  "rsa",
  "rusqlite",
+ "rustix",
  "security-framework",
  "serde",
  "serde_json",

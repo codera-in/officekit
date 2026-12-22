@@ -39,6 +39,9 @@ tauri-plugin-dialog = "2.4"
 tauri-plugin-global-shortcut = "2.4.1"
 fancy-regex = "0.22"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
 [dev-dependencies]
 tauri = { version = "2.1", features = ["test"] }
 rsa = "0.10"

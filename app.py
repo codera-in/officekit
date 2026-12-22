@@ -90,7 +90,6 @@ from officekit.routes.common import MAX_API_UPLOAD_BYTES, MAX_MULTIPART_OVERHEAD
 from officekit.engines.engine_media_import import MediaImportStore
 from officekit.engines.engine_media_staging import MediaStagingStore
 from officekit.engines.engine_media_pipelines import MediaPipelineStore, media_pipeline_path
-from officekit.engines.engine_media_folder_automation import MediaFolderAutomationStore
 from officekit.engines.engine_media_preset_zones import MediaPresetZoneStore
 from officekit.engines.engine_media_operation_defaults import MediaOperationDefaultsStore
 from officekit.engines.engine_media_pipeline_triggers import MediaPipelineTriggerStore
@@ -2980,7 +2979,6 @@ media_job_store = MediaJobStore(
     image_staging_store=media_image_staging_store,
     watermark_staging_store=media_watermark_staging_store,
 )
-media_folder_automation_store = MediaFolderAutomationStore(file_selection_store, media_pipeline_store, media_job_store)
 pdf_workspace_store = PdfWorkspace()
 app.include_router(create_pdf_router(pdf_workspace_store, file_selection_store))
 app.include_router(create_media_router(
@@ -2988,7 +2986,6 @@ app.include_router(create_media_router(
     media_import_store,
     media_image_staging_store,
     media_pipeline_store,
-    media_folder_automation_store,
     media_watermark_staging_store,
     media_preset_zone_store,
     media_operation_defaults_store,
@@ -3000,7 +2997,6 @@ atexit.register(pdf_workspace_store.close)
 atexit.register(file_selection_store.close)
 atexit.register(file_job_store.close)
 atexit.register(media_job_store.close)
-atexit.register(media_folder_automation_store.close)
 atexit.register(media_import_store.close)
 
 
