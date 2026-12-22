@@ -22,6 +22,7 @@ chrono = "=0.4.45"
 harper-core = "=3.2.0"
 uuid = { version = "1.27", features = ["v4", "serde"] }
 base64 = "0.23"
+form_urlencoded = "1.2"
 html-escape = "0.2"
 http-body-util = "0.1"
 hyper = { version = "1.11", features = ["client", "http1", "server"] }
@@ -30,6 +31,7 @@ regex = "1.13"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 jsonwebtoken = { version = "12.0", default-features = false, features = ["rust_crypto", "use_pem"] }
 sha2 = "0.11"
+unicode-normalization = "0.1"
 ureq = { version = "3.4.2", default-features = false, features = ["json", "rustls"] }
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 tauri-plugin-clipboard-manager = "2.4.1"
@@ -46,6 +48,7 @@ objc2 = { version = "=0.6.5", features = ["exception"] }
 objc2-app-kit = { version = "=0.3.2", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
 objc2-foundation = { version = "=0.3.2", features = ["NSString", "NSException", "NSDictionary", "NSObjCRuntime"] }
 fluidaudio-rs = { path = "vendor/fluidaudio-rs", default-features = false, features = ["asr"] }
+plist = "1.10"
 security-framework = "3.7"
 libc = "=0.2.191"
 whisper-rs = { version = "=0.16.0", features = ["metal"] }

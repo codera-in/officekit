@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | API-CONTRACT.md | 1.126.0 → 1.127.0 | Release, tool search, update check, system stats and processes answered by the app. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.2 → 1.1.3 | Step 6 built on macOS; other systems keep Python for system stats. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.2.0 → 1.3.0 | Step 6: app data. |
 | 2026-12-23 | API-CONTRACT.md | 1.125.0 → 1.126.0 | Gateway built: address, authentication, forwarding, clipboard and health routes. |
 | 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.1 → 1.1.2 | Gateway built and measured; release and licence status move to step 6. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.1.0 → 1.2.0 | Step 5: the gateway. |

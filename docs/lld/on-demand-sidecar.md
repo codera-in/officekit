@@ -1,8 +1,8 @@
 # On-demand Python API — LLD
 
-**Version:** 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
-Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1, 4 and 5; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
+Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1, 4, 5 and 6; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
 
 ## Step 1 — libraries on first use, and the temp-folder sweep
@@ -69,3 +69,28 @@ quitting, and a wait ended by a nudge, by sleep and by a clock set back.
 Tests (`gateway_tests.rs`) use real sockets: refused callers never reach Python; the page can read refusals; own
 routes work with Python down; forwarded requests keep method, path, query, headers and body and lose the native grant;
 waiting for a restart and its licence; a dropped request; the limit of 64. `measure_the_added_time` is the measurement.
+
+## Step 6 — app data
+
+| File | Change |
+|---|---|
+| `src-tauri/src/own_routes.rs` (new) | The list of routes the app answers, their query and body checks, and the licence rule. A private beta build answers only the routes in `release-profile.json` |
+| `src-tauri/src/system_native.rs` (new, macOS) | One function per kernel or IOKit reading, each optional |
+| `src-tauri/src/system_stats.rs` (new, macOS) | Metrics, resource overview and support summary from those readings |
+| `src-tauri/src/system_processes.rs` (new, macOS) | Process list, grouping by application, and Quit |
+| `src-tauri/macos-hardware.swift` | `officekit_macos_registry_read`: named IOKit properties as JSON, in place of running `ioreg` |
+| `src-tauri/src/tool_search.rs`, `tool-search-index.json` (new) | Tool search over a copy of the Python catalogue |
+| `src-tauri/src/update_check.rs` (new) | The release manifest check |
+| `officekit/tool_catalog/__main__.py` | `--write` refreshes the search copy and the recorded answers |
+
+- **Search has one source.** Tools, search words and rules are still edited in Python, which answers agents. A Python
+  test fails when the copy is out of date and names the command; a Rust test compares the answers to the recorded ones.
+- **Processor load** is added up from the per-core counters. The kernel refreshes its own total only a few times a
+  second, so a 100 ms sample of that total can show no time passing.
+- **Quit** checks the start time as well as the process number while it waits, so a reused number is not taken for
+  the old process.
+- **Still separate programs:** `pmset` (battery state, each reading), `ioreg` (graphics time per process, only while
+  the process list is open) and `system_profiler` (battery health, every 30 minutes).
+
+On one Mac the two sides gave the same values field by field. A reading took 47 ms in a debug build and 250 ms in
+Python. `cargo test --lib print_the_answers -- --ignored --nocapture` prints the app's side.

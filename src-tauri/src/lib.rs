@@ -351,6 +351,7 @@ mod meeting_spool;
 mod meeting_turns;
 mod menu_stats;
 mod native_glass;
+mod own_routes;
 mod panic_log;
 mod quick_pause;
 mod quit_guard;
@@ -362,9 +363,17 @@ mod speech_model;
 mod storage_auto;
 mod support_ticket;
 mod system_hardware;
+#[cfg(target_os = "macos")]
+mod system_native;
+#[cfg(target_os = "macos")]
+mod system_processes;
 mod system_sensors;
+#[cfg(target_os = "macos")]
+mod system_stats;
 #[cfg(test)]
 mod test_keys;
+mod tool_search;
+mod update_check;
 mod update_download;
 mod update_install;
 mod window_manager;
@@ -908,26 +917,6 @@ fn bind_gateway_from(preferred: SocketAddr) -> std::io::Result<TcpListener> {
         }
     }
     TcpListener::bind("127.0.0.1:0")
-}
-
-/// Requests the app answers itself instead of passing them to Python.
-fn is_own_route(method: &str, path: &str) -> bool {
-    path.starts_with("/api/clipboard/") || (method == "GET" && path == "/api/health")
-}
-
-fn answer_own_route(
-    app: &tauri::AppHandle,
-    method: &str,
-    target: &str,
-    body: Option<&serde_json::Value>,
-) -> (u16, serde_json::Value) {
-    if target.starts_with("/api/clipboard/") {
-        return global_clipboard::answer_api(app, method, target, body);
-    }
-    let health = serde_json::json!({
-        "status": "ok", "service": "officekit-api", "version": env!("CARGO_PKG_VERSION"),
-    });
-    (200, health)
 }
 
 fn license_public_keys() -> Result<BTreeMap<String, String>, LicenseClientError> {
@@ -6715,10 +6704,7 @@ fn start_backend(app: &tauri::AppHandle) -> Result<Option<BackendEvents>, String
             &app.state::<workspace_native::NativeGrantToken>().0,
         )
         .env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))
-        .env(
-            "OFFICEKIT_RELEASE_MANIFEST_URL",
-            "https://officekit.app/releases/latest.json",
-        )
+        .env("OFFICEKIT_RELEASE_MANIFEST_URL", update_check::MANIFEST_URL)
         .env(
             "OFFICEKIT_RELEASE_PROFILE",
             env!("OFFICEKIT_RELEASE_PROFILE"),
@@ -7180,14 +7166,14 @@ pub fn run() {
         app.manage(BackendApiToken(api_token.clone()));
         app.manage(workspace_native::NativeGrantToken(native_token.clone()));
         app.manage(BackendProcess::default());
-        let own_routes = app.handle().clone();
+        let own_routes_app = app.handle().clone();
         let gateway = gateway::Gateway::new(
             api_token.clone(),
             address,
             ready_updates,
-            is_own_route,
+            own_routes::owns,
             Arc::new(move |method, target, body| {
-                answer_own_route(&own_routes, method, target, body)
+                own_routes::answer(&own_routes_app, method, target, body)
             }),
         );
         tauri::async_runtime::spawn(gateway.serve(gateway_listener));
