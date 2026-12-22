@@ -146,7 +146,7 @@ function notice(){
   else if(st.lic==='revoked') n=['err','lock','This license is no longer active.',`It was refunded or revoked. If that looks wrong, contact us with the Help button and we will sort it out. ${PG_KEEP}`];
   else if(st.lic==='removed') n=['','lock','This Mac was removed from your license.','It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key. Lost your key? <a class="link acc" data-act="pgreset">Reset your license on officekit.app ↗</a>.'];
   if(!n){ el.hidden=true; return; }
-  el.hidden=false; el.className='notice pg-notice '+n[0];
+  el.hidden=false; el.className='notice pg-notice '+n[0]+(st.lic==='locked'?' pg-ask':'');
   el.innerHTML=`${n[1]==='spin'?'<span class="spin pg-nspin" aria-hidden="true"></span>':ico(n[1])}<span><b>${n[2]}</b>${n[3]?' '+n[3]:''}</span>`;
 }
 /* The pill shows only while the licence needs attention: Checking, Activate, or Check now when expired. */

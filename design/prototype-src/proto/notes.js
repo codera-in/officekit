@@ -3,6 +3,20 @@ function renderNotes(){
   const S=Object.values(SPECS), by=k=>S.filter(k).length;
   const cats=CAT_ORDER.filter(c=>TOOLS.some(t=>t.c===c)).map(c=>{ const ts=TOOLS.filter(t=>t.c===c); return [c,ts.length,ts.filter(isFree).length,ts.filter(t=>SPECS[t.id]&&SPECS[t.id].compute).length,ts.filter(t=>SPECS[t.id]&&SPECS[t.id].custom).length]; });
   $('#notes').innerHTML=`
+  <div class="card"><h2>Waiting for your approval · 21 Dec 2026</h2><p class="muted" style="margin-bottom:10px">Each link opens its screen above. The app changes only after you approve.</p><ul class="rv-list">
+    <li><b>One drop zone in every file tool.</b> Same place, same button; a second choice such as a folder is a quiet link beside it. <a class="link acc" data-rvgo="pdf_merge">Merge PDFs</a> · <a class="link acc" data-rvgo="batch_rename">Rename files</a> · <a class="link acc" data-rvgo="file_info">File info</a> · <a class="link acc" data-rvgo="image_batch">Resize, convert & compress</a></li>
+    <li><b>File first, options after.</b> The bank statement tool asked for number formats before the file. <a class="link acc" data-rvgo="bank_statement">Bank statement</a></li>
+    <li><b>Duplicates and similar photos get their own page.</b> They used to open the long Storage page, scrolled to the middle, with other cleaning already ticked. <a class="link acc" data-rvgo="dup_finder">Duplicate files</a> · <a class="link acc" data-rvgo="similar_images">Similar photos</a></li>
+    <li><b>Asked to activate once, not three times.</b> On a locked tool the strip across the top is gone; the line above the tool and the toolbar button stay. <a class="link acc" data-rvgo="pdf_compress">Compress PDF</a></li>
+    <li><b>Tools stop jumping.</b> Single-column tools share one width, so the page stays put as you move between them.</li>
+    <li><b>Plain words on Home</b> for the six suggested tools. <a class="link acc" data-rvgo="#home">Home for a new user</a></li>
+    <li><b>No made-up details before you choose a file.</b> File names, page counts and “Delete 4 pages” showed with nothing chosen. <a class="link acc" data-rvgo="pdf_interleave">Interleave</a> · <a class="link acc" data-rvgo="pdf_compare">Compare PDFs</a> · <a class="link acc" data-rvgo="pdf_booklet">Booklet</a> · <a class="link acc" data-rvgo="pdf_delete_blank_pages">Delete blank pages</a></li>
+    <li><b>The right words for the file.</b> “Drop images here” for images, “Drop a PDF here” when it takes one. <a class="link acc" data-rvgo="pdf_from_images">Images to PDF</a> · <a class="link acc" data-rvgo="pdf_from_documents">Documents to PDF</a></li>
+    <li><b>Broken layouts fixed.</b> Overlapping text on <a class="link acc" data-rvgo="system_info">System</a>, stretched icons on <a class="link acc" data-rvgo="startup_items">Startup items</a>, one-word columns on <a class="link acc" data-rvgo="descriptive_statistics">Statistics</a> and <a class="link acc" data-rvgo="everyday_percentages">Percentages</a>.</li>
+    <li><b>The main button shows its own icon.</b> It kept the last tool’s icon, such as a trash can on “Create PDF”.</li>
+    <li><b>Small windows.</b> Search, long tool names, the System tiles and the Menu bar settings no longer collide or run over the edge.</li>
+    <li><b>Status text is easier to read</b> in light and dark (green and amber labels, warning marks).</li>
+  </ul></div>
   <div class="card"><h2>The free version: what it shows, and why</h2><ul>
     <li><b>Free for good, as today:</b> calculators, unit converters, developer and text tools, and QR codes. They work fully.</li>
     <li><b>Look, then unlock (new):</b> every paid tool opens and can be tried with the user’s own files. The last step (save, export, clean, quit an app) asks to activate. Once activated, that step carries on by itself. Today a locked tool shows the Activate dialog before the user sees anything.</li>
@@ -81,3 +95,5 @@ function renderNotes(){
   <div class="card coverage"><h2>Tool coverage: ${S.length} tools, each with its own page</h2><table><thead><tr><th>Category</th><th>Tools</th><th>Free</th><th>Really compute here</th><th>Hand-built screens</th></tr></thead><tbody>${cats.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>
   <p class="faint" style="font-size:12.5px;margin-top:8px">Layouts: ${by(s=>s.layout==='calc')} calculators, ${by(s=>s.layout==='form')} form, ${by(s=>s.layout==='wide')} wide, ${by(s=>s.custom)} hand-built (editors, storage, PII, bank statement, recorders, monitors, invoices, reminders).</p></div>`;
 }
+
+document.addEventListener('click',e=>{ const a=e.target.closest&&e.target.closest('[data-rvgo]'); if(!a) return; const id=a.dataset.rvgo; id==='#home'?go('homefirst'):openToolNav(id); $('#win').scrollIntoView({block:'center',behavior:'smooth'}); });

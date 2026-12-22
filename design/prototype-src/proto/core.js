@@ -247,6 +247,7 @@ function tl(t){
 /* Home (was Start; owner, 2026-12-20). Someone using the app sees their favourites, where they left off, a slim drop
    bar, recent tools and this Mac. A new user (nothing starred, opened or run yet) gets a welcome, the big drop area and
    tools to star. */
+const HOME_WORDS={pdf_merge:'Join several PDFs into one, in the order you choose',pdf_compress:'Make a PDF smaller without changing how it looks',pdf_editor:'Change text, add notes, fill in and sign',image_batch:'Make photos smaller or change their format',voice_transcription:'Turn speech or a recording into text on this Mac',storage_analyzer:'See what fills your disk and clear what you don’t need'};
 const HOME_SUGGEST=['pdf_merge','pdf_compress','pdf_editor','image_batch','voice_transcription','storage_analyzer'];
 /* The last results, from the same records Activity and History show. The app replaces these two with its own (ui/wire/home.js). */
 const HOME_DONE=[
@@ -283,7 +284,7 @@ function renderStart(){
     ?`<div class="home-hi"><h1>Welcome to OfficeKit</h1><p>Everyday tools for PDFs, images, audio, numbers and your Mac. Everything runs on this Mac, and your files never leave it.</p></div>
   <div class="tray" id="tray"><div class="tray-in"><div class="stack"><i></i><i></i><i></i></div><div><h2>Drop files here</h2><p>PDFs, photos, recordings, spreadsheets or a folder. OfficeKit shows what it can do with them.</p></div><div class="acts"><button class="btn" data-act="choose">${ico('plus')}Choose files…</button><span class="faint" style="font-size:13px">or <span class="kc">⌘</span><span class="kc">O</span></span></div></div></div>
   ${sug.length?`<div class="sechead"><h2>Suggested tools to star</h2><span>Starred tools stay at the top of Home</span><a class="link" data-nav="tools">All tools</a></div>
-  <div class="tools home-suggest">${sug.map(id=>tile(BYID[id])).join('')}</div>`:''}`
+  <div class="tools home-suggest">${sug.map(id=>tile({...BYID[id],d:HOME_WORDS[id]||BYID[id].d})).join('')}</div>`:''}`
     :`${favs.length?`<div class="sechead"><h2>Favorites</h2><span>${favs.length}</span><a class="link" data-nav-fav>View all</a></div>
   <div class="home-favs" role="list" aria-label="Favorites">${favs.slice(0,12).map(id=>`<div role="listitem">${tile(BYID[id])}</div>`).join('')}</div>`:''}
   ${pick?`<div class="sechead"><h2>Pick up where you left off</h2><a class="link" data-nav="history">View all</a></div>
@@ -296,7 +297,7 @@ function renderStart(){
   <div class="dash slim">
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r">${M.cores.length} cores</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
-    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r">Macintosh HD</span></h3><div class="big">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px"><b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now</div></button>
+    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r">Macintosh HD</span></h3><div class="big">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free</small></div><div class="bar"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px"><b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now</div></button>
     <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">Wi-Fi</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
     <div class="mfacts" role="group" aria-label="More about this Mac">
       <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
@@ -338,8 +339,7 @@ function renderAll(){
   } else if(mode==='Recent'){
     body=st.recent.length?grid(st.recent.slice(0,12)):'<p class="muted ok-empty">Tools you open show up here.</p>';
   } else {
-    if(!st.recent.length&&!favs.length) body+=`<div class="card ok-welcome"><h2>Welcome to OfficeKit</h2><p>Everyday tools for PDFs, images, audio, numbers and your Mac. Everything runs on this Mac, and your files never leave it.</p><p class="faint">Star a tool to keep it at the top of this page.</p></div>`;
-    if(favs.length) body+=`<section class="ok-sec ok-favsec"><div class="gh">${ico('star')}Favorites<span class="faint ok-hint">Drag to reorder</span></div><div class="ok-grp">${grid(favs,' data-ok-favs')}</div></section>`;
+        if(favs.length) body+=`<section class="ok-sec ok-favsec"><div class="gh">${ico('star')}Favorites<span class="faint ok-hint">Drag to reorder</span></div><div class="ok-grp">${grid(favs,' data-ok-favs')}</div></section>`;
     body+=cats.map(c=>{
       const ids=TOOLS.filter(t=>inCat(t,c)).map(t=>t.id), more=ids.length-peek, isOpen=!!open[c];
       return `<section class="ok-sec${isOpen?' open':''}" data-ok-cat="${esc(c)}"><div class="gh">${ico(CAT_ICON[c]||'grid')}${esc(catName(c))}<span class="faint ok-hint">${ids.length}</span></div><div class="ok-grp">${grid(ids.slice(0,peek))}${more>0?`<div class="ok-extra"><div>${grid(ids.slice(peek))}</div></div><button type="button" class="ok-showall" data-ok-open="${esc(c)}" aria-expanded="${isOpen}">${isOpen?'Show fewer':`Show all ${ids.length}`}${ico('chev')}</button>`:''}</div></section>`;

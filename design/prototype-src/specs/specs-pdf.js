@@ -20,7 +20,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · enter its existing password if required.",
     sample: [{ name: "Bank-statement-Mar-2026.pdf", meta: "4 pages · 312 KB · password protected" }]
   },
@@ -52,7 +52,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · choose a password you can safely retain.",
     sample: [{ name: "Payroll-Q3.pdf", meta: "6 pages · 1.1 MB" }]
   },
@@ -127,7 +127,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · 2–50 named groups · up to 2,000 selected pages · 64 MiB output cap.",
     sample: [{ name: "Annual-report-2026.pdf", meta: "48 pages · 6.2 MB" }]
   },
@@ -161,7 +161,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB.",
     sample: [{ name: "Site-survey-photos.pdf", meta: "22 pages · 18.4 MB" }]
   },
@@ -190,7 +190,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · all pages export in order to one ZIP.",
     sample: [{ name: "Product-brochure.pdf", meta: "8 pages · 3.6 MB" }]
   },
@@ -226,7 +226,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 2,000 pages · at least one page must remain.",
     sample: [{ name: "Board-pack-Nov.pdf", meta: "24 pages · 4.1 MB" }]
   },
@@ -262,7 +262,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 2,000 pages · mixed page sizes are preserved.",
     sample: [{ name: "Scanned-contract.pdf", meta: "9 pages · 5.3 MB" }]
   },
@@ -331,7 +331,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 50 pages, 40 tables and 64 MiB. Scanned pages and unruled layouts are not reconstructed.",
     sample: [{ name: "Price-list-2026.pdf", meta: "6 pages · 420 KB" }]
   },
@@ -369,7 +369,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 50 pages, 64 MiB and 8 MiB of output. Scanned image pages are reported; OCR is not included.",
     sample: [{ name: "Tenancy-guide.pdf", meta: "5 pages · 760 KB" }]
   },
@@ -399,7 +399,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
     sample: [{ name: "Site-plans-scan.pdf", meta: "10 pages · 7.8 MB" }]
   },
@@ -428,7 +428,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".gif", ".bmp"], multiple: true, min: 1, max: 200,
-    zone: PDF_ZONE,
+    zone: "Drop images here",
     hint: "Choose 1–200 images (PNG, JPEG, WebP, TIFF, GIF, BMP) · 64 MiB total · up to 40 MP each.",
     sample: [
       { name: "Receipt-01.jpg", meta: "3024×4032 · 2.1 MB" },
@@ -465,7 +465,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB · text up to 200 characters (Latin, Greek and Cyrillic).",
     sample: [{ name: "Draft-proposal.pdf", meta: "11 pages · 1.6 MB" }]
   },
@@ -502,7 +502,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB · roman numerals stop at 3,999.",
     sample: [{ name: "Policy-handbook.pdf", meta: "36 pages · 2.9 MB" }]
   },
@@ -538,7 +538,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB · custom sizes from 72 to 14,400 pt.",
     sample: [{ name: "US-invoice-letter.pdf", meta: "3 pages · 280 KB" }]
   },
@@ -573,7 +573,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB · rasterizing is limited to 100 pages.",
     sample: [{ name: "Quarterly-slides.pdf", meta: "18 pages · 5.4 MB" }]
   },
@@ -603,7 +603,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB · signed fields need confirmation.",
     sample: [{ name: "Application-form-filled.pdf", meta: "4 pages · 520 KB · 23 fields · 5 annotations" }]
   },
@@ -633,7 +633,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
     sample: [{ name: "Training-slides.pdf", meta: "32 pages · 4.8 MB" }]
   },
@@ -668,7 +668,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 1,000 pages · 64 MiB.",
     sample: [{ name: "Event-programme.pdf", meta: "14 pages · 2.3 MB" }]
   },
@@ -676,7 +676,7 @@ SPEC({
     { id: "binding", label: "Binding edge", type: "seg", options: ["Left", "Right"], default: "Left" },
     { id: "sheet", label: "Sheet", type: "select", options: ["A4 landscape", "Letter landscape"], default: "A4 landscape" },
     { id: "printing", label: "Printing", type: "select", options: ["Double-sided printer", "Fronts, then backs (two PDFs in a ZIP)"], default: "Double-sided printer",
-      help: "14 pages → 4 sheets, printed on both sides · 2 blank pages added to make a multiple of 4. Fold the printed stack in half and staple along the fold." }
+      help: "Fold the printed stack in half and staple along the fold." }
   ],
   action: "Create booklet",
   live: false,
@@ -700,7 +700,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
     sample: [{ name: "Research-paper-scan.pdf", meta: "16 pages · 3.2 MB" }]
   },
@@ -748,7 +748,7 @@ SPEC({
   fields: [
     { id: "orderB", label: "Order of B", type: "select", options: ["As is", "Reversed (scanned back to front)"], default: "As is" },
     { id: "uneven", label: "When the lengths differ", type: "select", options: ["Add the rest at the end", "Stop at the shorter file"], default: "Add the rest at the end",
-      help: "A: Scan-fronts.pdf · B: Scan-backs.pdf. Output order: A1, B1, A2, B2, A3, B3, A4, B4, A5, B5, A6, B6 · 12 pages" }
+      help: "Pages alternate: A1, B1, A2, B2 and so on." }
   ],
   action: "Interleave PDFs",
   live: false,
@@ -771,7 +771,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB · Latin, Greek and Cyrillic text.",
     sample: [{ name: "Project-report.pdf", meta: "20 pages · 2.7 MB" }]
   },
@@ -863,7 +863,7 @@ SPEC({
   },
   fields: [
     { id: "whitespace", label: "Spaces", type: "select", options: ["Compare spaces exactly", "Ignore spaces"], default: "Compare spaces exactly",
-      help: "Old: Contract-v3.pdf · New: Contract-v4.pdf. Move a file up or down in the list to swap old and new." }
+      help: "The first file is the old version, the second is the new one." }
   ],
   action: "Compare PDFs",
   live: false,
@@ -895,7 +895,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".md", ".markdown", ".txt", ".html", ".htm"], multiple: false, min: 0, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a document here",
     hint: "Drop a .md, .markdown, .txt, .html or .htm file (4 MiB), or paste text.",
     sample: [{ name: "Onboarding-notes.md", meta: "14 KB" }]
   },
@@ -930,8 +930,8 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
-    hint: "Select one PDF · 2–50 named groups · up to 2,000 selected pages · 64 MiB output cap.",
+    zone: "Drop a PDF here",
+    hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
     sample: [{ name: "Duplex-scan.pdf", meta: "30 pages · 9.6 MB" }]
   },
   fields: [
@@ -959,8 +959,8 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
-    hint: "Select one PDF · 2–50 named groups · up to 2,000 selected pages · 64 MiB output cap.",
+    zone: "Drop a PDF here",
+    hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
     sample: [{ name: "Duplex-scan.pdf", meta: "30 pages · 9.6 MB" }]
   },
   fields: [
@@ -988,7 +988,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 2,000 pages · at least one page must remain.",
     sample: [{ name: "Office-scan-batch.pdf", meta: "40 pages · 12.2 MB" }]
   },
@@ -997,7 +997,7 @@ SPEC({
     { id: "blank", label: "Counts as blank", type: "select", options: ["Almost white (specks and scan noise allowed)", "Completely white"], default: "Almost white (specks and scan noise allowed)", showIf: { field: "mode", is: "Blank pages" },
       help: "4 blank pages found. Untick a page to keep it. (Page 6, Page 14, Page 22, Page 39)" }
   ],
-  action: "Delete 4 pages",
+  action: "Delete blank pages",
   live: false,
   compute: null,
   result: {
@@ -1023,7 +1023,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 2,000 pages · mixed page sizes are preserved.",
     sample: [{ name: "Feeder-scan-backwards.pdf", meta: "12 pages · 4.4 MB" }]
   },
@@ -1053,7 +1053,7 @@ SPEC({
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
-    zone: PDF_ZONE,
+    zone: "Drop a PDF here",
     hint: "Select one PDF · up to 64 MiB · Latin, Greek and Cyrillic text.",
     sample: [{ name: "Signed-quote.pdf", meta: "3 pages · 350 KB" }]
   },

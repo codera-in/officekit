@@ -42,7 +42,7 @@ def main():
     parity_js = sorted(p.name for p in HERE.glob('parity-*.js'))
     order = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js', *parity_js, 'polish.js', 'notes.js', 'main.js', 'intro-host.js']
     app = '\n'.join((HERE / f).read_text() for f in order)
-    css = '\n'.join((HERE / f).read_text() for f in ['base.css', *sorted(p.name for p in HERE.glob('parity-*.css')), 'polish.css'])
+    css = '\n'.join((HERE / f).read_text() for f in ['base.css', *sorted(p.name for p in HERE.glob('parity-*.css')), 'polish.css', 'refine.css'])
     for name, src in (('specs', specs), ('app', app)):
         if re.search(r'<div class="(?:v2-)?frame', src) or '</script' in src.lower():
             bad = [f for f in (order if name == 'app' else ['specs']) if name != 'app' or '</script' in (HERE / f).read_text().lower() or re.search(r'<div class="(?:v2-)?frame', (HERE / f).read_text())]
