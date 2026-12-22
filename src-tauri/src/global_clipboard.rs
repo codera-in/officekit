@@ -130,15 +130,20 @@ static STORE: Mutex<Option<std::sync::Arc<ClipboardStore>>> = Mutex::new(None);
 
 impl ClipboardClient {
     fn for_app(app: &AppHandle) -> Self {
-        let mut opened = STORE.lock().unwrap_or_else(|error| error.into_inner());
-        if opened.is_none() {
-            *opened = clipboard_store::default_path()
+        let opened = || STORE.lock().unwrap_or_else(|error| error.into_inner());
+        let mut store = opened().clone();
+        if store.is_none() {
+            // Opening may wait for another writer, so the lock is not held meanwhile.
+            store = clipboard_store::default_path()
                 .and_then(|path| ClipboardStore::open(&path).ok())
                 .map(std::sync::Arc::new);
+            if let Some(store) = &store {
+                *opened() = Some(store.clone());
+            }
         }
         Self {
             licensed: crate::paid_features_unlocked(app),
-            store: opened.clone(),
+            store,
         }
     }
 
@@ -2352,7 +2357,6 @@ impl Worker {
     }
 
     fn insert_snippet(&self, content: &str, target: i32) {
-        let store = self.store();
         let variables = template_prompt_variables(content);
         let values = if variables.is_empty() {
             json!({})
@@ -2365,7 +2369,8 @@ impl Worker {
                 _ => return,
             }
         };
-        match self.render(&store, content, values) {
+        // Made after the prompt: the licence is checked when the snippet is used, however long that took.
+        match self.render(&self.store(), content, values) {
             Some(rendered) if !rendered.is_empty() => {
                 self.report_paste(native::paste(0, rendered.as_bytes(), target));
             }

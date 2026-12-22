@@ -225,9 +225,16 @@ class ClipboardStore:
                 CREATE INDEX IF NOT EXISTS idx_snippets_trigger ON snippets(trigger_key);
             """)
             # Additive migrations for databases created before the global desktop layer.
-            columns = {row["name"] for row in conn.execute("PRAGMA table_info(clips)")}
-            if "source_bundle_id" not in columns:
-                conn.execute("ALTER TABLE clips ADD COLUMN source_bundle_id TEXT")
+            def has_bundle_column():
+                return any(row["name"] == "source_bundle_id" for row in conn.execute("PRAGMA table_info(clips)"))
+
+            if not has_bundle_column():
+                try:
+                    conn.execute("ALTER TABLE clips ADD COLUMN source_bundle_id TEXT")
+                except sqlite3.OperationalError:
+                    # The desktop app opens the same file and may have added it first.
+                    if not has_bundle_column():
+                        raise
             conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_pinned_used ON clips(pinned DESC, last_used_at DESC)")
             conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             # Ensure default folder exists

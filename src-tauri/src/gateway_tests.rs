@@ -292,13 +292,44 @@ fn requests_beyond_the_limit_are_turned_away() {
     for _ in 0..MAX_IN_FLIGHT {
         let mut caller = StdStream::connect(running.address).unwrap();
         caller.write_all(head.as_bytes()).unwrap();
-        held.push((caller, listener.accept().unwrap()));
+        held.push((caller, listener.accept().unwrap().0));
     }
-    let answer = ask(running.address, "GET /api/slow", &signed(""), "");
-    assert!(
-        answer.starts_with("HTTP/1.1 503") && answer.contains("backend_busy"),
-        "{answer}"
-    );
+    let refused = || {
+        let answer = ask(running.address, "GET /api/slow", &signed(""), "");
+        assert!(
+            answer.starts_with("HTTP/1.1 503") && answer.contains("backend_busy"),
+            "{answer}"
+        );
+    };
+    refused();
+
+    // An answer that has begun still counts until its last byte.
+    for (caller, python) in &mut held {
+        python
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
+            .unwrap();
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"abc") {
+            let mut buffer = [0_u8; 1024];
+            let count = caller.read(&mut buffer).unwrap();
+            assert!(count > 0, "the answer ended early");
+            seen.extend_from_slice(&buffer[..count]);
+        }
+    }
+    refused();
+
+    let (_caller, mut python) = held.pop().unwrap();
+    python.write_all(b"defghij").unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read_request(&mut stream);
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !ask(running.address, "GET /api/slow", &signed(""), "").starts_with("HTTP/1.1 200") {
+        assert!(Instant::now() < deadline, "the place was not given back");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The cost of the extra hop. Run with:
