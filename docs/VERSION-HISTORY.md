@@ -1,10 +1,9 @@
 # Version history
 
 | 2026-12-23 | API-CONTRACT.md | 1.125.0 → 1.126.0 | Gateway built: address, authentication, forwarding, clipboard and health routes. |
-| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.1 → 1.1.3 | Gateway built and measured; release and licence status move to step 6. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.2 → 1.1.3 | Gateway built and measured; release and licence status move to step 6. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.1.0 → 1.2.0 | Step 5: the gateway. |
-| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.0 → 1.1.1 | Restart after a crash as built; steps 2 to 4 marked built. |
-| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.0 → 1.1.2 | Restart after a crash as built; steps 2 to 4 marked built. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.1 → 1.1.2 | Restart after a crash as built; steps 2 to 4 marked built. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.0.0 → 1.1.0 | Step 4: the app keeps the Python API running. |
 | 2026-12-23 | docs/hld/global-desktop-tools.md | 1.0.1 → 1.1.0 | The app process stores clipboard history itself. |
 | 2026-12-23 | docs/lld/global-desktop-tools.md | 1.0.0 → 1.1.0 | `clipboard_store.rs`, `clipboard_text.rs` and the shared request file. |

@@ -171,7 +171,7 @@ Built 2026-12-23, with these differences until on-demand start lands: Python is 
 | Python ends mid-request | Before the response headers were sent: `502` `{"error":{"code":"backend_restarted","message":"OfficeKit had to restart this tool."}}`. The next request starts Python again. After the headers were sent (a streamed file, such as the selected-file content route) the status cannot change: the connection is closed before the body is complete, so the caller sees a failed read and never a short file that looks whole. A request is never replayed, because a mutating request may have run. |
 | Unknown ids after a restart | Python answers `404` for a workspace, selection, job or document id it no longer holds, as today. |
 | Licence | Before the first forwarded request after each start the gateway sends `PUT /api/license/entitlement` and waits for its answer. It refreshes every 15 minutes only while Python is running. |
-| Limits | The gateway enforces the same request body limit as `RequestBodyLimitMiddleware` before it reads a body. It holds at most `GATEWAY_MAX_IN_FLIGHT` (64) forwarded requests; more get `503` `backend_busy`. |
+| Limits | The gateway enforces the same request body limit as `RequestBodyLimitMiddleware` before it reads a body. It holds at most `GATEWAY_MAX_IN_FLIGHT` (64) forwarded requests, each until its response has been passed on; more get `503` `backend_busy`. |
 | Logging | Method, path template, status and duration only. Never a body, a query value, a token or a file name. |
 
 ### Runtime resources (Python, new)

@@ -67,5 +67,6 @@ quitting, and a wait ended by a nudge, by sleep and by a clock set back.
   cannot run a request twice. Once sent, a request is never repeated.
 
 Tests (`gateway_tests.rs`) use real sockets: refused callers never reach Python; the page can read refusals; own
-routes work with Python down; forwarded requests keep method, path, query, headers and body and lose the native grant;
-waiting for a restart and its licence; a dropped request; the limit of 64. `measure_the_added_time` is the measurement.
+routes work with Python down; forwarded requests keep method, path, query, body and headers, except the native grant, `Expect`, and headers that
+describe one connection (the hop-by-hop ones and any named by `Connection`);
+waiting for a restart and its licence; a dropped request; the limit of 64, which counts a request until its answer has been passed on. `measure_the_added_time` is the measurement.

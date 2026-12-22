@@ -17,14 +17,14 @@ use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 /// How long a request waits for a Python API that is starting.
 const START_WAIT: Duration = Duration::from_secs(60);
 /// How long it waits for the licence to reach a new Python API before it is sent anyway.
 const LICENCE_WAIT: Duration = Duration::from_secs(10);
 const CONNECT_RETRY: Duration = Duration::from_millis(100);
-/// Requests handed to Python at the same time.
+/// Requests handed to Python at the same time, each until its answer has been passed on.
 const MAX_IN_FLIGHT: usize = 64;
 /// The largest body read for a route the app answers itself.
 const MAX_NATIVE_BODY_BYTES: usize = 64 * 1024 * 1024;
@@ -59,7 +59,7 @@ pub struct Gateway {
     backend: SocketAddr,
     /// True once the running Python API has the licence.
     ready: watch::Receiver<bool>,
-    in_flight: Semaphore,
+    in_flight: Arc<Semaphore>,
     owns: fn(&str, &str) -> bool,
     native: Arc<NativeRoutes>,
 }
@@ -77,7 +77,7 @@ impl Gateway {
             token,
             backend,
             ready,
-            in_flight: Semaphore::new(MAX_IN_FLIGHT),
+            in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             owns,
             native,
         })
@@ -203,7 +203,7 @@ impl Gateway {
     }
 
     async fn forward(&self, request: Request<Incoming>) -> Answer {
-        let Ok(_slot) = self.in_flight.try_acquire() else {
+        let Ok(slot) = self.in_flight.clone().try_acquire_owned() else {
             return Answer::Own(problem(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "backend_busy",
@@ -230,7 +230,7 @@ impl Gateway {
             ));
         };
         let _ = stream.set_nodelay(true);
-        match send(stream, request).await {
+        match send(stream, request, slot).await {
             Ok(response) => Answer::Python(response),
             Err(_) => Answer::Own(problem(
                 StatusCode::BAD_GATEWAY,
@@ -248,7 +248,12 @@ enum Answer {
     Python(Response<Body>),
 }
 
-async fn send(stream: TcpStream, request: Request<Incoming>) -> hyper::Result<Response<Body>> {
+/// `slot` is given back when the answer has been passed on, failed, or is no longer wanted.
+async fn send(
+    stream: TcpStream,
+    request: Request<Incoming>,
+    slot: OwnedSemaphorePermit,
+) -> hyper::Result<Response<Body>> {
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     tokio::spawn(async move {
@@ -267,7 +272,14 @@ async fn send(stream: TcpStream, request: Request<Incoming>) -> hyper::Result<Re
         .send_request(Request::from_parts(parts, body))
         .await?;
     drop_connection_headers(response.headers_mut());
-    Ok(response.map(|body| body.map_err(BoxError::from).boxed_unsync()))
+    Ok(response.map(|body| {
+        body.map_frame(move |frame| {
+            let _held = &slot;
+            frame
+        })
+        .map_err(BoxError::from)
+        .boxed_unsync()
+    }))
 }
 
 fn drop_connection_headers(headers: &mut HeaderMap) {
