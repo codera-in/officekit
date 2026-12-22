@@ -18,7 +18,8 @@ const SYNC_FRAMES: u64 = SAMPLE_RATE * 5;
 const META: &str = "meta.json";
 const AUDIO: &str = "audio.pcm";
 const TRANSCRIPT: &str = "transcript.jsonl";
-/// How long the recording really ran, in frames. Written only once its audio could no longer be saved.
+/// How long the recording really ran, in frames, a line for each update. Written only once its audio could no
+/// longer be saved.
 const EXTENT: &str = "extent";
 
 /// The tool that started the recording.
@@ -193,25 +194,20 @@ pub fn total_frames(directory: &Path) -> std::io::Result<u64> {
     Ok(fs::metadata(directory.join(AUDIO))?.len() / (channels * 2))
 }
 
-/// Notes that the recording has run for `frames`, for the part whose audio could not be saved.
+/// Notes that the recording has run for `frames`, for the part whose audio could not be saved. Added on its own line,
+/// so a write that fails or is cut short leaves the earlier ones readable.
 pub fn note_extent(directory: &Path, frames: u64) -> std::io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-        .open(directory.join(EXTENT))?
-        .write_all(frames.to_string().as_bytes())
+    append_line(&directory.join(EXTENT), frames.to_string().into_bytes())
 }
 
 /// How long the recording ran: its saved audio, and what was recorded after saving stopped.
 pub fn recorded_frames(directory: &Path, pieces: &[Piece]) -> std::io::Result<u64> {
+    // A line without its end was cut short, and so may be its number.
     let noted = fs::read_to_string(directory.join(EXTENT))
-        .ok()
-        .and_then(|text| text.parse().ok())
+        .unwrap_or_default()
+        .split_inclusive('\n')
+        .filter_map(|line| line.strip_suffix('\n')?.parse().ok())
+        .max()
         .unwrap_or(0);
     let transcribed = pieces.iter().map(|piece| piece.start + piece.frames).max();
     Ok(total_frames(directory)?
@@ -221,7 +217,13 @@ pub fn recorded_frames(directory: &Path, pieces: &[Piece]) -> std::io::Result<u6
 
 /// Adds one transcribed stretch, on its own line.
 pub fn add_piece(directory: &Path, piece: &Piece) -> std::io::Result<()> {
-    let mut line = serde_json::to_vec(piece)?;
+    append_line(&directory.join(TRANSCRIPT), serde_json::to_vec(piece)?)
+}
+
+/// Adds a line. It starts on a fresh one, so it never joins what an earlier write left unfinished; readers skip the
+/// empty lines.
+fn append_line(path: &Path, mut line: Vec<u8>) -> std::io::Result<()> {
+    line.insert(0, b'\n');
     line.push(b'\n');
     let mut options = fs::OpenOptions::new();
     options.append(true).create(true);
@@ -230,7 +232,7 @@ pub fn add_piece(directory: &Path, piece: &Piece) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(directory.join(TRANSCRIPT))?.write_all(&line)
+    options.open(path)?.write_all(&line)
 }
 
 /// What was transcribed before the interruption, in order. A line cut short by a crash is skipped.
@@ -488,6 +490,15 @@ mod tests {
         note_extent(directory, 350).unwrap();
         let total = recorded_frames(directory, &later).unwrap();
         assert_eq!(total, 350);
+        // A crash in the middle of the next update: the last whole one still counts.
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(directory.join(EXTENT))
+            .unwrap();
+        file.write_all(b"45").unwrap();
+        assert_eq!(recorded_frames(directory, &later).unwrap(), 350);
+        note_extent(directory, 460).unwrap();
+        assert_eq!(recorded_frames(directory, &later).unwrap(), 460);
         assert_eq!(missing(&later, total, u64::MAX), [(100, 100), (300, 50)]);
         assert_eq!(total_frames(directory).unwrap(), 100, "what is safe");
         let _ = fs::remove_dir_all(root);
@@ -514,6 +525,9 @@ mod tests {
             missing(&found, 450, 100),
             [(100, 100), (300, 100), (400, 50)]
         );
+        // The next line is whole again, not joined to the one cut short.
+        add_piece(&directory, &piece(300, 100, "last")).unwrap();
+        assert_eq!(pieces(&directory).len(), 3);
         assert_eq!(missing(&[], 0, 100), []);
         assert_eq!(missing(&[piece(0, 500, "all")], 450, 100), []);
         let _ = fs::remove_dir_all(root);
