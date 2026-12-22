@@ -662,7 +662,8 @@
   }
 
   function recordingChanged(owner, recordSource) {
-    if (owner) { state.owner = owner; state.recordSource = recordSource || 'microphone'; state.seconds = 0; state.result = state.result?.view === owner ? null : state.result; }
+    // A coach note still waiting here was of an earlier recording that had no transcript.
+    if (owner) { state.pendingCoach = null; state.owner = owner; state.recordSource = recordSource || 'microphone'; state.seconds = 0; state.result = state.result?.view === owner ? null : state.result; }
     render();
   }
 
@@ -699,7 +700,7 @@
   function notesReady() {
     if (!state.result || state.result.view !== 'meeting') { render(); return; }
     if (typeof global.saveMeetingNotes === 'function') {
-      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
+      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, newRecording: state.result.from === 'record', title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
       if (id) { state.result.snapshotId = id; state.result.title = state.result.title || meetingTitle(); }
     }
     render();

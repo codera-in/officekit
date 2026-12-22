@@ -468,6 +468,26 @@ struct MacOSDictationHotkeyStateTests {
             require(alone.count == second && alone.allSatisfy { abs($0 - 0.25) < 0.001 }, "One side alone must record unchanged")
         }
 
+        // Mac audio that starts late joins the microphone within a quarter of a second, not where the wait ran out.
+        var late = MeetingAudioMixer()
+        var mixedLate: [Float] = []
+        for index in 0..<3 { mixedLate += late.addMicrophone([Float](repeating: Float(index + 1) / 10, count: buffer)) }
+        require(mixedLate.count == 800 && late.waiting == 4_000, "Only the samples past the wait go through alone")
+        mixedLate += late.addSystem([Float](repeating: 0.5, count: buffer))
+        require(abs(mixedLate[799] - 0.1) < 0.001 && abs(mixedLate[800] - 0.6) < 0.001, "A late side joins the audio still waiting")
+        mixedLate += late.finish()
+        require(mixedLate.count == 3 * buffer && late.waiting == 0, "Nothing is lost or added")
+
+        // The three-minute limit also counts what the mixer still holds, so Stop never goes past it.
+        let limit = 180 * second
+        meetingCaptureStartForTesting(systemAudio: true)
+        meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: limit - 1_600))
+        meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: limit - 1_600))
+        meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+        meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+        _ = officekitDictationStopCapture()
+        require(drainCapture().count == limit, "Stop must not go past the capture limit")
+
         // Stop keeps the last moments that were still waiting for the other side.
         meetingCaptureStartForTesting(systemAudio: true)
         meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))

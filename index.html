@@ -267,7 +267,9 @@
                     const failure = failRead(loaded);
                     if (failure) return failure;
                     if (loaded.state.savedResults.some(item => item.id === snapshot.id)) return { ok: false, code: 'id-collision' };
-                    const saved = write({ ...loaded.state, savedResults: [snapshot, ...loaded.state.savedResults] });
+                    // One write swaps the earlier copy: a failed one leaves it as it was, and a full store has room for an edit.
+                    const others = loaded.state.savedResults.filter(item => item.id !== input.replaceId);
+                    const saved = write({ ...loaded.state, savedResults: [snapshot, ...others] });
                     return saved.ok ? { ok: true, snapshot } : saved;
                 } catch (error) {
                     return { ok: false, code: /Sensitive fields/.test(error.message) ? 'sensitive-input' : 'invalid-snapshot' };
@@ -10862,7 +10864,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         /**
          * Saves the open meeting notes on this Mac (History › Saved results and Meeting Notes › Saved meetings).
          * Only the Markdown is stored, never the transcript or audio. `replaceId` swaps an earlier copy of the same
-         * notes, so edits update the saved meeting instead of adding another. Returns the saved id, or null.
+         * notes, so edits update the saved meeting instead of adding another. `newRecording` never reuses another meeting
+         * that happens to have the same notes. Returns the saved id, or null.
          */
         function saveMeetingNotes(options = {}) {
             const markdown = document.getElementById('notes-markdown-output').value;
@@ -10871,8 +10874,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const loaded = officekitRecordStore?.read();
             if (!loaded?.ok) { showRecordStoreError(loaded?.code || 'storage-unavailable'); return null; }
             const coachSessionId = typeof options.coachSessionId === 'string' ? options.coachSessionId : '';
-            // The same notes without their coach note are saved again with it, replacing the unlinked copy.
+            // The same notes without their coach note are saved again with it, replacing the unlinked copy. Another
+            // meeting with the same words keeps its own copy: taking its id here would let a later edit replace it.
             const existing = loaded.state.savedResults.find(item => item.kind === 'meeting-notes' && item.result?.markdown === markdown
+                && (options.replaceId ? item.id === options.replaceId : !options.newRecording)
                 && (!coachSessionId || item.inputs?.coachSessionId === coachSessionId));
             if (existing) {
                 if (!options.quiet) officekitOutcome.show(status, { state: 'success', text: 'These exact notes are already saved.' });
@@ -10884,14 +10889,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 // A coached meeting keeps the id of its coach note, so the saved meeting opens with its Coaching tab.
                 kind: 'meeting-notes', toolId: 'dictate_stt', title, createdAt,
                 inputs: coachSessionId ? { coachSessionId } : {},
-                result: { markdown },
+                result: { markdown }, replaceId: options.replaceId,
             });
             if (!saved.ok) {
                 showRecordStoreError(saved.code);
                 officekitOutcome.show(status, { state: 'error', text: 'Could not save these notes. Your edited notes are unchanged.' });
                 return null;
             }
-            if (options.replaceId && options.replaceId !== saved.snapshot.id) officekitRecordStore.deleteSavedResult(options.replaceId);
             renderSavedResults();
             // Auto-saves are quiet: the result's "Saved to Saved meetings" line says it, and a new status line here would
             // shift the bar under a click that blurred the notes (an edit is saved on change).

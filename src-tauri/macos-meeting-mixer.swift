@@ -1,8 +1,9 @@
 /// Mixes a meeting's two live sources, the microphone and this Mac's audio, into one track.
 ///
 /// Each source arrives in its own buffers on its own thread, so a buffer waits here until the other side has
-/// covered the same moment, and the two are then added together. A side that waits longer than `maximumWait`
-/// samples has no partner (Mac audio that never started, a microphone that stalled) and goes through alone.
+/// covered the same moment, and the two are then added together. Samples that waited longer than `maximumWait`
+/// have no partner (Mac audio that never started, a microphone that stalled) and go through alone; the newer ones
+/// stay, so a side that comes back is never paired with audio more than `maximumWait` samples away.
 /// Not thread-safe: the capture calls it under its lock.
 struct MeetingAudioMixer {
     /// A quarter of a second at 16 kHz: longer than any one buffer, short enough to keep both sides together.
@@ -11,6 +12,9 @@ struct MeetingAudioMixer {
     private let maximumWait: Int
     private var microphone: [Float] = []
     private var system: [Float] = []
+
+    /// Samples taken but not returned yet. The longer side decides how many Stop will add.
+    var waiting: Int { max(microphone.count, system.count) }
 
     init(maximumWait: Int = MeetingAudioMixer.defaultMaximumWait) {
         self.maximumWait = maximumWait
@@ -42,15 +46,17 @@ struct MeetingAudioMixer {
         }
         Self.take(paired, from: &microphone)
         Self.take(paired, from: &system)
-        if microphone.count > limit {
-            mixed.append(contentsOf: microphone)
-            Self.take(microphone.count, from: &microphone)
-        }
-        if system.count > limit {
-            mixed.append(contentsOf: system)
-            Self.take(system.count, from: &system)
-        }
+        Self.passThrough(from: &microphone, keeping: limit, into: &mixed)
+        Self.passThrough(from: &system, keeping: limit, into: &mixed)
         return mixed
+    }
+
+    /// Moves the oldest samples on alone, keeping the newest `limit` for a partner that may still come.
+    private static func passThrough(from samples: inout [Float], keeping limit: Int, into mixed: inout [Float]) {
+        let expired = samples.count - limit
+        guard expired > 0 else { return }
+        mixed.append(contentsOf: samples.prefix(expired))
+        take(expired, from: &samples)
     }
 
     /// Removes samples and leaves no copy of the speech behind, as the capture does with its own buffer.

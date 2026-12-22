@@ -185,3 +185,22 @@ test('each screen keeps to three counted buttons and Choose file… stays in the
   assert.match(moduleSource, /const COPIED_MS = 1500;/);
   assert.doesNotMatch(moduleSource, /console\.(log|info|debug)/, 'the module never logs');
 });
+
+test('a coach note left by a recording without a transcript is not given to the next meeting', () => {
+  const window = {};
+  vm.runInNewContext(moduleSource, { window, globalThis: window });
+  // No page is drawn here: only which note goes to which result.
+  window.document = { getElementById: () => null };
+  const audioModule = window.OfficeKitAudio;
+  const first = '7d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
+  const second = '8d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
+  audioModule.coachSaved(first);
+  audioModule.recordingChanged('meeting', 'dual');
+  audioModule.showResult({ view: 'meeting', from: 'record' });
+  assert.equal(audioModule.result().coachSessionId, null);
+  // The note of this recording, saved as it stops, still belongs to it.
+  audioModule.recordingChanged('meeting', 'dual');
+  audioModule.coachSaved(second);
+  audioModule.showResult({ view: 'meeting', from: 'record' });
+  assert.equal(audioModule.result().coachSessionId, second);
+});

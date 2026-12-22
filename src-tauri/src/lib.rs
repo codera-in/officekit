@@ -1314,7 +1314,8 @@ struct DictationRuntimeState {
     #[cfg(target_os = "macos")]
     meeting_recording: bool,
     #[cfg(target_os = "macos")]
-    meeting_stop_tx: Option<std::sync::mpsc::Sender<()>>,
+    /// Ends the recorder and hands it the last samples.
+    meeting_stop_tx: Option<std::sync::mpsc::Sender<Vec<f32>>>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -3573,26 +3574,49 @@ enum MeetingRecorderEnd {
     Abandoned,
 }
 
-/// Runs `step` until the recording ends; `step` gets true on its last pass and returns false to give up.
+/// True while a stopped recording's last words are still being transcribed. The page shows one recording at a
+/// time, so the next one waits: otherwise those words, and the coach note, would land in the wrong meeting.
+#[cfg(target_os = "macos")]
+static MEETING_RECORDER_BUSY: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+struct MeetingRecorderBusy;
+
+#[cfg(target_os = "macos")]
+impl MeetingRecorderBusy {
+    fn take() -> Option<Self> {
+        (!MEETING_RECORDER_BUSY.swap(true, Ordering::SeqCst)).then_some(Self)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for MeetingRecorderBusy {
+    fn drop(&mut self) {
+        MEETING_RECORDER_BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Runs `step` until the recording ends; `step` gets the last samples on its last pass and returns false to give up.
 /// Only the channel ends the loop. The runtime's `meeting_recording` flag is cleared as Stop is sent, so
 /// reading it here could end the thread before the last words were transcribed and the transcript saved.
 /// A message sent before its sender is dropped is always received first.
 #[cfg(target_os = "macos")]
 fn meeting_recorder_loop(
-    rx: &std::sync::mpsc::Receiver<()>,
+    rx: &std::sync::mpsc::Receiver<Vec<f32>>,
     interval: Duration,
-    mut step: impl FnMut(bool) -> bool,
+    mut step: impl FnMut(Option<Vec<f32>>) -> bool,
 ) -> MeetingRecorderEnd {
     loop {
         thread::sleep(interval);
-        let is_stop_requested = match rx.try_recv() {
-            Ok(()) => true,
-            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+        let last = match rx.try_recv() {
+            Ok(samples) => Some(samples),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 return MeetingRecorderEnd::Abandoned
             }
         };
-        if !step(is_stop_requested) {
+        let is_stop_requested = last.is_some();
+        if !step(last) {
             return MeetingRecorderEnd::Abandoned;
         }
         if is_stop_requested {
@@ -3601,26 +3625,36 @@ fn meeting_recorder_loop(
     }
 }
 
-/// Closes the capture, then tells the recorder: its last pass then has every sample, including those the
-/// mixer was still holding.
+/// Closes the capture and takes everything it still holds, the mixer's last moments included. Call with the
+/// runtime locked: another recording clears the capture's samples as it starts, and it needs that lock to start.
 #[cfg(target_os = "macos")]
-fn finish_meeting_capture(
-    stop_capture: impl FnOnce(),
-    recorder: Option<std::sync::mpsc::Sender<()>>,
-) {
-    stop_capture();
-    if let Some(recorder) = recorder {
-        let _ = recorder.send(());
-    }
+fn stop_capture_and_take_samples() -> Vec<f32> {
+    unsafe { officekit_dictation_stop_capture() };
+    take_captured_samples()
 }
 
 #[cfg(target_os = "macos")]
-fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>) {
+fn take_captured_samples() -> Vec<f32> {
+    let count = unsafe { officekit_dictation_sample_count() };
+    let mut samples = vec![0.0_f32; count as usize];
+    if count > 0 {
+        let taken = unsafe { officekit_dictation_drain_samples(samples.as_mut_ptr(), count) };
+        samples.truncate(taken as usize);
+    }
+    samples
+}
+
+#[cfg(target_os = "macos")]
+fn run_meeting_recorder(
+    app: tauri::AppHandle,
+    rx: std::sync::mpsc::Receiver<Vec<f32>>,
+    _busy: MeetingRecorderBusy,
+) {
     let start_instant = std::time::Instant::now();
     let mut last_progress_instant = std::time::Instant::now();
     // Read as each pass starts, so the last transcription is not counted as recorded time.
     let mut elapsed = 0.0;
-    let end = meeting_recorder_loop(&rx, Duration::from_millis(200), |is_stop_requested| {
+    let end = meeting_recorder_loop(&rx, Duration::from_millis(200), |last| {
         elapsed = start_instant.elapsed().as_secs_f64();
 
         if last_progress_instant.elapsed() >= Duration::from_millis(500) {
@@ -3633,64 +3667,61 @@ fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>
             );
         }
 
-        let sample_count = unsafe { officekit_dictation_sample_count() };
-        let should_drain = sample_count >= DICTATION_SAMPLE_RATE * 10
-            || (is_stop_requested && sample_count >= DICTATION_SAMPLE_RATE / 2);
-
-        if should_drain && sample_count > 0 {
+        let is_stop_requested = last.is_some();
+        // The last pass has only what Stop handed over: the capture may already belong to a dictation.
+        let mut chunk = match last {
+            Some(samples) => samples,
+            None if unsafe { officekit_dictation_sample_count() } >= DICTATION_SAMPLE_RATE * 10 => {
+                take_captured_samples()
+            }
+            None => Vec::new(),
+        };
+        if !chunk.is_empty() {
             let mut initialization_failure = None;
-            let mut chunk = vec![0.0f32; sample_count as usize];
-            let drained =
-                unsafe { officekit_dictation_drain_samples(chunk.as_mut_ptr(), sample_count) };
-            chunk.truncate(drained as usize);
-
-            if !chunk.is_empty() {
-                if let Some(runtime) = app.try_state::<DictationRuntime>() {
-                    if let Ok(current) = runtime.0.lock() {
-                        let hints =
-                            dictation_quality::decode_hints(&current.vocabulary_terms, None);
-                        if let Some(engine) = current.engine.as_ref() {
-                            let engine_handle = engine.clone();
-                            if let Ok(mut engine) = engine.lock() {
-                                if let Ok(text) = transcribe_samples_buffer(
-                                    &mut engine,
-                                    current.model,
-                                    &chunk,
-                                    false,
-                                    current.spoken_language.as_deref(),
-                                    &hints,
-                                ) {
-                                    let trimmed = text.trim();
-                                    if !trimmed.is_empty() {
-                                        let translated_text = current
-                                            .translate_to_english
-                                            .then(|| {
-                                                transcribe_samples_buffer(
-                                                    &mut engine,
-                                                    current.model,
-                                                    &chunk,
-                                                    true,
-                                                    current.spoken_language.as_deref(),
-                                                    &hints,
-                                                )
-                                                .ok()
-                                            })
-                                            .flatten()
-                                            .filter(|translated| !translated.trim().is_empty());
-                                        let _ = app.emit(
-                                            "dictation-meeting-chunk",
-                                            DictationMeetingChunk {
-                                                text: trimmed.to_string(),
-                                                translated_text,
-                                                is_final: is_stop_requested,
-                                            },
-                                        );
-                                    }
+            if let Some(runtime) = app.try_state::<DictationRuntime>() {
+                if let Ok(current) = runtime.0.lock() {
+                    let hints = dictation_quality::decode_hints(&current.vocabulary_terms, None);
+                    if let Some(engine) = current.engine.as_ref() {
+                        let engine_handle = engine.clone();
+                        if let Ok(mut engine) = engine.lock() {
+                            if let Ok(text) = transcribe_samples_buffer(
+                                &mut engine,
+                                current.model,
+                                &chunk,
+                                false,
+                                current.spoken_language.as_deref(),
+                                &hints,
+                            ) {
+                                let trimmed = text.trim();
+                                if !trimmed.is_empty() {
+                                    let translated_text = current
+                                        .translate_to_english
+                                        .then(|| {
+                                            transcribe_samples_buffer(
+                                                &mut engine,
+                                                current.model,
+                                                &chunk,
+                                                true,
+                                                current.spoken_language.as_deref(),
+                                                &hints,
+                                            )
+                                            .ok()
+                                        })
+                                        .flatten()
+                                        .filter(|translated| !translated.trim().is_empty());
+                                    let _ = app.emit(
+                                        "dictation-meeting-chunk",
+                                        DictationMeetingChunk {
+                                            text: trimmed.to_string(),
+                                            translated_text,
+                                            is_final: is_stop_requested,
+                                        },
+                                    );
                                 }
-                                initialization_failure = engine
-                                    .error()
-                                    .map(|error| (engine_handle, error.to_owned()));
                             }
+                            initialization_failure = engine
+                                .error()
+                                .map(|error| (engine_handle, error.to_owned()));
                         }
                     }
                 }
@@ -3747,6 +3778,8 @@ fn dictation_meeting_record_start(
     if is_dual && unsafe { officekit_dictation_screen_recording_permission_status() } != 0 {
         return Err("Allow Screen & System Audio Recording access in System Settings for dual meeting capture".into());
     }
+    let busy = MeetingRecorderBusy::take()
+        .ok_or("The last recording is still being transcribed. Try again in a moment")?;
 
     let start_code =
         unsafe { officekit_dictation_start_meeting_capture(if is_dual { 1 } else { 0 }) };
@@ -3769,14 +3802,14 @@ fn dictation_meeting_record_start(
 
     current.meeting_recording = true;
     current.set_capture_active(true);
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<f32>>();
     current.meeting_stop_tx = Some(tx);
     drop(current);
 
     let monitor_app = app.clone();
     if thread::Builder::new()
         .name("officekit-meeting-recorder".into())
-        .spawn(move || run_meeting_recorder(monitor_app, rx))
+        .spawn(move || run_meeting_recorder(monitor_app, rx, busy))
         .is_err()
     {
         unsafe { officekit_dictation_stop_capture() };
@@ -3817,6 +3850,7 @@ fn dictation_meeting_record_stop(
     }
 
     let recorder = current.meeting_stop_tx.take();
+    let last_samples = stop_capture_and_take_samples();
     current.meeting_recording = false;
     current.set_capture_active(false);
     drop(current);
@@ -3824,14 +3858,9 @@ fn dictation_meeting_record_stop(
     // meeting-saved-popup, 2026-12-16); "dictation-meeting-stopped" follows once the last seconds are transcribed.
     let _ = _app.emit("dictation-meeting-stopping", ());
 
-    finish_meeting_capture(
-        || {
-            unsafe { officekit_dictation_stop_capture() };
-        },
-        recorder,
-    );
-    // Long enough for the recorder to take the last samples before another recording can clear them.
-    thread::sleep(Duration::from_millis(350));
+    if let Some(recorder) = recorder {
+        let _ = recorder.send(last_samples);
+    }
     // Saves the one coaching note for this meeting, with its corrections.
     finish_meeting_coaching(&_app);
 
@@ -6647,8 +6676,9 @@ fn stop_dictation(app: &tauri::AppHandle) {
         if let Ok(mut current) = runtime.0.lock() {
             current.hotkey_state = HotkeyState::Disabled;
             if current.meeting_recording {
+                let last_samples = stop_capture_and_take_samples();
                 if let Some(tx) = current.meeting_stop_tx.take() {
-                    let _ = tx.send(());
+                    let _ = tx.send(last_samples);
                 }
                 current.meeting_recording = false;
             }
@@ -8059,22 +8089,22 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn stop_during_a_transcription_still_takes_the_last_words() {
         use super::{meeting_recorder_loop, MeetingRecorderEnd};
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<f32>>();
         let mut stop = Some(tx);
         let mut passes = Vec::new();
         // Stop lands while the second pass is busy transcribing; its sender is gone by the next pass.
         let end = meeting_recorder_loop(&rx, std::time::Duration::ZERO, |last| {
             passes.push(last);
             if passes.len() == 2 {
-                stop.take().unwrap().send(()).unwrap();
+                stop.take().unwrap().send(vec![0.5; 6_400]).unwrap();
             }
             true
         });
         assert_eq!(end, MeetingRecorderEnd::Stopped);
         assert_eq!(
             passes,
-            [false, false, true],
-            "one last pass drains the rest"
+            [None, None, Some(vec![0.5; 6_400])],
+            "one last pass gets the rest, however short"
         );
     }
 
@@ -8082,26 +8112,24 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn a_failed_recording_ends_without_reporting_a_saved_meeting() {
         use super::{meeting_recorder_loop, MeetingRecorderEnd};
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<f32>>();
         drop(tx);
         let end = meeting_recorder_loop(&rx, std::time::Duration::ZERO, |_| {
             panic!("nothing is left to transcribe")
         });
         assert_eq!(end, MeetingRecorderEnd::Abandoned);
-        let (_tx, rx) = std::sync::mpsc::channel::<()>();
+        let (_tx, rx) = std::sync::mpsc::channel::<Vec<f32>>();
         let end = meeting_recorder_loop(&rx, std::time::Duration::ZERO, |_| false);
         assert_eq!(end, MeetingRecorderEnd::Abandoned);
     }
 
     #[test]
     #[cfg(target_os = "macos")]
-    fn stop_closes_the_capture_before_the_recorder_takes_its_last_pass() {
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
-        super::finish_meeting_capture(
-            || assert!(rx.try_recv().is_err(), "the recorder must not be told yet"),
-            Some(tx),
-        );
-        assert!(rx.try_recv().is_ok());
+    fn the_next_recording_waits_until_the_last_words_are_transcribed() {
+        let first = super::MeetingRecorderBusy::take().expect("free");
+        assert!(super::MeetingRecorderBusy::take().is_none());
+        drop(first);
+        assert!(super::MeetingRecorderBusy::take().is_some());
     }
 
     #[test]
