@@ -19,10 +19,6 @@ import pikepdf
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from PIL import Image
-from reportlab.lib.colors import HexColor
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfgen import canvas as reportlab_canvas
 
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_security import BoundedPdfBuffer
@@ -129,6 +125,8 @@ class PdfStampEngine:
         """Return (font name, coverage predicate). A bundled TrueType font wins when present."""
         path = cls.WATERMARK_FONT_PATH
         if os.path.isfile(path):
+            from reportlab.pdfbase import pdfmetrics
+
             name = register_font(path)
             glyphs = pdfmetrics.getFont(name).face.charToGlyph
             return name, lambda character: ord(character) in glyphs
@@ -170,7 +168,10 @@ class PdfStampEngine:
                 raise PdfOptionError("Image watermarks need an image and no text.")
 
     @classmethod
-    def _image_reader(cls, data: bytes) -> ImageReader:
+    def _image_reader(cls, data: bytes):
+        """The image as a ReportLab ImageReader, and its pixel size."""
+        from reportlab.lib.utils import ImageReader
+
         if not isinstance(data, bytes) or not 0 < len(data) <= cls.MAX_IMAGE_BYTES:
             raise PdfStampInputError(cls.IMAGE_ERROR_MESSAGE)
         try:
@@ -229,6 +230,9 @@ class PdfStampEngine:
 
     @classmethod
     def _draw_watermark(cls, canvas, spec: WatermarkSpec, image, width: float, height: float):
+        from reportlab.lib.colors import HexColor
+        from reportlab.pdfbase import pdfmetrics
+
         font_name, _ = cls._font()
         canvas.saveState()
         canvas.setFillAlpha(spec.opacity / 100.0)
@@ -285,6 +289,9 @@ class PdfStampEngine:
 
     @classmethod
     def _draw_numbers(cls, canvas, spec: PageNumberSpec, label: str, width: float, height: float):
+        from reportlab.lib.colors import HexColor
+        from reportlab.pdfbase import pdfmetrics
+
         font_name, covers = cls._font()
         if not all(covers(character) for character in label):
             raise PdfStampInputError(cls.UNSUPPORTED_NUMBER_TEXT_MESSAGE)
@@ -325,6 +332,8 @@ class PdfStampEngine:
 
         Returns (bytes, per-page boxes, geometries).
         """
+        from reportlab.pdfgen import canvas as reportlab_canvas
+
         geometries = [cls._geometry(pdf.pages[index]) for index in indexes]
         boxes_per_page = []
         if indexes:
@@ -561,6 +570,8 @@ def _file_token(file_name: str) -> str:
 
 
 def _draw_slot(canvas, font_name, text, slot, top, width, height, margin, size):
+    from reportlab.pdfbase import pdfmetrics
+
     text_w = pdfmetrics.stringWidth(text, font_name, size)
     x = {"left": margin, "centre": (width - text_w) / 2, "right": width - margin - text_w}[slot]
     y = height - margin - size if top else margin
@@ -643,6 +654,8 @@ class PdfBandStampEngine:
         font_name, _ = PdfStampEngine._font()
         margin = spec.margin_mm * MM_TO_PT
 
+        from reportlab.lib.colors import HexColor
+
         def drawer(canvas, index, width, height):
             canvas.saveState()
             canvas.setFillColor(HexColor(spec.color))
@@ -682,6 +695,8 @@ class PdfBandStampEngine:
         margin = spec.margin_mm * MM_TO_PT
         vertical, horizontal = spec.position.split("_")
         slot = {"left": "left", "centre": "centre", "right": "right"}[horizontal]
+
+        from reportlab.lib.colors import HexColor
 
         def drawer(canvas, index, width, height):
             canvas.saveState()

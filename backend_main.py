@@ -5,7 +5,7 @@ import multiprocessing
 import os
 import sys
 
-from officekit.engines import engine_parent_watch
+from officekit.engines import engine_parent_watch, engine_temp_roots
 from officekit.mcp import agent_log
 from officekit.mcp import session as agent_session
 
@@ -51,6 +51,11 @@ def start_parent_watch(environment=None):
     if parent_pid is None:
         return None
     return engine_parent_watch.start_watch_thread(parent_pid)
+
+
+def start_temp_sweep():
+    """Remove temp folders left by an API process that was killed."""
+    return engine_temp_roots.start_sweep_thread()
 
 
 def start_agent_session(port, token, environment=None):
@@ -106,6 +111,7 @@ if __name__ == "__main__":
     if exit_code is None:
         load_sidecar_api_token(os.environ)
         start_parent_watch()
+        start_temp_sweep()
         start_agent_session(sidecar_api_port(), AGENT_TOKEN)
         uvicorn.run(
             app,

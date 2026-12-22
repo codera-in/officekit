@@ -2,6 +2,16 @@
 
 | 2026-12-23 | docs/hld/global-desktop-tools.md | 1.0.1 → 1.1.0 | The app process stores clipboard history itself. |
 | 2026-12-23 | docs/lld/global-desktop-tools.md | 1.0.0 → 1.1.0 | `clipboard_store.rs`, `clipboard_text.rs` and the shared request file. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.0 → 1.1.1 | PR #95 review: wait for a rename at quit; Linux helpers end by a closed pipe; clipboard writer between steps 3 and 5. |
+| 2026-12-23 | API-CONTRACT.md | 1.125.0 → 1.125.1 | PR #95 review: Python ending after response headers; bound of a forced stop. |
+| 2026-12-22 | docs/hld/on-demand-sidecar.md | 1.0.1 → 1.1.0 | Owner decision: core features in Rust or Swift, Python as a background worker for PDF and converters; delivery reordered, clipboard first. |
+| 2026-12-22 | docs/lld/on-demand-sidecar.md | new → 1.0.0 | on-demand-sidecar step 1: file map and tests as built. |
+| 2026-12-22 | docs/hld/on-demand-sidecar.md | 1.0.0 → 1.0.1 | Step 1 built and measured; lazy-loading floor corrected from 41 MB to about 84 MB; temp folders named by process. |
+| 2026-12-22 | docs/hld/on-demand-sidecar.md | new → 1.0.0 | /se-plan on-demand-sidecar: HLD. |
+| 2026-12-22 | API-CONTRACT.md | 1.124.3 → 1.125.0 | /se-plan on-demand-sidecar: planned gateway rules, `runtime-holds` and `runtime-shutdowns`, `backend_prewarm` and `backend_state`, the routes Rust answers itself. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.21 → 1.2.22 | /se-plan on-demand-sidecar: Python keeps every route and Rust answers a named list first; no registry "served by" field. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.69 → 1.9.70 | on-demand-sidecar: "Tool helper starting" shared state: inline "Initialising…" in the tool's status line, error popup on a failed start, no toast (approved mock recorded here; mock file removed). |
+| 2026-12-22 | docs/PRD.md | 1.0.67 → 1.0.68 | /se-plan on-demand-sidecar: acceptance criteria ODS-1 … ODS-14. |
 | 2026-12-22 | docs/lld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: order of own notes, History and release. |
 | 2026-12-22 | docs/ARCHITECTURE.md | 1.2.20 → 1.2.21 | PR 93 review: Meeting summary ADR: what the transcript check does not catch. |
 | 2026-12-22 | docs/hld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: Own notes tied to their recording and History entry. |

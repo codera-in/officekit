@@ -27,6 +27,7 @@ from .engine_media_import import (
 from .engine_media_optimizer import MediaOperationUnavailableError, MediaOptimizerEngine
 from .engine_media_native import NativeMediaCancelledError, NativeMediaUnavailableError, _safe_extension, convert_native_media_to_file
 from .engine_media_pdf import MediaPdfCancelledError
+from . import engine_temp_roots
 from .engine_media_staging import (
     MediaStagingStore,
     StagedImageGrant,
@@ -126,7 +127,7 @@ class MediaJobStore:
         self.artifacts = {}
         self.retained_bytes = 0
         self.lock = threading.RLock()
-        self.root = staging_root or tempfile.mkdtemp(prefix="officekit-media-")
+        self.root = staging_root or tempfile.mkdtemp(prefix=engine_temp_roots.owned_prefix(engine_temp_roots.MEDIA))
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         self.executor = executor or ThreadPoolExecutor(max_workers=self.MAX_WORKERS, thread_name_prefix="officekit-media")
 
