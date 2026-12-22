@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,8 +58,7 @@ test('a 2-page PDF gets a text note on page 2, undo and redo, and Download saves
     }, selection);
     await serveCatalogue(page, { tools: [rec('pdf_editor', 'Edit, Annotate & Sign PDF', 'PDF & Documents')] });
     const problems = await openApp(page);
-    await page.locator('.ni[data-nav="tools"]').click();
-    await page.locator('#v-tools .tl[data-tool="pdf_editor"]').first().click();
+    await goTool(page, 'pdf_editor');
     await page.locator('#v-tool [data-pe="open"]').click();
     await expect(page.locator('#status')).toContainText('PDF ready', { timeout: 30_000 });
     await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('button')).toHaveCount(2);

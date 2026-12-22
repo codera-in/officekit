@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -63,8 +64,7 @@ async function start(page, { tools, lic = 'active', native = true, routes = {}, 
   return { posts, problems };
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);

@@ -425,7 +425,7 @@
           const value = String(Number(Number(item.value).toPrecision(10)));
           return { t: `${value} ${item.symbol}`, s: item.label.toLowerCase() === item.symbol.toLowerCase() ? '' : item.label };
         }),
-        note: 'Copy any row. Converts on this Mac.', copy: false, rowCopy: true, download: false,
+        copy: false, rowCopy: true, download: false,
       }),
     },
   };

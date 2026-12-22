@@ -45,9 +45,9 @@ Object.assign(SET,{
   general:{t:'General',g:'OfficeKit',cards:[
     ['Startup',[['tg','Open at login','So shortcuts and the menu-bar items are always ready',true],['tg','Restart after a crash','If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.',false]]],
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
-      ['seg','Glass','How see-through the capture bar, dictation HUD, Quick Access, Stats and the Speech Coach workspace are. Reduce Transparency in macOS settings always wins.',[['Clear','title="Most see-through"'],['Tinted','title="Frosted, easier to read"'],['Solid','title="No transparency"']],0],
+      ['seg','Glass','How see-through the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',[['Clear','title="Most see-through"'],['Tinted','title="Frosted, easier to read"'],['Solid','title="No transparency"']],0],
       ['glass']]],
-    ['Sidebar',[['picks','What you work with most','Those tools come first in the sidebar. Choose as many as you like.']]],
+    ['Tools',[['picks','What you work with most','Those tools come first in Tools. Choose as many as you like.']]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
@@ -239,14 +239,14 @@ function srow(r){
       ${m.state==='none'||m.state==='failed'||m.state==='checking'?`<div class="srow">${T(m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet',info[2])}<a class="link acc" data-ps-dl>Download</a></div>`:''}
       <p class="snote">${esc(info[2])}. ${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`; }
   if(k==='picks') return `<div class="srow ps-picks">${T(a,b)}<div role="group" aria-label="${esc(a)}">${PICKS.map(([id,n])=>`<label><input type="checkbox" data-ps-pick="${id}"${pickGet().includes(id)?' checked':''}>${n}</label>`).join('')}</div></div>`;
-  if(k==='lic') return `<div class="srow">${T(unlocked()?'Activated':'Not activated',unlocked()?`${LIC.used} of ${LIC.allowed} Macs on your license`:'Calculators, converters and developer tools are free')}<a class="link acc" data-act="licence">License details</a></div>`;
+  if(k==='lic') return `<div class="srow">${T(unlocked()?'Activated':'Not activated',unlocked()?licMacs():'Calculators, converters and developer tools are free')}<a class="link acc" data-act="licence">License details</a></div>`;
   if(k==='setup') return `<div class="srow">${T(st.setupDone?'First-run setup':'This Mac is not set up yet',st.setupDone?'Done · 23 Oct 2026. Your choices are kept if you run it again.':'The launcher, clipboard, window layouts and speech model are off until you run setup.')}<a class="link acc" data-act="setup">${st.setupDone?'Run setup again':'Run setup'}</a></div>`;
   return '';
 }
 const permBadge=()=>['microphone','accessibility','screen'].filter(p=>!pgOk(p)).length;
-/* What you work with most: the first-open intro asks, Settings › General changes it. Those groups come first in the sidebar. */
-const PICKS=[['pdf','PDFs',['PDF & Documents']],['img','Photos and images',['Images']],['voice','Recordings and meetings',['Audio & video']],['files','Files and folders',['File Utilities','Storage & Cleanup']],
-  ['privacy','Private information',['Privacy & Security']],['num','Numbers and money',['Calculators','Finance & Documents','Unit Converters']]];
+/* What you work with most: the first-open intro asks, Settings › General changes it. Those groups come first in Tools. */
+const PICKS=[['pdf','PDFs',['PDF']],['img','Photos and images',['Images']],['voice','Recordings and meetings',['Audio & video']],['files','Files and folders',['Files & storage']],
+  ['privacy','Private information',['Privacy']],['num','Numbers and money',['Money & numbers']]];
 let pickGet=()=>st.picks||[], pickKeep=p=>{ st.picks=p; };
 const navHTML_pk=navHTML;
 navHTML=function(){
@@ -261,7 +261,7 @@ const SET_ON={clipboard:()=>true,launcher:()=>true,screenshots:()=>false,dictati
 function renderSettings(sec){
   sec=sec||'general'; st.sset=sec; const s=SET[sec], n=permBadge();
   const nav=g=>Object.entries(SET).filter(([,v])=>v.g===g).map(([k,v])=>`<button class="ni" data-set="${k}" ${k===sec?'aria-current="page"':''}>${v.t}${k==='permissions'&&n?`<span class="badge ps-need">${n} needed</span>`:''}${SET_ON[k]?`<span class="ps-dot${SET_ON[k]()?' on':''}"><span class="sr">${SET_ON[k]()?'On':'Off'}</span></span>`:''}</button>`).join('');
-  const head=`<div class="pagehead"><div><h1>${s.t}${sec==='general'?(st.setupDone?' <span class="chip-ok ps-hchip">Setup done · 23 Oct 2026</span>':' <span class="chip-warn ps-hchip">Setup not done</span>'):''}</h1><p>${SET_SUB[sec]||''}</p></div></div>`;
+  const head=`<div class="pagehead"><div><h1>${s.t}${sec==='general'?(st.setupDone?' <span class="chip-ok ps-hchip">Setup done · 23 Oct 2026</span>':' <a class="chip-warn ps-hchip" data-act="setup">Finish setup</a>'):''}</h1><p>${SET_SUB[sec]||''}</p></div></div>`;
   const foot=SET_ERR[sec]?`<p class="snote ps-status${PS.err===sec?' err':''}" role="status" aria-live="polite">${PS.err===sec?esc(SET_ERR[sec]):PS.saved[sec]?'Saved.':''}</p>${pgDemo([['pserr','show a save error'],...(sec==='dictation'?[['psdict','dictation controls could not connect']]:[]),...(sec==='ergonomics'?[['psmotion','next motion status']]:[])])}`:'';
   const recov=sec==='dictation'&&PS.dictDown?`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Dictation controls could not connect.</b><small>The shortcut and model list may be out of date.</small></span><a class="link acc" data-ps-retry>Retry connection</a></div>`:'';
   $('#v-settings').innerHTML=`<div class="settings"><nav class="snav"><div class="navlabel">OfficeKit</div>${nav('OfficeKit')}<div class="navlabel">Mac features</div>${nav('Mac features')}</nav>

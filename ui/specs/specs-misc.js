@@ -529,7 +529,7 @@ SPEC({
     { id: "operation", label: "Tool and operation", type: "select", options: ["Calculate hashes"], default: "Calculate hashes", help: "The same page also formats JSON/YAML, Base64 and JWT" },
     { id: "secret", label: "HMAC key (optional)", type: "password", placeholder: "Used transiently; never saved", help: "Up to 4,096 UTF-8 bytes" }
   ],
-  action: "Run locally",
+  action: "Calculate hashes",
   live: false,
   compute: null,
   result: {

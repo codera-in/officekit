@@ -410,7 +410,7 @@ SPEC({
     { id: "op", label: "Tool and operation", type: "select", options: ["Format JSON", "JSON to YAML", "YAML to JSON", "Encode Base64", "Decode Base64", "Inspect JWT (unverified)", "Calculate hashes"], default: "Encode Base64" },
     { id: "hmac", label: "HMAC key (optional)", type: "password", placeholder: "Used transiently; never saved", showIf: { field: "op", is: "Calculate hashes" } }
   ],
-  action: "Run locally",
+  action: "Calculate hashes",
   live: false,
   compute: (values, text) => {
     const src = String(text ?? '');

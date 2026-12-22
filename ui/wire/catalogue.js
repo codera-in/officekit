@@ -2,7 +2,7 @@
 const CAT={state:'loading',wanted:null}; // wanted: a tool asked for before the list came (ui/wire/native.js toTool)
 function catRepaint(){
   recSync(); $('#nav').innerHTML=navHTML(); sideFavs();
-  if(['start','tools','group'].includes(st.view)) render();
+  if(['start','tools','files'].includes(st.view)) render();
   else if(st.view==='history') renderHistory();
 }
 function catApply(cat){
@@ -43,7 +43,6 @@ function recStart(){
   document.addEventListener('click',e=>{ const el=e.target.closest&&e.target.closest('[data-ok-star]'); if(!el) return;
     const r=REC?REC.toggleFavorite(el.dataset.okStar):{ok:false,code:'storage-unavailable'}; if(!r.ok) recFail(r.code); recSync(); render(); });
   const moveFav_rec=moveFav; moveFav=function(){ const r=moveFav_rec.apply(this,arguments); favPersist(); return r; };
-  window.addEventListener('drop',()=>{ if(dragFav) setTimeout(favPersist,0); },true);
   // Every way to a tool page goes through nav() (the prototype's own openTool only re-renders there).
   const nav_rec=nav; nav=function(r){
     const out=nav_rec.apply(this,arguments);
@@ -61,10 +60,16 @@ function toolSearch(q,then){
   });
 }
 const searchAnswered=q=>SR.q===q;
+// The API knows the tools by their full names; the window shows plain ones ("Take pages out"). Tools whose plain name has
+// every word typed follow the API's own answer.
+function plainMatches(q){
+  const words=norm(q).split(/\s+/).filter(Boolean);
+  return words.length?Object.values(BYID).filter(t=>{ const name=norm(`${nameOf(t)} ${callOf(t)}`).split(/[^a-z0-9]+/); return words.every(w=>name.some(n=>n.startsWith(w))); }):[];
+}
 function searchStart(){
   const searchTools_local=searchTools;
   // The launcher panel (Phase I) still ranks on this Mac; the window's searches read the API's answer.
-  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.tools:searchTools_local(q); };
+  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.down?[]:[...new Set([...SR.tools,...plainMatches(k)])]:searchTools_local(q); };
   const palRender_api=palRender;
   palRender=function(){
     const q=$('#pin').value.trim();
@@ -76,7 +81,7 @@ function searchStart(){
     const q=(st.tq||'').trim();
     if(!q||searchAnswered(q)||CAT.state!=='ready'){
       const r=renderAll_api.apply(this,arguments);
-      if(q&&SR.down){ const p=$('#v-tools .ok-empty'); if(p) p.innerHTML='Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a>'; }
+      if(q&&SR.down){ const p=$('#wall .ok-empty'); if(p) p.innerHTML='Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a>'; }
       return r;
     }
     toolSearch(q,()=>{ if(st.view==='tools'&&(st.tq||'').trim()===q){ const i=$('#ok-tq'), at=i&&document.activeElement===i; renderAll(); if(at){ const n=$('#ok-tq'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); } } });
@@ -91,7 +96,7 @@ if(OfficeKitData.source==='real'){
   renderAll=function(){
     if(CAT.state==='ready') return renderAll_cat.apply(this,arguments);
     const fav=st.tchip==='Favorites'&&!(st.tq||'').trim();
-    $('#v-tools').innerHTML=`<div class="pagehead"><div><h1>${fav?'Favorites':'All tools'}</h1><p>${CAT.state==='failed'?'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.':'Loading tools…'}</p></div></div>`;
+    $('#wall').innerHTML=`<div class="nl-wh"><div><h1>${fav?'Favorites':'Tools'}</h1><p>${CAT.state==='failed'?'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.':'Loading tools…'}</p></div></div>`;
     sideFavs();
   };
   searchStart(); catRepaint(); catLoad();

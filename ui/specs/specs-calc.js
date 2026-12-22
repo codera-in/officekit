@@ -23,7 +23,7 @@ SPEC({
   fields: [
     { id: "principal", label: "Loan amount", type: "money", unit: "$", default: 50000 },
     { id: "rate", label: "Interest rate", type: "number", unit: "%", default: 7.5, step: 0.1 },
-    { id: "years", label: "Tenure", type: "number", unit: "years", default: 5 }
+    { id: "years", label: "Over how long", type: "number", unit: "years", default: 5 }
   ],
   action: null, hiddenAction: "Calculate EMI",
   live: true,
@@ -467,7 +467,7 @@ SPEC({
       const c = TW[sq] === 'Celsius' ? value : TW[sq] === 'Fahrenheit' ? (value - 32) * 5 / 9 : value - 273.15;
       if (c < -273.15 - 1e-10) throw new Error(`That's below absolute zero. The lowest is ${{ Kelvin: '0 K', Celsius: '−273.15 °C', Fahrenheit: '−459.67 °F' }[TW[sq]]}.`);
       const all = [['Celsius', '°C', Math.max(c, -273.15)], ['Fahrenheit', '°F', Math.max(c, -273.15) * 9 / 5 + 32], ['Kelvin', 'K', Math.max(c, -273.15) + 273.15]];
-      return { kind: "list", title: `✓ Temperature · ${TW[sq]}`, items: all.filter(u => u[0] !== TW[sq]).map(u => ({ t: `${fmt(u[2])} ${u[1]}`, s: u[0] })), note: "Copy any row. Converts on this Mac.", copy: false, rowCopy: true, download: false };
+      return { kind: "list", title: `✓ Temperature · ${TW[sq]}`, items: all.filter(u => u[0] !== TW[sq]).map(u => ({ t: `${fmt(u[2])} ${u[1]}`, s: u[0] })), copy: false, rowCopy: true, download: false };
     }
     const spaced = unitText.trim().replace(/\.$/, '').replace(/\s+/g, ' '), joined = spaced.replace(/ /g, '_'), lower = joined.toLowerCase().replace('metre', 'meter');
     const cands = [spaced, joined, lower, { feet: 'foot', square_feet: 'square_foot', sq_feet: 'square_foot' }[lower] || lower];
@@ -486,9 +486,9 @@ SPEC({
     if (Math.abs(value) > 1e100 || cat[2].some(u => Math.abs(value * factor / u[2]) > 1e100)) throw new Error('Conversion result exceeds the supported range');
     return { kind: "list", title: `✓ ${cap(cat[0])} · ${src[0]}`,
       items: cat[2].filter(u => u !== src).map(u => ({ t: `${fmt(value * factor / u[2])} ${u[1]}`, s: u[0].toLowerCase() === u[1].toLowerCase() ? '' : u[0] })),
-      note: "Copy any row. Converts on this Mac.", copy: false, rowCopy: true, download: false };
+      copy: false, rowCopy: true, download: false };
   },
-  result: { kind: "list", title: "✓ Length · kilometer", items: [{ t: "5000 m", s: "meter" }, { t: "5000000 mm", s: "millimeter" }, { t: "500000 cm", s: "centimeter" }, { t: "196850.3937 in", s: "inch" }, { t: "16404.19948 ft", s: "foot" }, { t: "5468.066492 yd", s: "yard" }, { t: "3.106855961 mi", s: "mile" }, { t: "2.699784017 nautical mile", s: "Nautical Mile" }], note: "Copy any row. Converts on this Mac.", copy: false, rowCopy: true, download: false },
+  result: { kind: "list", title: "✓ Length · kilometer", items: [{ t: "5000 m", s: "meter" }, { t: "5000000 mm", s: "millimeter" }, { t: "500000 cm", s: "centimeter" }, { t: "196850.3937 in", s: "inch" }, { t: "16404.19948 ft", s: "foot" }, { t: "5468.066492 yd", s: "yard" }, { t: "3.106855961 mi", s: "mile" }, { t: "2.699784017 nautical mile", s: "Nautical Mile" }], copy: false, rowCopy: true, download: false },
   errors: ["\"xyz\" isn't a unit this converter knows.", "That's below absolute zero. The lowest is −459.67 °F.", "Type a number and a unit, like 5 km or 72°F.", "Keep it under 64 characters, like 5 km.", "Add a unit after the number, like 5 km or 72°F.", "Start with a number, like 5 km or 72°F.", "GB could mean GB or Gb. Type it with the right capitals.", "Conversion result exceeds the supported range", "Could not copy. Try again.", "Fill in every field to see the result.", "This calculation could not be completed."],
   custom: null
 });

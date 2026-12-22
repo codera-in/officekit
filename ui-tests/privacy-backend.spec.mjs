@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,8 +27,7 @@ async function start(page) {
   return openApp(page);
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const savedText = page => page.evaluate(() => { const c = window.__calls.filter(x => x.command === 'result_save').at(-1); return new TextDecoder().decode(Uint8Array.from(atob(c.args.base64Data), ch => ch.charCodeAt(0))); });

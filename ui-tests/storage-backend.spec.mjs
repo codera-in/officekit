@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -58,8 +59,7 @@ async function start(page, scan) {
   return openApp(page);
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().dispatchEvent('click');
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 

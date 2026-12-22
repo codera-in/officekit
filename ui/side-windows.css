@@ -14,21 +14,24 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .pox svg{width:12px;height:12px}
 @keyframes pospin{to{transform:rotate(360deg)}}
 .pospin{display:inline-block;flex:none;width:11px;height:11px;border-radius:50%;border:1.6px solid var(--accent);border-right-color:transparent;animation:pospin .8s linear infinite}
-@media (prefers-reduced-motion:reduce){.pospin{animation:none}}
+/* Everything that can be pressed answers the press. */
+.btn,.link,.pox{transition:background .15s,transform .12s var(--ease)}
+.btn:active,.link:active,.pox:active{transform:scale(.95)}
+@media (prefers-reduced-motion:reduce){.pospin{animation:none}.btn,.link,.pox{transition:none}}
 
 /* ── The meeting card and the reminder share the reminder corner: the prototype's glass card (.pomeetcard, .pocompcard),
    filling the 380 x 240 pt window 1.0.190 placed there. ── */
 .side-card{width:100vw;height:100vh;overflow:hidden}
 .meeting-result{display:flex;width:100%;height:100%;padding:8px}
-.pomeetcard,.pocompcard{position:relative;width:100%;border-radius:16px;background:var(--glass);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);box-shadow:var(--shadow-pop);color:var(--ink);font-size:13px}
+.pomeetcard,.pocompcard{position:relative;width:100%;border-radius:18px;background:var(--glass);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);box-shadow:var(--shadow-pop);color:var(--ink);font-size:13px}
 .pomeetcard{display:flex;flex-direction:column;height:100%;overflow:hidden}
-.pmh{display:flex;gap:8px;align-items:center;flex:none;height:40px;padding:0 8px 0 12px;cursor:grab;user-select:none;-webkit-user-select:none}
+.pmh{display:flex;gap:8px;align-items:center;flex:none;height:44px;padding:0 8px 0 12px;cursor:grab;user-select:none;-webkit-user-select:none}
 .pmh:active{cursor:grabbing}
 .pmh h1{flex:1;min-width:0;margin:0;font:600 14px/18px var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pmic{width:24px;height:24px;flex:none;border-radius:7px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink)}
+.pmic{width:26px;height:26px;flex:none;border-radius:8px;display:grid;place-items:center;background:var(--accent);color:#fff}
 .pmic svg.i{width:13px;height:13px}
-.pmic[data-icon=ok]{background:var(--ok-soft);color:var(--ok)}
-.pmic[data-icon=bad]{background:var(--bad-soft);color:var(--bad)}
+.pmic[data-icon=ok]{background:var(--ok);color:#fff}
+.pmic[data-icon=bad]{background:var(--bad);color:#fff}
 .pmb{display:grid;gap:6px;align-content:start;min-height:0;overflow:auto;padding:0 14px 12px}
 .pmb p{margin:0}
 .pmhead{font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

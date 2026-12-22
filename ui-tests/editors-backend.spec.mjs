@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
@@ -12,8 +13,7 @@ const CSV = 'name,city,amount\nAda,London,10\nBo,Leeds,\n';
 const open = async (page, id) => {
   await serveCatalogue(page, { tools: TOOLS });
   const problems = await openApp(page);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
   return problems;
 };

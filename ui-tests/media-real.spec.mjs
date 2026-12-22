@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -70,8 +71,7 @@ async function start(page, { lic = 'active', caps = CAPS, files = FILES, job = n
   return { posts, problems };
 }
 const open = async (page, id = 'media_toolkit') => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
@@ -169,7 +169,8 @@ test('the tool choice lists only this Mac’s media operations and opens the too
   await expect(page.locator('#v-intake')).not.toContainText('Audio / Video operations');
   await expect(page.locator('#v-intake [data-ok-pick="media_toolkit"]')).toHaveCount(0);
   await page.locator('#v-intake [data-ok-ifile="1"]').uncheck();
-  await expect(page.locator('#v-intake [data-ok-pick="media_toolkit"] b')).toHaveText(['Remove video audio1–30 files', 'Optimize / convert video1–30 files']);
+  await expect(page.locator('#v-intake [data-ok-pick="media_toolkit"] b')).toHaveText(['Remove video audio', 'Optimize / convert video']);
+  if (!await page.locator('#v-intake [aria-label="Video"]').isVisible()) await page.locator('#v-intake .nl-more summary').click();
   await expect(page.locator('#v-intake [aria-label="Video"]')).toBeVisible();
   await page.locator('#v-intake [data-ok-op="video-mute"]').click();
   await expect(page.locator('#v-tool .mt-tile[aria-pressed="true"] b')).toHaveText('Remove audio');

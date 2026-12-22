@@ -27,7 +27,7 @@ test('Quick controls matches the prototype: 38 px rows with the state under the 
   await expect(page.getByRole('link', { name: 'Pause all for 1 hour' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Start a meeting recording' })).toHaveText('Record');
   await expect(page.getByRole('link', { name: 'All settings ↗' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'HUD position' })).toHaveValue('bottom_center');
+  await expect(page.getByRole('combobox', { name: 'Where Speech Coach shows' })).toHaveValue('bottom_center');
 
   const groups = await page.locator('.quick-group').evaluateAll(sections => sections.map(section => ({
     heading: section.querySelector('h2').textContent,
@@ -46,9 +46,10 @@ test('Quick controls matches the prototype: 38 px rows with the state under the 
 
   // Subtitles only where they say something: the shortcut, the practice mode, the current desktop. Never "Enabled".
   await expect(page.locator('[data-tool="speechToText"] [data-state]')).toHaveText('hold Right ⌥');
-  await expect(page.locator('[data-tool="listenIn"] [data-state]')).toHaveText('solo practice');
+  await expect(page.locator('[data-tool="listenIn"] [data-state]')).toHaveText('practice on your own');
   await expect(page.locator('[data-tool="desktops"] [data-state]')).toHaveText('Desktop 1');
-  for (const tool of ['speechCoach', 'windowManager', 'clipboardHistory', 'ergonomics', 'meetingRecorder']) {
+  await expect(page.locator('[data-tool="speechCoach"] [data-state]')).toHaveText('tips at');
+  for (const tool of ['windowManager', 'clipboardHistory', 'ergonomics', 'meetingRecorder']) {
     await expect(page.locator(`[data-tool="${tool}"] [data-state]`)).toHaveText('');
   }
   await expect(page.getByText('Enabled', { exact: true })).toHaveCount(0);
@@ -234,7 +235,7 @@ test('Listen In starts solo practice and stays synced with Speech Coach', async 
   await listenIn.check();
   await expect(listenIn).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Enable Speech Coach' })).toBeChecked();
-  await expect(page.locator('[data-tool="listenIn"] [data-state]')).toHaveText('solo practice · listening');
+  await expect(page.locator('[data-tool="listenIn"] [data-state]')).toHaveText('listening to your practice');
   await expect(page.getByText('Listen In is on. Speak naturally; coaching stays on this Mac.')).toBeVisible();
   await listenIn.uncheck();
   await expect(listenIn).not.toBeChecked();
@@ -424,7 +425,7 @@ test('All settings opens the main window on Settings through the app', async ({ 
   await expect.poll(() => page.evaluate(() => window.__calls.includes('quick_controls_open_settings'))).toBe(true);
 });
 
-test('Quick controls wears the prototype look: its fonts and tokens, stroke icons, drawn switches, no Font Awesome (Phase H)', async ({ page }) => {
+test('Quick controls wears the new look: the system font, the accent, filled tiles for tools that are on, stroke icons, drawn switches, no Font Awesome (Phase H)', async ({ page }) => {
   await page.addInitScript(() => {
     window.__TAURI__ = { core: { invoke: async (command) => {
       if (command === 'quick_controls_status') return { speechToText: true, clipboardHistory: false, menuCpu: true, hasBattery: true, hudPosition: 'top_center' };
@@ -436,6 +437,7 @@ test('Quick controls wears the prototype look: its fonts and tokens, stroke icon
   await page.goto('/quick-controls.html');
   await expect(page.locator('[data-tool="speechToText"]')).toHaveAttribute('data-enabled', 'true');
   await expect(page.locator('link[href*="fontawesome"], [class*="fa-"]')).toHaveCount(0);
+  await page.waitForTimeout(350); // tiles and switches fade to the accent
   const look = await page.evaluate(() => {
     const css = getComputedStyle(document.documentElement);
     return {
@@ -444,16 +446,18 @@ test('Quick controls wears the prototype look: its fonts and tokens, stroke icon
       icons: [...document.querySelectorAll('.quick-control-icon')].every(node => node.querySelector('svg.i') && getComputedStyle(node.querySelector('svg.i')).fill === 'none'),
       on: getComputedStyle(document.querySelector('[data-tool="speechToText"] .sw')).backgroundColor,
       off: getComputedStyle(document.querySelector('[data-tool="clipboardHistory"] .sw')).backgroundColor,
+      tile: getComputedStyle(document.querySelector('[data-tool="speechToText"] .quick-control-icon')).backgroundColor,
       app: !!document.querySelector('.quick-header svg.quick-app'),
     };
   });
-  expect(look.font).toMatch(/^"?Instrument Sans/);
-  expect(look.accent).toMatch(/^oklch\(/);
+  expect(look.font).toMatch(/^-apple-system/);
+  expect(look.accent).toMatch(/^#(4f46e5|635bf0)$/);
+  expect(look.tile).toBe(look.on);
   expect(look.icons).toBe(true);
   expect(look.app).toBe(true);
   expect(look.on).not.toBe(look.off);
-  // The HUD position and All settings share the one footer.
-  await expect(page.locator('.quick-footer').getByRole('combobox', { name: 'HUD position' })).toBeVisible();
+  // Where Speech Coach shows is set in its own row; the footer holds All settings alone (owner, 2026-12-21).
+  await expect(page.locator('[data-tool="speechCoach"]').getByRole('combobox', { name: 'Where Speech Coach shows' })).toBeVisible();
   await expect(page.locator('.quick-footer').getByRole('link', { name: 'All settings ↗' })).toBeVisible();
   await expect(page.getByRole('button')).toHaveCount(0);
 });

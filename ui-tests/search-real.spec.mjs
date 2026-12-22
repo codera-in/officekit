@@ -13,20 +13,27 @@ test('⌘K lists the API\'s tools in the API\'s order', async ({ page }) => {
   const calls = await serveCatalogue(page, { search: q => (q === 'merge' ? [rec('pdf_split', 'Split PDF', 'PDF & Documents'), rec('pdf_merge', 'Merge PDFs', 'PDF & Documents')] : []) });
   const problems = await openApp(page);
   await palette(page, 'merge');
-  await expect(results(page).locator('.res b')).toHaveText(['Split PDF', 'Merge PDFs']);
+  await expect(results(page).locator('.res b')).toHaveText(['Take pages out', 'Merge PDFs']);
   expect(calls).toContain('merge');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.keyboard.press('Enter');
   await expect(page.locator('#v-tool')).toBeVisible();
-  await expect(page.locator('#crumbs')).toContainText('Split PDF');
+  await expect(page.locator('#crumbs')).toContainText('Take pages out');
   expect(problems).toEqual([]);
+});
+
+test('a tool is found by the plain name the window shows, even when the API knows only its full name', async ({ page }) => {
+  await serveCatalogue(page, { search: () => [] });
+  await openApp(page);
+  await palette(page, 'take pages');
+  await expect(results(page).locator('.res b').first()).toHaveText('Take pages out');
 });
 
 test('tool search down: the unavailable line with Retry, settings still listed; Retry finds the tools', async ({ page }) => {
   const state = {};
   await serveCatalogue(page, state);
   await openApp(page);
-  await expect(page.locator('#nav .ni[data-cat]').first()).toBeVisible();
+  await expect(page.locator('#nav .ni[data-cat]').first()).toBeAttached();
   state.down = true;
   await palette(page, 'clipboard');
   await expect(results(page)).toContainText('Tool search is unavailable right now. Check that OfficeKit is ready, then try again.');
@@ -57,11 +64,11 @@ test('no match offers Request this tool, which opens Help & feedback with the re
   await expect(page.locator('#fb-title')).toHaveValue('Request tool: zebra stripes');
 });
 
-test('the All tools filter shows the API\'s results, search-only tools included', async ({ page }) => {
+test('the All tools filter shows the API\'s results, search-only tools included, then plain-name matches', async ({ page }) => {
   await serveCatalogue(page, { search: () => [rec('image_converter', 'Image converter', 'Images', { search_only: true })] });
   await openApp(page);
   await page.locator('.ni[data-nav="tools"]').click();
   await page.locator('#ok-tq').fill('convert');
   await expect(page.locator('#v-tools .tl[data-tool="image_converter"]')).toBeVisible();
-  await expect(page.locator('#v-tools .gh').last()).toContainText('1 tool');
+  await expect(page.locator('#v-tools .nl-wh p')).toHaveText(/^[2-9] tools for “convert”$/);
 });

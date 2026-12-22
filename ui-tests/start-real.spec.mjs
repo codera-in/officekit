@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { routeAuthenticatedApi } from './authenticated-app.mjs';
 import { stubNativeLicense } from './license-state.mjs';
@@ -51,7 +52,7 @@ const memory = async page => { await page.locator('[data-fact="apps"]').click();
 test('Home puts This Mac as a strip below the tools', async ({ page }) => {
   await serve(page);
   await open(page);
-  await expect(page.locator('#v-start .sechead h2')).toHaveText(['Suggested tools to star', 'This Mac']);
+  await expect(page.locator('#v-start .sechead h2')).toHaveText(['This Mac']);
   // The strip keeps every reading: the four tiles and one row of facts, the memory list among them.
   await expect(page.locator('#v-start .dash .tile')).toHaveCount(4);
   await expect(page.locator('#v-start .mfacts [data-fact]')).toHaveCount(5);
@@ -147,8 +148,7 @@ test('Quit on a locked Mac opens Activate and quits nothing', async ({ page }) =
 test('System overview still opens while this Mac\'s readings are empty', async ({ page }) => {
   await serve(page, { down: true });
   const problems = await open(page);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('[data-tool="system_resources"]:visible').first().click();
+  await goTool(page, 'system_resources');
   await expect(page.locator('#v-tool')).toContainText('What’s using your Mac');
   await page.waitForTimeout(1500);
   expect(problems).toEqual([]);
@@ -252,8 +252,7 @@ test('Quit shows only on apps macOS lets OfficeKit quit', async ({ page }) => {
 test('System overview never prints null, undefined or a made-up zero uptime', async ({ page }) => {
   await serve(page, { down: true });
   await open(page);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('[data-tool="system_resources"]:visible').first().click();
+  await goTool(page, 'system_resources');
   await expect(page.locator('#v-tool')).toContainText('What’s using your Mac');
   const text = await page.locator('#v-tool').innerText();
   for (const junk of ['null', 'undefined', 'NaN', '0 h 0 min']) expect(text).not.toContain(junk);

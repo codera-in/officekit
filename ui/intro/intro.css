@@ -15,12 +15,12 @@ body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
 .filmbar>*{font:500 13px/18px var(--font);padding:6px 12px;border:0;border-radius:8px;background:#0b0b0fb8;color:#fff;text-decoration:none;cursor:pointer}
 .filmbar>:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #snd[aria-pressed=false]{color:#ffffff8c;text-decoration:line-through}
-/* the setup card, over the real Home; the sidebar stays clear because the picks reorder it */
-.veil{position:fixed;left:calc(var(--win-x) + var(--win-side));top:var(--win-y);width:calc(var(--win-w) - var(--win-side));height:var(--win-h);border-radius:0 12px 12px 0;background:color-mix(in oklch,var(--bg) 72%,transparent);display:none}
-.okset{position:fixed;left:calc(var(--win-x) + var(--win-w) / 2 + var(--win-side) / 2);top:calc(var(--win-y) + var(--win-h) / 2);width:540px;transform:translate(-50%,-50%);background:var(--card);border-radius:14px;box-shadow:var(--shadow-pop);display:none;overflow:hidden}
+/* the setup card, over the real Home */
+.veil{position:fixed;left:var(--win-x);top:var(--win-y);width:var(--win-w);height:var(--win-h);border-radius:12px;background:color-mix(in oklch,var(--bg) 72%,transparent);display:none}
+.okset{position:fixed;left:calc(var(--win-x) + var(--win-w) / 2);top:calc(var(--win-y) + var(--win-h) / 2);width:540px;transform:translate(-50%,-50%);background:var(--card);border-radius:20px;box-shadow:var(--shadow-pop);display:none;overflow:hidden}
 .okset.on,.veil.on{display:block}
 .okstep{display:none;padding:32px 34px 26px}.okstep.on{display:block}
-.okstep h1{font:600 28px/34px var(--display);letter-spacing:-.025em;margin:0 0 6px}
+.okstep h1{font:800 30px/36px var(--display);letter-spacing:-.03em;margin:0 0 6px}
 .okstep .p{margin:0;color:var(--ink-2);font-size:14px;line-height:21px}
 .okrows{margin-top:18px}
 .okrows label{display:flex;align-items:center;gap:12px;height:44px;border-top:1px solid var(--line);font-size:14px;cursor:pointer}

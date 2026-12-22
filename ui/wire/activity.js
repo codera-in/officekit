@@ -5,7 +5,7 @@
 if(OfficeKitData.source==='real'){
   ACTV.run=[]; ACTV.done=[]; // the prototype's sample job and results
   const BG=new Set(), STOP=new Set();
-  const name=id=>BYID[id]?BYID[id].n:'OfficeKit';
+  const name=id=>BYID[id]?callOf(BYID[id]):'OfficeKit';
   const findRun=id=>{ const r=OfficeKitTasks.runs(); return [...r.running,...r.recent].find(x=>x.id===id); };
   const link=(k,id,label,acc)=>`<a class="link${acc?' acc':''}" data-ok-task="${k}" data-run="${esc(id)}">${label}</a>`;
   // The run's own tool page shows its progress already; the strip is for the other pages (and never Home or Activity).
@@ -16,16 +16,11 @@ if(OfficeKitData.source==='real'){
     const meta=c.count||c.meta;
     const acts=live?[link('open',r.id,BG.has(r.id)?'Return to tool':'Open tool',1),c.cancel?link('cancel',r.id,'Cancel'):'',BG.has(r.id)?'':link('bg',r.id,'Continue in background')]
       :[r.state==='done'&&BYID[r.tool]?`<a class="link acc" data-tool="${esc(r.tool)}">Open result</a>`:''];
-    return `<div class="card ok-task"><div class="ok-thead"><b>${esc(c.name)}</b><span class="${PHASE[c.phase]||'chip-n'}">${esc(c.phase)}</span></div>${prog}${meta?`<p class="faint ok-tmeta">${esc(meta)}</p>`:''}${c.sum?`<p class="ok-tsum">${esc(c.sum)}</p>`:''}<div class="ok-tacts">${acts.filter(Boolean).join('<span class="faint">·</span>')}</div></div>`;
+    return `<div class="card ok-task">${BYID[r.tool]?nlArt(nlPic(r.tool)):''}<div class="ok-thead"><b>${esc(c.name)}</b><span class="${PHASE[c.phase]||'chip-n'}">${esc(c.phase)}</span></div>${prog}${meta?`<p class="faint ok-tmeta">${esc(meta)}</p>`:''}${c.sum?`<p class="ok-tsum">${esc(c.sum)}</p>`:''}<div class="ok-tacts">${acts.filter(Boolean).join('<span class="faint">·</span>')}</div></div>`;
   }
   renderActivity=function(){
     const {running,recent}=OfficeKitTasks.runs();
-    $('#v-activity').innerHTML=`<div class="pagehead"><div><h1>Activity</h1><p>Monitor running tasks and revisit saved results on this Mac.</p></div></div>
-  <div class="sechead"><h2>Running · ${running.length}</h2></div>
-  ${running.length?running.map(taskCardReal).join(''):'<div class="card ok-none"><b>No active operations</b><p class="muted">Background tasks and recent results will appear here as you work.</p></div>'}
-  <div class="sechead"><h2>Recent results</h2><span>Kept for 30 minutes, up to 20</span></div>
-  ${recent.map(taskCardReal).join('')}
-  <p class="faint ok-more">Saved results and recent tools are in <a class="link" data-nav="history">History</a>.</p>`;
+    $('#v-activity').innerHTML=actPage(running.map(taskCardReal),recent.map(taskCardReal));
     ACT.key=actKey();
   };
   actBadge=function(){ const n=OfficeKitTasks.runs().running.length, b=$('#actbadge'); if(!b) return; b.hidden=!n; b.textContent=n; b.setAttribute('aria-label',`${n} active task${n===1?'':'s'}`); };

@@ -41,7 +41,7 @@
     return Object.freeze({
       list: () => RUNS.map(r => ({ ...r })),
       start(tool, title, extra = {}) {
-        const run = { id: window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : String(Date.now() + Math.random()), tool, title, state: 'running', started: new Date().toISOString(), finished: null, output: '', error: '', ...extra };
+        const run = { id: window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random()}`, tool, title, state: 'running', started: new Date().toISOString(), finished: null, output: '', error: '', ...extra };
         RUNS.unshift(run); RUNS.splice(LAST);
         return run;
       },

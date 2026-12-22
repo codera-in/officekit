@@ -3351,7 +3351,7 @@
    "kind": "screen",
    "name": "Tool category page (sidebar categories)",
    "prod_source": "assets/officekit-sidebar.js:51",
-   "new_home": "view:group",
+   "new_home": "view:tools",
    "phase": "C",
    "status": "real"
   },

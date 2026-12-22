@@ -100,12 +100,12 @@ if(OfficeKitData.source==='real'){
     if(!unlocked()) return licenceDetails();
     const r=s&&typeof s==='object'?H.licenceRows(s):null; LS.copy=r?r.copy:'';
     if(r) counts(s);
-    const rows=r?[['Status','<span class="chip-ok">Activated</span>'],['Edition',r.edition],['Macs',esc(`${s.device_slots_used} of ${s.device_slots_allowed} in use`)],['Last checked',esc(r.checked)],...(r.overdue?[['Works offline',esc(r.offline)]]:[]),['Activation ID',`<span class="mono">${esc(r.activation)}</span>`]]
+    const rows=r?[['Status','<span class="chip-ok">Activated</span>'],['Edition',r.edition],['Macs',esc(s.device_slots_allowed>1?`${s.device_slots_used} of ${s.device_slots_allowed} in use`:'This Mac')],['Last checked',esc(r.checked)],...(r.overdue?[['Works offline',esc(r.offline)]]:[]),['Activation ID',`<span class="mono">${esc(r.activation)}</span>`]]
       :[['Status','Activated'],['Edition','Paid'],['Devices','—'],['Last checked','—'],['Activation ID','—']];
     const free=r?Math.max(0,s.device_slots_allowed-s.device_slots_used):0;
     sheet(`<h2>OfficeKit is activated</h2><p class="sub">This Mac is licensed. OfficeKit checks your license once a week when you’re online, and keeps working offline for up to 60 days between checks.</p>
     <dl class="dl" data-ok-lic>${rows.map(x=>`<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('')}</dl>
-    ${r?`<div class="licmacs"><h3>Macs on this license</h3><p class="faint">${free} of ${esc(String(s.device_slots_allowed))} free. To free one, open OfficeKit on that Mac and choose Deactivate.</p></div>`:''}
+    ${r?`<div class="licmacs">${s.device_slots_allowed>1?`<h3>Macs on this license</h3><p class="faint">${free} of ${esc(String(s.device_slots_allowed))} free. To free one, open OfficeKit on that Mac and choose Deactivate.</p>`:'<h3>Moving to another Mac?</h3><p class="faint">A license works on one Mac at a time. Deactivate this one first, then activate the other with the same key.</p>'}</div>`:''}
     <p class="amsg" id="ok-ldmsg" role="status" aria-live="polite">${r?'':'License details are unavailable right now.'}</p>
     <div class="acts"><a class="link red pg-left" data-act="deactivate">Deactivate this Mac…</a>${r?'<button class="btn" data-act="copydetails">Copy details</button>':''}<button class="btn primary" data-act="close">Close</button></div>`);
     setScene('licence');

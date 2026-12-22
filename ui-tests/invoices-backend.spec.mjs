@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,8 +46,7 @@ test('a client and a two-line invoice: totals, PDF, edit, issue and void, stored
     const sel = await request.post(`${API}/api/file-selections`, { headers: GRANT, data: { paths: [dir], access: 'read-write' } });
     expect(sel.status()).toBe(201);
     await page.evaluate(s => window.__sel.push(s), await sel.json());
-    await page.locator('.ni[data-nav="tools"]').click();
-    await page.locator('#v-tools .tl[data-tool="invoice_manager"]').first().dispatchEvent('click');
+    await goTool(page, 'invoice_manager');
     const v = page.locator('#v-tool');
     await v.getByRole('button', { name: 'Choose a folder…' }).click();
 

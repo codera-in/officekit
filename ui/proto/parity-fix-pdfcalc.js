@@ -100,7 +100,7 @@ function pdfAfter(spec){
   const img=spec.id==='pdf_from_images', noun=n=>`${n} ${img?'image':spec.id==='pdf_from_documents'?'file':'PDF'}${n===1?'':'s'}`;
   const need=(spec.input||{}).min||1;
   if(canRun(t)&&!ts.busy&&!ts.done){
-    if(!files.length&&!(spec.id==='pdf_from_documents'&&v.text)) s.textContent=img?'Select images to begin.':'Select a PDF to begin.';
+    if(!files.length&&!(spec.id==='pdf_from_documents'&&v.text)) s.textContent=img?'Choose images to begin.':spec.id==='pdf_from_documents'?'Choose a document or paste text to begin.':need>1?`Choose ${need} PDFs to begin.`:'Choose a PDF to begin.';
     else if(files.length>=need) s.textContent=`${noun(files.length)} ready. Originals remain unchanged.`;
   }
   if(spec.id==='pdf_from_documents'&&!files.length&&String(v.text||'').trim()&&!ts.done){ act.disabled=false; if(canRun(t)) s.textContent='Pasted text ready.'; }
@@ -119,7 +119,7 @@ function pdfAfter(spec){
   /* the extra panel */
   const tool=$('#v-tool .tool'), res=$('#tresult'); if(!tool||!res) return;
   let box=$('#pcx'); if(!box){ box=document.createElement('div'); box.id='pcx'; box.className='pcx'; res.before(box); }
-  const P=PREVIEW[spec.id], out=P&&P[1]?(spec.id==='pdf_merge'||spec.id==='pdf_interleave'||spec.id==='pdf_bates'||spec.id==='pdf_from_images'?P[1]:`${stem(files[0])}_${P[1]}`):'';
+  const P=PREVIEW[spec.id], out=P&&P[1]?(spec.id==='pdf_interleave'||spec.id==='pdf_bates'||spec.id==='pdf_from_images'?P[1]:`${stem(files[0])}_${P[1]}`):'';
   let h='';
   if(!ts.done){
     if(spec.id==='pdf_unlock'&&files.length){ const k=ts.pcState||'locked';
@@ -133,7 +133,7 @@ function pdfAfter(spec){
       else h+=`<p class="pcx-line">Every ${v.parity==='Odd pages'?'odd':'even'} page of the file goes into one new PDF, in page order.</p>`; }
     if(files.length||spec.id==='pdf_merge'){
       let line='';
-      if(spec.id==='pdf_merge') line=files.length<2?'Choose at least two PDF files to merge.':`${files.length} files · ${P[0]} · output: ${P[1]}`;
+      if(spec.id==='pdf_merge') line=files.length<2?'Choose at least two PDF files to merge.':`${files.length} files · ${P[0]} · output: ${out}`;
       else if(spec.id==='pdf_split') line=v.parity==='Page ranges'?'':`One PDF with the ${v.parity==='Odd pages'?'odd':'even'} pages, in order · output: ${stem(files[0])}_${v.parity==='Odd pages'?'odd':'even'}-pages.pdf`;
       else if(spec.id==='pdf_compress') line=`${files[0].name} · ${P[0]} · output: ${out}`;
       else if(P&&!/rendered by the engine/.test(P[0])) line=`${noun(files.length)} · ${P[0]}${out?' · output: '+out:''}`;
@@ -141,7 +141,7 @@ function pdfAfter(spec){
       h+=previewHTML(spec,ts);
     }
     if(spec.id==='pdf_compare'&&ts.tab==='Visual') h+=visualHTML(ts);
-    h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'A new output file will be created. Your selected original stays unchanged.':'A new PDF will be created. Nothing overwrites your selected originals.'}</p>`;
+    if(!/inspect|metadata_view/.test(spec.id)) h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'A new output file will be created. Your selected original stays unchanged.':'A new PDF will be created. Nothing overwrites your selected originals.'}</p>`;
   } else {
     if(spec.id==='pdf_table_extractor'){ const T=[['Page 2 · Table 1 · 42 rows · 4 columns'],['Page 3 · Table 1 · 18 rows · 3 columns'],['Page 5 · Table 2 · 7 rows · 5 columns']], sel=ts.pcTable||0;
       h+=`<div class="pcx-sec"><span class="lbl">3 tables found · choose one</span>${T.map((x,i)=>`<div class="checkrow" role="radio" aria-checked="${i===sel}" data-pctable="${i}"><span class="ck pcx-radio">${ico('dot')}</span><span class="t">${esc(x[0])}</span></div>`).join('')}<div class="fld pcx-fmt"><span class="lbl">Export as</span><div class="seg" role="group" aria-label="Export as">${['CSV','XLS','XLSX'].map(f=>`<button aria-pressed="${(ts.pcFmt||'CSV')===f}" data-pcfmt="${f}">${f}</button>`).join('')}</div></div><p class="faint pcx-cap">Saved as ${esc(stem(files[0]))}_page_0${[2,3,5][sel]}_table_0${[1,1,2][sel]}.${(ts.pcFmt||'CSV').toLowerCase()} · formula-safe export.</p></div>`; }
@@ -164,21 +164,24 @@ function calcAfter(spec){
   const ts=tstate(spec), el=$('#tresult'); if(!el) return;
   if(spec.id==='units_convert'){ const s=$('#status'); if(s&&canRun(BYID[spec.id])&&!ts.error){ s.textContent='Copy any row. Converts on this Mac.'; } }
   const dl=$('#b-dl'); if(dl&&!dl.hidden&&!ANSWER_ONLY.has(spec.id)) dl.innerHTML=ico('download')+'<span>Download…</span>';
-  const col=$('#v-tool .tool.calc > div'); if(col&&!$('.pcx-msgs',col)) col.insertAdjacentHTML('beforeend',msgs(spec));
+  const col=$('#v-tool .nl-in'); if(col&&!$('.pcx-msgs',col)) col.insertAdjacentHTML('beforeend',msgs(spec));
 }
+// Shown with thousands separators; Copy keeps the plain number.
+const unitCommas=el=>$$('.rlist .li b',el).forEach(b=>{ b.textContent=b.textContent.replace(/^-?\d{4,}(?=\D)/,n=>Number(n).toLocaleString('en-US')); });
 function calcPaint(spec){
   const ts=tstate(spec), el=$('#tresult'); if(!el||!canRun(BYID[spec.id])) return;
   if(spec.id==='time_zone_converter') foldSync(spec,ts);
   if(ts.error){
     const m=ts.error;
     if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m)}</b></div></div>`; return; }
-    if(spec.id==='units_convert'){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>${ts.pcLast?`<div class="pcx-stale" data-stale>${resultHTML(ts.pcLast,spec,ts)}</div>`:''}`; hydrate(el); return; }
+    if(spec.id==='units_convert'){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>${ts.pcLast?`<div class="pcx-stale" data-stale>${resultHTML(ts.pcLast,spec,ts)}</div>`:''}`; unitCommas(el); hydrate(el); return; }
     const p=PROMPT.find(x=>x[0].test(m));
     el.innerHTML=`<div class="errline pcx-err">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
   }
   const r=ts.result; if(!r) return;
+  const pic=calcPicture(spec,ts), top=$('.kv .hero',el); if(pic&&top) top.insertAdjacentHTML('afterend',pic); plainAnswer(spec,el);
   if(r.table&&r.table.caption){ const tb=$('.rbody > div[style*="overflow"]',el); if(tb) tb.outerHTML=calcTable(r.table); }
-  if(spec.id==='units_convert'){ ts.pcLast=r; $$('.rlist .li',el).forEach((li,i)=>{ const it=(r.items||[])[i]; if(it&&!$('[data-pccopy]',li)) li.insertAdjacentHTML('beforeend',`<a class="link pcx-rc" data-pccopy="${esc(it.t)}">Copy</a>`); }); }
+  if(spec.id==='units_convert'){ ts.pcLast=r; $$('.rlist .li',el).forEach((li,i)=>{ const it=(r.items||[])[i]; if(it&&!$('[data-pccopy]',li)) li.insertAdjacentHTML('beforeend',`<a class="link pcx-rc" data-pccopy="${esc(it.t)}">Copy</a>`); }); unitCommas(el); }
   if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results live in History</span></div>`); }
 }
 function foldSync(spec,ts){
@@ -237,7 +240,7 @@ BESPOKE['pdf-pages']=(spec,v,t)=>{
   if(!ts.pages){ ts.pages=Array.from({length:N},(_,i)=>({n:i+1,x:false})); if(spec.id==='pdf_reverse_pages') ts.pages.reverse(); }
   const BL=N>=40?[6,14,22,39]:[7,18], blanks=()=>ts.level==='Completely white'?(N>=40?[22,39]:[]):BL;
   const draw=()=>{
-    if(!ts.file){ v.innerHTML=`<div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Drop PDF files here</b><span>${esc(spec.input.hint||'')}</span></div><button class="btn" data-pg="choose">${ico('plus')}Choose files…</button></div>${msgs(spec)}</div>`; hydrate(v); ownBar('Select one PDF to load page thumbnails.',[{l:spec.action,p:1,dis:1}]); return; }
+    if(!ts.file){ v.innerHTML=`<div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Drop a PDF here</b><span>${esc(spec.input.hint||'')}</span></div><button class="btn" data-pg="choose">${ico('plus')}Choose files…</button></div>${msgs(spec)}</div>`; hydrate(v); ownBar('Choose a PDF to see its pages.',[{l:spec.action,p:1,dis:1}]); return; }
     if(ts.loading){ v.innerHTML=`<div class="tool"><div class="flist"><div class="frow"><span class="ftype pdf">PDF</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div></div><p class="pcx-line">${del&&ts.mode==='Blank pages'?'Looking for blank pages…':'Loading page count and preview…'}</p></div>`; ownBar('Rendering page previews locally…',[{l:spec.action,p:1,dis:1}]); return; }
     if(ts.done){ const left=ts.done.left;
       v.innerHTML=`<div class="tool"><div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${del?(ts.done.n===1?'Page deleted':'Pages deleted'):'Pages reordered'}</b><div class="m">${del?`${ts.done.n} page${ts.done.n>1?'s':''} removed · ${left} pages left.`:`${N} pages in the new order.`}</div></div><a class="link" data-pg="again" style="margin-left:auto">${del?'Delete pages from another PDF':'Reorder another PDF'}</a></div><div class="rbody"><div style="display:flex;gap:14px;align-items:center"><span class="ftype pdf" style="width:44px;height:56px;font-size:10px">PDF</span><div class="muted" style="font-size:13.5px"><b>${esc(stem(f))}_${del?'pages-removed':'reordered'}.pdf</b> · 1 original unchanged</div></div></div><div class="rfoot">${ico('mac')}Made on this Mac · nothing uploaded · your original is unchanged</div></div></div>`;

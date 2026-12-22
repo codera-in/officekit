@@ -508,7 +508,7 @@ if(OfficeKitData.source==='real'){
       if(k==='glass') return GLASS.some(x=>x[0]===(SR.saved&&SR.saved.glass))?srow0(r):'';
       if(k==='tg'&&l==='Open in OfficeKit') return locked?unread(r,LOCKED_LINE):SR.finder===null||SR.finder===undefined?'':R.tg(r,SR.finder,'gen.finder');
       // The free list is the one the notice uses (refinements R2), so the two never disagree.
-      if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?(Number.isInteger(LIC.used)&&Number.isInteger(LIC.allowed)?`${LIC.used} of ${LIC.allowed} Macs on your license`:'This Mac is activated'):`${PG_FREE} are free`}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
+      if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?licMacs():`${PG_FREE} are free`}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
       if(k==='setup'){ const sv=SR.saved, done=!!sv&&sv.setupDone===true, when=done&&sv.setupCompletedAt?dateText(sv.setupCompletedAt):'';
         if(!sv) return `<div class="srow"><span class="t"><b>First-run setup</b><span>Permissions, background features and the speech model.</span></span><a class="link acc" data-act="setup">Run setup</a></div>`;
         return `<div class="srow"><span class="t"><b>${done?'First-run setup':'This Mac is not set up yet'}</b><span>${done?`Done${when?` · ${esc(when)}`:''}. Your choices are kept if you run it again.`:'The launcher, clipboard, window layouts and speech model are off until you run setup.'}</span></span><a class="link acc" data-act="setup">${done?'Run setup again':'Run setup'}</a></div>`; }
@@ -518,7 +518,7 @@ if(OfficeKitData.source==='real'){
     const chip=$('#v-settings .ps-hchip'); if(!chip) return; const sv=SR.saved;
     if(!sv){ chip.remove(); return; }
     const done=sv.setupDone===true, when=done&&sv.setupCompletedAt?dateText(sv.setupCompletedAt):'';
-    chip.className=`${done?'chip-ok':'chip-warn'} ps-hchip`; chip.textContent=done?`Setup done${when?` · ${when}`:''}`:'Setup not done';
+    const now=document.createElement(done?'span':'a'); now.className=`${done?'chip-ok':'chip-warn'} ps-hchip`; now.textContent=done?`Setup done${when?` · ${when}`:''}`:'Finish setup'; if(!done) now.dataset.act='setup'; chip.replaceWith(now);
   }
 
   /* ── Storage (1.0.190 officekit-storage-settings.js): the automatic check's settings file, owned by the menu-bar process ── */

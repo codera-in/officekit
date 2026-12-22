@@ -151,7 +151,7 @@ function dvJsonView(v,spec){
     <div class="card dv-pane"><div class="dv-ph"><b>Output</b><div class="seg" role="group" aria-label="Output">${['Pretty','Minify','To YAML'].map(x=>`<button aria-pressed="${x===S.view}" data-dvj-view="${x}">${x}</button>`).join('')}</div>
       <label class="dv-inl">Indent ${dvSel('indent',['2 spaces','4 spaces','Tabs'],S.indent,'Indent','id="dvj-indent"')}</label><span id="dvj-badge" class="dv-badge"></span></div>
       <pre class="out dv-code dv-out" id="dvj-out"></pre></div></div>
-    <p class="dv-foot">Base64, hashes and more: <a class="link" data-dvtab="Base64">Developer utilities</a></p></div>`;
+    </div>`;
   hydrate(v);
   const inp=$('#dvj-in'); let tm; inp.oninput=()=>{ S.text=inp.value; clearTimeout(tm); tm=setTimeout(paint,150); };
   inp.onscroll=()=>{ $('#dvj-gut').scrollTop=inp.scrollTop; };

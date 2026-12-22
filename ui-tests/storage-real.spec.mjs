@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -70,8 +71,7 @@ async function start(page, { lic = 'active', latest = null, native = {}, routes 
   return { hits, problems };
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().dispatchEvent('click');
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
@@ -253,12 +253,10 @@ test('Applications: Apple and running apps can’t be ticked, the sheet names th
   await page.locator('#sheet.on [data-act="close"]').click();
   expect(await calls(page, 'officekit_quit')).toEqual([]);
   // …and the storage pages wait for it, as in 1.0.190.
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#v-tools .tl[data-tool="trash_restore"]').first().dispatchEvent('click');
+  await goTool(page, 'trash_restore');
   await expect(page.locator('#toast, .toast').first()).toContainText('Wait for this operation or cancel it before switching file tools.');
   await page.evaluate(d => window.__hold.application_removal_apply(d), done);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#v-tools .tl[data-tool="applications"]').first().dispatchEvent('click');
+  await goTool(page, 'applications');
   await expect(v(page).locator('#apps-done')).toContainText('2 GB moved to Trash');
   await expect(v(page).locator('#apps-done')).toContainText('Moved to the Trash with its leftovers');
   expect(await calls(page, 'application_removal_apply')).toEqual([{ planId: 'rp-1' }]);

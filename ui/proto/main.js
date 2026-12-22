@@ -2,17 +2,17 @@
 /* Navigation keeps a history, like Finder: Back returns to the page you came from, not to a parent you never saw. */
 const hist=[];
 function route(){ return {view:st.view,cat:st.cat,tool:st.tool&&st.tool.id,y:$('#scroll').scrollTop}; }
-function sameRoute(a,b){ return a.view===b.view&&(a.view!=='group'||a.cat===b.cat)&&(a.view!=='tool'||a.tool===b.tool); }
+function sameRoute(a,b){ return a.view===b.view&&(a.view!=='tools'||!b.cat||a.cat===b.cat)&&(a.view!=='tool'||a.tool===b.tool); }
 function backBtn(){ const b=$('#backbtn'); if(b) b.disabled=!hist.length; }
 function goRoute(r){
   if(r.view==='tool') return openTool(r.tool,true);
-  if(r.view==='group'){ st.cat=r.cat; crumbs([[catName(r.cat)]]); show('group'); renderGroup(r.cat); return; }
+  if(r.view==='tools'&&r.cat) st.cat=r.cat;
   if(r.view==='settings') return renderSettings(st.sset);
   if(r.view==='history'){ crumbs([['History']]); show('history'); renderHistory(); return; }
   if(r.view==='activate'){ if(unlocked()) return goRoute({view:'start'}); show('activate'); renderActivate(); return; }
   if(r.view==='unlock'){ crumbs([['Unlock every tool']]); show('unlock'); renderUnlock(); return; }
-  if(r.view==='intake'){ crumbs([['Home','start'],['Choose a tool']]); show('intake'); return; }
-  crumbs([[r.view==='start'?'Home':r.view==='tools'?'All tools':'Activity']]); show(r.view); render();
+  if(r.view==='intake'){ crumbs([['Files','files'],['Choose a tool']]); show('intake'); return; }
+  crumbs([[r.view==='start'?'Home':r.view==='tools'?'Tools':r.view==='files'?'Files':'Activity']]); show(r.view); render();
 }
 /* Go to a page. `card` is the tile that was clicked: only a card opening its own page grows to cover the content. */
 function nav(r,card){
@@ -24,8 +24,12 @@ function nav(r,card){
   fadeSwap(()=>goRoute(r));
 }
 function navTo(k){ nav({view:k}); }
-function openCat(c){ nav({view:'group',cat:c}); }
-function crumbGo(k){ nav(k.startsWith('cat:')?{view:'group',cat:k.slice(4)}:{view:k}); }
+/* A group is a place inside Tools: from there it only switches the wall. */
+function openCat(c){
+  st.tchip='All'; st.tq=''; if(st.view!=='tools') return nav({view:'tools',cat:c});
+  st.cat=c; renderAll(); $('#wall').scrollTop=0;
+}
+function crumbGo(k){ k.startsWith('cat:')?openCat(k.slice(4)):nav({view:k}); }
 function back(){
   const r=hist.pop(); backBtn(); if(!r) return;
   closeAll();
@@ -223,7 +227,7 @@ document.addEventListener('drop',e=>{
   const z=e.target.closest('[data-drop],#tray'); if(!z) return; e.preventDefault(); z.classList.remove('hot');
   const files=[...e.dataTransfer.files].slice(0,50).map(f=>({name:f.name,meta:(f.size>1048576?(f.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(f.size/1024))+' KB')+' · stays on this Mac'}));
   if(!files.length) return;
-  if(z.id==='tray'){ const e2=ftype(files[0].name), m={pdf:'pdf',img:'img',aud:'aud'}[e2]; st.intake={label:files.length+' file'+(files.length>1?'s':''),files:files.map(f=>({...f,ext:e2}))}; sampleIx=0; const set=st.intake; crumbs([['Home','start'],['Choose a tool']]); const ids=(INTAKE[m]||['pdf_merge','image_batch','file_inspector']).filter(id=>BYID[id]); $('#v-intake').innerHTML=`<div class="tool"><div class="pagehead"><div><h1>Choose a tool for your files</h1><p>${esc(set.label)} · nothing has been changed yet</p></div></div><div class="flist">${set.files.map(f=>`<div class="frow"><span class="ftype ${ftype(f.name)}">${ext(f.name)}</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div>`).join('')}</div><div class="sechead"><h2>What do you want to do?</h2></div><div class="tools" style="grid-template-columns:1fr 1fr">${ids.map(id=>tl(BYID[id])).join('')}</div></div>`; show('intake'); return; }
+  if(z.id==='tray'){ const e2=ftype(files[0].name), m={pdf:'pdf',img:'img',aud:'aud'}[e2]; st.intake={label:files.length+' file'+(files.length>1?'s':''),files:files.map(f=>({...f,ext:e2}))}; sampleIx=0; const set=st.intake; crumbs([['Files','files'],['Choose a tool']]); const ids=(INTAKE[m]||['pdf_merge','image_batch','file_inspector']).filter(id=>BYID[id]); $('#v-intake').innerHTML=`<div class="tool"><div class="pagehead"><div><h1>Choose a tool for your files</h1><p>${esc(set.label)} · nothing has been changed yet</p></div></div><div class="flist">${set.files.map(f=>`<div class="frow"><span class="ftype ${ftype(f.name)}">${ext(f.name)}</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div>`).join('')}</div><div class="sechead"><h2>What do you want to do?</h2></div><div class="tools" style="grid-template-columns:1fr 1fr">${ids.map(id=>tl(BYID[id])).join('')}</div></div>`; show('intake'); return; }
   if(st.view==='tool'&&st.spec){ const ts=tstate(st.spec); ts.files=files; ts.done=false; ts.result=null; redrawInput(st.spec); }
 });
 

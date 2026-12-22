@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -44,8 +45,7 @@ test('a tone and a clip are normalized and muted in one batch, and both copies a
     }, selection);
     await serveCatalogue(page, { tools: [rec('media_toolkit', 'Media Toolkit', 'Video & audio')] });
     const problems = await openApp(page);
-    await page.locator('.ni[data-nav="tools"]').click();
-    await page.locator('#v-tools .tl[data-tool="media_toolkit"]').first().click();
+    await goTool(page, 'media_toolkit');
     await page.locator('#v-tool [data-fi="choose"]').click();
     await expect(page.locator('#v-tool .mt-sum')).toContainText('2 files');
     await page.locator('#v-tool [data-fi="kind"][data-k="video"]').click();

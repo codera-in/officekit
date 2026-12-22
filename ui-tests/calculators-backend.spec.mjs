@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -14,8 +15,7 @@ const ask = async (request, path, data) => {
 const open = async (page, id) => {
   await serveCatalogue(page, { tools: TOOLS });
   const problems = await openApp(page);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
   return problems;
 };
@@ -58,7 +58,7 @@ test('a unit conversion lists the API\'s units, and an unknown unit shows its me
   const rows = page.locator('#tresult .rlist .li');
   await expect(rows).toHaveCount(d.results.length);
   const meter = d.results.find(r => r.unit === 'meter');
-  await expect(page.locator('#tresult')).toContainText(`${Number(meter.value.toPrecision(10))} ${meter.symbol}`);
+  await expect(page.locator('#tresult')).toContainText(`${Number(meter.value.toPrecision(10)).toLocaleString('en-US')} ${meter.symbol}`);
   await page.locator('#f-query').fill('5 xyz');
   await expect(page.locator('#tresult .errline')).toContainText('"xyz" isn\'t a unit this converter knows.');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);

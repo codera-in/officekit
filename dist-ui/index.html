@@ -25,40 +25,45 @@
 <div class="frame" id="f-app">
   <div class="mac" id="mac">
     <div class="win" id="win">
-      <nav class="side" aria-label="OfficeKit">
+      <header class="tbar" data-tauri-drag-region="deep">
         <div class="lights" data-tauri-drag-region="deep"><i id="closewin" title="Close window"></i><i></i><i></i></div>
-        <div class="brand" data-tauri-drag-region="deep"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>OfficeKit</div>
-        <div class="navscroll">
-          <div style="height:10px"></div>
+        <nav class="tabs" aria-label="OfficeKit">
           <button class="ni" data-nav="start"><i data-i="home"></i>Home</button>
-          <button class="ni" data-nav="tools"><i data-i="grid"></i>All tools</button>
-          <button class="ni" data-nav="activity"><i data-i="activity"></i>Activity<span class="badge" id="actbadge" hidden>1</span></button>
-          <button class="ni" data-nav="history"><i data-i="clock"></i>History</button>
-          <div class="navlabel">Tools</div>
-          <div id="nav"></div>
-        </div>
-        <button class="ni" data-nav="settings" style="margin-top:6px"><i data-i="gear"></i>Settings<small>⌘,</small></button>
-        <div class="sig" id="sig"></div>
-      </nav>
+          <button class="ni" data-nav="files"><i data-i="file"></i>Files</button>
+          <button class="ni" data-nav="tools"><i data-i="grid"></i>Tools</button>
+          <button class="ni" data-nav="activity"><i data-i="clock"></i>Activity<span class="badge" id="actbadge" hidden>1</span></button>
+        </nav>
+        <a class="link getkey" id="getkey" data-act="activate" hidden>Get a key</a>
+        <div class="search" id="search" role="button" tabindex="0" aria-label="Search tools, settings and tasks"><i data-i="search"></i><span class="s-t">Search tools</span><span class="kcs"><span class="kc">⌘</span><span class="kc">K</span></span></div>
+        <button class="tbtn" id="helpbtn" aria-label="Help"><i data-i="help"></i></button>
+        <button class="tbtn ni" data-nav="settings" aria-label="Settings" title="Settings (⌘,)"><i data-i="gear"></i></button>
+      </header>
       <div class="content">
-        <div class="tbar" data-tauri-drag-region="deep">
+        <div class="notice" id="notice" hidden></div>
+        <div class="path" id="path" data-tauri-drag-region="deep" hidden>
           <button class="tbtn back" id="backbtn" aria-label="Back" title="Back (⌘[)" disabled><i data-i="chevl"></i></button>
           <div class="crumbs" id="crumbs"></div>
-          <div class="search" id="search" role="button" tabindex="0" aria-label="Search tools, settings and tasks"><i data-i="search"></i>Search tools, settings and tasks<span class="kcs"><span class="kc">⌘</span><span class="kc">K</span></span></div>
-          <button class="tbtn" id="helpbtn" aria-label="Help"><i data-i="help"></i></button>
         </div>
-        <div class="notice" id="notice" hidden></div>
         <div class="scroll" id="scroll">
-          <section class="view" id="v-start"></section>
-          <section class="view" id="v-tools"></section>
-          <section class="view" id="v-group"></section>
-          <section class="view" id="v-activity"></section>
-          <section class="view" id="v-tool"></section>
-          <section class="view" id="v-settings"></section>
-          <section class="view" id="v-intake"></section>
-          <section class="view" id="v-history"></section>
-          <section class="view" id="v-unlock"></section>
-          <section class="view" id="v-activate"></section>
+          <section class="view v-start" id="v-start"></section>
+          <section class="view v-files" id="v-files"></section>
+          <section class="view v-tools" id="v-tools">
+            <nav class="side" aria-label="Tool groups"><i class="mk" aria-hidden="true"></i>
+              <button class="ni" data-ok-chip="Favorites"><i data-i="star"></i>Favorites<span class="sf-count" id="favcount"></span></button>
+              <button class="ni" data-ok-chip="Recent"><i data-i="clock"></i>Recent</button>
+              <hr>
+              <div id="nav"></div>
+            </nav>
+            <div class="wall" id="wall"></div>
+          </section>
+          <section class="view v-activity" id="v-activity"></section>
+          <header class="nl-head" id="toolhead" hidden></header>
+          <section class="view v-tool" id="v-tool"></section>
+          <section class="view v-settings" id="v-settings"></section>
+          <section class="view v-intake" id="v-intake"></section>
+          <section class="view v-history" id="v-history"></section>
+          <section class="view v-unlock" id="v-unlock"></section>
+          <section class="view v-activate" id="v-activate"></section>
         </div>
         <div class="abar" id="abar">
           <span class="status" id="status"></span>

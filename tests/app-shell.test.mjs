@@ -21,12 +21,12 @@ test('the window loads the redesigned app only: no Font Awesome, no old styleshe
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/, 'no inline scripts, so the CSP needs no hashes');
 });
 
-test('the sidebar is the prototype\'s: Start, All tools, Activity, History, the Tools group, Settings', async () => {
-  const side = /<nav class="side" aria-label="OfficeKit">([\s\S]*?)<\/nav>/.exec(html)[1];
-  assert.deepEqual([...side.matchAll(/data-nav="([a-z]+)"/g)].map(m => m[1]), ['start', 'tools', 'activity', 'history', 'settings']);
-  assert.match(side, /<div class="navlabel">Tools<\/div>\s*<div id="nav"><\/div>/);
-  assert.match(side, /<div class="lights" data-tauri-drag-region="deep">/, 'the title strip drags the window');
-  assert.match(html, /<div class="tbar" data-tauri-drag-region="deep">/, 'so does the whole top bar');
+test('the top bar holds Home, Files, Tools, Activity and Settings and drags the window; Tools has the group list', async () => {
+  const bar = /<header class="tbar" data-tauri-drag-region="deep">([\s\S]*?)<\/header>/.exec(html)[1];
+  assert.deepEqual([...bar.matchAll(/data-nav="([a-z]+)"/g)].map(m => m[1]), ['start', 'files', 'tools', 'activity', 'settings']);
+  assert.match(bar, /<div class="lights" data-tauri-drag-region="deep">/, 'so does the space around the window buttons');
+  assert.match(html, /<div class="path" id="path" data-tauri-drag-region="deep"/, 'and the strip with the page name');
+  assert.match(html, /<nav class="side" aria-label="Tool groups">[\s\S]*?<div id="nav"><\/div>/);
   const allowed = JSON.parse(await readFile(path.join(root, 'src-tauri/capabilities/default.json'), 'utf8')).permissions;
   for (const p of ['core:window:allow-start-dragging', 'core:window:allow-internal-toggle-maximize']) assert.ok(allowed.includes(p), p);
 });
@@ -69,7 +69,7 @@ test('the native traffic lights sit where the prototype draws them', async () =>
   const tauri = JSON.parse(await readFile(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
   const window = tauri.app.windows[0];
   assert.equal(window.titleBarStyle, 'Overlay');
-  assert.deepEqual(window.trafficLightPosition, { x: 18, y: 26 });
+  assert.deepEqual(window.trafficLightPosition, { x: 18, y: 32 });
   const css = await readFile(path.join(out, 'officekit-app.css'), 'utf8');
   assert.match(css, /\.lights\{height:48px;[^}]*padding-left:8px/);
 });

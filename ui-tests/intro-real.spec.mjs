@@ -55,11 +55,11 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   expect(await introButtons(page)).toBeLessThanOrEqual(3);
 
   // The card sits over the real Home: the real sidebar changes as the picks are ticked, before anything is finished.
-  await expect(page.locator('#v-start h1')).toHaveText('Welcome to OfficeKit');
+  await expect(page.locator('#v-start h1')).toHaveText('Finish the paperwork you keep putting off');
   const first = page.locator('#nav .ni[data-cat]').nth(0), before = await first.getAttribute('data-cat');
   const box = name => intro(page).getByRole('checkbox', { name });
   await box('Files and folders').check();
-  await expect(first).toHaveAttribute('data-cat', 'File Utilities');
+  await expect(first).toHaveAttribute('data-cat', 'Files & storage');
   await box('Files and folders').uncheck();
   await expect(first).toHaveAttribute('data-cat', before);
   await box('Files and folders').check();
@@ -89,12 +89,11 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   await expect(page.locator('#intro')).toBeHidden();
   await expect(page.locator('#intro')).not.toHaveAttribute('src', /.+/);
   await expect(page.locator('#crumbs')).toHaveText('Home');
-  await expect(page.locator('#v-start h1')).toHaveText('Welcome to OfficeKit');
+  await expect(page.locator('#v-start h1')).toHaveText('Finish the paperwork you keep putting off');
   // "We'll put those tools first": the picked groups lead the sidebar's Tools list, and stay there.
-  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'File Utilities');
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'Files & storage');
   // (This catalogue has no Privacy tools, so that pick changes nothing; the rest keep their order.)
-  await expect(page.locator('#nav .ni[data-cat]').nth(1)).toHaveAttribute('data-cat', 'Storage & Cleanup');
-  await expect(page.locator('#nav .ni[data-cat]').nth(2)).toHaveAttribute('data-cat', 'PDF & Documents');
+  await expect(page.locator('#nav .ni[data-cat]').nth(1)).toHaveAttribute('data-cat', 'PDF');
   expect(await page.evaluate(() => localStorage.getItem('officekit.intro.picks_v1'))).toBe('["files","privacy"]');
   // A locked Mac gets no setup (every step is paid); nothing typed was kept.
   await expect(page.locator('#setup.on')).toHaveCount(0);
@@ -107,7 +106,7 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   await page.goto('/');
   await expect(page.locator('#v-start')).toBeVisible();
   await expect(page.locator('#intro')).toBeHidden();
-  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'File Utilities');
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'Files & storage');
 
   // "You can change this any time": Settings › General › Sidebar, on a Mac that isn't activated too.
   await page.locator('.ni[data-nav="settings"]').click();
@@ -116,11 +115,11 @@ test('the first open plays the opening, keeps the picks, lets a locked Mac go on
   await expect(pick('PDFs')).not.toBeChecked();
   await pick('Files and folders').uncheck();
   await pick('Private information').uncheck();
-  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'PDF & Documents');
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'PDF');
   await pick('Files and folders').check();
-  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'File Utilities');
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'Files & storage');
   await page.goto('/');
-  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'File Utilities');
+  await expect(page.locator('#nav .ni[data-cat]').nth(0)).toHaveAttribute('data-cat', 'Files & storage');
   expect(await page.evaluate(() => localStorage.getItem('officekit.intro.picks_v1'))).toBe('["files"]');
 });
 
@@ -130,7 +129,7 @@ test('the film shows the app’s own screens, then lands on this Mac’s real Ho
   const film = intro(page).locator('#film');
   await expect(film.locator('[data-win="voice"] .pg-live')).toContainText('board pack goes out', { timeout: 6000 });
   await expect(film.locator('[data-win="mask"] pre .masked')).toHaveCount(3, { timeout: 8000 });
-  await expect(film.locator('[data-win="home"] #v-start h1')).toHaveText('Welcome to OfficeKit', { timeout: 12000 });
+  await expect(film.locator('[data-win="home"] #v-start h1')).toHaveText('Finish the paperwork you keep putting off', { timeout: 12000 });
   // Its screens are pictures: nothing in them takes focus or a click.
   expect(await film.locator('.win').evaluateAll(all => all.length === 6 && all.every(w => w.inert))).toBe(true);
   await expect(step(page, 1)).toBeVisible({ timeout: 15000 });
@@ -157,14 +156,13 @@ test('on a Mac the film has the whole screen: this window goes black, waits at H
   const [{ view }] = await calls(page, 'intro_film_open');
   expect(Object.keys(view).sort()).toEqual(['home', 'side', 'theme']);
   expect(view.theme).toMatch(/^(light|dark)$/);
-  expect(view.side).toBeGreaterThan(150);
   // Covered (the shell says so): Home is in place, and it can't be used yet.
   await page.evaluate(() => window.OfficeKitIntroHost.covered());
   await expect(page.locator('#intro')).toBeHidden();
-  await expect(page.locator('#v-start h1')).toHaveText('Welcome to OfficeKit');
+  await expect(page.locator('#v-start h1')).toHaveText('Finish the paperwork you keep putting off');
   expect(await page.locator('#win').evaluate(w => w.inert)).toBe(true);
   // The film is handed this Mac's Home as it fills in.
-  await expect.poll(async () => (await calls(page, 'intro_film_view')).at(-1)?.view.home || '').toContain('Welcome to OfficeKit');
+  await expect.poll(async () => (await calls(page, 'intro_film_view')).at(-1)?.view.home || '').toContain('Finish the paperwork you keep putting off');
   await page.evaluate(() => window.__filmOver());
   await expect(step(page, 1)).toBeVisible();
   await expect(intro(page).locator('#film')).toBeHidden();

@@ -135,12 +135,11 @@ function setLic(v,quiet){
   if(v==='locked-nobuy') L.noBuy=true; else if(v==='locked') L.noBuy=false;
   st.lic=v==='overdue'||v==='unreadable'?'active':v==='locked-nobuy'?'locked':v;
   const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render(); pgPill();
-  if(!quiet&&st.lic==='active') toast(`Activated. ${LIC.used} of ${LIC.allowed} Macs on your license are in use.`);
+  if(!quiet&&st.lic==='active') toast("Activated. Every tool is open on this Mac.");
 }
 function notice(){
   const el=$('#notice'), L=PG.lic; let n=null;
   if(st.lic==='checking') n=['','spin','Checking your license.',''];
-  else if(st.lic==='locked') n=['','lock','Activate OfficeKit to use your tools.',`${PG_FREE} are free (<a class="link acc" data-act="unlockpage">see what unlocks</a>). ${L.noBuy?'Activate with the email you purchased with and the license key we sent you. Support stays available.':'No license yet? <a class="link acc" data-act="buy">Buy now ↗</a>, your key arrives by email.'}`];
   else if(st.lic==='active'&&L.overdue) n=['warn','clock','Connect to the internet within 7 days.',`OfficeKit hasn’t been able to check your license since ${PG_LAST}. Pro tools pause on ${PG_PAUSE} until it can.`];
   else if(st.lic==='expired') n=['warn','lock','Connect to the internet to keep using OfficeKit.',`OfficeKit couldn’t check your license for 60 days. It checks again by itself as soon as this Mac is online, or use Check now. ${PG_KEEP}`];
   else if(st.lic==='revoked') n=['err','lock','This license is no longer active.',`It was refunded or revoked. If that looks wrong, contact us with the Help button and we will sort it out. ${PG_KEEP}`];
@@ -151,9 +150,10 @@ function notice(){
 }
 /* The pill shows only while the licence needs attention: Checking, Activate, or Check now when expired. */
 function pgPill(){
+  nlKey(); // without a key the bar shows the Get a key link instead
   let p=$('#pg-pill');
   if(!p){ p=document.createElement('button'); p.id='pg-pill'; p.type='button'; p.className='pg-pill'; $('#helpbtn').before(p); }
-  const w={checking:'Checking',locked:'Activate',expired:'Check now',revoked:'Activate',removed:'Activate'}[st.lic];
+  const w={checking:'Checking',expired:'Check now',revoked:'Activate',removed:'Activate'}[st.lic];
   p.hidden=!w; if(!w) return;
   const busy=PG.lic.busy||st.lic==='checking';
   p.disabled=busy; busy?p.setAttribute('aria-busy','true'):p.removeAttribute('aria-busy');
@@ -171,7 +171,7 @@ PG_ACT.checknow=async()=>{
 };
 
 /* ── activation page (the redesign's page and success moment, with today's copy, fields and errors) ── */
-const PG_ACT_ERR=[['INPUT','Enter a valid purchase email and license key and try again.'],['RESP','The licensing service returned an invalid response. No license was saved.'],['BAD','The email or license key is not valid. Check both and try again.'],['FULL','All device slots for this license are in use. Deactivate another device or contact support.'],['OFF','The licensing service is unavailable. Try again when you are online.'],['CONFIG','License verification is not configured in this build.'],['KEYCHAIN','macOS Keychain could not store or read the device license safely.'],['FAIL','Activation could not be completed. Try again.']];
+const PG_ACT_ERR=[['INPUT','Enter a valid purchase email and license key and try again.'],['RESP','The licensing service returned an invalid response. No license was saved.'],['BAD','The email or license key is not valid. Check both and try again.'],['FULL','This license is already in use on another Mac. Deactivate it there, or contact support.'],['OFF','The licensing service is unavailable. Try again when you are online.'],['CONFIG','License verification is not configured in this build.'],['KEYCHAIN','macOS Keychain could not store or read the device license safely.'],['FAIL','Activation could not be completed. Try again.']];
 function renderActivate(){
   const p=st.pending;
   crumbs([['Activate OfficeKit']]);
@@ -184,7 +184,7 @@ function renderActivate(){
         <div class="fld"><label for="a-email">Purchase email</label><div class="input"><input id="a-email" type="email" maxlength="254" placeholder="you@example.com" autocomplete="email" aria-describedby="amsg"></div></div>
         <div class="fld"><label for="a-key">License key</label><div class="input"><input id="a-key" type="password" maxlength="512" class="mono" placeholder="Paste your license key" autocomplete="off" spellcheck="false" aria-describedby="amsg"></div><div class="help">Prototype: any key activates. A key containing FULL, OFF, BAD, RESP, KEYCHAIN, CONFIG, INPUT or FAIL shows that error.</div></div>
       </div>
-      <p class="pg-afine">OfficeKit verifies both online once, binds them to this Mac, and stores a signed entitlement in Keychain for offline use. Neither is saved.</p>
+      <p class="pg-afine">OfficeKit checks both online once. After that it works offline on this Mac. Your email and key are not saved.</p>
       <p class="amsg" id="amsg" role="status" aria-live="polite"></p>
       <button class="btn primary awide" id="a-go">Activate license</button>
       <p class="afoot">${PG.lic.noBuy?'':'No license key yet? <a class="link" data-act="buy">Buy now ↗</a><br>'}Calculators, converters and developer tools stay free either way.</p>
@@ -217,7 +217,7 @@ function activated(){
   let fade=null;
   const finish=()=>{
     form.outerHTML=`<div class="adone">${after}</div>`;
-    head.innerHTML=`<h1>OfficeKit is activated on this Mac</h1><p role="status">The service last reported ${LIC.used} of ${LIC.allowed} Macs in use. Your signed license works offline.</p>`;
+    head.innerHTML=`<h1>OfficeKit is activated on this Mac</h1><p role="status">${licMacs()}. Your signed license works offline.</p>`;
     if(fade) fade.cancel();
     c.classList.add('done'); hydrate(c); countButtons();
     if(!rm) head.animate([{opacity:0,transform:'translateY(6px)',filter:'blur(4px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:420,easing:EASE_OUT});
@@ -233,10 +233,10 @@ function licenceDetails(){
   const L=PG.lic;
   if(unlocked()){
     const rows=L.unreadable?[['Status','Activated'],['Edition','Paid'],['Devices','—'],['Last checked','—'],['Activation ID','—']]
-      :[['Status','<span class="chip-ok">Activated</span>'],['Edition','Paid'],['Macs',`${LIC.used} of ${LIC.allowed} in use`],['Last checked',L.overdue?`${PG_LAST}, 09:41`:'Today, 09:41'],...(L.overdue?[['Works offline',`Until ${PG_PAUSE}`]]:[]),['Activation ID','<span class="mono">act_7Q…9F1c</span>']];
+      :[['Status','<span class="chip-ok">Activated</span>'],['Edition','Paid'],['Macs',LIC.allowed>1?`${LIC.used} of ${LIC.allowed} in use`:'This Mac'],['Last checked',L.overdue?`${PG_LAST}, 09:41`:'Today, 09:41'],...(L.overdue?[['Works offline',`Until ${PG_PAUSE}`]]:[]),['Activation ID','<span class="mono">act_7Q…9F1c</span>']];
     sheet(`<h2>OfficeKit is activated</h2><p class="sub">This Mac is licensed. OfficeKit checks your license once a week when you’re online, and keeps working offline for up to 60 days between checks.</p>
     <dl class="dl">${rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
-    ${L.unreadable?'<p class="amsg" role="status">License details are unavailable right now.</p>':`<div class="licmacs"><h3>Macs on this license</h3>${LIC_MACS.map(m=>`<div class="lm"><span class="lm-i">${ico('mac')}</span><div><b>${esc(m.n)}${m.me?' <span class="chip-ok">This Mac</span>':''}</b><span>${esc(m.d)}</span></div></div>`).join('')}<p class="faint">${LIC.allowed-LIC.used} of ${LIC.allowed} free. To free one, open OfficeKit on that Mac and choose Deactivate.</p></div>`}
+    ${L.unreadable?'<p class="amsg" role="status">License details are unavailable right now.</p>':`<div class="licmacs"><h3>Moving to another Mac?</h3><p class="faint">A license works on one Mac at a time. Deactivate this one first, then activate the other with the same key.</p></div>`}
     <div class="acts"><a class="link red pg-left" data-act="deactivate">Deactivate this Mac…</a>${L.unreadable?'':'<button class="btn" data-act="copydetails">Copy details</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
   } else {
     const sub={checking:'Checking your license…',locked:'OfficeKit is not activated on this Mac.',expired:'OfficeKit couldn’t check your license for 60 days.',revoked:'This license is no longer active.',removed:'This Mac was removed from your license.'}[st.lic]||'OfficeKit is not activated on this Mac.';
@@ -270,11 +270,11 @@ function renderUnlock(){
   const row=x=>`<div class="li"><b>${x[0]}<span class="faint" style="display:block;font-weight:400;font-size:12.5px;font-family:var(--font)">${x[1]}</span></b></div>`;
   $('#v-unlock').innerHTML=`<div class="tool" style="max-width:900px"><div class="unlockhero"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg><div><p class="pg-eyebrow">OfficeKit license</p><h1>Your OfficeKit license</h1><p>${PG.lic.noBuy?'Activate a key you already have.':'Buy a license on officekit.app, or activate a key you already have.'}</p></div></div>
   <div class="split" style="grid-template-columns:1fr 1fr;margin-top:20px">
-    <div class="card"><h2>Free, always</h2><div class="rlist">${[['Calculators and unit converters','Loans, tax, dates, units, colours'],['Developer and text tools','JSON, Base64, JWT, diff, regex, QR'],['This Mac, live','CPU, memory, storage, network, battery'],['Look inside any tool','Open it, try it with your files, see the result before you unlock']].map(row).join('')}</div></div>
+    <div class="card"><h2>Free, always</h2><div class="rlist">${[['Calculators and unit converters','Loans, tax, dates, units, colours'],['Developer and text tools','JSON, Base64, JWT, diff, regex, QR'],['This Mac, live','CPU, memory, storage, network, battery'],['Look inside any tool','Open it and see how it works before you buy']].map(row).join('')}</div></div>
     <div class="card" style="box-shadow:var(--shadow),0 0 0 1.5px var(--accent)"><h2 style="color:var(--accent-ink)">Unlock every tool</h2><div class="rlist">${[['Every PDF and image tool','Merge, compress, edit, sign, convert, remove backgrounds'],['Free up space','Clean caches, duplicates, old downloads, apps and leftovers'],['Voice','Speech to text, Meeting Notes with action items, Speech Coach'],['Privacy','Find and mask personal information, password generator'],['Finance','Bank statements to Excel, invoices, quotes and receipts'],['Your AI agents','Claude Code, Codex and Cursor run OfficeKit tools'],['Clipboard history and snippets','Everything you copy, searchable; text by keyword']].map(row).join('')}</div>
       <p class="faint pg-unote">One-time payment; your key arrives by email right after checkout.</p></div></div>
   <div class="pg-uacts">${PG.lic.noBuy?'':'<button class="btn primary" data-act="buy">Buy now ↗</button>'}<button class="btn${PG.lic.noBuy?' primary':''}" data-act="activate">Activate a license key</button><a class="link" data-nav="tools">Browse available tools</a></div>
-  <p class="faint pg-unote">Activation securely links this device to your license. Device limits depend on the key you were issued.</p></div>`;
+  <p class="faint pg-unote">A license is for one Mac. You can move it: deactivate here, then activate the other Mac.</p></div>`;
   countButtons();
 }
 

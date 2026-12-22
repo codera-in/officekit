@@ -72,7 +72,8 @@ test('the build writes the intro page, its script with the film’s screens, and
     assert.equal(screens.s.voice, read('ui/intro/screens/voice.html'));
     assert.match(read('ui/intro/intro.html'), /href="officekit-app\.css"[\s\S]*href="officekit-intro\.css"/);
     const css = await readFile(path.join(out, 'officekit-app.css'), 'utf8');
-    for (const name of ['Instrument Sans', 'Bricolage Grotesque', 'Spline Sans Mono']) assert.match(css, new RegExp(`font-family:'${name}'[^}]*url\\(\\./fonts/`));
+    assert.match(css, /--font:-apple-system,BlinkMacSystemFont,system-ui,sans-serif/);
+    assert.doesNotMatch(css, /@font-face/); // the new look is set in the Mac's own type
     const js = await readFile(path.join(out, 'officekit-app.js'), 'utf8');
     assert.match(js, /window\.OfficeKitIntroData = /);
     assert.match(js, /OfficeKitIntroHost/);

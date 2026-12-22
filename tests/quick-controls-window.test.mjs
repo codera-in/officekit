@@ -13,7 +13,9 @@ test('the transparent Quick controls window has no native shadow, so no black ou
   assert.match(window, /\.transparent\(true\)/);
   assert.match(window, /\.shadow\(false\)/);
   assert.doesNotMatch(window, /\.shadow\(true\)/);
-  assert.match(page, /#quick-controls \{[^}]*box-shadow: var\(--ok-shadow\)/, 'the card keeps its own shadow');
+  // Nor one drawn behind the card: a hairline edge only (owner, 2026-12-21).
+  assert.match(page, /#quick-controls \{/);
+  assert.doesNotMatch(page, /#quick-controls \{[^}]*box-shadow: var\(--ok-shadow\)/);
 });
 
 test('the Quick controls window is granted no event-listen permission', () => {

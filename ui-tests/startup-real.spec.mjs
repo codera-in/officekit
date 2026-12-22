@@ -4,7 +4,7 @@ import { startSettings } from './settings-stub.mjs';
 // A tool the launcher or Finder asks for while OfficeKit is still starting opens, and stays open (main #85 and #86 in the
 // old window): the licence answer, the catalogue, the first-run intro and setup must not replace it.
 const ask = (page, toolId) => page.evaluate(id => window.__listeners['launcher-open-tool'].forEach(f => f({ payload: { toolId: id } })), toolId);
-const open = page => expect(page.locator('#v-tool h1, #crumbs').filter({ hasText: 'Loan EMI' }).first()).toBeVisible();
+const open = page => expect(page.locator('#v-tool h1, #crumbs').filter({ hasText: 'Loan payments' }).first()).toBeVisible();
 
 test('a tool asked for before the catalogue answers opens when it does', async ({ page }) => {
   let release; const held = new Promise(r => { release = r; });

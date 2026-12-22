@@ -98,25 +98,24 @@ const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i
   // A result animates in once. A redraw of the same tool (Copy, a tab, a message) must not replay it: that reads as a flicker.
   if(root.id==='v-tool'){ const r=$$('.rise',root); if(r.length&&root._rose===st.spec) r.forEach(e=>e.classList.toggle('rise',false)); root._rose=r.length?st.spec:null; } };
 
-const CAT_ICON={'PDF & Documents':'pdf','Images':'img','Audio & Dictation':'mic','File Utilities':'folder','Storage & Cleanup':'disk','Privacy & Security':'shield','Finance & Documents':'money','Calculators':'calc','Unit Converters':'ruler','Developer & network':'code','Ergonomics':'heart','System':'cpu','Video & audio':'video','Audio & video':'wave'};
-/* Display groups (owner, 2026-12-20): the sidebar and All tools show these registry categories as one group. Only the
-   shown grouping changes: tool ids, registry categories and the licence's free categories stay as they are. */
-const CAT_GROUP={'Audio & Dictation':'Audio & video','Video & audio':'Audio & video'};
-const grp=c=>CAT_GROUP[c]||c;
-/* A group's shown name in sentence case (DESIGN_SYSTEM.md, Typography): "File Utilities" shows as "File utilities";
-   acronyms such as PDF keep their capitals. data-cat and the registry keep the stored name. */
-const catName=c=>c.split(' ').map((w,i)=>i&&/^[A-Z][a-z]+$/.test(w)?w.toLowerCase():w).join(' ');
-const CAT_ORDER=['PDF & Documents','Images','Audio & video','File Utilities','Storage & Cleanup','Privacy & Security','Finance & Documents','System','Ergonomics','Calculators','Unit Converters','Developer & network'];
+/* The nine groups people see (approved 2026-12-21) and every tool's plain name come from ui/look/catalog.mjs. Registry
+   ids, names and categories stay as they are; a tool that list doesn't know yet falls into a group by its category, so
+   nothing the catalogue has can go missing. */
+const {LIST,FOLD,PAGES,TASKS,PICS}=OfficeKitLook;
+const PAGE=Object.fromEntries(PAGES.map(x=>[x.id,x]));
+const CAT_ICON={PDF:'pdf',Images:'img','Audio & video':'mic','Files & storage':'folder','Text & tables':'text','Money & numbers':'calc',Privacy:'shield','This Mac':'mac',Developer:'code'};
+const CAT_OF={'PDF & Documents':'PDF','Audio & Dictation':'Audio & video','Video & audio':'Audio & video','File Utilities':'Files & storage','Storage & Cleanup':'Files & storage','Privacy & Security':'Privacy','Finance & Documents':'Money & numbers',Calculators:'Money & numbers','Unit Converters':'Money & numbers','Developer & network':'Developer',Ergonomics:'This Mac',System:'This Mac'};
+const pageOf=id=>PAGE[id]||PAGE[FOLD[id]];
+const groupOf=t=>(pageOf(t.id)||{}).group||CAT_OF[t.c]||t.c;
+/* A tool's plain name; the names that only open another tool's page keep their own. */
+const nameOf=t=>PAGE[t.id]?PAGE[t.id].name:t.n;
+/* …and the name that says what it does away from its group ("Merge PDFs", not "Merge"). */
+const callOf=t=>{ const k=TASKS.find(x=>x[0]===t.id&&x[0]!=='voice_transcription'); return k?k[2]:nameOf(t); };
 const FA={'fa-file-invoice-dollar':'money','fa-scissors':'split','fa-file-zipper':'zip','fa-code-compare':'code','fa-clone':'dup','fa-circle-info':'info','fa-magnifying-glass':'search','fa-shield-halved':'shield','fa-table':'table','fa-file-lines':'text','fa-table-cells-large':'table','fa-code':'code','fa-link':'link','fa-table-cells':'table','fa-images':'img','fa-trash-can':'trash','fa-crop-simple':'crop','fa-gauge-high':'cpu','fa-percent':'percent','fa-chart-pie':'chart','fa-calculator':'calc','fa-pen-to-square':'rename','fa-fingerprint':'key','fa-compress':'img','fa-key':'key','fa-palette':'palette','fa-ethernet':'net','fa-calendar-days':'cal','fa-clock':'clock','fa-chart-column':'chart','fa-hashtag':'hash','fa-ruler-combined':'ruler','fa-arrow-down-a-z':'text','fa-shuffle':'text','fa-lock-open':'lock','fa-user-secret':'shield','fa-file-signature':'sign','fa-image':'img','fa-photo-film':'video','fa-location-dot':'globe','fa-file-shield':'shield','fa-microphone-lines':'mic','fa-clipboard-list':'clip','fa-landmark':'money','fa-chart-line':'chart','fa-user-tie':'user','fa-coins':'money','fa-hard-drive':'disk','fa-satellite-dish':'globe','fa-power-off':'power','fa-clipboard-check':'clip','fa-qrcode':'qr','fa-file-pdf':'pdf','fa-microphone':'mic','fa-broom':'broom','fa-window-restore':'window','fa-keyboard':'keyboard','fa-eye':'eye','fa-rocket':'apps','fa-display':'mac','fa-memory':'mem','fa-network-wired':'net','fa-wifi':'wifi'};
-const toolIcon=t=>t.ic||FA[SEARCH.icon[t.id]]||CAT_ICON[t.c]||'dot';
-/* The groups the sidebar and All tools list: CAT_ORDER, then any other category the catalogue has (a new registry
-   category, or one a tool reaches only through also_in), so every tool stays reachable. */
-function catGroups(){ const g=[...CAT_ORDER]; TOOLS.forEach(t=>[t.c,...(t.also||[])].map(grp).forEach(c=>{ if(!g.includes(c)) g.push(c); })); return g.filter(c=>TOOLS.some(t=>inCat(t,c))); }
-
-/* ── state ── */
+const toolIcon=t=>t.ic||FA[SEARCH.icon[t.id]]||CAT_ICON[groupOf(t)]||'dot';
+function catGroups(){ const g=Object.keys(LIST); TOOLS.forEach(t=>{ const c=groupOf(t); if(!g.includes(c)) g.push(c); }); return g.filter(c=>TOOLS.some(t=>groupOf(t)===c)); }
 const BYID=Object.fromEntries(TOOLS.map(t=>[t.id,t]));
 /* A tool is in a group through its category, or a second one (the catalogue's also_in). */
-const inCat=(t,g)=>grp(t.c)===g||(t.also||[]).some(c=>grp(c)===g);
 const st={lic:'locked',view:'start',tool:null,cat:null,recent:['image_batch','pdf_compress','loan_emi','pdf_merge'].filter(id=>BYID[id]),
   favs:['loan_emi','pdf_editor','screenshot_editor','voice_transcription','storage_analyzer','system_resources','clipboard_manager'].filter(id=>BYID[id]),pending:null,devices:1,setupDone:false};
 // 'none': no native licence check to follow (a build without licensing); nothing is gated in the window.
@@ -214,17 +213,13 @@ function paintDisk(set){
 
 /* ── shell ── */
 function navHTML(){
-  return catGroups().map(c=>`<button class="ni" data-cat="${esc(c)}">${ico(CAT_ICON[c]||'grid')}${esc(catName(c).replace(' & documents',''))}</button>`).join('');
+  return catGroups().map(c=>`<button class="ni" data-cat="${esc(c)}">${ico(CAT_ICON[c]||'grid')}${esc(c)}</button>`).join('');
 }
-/* Macs on this license, as the licence service reports them (name, model, last check). */
-const LIC_MACS=[{n:'MacBook Pro',d:'Apple M3 Pro · macOS 26.2 · checked today',me:1},{n:'Mac mini',d:'Apple M2 · macOS 26.1 · last checked 3 days ago'}];
-/* Device slots in use and allowed; the app sets them from license_status. */
-const LIC={used:LIC_MACS.length,allowed:3};
-function sig(){
-  const el=$('#sig');
-  if(st.lic==='active') { el.innerHTML=`${ico('mac')}<div>Files stay on this Mac<span>Activated · ${LIC.used} of ${LIC.allowed} Macs</span></div>`; el.setAttribute('role','button'); el.tabIndex=0; el.dataset.act='licence'; el.title='See which Macs use this license'; }
-  else { el.removeAttribute('role'); el.removeAttribute('tabindex'); delete el.dataset.act; el.title=''; } if(st.lic==='none') el.innerHTML=`${ico('mac')}<div>Files stay on this Mac</div>`; else if(st.lic!=='active') el.innerHTML=`${ico('lock')}<div>Free tools<span>Files stay on this Mac</span></div>`; // the notice says what is free and asks to activate (owner, 2026-12-20)
-}
+/* A licence is for one Mac (owner, 2026-12-21). The licence service still says how many a key has, so an older key that
+   covers more keeps showing its real count. */
+const LIC={used:1,allowed:1};
+const licMacs=()=>LIC.allowed>1?`${LIC.used} of ${LIC.allowed} Macs on your license`:'Your license is for this Mac';
+function sig(){} // the window has no licence line of its own: the top bar offers a key, Settings › General shows the licence
 const NOTICE={
   expired:['warn','Connect to the internet to keep using OfficeKit',"OfficeKit couldn’t check your license for 60 days. It checks again by itself as soon as this Mac is online.",'<a class="link acc" data-act="checknow">Check now</a>'],
   revoked:['err','This license is no longer active','It was refunded or revoked. If that looks wrong, contact us from Help and we will sort it out.','<a class="link acc" data-act="activate">Activate</a>'],
@@ -238,17 +233,19 @@ function notice(){
 }
 function setLic(v,quiet){
   st.lic=v; const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render();
-  if(!quiet && v==='active') toast(`Activated. ${LIC.used} of ${LIC.allowed} Macs on your license are in use.`);
+  if(!quiet && v==='active') toast('Activated. Every tool is open on this Mac.');
 }
 function crumbs(parts){
   $('#crumbs').innerHTML=parts.map((p,i)=>i<parts.length-1?`<a data-crumb="${p[1]}">${esc(p[0])}</a>${ico('chev')}`:`<b>${esc(p[0])}</b>`).join('')+(parts.tip?`<span class="info" tabindex="0" aria-label="About this tool">${ico('info')}<span class="tip">${esc(parts.tip)}</span></span>`:'')+(parts.set?`<a class="tset" data-act="gotoset" data-s="${parts.set[0]}">${ico('sliders')}${esc(parts.set[1])}</a>`:'');
 }
+/* The tab each page belongs to, and the pages with a line under the top bar: Back and where you are. */
+const TAB={start:'start',files:'files',intake:'files',tools:'tools',tool:'tools',unlock:'tools',activity:'activity',history:'activity',settings:'settings'};
+const PATHED=['tool','intake','history','unlock','activate'];
 function show(view){
-  st.view=view; $$('#scroll>.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+view));
-  $$('.ni').forEach(n=>n.removeAttribute('aria-current'));
-  const cur=view==='tool'&&st.tool?$(`.ni[data-cat="${CSS.escape(grp(st.tool.c))}"]`):view==='group'?$(`.ni[data-cat="${CSS.escape(st.cat)}"]`):$(`.ni[data-nav="${view}"]`);
-  if(cur) cur.setAttribute('aria-current','page');
-  if(view!=='start') st.homeNew=false; else { const h=$('#v-start'); h.classList.add('enter'); clearTimeout(homeT); homeT=setTimeout(()=>h.classList.remove('enter'),700); }
+  const from=st.view; st.view=view; $$('#scroll>.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+view));
+  $('#win').dataset.view=view; $('#path').hidden=!PATHED.includes(view);
+  $$('.tbar [data-nav]').forEach(n=>TAB[view]===n.dataset.nav?n.setAttribute('aria-current','page'):n.removeAttribute('aria-current')); tabGlide(); sideMark(); nlKey(); toolHead(); pageIn(from,view);
+  if(view!=='start') st.homeNew=false;
   $('#scroll').scrollTop=0; $('#scroll').classList.toggle('flush',view==='tool'&&st.spec&&st.spec.layout==='work');
   if(view!=='tool'){ bar(null); }
   setScene(view==='settings'?'settings':view==='tools'?'tools':view==='activity'?'activity':view==='start'?(st.homeFirst?'homefirst':'start'):null);
@@ -257,7 +254,7 @@ function show(view){
 function render(){
   if(st.view==='start') renderStart();
   else if(st.view==='tools') renderAll();
-  else if(st.view==='group') renderGroup(st.cat);
+  else if(st.view==='files') renderFiles();
   else if(st.view==='tool') openTool(st.tool.id,true);
   else if(st.view==='settings') renderSettings(st.sset);
   else if(st.view==='activity') renderActivity();
@@ -274,7 +271,7 @@ const HOME_SUGGEST=['pdf_merge','pdf_compress','pdf_editor','image_batch','voice
 /* The last results, from the same records Activity and History show. The app replaces these two with its own (ui/wire/home.js). */
 const HOME_DONE=[
   {id:'pdf_compress',ic:'pdf',t:'Compressed Q4 board pack.pdf',m:'18.2 MB → 6.1 MB, 66% smaller',w:'Today 10:40',file:1},
-  {id:'loan_emi',ic:'calc',t:'Loan EMI · 40,00,000 at 8.5% for 20 years',m:'EMI ₹34,713',w:'Today 10:12',hist:'r1'},
+  {id:'loan_emi',ic:'calc',t:'Loan of 40,00,000 at 8.5% for 20 years',m:'₹34,713 a month',w:'Today 10:12',hist:'r1'},
   {id:'image_batch',ic:'img',t:'Resized 11 of 12 photos',m:'IMG_0420.HEIC could not be read',w:'Today 09:31',file:1,warn:1},
   {id:'meeting_notes',ic:'text',t:'Team sync notes.md',m:'2 action items · 1 decision',w:'Yesterday 15:40',file:1}].filter(x=>BYID[x.id]);
 function homeDone(){ return st.homeFirst?[]:HOME_DONE; }
@@ -291,8 +288,8 @@ function homeRunning(){ return ACTV.run.filter(x=>x.phase==='Working'||x.phase==
 const homeCount=x=>`${Math.round(x.total*x.pct/100)} of ${x.total} ${x.unit}`;
 function homePick(){
   const run=homeRunning();
-  return run.map(x=>{ const i=ACTV.run.indexOf(x); return `<div class="hp-row hp-run"><span class="hp-ic">${ico(toolIcon(BYID[x.id]))}</span><span class="hp-tx"><b>${esc(x.tool)} · ${esc(x.title)}</b><span><span data-hp-count="${i}">${homeCount(x)}</span> · ${x.phase==='Working'?'running':x.phase}</span><span class="prog" role="progressbar" aria-label="${esc(x.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(x.pct)}"><i data-hp-bar="${i}" style="width:${x.pct}%"></i></span></span><span class="hp-acts"><a class="link acc" data-ok-task="open" data-i="${i}">Open</a><a class="link" data-ok-task="cancel" data-i="${i}">Cancel</a></span></div>`; }).join('')
-   +homeDone().slice(0,run.length?3:4).map(x=>`<div class="hp-row"><span class="hp-ic">${ico(x.ic||toolIcon(BYID[x.id]))}</span><span class="hp-tx"><b>${esc(x.t)}</b><span>${x.warn?'<span class="hp-warn">Needs a look</span> · ':''}${[x.m,x.t===BYID[x.id].n?'':BYID[x.id].n,x.w].filter(Boolean).map(esc).join(' · ')}</span></span><span class="hp-acts"><a class="link acc" ${x.hist?`data-home-hist="${x.hist}"`:`data-tool="${x.id}"`}>Open</a>${x.file?'<a class="link" data-home-finder>Show in Finder</a>':''}</span></div>`).join('');
+  return run.map(x=>{ const i=ACTV.run.indexOf(x); return `<div class="hp-row hp-run">${nlArt(nlPic(x.id))}<span class="hp-tx"><b>${esc(callOf(BYID[x.id]))} · ${esc(x.title)}</b><span><span data-hp-count="${i}">${homeCount(x)}</span> · ${x.phase==='Working'?'running':x.phase}</span><span class="prog" role="progressbar" aria-label="${esc(x.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(x.pct)}"><i data-hp-bar="${i}" style="width:${x.pct}%"></i></span></span><span class="hp-acts"><a class="link acc" data-ok-task="open" data-i="${i}">Open</a><a class="link" data-ok-task="cancel" data-i="${i}">Cancel</a></span></div>`; }).join('')
+   +homeDone().slice(0,run.length?3:4).map(x=>`<div class="hp-row">${nlArt(nlPic(x.id))}<span class="hp-tx"><b>${esc(x.t)}</b><span>${x.warn?'<span class="hp-warn">Needs a look</span> · ':''}${[x.m,[BYID[x.id].n,callOf(BYID[x.id])].includes(x.t)?'':callOf(BYID[x.id]),x.w].filter(Boolean).map(esc).join(' · ')}</span></span><span class="hp-acts"><a class="link acc" ${x.hist?`data-home-hist="${x.hist}"`:`data-tool="${x.id}"`}>Open</a>${x.file?'<a class="link" data-home-finder>Show in Finder</a>':''}</span></div>`).join('');
 }
 /* The favourites row fades at the edge only while there is more to scroll to. */
 const homeFade=f=>f.classList.toggle('at-end',f.scrollLeft+f.clientWidth>=f.scrollWidth-2);
@@ -314,8 +311,13 @@ function renderStart(){
   <div class="home-drop" id="tray"><span class="hd-ic">${ico('drop')}</span><span class="hd-t">Drop files or <a class="link" data-act="choose">choose…</a></span><span class="hd-s">PDFs, photos, recordings, spreadsheets or a folder</span><span class="kcs"><span class="kc">⌘</span><span class="kc">O</span></span></div>
   ${st.recent.length?`<div class="sechead"><h2>Recent tools</h2></div>
   <div class="tools home-recent">${st.recent.slice(0,3).map(id=>tile(BYID[id])).join('')}</div>`:''}`;
-  v.innerHTML=`${top}
-  <div class="sechead"><h2>This Mac</h2><span class="mline"><b id="d-model"></b><span id="d-chip"></span><span>Live, read on this Mac</span></span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
+  v.innerHTML=top+macDash();
+  const f=$('.home-favs',v); if(f){ f.scrollLeft=left; homeFade(f); } homeK=homeKey();
+  paintDash();
+}
+/* This Mac, live: the readings under Home (ui/look/look.js draws the page above them). */
+function macDash(){ const free=!unlocked();
+  return `<div class="sechead"><h2>This Mac</h2><span class="mline"><b id="d-model"></b><span id="d-chip"></span><span>Live, read on this Mac</span></span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
   <div class="dash slim">
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r" id="d-cores">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
@@ -329,8 +331,6 @@ function renderStart(){
       <button type="button" class="fact" data-fact="apps" aria-haspopup="dialog"><span class="fl">${ico('apps')}Using the most memory</span><b id="d-top"></b><span class="fs" id="d-tops"></span>${ico('chev','i fc')}</button>
     </div>
   </div>`;
-  const f=$('.home-favs',v); if(f){ f.scrollLeft=left; homeFade(f); } homeK=homeKey();
-  paintDash();
 }
 document.addEventListener('scroll',e=>{ const f=e.target; if(f.classList&&f.classList.contains('home-favs')) homeFade(f); },true);
 addEventListener('resize',()=>{ const f=$('.home-favs'); if(f) homeFade(f); });
@@ -405,7 +405,7 @@ function renderGroup(c){
 const ACTV={run:[],done:[
   {tool:'Compress PDF',title:'Q4 board pack',phase:'Complete',sum:'The result is ready in this tool.',meta:'18.2 MB → 6.1 MB, 66% smaller.',id:'pdf_compress'},
   {tool:'Storage Analyzer',title:'Home folder',phase:'Needs attention',sum:'2 folders could not be read. Allow access in System Settings, then scan again.',meta:'412,880 files read',id:'storage_analyzer'},
-  {tool:'Batch Image Processor',title:'12 photos',phase:'Could not complete',sum:'IMG_0420.HEIC could not be read. The other 11 were saved.',meta:'11 of 12 files',id:'image_batch'},
+  {tool:'Batch Image Processor',title:'Beach photos',phase:'Could not complete',sum:'The folder is on a disk that was disconnected.',meta:'',id:'image_batch'},
   {tool:'PDF to Images',title:'Lease-agreement.pdf',phase:'Cancelled',sum:'Stopped at page 4 of 12. Nothing was saved.',meta:'',id:'pdf_to_images'}]};
 ACTV.done.forEach(x=>{ if(BYID[x.id]) x.tool=BYID[x.id].n; });
 if(BYID.image_batch) ACTV.run.push({tool:BYID.image_batch.n,id:'image_batch',title:'Holiday photos',phase:'Working',pct:38,total:48,unit:'photos',rate:.25,bg:1});
@@ -413,16 +413,11 @@ const PHASE={Working:'chip-n','Stopping…':'chip-n',Complete:'chip-ok',Cancelle
 function taskCard(x,i,live){
   const prog=live?`<div class="prog" role="progressbar" aria-label="${esc(x.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.pct}"><i style="width:${x.pct}%"></i></div><p class="faint ok-tmeta">${Math.round(x.total*x.pct/100).toLocaleString()} of ${x.total.toLocaleString()} ${x.unit} · ${Math.round(x.total*(100-x.pct)/100).toLocaleString()} remaining</p>`:x.meta?`<p class="faint ok-tmeta">${esc(x.meta)}</p>`:'';
   const acts=live?[`<a class="link acc" data-ok-task="open" data-i="${i}">${x.bg?'Return to tool':'Open tool'}</a>`,x.phase==='Working'?`<a class="link" data-ok-task="cancel" data-i="${i}">Cancel</a>`:'',x.bg?'':`<a class="link" data-ok-task="bg" data-i="${i}">Continue in background</a>`]:[x.phase==='Complete'?`<a class="link acc" data-tool="${x.id}">Open result</a>`:''];
-  return `<div class="card ok-task"><div class="ok-thead"><b>${esc(x.tool)} · ${esc(x.title)}</b><span class="${PHASE[x.phase]}">${x.phase}</span></div>${prog}${x.sum?`<p class="ok-tsum">${esc(x.sum)}</p>`:''}<div class="ok-tacts">${acts.filter(Boolean).join('<span class="faint">·</span>')}</div></div>`;
+  return `<div class="card ok-task">${nlArt(nlPic(x.id))}<div class="ok-thead"><b>${esc(callOf(BYID[x.id]))} · ${esc(x.title)}</b><span class="${PHASE[x.phase]}">${x.phase}</span></div>${prog}${x.sum?`<p class="ok-tsum">${esc(x.sum)}</p>`:''}<div class="ok-tacts">${acts.filter(Boolean).join('<span class="faint">·</span>')}</div></div>`;
 }
 function renderActivity(){
   const run=[...(st.running?[{tool:st.running,title:'Working on your files',phase:'Working',pct:50,total:1,unit:'job',live:1,sys:1}]:[]),...ACTV.run];
-  $('#v-activity').innerHTML=`<div class="pagehead"><div><h1>Activity</h1><p>Monitor running tasks and revisit saved results on this Mac.</p></div></div>
-  <div class="sechead"><h2>Running · ${run.length}</h2></div>
-  ${run.length?run.map((x,i)=>taskCard(x,x.sys?-1:i-(st.running?1:0),true)).join(''):'<div class="card ok-none"><b>No active operations</b><p class="muted">Background tasks and recent results will appear here as you work.</p></div>'}
-  <div class="sechead"><h2>Recent results</h2><span>Kept for 30 minutes, up to 20</span></div>
-  ${ACTV.done.slice(0,20).map((x,i)=>taskCard(x,i,false)).join('')}
-  <p class="faint ok-more">Saved results and recent tools are in <a class="link" data-nav="history">History</a>.</p>
+  $('#v-activity').innerHTML=`${actPage(run.map((x,i)=>taskCard(x,x.sys?-1:i-(st.running?1:0),true)),ACTV.done.slice(0,20).map((x,i)=>taskCard(x,i,false)))}
   ${pgDemo([['oktask','start a long task'],['okerr','show an operation error'],['okcrash','show “closed unexpectedly”'],['oksearch',st.searchDown?'tool search works again':'tool search unavailable'],['okupd','an update is ready']])}`;
 }
 function actBadge(){ const n=ACTV.run.length+(st.running?1:0), b=$('#actbadge'); if(!b) return; b.hidden=!n; b.textContent=n; b.setAttribute('aria-label',`${n} active task${n===1?'':'s'}`); }
@@ -534,7 +529,7 @@ const norm=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const toks=s=>new Set((norm(s).match(/[a-z0-9]+/g)||[]).map(t=>INFL[t]||t));
 const group=t=>SYN.find(g=>g.has(t))||new Set([t]);
 const pref=(t,set,min)=>t.length>=min&&[...set].some(x=>x.startsWith(t));
-const idxOf=t=>({t,name:toks(t.n),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks((SEARCH.kw[t.id]||[]).join(' ')),id:toks(t.id)});
+const idxOf=t=>({t,name:toks(t.n),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks(`${(SEARCH.kw[t.id]||[]).join(' ')} ${OfficeKitLook.SAY[t.id]||''}`),id:toks(t.id)});
 const IDX=TOOLS.map(idxOf);
 /* Fuzzy matching, tried only when a word has no exact, synonym or prefix match, so typed words still rank first.
    Typos: Damerau (optimal string alignment) distance with a cutoff, against the whole word and against its
@@ -626,7 +621,7 @@ function palRender(){
     if(mf.length) h+=`<div class="rlabel">Mac features</div>`+mf.map(()=>palRow(palItems[i],i++)).join('');
     if(se.length) h+=`<div class="rlabel">Settings</div>`+se.map(()=>palRow(palItems[i],i++)).join('')+(allSe.length>se.length?palRow(palItems[i],i++):'');
     if(st.searchDown) h+=`<div class="pnone">Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a></div>`;
-    else if(tools.length) h+=`<div class="rlabel">${mf.length||se.length?'Tools':`${tools.length} Results`}</div>`+tools.map(()=>palRow(palItems[i],i++)).join('');
+    else if(tools.length) h+=`<div class="rlabel">${mf.length||se.length?'Tools':`${tools.length} result${tools.length===1?'':'s'}`}</div>`+tools.map(()=>palRow(palItems[i],i++)).join('');
     else h+=`<div class="pnone"><b>No matching tools found</b><br>Can’t find what you need? Tell us what tool would help. <a class="link acc" data-act="psrequest" data-q="${esc(q.trim())}">Request this tool</a></div>`;
     r.innerHTML=h;
   }
@@ -637,7 +632,7 @@ function palRow(it,i){
   if(it.k==='set') return `<button class="res" data-pi="${i}"><span class="well">${ico('gear')}</span><span class="tx"><b>${esc(it.s.label)}</b><span>Settings › ${esc(SET[it.s.sec].t)}</span></span>${it.s.on===null?'':`<span class="g">${it.s.on?'On':'Off'}</span>`}</button>`;
   if(it.k==='more') return `<button class="res" data-pi="${i}"><span class="well">${ico('gear')}</span><span class="tx"><b>Show all ${it.n} settings</b></span></button>`;
   const t=it.t;
-  return `<button class="res" data-pi="${i}"><span class="well">${ico(toolIcon(t))}</span><span class="tx"><b>${esc(t.n)}</b><span>${esc(t.d)}</span></span><span class="g">${esc(catName(grp(t.c)))}</span></button>`;
+  return `<button class="res" data-pi="${i}"><span class="well">${ico(toolIcon(t))}</span><span class="tx"><b>${esc(t.n)}</b><span>${esc(t.d)}</span></span><span class="g">${esc(groupOf(t))}</span></button>`;
 }
 function palMark(){ $$('.res',$('#presults')).forEach((b,i)=>b.setAttribute('aria-selected',i===palSel)); const s=$(`.res[data-pi="${palSel}"]`); s&&s.scrollIntoView({block:'nearest'}); }
 function palGo(i){
@@ -760,7 +755,7 @@ function srow(r){
   if(k==='open') return BYID[b]?`<div class="srow"><span class="t"><b>${a}</b>${c?`<span>${c}</span>`:''}</span><a class="link acc" data-tool="${b}">Open ${esc(BYID[b].n)}</a></div>`:'';
   if(k==='val') return `<div class="srow"><span class="t"><b>${a}</b></span><span class="val">${b}</span></div>`;
   if(k==='perm') return `<div class="srow"><span class="t"><b>${a}</b><span>${b}</span></span>${c?'<span class="chip-ok">Allowed</span>':'<a class="link acc">Allow…</a>'}</div>`;
-  if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?`${LIC.used} of ${LIC.allowed} Macs on your license`:'Calculators, converters and developer tools are free'}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
+  if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?licMacs():'Calculators, converters and developer tools are free'}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
   if(k==='setup') return `<div class="srow"><span class="t"><b>Run setup again</b><span>Permissions, background features and the speech model</span></span>${st.setupDone?'<span class="chip-ok">Done</span>':'<span class="chip-warn">Not finished</span>'}<a class="link acc" data-act="setup">Run setup</a></div>`;
   if(k==='mcp') return `<div class="mcp">{\n  "mcpServers": {\n    "officekit": { "command": "/Applications/OfficeKit.app/Contents/MacOS/officekit-mcp" }\n  }\n}</div><div class="srow"><span class="t"><span>Paste this into Claude Code, Claude Desktop, Cursor or Codex.</span></span><a class="link acc" data-act="copymcp">Copy</a></div>`;
   return '';

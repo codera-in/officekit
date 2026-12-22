@@ -176,20 +176,20 @@ document.addEventListener('keydown',e=>{
 });
 
 /* ── App tour: 7 steps, as today, pointed at the redesign's places ── */
-const TOUR=[['#search','Step 1 of 7 · On-Device Privacy','Your files stay on this Mac','Your files, PDFs, audio and calculations are processed on your Mac. OfficeKit goes online only for licence checks, updates and reports you choose to send.'],
-  ['#search','Step 2 of 7 · Global Quick Search','Spotlight Quick Search (⌘K)','Press ⌘K anywhere in OfficeKit to instantly search and open any tool, format converter, or financial calculator with keyboard filtering.'],
-  ['voice_transcription','Step 3 of 7 · STT & System Rights','Speech-to-Text & System Rights','Local speech transcription on this Mac. Requires macOS Microphone and Accessibility rights to enable global Push-to-Talk into any Mac app.'],
-  ['clipboard_manager','Step 4 of 7 · Clipboard & Snippets','Clipboard History & Snippets Studio','Local-first clipboard history (⌘⌥V) with a privacy filter that skips passwords, quick 1–9 paste, full item deletion, and reusable snippet templates.'],
-  ['@windows','Step 5 of 7 · Window Arrangement & HUD','Window Layouts & Menu Bar Telemetry','Snap windows to halves and corners from Settings, Windows & desktops. The floating dictation overlay stays visible above other apps, and live system telemetry can sit in your macOS menu bar.'],
-  ['storage_analyzer','Step 6 of 7 · Storage & Vault','Storage Analyzer & Local Cleanup','Analyze disk usage, find duplicate files, and strip sensitive metadata locally without compromising private documents.'],
-  ['[data-nav="activity"]','Step 7 of 7 · Activity Monitor','Live Activity Monitor','Monitor background operations (PDF exports, duplicate scans, storage indexing) with live progress and cancel controls from Activity in the sidebar.']];
+const TOUR=[['[data-nav="start"]','Step 1 of 7 · Your files','Everything stays on this Mac','Your files, recordings and numbers are worked on here, never uploaded. OfficeKit goes online for licence checks, updates and reports you choose to send.'],
+  ['#search','Step 2 of 7 · Search','Say what you want to do','Press ⌘K and type it: “shrink pdf”, “bank statement to excel”, “20% of 480”. You don’t need to know a tool’s name.'],
+  ['voice_transcription','Step 3 of 7 · Voice','Talk instead of typing','Hold one key in any app and speak; the words are typed for you. macOS asks once for the microphone and once for Accessibility.'],
+  ['clipboard_manager','Step 4 of 7 · Clipboard','Get back what you copied','Press ⌘⌥V in any app to see what you copied before, and press 1 to 9 to paste it. Passwords are never saved.'],
+  ['@windows','Step 5 of 7 · Windows','Put windows side by side','Move any window to a half or a corner with a shortcut. You can also show CPU, memory and battery in the menu bar.'],
+  ['storage_analyzer','Step 6 of 7 · Storage','Find space to free','See what takes up room, and clear only what you tick.'],
+  ['[data-nav="activity"]','Step 7 of 7 · Activity','See what is running','Long jobs keep going while you do something else. Watch or stop them here.']];
 const TR={i:0,on:false,from:null,dont:false,seen:false};
 function tour(){ TR.from=route(); TR.on=true; TR.i=0; tourPaint(); }
 function tourPaint(){
   const [where,badge,title,desc]=TOUR[TR.i], tip=$('#tourtip'); $$('.tourhi').forEach(x=>x.classList.remove('tourhi'));
   let sel=where;
   if(where==='@windows'){ if(st.view!=='settings'||st.sset!=='windows'){ st.sset='windows'; navTo('settings'); } sel='#v-settings .scard'; }
-  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); sel=canRun(BYID[where])?'#v-tool':`.ni[data-cat="${CSS.escape(grp(BYID[where].c))}"]`; }
+  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); sel=canRun(BYID[where])?'#v-tool':'.tbar [data-nav="tools"]'; }
   setTimeout(()=>{ const el=$(sel)||$('#search'), r=el.getBoundingClientRect(), mr=$('#mac').getBoundingClientRect();
     tip.innerHTML=`<div class="ok-tt"><span class="faint">${esc(badge)}</span><a class="ok-tx" data-ok-tour="x" aria-label="Close tour">${ico('x')}</a></div><b class="ok-ttl">${esc(title)}</b><div>${esc(desc)}</div>
       <div class="ok-tdots" aria-hidden="true">${TOUR.map((_,i)=>`<i class="${i===TR.i?'on':''}"></i>`).join('')}</div>

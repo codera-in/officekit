@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -53,12 +54,10 @@ async function start(page, { lic = 'active', native = READY, notes = [], file = 
   const problems = await openApp(page);
   return { problems, formats };
 }
+const IDS = { 'Voice Transcription': 'voice_transcription', 'Meeting Notes': 'meeting_notes', 'Speech Coach': 'speech_coach' };
 async function open(page, name) {
-  await page.keyboard.press('Meta+k');
-  await expect(page.locator('#pal')).toHaveClass(/on/);
-  await page.locator('#pin').fill(name);
-  await page.locator('#pal .res').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) }).filter({ hasNotText: 'Settings ›' }).first().click();
-  await expect(page.locator('#crumbs b')).toHaveText(name);
+  await goTool(page, IDS[name]);
+  await expect(page.locator('#v-tool')).toBeVisible();
 }
 const fire = (page, name, payload) => page.evaluate(([n, p]) => Promise.all((window.__listeners[n] || []).map(fn => fn({ payload: p }))), [name, payload]);
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
@@ -340,7 +339,7 @@ test('away from the page, the meeting card follows the notes and its Copy and Op
   await expect.poll(() => calls(page, 'result_copy_text').then(c => c.length)).toBe(1);
   expect((await calls(page, 'result_copy_text'))[0].text).toContain('# Meeting notes');
   await fire(page, 'meeting-result-action', { id, action: 'open-notes' });
-  await expect(page.locator('#crumbs b')).toHaveText('Meeting Notes');
+  await expect(page.locator('#crumbs b')).toHaveText('Meeting notes');
   await expect(v(page).locator('[data-audnotes]')).toHaveValue(/# Meeting notes/);
   // A press for a card this window did not make does nothing.
   await fire(page, 'meeting-result-action', { id: 'other', action: 'copy' });

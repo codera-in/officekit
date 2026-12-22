@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
 
@@ -111,7 +112,7 @@ test('on a locked Mac setup waits, and opens after activating and Continue', asy
   await shell(page, { lic: 'locked' });
   await page.waitForTimeout(400);
   await expect(dialog(page)).toHaveCount(0);
-  await page.locator('#pg-pill').click();
+  await page.locator('#v-start .deal [data-act="activate"]').click();
   await page.locator('#a-email').fill('buyer@example.com');
   await page.locator('#a-key').fill('OKIT-SECRET-KEY-1234');
   await page.locator('#a-go').click();
@@ -155,10 +156,9 @@ test('setup opened from ?setup=auto leads into the tour when it is due, once', a
 // setup leaves the person on that tool (it used to send them to Home and drop what they came for).
 test('setup after activating from a tool page closes back to that tool, not Home', async ({ page }) => {
   await shell(page, { lic: 'locked' });
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#v-tools .tl[data-tool="pdf_merge"]').first().click();
+  await goTool(page, 'pdf_merge');
   await expect(page.locator('#v-tool')).toBeVisible();
-  await page.locator('#pg-pill').click();
+  await page.locator('#getkey').click();
   await page.locator('#a-email').fill('buyer@example.com');
   await page.locator('#a-key').fill('OKIT-SECRET-KEY-1234');
   await page.locator('#a-go').click();

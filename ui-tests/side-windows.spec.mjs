@@ -71,8 +71,8 @@ test('the meeting card reports no speech and failed notes, and fits its 380 x 24
   await expect(page.getByRole('button', { name: 'Open Meeting recorder' })).toBeVisible();
   expect(await counted(page)).toBe(1);
   const look = await page.evaluate(() => ({ font: getComputedStyle(document.body).fontFamily, radius: getComputedStyle(document.querySelector('.pomeetcard')).borderTopLeftRadius }));
-  expect(look.font).toMatch(/^"?Instrument Sans/);
-  expect(look.radius).toBe('16px');
+  expect(look.font).toMatch(/^-apple-system/);
+  expect(look.radius).toBe('18px');
 });
 
 async function reminder(page, prompt, calendar = null) {
@@ -103,8 +103,8 @@ test('the reminder wears the prototype card with 1.0.190 mascot in its picture t
     const css = node => getComputedStyle(document.querySelector(node));
     return { font: css('body').fontFamily, radius: css('.pocompcard').borderTopLeftRadius, tile: css('.pcpic').borderTopLeftRadius, close: css('#companion-close').opacity, icon: document.querySelector('#companion-close svg.i') !== null };
   });
-  expect(look.font).toMatch(/^"?Instrument Sans/);
-  expect(look.radius).toBe('16px');
+  expect(look.font).toMatch(/^-apple-system/);
+  expect(look.radius).toBe('18px');
   expect(look.tile).toBe('14px');
   expect(look.close).toBe('1');
   expect(look.icon).toBe(true);
@@ -158,7 +158,7 @@ test('the Live Workspace wears the prototype window in both appearances with its
     }));
   }
   for (const look of looks) {
-    expect(look.font).toMatch(/^"?Instrument Sans/);
+    expect(look.font).toMatch(/^-apple-system/);
     expect(look.radius).toBe('14px');
     expect(look.header).toBe('40px');
     expect(look.icons).toBe(2);

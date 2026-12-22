@@ -112,7 +112,7 @@ test('the menu-bar menu: System stats, Open, Settings, Disk › Storage and Desk
   await fire(page, 'quick-access', { action: 'settings' });
   await expect(page.locator('#v-settings h1')).toHaveText(/General/);
   await fire(page, 'quick-access', { action: 'drawer-open', tool: 'storage' });
-  await expect(crumb(page)).toHaveText('Storage');
+  await expect(crumb(page)).toHaveText('Clean up storage');
   await fire(page, 'quick-access', { action: 'report-desktops', osVersion: '26.1' });
   await expect(page.locator('#sheet.on #fb-title')).toHaveValue('Desktops unavailable on macOS 26.1');
   await expect(page.locator('#sheet.on #fb-desc')).toHaveValue(/could not read this Mac’s desktop list\. macOS 26\.1\./);
@@ -133,7 +133,7 @@ test('the screenshot shortcut takes the capture and opens the Screenshot editor 
   const { problems } = await start(page, { shot: 'iVBORw0KGgo=' });
   expect((await calls(page, 'screenshot_shortcut_configure'))[0]).toEqual({ choice: 2 });
   await fire(page, 'screenshot-requested', null);
-  await expect(crumb(page)).toHaveText('Screenshot editor');
+  await expect(crumb(page)).toHaveText('Edit an image');
   expect(await calls(page, 'screenshot_capture')).toHaveLength(1);
   await expect(page.locator('#v-tool')).toContainText('Drop an image or screenshot');
   // Cancelled in macOS's picker: nothing changes.
@@ -161,9 +161,9 @@ test('capture bar, launcher, notices, meeting card and media hand-offs open thei
   await fire(page, 'capture-bar-settings', null);
   await expect(page.locator('#v-settings h1')).toHaveText(/Screenshots/);
   await fire(page, 'capture-bar-edit', { image: 'iVBORw0KGgo=', name: 'Shot.png', mime: 'image/png', tool: 'crop' });
-  await expect(crumb(page)).toHaveText('Screenshot editor');
+  await expect(crumb(page)).toHaveText('Edit an image');
   await fire(page, 'launcher-open-tool', { toolId: 'pdf_merge' });
-  await expect(crumb(page)).toHaveText('Merge PDFs');
+  await expect(crumb(page)).toHaveText('Merge');
   await fire(page, 'launcher-open-tool', { toolId: 'not_a_tool' });
   await expect(page.locator('#toastt')).toHaveText('That tool is not available in this build.');
   await fire(page, 'launcher-open-setting', { settingId: 'windows.edge-drag' });
@@ -176,7 +176,7 @@ test('capture bar, launcher, notices, meeting card and media hand-offs open thei
   await fire(page, 'meeting-result-action', { id: 'm1', action: 'open-notes' });
   await expect(crumb(page)).toHaveText('Settings');
   await fire(page, 'officekit-media-file-drop', { id: 'sel-9', files: [] });
-  await expect(crumb(page)).toHaveText('Media Toolkit');
+  await expect(crumb(page)).toHaveText('Media toolkit');
   await fire(page, 'officekit-media-file-drop-error', { message: 'Drop at most 30 files at a time' });
   await expect(page.locator('#toastt')).toHaveText('Drop at most 30 files at a time');
   await page.locator('.ni[data-nav="tools"]').click();

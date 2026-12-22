@@ -6,22 +6,22 @@
   <title>OfficeKit Quick Controls</title>
   <link rel="stylesheet" href="assets/officekit-side.css">
   <style>
-    /* Quick controls in the approved prototype's look (design/mocks/officekit-app-prototype.html, scene qc; Phase H): the
-       glass card, the app icon and title, sentence-case group labels, icon + name + switch rows, labelled menu-bar chips and
-       one footer with the HUD position and All settings. Sizes are the prototype's: 300 px wide, 38 px rows with the
-       state under the name, 50 px chips. The window is 720 px tall (workspace_native.rs fit_quick_controls_height). */
+    /* Quick controls in the new look (approved 2026-12-21): one gray card per group, an icon tile that fills with the
+       accent when its tool is on, tiles for the menu-bar readings, and a press reaction on everything that can be
+       pressed. 300 px wide, 40 px rows with the state under the name, 52 px tiles. The window is 720 px tall (workspace_native.rs fit_quick_controls_height). */
     html, body { width: 100%; min-width: 0; min-height: 100%; margin: 0; overflow: hidden; background: transparent; }
     body { padding: 8px; font: 13px/18px var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
     #quick-controls {
-      --ok-text: var(--ink); --ok-muted: var(--ink-3); --ok-line: var(--line); --ok-shadow: var(--shadow-pop); --qc-link: var(--accent-ink); --qc-hover: var(--hover); --qc-chip: var(--card); --qc-edge: var(--line-2);
-      width: 100%; max-width: 300px; margin: 0 auto; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border-radius: 14px; color: var(--ok-text);
-      background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(1.5); backdrop-filter: blur(30px) saturate(1.5); box-shadow: var(--ok-shadow);
+      --ok-text: var(--ink); --ok-muted: var(--ink-3); --ok-line: var(--line); --ok-shadow: var(--shadow-pop); --qc-link: var(--accent-ink); --qc-hover: var(--hover); --qc-chip: var(--hover); --qc-tile: var(--sel); --qc-edge: transparent;
+      width: 100%; max-width: 300px; margin: 0 auto; max-height: calc(100vh - 16px); overflow-y: auto; padding: 8px; border-radius: 18px; color: var(--ok-text);
+      background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(1.5); backdrop-filter: blur(30px) saturate(1.5); box-shadow: 0 0 0 .5px var(--line-2); /* no shadow behind the card (owner, 2026-12-21) */
     }
-    .quick-header { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; }
-    .quick-header .quick-app { width: 18px; height: 18px; flex: none; }
-    .quick-header h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
-    .quick-link { color: var(--qc-quiet, var(--ink-2)); font-size: 12px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--ok-line); text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
-    .quick-link:hover { color: var(--ok-text); }
+    .quick-header { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px; }
+    .quick-header .quick-app { width: 20px; height: 20px; flex: none; }
+    .quick-header h1 { flex: 1; margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+    .quick-link { color: var(--qc-quiet, var(--ink-2)); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; padding: 4px 8px; margin: 0 -8px 0 0; border-radius: 7px; transition: background .15s, transform .12s; }
+    .quick-link:hover { color: var(--ok-text); background: var(--qc-hover); }
+    .quick-link:active { transform: scale(.95); }
     .quick-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
     .quick-link[aria-disabled="true"] { opacity: .5; pointer-events: none; }
     #quick-pause-note { margin: -4px 8px 2px; color: var(--ok-muted); font-size: 11.5px; }
@@ -30,17 +30,20 @@
     .quick-update { display: flex; align-items: center; gap: 8px; margin: 2px 4px 4px; padding: 7px 10px; border-radius: 9px; background: var(--accent-soft); font-size: 12.5px; }
     .quick-update[hidden] { display: none; }
     .quick-update .quick-link { margin-left: auto; }
-    .quick-group-label { margin: 0; padding: 10px 8px 2px; color: var(--ok-muted); font-size: 11.5px; line-height: 16px; font-weight: 600; }
-    .quick-control-row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
+    .quick-group-label { margin: 0; padding: 10px 6px 5px; color: var(--ok-muted); font-size: 12px; line-height: 16px; font-weight: 600; }
+    .quick-rows { border-radius: 12px; background: var(--qc-chip); overflow: hidden; }
+    .quick-control-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 3px 8px 3px 7px; cursor: pointer; transition: background .15s; }
+    .quick-rows .quick-control-row + .quick-control-row::before { content: ""; position: absolute; left: 43px; right: 0; top: 0; height: 1px; background: var(--ok-line); }
     .quick-control-row:not(.quick-stat-tile):hover { background: var(--qc-hover); }
     .quick-control-row[hidden] { display: none; }
-    .quick-control-icon { display: grid; width: 16px; flex: none; place-items: center; color: var(--ink-2); }
+    .quick-control-icon { display: grid; width: 26px; height: 26px; border-radius: 8px; flex: none; place-items: center; color: var(--ok-muted); background: var(--qc-tile); transition: background .22s var(--ease), color .22s var(--ease), transform .22s var(--ease); }
+    .quick-control-row:active .quick-control-icon { transform: scale(.9); }
     .quick-control-icon svg.i { width: 16px; height: 16px; }
-    .quick-control-row[data-enabled="true"] .quick-control-icon { color: var(--accent-ink); }
+    .quick-rows .quick-control-row[data-enabled="true"] .quick-control-icon { background: var(--accent); color: #fff; }
     .quick-control-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
-    .quick-control-copy strong { font-size: 13.5px; line-height: 20px; font-weight: 400; }
+    .quick-control-copy strong { font-size: 13px; line-height: 17px; font-weight: 500; }
     /* The state sits under the name, on one line; a long desktop name is cut with an ellipsis, never wrapped. */
-    .quick-control-copy small[data-state] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ok-muted); font-size: 11.5px; line-height: 15px; }
+    .quick-control-copy small[data-state] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ok-muted); font-size: 11px; line-height: 14px; }
     .quick-control-copy small[data-state]:empty { display: none; }
     .quick-control-row[data-needs-access="true"] small[data-state] { color: var(--warn); }
     /* The switch: the checkbox stays the control (keyboard, screen readers); the prototype's switch is drawn beside it. */
@@ -51,43 +54,48 @@
     .quick-switch input:focus-visible + .sw { outline: 2px solid var(--accent); outline-offset: 2px; }
     .quick-switch input:disabled + .sw { opacity: .5; }
     /* Window Manager row (option D): the name and chevron open Settings; the switch alone toggles. */
-    .quick-control-open { all: unset; display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 30px; cursor: pointer; border-radius: 6px; }
+    .quick-control-open { all: unset; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; min-height: 30px; cursor: pointer; border-radius: 6px; }
+    .quick-control-open .quick-control-icon { margin-right: 4px; }
     .quick-control-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .quick-control-chevron { flex: none; width: 12px; height: 12px; color: var(--ok-muted); margin-right: 4px; }
+    .quick-control-chevron { flex: none; width: 12px; height: 12px; color: var(--ok-muted); }
     .quick-control-open:hover .quick-control-chevron { color: var(--ok-text); }
     .quick-control-switch-wrap { cursor: pointer; }
     #quick-meeting-record { color: var(--qc-link); font-size: 12px; text-decoration: none; }
     /* Menu-bar items are labelled chips, four across. */
-    .quick-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px; }
-    .quick-stat-tile { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: 50px; min-height: 0; padding: 0 2px; border-radius: 8px; color: var(--ink-2); font-size: 11.5px; }
+    .quick-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .quick-stat-tile { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: 52px; min-height: 0; padding: 0 2px; border-radius: 11px; color: var(--ok-text); background: var(--qc-chip); font-size: 11.5px; transition: background .2s, color .2s, transform .16s var(--ease); }
+    .quick-stat-tile:active { transform: scale(.95); }
     .quick-stat-tile:hover { background: var(--qc-hover); }
-    .quick-stat-tile .quick-control-icon { width: auto; color: inherit; }
+    .quick-stat-tile .quick-control-icon { width: auto; height: auto; background: none; color: inherit; }
     .quick-stat-tile .quick-control-icon svg { width: 15px; height: 15px; }
     .quick-chip-name { line-height: 16px; white-space: nowrap; }
-    .quick-stat-tile[data-enabled="true"] { background: var(--qc-chip); color: var(--ok-text); box-shadow: inset 0 0 0 .5px var(--qc-edge); }
-    .quick-stat-tile[data-enabled="true"] .quick-control-icon { color: var(--accent-ink); }
-    .quick-tile-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; appearance: none; }
+    .quick-stat-tile[data-enabled="true"] { background: var(--accent); color: #fff; font-weight: 500; }
+        .quick-tile-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; appearance: none; }
     .quick-stat-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-    /* One footer: HUD position at the left, All settings at the right. */
-    .quick-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; margin-top: 4px; padding: 0 8px; border-top: 1px solid var(--ok-line); font-size: 12.5px; }
-    .quick-footer label { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ok-muted); white-space: nowrap; }
-    .quick-footer select { min-width: 0; height: 22px; padding: 0 2px; border: 0; background: none; color: var(--ok-text); font: inherit; font-size: 12.5px; cursor: pointer; }
-    .quick-footer select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 5px; }
+    /* Where Speech Coach shows is set in its own row, as the end of its line: "tips at Bottom center". */
+    .quick-place { display: flex; align-items: center; gap: 4px; height: 14px; }
+    .quick-place select { flex: none; -webkit-appearance: none; appearance: none; height: 16px; margin: 0; padding: 0 12px 0 0; border: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12' fill='none' stroke='%238a8a96' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 4.5 2.5-3 2.5 3M1.5 7.5l2.5 3 2.5-3'/%3E%3C/svg%3E") no-repeat right 1px center / 6px 10px; color: var(--ok-text); font: inherit; font-size: 11px; line-height: 14px; cursor: pointer; }
+    .quick-place select:hover { color: var(--qc-link); }
+    .quick-place select:focus-visible { outline: 0; color: var(--qc-link); text-decoration: underline; }
+    .quick-control-row[data-needs-access="true"] .quick-place select { display: none; }
+    .quick-footer { display: flex; align-items: center; height: 30px; margin-top: 6px; padding: 0 6px; font-size: 12px; }
+    .quick-footer .quick-link { margin: 0 -8px; }
     #quick-control-status { margin: 0 8px; color: var(--ok-muted); font-size: 11.5px; }
     #quick-control-status:not(:empty) { padding: 2px 0 6px; }
     #quick-control-status:empty { display: none; }
+    @media (prefers-reduced-motion: reduce) { .quick-control-row, .quick-control-icon, .quick-link { transition: none; } }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     /* Liquid Glass (approved 2026-12-11, DESIGN_SYSTEM.md "Native glass overlays"): with native glass behind it the
        card is see-through and follows the system light/dark theme; the macOS view draws the material and the Glass
        setting's veil. Links semibold, in the text ink that reads on glass. */
     html[data-native-glass]:not([data-native-glass="none"]) #quick-controls {
-      --qc-link: #A3AFFF; --qc-hover: rgb(255 255 255 / 12%); --qc-chip: rgb(255 255 255 / 8%); --qc-edge: rgb(255 255 255 / 14%);
+      --qc-link: #A3AFFF; --qc-hover: rgb(255 255 255 / 12%); --qc-tile: rgb(255 255 255 / 14%); --qc-chip: rgb(255 255 255 / 8%); --qc-edge: rgb(255 255 255 / 14%);
       --ok-text: #ffffff; --ok-muted: rgb(255 255 255 / 78%); --qc-quiet: rgb(255 255 255 / 78%); --ok-line: rgb(255 255 255 / 14%); color: var(--ok-text);
       background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 18px;
-      box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), inset 0 0 0 1px var(--qc-edge), 0 18px 40px rgb(0 0 0 / 30%);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), inset 0 0 0 1px var(--qc-edge);
     }
     html[data-native-glass]:not([data-native-glass="none"])[data-theme="light"] #quick-controls {
-      --qc-link: #463ECC; --qc-hover: rgb(0 0 0 / 7%); --qc-chip: rgb(255 255 255 / 45%); --qc-edge: rgb(255 255 255 / 55%);
+      --qc-link: #463ECC; --qc-hover: rgb(0 0 0 / 7%); --qc-tile: rgb(0 0 0 / 9%); --qc-chip: rgb(255 255 255 / 45%); --qc-edge: rgb(255 255 255 / 55%);
       --ok-text: #10161f; --ok-muted: rgb(16 22 31 / 74%); --qc-quiet: rgb(16 22 31 / 74%); --ok-line: rgb(0 0 0 / 12%);
     }
     html[data-native-glass]:not([data-native-glass="none"]) .quick-link { font-weight: 600; }
@@ -107,23 +115,26 @@
     </div>
     <section class="quick-group" aria-labelledby="quick-speech-heading">
       <h2 id="quick-speech-heading" class="quick-group-label">Speech</h2>
+      <div class="quick-rows">
       <label class="quick-control-row" data-tool="speechToText" title="Enable or disable the global speech-to-text shortcut.">
         <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></span><span class="quick-control-copy"><strong>Speech to text</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Enable Speech to text" aria-describedby="quick-control-desc-speech-to-text"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-speech-to-text" class="sr-only">Enable or disable the global speech-to-text shortcut.</span>
       </label>
-      <label class="quick-control-row" data-tool="speechCoach" title="Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.">
-        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></svg></span><span class="quick-control-copy"><strong>Speech Coach</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Enable Speech Coach" aria-describedby="quick-control-desc-speech-coach"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-speech-coach" class="sr-only">Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.</span>
+      <label class="quick-control-row" for="quick-control-speech-coach" data-tool="speechCoach" title="Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.">
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></svg></span><span class="quick-control-copy"><strong>Speech Coach</strong><span class="quick-place"><small data-state></small><select id="quick-controls-hud-position" aria-label="Where Speech Coach shows"><option value="top_center">Top center</option><option value="top_left">Top left</option><option value="top_right">Top right</option><option value="bottom_center">Bottom center</option><option value="bottom_left">Bottom left</option><option value="bottom_right">Bottom right</option></select></span></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" id="quick-control-speech-coach" aria-label="Enable Speech Coach" aria-describedby="quick-control-desc-speech-coach"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-speech-coach" class="sr-only">Live corrections, improvements and pace while you dictate. They appear in a private Live Workspace that is hidden from screen sharing.</span>
       </label>
       <label class="quick-control-row" data-tool="listenIn" title="Start or stop free-form speaking practice. OfficeKit listens locally and shows live coaching in the floating HUD and the same private Live Workspace.">
-        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="quick-control-copy"><strong>Listen In</strong><small data-state>solo practice</small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Start or stop Listen In solo practice" aria-describedby="quick-control-desc-listen-in"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-listen-in" class="sr-only">Start or stop free-form speaking practice. OfficeKit listens locally and shows live coaching in the floating HUD and the same private Live Workspace.</span>
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="quick-control-copy"><strong>Listen In</strong><small data-state>practice on your own</small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Start or stop Listen In solo practice" aria-describedby="quick-control-desc-listen-in"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-listen-in" class="sr-only">Start or stop free-form speaking practice. OfficeKit listens locally and shows live coaching in the floating HUD and the same private Live Workspace.</span>
       </label>
       <div class="quick-control-row" data-tool="meetingRecorder" title="Start or stop a local meeting recording.">
-        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></span><span class="quick-control-copy"><strong>Meeting Recorder</strong><small data-state></small></span><a id="quick-meeting-record" class="quick-link" href="#" aria-label="Start a meeting recording" aria-describedby="quick-control-desc-meeting-recorder">Record</a><span id="quick-control-desc-meeting-recorder" class="sr-only">Start or stop a local meeting recording. Recording starts as soon as you choose Record.</span>
+        <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg></span><span class="quick-control-copy"><strong>Meeting Recorder</strong><small data-state></small></span><a id="quick-meeting-record" class="quick-link" href="#" aria-label="Start a meeting recording" aria-describedby="quick-control-desc-meeting-recorder">Record</a><span id="quick-control-desc-meeting-recorder" class="sr-only">Start or stop a local meeting recording. Recording starts as soon as you choose Record.</span>
+      </div>
       </div>
     </section>
     <section class="quick-group" aria-labelledby="quick-desktop-heading">
       <h2 id="quick-desktop-heading" class="quick-group-label">Desktop</h2>
+      <div class="quick-rows">
       <!-- Approved option D (2026-12-05): tapping the name or the chevron opens Settings › Windows; only the switch toggles. -->
-      <div class="quick-control-row" data-tool="windowManager" title="Enable or disable Window Manager shortcuts; saved bindings are kept. Tap the name to change them in Settings.">
+      <div class="quick-control-row" data-tool="windowManager" style="gap:4px" title="Enable or disable Window Manager shortcuts; saved bindings are kept. Tap the name to change them in Settings.">
         <a href="#" class="quick-control-open" data-open-setting="windows.layouts" aria-label="Window Manager: change shortcuts in Settings" title="Change the window shortcuts in Settings">
           <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M12 9v11"/></svg></span><span class="quick-control-copy"><strong>Window Manager</strong><small data-state></small></span><svg class="i quick-control-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
         </a>
@@ -141,6 +152,7 @@
       <label class="quick-control-row" data-tool="desktops" title="Show your macOS desktops in the menu bar, with the current desktop's name. Off by default.">
         <span class="quick-control-icon" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="2"/><rect x="14" y="4" width="6" height="6" rx="2"/><rect x="4" y="14" width="6" height="6" rx="2"/><rect x="14" y="14" width="6" height="6" rx="2"/></svg></span><span class="quick-control-copy"><strong>Desktops</strong><small data-state></small></span><span class="quick-switch"><input class="quick-control-switch" type="checkbox" aria-label="Show Desktops in the menu bar" aria-describedby="quick-control-desc-desktops"><span class="sw" aria-hidden="true"></span></span><span id="quick-control-desc-desktops" class="sr-only">Show or hide your macOS desktops in the menu bar, with the current desktop's name.</span>
       </label>
+      </div>
     </section>
     <section class="quick-group" aria-labelledby="quick-menu-stats-heading">
       <h2 id="quick-menu-stats-heading" class="quick-group-label">Show in the menu bar</h2>
@@ -172,12 +184,6 @@
       </div>
     </section>
     <footer class="quick-footer">
-      <label for="quick-controls-hud-position">HUD position
-        <select id="quick-controls-hud-position" aria-label="HUD position">
-          <option value="top_center">Top center</option><option value="top_left">Top left</option><option value="top_right">Top right</option>
-          <option value="bottom_center">Bottom center</option><option value="bottom_left">Bottom left</option><option value="bottom_right">Bottom right</option>
-        </select>
-      </label>
       <a id="quick-controls-all-settings" class="quick-link" href="#">All settings ↗</a>
     </footer>
     <p id="quick-control-status" role="status" aria-live="polite"></p>

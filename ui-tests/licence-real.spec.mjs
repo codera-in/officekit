@@ -1,3 +1,4 @@
+import { licenceRow } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
 
@@ -36,10 +37,12 @@ async function shell(page, lic, { delay = 0, status = STATUS, release } = {}) {
 }
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x[0] === c).map(x => x[1]), cmd);
 const notice = page => page.locator('#notice');
-const pill = page => page.locator('#pg-pill');
+const getKey = page => page.locator('#getkey');
+const details = async page => (await licenceRow(page)).locator('[data-act="licence"]').click();
+const toTools = page => page.locator('.tbar [data-nav="tools"]').click();
 const sheet = page => page.locator('#sheet.on');
 async function activatePage(page) {
-  await pill(page).click();
+  await page.locator('#v-start .deal [data-act="activate"]').click();
   await expect(page.locator('#v-activate h1')).toHaveText('Activate OfficeKit');
 }
 async function fill(page, email = 'buyer@example.com', key = KEY) {
@@ -56,12 +59,12 @@ test('activation sends the email and key to license_activate, clears both and sh
   await fill(page);
   await expect(page.locator('#a-go')).toBeDisabled();
   await expect(page.locator('#v-activate h1')).toHaveText('OfficeKit is activated on this Mac');
-  await expect(page.locator('#v-activate .ahead p')).toHaveText('The service last reported 2 of 3 Macs in use. Your signed license works offline.');
+  await expect(page.locator('#v-activate .ahead p')).toHaveText('2 of 3 Macs on your license. Your signed license works offline.');
   expect(await calls(page, 'license_activate')).toEqual([{ email: 'buyer@example.com', licenseKey: KEY }]);
-  await expect(page.locator('#sig')).toContainText('Activated · 2 of 3 Macs');
   await expect(notice(page)).toBeHidden();
   await expect(page.locator('#a-key')).toHaveCount(0);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await expect(await licenceRow(page)).toContainText('2 of 3 Macs on your license');
   expect(problems.filter(p => p.includes(KEY) || p.includes('buyer@example.com'))).toEqual([]);
   expect(problems).toEqual([]);
 });
@@ -80,8 +83,7 @@ for (const [name, error] of [
     await expect(page.locator('#amsg')).toHaveClass(/err/);
     await expect(page.locator('#a-go')).toBeEnabled();
     await expect(page.locator('#a-go')).toHaveText('Activate license');
-    await expect(pill(page)).toHaveText('Activate');
-    await expect(page.locator('#sig')).not.toContainText('Activated');
+    await expect(await licenceRow(page)).toContainText('Not activated');
   });
 }
 
@@ -89,8 +91,8 @@ test('opening Activate puts the cursor in the email field, but never takes it ou
   await shell(page, 'locked');
   await activatePage(page);
   await expect(page.locator('#a-email')).toBeFocused();
-  await page.locator('.side [data-nav="tools"]').click();
-  await pill(page).evaluate(b => { b.click(); document.querySelector('#a-key').focus(); });
+  await toTools(page);
+  await getKey(page).evaluate(b => { b.click(); document.querySelector('#a-key').focus(); });
   await page.waitForTimeout(150);
   await expect(page.locator('#a-key')).toBeFocused();
 });
@@ -105,13 +107,12 @@ test('activation checks the email and key before asking the shell, and leaving t
   await expect(page.locator('#amsg')).toHaveText('Enter your license key to continue.');
   expect(await calls(page, 'license_activate')).toEqual([]);
   await page.locator('#a-key').fill(KEY);
-  await page.locator('.side [data-nav="tools"]').click();
+  await toTools(page);
   expect(await page.locator('#a-key').inputValue()).toBe('');
 });
 
 test('checking at launch, then active: an action asked for meanwhile goes ahead without Activate', async ({ page }) => {
   await shell(page, 'active', { delay: 1200 });
-  await expect(notice(page)).toContainText('Checking your license.');
   await page.locator('#tray [data-act="choose"]').click();
   await expect.poll(() => calls(page, 'file_selection_open').then(c => c.length), { timeout: 4000 }).toBe(1);
   await expect(page.locator('#v-activate')).toBeHidden();
@@ -120,7 +121,7 @@ test('checking at launch, then active: an action asked for meanwhile goes ahead 
 test('License details show the counts and record, never sample Mac names, and copy the full activation id', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
   await shell(page, 'active');
-  await page.locator('#sig').click();
+  await details(page);
   await expect(sheet(page).locator('h2')).toHaveText('OfficeKit is activated');
   const dl = sheet(page).locator('dl');
   await expect(dl).toContainText('2 of 3 in use');
@@ -137,7 +138,7 @@ test('License details show the counts and record, never sample Mac names, and co
 test('License details that cannot be read say so, with dashes', async ({ page }) => {
   await shell(page, 'active');
   await page.evaluate(() => { window.__status = 'throw'; });
-  await page.locator('#sig').click();
+  await details(page);
   await expect(sheet(page).locator('#ok-ldmsg')).toHaveText('License details are unavailable right now.');
   await expect(sheet(page).locator('dl')).toContainText('—');
   await expect(sheet(page).locator('[data-act="copydetails"]')).toHaveCount(0);
@@ -145,7 +146,7 @@ test('License details that cannot be read say so, with dashes', async ({ page })
 
 test('removing this Mac asks the shell with the typed email and key, then locks; offline changes nothing', async ({ page }) => {
   await shell(page, 'active');
-  await page.locator('#sig').click();
+  await details(page);
   await sheet(page).locator('[data-act="deactivate"]').click();
   await expect(sheet(page)).not.toContainText('Prototype');
   await page.evaluate(() => { window.__deact = 'The licensing service is unavailable. Try again when you are online.'; });
@@ -154,7 +155,7 @@ test('removing this Mac asks the shell with the typed email and key, then locks;
   await page.locator('#d-go').click();
   await expect(page.locator('#dmsg')).toHaveText('Could not reach the licensing service. Nothing was changed and this Mac is still activated. Try again when you are online.');
   await expect(page.locator('#d-go')).toHaveText('Try again');
-  await expect(page.locator('#sig')).toContainText('Activated');
+  await expect(sheet(page)).toHaveCount(1);
   await page.evaluate(() => { window.__deact = 'The email or license key is not valid. Check both and try again.'; });
   await page.locator('#d-go').click();
   await expect(page.locator('#dmsg')).toHaveText('The email or license key is not valid. Check both and try again.');
@@ -163,20 +164,20 @@ test('removing this Mac asks the shell with the typed email and key, then locks;
   await page.locator('#d-go').click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.locator('#toast')).toContainText('This Mac was deactivated.');
-  await expect(pill(page)).toHaveText('Activate');
-  await expect(notice(page)).toContainText('Activate OfficeKit to use your tools.');
+  await toTools(page);
+  await expect(getKey(page)).toHaveText('Get a key');
   expect(await calls(page, 'license_deactivate')).toEqual([{ email: 'buyer@example.com', licenseKey: KEY }, { email: 'buyer@example.com', licenseKey: KEY }, { email: 'buyer@example.com', licenseKey: KEY }]);
   expect(await page.locator('#d-key').inputValue().catch(() => '')).toBe('');
 });
 
 test('revoked while open: the details and the notice turn to the new state', async ({ page }) => {
   await shell(page, 'active');
-  await page.locator('#sig').click();
+  await details(page);
   await expect(sheet(page).locator('h2')).toHaveText('OfficeKit is activated');
   await page.evaluate(() => { window.__lic = 'revoked'; window.__listeners['license-state-changed']({ payload: 'revoked' }); });
   await expect(sheet(page).locator('.sub')).toHaveText('This license is no longer active.');
   await expect(notice(page)).toContainText('This license is no longer active.');
-  await expect(pill(page)).toHaveText('Activate');
+  await expect(page.locator('#pg-pill[data-act="activate"]')).toBeVisible();
 });
 
 test('in its last week an active licence shows the amber strip with the record\'s dates, and the offline row', async ({ page }) => {
@@ -185,27 +186,27 @@ test('in its last week an active licence shows the amber strip with the record\'
   await expect(notice(page)).toContainText('Connect to the internet within 7 days.');
   await expect(notice(page)).toContainText('Pro tools pause on');
   await expect(notice(page)).toHaveClass(/warn/);
-  await page.locator('#sig').click();
+  await details(page);
   await expect(sheet(page).locator('dl')).toContainText('Works offline');
 });
 
 test('Check now runs one licence check; a failure says why and changes nothing', async ({ page }) => {
   await shell(page, 'expired');
-  await expect(pill(page)).toHaveText('Check now');
+  await expect(page.locator('#pg-pill[data-act="checknow"]')).toHaveText('Check now');
   await page.evaluate(() => { window.__check = { error: "OfficeKit couldn't check your license because this Mac's date and time look wrong. Check them in System Settings, then try again." }; });
-  await pill(page).click();
+  await page.locator('#pg-pill[data-act="checknow"]').click();
   await expect(page.locator('#toast')).toContainText('date and time look wrong');
-  await expect(pill(page)).toHaveText('Check now');
+  await expect(page.locator('#pg-pill[data-act="checknow"]')).toHaveText('Check now');
   await page.evaluate(() => { window.__check = { state: 'active' }; });
-  await pill(page).click();
-  await expect(pill(page)).toBeHidden();
+  await page.locator('#pg-pill[data-act="checknow"]').click();
+  await expect(getKey(page)).toBeHidden();
   await expect(notice(page)).toBeHidden();
   expect((await calls(page, 'license_check_now')).length).toBe(2);
 });
 
 test('Buy opens the checkout page through the shell', async ({ page }) => {
   await shell(page, 'locked');
-  await notice(page).locator('[data-act="buy"]').click();
+  await page.locator('#v-start [data-act="buy"]').click();
   await expect.poll(() => calls(page, 'open_checkout_page').then(c => c.length)).toBe(1);
 });
 
@@ -215,15 +216,15 @@ const release = profile => page => page.route('**/api/release', route => profile
   ? route.fulfill({ status: 503, json: { detail: 'off' } })
   : route.fulfill({ json: { profile, tool_ids: profile === 'private-beta' ? ['loan_emi'] : [], version: '1.0.190', edition: null } }));
 
-test('a private beta never runs the licence lock: no licence read, no notice, no pill', async ({ page }) => {
+test('a private beta never runs the licence lock: no licence read, no notice, no Get a key', async ({ page }) => {
   const problems = await shell(page, 'locked', { release: release('private-beta') });
   await page.waitForTimeout(600);
   expect(await calls(page, 'license_state')).toEqual([]);
   await expect(notice(page)).toBeHidden();
-  await expect(pill(page)).toBeHidden();
+  await expect(getKey(page)).toBeHidden();
   await page.evaluate(() => window.__listeners['license-state-changed'] && window.__listeners['license-state-changed']({ payload: 'locked' }));
   await page.waitForTimeout(100);
-  await expect(pill(page)).toBeHidden();
+  await expect(getKey(page)).toBeHidden();
   await expect(notice(page)).toBeHidden();
   expect(problems).toEqual([]);
 });
@@ -231,23 +232,26 @@ test('a private beta never runs the licence lock: no licence read, no notice, no
 test('the development profile runs the licence lock once /api/release answers; until then the state is checking', async ({ page }) => {
   let answer;
   await shell(page, 'locked', { release: page => page.route('**/api/release', route => { answer = () => route.fulfill({ json: { profile: 'development', tool_ids: [], version: '1.0.190', edition: null } }); }) });
-  await expect(pill(page)).toHaveText('Checking');
+  await expect(page.locator('#v-start .deal')).toHaveCount(0);
+  await toTools(page);
+  await expect(getKey(page)).toBeHidden();
   expect(await calls(page, 'license_state')).toEqual([]);
   await expect.poll(() => typeof answer).toBe('function');
   await answer();
-  await expect(pill(page)).toHaveText('Activate');
-  await expect(notice(page)).toContainText('Activate OfficeKit to use your tools.');
+  await toTools(page);
+  await expect(getKey(page)).toHaveText('Get a key');
 });
 
 test('an unreadable release profile still follows the licence (the sidecar and shell enforce it anyway)', async ({ page }) => {
   await shell(page, 'locked', { release: release('down') });
-  await expect(pill(page)).toHaveText('Activate');
+  await toTools(page);
+  await expect(getKey(page)).toHaveText('Get a key');
 });
 
 test('Buy that cannot open the browser says where to go, with Report bug (1.0.190 error toast)', async ({ page }) => {
   await shell(page, 'locked');
   await page.evaluate(() => { window.__buyFail = true; });
-  await notice(page).locator('[data-act="buy"]').click();
+  await page.locator('#v-start [data-act="buy"]').click();
   await expect(page.locator('#toast')).toContainText('Couldn’t open your browser. Go to officekit.app/buy.');
   await expect(page.locator('#toast [data-ok-bug]')).toHaveText('Report bug');
 });

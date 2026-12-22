@@ -1,3 +1,4 @@
+import { goTool, licenceRow } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { routeAuthenticatedApi } from './authenticated-app.mjs';
 import { stubNativeLicense } from './license-state.mjs';
@@ -17,14 +18,13 @@ async function openApp(page, state, { delayMs = 0 } = {}) {
   }, delayMs);
   await routeAuthenticatedApi(page);
   await page.goto('/');
-  await expect(page.locator('#win .side')).toBeVisible();
+  await expect(page.locator('#win .tbar')).toBeVisible();
   await expect(page.locator('#v-start')).toBeVisible();
   return problems;
 }
 
 const notice = page => page.locator('#notice');
-const footer = page => page.locator('#sig');
-const pill = page => page.locator('#pg-pill');
+const getKey = page => page.locator('#getkey');
 
 for (const state of ['locked', 'checking', 'expired', 'revoked', 'removed', 'active']) {
   test(`license_required 403 are handled quietly: a ${state} app opens on Start with no error`, async ({ page }) => {
@@ -35,48 +35,44 @@ for (const state of ['locked', 'checking', 'expired', 'revoked', 'removed', 'act
 }
 
 const STATES = {
-  locked: { notice: 'Activate OfficeKit to use your tools.', footer: 'Free tools', pill: 'Activate' },
-  expired: { notice: 'Connect to the internet to keep using OfficeKit.', footer: 'Free tools', pill: 'Check now' },
-  revoked: { notice: 'This license is no longer active.', footer: 'Free tools', pill: 'Activate' },
-  removed: { notice: 'This Mac was removed from your license.', footer: 'Free tools', pill: 'Activate' },
+  expired: ['Connect to the internet to keep using OfficeKit.', 'checknow'],
+  revoked: ['This license is no longer active.', 'activate'],
+  removed: ['This Mac was removed from your license.', 'activate'],
 };
-for (const [state, copy] of Object.entries(STATES)) {
+for (const [state, [words, act]] of Object.entries(STATES)) {
   test(`the window follows the native licence state: ${state}`, async ({ page }) => {
     await openApp(page, state);
-    await expect(notice(page)).toContainText(copy.notice);
-    await expect(footer(page)).toContainText(copy.footer);
-    await expect(footer(page)).not.toContainText('Activated');
-    await expect(pill(page)).toHaveText(copy.pill);
+    await expect(notice(page)).toContainText(words);
+    await expect(page.locator(`#pg-pill[data-act="${act}"]`)).toBeVisible();
+    await expect(await licenceRow(page)).toContainText('Not activated');
   });
 }
 
-// Locked Start asks once (owner, 2026-12-20): the top-bar button and the notice, which says what is free and offers
-// Buy now. No line under the readings and no ask in the sidebar footer.
-test('locked Start asks for activation once and says what stays free', async ({ page }) => {
+// Home without a key asks in one place: what to try, the price and "I have a key". Every other page has one quiet link.
+test('locked Home offers the key once and says what is free; other pages keep one Get a key link', async ({ page }) => {
   await openApp(page, 'locked');
-  await expect(pill(page)).toHaveText('Activate');
-  await expect(notice(page)).toContainText('This Mac’s readings, the calculators, unit converters, QR code and most developer tools are free');
-  await expect(notice(page).locator('[data-act="buy"]')).toHaveText('Buy now ↗');
-  await expect(page.locator('#v-start .freeline')).toHaveCount(0);
-  await expect(page.locator('#v-start :is([data-act="activate"], [data-act="buy"])')).toHaveCount(0);
-  await expect(footer(page)).toContainText('Free tools');
-  await expect(footer(page).locator('a, [data-act]')).toHaveCount(0);
-});
-
-test('an active app shows no notice and no pill, and counts the Macs the licence service reports', async ({ page }) => {
-  await openApp(page, 'active');
-  await expect(footer(page)).toContainText('Activated · 1 of 3 Macs');
   await expect(notice(page)).toBeHidden();
-  await expect(pill(page)).toBeHidden();
+  await expect(getKey(page)).toBeHidden();
+  await expect(page.locator('#v-start .deal .btn')).toHaveText(['Buy for $9.89', 'I have a key']);
+  await expect(page.locator('#v-start .nl-give')).toContainText('Free, ready now');
+  // Turning a call into notes is the sample it opens on (owner, 2026-12-21).
+  await expect(page.locator('#v-start [data-hm-pick][aria-selected="true"] b')).toHaveText('Turn a call into notes');
+  await page.locator('.tbar [data-nav="tools"]').click();
+  await expect(getKey(page)).toHaveText('Get a key');
+  await expect(await licenceRow(page)).toContainText('Not activated');
 });
 
-test('checking at launch: the notice says so, and an action asked for meanwhile waits instead of opening Activate', async ({ page }) => {
+test('an active app shows no notice and no Get a key, and counts the Macs the licence service reports', async ({ page }) => {
+  await openApp(page, 'active');
+  await expect(notice(page)).toBeHidden();
+  await expect(await licenceRow(page)).toContainText('Activated1 of 3 Macs on your license');
+  await expect(getKey(page)).toBeHidden();
+});
+
+test('checking at launch: Home never offers the price, and an action asked for meanwhile waits instead of opening Activate', async ({ page }) => {
   await openApp(page, 'locked', { delayMs: 1500 });
-  await expect(notice(page)).toContainText('Checking your license.');
-  // The spinner once stretched across the strip and turned as two long lines over the window (owner report 2026-12-20).
-  const spin = await notice(page).locator('.spin').evaluate(e => [e.offsetWidth, e.offsetHeight]);
-  expect(spin).toEqual([14, 14]);
-  await expect(footer(page)).not.toContainText('Activated');
+  await expect(page.locator('#v-start .deal')).toHaveCount(0);
+  await expect(getKey(page)).toBeHidden();
   await page.locator('#tray [data-act="choose"]').click();
   await expect(page.locator('#v-activate')).toBeHidden();
   // The check settles as locked: the action asked for goes ahead, to the Activate page.
@@ -86,19 +82,19 @@ test('checking at launch: the notice says so, and an action asked for meanwhile 
 test('checking at launch, then active: no Activate page ever shows', async ({ page }) => {
   await openApp(page, 'active', { delayMs: 1200 });
   await page.locator('#tray [data-act="choose"]').click();
-  await expect(footer(page)).toContainText('Activated', { timeout: 4000 });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1800);
   await expect(page.locator('#v-activate')).toBeHidden();
+  await expect(await licenceRow(page)).toContainText('Activated');
 });
 
 test('the shell\'s license-state-changed event and a return to the window both re-read the state', async ({ page }) => {
   await openApp(page, 'active');
-  await expect(footer(page)).toContainText('Activated');
+  await expect(await licenceRow(page)).toContainText('1 of 3 Macs');
   await page.evaluate(() => window.__officekitListeners['license-state-changed']({ payload: 'revoked' }));
   await expect(notice(page)).toContainText('This license is no longer active.');
   await page.evaluate(() => { window.__officekitLicenseState = 'active'; window.dispatchEvent(new Event('focus')); });
-  await expect(footer(page)).toContainText('Activated');
   await expect(notice(page)).toBeHidden();
+  await expect(await licenceRow(page)).toContainText('1 of 3 Macs');
 });
 
 test('outside the app (no native shell) nothing is gated and nothing claims to be activated', async ({ page }) => {
@@ -106,8 +102,7 @@ test('outside the app (no native shell) nothing is gated and nothing claims to b
   await page.goto('/');
   await expect(page.locator('#v-start')).toBeVisible();
   await expect(notice(page)).toBeHidden();
-  await expect(pill(page)).toBeHidden();
-  await expect(footer(page)).not.toContainText('Activated');
+  await expect(getKey(page)).toBeHidden();
 });
 
 // Generic Mac sizes, not one laptop: the window never scrolls sideways, on Start or on a tool.
@@ -118,8 +113,7 @@ for (const [width, height] of [[1100, 700], [1280, 800], [1512, 982], [1920, 108
     const sideways = () => page.evaluate(() => [document.documentElement, document.querySelector('#scroll')]
       .filter(el => el && el.scrollWidth > el.clientWidth + 1).map(el => el.id || el.tagName));
     expect(await sideways()).toEqual([]);
-    await page.locator('.ni[data-nav="tools"]').click();
-    await page.locator('[data-tool="loan_emi"]:visible').first().click();
+    await goTool(page, 'loan_emi');
     await expect(page.locator('#v-tool')).toBeVisible();
     expect(await sideways()).toEqual([]);
   });

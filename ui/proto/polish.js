@@ -158,10 +158,11 @@ function jobStart(spec,t,ts){
       <div class="jfoot faint"><span class="jeta">Starting…</span> · on this Mac, nothing uploaded</div>
     </div></div>`;
   const job=$('.job',el), rows=$$('.jrow',el), n=rows.length, t0=performance.now();
+  job.scrollIntoView({block:'nearest',behavior:RM.matches?'auto':'smooth'});
   if(!RM.matches) job.animate([{opacity:0,transform:'translateY(8px) scale(.985)'},{opacity:1,transform:'none'}],{duration:320,easing:EASE_OUT});
   return {
     update(p){
-      job.style.setProperty('--p',(p/100).toFixed(3)); $('.jpct',job).textContent=p+'%'; $('.jbar i',job).style.transform=`scaleX(${p/100})`;
+      job.style.setProperty('--p',(p/100).toFixed(3)); job.classList.toggle('go',p>0); $('.jpct',job).textContent=p+'%'; $('.jbar i',job).style.transform=`scaleX(${p/100})`;
       if(op==='convert') job.classList.toggle('flip',p>=52);
       if(op==='compress') $('.jto',job).textContent=fmtMB(before*(1-.62*p/100));
       rows.forEach((r,i)=>{ const span=100/n, k=p>=100?1:Math.max(0,Math.min(1,(p-i*span)/span));
@@ -201,17 +202,32 @@ async function runAction(){
   else{ notify({title:`${t.n} finished`,body,tool:t.id,away:!here()}); }
 }
 
-/* Files arriving: each row settles in, its type badge drops onto the list, and a short read bar runs. */
+/* Files arriving and leaving: the drop area becomes the list (and back), a new file settles in, a removed one slides out
+   while the rest close up. The list itself changes at once, so a click during the motion is never lost. */
 const redrawInput0=redrawInput;
 redrawInput=function(spec){
-  const before=$$('#tinput .frow').length; redrawInput0(spec);
-  if(RM.matches) return; const rows=$$('#tinput .frow').slice(before);
-  rows.forEach((r,i)=>{ const d=i*70;
-    r.animate([{opacity:0,transform:'translateY(10px) rotateX(-28deg)'},{opacity:1,transform:'none'}],{duration:420,delay:d,easing:EASE_OUT,fill:'backwards'});
-    const b=$('.ftype',r); if(b) b.animate([{transform:'translateY(-16px) rotateX(60deg)',opacity:0},{transform:'translateY(2px)',opacity:1,offset:.7},{transform:'none',opacity:1}],{duration:520,delay:d+40,easing:EASE_OUT,fill:'backwards'});
+  const host=$('#tinput'), live=!RM.matches&&host;
+  const keyed=list=>{ const seen={}; return list.map(r=>{ const n=($('.fn b',r)||r).textContent; seen[n]=(seen[n]||0)+1; return [n+'|'+seen[n],r]; }); };
+  const box0=live&&host.getBoundingClientRect(), old=new Map(live?keyed($$('.frow',host)).map(([k,r])=>[k,{r,b:r.getBoundingClientRect()}]):[]);
+  redrawInput0(spec);
+  const now=$('#tinput'); if(!live||!now) return;
+  const box=now.getBoundingClientRect(), rows=keyed($$('.frow',now)), keys=new Set(rows.map(x=>x[0])), first=now.firstElementChild; let fresh=0, left=0;
+  rows.forEach(([k,r])=>{ const was=old.get(k);
+    if(was){ const dy=(was.b.top-box0.top)-(r.getBoundingClientRect().top-box.top); if(Math.abs(dy)>1) r.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],{duration:320,delay:dy>0?140:0,easing:EASE_OUT,fill:'backwards'}); return; } // after the removed row has left
+    const d=Math.min(fresh++,8)*55;
+    r.animate([{opacity:0,transform:'translateY(-14px) scale(.97)'},{opacity:1,transform:'none'}],{duration:380,delay:d,easing:EASE_OUT,fill:'backwards'});
+    const b=$('.ftype',r); if(b) b.animate([{transform:'scale(.4)',opacity:0},{transform:'scale(1.12)',opacity:1,offset:.6},{transform:'none',opacity:1}],{duration:440,delay:d+80,easing:EASE_OUT,fill:'backwards'});
     const fn=$('.fn',r); if(fn){ const bar=document.createElement('i'); bar.className='fread'; fn.appendChild(bar);
-      bar.animate([{transform:'scaleX(0)',opacity:1},{transform:'scaleX(1)',opacity:1,offset:.85},{transform:'scaleX(1)',opacity:0}],{duration:620,delay:d+120,easing:'cubic-bezier(.4,0,.2,1)',fill:'both'}).finished.then(()=>bar.remove()); }
-  });
+      bar.animate([{transform:'scaleX(0)',opacity:1},{transform:'scaleX(1)',opacity:1,offset:.8},{transform:'scaleX(1)',opacity:0}],{duration:680,delay:d+140,easing:'cubic-bezier(.4,0,.2,1)',fill:'both'}).finished.then(()=>bar.remove(),()=>{}); } });
+  old.forEach(({r,b},k)=>{ if(keys.has(k)) return; left++;
+    const g=document.createElement('div'); g.className='fghost'; g.inert=true; g.setAttribute('aria-hidden','true'); g.append(...r.cloneNode(true).childNodes); $$('button',g).forEach(x=>x.remove());
+    Object.assign(g.style,{left:b.left-box0.left+'px',top:b.top-box0.top+'px',width:b.width+'px',height:b.height+'px'}); now.appendChild(g);
+    const end=()=>g.remove(); g.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateX(36px) scale(.98)'}],{duration:240,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'}).finished.then(end,end); });
+  const more=left&&$('.addmore',now); if(more) more.animate([{opacity:0},{opacity:1}],{duration:220,delay:240,fill:'backwards'});
+  if(!(fresh||left)||!first) return;
+  const grow=box0.height-box.height, h=first.offsetHeight;
+  if(Math.abs(grow)>4&&h+grow>20) first.animate([{height:`${h+grow}px`,minHeight:'0',overflow:'hidden'},{height:`${h}px`,minHeight:'0',overflow:'hidden'}],{duration:360,easing:EASE_OUT});
+  if(left&&!rows.length) [...first.children].forEach((c,i)=>c.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:320,delay:90+i*40,easing:EASE_OUT,fill:'backwards'}));
 };
 
 /* ── Theme: the new appearance spreads out from where you clicked, with a soft edge ── */
@@ -429,7 +445,6 @@ document.addEventListener('pointerdown',e=>{
 },true);
 
 /* ── Sidebar Favorites: up to 6 starred tools, one click from anywhere; hidden when nothing is starred ── */
-$('.navscroll .navlabel').insertAdjacentHTML('beforebegin','<div id="sidefavs" class="sidefavs" hidden></div>');
 function sideFavs(){
   const box=$('#sidefavs'); if(!box) return;
   const ids=st.favs.filter(id=>BYID[id]), open=st.sfOpen!==false, cur=st.view==='tool'&&st.tool?st.tool.id:null;
@@ -755,14 +770,9 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&factOpen){ e.stopP
 $('#scroll').addEventListener('scroll',()=>factOpen&&factClose(),{passive:true});
 const show_fact=show; show=function(){ factClose(); return show_fact.apply(this,arguments); };
 
-/* ── Sidebar: one "Favorites" item that opens the Favorites page (the list of starred tools moved there) ── */
-(()=>{ const box=$('#sidefavs'); if(box) box.parentNode.removeChild(box);
-  $('.ni[data-nav="history"]').insertAdjacentHTML('afterend',`<button class="ni" data-nav-fav>${ico('star')}Favorites<span class="sf-count" id="favcount"></span></button>`); })();
+/* ── The Tools list: Favorites and Recent sit above the groups; every redraw moves the markers (ui/look/look.js) ── */
 sideFavs=function(){
-  const n=st.favs.filter(id=>BYID[id]).length, c=$('#favcount'); if(c) c.textContent=n||'';
-  const favPage=st.view==='tools'&&st.tchip==='Favorites'&&!(st.tq||'').trim(), fb=$('[data-nav-fav]'), tb=$('.ni[data-nav="tools"]');
-  if(fb) fb.toggleAttribute('aria-current',favPage); if(fb&&favPage) fb.setAttribute('aria-current','page');
-  if(tb&&favPage) tb.removeAttribute('aria-current'); else if(tb&&st.view==='tools') tb.setAttribute('aria-current','page');
+  sideMark(); toolHead(); nlKey(); tabGlide();
 };
 window.addEventListener('click',e=>{
   if(e.target.closest&&e.target.closest('[data-nav-fav]')){ st._toFav=true; st.tq=''; $('.ni[data-nav="tools"]').click(); st._toFav=false; return; }
@@ -797,7 +807,7 @@ function roHit(t){
 
 /* Paid Settings pages say so once at the top, and their controls look read-only. */
 const renderSettings_ro=renderSettings; renderSettings=function(){
-  const r=renderSettings_ro.apply(this,arguments);
+  const r=renderSettings_ro.apply(this,arguments); setDress();
   const pane=$('#v-settings .settings > div:last-child'), ro=!unlocked()&&RO_SET.includes(st.sset);
   if(pane){ pane.classList.toggle('ps-ro',ro);
     if(ro&&!pane.querySelector('.ro-line')){ const head=pane.querySelector('.pagehead'), d=document.createElement('div'); d.className='freeline ro-line';

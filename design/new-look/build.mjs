@@ -1,9 +1,10 @@
 // The File first look. node design/new-look/build.mjs <out.html>
 import fs from 'node:fs';
+import { page, pic } from '../../ui/look/pages.mjs';
 import { SCENES } from './scenes.mjs';
 import { PICS } from './pics.mjs';
 import { screens, BUY, PRICE } from './screens.mjs';
-import { LIST, FOLD, SAY, PAGES, check } from './catalog.mjs';
+import { TASKS, LIST, FOLD, SAY, PAGES, check } from './catalog.mjs';
 const here = new URL('.', import.meta.url).pathname, root = here + '../../';
 const { tools } = JSON.parse(fs.readFileSync(here + 'tools.json', 'utf8'));
 const FREE = new Set(JSON.parse(fs.readFileSync(here + 'free.json', 'utf8')));
@@ -20,17 +21,6 @@ const undrawn = PAGES.filter(x => !PICS[x.id]).map(x => x.id), extra = Object.ke
 if (undrawn.length || extra.length) throw Error('no drawing: ' + undrawn + ' unknown: ' + extra);
 const FAMS = Object.keys(LIST);
 const FI = { PDF: 'pdf', Images: 'img', 'Audio & video': 'mic', 'Files & storage': 'folder', 'Text & tables': 'text', 'Money & numbers': 'calc', Privacy: 'shield', 'This Mac': 'mac', Developer: 'code' };
-// Sample pages, drawn once
-const L = (x, y, w, h = 3, o = .22) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1" fill="#1b1b24" opacity="${o}"/>`;
-const lines = (y, n, w = 76) => Array.from({ length: n }, (_, i) => L(12, y + i * 7, i === n - 1 ? w * .6 : w - (i % 3) * 5)).join('');
-const P = {
-  cover: `<rect width="100" height="141" fill="#4f46e5"/><rect x="12" y="52" width="60" height="7" rx="1" fill="#fff"/><rect x="12" y="64" width="42" height="7" rx="1" fill="#fff"/><rect x="12" y="118" width="26" height="3" rx="1" fill="#fff" opacity=".6"/>`,
-  chart: L(12, 14, 48, 6, .8) + lines(27, 3) + [22, 34, 28, 46, 58].map((h, i) => `<rect x="${14 + i * 15}" y="${112 - h}" width="10" height="${h}" fill="${i === 4 ? '#4f46e5' : '#c3c2d6'}"/>`).join('') + L(12, 113, 76, 1, .5) + L(12, 122, 40),
-  text: L(12, 14, 40, 6, .8) + lines(28, 6) + lines(78, 7),
-  table: L(12, 14, 44, 6, .8) + Array.from({ length: 11 }, (_, i) => L(12, 32 + i * 9, 30, 3, i ? .25 : .7) + L(56, 32 + i * 9, 12, 3, i ? .25 : .7) + L(76, 32 + i * 9, 12, 3, i ? .25 : .7) + L(12, 38 + i * 9, 76, .6, .18)).join(''),
-  sign: L(12, 14, 52, 6, .8) + lines(28, 8) + `<path d="M14 112c6-14 10-14 9-3s6-8 9-8 1 8 5 7 5-5 12-4" fill="none" stroke="#1b1b24" stroke-width="1.6"/>` + L(12, 118, 44, .8, .5) + L(12, 123, 24)
-};
-const page = k => `<svg class="pg" viewBox="0 0 100 141" aria-hidden="true"><rect width="100" height="141" fill="#fff"/>${P[k]}</svg>`;
 const DOCS = [['Board pack.pdf', 12, '18.2 MB', 'cover', ['cover', 'chart', 'text', 'table']], ['Budget 2027.pdf', 4, '1.1 MB', 'table', ['table', 'chart', 'table', 'text']], ['Signed contract.pdf', 6, '3.4 MB', 'sign', ['text', 'text', 'sign']]];
 const facts = none => (none ? [['Files', 'None yet'], ['Order', 'As you arrange them'], ['New file', 'merged.pdf']] : [['Files', '3 PDFs'], ['Order', 'As shown'], ['New file', 'merged.pdf']]).map(([a, b]) => `<div class="opt"><span>${a}</span><b>${b}</b></div>`).join('');
 const frame = (dir, scr, n, body, name) => `<div class="frame ${dir} s-${scr}" data-dir="${dir}" data-scr="${scr}" aria-label="${name}"><div class="win">${body}</div><p class="count">Buttons: ${n}/3</p></div>`;
@@ -51,17 +41,8 @@ const cards = (l, plain) => l.map(([id, n], i) => `<a class="tl tc" href="#" dat
 const rows = (l, plain) => l.map(([id, n]) => `<a class="tl t" href="#" data-go="${goes(id)}">${n}${plain || FREE.has(id) ? '' : lock}</a>`).join('');
 // Everything search can find: each page, then the names that open one
 const FIND = () => [...PAGES.map(x => ({ n: call(x), w: x.group, d: x.id, k: `${x.name} ${name[x.id]} ${SAY[x.id] || ''} ${x.group}`.toLowerCase(), g: goes(x.id), i: FI[x.group], f: FREE.has(x.id) })), ...Object.entries(FOLD).map(([id, t]) => ({ n: name[id], w: `In ${call(byId[t])}`, d: t, k: name[id].toLowerCase(), g: goes(t), i: FI[byId[t].group], f: FREE.has(id) }))];
-const TASKS = [['pdf_compress', 'zip', 'Compress a PDF', 'Same quality. Scans may stay big'], ['pdf_merge', 'pdf', 'Merge PDFs', 'Join several into one'], ['pdf_editor', 'sign', 'Edit and sign a PDF', 'Change text, add notes, sign'], ['image_batch', 'img', 'Resize or convert photos', 'One photo or hundreds'], ['voice_transcription', 'mic', 'Recording to text', 'A meeting, call or voice note'], ['pdf_table_extractor', 'table', 'PDF tables to Excel', 'Check the rows before you save']];
 const swap = (a, f) => `<span class="paidv">${a}</span><span class="freev">${f}</span>`;
 // Home: the whole app, not only files
-const pic = {
-  talk: `<span class="fig talk"><span class="wave">${[8, 15, 24, 13, 30, 19, 34, 22, 12, 27, 17, 9, 20, 11].map(h => `<i style="height:${h}px"></i>`).join('')}</span>“Let’s move the review to Thursday.”</span>`,
-  shot: `<svg class="fig shot" viewBox="0 0 150 90" aria-hidden="true"><path d="M.5 90V8a7.500 7.500 0 0 1 7.500-7.500h134a7.500 7.500 0 0 1 7.500 7.500v82" class="w"/>${[8, 15, 22].map(x => `<circle cx="${x}" cy="9" r="2" class="d"/>`).join('')}<path class="d" d="M14 22h52v5H14zM14 33h80v3H14zM14 78h64v3H14z"/><path class="d" d="M14 50h40v14H14z"/><rect x="8" y="45" width="52" height="24" rx="3" class="r"/><path class="r" d="M108 78 69 61m9-3-9 3 5 8"/></svg>`,
-  sum: `<span class="fig big">18% of 2,450 is<b>441</b></span>`,
-  text: `<span class="fig words"><s>ACME  ltd ,mumbai</s><b>Acme Ltd, Mumbai</b></span>`,
-  disk: `<span class="fig big"><b>298 GB</b>used of 512 GB<i class="meter"><i style="width:58%"></i></i></span>`,
-  file: `<span class="fig stack">${page('table')}${page('chart')}${page('cover')}</span>`
-};
 const said = Object.fromEntries(TASKS.filter(t => t[0] !== 'voice_transcription').map(([id, , label]) => [id, label])), call = x => said[x.id] || x.name;
 const tile = (p, name, sub, to) => `<a class="tl tile" href="#" data-go="${to}"><span><b>${name}</b>${sub}</span>${pic[p]}</a>`;
 const more = screens({ frame, fTop, ico, lock, page, pic, tile, goes, byId, call, FREE, FI, PICS, SET, swap });

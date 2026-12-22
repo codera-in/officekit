@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -59,8 +60,7 @@ async function start(page, tools, selection = null) {
   return problems;
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 

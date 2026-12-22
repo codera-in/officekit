@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 import { stubNativeLicense } from './license-state.mjs';
@@ -40,8 +41,7 @@ async function start(page, { lic = 'active', routes = {}, tool } = {}) {
   return { posts, problems };
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 // From one tool straight to another, as a ⌘K result does.

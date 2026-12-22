@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
@@ -49,8 +50,7 @@ function unzip(buf) {
 async function open(page, id) {
   await serveCatalogue(page, { tools: TOOLS.filter(t => t.id === id) });
   const problems = await openApp(page);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
   return problems;
 }

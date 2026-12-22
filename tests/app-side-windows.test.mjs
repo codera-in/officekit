@@ -13,11 +13,11 @@ const named = /build-app-ui: the side-window stylesheet could not be built from 
 
 test('the side-window stylesheet carries the prototype tokens, fonts and primitives, then the side-window rules', () => {
   const css = sideWindowCssSource(base, side);
-  for (const token of ['--accent:oklch(51% .22 277)', '--accent:oklch(64% .19 277)', '--glass:', '--ink-3:']) assert.ok(css.includes(token), token);
-  assert.match(css, /@font-face\{font-family:'Instrument Sans'[^}]*url\(\.\/fonts\/instrument-sans-latin-wght-normal\.woff2\)/);
+  for (const token of ['--accent:#4f46e5', '--accent:#635bf0', '--glass:', '--ink-3:']) assert.ok(css.includes(token), token);
+  assert.match(css, /--font:-apple-system,/);
   // The dark tokens follow the window's data-theme, or the system when a window sets none (the Live Workspace).
   assert.match(css, /\[data-theme=dark\]\{/);
-  assert.match(css, /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme\]\)\{[^}]*--card:oklch\(23% \.006 270\)/);
+  assert.match(css, /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme\]\)\{[^}]*--card:#26262a/);
   for (const rule of ['svg.i{', '.btn{', '.btn.primary{', '.link{', '.sw{', '.sw::after{']) assert.ok(css.includes(`\n${rule}`), rule);
   assert.ok(css.endsWith(side));
   assert.doesNotMatch(css, /fontawesome|fa-solid|https?:\/\//);

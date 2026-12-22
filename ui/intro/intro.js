@@ -3,7 +3,7 @@
    The app plays the film in a window of its own over the whole Mac screen (#film, src-tauri/src/intro_film.rs) and shows
    the card in its main window (#card); where that window can't open, and in the prototype, one page does both. SCREENS (ui/intro/screens) and the sound
    (sound.js) are bundled ahead of this file by scripts/build-app-ui.mjs. Everything real comes from the window that
-   shows this page (ui/wire/intro.js, window.OfficeKitIntroHost, same origin): its Home, its sidebar, the licence's own
+   shows this page (ui/wire/intro.js, window.OfficeKitIntroHost, same origin): its Home, its tool groups, the licence's own
    activation with its answer word for word, and Buy. A Mac that is already activated skips Unlock; a private beta shows
    no Buy link. The email and key are never kept: both are cleared on success and when the intro ends. */
 document.addEventListener('DOMContentLoaded',async()=>{
@@ -14,7 +14,7 @@ async function shell(){
   if(location.hash!=='#film'||!window.__TAURI__) return null;
   const call=c=>window.__TAURI__.core.invoke(c), look=async()=>{ shot=await call('intro_film_shot'); const d=document.createElement('template'); d.innerHTML=shot.home; return d.content; };
   let shot=null, page=await look();
-  return {alone:true,theme:()=>shot.theme,side:()=>shot.side,frame:()=>shot.frame,defs:()=>$('svg defs',page),home:async()=>{ page=await look(); return $('.win',page); },
+  return {alone:true,theme:()=>shot.theme,frame:()=>shot.frame,defs:()=>$('svg defs',page),home:async()=>{ page=await look(); return $('.win',page); },
     begin:()=>call('intro_film_show'),covered:()=>call('intro_film_covered'),end:()=>call('intro_film_end')};
 }
 const host=await (async()=>{ try{ return window.parent!==window&&window.parent.OfficeKitIntroHost||await shell(); }catch(_){ return null; } })();
@@ -26,8 +26,7 @@ const root=document.documentElement, up=host.alone?null:window.parent.document, 
 theme(); if(up) new MutationObserver(theme).observe(up.documentElement,{attributes:true,attributeFilter:['data-theme']});
 const defs=up?$('svg defs',up):host.defs(); if(defs) document.body.append(document.importNode(defs.parentNode,true));
 let F; // where the OfficeKit window is on this page
-const place=()=>{ F=host.frame?host.frame():{x:0,y:0,w:innerWidth,h:innerHeight}; const side=up?($('#win .side',up)||{offsetWidth:224}).offsetWidth:host.side();
-  for(const [k,v] of Object.entries({side,x:F.x,y:F.y,w:F.w,h:F.h})) root.style.setProperty('--win-'+k,v+'px'); };
+const place=()=>{ F=host.frame?host.frame():{x:0,y:0,w:innerWidth,h:innerHeight}; for(const [k,v] of Object.entries({x:F.x,y:F.y,w:F.w,h:F.h})) root.style.setProperty('--win-'+k,v+'px'); };
 place();
 
 /* ── The film: six windows of the app side by side, each the size of the real one. W and H are a window's; VW and VH are what
@@ -52,13 +51,13 @@ function measure(){
   for(const k in win){ const [x,y]=at(k); Object.assign(win[k].style,{left:x+'px',top:y+'px',width:W+'px',height:H+'px'}); }
   put({x:0,y:0,z:1});
   const card=(n,max,dy=0)=>{ const b=box(n), z=Math.min(max*big,.94*VW/b.w); return {x:b.x+b.w/2,y:b.y+b.h/2+dy,z}; };
-  const side=$('.side',win.shot).offsetWidth, sc=box($('.sestrip',win.shot)), bar=box($('.bar',win.storage).closest('.card')), sz=1.7*Math.min(1,W/1220)*big;
+  const pic=box($('[data-ln="1"]',win.shot).parentNode), bar=box($('.bar',win.storage).closest('.card')), sz=1.7*Math.min(1,W/1220)*big;
   const [hx,hy]=at('home'), all={x:(3*W+2*GAP)/2,y:(2*H+GAP)/2,z:.93*VW/(3*W+2*GAP)};
   // In a big window the mask card is far wider than its text: it is framed from its left edge, where the text is.
   const mb=box($('pre.out',win.mask).closest('.card')); let mask=card($('pre.out',win.mask).closest('.card'),2.02,14); if(mask.z<1.6*big) mask={...mask,x:mb.x-34+W/2/1.7,z:1.7*big};
   SH={voice:card($('.pg-rec',win.voice),1.95),mask,
-    shot:{x:at('shot')[0]+side+(W-side)/2,y:sc.y-14+VH/2*(W-side)/VW,z:VW/(W-side)},storage:{x:bar.x-34+VW/2/sz,y:bar.y+bar.h/2+40,z:sz},all,home:{x:hx+VW/2-F.x,y:hy+VH/2-F.y,z:1}};
-  for(const k of ['voice','mask','shot','storage']) SH[k].y=Math.max(SH[k].y,at(k)[1]+VH/2/SH[k].z); // never above the window's top edge
+    shot:{x:pic.x+pic.w/2,y:pic.y+pic.h/2,z:1.4*VW/W},storage:{x:bar.x-34+VW/2/sz,y:bar.y+bar.h/2+40,z:sz},all,home:{x:hx+VW/2-F.x,y:hy+VH/2-F.y,z:1}};
+  for(const k of ['voice','mask','shot','storage']) SH[k].y=Math.max(Math.min(SH[k].y,at(k)[1]+H-VH/2/SH[k].z),at(k)[1]+VH/2/SH[k].z); // never past the window's top or bottom edge
   const drift=(c,by=1.045)=>({...c,z:c.z*by}); let t=0; PATH=[];
   // from, to, ms, easing, how far the camera backs off on the way
   const seg=(a,b,ms,e=x=>x,dip=0)=>{ PATH.push({a,b,t,ms,e,dip}); t+=ms; };

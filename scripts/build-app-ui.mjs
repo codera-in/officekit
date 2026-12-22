@@ -6,12 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
-const APP_ORDER_TAIL = ['polish.js', 'main.js'];
-const FONTS = [
-  ['Instrument Sans', 'instrument-sans-latin-wght-normal.woff2', '400 700'],
-  ['Bricolage Grotesque', 'bricolage-grotesque-latin-wght-normal.woff2', '200 800'],
-  ['Spline Sans Mono', 'spline-sans-mono-latin-wght-normal.woff2', '300 700'],
-];
+const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'polish.js', 'main.js'];
 
 // JSON that is safe inside a script and has no raw "<".
 const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
@@ -622,8 +617,7 @@ export function sideWindowCssSource(base, side) {
   const lines = base.split('\n');
   const rules = SIDE_PRIMITIVES.map(p => { const line = lines.find(l => l.startsWith(p)); if (!line) fail(`no "${p}" rule`); return line; });
   if (!side.trim()) fail('ui/side-windows.css is empty');
-  const fonts = FONTS.map(([family, file, weight]) => `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
-  return `${fonts}\n:root{\n${light}\n}\n[data-theme=dark]{\n${dark}\n}\n@media (prefers-color-scheme:dark){:root:not([data-theme]){${dark.replace(/\n\s*/g, '')}}}\n${rules.join('\n')}\n${side}`;
+  return `:root{\n${light}\n}\n[data-theme=dark]{\n${dark}\n}\n@media (prefers-color-scheme:dark){:root:not([data-theme]){${dark.replace(/\n\s*/g, '')}}}\n${rules.join('\n')}\n${side}`;
 }
 
 // The 1.0.190 Screenshot Editor (Phase H) runs whole: its page code in legacy/index.html (from the client block to
@@ -710,7 +704,9 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const tools = JSON.parse(await read('tools.json')).map(({ id, n, c, d, free }) => ({ id, n, c, d, free }));
   const search = JSON.parse(await read('search.json'));
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
-  const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
+  // The new look (ui/look) draws over the prototype's own pages: its data goes in first, its page code before polish.js.
+  const look = `const OfficeKitLook=(()=>{\n${(await Promise.all(['catalog.mjs', 'pics.mjs', 'scenes.mjs', 'pages.mjs'].map(f => read('look', f)))).join('\n').replace(/^import .*\n/gm, '').replace(/^export /gm, '')}\nreturn Object.freeze({LIST,FOLD,SAY,TASKS,PAGES,PICS,SCENES,page,pic});\n})();`;
+  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
   const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
@@ -1010,11 +1006,9 @@ ${app}
 ${wire}
 });
 `;
-  const fontFaces = FONTS.map(([family, file, weight]) =>
-    `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
-  const cssFiles = ['base.css', ...parity('.css'), 'polish.css'];
+  const cssFiles = ['base.css', ...parity('.css'), 'polish.css', 'refine.css'];
   // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
-  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}`;
+  const css = `${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}\n${await read('look', 'look.css')}\n${await read('look', 'settings.css')}`;
 
   const introScreens = {};
   for (const name of ['voice', 'mask', 'shot', 'invoice', 'storage']) introScreens[name] = await read('intro', 'screens', `${name}.html`);

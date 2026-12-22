@@ -1,3 +1,4 @@
+import { goHistory } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, noHorizontalOverflow, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -32,7 +33,7 @@ async function start(page, { saved = [LOAN, NOTES], raw = null, lic = 'active' }
   const exports = [];
   await page.route('**/api/export/result', route => { exports.push(JSON.parse(route.request().postData())); return route.fulfill({ body: '{"ok":1}', contentType: 'application/json' }); });
   const problems = await openApp(page);
-  await page.locator('.ni[data-nav="history"]').click();
+  await goHistory(page);
   return { exports, problems };
 }
 const v = page => page.locator('#v-history');

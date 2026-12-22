@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -93,8 +94,7 @@ async function start(page, { lic = 'active', edit = 'ok', queue = [], selections
   return { api, problems };
 }
 const openEditor = async page => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#v-tools .tl[data-tool="screenshot_editor"]').first().click();
+  await goTool(page, 'screenshot_editor');
   await expect(page.locator('#v-tool #tab-screenshot')).toBeVisible();
 };
 const fire = (page, name, payload) => page.evaluate(([n, p]) => window.__listeners[n]({ payload: p }), [name, payload]);

@@ -16,7 +16,6 @@ test('opening a setting far down its page scrolls the page only: the top bar and
   await expect(pane(page).locator('.ps-hl')).toBeVisible();
   await page.waitForTimeout(400);
   expect((await page.locator('.tbar').boundingBox()).y).toBe(0);
-  expect((await page.locator('.lights').boundingBox()).y).toBe(0);
   // Nothing around the page can be scrolled at all, whoever asks.
   const moved = await page.evaluate(() => [document.documentElement, document.body, ...['#mac', '#win', '.content'].map(s => document.querySelector(s))].map(e => { e.scrollTop = 40; return e.scrollTop; }));
   expect(moved).toEqual([0, 0, 0, 0, 0]);
@@ -51,7 +50,7 @@ test('the whole top bar and the name strip drag the window; its controls do not'
     const at = el => { for (let e = el, first = true; e; e = e.parentElement, first = false) { const a = e.getAttribute('data-tauri-drag-region');
       if (a === null && (['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'LABEL', 'SUMMARY'].includes(e.tagName) || (e.hasAttribute('tabindex') && e.getAttribute('tabindex') !== '-1') || roles.includes(e.getAttribute('role')))) return false;
       if (a === 'deep') return true; if (a !== null) return a !== 'false' && first; } return false; };
-    return Object.fromEntries(['.tbar', '#crumbs', '#crumbs b', '.lights', '.brand', '#search', '#backbtn', '#bellbtn', '#helpbtn'].map(s => [s, at(document.querySelector(s))]));
+    return Object.fromEntries(['.tbar', '#crumbs', '#crumbs b', '.lights', '#search', '#backbtn', '#bellbtn', '#helpbtn'].map(s => [s, at(document.querySelector(s))]));
   });
-  expect(drags).toEqual({ '.tbar': true, '#crumbs': true, '#crumbs b': true, '.lights': true, '.brand': true, '#search': false, '#backbtn': false, '#bellbtn': false, '#helpbtn': false });
+  expect(drags).toEqual({ '.tbar': true, '#crumbs': true, '#crumbs b': true, '.lights': true, '#search': false, '#backbtn': false, '#bellbtn': false, '#helpbtn': false });
 });

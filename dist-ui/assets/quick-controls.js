@@ -54,7 +54,8 @@
     if (blocked) return `Needs ${accessCommands[access[key]].label} · tap to allow`;
     if (key.startsWith('menu')) return enabled ? 'In menu bar' : 'Off';
     if (key === 'speechToText') return snapshot.speechToTextShortcut ? `hold ${shortcutText(snapshot.speechToTextShortcut)}` : '';
-    if (key === 'listenIn') return enabled ? 'solo practice · listening' : 'solo practice';
+    if (key === 'speechCoach') return 'tips at'; // the row's own menu says where
+    if (key === 'listenIn') return enabled ? 'listening to your practice' : 'practice on your own';
     if (key === 'desktops') return enabled && snapshot.desktopsCurrent ? String(snapshot.desktopsCurrent) : '';
     if (key === 'meetingRecorder') return enabled ? 'Recording' : '';
     return '';

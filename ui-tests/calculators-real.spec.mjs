@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 import { stubNativeLicense } from './license-state.mjs';
@@ -43,8 +44,7 @@ async function start(page, { lic = 'active', routes = {} } = {}) {
   return { posts, problems };
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const calls = page => page.evaluate(() => window.__calls);
@@ -161,7 +161,7 @@ test('VAT is answer-only: Copy, no Save result and no Download', async ({ page }
   await start(page, { routes: { '/api/calculator/vat-sales-tax': { net_amount: 1000, tax_amount: 200, gross_amount: 1200, tax_rate_percent: 20, is_inclusive: false,
     assumptions: { rate_source: 'user_supplied', jurisdiction: 'not_specified', currency_precision: '0.01', rounding: 'half_up' } } } });
   await open(page, 'vat_salestax');
-  await expect(page.locator('#tresult')).toContainText('Gross amount1,200.00');
+  await expect(page.locator('#tresult')).toContainText('With tax1,200.00');
   await expect(page.locator('[data-pcsave]')).toHaveCount(0);
   await expect(page.locator('#b-dl:visible')).toHaveCount(0);
 });
@@ -178,7 +178,7 @@ test('units: every row copies, and an unknown unit keeps the last list faded', a
   expect((await calls(page)).find(c => c.command === 'result_copy_text').args.text).toBe('5000 m');
   await page.locator('#f-query').fill('5 xyz');
   await expect(page.locator('#tresult .errline')).toContainText('"xyz" isn\'t a unit this converter knows.');
-  await expect(page.locator('#tresult [data-stale]')).toContainText('5000 m');
+  await expect(page.locator('#tresult [data-stale]')).toContainText('5,000 m');
   expect(posts[0].body).toEqual({ query: '5 km' });
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });

@@ -447,7 +447,7 @@ if(OfficeKitData.source==='real'){
   intakeShow=function(){ loadCaps(); return intakeShow_media.apply(this,arguments); };
   const intakeRender_media=intakeRender;
   intakeRender=function(){ const r=intakeRender_media.apply(this,arguments);
-    $$('#v-intake [data-ok-pick="media_toolkit"]').forEach(el=>{ const g=el.closest('[role="radiogroup"]'), b=$('b',el), label=b&&b.firstChild?b.firstChild.textContent:''; const id=g&&intakeOps[`${g.getAttribute('aria-label')}|${label}`]; if(id) el.dataset.okOp=id; });
+    $$('#v-intake [data-ok-pick="media_toolkit"]').forEach(el=>{ const b=$('b',el), label=b&&b.firstChild?b.firstChild.textContent:''; const id=intakeOps[`${el.dataset.g}|${label}`]; if(id) el.dataset.okOp=id; });
     return r; };
   // Runs before the tool choice's own click handler (window capture comes first), so the operation is known on open.
   window.addEventListener('click',e=>{ const el=e.target.closest&&e.target.closest('#v-intake [data-ok-op]'); if(el&&el.getAttribute('aria-disabled')!=='true') R.pendingOp=el.dataset.okOp; },true);

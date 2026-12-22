@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, noHorizontalOverflow, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -33,7 +34,7 @@ async function start(page, { jobState = () => 'running' } = {}) {
   return { hits, problems };
 }
 const nav = (page, k) => page.locator(`.ni[data-nav="${k}"]`).click();
-const openTool = async (page, id) => { await nav(page, 'tools'); await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().dispatchEvent('click'); await expect(page.locator('#v-tool')).toBeVisible(); };
+const openTool = async (page, id) => { await goTool(page, id); await expect(page.locator('#v-tool')).toBeVisible(); };
 // Runs put in one of the tools' lists, as a tool would record them.
 const inject = (page, runs) => page.evaluate(list => {
   const now = Date.now(), iso = m => new Date(now - m * 60000).toISOString();
@@ -47,8 +48,8 @@ test('nothing has run yet: no sample tasks, no badge, the empty card', async ({ 
   await expect(page.locator('#actbadge')).toBeHidden();
   await nav(page, 'activity');
   const v = page.locator('#v-activity');
-  await expect(v.locator('.sechead h2').first()).toHaveText('Running · 0');
-  await expect(v).toContainText('No active operations');
+  await expect(v.locator('.sechead h2').first()).toHaveText('Running');
+  await expect(v).toContainText('Nothing is running');
   await expect(v).not.toContainText(SAMPLE);
   await expect(v.locator('.ok-task')).toHaveCount(0);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
@@ -69,7 +70,7 @@ test('running and finished runs: progress, badge, strip, Cancel, Continue in bac
   const v = page.locator('#v-activity');
   const cards = v.locator('.ok-task');
   await expect(cards).toHaveCount(3);
-  await expect(cards.nth(0)).toContainText('Resize, convert & compress');
+  await expect(cards.nth(0)).toContainText('Resize or convert photos');
   await expect(cards.nth(0)).toContainText('12 of 48 photos · 36 remaining');
   await expect(cards.nth(0).locator('[role=progressbar]')).toHaveAttribute('aria-valuenow', '25');
   await expect(cards.nth(1)).toContainText('Complete');
@@ -87,7 +88,7 @@ test('running and finished runs: progress, badge, strip, Cancel, Continue in bac
   // The strip shows on other pages, not on Home or Activity.
   await nav(page, 'tools');
   await expect(page.locator('#ok-strip')).toBeVisible();
-  await expect(page.locator('#ok-strip')).toContainText('Resize, convert & compress');
+  await expect(page.locator('#ok-strip')).toContainText('Resize or convert photos');
   await nav(page, 'start');
   await expect(page.locator('#ok-strip')).toBeHidden();
   await nav(page, 'activity');
@@ -98,7 +99,7 @@ test('running and finished runs: progress, badge, strip, Cancel, Continue in bac
   await expect(cards.nth(0).locator('[data-ok-task="open"]')).toHaveText('Return to tool');
   await cards.nth(0).locator('[data-ok-task="open"]').click();
   await expect(page.locator('#v-tool')).toBeVisible();
-  await expect(page.locator('#crumbs')).toContainText('Resize, convert & compress');
+  await expect(page.locator('#crumbs')).toContainText('Resize or convert photos');
 });
 
 test('recent results keep the newest 20; long names hold the layout', async ({ page }) => {

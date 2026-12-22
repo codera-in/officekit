@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -52,8 +53,7 @@ async function start(page, { tool, lic = 'active', routes = {}, queue = [], sele
   return { posts, problems };
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const choose = async (page, files) => {
@@ -69,7 +69,7 @@ test('Merge opens empty, takes 2–20 PDFs in the order shown, and Download save
   await open(page, 'pdf_merge');
   await expect(page.locator('#tinput .frow')).toHaveCount(0);
   await expect(page.locator('#b-act')).toBeDisabled();
-  await expect(page.locator('#status')).toHaveText('Select a PDF to begin.');
+  await expect(page.locator('#status')).toHaveText('Choose 2 PDFs to begin.');
   await choose(page, [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
   await expect(page.locator('#status')).toHaveText('Select non-empty PDF files only.');
   await choose(page, [pdfFile('a.pdf')]);

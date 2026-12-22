@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, noHorizontalOverflow, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -54,8 +55,7 @@ async function start(page, { lic = 'active', bindings = [], businesses = [busine
   return { seen, problems, state };
 }
 const open = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().dispatchEvent('click');
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const palette = async (page, name) => {
@@ -103,7 +103,7 @@ test('Choose a folder… opens the folder through the shell and lists the profil
 test('a locked Mac sends nothing and Choose a folder… asks to activate first', async ({ page }) => {
   const { seen } = await start(page, { lic: 'locked', bindings: [{ id: 'lib', label: 'Invoices' }], remembered: 'lib' });
   await open(page, 'invoice_manager');
-  await expect(v(page)).toContainText('Invoices is part of the full version.');
+  await expect(v(page)).toContainText('Invoices and receipts is part of the full version.');
   await v(page).getByRole('button', { name: 'Choose a folder…' }).click();
   await expect(page.locator('#v-activate')).toBeVisible();
   expect(seen).toEqual([]);

@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -52,8 +53,7 @@ async function start(page, { lic = 'active', extract = { json: DATA }, routes = 
     });
   }
   const problems = await openApp(page);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#v-tools .tl[data-tool="bank_statement"]').first().click();
+  await goTool(page, 'bank_statement');
   await expect(page.locator('#v-tool')).toBeVisible();
   return { posts, problems };
 }

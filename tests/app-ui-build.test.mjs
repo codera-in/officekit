@@ -77,10 +77,9 @@ test('every one of the 170 tool specs is in the bundle and names a catalogue too
   for (const id of ids) assert.ok(tools.has(id), `spec ${id} is a catalogue tool`);
 });
 
-test('the bundled fonts are the redesign three, loaded from the app', () => {
-  for (const name of ['Instrument Sans', 'Bricolage Grotesque', 'Spline Sans Mono']) {
-    assert.match(css, new RegExp(`@font-face\\s*\\{[^}]*font-family:\\s*'${name}'[^}]*url\\(\\./fonts/`), name);
-  }
+test('the app is set in the Mac\'s own type and loads no font files', () => {
+  assert.match(css, /--font:-apple-system,BlinkMacSystemFont,system-ui,sans-serif/);
+  assert.doesNotMatch(css, /@font-face/);
 });
 
 // The ⌘K quick answer evaluated `Function(expr)`; the app parses arithmetic itself.

@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-21 | DESIGN_SYSTEM.md | 1.9.71 → 1.9.72 | The new look (owner-approved): top bar instead of the sidebar, Home for the whole app, tools one group at a time with a drawing each, plain names, values on hover, Copied beside the value, one Mac per license. |
+| 2026-12-21 | docs/TESTING.md | 1.12.460 → 1.12.461 | `new-look.spec.mjs` replaces the pixel and motion comparisons with the retired prototype; `go-tool.mjs`; recapturing the first-open film's screens. |
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.65 → 1.9.66 | The shipped window is the redesign (no review harness); the first-open intro plays once, then the crash notice or setup, then Home (approved mock `officekit-first-open`). |
 | 2026-12-20 | docs/TESTING.md | 1.12.453 → 1.12.454 | The redesigned window's tests: shipped and fixture bundles, the /fixture/ route, spec families, the intro, the headphone-motion lockfile. |
 | 2026-12-20 | DESIGN_SYSTEM.md | 1.9.64 → 1.9.65 | Start becomes Home: favorites row, pick up where you left off, slim drop bar, recent tools, This Mac; a separate first page for someone new (owner-approved mock). |

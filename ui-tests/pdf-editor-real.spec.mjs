@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
@@ -59,8 +60,7 @@ async function start(page, { pages = 1, objects = [], lic = 'active', open = tru
   for (const glob of ['**/api/pdf-documents**', '**/api/pdf-workspace-**', '**/api/pdf-signing-providers**']) await page.route(glob, answer);
   const problems = await openApp(page);
   if (queue.length) return { api, problems };
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#v-tools .tl[data-tool="pdf_editor"]').first().click();
+  await goTool(page, 'pdf_editor');
   await expect(page.locator('#v-tool')).toBeVisible();
   if (open) {
     await page.locator('#v-tool [data-pe="open"]').click();
@@ -85,7 +85,8 @@ test('a PDF from the intake opens by its selection, narrowed to that file, never
   const opened = api.calls.find(c => c.path === '/api/pdf-documents' && c.method === 'POST').form;
   expect(opened).toMatch(/name="selection_id"\r\n\r\nsel-sub/);
   expect(opened).not.toMatch(/name="file"/);
-  expect(api.calls.some(c => c.path.endsWith('/content'))).toBe(false);
+  // The tool choice reads the file for its preview; the editor itself never does.
+  expect(api.calls.slice(api.calls.findIndex(c => c.path === '/api/pdf-documents')).some(c => c.path.endsWith('/content'))).toBe(false);
   expect(problems).toEqual([]);
 });
 

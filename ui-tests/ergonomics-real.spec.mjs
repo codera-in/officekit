@@ -46,7 +46,7 @@ const v = page => page.locator('#v-tool');
 
 test('opens on this Mac\'s reminder settings, never the sample, with the entry\'s row picked out', async ({ page }) => {
   const problems = await start(page);
-  await open(page, 'Water Reminders');
+  await open(page, 'Water reminders');
   await expect(v(page).locator('.pg-entext')).toHaveText('On · Move & stretch in 25 min · active time only');
   await expect(v(page).locator('[data-ers="break"]')).toHaveAttribute('aria-checked', 'true');
   await expect(v(page).locator('[data-ers="eyes"]')).toHaveAttribute('aria-checked', 'false'); // the sample had it on
@@ -62,7 +62,7 @@ test('opens on this Mac\'s reminder settings, never the sample, with the entry\'
 
 test('every change saves at once through the native schema; an invalid one is refused and nothing is sent', async ({ page }) => {
   await start(page);
-  await open(page, 'Break & Stretch Reminders');
+  await open(page, 'Break reminders');
   await v(page).locator('[data-erv="brk"]').selectOption('60');
   await expect(v(page).locator('.pg-saved')).toHaveText('Saved.');
   let saved = await calls(page, 'ergonomics_update_settings');
@@ -86,7 +86,7 @@ test('every change saves at once through the native schema; an invalid one is re
 
 test('Pause for an hour, until tomorrow, and Resume use 1.0.190\'s commands; Try one now shows a sample', async ({ page }) => {
   await start(page);
-  await open(page, 'Break & Stretch Reminders');
+  await open(page, 'Break reminders');
   await v(page).locator('[data-ere="pause"]').click();
   await v(page).locator('[data-erpause="hour"]').click();
   expect(await calls(page, 'ergonomics_reminder_action')).toEqual([{ reminderId: '', action: 'pause' }]);
@@ -106,7 +106,7 @@ test('Pause for an hour, until tomorrow, and Resume use 1.0.190\'s commands; Try
 
 test('head angle goes through the motion command; meeting countdowns ask for calendar access; a state event redraws', async ({ page }) => {
   await start(page, { calendar: { status: 'permission-needed' } });
-  await open(page, 'Meeting Countdown');
+  await open(page, 'Meeting countdown');
   await expect(v(page).locator('#pg-er-meeting')).toHaveClass(/hi/);
   await v(page).locator('[data-ers="posture"]').click();
   expect(await calls(page, 'ergonomics_motion_action')).toEqual([{ action: 'enable' }]);
@@ -126,7 +126,7 @@ test('head angle goes through the motion command; meeting countdowns ask for cal
 
 test('a locked Mac reads nothing and every control asks to activate first', async ({ page }) => {
   await start(page, { lic: 'locked' });
-  await open(page, 'Water Reminders');
+  await open(page, 'Water reminders');
   await expect(v(page).locator('.freeline')).toContainText('is part of the full version');
   await expect(v(page).locator('.pg-entext')).toHaveText('Checking reminders…');
   await v(page).locator('[data-ers="water"]').click();

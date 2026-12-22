@@ -1,3 +1,4 @@
+import { goHistory, goTool } from './go-tool.mjs';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { openApp, rec, serveCatalogue } from './catalogue-real.mjs';
@@ -24,8 +25,7 @@ function makePdf(pages) {
 }
 const pdf = (name, pages) => ({ name, mimeType: 'application/pdf', buffer: makePdf(pages) });
 const openTool = async (page, id) => {
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await goTool(page, id);
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const download = async (page, click) => { const d = page.waitForEvent('download'); await click(); const got = await d; return { name: got.suggestedFilename(), text: await readFile(await got.path(), 'utf8') }; };
@@ -59,7 +59,7 @@ test('a PDF merge and a saved Loan EMI result show on Activity, History and Home
   await expect(card).toContainText('first_merged.pdf');
 
   // History: the saved result, exactly as saved.
-  await page.locator('.ni[data-nav="history"]').click();
+  await goHistory(page);
   const recs = page.locator('#v-history .ok-hrec');
   await expect(recs).toHaveCount(1);
   await expect(recs.first()).toContainText('Loan EMI calculation');
@@ -93,7 +93,7 @@ test('a PDF merge and a saved Loan EMI result show on Activity, History and Home
   // Reuse inputs: the calculator gets the saved inputs back and works them out afresh.
   await openTool(page, 'loan_emi');
   await page.locator('#f-principal').fill('1000');
-  await page.locator('.ni[data-nav="history"]').click();
+  await goHistory(page);
   await page.locator('#v-history .ok-hrec [data-ok-h="reuse"]').click();
   await expect(page.locator('#f-principal')).toHaveValue('250000');
   await expect(page.locator('#f-rate')).toHaveValue('8.5');

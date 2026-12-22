@@ -1,3 +1,4 @@
+import { goTool } from './go-tool.mjs';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
@@ -26,8 +27,7 @@ test.setTimeout(90_000);
 test('a generated statement PDF is extracted, balance-checked and saved as CSV', async ({ page }) => {
   await serveCatalogue(page, { tools: [rec('bank_statement', 'Bank Statement Extractor', 'Finance & Documents')] });
   const problems = await openApp(page);
-  await page.locator('.ni[data-nav="tools"]').click();
-  await page.locator('#v-tools .tl[data-tool="bank_statement"]').first().click();
+  await goTool(page, 'bank_statement');
   await page.locator('#v-tool select[data-mff="date_order"]').selectOption('Day / Month / Year');
   const fc = page.waitForEvent('filechooser');
   await page.locator('#v-tool [data-mfpick="file"]').click();

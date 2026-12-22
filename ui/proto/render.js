@@ -17,7 +17,7 @@ function openTool(id,rerender){
   const spec=SPECS[id]||fallbackSpec(t);
   st.tool=t; st.spec=spec; winAway(false); closePal();
   if(!rerender){ st.recent=[id,...st.recent.filter(x=>x!==id)].slice(0,8); }
-  const parts=[[catName(grp(t.c)),'cat:'+grp(t.c)],[t.n]]; parts.tip=spec.lede||t.d; parts.set=TOOL_SET[t.id]||CAT_SET[t.c]; crumbs(parts);
+  const parts=[[groupOf(t),'cat:'+groupOf(t)],[nameOf(t)]]; parts.tip=spec.lede||t.d; parts.set=TOOL_SET[t.id]||CAT_SET[t.c]; crumbs(parts);
   if($('#caplbl')) $('#caplbl').textContent=t.n, $('#capdesc').textContent=(isFree(t)?'Free · ':'')+'From the code: '+(spec.src||'registry').slice(0,140);
   $$('#scenes button').forEach(b=>b.setAttribute('aria-pressed','false'));
   const v=$('#v-tool'); v.innerHTML='';
@@ -36,19 +36,19 @@ function addRelated(v,t){
   if(v._mo) v._mo.disconnect();
   const rel=(RELATED[t.id]||[]).filter(id=>BYID[id]).slice(0,4);
   if(!rel.length) return;
-  const html=`<div class="related"><span class="lbl">Often used with</span>${rel.map(id=>`<a class="link" data-tool="${id}">${esc(BYID[id].n)}</a>`).join('')}</div>`;
+  const html=`<div class="related"><span class="lbl">Often used with</span>${rel.map(id=>`<a class="link" data-tool="${id}">${esc(callOf(BYID[id]))}</a>`).join('')}</div>`;
   const put=()=>{ const host=$('.tool',v); if(host&&!$('.related',host)) host.insertAdjacentHTML('beforeend',html); };
   put(); v._mo=new MutationObserver(put); v._mo.observe(v,{childList:true});
 }
 
 /* ── generic drawing ── */
-function lockLine(t){ return canRun(t)?'':`<div class="freeline" style="margin:0 0 16px">${ico('lock')}<span><b style="color:var(--ink);font-weight:600">${esc(t.n)}</b> is part of the full version. Look around freely; running it asks you to activate.</span><a class="link acc" data-act="activate">Activate</a></div>`; }
+function lockLine(t){ return canRun(t)?'':`<div class="freeline" style="margin:0 0 16px">${ico('lock')}<span><b style="color:var(--ink);font-weight:600">${esc(callOf(t))}</b> is part of the full version. Look around freely; running it asks you to activate.</span><a class="link acc" data-act="activate">Activate</a></div>`; }
 function tabsHTML(spec,ts){ return spec.tabs?`<div class="ttabs" role="tablist">${spec.tabs.map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-ttab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`:''; }
 function drawTool(spec,v,t){
   const ts=tstate(spec), L=spec.layout||'form', kind=(spec.input||{}).kind;
   const lede=`<p class="lede">${esc(spec.lede||t.d)}</p>`;
   if(L==='calc'){
-    v.innerHTML=`${lockLine(t)}<div class="tool calc"><div><div class="card"><div class="fields" id="tfields">${fieldsHTML(spec,ts)}</div></div><p class="faint" style="font-size:12.5px;margin-top:10px">${esc(spec.lede||'')}</p></div><div id="tresult"></div></div>`;
+    v.innerHTML=`${lockLine(t)}<div class="tool calc"><div class="nl-sum" id="tresult"></div><div class="nl-in"><header>${nlArt(nlPic(t.id))}<h1>${esc(callOf(t))}${nlStar(t.id)}</h1><p>${esc(spec.lede||t.d)}</p></header><div class="fields" id="tfields">${fieldsHTML(spec,ts)}</div></div></div>`;
   } else {
     v.innerHTML=`<div class="tool ${L==='wide'?'wide':''}" style="${L==='wide'?'max-width:980px':''}">${tabsHTML(spec,ts)}${lede}${lockLine(t)}<div id="tinput">${inputHTML(spec,ts)}</div>${(spec.fields||[]).filter(f=>!f.hidden).length?`<div class="card" style="margin-top:12px"><h2>Options</h2><div class="fields ${(spec.fields||[]).length>3?'two':''}" id="tfields">${fieldsHTML(spec,ts)}</div></div>`:''}<div class="result" id="tresult"></div></div>`;
   }
@@ -122,7 +122,7 @@ function paintResult(spec){
   const ts=tstate(spec), el=$('#tresult'), t=BYID[spec.id]; if(!el) return;
   if(!canRun(t)&&spec.live){ el.innerHTML=`<div class="answer-empty"><div>${ico('lock')}<b>Activate OfficeKit to see the answer here</b><span style="font-size:13px">Calculators, converters and developer tools stay free.</span></div></div>`; hydrate(el); return; }
   if(ts.error){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(ts.error)}</span></div>`; return; }
-  if(!ts.result){ el.innerHTML=spec.layout==='calc'?`<div class="answer-empty"><div><b>Your answer appears here</b><span style="font-size:13px">Fill in the fields on the left.</span></div></div>`:''; return; }
+  if(!ts.result){ el.innerHTML=spec.layout==='calc'?`<div class="answer-empty"><div><b>Your answer appears here</b><span style="font-size:13px">Fill in the fields on the right.</span></div></div>`:''; return; }
   el.innerHTML=resultHTML(ts.result,spec,ts);
   countButtons();
 }
@@ -141,9 +141,9 @@ function resultHTML(r,spec,ts){
   else if(k==='report') b=(r.sections||[]).map(s=>`<div style="margin-bottom:14px"><div style="font-weight:600;font-size:13px;margin-bottom:6px">${esc(s.h||s.title||'')}</div>${Array.isArray(s.items)?`<div class="kv">${s.items.map(x=>Array.isArray(x)?`<div class="row"><span>${esc(x[0])}</span><b>${esc(fmtCell(x[1]))}</b></div>`:`<div class="row"><span>${esc(typeof x==='object'?(x.t||JSON.stringify(x)):x)}</span></div>`).join('')}</div>`:s.text?`<p class="muted">${esc(s.text)}</p>`:''}${s.rows?tableHTML(s.columns,s.rows):''}</div>`).join('');
   else if(k==='chart'){ const it=r.items||[], mx=Math.max(...it.map(x=>+x[1]||0),1); b=`<div style="display:grid;gap:6px">${it.map(x=>`<div style="display:grid;grid-template-columns:140px 1fr 70px;gap:10px;align-items:center;font-size:13px"><span class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x[0])}</span><span style="height:14px;border-radius:4px;background:var(--chart);width:${(+x[1]/mx*100).toFixed(1)}%"></span><span class="mono faint" style="font-size:12px;text-align:right">${esc(fmtCell(x[1]))}</span></div>`).join('')}</div>`; }
   else if(k==='image') b=imageHTML(r,spec,ts);
-  else if(k==='file') b=`<div style="display:flex;gap:14px;align-items:center"><span class="ftype ${ftype(r.title)}" style="width:44px;height:56px;font-size:10px">${ext(r.title)}</span><div class="muted" style="font-size:13.5px">${spec.action?'Ready on this Mac.':''} ${r.text?esc(r.text):''}</div></div>`;
+  else if(k==='file') b=`<div style="display:flex;gap:14px;align-items:center"><span class="nl-file" aria-hidden="true">${OfficeKitLook.page(filePic(r.title||''))}</span><div class="muted" style="font-size:13.5px">${spec.action?(r.reveal?'Saved on this Mac.':'Ready to save.'):''} ${r.text?esc(r.text):''}</div></div>`;
   const note=r.note?`<div class="rnote">${ico('info')}<span>${esc(r.note)}</span></div>`:'';
-  const receipt=live?'':`<div class="rfoot">${ico('mac')}Made on this Mac in 1.4 s · nothing uploaded · your original is unchanged</div>`;
+  const receipt=live?'':`<div class="rfoot">${ico('mac')}Made on this Mac in 3.4 s · nothing uploaded · your original is unchanged</div>`;
   return `<div class="rcard rise">${head}<div class="rbody">${b}</div>${note}${receipt}</div>`;
 }
 function tableHTML(cols,rows){ if(!rows) return ''; const num=v=>/^[-+−]?[£$€₹]?[\d,.]+%?$/.test(String(v).trim()); return `<div style="overflow:auto;max-height:340px;margin-top:4px"><table class="tb"><thead><tr>${(cols||[]).map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,12).map(r=>`<tr>${r.map(c=>`<td class="${num(c)?'r':''}">${esc(fmtCell(c))}</td>`).join('')}</tr>`).join('')}</tbody></table>${rows.length>12?`<p class="faint" style="font-size:12px;padding:6px 10px">${rows.length-12} more rows in the download</p>`:''}</div>`; }
@@ -195,9 +195,9 @@ function bar(spec){
     else if(kind==='text'&&label){ act.disabled=!ts.text.trim(); s.textContent=act.disabled?'Paste text to begin':'Ready'; }
     else if(label) s.textContent='Ready';
     if(r&&r.actionDisabled) act.disabled=true;
-    if(!canRun(t)){ s.innerHTML=`${ico('lock')}Activate to ${esc((label||'run it').toLowerCase())}`; }
+    if(!canRun(t)){ s.innerHTML=`${ico('lock')}Activate to ${esc((l=>l[0].toLowerCase()+l.slice(1))(label||'run it'))}`; }
     if(ts.busy){ act.innerHTML=`<span class="spin"></span>${esc(busyLabel(label))}`; act.classList.add('busy'); s.innerHTML=`Working on this Mac · <span class="mono">${ts.pct||0}%</span>`; }
-    else if(!act.querySelector('#b-actl')) act.innerHTML=`<span id="b-actl">${esc(label)}</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span>`;
+    else if(!act._cm) act.innerHTML=`<span id="b-actl">${esc(label)}</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span>`;
   }
   hydrate(ab); countButtons();
 }

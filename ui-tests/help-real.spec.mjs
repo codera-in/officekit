@@ -126,7 +126,7 @@ test('a private beta checks for no updates, runs no licence lock and sells nothi
   await page.waitForTimeout(500);
   // 1.0.190 never started the licence lock in a private beta, and hid its licence badge.
   await expect(notice(page)).toBeHidden();
-  await expect(page.locator('#pg-pill')).toBeHidden();
+  await expect(page.locator('#getkey')).toBeHidden();
   expect(await calls(page, 'license_state')).toEqual([]);
   const m = await menu(page);
   await expect(m.locator('[data-act="update"]')).toHaveCount(0);
@@ -251,8 +251,8 @@ test('the communications notice shows an active message as text, after the licen
   await expect(notice(page)).toBeHidden();
 });
 
-test('an inactive communications message shows nothing; a locked Mac sees its licence notice first', async ({ page }) => {
-  await start(page, { lic: 'locked', banner: { active: true, banner_type: 'info', message: 'Hello' } });
-  await expect(notice(page)).toContainText('Activate OfficeKit to use your tools.');
+test('an inactive communications message shows nothing; a revoked Mac sees its licence notice first', async ({ page }) => {
+  await start(page, { lic: 'revoked', banner: { active: true, banner_type: 'info', message: 'Hello' } });
+  await expect(notice(page)).toContainText('This license is no longer active.');
   await expect(notice(page)).not.toContainText('Hello');
 });

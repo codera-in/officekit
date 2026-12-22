@@ -52,9 +52,9 @@ test('Choose files… lists the picked files with their real names, types and si
   const problems = await openApp(page);
   await page.locator('#tray [data-act="choose"]').click();
   await expect(intakeNames(page)).toHaveText(['Quarterly report.pdf', 'Photo 1.HEIC']);
-  await expect(page.locator('#v-intake')).toContainText('PDF · 2.5 MB');
-  await expect(page.locator('#v-intake')).toContainText('HEIC · 300 KB');
-  await expect(page.locator('#v-intake .ok-isum')).toContainText('2 files selected');
+  await expect(page.locator('#v-intake')).toContainText('Quarterly report.pdf2.5 MB');
+  await expect(page.locator('#v-intake')).toContainText('Photo 1.HEIC300 KB');
+  await expect(page.locator('#v-intake .ok-isum')).toContainText('2 files, ');
   for (const sample of ['Lease-agreement.pdf', 'IMG_0412.HEIC', 'Team sync.m4a']) await expect(page.locator('#v-intake')).not.toContainText(sample);
   expect((await calls(page, 'file_selection_open'))[0][1]).toEqual({ mode: 'files', access: 'read' });
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
@@ -80,7 +80,7 @@ test('files opened from Finder before launch show at start-up and are acknowledg
   await serveSelections(page);
   await openApp(page);
   await expect(intakeNames(page)).toHaveText(['Lease.pdf']);
-  await expect(page.locator('#v-intake .ok-isum')).toContainText('Opened from Finder · 1 file selected');
+  await expect(page.locator('#v-intake .nl-files h4')).toHaveText('Opened from Finder');
   expect((await calls(page, 'file_intake_ack')).map(c => c[1])).toEqual([{ selectionId: 'sel-finder' }]);
 });
 
@@ -91,7 +91,7 @@ test('a drop on the window arrives through the native queue', async ({ page }) =
   await openApp(page);
   await page.evaluate(() => { window.__queue = [{ id: 'sel-drop', intakeSource: 'drop' }]; window.__listeners['officekit-file-intake']({ payload: { selectionId: 'sel-drop' } }); });
   await expect(intakeNames(page)).toHaveText(['Interview.m4a']);
-  await expect(page.locator('#v-intake .ok-isum')).toContainText('Dropped into OfficeKit');
+  await expect(page.locator('#v-intake .nl-files h4')).toHaveText('Dropped into OfficeKit');
 });
 
 test('a second batch asks before replacing; Replace releases the first selection', async ({ page }) => {
@@ -142,7 +142,7 @@ test('a tool chosen in the launcher for Finder files opens straight away when it
   await serveSelections(page);
   await openApp(page);
   await expect(page.locator('#v-tool')).toBeVisible();
-  await expect(page.locator('#crumbs')).toContainText('Split PDF');
+  await expect(page.locator('#crumbs')).toContainText('Take pages out');
 });
 
 test('a launcher choice that does not fit the files leaves the tool choice on screen', async ({ page }) => {
@@ -151,7 +151,7 @@ test('a launcher choice that does not fit the files leaves the tool choice on sc
   await serveSelections(page);
   await openApp(page);
   await expect(intakeNames(page)).toHaveText(['Interview.m4a']);
-  await expect(page.locator('#v-intake .ok-isum')).toContainText('Selected in Finder');
+  await expect(page.locator('#v-intake .nl-files h4')).toHaveText('Selected in Finder');
 });
 
 test('more than 30 files: the batch limit message, nothing listed', async ({ page }) => {
@@ -196,6 +196,7 @@ test('locked: Choose files opens Activate and no picker', async ({ page }) => {
   await serveCatalogue(page);
   await serveSelections(page);
   await openApp(page);
+  await page.locator('.tbar [data-nav="files"]').click();
   await page.locator('#tray [data-act="choose"]').click();
   await expect(page.locator('#v-activate')).toBeVisible();
   await expect(page.locator('#v-activate')).toContainText('Work on files');
