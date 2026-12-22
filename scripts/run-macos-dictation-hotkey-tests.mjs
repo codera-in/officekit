@@ -23,7 +23,7 @@ const compilation = spawnSync('swiftc', [
   '-parse-as-library',
   '-import-objc-header', path.join(root, 'tests/macos-audio-tap-test.h'),
   path.join(root, 'src-tauri', 'macos-dictation.swift'),
-  path.join(root, 'src-tauri', 'macos-meeting-mixer.swift'),
+  path.join(root, 'src-tauri', 'macos-meeting-aligner.swift'),
   path.join(root, 'src-tauri', 'macos-global.swift'),
   path.join(root, 'src-tauri', 'macos-global-logic.swift'),
   path.join(root, 'src-tauri', 'macos-drawers-logic.swift'),

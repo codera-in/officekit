@@ -1,5 +1,10 @@
 # Version history
 
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.62 → 1.9.63 | meeting-recording-recovery: levels, silent-side warning, interrupted meeting; approved screens recorded here, mock file removed. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.17 → 1.2.18 | meeting-recording-recovery: ADR for the temporary copy while recording. |
+| 2026-12-22 | docs/hld/meeting-recording.md | new → 1.0.0 | meeting-recording-recovery: HLD. |
+| 2026-12-22 | docs/lld/meeting-recording.md | new → 1.0.0 | meeting-recording-recovery: LLD. |
+| 2026-12-22 | docs/TESTING.md | 1.12.455 → 1.12.456 | meeting-recording-recovery: recovery, source health and history tests. |
 | 2026-12-22 | docs/TESTING.md | 1.12.454 → 1.12.455 | meeting-recording-reliability PR review: Stop hand-over, late Mac audio, capture limit, meetings with the same notes, full store. |
 | 2026-12-22 | docs/TESTING.md | 1.12.453 → 1.12.454 | meeting-recording-reliability: mixed call audio, Stop during a transcription, coached meeting save. |
 | 2026-12-16 | DESIGN_SYSTEM.md | 1.9.61 → 1.9.62 | update-install-progress: install steps with a copy bar, failure at its step with Try again, one-time "Updated to" banner (approved mock recorded here; mock file removed). The reminder card header row (mock `meeting-reminder-layout`, option A) is recorded in design/README.md. |

@@ -47,7 +47,7 @@ test('a meeting recording joins the coach after the recorder starts and leaves i
   const start = source.match(/fn dictation_meeting_record_start[\s\S]*?\n\}\n/)?.[0] ?? '';
   assert.match(start, /Meeting recorder thread could not be started"[\s\S]*?attach_coach_to_meeting\(&app\)/);
   const stop = source.match(/fn dictation_meeting_record_stop[\s\S]*?\n\}\n/)?.[0] ?? '';
-  assert.match(stop, /stop_capture_and_take_samples\(\)[\s\S]*?drop\(current\)[\s\S]*?finish_meeting_coaching\(&_app\)/);
+  assert.match(stop, /stop_capture_and_take_audio\(\)[\s\S]*?drop\(current\)[\s\S]*?finish_meeting_coaching\(&_app\)/);
   // Ending hands the Live Workspace's corrections to the note before it is saved, then tells the main window its id.
   const finish = source.match(/fn finish_meeting_coaching[\s\S]*?\n\}\n/)?.[0] ?? '';
   assert.match(finish, /meeting_corrections\(\)[\s\S]*?set_meeting_corrections[\s\S]*?set_meeting_coach\(&coach, false\)[\s\S]*?take_saved_meeting_session[\s\S]*?"speech-coach-meeting-saved"/);

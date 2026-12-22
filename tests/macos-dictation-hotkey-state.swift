@@ -421,23 +421,31 @@ struct MacOSDictationHotkeyStateTests {
         state.update(eventKeyCode: 58, selectedKeyCode: 58, keyIsDown: true)
         state.reset()
         require(!state.isPressed, "Reset must clear held-key state")
-        meetingAudioIsMixed()
+        meetingAudioIsAligned()
         print("macOS dictation, screenshot shortcut, cancellation and audio exception, mic-ready cue and warm hold state: all checks passed")
     }
 
-    private static func drainCapture() -> [Float] {
+    private static func drainCapture() -> MeetingAudio {
         let count = officekitDictationSampleCount()
-        guard count > 0 else { return [] }
-        var output = [Float](repeating: 0, count: Int(count))
-        let drained = output.withUnsafeMutableBufferPointer { officekitDictationDrainSamples($0.baseAddress, count) }
-        return Array(output.prefix(Int(drained)))
+        guard count > 0 else { return MeetingAudio() }
+        var microphone = [Float](repeating: 9, count: Int(count))
+        var system = [Float](repeating: 9, count: Int(count))
+        let drained = microphone.withUnsafeMutableBufferPointer { left in
+            system.withUnsafeMutableBufferPointer { officekitDictationDrainMeeting(left.baseAddress, $0.baseAddress, count) }
+        }
+        require(drained == count, "Everything captured is handed over")
+        return MeetingAudio(microphone: microphone, system: system)
     }
 
-    private static func meetingAudioIsMixed() {
+    private static func isAll(_ samples: [Float], _ value: Float) -> Bool {
+        samples.allSatisfy { abs($0 - value) < 0.001 }
+    }
+
+    private static func meetingAudioIsAligned() {
         let second = 16_000
         let buffer = second / 10
 
-        // One second of call: both people speak at once. It must stay one second long, both voices in each sample.
+        // One second of call: both people speak at once. It must stay one second long, each voice on its own side.
         meetingCaptureStartForTesting(systemAudio: true)
         for _ in 0..<10 {
             meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
@@ -445,15 +453,19 @@ struct MacOSDictationHotkeyStateTests {
         }
         _ = officekitDictationStopCapture()
         let both = drainCapture()
-        require(both.count == second, "One second of microphone and Mac audio must record as one second, not \(both.count) samples")
-        require(both.allSatisfy { abs($0 - 0.75) < 0.001 }, "Speech on both sides at once must be mixed together")
+        require(both.microphone.count == second, "One second of microphone and Mac audio must record as one second, not \(both.microphone.count) samples")
+        require(isAll(both.microphone, 0.25) && isAll(both.system, 0.5), "Each side of the call stays on its own channel")
 
-        // Loud on both sides stays in range.
+        // A damaged buffer never ends a meeting; its bad samples become silence.
         meetingCaptureStartForTesting(systemAudio: true)
-        meetingCaptureMicrophoneForTesting([Float](repeating: 0.9, count: buffer))
-        meetingCaptureSystemAudioForTesting([Float](repeating: 0.9, count: buffer))
+        meetingCaptureMicrophoneForTesting([Float](repeating: .nan, count: buffer))
+        meetingCaptureSystemAudioForTesting([Float](repeating: 7, count: buffer))
+        meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
+        drainMainQueue()
         _ = officekitDictationStopCapture()
-        require(drainCapture().allSatisfy { $0 <= 1 }, "Mixed audio must not go past full scale")
+        let damaged = drainCapture()
+        require(damaged.microphone.count == 2 * buffer, "Recording goes on after a damaged buffer")
+        require(isAll(Array(damaged.microphone.prefix(buffer)), 0) && isAll(Array(damaged.system.prefix(buffer)), 1), "Samples stay in range")
 
         // Either side alone still records in full: Mac audio that never starts, or a microphone that stalls.
         for microphoneOnly in [true, false] {
@@ -465,18 +477,20 @@ struct MacOSDictationHotkeyStateTests {
             require(officekitDictationSampleCount() >= UInt64(second / 2), "A side with no partner must not wait until Stop")
             _ = officekitDictationStopCapture()
             let alone = drainCapture()
-            require(alone.count == second && alone.allSatisfy { abs($0 - 0.25) < 0.001 }, "One side alone must record unchanged")
+            require(alone.microphone.count == second, "One side alone must record in full")
+            require(isAll(alone.microphone, microphoneOnly ? 0.25 : 0) && isAll(alone.system, microphoneOnly ? 0 : 0.25), "The other side is silence")
         }
 
         // Mac audio that starts late joins the microphone within a quarter of a second, not where the wait ran out.
-        var late = MeetingAudioMixer()
-        var mixedLate: [Float] = []
-        for index in 0..<3 { mixedLate += late.addMicrophone([Float](repeating: Float(index + 1) / 10, count: buffer)) }
-        require(mixedLate.count == 800 && late.waiting == 4_000, "Only the samples past the wait go through alone")
-        mixedLate += late.addSystem([Float](repeating: 0.5, count: buffer))
-        require(abs(mixedLate[799] - 0.1) < 0.001 && abs(mixedLate[800] - 0.6) < 0.001, "A late side joins the audio still waiting")
-        mixedLate += late.finish()
-        require(mixedLate.count == 3 * buffer && late.waiting == 0, "Nothing is lost or added")
+        var late = MeetingAudioAligner()
+        var aligned = MeetingAudio()
+        for index in 0..<3 { aligned.append(late.addMicrophone([Float](repeating: Float(index + 1) / 10, count: buffer))) }
+        require(aligned.microphone.count == 800 && late.waiting == 4_000, "Only the samples past the wait go through alone")
+        aligned.append(late.addSystem([Float](repeating: 0.5, count: buffer)))
+        require(aligned.system[799] == 0 && aligned.system[800] == 0.5, "A late side joins the audio still waiting")
+        aligned.append(late.finish())
+        require(aligned.microphone.count == 3 * buffer && aligned.system.count == 3 * buffer && late.waiting == 0, "Nothing is lost or added")
+        require(abs(aligned.microphone[2 * buffer] - 0.3) < 0.001, "The microphone keeps its order")
 
         // The three-minute limit also counts what the mixer still holds, so Stop never goes past it.
         let limit = 180 * second
@@ -486,13 +500,26 @@ struct MacOSDictationHotkeyStateTests {
         meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
         meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
         _ = officekitDictationStopCapture()
-        require(drainCapture().count == limit, "Stop must not go past the capture limit")
+        let full = drainCapture()
+        require(full.microphone.count == limit && full.system.count == limit, "Stop must not go past the capture limit")
+
+        // Each source says how long ago it last delivered; a stopped or unrecorded one says so.
+        meetingCaptureStartForTesting(systemAudio: true)
+        let ages = { (0..<2).map { meetingCaptureSourceAgeForTesting($0, secondsLater: 6) } }
+        require(ages().allSatisfy { $0 >= 6 && $0 < 7 }, "A source that never started ages from the start")
+        meetingCaptureSystemAudioForTesting([Float](repeating: 0, count: buffer))
+        require(meetingCaptureSourceAgeForTesting(1, secondsLater: 0) < 1, "Silence still counts as delivering")
+        require(meetingCaptureSourceAgeForTesting(2, secondsLater: 0) == -1 && officekitDictationRestartMeetingSource(2) == 1, "Only two sources exist")
+        _ = officekitDictationStopCapture()
+        officekitDictationClearSamples()
+        require(ages() == [-1, -1], "Nothing is measured after Stop")
+        require(officekitDictationRestartMeetingSource(0) == 1, "Try again after Stop must not open the microphone")
 
         // Stop keeps the last moments that were still waiting for the other side.
         meetingCaptureStartForTesting(systemAudio: true)
         meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
         _ = officekitDictationStopCapture()
-        require(drainCapture().count == buffer, "Stop must keep audio still waiting to be mixed")
+        require(drainCapture().microphone.count == buffer, "Stop must keep audio still waiting for the other side")
 
         // A system audio buffer that lands after Stop belongs to no recording.
         meetingCaptureSystemAudioForTesting([Float](repeating: 0.5, count: buffer))
@@ -502,8 +529,11 @@ struct MacOSDictationHotkeyStateTests {
         meetingCaptureStartForTesting(systemAudio: false)
         meetingCaptureMicrophoneForTesting([Float](repeating: 0.25, count: buffer))
         require(officekitDictationSampleCount() == UInt64(buffer), "A microphone-only meeting records at once")
+        require(meetingCaptureSourceAgeForTesting(1, secondsLater: 0) == -1, "Mac audio that is not recorded is never missing")
+        require(officekitDictationRestartMeetingSource(1) == 1, "Mac audio that was not chosen is not started")
         _ = officekitDictationStopCapture()
-        officekitDictationClearSamples()
+        let single = drainCapture()
+        require(isAll(single.microphone, 0.25) && isAll(single.system, 0), "Mac audio is silence when it is not recorded")
     }
 
     /// Runs the blocks the overlay queued on the main thread (panel build, stage changes).

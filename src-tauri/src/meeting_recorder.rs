@@ -1,0 +1,913 @@
+//! Records a meeting (or a Voice Transcription recording) and transcribes it as it goes.
+//!
+//! Two threads: one takes audio from the capture every 200 ms and writes it to the recording's temporary folder
+//! (`meeting_spool`), the other transcribes it in ten-second chunks. A slow or failed transcription therefore
+//! never holds up the recording, and what failed is tried again from the saved audio.
+
+use super::{
+    dictation_quality, meeting_spool, register_deferred_speech_model, report_speech_model_failure,
+    speech_model, speech_model_available, transcribe_samples_buffer, unix_now, update_install,
+    DictationEngine, DictationRuntime,
+};
+use meeting_spool::{Audio, Meta, Owner, Piece};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{Emitter, Manager};
+
+const CHUNK_FRAMES: u64 = meeting_spool::SAMPLE_RATE * 10;
+/// Too short to hold a word, and the shortest audio the speech models accept.
+const SHORTEST_SAMPLES: usize = meeting_spool::SAMPLE_RATE as usize * 3 / 10;
+const POLL: Duration = Duration::from_millis(200);
+const PROGRESS: Duration = Duration::from_millis(500);
+/// Both sources deliver buffers many times a second, silence included, so this long without one is a fault.
+const MISSING_SECONDS: f64 = 5.0;
+/// Waits before each automatic restart of a source that stopped. After the last, the person can try again.
+const RETRY_WAITS: [f64; 3] = [0.0, 4.0, 10.0];
+
+unsafe extern "C" {
+    fn officekit_dictation_stop_capture() -> i32;
+    fn officekit_dictation_sample_count() -> u64;
+    fn officekit_dictation_drain_meeting(
+        microphone: *mut f32,
+        system: *mut f32,
+        capacity: u64,
+    ) -> u64;
+    fn officekit_dictation_meeting_source_age(source: i32) -> f64;
+    fn officekit_dictation_restart_meeting_source(source: i32) -> i32;
+}
+
+/// One of the two sources of a call, numbered as the native capture numbers them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Microphone = 0,
+    System = 1,
+}
+
+/// How a recording ended: `Stopped` keeps its transcript, `Abandoned` has nothing to report.
+#[derive(Debug, PartialEq, Eq)]
+enum End {
+    Stopped,
+    Abandoned,
+}
+
+/// Runs `step` until the recording ends; `step` gets the last audio on its last pass.
+/// Only the channel ends the loop. The runtime's `meeting_recording` flag is cleared as Stop is sent, so
+/// reading it here could end the thread before the last words were taken and the transcript saved.
+/// A message sent before its sender is dropped is always received first.
+fn recorder_loop(
+    rx: &Receiver<Audio>,
+    interval: Duration,
+    mut step: impl FnMut(Option<Audio>),
+) -> End {
+    loop {
+        thread::sleep(interval);
+        match rx.try_recv() {
+            Ok(last) => {
+                step(Some(last));
+                return End::Stopped;
+            }
+            Err(TryRecvError::Empty) => step(None),
+            Err(TryRecvError::Disconnected) => return End::Abandoned,
+        }
+    }
+}
+
+/// Closes the capture and takes everything it still holds, the moments that were waiting for the other side of
+/// the call included. Call with the runtime locked: another recording clears the capture's audio as it starts,
+/// and it needs that lock to start.
+pub fn stop_capture_and_take_audio() -> Audio {
+    unsafe { officekit_dictation_stop_capture() };
+    take_audio()
+}
+
+/// A stretch to transcribe. `audio` is set only when it could not be saved to disk.
+struct Job {
+    start: u64,
+    frames: u64,
+    audio: Option<Audio>,
+}
+
+/// Why a chunk has no transcript: `Model` means the speech model itself will not load, so none will.
+#[derive(Debug, PartialEq)]
+enum Failure<M> {
+    Chunk,
+    Model(M),
+}
+
+struct Finished<M> {
+    pieces: Vec<Piece>,
+    model: Option<M>,
+}
+
+/// Transcribes jobs as they arrive, then tries the failed ones once more.
+fn transcribe_jobs<M>(
+    jobs: Receiver<Job>,
+    directory: Option<&Path>,
+    mut transcribe: impl FnMut(&Audio, u64) -> Result<Piece, Failure<M>>,
+    mut done: impl FnMut(&Piece),
+) -> Finished<M> {
+    let mut finished = Finished {
+        pieces: Vec::new(),
+        model: None,
+    };
+    let mut failed = Vec::new();
+    let mut run = |mut job: Job, finished: &mut Finished<M>| -> Option<Job> {
+        let mut audio = match (&job.audio, directory) {
+            (Some(audio), _) => audio.clone(),
+            (None, Some(directory)) => {
+                meeting_spool::read(directory, job.start, job.frames).unwrap_or_default()
+            }
+            (None, None) => Audio::default(),
+        };
+        if audio.frames() == 0 {
+            return Some(job);
+        }
+        let result = transcribe(&audio, job.start);
+        audio.wipe();
+        match result {
+            Ok(piece) => {
+                if let Some(audio) = job.audio.as_mut() {
+                    audio.wipe();
+                }
+                if let Some(directory) = directory {
+                    let _ = meeting_spool::add_piece(directory, &piece);
+                }
+                done(&piece);
+                finished.pieces.push(piece);
+                None
+            }
+            Err(Failure::Chunk) => Some(job),
+            Err(Failure::Model(model)) => {
+                finished.model = Some(model);
+                Some(job)
+            }
+        }
+    };
+    for job in jobs {
+        failed.extend(run(job, &mut finished));
+        if finished.model.is_some() {
+            break;
+        }
+    }
+    for job in failed {
+        if finished.model.is_none() {
+            run(job, &mut finished);
+        }
+    }
+    finished.pieces.sort_by_key(|piece| piece.start);
+    finished
+}
+
+/// Seconds of a recording of `total` frames that have no transcript.
+fn failed_seconds(pieces: &[Piece], total: u64) -> u64 {
+    meeting_spool::missing(pieces, total, u64::MAX)
+        .iter()
+        .map(|(_, frames)| frames)
+        .sum::<u64>()
+        .div_ceil(meeting_spool::SAMPLE_RATE)
+}
+
+fn transcript(pieces: &[Piece]) -> String {
+    join(pieces.iter().map(|piece| piece.text.as_str()))
+}
+
+fn translation(pieces: &[Piece]) -> Option<String> {
+    let text = join(
+        pieces
+            .iter()
+            .filter_map(|piece| piece.translated.as_deref()),
+    );
+    (!text.is_empty()).then_some(text)
+}
+
+fn join<'a>(texts: impl Iterator<Item = &'a str>) -> String {
+    texts
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether a source is delivering, from the seconds since its last buffer (negative: not recorded).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SideState {
+    Off,
+    Ok,
+    Missing,
+}
+
+fn side_state(age: f64) -> SideState {
+    if age < 0.0 {
+        SideState::Off
+    } else if age < MISSING_SECONDS {
+        SideState::Ok
+    } else {
+        SideState::Missing
+    }
+}
+
+/// When to restart a source that stopped by itself.
+#[derive(Default)]
+struct Retries {
+    made: usize,
+    last_at: f64,
+    /// A restart resets the source's age, so it stays reported as missing until it has lasted.
+    missing: bool,
+}
+
+impl Retries {
+    /// Takes the seconds since the source's last buffer, `at` seconds into the recording; returns what to show and
+    /// whether to restart. An infinite age means the person stopped the source, so only they start it again.
+    fn step(&mut self, age: f64, at: f64) -> (SideState, bool) {
+        match side_state(age) {
+            SideState::Missing => {
+                self.missing = true;
+                let due = age.is_finite()
+                    && RETRY_WAITS
+                        .get(self.made)
+                        .is_some_and(|wait| at - self.last_at >= *wait);
+                if due {
+                    self.made += 1;
+                    self.last_at = at;
+                }
+                (SideState::Missing, due)
+            }
+            SideState::Ok if self.missing && at - self.last_at < MISSING_SECONDS => {
+                (SideState::Missing, false)
+            }
+            state => {
+                *self = Self::default();
+                (state, false)
+            }
+        }
+    }
+}
+
+/// Loudness from 0 to 1 on a scale that fills the meter at normal speech.
+fn level(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let mean = samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32;
+    (mean.sqrt() * 6.0).min(1.0)
+}
+
+#[derive(Clone, Serialize)]
+struct Progress {
+    duration_seconds: f64,
+    microphone_level: f32,
+    system_level: f32,
+    microphone: SideState,
+    system: SideState,
+    /// False when the recording could not be saved as it goes, so a crash would lose it.
+    recoverable: bool,
+}
+
+#[derive(Clone, Serialize)]
+struct Chunk {
+    text: String,
+    translated_text: Option<String>,
+}
+
+/// A finished recording. The page saves the transcript, then deletes `recording_id`.
+#[derive(Clone, Serialize)]
+pub struct Stopped {
+    duration_seconds: f64,
+    text: String,
+    translated_text: Option<String>,
+    recording_id: Option<String>,
+    /// Seconds that could not be transcribed. Above zero, the audio is kept so they can be tried again.
+    failed_seconds: u64,
+    owner: Owner,
+}
+
+static BUSY: AtomicBool = AtomicBool::new(false);
+static ACTIVE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Held while a recording runs or its last words are being transcribed: the page shows one at a time.
+pub struct Busy;
+
+impl Busy {
+    pub fn take() -> Option<Self> {
+        (!BUSY.swap(true, Ordering::SeqCst)).then_some(Self)
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        set_active(None);
+        BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
+fn set_active(id: Option<String>) {
+    if let Ok(mut active) = ACTIVE.lock() {
+        *active = id;
+    }
+}
+
+fn active() -> Option<String> {
+    ACTIVE.lock().ok().and_then(|active| active.clone())
+}
+
+fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|directory| directory.join("meeting-recovery"))
+        .map_err(|_| "The recording folder is unavailable".to_string())
+}
+
+/// The temporary copy of a new recording. None when it cannot be made: the recording still runs, from memory.
+fn open_spool(
+    app: &tauri::AppHandle,
+    id: &str,
+    owner: Owner,
+    dual: bool,
+) -> Option<meeting_spool::Writer> {
+    let root = root(app).ok()?;
+    let meta = Meta {
+        started_at: unix_now()?,
+        owner,
+        channels: if dual { 2 } else { 1 },
+    };
+    let parent = root.parent()?;
+    meeting_spool::Writer::create(&root, id, meta, update_install::free_bytes(parent)).ok()
+}
+
+type Engine = Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>;
+
+/// Transcribes one stretch with the current speech settings. The runtime is locked only to read them, so Stop
+/// never waits for a transcription.
+fn transcribe_chunk(
+    app: &tauri::AppHandle,
+    audio: &Audio,
+    start: u64,
+) -> Result<Piece, Failure<(Engine, String)>> {
+    let runtime = app.state::<DictationRuntime>();
+    let (engine, model, language, translate, hints) = {
+        let current = runtime.0.lock().map_err(|_| Failure::Chunk)?;
+        (
+            current.engine.clone().ok_or(Failure::Chunk)?,
+            current.model,
+            current.spoken_language.clone(),
+            current.translate_to_english,
+            dictation_quality::decode_hints(&current.vocabulary_terms, None),
+        )
+    };
+    let mut samples = audio.mixed();
+    // Silence, or a sound too short to be a word: nothing was said, which is not a failure.
+    if dictation_quality::trim_silence(&samples).range.len() < SHORTEST_SAMPLES {
+        samples.fill(0.0);
+        return Ok(Piece {
+            start,
+            frames: audio.frames(),
+            text: String::new(),
+            translated: None,
+        });
+    }
+    let mut loaded = engine.lock().map_err(|_| Failure::Chunk)?;
+    let mut run = |to_english: bool| {
+        transcribe_samples_buffer(
+            &mut loaded,
+            model,
+            &samples,
+            to_english,
+            language.as_deref(),
+            &hints,
+        )
+    };
+    let text = run(false);
+    let translated = match &text {
+        Ok(text) if translate && !text.trim().is_empty() => run(true).ok(),
+        _ => None,
+    };
+    samples.fill(0.0);
+    let problem = loaded.error().map(str::to_owned);
+    drop(loaded);
+    if let Some(problem) = problem {
+        return Err(Failure::Model((engine, problem)));
+    }
+    Ok(Piece {
+        start,
+        frames: audio.frames(),
+        text: text.map_err(|_| Failure::Chunk)?.trim().to_string(),
+        translated: translated.filter(|text| !text.trim().is_empty()),
+    })
+}
+
+fn take_audio() -> Audio {
+    let count = unsafe { officekit_dictation_sample_count() };
+    let mut microphone = vec![0.0_f32; count as usize];
+    let mut system = vec![0.0_f32; count as usize];
+    let taken = if count == 0 {
+        0
+    } else {
+        unsafe {
+            officekit_dictation_drain_meeting(microphone.as_mut_ptr(), system.as_mut_ptr(), count)
+        }
+    } as usize;
+    microphone.truncate(taken);
+    system.truncate(taken);
+    Audio { microphone, system }
+}
+
+/// Starts the recorder thread. The caller has already started the capture.
+pub fn spawn(
+    app: tauri::AppHandle,
+    rx: Receiver<Audio>,
+    busy: Busy,
+    owner: Owner,
+    dual: bool,
+) -> std::io::Result<()> {
+    thread::Builder::new()
+        .name("officekit-meeting-recorder".into())
+        .spawn(move || record(app, rx, busy, owner, dual))
+        .map(|_| ())
+}
+
+fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, dual: bool) {
+    let started = Instant::now();
+    let id = uuid::Uuid::new_v4().to_string();
+    // Named before its folder exists, so the hourly sweep never takes a folder that is still being made.
+    set_active(Some(id.clone()));
+    let mut spool = open_spool(&app, &id, owner, dual);
+    let directory = spool.as_ref().map(|spool| spool.directory().to_path_buf());
+    let (jobs, queue) = std::sync::mpsc::channel::<Job>();
+    let worker_app = app.clone();
+    let worker_directory = directory.clone();
+    let worker = thread::Builder::new()
+        .name("officekit-meeting-transcriber".into())
+        .spawn(move || {
+            let finished = transcribe_jobs(
+                queue,
+                worker_directory.as_deref(),
+                |audio, start| transcribe_chunk(&worker_app, audio, start),
+                |piece| {
+                    if !piece.text.is_empty() {
+                        let _ = worker_app.emit(
+                            "dictation-meeting-chunk",
+                            Chunk {
+                                text: piece.text.clone(),
+                                translated_text: piece.translated.clone(),
+                            },
+                        );
+                    }
+                },
+            );
+            // Said at once, not when the meeting ends: it stops the recording, whose saved audio can be finished
+            // once the model works again.
+            if let Some((engine, problem)) = &finished.model {
+                let elapsed = started.elapsed().as_secs_f64();
+                report_speech_model_failure(&worker_app, engine, problem, elapsed);
+            }
+            finished.pieces
+        });
+
+    let mut elapsed = 0.0;
+    let mut shown = Instant::now();
+    let mut pending = Audio::default();
+    let mut pending_saved = true;
+    let mut next_start = 0_u64;
+    let mut levels = (0.0_f32, 0.0_f32);
+    let mut retries = [Retries::default(), Retries::default()];
+    let end = recorder_loop(&rx, POLL, |last| {
+        elapsed = started.elapsed().as_secs_f64();
+        let is_last = last.is_some();
+        // The last pass has only what Stop handed over: the capture may already belong to a dictation.
+        let mut audio = last.unwrap_or_else(take_audio);
+        if !dual {
+            audio.system.clear();
+        }
+        if audio.frames() > 0 {
+            levels = (level(&audio.microphone), level(&audio.system));
+            let free = directory.as_deref().and_then(update_install::free_bytes);
+            let saved = spool
+                .as_mut()
+                .is_some_and(|spool| spool.append(&audio, free).is_ok());
+            if !saved {
+                // From here on the recording lives in memory; what was saved stays readable.
+                spool = None;
+                pending_saved = false;
+            }
+            pending.append(&audio);
+            audio.wipe();
+        }
+        if pending.frames() >= CHUNK_FRAMES || (is_last && pending.frames() > 0) {
+            let frames = pending.frames();
+            let audio = (!pending_saved).then(|| pending.clone());
+            let _ = jobs.send(Job {
+                start: next_start,
+                frames,
+                audio,
+            });
+            next_start += frames;
+            pending.wipe();
+            pending_saved = spool.is_some();
+        }
+        if is_last {
+            return;
+        }
+        let mut states = [SideState::Off; 2];
+        for (index, source) in [Source::Microphone, Source::System].into_iter().enumerate() {
+            let age = unsafe { officekit_dictation_meeting_source_age(source as i32) };
+            let (state, restart) = retries[index].step(age, elapsed);
+            states[index] = state;
+            if restart {
+                let _ = unsafe { officekit_dictation_restart_meeting_source(source as i32) };
+            }
+        }
+        if shown.elapsed() >= PROGRESS {
+            shown = Instant::now();
+            let _ = app.emit(
+                "dictation-meeting-progress",
+                Progress {
+                    duration_seconds: elapsed,
+                    microphone_level: levels.0,
+                    system_level: levels.1,
+                    microphone: states[0],
+                    system: states[1],
+                    recoverable: spool.is_some(),
+                },
+            );
+            levels = (0.0, 0.0);
+        }
+    });
+    pending.wipe();
+    drop(spool);
+    drop(jobs);
+    let pieces = worker
+        .ok()
+        .and_then(|worker| worker.join().ok())
+        .unwrap_or_default();
+    if end == End::Stopped {
+        // Before the page hears of it: it deletes the recording once the transcript is saved.
+        drop(busy);
+        let _ = app.emit(
+            "dictation-meeting-stopped",
+            Stopped {
+                duration_seconds: elapsed,
+                text: transcript(&pieces),
+                translated_text: translation(&pieces),
+                recording_id: directory.map(|_| id),
+                failed_seconds: failed_seconds(&pieces, next_start),
+                owner,
+            },
+        );
+    }
+}
+
+/// Deletes unfinished recordings that are too old, now and then every hour.
+pub fn start_sweeper(app: &tauri::AppHandle) {
+    let Ok(root) = root(app) else { return };
+    let _ = thread::Builder::new()
+        .name("meeting-recovery-sweep".into())
+        .spawn(move || loop {
+            if let Some(now) = unix_now() {
+                meeting_spool::sweep(&root, active().as_deref(), now);
+            }
+            thread::sleep(Duration::from_secs(60 * 60));
+        });
+}
+
+/// Recordings that were interrupted, for the "was interrupted" line.
+pub fn interrupted(app: &tauri::AppHandle) -> Result<Vec<meeting_spool::Interrupted>, String> {
+    // The id in progress is unknown for a moment as a recording starts, so nothing is offered while one runs.
+    if BUSY.load(Ordering::SeqCst) {
+        return Ok(Vec::new());
+    }
+    Ok(meeting_spool::interrupted(&root(app)?, None))
+}
+
+pub fn delete(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
+    if active().as_deref() == Some(id) {
+        return Err("This recording is still in progress".into());
+    }
+    meeting_spool::remove(&root(app)?, id)
+        .map_err(|_| "The recording could not be deleted".to_string())
+}
+
+/// Finishes the transcript of an interrupted recording, keeping what was already transcribed.
+pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, String> {
+    const GONE: &str = "This recording is no longer available";
+    let _busy = Busy::take()
+        .ok_or("Another recording is still in progress. Try again when it has finished")?;
+    let directory = meeting_spool::folder(&root(app)?, id).ok_or(GONE)?;
+    let meta = meeting_spool::meta(&directory).map_err(|_| GONE)?;
+    let total = meeting_spool::total_frames(&directory).map_err(|_| GONE)?;
+    {
+        let runtime = app.state::<DictationRuntime>();
+        let mut current = runtime
+            .0
+            .lock()
+            .map_err(|_| "Dictation state is unavailable")?;
+        register_deferred_speech_model(&mut current)?;
+        if !speech_model_available(&current) {
+            return Err(
+                "Prepare the local speech model in Settings › Dictation, then try again".into(),
+            );
+        }
+    }
+    set_active(Some(id.to_string()));
+    let mut pieces = meeting_spool::pieces(&directory);
+    let (jobs, queue) = std::sync::mpsc::channel();
+    for (start, frames) in meeting_spool::missing(&pieces, total, CHUNK_FRAMES) {
+        let _ = jobs.send(Job {
+            start,
+            frames,
+            audio: None,
+        });
+    }
+    drop(jobs);
+    let finished = transcribe_jobs(
+        queue,
+        Some(&directory),
+        |audio, start| transcribe_chunk(app, audio, start),
+        |_| {},
+    );
+    if finished.model.is_some() {
+        return Err("The speech model could not be loaded. The recording is still saved".into());
+    }
+    pieces.extend(finished.pieces);
+    pieces.sort_by_key(|piece| piece.start);
+    Ok(Stopped {
+        duration_seconds: total as f64 / meeting_spool::SAMPLE_RATE as f64,
+        text: transcript(&pieces),
+        translated_text: translation(&pieces),
+        recording_id: Some(id.to_string()),
+        failed_seconds: failed_seconds(&pieces, total),
+        owner: meta.owner,
+    })
+}
+
+/// Restarts a source on request ("Try again").
+pub fn restart(source: Source) -> Result<(), String> {
+    match unsafe { officekit_dictation_restart_meeting_source(source as i32) } {
+        0 => Ok(()),
+        1 => Err("No recording is in progress".into()),
+        _ => Err(match source {
+            Source::Microphone => "The microphone could not be started. Check it in macOS Sound settings",
+            Source::System => "This Mac’s audio could not be started. Check Screen & System Audio Recording in System Settings",
+        }
+        .into()),
+    }
+}
+
+/// Where a recording started outside the page takes its sound from: both sides of the call when allowed.
+pub fn native_source(screen_recording_allowed: bool) -> &'static str {
+    if screen_recording_allowed {
+        "dual"
+    } else {
+        "microphone"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_during_a_busy_pass_still_takes_the_last_words() {
+        let tail = Audio {
+            microphone: vec![0.5; 6_400],
+            system: vec![0.25; 6_400],
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut stop = Some(tx);
+        let mut passes = Vec::new();
+        // Stop lands while the second pass is busy; its sender is gone by the next pass.
+        let end = recorder_loop(&rx, Duration::ZERO, |last| {
+            passes.push(last);
+            if passes.len() == 2 {
+                stop.take().unwrap().send(tail.clone()).unwrap();
+            }
+        });
+        assert_eq!(end, End::Stopped);
+        assert_eq!(
+            passes,
+            [None, None, Some(tail)],
+            "one last pass gets the rest"
+        );
+    }
+
+    #[test]
+    fn a_failed_recording_ends_without_reporting_a_saved_meeting() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(tx);
+        let end = recorder_loop(&rx, Duration::ZERO, |_| panic!("nothing is left to take"));
+        assert_eq!(end, End::Abandoned);
+    }
+
+    fn job(start: u64, frames: usize) -> Job {
+        Job {
+            start,
+            frames: frames as u64,
+            audio: Some(Audio {
+                microphone: vec![0.5; frames],
+                system: Vec::new(),
+            }),
+        }
+    }
+
+    fn queue(jobs: Vec<Job>) -> Receiver<Job> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for job in jobs {
+            tx.send(job).unwrap();
+        }
+        rx
+    }
+
+    fn said(audio: &Audio, start: u64) -> Piece {
+        Piece {
+            start,
+            frames: audio.frames(),
+            text: format!("part {start}"),
+            translated: None,
+        }
+    }
+
+    #[test]
+    fn a_failed_chunk_is_tried_again_and_lands_in_its_place() {
+        let mut failures = 1;
+        let mut shown = Vec::new();
+        let finished = transcribe_jobs::<()>(
+            queue(vec![job(0, 10), job(10, 10), job(20, 10)]),
+            None,
+            |audio, start| {
+                if start == 10 && failures > 0 {
+                    failures -= 1;
+                    return Err(Failure::Chunk);
+                }
+                Ok(said(audio, start))
+            },
+            |piece| shown.push(piece.start),
+        );
+        assert_eq!(shown, [0, 20, 10], "live words do not wait for the retry");
+        assert_eq!(transcript(&finished.pieces), "part 0 part 10 part 20");
+        assert_eq!(failed_seconds(&finished.pieces, 30), 0);
+    }
+
+    #[test]
+    fn a_chunk_that_keeps_failing_is_counted_and_the_rest_is_kept() {
+        let finished = transcribe_jobs::<()>(
+            queue(vec![job(0, 10), job(10, 7)]),
+            None,
+            |audio, start| {
+                if start == 10 {
+                    Err(Failure::Chunk)
+                } else {
+                    Ok(said(audio, start))
+                }
+            },
+            |_| {},
+        );
+        assert_eq!(
+            failed_seconds(&finished.pieces, 17),
+            1,
+            "any part of a second is said"
+        );
+        assert_eq!(failed_seconds(&finished.pieces, 10 + 16_001), 2);
+        assert_eq!(transcript(&finished.pieces), "part 0");
+    }
+
+    #[test]
+    fn a_model_that_will_not_load_stops_at_once() {
+        let mut calls = 0;
+        let finished = transcribe_jobs(
+            queue(vec![job(0, 10), job(10, 10)]),
+            None,
+            |_, _| {
+                calls += 1;
+                Err(Failure::Model("broken"))
+            },
+            |_| {},
+        );
+        assert_eq!((calls, finished.model), (1, Some("broken")));
+    }
+
+    #[test]
+    fn saved_audio_is_read_from_disk_and_its_text_is_saved_beside_it() {
+        let root = std::env::temp_dir().join(format!("officekit-recorder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let meta = Meta {
+            started_at: 1,
+            owner: Owner::Meeting,
+            channels: 1,
+        };
+        let id = "7d9f2c1e-52ab-4c3d-9e8f-0123456789ab";
+        let mut writer = meeting_spool::Writer::create(&root, id, meta, None).unwrap();
+        writer
+            .append(job(0, 30).audio.as_ref().unwrap(), None)
+            .unwrap();
+        let on_disk = |start, frames| Job {
+            start,
+            frames,
+            audio: None,
+        };
+        let finished = transcribe_jobs::<()>(
+            // The last job lies past the end of the file, so there is nothing to transcribe.
+            queue(vec![on_disk(0, 10), on_disk(10, 20), on_disk(30, 5)]),
+            Some(writer.directory()),
+            |audio, start| Ok(said(audio, start)),
+            |_| {},
+        );
+        assert_eq!(finished.pieces.len(), 2);
+        assert_eq!(finished.pieces[1].frames, 20);
+        assert_eq!(failed_seconds(&finished.pieces, 35), 1);
+        assert_eq!(meeting_spool::pieces(writer.directory()), finished.pieces);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn silence_is_skipped_in_the_transcript_and_the_translation() {
+        let piece = |text: &str, translated: Option<&str>| Piece {
+            start: 0,
+            frames: 1,
+            text: text.into(),
+            translated: translated.map(Into::into),
+        };
+        let pieces = [
+            piece(" hola ", Some("hello")),
+            piece("", None),
+            piece("mundo", Some("world")),
+        ];
+        assert_eq!(transcript(&pieces), "hola mundo");
+        assert_eq!(translation(&pieces).as_deref(), Some("hello world"));
+        assert_eq!(translation(&pieces[1..2]), None);
+    }
+
+    #[test]
+    fn a_source_is_missing_only_after_five_seconds_without_a_buffer() {
+        assert_eq!(side_state(-1.0), SideState::Off);
+        assert_eq!(side_state(0.0), SideState::Ok);
+        assert_eq!(side_state(4.99), SideState::Ok);
+        assert_eq!(side_state(5.0), SideState::Missing);
+    }
+
+    #[test]
+    fn a_stopped_source_is_restarted_three_times_then_left_for_the_person() {
+        let mut retries = Retries::default();
+        let mut restarts = Vec::new();
+        for tick in 0..60 {
+            let at = 100.0 + f64::from(tick);
+            // The source is dead: five seconds after each restart it is missing again.
+            let since = restarts.last().map_or(at, |last| at - last);
+            let (shown, restart) = retries.step(since, at);
+            assert_eq!(
+                shown,
+                SideState::Missing,
+                "the warning does not flicker at {at}"
+            );
+            if restart {
+                restarts.push(at);
+            }
+        }
+        assert_eq!(restarts, [100.0, 105.0, 115.0]);
+    }
+
+    #[test]
+    fn a_source_that_comes_back_clears_the_warning_and_starts_over() {
+        let mut retries = Retries::default();
+        assert_eq!(retries.step(5.0, 50.0), (SideState::Missing, true));
+        assert_eq!(retries.step(0.1, 52.0), (SideState::Missing, false));
+        assert_eq!(retries.step(0.1, 55.0), (SideState::Ok, false));
+        assert_eq!(retries.step(5.0, 90.0), (SideState::Missing, true));
+        assert_eq!(retries.step(-1.0, 91.0), (SideState::Off, false));
+    }
+
+    #[test]
+    fn a_source_the_person_stopped_is_never_restarted_for_them() {
+        let mut retries = Retries::default();
+        for at in 0..60 {
+            let step = retries.step(f64::INFINITY, f64::from(at));
+            assert_eq!(step, (SideState::Missing, false));
+        }
+    }
+
+    #[test]
+    fn the_meter_stays_between_nothing_and_full() {
+        assert_eq!(level(&[]), 0.0);
+        assert_eq!(level(&[0.0; 4]), 0.0);
+        assert!((level(&[0.05; 4]) - 0.3).abs() < 0.001);
+        assert_eq!(level(&[1.0; 4]), 1.0);
+    }
+
+    #[test]
+    fn a_recording_started_outside_the_page_has_both_sides_when_allowed() {
+        assert_eq!(native_source(true), "dual");
+        assert_eq!(native_source(false), "microphone");
+    }
+
+    #[test]
+    fn only_one_recording_is_handled_at_a_time() {
+        let first = Busy::take().expect("free");
+        assert!(Busy::take().is_none());
+        drop(first);
+        assert!(Busy::take().is_some());
+    }
+}

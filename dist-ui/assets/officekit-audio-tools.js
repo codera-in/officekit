@@ -15,7 +15,7 @@
     }),
     meeting: Object.freeze({
       toolId: 'meeting_notes', title: 'Meeting Notes',
-      description: 'Record or import a meeting and get the transcript, decisions and action items. Nothing leaves this Mac.',
+      description: 'Everything stays on this Mac. Audio is kept only while a meeting records and is deleted once its transcript is saved.',
       panels: Object.freeze([['record', 'Record'], ['import', 'Import a recording'], ['saved', 'Saved meetings']]),
     }),
     coach: Object.freeze({
@@ -56,6 +56,10 @@
     coaching: null,
     coachingLoading: null,
     pendingCoach: null,
+    // What the recorder last said about its sources, and recordings it could not finish.
+    health: null,
+    interrupted: [],
+    finishing: false,
   };
   // A stop's coach note belongs to the result shown for that stop: older than this, it is someone else's.
   const PENDING_COACH_MS = 10 * 60 * 1000;
@@ -235,6 +239,34 @@
 
   // ---------- DOM ----------
 
+  /** The one thing worth saying about the sources of a running recording, or null when all is well. */
+  function sourceWarning(health, view) {
+    if (!health) return null;
+    const both = health.system !== 'off';
+    if (health.microphone === 'missing') {
+      return { source: 'microphone', title: 'Your microphone stopped coming through', detail: both && health.system === 'ok' ? 'This Mac’s audio is still recording.' : 'Nothing is being recorded until it comes back.' };
+    }
+    if (health.system === 'missing') return { source: 'system', title: 'This Mac’s audio stopped coming through', detail: 'Your microphone is still recording.' };
+    if (health.recoverable === false) {
+      return { source: null, title: `This ${view === 'meeting' ? 'meeting' : 'recording'} could not be saved as it goes`, detail: 'This Mac may be low on space. Recording goes on, but is lost if OfficeKit closes.' };
+    }
+    return null;
+  }
+
+  /** "A meeting was interrupted today at 10:42" and how much of it is safe. */
+  function interruptedText(item, now = new Date()) {
+    const started = new Date(item.startedAt * 1000);
+    const day = date => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const days = Math.round((day(now) - day(started)) / 86_400_000);
+    const when = days === 0 ? 'today' : days === 1 ? 'yesterday' : `on ${started.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}`;
+    const time = started.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const [amount, unit] = item.seconds < 60 ? [item.seconds, 'second'] : [Math.round(item.seconds / 60), 'minute'];
+    return {
+      title: `A ${item.owner === 'voice' ? 'recording' : 'meeting'} was interrupted ${when} at ${time}`,
+      detail: `${amount} ${unit}${amount === 1 ? ' is' : 's are'} safe on this Mac.`,
+    };
+  }
+
   function make(tag, className, text) {
     const node = doc().createElement(tag);
     if (className) node.className = className;
@@ -364,13 +396,17 @@
     show(byId('meeting-source'), view === 'meeting' && !mine);
     show(byId('audio-mic'), !mine);
     show(byId('audio-live'), mine);
+    renderHealth(view, mine);
+    const interrupted = recording ? null : interruptedFor(view);
+    renderInterrupted(interrupted);
     const toggle = byId('meeting-record-toggle');
     const label = byId('meeting-record-btn-text');
-    if (label) label.textContent = mine ? 'Stop' : 'Start recording';
+    if (label) label.textContent = mine ? 'Stop recording' : 'Start recording';
     if (toggle) {
       toggle.classList.toggle('btn-error', mine);
-      toggle.classList.toggle('btn-primary', !mine);
-      toggle.disabled = toggle.dataset.busy === 'true' || (!mine && (recording || !state.native?.desktop || setupShown));
+      toggle.classList.toggle('btn-primary', !mine && !interrupted);
+      toggle.classList.toggle('btn-outline', !mine && !!interrupted);
+      toggle.disabled = toggle.dataset.busy === 'true' || state.finishing || (!mine && (recording || !state.native?.desktop || setupShown));
     }
     const title = byId('audio-mic-title');
     if (title) title.textContent = recording && !mine ? `Recording in ${VIEWS[state.owner]?.title || 'another tool'}` : view === 'meeting' ? 'Start the meeting recording' : 'Start recording';
@@ -378,6 +414,103 @@
     if (hint) hint.replaceChildren(...micHint(view, recording && !mine));
     const timer = byId('meeting-timer');
     if (timer && !mine) timer.textContent = '00:00';
+  }
+
+  function renderHealth(view, mine) {
+    const sides = byId('audio-sides');
+    show(sides, mine && view === 'meeting');
+    show(byId('audio-wave'), view !== 'meeting');
+    const health = mine ? state.health : null;
+    const both = state.recordSource === 'dual';
+    for (const item of sides?.querySelectorAll('[data-audio-side]') || []) {
+      const side = item.dataset.audioSide;
+      const name = side === 'system' ? 'Others' : both ? 'You' : 'Microphone';
+      const missing = health?.[side] === 'missing';
+      item.hidden = side === 'system' && !both;
+      item.dataset.state = missing ? 'missing' : 'ok';
+      item.firstElementChild.textContent = missing ? `${name}: no sound` : name;
+      const bar = item.querySelector('.ok-audio-level i');
+      if (bar) bar.style.width = `${Math.round(Math.min(1, Math.max(0, Number(health?.[`${side}_level`]) || 0)) * 100)}%`;
+    }
+    const warning = sourceWarning(health, view);
+    const box = byId('audio-source-warning');
+    if (!box) return;
+    // Written only when it changes, so it is announced once and not twice a second.
+    if (warning && byId('audio-source-warning-title').textContent !== warning.title) {
+      byId('audio-source-warning-title').textContent = warning.title;
+      byId('audio-source-warning-detail').textContent = warning.detail;
+    } else if (!warning) {
+      byId('audio-source-warning-title').textContent = '';
+      byId('audio-source-warning-detail').textContent = '';
+    }
+    box.dataset.source = warning?.source || '';
+    show(byId('audio-source-retry'), !!warning?.source);
+    show(box, !!warning);
+  }
+
+  const interruptedFor = view => state.interrupted.find(item => item.owner === view) || null;
+
+  function renderInterrupted(item) {
+    show(byId('audio-interrupted'), !!item);
+    if (!item) return;
+    const text = interruptedText(item);
+    const action = item.owner === 'voice' ? 'Make the transcript' : 'Make the notes';
+    byId('audio-interrupted-title').textContent = text.title;
+    byId('audio-interrupted-detail').textContent = state.finishing ? 'Transcribing it on this Mac. A long meeting takes a few minutes.' : text.detail;
+    const finish = byId('audio-interrupted-finish');
+    finish.textContent = state.finishing ? 'Working…' : action;
+    finish.disabled = state.finishing;
+    show(byId('audio-interrupted-delete'), !state.finishing);
+  }
+
+  function recordError(error, fallback) {
+    const box = byId('meeting-record-error');
+    if (!box) return;
+    box.textContent = !error ? '' : typeof error === 'string' ? error : (error.message || fallback);
+    box.classList.toggle('hidden', !error);
+  }
+
+  async function retrySource() {
+    const call = invoke();
+    const source = byId('audio-source-warning')?.dataset.source;
+    if (!call || !source) return;
+    recordError(null);
+    try { await call('dictation_meeting_restart_source', { source }); }
+    catch (error) { recordError(error, 'The audio source could not be started.'); }
+  }
+
+  async function finishInterrupted() {
+    const call = invoke();
+    const item = interruptedFor(state.view);
+    if (!call || !item || state.finishing) return;
+    state.finishing = true;
+    recordError(null);
+    render();
+    try {
+      const payload = await call('dictation_meeting_finish_interrupted', { id: item.id });
+      state.finishing = false;
+      state.interrupted = state.interrupted.filter(other => other.id !== item.id);
+      const title = item.owner === 'meeting' ? `Meeting notes · ${new Date(item.startedAt * 1000).toLocaleDateString()}` : '';
+      global.officekitFinishMeetingRecording?.(payload, { title });
+      if (!payload?.text?.trim() && !(payload?.failed_seconds > 0)) recordError('No speech was found in that recording, so it was deleted.');
+    } catch (error) {
+      state.finishing = false;
+      recordError(error, 'The recording could not be transcribed. It is still saved.');
+      render();
+    }
+  }
+
+  async function deleteInterrupted() {
+    const call = invoke();
+    const item = interruptedFor(state.view);
+    if (!call || !item || state.finishing) return;
+    if (!global.confirm(`Delete this interrupted ${item.owner === 'voice' ? 'recording' : 'meeting'} from this Mac?`)) return;
+    recordError(null);
+    try {
+      await call('dictation_meeting_delete_recording', { id: item.id });
+      state.interrupted = state.interrupted.filter(other => other.id !== item.id);
+    } catch (error) { recordError(error, 'The recording could not be deleted.'); }
+    render();
   }
 
   function micHint(view, elsewhere) {
@@ -424,7 +557,11 @@
     if (result.seconds > 0) byId('audio-result-length').textContent = durationText(result.seconds);
     show(byId('dictation-word-count'), !['notes', 'coaching'].includes(state.resultTab));
     const saved = byId('audio-result-saved');
-    if (saved) saved.textContent = view === 'meeting' ? (result.snapshotId ? 'Saved to Saved meetings' : 'Not saved yet') : (result.historyId ? 'Saved to History' : 'Not in History');
+    if (saved) {
+      const where = view === 'meeting' ? (result.snapshotId ? 'Saved to Saved meetings' : 'Not saved yet') : (result.historyId ? 'Saved to History' : 'Not in History');
+      // Part of the sound had no transcript: say so for as long as the result is shown.
+      saved.textContent = result.failedSeconds > 0 ? `${where} · ${durationText(result.failedSeconds)} not transcribed, try again in Record` : where;
+    }
     const again = byId('audio-result-new');
     if (again) again.textContent = view === 'meeting' ? 'Record another' : result.from === 'file' ? 'Transcribe another file' : 'Start a new recording';
     const edit = byId('audio-result-edit');
@@ -567,12 +704,15 @@
     state.reading = true;
     const safe = async (command, args) => { try { return await call(command, args); } catch (_) { return null; } };
     try {
-      const [model, microphone, accessibility, screen, hotkey, coach, quick] = await Promise.all([
+      const [model, microphone, accessibility, screen, hotkey, coach, quick, interrupted] = await Promise.all([
         safe('dictation_model_status'), safe('dictation_microphone_permission'), safe('dictation_accessibility_permission'),
         state.view === 'meeting' ? safe('dictation_screen_recording_permission') : Promise.resolve(null),
         safe('dictation_hotkey_status'), state.view === 'coach' ? safe('speech_coach_status') : Promise.resolve(null),
         state.view === 'coach' ? safe('quick_controls_status') : Promise.resolve(null),
+        state.view === 'coach' ? Promise.resolve(null) : safe('dictation_meeting_interrupted'),
       ]);
+      // While one is being finished the recorder lists none; keep showing it.
+      if (Array.isArray(interrupted) && !state.finishing) state.interrupted = interrupted.filter(item => typeof item?.id === 'string' && Number.isFinite(item.startedAt) && Number.isFinite(item.seconds));
       const label = typeof global.dictationHotkeyLabel === 'function' ? global.dictationHotkeyLabel(hotkey?.key, hotkey?.custom_binding) : 'your key';
       state.native = {
         desktop: true,
@@ -650,7 +790,7 @@
       coachSessionId = state.pendingCoach.id;
     }
     if (view === 'meeting' && from === 'record') state.pendingCoach = null;
-    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId };
+    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId, title: result.title || '', failedSeconds: Number(result.failedSeconds) || 0 };
     state.resultTab = view === 'meeting' ? 'notes' : 'transcript';
     global.officekitAudioToolView = view;
     render();
@@ -663,23 +803,30 @@
 
   function recordingChanged(owner, recordSource) {
     // A coach note still waiting here was of an earlier recording that had no transcript.
+    state.health = null;
     if (owner) { state.pendingCoach = null; state.owner = owner; state.recordSource = recordSource || 'microphone'; state.seconds = 0; state.result = state.result?.view === owner ? null : state.result; }
     render();
   }
 
-  function progress(seconds) {
+  function progress(seconds, health) {
     state.seconds = Math.max(0, Number(seconds) || 0);
     const timer = byId('meeting-timer');
     if (timer) timer.textContent = clockText(state.seconds);
+    if (!health?.microphone) return;
+    state.health = health;
+    renderHealth(state.view, recordingActive() && state.owner === state.view);
   }
 
   /** Called when a recording stops and its transcript is saved. Meeting recordings go on to make notes. */
-  function recordingFinished({ owner, historyId, text }) {
+  function recordingFinished({ owner, historyId, text, failedSeconds = 0, recovered = null }) {
     const view = viewFor(owner || state.owner || state.view);
     const seconds = state.seconds;
     state.owner = null;
+    state.health = null;
+    // A recording that could not be finished shows up once the recorder has let go of it.
+    if (failedSeconds > 0 || !text) setTimeout(() => { if (visible()) readNative(); }, 1000);
     if (!text) { render(); return; }
-    finishTranscript(view, { historyId, seconds, from: 'record' });
+    finishTranscript(view, { historyId, seconds, failedSeconds, title: recovered?.title, from: recovered ? 'recovered' : 'record' });
   }
 
   function fileTranscribed({ view, historyId }) {
@@ -700,7 +847,7 @@
   function notesReady() {
     if (!state.result || state.result.view !== 'meeting') { render(); return; }
     if (typeof global.saveMeetingNotes === 'function') {
-      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, newRecording: state.result.from === 'record', title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
+      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, newRecording: !['history', 'saved'].includes(state.result.from), title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
       if (id) { state.result.snapshotId = id; state.result.title = state.result.title || meetingTitle(); }
     }
     render();
@@ -897,6 +1044,9 @@
       event.preventDefault();
       openSettings(event.currentTarget.dataset.selector);
     });
+    byId('audio-source-retry')?.addEventListener('click', event => { event.preventDefault(); retrySource(); });
+    byId('audio-interrupted-finish')?.addEventListener('click', finishInterrupted);
+    byId('audio-interrupted-delete')?.addEventListener('click', event => { event.preventDefault(); deleteInterrupted(); });
     for (const radio of doc().querySelectorAll('input[name="meeting-audio-source"]')) {
       radio.addEventListener('change', () => {
         if (state.native) state.native.source = source();
@@ -947,7 +1097,7 @@
     notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
     resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
     // Pure helpers, exported for tests.
-    setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, fillerChange, paceNote, sessionRow, viewFor, panelFor,
+    sourceWarning, interruptedText, setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, fillerChange, paceNote, sessionRow, viewFor, panelFor,
     coachingRows, coachingSummary, coachingText,
   });
   if (!global.document) return;

@@ -247,6 +247,9 @@ func dictationReleaseWarmMicrophone(token: UInt64?) { OfficeKitAudioCapture.shar
 func meetingCaptureStartForTesting(systemAudio: Bool) { OfficeKitAudioCapture.shared.meetingForTesting(systemAudio: systemAudio) }
 func meetingCaptureMicrophoneForTesting(_ samples: [Float]) { OfficeKitAudioCapture.shared.consumeForTesting(samples) }
 func meetingCaptureSystemAudioForTesting(_ samples: [Float]) { OfficeKitAudioCapture.shared.appendExternalSamples(samples) }
+func meetingCaptureSourceAgeForTesting(_ source: Int32, secondsLater: Double) -> Double {
+    OfficeKitAudioCapture.shared.meetingSourceAge(source, atUptime: ProcessInfo.processInfo.systemUptime + secondsLater)
+}
 
 /// Test hooks for the overlay's motion (main thread): stand in for Reduce motion, read the stage.
 func dictationOverlaySetReduceMotionForTesting(_ reduce: Bool?) { OfficeKitDictationOverlay.shared.reduceMotionForTesting = reduce }
@@ -1605,8 +1608,11 @@ func dictationSystemAudioStreamConfiguration() -> SCStreamConfiguration {
 }
 
 @available(macOS 13.0, *)
-private final class OfficeKitSystemAudioCapture: NSObject, SCStreamOutput {
+private final class OfficeKitSystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate {
+    private let lock = NSLock()
     private var stream: SCStream?
+    /// Set by stop(): a stream still starting is closed as soon as it has started, and late buffers are dropped.
+    private var stopped = false
     private let queue = DispatchQueue(label: "officekit.system-audio-capture", qos: .userInitiated)
 
     func start() {
@@ -1617,26 +1623,41 @@ private final class OfficeKitSystemAudioCapture: NSObject, SCStreamOutput {
                 guard let display = content.displays.first else { return }
                 let filter = SCContentFilter(display: display, excludingWindows: [])
                 let config = dictationSystemAudioStreamConfiguration()
-                let scStream = SCStream(filter: filter, configuration: config, delegate: nil)
+                let scStream = SCStream(filter: filter, configuration: config, delegate: self)
                 try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: self.queue)
                 try await scStream.startCapture()
-                self.stream = scStream
+                let unwanted = self.lock.withLock {
+                    if !self.stopped { self.stream = scStream }
+                    return self.stopped
+                }
+                if unwanted { try? await scStream.stopCapture() }
             } catch {
-                // If system audio capture fails (e.g. no permission), microphone capture continues
+                // Without this Mac's audio the microphone goes on; the recorder sees no buffers arrive and says so.
             }
         }
     }
 
     func stop() {
-        guard let active = stream else { return }
-        stream = nil
+        let active = lock.withLock {
+            stopped = true
+            defer { stream = nil }
+            return stream
+        }
+        guard let active else { return }
         Task {
             try? await active.stopCapture()
         }
     }
 
+    /// macOS ended the stream (a display change, the person's Stop in the menu bar): report it at once.
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        guard !lock.withLock({ stopped }) else { return }
+        let byPerson = (error as? SCStreamError)?.code == .userStopped
+        OfficeKitAudioCapture.shared.systemAudioStopped(byPerson: byPerson)
+    }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, let blockBuffer = sampleBuffer.dataBuffer else { return }
+        guard type == .audio, !lock.withLock({ stopped }), let blockBuffer = sampleBuffer.dataBuffer else { return }
         var lengthAtOffsetOut = 0
         var totalLengthOut = 0
         var dataPointerOut: UnsafeMutablePointer<Int8>?
@@ -1660,6 +1681,8 @@ private final class OfficeKitAudioCapture {
     private var startGate = DictationCaptureStartGate()
     private var engine: AVAudioEngine?
     private var samples: [Float] = []
+    /// This Mac's audio for the same moments as `samples`, while a meeting records both. Otherwise empty.
+    private var systemSamples: [Float] = []
     private var overflowed = false
     private var conversionFailed = false
     private var isMeetingMode = false
@@ -1673,7 +1696,13 @@ private final class OfficeKitAudioCapture {
     private let coachWindowMinimum = Int(dictationSampleRate * 10.0)
     private var systemAudioCapture: Any?
     /// Set while a meeting records the microphone and this Mac's audio together.
-    private var meetingMixer: MeetingAudioMixer?
+    private var meetingAligner: MeetingAudioAligner?
+    /// When each source of a meeting last delivered a buffer, silence included (system uptime).
+    private var lastMicrophoneBufferUptime: Double = 0
+    private var lastSystemBufferUptime: Double = 0
+    /// Keeps the Mac awake and the app out of App Nap for the length of a meeting recording.
+    private var meetingActivity: NSObjectProtocol?
+    private static let meetingSampleLimit = Int(dictationSampleRate * 180.0)
     private var receivedBuffer = false
     /// The engine is running with no owner, kept warm after a dictation (Keep mic ready, see dictationWarmMicrophoneChoices).
     private var warmIdle = false
@@ -1748,8 +1777,7 @@ private final class OfficeKitAudioCapture {
                 let reusedWarm = warmIdle
                 defer { if reusedWarm { OfficeKitDictationOverlay.shared.listening() } }
                 warmIdle = false
-                for index in samples.indices { samples[index] = 0.0 }
-                samples.removeAll(keepingCapacity: true)
+                clearSamplesLocked(keepingCapacity: true)
                 overflowed = false
                 conversionFailed = false
                 receivedBuffer = false
@@ -1775,20 +1803,31 @@ private final class OfficeKitAudioCapture {
             startGate.finish()
             lock.unlock()
         }
-        for index in samples.indices {
-            samples[index] = 0.0
-        }
-        samples.removeAll(keepingCapacity: true)
+        clearSamplesLocked(keepingCapacity: true)
         overflowed = false
         conversionFailed = false
         isMeetingMode = meetingMode
-        meetingMixer = meetingMode && captureSystemAudio ? MeetingAudioMixer() : nil
+        meetingAligner = meetingMode && captureSystemAudio ? MeetingAudioAligner() : nil
+        lastMicrophoneBufferUptime = ProcessInfo.processInfo.systemUptime
+        lastSystemBufferUptime = lastMicrophoneBufferUptime
         receivedBuffer = false
         heardSignal = false
         warmIdle = false
         dictationActive = true
         lock.unlock()
 
+        let code = openEngineLocked()
+        guard code == 0 else { return code }
+        if captureSystemAudio { openSystemAudioLocked() }
+        if meetingMode {
+            meetingActivity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiated, reason: "Recording a meeting")
+        }
+        return 0
+    }
+
+    /// Opens the microphone and starts delivering its audio (lifecycle lock held).
+    private func openEngineLocked() -> Int32 {
         guard #available(macOS 14.0, *),
               currentDictationMicrophonePermissionCode() == 0 else { return 2 }
         guard dictationHasDefaultAudioInput() else { return 4 }
@@ -1817,16 +1856,80 @@ private final class OfficeKitAudioCapture {
             lock.unlock()
             return 3
         }
-
-        if #available(macOS 13.0, *), captureSystemAudio {
-            let system = OfficeKitSystemAudioCapture()
-            system.start()
-            lock.lock()
-            systemAudioCapture = system
-            lock.unlock()
-        }
-
         return 0
+    }
+
+    private func openSystemAudioLocked() {
+        guard #available(macOS 13.0, *) else { return }
+        let system = OfficeKitSystemAudioCapture()
+        system.start()
+        lock.lock()
+        systemAudioCapture = system
+        lock.unlock()
+    }
+
+    /// Restarts one source of the meeting being recorded; the other goes on untouched.
+    /// 0 restarted, 1 that source is not being recorded, anything else as `start` (2 no permission, 3 failed, 4 no input).
+    func restartMeetingSource(_ source: Int32) -> Int32 {
+        lifecycleLock.withLock {
+            lock.lock()
+            guard dictationActive, isMeetingMode, source == 0 || (source == 1 && meetingAligner != nil) else {
+                lock.unlock()
+                return 1
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            if source == 1 {
+                lastSystemBufferUptime = now
+                let old = systemAudioCapture
+                systemAudioCapture = nil
+                lock.unlock()
+                if #available(macOS 13.0, *), let old = old as? OfficeKitSystemAudioCapture { old.stop() }
+                guard CGPreflightScreenCaptureAccess() else { return 2 }
+                openSystemAudioLocked()
+                return 0
+            }
+            lastMicrophoneBufferUptime = now
+            let old = engine
+            engine = nil
+            lock.unlock()
+            if let observer = configObserver { NotificationCenter.default.removeObserver(observer) }
+            configObserver = nil
+            shutDown(old)
+            return openEngineLocked()
+        }
+    }
+
+    /// Seconds since a meeting's source last delivered a buffer; -1 when it is not being recorded.
+    func meetingSourceAge(_ source: Int32, atUptime uptime: Double) -> Double {
+        lock.lock()
+        defer { lock.unlock() }
+        guard dictationActive, isMeetingMode else { return -1 }
+        switch source {
+        case 0: return max(0, uptime - lastMicrophoneBufferUptime)
+        case 1 where meetingAligner != nil: return max(0, uptime - lastSystemBufferUptime)
+        default: return -1
+        }
+    }
+
+    /// The stream ended: from now on it counts as missing, without waiting for the silence to be noticed. Ended by
+    /// the person in the menu bar, its age is infinite: the recorder then leaves starting it again to them.
+    func systemAudioStopped(byPerson: Bool) {
+        lock.lock()
+        lastSystemBufferUptime = byPerson ? -.infinity : 0
+        lock.unlock()
+    }
+
+    /// Forgets all captured audio, leaving no copy of the speech behind (lock held).
+    private func clearSamplesLocked(keepingCapacity: Bool) {
+        for index in samples.indices { samples[index] = 0.0 }
+        samples.removeAll(keepingCapacity: keepingCapacity)
+        for index in systemSamples.indices { systemSamples[index] = 0.0 }
+        systemSamples.removeAll(keepingCapacity: keepingCapacity)
+    }
+
+    private func appendLocked(_ audio: MeetingAudio) {
+        samples.append(contentsOf: audio.microphone)
+        systemSamples.append(contentsOf: audio.system)
     }
 
     /// `waitForFirstBuffer: false` is for a capture already known to be silent: nothing is
@@ -1851,8 +1954,10 @@ private final class OfficeKitAudioCapture {
         guard dictationActive else { lock.unlock(); return 1 }
         dictationActive = false
         // The last moments may still be waiting for the other side of the call.
-        if let rest = meetingMixer?.finish() { samples.append(contentsOf: rest) }
-        meetingMixer = nil
+        if let rest = meetingAligner?.finish() { appendLocked(rest) }
+        meetingAligner = nil
+        if let activity = meetingActivity { ProcessInfo.processInfo.endActivity(activity) }
+        meetingActivity = nil
         let ownership = dictationCoachOwnershipAfterDictationStops(
             coachActive: coachActive,
             attachedByDictation: coachAttachedByDictation
@@ -2047,13 +2152,15 @@ private final class OfficeKitAudioCapture {
             let standIn = AVAudioEngine()
             standInEngine = standIn
             engine = standIn
-            samples.removeAll()
+            clearSamplesLocked(keepingCapacity: true)
             overflowed = false
             conversionFailed = false
             receivedBuffer = true
             dictationActive = true
             isMeetingMode = true
-            meetingMixer = systemAudio ? MeetingAudioMixer() : nil
+            meetingAligner = systemAudio ? MeetingAudioAligner() : nil
+            lastMicrophoneBufferUptime = ProcessInfo.processInfo.systemUptime
+            lastSystemBufferUptime = lastMicrophoneBufferUptime
         }
     }
 
@@ -2136,8 +2243,7 @@ private final class OfficeKitAudioCapture {
         coachWindowVoiceSeconds = 0
         coachWindowSamples.removeAll(keepingCapacity: true)
         dictationActive = false
-        for index in samples.indices { samples[index] = 0.0 }
-        samples.removeAll(keepingCapacity: true)
+        clearSamplesLocked(keepingCapacity: true)
         lock.unlock()
         return 0
     }
@@ -2207,8 +2313,7 @@ private final class OfficeKitAudioCapture {
         if #available(macOS 13.0, *), let system = activeSystem as? OfficeKitSystemAudioCapture { system.stop() }
         shutDown(activeEngine)
         lock.lock()
-        for index in samples.indices { samples[index] = 0.0 }
-        samples.removeAll(keepingCapacity: false)
+        clearSamplesLocked(keepingCapacity: false)
         overflowed = false
         conversionFailed = false
         lock.unlock()
@@ -2273,11 +2378,15 @@ private final class OfficeKitAudioCapture {
     func appendExternalSamples(_ external: [Float]) {
         lock.lock()
         defer { lock.unlock() }
-        // No mixer means no recording wants this Mac's audio, such as a buffer that lands after Stop.
-        guard !overflowed, !conversionFailed, let waiting = meetingMixer?.waiting,
-              samples.count + waiting + external.count <= Int(dictationSampleRate * 180.0) else { return }
-        let mixed = meetingMixer?.addSystem(external.map { $0.isFinite ? max(-1.0, min(1.0, $0)) : 0 }) ?? []
-        samples.append(contentsOf: mixed)
+        // No aligner means no recording wants this Mac's audio, such as a buffer that lands after Stop.
+        guard let waiting = meetingAligner?.waiting else { return }
+        lastSystemBufferUptime = ProcessInfo.processInfo.systemUptime
+        guard samples.count + waiting + external.count <= Self.meetingSampleLimit else { return }
+        if let ready = meetingAligner?.addSystem(external.map(Self.cleanSample)) { appendLocked(ready) }
+    }
+
+    private static func cleanSample(_ sample: Float) -> Float {
+        sample.isFinite ? max(-1.0, min(1.0, sample)) : 0
     }
 
     func copySamples(into destination: UnsafeMutablePointer<Float>?, capacity: UInt64) -> UInt64 {
@@ -2306,18 +2415,23 @@ private final class OfficeKitAudioCapture {
         return UInt64(count)
     }
 
-    func drainSamples(into destination: UnsafeMutablePointer<Float>?, capacity: UInt64) -> UInt64 {
-        guard let destination, capacity > 0 else { return 0 }
+    /// Moves the oldest audio of a meeting out, both sides. Without this Mac's audio, `system` gets silence.
+    func drainMeeting(
+        microphone: UnsafeMutablePointer<Float>?, system: UnsafeMutablePointer<Float>?, capacity: UInt64
+    ) -> UInt64 {
+        guard let microphone, let system, capacity > 0 else { return 0 }
         lock.lock()
         defer { lock.unlock() }
         let count = min(samples.count, Int(min(capacity, UInt64(Int.max))))
-        guard count > 0 else { return 0 }
-        samples.withUnsafeBufferPointer { source in
-            guard let base = source.baseAddress else { return }
-            destination.update(from: base, count: count)
+        for index in 0..<count {
+            microphone[index] = samples[index]
+            samples[index] = 0
         }
         samples.removeFirst(count)
-        overflowed = false
+        let paired = min(count, systemSamples.count)
+        for index in 0..<count { system[index] = index < paired ? systemSamples[index] : 0 }
+        for index in 0..<paired { systemSamples[index] = 0 }
+        systemSamples.removeFirst(paired)
         return UInt64(count)
     }
 
@@ -2329,10 +2443,7 @@ private final class OfficeKitAudioCapture {
 
     func clear() {
         lock.lock()
-        for index in samples.indices {
-            samples[index] = 0.0
-        }
-        samples.removeAll(keepingCapacity: false)
+        clearSamplesLocked(keepingCapacity: false)
         overflowed = false
         conversionFailed = false
         lock.unlock()
@@ -2404,9 +2515,18 @@ private final class OfficeKitAudioCapture {
             }
         }
         guard dictationActive else { lock.unlock(); return }
-        let maxSamples = isMeetingMode ? Int(dictationSampleRate * 180.0) : dictationMaxSamples
-        // What the mixer still holds is added at Stop, so it counts too.
-        if samples.count + (meetingMixer?.waiting ?? 0) + frameCount > maxSamples {
+        if isMeetingMode {
+            lastMicrophoneBufferUptime = uptime
+            // The recorder empties this several times a second. If it ever stalls for minutes, the newest audio is
+            // dropped rather than the recording ended. What the aligner still holds is added at Stop, so it counts.
+            if samples.count + (meetingAligner?.waiting ?? 0) + frameCount <= Self.meetingSampleLimit {
+                let clean = UnsafeBufferPointer(start: channel, count: frameCount).map(Self.cleanSample)
+                if let ready = meetingAligner?.addMicrophone(clean) { appendLocked(ready) } else { samples.append(contentsOf: clean) }
+            }
+            lock.unlock()
+            return
+        }
+        if samples.count + frameCount > dictationMaxSamples {
             overflowed = true
             lock.unlock()
             DispatchQueue.main.async { [weak self] in _ = self?.stop() }
@@ -2419,8 +2539,7 @@ private final class OfficeKitAudioCapture {
             DispatchQueue.main.async { [weak self] in _ = self?.stop() }
             return
         }
-        let clamped = microphone.map { max(-1.0, min(1.0, $0)) }
-        samples.append(contentsOf: meetingMixer?.addMicrophone(clamped) ?? clamped)
+        samples.append(contentsOf: microphone.map { max(-1.0, min(1.0, $0)) })
         lock.unlock()
     }
 
@@ -2443,6 +2562,8 @@ private final class OfficeKitAudioCapture {
 
     private func markConversionFailure() {
         lock.lock()
+        // One bad buffer never ends a meeting. If they keep failing, the microphone counts as missing and is restarted.
+        if isMeetingMode && dictationActive { lock.unlock(); return }
         conversionFailed = true
         let activeEngine = engine
         lock.unlock()
@@ -2710,12 +2831,23 @@ public func officekitDictationStartMeetingCapture(_ captureSystemAudio: Int32) -
     OfficeKitAudioCapture.shared.start(meetingMode: true, captureSystemAudio: captureSystemAudio != 0)
 }
 
-@_cdecl("officekit_dictation_drain_samples")
-public func officekitDictationDrainSamples(
-    _ destination: UnsafeMutablePointer<Float>?,
+@_cdecl("officekit_dictation_drain_meeting")
+public func officekitDictationDrainMeeting(
+    _ microphone: UnsafeMutablePointer<Float>?,
+    _ system: UnsafeMutablePointer<Float>?,
     _ capacity: UInt64
 ) -> UInt64 {
-    OfficeKitAudioCapture.shared.drainSamples(into: destination, capacity: capacity)
+    OfficeKitAudioCapture.shared.drainMeeting(microphone: microphone, system: system, capacity: capacity)
+}
+
+@_cdecl("officekit_dictation_meeting_source_age")
+public func officekitDictationMeetingSourceAge(_ source: Int32) -> Double {
+    OfficeKitAudioCapture.shared.meetingSourceAge(source, atUptime: ProcessInfo.processInfo.systemUptime)
+}
+
+@_cdecl("officekit_dictation_restart_meeting_source")
+public func officekitDictationRestartMeetingSource(_ source: Int32) -> Int32 {
+    OfficeKitAudioCapture.shared.restartMeetingSource(source)
 }
 
 @_cdecl("officekit_dictation_screen_recording_permission_status")

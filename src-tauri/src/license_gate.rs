@@ -1040,6 +1040,10 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("dictation_meeting_record_start", Paid),
     ("dictation_meeting_record_stop", Paid),
     ("dictation_meeting_status", Paid),
+    ("dictation_meeting_restart_source", Paid),
+    ("dictation_meeting_interrupted", Paid),
+    ("dictation_meeting_finish_interrupted", Paid),
+    ("dictation_meeting_delete_recording", Paid),
     ("dictation_screen_recording_permission", Paid),
     ("dictation_request_screen_recording_permission", Paid),
 ];
