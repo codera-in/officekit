@@ -4,7 +4,10 @@ import test from 'node:test';
 import {
   VISION_HELPER_FRAMEWORKS,
   findPythonWithPyInstaller,
+  namerBuildError,
+  namerHelperArgs,
   resolveTargetTriple,
+  sdkHasFoundationModels,
   sidecarPlan as createSidecarPlan,
   visionHelperArgs,
 } from '../scripts/build-backend-sidecar.mjs';
@@ -156,6 +159,33 @@ test('the native Vision test runner builds from the shared helper arguments, not
   assert.match(runner, /import \{[^}]*visionHelperArgs[^}]*\} from '\.\/build-backend-sidecar\.mjs'/);
   assert.doesNotMatch(runner, /'-framework'/, 'frameworks come only from VISION_HELPER_FRAMEWORKS');
   assert.doesNotMatch(runner, /'-target'|'-O'/, 'optimisation and deployment target come only from visionHelperArgs');
+});
+
+test('the file naming helper links the on-device model weakly and still targets macOS 14', () => {
+  const plan = sidecarPlan({ root: '/work/officekit', targetTriple: 'aarch64-apple-darwin', platform: 'darwin' });
+  assert.equal(plan.namerSource, '/work/officekit/src-tauri/macos-file-namer.swift');
+  assert.equal(plan.namerOutput, '/work/officekit/.build/backend-sidecar/dist/officekit-backend/officekit-file-namer');
+  assert.ok(fs.existsSync('src-tauri/macos-file-namer.swift'));
+  const args = namerHelperArgs({ source: plan.namerSource, arch: plan.swiftArch, output: plan.namerOutput, hasFoundationModels: true });
+  assert.equal(args[args.indexOf('-target') + 1], 'arm64-apple-macosx14.0');
+  assert.ok(args.join(' ').includes('-Xlinker -weak_framework -Xlinker FoundationModels'), 'a strong link would stop the helper on macOS 14 and 15');
+  assert.ok(args.join(' ').includes('-disable-autolink-framework -Xfrontend FoundationModels'));
+  assert.ok(!namerHelperArgs({ source: 'a', arch: 'arm64', output: 'b', hasFoundationModels: false }).includes('FoundationModels'), 'older SDKs build without it');
+  assert.equal(sidecarPlan({ root: '/work/officekit', targetTriple: 'x86_64-unknown-linux-gnu', platform: 'linux' }).namerSource, null);
+});
+
+test('a build without full Xcode says what to do', () => {
+  assert.match(namerBuildError({ stderr: "plugin for module 'FoundationModelsMacros' not found" }), /^The file naming helper needs full Xcode/);
+  assert.equal(namerBuildError({ stderr: '', stdout: 'other fault' }), 'other fault');
+});
+
+test('the SDK check looks for the framework and survives a missing toolchain', () => {
+  const sdk = () => ({ status: 0, stdout: '/sdk\n' });
+  const seen = [];
+  assert.equal(sdkHasFoundationModels(sdk, (file) => { seen.push(file); return true; }), true);
+  assert.deepEqual(seen, ['/sdk/System/Library/Frameworks/FoundationModels.framework']);
+  assert.equal(sdkHasFoundationModels(sdk, () => false), false);
+  assert.equal(sdkHasFoundationModels(() => ({ error: new Error('no xcrun') }), () => true), false);
 });
 
 test('non-macOS sidecar remains a single executable until its packaging is ported', () => {

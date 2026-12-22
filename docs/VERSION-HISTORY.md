@@ -1,5 +1,27 @@
 # Version history
 
+| 2026-12-22 | docs/PRD.md | 1.0.66 → 1.0.67 | RBC-12 names the two owner exceptions. |
+| 2026-12-22 | docs/hld/rename-by-content.md | 1.0.2 → 1.0.3 | Settled names are not suggested again; old Office files skipped. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.2 → 1.0.3 | `engine_name_marks.py`; undo and unpacked files, ejected drives. |
+| 2026-12-22 | API-CONTRACT.md | 1.124.2 → 1.124.3 | `rename-choices` accepts `declined`; settled files are not suggested again. |
+| 2026-12-22 | docs/PRD.md | 1.0.65 → 1.0.66 | RBC-14: settled names are not suggested again. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.68 → 1.9.69 | Rename files › By content: settled names count as fine. |
+| 2026-12-22 | docs/TESTING.md | 1.12.460 → 1.12.461 | Rename by content: settled-name tag. |
+| 2026-12-22 | docs/hld/rename-by-content.md | 1.0.1 → 1.0.2 | Second scan of the same folder measured; picture decisions. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.1 → 1.0.2 | Undo touches only the same file (review round 2). |
+| 2026-12-22 | API-CONTRACT.md | 1.124.1 → 1.124.2 | `missing` also counts a file replaced by another one. |
+| 2026-12-22 | API-CONTRACT.md | 1.124.0 → 1.124.1 | `rename-undo` reports `missing`; only the newest name check is kept; a hidden name is invalid. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.67 → 1.9.68 | Rename files › By content: clash wording, kept edits, guarded button. |
+| 2026-12-22 | docs/hld/rename-by-content.md | 1.0.0 → 1.0.1 | Review round 1: decisions quoted, limits for hostile files. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.0 → 1.0.1 | Review round 1: undo and descriptor behaviour, 404 for an expired scan. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.19 → 1.2.20 | Rename by content ADR: quick checks first, on-device model only when needed. |
+| 2026-12-22 | API-CONTRACT.md | 1.123.2 → 1.124.0 | File jobs `rename-suggest` and `rename-choices` for Rename files › By content. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.66 → 1.9.67 | Rename files › By content (approved mock `rename-by-content`). |
+| 2026-12-22 | docs/PRD.md | 1.0.64 → 1.0.65 | Rename files by content (RBC-1 … RBC-13). |
+| 2026-12-22 | docs/TESTING.md | 1.12.459 → 1.12.460 | Rename by content: naming rules, short reads, helper adapter, scan to undo, native helper. |
+| 2026-12-22 | docs/TEST-PLAN.md | 1.0.33 → 1.0.34 | Row for Rename files by content. |
+| 2026-12-22 | docs/hld/rename-by-content.md | new → 1.0.0 | /se-plan rename-by-content: HLD. |
+| 2026-12-22 | docs/lld/rename-by-content.md | new → 1.0.0 | /se-plan rename-by-content: LLD. |
 | 2026-12-21 | DESIGN_SYSTEM.md | 1.9.65 → 1.9.66 | After an update, What's new on the "Updated to" banner lists the version just installed. |
 | 2026-12-21 | docs/TESTING.md | 1.12.458 → 1.12.459 | Regression: the Updated-to banner's What's new includes the installed version. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.64 → 1.9.65 | meeting-recording-summary: Your notes, Meeting summary setting, finished notes. |
