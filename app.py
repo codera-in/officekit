@@ -98,6 +98,10 @@ from officekit.engines.engine_storage_cleaner import (
     StorageStatus, StoragePlan, StorageExecution, StorageCancellation, StorageExecutionProgress, StorageExecutionStop,
     StorageSummary, StorageReveal, ScanStillRunningError,
 )
+from officekit.engines.engine_rename_journal import FOLDER_NAME as RENAME_JOURNAL_FOLDER, RenameJournal
+from officekit.engines.engine_runtime import (
+    HOLDS_PATH, SHUTDOWNS_PATH, RuntimeHolds, RuntimeMiddleware, RuntimeShutdown, RuntimeShutdownRequest, RuntimeState,
+)
 from officekit.engines.engine_applications import (
     applications_engine, ApplicationScanRequest, ApplicationScanStatus, ApplicationRemovalPlanRequest,
     ApplicationRemovalPlan, ApplicationRemovalExecution, ApplicationRevealRequest, ApplicationUninstallerRequest,
@@ -180,6 +184,7 @@ app = FastAPI(
     redoc_url=None if RELEASE_PROFILE.name == "private-beta" else "/redoc",
     openapi_url=None if RELEASE_PROFILE.name == "private-beta" else "/openapi.json",
 )
+runtime_state = RuntimeState()
 app.add_middleware(ReleaseScopeMiddleware, profile=lambda: RELEASE_PROFILE)
 app.add_middleware(
     RequestBodyLimitMiddleware,
@@ -223,6 +228,7 @@ app.add_middleware(
         "/api/crypto/hashes": 8 * 1024 * 1024,
         "/api/workspaces": 536_870_912 + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/license/entitlement": MAX_ENTITLEMENT_BODY_BYTES,
+        SHUTDOWNS_PATH: 1024,
         "/api/file-selections": 1024 * 1024,
         **{re.sub(r"\{[^}]+\}", "*", route): limit for route, limit in INVOICE_BODY_LIMITS.items()},
         "/api/file-output-grants": 32 * 1024,
@@ -330,6 +336,7 @@ async def authenticate_officekit_api(request: Request, call_next):
 
 # Refuse a Host header that is not the loopback address, so a DNS-rebinding page cannot reach the API.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(TRUSTED_API_HOSTS))
+app.add_middleware(RuntimeMiddleware, state=runtime_state)
 
 # Registered after the function middlewares above so CORS is the OUTERMOST layer (Starlette makes
 # the last-added middleware outermost). The webview is cross-origin to the loopback sidecar, so the
@@ -2958,11 +2965,11 @@ def api_rename_plan(req: RenamePlanRequest):
 
 
 workspace_store = FileWorkspaceStore()
-atexit.register(workspace_store.close)
 file_selection_store = FileSelectionStore()
 invoice_libraries = InvoiceLibraries(file_selection_store, invoice_bindings_path(os.path.dirname(media_pipeline_path())))
 app.include_router(create_invoice_router(invoice_libraries, release_profile=RELEASE_PROFILE.name))
-file_job_store = FileJobStore(file_selection_store, release_profile=RELEASE_PROFILE.name)
+rename_journal = RenameJournal(os.path.join(os.path.dirname(media_pipeline_path()), RENAME_JOURNAL_FOLDER))
+file_job_store = FileJobStore(file_selection_store, release_profile=RELEASE_PROFILE.name, journal=rename_journal)
 trash_restorer = TrashRestorer(storage_cleaner.ledger, os.path.join(storage_cleaner.home, '.Trash'), file_selection_store,
                                native_token=file_selection_store.native_token)
 TRASH_BETA_MESSAGE = 'This operation is not available in the OfficeKit private beta.'
@@ -2991,13 +2998,52 @@ app.include_router(create_media_router(
     media_operation_defaults_store,
     media_pipeline_trigger_store,
 ))
+from officekit.engines.engine_data_tables import STORE as data_table_store  # noqa: E402
+
 for slice_router in slice_routers():
     app.include_router(slice_router)
-atexit.register(pdf_workspace_store.close)
-atexit.register(file_selection_store.close)
-atexit.register(file_job_store.close)
-atexit.register(media_job_store.close)
-atexit.register(media_import_store.close)
+runtime_state.sources += [store.holds for store in (
+    file_job_store, file_selection_store, trash_restorer, media_job_store, media_import_store, media_image_staging_store,
+    media_watermark_staging_store, pdf_workspace_store, data_table_store, storage_cleaner, applications_engine,
+    invoice_libraries, workspace_store,
+)]
+
+
+def close_stores():
+    """Stop the work and remove the temp folders. The process that serves the API calls it as soon as the server ends:
+    at exit Python waits for running jobs first, so by then it is too late to cancel them."""
+    for store in (media_job_store, file_job_store, pdf_workspace_store, media_import_store, file_selection_store, workspace_store):
+        try:
+            store.close()
+        except Exception as error:  # one store must not leave the others open
+            logger.warning("Closing a store failed: %s", type(error).__name__)
+
+
+atexit.register(close_stores)
+
+
+@app.get(HOLDS_PATH, response_model=RuntimeHolds, responses={401: {"model": ErrorEnvelope}})
+async def get_runtime_holds(request: Request):
+    """What keeps this process running. For the desktop app only."""
+    rejection = _native_grant_rejection(request)
+    if rejection is not None:
+        return rejection
+    return RuntimeHolds(holds=await runtime_state.holds(), idleSeconds=runtime_state.idle_seconds())
+
+
+@app.post(SHUTDOWNS_PATH, status_code=202, response_model=RuntimeShutdown, responses={401: {"model": ErrorEnvelope}, 409: {"description": "Something still needs this process."}})
+async def create_runtime_shutdown(body: RuntimeShutdownRequest, request: Request):
+    """Stop when nothing would be lost, or at once with ``force``."""
+    rejection = _native_grant_rejection(request)
+    if rejection is not None:
+        return rejection
+    holds = await runtime_state.try_stop(body.force)
+    if holds:
+        return JSONResponse(status_code=409, content={
+            "error": {"code": "runtime_busy", "message": "OfficeKit is still working."},
+            "holds": [hold.model_dump() for hold in holds],
+        })
+    return RuntimeShutdown(state="stopping")
 
 
 class FileSelectionResponse(BaseModel):

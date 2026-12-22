@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 import unicodedata
 import uuid
 import zipfile
@@ -45,6 +46,9 @@ class WorkspaceLimitError(ValueError):
     """Raised when an upload or extracted archive exceeds configured resource limits."""
 
 
+WORKSPACE_IDLE_SECONDS = 1800
+
+
 class FileWorkspaceStore:
     """Store uploaded copies and generated artifacts under an unguessable workspace ID."""
 
@@ -57,6 +61,7 @@ class FileWorkspaceStore:
         max_upload_files: int = 1_000,
         max_archive_bytes: int = 536_870_912,
         max_archive_files: int = 10_000,
+        clock=time.monotonic,
     ):
         if max_upload_bytes <= 0 or max_upload_files <= 0 or max_archive_bytes <= 0 or max_archive_files <= 0:
             raise ValueError("Workspace limits must be positive integers")
@@ -67,10 +72,13 @@ class FileWorkspaceStore:
         self.max_upload_files = max_upload_files
         self.max_archive_bytes = max_archive_bytes
         self.max_archive_files = max_archive_files
+        self.clock = clock
+        self.last_used: dict[str, float] = {}
 
     def create_workspace(self) -> str:
         workspace_id = uuid.uuid4().hex
         os.mkdir(os.path.join(self.root, workspace_id), mode=0o700)
+        self.last_used[workspace_id] = self.clock()
         return workspace_id
 
     def _workspace_path(self, workspace_id: str) -> str:
@@ -83,7 +91,13 @@ class FileWorkspaceStore:
             raise FileNotFoundError("Workspace not found") from error
         if not stat.S_ISDIR(metadata.st_mode):
             raise FileNotFoundError("Workspace not found")
+        self.last_used[workspace_id] = self.clock()
         return path
+
+    def holds(self):
+        """Uploaded copies last as long as the process, so one that is still in use keeps it running."""
+        now = self.clock()
+        return [("workspace", used + WORKSPACE_IDLE_SECONDS - now) for used in list(self.last_used.values()) if used + WORKSPACE_IDLE_SECONDS > now]
 
     @staticmethod
     def _relative_name(name: str) -> str:
@@ -1325,6 +1339,7 @@ class FileWorkspaceStore:
     def clear_workspace(self, workspace_id: str) -> None:
         path = self._workspace_path(workspace_id)
         shutil.rmtree(path)
+        self.last_used.pop(workspace_id, None)
 
     def close(self) -> None:
         if self._temporary_root is not None:

@@ -36,6 +36,9 @@ MAX_ENTITLEMENT_BODY_BYTES = 16 * 1024
 GATE_EXEMPT_ROUTES = frozenset({
     ("GET", "/api/health"),
     ("GET", "/api/release"),
+    # Asked by the app, with its native grant: may this process stop, and stop.
+    ("GET", "/api/runtime-holds"),
+    ("POST", "/api/runtime-shutdowns"),
     ("GET", "/api/license/status"),
     ("PUT", "/api/license/entitlement"),
     ("DELETE", "/api/license/entitlement"),

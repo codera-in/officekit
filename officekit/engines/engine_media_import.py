@@ -368,6 +368,11 @@ class MediaImportStore:
             return filename, content_type, len(content)
         return asyncio.run(downloader(grant, destination, cancel_event))
 
+    def holds(self):
+        with self.lock:
+            self._prune()
+            return [('staged-media', grant.expires - self.clock()) for grant in self.grants.values()]
+
     def _prune(self):
         now = self.clock()
         for grant_id, grant in tuple(self.grants.items()):

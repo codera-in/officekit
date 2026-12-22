@@ -220,6 +220,8 @@ def test_exempt_list_is_exactly_the_documented_set():
     assert gate.GATE_EXEMPT_ROUTES == frozenset({
         ("GET", "/api/health"),
         ("GET", "/api/release"),
+        ("GET", "/api/runtime-holds"),
+        ("POST", "/api/runtime-shutdowns"),
         ("GET", "/api/license/status"),
         ("PUT", "/api/license/entitlement"),
         ("DELETE", "/api/license/entitlement"),

@@ -277,6 +277,13 @@ class MediaJobStore:
             raise MediaJobNotFoundError("Media job is unavailable")
         return job
 
+    def holds(self):
+        """A finished job holds while its prepared copies can still be saved."""
+        with self.lock:
+            self._prune()
+            return [("media-job", None if job.state in {"queued", "running"} else job.expires - self.clock())
+                    for job in self.jobs.values() if job.state in {"queued", "running"} or job.artifact_paths]
+
     def _prune(self):
         for job_id, job in tuple(self.jobs.items()):
             if job.state not in {"queued", "running"} and job.expires <= self.clock():
