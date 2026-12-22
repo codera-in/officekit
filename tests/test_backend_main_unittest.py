@@ -173,3 +173,51 @@ def test_a_real_helper_process_exits_soon_after_its_parent_does():
         time.sleep(0.2)
     os.kill(pid, 9)
     pytest.fail("the helper outlived its parent")
+
+
+def test_health_proves_the_token_without_being_given_it(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app
+    from officekit.engines.engine_api_security import health_proof
+
+    token, challenge = "0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff"
+    proof = "657c1a9f97131a5949389d810f607be51d6eb19c0e15c9409b37a96163c29b37"  # the same value is in src-tauri/src/lib.rs
+    assert health_proof(challenge, token) == proof
+    for bad in (None, "", "short", challenge.upper(), challenge + "0", challenge + "\n"):
+        assert health_proof(bad, token) is None
+    assert health_proof(challenge, None) is None
+
+    monkeypatch.setattr(app, "API_AUTH_TOKEN", token)
+    client = TestClient(app.app)
+    asked = {"X-OfficeKit-Challenge": challenge}
+    answer = client.get("/api/health", headers=asked)
+    assert (answer.status_code, answer.json()["proof"]) == (200, proof)
+    assert token not in answer.text
+    assert client.get("/api/health", headers={"X-OfficeKit-Challenge": "x"}).status_code == 401
+    assert client.get("/api/release", headers=asked).status_code == 401
+    assert client.post("/api/health", headers=asked).status_code == 401
+    assert "proof" not in client.get("/api/health", headers={"Authorization": f"Bearer {token}"}).json()
+
+
+@pytest.mark.parametrize("goes", ["app", "launcher"])
+def test_watch_parent_notices_a_dead_parent_whose_id_stays(goes):
+    alive = {700: True, 800: True}
+
+    class Process:
+        def __init__(self, pid):
+            self.pid = pid
+
+        def is_running(self):
+            return alive[self.pid]
+
+        def status(self):
+            return "running"
+
+    def sleep(_seconds):
+        assert alive[700] and alive[800], "it should have ended"
+        alive[700 if goes == "app" else 800] = False
+
+    exits = []
+    engine_parent_watch.watch_parent(700, getppid=lambda: 800, find=Process, sleep=sleep, exit_now=exits.append, keeps_dead_parent=True)
+    assert exits == [0]

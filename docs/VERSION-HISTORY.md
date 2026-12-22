@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.0 → 1.7.1 | Python proves who it is before it gets a token. |
+| 2026-12-23 | API-CONTRACT.md | 1.131.0 → 1.132.0 | Challenge and proof on `GET /api/health`. |
 | 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.6 → 1.2.0 | Step 9 as built, with its differences from the first design. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.6.0 → 1.7.0 | Step 9: start on demand, idle stop, agent session and the waiting state. |
 | 2026-12-23 | API-CONTRACT.md | 1.130.0 → 1.131.0 | On-demand start as built. |

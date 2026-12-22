@@ -1,6 +1,6 @@
 # On-demand Python API — LLD
 
-**Version:** 1.7.0 · Step 9 as built; repeated JSON keys when a clip is formatted, 2026-12-23. Earlier: 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.7.1 · Python proves who it is before it gets a token, 2026-12-23. Earlier: 1.7.0 · Step 9 as built; repeated JSON keys when a clip is formatted, 2026-12-23. Earlier: 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
 Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4 to 9; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
@@ -167,6 +167,9 @@ default because it needs one running.
 | `assets/officekit-helper.js` (new) | Prewarm on opening a tool, "Initialising…", and the two error messages |
 
 - **Refused requests start nothing.** The host, origin, token and agent route are checked first.
+- **Python proves who it is first.** Its port is free while it is stopped, so another process could take it. The app
+  sends a random challenge to `/api/health` and no token. Only an answer signed with this launch's token counts as
+  ready; the token, the licence and requests follow after that.
 - **The licence comes before the first request.** Python counts as ready only when it has been offered the licence. A push
   that fails for 10 s does not hold the request any longer; the next push follows as usual.
 - **Idle means no request for 300 s.** Python is then asked, never told: a `409` keeps it, and it is asked again after 60 s.

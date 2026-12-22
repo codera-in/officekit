@@ -29,15 +29,17 @@ def _is_running(process):
         return False
 
 
-def watch_parent(app_pid, getppid=os.getppid, find=_find, sleep=time.sleep, exit_now=os._exit):
+def watch_parent(app_pid, getppid=os.getppid, find=_find, sleep=time.sleep, exit_now=os._exit, keeps_dead_parent=os.name == "nt"):
     """Block until the app or this process's own parent is gone, then exit.
 
     On macOS they are the same process. A PyInstaller --onefile build has its bootloader in between, and either may
     be killed without the other. psutil compares start times, so a reused process id does not count as the app.
+    Windows goes on naming a parent that has ended, so there the parent is looked at as well.
     """
     parent = getppid()
-    app = None if parent == app_pid else find(app_pid)
-    while getppid() == parent and (parent == app_pid or _is_running(app)):
+    pids = {app_pid, parent} if keeps_dead_parent else {app_pid} - {parent}
+    watched = [find(pid) for pid in pids]
+    while getppid() == parent and all(_is_running(process) for process in watched):
         sleep(PARENT_WATCH_INTERVAL_SECONDS)
     exit_now(0)
 

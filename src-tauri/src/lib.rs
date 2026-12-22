@@ -6442,12 +6442,15 @@ fn file_intake_ack(
     queue.acknowledge(&selection_id)
 }
 
+/// Whether Python answers at `address`. The port is free while Python is stopped, so another process may have
+/// taken it: the answer must prove it knows the token, and the token itself is not sent.
 fn backend_is_ready(address: SocketAddr, token: &str) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&address, BACKEND_CONNECT_TIMEOUT) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(BACKEND_CONNECT_TIMEOUT));
-    let request = health_request(&address.to_string(), token);
+    let challenge = Uuid::new_v4().simple().to_string();
+    let request = health_request(&address.to_string(), &challenge);
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
     }
@@ -6460,12 +6463,12 @@ fn backend_is_ready(address: SocketAddr, token: &str) -> bool {
     {
         return false;
     }
-    health_response_is_accepted(&response)
+    health_response_is_accepted(&response, token, &challenge)
 }
 
-fn health_request(address: &str, token: &str) -> String {
+fn health_request(address: &str, challenge: &str) -> String {
     format!(
-        "GET /api/health HTTP/1.0\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        "GET /api/health HTTP/1.0\r\nHost: {address}\r\nX-OfficeKit-Challenge: {challenge}\r\nConnection: close\r\n\r\n"
     )
 }
 
@@ -6473,7 +6476,23 @@ fn startup_event_is_failure(event: &CommandEvent) -> bool {
     matches!(event, CommandEvent::Terminated(_) | CommandEvent::Error(_))
 }
 
-fn health_response_is_accepted(response: &[u8]) -> bool {
+fn health_proof_is_valid(proof: &str, token: &str, challenge: &str) -> bool {
+    use hmac::{Hmac, KeyInit, Mac};
+    let Ok(mut expected) = Hmac::<sha2::Sha256>::new_from_slice(token.as_bytes()) else {
+        return false;
+    };
+    expected.update(b"officekit-health:");
+    expected.update(challenge.as_bytes());
+    let expected = expected.finalize().into_bytes();
+    // Each challenge is used once, so the time this comparison takes tells nobody anything.
+    proof
+        == expected
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+}
+
+fn health_response_is_accepted(response: &[u8], token: &str, challenge: &str) -> bool {
     if response.len() > MAX_HEALTH_RESPONSE_BYTES {
         return false;
     }
@@ -6496,6 +6515,10 @@ fn health_response_is_accepted(response: &[u8]) -> bool {
     payload.get("service").and_then(|value| value.as_str()) == Some("officekit-api")
         && payload.get("status").and_then(|value| value.as_str()) == Some("ok")
         && payload.get("version").and_then(|value| value.as_str()) == Some(BACKEND_VERSION)
+        && payload
+            .get("proof")
+            .and_then(|value| value.as_str())
+            .is_some_and(|proof| health_proof_is_valid(proof, token, challenge))
 }
 
 const POLISH_TIMEOUT_MILLISECONDS: u64 = 4_000;
@@ -8676,35 +8699,68 @@ mod tests {
     }
 
     #[test]
-    fn readiness_request_carries_the_ephemeral_sidecar_token() {
-        let request = health_request("127.0.0.1:8000", "secret-token");
+    fn readiness_request_sends_a_challenge_and_never_the_token() {
+        let request = health_request("127.0.0.1:8000", CHALLENGE);
 
-        assert!(request.contains("Authorization: Bearer secret-token\r\n"));
+        assert!(request.contains(&format!("X-OfficeKit-Challenge: {CHALLENGE}\r\n")));
+        assert!(!request.contains("Authorization"));
         assert!(request.starts_with("GET /api/health HTTP/1.0\r\n"));
+    }
+
+    // The same value is in tests/test_backend_main_unittest.py.
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    const CHALLENGE: &str = "00112233445566778899aabbccddeeff";
+    const PROOF: &str = "657c1a9f97131a5949389d810f607be51d6eb19c0e15c9409b37a96163c29b37";
+
+    #[test]
+    fn readiness_needs_a_proof_made_with_this_launchs_token() {
+        let answer = |proof: &str| {
+            format!(
+                "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{proof}\"}}",
+                env!("CARGO_PKG_VERSION")
+            )
+        };
+        let accepted = |proof: &str, token: &str, challenge: &str| {
+            health_response_is_accepted(answer(proof).as_bytes(), token, challenge)
+        };
+        assert!(accepted(PROOF, TOKEN, CHALLENGE));
+        assert!(!accepted(
+            PROOF,
+            "another-token-of-the-same-length",
+            CHALLENGE
+        ));
+        assert!(!accepted(PROOF, TOKEN, "ffeeddccbbaa99887766554433221100"));
+        assert!(!accepted(&PROOF[..62], TOKEN, CHALLENGE));
+        assert!(!accepted("", TOKEN, CHALLENGE));
+        assert!(!accepted("not hex", TOKEN, CHALLENGE));
     }
 
     #[test]
     fn readiness_accepts_only_the_officekit_health_payload() {
         let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\"}}",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{PROOF}\"}}",
             env!("CARGO_PKG_VERSION")
         );
 
-        assert!(health_response_is_accepted(response.as_bytes()));
+        assert!(health_response_is_accepted(
+            response.as_bytes(),
+            TOKEN,
+            CHALLENGE
+        ));
     }
 
     #[test]
     fn readiness_rejects_non_success_http_statuses() {
         let response = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\"}";
 
-        assert!(!health_response_is_accepted(response));
+        assert!(!health_response_is_accepted(response, TOKEN, CHALLENGE));
     }
 
     #[test]
     fn readiness_rejects_an_unrelated_service() {
         let response = b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"other\"}";
 
-        assert!(!health_response_is_accepted(response));
+        assert!(!health_response_is_accepted(response, TOKEN, CHALLENGE));
     }
 
     #[test]
@@ -8713,20 +8769,28 @@ mod tests {
             b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\"}";
         let wrong_version = b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"0.0.0\"}";
 
-        assert!(!health_response_is_accepted(missing_version));
-        assert!(!health_response_is_accepted(wrong_version));
+        assert!(!health_response_is_accepted(
+            missing_version,
+            TOKEN,
+            CHALLENGE
+        ));
+        assert!(!health_response_is_accepted(
+            wrong_version,
+            TOKEN,
+            CHALLENGE
+        ));
     }
 
     #[test]
     fn readiness_rejects_oversized_health_responses_even_if_json_is_valid() {
         let mut response = format!(
-            "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\"}}",
+            "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{PROOF}\"}}",
             env!("CARGO_PKG_VERSION")
         )
         .into_bytes();
         response.extend(std::iter::repeat(b' ').take(16 * 1024));
 
-        assert!(!health_response_is_accepted(&response));
+        assert!(!health_response_is_accepted(&response, TOKEN, CHALLENGE));
     }
 
     #[test]
@@ -8743,12 +8807,16 @@ mod tests {
 
     #[test]
     fn readiness_rejects_malformed_or_incomplete_payloads() {
-        assert!(!health_response_is_accepted(b"not http"));
+        assert!(!health_response_is_accepted(b"not http", TOKEN, CHALLENGE));
         assert!(!health_response_is_accepted(
-            b"HTTP/1.1 200 OK\r\n\r\nnot json"
+            b"HTTP/1.1 200 OK\r\n\r\nnot json",
+            TOKEN,
+            CHALLENGE
         ));
         assert!(!health_response_is_accepted(
-            b"HTTP/1.1 200 OK\r\n\r\n{\"service\":\"officekit-api\"}"
+            b"HTTP/1.1 200 OK\r\n\r\n{\"service\":\"officekit-api\"}",
+            TOKEN,
+            CHALLENGE
         ));
     }
 }

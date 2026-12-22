@@ -39,6 +39,8 @@ from officekit.engines.engine_file_responses import content_disposition_attachme
 from officekit.engines.engine_result_exports import ResultExportEngine
 from officekit.mcp.session import AGENT_TOKEN_ENV, is_agent_route, is_agent_token_valid
 from officekit.engines.engine_api_security import (
+    HEALTH_CHALLENGE_HEADER,
+    health_proof,
     TRUSTED_API_HOSTS,
     TRUSTED_DESKTOP_ORIGINS,
     dev_unlock_enabled,
@@ -270,9 +272,11 @@ app.add_middleware(
 
 
 @app.get("/api/health")
-def api_health():
-    """Versioned identity probe used by the Tauri shell before exposing the UI."""
-    return {"status": "ok", "service": "officekit-api", "version": app.version}
+def api_health(request: Request):
+    """Versioned identity probe. The app sends a challenge first and its token only after a right proof."""
+    identity = {"status": "ok", "service": "officekit-api", "version": app.version}
+    proof = health_proof(request.headers.get(HEALTH_CHALLENGE_HEADER), API_AUTH_TOKEN)
+    return identity if proof is None else {**identity, "proof": proof}
 
 
 @app.get("/api/release", response_model=ReleaseResponse)
@@ -321,6 +325,10 @@ async def authenticate_officekit_api(request: Request, call_next):
         request.url.path.startswith("/api/")
         and request.method != "OPTIONS"
         and API_AUTH_TOKEN is not None
+        and not (
+            (request.method, request.url.path) == ("GET", "/api/health")
+            and health_proof(request.headers.get(HEALTH_CHALLENGE_HEADER), API_AUTH_TOKEN)
+        )
         and not is_api_authorization_valid(request.headers.get("authorization"), API_AUTH_TOKEN)
         and not (
             is_agent_route(request.method, request.url.path)
