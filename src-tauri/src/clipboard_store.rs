@@ -777,9 +777,21 @@ impl ClipboardStore {
             ("DELETE", ["snippets", id]) => {
                 self.delete("DELETE FROM snippets WHERE id = ?", id, "Snippet not found")
             }
+            _ if is_known(&parts) => refuse(405, "Method Not Allowed"),
             _ => refuse(404, "Not Found"),
         }
     }
+}
+
+/// Whether some method is answered at this path.
+fn is_known(parts: &[&str]) -> bool {
+    matches!(
+        parts,
+        ["history" | "clear" | "global-settings" | "transform"]
+            | ["clips" | "folders" | "snippets"]
+            | ["clips" | "folders" | "snippets", _]
+            | ["clips", _, "pin" | "use"]
+    )
 }
 
 // --- Input checks (the bounds of the Python request models) ---------------------------

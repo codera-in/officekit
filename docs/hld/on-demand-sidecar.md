@@ -1,6 +1,6 @@
 # On-demand Python API behind a Rust gateway — HLD
 
-**Version:** 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
+**Version:** 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
 
 Requirements, the current-state map and the measurements: `review/on-demand-sidecar/requirements.md`.
 Acceptance criteria ODS-1 … ODS-14: `docs/PRD.md`. Decision record: `docs/ARCHITECTURE.md`, 2026-12-22.
@@ -35,9 +35,9 @@ moving the folder watcher to Rust; retiring the Python copies of routes Rust ans
 Version 1.0.0 gave 41 MB as the floor. That counted the web framework only. OfficeKit's own routes, models and
 engine code take about 45 MB more, and lazy loading cannot remove them; only stopping the process can.
 
-Not measured yet: the first start after an install or update, a start after a reboot, the gateway's added latency,
+Not measured yet: the first start after an install or update, a start after a reboot,
 and the share of Python's CPU time that is polling. Each is measured in the pull request that can measure it
-(ODS-14).
+(ODS-14). The gateway's added time was measured in step 5 and is in the delivery table.
 
 ## Shape
 
@@ -204,8 +204,8 @@ Each pull request stays under the 50-file limit and leaves the app shippable.
 | 2 | **Built. Fix.** Clipboard history stays off when the licence reaches Python after the clipboard worker asks | Copies are recorded after every launch |
 | 3 | **Built.** Clipboard store in Rust: the watcher writes `clipboard.db` itself; Python stops recording copies. Its page routes still pin and delete, in the same file under SQLite locking, until Rust answers them in pull request 5 | A copy is saved whatever Python is doing |
 | 4 | **Built.** Backend supervisor: restart after a crash, licence push on every start and after sleep. The one client and the start and stop states come with the gateway (5) and on-demand start (9), their first users | A crash no longer needs an app restart |
-| 5 | Gateway: listener, authentication, streaming forwarder; health, release, licence status and clipboard routes answered by Rust | **Decision point: gateway overhead measured** |
-| 6 | System stats, processes, tool search, banner and update check in Rust | Page load and the stats poll no longer need Python |
+| 5 | **Built.** Gateway: listener, authentication, streaming forwarder; health and clipboard routes answered by Rust | **Decision point passed:** 0.25 ms added to a small request, 5 ms to a 50 MB upload (debug build) |
+| 6 | Release, licence status, system stats, processes, tool search, banner and update check in Rust | Page load and the stats poll no longer need Python |
 | 7 | Dictation cleanup in Rust; capture bar reads pipelines from disk; folder watcher in Rust | Nothing in the background needs Python |
 | 8 | Runtime holds and shutdown routes; rename journal; release on close | Python can report and stop safely |
 | 9 | Start-on-demand, idle stop and prewarm; "Initialising…" and the two error messages; Windows job object and Linux input pipe; final measurements | Python runs only for PDF and converter work |

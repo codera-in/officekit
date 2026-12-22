@@ -273,14 +273,20 @@ fn only_the_user_can_read_the_database() {
 fn unknown_routes_and_an_unusable_file_are_refused() {
     let fixture = Fixture::new();
     let store = fixture.store();
-    for (method, target) in [
-        ("PUT", "/api/clipboard/global-settings"),
-        ("GET", "/api/clipboard/nothing"),
-        ("GET", "/api/other"),
+    for (method, target, status) in [
+        ("PUT", "/api/clipboard/global-settings", 405),
+        ("PATCH", "/api/clipboard/global-settings", 405),
+        ("DELETE", "/api/clipboard/history", 405),
+        ("PUT", "/api/clipboard/clips/abc", 405),
+        ("GET", "/api/clipboard/clips/abc/pin", 405),
+        ("GET", "/api/clipboard/snippets/render", 405),
+        ("GET", "/api/clipboard/nothing", 404),
+        ("GET", "/api/clipboard/clips/abc/other", 404),
+        ("GET", "/api/other", 404),
     ] {
         assert_eq!(
             store.handle(method, target, None).0,
-            404,
+            status,
             "{method} {target}"
         );
     }
