@@ -475,7 +475,7 @@ test('What\'s new on the Updated to banner lists the version just installed', as
   assert.equal(app.byId['whatsnew-list'].children.length, 0, 'before the update banner, the current version is left out');
 
   await app.context.officekitShowInstallOutcome();
-  await app.context.openWhatsNew();
+  await app.context.openWhatsNewFromBanner();
   assert.equal(app.byId['whatsnew-dialog'].classes.has('hidden'), false);
   assert.equal(app.byId['whatsnew-status'].text, '');
   const shown = app.byId['whatsnew-list'].all(node => node.classes.has('ok-whatsnew__version')).map(node => node.children[0].text);
@@ -497,9 +497,52 @@ test('What\'s new on the Updated to banner says when that version has no notes',
   });
   whatsNewNodes(app);
   await app.context.officekitShowInstallOutcome();
-  await app.context.openWhatsNew();
+  await app.context.openWhatsNewFromBanner();
   assert.equal(app.byId['whatsnew-status'].text, "Notes for this version aren't available yet.");
   assert.equal(app.byId['whatsnew-list'].children.length, 0);
+});
+
+const shownVersions = app => app.byId['whatsnew-list'].all(node => node.classes.has('ok-whatsnew__version')).map(node => node.children[0].text);
+const withNewer = versions => ({ schema: 1, versions: [{ version: '1.0.125', date: '2026-12-22', new: ['A newer note'], improved: [], fixed: [] }, ...versions] });
+
+function afterInstall({ installed, version, feed }) {
+  const app = load({
+    feed: true,
+    invoke: command => {
+      if (command === 'update_install_outcome') return { from: '1.0.123', to: '1.0.124', installed };
+      if (command === 'app_version') return version;
+      if (command === 'release_feed_fetch') return JSON.stringify(feed);
+      return null;
+    },
+  });
+  whatsNewNodes(app);
+  return app;
+}
+
+test('What\'s new from Quick controls lists only newer versions, even while the Updated to banner shows', async () => {
+  const app = afterInstall({ installed: true, version: '1.0.124', feed: withNewer(NOTES.versions) });
+  await app.context.officekitShowInstallOutcome();
+  await app.context.openWhatsNew();
+  assert.deepEqual(shownVersions(app), ['1.0.125']);
+  await app.context.openWhatsNewFromBanner();
+  assert.deepEqual(shownVersions(app), ['1.0.125', '1.0.124']);
+});
+
+test('after a failed install neither way in lists the version that stayed installed', async () => {
+  const app = afterInstall({ installed: false, version: '1.0.123', feed: NOTES });
+  await app.context.officekitShowInstallOutcome();
+  for (const open of ['openWhatsNew', 'openWhatsNewFromBanner']) {
+    await app.context[open]();
+    assert.deepEqual(shownVersions(app), ['1.0.124'], open);
+  }
+});
+
+test('missing notes for the version just installed are named even when a newer version has some', async () => {
+  const app = afterInstall({ installed: true, version: '1.0.124', feed: withNewer([NOTES.versions[1]]) });
+  await app.context.officekitShowInstallOutcome();
+  await app.context.openWhatsNewFromBanner();
+  assert.equal(app.byId['whatsnew-status'].text, "Notes for this version aren't available yet.");
+  assert.deepEqual(shownVersions(app), ['1.0.125']);
 });
 
 test('when the swap failed and the old version reopened, the banner says nothing was changed', async () => {

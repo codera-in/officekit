@@ -1081,7 +1081,7 @@
       <main id="app-main" class="flex-1 min-w-0 mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div id="update-banner" class="ok-update-banner" role="status" aria-live="polite" hidden>
           <span class="ok-update-banner__icon" aria-hidden="true"><i class="fa-solid fa-arrow-up"></i></span>
-          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" id="update-banner-whatsnew" class="ok-text-link" data-officekit-click="openWhatsNew()">What's new</button></p>
+          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" id="update-banner-whatsnew" class="ok-text-link" data-officekit-click="openWhatsNewFromBanner()">What's new</button></p>
           <button type="button" id="update-banner-open" class="btn btn-primary btn-sm" data-officekit-click="openUpdateFromBanner()">Update…</button>
           <button type="button" id="update-banner-dismiss" class="ok-update-banner__close" aria-label="Hide until the next version" title="Hide until the next version" data-officekit-click="dismissUpdateBanner()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
@@ -7543,7 +7543,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let fileWorkspaceArtifactName = null;
 
         const OFFICEKIT_DELEGATED_ACTIONS = new Set([
-            'officekitFocusGlobalSearch', 'openWhatsNew', 'closeWhatsNew', 'installUpdateAndRestart', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
+            'officekitFocusGlobalSearch', 'openWhatsNewFromBanner', 'closeWhatsNew', 'installUpdateAndRestart', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
             'clearLicenseEmailInvalid', 'clearRecentToolHistory', 'closeCrashModal', 'crashNoticeDismiss', 'crashNoticeSend', 'crashNoticeSetRestart', 'closeLicenseModal', 'closeLicenseDetails', 'copyLicenseDetails', 'openLicenseBadge', 'openLicenseDeactivate', 'closeLicenseDeactivate', 'submitLicenseDeactivate', 'closeSupportModal', 'showSupportTab', 'closeSttOverlay', 'configureDictationHotkey', 'copyCrashLog', 'copyDictationTranslation', 'copyMeetingMarkdown',
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
@@ -16554,7 +16554,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const banner = document.getElementById('update-banner');
             if (!banner) return;
             officekitInstallOutcomeShown = true;
-            banner.dataset.mode = 'installed';
+            banner.dataset.mode = outcome.installed ? 'installed' : 'install-failed';
             document.getElementById('update-banner-open').hidden = true;
             document.getElementById('update-banner-title').textContent = outcome.installed
                 ? `Updated to OfficeKit ${outcome.to}.`
@@ -16907,13 +16907,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             void officekitUpdateRefresh();
         }
 
-        // What's new: the feed from the latest release, shown newest first. Only versions newer than the installed one.
-        // A failed load says so in the dialog; it never blocks anything else.
+        // What's new: the feed from the latest release, shown newest first. An available update lists only versions
+        // newer than this one. The one-time "Updated to" banner includes the version just installed, which is not
+        // newer than itself. A failed load says so in the dialog; it never blocks anything else.
         async function officekitInstalledVersion() {
             try { return await officekitUpdateInvoke('app_version'); } catch (error) { return ''; }
         }
 
-        async function openWhatsNew() {
+        // Only the banner's own link includes the installed version. Quick controls opens the same list for an update.
+        function openWhatsNewFromBanner() {
+            return openWhatsNew(document.getElementById('update-banner')?.dataset.mode === 'installed');
+        }
+
+        async function openWhatsNew(justUpdated = false) {
             const dialog = document.getElementById('whatsnew-dialog');
             const list = document.getElementById('whatsnew-list');
             const status = document.getElementById('whatsnew-status');
@@ -16925,9 +16931,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const text = await officekitUpdateInvoke('release_feed_fetch');
                 const feed = globalThis.OfficeKitReleaseFeed?.parseFeed(text);
                 if (!feed) { status.textContent = "What's new could not be read."; return; }
-                const entries = globalThis.OfficeKitReleaseFeed.newerThan(feed, await officekitInstalledVersion());
-                status.textContent = entries.length ? '' : "You're up to date.";
-                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries);
+                const installed = await officekitInstalledVersion();
+                const pick = justUpdated ? 'installedAndNewer' : 'newerThan';
+                const entries = globalThis.OfficeKitReleaseFeed[pick](feed, installed);
+                // A newer version's notes do not stand in for the ones of the version just installed.
+                const missing = justUpdated && !entries.some(entry => entry.version === installed);
+                status.textContent = missing ? "Notes for this version aren't available yet."
+                    : entries.length ? '' : "You're up to date.";
+                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries, document);
             } catch (error) {
                 status.textContent = typeof error === 'string' && error ? error : "What's new could not be loaded.";
             }

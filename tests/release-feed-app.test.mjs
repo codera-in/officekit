@@ -118,11 +118,11 @@ test('the What\'s new list is styled: date at the right, coloured group labels i
 test('the main window has a What\'s new list that loads the feed through Rust and checks it first', () => {
   assert.match(index, /<div id="whatsnew-dialog"[^>]*role="dialog"/);
   assert.match(index, /<div id="whatsnew-list"/);
-  assert.match(index, /data-officekit-click="openWhatsNew\(\)">What's new<\/button>/);
-  const body = index.slice(index.indexOf('async function openWhatsNew()'), index.indexOf('function closeWhatsNew'));
+  assert.match(index, /data-officekit-click="openWhatsNewFromBanner\(\)">What's new<\/button>/);
+  assert.match(index, /'openWhatsNewFromBanner', 'closeWhatsNew'/, 'the page may run the banner link');
+  const body = index.slice(index.indexOf('async function openWhatsNew('), index.indexOf('function closeWhatsNew'));
   assert.match(body, /officekitUpdateInvoke\('release_feed_fetch'\)/);
   assert.match(body, /OfficeKitReleaseFeed\?\.parseFeed\(text\)/);
-  assert.match(body, /officekitJustUpdated\(\)/);
   assert.match(body, /justUpdated \? 'installedAndNewer' : 'newerThan'/);
   assert.match(body, /Notes for this version aren't available yet\./);
   assert.match(index, /window\.__TAURI__\?\.event\?\.listen\?\.\('release-feed-open'/);
