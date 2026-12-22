@@ -1,6 +1,6 @@
 # On-demand Python API behind a Rust gateway — HLD
 
-**Version:** 1.1.2 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.1 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
+**Version:** 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.1 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
 
 Requirements, the current-state map and the measurements: `review/on-demand-sidecar/requirements.md`.
 Acceptance criteria ODS-1 … ODS-14: `docs/PRD.md`. Decision record: `docs/ARCHITECTURE.md`, 2026-12-22.
@@ -73,7 +73,7 @@ supervisor's client directly, not over HTTP to the gateway.
 | While running | The licence is refreshed every 15 minutes. The gateway counts forwarded requests in flight. |
 | No forwarded request for `IDLE_STOP_AFTER` (300 s) | The gateway sends `POST /api/runtime-shutdowns {reason: "idle", force: false}`. `202`: Python cleans up and exits. `409`: the answer lists what is holding it; the gateway checks again when the shortest hold expires, or in 60 s. |
 | Python ends unexpectedly | State becomes `stopped`. Requests in flight get `502 backend_restarted`. Until start-on-demand (step 9) it is started again at once; after failures in a row the waits are 1 s, 5 s, then 60 s, and it never gives up. |
-| Quit or update | `POST /api/runtime-shutdowns {force: true}`, wait up to 3 s, then kill. |
+| Quit or update | `POST /api/runtime-shutdowns {force: true}`, wait up to 3 s, then kill. While a batch rename is moving files the wait is up to 30 s. A process ended after that is rolled back from the rename journal at the next start. |
 
 A background start that nothing is waiting for never shows anything. A start has `BACKEND_START_TIMEOUT` (60 s),
 long enough for the first start after an update.
@@ -91,8 +91,8 @@ Python reports these through `GET /api/runtime-holds`. Nothing in this table is 
 |---|---|---|
 | A request being served | `request` | The response is sent |
 | Running or queued file, media or PDF job; a scan; a cleanup | `file-job`, `media-job`, `pdf-job`, `scan`, `cleanup` | The job ends |
-| An open PDF in the editor | `pdf-document` | The editor closes it, or 30 minutes idle |
-| A loaded table | `data-table` | The tool closes it, or 30 minutes idle |
+| An open PDF in the editor | `pdf-document` | The editor closes it, or 30 minutes idle, when Python drops the document itself, as today |
+| A loaded table | `data-table` | The tool closes it, or 30 minutes idle, when Python drops the table itself, as today |
 | Picked files and save grants | `file-selection`, `output-grant`, `restore-grant` | The tool releases them, or 30 and 10 minutes |
 | Staged screenshots | `staged-media` | Used, or 5 minutes |
 | An open invoice library | `invoice-library` | The library closes |
@@ -151,8 +151,11 @@ versions before step 1 carry no process id, so they are left for the system to c
 
 ## Platforms
 
-One lifecycle on macOS, Windows and Linux. On Windows the child is placed in a job object and on Linux in its own
-process group, so no Python process outlives OfficeKit (ODS-12). Windows and Linux ship a one-file build that
+One lifecycle on macOS, Windows and Linux. No Python process outlives OfficeKit (ODS-12), also
+when the app is killed: on Windows the child is placed in a job object. On Linux a process group would not end with
+its parent, and the one-file launcher sits between the app and Python, so the app gives the child the read end of a
+pipe as its input and Python exits when that pipe closes. PDF workers check that the process that owns them still
+exists. Both are tested with a hard kill of the app and of the launcher. Windows and Linux ship a one-file build that
 unpacks at every start; its start time is measured before on-demand is turned on there, and they stay always-on
 behind a build flag if it misses the 3 s target.
 
@@ -199,13 +202,13 @@ Each pull request stays under the 50-file limit and leaves the app shippable.
 |---|---|---|
 | 1 | **Built.** Lazy imports in the Python API; sweep of old temp folders; baseline in `PERFORMANCE_REPORT.md` | 23 MB less memory (17%) and a 0.24 s faster start (17%) |
 | 2 | **Built. Fix.** Clipboard history stays off when the licence reaches Python after the clipboard worker asks | Copies are recorded after every launch |
-| 3 | **Built.** Clipboard store in Rust: the watcher writes `clipboard.db` itself; Python only reads it for the page and is retired from it in pull request 5 | A copy is saved whatever Python is doing |
+| 3 | **Built.** Clipboard store in Rust: the watcher writes `clipboard.db` itself; Python stops recording copies. Its page routes still pin and delete, in the same file under SQLite locking, until Rust answers them in pull request 5 | A copy is saved whatever Python is doing |
 | 4 | **Built.** Backend supervisor: restart after a crash, licence push on every start and after sleep. The one client and the start and stop states come with the gateway (5) and on-demand start (9), their first users | A crash no longer needs an app restart |
 | 5 | **Built.** Gateway: listener, authentication, streaming forwarder; health and clipboard routes answered by Rust | **Decision point passed:** 0.25 ms added to a small request, 5 ms to a 50 MB upload (debug build) |
 | 6 | Release, licence status, system stats, processes, tool search, banner and update check in Rust | Page load and the stats poll no longer need Python |
 | 7 | Dictation cleanup in Rust; capture bar reads pipelines from disk; folder watcher in Rust | Nothing in the background needs Python |
 | 8 | Runtime holds and shutdown routes; rename journal; release on close | Python can report and stop safely |
-| 9 | Start-on-demand, idle stop and prewarm; "Initialising…" and the two error messages; Windows job object; final measurements | Python runs only for PDF and converter work |
+| 9 | Start-on-demand, idle stop and prewarm; "Initialising…" and the two error messages; Windows job object and Linux input pipe; final measurements | Python runs only for PDF and converter work |
 
 ## Risks
 
