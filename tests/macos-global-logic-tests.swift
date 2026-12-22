@@ -255,6 +255,14 @@ struct MacOSGlobalLogicTests {
         require(!change.isNew(3), "A clipboard that stays empty is left alone")
         change.finishRead(4, foundContent: false)
         require(change.isNew(4), "The next change starts a new wait")
+        require(change.sourceApp(4, frontmost: { ("com.example.Vault", "Vault") }).bundleID == "com.example.Vault", "The first look decides the source")
+        require(change.sourceApp(4, frontmost: { ("com.example.Notes", "Notes") }).bundleID == "com.example.Vault", "Switching apps while a change is empty keeps its source")
+        require(change.sourceApp(5, frontmost: { ("com.example.Notes", "Notes") }).name == "Notes", "The next change has its own source")
+        let watcher = try! String(contentsOfFile: "src-tauri/macos-global.swift", encoding: .utf8)
+        let poll = watcher.components(separatedBy: "private func poll() {")[1].components(separatedBy: "private func pngData()")[0]
+        let steps = ["change.sourceApp(count)", "globalPasteboardShouldCapture(", "let textPending", "let payload =", "pasteboard.changeCount == count", "deliver("]
+        let positions = steps.map { poll.range(of: $0)?.lowerBound }
+        require(!positions.contains(nil) && positions.compactMap { $0 } == positions.compactMap { $0 }.sorted(), "The source is checked before waiting, and the change count again after reading")
 
         // Keyword buffer and matcher
         let start = Date(timeIntervalSince1970: 1_000)
