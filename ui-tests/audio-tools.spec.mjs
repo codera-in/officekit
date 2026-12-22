@@ -202,8 +202,19 @@ test('a meeting shows both sides, names the one that went silent and lets the pe
   expect(await countedButtons(page)).toEqual(['Stop recording']);
   await page.locator('#audio-source-retry').click();
   expect(await page.evaluate(() => __calls.find(([command]) => command === 'dictation_meeting_restart_source')[1])).toEqual({ source: 'system' });
+  // The other side goes too, and comes back: the text follows although the title stays the same.
+  await progress({ microphone: 'missing' });
+  await expect(page.locator('#audio-source-warning-detail')).toHaveText('This Mac’s audio is still recording.');
+  await progress({ microphone: 'missing', system: 'missing' });
+  await expect(page.locator('#audio-source-warning-detail')).toHaveText('Nothing is being recorded until it comes back.');
+  await progress({ microphone: 'missing' });
+  await expect(page.locator('#audio-source-warning-detail')).toHaveText('This Mac’s audio is still recording.');
   await progress({});
   await expect(page.locator('#audio-source-warning')).toBeHidden();
+  // Stop recording stays readable on glass, where panels are see-through.
+  const ink = () => page.locator('#meeting-record-toggle').evaluate(button => getComputedStyle(button).color);
+  await page.evaluate(() => { document.documentElement.dataset.windowGlass = 'clear'; });
+  await expect.poll(ink).toMatch(/^rgb\(/);
 });
 
 test('the recorder’s transcript replaces the live words, and its audio is deleted only once that is saved', async ({ page }) => {
@@ -222,11 +233,24 @@ test('the recorder’s transcript replaces the live words, and its audio is dele
   await page.evaluate(() => { window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = function set(key, value) { if (key === 'officekit.dictation.history.v1') throw new Error('full'); return window.__setItem.call(this, key, value); }; });
   await stop({ text: 'could not be saved' });
   expect(await deleted(page), 'an unsaved transcript keeps its recording').toEqual([]);
+  // It is offered again without leaving the tool.
+  await page.evaluate(id => { window.__desktop.interrupted = [{ id, startedAt: Math.floor(Date.now() / 1000) - 60, seconds: 30, owner: 'meeting' }]; }, RECORDING);
+  await expect.poll(() => page.evaluate(() => __calls.filter(([command]) => command === 'dictation_meeting_interrupted').length)).toBeGreaterThan(1);
+  await page.waitForTimeout(1100);
   await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
   await page.locator('#audio-result-new').click();
+  await expect(page.locator('#audio-interrupted')).toBeVisible();
+  await page.evaluate(() => { window.__desktop.interrupted = []; return OfficeKitAudio.refresh(); });
 
   await stop({ text: 'all of it' });
   await expect.poll(() => deleted(page)).toEqual([RECORDING]);
+  await page.locator('#audio-result-new').click();
+
+  // The missing part has no saved audio: trying again is not offered, and nothing is kept for it.
+  await stop({ text: 'the disk was full', failed_seconds: 10, can_retry: false });
+  await expect(page.locator('#audio-result-saved')).toContainText('10 s not transcribed');
+  await expect(page.locator('#audio-result-saved')).not.toContainText('try again');
+  await expect.poll(() => deleted(page)).toEqual([RECORDING, RECORDING]);
 });
 
 test('an interrupted meeting can be finished or deleted from Record, with two buttons at most', async ({ page }) => {

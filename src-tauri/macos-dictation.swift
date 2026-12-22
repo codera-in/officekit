@@ -1868,8 +1868,9 @@ private final class OfficeKitAudioCapture {
         lock.unlock()
     }
 
-    /// Restarts one source of the meeting being recorded; the other goes on untouched.
-    /// 0 restarted, 1 that source is not being recorded, anything else as `start` (2 no permission, 3 failed, 4 no input).
+    /// Restarts one source of the meeting being recorded; the other goes on untouched. Its age is left alone, so it
+    /// counts as missing until a buffer really arrives: Mac audio starts in the background and can still fail.
+    /// 0 restart begun, 1 that source is not being recorded, anything else as `start` (2 no permission, 3 failed, 4 no input).
     func restartMeetingSource(_ source: Int32) -> Int32 {
         lifecycleLock.withLock {
             lock.lock()
@@ -1877,9 +1878,7 @@ private final class OfficeKitAudioCapture {
                 lock.unlock()
                 return 1
             }
-            let now = ProcessInfo.processInfo.systemUptime
             if source == 1 {
-                lastSystemBufferUptime = now
                 let old = systemAudioCapture
                 systemAudioCapture = nil
                 lock.unlock()
@@ -1888,7 +1887,6 @@ private final class OfficeKitAudioCapture {
                 openSystemAudioLocked()
                 return 0
             }
-            lastMicrophoneBufferUptime = now
             let old = engine
             engine = nil
             lock.unlock()

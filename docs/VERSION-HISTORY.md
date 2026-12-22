@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.0.0 → 1.0.1 | meeting-recording-recovery review: `can_retry`. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.0.0 → 1.0.1 | meeting-recording-recovery review: Folder deletion, polling, restart and length rules. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.62 → 1.9.63 | meeting-recording-recovery: levels, silent-side warning, interrupted meeting; approved screens recorded here, mock file removed. |
 | 2026-12-22 | docs/ARCHITECTURE.md | 1.2.17 → 1.2.18 | meeting-recording-recovery: ADR for the temporary copy while recording. |
 | 2026-12-22 | docs/hld/meeting-recording.md | new → 1.0.0 | meeting-recording-recovery: HLD. |

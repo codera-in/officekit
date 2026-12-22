@@ -14,7 +14,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
@@ -172,6 +172,11 @@ fn failed_seconds(pieces: &[Piece], total: u64) -> u64 {
         .div_ceil(meeting_spool::SAMPLE_RATE)
 }
 
+/// Whether trying again can still help: a stretch without a transcript has audio among the first `saved` frames.
+fn can_retry(pieces: &[Piece], total: u64, saved: u64) -> bool {
+    !meeting_spool::missing(pieces, total.min(saved), u64::MAX).is_empty()
+}
+
 fn transcript(pieces: &[Piece]) -> String {
     join(pieces.iter().map(|piece| piece.text.as_str()))
 }
@@ -217,7 +222,7 @@ fn side_state(age: f64) -> SideState {
 struct Retries {
     made: usize,
     last_at: f64,
-    /// A restart resets the source's age, so it stays reported as missing until it has lasted.
+    /// A restarted source may stop again at once, so it stays reported as missing until it has lasted.
     missing: bool,
 }
 
@@ -282,8 +287,10 @@ pub struct Stopped {
     text: String,
     translated_text: Option<String>,
     recording_id: Option<String>,
-    /// Seconds that could not be transcribed. Above zero, the audio is kept so they can be tried again.
+    /// Seconds that could not be transcribed.
     failed_seconds: u64,
+    /// Some of them have saved audio, which is kept so they can be tried again.
+    can_retry: bool,
     owner: Owner,
 }
 
@@ -308,13 +315,14 @@ impl Drop for Busy {
 }
 
 fn set_active(id: Option<String>) {
-    if let Ok(mut active) = ACTIVE.lock() {
-        *active = id;
-    }
+    *ACTIVE.lock().unwrap_or_else(PoisonError::into_inner) = id;
 }
 
-fn active() -> Option<String> {
-    ACTIVE.lock().ok().and_then(|active| active.clone())
+/// Runs `work` with the recording in progress, which cannot change until it returns. Folders are deleted only in
+/// here, and one is made or opened only after `set_active`: a recording that starts meanwhile waits.
+fn with_active<T>(work: impl FnOnce(Option<&str>) -> T) -> T {
+    let active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    work(active.as_deref())
 }
 
 fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -418,6 +426,14 @@ fn take_audio() -> Audio {
     Audio { microphone, system }
 }
 
+/// What the capture holds now, or nothing once Stop has taken the rest: from then on it may belong to a dictation.
+fn poll_audio(app: &tauri::AppHandle) -> Audio {
+    match app.state::<DictationRuntime>().0.lock() {
+        Ok(current) if current.meeting_recording => take_audio(),
+        _ => Audio::default(),
+    }
+}
+
 /// Starts the recorder thread. The caller has already started the capture.
 pub fn spawn(
     app: tauri::AppHandle,
@@ -481,7 +497,7 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
         elapsed = started.elapsed().as_secs_f64();
         let is_last = last.is_some();
         // The last pass has only what Stop handed over: the capture may already belong to a dictation.
-        let mut audio = last.unwrap_or_else(take_audio);
+        let mut audio = last.unwrap_or_else(|| poll_audio(&app));
         if !dual {
             audio.system.clear();
         }
@@ -502,6 +518,9 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
         if pending.frames() >= CHUNK_FRAMES || (is_last && pending.frames() > 0) {
             let frames = pending.frames();
             let audio = (!pending_saved).then(|| pending.clone());
+            if let (false, Some(directory)) = (pending_saved, &directory) {
+                let _ = meeting_spool::note_extent(directory, next_start + frames);
+            }
             let _ = jobs.send(Job {
                 start: next_start,
                 frames,
@@ -547,6 +566,10 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
         .and_then(|worker| worker.join().ok())
         .unwrap_or_default();
     if end == End::Stopped {
+        let saved = directory
+            .as_deref()
+            .and_then(|directory| meeting_spool::total_frames(directory).ok())
+            .unwrap_or(0);
         // Before the page hears of it: it deletes the recording once the transcript is saved.
         drop(busy);
         let _ = app.emit(
@@ -557,6 +580,7 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
                 translated_text: translation(&pieces),
                 recording_id: directory.map(|_| id),
                 failed_seconds: failed_seconds(&pieces, next_start),
+                can_retry: can_retry(&pieces, next_start, saved),
                 owner,
             },
         );
@@ -570,7 +594,7 @@ pub fn start_sweeper(app: &tauri::AppHandle) {
         .name("meeting-recovery-sweep".into())
         .spawn(move || loop {
             if let Some(now) = unix_now() {
-                meeting_spool::sweep(&root, active().as_deref(), now);
+                with_active(|active| meeting_spool::sweep(&root, active, now));
             }
             thread::sleep(Duration::from_secs(60 * 60));
         });
@@ -586,11 +610,14 @@ pub fn interrupted(app: &tauri::AppHandle) -> Result<Vec<meeting_spool::Interrup
 }
 
 pub fn delete(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
-    if active().as_deref() == Some(id) {
-        return Err("This recording is still in progress".into());
-    }
-    meeting_spool::remove(&root(app)?, id)
-        .map_err(|_| "The recording could not be deleted".to_string())
+    let root = root(app)?;
+    with_active(|active| {
+        if active == Some(id) {
+            return Err("This recording is still in progress".into());
+        }
+        meeting_spool::remove(&root, id)
+            .map_err(|_| "The recording could not be deleted".to_string())
+    })
 }
 
 /// Finishes the transcript of an interrupted recording, keeping what was already transcribed.
@@ -598,9 +625,13 @@ pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, S
     const GONE: &str = "This recording is no longer available";
     let _busy = Busy::take()
         .ok_or("Another recording is still in progress. Try again when it has finished")?;
+    // Before the folder is opened, so it is not deleted while it is being read. `_busy` clears it again.
+    set_active(Some(id.to_string()));
     let directory = meeting_spool::folder(&root(app)?, id).ok_or(GONE)?;
     let meta = meeting_spool::meta(&directory).map_err(|_| GONE)?;
-    let total = meeting_spool::total_frames(&directory).map_err(|_| GONE)?;
+    let mut pieces = meeting_spool::pieces(&directory);
+    let saved = meeting_spool::total_frames(&directory).map_err(|_| GONE)?;
+    let total = meeting_spool::recorded_frames(&directory, &pieces).map_err(|_| GONE)?;
     {
         let runtime = app.state::<DictationRuntime>();
         let mut current = runtime
@@ -614,8 +645,6 @@ pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, S
             );
         }
     }
-    set_active(Some(id.to_string()));
-    let mut pieces = meeting_spool::pieces(&directory);
     let (jobs, queue) = std::sync::mpsc::channel();
     for (start, frames) in meeting_spool::missing(&pieces, total, CHUNK_FRAMES) {
         let _ = jobs.send(Job {
@@ -642,6 +671,7 @@ pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, S
         translated_text: translation(&pieces),
         recording_id: Some(id.to_string()),
         failed_seconds: failed_seconds(&pieces, total),
+        can_retry: can_retry(&pieces, total, saved),
         owner: meta.owner,
     })
 }
@@ -777,6 +807,41 @@ mod tests {
     }
 
     #[test]
+    fn trying_again_is_offered_only_for_audio_that_was_saved() {
+        let heard = |start, frames| Piece {
+            start,
+            frames,
+            text: "words".into(),
+            translated: None,
+        };
+        // Saving stopped at 10 of 30; 10 to 20 was never transcribed.
+        let pieces = [heard(0, 10), heard(20, 10)];
+        assert_eq!(failed_seconds(&pieces, 30), 1);
+        assert!(!can_retry(&pieces, 30, 10), "that audio is gone");
+        assert!(can_retry(&pieces, 30, 11), "part of it was saved");
+        assert!(can_retry(&pieces[1..], 30, 10));
+        assert!(!can_retry(&pieces, 30, 0), "nothing was saved");
+    }
+
+    #[test]
+    fn a_recording_that_starts_waits_until_old_folders_are_deleted() {
+        let (events, seen) = std::sync::mpsc::channel();
+        let starting = with_active(|_| {
+            let started = events.clone();
+            let starting = thread::spawn(move || {
+                set_active(None);
+                started.send("started").unwrap();
+            });
+            thread::sleep(Duration::from_millis(50));
+            events.send("swept").unwrap();
+            starting
+        });
+        starting.join().unwrap();
+        assert_eq!(seen.recv(), Ok("swept"));
+        assert_eq!(seen.recv(), Ok("started"));
+    }
+
+    #[test]
     fn a_model_that_will_not_load_stops_at_once() {
         let mut calls = 0;
         let finished = transcribe_jobs(
@@ -856,9 +921,8 @@ mod tests {
         let mut restarts = Vec::new();
         for tick in 0..60 {
             let at = 100.0 + f64::from(tick);
-            // The source is dead: five seconds after each restart it is missing again.
-            let since = restarts.last().map_or(at, |last| at - last);
-            let (shown, restart) = retries.step(since, at);
+            // The source is dead: a restart that brings no sound leaves its age growing.
+            let (shown, restart) = retries.step(5.0 + f64::from(tick), at);
             assert_eq!(
                 shown,
                 SideState::Missing,
@@ -868,7 +932,7 @@ mod tests {
                 restarts.push(at);
             }
         }
-        assert_eq!(restarts, [100.0, 105.0, 115.0]);
+        assert_eq!(restarts, [100.0, 104.0, 114.0]);
     }
 
     #[test]
