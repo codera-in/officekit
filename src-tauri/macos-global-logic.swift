@@ -452,12 +452,22 @@ struct GlobalPasteboardChange {
     static let maxEmptyReads = 10
 
     private(set) var seen: Int
+    private var source: (count: Int, bundleID: String?, name: String?)?
     private var waitingFor = -1
     private var emptyReads = 0
 
     init(seen: Int) { self.seen = seen }
 
     func isNew(_ count: Int) -> Bool { count != seen }
+
+    /// The app in front when this change was first seen. Later reads of the same change keep it, so a
+    /// copy from a skipped app is not taken for one from the app the user switched to.
+    mutating func sourceApp(_ count: Int, frontmost: () -> (bundleID: String?, name: String?)) -> (bundleID: String?, name: String?) {
+        if let source, source.count == count { return (source.bundleID, source.name) }
+        let front = frontmost()
+        source = (count, front.bundleID, front.name)
+        return front
+    }
 
     mutating func finishRead(_ count: Int, foundContent: Bool) {
         if waitingFor != count { (waitingFor, emptyReads) = (count, 0) }

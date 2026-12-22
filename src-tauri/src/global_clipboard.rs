@@ -1650,11 +1650,31 @@ pub fn pause_remaining(paused_until: f64, now: f64) -> Option<Duration> {
     ))
 }
 
-/// True once the clipboard settings were read; false again after a read that failed or was refused.
+/// True once the clipboard settings were read; false during a read and after one that failed.
 static SETTINGS_LOADED: AtomicBool = AtomicBool::new(false);
 
 /// How long to wait before asking again when the local store did not answer.
 const SETTINGS_RETRY: Duration = Duration::from_secs(5);
+static SETTINGS_RETRY_QUEUED: AtomicBool = AtomicBool::new(false);
+
+/// Runs `task` after `delay`, unless one is already waiting. Returns whether it was queued.
+fn queue_once(queued: &'static AtomicBool, delay: Duration, task: fn()) -> bool {
+    if queued.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let started = std::thread::Builder::new()
+        .name("officekit-clipboard-retry".into())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            queued.store(false, Ordering::SeqCst);
+            task();
+        })
+        .is_ok();
+    if !started {
+        queued.store(false, Ordering::SeqCst);
+    }
+    started
+}
 
 /// Called after each successful licence push. The worker can start before the licence reaches the
 /// API and be refused; without this, clipboard history would stay off until the next restart.
@@ -1669,11 +1689,14 @@ enum SettingsRead {
     Ready(Value),
     /// The API has no live licence: capture is off until the next licence push.
     Locked,
-    /// No usable answer. This says nothing about the user's choice, so capture keeps its state.
+    /// No usable answer. Capture stops, because the user may just have paused it, and the settings
+    /// are read again shortly. Nothing is lost: saving a copy needs the same store.
     Unavailable,
 }
 
 fn read_settings(sidecar: &Sidecar, loaded: &AtomicBool) -> SettingsRead {
+    // Cleared first, so a licence push that lands while this read is being refused asks again.
+    loaded.store(false, Ordering::Relaxed);
     let answer = sidecar.ok("GET", "/api/clipboard/global-settings", None);
     loaded.store(answer.is_ok(), Ordering::Relaxed);
     match answer {
@@ -1774,7 +1797,12 @@ impl Worker {
             SettingsRead::Ready(settings) => settings,
             SettingsRead::Locked => Value::Null,
             SettingsRead::Unavailable => {
-                schedule_refresh_after(SETTINGS_RETRY);
+                CAPTURE_PAUSED.store(true, Ordering::Relaxed);
+                native::capture_stop();
+                native::keywords_configure(b"[]", false);
+                queue_once(&SETTINGS_RETRY_QUEUED, SETTINGS_RETRY, || {
+                    send(Event::Refresh);
+                });
                 return;
             }
         };
@@ -2467,7 +2495,62 @@ mod tests {
     }
 
     #[test]
-    fn capture_settings_that_cannot_be_read_are_not_taken_as_capture_off() {
+    fn an_unreadable_store_stops_capture_until_one_later_read_succeeds() {
+        let source = include_str!("global_clipboard.rs");
+        let branch = source
+            .split("SettingsRead::Unavailable => {")
+            .nth(1)
+            .unwrap();
+        let branch = branch.split("return;").next().unwrap();
+        for stop in [
+            "CAPTURE_PAUSED.store(true",
+            "native::capture_stop()",
+            "native::keywords_configure(b\"[]\", false)",
+            "queue_once(&SETTINGS_RETRY_QUEUED",
+        ] {
+            assert!(branch.contains(stop), "{stop}");
+        }
+    }
+
+    #[test]
+    fn failed_reads_share_one_pending_retry() {
+        static QUEUED: AtomicBool = AtomicBool::new(false);
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let retry = || {
+            queue_once(&QUEUED, Duration::from_millis(50), || {
+                RUNS.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        assert!(retry());
+        assert!(!retry() && !retry());
+        while RUNS.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(retry(), "a finished retry makes room for the next");
+    }
+
+    #[test]
+    fn a_licence_push_during_a_refused_read_is_not_missed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        static LOADED: AtomicBool = AtomicBool::new(true);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let during = LOADED.load(Ordering::Relaxed);
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(b"HTTP/1.0 403 Forbidden\r\n\r\n{}");
+            during
+        });
+        read_settings(&sidecar(address), &LOADED);
+        assert!(
+            !server.join().unwrap(),
+            "a push during the read must ask again"
+        );
+    }
+
+    #[test]
+    fn capture_settings_that_cannot_be_read_are_told_apart_from_a_locked_app() {
         let loaded = AtomicBool::new(true);
         let (address, handle) = serve_once(b"HTTP/1.0 500 Oops\r\n\r\n{}".to_vec());
         assert_eq!(
