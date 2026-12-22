@@ -1650,6 +1650,39 @@ pub fn pause_remaining(paused_until: f64, now: f64) -> Option<Duration> {
     ))
 }
 
+/// True once the clipboard settings were read; false again after a read that failed or was refused.
+static SETTINGS_LOADED: AtomicBool = AtomicBool::new(false);
+
+/// How long to wait before asking again when the local store did not answer.
+const SETTINGS_RETRY: Duration = Duration::from_secs(5);
+
+/// Called after each successful licence push. The worker can start before the licence reaches the
+/// API and be refused; without this, clipboard history would stay off until the next restart.
+pub fn licence_pushed() {
+    if !SETTINGS_LOADED.load(Ordering::Relaxed) {
+        send(Event::Refresh);
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum SettingsRead {
+    Ready(Value),
+    /// The API has no live licence: capture is off until the next licence push.
+    Locked,
+    /// No usable answer. This says nothing about the user's choice, so capture keeps its state.
+    Unavailable,
+}
+
+fn read_settings(sidecar: &Sidecar, loaded: &AtomicBool) -> SettingsRead {
+    let answer = sidecar.ok("GET", "/api/clipboard/global-settings", None);
+    loaded.store(answer.is_ok(), Ordering::Relaxed);
+    match answer {
+        Ok(value) => SettingsRead::Ready(value["settings"].clone()),
+        Err(code) if code == "license_required" => SettingsRead::Locked,
+        Err(_) => SettingsRead::Unavailable,
+    }
+}
+
 struct Worker {
     app: AppHandle,
     mode: PanelMode,
@@ -1737,10 +1770,14 @@ impl Worker {
             return;
         };
         let enabled = crate::global_desktop::desktop_enabled(&self.app);
-        let settings = sidecar
-            .ok("GET", "/api/clipboard/global-settings", None)
-            .map(|value| value["settings"].clone())
-            .unwrap_or(Value::Null);
+        let settings = match read_settings(&sidecar, &SETTINGS_LOADED) {
+            SettingsRead::Ready(settings) => settings,
+            SettingsRead::Locked => Value::Null,
+            SettingsRead::Unavailable => {
+                schedule_refresh_after(SETTINGS_RETRY);
+                return;
+            }
+        };
         // A pause stops the watcher but keeps saved history; a timed pause wakes the worker when it ends.
         let paused = settings["capture_paused"].as_bool().unwrap_or(false);
         CAPTURE_PAUSED.store(paused, Ordering::Relaxed);
@@ -2396,6 +2433,57 @@ mod tests {
             address,
             token: "abc-123".into(),
         }
+    }
+
+    #[test]
+    fn capture_settings_refused_before_the_licence_arrives_are_read_again_after_it() {
+        // At launch the worker can ask before the licence reaches the API. That used to leave
+        // clipboard history off until the next restart.
+        let loaded = AtomicBool::new(false);
+        let refused = b"HTTP/1.0 403 Forbidden\r\n\r\n{\"error\":{\"code\":\"license_required\",\"message\":\"\"}}";
+        let (address, handle) = serve_once(refused.to_vec());
+        assert_eq!(
+            read_settings(&sidecar(address), &loaded),
+            SettingsRead::Locked
+        );
+        handle.join().unwrap();
+        assert!(
+            !loaded.load(Ordering::Relaxed),
+            "the next licence push must ask again"
+        );
+
+        let (address, handle) = serve_once(
+            b"HTTP/1.0 200 OK\r\n\r\n{\"settings\":{\"capture_enabled\":true}}".to_vec(),
+        );
+        assert_eq!(
+            read_settings(&sidecar(address), &loaded),
+            SettingsRead::Ready(json!({"capture_enabled": true}))
+        );
+        handle.join().unwrap();
+        assert!(
+            loaded.load(Ordering::Relaxed),
+            "later pushes leave capture alone"
+        );
+    }
+
+    #[test]
+    fn capture_settings_that_cannot_be_read_are_not_taken_as_capture_off() {
+        let loaded = AtomicBool::new(true);
+        let (address, handle) = serve_once(b"HTTP/1.0 500 Oops\r\n\r\n{}".to_vec());
+        assert_eq!(
+            read_settings(&sidecar(address), &loaded),
+            SettingsRead::Unavailable
+        );
+        handle.join().unwrap();
+        assert!(!loaded.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_successful_licence_push_tells_the_clipboard_worker() {
+        let source = include_str!("lib.rs");
+        let tick = source.split("fn license_push_tick(").nth(1).unwrap();
+        let tick = tick.split("\n}\n").next().unwrap();
+        assert!(tick.contains("if pushed {\n        global_clipboard::licence_pushed();"));
     }
 
     #[test]

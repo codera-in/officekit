@@ -243,6 +243,19 @@ struct MacOSGlobalLogicTests {
         require(!globalPasteboardShouldCapture(types: ["public.utf8-plain-text", "app.officekit.capture-bar"], frontmostBundleID: nil, skipBundleIDs: skip), "The capture bar's trimmed text is not recorded a second time")
         require(!globalPasteboardShouldCapture(types: ["public.png", "app.officekit.capture-bar"], frontmostBundleID: nil, skipBundleIDs: skip), "The capture bar's compressed image is not recorded")
 
+        // A copy whose text arrives after the clipboard was cleared
+        var change = GlobalPasteboardChange(seen: 1)
+        require(!change.isNew(1), "An unchanged clipboard is not read")
+        require(change.isNew(2), "A change is read")
+        change.finishRead(2, foundContent: false)
+        require(change.isNew(2), "A cleared clipboard is read again, because its text keeps the same count")
+        change.finishRead(2, foundContent: true)
+        require(!change.isNew(2), "A captured copy is not read twice")
+        for _ in 0..<GlobalPasteboardChange.maxEmptyReads { change.finishRead(3, foundContent: false) }
+        require(!change.isNew(3), "A clipboard that stays empty is left alone")
+        change.finishRead(4, foundContent: false)
+        require(change.isNew(4), "The next change starts a new wait")
+
         // Keyword buffer and matcher
         let start = Date(timeIntervalSince1970: 1_000)
         var buffer = GlobalKeywordBuffer()

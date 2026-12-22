@@ -445,6 +445,27 @@ func globalPasteboardShouldCapture(types: [String], frontmostBundleID: String?, 
     return true
 }
 
+/// Which clipboard changes still need reading. An app clears the clipboard and then writes to it, and
+/// only the clearing raises the change count, so a change that reads as empty is read again.
+struct GlobalPasteboardChange {
+    /// About three seconds at the watcher's 0.3 s interval.
+    static let maxEmptyReads = 10
+
+    private(set) var seen: Int
+    private var waitingFor = -1
+    private var emptyReads = 0
+
+    init(seen: Int) { self.seen = seen }
+
+    func isNew(_ count: Int) -> Bool { count != seen }
+
+    mutating func finishRead(_ count: Int, foundContent: Bool) {
+        if waitingFor != count { (waitingFor, emptyReads) = (count, 0) }
+        emptyReads += 1
+        if foundContent || emptyReads >= Self.maxEmptyReads { seen = count }
+    }
+}
+
 // MARK: - Snippet keyword matching
 
 /// Rolling record of the last typed characters, kept in memory only. Never logged or stored.
