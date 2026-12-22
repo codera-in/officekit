@@ -231,13 +231,25 @@ class FileSelectionStore:
                 self.selections[key].pins = max(0, self.selections[key].pins - 1)
             self._prune()
 
+    def keep(self, key, seconds):
+        """Hold a selection for a review or an undo that outlives the usual idle limit."""
+        with self.lock:
+            value = self.get(key)
+            value.expires = max(value.expires, self.clock() + seconds)
+
+    def release(self, key):
+        """End a longer hold: the usual idle limit applies again."""
+        with self.lock:
+            if key in self.selections:
+                self.selections[key].expires = min(self.selections[key].expires, self.clock() + SELECTION_TTL)
+
     def revoke(self, key):
         with self.lock:
             value = self.get(key)
             value.revoked = True
             self._prune()
 
-    def iter_files(self, key, include_subfolders=True, stats=None):
+    def iter_files(self, key, include_subfolders=True, stats=None, skip_folder=None):
         selection = self.get(key)
         count = 0
         seen = set()
@@ -250,6 +262,8 @@ class FileSelectionStore:
             if directory:
                 # Without a stats collector the call is exactly the historical one (tests stub _walk).
                 extra = {} if stats is None else {'stats': stats, 'label': label}
+                if skip_folder is not None:
+                    extra['skip_folder'] = skip_folder
                 iterator = self._walk(root, include_subfolders=include_subfolders, **extra)
             else:
                 iterator = iter([root])
@@ -302,7 +316,7 @@ class FileSelectionStore:
         return self.metadata(selection_id)
 
     @staticmethod
-    def _walk(root, include_subfolders=True, stats=None, label=None):
+    def _walk(root, include_subfolders=True, stats=None, label=None, skip_folder=None):
         pending = [root]
         entries = 0
         while pending:
@@ -318,7 +332,7 @@ class FileSelectionStore:
                             _note_skip(stats, label, item.path, 'link')
                             continue
                         if item.is_dir(follow_symlinks=False):
-                            if include_subfolders:
+                            if include_subfolders and not (skip_folder is not None and skip_folder(item.path)):
                                 pending.append(item.path)
                         elif item.is_file(follow_symlinks=False):
                             yield item.path

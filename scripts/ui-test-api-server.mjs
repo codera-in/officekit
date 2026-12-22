@@ -35,7 +35,7 @@ export function startUiTestApiServer({
       '--log-level', 'warning', '--no-access-log',
     ], {
       stdio: 'inherit',
-      env: { ...environment, OFFICEKIT_DATA_DIR: dataDirectory },
+      env: { ...environment, OFFICEKIT_DATA_DIR: dataDirectory, OFFICEKIT_FILE_NAMER_OFF: '1' },
     });
   } catch (error) {
     cleanup();
