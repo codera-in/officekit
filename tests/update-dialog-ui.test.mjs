@@ -444,6 +444,64 @@ test('after an install the reopened app says once that it updated, with What\'s 
   assert.equal(banner('-open').hidden, false, 'the slot is the update banner again');
 });
 
+const NOTES = {
+  schema: 1,
+  versions: [
+    { version: '1.0.124', date: '2026-12-21', new: ['Keeps your files on this Mac'], improved: [], fixed: [] },
+    { version: '1.0.123', date: '2026-12-20', new: ['An older note'], improved: [], fixed: [] },
+  ],
+};
+
+function whatsNewNodes(app) {
+  for (const id of ['whatsnew-dialog', 'whatsnew-list', 'whatsnew-status']) {
+    app.byId[id] = new FakeNode(id === 'whatsnew-status' ? 'p' : 'div');
+  }
+  app.byId['whatsnew-dialog'].className = 'hidden';
+}
+
+test('What\'s new on the Updated to banner lists the version just installed', async () => {
+  const app = load({
+    feed: true,
+    invoke: command => {
+      if (command === 'update_install_outcome') return { from: '1.0.123', to: '1.0.124', installed: true };
+      if (command === 'app_version') return '1.0.124';
+      if (command === 'release_feed_fetch') return JSON.stringify(NOTES);
+      return null;
+    },
+  });
+  whatsNewNodes(app);
+  await app.context.openWhatsNew();
+  assert.equal(app.byId['whatsnew-status'].text, "You're up to date.");
+  assert.equal(app.byId['whatsnew-list'].children.length, 0, 'before the update banner, the current version is left out');
+
+  await app.context.officekitShowInstallOutcome();
+  await app.context.openWhatsNew();
+  assert.equal(app.byId['whatsnew-dialog'].classes.has('hidden'), false);
+  assert.equal(app.byId['whatsnew-status'].text, '');
+  const shown = app.byId['whatsnew-list'].all(node => node.classes.has('ok-whatsnew__version')).map(node => node.children[0].text);
+  assert.deepEqual(shown, ['1.0.124']);
+  assert.match(app.byId['whatsnew-list'].textContent, /Keeps your files on this Mac/);
+  assert.doesNotMatch(app.byId['whatsnew-list'].textContent, /An older note/);
+});
+
+test('What\'s new on the Updated to banner says when that version has no notes', async () => {
+  const olderOnly = { schema: 1, versions: [NOTES.versions[1]] };
+  const app = load({
+    feed: true,
+    invoke: command => {
+      if (command === 'update_install_outcome') return { from: '1.0.123', to: '1.0.124', installed: true };
+      if (command === 'app_version') return '1.0.124';
+      if (command === 'release_feed_fetch') return JSON.stringify(olderOnly);
+      return null;
+    },
+  });
+  whatsNewNodes(app);
+  await app.context.officekitShowInstallOutcome();
+  await app.context.openWhatsNew();
+  assert.equal(app.byId['whatsnew-status'].text, "Notes for this version aren't available yet.");
+  assert.equal(app.byId['whatsnew-list'].children.length, 0);
+});
+
 test('when the swap failed and the old version reopened, the banner says nothing was changed', async () => {
   const app = load({ invoke: command => (command === 'update_install_outcome' ? { from: '1.0.121', to: '1.0.124', installed: false } : null) });
   await app.context.officekitShowInstallOutcome();

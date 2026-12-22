@@ -16907,10 +16907,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             void officekitUpdateRefresh();
         }
 
-        // What's new: the feed from the latest release, shown newest first. Only versions newer than the installed one.
-        // A failed load says so in the dialog; it never blocks anything else.
+        // What's new: the feed from the latest release, shown newest first. An available update lists only versions
+        // newer than this one. The one-time "Updated to" banner includes the version just installed, which is not
+        // newer than itself. A failed load says so in the dialog; it never blocks anything else.
         async function officekitInstalledVersion() {
             try { return await officekitUpdateInvoke('app_version'); } catch (error) { return ''; }
+        }
+
+        function officekitJustUpdated() {
+            return document.getElementById('update-banner')?.dataset.mode === 'installed';
         }
 
         async function openWhatsNew() {
@@ -16921,13 +16926,20 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             dialog.classList.remove('hidden');
             list.replaceChildren();
             status.textContent = 'Loading…';
+            const justUpdated = officekitJustUpdated();
             try {
                 const text = await officekitUpdateInvoke('release_feed_fetch');
                 const feed = globalThis.OfficeKitReleaseFeed?.parseFeed(text);
                 if (!feed) { status.textContent = "What's new could not be read."; return; }
-                const entries = globalThis.OfficeKitReleaseFeed.newerThan(feed, await officekitInstalledVersion());
-                status.textContent = entries.length ? '' : "You're up to date.";
-                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries);
+                const installed = await officekitInstalledVersion();
+                const pick = justUpdated ? 'installedAndNewer' : 'newerThan';
+                const entries = globalThis.OfficeKitReleaseFeed[pick](feed, installed);
+                if (!entries.length) {
+                    status.textContent = justUpdated ? "Notes for this version aren't available yet." : "You're up to date.";
+                    return;
+                }
+                status.textContent = '';
+                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries, document);
             } catch (error) {
                 status.textContent = typeof error === 'string' && error ? error : "What's new could not be loaded.";
             }

@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-21 | DESIGN_SYSTEM.md | 1.9.65 → 1.9.66 | After an update, What's new on the "Updated to" banner lists the version just installed. |
+| 2026-12-21 | docs/TESTING.md | 1.12.458 → 1.12.459 | Regression: the Updated-to banner's What's new includes the installed version. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.64 → 1.9.65 | meeting-recording-summary: Your notes, Meeting summary setting, finished notes. |
 | 2026-12-22 | docs/ARCHITECTURE.md | 1.2.18 → 1.2.19 | meeting-recording-summary: ADR for the on-device summary. |
 | 2026-12-22 | docs/TOOL-GUIDE.md | 1.199.164 → 1.199.165 | meeting-recording-summary: Meeting Notes row. |
