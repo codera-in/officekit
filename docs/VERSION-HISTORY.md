@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | docs/hld/global-desktop-tools.md | 1.0.1 → 1.1.0 | The app process stores clipboard history itself. |
+| 2026-12-23 | docs/lld/global-desktop-tools.md | 1.0.0 → 1.1.0 | `clipboard_store.rs`, `clipboard_text.rs` and the shared request file. |
 | 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.0 → 1.1.1 | PR #95 review: wait for a rename at quit; Linux helpers end by a closed pipe; clipboard writer between steps 3 and 5. |
 | 2026-12-23 | API-CONTRACT.md | 1.125.0 → 1.125.1 | PR #95 review: Python ending after response headers; bound of a forced stop. |
 | 2026-12-22 | docs/hld/on-demand-sidecar.md | 1.0.1 → 1.1.0 | Owner decision: core features in Rust or Swift, Python as a background worker for PDF and converters; delivery reordered, clipboard first. |
