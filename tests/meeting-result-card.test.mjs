@@ -16,31 +16,32 @@ const load = (file, extra = {}) => {
 const { OfficeKitMeetingCard: Card } = load('assets/officekit-meeting-card.js');
 
 const NOTES = [
-  '# Meeting Notes & Transcript',
-  '**Processed by:** OfficeKit Dictate & Meeting Transcriber',
+  '# Meeting Notes',
   '',
-  '## 📌 Key Discussion Points',
+  'Picked out by keyword rules on this Mac. Check it against the transcript.',
+  '',
+  '## Summary',
   '- We agreed to ship the storage cleanup on Friday',
   '- Priya owns the release notes\\.',
   '- Pricing review moves to next week.',
   '',
-  '## ✅ Action Items & Next Steps',
+  '## Action Items',
   '- [ ] Priya will write the release notes',
   '- [ ] Sam will book the review',
   '- [ ] I will send the screenshots',
   '',
-  '## 🎯 Key Decisions',
+  '## Decisions',
   '- No formal decisions were recorded.',
 ].join('\n');
 
 test('the summary is the first two discussion points as plain text, and action items are counted', () => {
   assert.equal(Card.summaryFrom(NOTES), 'We agreed to ship the storage cleanup on Friday. Priya owns the release notes.');
   assert.equal(Card.actionItemsFrom(NOTES), 3);
-  const empty = NOTES.replace(/## 📌[\s\S]*?\n\n/, '## 📌 Key Discussion Points\n- No discussion points were extracted.\n\n').replace(/- \[ \] .*\n?/g, '');
+  const empty = NOTES.replace(/## Summary[\s\S]*?\n\n/, '## Summary\n- No discussion points were extracted.\n\n').replace(/- \[ \] .*\n?/g, '');
   assert.equal(Card.summaryFrom(empty), '');
   assert.equal(Card.actionItemsFrom(empty), 0);
   assert.equal(Card.actionItemsFrom('plain text'), null, 'no action list: no count shown');
-  assert.equal(Card.summaryFrom('## 📌 Key Discussion Points\n- ' + 'x'.repeat(900)).length, 380);
+  assert.equal(Card.summaryFrom('## Summary\n- ' + 'x'.repeat(900)).length, 380);
 });
 
 test('the title is the calendar event, one line and bounded, or the time the recording stopped', () => {
@@ -62,6 +63,7 @@ function harness({ onScreen = false } = {}) {
     handlers: {
       'open-notes': () => done.push('open-notes'), 'open-transcript': () => done.push('open-transcript'),
       'open-recorder': () => done.push('open-recorder'), copy: () => done.push('copy'), retry: () => done.push('retry'),
+      'stop-recording': () => done.push('stop-recording'),
     },
   });
   const shown = () => calls.filter(([command]) => command === 'meeting_result_show').map(([, args]) => args.card);
@@ -90,6 +92,12 @@ test('no speech shows the empty card; a stop without "stopping" (model failure) 
   assert.deepEqual(shown().map(item => [item.step, item.minutes]), [['finishing', 1], ['empty', 3]]);
   await card.notesSaved(NOTES);
   assert.equal(shown().length, 2, 'notes for a meeting with no speech never show');
+});
+
+test('own notes are made into notes even when nothing was heard', async () => {
+  const { card, shown } = harness();
+  await card.transcriptSaved({ text: '', seconds: 60, ownNotes: true });
+  assert.deepEqual(shown().map(item => item.step), ['finishing', 'notes']);
 });
 
 test('failed notes show the reason, Try again goes back to writing, and a later success saves', async () => {
@@ -139,6 +147,53 @@ test('nothing is shown while the Meeting recorder is in front, and a new recordi
   assert.deepEqual(calls.at(-1), ['meeting_result_close', undefined]);
 });
 
+test('a call that ends asks once, and only the person stops the recording', async () => {
+  const { card, calls, done, shown } = harness();
+  card.progress(31 * 60 + 20);
+  await card.callEnded('Zoom');
+  const asked = shown()[0];
+  assert.equal(asked.step, 'call-ended');
+  assert.equal(asked.title, 'Has your call ended?');
+  assert.equal(asked.summary, 'Zoom stopped using the microphone. OfficeKit is still recording, 31:20.');
+  assert.deepEqual(done, []);
+  await card.act({ id: asked.id, action: 'stop-recording' });
+  assert.deepEqual(done, ['stop-recording']);
+  await card.stopping('Sync');
+  await card.transcriptSaved({ text: '[00:05] Others: a b', seconds: 60 });
+  assert.deepEqual(shown().map(item => item.step), ['call-ended', 'finishing', 'notes']);
+  assert.equal(shown().at(-1).words, 2, 'times and names are not words');
+  assert.equal(calls.filter(([command]) => command === 'meeting_result_close').length, 0, 'one card moves through every step');
+});
+
+test('Keep recording, a call that returns and a stop in the app all end the question', async () => {
+  const keep = harness();
+  await keep.card.callEnded(null);
+  assert.match(keep.shown()[0].summary, /^Your browser stopped/);
+  await keep.card.act({ id: keep.shown()[0].id, action: 'keep-recording' });
+  assert.deepEqual(keep.done, []);
+  assert.equal(keep.card.current(), null);
+
+  const back = harness();
+  await back.card.callEnded('Teams');
+  back.card.callBack();
+  assert.deepEqual(back.calls.at(-1), ['meeting_result_close', undefined]);
+  back.card.callBack();
+  assert.equal(back.calls.length, 2);
+
+  const inFront = harness({ onScreen: true });
+  await inFront.card.callEnded('Teams');
+  assert.equal(inFront.shown().length, 1, 'asked even while the recorder is in front');
+  await inFront.card.stopping('Sync');
+  assert.deepEqual(inFront.calls.at(-1), ['meeting_result_close', undefined]);
+  await inFront.card.transcriptSaved({ text: 'a', seconds: 60 });
+  assert.equal(inFront.shown().length, 1);
+
+  const failed = harness();
+  await failed.card.callEnded('Teams');
+  await failed.card.transcriptSaved({ text: 'a', seconds: 60 });
+  assert.deepEqual(failed.shown().map(item => item.step), ['call-ended', 'finishing', 'notes'], 'a recording that ended without a stop');
+});
+
 // The card page itself.
 const { OfficeKitMeetingResult: Page } = load('assets/meeting-result.js', { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, document: { getElementById: () => null, documentElement: { dataset: {} } } });
 const buttons = shape => shape.actions.map(action => action.label);
@@ -147,6 +202,10 @@ const view = card => JSON.parse(JSON.stringify(Page.view(card)));
 
 test('each step shows the mock\'s text and at most two buttons', () => {
   const base = { id: 'm', title: 'Weekly sync', minutes: 42, words: 5812 };
+  const ended = view({ ...base, title: 'Has your call ended?', step: 'call-ended', summary: 'Zoom stopped using the microphone.' });
+  assert.equal(ended.title, 'Has your call ended?');
+  assert.equal(ended.note, 'Zoom stopped using the microphone.');
+  assert.deepEqual(buttons(ended), ['Stop and make notes', 'Keep recording']);
   const finishing = view({ ...base, step: 'finishing' });
   assert.equal(finishing.meta, 'Recording stopped · 42 min');
   assert.deepEqual(finishing.steps.map(step => [step.label, step.state]), [['Recording saved', 'done'], ['Finishing the transcript', 'now'], ['Writing the notes', 'todo']]);

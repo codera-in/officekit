@@ -2,10 +2,11 @@
 
 import html
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 MAX_TRANSCRIPT_CHARACTERS = 262_144
+MAX_OWN_NOTES_CHARACTERS = 20_000
 ACTION_KEYWORDS = (
     "will",
     "action item",
@@ -101,9 +102,41 @@ NEGATED_ACTION_AND_PATTERN = re.compile(
 MARKDOWN_SPECIAL_PATTERN = re.compile(r"([\\`*_{}\[\]()#+.!|>~-])")
 
 
+# "[11:42] Others: " at the start of a line of a recorded meeting. The name is missing when only the
+# microphone was recorded.
+TRANSCRIPT_LINE_PATTERN = re.compile(r"^\[((?:\d{1,3}:)?\d{2}:\d{2})\] (?:(You|Others): )?(.*)$")
+
+
+def _transcript_lines(transcript: str) -> List[tuple[str, str, str]]:
+    """Split into (time, speaker, words). Text without times stays whole, as sentences may run over lines."""
+    lines: List[tuple[str, str, str]] = []
+    plain: List[str] = []
+    for line in transcript.splitlines():
+        match = TRANSCRIPT_LINE_PATTERN.match(line)
+        if match:
+            if plain:
+                lines.append(("", "", "\n".join(plain)))
+                plain = []
+            lines.append((match.group(1), match.group(2) or "", match.group(3)))
+        else:
+            plain.append(line)
+    if plain:
+        lines.append(("", "", "\n".join(plain)))
+    return lines
+
+
+def _attributed(text: str, time: str, speaker: str) -> str:
+    return f"{f'{speaker}: ' if speaker else ''}{text}{f' ({time})' if time else ''}"
+
+
 def _escape_markdown_text(value: str) -> str:
     escaped = html.escape(" ".join(value.split()), quote=False)
     return MARKDOWN_SPECIAL_PATTERN.sub(r"\\\1", escaped)
+
+
+def _escape_item(value: str) -> str:
+    """Escape an item, but leave the time at its end as people read it: "(11:42)"."""
+    return re.sub(r" \\\(((?:\d{1,3}:)?\d{2}:\d{2})\\\)$", r" (\1)", _escape_markdown_text(value))
 
 
 def _split_sentences(transcript: str) -> List[tuple[str, bool]]:
@@ -147,20 +180,38 @@ def _transcript_fence(transcript: str) -> str:
 
 class MeetingDictateEngine:
     @staticmethod
-    def format_meeting_notes(transcript_text: str) -> Dict[str, Any]:
-        """Format supplied text; keyword matches are heuristic, not AI transcription."""
+    def format_meeting_notes(
+        transcript_text: str, own_notes: str = "", summary: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """Format supplied text. `summary` comes from the language model on this Mac; without it, keyword rules
+        pick out the points, decisions and action items."""
         if not isinstance(transcript_text, str):
             raise ValueError("Transcript must be text.")
         if len(transcript_text) > MAX_TRANSCRIPT_CHARACTERS:
             raise ValueError(f"Transcript must not exceed {MAX_TRANSCRIPT_CHARACTERS} characters.")
-        if not transcript_text.strip():
+        if not isinstance(own_notes, str) or len(own_notes) > MAX_OWN_NOTES_CHARACTERS:
+            raise ValueError(f"Your notes must not exceed {MAX_OWN_NOTES_CHARACTERS} characters.")
+        if not transcript_text.strip() and not own_notes.strip():
             raise ValueError("Transcript text cannot be empty.")
 
         action_items: List[str] = []
         decisions: List[str] = []
         key_points: List[str] = []
 
-        for sentence, is_question in _split_sentences(transcript_text):
+        lines = _transcript_lines(transcript_text)
+        sentences = [
+            (sentence, is_question, time, speaker)
+            for time, speaker, words in lines
+            for sentence, is_question in _split_sentences(words)
+        ]
+        if summary is not None:
+            sentences = []
+            key_points = list(summary["points"])
+            decisions = [_attributed(item["text"], item["time"], "") for item in summary["decisions"]]
+            action_items = [
+                _attributed(item["text"], item["time"], item["speaker"]) for item in summary["action_items"]
+            ]
+        for sentence, is_question, time, speaker in sentences:
             clauses = _split_contrastive_clauses(sentence)
             action_clauses = [
                 clause for clause in clauses
@@ -182,45 +233,49 @@ class MeetingDictateEngine:
                 and not NEGATED_DECISION_PATTERN.search(clause)
                 and not UNRESOLVED_DECISION_PATTERN.search(clause)
             ]
-            action_items.extend(action_clauses)
-            decisions.extend(decision_clauses)
+            action_items.extend(_attributed(clause, time, speaker) for clause in action_clauses)
+            decisions.extend(_attributed(clause, time, "") for clause in decision_clauses)
             if not action_clauses and not decision_clauses and len(key_points) < 6:
                 key_points.append(sentence)
 
-        markdown_lines = [
-            "# Meeting Notes & Transcript",
-            "**Processed by:** OfficeKit Dictate & Meeting Transcriber",
-            "",
-            "## 📌 Key Discussion Points",
-        ]
+        markdown_lines = ["# Meeting Notes", ""]
+        if summary is not None:
+            markdown_lines.append("Summary by Apple Intelligence on this Mac. Check it against the transcript.")
+            if summary["skipped"]:
+                markdown_lines.append(
+                    f"{summary['skipped']} of {summary['parts']} parts of the meeting could not be summarised."
+                )
+        elif transcript_text.strip():
+            markdown_lines.append("Picked out by keyword rules on this Mac. Check it against the transcript.")
+        markdown_lines.extend(["", "## Summary"])
         if key_points:
             markdown_lines.extend(f"- {_escape_markdown_text(point)}" for point in key_points)
         else:
             markdown_lines.append("- No discussion points were extracted.")
 
-        markdown_lines.extend(["", "## ✅ Action Items & Next Steps"])
-        if action_items:
-            markdown_lines.extend(f"- [ ] {_escape_markdown_text(item)}" for item in action_items)
-        else:
-            markdown_lines.append("- No action items were identified.")
-
-        markdown_lines.extend(["", "## 🎯 Key Decisions"])
+        markdown_lines.extend(["", "## Decisions"])
         if decisions:
-            markdown_lines.extend(
-                f"- **Decision:** {_escape_markdown_text(decision)}" for decision in decisions
-            )
+            markdown_lines.extend(f"- {_escape_item(decision)}" for decision in decisions)
         else:
             markdown_lines.append("- No formal decisions were recorded.")
 
-        fence = _transcript_fence(transcript_text)
-        markdown_lines.extend(
-            ["", "## 🎙️ Full Transcript", "", f"{fence}text", transcript_text, fence]
-        )
+        markdown_lines.extend(["", "## Action Items"])
+        if action_items:
+            markdown_lines.extend(f"- [ ] {_escape_item(item)}" for item in action_items)
+        else:
+            markdown_lines.append("- No action items were identified.")
+
+        if own_notes.strip():
+            markdown_lines.extend(["", "## Your Notes", "", own_notes.strip()])
+
+        if transcript_text.strip():
+            fence = _transcript_fence(transcript_text)
+            markdown_lines.extend(["", "## Full Transcript", "", f"{fence}text", transcript_text, fence])
 
         return {
             "summary": " ".join(key_points[:3]),
             "action_items": action_items,
             "decisions": decisions,
             "markdown": "\n".join(markdown_lines),
-            "word_count": len(transcript_text.split()),
+            "word_count": sum(len(words.split()) for _, _, words in lines),
         }

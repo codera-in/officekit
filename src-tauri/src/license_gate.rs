@@ -1020,6 +1020,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("raw_audio_show", Paid),
     ("dictation_set_llm_polish", Paid),
     ("dictation_polish_available", Paid),
+    ("meeting_notes_summarize", Paid),
     ("dictation_prepare_model", Paid),
     ("dictation_microphone_permission", Paid),
     ("dictation_request_microphone_permission", Paid),
@@ -1040,6 +1041,10 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("dictation_meeting_record_start", Paid),
     ("dictation_meeting_record_stop", Paid),
     ("dictation_meeting_status", Paid),
+    ("dictation_meeting_restart_source", Paid),
+    ("dictation_meeting_interrupted", Paid),
+    ("dictation_meeting_finish_interrupted", Paid),
+    ("dictation_meeting_delete_recording", Paid),
     ("dictation_screen_recording_permission", Paid),
     ("dictation_request_screen_recording_permission", Paid),
 ];

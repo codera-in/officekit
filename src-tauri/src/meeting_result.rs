@@ -19,7 +19,15 @@ const MAX_NOTE: usize = 80;
 /// A day: longer recordings are not made by the recorder, so a larger number is a bad request.
 const MAX_MINUTES: u32 = 24 * 60;
 const MAX_ETA_SECONDS: u32 = 60 * 60;
-pub const STEPS: [&str; 5] = ["finishing", "notes", "saved", "empty", "failed"];
+/// "call-ended" asks whether to stop (approved mock meeting-recording-upgrade); the rest follow a stop.
+pub const STEPS: [&str; 6] = [
+    "call-ended",
+    "finishing",
+    "notes",
+    "saved",
+    "empty",
+    "failed",
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -99,13 +107,14 @@ pub fn action_allowed(card: &MeetingResultCard, action: &str) -> bool {
         "open-transcript" => matches!(card.step.as_str(), "notes" | "failed"),
         "open-recorder" => card.step == "empty",
         "retry" => card.step == "failed",
+        "stop-recording" | "keep-recording" => card.step == "call-ended",
         _ => false,
     }
 }
 
-/// Copy keeps the card; Try again keeps it while the notes are made again; the rest close it.
+/// Copy keeps the card; Try again and Stop keep it for the steps that follow; the rest close it.
 pub fn closes_card(action: &str) -> bool {
-    !matches!(action, "copy" | "retry")
+    !matches!(action, "copy" | "retry" | "stop-recording")
 }
 
 #[derive(Default)]
@@ -373,18 +382,25 @@ mod tests {
                 "open-transcript",
                 "open-recorder",
                 "retry",
+                "stop-recording",
+                "keep-recording",
                 "delete",
             ]
             .into_iter()
             .filter(|action| action_allowed(&card(step), action))
             .collect::<Vec<_>>()
         };
+        assert_eq!(
+            offered("call-ended"),
+            ["close", "stop-recording", "keep-recording"]
+        );
         assert_eq!(offered("finishing"), ["close"]);
         assert_eq!(offered("notes"), ["close", "open-transcript"]);
         assert_eq!(offered("saved"), ["close", "open-notes", "copy"]);
         assert_eq!(offered("empty"), ["close", "open-recorder"]);
         assert_eq!(offered("failed"), ["close", "open-transcript", "retry"]);
-        assert!(!closes_card("copy") && !closes_card("retry"));
+        assert!(!closes_card("copy") && !closes_card("retry") && !closes_card("stop-recording"));
+        assert!(closes_card("keep-recording"));
         assert!(closes_card("close") && closes_card("open-notes") && closes_card("open-recorder"));
     }
 

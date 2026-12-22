@@ -1506,6 +1506,7 @@ fn start_with_profile_and_path<R: TauriRuntime>(
                 // Coach me ends with the call whether or not the record offer is on, so it reads the
                 // call itself rather than the offer-gated value above.
                 coach_call_tick(&app);
+                meeting_call_tick(&app);
                 let s = if let Ok(mut c) = core.lock() {
                     let monotonic = now();
                     c.observe_wall(sleep_clock_now(), monotonic);
@@ -1792,6 +1793,11 @@ fn start_recording<R: TauriRuntime>(app: &AppHandle<R>) -> Result<(), String> {
 fn coach_call_tick<R: TauriRuntime>(app: &AppHandle<R>) {
     if let Some(app) = (app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
         crate::coach_me_call_tick(app);
+    }
+}
+fn meeting_call_tick<R: TauriRuntime>(app: &AppHandle<R>) {
+    if let Some(app) = (app as &dyn std::any::Any).downcast_ref::<AppHandle>() {
+        crate::meeting_call_tick(app);
     }
 }
 fn start_coach<R: TauriRuntime>(app: &AppHandle<R>) -> Result<(), String> {

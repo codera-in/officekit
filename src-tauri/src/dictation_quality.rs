@@ -94,6 +94,23 @@ pub fn trim_silence(samples: &[f32]) -> TrimResult {
     }
 }
 
+/// Every stretch of speech in a 16 kHz mono clip, as sample ranges without padding.
+pub fn speech_runs(samples: &[f32]) -> Vec<Range<usize>> {
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for (index, speech) in speech_mask(samples).into_iter().enumerate() {
+        if !speech {
+            continue;
+        }
+        let start = index * FRAME_SAMPLES;
+        let end = (start + FRAME_SAMPLES).min(samples.len());
+        match runs.last_mut() {
+            Some(last) if last.end == start => last.end = end,
+            _ => runs.push(start..end),
+        }
+    }
+    runs
+}
+
 /// Per-frame (20 ms) speech flags. A frame is speech only inside a run of at
 /// least `MIN_SPEECH_RUN_FRAMES` consecutive energetic frames, so clicks and
 /// isolated noise never count. Clips with no quiet/loud contrast are judged by

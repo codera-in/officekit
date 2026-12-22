@@ -97,6 +97,56 @@ test('the history store keeps the Voice marker, and an older build can still rea
   assert.equal(reread[2].tool, 'voice', 'the marker survives a reload');
 });
 
+test('a day of dictating never pushes a meeting out of the history, and the total still reads in older builds', () => {
+  const factory = html.match(/function createOfficeKitDictationHistory\([\s\S]*?\n        }/)?.[0];
+  let raw = null;
+  let id = 0;
+  const storage = { getItem: () => raw, setItem: (_key, value) => { raw = value; } };
+  const store = vm.runInNewContext(`(${factory})`, {})(storage, () => `h-${++id}`, () => '2026-12-22T09:00:00.000Z');
+  store.add('The meeting', 'meeting');
+  for (let index = 0; index < 60; index += 1) store.add(`dictation ${index}`, 'push-to-talk');
+  let entries = store.list();
+  assert.equal(entries.length, 25, 'older builds refuse a longer history');
+  assert.equal(entries.at(-1).text, 'The meeting');
+  assert.equal(entries[0].text, 'dictation 59', 'the newest dictations are the ones kept');
+  assert.equal(entries[23].text, 'dictation 36');
+
+  // Meetings in turn leave the last ten dictations alone.
+  for (let index = 0; index < 40; index += 1) store.add(`meeting ${index}`, 'meeting');
+  entries = store.list();
+  assert.equal(entries.length, 25);
+  assert.equal(entries.filter(entry => entry.source === 'push-to-talk').length, 10);
+  assert.equal(entries[0].text, 'meeting 39');
+  assert.equal(entries.filter(entry => entry.source === 'meeting').at(-1).text, 'meeting 25', 'the oldest meeting goes first');
+});
+
+test('a silent source is named with what still records, and only a real fault offers Try again', () => {
+  const audio = loadAudio();
+  const health = overrides => ({ microphone: 'ok', system: 'ok', recoverable: true, ...overrides });
+  assert.equal(audio.sourceWarning(null, 'meeting'), null);
+  assert.equal(audio.sourceWarning(health(), 'meeting'), null);
+  assert.equal(audio.sourceWarning(health({ system: 'off' }), 'meeting'), null, 'Mac audio that is not recorded is not missing');
+  deepEqual(audio.sourceWarning(health({ system: 'missing' }), 'meeting'), { source: 'system', title: 'This Mac’s audio stopped coming through', detail: 'Your microphone is still recording.' });
+  assert.equal(audio.sourceWarning(health({ microphone: 'missing' }), 'meeting').detail, 'This Mac’s audio is still recording.');
+  for (const system of ['off', 'missing']) {
+    assert.equal(audio.sourceWarning(health({ microphone: 'missing', system }), 'meeting').detail, 'Nothing is being recorded until it comes back.');
+  }
+  assert.equal(audio.sourceWarning(health({ recoverable: false }), 'voice').source, null);
+});
+
+test('an interrupted recording says when it was and how much is safe', () => {
+  const audio = loadAudio();
+  const now = new Date(2026, 11, 22, 15, 0);
+  const at = (day, seconds, owner = 'meeting') => audio.interruptedText({ startedAt: new Date(2026, 11, day, 10, 42).getTime() / 1000, seconds, owner }, now);
+  assert.match(at(22, 24 * 60).title, /^A meeting was interrupted today at .*10.42/);
+  assert.equal(at(22, 24 * 60).detail, '24 minutes are safe on this Mac.');
+  assert.match(at(21, 60, 'voice').title, /^A recording was interrupted yesterday at /);
+  assert.equal(at(21, 60).detail, '1 minute is safe on this Mac.');
+  assert.match(at(18, 40).title, /interrupted on .*18/);
+  assert.equal(at(18, 40).detail, '40 seconds are safe on this Mac.');
+  assert.equal(at(18, 1).detail, '1 second is safe on this Mac.');
+});
+
 test('time, trend and session helpers stay honest about missing data', () => {
   const audio = loadAudio();
   assert.equal(audio.clockText(65), '01:05');
@@ -155,7 +205,7 @@ test('the Coaching tab is a fourth result tab, kept out of the notes, with the b
   // A stop's coach note links to that stop's result, and the saved meeting keeps its id.
   assert.match(moduleSource, /coachSessionId: state\.result\.coachSessionId/);
   assert.match(moduleSource, /item\?\.inputs\?\.coachSessionId/);
-  assert.match(html, /inputs: typeof options\.coachSessionId === 'string'/);
+  assert.match(html, /inputs: coachSessionId \? \{ coachSessionId \} : \{\}/);
   // Notes Copy and Download never include coaching: the Coaching tab has its own text.
   assert.match(moduleSource, /if \(state\.resultTab === 'coaching'\) \{\s*const session = coachingSession\(\);/);
 });
@@ -178,10 +228,29 @@ test('each screen keeps to three counted buttons and Choose file… stays in the
   for (const dock of screen.matchAll(/<div class="ok-action-dock" data-audio-dock="([a-z]+)">([\s\S]*?)<\/div>/g)) {
     assert.ok(buttons(dock[2]).length <= 3, `${dock[1]} dock has at most three buttons`);
   }
-  assert.equal(buttons(screen).length, 4, 'record, copy, download and practice: one dock shows at a time');
+  assert.equal(buttons(screen).length, 5, 'record, make the notes, copy, download and practice: at most two show at a time');
   assert.match(screen, /<div class="ok-audio-drop">[\s\S]*?id="dictation-audio-file-button"[^>]*class="ok-text-link">Choose file…/);
   assert.doesNotMatch(screen, /Open in Finder/, 'no reveal command exists, so there is no Open in Finder');
   assert.match(moduleSource, /'Copied (?:✓|\\u2713)'/);
   assert.match(moduleSource, /const COPIED_MS = 1500;/);
   assert.doesNotMatch(moduleSource, /console\.(log|info|debug)/, 'the module never logs');
+});
+
+test('a coach note left by a recording without a transcript is not given to the next meeting', () => {
+  const window = {};
+  vm.runInNewContext(moduleSource, { window, globalThis: window });
+  // No page is drawn here: only which note goes to which result.
+  window.document = { getElementById: () => null };
+  const audioModule = window.OfficeKitAudio;
+  const first = '7d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
+  const second = '8d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
+  audioModule.coachSaved(first);
+  audioModule.recordingChanged('meeting', 'dual');
+  audioModule.showResult({ view: 'meeting', from: 'record' });
+  assert.equal(audioModule.result().coachSessionId, null);
+  // The note of this recording, saved as it stops, still belongs to it.
+  audioModule.recordingChanged('meeting', 'dual');
+  audioModule.coachSaved(second);
+  audioModule.showResult({ view: 'meeting', from: 'record' });
+  assert.equal(audioModule.result().coachSessionId, second);
 });

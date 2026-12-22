@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('meeting notes keep unresolved decisions out of Key Decisions and show them as discussion/actions', async ({ page }) => {
+test('meeting notes keep unresolved decisions out of Decisions and show them as discussion/actions', async ({ page }) => {
   await page.route(`http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}/api/**`, route => {
     const url = new URL(route.request().url());
     return route.continue({
@@ -31,10 +31,8 @@ test('meeting notes keep unresolved decisions out of Key Decisions and show them
   expect(markdown).toContain('- We need a decision on pricing by Friday');
   expect(markdown).toContain('- [ ] The team must make a decision before launch');
   expect(markdown).toContain('- Decision is required by Friday');
-  expect(markdown).toContain('- **Decision:** The team reached a decision to retain the current price');
-  expect(markdown).not.toContain('- **Decision:** We need a decision');
-  expect(markdown).not.toContain('- **Decision:** The team must make a decision');
-  expect(markdown).not.toContain('- **Decision:** Decision is required');
+  const decisions = markdown.split('## Decisions\n')[1].split('\n\n')[0];
+  expect(decisions).toBe('- The team reached a decision to retain the current price');
 
   // Delete (a link that asks first) replaces Clear transcript and notes.
   await expect(page.getByRole('button', { name: 'Clear transcript and notes' })).toHaveCount(0);

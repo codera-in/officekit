@@ -1,5 +1,26 @@
 # Version history
 
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.64 → 1.9.65 | meeting-recording-summary: Your notes, Meeting summary setting, finished notes. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.18 → 1.2.19 | meeting-recording-summary: ADR for the on-device summary. |
+| 2026-12-22 | docs/TOOL-GUIDE.md | 1.199.164 → 1.199.165 | meeting-recording-summary: Meeting Notes row. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.1.1 → 1.2.0 | meeting-recording-summary: own notes, summary, fallback. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.1.1 → 1.2.0 | meeting-recording-summary: files and tests. |
+| 2026-12-22 | docs/TESTING.md | 1.12.457 → 1.12.458 | meeting-recording-summary: summary tests, and the live one run by hand. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.1.0 → 1.1.1 | meeting-recording-speakers review: echo keeps replies. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.1.0 → 1.1.1 | meeting-recording-speakers review: speech found once, call end reset. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.63 → 1.9.64 | meeting-recording-speakers: timed lines, the call-ended card and its setting are built. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.0.1 → 1.1.0 | meeting-recording-speakers: who said what, echo, when a call ends. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.0.1 → 1.1.0 | meeting-recording-speakers: files, the shared line label, tests. |
+| 2026-12-22 | docs/TESTING.md | 1.12.456 → 1.12.457 | meeting-recording-speakers: turns, call end, card and notes tests. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.0.0 → 1.0.1 | meeting-recording-recovery review: `can_retry`. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.0.0 → 1.0.1 | meeting-recording-recovery review: Folder deletion, polling, restart and length rules. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.62 → 1.9.63 | meeting-recording-recovery: levels, silent-side warning, interrupted meeting; approved screens recorded here, mock file removed. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.17 → 1.2.18 | meeting-recording-recovery: ADR for the temporary copy while recording. |
+| 2026-12-22 | docs/hld/meeting-recording.md | new → 1.0.0 | meeting-recording-recovery: HLD. |
+| 2026-12-22 | docs/lld/meeting-recording.md | new → 1.0.0 | meeting-recording-recovery: LLD. |
+| 2026-12-22 | docs/TESTING.md | 1.12.455 → 1.12.456 | meeting-recording-recovery: recovery, source health and history tests. |
+| 2026-12-22 | docs/TESTING.md | 1.12.454 → 1.12.455 | meeting-recording-reliability PR review: Stop hand-over, late Mac audio, capture limit, meetings with the same notes, full store. |
+| 2026-12-22 | docs/TESTING.md | 1.12.453 → 1.12.454 | meeting-recording-reliability: mixed call audio, Stop during a transcription, coached meeting save. |
 | 2026-12-16 | DESIGN_SYSTEM.md | 1.9.61 → 1.9.62 | update-install-progress: install steps with a copy bar, failure at its step with Try again, one-time "Updated to" banner (approved mock recorded here; mock file removed). The reminder card header row (mock `meeting-reminder-layout`, option A) is recorded in design/README.md. |
 | 2026-12-16 | DESIGN_SYSTEM.md | 1.9.60 → 1.9.61 | update-dialog-release-notes: every version since the installed one, grouped like What's new, 300 px notes box (approved mock recorded here; mock file removed). |
 | 2026-12-15 | API-CONTRACT.md | 1.122.3 → 1.123.0 | /se-plan storage-system-data: developer-device, Claude session history and leftover groups; `report.systemData`; simulator and Claude cleanup rules. |

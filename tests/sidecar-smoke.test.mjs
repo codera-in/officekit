@@ -836,7 +836,7 @@ test('packaged meeting-notes result must preserve the expected heuristic classif
   const result = {
     ...expected,
     word_count: expected.transcript.split(/\s+/).length,
-    markdown: `# Meeting Notes\n\n## 🎙️ Full Transcript\n\n${fence}text\n${expected.transcript}\n${fence}`,
+    markdown: `# Meeting Notes\n\n## Full Transcript\n\n${fence}text\n${expected.transcript}\n${fence}`,
   };
 
   assert.equal(isMeetingNotesResponse(200, result, expected), true);
