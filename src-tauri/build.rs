@@ -23,6 +23,7 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-meeting-aligner.swift");
     println!("cargo:rerun-if-changed=macos-dictation-context.swift");
     println!("cargo:rerun-if-changed=macos-dictation-polish.swift");
+    println!("cargo:rerun-if-changed=macos-meeting-notes.swift");
     println!("cargo:rerun-if-changed=macos-global.swift");
     println!("cargo:rerun-if-changed=macos-global-logic.swift");
     println!("cargo:rerun-if-changed=macos-window.swift");
@@ -195,6 +196,7 @@ fn compile_macos_dictation_bridge() {
             "macos-meeting-aligner.swift",
             "macos-dictation-context.swift",
             "macos-dictation-polish.swift",
+            "macos-meeting-notes.swift",
             "macos-global.swift",
             "macos-global-logic.swift",
             "macos-window.swift",

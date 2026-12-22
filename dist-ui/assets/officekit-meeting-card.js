@@ -22,10 +22,10 @@
     return `Meeting at ${time}`;
   }
 
-  /** The first discussion points of the notes, as one short paragraph. */
+  /** The first summary points of the notes, as one short paragraph. */
   function summaryFrom(markdown) {
     const lines = String(markdown || '').split('\n');
-    const start = lines.findIndex(line => /^##\s.*Key Discussion Points/.test(line));
+    const start = lines.findIndex(line => /^##\s+Summary\s*$/.test(line));
     if (start < 0) return '';
     const points = [];
     for (const line of lines.slice(start + 1)) {
@@ -108,11 +108,11 @@
         return send('finishing');
       },
       /** The transcript is saved (or nothing was heard). Starts a card if the stop came without "stopping". */
-      transcriptSaved({ text, seconds: total, calendarTitle }) {
+      transcriptSaved({ text, seconds: total, calendarTitle, ownNotes = false }) {
         if (!session || session.step === 'call-ended') this.stopping(calendarTitle);
         if (Number.isFinite(total) && total > 0) session.seconds = total;
         session.words = wordsIn(text);
-        return send(session.words ? 'notes' : 'empty');
+        return send(session.words || ownNotes ? 'notes' : 'empty');
       },
       notesSaved(markdown) {
         if (!session || !['notes', 'failed'].includes(session.step)) return Promise.resolve();

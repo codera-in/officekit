@@ -31,6 +31,7 @@ async function installDesktop(page, overrides = {}) {
       if (command === 'speech_coach_rules') return [];
       if (command === 'quick_controls_status') return { listenIn: state.listenIn };
       if (command === 'quick_controls_set_tool') { state.listenIn = args.enabled; return { listenIn: state.listenIn }; }
+      if (command === 'meeting_notes_summarize') { if (!state.summary) throw 'The summary could not be made on this Mac'; return state.summary; }
       if (command === 'dictation_meeting_interrupted') return state.interrupted || [];
       if (command === 'dictation_meeting_delete_recording') { state.interrupted = (state.interrupted || []).filter(item => item.id !== args.id); return null; }
       if (command === 'dictation_meeting_finish_interrupted') {
@@ -247,6 +248,50 @@ test('a meeting is written as timed lines with who spoke, and a call that ends a
   expect(await cards()).toEqual(['call-ended']);
   await page.evaluate(() => officekitMeetingCard().act({ id: officekitMeetingCard().current().id, action: 'stop-recording' }));
   await expect.poll(() => page.evaluate(() => __calls.some(([command]) => command === 'dictation_meeting_record_stop'))).toBe(true);
+});
+
+test('own notes sit beside the transcript, go into the notes, and guide the summary made on this Mac', async ({ page }) => {
+  const summary = { points: ['The beta is close'], decisions: [{ text: 'Ship on Friday', time: '10:33', speaker: 'Others' }], action_items: [{ text: 'Turn it off today', time: '10:44', speaker: 'You' }], skipped: 0, parts: 1 };
+  await openTool(page, 'meeting_notes', { summary });
+  await expect(page.locator('#meeting-own-notes')).toBeHidden();
+  await page.locator('#meeting-record-toggle').click();
+  await page.locator('#meeting-own-notes').fill('Beta Friday');
+  expect(await countedButtons(page)).toEqual(['Stop recording']);
+  const drafts = () => page.evaluate(() => JSON.parse(localStorage.getItem('officekit.meeting.own-notes.v1') || '[]').map(draft => draft.text));
+  expect(await drafts()).toEqual(['Beta Friday']);
+  await page.evaluate(() => handleNativeMeetingStopped({ payload: { duration_seconds: 700, text: '[10:33] Others: Ship on Friday.', translated_text: null, owner: 'meeting', recording_id: null, failed_seconds: 0 } }));
+  const notes = page.locator('#notes-markdown-output');
+  await expect(notes).toHaveValue(/Summary by Apple Intelligence on this Mac/);
+  await expect(notes).toHaveValue(/## Decisions\n- Ship on Friday \(10:33\)/);
+  await expect(notes).toHaveValue(/- \[ \] You: Turn it off today/);
+  await expect(notes).toHaveValue(/## Your Notes\n\nBeta Friday/);
+  await expect(page.locator('#audio-result-saved')).toHaveText('Saved to Saved meetings');
+  expect(await drafts(), 'saved with the notes').toEqual([]);
+  expect(await page.evaluate(() => __calls.find(([command]) => command === 'meeting_notes_summarize')[1])).toEqual({ transcript: '[10:33] Others: Ship on Friday.', ownNotes: 'Beta Friday' });
+
+  // Basic in Settings › Dictation: the model is not asked.
+  await page.locator('#audio-result-new').click();
+  await page.evaluate(() => { const select = document.getElementById('dictation-meeting-summary'); select.value = 'basic'; select.dispatchEvent(new Event('change')); });
+  await page.locator('#meeting-record-toggle').click();
+  await expect(page.locator('#meeting-own-notes')).toHaveValue('');
+  await page.evaluate(() => handleNativeMeetingStopped({ payload: { duration_seconds: 9, text: '[00:05] You: We agreed to ship.', translated_text: null, owner: 'meeting', recording_id: null, failed_seconds: 0 } }));
+  await expect(notes).toHaveValue(/Picked out by keyword rules on this Mac/);
+  expect(await page.evaluate(() => __calls.filter(([command]) => command === 'meeting_notes_summarize').length)).toBe(1);
+});
+
+test('own notes survive a crash with the recording they belong to, and are kept when nothing was heard', async ({ page }) => {
+  const startedAt = Math.floor(Date.now() / 1000) - 3600;
+  await page.addInitScript(at => localStorage.setItem('officekit.meeting.own-notes.v1', JSON.stringify([{ at: (at + 2) * 1000, text: 'Ask about pricing' }, { at: (at - 900) * 1000, text: 'Another meeting' }])), startedAt);
+  await openTool(page, 'meeting_notes', { interrupted: [{ id: RECORDING, startedAt, seconds: 1440, owner: 'meeting' }] });
+  await page.locator('#audio-interrupted-finish').click();
+  const notes = page.locator('#notes-markdown-output');
+  await expect(notes).toHaveValue(/## Your Notes\n\nAsk about pricing/);
+  await page.locator('#audio-result-new').click();
+
+  await page.locator('#meeting-record-toggle').click();
+  await page.locator('#meeting-own-notes').fill('Nobody joined');
+  await page.evaluate(() => handleNativeMeetingStopped({ payload: { duration_seconds: 9, text: '', translated_text: null, owner: 'meeting', recording_id: null, failed_seconds: 0 } }));
+  await expect(notes).toHaveValue(/## Your Notes\n\nNobody joined/);
 });
 
 test('an interrupted meeting can be finished or deleted from Record, with two buttons at most', async ({ page }) => {

@@ -646,7 +646,7 @@
             return Object.freeze({ list, learn, remove, dismiss });
         }
         function createOfficeKitDictationSmartPreferences(storage) {
-            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true });
+            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true, appleSummary: true });
             const KEYS = Object.freeze({
                 rawAudio: 'officekit.dictation.raw-audio',
                 fixGrammar: 'officekit.dictation.fix-grammar',
@@ -657,6 +657,7 @@
                 readySound: 'officekit.dictation.ready-sound',
                 keepMicReadySeconds: 'officekit.dictation.keep-mic-ready-seconds',
                 askWhenCallEnds: 'officekit.dictation.ask-when-call-ends',
+                appleSummary: 'officekit.dictation.apple-meeting-summary',
             });
             // Keep mic ready: seconds the microphone stays open after a dictation (0 = close at once).
             const KEEP_MIC_READY_SECONDS = Object.freeze([0, 1, 2, 5, 30]);
@@ -684,7 +685,7 @@
             }
 
             function all() {
-                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds'), askWhenCallEnds: read('askWhenCallEnds') };
+                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds'), askWhenCallEnds: read('askWhenCallEnds'), appleSummary: read('appleSummary') };
             }
 
             return Object.freeze({ all, set });
@@ -1420,6 +1421,10 @@
                         <div class="mt-2 flex items-start justify-between gap-4">
                             <div class="min-w-0"><h4 id="dictation-ask-when-call-ends-title" class="text-sm font-semibold text-slate-900">Ask to stop when a call ends</h4><p id="dictation-ask-when-call-ends-hint" class="mt-1 text-sm text-slate-600">Shows a card when the call app lets go of the microphone while a meeting is recorded. The recording never stops by itself.</p></div>
                             <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-ask-when-call-ends" class="toggle toggle-primary" aria-labelledby="dictation-ask-when-call-ends-title" aria-describedby="dictation-ask-when-call-ends-hint"></label>
+                        </div>
+                        <div class="mt-2 flex items-start justify-between gap-4">
+                            <div class="min-w-0"><h4 id="dictation-meeting-summary-title" class="text-sm font-semibold text-slate-900">Meeting summary</h4><p id="dictation-meeting-summary-hint" class="mt-1 text-sm text-slate-600">Apple Intelligence runs on this Mac. Basic uses keyword rules, and is used whenever Apple Intelligence is not available. <span id="dictation-meeting-summary-state"></span></p></div>
+                            <div class="flex min-h-11 shrink-0 items-center"><select id="dictation-meeting-summary" class="select select-sm" aria-labelledby="dictation-meeting-summary-title" aria-describedby="dictation-meeting-summary-hint"><option value="apple">Apple Intelligence</option><option value="basic">Basic</option></select></div>
                         </div>
                     </div>
                     <div id="dictation-troubleshooting" class="mt-4 border-t border-slate-200 pt-4">
@@ -3155,8 +3160,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                                 <li data-audio-side="system"><span>Others</span><span class="ok-audio-level" aria-hidden="true"><i></i></span></li>
                             </ul></div>
                         <div id="audio-source-warning" class="ok-audio-note" data-tone="warn" hidden><span role="alert"><b id="audio-source-warning-title"></b><span id="audio-source-warning-detail"></span></span><a href="#" id="audio-source-retry" class="ok-text-link">Try again</a></div>
-                        <p class="ok-audio-label" id="dictation-live-heading">Live transcript</p>
-                        <p id="dictation-live-transcript" role="status" aria-live="polite" aria-atomic="false" aria-labelledby="dictation-live-heading" class="ok-audio-transcript">Waiting for speech…</p>
+                        <div class="ok-audio-both">
+                            <div><p class="ok-audio-label" id="dictation-live-heading">Live transcript</p>
+                                <p id="dictation-live-transcript" role="status" aria-live="polite" aria-atomic="false" aria-labelledby="dictation-live-heading" class="ok-audio-transcript">Waiting for speech…</p></div>
+                            <div id="meeting-own-notes-box" hidden><label class="ok-audio-label" for="meeting-own-notes">Your notes</label>
+                                <textarea id="meeting-own-notes" class="ok-audio-text ok-audio-transcript" rows="6" maxlength="20000" placeholder="What matters to you. It goes into the notes."></textarea></div>
+                        </div>
                     </div>
                     <p id="meeting-record-error" role="alert" class="hidden ok-audio-error"></p>
                     <div class="ok-action-dock" data-audio-dock="record"><button type="button" id="meeting-record-toggle" data-officekit-click="toggleMeetingRecording()" class="btn btn-primary"><span id="meeting-record-btn-text">Start recording</span></button></div>
@@ -9388,6 +9397,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-ready-sound').checked = preferences.readySound;
             document.getElementById('dictation-keep-mic-ready').value = String(preferences.keepMicReadySeconds);
             document.getElementById('dictation-ask-when-call-ends').checked = preferences.askWhenCallEnds;
+            document.getElementById('dictation-meeting-summary').value = preferences.appleSummary ? 'apple' : 'basic';
             const state = document.getElementById('dictation-field-text-state');
             state.textContent = preferences.fieldText ? 'On' : 'Off';
             state.className = preferences.fieldText
@@ -9457,6 +9467,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             } catch (_) { await refreshDictationRawAudioStatus('The recordings could not be cleared.'); }
         }
 
+        async function refreshMeetingSummaryState() {
+            const state = document.getElementById('dictation-meeting-summary-state');
+            if (!state || !window.__TAURI__?.core?.invoke) return;
+            let available = null;
+            try { available = await tauriInvoke()('dictation_polish_available'); } catch (_) { /* say nothing when unsure */ }
+            state.textContent = available === false ? 'It is not available on this Mac right now.' : '';
+        }
+
         async function changeDictationSmartPreference(name, input) {
             const message = document.getElementById('dictation-smart-message');
             // Keep mic ready is a select of seconds; every other setting is a switch.
@@ -9494,7 +9512,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             try { dictationSmartPreferencesStore = createOfficeKitDictationSmartPreferences(window.localStorage); }
             catch (_) {
                 officekitOutcome.show(document.getElementById('dictation-smart-message'), { state: 'error', text: 'Smart dictation settings are unavailable. Standard cleanup is used.' });
-                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-ready-sound', 'dictation-keep-mic-ready', 'dictation-ask-when-call-ends', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
+                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-ready-sound', 'dictation-keep-mic-ready', 'dictation-ask-when-call-ends', 'dictation-meeting-summary', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
                 return;
             }
             renderDictationSmartPreferences();
@@ -9502,6 +9520,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const input = document.getElementById(id);
                 input.addEventListener('change', () => changeDictationSmartPreference(name, input));
             }
+            const summary = document.getElementById('dictation-meeting-summary');
+            summary.addEventListener('change', () => {
+                try { dictationSmartPreferencesStore.set('appleSummary', summary.value === 'apple'); }
+                catch (error) { officekitOutcome.show(document.getElementById('dictation-smart-message'), { state: 'error', text: error.message }); }
+                renderDictationSmartPreferences();
+            });
+            void refreshMeetingSummaryState();
             document.getElementById('dictation-raw-audio-show').addEventListener('click', showDictationRawAudioFolder);
             document.getElementById('dictation-raw-audio-clear').addEventListener('click', clearDictationRawAudio);
             applyDictationContextOptions();
@@ -9516,6 +9541,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     await applyDictationMicReadyOption();
                     await applyDictationRawAudioOption();
                     refreshDictationRawAudioStatus();
+                    void refreshMeetingSummaryState();
                 });
             }
         }
@@ -10714,6 +10740,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (owner === 'meeting' && !recovered) {
                 void officekitMeetingCard()?.transcriptSaved({
                     text: completedTranscript,
+                    ownNotes: !!window.OfficeKitAudio?.ownNotes?.(),
                     seconds: payload?.duration_seconds,
                     calendarTitle: window.OfficeKitAudio?.calendarTitle?.() || '',
                 });
@@ -10999,10 +11026,20 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         // The notes come from a local formatter that picks out decisions and action items; it is not AI.
+        /** The summary by the language model on this Mac, or null: then the notes are made with keyword rules. */
+        async function summarizeMeetingOnThisMac(transcript, ownNotes) {
+            if (!transcript || !window.__TAURI__?.core?.invoke || dictationSmartPreferencesStore?.all().appleSummary === false) return null;
+            try {
+                const summary = await tauriInvoke()('meeting_notes_summarize', { transcript, ownNotes });
+                return Array.isArray(summary?.points) ? summary : null;
+            } catch (_) { return null; }
+        }
+
         async function processMeetingNotes() {
             const transcriptInput = document.getElementById('dictate-transcript');
             const transcript = transcriptInput.value.trim();
-            if (!transcript) {
+            const ownNotes = window.OfficeKitAudio?.ownNotes?.() || '';
+            if (!transcript && !ownNotes) {
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'There is no transcript to make notes from yet.' });
                 return;
             }
@@ -11017,10 +11054,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             syncMeetingNotesActionState();
             officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'working', text: 'Making the meeting notes on this Mac…' });
             try {
+                const summary = await summarizeMeetingOnThisMac(transcript, ownNotes);
+                if (requestSequence !== meetingNotesRequestSequence) return;
                 const res = await fetch(officekitApiUrl('/api/dictate/format-notes'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ transcript })
+                    body: JSON.stringify({ transcript, ...(ownNotes ? { own_notes: ownNotes } : {}), ...(summary ? { summary } : {}) })
                 });
                 const data = await res.json();
                 if (requestSequence !== meetingNotesRequestSequence || document.getElementById('dictate-transcript').value.trim() !== transcript) return;

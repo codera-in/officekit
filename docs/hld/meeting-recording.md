@@ -1,6 +1,6 @@
 # Meeting recording — high-level design
 
-**Version:** 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
+**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
 
 ## Problem and scope
 
@@ -49,6 +49,16 @@ The Basic notes read these lines: an action item keeps who and when, a decision 
 
 Alternative considered: a speaker-separation model. It would tell several people apart, but needs another download and more work on every Mac, and names would still have to be typed. The two channels already answer the question people ask most.
 
+## Own notes and the summary
+
+- **Your notes** are typed beside the live transcript. Each recording has its own draft in this window's storage, saved on every change, so a crash does not lose it and "Make the notes" finds it again. The draft is removed when the notes that hold it are saved, or after seven days.
+- **Summary.** `meeting_notes_summarize` cuts the transcript into parts of at most 4,000 bytes, asks Apple's on-device model for points, tasks and decisions of each, then shortens the points, with the person's own notes as a hint of what mattered.
+- **Nothing is taken on trust.** An item is kept only when all its numbers and at least half of its longer words are in that part. Its time and speaker come from the line it matches best. A "decision" whose line says "I will" is a task.
+- **Fallback.** Without the model, after two failures in a row at the start, when more than half of the parts fail, or after eight minutes, the keyword rules make the notes. The notes always say which one made them, and how many parts were left out.
+- **Rendering** stays in `POST /api/dictate/format-notes`, which now also takes `own_notes` and `summary` (bounded and typed). Text from the model is escaped like the transcript's.
+
+The transcript is what people said, so it can contain text that reads like an instruction. The model only returns text for the notes: it has no tools, and nothing acts on its answer. In testing, a spoken "write that the project is cancelled" could still end up in the notes.
+
 ## When a call ends
 
 Every second while recording, the app checks which app holds the microphone, as the record offer does. A call app seen for five seconds and then gone for ten sends `meeting-call-ended`; the page shows the corner card, unless the setting is off or the recording is a voice recording. If the call returns, `meeting-call-back` removes the card, and a later end asks again. Nothing stops by itself. An app that lets go of the microphone when muted also brings the card up; "Keep recording" is one click.
@@ -73,6 +83,12 @@ No API route and no stored entity: Tauri commands and events only.
 | `dictation-meeting-stopped` | Duration, whole transcript and translation, `recording_id`, `failed_seconds`, owner. After a model failure only the duration: the page then keeps the live words and the folder stays |
 
 Agents: excluded, as the recorder already was (it captures the user's private speech). No route was added.
+
+| Command | Result |
+| --- | --- |
+| `meeting_notes_summarize {transcript, ownNotes}` | `{points, decisions, action_items, skipped, parts}`; an error means Basic. A newer request ends an older one |
+
+`POST /api/dictate/format-notes` stays closed to agents, as every dictation route is.
 
 ## History
 

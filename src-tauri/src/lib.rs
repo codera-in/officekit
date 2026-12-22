@@ -337,12 +337,13 @@ mod license_gate;
 mod license_guard_tests;
 mod licensing;
 mod meeting_calendar;
+mod meeting_notes;
 #[cfg(target_os = "macos")]
 mod meeting_recorder;
 mod meeting_result;
-#[cfg(target_os = "macos")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod meeting_spool;
-#[cfg(target_os = "macos")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod meeting_turns;
 mod menu_stats;
 mod native_glass;
@@ -6002,6 +6003,31 @@ fn dictation_set_llm_polish(
     Ok(enabled)
 }
 
+/// Notes on a meeting from the language model on this Mac. An error means the page uses the keyword rules instead. A
+/// newer request ends an older one: the transcript it was reading has changed.
+#[tauri::command]
+async fn meeting_notes_summarize(
+    transcript: String,
+    own_notes: String,
+) -> Result<meeting_notes::Summary, String> {
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    if transcript.len() > 1024 * 1024 || own_notes.len() > 128 * 1024 {
+        return Err("The transcript is too long to summarise".into());
+    }
+    let request = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        meeting_notes::summarize(
+            &transcript,
+            &own_notes,
+            || LATEST.load(Ordering::SeqCst) != request,
+            meeting_notes::ask_model,
+        )
+        .map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "The summary could not be made on this Mac".to_string())?
+}
+
 #[tauri::command]
 fn dictation_polish_available() -> bool {
     #[cfg(target_os = "macos")]
@@ -7215,6 +7241,7 @@ pub fn run() {
                 raw_audio_show,
                 dictation_set_llm_polish,
                 dictation_polish_available,
+                meeting_notes_summarize,
                 dictation_prepare_model,
                 dictation_microphone_permission,
                 dictation_request_microphone_permission,

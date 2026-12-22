@@ -46,9 +46,11 @@ class TestModule2DictateEngine(unittest.TestCase):
 
         # Check markdown format
         md = res["markdown"]
-        self.assertIn("# Meeting Notes & Transcript", md)
-        self.assertIn("## ✅ Action Items & Next Steps", md)
-        self.assertIn("## 🎯 Key Decisions", md)
+        headings = [line for line in md.splitlines() if line.startswith("#")]
+        self.assertEqual(
+            headings, ["# Meeting Notes", "## Summary", "## Decisions", "## Action Items", "## Full Transcript"]
+        )
+        self.assertIn("Picked out by keyword rules on this Mac.", md)
         self.assertIn("- [ ]", md)
 
     def test_recorded_meeting_lines_say_who_and_when(self):
@@ -68,6 +70,41 @@ class TestModule2DictateEngine(unittest.TestCase):
         self.assertEqual(result["summary"], "Can we ship on Friday The weather is lovely today")
         self.assertEqual(result["word_count"], 5 + 6 + 11 + 5)
         self.assertIn(transcript, result["markdown"], "the transcript is kept as it was")
+
+    def test_a_summary_from_the_model_replaces_the_rules_and_names_itself(self):
+        summary = {
+            "points": ["The beta is close #1"],
+            "decisions": [{"text": "Ship on Friday", "time": "10:33", "speaker": "Others"}],
+            "action_items": [{"text": "Turn it off today", "time": "10:44", "speaker": "You"}],
+            "skipped": 1,
+            "parts": 4,
+        }
+        result = MeetingDictateEngine.format_meeting_notes(
+            "[10:44] You: We decided nothing. Sarah will send it.", "Beta Friday\n- [ ] ask about pricing", summary
+        )
+
+        self.assertEqual(result["decisions"], ["Ship on Friday (10:33)"])
+        self.assertEqual(result["action_items"], ["You: Turn it off today (10:44)"])
+        markdown = result["markdown"]
+        self.assertIn("Summary by Apple Intelligence on this Mac. Check it against the transcript.", markdown)
+        self.assertIn("1 of 4 parts of the meeting could not be summarised.", markdown)
+        self.assertIn("- Ship on Friday (10:33)", markdown)
+        self.assertIn("- [ ] You: Turn it off today (10:44)", markdown)
+        self.assertIn("- The beta is close \\#1", markdown, "model text is escaped like any other")
+        self.assertIn("## Your Notes\n\nBeta Friday\n- [ ] ask about pricing\n\n## Full Transcript", markdown)
+        self.assertNotIn("keyword rules", markdown)
+
+    def test_own_notes_are_enough_when_nothing_was_heard(self):
+        result = MeetingDictateEngine.format_meeting_notes("", " Budget is 60k ")
+
+        self.assertIn("## Your Notes\n\nBudget is 60k", result["markdown"])
+        self.assertNotIn("Full Transcript", result["markdown"])
+        self.assertNotIn("keyword rules", result["markdown"])
+        self.assertNotIn("## Your Notes", MeetingDictateEngine.format_meeting_notes("Hello there.", "  ")["markdown"])
+        with self.assertRaises(ValueError):
+            MeetingDictateEngine.format_meeting_notes("", " ")
+        with self.assertRaises(ValueError):
+            MeetingDictateEngine.format_meeting_notes("Hello", "x" * 20_001)
 
     def test_text_that_only_looks_like_a_recorded_line_is_left_alone(self):
         result = MeetingDictateEngine.format_meeting_notes(
@@ -276,7 +313,7 @@ class TestModule2DictateEngine(unittest.TestCase):
         self.assertIn("\n````text\n", result["markdown"])
         self.assertTrue(result["markdown"].endswith("\n````"))
         self.assertIn(transcript, result["markdown"])
-        self.assertEqual(result["markdown"].count("## 🎯 Key Decisions"), 1)
+        self.assertEqual(result["markdown"].count("## Decisions"), 1)
 
     def test_transcript_escapes_markdown_and_html_in_generated_bullets(self):
         result = MeetingDictateEngine.format_meeting_notes(
@@ -284,7 +321,7 @@ class TestModule2DictateEngine(unittest.TestCase):
         )
 
         self.assertIn("&lt;img src=x&gt; will review \\`release\\` &amp; report the result", result["markdown"])
-        self.assertNotIn("<img src=x>", result["markdown"].split("## 🎙️ Full Transcript", 1)[0])
+        self.assertNotIn("<img src=x>", result["markdown"].split("## Full Transcript", 1)[0])
 
     def test_transcript_type_and_character_limit_are_enforced_by_engine(self):
         for value in (None, 3, ["meeting"]):

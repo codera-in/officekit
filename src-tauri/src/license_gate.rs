@@ -1020,6 +1020,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("raw_audio_show", Paid),
     ("dictation_set_llm_polish", Paid),
     ("dictation_polish_available", Paid),
+    ("meeting_notes_summarize", Paid),
     ("dictation_prepare_model", Paid),
     ("dictation_microphone_permission", Paid),
     ("dictation_request_microphone_permission", Paid),

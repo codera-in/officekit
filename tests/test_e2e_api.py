@@ -733,7 +733,31 @@ class TestOfficeKitE2E(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertIn("Sarah", " ".join(data["action_items"]))
-        self.assertIn("## ✅ Action Items & Next Steps", data["markdown"])
+        self.assertIn("## Action Items", data["markdown"])
+
+    def test_e2e_meeting_notes_accept_own_notes_and_a_bounded_summary(self):
+        item = {"text": "Ship on Friday", "time": "10:33", "speaker": "Others"}
+        summary = {"points": ["Beta"], "decisions": [item], "action_items": [], "skipped": 0, "parts": 1}
+        payload = {"transcript": "[10:33] Others: Ship on Friday.", "own_notes": "Beta", "summary": summary}
+        response = self.client.post("/api/dictate/format-notes", json=payload)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["decisions"], ["Ship on Friday (10:33)"])
+        self.assertIn("## Your Notes", response.json()["markdown"])
+        only_notes = self.client.post("/api/dictate/format-notes", json={"transcript": "", "own_notes": "Beta"})
+        self.assertEqual(only_notes.status_code, 200)
+
+        for bad in (
+            {"own_notes": "x" * 20_001},
+            {"summary": {**summary, "decisions": [{**item, "time": "soon"}]}},
+            {"summary": {**summary, "decisions": [{**item, "speaker": "Priya"}]}},
+            {"summary": {**summary, "points": ["x" * 501]}},
+            {"summary": {**summary, "points": ["x"] * 21}},
+            {"summary": {**summary, "parts": 0}},
+            {"summary": {"points": []}},
+        ):
+            with self.subTest(bad=str(bad)[:60]):
+                refused = self.client.post("/api/dictate/format-notes", json={**payload, **bad})
+                self.assertEqual(refused.status_code, 422)
 
     def test_dictate_route_keeps_positive_contrastive_clauses(self):
         transcript = (

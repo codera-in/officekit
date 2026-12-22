@@ -396,6 +396,7 @@
     show(byId('meeting-source'), view === 'meeting' && !mine);
     show(byId('audio-mic'), !mine);
     show(byId('audio-live'), mine);
+    show(byId('meeting-own-notes-box'), mine && view === 'meeting');
     renderHealth(view, mine);
     const interrupted = recording ? null : interruptedFor(view);
     renderInterrupted(interrupted);
@@ -491,7 +492,7 @@
       state.finishing = false;
       state.interrupted = state.interrupted.filter(other => other.id !== item.id);
       const title = item.owner === 'meeting' ? `Meeting notes · ${new Date(item.startedAt * 1000).toLocaleDateString()}` : '';
-      global.officekitFinishMeetingRecording?.(payload, { title });
+      global.officekitFinishMeetingRecording?.(payload, { title, startedAt: item.startedAt });
       if (!payload?.text?.trim() && !(payload?.failed_seconds > 0)) recordError('No speech was found in that recording, so it was deleted.');
     } catch (error) {
       state.finishing = false;
@@ -790,7 +791,7 @@
       coachSessionId = state.pendingCoach.id;
     }
     if (view === 'meeting' && from === 'record') state.pendingCoach = null;
-    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId, title: result.title || '', failedSeconds: Number(result.failedSeconds) || 0 };
+    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId, title: result.title || '', failedSeconds: Number(result.failedSeconds) || 0, ownNotes: String(result.ownNotes || ''), draftAt: result.draftAt || null };
     state.resultTab = view === 'meeting' ? 'notes' : 'transcript';
     global.officekitAudioToolView = view;
     render();
@@ -804,8 +805,49 @@
   function recordingChanged(owner, recordSource) {
     // A coach note still waiting here was of an earlier recording that had no transcript.
     state.health = null;
+    if (owner) startOwnNotes(owner);
     if (owner) { state.pendingCoach = null; state.owner = owner; state.recordSource = recordSource || 'microphone'; state.seconds = 0; state.result = state.result?.view === owner ? null : state.result; }
     render();
+  }
+
+  // What the person writes while a meeting records. Each recording has its own draft on this Mac, so a crash does not
+  // lose it; it goes once the notes that hold it are saved, or after the week an interrupted recording is kept.
+  const DRAFTS_KEY = 'officekit.meeting.own-notes.v1';
+  const DRAFTS_KEPT = 5;
+  const DRAFT_DAYS = 7;
+  /** A recording starts within this long of its draft. */
+  const DRAFT_NEAR_MS = 60_000;
+
+  function readDrafts(now = Date.now()) {
+    try {
+      const drafts = JSON.parse(global.localStorage.getItem(DRAFTS_KEY) || '[]');
+      return (Array.isArray(drafts) ? drafts : [])
+        .filter(draft => Number.isFinite(draft?.at) && typeof draft.text === 'string' && draft.text.length <= 20_000 && now - draft.at < DRAFT_DAYS * 86_400_000)
+        .slice(0, DRAFTS_KEPT);
+    } catch { return []; }
+  }
+
+  /** Saves the draft that started at `at`; an empty one is removed. */
+  function writeDraft(at, text) {
+    const others = readDrafts().filter(draft => draft.at !== at);
+    const drafts = (text.trim() ? [{ at, text }, ...others] : others).slice(0, DRAFTS_KEPT);
+    try { global.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); } catch { /* The box still holds the text. */ }
+  }
+
+  function draftNear(startedAt) {
+    return readDrafts().find(draft => Math.abs(draft.at - startedAt * 1000) <= DRAFT_NEAR_MS) || null;
+  }
+
+  function startOwnNotes(owner) {
+    state.draftAt = owner === 'meeting' ? Date.now() : null;
+    const box = byId('meeting-own-notes');
+    if (box) box.value = '';
+  }
+
+  /** The person's own notes of the meeting being shown, or of the one that has just stopped. */
+  function ownNotes() {
+    if (state.result?.view === 'meeting') return state.result.ownNotes.trim();
+    return state.draftAt ? String(byId('meeting-own-notes')?.value || '').trim() : '';
   }
 
   function progress(seconds, health) {
@@ -821,12 +863,17 @@
   function recordingFinished({ owner, historyId, text, failedSeconds = 0, recovered = null }) {
     const view = viewFor(owner || state.owner || state.view);
     const seconds = state.seconds;
+    const draft = view !== 'meeting' ? null
+      : recovered ? draftNear(recovered.startedAt)
+        : state.draftAt ? { at: state.draftAt, text: String(byId('meeting-own-notes')?.value || '') } : null;
+    const own = draft?.text.trim() || '';
+    state.draftAt = null;
     state.owner = null;
     state.health = null;
     // A recording that could not be finished shows up once the recorder has let go of it.
     if (failedSeconds > 0 || !text) setTimeout(() => { if (visible()) readNative(); }, 1000);
-    if (!text) { render(); return; }
-    finishTranscript(view, { historyId, seconds, failedSeconds, title: recovered?.title, from: recovered ? 'recovered' : 'record' });
+    if (!text && !own) { render(); return; }
+    finishTranscript(view, { historyId, seconds, failedSeconds, ownNotes: own, draftAt: own ? draft.at : null, title: recovered?.title, from: recovered ? 'recovered' : 'record' });
   }
 
   function fileTranscribed({ view, historyId }) {
@@ -848,7 +895,11 @@
     if (!state.result || state.result.view !== 'meeting') { render(); return; }
     if (typeof global.saveMeetingNotes === 'function') {
       const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, newRecording: !['history', 'saved'].includes(state.result.from), title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
-      if (id) { state.result.snapshotId = id; state.result.title = state.result.title || meetingTitle(); }
+      if (id) {
+        state.result.snapshotId = id;
+        state.result.title = state.result.title || meetingTitle();
+        if (state.result.draftAt) { writeDraft(state.result.draftAt, ''); state.result.draftAt = null; }
+      }
     }
     render();
   }
@@ -1082,6 +1133,7 @@
       clearTimeout(state.saveTimer);
       state.saveTimer = setTimeout(() => { if (notes.value.trim() && state.result?.view === 'meeting') notesReady(); }, EDIT_SAVE_MS);
     });
+    byId('meeting-own-notes')?.addEventListener('input', event => { if (state.draftAt) writeDraft(state.draftAt, event.target.value); });
     for (const id of ['dictate-transcript', 'dictation-translation-text', 'notes-markdown-output']) byId(id)?.addEventListener('input', () => renderResult(state.view));
     doc().addEventListener('officekit:tab-shown', () => { if (visible()) readNative(); });
     global.addEventListener('focus', () => { if (visible()) readNative(); });
@@ -1093,7 +1145,7 @@
     // The saved-meeting card's Open notes / Open transcript pick the tab; its title is the calendar event's.
     setResultTab: tab => { state.resultTab = String(tab || ''); render(); },
     calendarTitle: () => state.calendar?.title || '',
-    coachSaved,
+    coachSaved, ownNotes,
     notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
     resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
     // Pure helpers, exported for tests.

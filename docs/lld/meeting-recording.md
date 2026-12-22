@@ -1,6 +1,6 @@
 # Meeting recording — low-level design
 
-**Version:** 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
+**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
 
 | File | Responsibility |
 | --- | --- |
@@ -11,7 +11,9 @@
 | `src-tauri/src/meeting_turns.rs` | Turns, echo removal and the written lines; pure |
 | `src-tauri/src/call_detect.rs` | `CallEnd`: when the call being recorded has ended |
 | `src-tauri/src/meeting_result.rs`, `assets/meeting-result.js`, `assets/officekit-meeting-card.js` | The card's `call-ended` step |
-| `officekit/engines/engine_dictate.py` | Basic notes from timed lines |
+| `src-tauri/macos-meeting-notes.swift` | One question to Apple's model, typed answer as JSON |
+| `src-tauri/src/meeting_notes.rs` | Parts, checking against the transcript, shortening; pure apart from `ask_model` |
+| `officekit/engines/engine_dictate.py` | The notes' Markdown, and Basic notes from timed lines |
 | `src-tauri/src/lib.rs` | Commands; the runtime lock covers taking the last audio at Stop |
 | `assets/officekit-audio-tools.js` | Levels, warning, interrupted line (`sourceWarning`, `interruptedText` are pure) |
 | `index.html` | `finishMeetingRecording` saves the transcript, then releases the folder; history eviction |
@@ -34,6 +36,7 @@
 | `meeting_recorder::tests` | Stop during a pass, retry order, failures counted, model failure, restart schedule, one recording at a time |
 | `meeting_turns::tests`, `call_detect::tests` | Turns, pauses, echo in spaced and unspaced scripts, line breaks; call end, return, blips |
 | `tests/meeting-result-card.test.mjs`, `tests/test_module2_dictate.py` | The question card; notes from timed lines |
+| `meeting_notes::tests` | Times and speakers from the transcript, invented items, parts, failures, a newer request; one live test run by hand |
 | `scripts/run-macos-dictation-hotkey-tests.mjs` | Channels, late source, limit, damaged buffer, source age |
 | `tests/audio-tools.test.mjs` | Warning and interrupted copy, history eviction |
 | `ui-tests/audio-tools.spec.mjs` | Levels, Try again, delete only after saving, finish and delete an interrupted meeting, button counts |

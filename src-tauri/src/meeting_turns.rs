@@ -131,7 +131,7 @@ pub fn without_echo(you: &str, others: &str) -> String {
 
 /// Words in lower case without punctuation, with their place in the text. Chinese and Japanese are written
 /// without spaces, so there each character counts as a word.
-fn words(text: &str) -> Vec<(String, Range<usize>)> {
+pub fn words(text: &str) -> Vec<(String, Range<usize>)> {
     let unspaced = |c: char| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}');
     let mut words: Vec<(String, Range<usize>)> = Vec::new();
     let mut open = false;

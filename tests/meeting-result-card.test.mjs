@@ -16,31 +16,32 @@ const load = (file, extra = {}) => {
 const { OfficeKitMeetingCard: Card } = load('assets/officekit-meeting-card.js');
 
 const NOTES = [
-  '# Meeting Notes & Transcript',
-  '**Processed by:** OfficeKit Dictate & Meeting Transcriber',
+  '# Meeting Notes',
   '',
-  '## 📌 Key Discussion Points',
+  'Picked out by keyword rules on this Mac. Check it against the transcript.',
+  '',
+  '## Summary',
   '- We agreed to ship the storage cleanup on Friday',
   '- Priya owns the release notes\\.',
   '- Pricing review moves to next week.',
   '',
-  '## ✅ Action Items & Next Steps',
+  '## Action Items',
   '- [ ] Priya will write the release notes',
   '- [ ] Sam will book the review',
   '- [ ] I will send the screenshots',
   '',
-  '## 🎯 Key Decisions',
+  '## Decisions',
   '- No formal decisions were recorded.',
 ].join('\n');
 
 test('the summary is the first two discussion points as plain text, and action items are counted', () => {
   assert.equal(Card.summaryFrom(NOTES), 'We agreed to ship the storage cleanup on Friday. Priya owns the release notes.');
   assert.equal(Card.actionItemsFrom(NOTES), 3);
-  const empty = NOTES.replace(/## 📌[\s\S]*?\n\n/, '## 📌 Key Discussion Points\n- No discussion points were extracted.\n\n').replace(/- \[ \] .*\n?/g, '');
+  const empty = NOTES.replace(/## Summary[\s\S]*?\n\n/, '## Summary\n- No discussion points were extracted.\n\n').replace(/- \[ \] .*\n?/g, '');
   assert.equal(Card.summaryFrom(empty), '');
   assert.equal(Card.actionItemsFrom(empty), 0);
   assert.equal(Card.actionItemsFrom('plain text'), null, 'no action list: no count shown');
-  assert.equal(Card.summaryFrom('## 📌 Key Discussion Points\n- ' + 'x'.repeat(900)).length, 380);
+  assert.equal(Card.summaryFrom('## Summary\n- ' + 'x'.repeat(900)).length, 380);
 });
 
 test('the title is the calendar event, one line and bounded, or the time the recording stopped', () => {
@@ -91,6 +92,12 @@ test('no speech shows the empty card; a stop without "stopping" (model failure) 
   assert.deepEqual(shown().map(item => [item.step, item.minutes]), [['finishing', 1], ['empty', 3]]);
   await card.notesSaved(NOTES);
   assert.equal(shown().length, 2, 'notes for a meeting with no speech never show');
+});
+
+test('own notes are made into notes even when nothing was heard', async () => {
+  const { card, shown } = harness();
+  await card.transcriptSaved({ text: '', seconds: 60, ownNotes: true });
+  assert.deepEqual(shown().map(item => item.step), ['finishing', 'notes']);
 });
 
 test('failed notes show the reason, Try again goes back to writing, and a later success saves', async () => {

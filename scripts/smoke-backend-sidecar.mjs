@@ -823,7 +823,7 @@ export function isMeetingNotesResponse(status, payload, expected) {
   const longestFence = Math.max(0, ...(expected.transcript.match(/`+/g) || []).map(run => run.length));
   const fence = '`'.repeat(Math.max(3, longestFence + 1));
   return payload.markdown.endsWith(
-    `## 🎙️ Full Transcript\n\n${fence}text\n${expected.transcript}\n${fence}`,
+    `## Full Transcript\n\n${fence}text\n${expected.transcript}\n${fence}`,
   );
 }
 

@@ -1579,7 +1579,7 @@ def activate_license(req: ActivateLicenseRequest):
 # ==========================================
 # 4. Dictate & Meeting Notes Generator API
 # ==========================================
-from officekit.engines.engine_dictate import MAX_TRANSCRIPT_CHARACTERS, MeetingDictateEngine
+from officekit.engines.engine_dictate import MAX_OWN_NOTES_CHARACTERS, MAX_TRANSCRIPT_CHARACTERS, MeetingDictateEngine
 from officekit.engines.engine_dictation_cleanup import (
     MAX_CONTEXT_LABEL_CHARACTERS,
     MAX_CONTEXT_TEXT_CHARACTERS,
@@ -1587,9 +1587,26 @@ from officekit.engines.engine_dictation_cleanup import (
     validate_context as validate_dictation_context,
 )
 
+class MeetingNotesItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    text: StrictStr = PydanticField(min_length=1, max_length=500)
+    time: StrictStr = PydanticField(default="", pattern=r"^((\d{1,3}:)?\d{2}:\d{2})?$")
+    speaker: Literal["", "You", "Others"] = ""
+
+class MeetingNotesSummary(BaseModel):
+    """What the language model on this Mac made of the transcript (Tauri command meeting_notes_summarize)."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    points: List[Annotated[StrictStr, PydanticField(max_length=500)]] = PydanticField(max_length=20)
+    decisions: List[MeetingNotesItem] = PydanticField(max_length=50)
+    action_items: List[MeetingNotesItem] = PydanticField(max_length=50)
+    skipped: int = PydanticField(ge=0, le=1000)
+    parts: int = PydanticField(ge=1, le=1000)
+
 class MeetingNotesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     transcript: StrictStr = PydanticField(max_length=MAX_TRANSCRIPT_CHARACTERS)
+    own_notes: StrictStr = PydanticField(default="", max_length=MAX_OWN_NOTES_CHARACTERS)
+    summary: Optional[MeetingNotesSummary] = None
 
 class DictationCleanupContext(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -1629,10 +1646,11 @@ class DictationCleanupStepsResponse(DictationCleanupResponse):
 
 @app.post("/api/dictate/format-notes")
 def api_format_notes(req: MeetingNotesRequest):
-    """Formats raw spoken transcript into structured meeting minutes with action items."""
-    if not req.transcript.strip():
+    """Formats a transcript, the person's own notes and an optional summary into meeting notes."""
+    if not req.transcript.strip() and not req.own_notes.strip():
         raise HTTPException(status_code=400, detail="Transcript text cannot be empty.")
-    return MeetingDictateEngine.format_meeting_notes(req.transcript)
+    summary = req.summary.model_dump() if req.summary else None
+    return MeetingDictateEngine.format_meeting_notes(req.transcript, req.own_notes, summary)
 
 @app.post(
     "/api/dictate/cleanup",

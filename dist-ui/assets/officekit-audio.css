@@ -34,6 +34,11 @@
 .ok-audio-opt:has(input:checked) { border-color: var(--ok-accent); background: var(--ok-accent-wash); }
 .ok-audio-opt:has(input:focus-visible) { outline: 2px solid var(--ok-accent); outline-offset: 2px; }
 .ok-audio-live { display: grid; gap: 10px; }
+/* The live transcript, with "Your notes" beside it in a meeting and below it when narrow. */
+.ok-audio-both { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
+.ok-audio-both > div { display: grid; gap: 6px; min-width: 0; }
+.ok-audio-both > div[hidden] { display: none; }
+.ok-audio-work .ok-audio-both .ok-audio-transcript { min-height: 180px; }
 .ok-audio-meter { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 12px; border: 1px solid color-mix(in srgb, var(--ok-error) 35%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--ok-error) 4%, transparent); }
 .ok-audio-timer { color: var(--ok-text); font: 600 18px ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
 .ok-audio-meter { flex-wrap: wrap; }
