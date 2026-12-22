@@ -19,6 +19,8 @@ const SYNC_FRAMES: u64 = SAMPLE_RATE * 5;
 const META: &str = "meta.json";
 const AUDIO: &str = "audio.pcm";
 const TRANSCRIPT: &str = "transcript.jsonl";
+/// How long the recording really ran, in frames. Written only once its audio could no longer be saved.
+const EXTENT: &str = "extent";
 
 /// The tool that started the recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +190,32 @@ pub fn meta(directory: &Path) -> std::io::Result<Meta> {
 pub fn total_frames(directory: &Path) -> std::io::Result<u64> {
     let channels = u64::from(meta(directory)?.channels.clamp(1, 2));
     Ok(fs::metadata(directory.join(AUDIO))?.len() / (channels * 2))
+}
+
+/// Notes that the recording has run for `frames`, for the part whose audio could not be saved.
+pub fn note_extent(directory: &Path, frames: u64) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(directory.join(EXTENT))?
+        .write_all(frames.to_string().as_bytes())
+}
+
+/// How long the recording ran: its saved audio, and what was recorded after saving stopped.
+pub fn recorded_frames(directory: &Path, pieces: &[Piece]) -> std::io::Result<u64> {
+    let noted = fs::read_to_string(directory.join(EXTENT))
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(0);
+    let transcribed = pieces.iter().map(|piece| piece.start + piece.frames).max();
+    Ok(total_frames(directory)?
+        .max(noted)
+        .max(transcribed.unwrap_or(0)))
 }
 
 /// Adds one transcribed stretch, on its own line.
@@ -450,6 +478,25 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_whose_audio_stopped_being_saved_keeps_its_real_length() {
+        let root = root("extent");
+        let mut writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
+        writer.append(&audio(100), None).unwrap();
+        let directory = writer.directory();
+        assert_eq!(recorded_frames(directory, &[]).unwrap(), 100);
+        // Nothing noted (the disk refused even that): the last words still show how long it ran.
+        let later = [piece(0, 100, "first"), piece(200, 100, "later")];
+        assert_eq!(recorded_frames(directory, &later).unwrap(), 300);
+        note_extent(directory, 200).unwrap();
+        note_extent(directory, 350).unwrap();
+        let total = recorded_frames(directory, &later).unwrap();
+        assert_eq!(total, 350);
+        assert_eq!(missing(&later, total, u64::MAX), [(100, 100), (300, 50)]);
+        assert_eq!(total_frames(directory).unwrap(), 100, "what is safe");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn a_transcript_line_cut_short_is_skipped_and_only_the_gaps_are_left() {
         let root = root("pieces");
         let writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
@@ -527,10 +574,11 @@ mod tests {
         let root = root("private");
         let writer = Writer::create(&root, ID, meeting(NOW), None).unwrap();
         add_piece(writer.directory(), &piece(0, 1, "x")).unwrap();
+        note_extent(writer.directory(), 1).unwrap();
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&root), 0o700);
         assert_eq!(mode(writer.directory()), 0o700);
-        for name in [META, AUDIO, TRANSCRIPT] {
+        for name in [META, AUDIO, TRANSCRIPT, EXTENT] {
             assert_eq!(mode(&writer.directory().join(name)), 0o600, "{name}");
         }
         let _ = fs::remove_dir_all(root);

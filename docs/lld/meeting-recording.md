@@ -1,6 +1,6 @@
 # Meeting recording — low-level design
 
-**Version:** 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
+**Version:** 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.1 · Folder deletion, polling, restart and length rules; 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
 
 | File | Responsibility |
 | --- | --- |
@@ -20,7 +20,10 @@
 
 - The last pass uses only the audio Stop handed over. Draining the capture there could take a dictation that has just started.
 - `Busy` is released before `dictation-meeting-stopped` is sent: the page deletes the folder in response, which is refused while the recording counts as active.
-- The recording's id is set as active before its folder exists, so the hourly sweep cannot take a folder without its `meta.json`.
+- Folders are deleted only inside `with_active`, which holds the lock `set_active` needs, and a folder is made or opened only after `set_active`. So the hourly sweep and Delete can never take a recording that is just starting or being finished.
+- While recording, the capture is read with the runtime locked and only while `meeting_recording` is set. After Stop it may belong to a dictation.
+- A restart does not touch a source's age. Only a buffer that arrives ends the warning.
+- Once audio can no longer be saved, `extent` in the folder keeps the real length, so a recovery reports the missing part. `can_retry` is false when none of the missing part has saved audio.
 - A stretch too short to hold a word (0.3 s) counts as silence. The speech models reject it, and it must not be reported as failed.
 - The runtime lock is held only to read settings, never while transcribing, so Stop is immediate.
 

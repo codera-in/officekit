@@ -35,6 +35,9 @@ test('the coach HUD panel is excluded from screen capture', () => {
 test('the coach reads only the microphone window during a meeting, never system audio', () => {
   const swift = read('src-tauri/macos-dictation.swift');
   assert.match(swift, /if coachActive && \(!dictationActive \|\| isMeetingMode\) \{[\s\S]*?coachWindowSamples\.append/);
+  const restart = swift.match(/func restartMeetingSource[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.match(restart, /openEngineLocked/);
+  assert.doesNotMatch(restart, /BufferUptime\s*=/, 'a restart is not sound: only a buffer that arrives clears the warning');
   const system = swift.match(/func appendExternalSamples[\s\S]*?\n    \}/)?.[0] ?? '';
   assert.ok(system.length > 0, 'system audio has its own entry point');
   assert.doesNotMatch(system, /coachWindowSamples/);
