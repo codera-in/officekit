@@ -27,6 +27,7 @@ const functionNames = [
   ['applyDictationRawAudioOption', /async function applyDictationRawAudioOption\(\) \{[\s\S]*?\n        }/],
   ['applyDictationMicReadyOption', /async function applyDictationMicReadyOption\(\) \{[\s\S]*?\n        }/],
   ['refreshDictationRawAudioStatus', /async function refreshDictationRawAudioStatus\(note\) \{[\s\S]*?\n        }/],
+  ['refreshMeetingSummaryState', /async function refreshMeetingSummaryState\(\) \{[\s\S]*?\n        }/],
   ['showDictationRawAudioFolder', /async function showDictationRawAudioFolder\(\) \{[\s\S]*?\n        }/],
   ['clearDictationRawAudio', /async function clearDictationRawAudio\(\) \{[\s\S]*?\n        }/],
   ['initDictationSmartPreferences', /function initDictationSmartPreferences\(\) \{[\s\S]*?\n        }/],
@@ -64,6 +65,11 @@ function buildPage({ refuseMicReady = false, refuseReadySound = false } = {}) {
     calls.push({ command, args });
     if (command === 'dictation_set_raw_audio' && ++rawAudioCalls === 1) {
       throw Object.assign(new Error('license_required'), { code: 'license_required' });
+    }
+    if (command === 'dictation_polish_available') {
+      // Refused like every paid command until the licence is known.
+      if (calls.filter(call => call.command === command).length === 1) throw new Error('license_required');
+      return false;
     }
     if (command === 'raw_audio_status') return { count: 0, bytes: 0, oldestExpiresAt: null };
     if (command === 'dictation_set_mic_ready' && refuseMicReady && args.keepSeconds !== 2) throw new Error('refused');
@@ -161,6 +167,8 @@ test('raw audio and dictation settings are re-sent when the licence becomes acti
   const listeners = page.windowListeners.get('officekit-license-active') || [];
   assert.equal(listeners.length, 1, 'one licence-active listener is registered');
 
+  const summaryState = page.elements.get('dictation-meeting-summary-state');
+  assert.equal(summaryState.textContent, '', 'nothing is claimed about Apple Intelligence while it is unknown');
   const before = page.calls.length;
   for (const listener of listeners) await listener();
   await flush();
@@ -173,6 +181,7 @@ test('raw audio and dictation settings are re-sent when the licence becomes acti
   assert.ok(after.includes('dictation_set_streaming_commit'), 'speed option is re-applied');
   assert.ok(after.includes('dictation_set_mic_ready'), 'ready sound and keep mic ready are re-applied');
   assert.ok(after.includes('raw_audio_status'), 'raw audio status is refreshed after re-applying');
+  assert.match(summaryState.textContent, /not available on this Mac/);
 
   // Re-running init must not stack a second listener.
   page.api.initDictationSmartPreferences();

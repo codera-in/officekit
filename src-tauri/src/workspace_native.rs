@@ -3796,8 +3796,15 @@ mod tests {
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(1)))
                 .unwrap();
-            let mut request = [0u8; 4096];
-            let _ = std::io::Read::read(&mut stream, &mut request);
+            // The whole request: closing with some of it unread would cut the answer off.
+            let mut request = Vec::new();
+            let mut part = [0u8; 4096];
+            while !request.ends_with(b"\r\n\r\n{}") {
+                match std::io::Read::read(&mut stream, &mut part) {
+                    Ok(read) if read > 0 => request.extend_from_slice(&part[..read]),
+                    _ => break,
+                }
+            }
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

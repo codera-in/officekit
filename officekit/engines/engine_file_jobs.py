@@ -17,7 +17,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -26,6 +26,8 @@ from .engine_file_selections import MAX_ENTRIES, SelectedFile, checked_path, exc
 from .engine_file_inspect import DEVELOPMENT_ONLY_KINDS, INSPECT_KINDS, FileAgeOptions, SubfolderOptions, compare_files, empty_files, empty_folders, file_age, file_info, symlink_links
 from .engine_file_tools import FindFilesOptions, date_taken_name, find_files, inspect_files
 from .engine_file_type import FileTypeDetector
+from .engine_name_marks import settle
+from .engine_rename_suggest import MAX_SUGGESTIONS, RenameScan, skip_folder
 from .engine_similar_images import SimilarImageEngine
 from . import engine_archive_manager
 from . import engine_image_batch as image_batch
@@ -40,6 +42,11 @@ PREVIEW_TTL = 300
 # A rename can be undone for the rest of the session; only the newest few are kept.
 UNDO_TTL = 8 * 3600
 MAX_UNDOS = 20
+# Files the rest of the app may have open while a rename holds its folders.
+SPARE_DESCRIPTORS = 256
+RENAME_CHECK_KINDS = frozenset({'rename-preview', 'rename-choices'})
+# Going through suggested names takes a while, so that scan and its selection are held longer than other jobs.
+REVIEW_TTL = 2 * 3600
 JOB_TTL = 1800
 # Find files merges only development-only scans, so it stays development-only too.
 DEV_ONLY_KINDS = DEVELOPMENT_ONLY_KINDS | {'find-files'}
@@ -101,6 +108,40 @@ class ApplyOptions(StrictModel):
     preview_id: str = Field(alias='previewId', pattern=r'^[a-f0-9-]{36}$')
 
 
+class RenameSuggestOptions(StrictModel):
+    include_subfolders: bool = Field(default=True, alias='includeSubfolders')
+
+
+VOLUMES = '/Volumes'
+
+
+class ChosenName(StrictModel):
+    file_id: str = Field(alias='fileId', pattern=r'^[a-f0-9-]{36}$')
+    name: str = Field(min_length=1, max_length=255)
+
+
+def drive_is_away(path):
+    """True when the external drive a path is on is not connected. A deleted folder on a connected drive is not that."""
+    drive = os.path.splitdrive(path)[0]
+    if drive:
+        return not os.path.isdir(drive + os.sep)
+    inside = os.path.relpath(path, VOLUMES).split(os.sep)
+    return inside[0] != os.pardir and not os.path.isdir(os.path.join(VOLUMES, inside[0]))
+
+
+class RenameChoicesOptions(StrictModel):
+    source_job_id: str = Field(alias='sourceJobId', pattern=r'^[a-f0-9-]{36}$')
+    names: list[ChosenName] = Field(min_length=1, max_length=MAX_SUGGESTIONS)
+    # Suggestions left unticked. When these names are applied, they are not suggested again.
+    declined: list[Annotated[str, Field(pattern=r'^[a-f0-9-]{36}$')]] = Field(default_factory=list, max_length=MAX_SUGGESTIONS)
+
+    @model_validator(mode='after')
+    def unique_files(self):
+        if len({choice.file_id for choice in self.names} | set(self.declined)) != len(self.names) + len(self.declined):
+            raise ValueError('Choose each file once')
+        return self
+
+
 class DuplicateTrashOptions(StrictModel):
     source_job_id: str = Field(alias='sourceJobId', pattern=r'^[a-f0-9-]{36}$')
     file_ids: list[str] = Field(alias='fileIds', min_length=1, max_length=10_000)
@@ -142,6 +183,7 @@ class ArchiveExtractOptions(StrictModel):
 OPTION_MODELS = {'hash': HashOptions, 'file-type': EmptyOptions, 'storage': StorageOptions, 'duplicates': EmptyOptions, 'compare-folders': EmptyOptions, 'similar-images': SimilarOptions, 'rename-preview': RenameOptions, 'rename-apply': ApplyOptions, 'split': SplitOptions, 'join': EmptyOptions, 'archive-create': ArchiveCreateOptions, 'archive-extract': ArchiveExtractOptions}
 OPTION_MODELS['duplicate-trash'] = DuplicateTrashOptions
 OPTION_MODELS['duplicates'] = DuplicateOptions
+OPTION_MODELS.update({'rename-suggest': RenameSuggestOptions, 'rename-choices': RenameChoicesOptions})
 OPTION_MODELS.update({'file-info': SubfolderOptions, 'file-age': FileAgeOptions, 'empty-files': SubfolderOptions, 'compare-files': EmptyOptions, 'empty-folders': EmptyOptions, 'symlinks': SubfolderOptions})
 OPTION_MODELS.update({'file-inspect': SubfolderOptions, 'find-files': FindFilesOptions, 'rename-undo': ApplyOptions})
 # Resize, convert & compress (UI item 20): a preview of one photo, a size estimate and the batch itself.
@@ -167,7 +209,7 @@ class ReleaseScopeError(PermissionError):
 
 
 class FileJobRequest(StrictModel):
-    kind: Literal['hash', 'file-type', 'storage', 'duplicates', 'duplicate-trash', 'compare-folders', 'similar-images', 'rename-preview', 'rename-apply', 'split', 'join', 'archive-create', 'archive-extract', 'file-info', 'compare-files', 'file-age', 'empty-files', 'empty-folders', 'symlinks', 'file-inspect', 'find-files', 'rename-undo', 'image-preview', 'image-estimate', 'image-batch', 'photo-details']
+    kind: Literal['hash', 'file-type', 'storage', 'duplicates', 'duplicate-trash', 'compare-folders', 'similar-images', 'rename-preview', 'rename-apply', 'split', 'join', 'archive-create', 'archive-extract', 'file-info', 'compare-files', 'file-age', 'empty-files', 'empty-folders', 'symlinks', 'file-inspect', 'find-files', 'rename-undo', 'rename-suggest', 'rename-choices', 'image-preview', 'image-estimate', 'image-batch', 'photo-details']
     selection_ids: list[str] = Field(alias='selectionIds', min_length=1, max_length=2)
     options: dict = Field(default_factory=dict)
     output_grant_id: str | None = Field(default=None, alias='outputGrantId')
@@ -207,6 +249,7 @@ class Job:
     result_bytes: int = 0
     duplicate_groups: list = field(default_factory=list)
     reveal_items: dict = field(default_factory=dict)
+    rename_items: dict = field(default_factory=dict)
 
 
 class FileJobStore:
@@ -221,6 +264,16 @@ class FileJobStore:
         self.lock = threading.RLock()
         self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix='officekit-files')
 
+    def _drop_old_checks(self, request):
+        """Names are checked again after every edit, so only the newest finished check is kept (its result may still be
+        on its way to the page). Otherwise a long review fills the queue and blocks every file tool."""
+        finished = [key for key, job in self.jobs.items()
+                    if job.request.kind == request.kind and job.request.selection_ids == request.selection_ids and job.state not in {'queued', 'running'}]
+        for key in finished[:-1]:
+            result = self.jobs.pop(key).result
+            if isinstance(result, dict):
+                self.previews.pop(result.get('previewId'), None)
+
     def submit(self, request):
         if not isinstance(request, FileJobRequest):
             request = FileJobRequest.model_validate(request)
@@ -229,6 +282,8 @@ class FileJobStore:
         with self.lock:
             self.jobs = {key: job for key, job in self.jobs.items() if job.state in {'queued', 'running'} or job.expires > self.clock()}
             self.previews = {key: preview for key, preview in self.previews.items() if preview['expires'] > self.clock()}
+            if request.kind in RENAME_CHECK_KINDS:
+                self._drop_old_checks(request)
             if len(self.jobs) >= MAX_JOBS or sum(job.state in {'queued', 'running'} for job in self.jobs.values()) >= MAX_PENDING:
                 raise RuntimeError('File job queue is full')
             for existing in self.jobs.values():
@@ -247,6 +302,12 @@ class FileJobStore:
                 known = {item.id for group in source.duplicate_groups for item in group}
                 if not selected <= known or any(all(item.id in selected for item in group) for group in source.duplicate_groups):
                     raise ValueError('Keep at least one file in every duplicate group')
+            if request.kind == 'rename-choices':
+                source = self._get(request.options['source_job_id'])
+                if source.state != 'ready' or source.request.kind != 'rename-suggest' or source.request.selection_ids != request.selection_ids:
+                    raise FileExistsError('Read the files again before renaming')
+                if any(file_id not in source.rename_items for file_id in [*(choice['file_id'] for choice in request.options['names']), *request.options['declined']]):
+                    raise ValueError('Choose files from the suggestions')
             if request.kind in {'rename-apply', 'rename-undo'}:
                 preview = self.previews.get(request.options['preview_id'])
                 if not preview or preview['selection'] != request.selection_ids[0] or bool(preview.get('undo')) != (request.kind == 'rename-undo'):
@@ -260,6 +321,8 @@ class FileJobStore:
             job = Job(request)
             if request.kind == 'duplicate-trash':
                 job.duplicate_groups = source.duplicate_groups
+            elif request.kind == 'rename-choices':
+                job.rename_items = source.rename_items
             self.jobs[key] = job
             self.executor.submit(self._run, job, grant)
             return {'id': key, 'state': 'queued'}
@@ -410,7 +473,7 @@ class FileJobStore:
         finally:
             if job.request.kind == 'duplicate-trash':
                 job.duplicate_groups = []
-            job.expires = self.clock() + JOB_TTL
+            job.expires = self.clock() + (REVIEW_TTL if job.request.kind == 'rename-suggest' else JOB_TTL)
             for key in job.request.selection_ids:
                 self.selections.unpin(key)
 
@@ -966,33 +1029,93 @@ class FileJobStore:
                 names = [os.path.splitext(base)[0] + options['new_extension'] for base in basenames]
             else:
                 names = FileOpsEngine.generate_rename_plan(basenames, **{k: v for k, v in options.items() if k not in {'date_pattern', 'new_extension'}})
-            mapping = []
-            rows = []
-            destinations = set()
-            sources = {item.path for item in items}
-            source_ids = {item.signature[:2] for item in items}
-            for item, base, name in zip(items, basenames, names):
-                target = os.path.join(os.path.dirname(item.path), name)
-                collision = os.path.normcase(target).casefold()
-                clash = None
-                try:
-                    self._safe_name(name)
-                except ValueError:
-                    clash = 'invalid'
-                if clash is None and collision in destinations:
-                    clash = 'duplicate'
-                elif clash is None and self._taken_by_other(target, sources, source_ids):
-                    clash = 'exists'
-                destinations.add(collision)
-                mapping.append((item, target))
-                rows.append({'id': item.id, 'oldName': item.name, 'newName': name, 'clash': clash, 'unchanged': name == base})
-            clashes = sum(row['clash'] is not None for row in rows)
-            key = str(uuid.uuid4())
-            self.previews[key] = {'selection': job.request.selection_ids[0], 'mapping': mapping, 'clashes': clashes, 'expires': self.clock() + PREVIEW_TTL}
-            return {'previewId': key, 'files': rows, 'clashes': clashes, 'expiresIn': PREVIEW_TTL}
+            return self._rename_plan(job, items, names)
+        if kind == 'rename-suggest':
+            return self._suggest_names(job)
+        if kind == 'rename-choices':
+            items = [job.rename_items[choice['file_id']] for choice in options['names']]
+            names = [self._with_extension(choice['name'].strip(), item.path) for choice, item in zip(options['names'], items)]
+            plan = self._rename_plan(job, items, names, check_changed=True)
+            with self.lock:
+                self.previews[plan['previewId']]['declined'] = [job.rename_items[file_id] for file_id in options['declined']]
+            return plan
         if kind in {'rename-apply', 'rename-undo'}:
             return self._rename(job, options['preview_id'])
         return self._output(job, grant)
+
+    def _rename_plan(self, job, items, names, check_changed=False):
+        """Check every new name and keep the plan for rename-apply. Nothing is renamed here."""
+        mapping = []
+        rows = []
+        destinations = set()
+        sources = {item.path for item in items}
+        source_ids = {item.signature[:2] for item in items}
+        for item, name in zip(items, names):
+            self._check(job)
+            target = os.path.join(os.path.dirname(item.path), name)
+            collision = os.path.normcase(target).casefold()
+            clash = None
+            try:
+                self._safe_name(name)
+            except ValueError:
+                clash = 'invalid'
+            # Only the extension left, or a new leading dot, would hide the file.
+            if clash is None and check_changed and name.startswith('.') and not os.path.basename(item.path).startswith('.'):
+                clash = 'invalid'
+            elif clash is None and check_changed and not self._unchanged_on_disk(item):
+                clash = 'changed'
+            elif clash is None and collision in destinations:
+                clash = 'duplicate'
+            elif clash is None and self._taken_by_other(target, sources, source_ids):
+                clash = 'exists'
+            destinations.add(collision)
+            mapping.append((item, target))
+            rows.append({'id': item.id, 'oldName': item.name, 'newName': name, 'clash': clash, 'unchanged': name == os.path.basename(item.path)})
+        clashes = sum(row['clash'] is not None for row in rows)
+        key = str(uuid.uuid4())
+        with self.lock:
+            self.previews[key] = {'selection': job.request.selection_ids[0], 'mapping': mapping, 'clashes': clashes, 'expires': self.clock() + PREVIEW_TTL}
+        return {'previewId': key, 'files': rows, 'clashes': clashes, 'expiresIn': PREVIEW_TTL}
+
+    def _suggest_names(self, job):
+        """By content: read only. A stop keeps the suggestions found so far, so it ends as a finished job."""
+        key = job.request.selection_ids[0]
+        job.phase = 'Reading files'
+
+        def progress(scan):
+            job.progress = scan.read
+            job.insights = scan.live()
+
+        items = self.selections.iter_files(key, include_subfolders=job.request.options['include_subfolders'], skip_folder=skip_folder)
+        # The whole list first, so the page can show "212 of 446". Only names and sizes are looked at here.
+        found = []
+        for item in items:
+            if job.cancel.is_set():
+                break
+            found.append(item)
+        if not found and not job.cancel.is_set():
+            raise ValueError('No files found in the selection.')
+        job.total = len(found)
+        scan = RenameScan(found, open_file=self.selections.open_file, stopped=job.cancel.is_set, progress=progress)
+        result = scan.run()
+        job.rename_items = scan.by_id
+        # The rows are in the result now; the status no longer needs its live copy.
+        job.insights = {'read': scan.read, 'suggested': len(scan.rows)}
+        self.selections.keep(key, REVIEW_TTL)
+        return result
+
+    @staticmethod
+    def _with_extension(name, path):
+        """The file keeps its extension even when the person edits it away."""
+        extension = os.path.splitext(path)[1]
+        return name if not extension or name.casefold().endswith(extension.casefold()) else name + extension
+
+    @staticmethod
+    def _unchanged_on_disk(item):
+        try:
+            return identity(os.lstat(item.path))[:4] == item.signature[:4]
+        except OSError:
+            return False
 
     @staticmethod
     def _safe_name(name):
@@ -1001,14 +1124,14 @@ class FileJobStore:
 
     def _rename(self, job, key):
         self._check(job)
-        preview = self.previews.pop(key, None)
+        undoing = job.request.kind == 'rename-undo'
+        # An undo that fails can be tried again, so its record goes only once it has worked.
+        preview = self.previews.get(key) if undoing else self.previews.pop(key, None)
         if not preview or preview['expires'] <= self.clock():
             raise FileExistsError('Rename preview is stale')
-        mapping = preview['mapping']
+        mapping, missing = self._present(preview['mapping'], undoing)
         sources = {item.path for item, target in mapping}
         for item, target in mapping:
-            with self.selections.open_file(item):
-                pass
             if self._taken_by_other(target, sources, {member.signature[:2] for member, _ in mapping}):
                 raise FileExistsError('Rename destination changed')
         self._begin_mutation(job)
@@ -1016,11 +1139,17 @@ class FileJobStore:
         staged_by_path = {}
         published = []
         parents = contextlib.ExitStack()
+        folders = {}
         try:
+            self._allow_open_folders(len({os.path.dirname(item.path) for item, _ in mapping}))
             for item, target in mapping:
                 if item.path == target:
                     continue
-                parent = parents.enter_context(open_parent(item.path))
+                # One descriptor per folder, not per file: macOS allows an app 256 open files by default.
+                folder = os.path.dirname(item.path)
+                if folder not in folders:
+                    folders[folder] = parents.enter_context(open_parent(item.path))
+                parent = folders[folder]
                 original = os.path.basename(item.path) if parent is not None else item.path
                 target = os.path.basename(target) if parent is not None else target
                 temporary = '.officekit-rename-' + str(uuid.uuid4())
@@ -1041,7 +1170,11 @@ class FileJobStore:
             undo_id = None
             if staged and not preview.get('undo'):
                 undo_id = self._remember_undo(job.request.selection_ids[0], [(item, target) for item, target in mapping if item.path != target])
-            return {'renamed': len(staged), 'rollback': None, 'complete': True, 'undoId': undo_id}
+            if 'declined' in preview:
+                self._settle_names([(item, target) for item, target in mapping] + [(item, item.path) for item in preview['declined']])
+            if undoing:
+                self.previews.pop(key, None)
+            return {'renamed': len(staged), 'missing': missing, 'rollback': None, 'complete': True, 'undoId': undo_id}
         except Exception:
             rollback_complete = True
             for original, temporary, target, parent, expected in reversed(published):
@@ -1083,6 +1216,59 @@ class FileJobStore:
             parents.close()
 
     @staticmethod
+    def _settle_names(files):
+        """By content only: these names were decided on, so the next scan leaves them alone. Never fails a finished rename."""
+        for item, path in files:
+            with contextlib.suppress(OSError, ValueError):
+                if identity(os.lstat(path))[:2] == item.signature[:2]:
+                    settle(path)
+
+    def _present(self, mapping, undoing):
+        """The files as they are now. Opening a file changes its times on a Mac, so only its place, size and contents
+        count. An undo also accepts an edited file. It leaves out one that was moved or deleted since, and never touches
+        another file that has taken its name."""
+        present, missing, away = [], 0, False
+        for item, target in mapping:
+            self.selections.get(item.selection_id)
+            try:
+                with open_parent(item.path) as parent:
+                    value = os.stat(os.path.basename(item.path) if parent is not None else item.path, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                if not undoing:
+                    raise
+                missing += 1
+                away = away or drive_is_away(item.path)
+                continue
+            now = identity(value)
+            if undoing:
+                # Many Mac apps save by replacing the file: a new inode, but the creation time is carried over.
+                # Files unpacked from an archive share whole-second creation times, so those prove nothing.
+                same = now[:2] == item.signature[:2] or (now[0] == item.signature[0] and bool(now[5]) and now[5] % 1_000_000_000 != 0 and now[5] == item.signature[5])
+                if not stat.S_ISREG(value.st_mode) or not same:
+                    missing += 1
+                    continue
+            elif not stat.S_ISREG(value.st_mode) or now[:4] != item.signature[:4]:
+                raise ValueError('Selected file changed; select it again')
+            present.append((dataclasses.replace(item, signature=now), target))
+        if away:
+            # Not deleted files: keep the whole undo for when the drive is back.
+            raise FileNotFoundError('The folder is not available. Reconnect its drive and try again')
+        return present, missing
+
+    @staticmethod
+    def _allow_open_folders(count):
+        """Raise this process's own soft limit when a batch spans more folders than it allows."""
+        try:
+            import resource
+        except ImportError:  # Windows has no such limit
+            return
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        needed = count + SPARE_DESCRIPTORS
+        if soft != resource.RLIM_INFINITY and soft < needed and (hard == resource.RLIM_INFINITY or needed <= hard):
+            with contextlib.suppress(OSError, ValueError):
+                resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+
+    @staticmethod
     def _taken_by_other(target, sources, source_ids):
         """True when the name belongs to a file outside this rename. A case-only change on a case-insensitive disk finds
         the same file under the new spelling, which is not a clash."""
@@ -1108,7 +1294,11 @@ class FileJobStore:
         with self.lock:
             undos = sorted((k for k, preview in self.previews.items() if preview.get('undo')), key=lambda k: self.previews[k]['expires'])
             for stale in undos[:max(0, len(undos) - MAX_UNDOS + 1)]:
-                del self.previews[stale]
+                dropped = self.previews.pop(stale)['selection']
+                if not any(preview.get('undo') and preview['selection'] == dropped for preview in self.previews.values()):
+                    self.selections.release(dropped)
+            # Undo works for the rest of the session, so the selection it needs must live as long.
+            self.selections.keep(selection_id, UNDO_TTL)
             self.previews[key] = {'selection': selection_id, 'mapping': reverse, 'clashes': 0, 'undo': True, 'expires': self.clock() + UNDO_TTL}
         return key
 

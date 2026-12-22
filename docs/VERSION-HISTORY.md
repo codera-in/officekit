@@ -1,5 +1,54 @@
 # Version history
 
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: order of own notes, History and release. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.20 → 1.2.21 | PR 93 review: Meeting summary ADR: what the transcript check does not catch. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: Own notes tied to their recording and History entry. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.3 → 1.0.4 | PR 93 review: Undo waits when any file is on a drive that is away. |
+| 2026-12-22 | docs/PRD.md | 1.0.66 → 1.0.67 | RBC-12 names the two owner exceptions. |
+| 2026-12-22 | docs/hld/rename-by-content.md | 1.0.2 → 1.0.3 | Settled names are not suggested again; old Office files skipped. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.2 → 1.0.3 | `engine_name_marks.py`; undo and unpacked files, ejected drives. |
+| 2026-12-22 | API-CONTRACT.md | 1.124.2 → 1.124.3 | `rename-choices` accepts `declined`; settled files are not suggested again. |
+| 2026-12-22 | docs/PRD.md | 1.0.65 → 1.0.66 | RBC-14: settled names are not suggested again. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.68 → 1.9.69 | Rename files › By content: settled names count as fine. |
+| 2026-12-22 | docs/TESTING.md | 1.12.460 → 1.12.461 | Rename by content: settled-name tag. |
+| 2026-12-22 | docs/hld/rename-by-content.md | 1.0.1 → 1.0.2 | Second scan of the same folder measured; picture decisions. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.1 → 1.0.2 | Undo touches only the same file (review round 2). |
+| 2026-12-22 | API-CONTRACT.md | 1.124.1 → 1.124.2 | `missing` also counts a file replaced by another one. |
+| 2026-12-22 | API-CONTRACT.md | 1.124.0 → 1.124.1 | `rename-undo` reports `missing`; only the newest name check is kept; a hidden name is invalid. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.67 → 1.9.68 | Rename files › By content: clash wording, kept edits, guarded button. |
+| 2026-12-22 | docs/hld/rename-by-content.md | 1.0.0 → 1.0.1 | Review round 1: decisions quoted, limits for hostile files. |
+| 2026-12-22 | docs/lld/rename-by-content.md | 1.0.0 → 1.0.1 | Review round 1: undo and descriptor behaviour, 404 for an expired scan. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.19 → 1.2.20 | Rename by content ADR: quick checks first, on-device model only when needed. |
+| 2026-12-22 | API-CONTRACT.md | 1.123.2 → 1.124.0 | File jobs `rename-suggest` and `rename-choices` for Rename files › By content. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.66 → 1.9.67 | Rename files › By content (approved mock `rename-by-content`). |
+| 2026-12-22 | docs/PRD.md | 1.0.64 → 1.0.65 | Rename files by content (RBC-1 … RBC-13). |
+| 2026-12-22 | docs/TESTING.md | 1.12.459 → 1.12.460 | Rename by content: naming rules, short reads, helper adapter, scan to undo, native helper. |
+| 2026-12-22 | docs/TEST-PLAN.md | 1.0.33 → 1.0.34 | Row for Rename files by content. |
+| 2026-12-22 | docs/hld/rename-by-content.md | new → 1.0.0 | /se-plan rename-by-content: HLD. |
+| 2026-12-22 | docs/lld/rename-by-content.md | new → 1.0.0 | /se-plan rename-by-content: LLD. |
+| 2026-12-21 | DESIGN_SYSTEM.md | 1.9.65 → 1.9.66 | After an update, What's new on the "Updated to" banner lists the version just installed. |
+| 2026-12-21 | docs/TESTING.md | 1.12.458 → 1.12.459 | Regression: the Updated-to banner's What's new includes the installed version. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.64 → 1.9.65 | meeting-recording-summary: Your notes, Meeting summary setting, finished notes. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.18 → 1.2.19 | meeting-recording-summary: ADR for the on-device summary. |
+| 2026-12-22 | docs/TOOL-GUIDE.md | 1.199.164 → 1.199.165 | meeting-recording-summary: Meeting Notes row. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.1.1 → 1.2.0 | meeting-recording-summary: own notes, summary, fallback. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.1.1 → 1.2.0 | meeting-recording-summary: files and tests. |
+| 2026-12-22 | docs/TESTING.md | 1.12.457 → 1.12.458 | meeting-recording-summary: summary tests, and the live one run by hand. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.1.0 → 1.1.1 | meeting-recording-speakers review: echo keeps replies. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.1.0 → 1.1.1 | meeting-recording-speakers review: speech found once, call end reset. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.63 → 1.9.64 | meeting-recording-speakers: timed lines, the call-ended card and its setting are built. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.0.1 → 1.1.0 | meeting-recording-speakers: who said what, echo, when a call ends. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.0.1 → 1.1.0 | meeting-recording-speakers: files, the shared line label, tests. |
+| 2026-12-22 | docs/TESTING.md | 1.12.456 → 1.12.457 | meeting-recording-speakers: turns, call end, card and notes tests. |
+| 2026-12-22 | docs/hld/meeting-recording.md | 1.0.0 → 1.0.1 | meeting-recording-recovery review: `can_retry`. |
+| 2026-12-22 | docs/lld/meeting-recording.md | 1.0.0 → 1.0.1 | meeting-recording-recovery review: Folder deletion, polling, restart and length rules. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.62 → 1.9.63 | meeting-recording-recovery: levels, silent-side warning, interrupted meeting; approved screens recorded here, mock file removed. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.17 → 1.2.18 | meeting-recording-recovery: ADR for the temporary copy while recording. |
+| 2026-12-22 | docs/hld/meeting-recording.md | new → 1.0.0 | meeting-recording-recovery: HLD. |
+| 2026-12-22 | docs/lld/meeting-recording.md | new → 1.0.0 | meeting-recording-recovery: LLD. |
+| 2026-12-22 | docs/TESTING.md | 1.12.455 → 1.12.456 | meeting-recording-recovery: recovery, source health and history tests. |
+| 2026-12-22 | docs/TESTING.md | 1.12.454 → 1.12.455 | meeting-recording-reliability PR review: Stop hand-over, late Mac audio, capture limit, meetings with the same notes, full store. |
+| 2026-12-22 | docs/TESTING.md | 1.12.453 → 1.12.454 | meeting-recording-reliability: mixed call audio, Stop during a transcription, coached meeting save. |
 | 2026-12-16 | DESIGN_SYSTEM.md | 1.9.61 → 1.9.62 | update-install-progress: install steps with a copy bar, failure at its step with Try again, one-time "Updated to" banner (approved mock recorded here; mock file removed). The reminder card header row (mock `meeting-reminder-layout`, option A) is recorded in design/README.md. |
 | 2026-12-16 | DESIGN_SYSTEM.md | 1.9.60 → 1.9.61 | update-dialog-release-notes: every version since the installed one, grouped like What's new, 300 px notes box (approved mock recorded here; mock file removed). |
 | 2026-12-15 | API-CONTRACT.md | 1.122.3 → 1.123.0 | /se-plan storage-system-data: developer-device, Claude session history and leftover groups; `report.systemData`; simulator and Claude cleanup rules. |

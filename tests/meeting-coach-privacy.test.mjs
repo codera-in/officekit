@@ -35,6 +35,9 @@ test('the coach HUD panel is excluded from screen capture', () => {
 test('the coach reads only the microphone window during a meeting, never system audio', () => {
   const swift = read('src-tauri/macos-dictation.swift');
   assert.match(swift, /if coachActive && \(!dictationActive \|\| isMeetingMode\) \{[\s\S]*?coachWindowSamples\.append/);
+  const restart = swift.match(/func restartMeetingSource[\s\S]*?\n    \}/)?.[0] ?? '';
+  assert.match(restart, /openEngineLocked/);
+  assert.doesNotMatch(restart, /BufferUptime\s*=/, 'a restart is not sound: only a buffer that arrives clears the warning');
   const system = swift.match(/func appendExternalSamples[\s\S]*?\n    \}/)?.[0] ?? '';
   assert.ok(system.length > 0, 'system audio has its own entry point');
   assert.doesNotMatch(system, /coachWindowSamples/);
@@ -47,7 +50,7 @@ test('a meeting recording joins the coach after the recorder starts and leaves i
   const start = source.match(/fn dictation_meeting_record_start[\s\S]*?\n\}\n/)?.[0] ?? '';
   assert.match(start, /Meeting recorder thread could not be started"[\s\S]*?attach_coach_to_meeting\(&app\)/);
   const stop = source.match(/fn dictation_meeting_record_stop[\s\S]*?\n\}\n/)?.[0] ?? '';
-  assert.match(stop, /officekit_dictation_stop_capture\(\)[\s\S]*?finish_meeting_coaching\(&_app\)/);
+  assert.match(stop, /stop_capture_and_take_audio\(\)[\s\S]*?drop\(current\)[\s\S]*?finish_meeting_coaching\(&_app\)/);
   // Ending hands the Live Workspace's corrections to the note before it is saved, then tells the main window its id.
   const finish = source.match(/fn finish_meeting_coaching[\s\S]*?\n\}\n/)?.[0] ?? '';
   assert.match(finish, /meeting_corrections\(\)[\s\S]*?set_meeting_corrections[\s\S]*?set_meeting_coach\(&coach, false\)[\s\S]*?take_saved_meeting_session[\s\S]*?"speech-coach-meeting-saved"/);

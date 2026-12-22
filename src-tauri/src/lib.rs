@@ -212,7 +212,6 @@ unsafe extern "C" {
         offset: u64,
         capacity: u64,
     ) -> u64;
-    fn officekit_dictation_drain_samples(destination: *mut f32, capacity: u64) -> u64;
     fn officekit_dictation_clear_samples();
     fn officekit_dictation_accessibility_status() -> i32;
     fn officekit_dictation_request_accessibility_permission() -> i32;
@@ -338,7 +337,14 @@ mod license_gate;
 mod license_guard_tests;
 mod licensing;
 mod meeting_calendar;
+mod meeting_notes;
+#[cfg(target_os = "macos")]
+mod meeting_recorder;
 mod meeting_result;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod meeting_spool;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod meeting_turns;
 mod menu_stats;
 mod native_glass;
 mod panic_log;
@@ -1314,7 +1320,8 @@ struct DictationRuntimeState {
     #[cfg(target_os = "macos")]
     meeting_recording: bool,
     #[cfg(target_os = "macos")]
-    meeting_stop_tx: Option<std::sync::mpsc::Sender<()>>,
+    /// Ends the recorder and hands it the last samples.
+    meeting_stop_tx: Option<std::sync::mpsc::Sender<meeting_spool::Audio>>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -1322,13 +1329,6 @@ struct DictationMeetingStatus {
     is_recording: bool,
     source: String,
     duration_seconds: f64,
-}
-
-#[derive(Clone, serde::Serialize)]
-struct DictationMeetingChunk {
-    text: String,
-    translated_text: Option<String>,
-    is_final: bool,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -2914,6 +2914,26 @@ fn transcribe_samples_buffer(
         return Ok(String::new());
     }
     let samples = &samples[trimmed.range];
+    decode_speech(
+        engine,
+        model,
+        samples,
+        translate_to_english,
+        spoken_language,
+        hints,
+    )
+}
+
+/// Decodes audio already known to be speech, without checking it for silence again.
+#[cfg(target_os = "macos")]
+fn decode_speech(
+    engine: &mut speech_model::SpeechModel<DictationEngine>,
+    model: DictationModel,
+    samples: &[f32],
+    translate_to_english: bool,
+    spoken_language: Option<&str>,
+    hints: &dictation_quality::DecodeHints,
+) -> Result<String, String> {
     let engine = engine.get_or_load()?;
     match model {
         DictationModel::Qwen3Asr => match engine {
@@ -3565,121 +3585,14 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>) {
-    let start_instant = std::time::Instant::now();
-    let mut last_progress_instant = std::time::Instant::now();
-    loop {
-        thread::sleep(Duration::from_millis(200));
-
-        let is_stop_requested = rx.try_recv().is_ok();
-        let elapsed = start_instant.elapsed().as_secs_f64();
-
-        if last_progress_instant.elapsed() >= Duration::from_millis(500) {
-            last_progress_instant = std::time::Instant::now();
-            let _ = app.emit(
-                "dictation-meeting-progress",
-                DictationMeetingProgress {
-                    duration_seconds: elapsed,
-                },
-            );
-        }
-
-        let sample_count = unsafe { officekit_dictation_sample_count() };
-        let should_drain = sample_count >= DICTATION_SAMPLE_RATE * 10
-            || (is_stop_requested && sample_count >= DICTATION_SAMPLE_RATE / 2);
-
-        if should_drain && sample_count > 0 {
-            let mut initialization_failure = None;
-            let mut chunk = vec![0.0f32; sample_count as usize];
-            let drained =
-                unsafe { officekit_dictation_drain_samples(chunk.as_mut_ptr(), sample_count) };
-            chunk.truncate(drained as usize);
-
-            if !chunk.is_empty() {
-                if let Some(runtime) = app.try_state::<DictationRuntime>() {
-                    if let Ok(current) = runtime.0.lock() {
-                        let hints =
-                            dictation_quality::decode_hints(&current.vocabulary_terms, None);
-                        if let Some(engine) = current.engine.as_ref() {
-                            let engine_handle = engine.clone();
-                            if let Ok(mut engine) = engine.lock() {
-                                if let Ok(text) = transcribe_samples_buffer(
-                                    &mut engine,
-                                    current.model,
-                                    &chunk,
-                                    false,
-                                    current.spoken_language.as_deref(),
-                                    &hints,
-                                ) {
-                                    let trimmed = text.trim();
-                                    if !trimmed.is_empty() {
-                                        let translated_text = current
-                                            .translate_to_english
-                                            .then(|| {
-                                                transcribe_samples_buffer(
-                                                    &mut engine,
-                                                    current.model,
-                                                    &chunk,
-                                                    true,
-                                                    current.spoken_language.as_deref(),
-                                                    &hints,
-                                                )
-                                                .ok()
-                                            })
-                                            .flatten()
-                                            .filter(|translated| !translated.trim().is_empty());
-                                        let _ = app.emit(
-                                            "dictation-meeting-chunk",
-                                            DictationMeetingChunk {
-                                                text: trimmed.to_string(),
-                                                translated_text,
-                                                is_final: is_stop_requested,
-                                            },
-                                        );
-                                    }
-                                }
-                                initialization_failure = engine
-                                    .error()
-                                    .map(|error| (engine_handle, error.to_owned()));
-                            }
-                        }
-                    }
-                }
-            }
-            chunk.fill(0.0);
-            if let Some((engine, error)) = initialization_failure {
-                report_speech_model_failure(&app, &engine, &error, elapsed);
-                break;
-            }
-        }
-
-        if is_stop_requested {
-            let _ = app.emit(
-                "dictation-meeting-stopped",
-                DictationMeetingProgress {
-                    duration_seconds: elapsed,
-                },
-            );
-            break;
-        }
-
-        if let Some(runtime) = app.try_state::<DictationRuntime>() {
-            if let Ok(current) = runtime.0.lock() {
-                if !current.meeting_recording {
-                    break;
-                }
-            }
-        }
-    }
-}
-
+/// How a meeting recording ended: `Stopped` keeps its transcript, `Abandoned` has nothing to keep.
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn dictation_meeting_record_start(
     app: tauri::AppHandle,
     runtime: State<'_, DictationRuntime>,
     source: Option<String>,
+    owner: Option<meeting_spool::Owner>,
 ) -> Result<DictationMeetingStatus, String> {
     let source_str = source.unwrap_or_else(|| "microphone".into());
     let is_dual = source_str == "dual";
@@ -3708,6 +3621,8 @@ fn dictation_meeting_record_start(
     if is_dual && unsafe { officekit_dictation_screen_recording_permission_status() } != 0 {
         return Err("Allow Screen & System Audio Recording access in System Settings for dual meeting capture".into());
     }
+    let busy = meeting_recorder::Busy::take()
+        .ok_or("The last recording is still being transcribed. Try again in a moment")?;
 
     let start_code =
         unsafe { officekit_dictation_start_meeting_capture(if is_dual { 1 } else { 0 }) };
@@ -3729,17 +3644,14 @@ fn dictation_meeting_record_start(
     }
 
     current.meeting_recording = true;
+    forget_last_call();
     current.set_capture_active(true);
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (tx, rx) = std::sync::mpsc::channel();
     current.meeting_stop_tx = Some(tx);
     drop(current);
 
-    let monitor_app = app.clone();
-    if thread::Builder::new()
-        .name("officekit-meeting-recorder".into())
-        .spawn(move || run_meeting_recorder(monitor_app, rx))
-        .is_err()
-    {
+    let owner = owner.unwrap_or(meeting_spool::Owner::Meeting);
+    if meeting_recorder::spawn(app.clone(), rx, busy, owner, is_dual).is_err() {
         unsafe { officekit_dictation_stop_capture() };
         if let Ok(mut current) = runtime.0.lock() {
             current.meeting_recording = false;
@@ -3777,9 +3689,8 @@ fn dictation_meeting_record_stop(
         });
     }
 
-    if let Some(tx) = current.meeting_stop_tx.take() {
-        let _ = tx.send(());
-    }
+    let recorder = current.meeting_stop_tx.take();
+    let last_audio = meeting_recorder::stop_capture_and_take_audio();
     current.meeting_recording = false;
     current.set_capture_active(false);
     drop(current);
@@ -3787,8 +3698,9 @@ fn dictation_meeting_record_stop(
     // meeting-saved-popup, 2026-12-16); "dictation-meeting-stopped" follows once the last seconds are transcribed.
     let _ = _app.emit("dictation-meeting-stopping", ());
 
-    thread::sleep(Duration::from_millis(350));
-    unsafe { officekit_dictation_stop_capture() };
+    if let Some(recorder) = recorder {
+        let _ = recorder.send(last_audio);
+    }
     // Saves the one coaching note for this meeting, with its corrections.
     finish_meeting_coaching(&_app);
 
@@ -3797,6 +3709,54 @@ fn dictation_meeting_record_stop(
         source: "microphone".into(),
         duration_seconds: 0.0,
     })
+}
+
+/// Starts one source of the running recording again: 0 the microphone, 1 this Mac's audio.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_restart_source(source: String) -> Result<(), String> {
+    let source = match source.as_str() {
+        "microphone" => meeting_recorder::Source::Microphone,
+        "system" => meeting_recorder::Source::System,
+        _ => return Err("Unknown audio source".into()),
+    };
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::restart(source))
+        .await
+        .map_err(|_| "The audio source could not be started".to_string())?
+}
+
+/// Recordings a crash or a failed transcription left unfinished, newest first.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_interrupted(
+    app: tauri::AppHandle,
+) -> Result<Vec<meeting_spool::Interrupted>, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::interrupted(&app))
+        .await
+        .map_err(|_| "Unfinished recordings could not be read".to_string())?
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_finish_interrupted(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<meeting_recorder::Stopped, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::finish_interrupted(&app, &id))
+        .await
+        .map_err(|_| "The recording could not be transcribed. It is still saved".to_string())?
+}
+
+/// Deletes a recording's temporary audio: its transcript is saved, or the person chose Delete.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_delete_recording(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::delete(&app, &id))
+        .await
+        .map_err(|_| "The recording could not be deleted".to_string())?
 }
 
 /// While Speech Coach is on, it coaches a meeting recording from the microphone only and opens the
@@ -3891,10 +3851,18 @@ pub(crate) fn start_meeting_recording_from_reminder(app: &tauri::AppHandle) -> R
 /// tool last shown and saved it as a Voice recording without notes (reported 2026-12-16).
 #[cfg(target_os = "macos")]
 fn start_meeting_recording_natively(app: &tauri::AppHandle) -> Result<(), String> {
-    dictation_meeting_record_start(app.clone(), app.state(), Some("microphone".into()))?;
+    let source = meeting_recorder::native_source(
+        unsafe { officekit_dictation_screen_recording_permission_status() } == 0,
+    );
+    dictation_meeting_record_start(
+        app.clone(),
+        app.state(),
+        Some(source.into()),
+        Some(meeting_spool::Owner::Meeting),
+    )?;
     let _ = app.emit(
         "dictation-meeting-started",
-        serde_json::json!({ "owner": "meeting", "source": "microphone" }),
+        serde_json::json!({ "owner": "meeting", "source": source }),
     );
     Ok(())
 }
@@ -3951,6 +3919,42 @@ pub(crate) fn coach_me_call_tick(app: &tauri::AppHandle) {
     speech_coach::coach_me_tick(&coach, call_detect::current_call().is_some());
 }
 
+static CALL_END: Mutex<Option<call_detect::CallEnd>> = Mutex::new(None);
+
+/// A new recording knows nothing of the last one's call, even when it starts before the next tick.
+#[cfg(target_os = "macos")]
+fn forget_last_call() {
+    *CALL_END
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// Called every second. While a meeting is recorded it notices the call app letting go of the microphone and tells
+/// the page, which asks whether to stop. Which app holds the microphone is read only while recording.
+pub(crate) fn meeting_call_tick(app: &tauri::AppHandle) {
+    #[derive(Clone, serde::Serialize)]
+    struct Ended {
+        app: Option<&'static str>,
+    }
+    let recording = meeting_recording_active(app);
+    let call = if recording {
+        call_detect::current_call()
+    } else {
+        None
+    };
+    let change = CALL_END
+        .lock()
+        .ok()
+        .and_then(|mut end| end.get_or_insert_default().tick(recording, call));
+    let _ = match change {
+        Some(call_detect::CallChange::Ended(name)) => {
+            app.emit_to("main", "meeting-call-ended", Ended { app: name })
+        }
+        Some(call_detect::CallChange::Back) => app.emit_to("main", "meeting-call-back", ()),
+        None => Ok(()),
+    };
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn meeting_recording_active(app: &tauri::AppHandle) -> bool {
     app.try_state::<DictationRuntime>()
@@ -3965,6 +3969,30 @@ pub(crate) fn meeting_recording_active(_app: &tauri::AppHandle) -> bool {
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn dictation_meeting_record_start() -> Result<DictationMeetingStatus, String> {
+    Err("Meeting recording is only supported on macOS".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_restart_source() -> Result<(), String> {
+    Err("Meeting recording is only supported on macOS".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_interrupted() -> Vec<serde_json::Value> {
+    Vec::new()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_finish_interrupted() -> Result<serde_json::Value, String> {
+    Err("Meeting recording is only supported on macOS".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_delete_recording() -> Result<(), String> {
     Err("Meeting recording is only supported on macOS".into())
 }
 
@@ -6005,6 +6033,31 @@ fn dictation_set_llm_polish(
     Ok(enabled)
 }
 
+/// Notes on a meeting from the language model on this Mac. An error means the page uses the keyword rules instead. A
+/// newer request ends an older one: the transcript it was reading has changed.
+#[tauri::command]
+async fn meeting_notes_summarize(
+    transcript: String,
+    own_notes: String,
+) -> Result<meeting_notes::Summary, String> {
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    if transcript.len() > 1024 * 1024 || own_notes.len() > 128 * 1024 {
+        return Err("The transcript is too long to summarise".into());
+    }
+    let request = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        meeting_notes::summarize(
+            &transcript,
+            &own_notes,
+            || LATEST.load(Ordering::SeqCst) != request,
+            meeting_notes::ask_model,
+        )
+        .map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "The summary could not be made on this Mac".to_string())?
+}
+
 #[tauri::command]
 fn dictation_polish_available() -> bool {
     #[cfg(target_os = "macos")]
@@ -6604,8 +6657,9 @@ fn stop_dictation(app: &tauri::AppHandle) {
         if let Ok(mut current) = runtime.0.lock() {
             current.hotkey_state = HotkeyState::Disabled;
             if current.meeting_recording {
+                let last_audio = meeting_recorder::stop_capture_and_take_audio();
                 if let Some(tx) = current.meeting_stop_tx.take() {
-                    let _ = tx.send(());
+                    let _ = tx.send(last_audio);
                 }
                 current.meeting_recording = false;
             }
@@ -6886,6 +6940,8 @@ pub fn run() {
         }
         app.manage(coach_runtime);
         start_raw_audio_sweeper(app.handle());
+        #[cfg(target_os = "macos")]
+        meeting_recorder::start_sweeper(app.handle());
         app.manage(coach_workspace::CoachWorkspaceRuntime::default());
         // Tell the webviews whenever the licence state changes so they can re-run initialisers
         // that were refused while locked. Payload: the lowercase state word only.
@@ -7215,6 +7271,7 @@ pub fn run() {
                 raw_audio_show,
                 dictation_set_llm_polish,
                 dictation_polish_available,
+                meeting_notes_summarize,
                 dictation_prepare_model,
                 dictation_microphone_permission,
                 dictation_request_microphone_permission,
@@ -7252,6 +7309,10 @@ pub fn run() {
                 dictation_meeting_record_start,
                 dictation_meeting_record_stop,
                 dictation_meeting_status,
+                dictation_meeting_restart_source,
+                dictation_meeting_interrupted,
+                dictation_meeting_finish_interrupted,
+                dictation_meeting_delete_recording,
                 dictation_screen_recording_permission,
                 dictation_request_screen_recording_permission,
                 global_desktop::global_desktop_status,
@@ -8898,6 +8959,18 @@ mod tests {
         response.extend(std::iter::repeat(b' ').take(16 * 1024));
 
         assert!(!health_response_is_accepted(&response));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_recording_started_at_once_forgets_the_last_ones_call() {
+        let mut end = super::call_detect::CallEnd::default();
+        for _ in 0..60 {
+            end.tick(true, Some(Some("Zoom")));
+        }
+        *super::CALL_END.lock().unwrap() = Some(end);
+        super::forget_last_call();
+        assert_eq!(*super::CALL_END.lock().unwrap(), None);
     }
 
     #[test]

@@ -122,6 +122,98 @@ test('meeting-note bookmarks preserve edited Markdown but never require transcri
   assert.equal(store.read().state.savedResults.length, 1);
 });
 
+test('a coached meeting saves with its coach note, and any other input is still refused', () => {
+  const { store } = makeStore();
+  const save = inputs => store.saveResultSnapshot({
+    kind: 'meeting-notes', toolId: 'dictate_stt', title: 'Coached meeting', inputs, result: { markdown: 'Notes' },
+  });
+  const coachSessionId = '7d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
+  const saved = save({ coachSessionId });
+  assert.equal(saved.ok, true, 'the notes of a coached meeting are saved');
+  assert.equal(store.read().ok, true, 'the store still reads after saving it');
+  assert.equal(store.read().state.savedResults[0].inputs.coachSessionId, coachSessionId);
+  for (const inputs of [{ coachSessionId: '' }, { coachSessionId: 'session-1' }, { coachSessionId: 7 }, { coachSessionId, transcript: 'x' }, { transcript: 'x' }]) {
+    assert.equal(save(inputs).code, 'invalid-snapshot', JSON.stringify(inputs));
+  }
+  assert.equal(store.read().state.savedResults.length, 1);
+});
+
+function notesSaver(store, markdown = '## Notes') {
+  const body = html.match(/function saveMeetingNotes\(options = \{\}\) \{[\s\S]*?\n        \}\n/)?.[0];
+  assert.ok(body, 'saveMeetingNotes exists in the application');
+  const elements = { 'notes-markdown-output': { value: markdown }, 'dictation-transcript-status': {} };
+  const context = {
+    errors: [],
+    document: { getElementById: id => elements[id] }, officekitRecordStore: store, Date,
+    officekitOutcome: { show() {} }, renderSavedResults() {}, showRecordStoreError(code) { context.errors.push(code); },
+    setNotes(value) { elements['notes-markdown-output'].value = value; },
+  };
+  vm.runInNewContext(`${body}; globalThis.save = saveMeetingNotes;`, context);
+  return context;
+}
+
+test('notes saved before their coach note arrives are linked to it, not left as an unlinked copy', () => {
+  const { store } = makeStore();
+  const context = notesSaver(store);
+  const coachSessionId = '7d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
+  const first = context.save({ quiet: true });
+  const linked = context.save({ quiet: true, replaceId: first, coachSessionId });
+  const results = store.read().state.savedResults;
+  assert.equal(results.length, 1, 'the linked copy replaces the first');
+  assert.equal(results[0].id, linked);
+  assert.equal(results[0].inputs.coachSessionId, coachSessionId);
+  assert.equal(context.save({ quiet: true, coachSessionId }), linked, 'saving the same notes again adds nothing');
+  assert.equal(context.save({ quiet: true }), linked, 'an unlinked save of the same notes keeps the link');
+});
+
+test('a meeting whose notes match another meeting never takes over or deletes that meeting', () => {
+  const { store } = makeStore();
+  const context = notesSaver(store);
+  const [coachA, coachB] = ['7d9f2c1e-52ab-4c3d-9e8f-0123456789ab', '8d9f2c1e-52ab-4c3d-9e8f-0123456789ab'];
+  const a = context.save({ quiet: true, newRecording: true, coachSessionId: coachA });
+  const b = context.save({ quiet: true, newRecording: true });
+  assert.notEqual(b, a, 'the second meeting has its own copy');
+  const linked = context.save({ quiet: true, newRecording: true, replaceId: b, coachSessionId: coachB });
+  const links = () => Object.fromEntries(store.read().state.savedResults.map(item => [item.id, item.inputs.coachSessionId]));
+  assert.deepEqual(links(), { [linked]: coachB, [a]: coachA });
+  assert.equal(context.save({ quiet: true, newRecording: true, replaceId: linked, coachSessionId: coachB }), linked, 'saving it again adds nothing');
+
+  // Edited until it reads like the other meeting, it is still its own meeting.
+  context.setNotes('## Different');
+  const edited = context.save({ quiet: true, replaceId: linked, coachSessionId: coachB });
+  context.setNotes('## Notes');
+  const back = context.save({ quiet: true, replaceId: edited, coachSessionId: coachB });
+  assert.notEqual(back, a);
+  assert.deepEqual(links(), { [back]: coachB, [a]: coachA });
+});
+
+test('linking a coach note in a nearly full store swaps the copy in one write, and a failed swap keeps the first', () => {
+  const options = {};
+  const { store, values } = makeStore(null, options);
+  const context = notesSaver(store);
+  let last;
+  for (let index = 0; index < 7; index += 1) {
+    context.setNotes(`${index}`.padEnd(262_144, 'x'));
+    last = context.save({ quiet: true, newRecording: true });
+    assert.ok(last);
+  }
+  const linked = context.save({ quiet: true, newRecording: true, replaceId: last, coachSessionId: '7d9f2c1e-52ab-4c3d-9e8f-0123456789ab' });
+  assert.deepEqual(context.errors, []);
+  assert.ok(linked);
+  assert.equal(store.read().state.savedResults.length, 7);
+
+  context.setNotes('8'.padEnd(262_144, 'x'));
+  assert.equal(context.save({ quiet: true, newRecording: true }), null, 'an eighth does not fit');
+  assert.deepEqual(context.errors, ['storage-full']);
+  assert.ok(store.read().state.savedResults.some(item => item.id === linked), 'what was saved is still there');
+
+  const before = values.get('officekit.records.v1');
+  options.failWrites = true;
+  context.setNotes('An edit that cannot be written');
+  assert.equal(context.save({ quiet: true, newRecording: true, replaceId: linked }), null);
+  assert.equal(values.get('officekit.records.v1'), before, 'the copy it would have replaced is untouched');
+});
+
 test('meeting-note bookmark accepts the declared maximum and returns a clean error one character over', () => {
   const { store, values } = makeStore();
   const max = store.saveResultSnapshot({

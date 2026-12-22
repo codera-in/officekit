@@ -98,6 +98,32 @@
 .ok-ft-clash { color: var(--ok-error); font-weight: 600; }
 .ok-ft-clash small { font-weight: 500; }
 .ok-ft-rename-table td:first-child { color: var(--ok-muted); }
+/* Rename files › By content (approved mock rename-by-content). */
+.ok-ft-content { display: grid; gap: 10px; min-width: 0; }
+.ok-ft-sub { display: inline-flex; align-items: center; justify-self: start; gap: 8px; color: var(--ok-text); font-size: 13px; }
+.ok-ft-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--ok-accent-wash); color: var(--ok-text); font-size: 13px; }
+.ok-ft-content-table .tick { width: 34px; }
+.ok-ft-content-table .now { width: 30%; color: var(--ok-muted); overflow-wrap: anywhere; }
+.ok-ft-content-table .now small { display: block; font-size: 11px; }
+.ok-ft-content-table .next input { width: 100%; min-height: 32px; padding: 3px 8px; border: 1px solid; border-radius: 8px; background: var(--ok-surface-raised); color: var(--ok-text); font: inherit; }
+/* The app-wide input rule sets a near-white edge that vanishes on a white table; the id outranks it. */
+#file-tools .ok-ft-content-table .next input:not(:focus) { border-color: var(--ok-control-line); }
+#file-tools .ok-ft-content-table .next input[aria-invalid]:not(:focus) { border-color: var(--ok-error); }
+.ok-ft-content-table .next .ok-ft-clash { font-size: 12px; }
+.ok-ft-content-table .from { width: 150px; color: var(--ok-muted); }
+.ok-ft-group td { background: var(--ok-surface-glass); }
+.ok-ft-group span { color: var(--ok-muted); }
+.ok-ft-more { color: var(--ok-muted); font-size: 13px; }
+.ok-ft-more summary { cursor: pointer; }
+.ok-ft-more ul { max-height: 30vh; margin: 6px 0 0; padding-left: 28px; overflow: auto; }
+@media (max-width: 640px) {
+.ok-ft .ok-devlive-seg { flex-wrap: wrap; }
+.ok-ft-content-table thead { display: none; }
+.ok-ft-content-table tr { display: grid; grid-template-columns: 44px minmax(0, 1fr); padding: 6px 0; border-top: 1px solid var(--ok-line); }
+.ok-ft-table .ok-ft-content-table td { width: auto; padding: 2px 8px; border: 0; grid-column: 2; }
+.ok-ft-table .ok-ft-content-table td.tick { display: grid; place-items: center; grid-row: 1 / span 3; grid-column: 1; }
+.ok-ft-content-table .next input { min-height: 44px; }
+}
 .ok-ft-diff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-height: 40vh; overflow: auto; border: 1px solid var(--ok-line); border-radius: 10px; font: 12px/1.6 ui-monospace, Menlo, monospace; }
 .ok-ft-diff-line { min-height: 1.6em; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ok-ft-diff-line[data-side="right"] { border-left: 1px solid var(--ok-line); }

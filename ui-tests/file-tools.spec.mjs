@@ -294,6 +294,7 @@ test('rename shows the live preview, flags a clash, applies, and undoes', async 
     for (const name of ['b.txt', 'a.txt']) await fs.writeFile(path.join(root, name), name);
     await queueSelections(page, await authorize(page, [path.join(root, 'a.txt'), path.join(root, 'b.txt')], 'read-write'));
     await open(page, 'batch_rename');
+    await page.locator('.ok-segment[data-value="number"]').click();
     await page.locator('#ft-choose-files').click();
     await expect(page.locator('.ok-ft-rename-table')).toContainText('001.txt');
     await expect(page.locator('#ft-primary')).toHaveText('Rename 2 files');
@@ -321,6 +322,263 @@ test('rename shows the live preview, flags a clash, applies, and undoes', async 
     await expect(status(page)).toContainText('Undone');
     expect((await fs.readdir(root)).sort()).toEqual(['a.txt', 'b.txt']);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+const LEASE = 'Harbour Lettings lease agreement\nThis residential lease is made on 3 March 2026 between the landlord and the tenant for a flat in Mill Road.';
+const HANDOVER = '# Project handover notes\nWho looks after the garden, the boiler and the spare keys while we are away.';
+async function contentFolder() {
+  const root = await makeDir('content');
+  await fs.mkdir(path.join(root, 'Work'));
+  await fs.writeFile(path.join(root, 'a8f3e2c1.txt'), LEASE);
+  await fs.writeFile(path.join(root, 'Work', 'download.md'), HANDOVER);
+  await fs.writeFile(path.join(root, 'holiday packing.txt'), LEASE);
+  await fs.writeFile(path.join(root, 'lease.txt'), LEASE);
+  await fs.writeFile(path.join(root, 'song.mp3'), 'x');
+  return root;
+}
+
+test('by content suggests names, renames only what is ticked, and undoes', async ({ page }) => {
+  const root = await contentFolder();
+  try {
+    await queueSelections(page, await authorize(page, [root], 'read-write'));
+    await open(page, 'batch_rename');
+    await expect(page.locator('.ok-segment[data-value="content"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#ft-rename-subfolders')).toBeChecked();
+    expect(await countedButtons(page)).toBe(0);
+    await page.locator('#ft-choose-folder').click();
+    await expect(page.locator('#ft-primary')).toHaveText('Rename 2 files');
+    await expect(status(page)).toHaveText('2 of 3 selected · no clashes');
+    expect(await countedButtons(page)).toBe(1);
+    const box = name => page.getByRole('checkbox', { name: `Rename ${name}`, exact: true });
+    const field = name => page.getByRole('textbox', { name: `New name for ${name}`, exact: true });
+    await expect(field('a8f3e2c1.txt')).toHaveValue('Harbour Lettings lease agreement 2026-03-03.txt');
+    await expect(field('Work/download.md')).toHaveValue('Project handover notes.md');
+    // A readable name that does not fit is offered, but not ticked.
+    await expect(box('holiday packing.txt')).not.toBeChecked();
+    await expect(page.locator('#ft-rename-content')).toContainText('1 name already fine');
+    await expect(page.locator('#ft-rename-content')).toContainText('1 skipped: 1 audio and video');
+
+    // A taken name is marked beside the field and blocks the button; editing it clears the mark.
+    await field('a8f3e2c1.txt').fill('lease.txt');
+    await expect(page.locator('.ok-ft-content-table .ok-ft-clash').first()).toHaveText('name already taken');
+    await expect(page.locator('#ft-primary')).toBeDisabled();
+    await expect(status(page)).toHaveText('1 clash to fix · 2 of 3 selected');
+    await expect(status(page).locator('.officekit-bug-report-cta')).toHaveCount(0);
+    await expect(field('a8f3e2c1.txt')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field('a8f3e2c1.txt')).toHaveAccessibleDescription('name already taken');
+    // The edge of a field must be visible: the shared control line, not the near-white glass edge.
+    expect(await field('Work/download.md').evaluate(node => {
+      const probe = document.createElement('i'); probe.style.color = 'var(--ok-control-line)'; node.parentNode.append(probe);
+      const wanted = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(node).borderTopColor === wanted;
+    })).toBe(true);
+    // An emptied name counts as a clash, not as a silently skipped file.
+    await field('a8f3e2c1.txt').fill('');
+    await expect(page.locator('.ok-ft-content-table .ok-ft-clash').first()).toHaveText('not a valid name');
+    await expect(page.locator('#ft-primary')).toBeDisabled();
+    await field('a8f3e2c1.txt').fill('My lease');
+    await expect(page.locator('#ft-primary')).toBeEnabled();
+    await expect(status(page)).toHaveText('2 of 3 selected · no clashes');
+    await box('Work/download.md').uncheck();
+    await expect(page.locator('#ft-primary')).toHaveText('Rename 1 file');
+    await page.locator('#ft-primary').click();
+    await expect(status(page)).toContainText('Renamed 1 file.');
+    expect((await fs.readdir(root)).sort()).toEqual(['My lease.txt', 'Work', 'holiday packing.txt', 'lease.txt', 'song.mp3']);
+    expect(await fs.readdir(path.join(root, 'Work'))).toEqual(['download.md']);
+    expect(await countedButtons(page)).toBe(0);
+    await page.locator('#ft-undo').click();
+    await expect(status(page)).toContainText('Undone');
+    expect(await fs.readdir(root)).toContain('a8f3e2c1.txt');
+    // Next time only the undone file comes back: the two left unticked were declined.
+    if (process.platform === 'darwin') {
+      await queueSelections(page, await authorize(page, [root], 'read-write'));
+      await page.locator('#ft-choose-folder').click();
+      await expect(status(page)).toHaveText('1 of 1 selected · no clashes');
+      await expect(field('a8f3e2c1.txt')).toBeVisible();
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('by content: a group ticks together, and leaving out subfolders reads again', async ({ page }) => {
+  const root = await contentFolder();
+  try {
+    await queueSelections(page, await authorize(page, [root], 'read-write'));
+    await open(page, 'batch_rename');
+    await page.locator('#ft-choose-folder').click();
+    await expect(page.locator('#ft-primary')).toHaveText('Rename 2 files');
+    const all = page.getByRole('checkbox', { name: 'All in Random names' });
+    await page.getByRole('checkbox', { name: 'Rename a8f3e2c1.txt', exact: true }).uncheck();
+    expect(await all.evaluate(node => node.indeterminate)).toBe(true);
+    await all.uncheck(); await all.check(); await all.uncheck();
+    await expect(page.locator('#ft-primary')).toBeDisabled();
+    // Looking at another mode and coming back keeps ticks and typed names, without reading again.
+    const typed = page.getByRole('textbox', { name: 'New name for a8f3e2c1.txt', exact: true });
+    await typed.fill('Typed by hand.txt');
+    let scans = 0; page.on('request', request => { if (request.method() === 'POST' && request.postData()?.includes('rename-suggest')) scans += 1; });
+    await page.locator('.ok-segment[data-value="number"]').click();
+    await expect(page.locator('.ok-ft-rename-table')).toBeVisible();
+    await page.locator('.ok-segment[data-value="content"]').click();
+    await expect(typed).toHaveValue('Typed by hand.txt');
+    await expect(page.locator('#ft-primary')).toHaveText('Rename 1 file');
+    expect(scans).toBe(0);
+    // Without subfolders the folder is read again; what was typed stays with its file.
+    await page.locator('#ft-rename-subfolders').focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator('.ok-ft-content-table')).not.toContainText('download.md');
+    await expect(page.locator('#ft-primary')).toHaveText('Rename 1 file');
+    expect(scans).toBe(1);
+    await expect(typed).toHaveValue('Typed by hand.txt');
+    await expect(page.locator('#ft-rename-subfolders')).toBeFocused();
+    // A file the reading left out comes back as the person left it.
+    const nested = page.getByRole('textbox', { name: 'New name for Work/download.md', exact: true });
+    await page.keyboard.press('Space');
+    await nested.fill('Garden handover.md');
+    await page.getByRole('checkbox', { name: 'Rename Work/download.md', exact: true }).uncheck();
+    for (const shown of [false, true]) {
+      await page.locator('#ft-rename-subfolders').click();
+      await expect(nested).toHaveCount(shown ? 1 : 0);
+      await expect(page.locator('#ft-rename-subfolders')).toBeEnabled();
+    }
+    await expect(nested).toHaveValue('Garden handover.md');
+    await expect(page.getByRole('checkbox', { name: 'Rename Work/download.md', exact: true })).not.toBeChecked();
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('by content shows suggestions while reading and Stop keeps them', async ({ page }) => {
+  const root = await contentFolder();
+  try {
+    await queueSelections(page, await authorize(page, [root], 'read-write'));
+    let stopped = false, scan = '';
+    const row = { id: 'x', oldName: 'a8f3e2c1.txt', newName: 'Early.txt', group: 'random', basis: 'ai' };
+    // Hold the finished scan back as "running", as a large folder would look, until Stop is pressed.
+    await page.route('**/api/file-jobs/*', async route => {
+      const response = await route.fetch({ url: route.request().url().replace(/^https?:\/\/[^/]+/, API), headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, origin: 'tauri://localhost' } });
+      const body = await response.json();
+      if (body.kind === 'rename-suggest' && !stopped) { scan = body.id; Object.assign(body, { state: 'running', resultRef: null, progress: 212, total: 446, insights: { read: 212, suggested: 1, rows: [row] } }); }
+      await route.fulfill({ response, json: body });
+    });
+    await page.route('**/api/file-jobs/*/cancellations', async route => { stopped = true; await route.fulfill({ status: 202, json: { id: scan, state: 'running', cancellationRequested: true } }); });
+    await open(page, 'batch_rename');
+    await page.locator('#ft-choose-folder').click();
+    await expect(status(page)).toHaveText('Read 212 of 446 files · 1 suggestion so far');
+    await expect(page.locator('#ft-primary')).toHaveText('Stop');
+    await expect(page.getByRole('textbox', { name: 'New name for a8f3e2c1.txt' })).toBeDisabled();
+    expect(await countedButtons(page)).toBe(1);
+    // Changing the mode or the folder, or dropping another one, waits for Stop.
+    await page.locator('.ok-segment[data-value="number"]').click();
+    await expect(page.locator('.ok-segment[data-value="content"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#ft-choose-folder').click();
+    await expect(status(page)).toHaveText('Stop reading before you choose other files.');
+    // Still there after several progress updates, then the progress returns.
+    await page.waitForTimeout(1000);
+    await expect(status(page)).toHaveText('Stop reading before you choose other files.');
+    const dropped = await authorize(page, [root], 'read-write');
+    const released = page.waitForRequest(request => request.method() === 'DELETE' && request.url().includes(dropped.id));
+    await page.evaluate(selection => window.officekitFileTools.acceptSelection({ ...selection, displayNames: ['Dropped'] }), dropped);
+    await released;
+    await expect(page.locator('#ft-primary')).toHaveText('Stop');
+    await expect(page.locator('.ok-ft-zone-text')).not.toHaveText('Dropped');
+    await page.locator('#ft-primary').click();
+    await expect(page.locator('#ft-primary')).toHaveText('Rename 2 files');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+// The page against a fixed report, for states a real folder cannot produce on every machine.
+async function stubScan(page, answer) {
+  const scan = '11111111-1111-4111-8111-111111111111'; const check = '22222222-2222-4222-8222-222222222222';
+  const jobs = { [scan]: 'rename-suggest', [check]: 'rename-choices' };
+  await page.route('**/api/file-jobs', route => { const { kind } = route.request().postDataJSON(); return route.fulfill({ status: 202, json: { id: kind === 'rename-suggest' ? scan : check, state: 'queued' } }); });
+  for (const [id, kind] of Object.entries(jobs)) {
+    await page.route(`**/api/file-jobs/${id}`, route => route.fulfill({ json: { id, kind, state: 'ready', progress: 1, total: 1, resultRef: `/api/file-jobs/${id}/results` } }));
+    await page.route(`**/api/file-jobs/${id}/results**`, route => route.fulfill({ json: kind === 'rename-suggest' ? answer.report : { previewId: check, clashes: answer.clash ? 1 : 0, expiresIn: 300, files: answer.report.files.map(row => ({ id: row.id, oldName: row.oldName, newName: row.newName, clash: answer.clash || null, unchanged: false })) } }));
+  }
+  await queueSelections(page, { id: '33333333-3333-4333-8333-333333333333', displayNames: ['Downloads'] });
+  await open(page, 'batch_rename');
+  await page.locator('#ft-choose-folder').click();
+}
+const ROW = { id: '00000000-0000-4000-8000-000000000001', oldName: 'meeting notes.pdf', newName: 'Lease.pdf', group: 'mismatch', basis: 'title' };
+const REPORT = { files: [ROW], fine: [], fineCount: 0, nothing: 0, overLimit: 0, skipped: {}, model: 'available', stopped: false, read: 1 };
+
+for (const [model, sentence] of [['off', 'Apple Intelligence is turned off'], ['preparing', 'Apple Intelligence is still getting ready'], ['unsupported', 'Apple Intelligence isn’t available'], ['available', null], ['unused', null]]) {
+  test(`by content explains a missing model: ${model}`, async ({ page }) => {
+    await stubScan(page, { report: { ...REPORT, model } });
+    await expect(page.locator('.ok-ft-content-table')).toBeVisible();
+    if (sentence) await expect(page.locator('.ok-ft-note')).toHaveText(`${sentence}, so names come only from titles, headings and dates.`);
+    else await expect(page.locator('.ok-ft-note')).toHaveCount(0);
+  });
+}
+
+test('by content: typing ticks a row, and a clash found on the click stops the rename', async ({ page }) => {
+  const answer = { report: { ...REPORT, stopped: true } };
+  await stubScan(page, answer);
+  await expect(status(page)).toHaveText('Stopped early · 0 of 1 selected · no clashes');
+  await expect(page.locator('#ft-primary')).toBeDisabled();
+  await page.getByRole('textbox', { name: 'New name for meeting notes.pdf' }).fill('Other.pdf');
+  await expect(page.getByRole('checkbox', { name: 'Rename meeting notes.pdf' })).toBeChecked();
+  await expect(page.locator('#ft-primary')).toHaveText('Rename 1 file');
+  await page.waitForResponse('**/results**');
+  // Past the short guard against a late click on Stop.
+  await page.waitForTimeout(600);
+  let applied = 0; page.on('request', request => { if (request.method() === 'POST' && request.postData()?.includes('rename-apply')) applied += 1; });
+  answer.clash = 'changed';
+  await page.locator('#ft-primary').click();
+  await expect(page.locator('.ok-ft-clash')).toHaveText('changed since it was read');
+  await expect(status(page)).toHaveText('1 clash to fix · 1 of 1 selected');
+  await expect(page.locator('#ft-primary')).toBeDisabled();
+  expect(applied).toBe(0);
+});
+
+test('by content: while renaming the names are fixed, and Cancel during the last check renames nothing', async ({ page }) => {
+  await stubScan(page, { report: REPORT });
+  const field = page.getByRole('textbox', { name: 'New name for meeting notes.pdf' });
+  await field.fill('Other.pdf');
+  await page.waitForResponse('**/results**');
+  await page.waitForTimeout(600);
+  let applied = 0; page.on('request', request => { if (request.method() === 'POST' && request.postData()?.includes('rename-apply')) applied += 1; });
+  let release; const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/file-jobs/22222222-2222-4222-8222-222222222222/results**', async route => { await held; await route.fallback(); });
+  await page.route('**/api/file-jobs/*/cancellations', route => route.fulfill({ status: 202, json: {} }));
+  await page.locator('#ft-primary').click();
+  await expect(field).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'Rename meeting notes.pdf' })).toBeDisabled();
+  await expect(page.locator('#ft-rename-subfolders')).toBeDisabled();
+  await page.locator('#ft-cancel').click();
+  release();
+  await expect(status(page)).toHaveText('Cancelled. Nothing was changed.');
+  await expect(field).toBeEnabled();
+  await expect(page.locator('#ft-rename-subfolders')).toBeEnabled();
+  await expect(page.locator('#ft-primary')).toBeEnabled();
+  expect(applied).toBe(0);
+});
+
+test('by content: a name check that is still waiting never writes into the next tool', async ({ page }) => {
+  await stubScan(page, { report: REPORT });
+  await page.getByRole('textbox', { name: 'New name for meeting notes.pdf' }).fill('Other.pdf');
+  await page.evaluate(() => window.officekitFileTools.open('inspect'));
+  const before = await status(page).textContent();
+  await page.waitForTimeout(600);
+  expect(await status(page).textContent()).toBe(before);
+});
+
+test('by content: a click meant for Stop never renames', async ({ page }) => {
+  let applied = 0; page.on('request', request => { if (request.method() === 'POST' && /rename-(apply|choices)/.test(request.postData() || '')) applied += 1; });
+  await page.evaluate(() => {
+    // Press the button the moment it turns into Rename, as a late click on Stop would.
+    new MutationObserver((_, watcher) => { const button = document.getElementById('ft-primary'); if (button?.textContent.includes('Rename 1 file')) { watcher.disconnect(); window.__late = true; button.click(); } }).observe(document.body, { subtree: true, childList: true });
+  });
+  await stubScan(page, { report: { ...REPORT, files: [{ ...ROW, group: 'random' }] } });
+  await expect.poll(() => page.evaluate(() => window.__late)).toBe(true);
+  await expect(status(page)).toHaveText('1 of 1 selected · no clashes');
+  expect(applied).toBe(0);
+});
+
+test('by content says when there is nothing to rename and shows a failed read', async ({ page }) => {
+  await stubScan(page, { report: { ...REPORT, files: [], fine: ['lease.pdf'], fineCount: 1 } });
+  await expect(page.locator('#ft-rename-content .ok-devlive-empty')).toHaveText('Every name already fits its file.');
+  expect(await countedButtons(page)).toBe(0);
+  await page.route('**/api/file-jobs', route => route.fulfill({ status: 503, json: { detail: 'File job queue is full' } }));
+  await page.locator('#ft-rename-subfolders').click();
+  await expect(status(page)).toHaveAttribute('data-tone', 'bad');
+  await expect(page.locator('#ft-rename-subfolders')).toBeEnabled();
 });
 
 test('make a ZIP, then open it and extract a chosen entry', async ({ page }, testInfo) => {

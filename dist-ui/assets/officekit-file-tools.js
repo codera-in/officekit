@@ -139,9 +139,11 @@
     catch (_) { setStatus('Could not access the clipboard.', 'bad'); }
   }
 
-  function setStatus(text, tone) {
+  // fixable: a mistake the person corrects on this page, so no Report bug link is added to it.
+  function setStatus(text, tone, { fixable = false } = {}) {
     const node = state.statusNode;
     if (!node) return;
+    node.toggleAttribute('data-officekit-no-bug-report', fixable);
     node.replaceChildren(); node.textContent = text || '';
     if (tone) node.dataset.tone = tone; else delete node.dataset.tone;
     node.setAttribute('role', tone === 'bad' ? 'alert' : 'status');
@@ -732,11 +734,12 @@
   }
   // Runs one long job with a Cancel link in the status line; the bar button waits meanwhile.
   async function withBusy(text, task) {
-    state.busy = true; markBusy(true); let jobId = null;
-    const cancel = link('Cancel', () => { if (jobId) cancelJob(jobId); }, 'ft-cancel');
+    state.busy = true; markBusy(true); let jobId = null, cancelled = false;
+    // Kept when it is pressed between two jobs or before the first one has its id.
+    const cancel = link('Cancel', () => { cancelled = true; if (jobId) cancelJob(jobId); }, 'ft-cancel');
     setStatus(text); state.statusNode.append(' ', cancel);
     if (state.primary) state.primary.disabled = true;
-    try { await task({ onCreated: id => { jobId = id; }, onProgress: progress => { const node = state.statusNode.firstChild; if (node && node.nodeType === 3) node.textContent = `${text} ${progress.progress ? `${progress.progress.toLocaleString('en-US')} done` : ''}`.trim(); } }); }
+    try { await task({ cancelled: () => cancelled, onCreated: id => { jobId = id; if (cancelled) cancelJob(id); }, onProgress: progress => { const node = state.statusNode.firstChild; if (node && node.nodeType === 3) node.textContent = `${text} ${progress.progress ? `${progress.progress.toLocaleString('en-US')} done` : ''}`.trim(); } }); }
     catch (error) { setStatus(error.cancelled ? 'Cancelled. Nothing was changed.' : error.message, error.cancelled ? '' : 'bad'); }
     finally { state.busy = false; markBusy(false); if (state.primary) state.primary.disabled = false; }
   }
@@ -793,11 +796,12 @@
   }
 
   // ---------------------------------------------------------------- Rename files
-  const rename = { selection: null, mode: 'number', template: '{n:3}', start: 1, find: '', replace: '', casing: 'kebab', prefix: '', suffix: '', datePattern: 'datetime', preview: null, timer: null, applying: false };
-  const RENAME_MODES = Object.freeze([['number', 'Number'], ['replace', 'Find & replace'], ['case', 'Change case'], ['text', 'Add text'], ['date', 'Use date taken']]);
+  const rename = { selection: null, mode: 'content', template: '{n:3}', start: 1, find: '', replace: '', casing: 'kebab', prefix: '', suffix: '', datePattern: 'datetime', preview: null, timer: null, applying: false };
+  const RENAME_MODES = Object.freeze([['content', 'By content'], ['number', 'Number'], ['replace', 'Find & replace'], ['case', 'Change case'], ['text', 'Add text'], ['date', 'Use date taken']]);
   const CASE_CHOICES = Object.freeze([['kebab', 'kebab-case'], ['snake', 'snake_case'], ['camel', 'camelCase'], ['title', 'Title Case'], ['lower', 'lowercase'], ['upper', 'UPPERCASE']]);
-  function renameOptions() {
-    switch (rename.mode) {
+  const CLASH_TEXT = Object.freeze({ exists: 'name already taken', duplicate: 'same as another new name', invalid: 'not a valid name', changed: 'changed since it was read' });
+  function renameOptions(mode = rename.mode) {
+    switch (mode) {
       case 'number': {
         const match = /\{n(?::(\d{1,2}))?\}/.exec(rename.template);
         const digits = Math.min(12, Math.max(1, match?.[1] ? Number(match[1]) : 1));
@@ -812,11 +816,17 @@
     }
   }
   async function renameChoose(mode) {
+    if (state.busy) { contentNotice('Stop reading before you choose other files.'); return; }
     const selection = await choose(mode, 'read-write');
     if (!selection) return;
-    const previous = rename.selection; rename.selection = selection; rename.preview = null;
+    const previous = rename.selection; rename.selection = selection; rename.preview = null; contentReset();
     if (previous) dropSelection(previous.id);
-    renameRender(); renamePreview();
+    renameRender(); renameStart();
+  }
+  // By content reads the files; every other mode previews its pattern.
+  function renameStart() {
+    if (rename.mode !== 'content') return renamePreview();
+    return content.phase === 'ready' ? contentChanged() : contentRead();
   }
   function renameSchedule() { clearTimeout(rename.timer); rename.timer = setTimeout(renamePreview, 220); }
   async function renamePreview() {
@@ -844,7 +854,7 @@
     for (const row of preview.files.slice(0, ROW_PREVIEW_LIMIT)) {
       const tr = el('tr'); if (row.clash) tr.dataset.clash = row.clash;
       const after = el('td', row.clash ? 'ok-ft-clash' : '', row.newName);
-      if (row.clash) after.append(' ', el('small', '', { exists: 'name already taken', duplicate: 'same as another new name', invalid: 'not a valid name' }[row.clash] || 'clash'));
+      if (row.clash) after.append(' ', el('small', '', CLASH_TEXT[row.clash] || 'clash'));
       tr.append(el('td', '', baseName(row.oldName)), after); tbody.append(tr);
     }
     table.append(thead, tbody); body.append(table);
@@ -863,6 +873,7 @@
     await withBusy('Renaming…', async hooks => {
       const { report } = await runJob('rename-apply', [selectionId], { previewId: preview.previewId }, null, hooks);
       if (report.undoId) state.undo.push({ undoId: report.undoId, selectionId, count: report.renamed });
+      contentReset();
       // The chosen items now have new names, so the old selection no longer describes them: choose again to rename more.
       rename.selection = null; rename.preview = null;
       renameRender();
@@ -879,13 +890,18 @@
       state.undo.pop();
       dropSelection(last.selectionId);
       renameRender();
-      setStatus(`Undone: ${count(report.renamed, 'file')} have their old names back.`);
+      const gone = report.missing ? `${count(report.missing, 'file')} moved, replaced or deleted since.` : '';
+      setStatus(report.renamed || !gone ? `Undone: ${count(report.renamed, 'file')} have their old names back. ${gone}`.trim() : `Nothing left to undo: ${gone}`);
     });
   }
   function renameRender() {
-    const page = buildPage('rename', { segments: segmentGroup('Rename mode', RENAME_MODES, rename.mode, mode => { rename.mode = mode; rename.preview = null; renameRender(); renamePreview(); }) });
+    const page = buildPage('rename', { segments: segmentGroup('Rename mode', RENAME_MODES, rename.mode, mode => {
+      if (state.busy) { contentNotice('Stop reading before you change the mode.'); return; }
+      rename.mode = mode; rename.preview = null; clearTimeout(content.timer); clearTimeout(rename.timer); renameRender(); if (rename.selection) renameStart();
+    }) });
     const links = [link(rename.selection ? 'Change files…' : 'Choose files…', () => renameChoose('files'), 'ft-choose-files'), link('Choose folder…', () => renameChoose('folder'), 'ft-choose-folder')];
     const name = rename.selection?.displayNames?.join(', ');
+    if (rename.mode === 'content') { contentRender(page, name, links); return; }
     page.body.append(zone(name || 'Drop files here, or choose them', links, !name));
     const options = el('div', 'ok-ft-options'); options.id = 'ft-rename-options';
     const field = (id, label, value, onInput, attrs = {}) => {
@@ -1002,6 +1018,208 @@
     }
     if (!state.statusNode.textContent) setStatus(split.selection ? 'Saved wherever you choose next. The original is not changed.' : '');
   }
+  // By content: read the start of each file, suggest names where the current one doesn't fit, rename only what is ticked.
+  const content = { subfolders: true, phase: 'idle', rows: [], report: null, sourceId: null, timer: null, body: null, readyAt: 0, scroll: 0, edits: new Map() };
+  // Stop turns into Rename in the same place; a click meant for Stop must not rename.
+  const CLICK_GUARD_MS = 500;
+  // Progress arrives several times a second, so it waits while a message like this is read.
+  const NOTICE_MS = 3000;
+  function contentNotice(text) { content.noticeUntil = Date.now() + NOTICE_MS; setStatus(text, 'bad', { fixable: true }); }
+  const BASIS_TEXT = Object.freeze({ ai: 'Text, local AI', title: 'Title', heading: 'First line', table: 'Sheet and column names', image: 'Text in image', scan: 'Text in image', date: 'Date taken', archive: 'Files inside' });
+  const GROUPS = Object.freeze([['random', 'Random names', ''], ['mismatch', 'Name doesn’t match the contents', ', tick the ones you agree with']]);
+  const SKIP_TEXT = Object.freeze({ media: 'audio and video', password: 'password-protected', cloud: 'only in iCloud', unfinished: 'unfinished downloads', unreadable: 'couldn’t be read', other: 'other types' });
+  const MODEL_TEXT = Object.freeze({ off: 'Apple Intelligence is turned off', preparing: 'Apple Intelligence is still getting ready', unsupported: 'Apple Intelligence isn’t available' });
+  // `edits` outlives a new reading of the same files.
+  function contentReset(sameFiles = false) { clearTimeout(content.timer); if (!sameFiles) content.edits = new Map(); content.phase = 'idle'; content.rows = []; content.report = null; content.sourceId = null; content.scroll = 0; }
+  const contentRow = row => ({ ...row, suggested: row.newName, on: row.group === 'random', clash: null, note: null, input: null });
+  const contentChosen = () => content.rows.filter(row => row.on);
+  const contentClash = row => (row.on && !row.newName.trim() ? 'invalid' : row.clash);
+  const contentClashes = () => content.rows.filter(row => row.on && contentClash(row)).length;
+  const contentSaveScroll = () => { content.scroll = content.body?.querySelector('.ok-ft-table')?.scrollTop || 0; };
+  // Ticks and names the person changed, by file, with those of files the last reading left out. A name listed twice (two
+  // chosen folders) is ambiguous and is not carried over.
+  function contentChanges() {
+    const seen = new Map();
+    for (const row of content.rows) seen.set(row.oldName, seen.has(row.oldName) ? null : row);
+    for (const [name, row] of seen) {
+      if (row && (row.on !== (row.group === 'random') || row.newName !== row.suggested)) content.edits.set(name, { on: row.on, newName: row.newName, suggested: row.suggested });
+      else content.edits.delete(name);
+    }
+    return content.edits;
+  }
+  function contentRestore(changes) {
+    const times = new Map();
+    for (const row of content.rows) times.set(row.oldName, (times.get(row.oldName) || 0) + 1);
+    for (const row of content.rows) {
+      const old = times.get(row.oldName) === 1 && changes.get(row.oldName);
+      if (!old) continue;
+      row.on = old.on; if (old.newName !== old.suggested) row.newName = old.newName;
+    }
+  }
+
+  // What the scan left alone, in words.
+  function contentSummary(report) {
+    const lines = [];
+    const skipped = Object.entries(report.skipped || {}).filter(([, n]) => n > 0);
+    if (skipped.length) lines.push(`${skipped.reduce((sum, [, n]) => sum + n, 0).toLocaleString('en-US')} skipped: ${skipped.map(([key, n]) => `${n.toLocaleString('en-US')} ${SKIP_TEXT[key] || SKIP_TEXT.other}`).join(', ')}`);
+    if (report.nothing) lines.push(`${count(report.nothing, 'file')} had nothing to name ${report.nothing === 1 ? 'it' : 'them'} by and ${report.nothing === 1 ? 'was' : 'were'} left alone`);
+    if (report.overLimit) lines.push(`${count(report.overLimit, 'more file')} could be renamed. Rename these first, then choose the folder again.`);
+    return lines;
+  }
+  async function contentRead() {
+    if (!rename.selection || state.busy) return;
+    const changes = contentChanges(); const refocus = document.activeElement?.id === 'ft-rename-subfolders';
+    contentReset(true);
+    const token = stale(); const selectionId = rename.selection.id;
+    let jobId = null, stopping = false;
+    state.busy = true; markBusy(true); content.phase = 'reading';
+    content.stop = () => { stopping = true; state.primary.disabled = true; setStatus('Stopping…'); if (jobId) cancelJob(jobId); };
+    renameRender();
+    let failure = null;
+    try {
+      const { id, report } = await runJob('rename-suggest', [selectionId], { includeSubfolders: content.subfolders }, null, {
+        onCreated: created => { jobId = created; if (stopping) cancelJob(created); },
+        onProgress: progress => {
+          if (!current(token) || stopping) return;
+          const live = progress.insights || {};
+          if (Array.isArray(live.rows) && live.rows.length !== content.rows.length) { contentSaveScroll(); content.rows = live.rows.map(contentRow); contentPaint(); }
+          if (Date.now() < (content.noticeUntil || 0)) return;
+          setStatus(progress.total ? `Read ${(progress.progress || 0).toLocaleString('en-US')} of ${count(progress.total, 'file')} · ${count(live.suggested || 0, 'suggestion')} so far` : 'Looking for files…');
+        },
+      });
+      contentSaveScroll();
+      content.rows = report.files.map(contentRow); contentRestore(changes); content.report = report; content.sourceId = id; content.phase = 'ready'; content.readyAt = Date.now();
+    } catch (error) { contentReset(true); failure = error.cancelled ? null : error.message; }
+    finally { state.busy = false; markBusy(false); content.stop = null; }
+    if (!current(token) || state.tool !== 'rename') return;
+    renameRender();
+    // Reading disabled the box, which drops its focus; give it back unless the person moved on.
+    if (refocus && document.activeElement === document.body) document.getElementById('ft-rename-subfolders')?.focus();
+    if (failure) setStatus(failure, 'bad');
+    else if (changes.size && content.phase === 'ready') contentChanged();
+  }
+  function contentStatus() {
+    if (content.phase !== 'ready') return;
+    const chosen = contentChosen(); const clashes = contentClashes();
+    // Written only when it differs, so a screen reader is not interrupted on every key.
+    const show = (text, tone = '') => { if (state.statusNode?.textContent !== text) setStatus(text, tone, { fixable: true }); };
+    if (!content.rows.length) show(content.report.stopped ? 'Stopped before anything was found.' : 'Nothing to rename.');
+    else {
+      const selected = `${chosen.length.toLocaleString('en-US')} of ${content.rows.length.toLocaleString('en-US')} selected`;
+      if (clashes) show(`${count(clashes, 'clash', 'clashes')} to fix · ${selected}`, 'bad');
+      else show(`${content.report.stopped ? 'Stopped early · ' : ''}${selected} · no clashes`);
+    }
+    if (!state.primary) return;
+    state.primary.textContent = chosen.length ? `Rename ${count(chosen.length, 'file')}` : 'Rename';
+    state.primary.disabled = !chosen.length || Boolean(clashes) || state.busy;
+  }
+  // The names as they stand now, checked by the engine. Marks each clash beside its name.
+  async function contentCheck(hooks = {}) {
+    const run = content.check = (content.check || 0) + 1;
+    const chosen = contentChosen().filter(row => row.newName.trim());
+    for (const row of content.rows) row.clash = null;
+    let plan = null;
+    if (chosen.length) {
+      plan = (await runJob('rename-choices', [rename.selection.id], { sourceJobId: content.sourceId, names: chosen.map(row => ({ fileId: row.id, name: row.newName.trim() })), declined: content.rows.filter(row => !row.on).map(row => row.id) }, null, { onCreated: hooks.onCreated })).report;
+      if (run !== content.check) return plan;
+      const clashes = new Map(plan.files.map(file => [file.id, file.clash]));
+      for (const row of chosen) row.clash = clashes.get(row.id) || null;
+    }
+    for (const row of content.rows) contentMark(row);
+    return plan;
+  }
+  function contentMark(row) {
+    if (!row.input) return;
+    const clash = row.on ? contentClash(row) : null;
+    row.note.textContent = clash ? CLASH_TEXT[clash] || 'clash' : '';
+    if (clash) row.input.setAttribute('aria-invalid', 'true'); else row.input.removeAttribute('aria-invalid');
+  }
+  function contentChanged() {
+    clearTimeout(content.timer);
+    contentStatus();
+    const source = content.sourceId;
+    content.timer = setTimeout(async () => {
+      if (state.busy || content.sourceId !== source || state.tool !== 'rename' || rename.mode !== 'content') return;
+      const token = stale();
+      try { await contentCheck(); if (current(token) && content.sourceId === source) contentStatus(); }
+      catch (error) { if (current(token)) setStatus(error.message, 'bad'); }
+    }, 300);
+  }
+  // What is being renamed is what was on screen at the click.
+  function contentLock(on) { for (const node of state.root.querySelectorAll('#ft-rename-content input, #ft-rename-subfolders')) node.disabled = on; }
+  async function contentApply() {
+    if (state.busy || content.phase !== 'ready' || !contentChosen().length || contentClashes() || Date.now() - content.readyAt < CLICK_GUARD_MS) return;
+    clearTimeout(content.timer); stale();
+    const selectionId = rename.selection.id; let clashed = false;
+    await withBusy('Renaming…', async hooks => {
+      contentLock(true);
+      const plan = await contentCheck(hooks);
+      if (hooks.cancelled()) throw Object.assign(Error('Cancelled.'), { cancelled: true });
+      if (!plan || plan.clashes || contentClashes()) { clashed = true; return; }
+      const { report } = await runJob('rename-apply', [selectionId], { previewId: plan.previewId }, null, hooks);
+      if (report.undoId) state.undo.push({ undoId: report.undoId, selectionId, count: report.renamed });
+      rename.selection = null; contentReset(); renameRender();
+      setStatus(`Renamed ${count(report.renamed, 'file')}. `);
+      if (report.undoId) appendUndoLink();
+    });
+    if (content.phase === 'ready') contentLock(false);
+    if (clashed) contentStatus();
+  }
+  function contentPaint() {
+    const body = content.body; if (!body) return;
+    body.replaceChildren();
+    const reading = content.phase === 'reading'; const report = content.report;
+    if (report && MODEL_TEXT[report.model]) body.append(el('p', 'ok-ft-note', `${MODEL_TEXT[report.model]}, so names come only from titles, headings and dates.`));
+    if (content.rows.length) {
+      const table = el('table', 'ok-devlive-table ok-ft-content-table'); const thead = el('thead'); const head = el('tr');
+      head.append(el('th', 'tick'), el('th', '', 'Now'), el('th', '', 'New name'), el('th', '', 'Based on')); thead.append(head); table.append(thead);
+      for (const [key, title, hint] of GROUPS) {
+        const rows = content.rows.filter(row => row.group === key); if (!rows.length) continue;
+        const tbody = el('tbody'); const top = el('tr', 'ok-ft-group'); const all = el('input'); all.type = 'checkbox'; all.disabled = reading; all.setAttribute('aria-label', `All in ${title}`);
+        const sync = () => { const on = rows.filter(row => row.on).length; all.checked = on === rows.length; all.indeterminate = on > 0 && on < rows.length; };
+        const boxes = [];
+        all.onchange = () => { rows.forEach((row, index) => { row.on = all.checked; boxes[index].checked = all.checked; }); contentChanged(); };
+        const tick = el('td', 'tick'); tick.append(all); const label = el('td'); label.colSpan = 3;
+        label.append(el('b', '', title), ' ', el('span', '', `${count(rows.length, 'file')}${reading ? ' so far' : hint}`)); top.append(tick, label); tbody.append(top);
+        for (const row of rows) {
+          const tr = el('tr'); const box = el('input'); box.type = 'checkbox'; box.checked = row.on; box.disabled = reading; box.setAttribute('aria-label', `Rename ${row.oldName}`); boxes.push(box);
+          box.onchange = () => { row.on = box.checked; sync(); contentChanged(); };
+          const boxCell = el('td', 'tick'); boxCell.append(box);
+          const now = el('td', 'now', baseName(row.oldName)); if (folderOf(row.oldName)) now.append(el('small', '', folderOf(row.oldName)));
+          const input = el('input'); input.type = 'text'; input.value = row.newName; input.maxLength = 240; input.disabled = reading; input.autocomplete = 'off'; input.spellcheck = false; input.setAttribute('aria-label', `New name for ${row.oldName}`);
+          input.addEventListener('input', () => { row.newName = input.value; if (!row.on) { row.on = true; box.checked = true; sync(); } contentChanged(); });
+          row.note = el('small', 'ok-ft-clash'); row.note.id = `ft-clash-${row.id}`; input.setAttribute('aria-describedby', row.note.id); row.input = input; contentMark(row);
+          const next = el('td', 'next'); next.append(input, row.note);
+          tr.append(boxCell, now, next, el('td', 'from', BASIS_TEXT[row.basis] || 'Text')); tbody.append(tr);
+        }
+        sync(); table.append(tbody);
+      }
+      const wrap = el('div', 'ok-ft-table'); wrap.append(table); body.append(wrap); wrap.scrollTop = content.scroll;
+    } else if (report) body.append(el('p', 'ok-devlive-empty', report.fineCount && !report.nothing ? 'Every name already fits its file.' : 'No better names were found.'));
+    if (!report) return;
+    if (report.fineCount) {
+      const fine = el('details', 'ok-ft-more'); const list = el('ul');
+      for (const name of report.fine) list.append(el('li', '', name));
+      if (report.fineCount > report.fine.length) list.append(el('li', '', `and ${(report.fineCount - report.fine.length).toLocaleString('en-US')} more`));
+      fine.append(el('summary', '', `${count(report.fineCount, 'name')} already fine`), list); body.append(fine);
+    }
+    for (const line of contentSummary(report)) body.append(el('p', 'ok-devlive-hint', line));
+  }
+  function contentRender(page, name, links) {
+    page.body.append(zone(name || 'Drop files or a folder here, or choose them', links, !name));
+    const label = el('label', 'ok-ft-sub'); const box = el('input'); box.type = 'checkbox'; box.id = 'ft-rename-subfolders'; box.checked = content.subfolders; box.disabled = content.phase === 'reading';
+    box.onchange = () => { content.subfolders = box.checked; contentRead(); };
+    label.append(box, ' Include subfolders'); page.body.append(label);
+    if (!name) page.body.append(el('p', 'ok-devlive-hint', 'Finds files whose names don’t match what’s inside and suggests better ones. Reads only the beginning of each file, on this Mac. Nothing is renamed until you say so.'));
+    content.body = el('div', 'ok-ft-content'); content.body.id = 'ft-rename-content'; page.body.append(content.body);
+    state.primary = null;
+    if (content.phase === 'reading') { state.primary = primaryButton('Stop', 'ft-primary', () => content.stop?.()); setStatus('Looking for files…'); }
+    else if (content.phase === 'ready' && content.rows.length) state.primary = primaryButton('Rename', 'ft-primary', contentApply);
+    if (state.primary) page.controls.append(state.primary);
+    contentPaint();
+    if (content.phase === 'ready') contentStatus();
+    else if (content.phase === 'idle' && state.undo.length) { setStatus(`Last rename: ${count(state.undo[state.undo.length - 1].count, 'file')}. `); appendUndoLink(); }
+  }
 
   // ---------------------------------------------------------------- Shell
   const OPENERS = { inspect: inspectOpen, find: findRender, compare: compareRender, zip: zipRender, rename: renameRender, split: splitRender };
@@ -1030,7 +1248,7 @@
     if (!key) return false;
     if (state.busy) { setStatus('Wait for this operation or cancel it before switching file tools.', 'bad'); return false; }
     ensureRoot(); show(true);
-    stale(); state.tool = key; state.primary = null;
+    clearTimeout(content.timer); stale(); state.tool = key; state.primary = null;
     if (key === 'find' && view) find.chip = view;
     if (key !== 'compare') global.officekitCompareText?.reset();
     if (key === 'compare' && view === 'text') compare.tab = 'text';
@@ -1055,7 +1273,8 @@
     if (tool === 'inspect') await inspectAccept(picked);
     else if (tool === 'find') { const previous = find.selection; find.selection = picked; if (previous) dropSelection(previous.id); await findRun(); }
     else if (tool === 'zip') await zipAccept(picked, '');
-    else if (tool === 'rename') { const previous = rename.selection; rename.selection = picked; rename.preview = null; if (previous) dropSelection(previous.id); renameRender(); await renamePreview(); }
+    else if (tool === 'rename' && state.busy) { dropSelection(picked.id); contentNotice('Stop reading before you choose other files.'); }
+    else if (tool === 'rename') { const previous = rename.selection; rename.selection = picked; rename.preview = null; contentReset(); if (previous) dropSelection(previous.id); renameRender(); await renameStart(); }
     else if (tool === 'split') { const previous = split.selection; try { const manifest = await (await api(`/api/file-selections/${picked.id}`)).json(); if (manifest.files.length !== 1) throw Error('Choose one file.'); split.selection = picked; split.size = manifest.files[0].size_bytes; split.name = manifest.files[0].name; if (previous) dropSelection(previous.id); splitRender(); } catch (error) { setStatus(error.message, 'bad'); return false; } }
     else if (tool === 'compare') {
       // A single drop fills the first empty side; dropping files on the Text tab switches to Files & folders.
@@ -1080,5 +1299,5 @@
   });
 
   global.officekitFileTools = Object.freeze({ open, openView, show, notice: text => setStatus(text, 'bad'), acceptSelection, acceptPair, aliases: FILE_TOOL_ALIASES, viewFor: id => SEARCH_VIEWS[id] || null,
-    csv: compareCsv, checksumMatch, renameOptions: () => renameOptions(), state });
+    csv: compareCsv, checksumMatch, renameOptions: mode => renameOptions(mode), contentSummary, state });
 })(window);

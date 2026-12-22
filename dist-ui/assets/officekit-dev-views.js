@@ -324,15 +324,30 @@
       showError('devlive-timestamp-error', error?.message || slice().MESSAGES.timestamp);
     }
   }
+  // A row that is already there keeps its buttons: replacing them would swallow a click in progress.
+  function showRows(body, rows) {
+    // By label: icons are added to the buttons later, so the nodes themselves never compare equal.
+    const labels = act => [...act.children].map(node => node.getAttribute('aria-label')).join('|');
+    rows.forEach((row, index) => {
+      const old = body.children[index];
+      if (!old) { body.append(row); return; }
+      const [oldKey, oldValue, oldAct] = old.children; const [key, value, act] = row.children;
+      if (oldKey.textContent !== key.textContent || labels(oldAct) !== labels(act)) { old.replaceWith(row); return; }
+      oldValue.textContent = value.textContent;
+      [...act.children].forEach((next, at) => { oldAct.children[at].onclick = next.onclick; });
+    });
+    while (body.children.length > rows.length) body.lastElementChild.remove();
+  }
   function renderTimestamp(data, local) {
-    const body = byId('devlive-timestamp-rows'); body.replaceChildren();
+    const rows = [];
     const byZone = new Map(data.conversions.map(item => [item.zone, item]));
     const mine = byZone.get(local);
-    if (mine) body.append(tsRow(`Your time (${mine.abbreviation})`, zoneRowText(mine), true));
-    body.append(tsRow('UTC', data.instant_utc, true));
-    for (const zone of ts.zones) { const item = byZone.get(zone); if (item) body.append(tsRow(zone.split('/').pop().replaceAll('_', ' '), zoneRowText(item), true, zone)); }
-    body.append(tsRow('Milliseconds', data.unix_milliseconds, true));
-    body.append(tsRow('Relative', relativeText(Date.parse(data.instant_utc), Date.now()), false));
+    if (mine) rows.push(tsRow(`Your time (${mine.abbreviation})`, zoneRowText(mine), true));
+    rows.push(tsRow('UTC', data.instant_utc, true));
+    for (const zone of ts.zones) { const item = byZone.get(zone); if (item) rows.push(tsRow(zone.split('/').pop().replaceAll('_', ' '), zoneRowText(item), true, zone)); }
+    rows.push(tsRow('Milliseconds', data.unix_milliseconds, true));
+    rows.push(tsRow('Relative', relativeText(Date.parse(data.instant_utc), Date.now()), false));
+    showRows(byId('devlive-timestamp-rows'), rows);
     byId('devlive-timestamp-card').hidden = false;
     byId('devlive-timestamp-add').hidden = ts.zones.length >= MAX_ZONES;
   }
