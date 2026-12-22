@@ -984,6 +984,9 @@ fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlem
             pushed = license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store);
         }
     }
+    if pushed {
+        global_clipboard::licence_pushed();
+    }
     pushed
 }
 

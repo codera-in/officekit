@@ -1650,6 +1650,62 @@ pub fn pause_remaining(paused_until: f64, now: f64) -> Option<Duration> {
     ))
 }
 
+/// True once the clipboard settings were read; false during a read and after one that failed.
+static SETTINGS_LOADED: AtomicBool = AtomicBool::new(false);
+
+/// How long to wait before asking again when the local store did not answer.
+const SETTINGS_RETRY: Duration = Duration::from_secs(5);
+static SETTINGS_RETRY_QUEUED: AtomicBool = AtomicBool::new(false);
+
+/// Runs `task` after `delay`, unless one is already waiting. Returns whether it was queued.
+fn queue_once(queued: &'static AtomicBool, delay: Duration, task: fn()) -> bool {
+    if queued.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let started = std::thread::Builder::new()
+        .name("officekit-clipboard-retry".into())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            queued.store(false, Ordering::SeqCst);
+            task();
+        })
+        .is_ok();
+    if !started {
+        queued.store(false, Ordering::SeqCst);
+    }
+    started
+}
+
+/// Called after each successful licence push. The worker can start before the licence reaches the
+/// API and be refused; without this, clipboard history would stay off until the next restart.
+pub fn licence_pushed() {
+    if !SETTINGS_LOADED.load(Ordering::Relaxed) {
+        send(Event::Refresh);
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum SettingsRead {
+    Ready(Value),
+    /// The API has no live licence: capture is off until the next licence push.
+    Locked,
+    /// No usable answer. Capture stops, because the user may just have paused it, and the settings
+    /// are read again shortly. Nothing is lost: saving a copy needs the same store.
+    Unavailable,
+}
+
+fn read_settings(sidecar: &Sidecar, loaded: &AtomicBool) -> SettingsRead {
+    // Cleared first, so a licence push that lands while this read is being refused asks again.
+    loaded.store(false, Ordering::Relaxed);
+    let answer = sidecar.ok("GET", "/api/clipboard/global-settings", None);
+    loaded.store(answer.is_ok(), Ordering::Relaxed);
+    match answer {
+        Ok(value) => SettingsRead::Ready(value["settings"].clone()),
+        Err(code) if code == "license_required" => SettingsRead::Locked,
+        Err(_) => SettingsRead::Unavailable,
+    }
+}
+
 struct Worker {
     app: AppHandle,
     mode: PanelMode,
@@ -1737,10 +1793,19 @@ impl Worker {
             return;
         };
         let enabled = crate::global_desktop::desktop_enabled(&self.app);
-        let settings = sidecar
-            .ok("GET", "/api/clipboard/global-settings", None)
-            .map(|value| value["settings"].clone())
-            .unwrap_or(Value::Null);
+        let settings = match read_settings(&sidecar, &SETTINGS_LOADED) {
+            SettingsRead::Ready(settings) => settings,
+            SettingsRead::Locked => Value::Null,
+            SettingsRead::Unavailable => {
+                CAPTURE_PAUSED.store(true, Ordering::Relaxed);
+                native::capture_stop();
+                native::keywords_configure(b"[]", false);
+                queue_once(&SETTINGS_RETRY_QUEUED, SETTINGS_RETRY, || {
+                    send(Event::Refresh);
+                });
+                return;
+            }
+        };
         // A pause stops the watcher but keeps saved history; a timed pause wakes the worker when it ends.
         let paused = settings["capture_paused"].as_bool().unwrap_or(false);
         CAPTURE_PAUSED.store(paused, Ordering::Relaxed);
@@ -2396,6 +2461,112 @@ mod tests {
             address,
             token: "abc-123".into(),
         }
+    }
+
+    #[test]
+    fn capture_settings_refused_before_the_licence_arrives_are_read_again_after_it() {
+        // At launch the worker can ask before the licence reaches the API. That used to leave
+        // clipboard history off until the next restart.
+        let loaded = AtomicBool::new(false);
+        let refused = b"HTTP/1.0 403 Forbidden\r\n\r\n{\"error\":{\"code\":\"license_required\",\"message\":\"\"}}";
+        let (address, handle) = serve_once(refused.to_vec());
+        assert_eq!(
+            read_settings(&sidecar(address), &loaded),
+            SettingsRead::Locked
+        );
+        handle.join().unwrap();
+        assert!(
+            !loaded.load(Ordering::Relaxed),
+            "the next licence push must ask again"
+        );
+
+        let (address, handle) = serve_once(
+            b"HTTP/1.0 200 OK\r\n\r\n{\"settings\":{\"capture_enabled\":true}}".to_vec(),
+        );
+        assert_eq!(
+            read_settings(&sidecar(address), &loaded),
+            SettingsRead::Ready(json!({"capture_enabled": true}))
+        );
+        handle.join().unwrap();
+        assert!(
+            loaded.load(Ordering::Relaxed),
+            "later pushes leave capture alone"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_store_stops_capture_until_one_later_read_succeeds() {
+        let source = include_str!("global_clipboard.rs");
+        let branch = source
+            .split("SettingsRead::Unavailable => {")
+            .nth(1)
+            .unwrap();
+        let branch = branch.split("return;").next().unwrap();
+        for stop in [
+            "CAPTURE_PAUSED.store(true",
+            "native::capture_stop()",
+            "native::keywords_configure(b\"[]\", false)",
+            "queue_once(&SETTINGS_RETRY_QUEUED",
+        ] {
+            assert!(branch.contains(stop), "{stop}");
+        }
+    }
+
+    #[test]
+    fn failed_reads_share_one_pending_retry() {
+        static QUEUED: AtomicBool = AtomicBool::new(false);
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let retry = || {
+            queue_once(&QUEUED, Duration::from_millis(50), || {
+                RUNS.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        assert!(retry());
+        assert!(!retry() && !retry());
+        while RUNS.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(retry(), "a finished retry makes room for the next");
+    }
+
+    #[test]
+    fn a_licence_push_during_a_refused_read_is_not_missed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        static LOADED: AtomicBool = AtomicBool::new(true);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let during = LOADED.load(Ordering::Relaxed);
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(b"HTTP/1.0 403 Forbidden\r\n\r\n{}");
+            during
+        });
+        read_settings(&sidecar(address), &LOADED);
+        assert!(
+            !server.join().unwrap(),
+            "a push during the read must ask again"
+        );
+    }
+
+    #[test]
+    fn capture_settings_that_cannot_be_read_are_told_apart_from_a_locked_app() {
+        let loaded = AtomicBool::new(true);
+        let (address, handle) = serve_once(b"HTTP/1.0 500 Oops\r\n\r\n{}".to_vec());
+        assert_eq!(
+            read_settings(&sidecar(address), &loaded),
+            SettingsRead::Unavailable
+        );
+        handle.join().unwrap();
+        assert!(!loaded.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_successful_licence_push_tells_the_clipboard_worker() {
+        let source = include_str!("lib.rs");
+        let tick = source.split("fn license_push_tick(").nth(1).unwrap();
+        let tick = tick.split("\n}\n").next().unwrap();
+        assert!(tick.contains("if pushed {\n        global_clipboard::licence_pushed();"));
     }
 
     #[test]

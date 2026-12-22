@@ -132,14 +132,14 @@ private final class OfficeKitPasteboardWatcher {
 
     private let pasteboard = NSPasteboard.general
     private var timer: Timer?
-    private var lastChangeCount = NSPasteboard.general.changeCount
+    private var change = GlobalPasteboardChange(seen: NSPasteboard.general.changeCount)
     private var ownChangeCount = -1
     private(set) var skipBundleIDs: Set<String> = []
 
     func start(skipBundleIDs: Set<String>) {
         self.skipBundleIDs = skipBundleIDs
         guard timer == nil else { return }
-        lastChangeCount = pasteboard.changeCount
+        change = GlobalPasteboardChange(seen: pasteboard.changeCount)
         let timer = Timer(timeInterval: 0.3, repeats: true) { [weak self] _ in self?.poll() }
         timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
@@ -158,18 +158,31 @@ private final class OfficeKitPasteboardWatcher {
 
     private func poll() {
         let count = pasteboard.changeCount
-        guard count != lastChangeCount else { return }
-        lastChangeCount = count
-        guard count != ownChangeCount else { return }
-        let types = pasteboard.types?.map(\.rawValue) ?? []
-        let front = NSWorkspace.shared.frontmostApplication
-        guard globalPasteboardShouldCapture(types: types, frontmostBundleID: front?.bundleIdentifier, skipBundleIDs: skipBundleIDs) else { return }
-        if let text = pasteboard.string(forType: .string), !text.isEmpty {
-            guard text.utf8.count <= globalMaxClipTextBytes else { return }
-            deliver(kind: 0, payload: Data(text.utf8), bundleID: front?.bundleIdentifier, name: front?.localizedName)
-        } else if let png = pngData(), png.count <= globalMaxClipImageBytes {
-            deliver(kind: 1, payload: png, bundleID: front?.bundleIdentifier, name: front?.localizedName)
+        guard change.isNew(count) else { return }
+        guard count != ownChangeCount else {
+            change.finishRead(count, foundContent: true)
+            return
         }
+        let types = pasteboard.types?.map(\.rawValue) ?? []
+        let source = change.sourceApp(count) {
+            let front = NSWorkspace.shared.frontmostApplication
+            return (front?.bundleIdentifier, front?.localizedName)
+        }
+        guard globalPasteboardShouldCapture(types: types, frontmostBundleID: source.bundleID, skipBundleIDs: skipBundleIDs) else {
+            change.finishRead(count, foundContent: true)
+            return
+        }
+        let text = pasteboard.string(forType: .string) ?? ""
+        // Announced text that is not there yet counts as empty too, unless an image is.
+        let hasImage = pasteboard.availableType(from: [.png, .tiff]) != nil
+        let textPending = text.isEmpty && !hasImage && pasteboard.availableType(from: [.string]) != nil
+        change.finishRead(count, foundContent: !types.isEmpty && !textPending)
+        guard !change.isNew(count) else { return }
+        let payload = text.isEmpty ? pngData() : Data(text.utf8)
+        // Another app may have written since the types were checked; the next poll reads that change.
+        guard let payload, pasteboard.changeCount == count,
+              payload.count <= (text.isEmpty ? globalMaxClipImageBytes : globalMaxClipTextBytes) else { return }
+        deliver(kind: text.isEmpty ? 1 : 0, payload: payload, bundleID: source.bundleID, name: source.name)
     }
 
     private func pngData() -> Data? {
