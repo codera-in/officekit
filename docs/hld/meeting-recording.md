@@ -1,6 +1,6 @@
 # Meeting recording — high-level design
 
-**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.1 · `can_retry`; 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
+**Version:** 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.1 · Echo keeps replies; 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.1 · `can_retry`; 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
 
 ## Problem and scope
 
@@ -98,4 +98,4 @@ Dictations and recordings share 25 places, a limit older builds enforce when rea
 
 - Audio is lost for up to 200 ms when the app is killed, and up to about five seconds when the Mac loses power.
 - The two sides are lined up by arrival, not by a shared clock.
-- An echo the speech model hears very differently from the original can still appear under "You".
+- Only repeated words, and misheard ones that resemble what was said at that point, are removed as an echo. One the speech model hears very differently can therefore still appear under "You"; that is better than losing a reply.

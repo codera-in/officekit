@@ -5,9 +5,9 @@
 //! never holds up the recording, and what failed is tried again from the saved audio.
 
 use super::{
-    dictation_quality, meeting_spool, meeting_turns, register_deferred_speech_model,
-    report_speech_model_failure, speech_model, speech_model_available, transcribe_samples_buffer,
-    unix_now, update_install, DictationEngine, DictationRuntime,
+    decode_speech, dictation_quality, meeting_spool, meeting_turns, register_deferred_speech_model,
+    report_speech_model_failure, speech_model, speech_model_available, unix_now, update_install,
+    DictationEngine, DictationRuntime,
 };
 use meeting_spool::{Audio, Meta, Owner, Piece};
 use meeting_turns::{Line, Speaker};
@@ -203,25 +203,32 @@ fn written<'a>(lines: impl Iterator<Item = (&'a Line, &'a str)>, owner: Owner) -
     }
 }
 
-/// One turn's own audio, and where it starts and ends in the stretch it was cut from.
+/// One turn's own audio, already known to be speech, and where it starts and ends in the stretch it was cut from.
 struct Part {
     speaker: Option<Speaker>,
     range: Range<usize>,
     samples: Vec<f32>,
 }
 
-/// What to transcribe in a stretch: each side's turns in a meeting with both sides, otherwise the whole.
+/// What to transcribe in a stretch: each side's turns in a meeting with both sides, otherwise all that was said.
+/// Silence, or a sound too short to be a word, leaves nothing.
 fn parts(audio: &Audio, owner: Owner) -> Vec<Part> {
     if owner == Owner::Voice || audio.system.is_empty() {
-        let samples = audio.mixed();
-        return vec![Part {
+        let mut samples = audio.mixed();
+        let range = dictation_quality::trim_silence(&samples).range;
+        let part = (range.len() >= SHORTEST_SAMPLES).then(|| Part {
             speaker: None,
-            range: dictation_quality::trim_silence(&samples).range,
-            samples,
-        }];
+            samples: samples[range.clone()].to_vec(),
+            range,
+        });
+        samples.fill(0.0);
+        return part.into_iter().collect();
     }
+    // Judged on the whole stretch, whose quiet parts show how loud speech is. A turn on its own has little quiet left,
+    // so judging it again could call soft speech noise.
     meeting_turns::turns(audio)
         .into_iter()
+        .filter(|turn| turn.range.len() >= SHORTEST_SAMPLES)
         .map(|turn| {
             let side = match turn.speaker {
                 Speaker::You => &audio.microphone,
@@ -431,21 +438,13 @@ fn transcribe_chunk(
         )
     };
     let mut parts = parts(audio, owner);
-    // Silence, or a sound too short to be a word: nothing was said, which is not a failure.
-    parts.retain_mut(|part| {
-        let said = dictation_quality::trim_silence(&part.samples).range.len() >= SHORTEST_SAMPLES;
-        if !said {
-            part.samples.fill(0.0);
-        }
-        said
-    });
     let mut lines = Ok(Vec::new());
     let mut problem = None;
     if !parts.is_empty() {
         let mut loaded = engine.lock().map_err(|_| Failure::Chunk)?;
         let run = |samples: &[f32], to_english: bool| {
             let language = language.as_deref();
-            transcribe_samples_buffer(&mut loaded, model, samples, to_english, language, &hints)
+            decode_speech(&mut loaded, model, samples, to_english, language, &hints)
         };
         lines = say(&parts, start, translate, run);
         problem = loaded.error().map(str::to_owned);
@@ -474,22 +473,35 @@ fn say(
     for part in parts {
         texts.push(run(&part.samples, false)?.trim().to_string());
     }
+    let heard = texts.clone();
     drop_echo(parts, &mut texts);
+    let mut translations = Vec::with_capacity(parts.len());
+    for (part, text) in parts.iter().zip(&texts) {
+        translations.push(if translate && !text.is_empty() {
+            run(&part.samples, true).unwrap_or_default()
+        } else {
+            String::new()
+        });
+    }
+    // A turn that was partly an echo is translated from its whole audio, so the echo is dropped there too. If that
+    // would leave nothing, the reply is worth more than a clean line.
+    let mut clean = translations.clone();
+    drop_echo(parts, &mut clean);
+    for (index, clean) in clean.into_iter().enumerate() {
+        if texts[index] != heard[index] && !clean.is_empty() {
+            translations[index] = clean;
+        }
+    }
     let mut lines = Vec::new();
-    for (part, text) in parts.iter().zip(texts) {
+    for ((part, text), translated) in parts.iter().zip(texts).zip(translations) {
         if text.is_empty() {
             continue;
         }
-        let translated = if translate {
-            run(&part.samples, true).ok()
-        } else {
-            None
-        };
         lines.push(Line {
             at: start + part.range.start as u64,
             speaker: part.speaker,
             text,
-            translated: translated.filter(|text| !text.trim().is_empty()),
+            translated: (!translated.trim().is_empty()).then_some(translated),
         });
     }
     Ok(lines)
@@ -1069,6 +1081,70 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_after_an_echo_is_kept_and_translated_without_the_echo() {
+        let audio = Audio {
+            microphone: tone(3, 9),
+            system: tone(3, 9),
+        };
+        let parts = parts(&audio, Owner::Meeting);
+        let others = usize::from(parts[0].speaker != Some(Speaker::Others));
+        let mut say_with = |reply_in_english: &str| {
+            let mut texts = [""; 2];
+            texts[others] = "¿Lo enviamos hoy mismo?";
+            texts[1 - others] = "¿Lo enviamos hoy mismo? No, todavía no.";
+            let mut english = [""; 2];
+            english[others] = "Do we ship it today?";
+            english[1 - others] = reply_in_english;
+            let mut answers = texts.into_iter().chain(english);
+            say(&parts, 0, true, |_, _| Ok(answers.next().unwrap().into())).unwrap()
+        };
+        let lines = say_with("Do we ship it today? No, not yet.");
+        assert_eq!(lines[1 - others].speaker, Some(Speaker::You));
+        assert_eq!(lines[1 - others].text, "No, todavía no.");
+        let translated = |lines: &[Line], index: usize| lines[index].translated.clone().unwrap();
+        assert_eq!(translated(&lines, 1 - others), "No, not yet.");
+        assert_eq!(translated(&lines, others), "Do we ship it today?");
+        let lines = say_with("Do we ship it today?");
+        assert_eq!(translated(&lines, 1 - others), "Do we ship it today?");
+    }
+
+    #[test]
+    fn a_soft_turn_after_a_long_silence_is_still_transcribed() {
+        // Seven seconds of silence, then three of soft, even speech: on its own the turn looks like steady noise.
+        let soft: Vec<f32> = (0..160_000)
+            .map(|at| {
+                if at < 112_000 {
+                    0.0
+                } else {
+                    (at as f32 * 0.17).sin() * 0.014
+                }
+            })
+            .collect();
+        let audio = Audio {
+            system: vec![0.0; soft.len()],
+            microphone: soft,
+        };
+        let parts = parts(&audio, Owner::Meeting);
+        assert_eq!(parts.len(), 1);
+        assert!(!dictation_quality::trim_silence(&parts[0].samples).had_speech);
+        let lines = say(&parts, 0, false, |_, _| Ok("Sounds good".into())).unwrap();
+        assert_eq!(lines[0].text, "Sounds good");
+    }
+
+    #[test]
+    fn silence_and_a_click_leave_nothing_to_transcribe() {
+        for owner in [Owner::Meeting, Owner::Voice] {
+            for microphone in [vec![0.0; 32_000], tone(0, 0), vec![0.3; 1_000]] {
+                let audio = Audio {
+                    system: vec![0.0; microphone.len()],
+                    microphone,
+                };
+                assert!(parts(&audio, owner).is_empty());
+            }
+        }
+    }
+
+    #[test]
     fn a_voice_recording_and_a_microphone_only_meeting_have_no_names() {
         let both = Audio {
             microphone: tone(3, 9),
@@ -1076,7 +1152,7 @@ mod tests {
         };
         let voice = parts(&both, Owner::Voice);
         assert_eq!((voice.len(), voice[0].speaker), (1, None));
-        assert_eq!(voice[0].samples, both.mixed());
+        assert_eq!(voice[0].samples, both.mixed()[voice[0].range.clone()]);
         let room = Audio {
             microphone: tone(3, 9),
             system: Vec::new(),
