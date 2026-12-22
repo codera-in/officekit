@@ -4,29 +4,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::*;
+use crate::backend::tests::running;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+const AGENT: &str = "fedcba9876543210fedcba9876543210";
 
 /// A running gateway in front of `backend`, with one native route group under `/api/own/`.
 struct Running {
     address: SocketAddr,
-    ready: watch::Sender<bool>,
     _runtime: tokio::runtime::Runtime,
 }
 
-fn start(backend: SocketAddr, ready: bool) -> Running {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .unwrap();
-    let listener = StdListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let (sender, receiver) = watch::channel(ready);
-    let gateway = Gateway::new(
+fn start(backend: SocketAddr) -> Running {
+    serve(Gateway::new(
         TOKEN.into(),
-        backend,
-        receiver,
+        AgentAccess {
+            token: AGENT.into(),
+            allows: |method, path| method == "GET" && path.ends_with("/for-agents"),
+        },
+        running(backend),
         |_, path| path.starts_with("/api/own/"),
         Arc::new(|method, target, body| {
             (
@@ -34,11 +30,20 @@ fn start(backend: SocketAddr, ready: bool) -> Running {
                 json!({"method": method, "target": target, "body": body}),
             )
         }),
-    );
+    ))
+}
+
+fn serve(gateway: Arc<Gateway>) -> Running {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let listener = StdListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
     runtime.spawn(gateway.serve(listener));
     Running {
         address,
-        ready: sender,
         _runtime: runtime,
     }
 }
@@ -129,7 +134,7 @@ fn closed() -> SocketAddr {
 #[test]
 fn only_a_trusted_caller_with_the_token_gets_past_the_door() {
     let (address, calls, _) = backend(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
-    let running = start(address, true);
+    let running = start(address);
     let wrong = "0".repeat(TOKEN.len());
     for (headers, status) in [
         (String::new(), "401"),
@@ -160,7 +165,7 @@ fn only_a_trusted_caller_with_the_token_gets_past_the_door() {
 
 #[test]
 fn a_refusal_and_an_own_answer_can_be_read_by_the_page() {
-    let running = start(closed(), true);
+    let running = start(closed());
     for headers in [
         "Origin: tauri://localhost\r\n".to_string(),
         signed("Origin: tauri://localhost\r\n"),
@@ -187,7 +192,7 @@ fn a_refusal_and_an_own_answer_can_be_read_by_the_page() {
 
 #[test]
 fn own_routes_are_answered_without_python() {
-    let running = start(closed(), false);
+    let running = start(closed());
     let answer = ask(
         running.address,
         "POST /api/own/clips?limit=2",
@@ -221,7 +226,7 @@ fn other_routes_reach_python_unchanged_without_the_native_grant() {
     let (address, _, received) = backend(
         b"HTTP/1.1 206 Partial Content\r\nContent-Type: image/png\r\nX-PDF-Geometry: 1\r\nConnection: close\r\nContent-Length: 4\r\n\r\n\x89PNG",
     );
-    let running = start(address, true);
+    let running = start(address);
     let answer = ask(
         running.address,
         "PATCH /api/pdf%20x/7?q=a%26b",
@@ -246,34 +251,65 @@ fn other_routes_reach_python_unchanged_without_the_native_grant() {
 }
 
 #[test]
-fn a_request_waits_for_a_restarting_python_and_for_its_licence() {
-    let address = closed();
-    let running = start(address, false);
-    let gateway = running.address;
-    let caller = std::thread::spawn(move || ask(gateway, "GET /api/tools", &signed(""), ""));
-    std::thread::sleep(Duration::from_millis(200));
-    let listener = StdListener::bind(address).unwrap();
-    listener.set_nonblocking(true).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
+fn the_agent_token_opens_agent_routes_only() {
+    let (address, calls, received) = backend(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+    let running = start(address);
+    let agent = format!("Authorization: Bearer {AGENT}\r\n");
+    for (line, status) in [
+        ("GET /api/for-agents", "200"),
+        ("GET /api/own/for-agents", "201"),
+        ("POST /api/for-agents", "401"),
+        ("GET /api/tools", "401"),
+        ("GET /api/own/thing", "401"),
+    ] {
+        let answer = ask(running.address, line, &agent, "");
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status}")),
+            "{line}: {answer}"
+        );
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let sent = received.recv().unwrap().to_lowercase();
+    assert!(sent.contains(&format!("authorization: bearer {AGENT}\r\n")));
+}
+
+#[test]
+fn the_apps_own_calls_keep_the_native_grant_and_need_the_token() {
+    let (address, calls, received) = backend(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+    let running = serve(Gateway::for_app(TOKEN.into(), running(address)));
+    let grant = "X-OfficeKit-Native-Grant: grant\r\n";
+    for headers in [
+        grant.to_string(),
+        format!("Authorization: Bearer {AGENT}\r\n{grant}"),
+    ] {
+        assert!(ask(running.address, "GET /api/for-agents", &headers, "").contains(" 401 "));
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "Python saw none of them");
+    let answer = ask(running.address, "POST /api/own/thing", &signed(grant), "{}");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(received
+        .recv()
+        .unwrap()
+        .to_lowercase()
+        .contains("x-officekit-native-grant: grant\r\n"));
+}
+
+#[test]
+fn a_python_that_cannot_start_is_reported() {
+    let backend = Backend::new(closed(), None);
+    backend.quit();
+    let running = serve(Gateway::for_app(TOKEN.into(), backend));
+    let answer = ask(running.address, "GET /api/tools", &signed(""), "");
     assert!(
-        listener.accept().is_err(),
-        "not sent before the licence is there"
+        answer.starts_with("HTTP/1.1 503") && answer.contains("backend_unavailable"),
+        "{answer}"
     );
-    running.ready.send(true).unwrap();
-    listener.set_nonblocking(false).unwrap();
-    let (mut stream, _) = listener.accept().unwrap();
-    stream.set_nonblocking(false).unwrap();
-    read_request(&mut stream);
-    stream
-        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
-        .unwrap();
-    assert!(caller.join().unwrap().starts_with("HTTP/1.1 200"));
 }
 
 #[test]
 fn a_request_python_dropped_is_reported_and_never_sent_twice() {
     let (address, calls, _received) = backend(b"");
-    let running = start(address, true);
+    let running = start(address);
     let answer = ask(running.address, "POST /api/rename", &signed(""), "{}");
     assert!(answer.starts_with("HTTP/1.1 502"), "{answer}");
     assert!(answer.contains("backend_restarted"));
@@ -283,7 +319,7 @@ fn a_request_python_dropped_is_reported_and_never_sent_twice() {
 #[test]
 fn requests_beyond_the_limit_are_turned_away() {
     let listener = StdListener::bind("127.0.0.1:0").unwrap();
-    let running = start(listener.local_addr().unwrap(), true);
+    let running = start(listener.local_addr().unwrap());
     let head = format!(
         "GET /api/slow HTTP/1.1\r\nHost: localhost\r\n{}\r\n",
         signed("")
@@ -324,7 +360,7 @@ fn measure_the_added_time() {
             });
         }
     });
-    let running = start(address, true);
+    let running = start(address);
     let upload = "x".repeat(50 * 1024 * 1024);
     for (label, target) in [("direct", address), ("gateway", running.address)] {
         let mut times: Vec<u128> = (0..1000)

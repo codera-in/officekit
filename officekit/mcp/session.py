@@ -1,8 +1,8 @@
 """Agent session file: how the agent CLI and MCP server reach the running OfficeKit app.
 
-The desktop sidecar holds the licence entitlement the app verified, so agent tools are served
-by that process. On start it writes `~/.officekit/agent-session.json` (mode 0600) with its
-loopback port, its pid and a per-launch agent token. That token is accepted only on the routes
+The desktop app serves agent tools with the licence it verified. At launch it writes
+`~/.officekit/agent-session.json` (mode 0600, `src-tauri/src/agent_session.rs`) with its loopback
+port, its pid and a per-launch agent token. A sidecar that runs without the app writes the file itself. That token is accepted only on the routes
 in the agent registry, never on the rest of the API, and the licence gate still applies to it.
 A file whose process is gone (a crash, SIGKILL) is ignored, so removal on exit is tidying only.
 """
@@ -42,7 +42,7 @@ def new_agent_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def _valid_token(value) -> bool:
+def is_agent_token(value) -> bool:
     return (
         isinstance(value, str)
         and MIN_API_TOKEN_LENGTH <= len(value) <= MAX_API_TOKEN_LENGTH
@@ -75,12 +75,12 @@ def is_agent_route(method: str, path: str) -> bool:
 
 def is_agent_token_valid(authorization, expected) -> bool:
     """Bearer check for the agent token. Unlike the API token, no expected token means no access."""
-    return _valid_token(expected) and is_api_authorization_valid(authorization, expected)
+    return is_agent_token(expected) and is_api_authorization_valid(authorization, expected)
 
 
 def write_session(port: int, token: str, environment=None) -> Path:
     """Atomically write the session file, readable by this user only."""
-    if not _valid_port(port) or not _valid_token(token):
+    if not _valid_port(port) or not is_agent_token(token):
         raise ValueError("Invalid agent session.")
     path = session_path(environment)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -135,6 +135,6 @@ def load_session(environment=None) -> dict | None:
     if not isinstance(document, dict) or document.get("version") != SESSION_VERSION:
         return None
     port, token = document.get("port"), document.get("token")
-    if not _valid_port(port) or not _valid_token(token) or not _process_alive(document.get("pid")):
+    if not _valid_port(port) or not is_agent_token(token) or not _process_alive(document.get("pid")):
         return None
     return {"port": port, "token": token}

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from officekit.mcp import cli, session
 from officekit.mcp.server import option_model
 from officekit.mcp.registry import GROUPS, NOT_FOR_AGENTS, exclusion_reason
+from officekit.tool_catalog.__main__ import AGENT_ROUTES_PATH, agent_routes
 from officekit.mcp.server import tool_definitions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -241,3 +242,8 @@ def test_help_describes_a_bare_list_option_as_the_list_itself(tmp_path):
     assert "fields" not in operations
     kinds = {kind for variant in operations["one_of"] for kind in variant["type"].get("enum", [variant["type"].get("const")])}
     assert kinds >= {"rotate", "crop", "blur", "arrow", "text"}
+
+
+def test_the_desktop_app_opens_the_same_routes_to_agents():
+    assert AGENT_ROUTES_PATH.read_text(encoding="utf-8") == agent_routes(), (
+        "Run python3 -m officekit.tool_catalog --write after changing the registry")

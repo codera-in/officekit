@@ -1,8 +1,8 @@
 # On-demand Python API — LLD
 
-**Version:** 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.7.0 · Step 9 as built; repeated JSON keys when a clip is formatted, 2026-12-23. Earlier: 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
-Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4 to 7; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
+Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4 to 9; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
 
 ## Step 1 — libraries on first use, and the temp-folder sweep
@@ -153,3 +153,32 @@ default because it needs one running.
 - **A rename that cannot be written down** still runs, as before; its undo is then in memory and holds the process.
 - **A new store with state in memory** needs `holds()` and a place in `runtime_state.sources`;
   `test_every_store_that_keeps_work_in_memory_is_asked` compares the two.
+
+## Step 9 — start on demand
+
+| File | Change |
+|---|---|
+| `src-tauri/src/backend.rs` | `Backend`: the states, `connect` (starts Python and waits for it), `prewarm`, the idle stop and `quit`. `Host` is what it needs from the app, so tests run the same loop with a clock of their own |
+| `src-tauri/src/backend_process.rs` (new) | `PythonProcess`: starts the helper, waits for its health answer, pushes the licence, asks it to stop, ends it |
+| `src-tauri/src/gateway.rs` | A forwarded request holds a `Use` of Python until its answer has been sent. `Gateway::for_app` is the private port for the app's own calls |
+| `src-tauri/src/agent_session.rs`, `agent-routes.json` (new) | The agent session file and the routes the agent token may call, written from the registry by `python3 -m officekit.tool_catalog --write` |
+| `src-tauri/src/license_gate.rs` | `backend_state` and `backend_prewarm`; `check_backend_status` is gone, nothing called it |
+| `officekit/engines/engine_parent_watch.py` | Ends Python when the app has gone, on every system |
+| `assets/officekit-helper.js` (new) | Prewarm on opening a tool, "Initialising…", and the two error messages |
+
+- **Refused requests start nothing.** The host, origin, token and agent route are checked first.
+- **The licence comes before the first request.** Python counts as ready only when it has been offered the licence. A push
+  that fails for 10 s does not hold the request any longer; the next push follows as usual.
+- **Idle means no request for 300 s.** Python is then asked, never told: a `409` keeps it, and it is asked again after 60 s.
+- **Quit** waits 3 s, or up to 30 s while a rename journal says files are being moved, and then ends the process.
+- **The waiting text belongs to a press.** A request made within 1 s of a press on a tool's page may show it, after 0.3 s
+  and only while Python is starting. Polls and loads on open never do. The line's earlier words come back afterwards.
+- **An open PDF** makes Python refuse an idle stop, so when Python stops while the editor has one, it ended unexpectedly.
+  The editor then closes the document and says so.
+
+One difference from Python remains in the app's clipboard code. A JSON object with a repeated key keeps both when a clip is
+formatted; Python kept only the last one. Nothing the user copied is dropped that way.
+
+Tests: `backend_tests.rs`, `backend_process_tests.rs`, `gateway_tests.rs`, `tests/helper-start.test.mjs` and
+`ui-tests/helper-start.spec.mjs`. `a_real_python_starts_for_a_request_and_stops_when_idle` is the check against a real
+Python API; it is ignored by default because it starts one.

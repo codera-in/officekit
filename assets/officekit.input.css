@@ -1238,6 +1238,9 @@
 .ok-outcome[data-state="success"]::before { content: "✓"; }
 .ok-outcome[data-state="working"] { color: var(--ok-muted); }
 .ok-outcome[data-state="working"]::before { content: "…"; }
+/* Waiting for the tools' helper to start (approved mock on-demand-sidecar, 2026-12-22). */
+.ok-outcome[data-state="working"][data-starting]::before { content: ""; flex: none; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--ok-accent); border-top-color: transparent; animation: ok-update-step-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ok-outcome[data-state="working"][data-starting]::before { animation: none; border-top-color: var(--ok-accent); border-style: dotted; } }
 .ok-outcome[data-state="error"] { color: #b91c1c; }
 .ok-outcome[data-state="error"]::before { content: "!"; display: inline-grid; place-items: center; width: 1.125rem; height: 1.125rem; border-radius: 9999px; background: #b91c1c; color: #fff; font-size: 0.75rem; }
 .dark .ok-outcome[data-state="success"] { color: #4ade80; }

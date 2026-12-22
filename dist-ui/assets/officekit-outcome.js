@@ -30,8 +30,10 @@
     toastTimer = setTimeout(() => { node.hidden = true; }, TOAST_MS);
   }
 
-  function popup(text, recovery = '', doc = document) {
+  // With `keep`, later messages do not replace this one while it is open: the tool that failed adds its own right after.
+  function popup(text, recovery = '', doc = document, { keep = false } = {}) {
     let dialog = doc.getElementById('ok-error-dialog');
+    if (dialog?.open && dialog.dataset.keep) return;
     if (!dialog) {
       dialog = doc.createElement('dialog');
       dialog.id = 'ok-error-dialog'; dialog.className = 'modal ok-error-dialog'; dialog.setAttribute('aria-labelledby', 'ok-error-title');
@@ -45,6 +47,8 @@
         if (typeof globalThis.officekitOpenBugReport === 'function') globalThis.officekitOpenBugReport({ errorMessage: message, source: 'popup' });
       });
     }
+    if (keep) dialog.dataset.keep = 'true';
+    else delete dialog.dataset.keep;
     dialog.querySelector('#ok-error-text').textContent = text;
     const note = dialog.querySelector('#ok-error-recovery');
     note.textContent = recovery; note.hidden = !recovery;

@@ -1,5 +1,10 @@
 # Version history
 
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.6 → 1.2.0 | Step 9 as built, with its differences from the first design. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.6.0 → 1.7.0 | Step 9: start on demand, idle stop, agent session and the waiting state. |
+| 2026-12-23 | API-CONTRACT.md | 1.130.0 → 1.131.0 | On-demand start as built. |
+| 2026-12-23 | docs/MCP-AGENT-SUPPORT.md | 1.3.3 → 1.4.0 | The app owns the agent session; a call starts Python. |
+| 2026-12-23 | docs/TESTING.md | 1.12.461 → 1.12.462 | How the on-demand Python API is tested. |
 | 2026-12-23 | API-CONTRACT.md | 1.129.0 → 1.130.0 | Runtime holds and shutdown as built. |
 | 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.5 → 1.1.6 | Holds and rename journal as built; no release when a tool leaves the screen. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.5.0 → 1.6.0 | Step 8: holds, shutdown and the rename journal. |

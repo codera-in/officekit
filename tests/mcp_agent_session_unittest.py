@@ -489,7 +489,18 @@ def test_the_sidecar_ignores_an_agent_token_from_its_parent():
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr[-2000:]
     minted = done.stdout.strip()
-    assert minted != TOKEN and session._valid_token(minted)
+    assert minted != TOKEN and session.is_agent_token(minted)
+
+
+def test_the_sidecar_uses_the_apps_agent_token_behind_the_gateway():
+    import backend_main
+
+    given = {"OFFICEKIT_GATEWAY": "1", "OFFICEKIT_AGENT_TOKEN": TOKEN}
+    assert backend_main.agent_token(given) == TOKEN
+    assert backend_main.agent_token({**given, "OFFICEKIT_GATEWAY": "0"}) != TOKEN
+    for broken in ({"OFFICEKIT_GATEWAY": "1"}, {**given, "OFFICEKIT_AGENT_TOKEN": "short"}):
+        with pytest.raises(RuntimeError):
+            backend_main.agent_token(broken)
 
 
 # --- End to end:a licensed sidecar process serves a CLI process that holds no licence ---------

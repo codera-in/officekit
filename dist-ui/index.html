@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OfficeKit - The Private All-in-One Office & Financial Toolkit</title>
     <script src="./assets/officekit-outcome.js"></script>
+    <script src="./assets/officekit-helper.js"></script>
     <script src="./assets/officekit-tools-glance.js"></script>
     <script src="./assets/officekit-release-feed.js"></script>
     <script src="./assets/officekit-formatters.js"></script>
@@ -3423,6 +3424,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (!isTauri || requestUrl.hostname !== '127.0.0.1' || !requestUrl.pathname.startsWith('/api/')) {
                     return originalFetch(input, init);
                 }
+                const followed = window.officekitHelper?.follow() ?? (answered => answered);
                 if (!window.__TAURI__ || !window.__TAURI__.core || typeof window.__TAURI__.core.invoke !== 'function') {
                     throw new Error('OfficeKit could not establish its authenticated local API connection.');
                 }
@@ -3456,7 +3458,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
                 headers.set('Authorization', `Bearer ${token}`);
                 const targetInput = input instanceof Request ? new Request(targetUrl.href, input) : targetUrl.href;
-                return originalFetch(targetInput, { ...init, headers });
+                return followed(originalFetch(targetInput, { ...init, headers }));
             };
         }
         officekitInstallApiAuth();
