@@ -355,7 +355,8 @@ pub struct Busy;
 
 impl Busy {
     pub fn take() -> Option<Self> {
-        (!BUSY.swap(true, Ordering::SeqCst)).then_some(Self)
+        // Built only when it was free: a guard made and dropped here would free the running recording.
+        (!BUSY.swap(true, Ordering::SeqCst)).then(|| Self)
     }
 }
 
@@ -1087,6 +1088,10 @@ mod tests {
     fn only_one_recording_is_handled_at_a_time() {
         let first = Busy::take().expect("free");
         assert!(Busy::take().is_none());
+        assert!(
+            Busy::take().is_none(),
+            "a refused recording must not free the one still running"
+        );
         drop(first);
         assert!(Busy::take().is_some());
     }
