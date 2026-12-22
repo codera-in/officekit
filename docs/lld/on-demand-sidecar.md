@@ -1,8 +1,8 @@
 # On-demand Python API — LLD
 
-**Version:** 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
-Design: `docs/hld/on-demand-sidecar.md`. This file covers step 1 only. Each later step adds its section when the
+Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
 
 ## Step 1 — libraries on first use, and the temp-folder sweep
@@ -35,3 +35,20 @@ its process has ended. A reused process id only delays removal.
 - Mutations seen red: ReportLab or aiohttp imported at start, a running process not spared, another user not spared,
   a store without the process id, the sidecar not sweeping. Removing the link check stays green because
   `shutil.rmtree` refuses a link itself.
+
+## Step 4 — the app keeps the Python API running
+
+| File | Change |
+|---|---|
+| `src-tauri/src/backend.rs` (new) | `supervise`: waits for the process to end and starts it again. `Host` is what it needs from the app, so tests run the same loop. `wait_or_nudge`: a wait that counts time asleep and can be cut short |
+| `src-tauri/src/lib.rs` | `start_backend` and `wait_for_backend` moved out of setup and shared by the first start and restarts. `BackendProcess` remembers that the app is quitting, under the same lock as the start |
+
+- A restart uses the same port and tokens, so the page and the Rust features need no change.
+- After a restart the licence is pushed at once. It is also pushed within 30 s of waking when the 15 minutes passed
+  during sleep; before, tools could be refused for up to 15 minutes after a long sleep.
+- What Python held in memory is lost with the process: running jobs, picked files, open documents. Step 8 covers what
+  must survive.
+- A run of 60 s or more counts as healthy and resets the waits.
+
+Tests in `backend.rs`: restart at once, growing waits, a process that ends soon after every start, no start while
+quitting, and a wait ended by a nudge, by sleep and by a clock set back.
