@@ -67,9 +67,100 @@ pub fn current_call() -> Option<Option<&'static str>> {
     None
 }
 
+/// A call app must hold the microphone this many seconds to count as the call being recorded.
+const CALL_SEEN_SECONDS: u32 = 5;
+/// And be gone this many before the person is asked, so changing devices or rejoining stays quiet.
+const CALL_GONE_SECONDS: u32 = 10;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallChange {
+    /// The call app let go of the microphone. None when it was a browser.
+    Ended(Option<&'static str>),
+    /// It is back after `Ended`.
+    Back,
+}
+
+/// Notices that the call being recorded has ended. It only reports; nothing stops a recording by itself.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CallEnd {
+    app: Option<&'static str>,
+    present: u32,
+    absent: u32,
+    seen: bool,
+    ended: bool,
+}
+
+impl CallEnd {
+    /// One second passed. Ends are reported once for each time the call goes.
+    pub fn tick(
+        &mut self,
+        recording: bool,
+        call: Option<Option<&'static str>>,
+    ) -> Option<CallChange> {
+        if !recording {
+            *self = Self::default();
+            return None;
+        }
+        if let Some(app) = call {
+            self.app = app;
+            self.absent = 0;
+            self.present = self.present.saturating_add(1);
+            self.seen |= self.present >= CALL_SEEN_SECONDS;
+            return std::mem::take(&mut self.ended).then_some(CallChange::Back);
+        }
+        self.present = 0;
+        if !self.seen || self.ended {
+            return None;
+        }
+        self.absent += 1;
+        self.ended = self.absent >= CALL_GONE_SECONDS;
+        self.ended.then_some(CallChange::Ended(self.app))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::classify;
+    use super::*;
+
+    fn run(end: &mut CallEnd, seconds: u32, call: Option<Option<&'static str>>) -> Vec<CallChange> {
+        (0..seconds).filter_map(|_| end.tick(true, call)).collect()
+    }
+
+    #[test]
+    fn a_call_that_ends_is_reported_once_and_again_after_it_came_back() {
+        let mut end = CallEnd::default();
+        let zoom = Some(Some("Zoom"));
+        assert_eq!(run(&mut end, 60, zoom), []);
+        assert_eq!(run(&mut end, 9, None), [], "a short drop stays quiet");
+        assert_eq!(run(&mut end, 5, zoom), []);
+        assert_eq!(run(&mut end, 9, None), []);
+        assert_eq!(run(&mut end, 600, None), [CallChange::Ended(Some("Zoom"))]);
+        assert_eq!(run(&mut end, 60, zoom), [CallChange::Back]);
+        assert_eq!(run(&mut end, 10, None), [CallChange::Ended(Some("Zoom"))]);
+    }
+
+    #[test]
+    fn a_meeting_without_a_call_is_never_asked_about() {
+        let mut end = CallEnd::default();
+        assert_eq!(run(&mut end, 600, None), []);
+        assert_eq!(run(&mut end, 4, Some(None)), [], "a blip is not a call");
+        assert_eq!(run(&mut end, 600, None), []);
+        run(&mut end, 5, Some(None));
+        assert_eq!(
+            run(&mut end, 10, None),
+            [CallChange::Ended(None)],
+            "a browser has no name"
+        );
+    }
+
+    #[test]
+    fn a_new_recording_starts_from_nothing() {
+        let mut end = CallEnd::default();
+        run(&mut end, 60, Some(Some("Zoom")));
+        assert_eq!(end.tick(false, None), None);
+        assert_eq!(end, CallEnd::default());
+        assert_eq!(run(&mut end, 600, None), []);
+    }
 
     #[test]
     fn a_known_call_app_is_named_and_beats_a_browser() {

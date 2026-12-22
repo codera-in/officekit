@@ -101,6 +101,33 @@ NEGATED_ACTION_AND_PATTERN = re.compile(
 MARKDOWN_SPECIAL_PATTERN = re.compile(r"([\\`*_{}\[\]()#+.!|>~-])")
 
 
+# "[11:42] Others: " at the start of a line of a recorded meeting. The name is missing when only the
+# microphone was recorded.
+TRANSCRIPT_LINE_PATTERN = re.compile(r"^\[((?:\d{1,3}:)?\d{2}:\d{2})\] (?:(You|Others): )?(.*)$")
+
+
+def _transcript_lines(transcript: str) -> List[tuple[str, str, str]]:
+    """Split into (time, speaker, words). Text without times stays whole, as sentences may run over lines."""
+    lines: List[tuple[str, str, str]] = []
+    plain: List[str] = []
+    for line in transcript.splitlines():
+        match = TRANSCRIPT_LINE_PATTERN.match(line)
+        if match:
+            if plain:
+                lines.append(("", "", "\n".join(plain)))
+                plain = []
+            lines.append((match.group(1), match.group(2) or "", match.group(3)))
+        else:
+            plain.append(line)
+    if plain:
+        lines.append(("", "", "\n".join(plain)))
+    return lines
+
+
+def _attributed(text: str, time: str, speaker: str) -> str:
+    return f"{f'{speaker}: ' if speaker else ''}{text}{f' ({time})' if time else ''}"
+
+
 def _escape_markdown_text(value: str) -> str:
     escaped = html.escape(" ".join(value.split()), quote=False)
     return MARKDOWN_SPECIAL_PATTERN.sub(r"\\\1", escaped)
@@ -160,7 +187,13 @@ class MeetingDictateEngine:
         decisions: List[str] = []
         key_points: List[str] = []
 
-        for sentence, is_question in _split_sentences(transcript_text):
+        lines = _transcript_lines(transcript_text)
+        sentences = [
+            (sentence, is_question, time, speaker)
+            for time, speaker, words in lines
+            for sentence, is_question in _split_sentences(words)
+        ]
+        for sentence, is_question, time, speaker in sentences:
             clauses = _split_contrastive_clauses(sentence)
             action_clauses = [
                 clause for clause in clauses
@@ -182,8 +215,8 @@ class MeetingDictateEngine:
                 and not NEGATED_DECISION_PATTERN.search(clause)
                 and not UNRESOLVED_DECISION_PATTERN.search(clause)
             ]
-            action_items.extend(action_clauses)
-            decisions.extend(decision_clauses)
+            action_items.extend(_attributed(clause, time, speaker) for clause in action_clauses)
+            decisions.extend(_attributed(clause, time, "") for clause in decision_clauses)
             if not action_clauses and not decision_clauses and len(key_points) < 6:
                 key_points.append(sentence)
 
@@ -222,5 +255,5 @@ class MeetingDictateEngine:
             "action_items": action_items,
             "decisions": decisions,
             "markdown": "\n".join(markdown_lines),
-            "word_count": len(transcript_text.split()),
+            "word_count": sum(len(words.split()) for _, _, words in lines),
         }

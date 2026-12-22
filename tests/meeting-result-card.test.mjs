@@ -62,6 +62,7 @@ function harness({ onScreen = false } = {}) {
     handlers: {
       'open-notes': () => done.push('open-notes'), 'open-transcript': () => done.push('open-transcript'),
       'open-recorder': () => done.push('open-recorder'), copy: () => done.push('copy'), retry: () => done.push('retry'),
+      'stop-recording': () => done.push('stop-recording'),
     },
   });
   const shown = () => calls.filter(([command]) => command === 'meeting_result_show').map(([, args]) => args.card);
@@ -139,6 +140,53 @@ test('nothing is shown while the Meeting recorder is in front, and a new recordi
   assert.deepEqual(calls.at(-1), ['meeting_result_close', undefined]);
 });
 
+test('a call that ends asks once, and only the person stops the recording', async () => {
+  const { card, calls, done, shown } = harness();
+  card.progress(31 * 60 + 20);
+  await card.callEnded('Zoom');
+  const asked = shown()[0];
+  assert.equal(asked.step, 'call-ended');
+  assert.equal(asked.title, 'Has your call ended?');
+  assert.equal(asked.summary, 'Zoom stopped using the microphone. OfficeKit is still recording, 31:20.');
+  assert.deepEqual(done, []);
+  await card.act({ id: asked.id, action: 'stop-recording' });
+  assert.deepEqual(done, ['stop-recording']);
+  await card.stopping('Sync');
+  await card.transcriptSaved({ text: '[00:05] Others: a b', seconds: 60 });
+  assert.deepEqual(shown().map(item => item.step), ['call-ended', 'finishing', 'notes']);
+  assert.equal(shown().at(-1).words, 2, 'times and names are not words');
+  assert.equal(calls.filter(([command]) => command === 'meeting_result_close').length, 0, 'one card moves through every step');
+});
+
+test('Keep recording, a call that returns and a stop in the app all end the question', async () => {
+  const keep = harness();
+  await keep.card.callEnded(null);
+  assert.match(keep.shown()[0].summary, /^Your browser stopped/);
+  await keep.card.act({ id: keep.shown()[0].id, action: 'keep-recording' });
+  assert.deepEqual(keep.done, []);
+  assert.equal(keep.card.current(), null);
+
+  const back = harness();
+  await back.card.callEnded('Teams');
+  back.card.callBack();
+  assert.deepEqual(back.calls.at(-1), ['meeting_result_close', undefined]);
+  back.card.callBack();
+  assert.equal(back.calls.length, 2);
+
+  const inFront = harness({ onScreen: true });
+  await inFront.card.callEnded('Teams');
+  assert.equal(inFront.shown().length, 1, 'asked even while the recorder is in front');
+  await inFront.card.stopping('Sync');
+  assert.deepEqual(inFront.calls.at(-1), ['meeting_result_close', undefined]);
+  await inFront.card.transcriptSaved({ text: 'a', seconds: 60 });
+  assert.equal(inFront.shown().length, 1);
+
+  const failed = harness();
+  await failed.card.callEnded('Teams');
+  await failed.card.transcriptSaved({ text: 'a', seconds: 60 });
+  assert.deepEqual(failed.shown().map(item => item.step), ['call-ended', 'finishing', 'notes'], 'a recording that ended without a stop');
+});
+
 // The card page itself.
 const { OfficeKitMeetingResult: Page } = load('assets/meeting-result.js', { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, document: { getElementById: () => null, documentElement: { dataset: {} } } });
 const buttons = shape => shape.actions.map(action => action.label);
@@ -147,6 +195,10 @@ const view = card => JSON.parse(JSON.stringify(Page.view(card)));
 
 test('each step shows the mock\'s text and at most two buttons', () => {
   const base = { id: 'm', title: 'Weekly sync', minutes: 42, words: 5812 };
+  const ended = view({ ...base, title: 'Has your call ended?', step: 'call-ended', summary: 'Zoom stopped using the microphone.' });
+  assert.equal(ended.title, 'Has your call ended?');
+  assert.equal(ended.note, 'Zoom stopped using the microphone.');
+  assert.deepEqual(buttons(ended), ['Stop and make notes', 'Keep recording']);
   const finishing = view({ ...base, step: 'finishing' });
   assert.equal(finishing.meta, 'Recording stopped · 42 min');
   assert.deepEqual(finishing.steps.map(step => [step.label, step.state]), [['Recording saved', 'done'], ['Finishing the transcript', 'now'], ['Writing the notes', 'todo']]);

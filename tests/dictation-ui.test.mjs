@@ -1396,7 +1396,7 @@ function smartPreferencesFactory() {
 
 test('smart dictation preferences default to cleanup and app context on, field text off', () => {
   const store = smartPreferencesFactory()(memoryStorage());
-  assert.equal(JSON.stringify(store.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
+  assert.equal(JSON.stringify(store.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true }));
 });
 
 test('smart dictation preferences persist, reject unknown names and survive broken storage', () => {
@@ -1405,16 +1405,16 @@ test('smart dictation preferences persist, reject unknown names and survive brok
   const store = createStore(storage);
   store.set('fieldText', true);
   store.set('smartCleanup', false);
-  assert.equal(JSON.stringify(createStore(storage).all()), JSON.stringify({ smartCleanup: false, appContext: true, fieldText: true, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
+  assert.equal(JSON.stringify(createStore(storage).all()), JSON.stringify({ smartCleanup: false, appContext: true, fieldText: true, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true }));
   store.set('rawAudio', true);
   assert.equal(createStore(storage).all().rawAudio, true, 'raw audio is saved for the next launch');
   store.set('rawAudio', false);
   assert.throws(() => store.set('unknown', true), /unknown smart dictation setting/i);
   assert.throws(() => store.set('fieldText', 'yes'), /unknown smart dictation setting/i);
-  assert.equal(JSON.stringify(createStore(memoryStorage('garbage')).all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
+  assert.equal(JSON.stringify(createStore(memoryStorage('garbage')).all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true }));
 
   const broken = createStore({ getItem() { throw new Error('blocked'); }, setItem() { throw new Error('full'); } });
-  assert.equal(JSON.stringify(broken.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
+  assert.equal(JSON.stringify(broken.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true }));
   assert.throws(() => broken.set('appContext', false), /could not be saved/i);
 });
 

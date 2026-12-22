@@ -5,12 +5,14 @@
 //! never holds up the recording, and what failed is tried again from the saved audio.
 
 use super::{
-    dictation_quality, meeting_spool, register_deferred_speech_model, report_speech_model_failure,
-    speech_model, speech_model_available, transcribe_samples_buffer, unix_now, update_install,
-    DictationEngine, DictationRuntime,
+    dictation_quality, meeting_spool, meeting_turns, register_deferred_speech_model,
+    report_speech_model_failure, speech_model, speech_model_available, transcribe_samples_buffer,
+    unix_now, update_install, DictationEngine, DictationRuntime,
 };
 use meeting_spool::{Audio, Meta, Owner, Piece};
+use meeting_turns::{Line, Speaker};
 use serde::Serialize;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -172,25 +174,82 @@ fn failed_seconds(pieces: &[Piece], total: u64) -> u64 {
         .div_ceil(meeting_spool::SAMPLE_RATE)
 }
 
-fn transcript(pieces: &[Piece]) -> String {
-    join(pieces.iter().map(|piece| piece.text.as_str()))
+fn transcript(pieces: &[Piece], owner: Owner) -> String {
+    let lines = pieces.iter().flat_map(|piece| &piece.lines);
+    written(lines.map(|line| (line, line.text.as_str())), owner)
 }
 
-fn translation(pieces: &[Piece]) -> Option<String> {
-    let text = join(
-        pieces
-            .iter()
-            .filter_map(|piece| piece.translated.as_deref()),
-    );
+fn translation(pieces: &[Piece], owner: Owner) -> Option<String> {
+    let lines = pieces.iter().flat_map(|piece| &piece.lines);
+    let translated = lines.filter_map(|line| Some((line, line.translated.as_deref()?)));
+    let text = written(translated, owner);
     (!text.is_empty()).then_some(text)
 }
 
-fn join<'a>(texts: impl Iterator<Item = &'a str>) -> String {
-    texts
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+/// A meeting is written as timed lines, a voice recording as plain text.
+fn written<'a>(lines: impl Iterator<Item = (&'a Line, &'a str)>, owner: Owner) -> String {
+    match owner {
+        Owner::Meeting => meeting_turns::transcript(lines),
+        Owner::Voice => lines
+            .map(|(_, text)| text.trim())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// One turn's own audio, and where it starts and ends in the stretch it was cut from.
+struct Part {
+    speaker: Option<Speaker>,
+    range: Range<usize>,
+    samples: Vec<f32>,
+}
+
+/// What to transcribe in a stretch: each side's turns in a meeting with both sides, otherwise the whole.
+fn parts(audio: &Audio, owner: Owner) -> Vec<Part> {
+    if owner == Owner::Voice || audio.system.is_empty() {
+        let samples = audio.mixed();
+        return vec![Part {
+            speaker: None,
+            range: dictation_quality::trim_silence(&samples).range,
+            samples,
+        }];
+    }
+    meeting_turns::turns(audio)
+        .into_iter()
+        .map(|turn| {
+            let side = match turn.speaker {
+                Speaker::You => &audio.microphone,
+                Speaker::Others => &audio.system,
+            };
+            Part {
+                speaker: Some(turn.speaker),
+                samples: side[turn.range.clone()].to_vec(),
+                range: turn.range,
+            }
+        })
+        .collect()
+}
+
+/// Empties what the microphone only picked up from the speakers.
+fn drop_echo(parts: &[Part], texts: &mut [String]) {
+    for index in 0..parts.len() {
+        if parts[index].speaker != Some(Speaker::You) {
+            continue;
+        }
+        let played: Vec<&str> = parts
+            .iter()
+            .zip(texts.iter())
+            .filter(|(part, _)| {
+                part.speaker == Some(Speaker::Others)
+                    && meeting_turns::overlap(&part.range, &parts[index].range)
+            })
+            .map(|(_, text)| text.as_str())
+            .collect();
+        if !played.is_empty() {
+            texts[index] = meeting_turns::without_echo(&texts[index], &played.join(" "));
+        }
+    }
 }
 
 /// Whether a source is delivering, from the seconds since its last buffer (negative: not recorded).
@@ -273,6 +332,7 @@ struct Progress {
 struct Chunk {
     text: String,
     translated_text: Option<String>,
+    owner: Owner,
 }
 
 /// A finished recording. The page saves the transcript, then deletes `recording_id`.
@@ -348,6 +408,7 @@ fn transcribe_chunk(
     app: &tauri::AppHandle,
     audio: &Audio,
     start: u64,
+    owner: Owner,
 ) -> Result<Piece, Failure<(Engine, String)>> {
     let runtime = app.state::<DictationRuntime>();
     let (engine, model, language, translate, hints) = {
@@ -360,45 +421,69 @@ fn transcribe_chunk(
             dictation_quality::decode_hints(&current.vocabulary_terms, None),
         )
     };
-    let mut samples = audio.mixed();
+    let mut parts = parts(audio, owner);
     // Silence, or a sound too short to be a word: nothing was said, which is not a failure.
-    if dictation_quality::trim_silence(&samples).range.len() < SHORTEST_SAMPLES {
-        samples.fill(0.0);
-        return Ok(Piece {
-            start,
-            frames: audio.frames(),
-            text: String::new(),
-            translated: None,
-        });
+    parts.retain_mut(|part| {
+        let said = dictation_quality::trim_silence(&part.samples).range.len() >= SHORTEST_SAMPLES;
+        if !said {
+            part.samples.fill(0.0);
+        }
+        said
+    });
+    let mut lines = Ok(Vec::new());
+    let mut problem = None;
+    if !parts.is_empty() {
+        let mut loaded = engine.lock().map_err(|_| Failure::Chunk)?;
+        let run = |samples: &[f32], to_english: bool| {
+            let language = language.as_deref();
+            transcribe_samples_buffer(&mut loaded, model, samples, to_english, language, &hints)
+        };
+        lines = say(&parts, start, translate, run);
+        problem = loaded.error().map(str::to_owned);
     }
-    let mut loaded = engine.lock().map_err(|_| Failure::Chunk)?;
-    let mut run = |to_english: bool| {
-        transcribe_samples_buffer(
-            &mut loaded,
-            model,
-            &samples,
-            to_english,
-            language.as_deref(),
-            &hints,
-        )
-    };
-    let text = run(false);
-    let translated = match &text {
-        Ok(text) if translate && !text.trim().is_empty() => run(true).ok(),
-        _ => None,
-    };
-    samples.fill(0.0);
-    let problem = loaded.error().map(str::to_owned);
-    drop(loaded);
+    for part in &mut parts {
+        part.samples.fill(0.0);
+    }
     if let Some(problem) = problem {
         return Err(Failure::Model((engine, problem)));
     }
     Ok(Piece {
         start,
         frames: audio.frames(),
-        text: text.map_err(|_| Failure::Chunk)?.trim().to_string(),
-        translated: translated.filter(|text| !text.trim().is_empty()),
+        lines: lines.map_err(|_| Failure::Chunk)?,
     })
+}
+
+/// Transcribes each part, drops echoes, then translates what is left.
+fn say(
+    parts: &[Part],
+    start: u64,
+    translate: bool,
+    mut run: impl FnMut(&[f32], bool) -> Result<String, String>,
+) -> Result<Vec<Line>, String> {
+    let mut texts = Vec::with_capacity(parts.len());
+    for part in parts {
+        texts.push(run(&part.samples, false)?.trim().to_string());
+    }
+    drop_echo(parts, &mut texts);
+    let mut lines = Vec::new();
+    for (part, text) in parts.iter().zip(texts) {
+        if text.is_empty() {
+            continue;
+        }
+        let translated = if translate {
+            run(&part.samples, true).ok()
+        } else {
+            None
+        };
+        lines.push(Line {
+            at: start + part.range.start as u64,
+            speaker: part.speaker,
+            text,
+            translated: translated.filter(|text| !text.trim().is_empty()),
+        });
+    }
+    Ok(lines)
 }
 
 fn take_audio() -> Audio {
@@ -447,14 +532,18 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
             let finished = transcribe_jobs(
                 queue,
                 worker_directory.as_deref(),
-                |audio, start| transcribe_chunk(&worker_app, audio, start),
+                |audio, start| transcribe_chunk(&worker_app, audio, start, owner),
                 |piece| {
-                    if !piece.text.is_empty() {
+                    let piece = std::slice::from_ref(piece);
+                    let text = transcript(piece, owner);
+                    if !text.is_empty() {
+                        let translated_text = translation(piece, owner);
                         let _ = worker_app.emit(
                             "dictation-meeting-chunk",
                             Chunk {
-                                text: piece.text.clone(),
-                                translated_text: piece.translated.clone(),
+                                text,
+                                translated_text,
+                                owner,
                             },
                         );
                     }
@@ -552,8 +641,8 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
             "dictation-meeting-stopped",
             Stopped {
                 duration_seconds: elapsed,
-                text: transcript(&pieces),
-                translated_text: translation(&pieces),
+                text: transcript(&pieces, owner),
+                translated_text: translation(&pieces, owner),
                 recording_id: directory.map(|_| id),
                 failed_seconds: failed_seconds(&pieces, next_start),
                 owner,
@@ -627,7 +716,7 @@ pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, S
     let finished = transcribe_jobs(
         queue,
         Some(&directory),
-        |audio, start| transcribe_chunk(app, audio, start),
+        |audio, start| transcribe_chunk(app, audio, start, meta.owner),
         |_| {},
     );
     if finished.model.is_some() {
@@ -637,8 +726,8 @@ pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, S
     pieces.sort_by_key(|piece| piece.start);
     Ok(Stopped {
         duration_seconds: total as f64 / meeting_spool::SAMPLE_RATE as f64,
-        text: transcript(&pieces),
-        translated_text: translation(&pieces),
+        text: transcript(&pieces, meta.owner),
+        translated_text: translation(&pieces, meta.owner),
         recording_id: Some(id.to_string()),
         failed_seconds: failed_seconds(&pieces, total),
         owner: meta.owner,
@@ -726,8 +815,16 @@ mod tests {
         Piece {
             start,
             frames: audio.frames(),
-            text: format!("part {start}"),
-            translated: None,
+            lines: vec![line(start, None, &format!("part {start}"), None)],
+        }
+    }
+
+    fn line(at: u64, speaker: Option<Speaker>, text: &str, translated: Option<&str>) -> Line {
+        Line {
+            at,
+            speaker,
+            text: text.into(),
+            translated: translated.map(Into::into),
         }
     }
 
@@ -748,7 +845,10 @@ mod tests {
             |piece| shown.push(piece.start),
         );
         assert_eq!(shown, [0, 20, 10], "live words do not wait for the retry");
-        assert_eq!(transcript(&finished.pieces), "part 0 part 10 part 20");
+        assert_eq!(
+            transcript(&finished.pieces, Owner::Voice),
+            "part 0 part 10 part 20"
+        );
         assert_eq!(failed_seconds(&finished.pieces, 30), 0);
     }
 
@@ -772,7 +872,7 @@ mod tests {
             "any part of a second is said"
         );
         assert_eq!(failed_seconds(&finished.pieces, 10 + 16_001), 2);
-        assert_eq!(transcript(&finished.pieces), "part 0");
+        assert_eq!(transcript(&finished.pieces, Owner::Voice), "part 0");
     }
 
     #[test]
@@ -825,20 +925,100 @@ mod tests {
 
     #[test]
     fn silence_is_skipped_in_the_transcript_and_the_translation() {
-        let piece = |text: &str, translated: Option<&str>| Piece {
+        let piece = |lines: Vec<Line>| Piece {
             start: 0,
             frames: 1,
-            text: text.into(),
-            translated: translated.map(Into::into),
+            lines,
         };
         let pieces = [
-            piece(" hola ", Some("hello")),
-            piece("", None),
-            piece("mundo", Some("world")),
+            piece(vec![line(0, None, " hola ", Some("hello"))]),
+            piece(Vec::new()),
+            piece(vec![line(16_000, None, "mundo", Some("world"))]),
         ];
-        assert_eq!(transcript(&pieces), "hola mundo");
-        assert_eq!(translation(&pieces).as_deref(), Some("hello world"));
-        assert_eq!(translation(&pieces[1..2]), None);
+        assert_eq!(transcript(&pieces, Owner::Voice), "hola mundo");
+        assert_eq!(
+            translation(&pieces, Owner::Voice).as_deref(),
+            Some("hello world")
+        );
+        assert_eq!(translation(&pieces[1..2], Owner::Voice), None);
+        assert_eq!(transcript(&pieces, Owner::Meeting), "[00:00] hola mundo");
+        assert_eq!(
+            translation(&pieces, Owner::Meeting).as_deref(),
+            Some("[00:00] hello world")
+        );
+    }
+
+    /// Two seconds of quiet with a tone from `from` to `to` tenths of a second.
+    fn tone(from: usize, to: usize) -> Vec<f32> {
+        (0..32_000)
+            .map(|at| {
+                let on = (from..to).contains(&(at / 1_600));
+                (at as f32 * 0.17).sin() * if on { 0.3 } else { 0.0005 }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_call_is_transcribed_side_by_side_with_the_time_of_each_turn() {
+        let audio = Audio {
+            microphone: tone(12, 18),
+            system: tone(3, 9),
+        };
+        let parts = parts(&audio, Owner::Meeting);
+        assert_eq!(parts.len(), 2);
+        let mut answers = ["Ship on Friday?", "Yes, let's", "¿?", "Sí"].into_iter();
+        let mut asked = Vec::new();
+        let lines = say(&parts, 160_000, true, |samples, to_english| {
+            asked.push((samples.len(), to_english));
+            Ok(answers.next().unwrap().to_string())
+        })
+        .unwrap();
+        assert_eq!(
+            asked.iter().map(|call| call.1).collect::<Vec<_>>(),
+            [false, false, true, true]
+        );
+        assert!(asked[0].0 < 20_000, "only the turn's own audio is decoded");
+        assert_eq!(lines[0].speaker, Some(Speaker::Others));
+        assert_eq!(lines[0].at, 160_000 + parts[0].range.start as u64);
+        assert_eq!(lines[1].speaker, Some(Speaker::You));
+        assert_eq!(lines[1].translated.as_deref(), Some("Sí"));
+    }
+
+    #[test]
+    fn an_echo_from_the_speakers_is_neither_written_nor_translated() {
+        let audio = Audio {
+            microphone: tone(3, 9),
+            system: tone(3, 9),
+        };
+        let parts = parts(&audio, Owner::Meeting);
+        let mut calls = 0;
+        let lines = say(&parts, 0, true, |_, _| {
+            calls += 1;
+            Ok("Can we ship on Friday".into())
+        })
+        .unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].speaker, Some(Speaker::Others));
+        assert_eq!(calls, 3, "two sides, one translation");
+        assert!(say(&parts, 0, false, |_, _| Err("decoder".into())).is_err());
+    }
+
+    #[test]
+    fn a_voice_recording_and_a_microphone_only_meeting_have_no_names() {
+        let both = Audio {
+            microphone: tone(3, 9),
+            system: tone(12, 18),
+        };
+        let voice = parts(&both, Owner::Voice);
+        assert_eq!((voice.len(), voice[0].speaker), (1, None));
+        assert_eq!(voice[0].samples, both.mixed());
+        let room = Audio {
+            microphone: tone(3, 9),
+            system: Vec::new(),
+        };
+        let room = parts(&room, Owner::Meeting);
+        assert_eq!((room.len(), room[0].speaker), (1, None));
+        assert!(room[0].range.start > 0, "timed from the first word");
     }
 
     #[test]

@@ -45,12 +45,24 @@
     return Math.min(999, (text.match(/^- \[ \] /gm) || []).length);
   }
 
-  const wordsIn = text => (String(text || '').trim().match(/\S+/g) || []).length;
+  // "[11:42] Others: " at the start of a line of a meeting transcript.
+  const LINE_LABEL = /^\[(?:\d+:)?\d{2}:\d{2}\] (?:(?:You|Others): )?/gm;
+  const spoken = text => String(text || '').replace(LINE_LABEL, '');
+  const wordsIn = text => (spoken(text).trim().match(/\S+/g) || []).length;
   const minutesOf = seconds => Math.min(24 * 60, Math.max(1, Math.round((Number(seconds) || 0) / 60)));
+
+  /** "31:20", or "1:02:05" from an hour on. */
+  function clock(value) {
+    const total = Math.max(0, Math.floor(Number(value) || 0));
+    const pad = part => String(part).padStart(2, '0');
+    const hours = Math.floor(total / 3600);
+    return `${hours ? `${hours}:` : ''}${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+  }
 
   /**
    * invoke: the Tauri invoke function; onScreen(): true when the Meeting recorder is in front, so the result is
-   * already visible and no card is needed; handlers: { 'open-notes', 'open-transcript', 'open-recorder', copy, retry }.
+   * already visible and no card is needed; handlers: { 'open-notes', 'open-transcript', 'open-recorder', copy, retry,
+   * 'stop-recording' }.
    */
   function create({ invoke, onScreen = () => false, handlers = {}, now = () => Date.now() }) {
     let session = null;
@@ -76,15 +88,28 @@
         if (session && !session.quiet) Promise.resolve(invoke('meeting_result_close')).catch(() => {});
         session = null;
       },
+      /** The call app let go of the microphone: ask whether to stop. Nothing stops until the person says so. */
+      callEnded(app) {
+        const name = clip(oneLine(app), 40) || 'Your browser';
+        session = { id: `call-${now()}`, title: 'Has your call ended?', seconds, words: 0, step: '', quiet: false };
+        return send('call-ended', { summary: `${name} stopped using the microphone. OfficeKit is still recording, ${clock(seconds)}.` });
+      },
+      /** The call is back, or the recording ended some other way: the question goes. */
+      callBack() {
+        if (session?.step !== 'call-ended') return;
+        session = null;
+        Promise.resolve(invoke('meeting_result_close')).catch(() => {});
+      },
       /** Recording stopped; the last seconds are still being turned into text. */
       stopping(calendarTitle) {
+        if (onScreen()) this.callBack();
         const stoppedAt = now();
         session = { id: `meeting-${stoppedAt}`, title: titleFor(calendarTitle, stoppedAt), seconds, words: 0, step: '', quiet: Boolean(onScreen()) };
         return send('finishing');
       },
       /** The transcript is saved (or nothing was heard). Starts a card if the stop came without "stopping". */
       transcriptSaved({ text, seconds: total, calendarTitle }) {
-        if (!session) this.stopping(calendarTitle);
+        if (!session || session.step === 'call-ended') this.stopping(calendarTitle);
         if (Number.isFinite(total) && total > 0) session.seconds = total;
         session.words = wordsIn(text);
         return send(session.words ? 'notes' : 'empty');
@@ -109,7 +134,8 @@
         if (!session || payload?.id !== session.id) return;
         const action = String(payload.action || '');
         // Closed on the card: later steps of this meeting stay quiet.
-        if (action === 'close') { session = null; return; }
+        if (action === 'close' || action === 'keep-recording') { session = null; return; }
+        if (action === 'stop-recording') { await handlers['stop-recording']?.(); return; }
         if (action === 'retry') { await send('notes'); handlers.retry?.(); return; }
         if (action === 'copy') { await handlers.copy?.(); return; }
         if (!handlers[action]) return;
@@ -120,5 +146,5 @@
     };
   }
 
-  global.OfficeKitMeetingCard = Object.freeze({ create, titleFor, summaryFrom, actionItemsFrom, wordsIn, minutesOf });
+  global.OfficeKitMeetingCard = Object.freeze({ create, titleFor, summaryFrom, actionItemsFrom, wordsIn, spoken, minutesOf });
 })(typeof window !== 'undefined' ? window : globalThis);

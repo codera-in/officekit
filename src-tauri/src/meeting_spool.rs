@@ -4,6 +4,7 @@
 //! `transcript.jsonl` (what has been transcribed so far). The page deletes the folder once the transcript is
 //! saved; one that was never finished is deleted after `KEEP_SECONDS`. Nothing here is logged or uploaded.
 
+use crate::meeting_turns::Line;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -35,14 +36,12 @@ pub struct Meta {
     pub channels: u8,
 }
 
-/// One transcribed stretch of the recording.
+/// One transcribed stretch of the recording: what was said in it, or nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Piece {
     pub start: u64,
     pub frames: u64,
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub translated: Option<String>,
+    pub lines: Vec<Line>,
 }
 
 /// Microphone and Mac audio for the same moments. `system` is empty for a microphone-only recording.
@@ -374,8 +373,12 @@ mod tests {
         Piece {
             start,
             frames,
-            text: text.into(),
-            translated: None,
+            lines: vec![Line {
+                at: start,
+                speaker: None,
+                text: text.into(),
+                translated: None,
+            }],
         }
     }
 
@@ -460,7 +463,10 @@ mod tests {
         file.write_all(b"{\"start\":300,\"fra").unwrap();
         let found = pieces(&directory);
         assert_eq!(
-            found.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
+            found
+                .iter()
+                .map(|p| p.lines[0].text.as_str())
+                .collect::<Vec<_>>(),
             ["first", "later"]
         );
         assert_eq!(

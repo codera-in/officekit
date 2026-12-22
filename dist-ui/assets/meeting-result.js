@@ -31,6 +31,12 @@
       { label: 'Writing the notes', state: now === 'notes' ? (failed ? 'failed' : 'now') : 'todo', note: nowNote || '' },
     ];
     switch (next.step) {
+      // Approved mock meeting-recording-upgrade, 2026-12-22.
+      case 'call-ended':
+        return {
+          icon: 'mic', title, meta: '', note: next.summary || '',
+          actions: [{ action: 'stop-recording', label: 'Stop and make notes', primary: true }, { action: 'keep-recording', label: 'Keep recording' }],
+        };
       case 'finishing':
         return { icon: 'mic', title, meta: `Recording stopped · ${length}`, steps: stepsTo('finishing'), note: 'You can close this; OfficeKit keeps going and saves the notes.', actions: [] };
       case 'notes':
@@ -126,7 +132,7 @@
     }
     el('dismiss').hidden = !shape.close;
     el('actions').hidden = !shape.actions.length && !shape.close;
-    el('status').textContent = `${shape.title}. ${shape.meta}`;
+    el('status').textContent = `${shape.title}. ${shape.meta || shape.note || ''}`;
   }
 
   async function act(action) {

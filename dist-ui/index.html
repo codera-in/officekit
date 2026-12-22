@@ -646,7 +646,7 @@
             return Object.freeze({ list, learn, remove, dismiss });
         }
         function createOfficeKitDictationSmartPreferences(storage) {
-            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 });
+            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true });
             const KEYS = Object.freeze({
                 rawAudio: 'officekit.dictation.raw-audio',
                 fixGrammar: 'officekit.dictation.fix-grammar',
@@ -656,6 +656,7 @@
                 fasterResults: 'officekit.dictation.faster-results',
                 readySound: 'officekit.dictation.ready-sound',
                 keepMicReadySeconds: 'officekit.dictation.keep-mic-ready-seconds',
+                askWhenCallEnds: 'officekit.dictation.ask-when-call-ends',
             });
             // Keep mic ready: seconds the microphone stays open after a dictation (0 = close at once).
             const KEEP_MIC_READY_SECONDS = Object.freeze([0, 1, 2, 5, 30]);
@@ -683,7 +684,7 @@
             }
 
             function all() {
-                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds') };
+                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds'), askWhenCallEnds: read('askWhenCallEnds') };
             }
 
             return Object.freeze({ all, set });
@@ -1412,6 +1413,13 @@
                         <div class="flex items-start justify-between gap-4 pt-3">
                             <div class="min-w-0"><h3 id="dictation-keep-mic-ready-title" class="text-sm font-semibold text-slate-900">Keep mic ready</h3><p id="dictation-keep-mic-ready-hint" class="mt-1 text-sm text-slate-600">After you finish, the microphone stays open this long so a quick follow-up starts at once. Nothing is recorded while it waits. macOS shows the orange mic dot meanwhile.</p></div>
                             <div class="flex min-h-11 shrink-0 items-center"><select id="dictation-keep-mic-ready" class="select select-sm" aria-labelledby="dictation-keep-mic-ready-title" aria-describedby="dictation-keep-mic-ready-hint"><option value="0">Close at once</option><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="5">5 seconds</option><option value="30">30 seconds</option></select></div>
+                        </div>
+                    </div>
+                    <div id="dictation-meetings" class="mt-4 border-t border-slate-200 pt-4">
+                        <h3 class="text-sm font-semibold text-slate-900">Meetings</h3>
+                        <div class="mt-2 flex items-start justify-between gap-4">
+                            <div class="min-w-0"><h4 id="dictation-ask-when-call-ends-title" class="text-sm font-semibold text-slate-900">Ask to stop when a call ends</h4><p id="dictation-ask-when-call-ends-hint" class="mt-1 text-sm text-slate-600">Shows a card when the call app lets go of the microphone while a meeting is recorded. The recording never stops by itself.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-ask-when-call-ends" class="toggle toggle-primary" aria-labelledby="dictation-ask-when-call-ends-title" aria-describedby="dictation-ask-when-call-ends-hint"></label>
                         </div>
                     </div>
                     <div id="dictation-troubleshooting" class="mt-4 border-t border-slate-200 pt-4">
@@ -9379,6 +9387,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-raw-audio').checked = preferences.rawAudio;
             document.getElementById('dictation-ready-sound').checked = preferences.readySound;
             document.getElementById('dictation-keep-mic-ready').value = String(preferences.keepMicReadySeconds);
+            document.getElementById('dictation-ask-when-call-ends').checked = preferences.askWhenCallEnds;
             const state = document.getElementById('dictation-field-text-state');
             state.textContent = preferences.fieldText ? 'On' : 'Off';
             state.className = preferences.fieldText
@@ -9485,11 +9494,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             try { dictationSmartPreferencesStore = createOfficeKitDictationSmartPreferences(window.localStorage); }
             catch (_) {
                 officekitOutcome.show(document.getElementById('dictation-smart-message'), { state: 'error', text: 'Smart dictation settings are unavailable. Standard cleanup is used.' });
-                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-ready-sound', 'dictation-keep-mic-ready', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
+                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-ready-sound', 'dictation-keep-mic-ready', 'dictation-ask-when-call-ends', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
                 return;
             }
             renderDictationSmartPreferences();
-            for (const [id, name] of [['dictation-smart-cleanup', 'smartCleanup'], ['dictation-fix-grammar', 'fixGrammar'], ['dictation-app-context', 'appContext'], ['dictation-field-text', 'fieldText'], ['dictation-faster-results', 'fasterResults'], ['dictation-ready-sound', 'readySound'], ['dictation-keep-mic-ready', 'keepMicReadySeconds'], ['dictation-raw-audio', 'rawAudio']]) {
+            for (const [id, name] of [['dictation-smart-cleanup', 'smartCleanup'], ['dictation-fix-grammar', 'fixGrammar'], ['dictation-app-context', 'appContext'], ['dictation-field-text', 'fieldText'], ['dictation-faster-results', 'fasterResults'], ['dictation-ready-sound', 'readySound'], ['dictation-keep-mic-ready', 'keepMicReadySeconds'], ['dictation-ask-when-call-ends', 'askWhenCallEnds'], ['dictation-raw-audio', 'rawAudio']]) {
                 const input = document.getElementById(id);
                 input.addEventListener('change', () => changeDictationSmartPreference(name, input));
             }
@@ -9800,7 +9809,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function updateDictationWordCount() {
             const value = document.getElementById('dictate-transcript').value.trim();
-            const count = value ? value.split(/\s+/).length : 0;
+            const count = window.OfficeKitMeetingCard.wordsIn(value);
             document.getElementById('dictation-word-count').textContent = `${count} ${count === 1 ? 'word' : 'words'}`;
         }
 
@@ -10543,11 +10552,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!transcript) return;
             const existing = transcript.value.trim();
             const recognizedText = payload.text.trim();
-            meetingTranscriptDraft = meetingTranscriptDraft ? `${meetingTranscriptDraft} ${recognizedText}` : recognizedText;
-            transcript.value = existing ? `${existing} ${recognizedText}` : recognizedText;
+            // A meeting comes as timed lines ("[11:42] Others: …"), a voice recording as running text.
+            const gap = payload.owner === 'meeting' ? '\n' : ' ';
+            meetingTranscriptDraft = meetingTranscriptDraft ? `${meetingTranscriptDraft}${gap}${recognizedText}` : recognizedText;
+            transcript.value = existing ? `${existing}${gap}${recognizedText}` : recognizedText;
             const translatedText = typeof payload.translated_text === 'string' ? payload.translated_text.trim() : '';
             if (translatedText) {
-                meetingTranslationDraft = meetingTranslationDraft ? `${meetingTranslationDraft} ${translatedText}` : translatedText;
+                meetingTranslationDraft = meetingTranslationDraft ? `${meetingTranslationDraft}${gap}${translatedText}` : translatedText;
                 const translationResult = document.getElementById('dictation-translation-result');
                 const translationEditor = document.getElementById('dictation-translation-text');
                 translationEditor.value = meetingTranslationDraft;
@@ -10589,9 +10600,18 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         return Promise.resolve(invoke('result_copy_text', { text })).catch(() => {});
                     },
                     retry: () => { void processMeetingNotes(); },
+                    'stop-recording': () => (meetingRecordingActive ? toggleMeetingRecording() : officekitMeetingCard()?.callBack()),
                 },
             });
             return officekitMeetingCardInstance;
+        }
+
+        // The call being recorded lost the microphone (10 s ago, watched by the desktop shell). A voice recording is not
+        // a call, and the question can be turned off in Settings › Dictation.
+        function handleMeetingCallEnded(event) {
+            if (!meetingRecordingActive || meetingRecordingOwner !== 'meeting') return;
+            if (dictationSmartPreferencesStore?.all().askWhenCallEnds === false) return;
+            void officekitMeetingCard()?.callEnded(event?.payload?.app);
         }
 
         function officekitMeetingRecorderOnScreen() {
@@ -10720,6 +10740,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 ['dictation-hotkey-state', refreshDictationHotkeyStatus],
                 ['dictation-meeting-started', handleNativeMeetingStarted],
                 ['dictation-meeting-stopping', handleNativeMeetingStopping],
+                ['meeting-call-ended', handleMeetingCallEnded],
+                ['meeting-call-back', () => officekitMeetingCard()?.callBack()],
                 ['speech-coach-meeting-saved', handleCoachMeetingSaved],
                 ['dictation-meeting-chunk', handleNativeMeetingChunk],
                 ['dictation-meeting-progress', handleNativeMeetingProgress],

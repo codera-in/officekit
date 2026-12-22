@@ -51,6 +51,32 @@ class TestModule2DictateEngine(unittest.TestCase):
         self.assertIn("## 🎯 Key Decisions", md)
         self.assertIn("- [ ]", md)
 
+    def test_recorded_meeting_lines_say_who_and_when(self):
+        transcript = (
+            "[00:05] Others: Can we ship on Friday?\n"
+            "[11:42] You: We agreed to ship on Friday.\n"
+            "[1:02:05] Others: Sarah will send the release notes. The weather is lovely today.\n"
+            "[1:03:00] I will book the room."
+        )
+        result = MeetingDictateEngine.format_meeting_notes(transcript)
+
+        self.assertEqual(result["decisions"], ["We agreed to ship on Friday (11:42)"])
+        self.assertEqual(
+            result["action_items"],
+            ["Others: Sarah will send the release notes (1:02:05)", "I will book the room (1:03:00)"],
+        )
+        self.assertEqual(result["summary"], "Can we ship on Friday The weather is lovely today")
+        self.assertEqual(result["word_count"], 5 + 6 + 11 + 5)
+        self.assertIn(transcript, result["markdown"], "the transcript is kept as it was")
+
+    def test_text_that_only_looks_like_a_recorded_line_is_left_alone(self):
+        result = MeetingDictateEngine.format_meeting_notes(
+            "[notes] Others: we met.\nSarah will send the file\nYou: thanks. At [11:42] we stopped."
+        )
+
+        self.assertEqual(result["action_items"], ["Sarah will send the file"])
+        self.assertIn("\\[notes\\] Others: we met", result["markdown"])
+
     def test_empty_transcript_handling(self):
         text = "Quick one on one catchup today."
         res = MeetingDictateEngine.format_meeting_notes(text)

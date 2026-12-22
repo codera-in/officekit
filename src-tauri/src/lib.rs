@@ -342,6 +342,8 @@ mod meeting_recorder;
 mod meeting_result;
 #[cfg(target_os = "macos")]
 mod meeting_spool;
+#[cfg(target_os = "macos")]
+mod meeting_turns;
 mod menu_stats;
 mod native_glass;
 mod panic_log;
@@ -3893,6 +3895,33 @@ pub(crate) fn coach_me_call_tick(app: &tauri::AppHandle) {
         return;
     }
     speech_coach::coach_me_tick(&coach, call_detect::current_call().is_some());
+}
+
+/// Called every second. While a meeting is recorded it notices the call app letting go of the microphone and tells
+/// the page, which asks whether to stop. Which app holds the microphone is read only while recording.
+pub(crate) fn meeting_call_tick(app: &tauri::AppHandle) {
+    static END: Mutex<Option<call_detect::CallEnd>> = Mutex::new(None);
+    #[derive(Clone, serde::Serialize)]
+    struct Ended {
+        app: Option<&'static str>,
+    }
+    let recording = meeting_recording_active(app);
+    let call = if recording {
+        call_detect::current_call()
+    } else {
+        None
+    };
+    let change = END
+        .lock()
+        .ok()
+        .and_then(|mut end| end.get_or_insert_default().tick(recording, call));
+    let _ = match change {
+        Some(call_detect::CallChange::Ended(name)) => {
+            app.emit_to("main", "meeting-call-ended", Ended { app: name })
+        }
+        Some(call_detect::CallChange::Back) => app.emit_to("main", "meeting-call-back", ()),
+        None => Ok(()),
+    };
 }
 
 #[cfg(target_os = "macos")]

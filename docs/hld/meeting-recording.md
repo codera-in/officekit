@@ -1,6 +1,6 @@
 # Meeting recording — high-level design
 
-**Version:** 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
+**Version:** 1.1.0 · Who said what, and asking when a call ends, 2026-12-22. Earlier: 1.0.0 · Recording that survives a crash and says when a side goes silent, 2026-12-22.
 
 ## Problem and scope
 
@@ -36,6 +36,23 @@ In scope here: the recorder behind Meeting Notes and Voice Transcription. Later 
 
 Both sources deliver buffers several times a second, silence included (measured for ScreenCaptureKit on macOS 27: longest gap 0.35 s). Five seconds without one is therefore a fault, not a quiet room. The recorder restarts the source up to three times (at once, then after 4 and 10 seconds) while the page names the silent side and what still records. "Try again" restarts it on request. When the person stopped the sharing themselves from the menu bar, it is never restarted for them.
 
+## Who said what
+
+The microphone is "You" and this Mac's audio is "Others". No voice is recognised, compared or stored, and several people on the other side are not told apart.
+
+1. Each ten-second chunk is cut into turns: a side's speech is one turn across pauses, unless the pause is longer than 0.7 s and the other side speaks in it. At most two turns a side, because each costs a pass of the speech model.
+2. Each turn is transcribed from its own side only.
+3. **Echo.** Without headphones the microphone also hears the speakers. Words of a "You" turn that repeat four or more words in a row from an overlapping "Others" turn are dropped, and the whole turn when that is half of it. A shorter turn is dropped only when all of it repeats what the other side said at that moment.
+4. Turns are written as `[11:42] Others: …`. A new line starts at a sentence end after 30 seconds, at the latest after a minute.
+
+The Basic notes read these lines: an action item keeps who and when, a decision keeps when. Times and names are not counted as words.
+
+Alternative considered: a speaker-separation model. It would tell several people apart, but needs another download and more work on every Mac, and names would still have to be typed. The two channels already answer the question people ask most.
+
+## When a call ends
+
+Every second while recording, the app checks which app holds the microphone, as the record offer does. A call app seen for five seconds and then gone for ten sends `meeting-call-ended`; the page shows the corner card, unless the setting is off or the recording is a voice recording. If the call returns, `meeting-call-back` removes the card, and a later end asks again. Nothing stops by itself. An app that lets go of the microphone when muted also brings the card up; "Keep recording" is one click.
+
 ## Contract surface
 
 No API route and no stored entity: Tauri commands and events only.
@@ -51,7 +68,8 @@ No API route and no stored entity: Tauri commands and events only.
 | Event | Payload |
 | --- | --- |
 | `dictation-meeting-progress` | Duration, a level and state (`off`, `ok`, `missing`) for each side, `recoverable` |
-| `dictation-meeting-chunk` | Live words of one chunk |
+| `dictation-meeting-chunk` | Live lines of one chunk, and the owner |
+| `meeting-call-ended` / `meeting-call-back` | The call app's name, or null for a browser / nothing |
 | `dictation-meeting-stopped` | Duration, whole transcript and translation, `recording_id`, `failed_seconds`, owner. After a model failure only the duration: the page then keeps the live words and the folder stays |
 
 Agents: excluded, as the recorder already was (it captures the user's private speech). No route was added.
@@ -64,3 +82,4 @@ Dictations and recordings share 25 places, a limit older builds enforce when rea
 
 - Audio is lost for up to 200 ms when the app is killed, and up to about five seconds when the Mac loses power.
 - The two sides are lined up by arrival, not by a shared clock.
+- An echo the speech model hears very differently from the original can still appear under "You".

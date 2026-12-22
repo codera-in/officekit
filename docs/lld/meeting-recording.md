@@ -1,6 +1,6 @@
 # Meeting recording — low-level design
 
-**Version:** 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
+**Version:** 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
 
 | File | Responsibility |
 | --- | --- |
@@ -8,6 +8,10 @@
 | `src-tauri/macos-dictation.swift` | Meeting capture, `drain_meeting`, `meeting_source_age`, `restart_meeting_source`; one bad buffer or a full buffer never ends a meeting |
 | `src-tauri/src/meeting_spool.rs` | The temporary folder: write, read, gaps, list, delete, sweep. No Tauri types, so it is tested on real files |
 | `src-tauri/src/meeting_recorder.rs` | Recorder and transcriber threads, retries, health, finishing an interrupted recording |
+| `src-tauri/src/meeting_turns.rs` | Turns, echo removal and the written lines; pure |
+| `src-tauri/src/call_detect.rs` | `CallEnd`: when the call being recorded has ended |
+| `src-tauri/src/meeting_result.rs`, `assets/meeting-result.js`, `assets/officekit-meeting-card.js` | The card's `call-ended` step |
+| `officekit/engines/engine_dictate.py` | Basic notes from timed lines |
 | `src-tauri/src/lib.rs` | Commands; the runtime lock covers taking the last audio at Stop |
 | `assets/officekit-audio-tools.js` | Levels, warning, interrupted line (`sourceWarning`, `interruptedText` are pure) |
 | `index.html` | `finishMeetingRecording` saves the transcript, then releases the folder; history eviction |
@@ -20,14 +24,18 @@
 - A stretch too short to hold a word (0.3 s) counts as silence. The speech models reject it, and it must not be reported as failed.
 - The runtime lock is held only to read settings, never while transcribing, so Stop is immediate.
 
+- The line label `[11:42] Others: ` is read in three places: `meeting_turns.rs` writes it, `officekit-meeting-card.js` (`LINE_LABEL`) and `engine_dictate.py` (`TRANSCRIPT_LINE_PATTERN`) read it. Change them together.
+
 ## Tests
 
 | Suite | Covers |
 | --- | --- |
 | `meeting_spool::tests` | Audio readable without a clean close, torn transcript line, gaps, ids, sweep, permissions, full disk |
 | `meeting_recorder::tests` | Stop during a pass, retry order, failures counted, model failure, restart schedule, one recording at a time |
+| `meeting_turns::tests`, `call_detect::tests` | Turns, pauses, echo in spaced and unspaced scripts, line breaks; call end, return, blips |
+| `tests/meeting-result-card.test.mjs`, `tests/test_module2_dictate.py` | The question card; notes from timed lines |
 | `scripts/run-macos-dictation-hotkey-tests.mjs` | Channels, late source, limit, damaged buffer, source age |
 | `tests/audio-tools.test.mjs` | Warning and interrupted copy, history eviction |
 | `ui-tests/audio-tools.spec.mjs` | Levels, Try again, delete only after saving, finish and delete an interrupted meeting, button counts |
 
-Needs a real Mac and a real call: both sides audible, unplugging a headset mid-call, stopping the sharing from the menu bar, and force-quitting during a meeting.
+Needs a real Mac and a real call: both sides audible, the echo without headphones, the card when the call ends, unplugging a headset mid-call, stopping the sharing from the menu bar, and force-quitting during a meeting.

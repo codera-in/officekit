@@ -229,6 +229,26 @@ test('the recorder’s transcript replaces the live words, and its audio is dele
   await expect.poll(() => deleted(page)).toEqual([RECORDING]);
 });
 
+test('a meeting is written as timed lines with who spoke, and a call that ends asks before stopping', async ({ page }) => {
+  await openTool(page, 'meeting_notes', true);
+  await page.locator('#meeting-record-toggle').click();
+  const chunk = text => page.evaluate(value => handleNativeMeetingChunk({ payload: { text: value, owner: 'meeting' } }), text);
+  await chunk('[00:05] Others: Can we ship on Friday?\n[00:09] You: Yes.');
+  await chunk('[00:12] Others: Sam will book the room.');
+  await expect(page.locator('#dictation-live-transcript')).toHaveText('[00:05] Others: Can we ship on Friday?\n[00:09] You: Yes.\n[00:12] Others: Sam will book the room.', { useInnerText: true });
+  const cards = () => page.evaluate(() => __calls.filter(([command]) => command === 'meeting_result_show').map(([, args]) => args.card.step));
+  await page.evaluate(() => handleMeetingCallEnded({ payload: { app: 'Zoom' } }));
+  expect(await cards()).toEqual(['call-ended']);
+  await expect(page.locator('#meeting-record-toggle')).toHaveText('Stop recording');
+
+  // Turned off in Settings › Dictation: the next call that ends is not asked about.
+  await page.evaluate(() => { const box = document.getElementById('dictation-ask-when-call-ends'); box.checked = false; box.dispatchEvent(new Event('change')); });
+  await page.evaluate(() => handleMeetingCallEnded({ payload: { app: 'Zoom' } }));
+  expect(await cards()).toEqual(['call-ended']);
+  await page.evaluate(() => officekitMeetingCard().act({ id: officekitMeetingCard().current().id, action: 'stop-recording' }));
+  await expect.poll(() => page.evaluate(() => __calls.some(([command]) => command === 'dictation_meeting_record_stop'))).toBe(true);
+});
+
 test('an interrupted meeting can be finished or deleted from Record, with two buttons at most', async ({ page }) => {
   const interrupted = [{ id: RECORDING, startedAt: Math.floor(Date.now() / 1000) - 60, seconds: 1440, owner: 'meeting' }];
   await openTool(page, 'meeting_notes', { interrupted, finishError: 'The speech model could not be loaded. The recording is still saved' });
