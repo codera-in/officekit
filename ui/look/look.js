@@ -31,7 +31,7 @@ function nlKey(){ const k=$('#getkey'); if(k) k.hidden=unlocked()||st.lic==='che
 const homeTile=(p,name,sub,cat)=>`<button class="nl-tile" data-home-cat="${esc(cat)}"><span><b>${name}</b>${sub}</span>${p==='disk'?`<span class="fig big" id="hm-disk">${homeDisk()}</span>`:OfficeKitLook.pic[p]}</button>`;
 function homeDisk(){
   const d=M.disk, free='free' in d?d.free:d.tot-d.sys-d.apps-d.docs-d.other; if(free==null||!d.tot) return '<b>—</b>reading this Mac';
-  return `<b>${Math.round(d.tot-free)} GB</b>used of ${Math.round(d.tot)} GB<i class="meter"><i style="width:${Math.max(0,Math.min(100,(d.tot-free)/d.tot*100)).toFixed(1)}%"></i></i>`;
+  return `<b>${Math.round(d.tot)-Math.round(free)} GB</b>used of ${Math.round(d.tot)} GB<i class="meter"><i style="width:${Math.max(0,Math.min(100,(d.tot-free)/d.tot*100)).toFixed(1)}%"></i></i>`;
 }
 const homeTiles=()=>`<div class="nl-tiles">${homeTile('talk','Speak, get text','Dictate or add a recording','Audio & video')}${homeTile('shot','Mark up a screenshot','Capture, blur, point','Images')}${homeTile('sum','Work something out','Loans, tax, dates','Money & numbers')}${homeTile('text','Tidy text or a table','Clean, sort, convert','Text & tables')}${homeTile('disk','Look after this Mac','Free up space','Files & storage')}</div>`;
 const nlRow=(id,star)=>`<div class="ok-tw"><button class="tl nl-fav" data-tool="${id}">${nlArt(nlPic(id))}<b>${esc(callOf(BYID[id]))}${nlLock(BYID[id])}</b></button>${star?nlStar(id):''}</div>`;

@@ -36634,6 +36634,10 @@ const MAC_FEATURES=[['Clipboard & snippets','History of what you copy, and ;keyw
 let palSel=0,palItems=[],palAll=false;
 function openPal(){ $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
 function closePal(){ $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
+/* A tool is asked for by its shown name: every typed word is a word of it, or the letters run through it ("cleanup" is
+   "Clean up storage"). */
+function namedBy(q){ const words=norm(q).split(/\s+/).filter(Boolean), run=norm(q).replace(/[^a-z0-9]+/g,'');
+  return t=>{ const name=norm(callOf(t)), own=name.split(/[^a-z0-9]+/); return words.every(w=>own.includes(w))||run.length>2&&name.replace(/[^a-z0-9]+/g,'').includes(run); }; }
 function palRender(){
   const q=$('#pin').value, r=$('#presults'); palItems=[];
   if(!q.trim()){
@@ -36644,12 +36648,16 @@ function palRender(){
     const mf=MAC_FEATURES.filter(m=>words.every(w=>{ const ws=norm(m[0]+' '+m[1]).match(/[a-z0-9&]+/g)||[]; return ws.some(x=>x.startsWith(w))||fuzzyTok(w,ws); })).slice(0,3);
     const allSe=setSearch(q), se=palAll?allSe:allSe.slice(0,4);
     const tools=st.searchDown?[]:searchTools(q);
-    palItems=[...mf.map(m=>({k:'mac',m})),...se.map(s=>({k:'set',s})),...(allSe.length>se.length?[{k:'more',n:allSe.length}]:[]),...tools.map(t=>({k:'tool',t}))];
+    // A tool with that name comes before the settings that mention it.
+    const first=tools.some(namedBy(q)), found=tools.map(t=>({k:'tool',t})), rest=[...mf.map(m=>({k:'mac',m})),...se.map(s=>({k:'set',s})),...(allSe.length>se.length?[{k:'more',n:allSe.length}]:[])];
+    palItems=first?[...found,...rest]:[...rest,...found];
+    const toolRows=()=>{ h+=`<div class="rlabel">${mf.length||se.length?'Tools':`${tools.length} result${tools.length===1?'':'s'}`}</div>`+tools.map(()=>palRow(palItems[i],i++)).join(''); };
     let i=0, h='';
+    if(first) toolRows();
     if(mf.length) h+=`<div class="rlabel">Mac features</div>`+mf.map(()=>palRow(palItems[i],i++)).join('');
     if(se.length) h+=`<div class="rlabel">Settings</div>`+se.map(()=>palRow(palItems[i],i++)).join('')+(allSe.length>se.length?palRow(palItems[i],i++):'');
     if(st.searchDown) h+=`<div class="pnone">Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a></div>`;
-    else if(tools.length) h+=`<div class="rlabel">${mf.length||se.length?'Tools':`${tools.length} result${tools.length===1?'':'s'}`}</div>`+tools.map(()=>palRow(palItems[i],i++)).join('');
+    else if(tools.length){ if(!first) toolRows(); }
     else h+=`<div class="pnone"><b>No matching tools found</b><br>Can’t find what you need? Tell us what tool would help. <a class="link acc" data-act="psrequest" data-q="${esc(q.trim())}">Request this tool</a></div>`;
     r.innerHTML=h;
   }
@@ -44122,7 +44130,7 @@ function nlKey(){ const k=$('#getkey'); if(k) k.hidden=unlocked()||st.lic==='che
 const homeTile=(p,name,sub,cat)=>`<button class="nl-tile" data-home-cat="${esc(cat)}"><span><b>${name}</b>${sub}</span>${p==='disk'?`<span class="fig big" id="hm-disk">${homeDisk()}</span>`:OfficeKitLook.pic[p]}</button>`;
 function homeDisk(){
   const d=M.disk, free='free' in d?d.free:d.tot-d.sys-d.apps-d.docs-d.other; if(free==null||!d.tot) return '<b>—</b>reading this Mac';
-  return `<b>${Math.round(d.tot-free)} GB</b>used of ${Math.round(d.tot)} GB<i class="meter"><i style="width:${Math.max(0,Math.min(100,(d.tot-free)/d.tot*100)).toFixed(1)}%"></i></i>`;
+  return `<b>${Math.round(d.tot)-Math.round(free)} GB</b>used of ${Math.round(d.tot)} GB<i class="meter"><i style="width:${Math.max(0,Math.min(100,(d.tot-free)/d.tot*100)).toFixed(1)}%"></i></i>`;
 }
 const homeTiles=()=>`<div class="nl-tiles">${homeTile('talk','Speak, get text','Dictate or add a recording','Audio & video')}${homeTile('shot','Mark up a screenshot','Capture, blur, point','Images')}${homeTile('sum','Work something out','Loans, tax, dates','Money & numbers')}${homeTile('text','Tidy text or a table','Clean, sort, convert','Text & tables')}${homeTile('disk','Look after this Mac','Free up space','Files & storage')}</div>`;
 const nlRow=(id,star)=>`<div class="ok-tw"><button class="tl nl-fav" data-tool="${id}">${nlArt(nlPic(id))}<b>${esc(callOf(BYID[id]))}${nlLock(BYID[id])}</b></button>${star?nlStar(id):''}</div>`;
@@ -44564,7 +44572,7 @@ const PERM_IC={microphone:'mic',accessibility:'keyboard',screen:'mac',calendar:'
 function setDisk(){
   const d=M.disk, free='free' in d?d.free:d.tot-d.sys-d.apps-d.docs-d.other; if(free==null||!d.tot) return '';
   const part=[['macOS',d.sys,'var(--ink-3)'],['Apps',d.apps,'var(--accent)'],['Documents',d.docs,'var(--chart-2)'],['Other',d.other,'var(--warn)']];
-  const all=part.every(p=>p[1]!=null)?part:[['Used',d.tot-free,'var(--accent)']];
+  const all=part.every(p=>p[1]!=null)?part:[['Used',Math.round(d.tot)-Math.round(free),'var(--accent)']];
   return `<section class="nl-disk"><p><b>${Math.round(free)} GB</b> free of ${Math.round(d.tot)} GB</p><div class="bar nl-keys" tabindex="0" role="group" aria-label="What uses this disk. Use the arrow keys to read each part.">${all.map(([n,v,c])=>`<i data-tip="${esc(`${n}\nUses\t${gb(v,d.tot)}`)}" style="width:${(v/d.tot*100).toFixed(2)}%;background:${c}"></i>`).join('')}</div>
     <div class="nl-leg">${all.map(([n,v,c])=>`<span><i style="background:${c}"></i>${n} <b>${Math.round(v)} GB</b></span>`).join('')}</div></section>`;
 }
@@ -47174,8 +47182,7 @@ function toolSearch(q,then){
 const searchAnswered=q=>SR.q===q;
 // The API knows the tools by their full names; the window shows plain ones ("Split"). A tool whose shown name has every
 // word typed comes first, then the API's own answer, then names that start with what is typed so far.
-const shownWords=t=>norm(callOf(t)).split(/[^a-z0-9]+/);
-function shownFirst(q,list){ const words=norm(q).split(/\s+/).filter(Boolean), hit=t=>words.every(w=>shownWords(t).includes(w)); return [...list.filter(hit),...list.filter(t=>!hit(t))]; }
+function shownFirst(q,list){ const hit=namedBy(q); return [...list.filter(hit),...list.filter(t=>!hit(t))]; }
 function plainMatches(q){
   const words=norm(q).split(/\s+/).filter(Boolean);
   return words.length?Object.values(BYID).filter(t=>{ const name=norm(`${nameOf(t)} ${callOf(t)} ${t.full||t.n}`).split(/[^a-z0-9]+/); return words.every(w=>name.some(n=>n.startsWith(w))); }):[];

@@ -5,7 +5,7 @@ const PERM_IC={microphone:'mic',accessibility:'keyboard',screen:'mac',calendar:'
 function setDisk(){
   const d=M.disk, free='free' in d?d.free:d.tot-d.sys-d.apps-d.docs-d.other; if(free==null||!d.tot) return '';
   const part=[['macOS',d.sys,'var(--ink-3)'],['Apps',d.apps,'var(--accent)'],['Documents',d.docs,'var(--chart-2)'],['Other',d.other,'var(--warn)']];
-  const all=part.every(p=>p[1]!=null)?part:[['Used',d.tot-free,'var(--accent)']];
+  const all=part.every(p=>p[1]!=null)?part:[['Used',Math.round(d.tot)-Math.round(free),'var(--accent)']];
   return `<section class="nl-disk"><p><b>${Math.round(free)} GB</b> free of ${Math.round(d.tot)} GB</p><div class="bar nl-keys" tabindex="0" role="group" aria-label="What uses this disk. Use the arrow keys to read each part.">${all.map(([n,v,c])=>`<i data-tip="${esc(`${n}\nUses\t${gb(v,d.tot)}`)}" style="width:${(v/d.tot*100).toFixed(2)}%;background:${c}"></i>`).join('')}</div>
     <div class="nl-leg">${all.map(([n,v,c])=>`<span><i style="background:${c}"></i>${n} <b>${Math.round(v)} GB</b></span>`).join('')}</div></section>`;
 }

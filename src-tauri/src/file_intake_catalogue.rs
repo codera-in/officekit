@@ -35,6 +35,15 @@ const EVERYDAY: &[&str] = &[
     "pii_redaction",
 ];
 
+/// Whole tools go by name; media operations keep the service's order, which starts with the common ones.
+fn by_name(tool: &CatalogueTool) -> &str {
+    if tool.key.starts_with("media_toolkit:") {
+        ""
+    } else {
+        &tool.label
+    }
+}
+
 fn everyday_rank(key: &str) -> usize {
     EVERYDAY
         .iter()
@@ -277,7 +286,7 @@ pub fn drop_choices(files: &[DroppedFile], tools: &[CatalogueTool]) -> Vec<DropC
             !a.tool.lead,
             everyday_rank(&a.tool.key),
             &a.tool.group,
-            &a.tool.label,
+            by_name(&a.tool),
         )
             .cmp(&(
                 b.unmet.is_some(),
@@ -285,7 +294,7 @@ pub fn drop_choices(files: &[DroppedFile], tools: &[CatalogueTool]) -> Vec<DropC
                 !b.tool.lead,
                 everyday_rank(&b.tool.key),
                 &b.tool.group,
-                &b.tool.label,
+                by_name(&b.tool),
             ))
     });
     choices
@@ -560,13 +569,18 @@ mod tests {
         let mut tools = catalogue().to_vec();
         tools.extend(media_tools(
             &json!({"maxInputBytes": 9_000_000, "media": [{"label": "Images", "operations": [
-            {"id": "image-watermark", "task": "Add a watermark", "summary": "Text.", "available": true, "inputs": ["jpg"]}
+            {"id": "image-watermark", "task": "Add a watermark", "summary": "Text.", "available": true, "inputs": ["jpg"]},
+            {"id": "image-crop", "task": "A crop", "summary": "Part.", "available": true, "inputs": ["jpg"]}
         ]}]}),
         ));
         let listed = keys(&drop_choices(&files(&["photo.jpg"]), &tools), true);
         let at = |key: &str| listed.iter().position(|known| known == key).unwrap();
         assert_eq!(&listed[..2], ["image_batch", "screenshot_editor"]);
         assert!(at("pii_redaction") < at("media_toolkit:image-watermark"));
+        assert!(
+            at("media_toolkit:image-watermark") < at("media_toolkit:image-crop"),
+            "the service's order, not the alphabet"
+        );
         assert_eq!(
             keys(&drop_choices(&files(&["a.pdf"]), catalogue()), true)[0],
             "pdf_compress"

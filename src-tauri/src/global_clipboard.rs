@@ -242,7 +242,7 @@ pub enum PanelEntry {
 /// The launcher row for the Finder selection (approved mock 2026-12-07).
 const FINDER_ROW_ID: &str = "finder-selection";
 /// How long the launcher waits for Finder's answer before leaving the row out.
-const FINDER_SELECTION_TIMEOUT: Duration = Duration::from_millis(500);
+const FINDER_SELECTION_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Asks Finder which items are selected: the count, then up to 31 POSIX paths, one per line. Finder errors
 /// when nothing can be selected (no window, the sidebar has focus), which reads as nothing selected.
 /// Fixed text; nothing from the panel or the files is placed in it.

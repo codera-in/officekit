@@ -629,6 +629,10 @@ const MAC_FEATURES=[['Clipboard & snippets','History of what you copy, and ;keyw
 let palSel=0,palItems=[],palAll=false;
 function openPal(){ $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
 function closePal(){ $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
+/* A tool is asked for by its shown name: every typed word is a word of it, or the letters run through it ("cleanup" is
+   "Clean up storage"). */
+function namedBy(q){ const words=norm(q).split(/\s+/).filter(Boolean), run=norm(q).replace(/[^a-z0-9]+/g,'');
+  return t=>{ const name=norm(callOf(t)), own=name.split(/[^a-z0-9]+/); return words.every(w=>own.includes(w))||run.length>2&&name.replace(/[^a-z0-9]+/g,'').includes(run); }; }
 function palRender(){
   const q=$('#pin').value, r=$('#presults'); palItems=[];
   if(!q.trim()){
@@ -639,12 +643,16 @@ function palRender(){
     const mf=MAC_FEATURES.filter(m=>words.every(w=>{ const ws=norm(m[0]+' '+m[1]).match(/[a-z0-9&]+/g)||[]; return ws.some(x=>x.startsWith(w))||fuzzyTok(w,ws); })).slice(0,3);
     const allSe=setSearch(q), se=palAll?allSe:allSe.slice(0,4);
     const tools=st.searchDown?[]:searchTools(q);
-    palItems=[...mf.map(m=>({k:'mac',m})),...se.map(s=>({k:'set',s})),...(allSe.length>se.length?[{k:'more',n:allSe.length}]:[]),...tools.map(t=>({k:'tool',t}))];
+    // A tool with that name comes before the settings that mention it.
+    const first=tools.some(namedBy(q)), found=tools.map(t=>({k:'tool',t})), rest=[...mf.map(m=>({k:'mac',m})),...se.map(s=>({k:'set',s})),...(allSe.length>se.length?[{k:'more',n:allSe.length}]:[])];
+    palItems=first?[...found,...rest]:[...rest,...found];
+    const toolRows=()=>{ h+=`<div class="rlabel">${mf.length||se.length?'Tools':`${tools.length} result${tools.length===1?'':'s'}`}</div>`+tools.map(()=>palRow(palItems[i],i++)).join(''); };
     let i=0, h='';
+    if(first) toolRows();
     if(mf.length) h+=`<div class="rlabel">Mac features</div>`+mf.map(()=>palRow(palItems[i],i++)).join('');
     if(se.length) h+=`<div class="rlabel">Settings</div>`+se.map(()=>palRow(palItems[i],i++)).join('')+(allSe.length>se.length?palRow(palItems[i],i++):'');
     if(st.searchDown) h+=`<div class="pnone">Tool search is unavailable right now. Check that OfficeKit is ready, then try again. <a class="link acc" data-ok-retry>Retry</a></div>`;
-    else if(tools.length) h+=`<div class="rlabel">${mf.length||se.length?'Tools':`${tools.length} result${tools.length===1?'':'s'}`}</div>`+tools.map(()=>palRow(palItems[i],i++)).join('');
+    else if(tools.length){ if(!first) toolRows(); }
     else h+=`<div class="pnone"><b>No matching tools found</b><br>Can’t find what you need? Tell us what tool would help. <a class="link acc" data-act="psrequest" data-q="${esc(q.trim())}">Request this tool</a></div>`;
     r.innerHTML=h;
   }

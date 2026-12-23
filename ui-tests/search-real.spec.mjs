@@ -9,12 +9,12 @@ async function palette(page, q) {
   await page.locator('#pin').fill(q);
 }
 
-test('⌘K lists the API\'s tools in the API\'s order', async ({ page }) => {
-  const calls = await serveCatalogue(page, { search: q => (q === 'merge' ? [rec('pdf_split', 'Split PDF', 'PDF & Documents'), rec('pdf_merge', 'Merge PDFs', 'PDF & Documents')] : []) });
+test('⌘K lists the API\'s tools in the API\'s order when no shown name has the word', async ({ page }) => {
+  const calls = await serveCatalogue(page, { search: q => (q === 'combine' ? [rec('pdf_split', 'Split PDF', 'PDF & Documents'), rec('pdf_merge', 'Merge PDFs', 'PDF & Documents')] : []) });
   const problems = await openApp(page);
-  await palette(page, 'merge');
+  await palette(page, 'combine');
   await expect(results(page).locator('.res b')).toHaveText(['Split', 'Merge PDFs']);
-  expect(calls).toContain('merge');
+  expect(calls).toContain('combine');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.keyboard.press('Enter');
   await expect(page.locator('#v-tool')).toBeVisible();

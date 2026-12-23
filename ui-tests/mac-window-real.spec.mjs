@@ -42,6 +42,22 @@ test('the search puts a tool whose shown name matches first', async ({ page }) =
   await expect(page.locator('#presults .res').first()).toContainText('Remove location from photos');
 });
 
+test('a tool with the name that is typed comes before the settings that mention it', async ({ page }) => {
+  const tools = [{ id: 'storage_analyzer', name: 'Storage Analyzer', category: 'Files', tab: 'converter', desc: '', icon: 'fa-hard-drive' }];
+  await serveCatalogue(page, { tools, search: () => tools });
+  await openApp(page, '/');
+  await page.keyboard.press('Meta+k');
+  for (const typed of ['storage', 'cleanup']) {
+    await page.locator('#pin').fill(typed);
+    await expect(page.locator('#presults .res').first()).toContainText('Clean up storage');
+    await expect(page.locator('#presults .rlabel').first()).toHaveText('Tools');
+    await expect(page.locator('#presults .rlabel', { hasText: 'Settings' })).toHaveCount(1);
+  }
+  // A setting asked for by its own name still leads.
+  await page.locator('#pin').fill('theme');
+  await expect(page.locator('#presults .rlabel').first()).toHaveText('Settings');
+});
+
 test('a press on the main button counts, also when the bar is drawn again before the release', async ({ page }) => {
   await serveCatalogue(page);
   await openApp(page, '/');
