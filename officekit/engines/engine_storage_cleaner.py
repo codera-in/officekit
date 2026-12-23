@@ -95,6 +95,14 @@ IMAGE_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif'
 BUNDLE_SUFFIXES = ('.app', '.photoslibrary', '.photolibrary', '.aplibrary', '.migratedphotolibrary', '.musiclibrary',
                    '.tvlibrary', '.fcpbundle', '.logicx', '.band', '.framework', '.bundle', '.xcodeproj', '.xcworkspace',
                    '.imovielibrary', '.lrdata', '.lrcat-data')
+# macOS asks before an app looks inside these ("access your photo library", "your music, video activity…"). A storage
+# check never makes it ask: without Full Disk Access they are left out and count as folders that could not be read.
+ASKED_LIBRARIES = ('.photoslibrary', '.photolibrary', '.aplibrary', '.migratedphotolibrary', '.musiclibrary', '.tvlibrary')
+# Folders in the home folder it guards the same way: photos, Apple Music and TV, contacts, calendars and reminders.
+ASKED_PLACES = ('Library/Photos', 'Music/Music', 'Music/iTunes', 'Movies/TV', 'Library/com.apple.iTunesCloud', 'Library/Calendars',
+                'Library/Contacts', 'Library/Application Support/AddressBook', 'Library/Reminders')
+# macOS asks for these one by one the first time; the check opens them first, so its clock runs only after the answers.
+ASKED_FOLDERS = ('Desktop', 'Documents', 'Downloads')
 PERSONAL_FOLDERS = ('Desktop', 'Documents', 'Downloads', 'Pictures', 'Movies', 'Music')
 PHOTO_FOLDERS = ('Pictures', 'Desktop', 'Downloads')
 # Home-relative cache folders, in match order: (prefix, group, unit). A None unit means the next path part.
@@ -1163,6 +1171,8 @@ class StorageCleaner:
             with self.lock:
                 job['safeReady'] = True
                 job['phase'] = 'disk'
+            if not folder_scope:
+                started += self._ask_for_folders(job, skipped)
             # The Downloads pass shares the walk's deadline, so it can never spend the scan's whole budget on its own.
             walk_deadline = started + self.max_seconds * TRAVERSAL_SHARE
             downloads = [] if folder_scope else self._downloads_items(job, candidates, request.olderThanDays, skipped,
@@ -1217,6 +1227,39 @@ class StorageCleaner:
                                 'Android emulators and system images go to the Trash; iOS simulator runtimes and unavailable simulators are removed by Xcode for good. None is selected for you.',
                                 'Claude session history moves only session transcripts older than 24 hours; memory notes are never moved.',
                                 'System Data figures come from this check’s folder walk; what it could not read is shown as not measured.']}
+
+    def _ask_for_folders(self, job, skipped):
+        """Open the folders macOS asks about, one at a time, and return the seconds spent waiting for the answers. A stop
+        does not wait for the answer; a refused folder is simply not read by the walk."""
+        if self.platform != 'darwin':
+            return 0
+        began = time.monotonic()
+
+        def touch():
+            for name in ASKED_FOLDERS:
+                path = os.path.join(self.home, name)
+                if job['cancel'].is_set():
+                    return
+                if not self._skipped(path, skipped):
+                    try:
+                        with os.scandir(path) as entries:
+                            next(entries, None)
+                    except OSError:
+                        pass
+
+        asking = threading.Thread(target=touch, name='storage-ask', daemon=True)
+        asking.start()
+        while asking.is_alive() and not job['cancel'].is_set():
+            asking.join(0.1)
+        return time.monotonic() - began
+
+    def _full_disk_access(self):
+        """Whether macOS lets the check read everything: only then can this file be opened, and trying never asks."""
+        try:
+            with open(os.path.join(self.home, 'Library/Application Support/com.apple.TCC/TCC.db'), 'rb'):
+                return True
+        except OSError:
+            return False
 
     def _devices(self, job, candidates, skipped):
         """Developer devices, Claude session history and old installers, each a never-selected candidate."""
@@ -1472,6 +1515,9 @@ class StorageCleaner:
         download_prefixes = tuple(path + os.sep for path in downloads)
         downloads_folder = os.path.join(self.home, 'Downloads') + os.sep
         now = self.clock()
+        # A folder the user chose is read as chosen.
+        leave_libraries = self.platform == 'darwin' and not folder_scope and not self._full_disk_access()
+        asked_places = {os.path.join(self.home, *place.split('/')) for place in ASKED_PLACES}
         for root in roots:
             try:
                 usage = shutil.disk_usage(root)
@@ -1541,6 +1587,11 @@ class StorageCleaner:
                                 if in_downloads and child.name in {'node_modules', 'vendor'}:
                                     continue
                                 if child.path in skipped or display in skipped:
+                                    continue
+                                if leave_libraries and (display in asked_places or child.name.lower().endswith(ASKED_LIBRARIES)):
+                                    inaccessible += 1
+                                    if len(unreadable) < UNREADABLE_LIMIT:
+                                        unreadable.append(display)
                                     continue
                                 if (child.name in GENERATED_FOLDERS and not self._overlaps_skipped(child.path, skipped)
                                         and self._generated(os.path.join(child.path, '_'))):

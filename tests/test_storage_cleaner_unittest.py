@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 import threading
+import time
 from unittest.mock import Mock
 import pytest
 from officekit.engines.engine_storage_cleaner import StorageCleaner, ScanRequest, PlanRequest
@@ -659,3 +660,74 @@ def test_open_paths_batches_one_call_and_fails_closed(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         StorageCleaner._open_paths([first])
 
+
+
+def _home_with_libraries(tmp_path):
+    for name in ('Desktop', 'Documents', 'Downloads', 'Pictures/Photos Library.photoslibrary/originals',
+                 'Music/Music/Music Library.musiclibrary', 'Movies/TV',
+                 'Library/Photos/Libraries', 'Library/Application Support/com.apple.TCC'):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / 'Pictures' / 'beach.jpg').write_bytes(b'x' * 10)
+    (tmp_path / 'Pictures/Photos Library.photoslibrary/originals/a.jpg').write_bytes(b'x' * 1000)
+    (tmp_path / 'Music/Music/Music Library.musiclibrary/Library.musicdb').write_bytes(b'x' * 1000)
+    return StorageCleaner(native_token='secret', roots=[str(tmp_path)], home=str(tmp_path), platform='darwin')
+
+
+def test_a_check_never_opens_the_photo_or_music_library_without_full_disk_access(tmp_path, monkeypatch):
+    service = _home_with_libraries(tmp_path)
+    opened = []
+    children = StorageCleaner._children
+    monkeypatch.setattr(service, '_children', lambda folder, limit: opened.append(folder) or children(folder, limit))
+    report = completed(service)['report']
+    assert any(path.endswith('Pictures') for path in opened)
+    assert not [path for path in opened if '.photoslibrary' in path or path.endswith(('Music/Music', 'Movies/TV', 'Library/Photos'))]
+    assert report['logicalBytes'] == 10
+    # Left out, and said so.
+    assert report['coverage'][0]['inaccessibleCount'] == 4
+
+
+def test_full_disk_access_counts_the_libraries(tmp_path):
+    service = _home_with_libraries(tmp_path)
+    (tmp_path / 'Library/Application Support/com.apple.TCC/TCC.db').write_bytes(b'')
+    report = completed(service)['report']
+    assert report['logicalBytes'] == 2010
+    assert report['coverage'][0]['inaccessibleCount'] == 0
+
+
+def test_waiting_for_macos_answers_does_not_use_up_the_check(tmp_path, monkeypatch):
+    service = _home_with_libraries(tmp_path)
+    service.max_seconds = 0.6
+    scandir = os.scandir
+    asked = []
+
+    def slow(path='.'):
+        if isinstance(path, str) and os.path.basename(path) in engine.ASKED_FOLDERS and path not in asked:
+            asked.append(path)
+            time.sleep(0.4)  # someone reading the question
+        return scandir(path)
+    monkeypatch.setattr(engine.os, 'scandir', slow)
+    report = completed(service)['report']
+    assert [os.path.basename(path) for path in asked[:3]] == ['Desktop', 'Documents', 'Downloads']
+    assert report['logicalBytes'] == 10
+
+
+def test_a_stop_does_not_wait_for_a_macos_answer(tmp_path, monkeypatch):
+    service = _home_with_libraries(tmp_path)
+    answer = threading.Event()
+    waiting = threading.Event()
+    scandir = os.scandir
+
+    def ask(path='.'):
+        if isinstance(path, str) and path.endswith('Desktop'):
+            waiting.set()
+            answer.wait(10)
+        return scandir(path)
+    monkeypatch.setattr(engine.os, 'scandir', ask)
+    job = service.submit(ScanRequest(), 'secret')
+    assert waiting.wait(5)
+    service.cancel(job['id'])
+    began = time.monotonic()
+    service.wait(job['id'])
+    took = time.monotonic() - began
+    answer.set()
+    assert took < 5

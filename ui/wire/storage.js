@@ -149,8 +149,10 @@ if(OfficeKitData.source==='real'){
     const body=open?(g.id==='duplicates'?stoDuplicates(g):g.id==='similar'?stoSimilar(g):stoUnits(g)):'';
     const now=S.checkState(g.items), mine=g.items.filter(i=>SS.selected.has(i.id));
     const sub=open&&g.section==='safe'&&mine.length?`${S.count(new Set(mine.map(i=>i.unit)).size,'item')} of ${g.units.length} selected`:g.sub;
+    // Files changed in the last 7 days are never offered: say so instead of a bare "0 B".
+    const tooNew=g.section==='yours'&&!g.items.some(i=>i.eligible);
     const warn=S.warnings(mine).map(w=>`<span class="mf-warnline" id="storage-warning-${esc(w.group)}" role="note">${esc(w.text)}</span>`).join('');
-    return `<div class="checkrow" id="storage-group-${esc(g.id)}" ${rowBox(now,now.disabled||SS.moving)} data-stog="${esc(g.id)}" aria-label="${esc(g.label)}">${ck(now)}<span class="sev" style="background:${CAT[g.color]||CAT.other}"></span><span class="t"><b style="font-weight:500">${esc(g.label)}</b><span>${esc(sub)}</span>${warn}</span><span class="v">${esc(S.bytes(g.size))}</span><button class="row-act" data-storev="${esc(g.id)}" id="storage-review-${esc(g.id)}">${open?'Hide':'Review'}</button></div>${open?`<div class="xp">${body}</div>`:''}`;
+    return `<div class="checkrow" id="storage-group-${esc(g.id)}" ${rowBox(now,now.disabled||SS.moving)} data-stog="${esc(g.id)}" aria-label="${esc(g.label)}">${ck(now)}<span class="sev" style="background:${CAT[g.color]||CAT.other}"></span><span class="t"><b style="font-weight:500">${esc(g.label)}</b><span>${esc(tooNew?`${sub} · changed in the last 7 days, so all are kept for now`:sub)}</span>${warn}</span><span class="v">${esc(tooNew?'Kept':S.bytes(g.size))}</span><button class="row-act" data-storev="${esc(g.id)}" id="storage-review-${esc(g.id)}">${open?'Hide':'Review'}</button></div>${open?`<div class="xp">${body}</div>`:''}`;
   }
   function stoSection(groups,section,title,deletes,hint){
     const list=groups.filter(g=>g.section===section); if(!list.length) return '';
@@ -168,7 +170,7 @@ if(OfficeKitData.source==='real'){
     h+=stoSection(groups,'leftovers','Leftovers',deletes)+'</div>';
     if(!groups.length) h+='<div class="card"><b>Nothing to clean up was found. Your caches, downloads and files look tidy.</b></div>';
     if(desk()) h+='<p class="faint mf-hint">Want to check one folder only, such as an external drive? <a class="link" data-stofolder id="storage-choose-folder">Choose a folder…</a></p>';
-    if(report.coverage.some(i=>i.state==='inaccessible'||i.inaccessibleCount)&&report.mutationSupported&&desk()) h+=`<div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>Some folders could not be read. <a class="link" data-stoaccess id="storage-access">Review access…</a></span></div>`;
+    if(report.coverage.some(i=>i.state==='inaccessible'||i.inaccessibleCount)&&report.mutationSupported&&desk()) h+='<p class="faint mf-hint" id="storage-left-out">Private folders, such as your Photos and Music libraries, may be left out. <a class="link" data-stoaccess id="storage-access">Allow full access to count them too…</a></p>';
     return h;
   }
   function stoEarly(){

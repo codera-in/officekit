@@ -404,3 +404,16 @@ test('a down or failing API shows its message on each page, and long names stay 
   await expect(v(page)).toContainText('Quarterly-report-final-final-');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
+
+test('duplicates that are all too new say they are kept, and left-out libraries are a quiet line', async ({ page }) => {
+  const pair = ['a.pdf', 'b.pdf'].map((n, i) => cand('duplicates', n, 5e6, { setId: 'a1', keep: i === 0, eligible: false, method: 'unsupported', modifiedAt: NOW - 3600 }));
+  const rep = report([cand('xcode', 'DerivedData-App', GB), ...pair], { coverage: [{ path: '/System/Volumes/Data', state: 'partial', reason: 'r', inaccessibleCount: 2 }] });
+  await start(page, { latest: scan(rep), routes: { '/api/storage-scans/scan-1**': scan(rep) }, native: { storage_permissions_open: { state: 'opened' } } });
+  await open(page, 'storage_analyzer');
+  const row = page.locator('#storage-group-duplicates');
+  await expect(row).toContainText('changed in the last 7 days, so all are kept for now');
+  await expect(row).not.toContainText('0 B');
+  await expect(page.locator('#storage-left-out')).toContainText('Photos and Music libraries');
+  await page.locator('#storage-access').click();
+  await expect.poll(async () => (await calls(page, 'storage_permissions_open')).length).toBe(1);
+});
