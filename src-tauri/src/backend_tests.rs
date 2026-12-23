@@ -186,6 +186,26 @@ fn a_prewarm_starts_it_without_waiting() {
 }
 
 #[test]
+fn a_new_version_is_started_once_ahead_of_time() {
+    let folder = std::env::temp_dir().join(format!("officekit-first-{}", uuid::Uuid::new_v4()));
+    let marker = folder.join("new").join("python-started");
+    let starts = |version: &str, broken: usize| {
+        let rig = Rig::new(None);
+        *rig.fake.broken_starts.lock().unwrap() = broken;
+        rig.runtime
+            .block_on(rig.backend.start_once_for(version, &marker));
+        rig.fake.log().len()
+    };
+    assert_eq!(starts("1.0.1", 1), 1);
+    assert!(!marker.exists(), "a failed start does not count");
+    assert_eq!(starts("1.0.1", 0), 1);
+    assert_eq!(starts("1.0.1", 0), 0);
+    assert_eq!(starts("1.0.2", 0), 1);
+    assert_eq!(starts("1.0.2", 0), 0);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn it_stops_when_idle_and_the_next_request_starts_it_again() {
     let rig = Rig::new(Some(TICK));
     drop(rig.enter().unwrap());

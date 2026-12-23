@@ -141,7 +141,7 @@ The packaged helper of v1.0.194 (unsigned, built on the same Mac), started 12 ti
 | Memory, median (range) | 110.4 MB (109.3–112.2) |
 | Idle stop, request to process end | 441–466 ms, exit code 0, no temporary files left |
 
-Later starts are within the 3 s target of ODS-3. The very first one is not: whoever opens a file tool first after an install or an update waits for it.
+Later starts are within the 3 s target of ODS-3. The very first one is not, so the app starts Python once in the background at the first launch of each version. Only somebody who opens a file tool within that half minute still waits.
 
 Not measured yet: the whole packaged app, a start after a reboot, processor use over an idle hour, and Windows and Linux.
 

@@ -6,6 +6,7 @@
 //! be told about a restart.
 
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -173,6 +174,28 @@ impl Backend {
         let mut inner = self.lock();
         self.used(&mut inner);
         self.want(&mut inner);
+    }
+
+    /// Starts Python once for each app version. macOS checks new files at their first start, which takes
+    /// about half a minute, so that is over before somebody needs a tool. A start that fails is tried
+    /// again at the next launch.
+    pub async fn start_once_for(&self, version: &str, marker: &Path) {
+        if std::fs::read_to_string(marker).is_ok_and(|started| started == version) {
+            return;
+        }
+        let mut changes = self.changes();
+        self.prewarm();
+        let ended = |state: &State| matches!(state, State::Ready | State::Failed);
+        let ready = matches!(changes.wait_for(ended).await.as_deref(), Ok(State::Ready));
+        if ready {
+            let written = marker
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(marker, version));
+            if let Err(error) = written {
+                eprintln!("OfficeKit could not note its first start: {}", error.kind());
+            }
+        }
     }
 
     /// False when a start failed a moment ago and is not tried again yet.

@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | docs/PRD.md | 1.0.68 → 1.0.69 | ODS-2 exception: one background start for each new version (owner). |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.3 → 1.7.4 | How that start works. |
 | 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.0.0 → 1.1.0 | Checklist for state that outlives a request, a reviewer other than the author, and checking findings; #102 and #103 were merged on the author's review alone and 11 major findings came later (#105). |
 | 2026-12-23 | API-CONTRACT.md | 1.132.0 → 1.132.1 | A forced shutdown waits up to 30 s for a batch rename. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.2 → 1.7.3 | CodeRabbit review of #102 and #103. |
