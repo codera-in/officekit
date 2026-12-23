@@ -125,7 +125,7 @@ class BackendServerSecurityTests(unittest.TestCase):
         config = json.loads((REPO_ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
 
         self.assertIn("Uuid::new_v4()", rust)
-        self.assertIn('.env("OFFICEKIT_API_TOKEN", &api_token)', rust)
+        self.assertIn('.env("OFFICEKIT_API_TOKEN", &app.state::<BackendApiToken>().0)', rust)
         self.assertIn("officekit_api_token", rust)
         self.assertTrue(config["app"]["withGlobalTauri"])
 
