@@ -194,7 +194,7 @@ function bar(spec){
     if(!label){ act.hidden=true; s.textContent='Press Enter to check'; }
     if($('#b-actl')) $('#b-actl').textContent=label;
     const need=(spec.input||{}).min||1;
-    if(kind==='files'||kind==='folder'){ act.disabled=ts.files.length<Math.min(need,1); s.textContent=ts.files.length?`${ts.files.length} ${kind==='folder'?'folder':ts.files.length===1?'file':'files'} ready${ts.files.length<need?` · add at least ${need}`:''}`:`${kind==='folder'?'Choose a folder':'Choose files'} to begin`; if(ts.files.length<need) act.disabled=true; }
+    if(kind==='files'||kind==='folder'){ act.disabled=ts.files.length<Math.min(need,1); s.textContent=ts.files.length?`${ts.files.length} ${kind==='folder'?'folder':ts.files.length===1?'file':'files'} ready${ts.files.length<need?` · add ${need-ts.files.length===1?'one':need-ts.files.length} more`:''}`:`${kind==='folder'?'Choose a folder':'Choose files'} to begin`; if(ts.files.length<need) act.disabled=true; }
     else if(kind==='two-files'){ act.disabled=!(ts.files.length&&ts.files2.length); s.textContent=act.disabled?'Choose both files to begin':'Both files ready'; }
     else if(kind==='text'&&label){ act.disabled=!ts.text.trim(); s.textContent=act.disabled?'Paste text to begin':'Ready'; }
     else if(label) s.textContent='Ready';

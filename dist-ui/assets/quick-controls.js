@@ -31,7 +31,7 @@
     speechToText: 'microphone', speechCoach: 'microphone', listenIn: 'microphone', meetingRecorder: 'microphone'
   };
   const accessCommands = {
-    accessibility: { label: 'Accessibility', status: 'dictation_accessibility_permission', request: 'dictation_request_accessibility_permission' },
+    accessibility: { label: 'App control', status: 'dictation_accessibility_permission', request: 'dictation_request_accessibility_permission' },
     microphone: { label: 'Microphone', status: 'dictation_microphone_permission', request: 'dictation_request_microphone_permission' }
   };
   const modifierSymbols = [['Option', '⌥'], ['Command', '⌘'], ['Control', '⌃'], ['Shift', '⇧']];

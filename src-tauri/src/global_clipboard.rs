@@ -1944,7 +1944,7 @@ impl Worker {
         if code == 1 {
             self.notice(
                 "accessibility",
-                "Allow Accessibility access so snippet keywords can expand in other apps.",
+                "Allow App control so snippet keywords can expand in other apps.",
             );
         }
     }
@@ -2370,7 +2370,7 @@ impl Worker {
             0 => {}
             1 => self.notice(
                 "accessibility",
-                "Allow Accessibility access so OfficeKit can paste into other apps. The item is on your clipboard.",
+                "Allow App control so OfficeKit can paste into other apps. The item is on your clipboard.",
             ),
             4 => self.notice("paste-target", "Nothing here accepts a paste. The item is on your clipboard."),
             _ => self.notice("paste-failed", "OfficeKit could not paste. Try copying the item again."),
@@ -2470,7 +2470,7 @@ impl Worker {
         if native::expand(trigger, &rendered) == 1 {
             self.notice(
                 "accessibility",
-                "Allow Accessibility access so snippet keywords can expand in other apps.",
+                "Allow App control so snippet keywords can expand in other apps.",
             );
         }
     }
@@ -3494,7 +3494,10 @@ mod tests {
         assert!(entries.contains_key("tool-system_resources"));
         // A name that opens part of a page says so, so the full list can leave it out.
         assert_eq!(find("tool-pdf_even_pages").unwrap()["part"], true);
-        assert_eq!(find("tool-pdf_even_pages").unwrap()["title"], "Even Pages");
+        assert_eq!(
+            find("tool-pdf_even_pages").unwrap()["title"],
+            "Keep even pages"
+        );
         // A tool the drawings do not know yet still has its catalogue name, category and symbol.
         let new = find("tool-brand_new").unwrap();
         assert_eq!(new["title"], "Brand New");
@@ -3752,7 +3755,7 @@ mod tests {
         );
         assert_eq!(
             subtitle("Notes"),
-            "Accessibility off · Return opens Accessibility settings"
+            "App control is off · Return opens System Settings"
         );
         assert_eq!(
             subtitle("Ideas"),

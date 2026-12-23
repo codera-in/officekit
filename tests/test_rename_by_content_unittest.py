@@ -132,6 +132,12 @@ def test_a_title_counts_only_when_it_says_something_and_fits_the_text(title, tex
 def test_first_line_title_and_unique_names():
     assert first_line_title('12\nProject handover notes\nmore') == 'Project handover notes'
     assert first_line_title('1,2,3\n4,5,6') == ''
+    # One entry of a list, or one row of a table, does not say what the file is about.
+    for line in ('- Call Sam Carter back', '* Buy printer paper', '1. Renew passport online', '[ ] Water garden plants', '\u2022 Pay electricity bill'):
+        assert first_line_title(line) == '', line
+    assert first_line_title('- Call Sam back\nKitchen renovation plan') == 'Kitchen renovation plan'
+    assert first_line_title('name,email,city\nMaria Lopez,maria.lopez@example.com,Bristol,120.00', is_table=True) == ''
+    assert first_line_title('Quarterly sales figures\nregion, amount', is_table=True) == 'Quarterly sales figures'
     taken = {'notes.pdf'}
     assert [unique_name('Notes', '.pdf', taken) for _ in range(2)] == ['Notes 2.pdf', 'Notes 3.pdf']
 

@@ -209,7 +209,7 @@ test('a switch whose access is missing says what it needs and asks for it when t
     } } };
   });
   await page.goto('/quick-controls.html');
-  await expect(page.locator('[data-tool="windowManager"] [data-state]')).toHaveText('Needs Accessibility · tap to allow');
+  await expect(page.locator('[data-tool="windowManager"] [data-state]')).toHaveText('Needs App control · tap to allow');
   await expect(page.locator('[data-tool="speechToText"] [data-state]')).toHaveText('');
   await page.getByRole('checkbox', { name: 'Enable Window Manager' }).check();
   expect(await page.evaluate(() => window.__accessCalls)).toContain('dictation_request_accessibility_permission');
@@ -277,7 +277,7 @@ test('"Needs Microphone · tap to allow" is readable in full under the name (own
   await page.goto('/quick-controls.html');
   for (const tool of ['speechToText', 'windowManager']) {
     const state = page.locator(`[data-tool="${tool}"] small[data-state]`);
-    await state.evaluate(node => { node.textContent = 'Needs Accessibility · tap to allow'; });
+    await state.evaluate(node => { node.textContent = 'Needs App control · tap to allow'; });
     expect(await state.evaluate(node => node.scrollWidth - node.clientWidth), tool).toBeLessThanOrEqual(0);
     const name = await page.locator(`[data-tool="${tool}"] strong`).boundingBox();
     expect((await state.boundingBox()).y, tool).toBeGreaterThanOrEqual(name.y + name.height - 1);

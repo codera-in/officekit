@@ -213,7 +213,7 @@ function paintDash(){
   set('d-temps',has(M.temp.cpu)?`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`:'');
   set('d-up',has(M.uptime)?fmtUp(M.uptime):NA); set('d-since',M.since?'Since '+M.since:'');
   set('d-gpu',has(M.gpu)?Math.round(M.gpu)+'%':NA);
-  set('d-model',esc(M.model||'This Mac')); set('d-chip',esc([M.chip,has(M.memGB)?M.memGB+' GB':''].filter(Boolean).join(' · ')));
+  set('d-model',esc(M.model||'')); set('d-chip',esc([M.chip,has(M.memGB)?M.memGB+' GB':''].filter(Boolean).join(' · ')));
   show('bt',MB_BT.length>0); set('d-bt',`${MB_BT.length} devices`);
   set('d-bts',(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })());
   if('free' in M.disk) paintDisk(set);
@@ -550,7 +550,7 @@ const norm=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const toks=s=>new Set((norm(s).match(/[a-z0-9]+/g)||[]).map(t=>INFL[t]||t));
 const group=t=>SYN.find(g=>g.has(t))||new Set([t]);
 const pref=(t,set,min)=>t.length>=min&&[...set].some(x=>x.startsWith(t));
-const idxOf=t=>({t,name:toks(`${t.full||''} ${t.n}`),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks(`${(SEARCH.kw[t.id]||[]).join(' ')} ${OfficeKitLook.SAY[t.id]||''}`),id:toks(t.id)});
+const idxOf=t=>({t,name:toks(`${t.full||''} ${t.n}`),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks(`${(SEARCH.kw[t.id]||[]).join(' ')} ${OfficeKitLook.SAY[t.id]||''}`),id:toks(t.id),say:toks(OfficeKitLook.SAY[t.id]||'')});
 const IDX=TOOLS.map(idxOf);
 /* Fuzzy matching, tried only when a word has no exact, synonym or prefix match, so typed words still rank first.
    Typos: Damerau (optimal string alignment) distance with a cutoff, against the whole word and against its
@@ -601,6 +601,7 @@ function searchTools(q){
     if(acr) s+=30;
     if((SEARCH.kw[x.t.id]||[]).some(k=>norm(k)===norm(q))) s+=15;
     if(norm(x.t.n)===norm(q)) s+=40;
+    if(tokens.every(tk=>x.say.has(tk))) s+=25; /* the name the list shows, word for word */
     if(tokens.every(tk=>[...group(tk)].some(g=>x.name.has(g)))) s+=10; /* proposed: a tool whose name matches beats keyword-only hits ("pdf" no longer leads with the image converter) */
     out.push([s,x.t]);
   }
@@ -761,7 +762,7 @@ const SET={
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
   storage:{t:'Storage',g:'OfficeKit',cards:[['Checks',[['tg','Check automatically','Looks for space you can free up',true],['sel','How often','',['Daily','Weekly','Monthly'],1],['sel','Tell me when free space is below','',['10 GB','20 GB','50 GB'],1],['sel','Tell me when I can free more than','',['5 GB','10 GB','20 GB'],1],['sel','Downloads count as old after','',['30 days','90 days','1 year'],1]]],['Free up space',[['open','What’s using space, and what you can free now','storage_analyzer']]]]},
-  permissions:{t:'Permissions',g:'OfficeKit',cards:[['What OfficeKit can use',[['perm','Microphone','Speech to text, Meeting Notes, Speech Coach',true],['perm','Accessibility','Window layouts, snippets, pasting from the launcher',true],['perm','Screen Recording','Screenshots and Copy text',false],['perm','Calendar (optional)','Meeting countdowns',false]]]]},
+  permissions:{t:'Permissions',g:'OfficeKit',cards:[['What OfficeKit can use',[['perm','Microphone','Speech to text, Meeting Notes, Speech Coach',true],['perm','App control','Window layouts, snippets, pasting from the launcher',true],['perm','Screen Recording','Screenshots and Copy text',false],['perm','Calendar (optional)','Meeting countdowns',false]]]]},
   agents:{t:'AI agents',g:'OfficeKit',cards:[['Agent skill',[['tg','Claude Code','Install the OfficeKit skill so agents run tools on this Mac',true],['tg','Codex','',false]]],['Connect through MCP',[['mcp']]],['What agents can use',[['tg','PDF and documents','',true],['tg','Images','',true],['tg','Text and data','',true],['tg','Calculators and converters','',true],['tg','Network','',false],['tg','Privacy','',true]]]]},
   clipboard:{t:'Clipboard & snippets',g:'Mac features',cards:[['Clipboard history',[['tg','Capture history','Keeps text, images and links you copy',true],['keys','Open clipboard history',['⌘','⌥','V']],['sel','Pause','',['Off','15 minutes','1 hour','Until I resume']],['sel','Keep','',['200 clips','500 clips','1,000 clips'],1],['val','Skip these apps','1Password, Keychain Access']]],['Snippets',[['tg','Expand keywords','Type ;addr in any app to insert your address',true],['keys','Open snippets',['⌘','⌥','S']]]],['Browse',[['open','Your clips, boards and snippets','clipboard_manager']]]]},
   launcher:{t:'Launcher',g:'Mac features',cards:[['Launcher',[['tg','Use the launcher','',true],['keys','Shortcut',['⌃','⌥','Space']],['val','Show in results','Apps · Tools · Snippets']]],['Quick answers',[['tg','Calculator','Type 24*7+12',true],['tg','UUID','Type uuid',true],['tg','Password','Type pw 32',true]]],['Filter keys',[['val','All · Apps · Tools · Snippets','⌃1 · ⌃2 · ⌃3 · ⌃4']]]]},
@@ -800,7 +801,7 @@ function setup(step){
   let body='',foot='';
   if(setupStep===1){
     body=`<h2>What OfficeKit needs, and why</h2><p class="sub">Each permission turns on a few features. You can skip any and allow it later in Settings.</p><div class="rows">
-    ${[['Microphone','Speech to text','Meeting Notes','Speech Coach'],['Accessibility','Window layouts','Snippets','Paste from the launcher'],['Screen Recording','Screenshots','Copy text'],['Calendar (optional)','Meeting countdowns']].map((p,i)=>`<div class="srow"><span class="t"><b>${p[0]}</b><span class="need">${p.slice(1).map(n=>`<span>${n}</span>`).join('')}</span></span>${i<1?'<span class="chip-ok">Allowed</span>':'<a class="link acc" data-allow>Allow…</a>'}</div>`).join('')}</div>`;
+    ${[['Microphone','Speech to text','Meeting Notes','Speech Coach'],['App control','Window layouts','Snippets','Paste from the launcher'],['Screen Recording','Screenshots','Copy text'],['Calendar (optional)','Meeting countdowns']].map((p,i)=>`<div class="srow"><span class="t"><b>${p[0]}</b><span class="need">${p.slice(1).map(n=>`<span>${n}</span>`).join('')}</span></span>${i<1?'<span class="chip-ok">Allowed</span>':'<a class="link acc" data-allow>Allow…</a>'}</div>`).join('')}</div>`;
     foot=`${dots}<a class="link" data-setup="2">Skip for now</a><button class="btn primary" data-setup="2">Continue</button>`;
   } else if(setupStep===2){
     body=`<h2>Choose what runs in the background</h2><p class="sub">These work in every app. Click a shortcut to change it.</p><div class="rows">

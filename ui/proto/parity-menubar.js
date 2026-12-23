@@ -69,7 +69,7 @@ function paintMetrics(){
 /* ── Quick controls ── */
 const mbPausedUntil=()=>MB.paused&&MB.paused>Date.now()?MB.paused:null;
 function mbSub(k,on,blocked){
-  if(blocked) return `Needs ${MB_NEEDS[k]==='microphone'?'Microphone':'Accessibility'} · tap to allow`;
+  if(blocked) return `Needs ${MB_NEEDS[k]==='microphone'?'Microphone':'App control'} · tap to allow`;
   if(k==='stt') return 'hold Left ⌥';
   if(k==='listen') return on?'solo practice · listening':'solo practice';
   if(k==='desk') return on?(MB.desks.find(d=>d.cur)||{}).n||'':'';
@@ -98,7 +98,7 @@ function qc(){
   q.classList.add('on'); const ok=$('#mb-ok'); if(ok) ok.setAttribute('aria-expanded','true'); setScene('qc');
 }
 function mbSay(t){ MB.status=t; const s=$('#qc .mb-status'); if(s) s.textContent=t; }
-async function mbAllow(need){ if(MB.access[need]) return; mbSay(`Asking for ${need==='microphone'?'Microphone':'Accessibility'} access…`); await sleep(500); MB.access[need]=true; }
+async function mbAllow(need){ if(MB.access[need]) return; mbSay(`Asking for ${need==='microphone'?'Microphone':'App control'} access…`); await sleep(500); MB.access[need]=true; }
 async function mbToggle(k){
   if(!canRun(BYID.clipboard_manager)){ activate({label:MB_QNAME[k],icon:'lock'}); return; }
   if(mbPausedUntil()){ mbResume(); }
@@ -124,7 +124,7 @@ function mbQcReview(){
   poReview([
     {l:'Switches',v:MB.qcFail,o:[['ok','Change'],['fail','Can’t be changed'],['load','States can’t load']],f:v=>{ MB.qcFail=v; MB.status=''; qc(); }},
     {l:'Microphone',v:MB.access.microphone?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.microphone=v==='y'; qc(); }},
-    {l:'Accessibility',v:MB.access.accessibility?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.accessibility=v==='y'; qc(); }}
+    {l:'App control',v:MB.access.accessibility?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.accessibility=v==='y'; qc(); }}
   ],SCENE_DESC.qc[0]);
 }
 
@@ -249,11 +249,11 @@ function mbDeskHTML(){
     if(MB.editing===i) return `<div class="mb-desk editing"><div class="mb-dedit"><input data-mdname value="${esc(d.n)}" maxlength="32" placeholder="Name" aria-label="Name for ${esc(d.n)}"><div class="mb-cols" role="radiogroup" aria-label="Color">${MB_COLOURS.map(c=>`<button role="radio" aria-checked="${d.c===c}" aria-label="${c[0].toUpperCase()+c.slice(1)}" data-mdcol="${c}" style="background:${MB_TONE[c]}"></button>`).join('')}</div><p class="faint">${MB.deskErr?`<span class="err">${MB.deskErr}</span>`:'Return saves · Esc cancels'}</p></div></div>`;
     const sub=d.fs?(MB.deskFail==='fsmove'?MB_FS_HINT:'Full-screen app'):MB.newDesk===i&&!d.cur?'New · double-click to name it':d.cur?'Current desktop':'';
     const can=d.fs||(numbered&&!d.off&&!d.chg);
-    const trail=d.cur?'<span class="here">✓ Here</span>':can?`<a class="row-act${ax?'':' mb-dim'}" data-mdgo="${i}" aria-label="Go to ${esc(d.n)}"${ax?'':' title="Needs Accessibility access"'}>Go to</a>`:numbered?`<span class="faint">${d.chg?'Shortcut changed':'Shortcut off'}</span>`:'';
+    const trail=d.cur?'<span class="here">✓ Here</span>':can?`<a class="row-act${ax?'':' mb-dim'}" data-mdgo="${i}" aria-label="Go to ${esc(d.n)}"${ax?'':' title="Needs App control"'}>Go to</a>`:numbered?`<span class="faint">${d.chg?'Shortcut changed':'Shortcut off'}</span>`:'';
     return `<div class="mb-desk${d.cur?' cur':''}${MB.newDesk===i?' new':''}"><span class="ddot${d.fs?' fs':''}" style="${d.fs?'':'background:'+MB_TONE[d.c]}"></span><span class="nm"><button class="dn" data-mdn="${i}" title="${d.fs?'':'Double-click to rename'}">${esc(d.n)}</button>${sub?`<small>${sub}</small>`:''}</span>${numbered&&!d.chg&&!d.off?`<span class="faint mono">⌃${num}</span>`:''}${trail}</div>`; }).join('');
   const off=users.map((d,i)=>d.off?i+1:0).filter(n=>n&&n<=9), chg=users.map((d,i)=>d.chg?i+1:0).filter(n=>n&&n<=9);
   const list=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
-  const notice=!ax?`<div class="mb-dcard"><b>Allow Accessibility to use Go to</b><p>OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS allows that only with Accessibility access.</p><p class="faint">Naming, colors and the banner work without it. OfficeKit checks again when you come back.</p><a class="link" data-msys="Accessibility">Open Accessibility settings</a></div>`
+  const notice=!ax?`<div class="mb-dcard"><b>Allow App control to use Go to</b><p>OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS allows that only with App control.</p><p class="faint">Naming, colors and the banner work without it. OfficeKit checks again when you come back.</p><a class="link" data-msys="App control">Open System Settings</a></div>`
     :off.length||chg.length?`<div class="mb-dcard">${off.length?`<b>Turn on the Switch to Desktop shortcuts</b><p>1. Open Keyboard settings, then Keyboard Shortcuts…<br>2. Choose Mission Control.<br>3. Tick ${list(off.map(n=>'Switch to Desktop '+n))}.</p>`:''}${chg.length?`<p class="faint">Set ${list(chg.map(n=>`Desktop ${n} to ⌃${n}`))} back in Keyboard settings. Go to cannot use a changed shortcut.</p>`:''}<a class="link" data-msys="Keyboard">Open Keyboard settings</a></div>`:'';
   return `<header class="mb-dhead"><b>Desktops</b><span class="aside">Desktop ${ui+1} of ${users.length}</span></header>
   ${notice}
@@ -266,7 +266,7 @@ function mbDeskHTML(){
 }
 function mbDrawerReview(kind){
   if(kind==='desk') return poReview([
-    {l:'Accessibility',v:MB.access.accessibility?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.accessibility=v==='y'; drawer('desk',true); }},
+    {l:'App control',v:MB.access.accessibility?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.accessibility=v==='y'; drawer('desk',true); }},
     {l:'Switch shortcuts',v:MB.desks.some(d=>d.chg)?'chg':MB.desks.some(d=>d.off)?'off':'on',o:[['on','All on'],['off','Desktop 4 off'],['chg','Desktop 3 changed']],f:v=>{ const u=MB.desks.filter(d=>!d.fs); u.forEach(d=>{ d.off=false; d.chg=false; }); if(v==='off'&&u[3]) u[3].off=true; if(v==='chg'&&u[2]) u[2].chg=true; drawer('desk',true); }},
     {l:'macOS',v:MB.deskOS?'y':'n',o:[['y','Shares its desktops'],['n','Not available']],f:v=>{ MB.deskOS=v==='y'; drawer('desk',true); }},
     {l:'Fails',v:MB.deskFail,o:[['none','Nothing'],['goto','Go to'],['fsmove','Full-screen app'],['color','Saving a color'],['new','New desktop']],f:v=>{ MB.deskFail=v; MB.deskErr=''; drawer('desk',true); }}
@@ -279,7 +279,7 @@ function mbDrawerReview(kind){
 let mbDeskClick=null;
 function mbGoDesk(i){
   const d=MB.desks[i]; if(!d||d.cur||!MB.deskOS) return;
-  if(!MB.access.accessibility){ toast('Allow Accessibility access so OfficeKit can go to a desktop. Accessibility settings are opening.'); return; }
+  if(!MB.access.accessibility){ toast('Allow App control so OfficeKit can go to a desktop. System Settings is opening.'); return; }
   if(MB.deskFail==='goto'){ toast('OfficeKit could not go to that desktop.'); return; }
   if(d.fs&&MB.deskFail==='fsmove'){ toast('Reaching this full-screen app needs the Move left a space and Move right a space shortcuts (Control with an arrow). Turn them on in Keyboard settings, which is opening.'); return; }
   if(d.chg){ toast('This desktop’s shortcut is not Control with its number. Set it back in Keyboard settings, which is opening.'); return; }
@@ -398,7 +398,7 @@ function panelRender(id){
     $('#schips').innerHTML=folders.map(f=>`<button aria-pressed="${f===sfilter}" data-sf="${f}">${f}</button>`).join('');
     if(!canRun(BYID.clipboard_manager)){ $('#srows').innerHTML=`<div class="lockcard">${ico('lock')}<span>Snippets are part of the full version. Activate to insert your saved text by keyword in any app.</span><a class="link acc" data-act="activate-clip">Activate</a></div>`; panelItems=[]; return; }
     panelItems=MB_SNIPS.filter(s=>(sfilter==='All'||s[2]===sfilter)&&(!q||norm(s[0]+s[1]+s[3]).includes(q))).map(s=>({k:'snip',s}));
-    $('#srows').innerHTML=(MB.access.accessibility?'':`<div class="mb-paused">${ico('info')}Allow Accessibility access so snippet keywords can expand in other apps.</div>`)+panelItems.map((it,i)=>`<button class="prow2" data-pi="${i}"><span class="well">${ico('snip')}</span><span class="tx"><b>${esc(it.s[0])}</b><span>${esc(it.s[3].split('\n')[0]).replace(/\{\{(\w+)\}\}/g,'<span class="mb-ph">$1</span>')}</span></span><span class="g mono">${esc(it.s[1])}</span><span class="g">${esc(it.s[2])}</span><span class="nk">${i<9?'⌘'+(i+1):''}</span></button>`).join('')||'<div class="pnone">No snippets match.</div>';
+    $('#srows').innerHTML=(MB.access.accessibility?'':`<div class="mb-paused">${ico('info')}Allow App control so snippet keywords can expand in other apps.</div>`)+panelItems.map((it,i)=>`<button class="prow2" data-pi="${i}"><span class="well">${ico('snip')}</span><span class="tx"><b>${esc(it.s[0])}</b><span>${esc(it.s[3].split('\n')[0]).replace(/\{\{(\w+)\}\}/g,'<span class="mb-ph">$1</span>')}</span></span><span class="g mono">${esc(it.s[1])}</span><span class="g">${esc(it.s[2])}</span><span class="nk">${i<9?'⌘'+(i+1):''}</span></button>`).join('')||'<div class="pnone">No snippets match.</div>';
     $('#snip .foot').innerHTML='<span><span class="kc">↩</span>insert</span><span><span class="kc">⌘</span><span class="kc">1–9</span>insert row</span><span><span class="kc">⇥</span>folder</span><span><span class="kc">esc</span>close</span>';
   }
   panelSel=0; mbPutNotice(id); panelMark();
@@ -408,7 +408,7 @@ function mbNotice(id,msg){ MB.notice[id]=msg; mbPutNotice(id); }
 function mbPutNotice(id){ const P=$('#'+id); if(!P) return; const old=$('.mb-notice',P); if(old) old.remove(); const m=MB.notice[id]; if(!m) return;
   $('.rows',P).insertAdjacentHTML('afterbegin',`<div class="mb-paused mb-notice" role="alert">${ico('info')}<span>${esc(m)}</span></div>`); }
 function mbPanelReview(id){
-  const g=[{l:'Accessibility',v:MB.access.accessibility?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.accessibility=v==='y'; MB.notice={}; panelRender(id); }},
+  const g=[{l:'App control',v:MB.access.accessibility?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.accessibility=v==='y'; MB.notice={}; panelRender(id); }},
     {l:'Paste',v:MB.paste,o:[['ok','Pastes'],['none','Nothing accepts it'],['fail','Can’t paste']],f:v=>{ MB.paste=v; MB.notice={}; panelRender(id); }}];
   if(id==='launcher') g.push({l:'OfficeKit',v:MB.starting?'start':'ready',o:[['ready','Ready'],['start','Still starting']],f:v=>{ MB.starting=v==='start'; }});
   if(id==='clip') g.push({l:'Store',v:MB.store,o:[['ready','Ready'],['notready','Not ready'],['starting','Starting']],f:v=>{ MB.store=v; panelRender('clip'); }},
@@ -463,7 +463,7 @@ function panelGo(i,copy){
     paste(`Inserted “${sn[0]}”`);
   }
 }
-function mbPasteFail(){ return !MB.access.accessibility?'Allow Accessibility access so OfficeKit can paste into other apps. The item is on your clipboard.':MB.paste==='none'?'Nothing here accepts a paste. The item is on your clipboard.':MB.paste==='fail'?'OfficeKit could not paste. Try copying the item again.':''; }
+function mbPasteFail(){ return !MB.access.accessibility?'Allow App control so OfficeKit can paste into other apps. The item is on your clipboard.':MB.paste==='none'?'Nothing here accepts a paste. The item is on your clipboard.':MB.paste==='fail'?'OfficeKit could not paste. Try copying the item again.':''; }
 // ACT is declared in main.js, after this file, so the override waits until the script has run.
 setTimeout(()=>{ ACT.snipinsert=()=>{ const f=$('#srows [data-msnip]'), s=f&&MB_SNIPS.find(x=>x[1]===f.dataset.msnip), n=mbPasteFail(); if(n){ MB.notice.snip=n; mbPutNotice('snip'); return; } closePanels(); toast(`Inserted “${s?s[0]:'snippet'}”`); }; },0);
 
@@ -495,7 +495,7 @@ document.addEventListener('click',e=>{
     if((el=q('[data-mdgo]'))){ stop(); const i=+el.dataset.mdgo; if(!canRun(BYID.clipboard_manager)) return; mbGoDesk(i); return; }
     if((el=q('[data-mdn]'))){ stop(); const i=+el.dataset.mdn; clearTimeout(mbDeskClick); mbDeskClick=setTimeout(()=>{ const d=MB.desks[i]; if(!d.off) mbGoDesk(i); },260); return; }
     if(q('[data-mdreport]')){ stop(); $('#drawer').classList.remove('on'); toast('Help & feedback is opening with “Desktops unavailable on macOS 26.2” filled in'); return; }
-    if(q('[data-mdnew]')){ stop(); if(MB.adding) return; if(!MB.access.accessibility){ toast('Allow Accessibility access so OfficeKit can add a desktop.'); return; } MB.adding=true; MB.deskErr=''; drawer('desk',true); setTimeout(()=>{ MB.adding=false; if(MB.deskFail==='new'){ MB.deskErr='Couldn’t add a desktop. Open Mission Control and press + at the top right.'; drawer('desk',true); return; } const n=MB.desks.filter(d=>!d.fs).length+1; const at=MB.desks.findIndex(d=>d.fs); const idx=at<0?MB.desks.length:at; MB.desks.splice(idx,0,{n:'Desktop '+n,c:MB_COLOURS[n%8]}); MB.newDesk=idx; drawer('desk',true); },700); return; }
+    if(q('[data-mdnew]')){ stop(); if(MB.adding) return; if(!MB.access.accessibility){ toast('Allow App control so OfficeKit can add a desktop.'); return; } MB.adding=true; MB.deskErr=''; drawer('desk',true); setTimeout(()=>{ MB.adding=false; if(MB.deskFail==='new'){ MB.deskErr='Couldn’t add a desktop. Open Mission Control and press + at the top right.'; drawer('desk',true); return; } const n=MB.desks.filter(d=>!d.fs).length+1; const at=MB.desks.findIndex(d=>d.fs); const idx=at<0?MB.desks.length:at; MB.desks.splice(idx,0,{n:'Desktop '+n,c:MB_COLOURS[n%8]}); MB.newDesk=idx; drawer('desk',true); },700); return; }
     if(q('[data-mdbanner]')){ stop(); MB.banner=!MB.banner; drawer('desk',true); return; }
     if(q('[data-tool]')){ $('#drawer').classList.remove('on'); winAway(false); return; }
     e.stopPropagation(); return;

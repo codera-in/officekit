@@ -776,6 +776,17 @@ pub fn register_file_intake(
     token: &str,
     api_token: &str,
 ) -> Result<Value, String> {
+    register_files(paths, "read-write", address, token, api_token)
+}
+
+/// The same for a file OfficeKit only reads, such as the capture bar's own screenshot.
+pub fn register_files(
+    paths: Vec<std::path::PathBuf>,
+    access: &str,
+    address: std::net::SocketAddr,
+    token: &str,
+    api_token: &str,
+) -> Result<Value, String> {
     let paths = validate_dropped_files(paths)?;
     #[cfg(target_os = "macos")]
     for path in &paths {
@@ -792,7 +803,7 @@ pub fn register_file_intake(
         token,
         api_token,
         "file-selections",
-        json!({"paths":paths,"access":"read-write"}),
+        json!({"paths":paths,"access":access}),
         selection_error,
     )
 }

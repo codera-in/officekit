@@ -445,7 +445,7 @@ final class OfficeKitTranscriptPaster {
     static let shared = OfficeKitTranscriptPaster()
 
     func paste(_ text: String, expectedPID: pid_t? = nil) -> Int32 {
-        guard AXIsProcessTrusted() else { return 1 }
+        guard officekitMayControlFrontmostApp() else { return 1 }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               text.utf8.count <= dictationMaxPasteBytes else { return 2 }
 
@@ -535,7 +535,7 @@ private final class OfficeKitScreenshotShortcut {
             self.global = nil; self.local = nil
             if choice == 0 { return 0 }
             guard choice == 1 || choice == 2 else { return 2 }
-            guard AXIsProcessTrusted() else { return 1 }
+            guard officekitMayControl() else { return 1 }
             let observe = { (event: NSEvent) -> Bool in
                 guard screenshotShortcutMatches(keyCode: event.keyCode, flags: event.modifierFlags, isRepeat: event.isARepeat, choice: choice) else { return false }
                 callback()
@@ -1338,17 +1338,15 @@ private final class OfficeKitFunctionKeyMonitor {
     private var starting = false
 
     func accessibilityStatus() -> Int32 {
-        AXIsProcessTrusted() ? 0 : 1
+        appControlStatus()
     }
 
     func requestAccessibility() -> Int32 {
-        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        let options = [promptKey: true] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options) ? 0 : 1
+        appControlRequest()
     }
 
     func start(keyID: Int32, keyCode: Int32, modifierMask: Int32) -> Int32 {
-        guard AXIsProcessTrusted() else { return 2 }
+        guard officekitMayControl() else { return 2 }
         let keyCodeForModifier = keyID == 9 ? nil : dictationNativeKeyCode(for: keyID)
         let customKey: (keyCode: UInt16, flags: NSEvent.ModifierFlags)?
         if keyID == 9 {

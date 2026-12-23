@@ -22,6 +22,7 @@ const objcObjects = ['src-tauri/macos-audio-tap.m', 'tests/macos-audio-tap-test.
 const compilation = spawnSync('swiftc', [
   '-parse-as-library',
   '-import-objc-header', path.join(root, 'tests/macos-audio-tap-test.h'),
+  path.join(root, 'src-tauri', 'macos-app-control.swift'),
   path.join(root, 'src-tauri', 'macos-dictation.swift'),
   path.join(root, 'src-tauri', 'macos-dictation-capsule.swift'),
   path.join(root, 'src-tauri', 'macos-meeting-aligner.swift'),
@@ -62,6 +63,7 @@ function runCompiled(compilationResult, binary, args = []) {
 const contextOutput = path.join(outputDirectory, 'macos-dictation-context-tests');
 const contextCompilation = spawnSync('swiftc', [
   '-parse-as-library',
+  path.join(root, 'src-tauri', 'macos-app-control.swift'),
   path.join(root, 'src-tauri', 'macos-dictation-context.swift'),
   path.join(root, 'tests', 'macos-dictation-focus-context-tests.swift'),
   '-o', contextOutput,

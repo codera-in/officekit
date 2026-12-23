@@ -150,7 +150,7 @@
       badge: 'Step 3 of 7 · STT & System Rights',
       title: 'Speech-to-Text & System Rights',
       icon: 'fa-microphone text-rose-500',
-      desc: 'Local speech transcription powered by Whisper. Requires macOS Microphone and Accessibility rights to enable global Push-to-Talk (PTT) into any Mac app.',
+      desc: 'Local speech transcription powered by Whisper. Requires macOS Microphone and App control rights to enable global Push-to-Talk (PTT) into any Mac app.',
     },
     {
       tab: 'clipboard',

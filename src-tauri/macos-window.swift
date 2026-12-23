@@ -111,8 +111,8 @@ private func copyOut(_ data: Data, _ output: UnsafeMutablePointer<UInt8>?, _ cap
 /// -1 Accessibility not granted, -2 no usable window, -3 buffer too small.
 @_cdecl("officekit_wm_focused")
 public func officekitWindowFocused(_ output: UnsafeMutablePointer<UInt8>?, _ capacity: UInt64) -> Int64 {
-    guard AXIsProcessTrusted() else { return -1 }
     return windowOnMainSync {
+        guard officekitMayControlFrontmostApp() else { return -1 }
         guard let application = NSWorkspace.shared.frontmostApplication,
               let window = focusedWindow(ofPID: application.processIdentifier),
               let origin = axPoint(window), let size = axSize(window) else { return -2 }
@@ -159,7 +159,7 @@ private func setOwnFrame(_ target: CGRect) -> CGRect? {
 @_cdecl("officekit_wm_set_frame")
 public func officekitWindowSetFrame(_ pid: Int32, _ x: Double, _ y: Double, _ width: Double, _ height: Double,
                                       _ landed: UnsafeMutablePointer<Double>?) -> Int32 {
-    guard AXIsProcessTrusted() else { return 1 }
+    guard officekitMayControl(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) else { return 1 }
     guard width >= 1, height >= 1, width < 100_000, height < 100_000, abs(x) < 1_000_000, abs(y) < 1_000_000 else { return 3 }
     // An AX call against OfficeKit's own window is served in-process by AppKit, which insists on the
     // main thread (NSWindow frame changes off it trap). Other apps' windows keep the caller's thread.

@@ -98,7 +98,7 @@ struct LauncherPanelTests {
         let first = chosen
         press(down); press(#selector(NSResponder.insertNewline(_:)))
         require(delivered.count == 1 && delivered[0].hasPrefix("0 tool-") && delivered[0] != "0 \(first)", "Return opens the chosen row: \(delivered)")
-        type("make smaller"); require(chosen == "tool-pdf_compress" || chosen == "tool-image_batch", "Said in other words: \(chosen)")
+        type("make smaller"); require(["tool-pdf_compress", "tool-image_batch", "tool-image_compress"].contains(chosen), "Said in other words: \(chosen)")
         type("note"); require(controller.launcherList.places.items.contains { $0.id == "sn1" }, "Snippets are found")
         pictures("4-note")
         type("12% of 340"); require(controller.selectedItem?.title == "40.8", "A sum: \(controller.selectedItem?.title ?? "")")

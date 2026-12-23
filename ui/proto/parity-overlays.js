@@ -246,7 +246,7 @@ const PO_HUD={out:'ok',paste:'ok',coach:'off',run:0,civ:null};
 function poHudReview(){
   poReview([
     {l:'Outcome',v:PO_HUD.out,o:[['ok','Types the text'],['nomic','No microphone'],['perm','No microphone access'],['model','Model not ready'],['cache','Model cache incomplete'],['busy','Already recording'],['unavail','Mic unavailable'],['nosound','No sound from input'],['silence','Only silence'],['short','Too short'],['limit','Five-minute limit'],['nospeech','No speech recognized'],['cleanup','Cleanup fails']],f:v=>PO_HUD.out=v},
-    {l:'Paste',v:PO_HUD.paste,o:[['ok','Pasted'],['moved','App changed, copied'],['ax','Needs Accessibility'],['fail','Paste failed']],f:v=>PO_HUD.paste=v},
+    {l:'Paste',v:PO_HUD.paste,o:[['ok','Pasted'],['moved','App changed, copied'],['ax','Needs App control'],['fail','Paste failed']],f:v=>PO_HUD.paste=v},
     {l:'Speech Coach',v:PO_HUD.coach,o:[['off','Off'],['on','On']],f:v=>PO_HUD.coach=v}
   ],SCENE_DESC.hud[0]);
 }

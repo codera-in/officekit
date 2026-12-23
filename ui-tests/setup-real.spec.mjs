@@ -30,7 +30,7 @@ async function shell(page, { lic = 'active', path = '/?setup=auto', crash = null
     const invoke = async (cmd, args) => {
       window.__calls.push([cmd, args === undefined ? null : JSON.parse(JSON.stringify(args))]);
       if (!free.has(cmd) && window.__lic !== 'active') throw 'license_required';
-      if (Object.hasOwn(perm, cmd)) return { permission: perm[cmd] };
+      if (Object.hasOwn(perm, cmd)) return { permission: perm[cmd], steps: cmd.includes('accessibility') ? 'In System & App Protection Override, press +, pick OfficeKit.' : undefined };
       return answers[cmd] ? answers[cmd](args) : null;
     };
     window.__TAURI__ = { core: { invoke }, event: { listen: async () => () => {}, emit: async () => {} } };
@@ -48,6 +48,10 @@ test('setup reads access, starts from what is on, applies the tools on leaving t
   const row = id => dialog(page).locator(`[data-permission-row="${id}"]`);
   await expect(row('microphone')).toContainText('Allowed');
   await expect(row('accessibility').locator('[data-pgallow]')).toHaveText('Allow');
+  // What to press in System Settings, in the words this macOS uses, before the person goes there.
+  await expect(row('accessibility')).toContainText('App control');
+  await expect(row('accessibility').locator('.pg-how')).toHaveText('In System & App Protection Override, press +, pick OfficeKit.');
+  await expect(row('calendar').locator('.pg-how')).toHaveCount(0);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await dialog(page).locator('button[data-pgs="2"]').click();
 

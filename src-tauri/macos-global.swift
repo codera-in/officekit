@@ -274,7 +274,7 @@ private func pasteIntoTarget(kind: Int32, payload: Data, targetPID: pid_t, resto
     }
     OfficeKitPasteboardWatcher.shared.markOwnWrite()
     let writtenCount = pasteboard.changeCount
-    guard AXIsProcessTrusted() else { return 1 }
+    guard officekitMayControlFrontmostApp() else { return 1 }
     guard dictationPasteTargetMatches(
         expectedPID: targetPID == 0 ? nil : targetPID,
         currentPID: NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -444,7 +444,7 @@ public func officekitGlobalKeywordsConfigure(_ bytes: UnsafePointer<UInt8>?, _ l
               let decoded = try? JSONSerialization.jsonObject(with: Data(bytes: bytes, count: Int(length))) as? [String] else { return 4 }
         triggers = decoded.filter { !$0.isEmpty && $0.count <= 32 }
     }
-    if enabled != 0 && !triggers.isEmpty && !AXIsProcessTrusted() { return 1 }
+    if enabled != 0 && !triggers.isEmpty && !officekitMayControl() { return 1 }
     onMainSync { OfficeKitKeywordMonitor.shared.configure(triggers: Set(triggers), enabled: enabled != 0) }
     return 0
 }
@@ -458,7 +458,7 @@ public func officekitGlobalExpand(_ triggerBytes: UnsafePointer<UInt8>?, _ trigg
           let textBytes, textLength > 0, textLength <= UInt64(globalMaxClipTextBytes) else { return 4 }
     let payload = Data(bytes: textBytes, count: Int(textLength))
     return onMainSync {
-        guard AXIsProcessTrusted() else { return Int32(1) }
+        guard officekitMayControlFrontmostApp() else { return Int32(1) }
         let monitor = OfficeKitKeywordMonitor.shared
         guard !IsSecureEventInputEnabled(), monitor.bufferText.hasSuffix(trigger) else { return Int32(4) }
         // Everything the paste needs is checked before the typed keyword is deleted.

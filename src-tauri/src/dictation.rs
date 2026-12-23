@@ -581,6 +581,8 @@ pub enum MicrophonePermission {
 pub enum AccessibilityPermission {
     Granted,
     Denied,
+    /// macOS 27.3 and later: allowed for the apps the person chose, not for every app.
+    ChosenApps,
     Unavailable,
 }
 
@@ -588,6 +590,7 @@ pub fn accessibility_permission_from_code(code: i32) -> AccessibilityPermission 
     match code {
         0 => AccessibilityPermission::Granted,
         1 => AccessibilityPermission::Denied,
+        2 => AccessibilityPermission::ChosenApps,
         _ => AccessibilityPermission::Unavailable,
     }
 }
@@ -1899,6 +1902,10 @@ mod tests {
         assert_eq!(
             accessibility_permission_from_code(1),
             AccessibilityPermission::Denied
+        );
+        assert_eq!(
+            accessibility_permission_from_code(2),
+            AccessibilityPermission::ChosenApps
         );
         assert_eq!(
             accessibility_permission_from_code(-1),

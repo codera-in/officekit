@@ -18,12 +18,15 @@ const PG_ACT={};
 setTimeout(()=>{ const pause=ACT.pauseall; delete PG_ACT.wrapPause; Object.assign(ACT,PG_ACT); ACT.pauseall=el=>{ PG.coach.paused=true; PG.erg.paused='hour'; pause&&pause(el); }; },0);
 const PG_PERMS=[
   {id:'microphone',label:'Microphone',features:['Speech to text','Speech Coach','Listen In','Meeting Recorder'],missing:'Speech to text and Speech Coach cannot hear you without it.'},
-  {id:'accessibility',label:'Accessibility',features:['Launcher paste','Clipboard paste','Snippet expansion','Window layouts','Typing dictation into other apps'],missing:'Pasting into other apps, snippet expansion and window layouts need it.'},
+  {id:'accessibility',label:'App control',features:['Launcher paste','Clipboard paste','Snippet expansion','Window layouts','Typing dictation into other apps'],missing:'Pasting into other apps, snippet expansion and window layouts need it.'},
   {id:'screen',label:'Screen Recording',features:['Screenshot capture','Meeting Recorder (system audio)'],missing:'Screenshot capture and meeting system audio need it. Choosing a file still works.'},
   {id:'calendar',label:'Calendar',optional:true,features:['Meeting reminders'],missing:'Meeting reminders cannot read your calendar without it.'}];
 // The same eight models as Settings › Dictation; sizes are the download. MB drives the progress text.
 const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
 const pgP=id=>PG_PERMS.find(p=>p.id===id);
+// What to press in System Settings; the app fills in the words its version of macOS uses (ui/wire/settings.js).
+PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections.'}; PG.asked={};
+const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||'';
 const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
 const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);
@@ -44,6 +47,7 @@ function pgPage(spec,draw){ PG.redraw=draw; PG.redrawSpec=spec; }
 /* Allow shows the macOS prompt while macOS still asks; after a refusal the button opens System Settings, and the
    page re-reads access every 1.5 s until it changes. */
 function pgAsk(id){
+  PG.asked[id]=true;
   const p=pgP(id);
   if(pgHow(id)==='allow'){ toast(`macOS asks once: allow OfficeKit to use ${p.label}?`); setTimeout(()=>{ PG.perm[id]='granted'; pgRefresh(); },900); return; }
   toast(`Opens System Settings › Privacy & Security › ${p.label}`);
@@ -51,7 +55,7 @@ function pgAsk(id){
   PG.poll=setInterval(()=>{ let changed=false; for(const k in PG.pend) if(Date.now()>=PG.pend[k]){ PG.perm[k]='granted'; delete PG.pend[k]; changed=true; } if(changed) pgRefresh(); if(!Object.keys(PG.pend).length) clearInterval(PG.poll); },1500);
 }
 /* The banner a feature page shows while a permission it needs is missing. Its action is an inline row link. */
-const pgBanner=(id,text)=>pgOk(id)?'':`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Needs ${pgP(id).label} access</b><small>${esc(text||pgP(id).missing)}</small></span><a class="link acc" data-pgallow="${id}">${pgHow(id)==='settings'?'Open System Settings':'Allow'}</a></div>`;
+const pgBanner=(id,text)=>pgOk(id)?'':`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Needs ${pgP(id).label} access</b><small>${esc(PG.asked[id]&&pgHowTo(id)||text||pgP(id).missing)}</small></span><a class="link acc" data-pgallow="${id}">${pgHow(id)==='settings'?'Open System Settings':'Allow'}</a></div>`;
 function pgConfirm(title,sub,label,fn){ PG.confirmFn=fn; sheet(`<h2>${esc(title)}</h2>${sub?`<p class="sub">${esc(sub)}</p>`:''}<div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn danger" data-pgdo>${esc(label)}</button></div>`); }
 const pgReadyLine=(tone,parts,link)=>`<p class="pg-ready" data-tone="${tone}" role="status" aria-live="polite"><span class="pg-dot" aria-hidden="true"></span><span>${parts.map(esc).join(' · ')}</span>${link?`<a class="link" data-act="gotoset" data-s="dictation">${esc(link)}</a>`:''}</p>`;
 const pgDemo=links=>`<p class="pg-demo">Prototype: ${links.map(([k,l])=>`<a class="link" data-pgdemo="${k}">${esc(l)}</a>`).join(' · ')}</p>`;
@@ -87,8 +91,8 @@ function setup(step){
   const dots=`<div class="dots" aria-hidden="true">${[1,2,3].map(i=>`<i class="${i<=setupStep?'on':''}"></i>`).join('')}</div>`;
   let body='',foot='';
   if(setupStep===1){
-    body=`<h2 id="pg-st">What OfficeKit needs, and why</h2><p class="sub">Each item says which features stop working without it. macOS asks once; change any of them later in System Settings.</p>
-    <div class="pg-perms">${PG_PERMS.map(p=>`<div class="pg-perm" data-permission-row="${p.id}"><div class="pg-prow"><b>${p.label}</b>${p.optional?'<span class="chip-n">Optional</span>':''}<span class="pg-sp"></span>${pgOk(p.id)?'<span class="chip-ok">Allowed</span>':`<a class="link acc" data-pgallow="${p.id}">${pgHow(p.id)==='settings'?'Open System Settings':'Allow'}</a>`}</div><div class="pg-feats"><span>Needed for</span>${p.features.map(f=>`<em>${esc(f)}</em>`).join('')}</div></div>`).join('')}</div>
+    body=`<h2 id="pg-st">What OfficeKit needs, and why</h2><p class="sub">Allow what you plan to use. You can change this later in Settings.</p>
+    <div class="pg-perms">${PG_PERMS.map(p=>`<div class="pg-perm" data-permission-row="${p.id}"><div class="pg-prow"><b>${p.label}</b>${p.optional?'<span class="chip-n">Optional</span>':''}<span class="pg-sp"></span>${pgOk(p.id)?'<span class="chip-ok">Allowed</span>':`<a class="link acc" data-pgallow="${p.id}">${pgHow(p.id)==='settings'?'Open System Settings':'Allow'}</a>`}</div><div class="pg-feats"><span>Needed for</span>${p.features.map(f=>`<em>${esc(f)}</em>`).join('')}</div>${pgHowTo(p.id)?`<p class="pg-how">${esc(pgHowTo(p.id))}</p>`:''}</div>`).join('')}</div>
     <p class="pg-fine">Not asked now: Files and folders (asked when you pick a file), Finder control for Trash commands (first use) and AirPods motion (only if you turn on head-angle reminders).</p>`;
     foot=`${dots}<a class="link" data-pgs="2">Skip for now</a><button class="btn primary" data-pgs="2">Continue</button>`;
   } else if(setupStep===2){
@@ -299,7 +303,7 @@ function pgSteps(kind,panel,src){
     const [t,sub,a]=s.id==='model'?['Download a speech model',busy||m.state==='failed'?pgModelText():s.done?'Model ready. Speech to text works offline.':`${pgModel()[1]}${pgModel()[2]?' · '+pgModel()[2]:''} · change it in Settings › Dictation`,s.done||busy?'':`<a class="link acc" data-pgdl>${m.state==='failed'?'Retry download':'Download'}</a>`]
       :s.id==='microphone'?['Allow the microphone','macOS asks once',s.done?'':act('microphone')]
       :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':act('screen')]
-      :['Accessibility (optional)','Only needed to type dictation into other apps',s.done?'':act('accessibility')];
+      :['App control (optional)','Only needed to type dictation into other apps',s.done?'':act('accessibility')];
     return `<li class="pg-step${s.done?' done':''}"><span class="pg-n" aria-hidden="true">${mark}</span><span class="pg-st"><b>${t}</b><small ${s.id==='model'?'data-pgm="t"':''} class="${s.id==='model'&&m.state==='failed'?'err':''}">${esc(sub)}</small>${s.id==='model'&&m.state==='downloading'?`<span class="prog" role="progressbar" aria-label="Speech model setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></span>`:''}</span>${a}</li>`; };
   return `<div class="pg-setup" role="group" aria-labelledby="pg-stt"><p class="pg-stt" id="pg-stt">${miss} ${miss===1?'step':'steps'} before you can ${panel==='record'?'record':'transcribe'}</p><ol>${steps.map(row).join('')}</ol></div>`;
 }

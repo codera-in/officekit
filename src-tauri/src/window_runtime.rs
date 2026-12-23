@@ -336,7 +336,7 @@ impl Worker {
         match error {
             WindowError::NoAccessibility => self.notice(
                 "accessibility",
-                "Allow Accessibility access so OfficeKit can move other apps' windows.",
+                "Allow App control so OfficeKit can move other apps' windows.",
             ),
             WindowError::NoWindow => {}
             WindowError::Failed => self.notice("window-failed", "That window could not be moved."),

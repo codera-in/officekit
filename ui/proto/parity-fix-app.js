@@ -178,7 +178,7 @@ document.addEventListener('keydown',e=>{
 /* ── App tour: 7 steps, as today, pointed at the redesign's places ── */
 const TOUR=[['[data-nav="start"]','Step 1 of 7 · Your files','Everything stays on this Mac','Your files, recordings and numbers are worked on here, never uploaded. OfficeKit goes online for licence checks, updates and reports you choose to send.'],
   ['#search','Step 2 of 7 · Search','Say what you want to do','Press ⌘K and type it: “shrink pdf”, “bank statement to excel”, “20% of 480”. You don’t need to know a tool’s name.'],
-  ['voice_transcription','Step 3 of 7 · Voice','Talk instead of typing','Hold one key in any app and speak; the words are typed for you. macOS asks once for the microphone and once for Accessibility.'],
+  ['voice_transcription','Step 3 of 7 · Voice','Talk instead of typing','Hold one key in any app and speak; the words are typed for you. macOS asks once for the microphone and once for App control.'],
   ['clipboard_manager','Step 4 of 7 · Clipboard','Get back what you copied','Press ⌘⌥V in any app to see what you copied before, and press 1 to 9 to paste it. Passwords are never saved.'],
   ['@windows','Step 5 of 7 · Windows','Put windows side by side','Move any window to a half or a corner with a shortcut. You can also show CPU, memory and battery in the menu bar.'],
   ['storage_analyzer','Step 6 of 7 · Storage','Find space to free','See what takes up room, and clear only what you tick.'],

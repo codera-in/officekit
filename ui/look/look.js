@@ -272,3 +272,24 @@ function toolHead(){
 }
 /* A finished file is shown as itself, not as a colored tag. */
 const filePic=name=>/\.(png|jpe?g|webp|heic|gif|tiff?|bmp)$/i.test(name)?'photo':/\.(xlsx?|csv|tsv|numbers)$/i.test(name)?'table':/\.(m4a|mp3|wav|mp4|mov|aac)$/i.test(name)?'sound':/\.(json|ya?ml|xml|sql|html?)$/i.test(name)?'code':/\.pdf$/i.test(name)?'chart':'text';
+
+/* ── A Mac window, not a web page: a drag that does not begin on text selects nothing, and labels and bars are not text to
+   select (look.css). Fields, results and documents keep normal selection. ── */
+{
+  const onText=e=>{ if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable]')) return true;
+    const r=document.caretRangeFromPoint&&document.caretRangeFromPoint(e.clientX,e.clientY); if(!r||r.startContainer.nodeType!==3) return !document.caretRangeFromPoint;
+    const box=document.createRange(); box.selectNodeContents(r.startContainer);
+    return [...box.getClientRects()].some(b=>e.clientX>=b.left-6&&e.clientX<=b.right+6&&e.clientY>=b.top-4&&e.clientY<=b.bottom+4); };
+  let text=true;
+  document.addEventListener('mousedown',e=>{ text=e.target instanceof Element?onText(e):true; },true);
+  document.addEventListener('selectstart',e=>{ if(!text) e.preventDefault(); },true);
+}
+/* With a mouse attached macOS keeps scroll bars on screen, as wide white strips in a web view. Those get the app's own thin
+   bar; the ones that fade away on their own stay as they are. */
+{
+  const measure=()=>{ const d=document.createElement('div'); d.style.cssText='position:fixed;left:-99px;width:50px;height:50px;overflow:scroll'; document.documentElement.append(d);
+    const root=document.documentElement, on=root.classList.contains('bars'); root.classList.remove('bars'); const wide=d.offsetWidth>d.clientWidth; d.remove(); if(wide!==on||wide) root.classList.toggle('bars',wide); };
+  measure(); addEventListener('focus',measure);
+  // The strip beside Home's indigo top is indigo too.
+  const hero=()=>$('#scroll').style.setProperty('--hero-h',($('#v-start>.nl-top')||{offsetHeight:0}).offsetHeight+'px'); new ResizeObserver(hero).observe($('#v-start')); hero();
+}

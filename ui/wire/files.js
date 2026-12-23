@@ -14,6 +14,12 @@ if(OfficeKitData.source==='real'){
   const repaint=c=>{ const s=st.spec; if(st.view==='tool'&&s&&MINE.has(s.custom)&&(!c||s.custom===c)) BESPOKE[s.custom](s,$('#v-tool'),BYID[s.id]); };
   // The bar's status line: text, an optional Cancel or Undo link, then more text (1.0.190 setStatus / appendUndoLink).
   const FT={token:0,busy:false,jobId:null,status:'',tone:'',link:'',after:'',undo:[],busyTool:'',cancel:()=>{}};
+  // The engine keeps a rename's undo for 8 hours, also over a restart (engine_rename_journal.py); so does its link. Ids and
+  // counts only, never a name or a path.
+  const UNDO_KEY='officekit.rename.undo', UNDO_MS=8*3600e3;
+  const undoKeep=()=>{ try{ localStorage.setItem(UNDO_KEY,JSON.stringify(FT.undo.slice(-20))); }catch(_){ /* this session only */ } };
+  const undoAdd=(report,selectionId)=>{ if(!report.undoId) return; FT.undo.push({undoId:report.undoId,selectionId,count:report.renamed,until:Date.now()+UNDO_MS}); undoKeep(); };
+  try{ const kept=JSON.parse(localStorage.getItem(UNDO_KEY)||'[]'); if(Array.isArray(kept)) FT.undo=kept.filter(u=>u&&typeof u.undoId==='string'&&typeof u.selectionId==='string'&&Number.isInteger(u.count)&&u.until>Date.now()); }catch(_){ /* nothing kept */ }
   const say=(text,tone='',link='',after='')=>{ Object.assign(FT,{status:text||'',tone,link,after}); };
   const statusHtml=fallback=>{ const text=FT.status||fallback||''; return (FT.busy&&FT.link==='cancel'?'<span class="spin"></span>':'')+esc(text)+(FT.link==='cancel'?' <a class="link" data-mfcancel>Cancel</a>':FT.link==='undo'?' <a class="link" data-mfundo>Undo</a>':'')+esc(FT.after); };
   const barCls=()=>FT.tone==='bad'?'bad':FT.tone==='ok'?'ok':'';
@@ -388,7 +394,7 @@ if(OfficeKitData.source==='real'){
     const selectionId=R.selection.id;
     await withBusy('mf-rename','Renaming…',async hooks=>{
       const {report}=await runJob('rename-apply',[selectionId],{previewId:p.previewId},null,hooks);
-      if(report.undoId) FT.undo.push({undoId:report.undoId,selectionId,count:report.renamed});
+      undoAdd(report,selectionId);
       // The chosen items now have new names, so the old selection no longer describes them: choose again to rename more.
       R.selection=null; R.preview=null;
       say(`Renamed ${FC.count(report.renamed,'file')}. `,'ok',report.undoId?'undo':'',' Choose files again to rename more.'); });
@@ -397,7 +403,7 @@ if(OfficeKitData.source==='real'){
     const last=FT.undo[FT.undo.length-1]; if(!last||FT.busy) return;
     await withBusy('mf-rename','Undoing…',async hooks=>{
       const {report}=await runJob('rename-undo',[last.selectionId],{previewId:last.undoId},null,hooks);
-      FT.undo.pop(); dropSelection(last.selectionId); K.done=null;
+      FT.undo.pop(); undoKeep(); dropSelection(last.selectionId); K.done=null;
       const gone=report.missing?`${FC.count(report.missing,'file')} moved, replaced or deleted since.`:'';
       if(report.renamed||!gone) say(`Undone: ${report.renamed===1?'1 file has its old name':`${FC.count(report.renamed,'file')} have their old names`} back. ${gone}`.trim(),'ok'); else say(`Nothing left to undo: ${gone}`); });
   }
@@ -468,7 +474,7 @@ if(OfficeKitData.source==='real'){
       if(!plan||plan.clashes||FC.contentClashes()){ say(''); return; }
       const names=FC.contentChosen().map(r=>{ const f=plan.files.find(x=>x.id===r.id); return [r.oldName,(f&&f.newName)||r.newName.trim()]; });
       const {report}=await runJob('rename-apply',[selectionId],{previewId:plan.previewId},null,hooks);
-      if(report.undoId) FT.undo.push({undoId:report.undoId,selectionId,count:report.renamed});
+      undoAdd(report,selectionId);
       R.selection=null; FC.contentReset(); K.done={n:report.renamed,names,undo:!!report.undoId}; say(''); });
     // The list was scrolled down to its end: what happened, and Undo, are at the top.
     if(contentShown()) $('.rc-done .rhead')?.scrollIntoView({block:'nearest'});

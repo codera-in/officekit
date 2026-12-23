@@ -214,6 +214,7 @@ unsafe extern "C" {
     ) -> u64;
     fn officekit_dictation_clear_samples();
     fn officekit_dictation_accessibility_status() -> i32;
+    fn officekit_macos_version() -> i32;
     fn officekit_dictation_request_accessibility_permission() -> i32;
     fn officekit_dictation_screen_recording_permission_status() -> i32;
     fn officekit_dictation_request_screen_recording_permission() -> i32;
@@ -1341,6 +1342,8 @@ struct DictationMicrophoneStatus {
 struct DictationAccessibilityStatus {
     permission: AccessibilityPermission,
     message: &'static str,
+    /// What to press in System Settings on this version of macOS; empty when nothing is left to do.
+    steps: &'static str,
 }
 
 #[derive(serde::Serialize)]
@@ -1740,7 +1743,7 @@ fn screenshot_shortcut_configure(choice: i32, app: tauri::AppHandle) -> Result<(
             officekit_screenshot_shortcut_configure(choice, screenshot_shortcut_pressed)
         } {
             0 => Ok(()),
-            1 => Err("Allow Accessibility access to use the screenshot shortcut".into()),
+            1 => Err("Allow App control to use the screenshot shortcut".into()),
             _ => Err("The screenshot shortcut could not be enabled".into()),
         }
     }
@@ -1865,18 +1868,41 @@ fn dictation_microphone_status_for(
 
 fn dictation_accessibility_status_for(
     permission: AccessibilityPermission,
+    macos: i32,
 ) -> DictationAccessibilityStatus {
     let message = match permission {
-        AccessibilityPermission::Granted => "Accessibility access is enabled.",
-        AccessibilityPermission::Denied => {
-            "Allow Accessibility access to use the dictation shortcut."
-        }
-        AccessibilityPermission::Unavailable => "Accessibility access is unavailable on this Mac.",
+        AccessibilityPermission::Granted => "App control is allowed.",
+        AccessibilityPermission::Denied => "Allow App control to use the dictation shortcut.",
+        AccessibilityPermission::ChosenApps => "App control is allowed for only some apps.",
+        AccessibilityPermission::Unavailable => "App control is unavailable on this Mac.",
     };
     DictationAccessibilityStatus {
         permission,
         message,
+        steps: app_control_steps(permission, macos),
     }
+}
+
+/// System Settings renamed this permission twice in macOS 27; `macos` is the version as major × 100 + minor.
+fn app_control_steps(permission: AccessibilityPermission, macos: i32) -> &'static str {
+    match permission {
+        AccessibilityPermission::Granted | AccessibilityPermission::Unavailable => "",
+        AccessibilityPermission::ChosenApps => {
+            "Only the apps you chose are allowed. In System & App Protection Override, open OfficeKit and choose Override System Protections."
+        }
+        AccessibilityPermission::Denied if macos >= 2703 => {
+            "In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections."
+        }
+        AccessibilityPermission::Denied if macos >= 2700 => {
+            "In Device Control and Data Access, switch OfficeKit on."
+        }
+        AccessibilityPermission::Denied => "In Accessibility, switch OfficeKit on.",
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_version_code() -> i32 {
+    unsafe { officekit_macos_version() }
 }
 
 fn dictation_permission_settings_url(kind: &str) -> Option<&'static str> {
@@ -1968,26 +1994,32 @@ fn dictation_request_microphone_permission() -> DictationMicrophoneStatus {
 #[tauri::command]
 fn dictation_accessibility_permission() -> DictationAccessibilityStatus {
     let code = unsafe { officekit_dictation_accessibility_status() };
-    dictation_accessibility_status_for(accessibility_permission_from_code(code))
+    dictation_accessibility_status_for(
+        accessibility_permission_from_code(code),
+        macos_version_code(),
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn dictation_accessibility_permission() -> DictationAccessibilityStatus {
-    dictation_accessibility_status_for(AccessibilityPermission::Unavailable)
+    dictation_accessibility_status_for(AccessibilityPermission::Unavailable, 0)
 }
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn dictation_request_accessibility_permission() -> DictationAccessibilityStatus {
     let code = unsafe { officekit_dictation_request_accessibility_permission() };
-    dictation_accessibility_status_for(accessibility_permission_from_code(code))
+    dictation_accessibility_status_for(
+        accessibility_permission_from_code(code),
+        macos_version_code(),
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn dictation_request_accessibility_permission() -> DictationAccessibilityStatus {
-    dictation_accessibility_status_for(AccessibilityPermission::Unavailable)
+    dictation_accessibility_status_for(AccessibilityPermission::Unavailable, 0)
 }
 
 #[cfg(target_os = "macos")]
@@ -4258,7 +4290,7 @@ fn dictation_hotkey_enable(
         != AccessibilityPermission::Granted
     {
         return Err(format!(
-            "Allow Accessibility access before enabling the {selected_label} shortcut"
+            "Allow App control before enabling the {selected_label} shortcut"
         ));
     }
 
@@ -4278,7 +4310,7 @@ fn dictation_hotkey_enable(
                     "The selected shortcut monitor is already active"
                 }
                 HotkeyMonitorStartError::PermissionRequired => {
-                    "Allow Accessibility access before enabling the selected shortcut"
+                    "Allow App control before enabling the selected shortcut"
                 }
                 HotkeyMonitorStartError::Unavailable => {
                     "The selected shortcut monitor could not be started"
@@ -4949,7 +4981,7 @@ fn dictation_paste_text(text: String) -> Result<(), String> {
     }) {
         None => Ok(()),
         Some(PasteNativeError::PermissionRequired) => {
-            Err("Allow Accessibility access before pasting into the focused app".into())
+            Err("Allow App control before pasting into the focused app".into())
         }
         Some(PasteNativeError::Unavailable) => {
             Err("Text could not be pasted into the focused app".into())
@@ -8787,21 +8819,34 @@ mod tests {
         for (permission, expected) in [
             (
                 crate::dictation::AccessibilityPermission::Granted,
-                "Accessibility access is enabled.",
+                "App control is allowed.",
             ),
             (
                 crate::dictation::AccessibilityPermission::Denied,
-                "Allow Accessibility access to use the dictation shortcut.",
+                "Allow App control to use the dictation shortcut.",
             ),
             (
                 crate::dictation::AccessibilityPermission::Unavailable,
-                "Accessibility access is unavailable on this Mac.",
+                "App control is unavailable on this Mac.",
             ),
         ] {
-            let status = dictation_accessibility_status_for(permission);
+            let status = dictation_accessibility_status_for(permission, 2703);
             assert_eq!(status.permission, permission);
             assert_eq!(status.message, expected);
         }
+    }
+
+    #[test]
+    fn app_control_steps_name_what_this_macos_shows() {
+        use crate::dictation::AccessibilityPermission::{ChosenApps, Denied, Granted};
+        let steps = |permission, macos| dictation_accessibility_status_for(permission, macos).steps;
+        assert!(steps(Denied, 2605).contains("In Accessibility,"));
+        assert!(steps(Denied, 2700).contains("Device Control and Data Access"));
+        assert!(steps(Denied, 2702).contains("Device Control and Data Access"));
+        assert!(steps(Denied, 2703).contains("Override System Protections"));
+        assert!(steps(Denied, 2801).contains("System & App Protection Override"));
+        assert!(steps(ChosenApps, 2703).starts_with("Only the apps you chose"));
+        assert_eq!(steps(Granted, 2703), "");
     }
 
     #[test]

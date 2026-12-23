@@ -39,6 +39,7 @@ if(OfficeKitData.source==='real'){
   async function readPerms(){
     if(!unlocked()) return;
     let a=null; try{ a=await SU.refreshAccess(); }catch(_){ a=null; } if(!a) return;
+    PG.steps=SU.accessSteps();
     for(const id of ['microphone','accessibility','screen','calendar']){ const s=a[id];
       // Accessibility and Screen Recording only say allowed or not; 1.0.190 offered Allow (the prompt, then System Settings).
       PG.perm[id]=s==='granted'?'granted':s==='unknown'?'unknown':(id==='microphone'||id==='calendar')&&s==='denied'?'denied':'not-asked'; }
@@ -46,7 +47,7 @@ if(OfficeKitData.source==='real'){
   // Allow: 1.0.190 requestAccess (the macOS prompt while it still asks, else System Settings), then read again.
   window.OfficeKitReadPerms=readPerms; // setup (ui/wire/setup.js) re-reads access while it is open
   // Every permission command is Paid (license_gate.rs): a Mac that isn't activated asks to activate and sends nothing.
-  pgAsk=async function(id){ if(!unlocked()){ activate(); return; } try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
+  pgAsk=async function(id){ if(!unlocked()){ activate(); return; } PG.asked[id]=true; try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
   function syncModel(){
     const m=DXA&&DXA.state.model; if(!m||!m.model_id) return;
     const sum=SU.modelSummary(m);

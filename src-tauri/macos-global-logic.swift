@@ -652,7 +652,7 @@ let menuDrawerSettingsPanes: [String: (title: String, url: String)] = [
     "battery": ("Open Battery settings", "x-apple.systempreferences:com.apple.Battery-Settings.extension"),
     "bluetooth": ("Open Bluetooth settings", "x-apple.systempreferences:com.apple.BluetoothSettings"),
     "network": ("Open Network settings", "x-apple.systempreferences:com.apple.Network-Settings.extension"),
-    "accessibility": ("Open Accessibility settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
+    "accessibility": ("Open System Settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
     "keyboard": ("Open Keyboard settings", "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
 ]
 

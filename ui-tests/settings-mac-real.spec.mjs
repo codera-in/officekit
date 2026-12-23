@@ -170,7 +170,7 @@ test('a switch that needs a missing permission saves nothing when clicked', asyn
   const row = pane(page).locator('[data-wn="tg"][data-v="edge"]');
   await expect(row).toHaveAttribute('aria-disabled', 'true');
   await row.click({ force: true });
-  await expect(page.locator('#toast')).toContainText('Needs Accessibility access');
+  await expect(page.locator('#toast')).toContainText('Needs App control');
   await page.waitForTimeout(300);
   expect(await calls(page, 'global_desktop_configure')).toEqual([]);
 });

@@ -588,7 +588,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     /// Reads Accessibility and the shortcut states. They change rarely, so they are not read on each space change.
     func readSettings() {
-        accessibility = AXIsProcessTrusted()
+        accessibility = officekitMayControl()
         shortcuts = symbolicHotkeyStates(DesktopsReader.hotkeys())
     }
 
@@ -966,7 +966,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         button.font = .systemFont(ofSize: 12, weight: .medium)
         button.contentTintColor = enabled ? OfficeKitGlassInk.link : .tertiaryLabelColor
         button.isEnabled = enabled
-        button.toolTip = enabled ? nil : "Needs Accessibility access"
+        button.toolTip = enabled ? nil : "Needs App control"
         button.setAccessibilityLabel("Go to \(name)")
         return button
     }
@@ -1014,7 +1014,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         link.alignment = .left
         link.contentTintColor = enabled ? OfficeKitGlassInk.link : .tertiaryLabelColor
         link.isEnabled = enabled && !addingDesktop
-        link.toolTip = enabled ? "Adds a desktop through Mission Control" : "Needs Accessibility access"
+        link.toolTip = enabled ? "Adds a desktop through Mission Control" : "Needs App control"
         link.setAccessibilityLabel("New desktop")
         let row = NSStackView(views: [link])
         row.orientation = .horizontal
@@ -1117,10 +1117,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             return nil
         case .accessibility:
             return card([
-                label("Allow Accessibility to use Go to", size: 12, weight: .semibold),
-                wrapped("OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS allows that only with Accessibility access."),
+                label("Allow App control to use Go to", size: 12, weight: .semibold),
+                wrapped("OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS asks for your permission first."),
                 wrapped("Naming, colours and the banner work without it. OfficeKit checks again when you come back.", color: .secondaryLabelColor),
-                settingsButton(title: "Open Accessibility settings", pane: "accessibility"),
+                settingsButton(title: "Open System Settings", pane: "accessibility"),
             ])
         case let .shortcuts(off, changed):
             var views: [NSView] = []
@@ -1331,7 +1331,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 private func desktopsPressControlDigit(_ index: Int) -> Int32 {
     let outcome = desktopsGoToOutcome(
         index: index,
-        trusted: AXIsProcessTrusted(),
+        trusted: officekitMayControl(),
         shortcutStates: { symbolicHotkeyStates(DesktopsReader.hotkeys()) }
     )
     guard outcome == 0 else { return outcome }
@@ -1381,7 +1381,7 @@ private func desktopsPressEscape() {
 /// Escape is pressed only while Mission Control is showing, so it never reaches another app.
 /// Main thread only.
 private func desktopsPressAddDesktop(_ done: @escaping (Bool) -> Void) {
-    guard AXIsProcessTrusted(),
+    guard officekitMayControl(),
           let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
         done(false)
         return
@@ -1431,7 +1431,7 @@ private final class DesktopNewOutlineView: NSView {
 /// a Move a space shortcut that is off. Main thread only (AppKit and the space list).
 private func desktopsGoToFullscreen(_ uuid: String) -> Int32 {
     let displays = DesktopsReader.snapshot()?.displays ?? []
-    guard AXIsProcessTrusted() else { return 2 }
+    guard officekitMayControl() else { return 2 }
     guard let owner = desktopsFullscreenOwner(uuid: uuid, in: displays),
           let display = displays.first(where: { $0.spaces.contains { $0.uuid.caseInsensitiveCompare(uuid) == .orderedSame } }),
           let pid = desktopsOwnerPID(owner), let app = NSRunningApplication(processIdentifier: pid) else { return 6 }

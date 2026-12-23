@@ -472,8 +472,9 @@ impl Sidecar {
     pub fn run(&self, path: &Path, operations: Vec<Value>) -> Result<JobOutput, CaptureError> {
         // The shared intake registration: rejects folders and symlinks, canonicalizes,
         // and sends the native grant header.
-        let selection = crate::workspace_native::register_file_intake(
+        let selection = crate::workspace_native::register_files(
             vec![path.to_path_buf()],
+            "read",
             self.address,
             &self.native_token,
             &self.api_token,

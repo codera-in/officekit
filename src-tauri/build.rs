@@ -19,6 +19,7 @@ fn main() {
     println!("cargo:rustc-env=OFFICEKIT_LICENSE_API_BASE_URL={api_base_url}");
     println!("cargo:rustc-env=OFFICEKIT_LICENSE_PUBLIC_KEYS_JSON={public_keys}");
     println!("cargo:rustc-env=OFFICEKIT_BUILD_EPOCH={}", build_epoch());
+    println!("cargo:rerun-if-changed=macos-app-control.swift");
     println!("cargo:rerun-if-changed=macos-dictation.swift");
     println!("cargo:rerun-if-changed=macos-dictation-capsule.swift");
     println!("cargo:rerun-if-changed=macos-meeting-aligner.swift");
@@ -195,6 +196,7 @@ fn compile_macos_dictation_bridge() {
         .args([
             "-import-objc-header",
             "macos-audio-tap.h",
+            "macos-app-control.swift",
             "macos-dictation.swift",
             "macos-dictation-capsule.swift",
             "macos-meeting-aligner.swift",

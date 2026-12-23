@@ -138,9 +138,14 @@ test('Rename files previews, flags clashes, renames with the preview id and undo
   await expect(page.locator('#status')).toContainText('Renamed 2 files.');
   await expect(page.locator('#status')).toContainText('Choose files again to rename more.');
   expect(jobs[2]).toEqual({ kind: 'rename-apply', selectionIds: ['s3'], options: { previewId: 'p1' } });
+  // The undo is kept for 8 hours, also when OfficeKit is closed and opened again.
+  await page.reload();
+  await open(page, 'batch_rename');
+  await expect(page.locator('#status')).toContainText('Last rename: 2 files.');
   await page.locator('#status [data-mfundo]').click();
   await expect(page.locator('#status')).toContainText('Undone: 2 files have their old names back.');
   expect(jobs[3]).toEqual({ kind: 'rename-undo', selectionIds: ['s3'], options: { previewId: 'u1' } });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.rename.undo')))).toEqual([]);
 });
 
 test('ZIP & archives lists an archive’s entries and extracts into a folder chosen in the save panel', async ({ page }) => {
