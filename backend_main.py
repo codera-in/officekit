@@ -75,9 +75,9 @@ def start_temp_sweep():
     return engine_temp_roots.start_sweep_thread()
 
 
-def start_rename_recovery(folder):
+def start_rename_recovery(journal):
     """Roll back a batch rename that was cut off by a crash or a kill."""
-    return engine_rename_journal.start_recovery_thread(folder)
+    return engine_rename_journal.start_recovery_thread(journal)
 
 
 def start_agent_session(port, token, environment=None):
@@ -134,7 +134,7 @@ if __name__ == "__main__":
         load_sidecar_api_token(os.environ)
         start_parent_watch()
         start_temp_sweep()
-        start_rename_recovery(rename_journal.folder)
+        start_rename_recovery(rename_journal)
         if not runs_behind_gateway():
             start_agent_session(sidecar_api_port(), AGENT_TOKEN)
         uvicorn.run(

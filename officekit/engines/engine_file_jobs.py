@@ -43,6 +43,8 @@ PREVIEW_TTL = 300
 # A rename can be undone for the rest of the session; only the newest few are kept.
 UNDO_TTL = 8 * 3600
 MAX_UNDOS = 20
+# How long a rename waits at the start of the process while an earlier one that was cut off is put right.
+RECOVERY_WAIT_SECONDS = 30
 # Files the rest of the app may have open while a rename holds its folders.
 SPARE_DESCRIPTORS = 256
 RENAME_CHECK_KINDS = frozenset({'rename-preview', 'rename-choices'})
@@ -1150,8 +1152,17 @@ class FileJobStore:
         if not name or name in {'.', '..'} or any(char in name for char in '/\\\x00:') or len(name.encode()) > 240:
             raise ValueError('Unsafe output filename')
 
+    def _wait_for_recovery(self, job):
+        """An undo would take files that are not back yet for deleted ones, and then forget them."""
+        deadline = time.monotonic() + RECOVERY_WAIT_SECONDS
+        while self.journal is not None and not self.journal.recovered.wait(.1):
+            self._check(job)
+            if time.monotonic() >= deadline:
+                raise FileExistsError('An earlier rename is still being put right. Try again in a moment.')
+
     def _rename(self, job, key):
         self._check(job)
+        self._wait_for_recovery(job)
         undoing = job.request.kind == 'rename-undo'
         # An undo that fails can be tried again, so its record goes only once it has worked.
         preview = self.previews.get(key) if undoing else self.previews.pop(key, None)

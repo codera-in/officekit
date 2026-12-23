@@ -74,6 +74,9 @@ class RenameJournal:
         self.folder = os.path.abspath(folder)
         self.clock = clock
         self.process_started = process_started
+        # Cleared while a rename that was cut off is being put right. Until then its files are not where they belong.
+        self.recovered = threading.Event()
+        self.recovered.set()
 
     def _path(self, key):
         return os.path.join(self.folder, f'{uuid.UUID(key)}.json')
@@ -210,7 +213,10 @@ class RenameJournal:
                         value = os.stat(at(name), dir_fd=parent, follow_symlinks=False)
                     except FileNotFoundError:
                         return False
-                    return [value.st_dev, value.st_ino] == file.signature[:2]
+                    if value.st_dev == file.signature[0]:
+                        return value.st_ino == file.signature[1]
+                    # A drive gets a new number when it is connected again, and some give their files new ids too.
+                    return [value.st_size, value.st_mtime_ns] == file.signature[2:4] and (value.st_ino == file.signature[1] or name == file.temporary)
 
                 # Back to the temporary names first, so files that swapped names do not block each other.
                 for file in files:
@@ -234,8 +240,15 @@ class RenameJournal:
         return complete
 
 
-def start_recovery_thread(folder):
+def start_recovery_thread(journal):
     """In the background: a drive that does not answer must not delay the API."""
-    thread = threading.Thread(target=RenameJournal(folder).recover, name='officekit-rename-recovery', daemon=True)
+    def recover():
+        try:
+            journal.recover()
+        finally:
+            journal.recovered.set()
+
+    journal.recovered.clear()
+    thread = threading.Thread(target=recover, name='officekit-rename-recovery', daemon=True)
     thread.start()
     return thread

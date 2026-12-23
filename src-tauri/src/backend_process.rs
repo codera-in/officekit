@@ -265,7 +265,12 @@ fn push_if_running(
             Err(PushError::Unavailable) => Ok(()),
             result => result,
         },
-        State::Stopped | State::Stopping | State::Failed => Ok(()),
+        // It may still refuse to stop, and then needs the change. If it does stop, the next start gives it.
+        State::Stopping => {
+            let _ = push();
+            Ok(())
+        }
+        State::Stopped | State::Failed => Ok(()),
     }
 }
 

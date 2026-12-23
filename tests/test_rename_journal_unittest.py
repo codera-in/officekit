@@ -3,6 +3,8 @@
 import json
 import os
 import stat
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,7 @@ import pytest
 from officekit.engines import engine_file_jobs
 from officekit.engines.engine_file_jobs import FileJobStore
 from officekit.engines.engine_file_selections import FileSelectionStore
-from officekit.engines.engine_rename_journal import MOVING_TTL, RenameJournal
+from officekit.engines.engine_rename_journal import MOVING_TTL, RenameJournal, start_recovery_thread
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="descriptor-relative renames are macOS and Linux only")
 
@@ -180,6 +182,77 @@ def test_recovery_never_replaces_a_file_that_took_the_name(folder, journal):
     recovery.recover()
     assert contents(folder) == {"a.txt": "a", "b.txt": "b"}
     assert entries(journal) == []
+
+
+@pytest.mark.parametrize("moved_on", [False, True])
+def test_a_drive_that_comes_back_under_another_number_is_put_right(folder, journal, moved_on):
+    """macOS numbers a drive when it is connected, so after a restart the same files are on another number."""
+    recovery, temporary = cut_off(folder, journal)
+    path = next(Path(journal.folder).iterdir())
+    entry = json.loads(path.read_text())
+    if moved_on:  # stopped one step later: under its new name
+        os.unlink(folder / "a.txt")
+        os.rename(temporary, folder / "a.txt")
+    for file in entry["files"]:
+        file["signature"][0] += 1
+    path.write_text(json.dumps(entry))
+    recovery.recover()
+    assert contents(folder)["b.txt"] == "b"
+    assert not temporary.exists()
+    assert entries(journal) == []
+
+
+def test_another_drive_in_the_same_place_is_left_alone(folder, journal):
+    recovery, temporary = cut_off(folder, journal)
+    path = next(Path(journal.folder).iterdir())
+    entry = json.loads(path.read_text())
+    for file in entry["files"]:
+        file["signature"][0] += 1
+        file["signature"][3] += 1
+    path.write_text(json.dumps(entry))
+    before = contents(folder)
+    recovery.recover()
+    assert contents(folder) == before
+    assert temporary.exists()
+
+
+def test_an_undo_waits_until_a_cut_off_rename_is_put_right(folder, journal, monkeypatch):
+    """Pressing Undo is what starts the process again, so both begin at the same moment."""
+    jobs, key = store(journal, folder)
+    undo = {"previewId": run(jobs, key, "rename-apply", swap(jobs, key))["result"]["undoId"]}
+    saved = jobs.previews[undo["previewId"]]["mapping"]
+    moves = [(item, target, f".officekit-rename-{index}") for index, (item, target) in enumerate(saved)]
+    assert journal.begin("11111111-1111-4111-8111-111111111111", key, jobs.selections.get(key), moves)
+    jobs.close()
+    for item, _, temporary in moves:
+        os.rename(item.path, folder / temporary)
+
+    restarted = RenameJournal(journal.folder, process_started=lambda pid: None)
+    may_go_on, roll_back = threading.Event(), restarted._roll_back
+    monkeypatch.setattr(restarted, "_roll_back", lambda entry: may_go_on.wait(20) and roll_back(entry))
+    recovery = start_recovery_thread(restarted)
+    jobs, _ = store(restarted, folder)
+    job = jobs.submit({"kind": "rename-undo", "selectionIds": [key], "options": undo})["id"]
+    time.sleep(.2)
+    may_go_on.set()
+    recovery.join(20)
+    jobs.executor.shutdown(wait=True)
+    assert jobs.result(job)["renamed"] == 2
+    assert contents(folder) == {"a.txt": "a", "b.txt": "b"}
+    assert entries(restarted) == []
+
+
+def test_a_rename_is_refused_while_a_drive_holds_up_the_repair(folder, journal, monkeypatch):
+    monkeypatch.setattr(engine_file_jobs, "RECOVERY_WAIT_SECONDS", .05)
+    jobs, key = store(journal, folder)
+    undo = {"previewId": run(jobs, key, "rename-apply", swap(jobs, key))["result"]["undoId"]}
+    journal.recovered.clear()
+    status = run(jobs, key, "rename-undo", undo)
+    assert (status["state"], status["error"]) == ("failed", "An earlier rename is still being put right. Try again in a moment.")
+    assert contents(folder) == {"a.txt": "b", "b.txt": "a"}
+    journal.recovered.set()
+    assert run(jobs, key, "rename-undo", undo)["result"]["renamed"] == 2
+    jobs.close()
 
 
 def test_recovery_leaves_a_different_file_with_the_temporary_name_alone(folder, journal):

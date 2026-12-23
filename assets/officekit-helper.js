@@ -79,8 +79,8 @@
     const before = state;
     state = next;
     if (next === 'ready') clear();
-    // An open PDF holds off an idle stop, so this was not one.
-    if (next === 'stopped' && before === 'ready' && pdfEditor()?.state?.document) lostPdf();
+    // An open PDF holds off an idle stop, so this was not one. A quick restart can skip "stopped".
+    if (['stopped', 'starting'].includes(next) && before === 'ready' && pdfEditor()?.state?.document) lostPdf();
   }
 
   function lostPdf() {

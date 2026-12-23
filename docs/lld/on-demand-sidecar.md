@@ -1,6 +1,6 @@
 # On-demand Python API — LLD
 
-**Version:** 1.7.1 · Python proves who it is before it gets a token, 2026-12-23. Earlier: 1.7.0 · Step 9 as built; repeated JSON keys when a clip is formatted, 2026-12-23. Earlier: 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.7.2 · Rename recovery after a drive is connected again, and an undo that waits for it, 2026-12-23. Earlier: 1.7.1 · Python proves who it is before it gets a token, 2026-12-23. Earlier: 1.7.0 · Step 9 as built; repeated JSON keys when a clip is formatted, 2026-12-23. Earlier: 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
 Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4 to 9; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
@@ -148,8 +148,8 @@ default because it needs one running.
 | File | Change |
 |---|---|
 | `officekit/engines/engine_runtime.py` (new) | `RuntimeState` (requests in flight, the decision to stop) and `RuntimeMiddleware` |
-| `officekit/engines/engine_rename_journal.py` (new) | One private file per rename: `moving`, then `undo`; rollback at start |
-| `officekit/engines/engine_file_jobs.py` | Writes the journal, restores an undo by its id |
+| `officekit/engines/engine_rename_journal.py` (new) | One private file per rename: `moving`, then `undo`; rollback at start, also when the drive has a new device number since |
+| `officekit/engines/engine_file_jobs.py` | Writes the journal, restores an undo by its id; a rename or undo waits up to 30 s for the rollback at start, then asks to try again |
 | 13 stores | `holds()`: `(kind, seconds left)` per piece of work, None when it does not end by itself |
 | `app.py` | The two routes; `close_stores()` |
 | `backend_main.py` | Rollback at start; stores closed as soon as the server ends |

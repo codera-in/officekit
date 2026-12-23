@@ -209,6 +209,11 @@ test('an open PDF is reported as closed when the helper ends, but not by an idle
   await sent.finish(answer(502, 'backend_restarted'));
   assert.equal(forgotten, 1);
 
+  // The app sends only the newest state, so a quick restart can skip "stopped".
+  const quick = await load({ id: 'tab-pdf-editor', state: 'ready', editor: { state: { document: { id: 'b' } }, forget() { this.state.document = null; } } });
+  quick.emit('starting');
+  assert.equal(quick.popups.length, 1);
+
   const idle = await load({ id: 'tab-pdf-editor', state: 'ready', editor: { state: { document: null }, forget() { assert.fail('nothing was open'); } } });
   idle.emit('stopping');
   idle.emit('stopped');

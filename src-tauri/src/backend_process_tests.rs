@@ -104,6 +104,15 @@ fn a_licence_change_reaches_a_running_python_and_waits_for_the_start_otherwise()
         Err(PushError::Unavailable)
     );
     assert_eq!(push_if_running(&running, || Ok(())), Ok(()));
+    // Asked to stop, it may still say no and go on with the licence it has.
+    let stopping = crate::backend::tests::stopping(nowhere);
+    let pushed = std::cell::Cell::new(false);
+    let push = || {
+        pushed.set(true);
+        unavailable()
+    };
+    assert_eq!(push_if_running(&stopping, push), Ok(()));
+    assert!(pushed.get());
 }
 
 /// The same process as in the app, started from the source checkout instead of the bundle.

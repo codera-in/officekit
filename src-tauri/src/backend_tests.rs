@@ -13,6 +13,12 @@ pub fn running(address: SocketAddr) -> Arc<Backend> {
     backend
 }
 
+pub fn stopping(address: SocketAddr) -> Arc<Backend> {
+    let backend = running(address);
+    backend.set(&mut backend.lock(), State::Stopping);
+    backend
+}
+
 fn nowhere() -> SocketAddr {
     ([127, 0, 0, 1], 9).into()
 }
