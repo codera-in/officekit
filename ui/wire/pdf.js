@@ -73,6 +73,8 @@ if(OfficeKitData.source==='real'){
       ts.reading=false; ts.files=[]; accept(spec,got);
     }catch(_){ ts.reading=false; toast('OfficeKit could not open these files.'); paint(); }
   }
+  // New numbers arrived while someone may be typing: the options are drawn again with the cursor where it was.
+  const sameFields=spec=>{ const i=document.activeElement, id=i&&i.closest&&i.closest('#tfields')?i.id:'', at=id&&i.selectionStart; redrawFields(spec); const n=id&&$('#'+id); if(n){ n.focus(); if(at!=null) n.setSelectionRange(at,at); } };
   // Page counts (1.0.190 loadFacts) for the previews that draw pages; one inspection per file, kept by the slice.
   function afterSelect(spec){
     const ts=tstate(spec), k=sliceKey(spec.id), files=filesOf(ts);
@@ -85,7 +87,7 @@ if(OfficeKitData.source==='real'){
       SL.loadPageCounts(files,apiFetch,apiUrl).then(()=>{
       files.forEach(f=>{ const r=ts.files.find(x=>x.file===f), n=(SL.batesRanges([f],{start:1})||[])[0]; if(r&&n) r.meta=`${n.pages} page${n.pages===1?'':'s'} · ${PD.size(f.size)}`; else if(r) bad(); }); },bad).then(()=>{
       if(!here(spec)||ts.busy||ts.done) return; redrawInput(spec);
-      if(picks&&(pageWay(ts.values)==='pick'||$('#f-every'))){ const i=document.activeElement, id=i&&i.closest&&i.closest('#tfields')?i.id:'', at=id&&i.selectionStart; redrawFields(spec); const n=id&&$('#'+id); if(n){ n.focus(); if(at!=null) n.setSelectionRange(at,at); } } }); }
+      if(picks&&(pageWay(ts.values)==='pick'||$('#f-every')))sameFields(spec) }); }
   }
   // Remove details: what this PDF really holds, read as soon as it is chosen. ts.details is null when it can't be read.
   async function detailsRead(spec,file){
@@ -520,7 +522,7 @@ if(OfficeKitData.source==='real'){
       ts.sb.known(r.pages);
       // It starts cut in two, so there is something to see and change. Pages chosen by hand are never replaced.
       const v=ts.values, g=groups(spec), n=r.page_count, now=()=>g.map(x=>v[x+'pages']||'').join('|');
-      if(n>1&&g.length===2&&(now()==='|'||now()===ts.sbAuto)){ const half=Math.ceil(n/2), say=(a,b)=>a===b?`${a}`:`${a}-${b}`; v[g[0]+'pages']=say(1,half); v[g[1]+'pages']=say(half+1,n); ts.sbAuto=now(); if(here(spec)) redrawFields(spec); }
+      if(n>1&&g.length===2&&(now()==='|'||now()===ts.sbAuto)){ const half=Math.ceil(n/2), say=(a,b)=>a===b?`${a}`:`${a}-${b}`; v[g[0]+'pages']=say(1,half); v[g[1]+'pages']=say(half+1,n); ts.sbAuto=now(); if(here(spec)) sameFields(spec); }
       if(here(spec)) bar(spec); }catch(_){ /* the run says what is wrong with the file */ }
   }
   function splitBoard(spec){

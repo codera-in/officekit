@@ -102,10 +102,10 @@ test('In a narrow window the result comes into view, not left under a long list 
 test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pages keeps the rest', async ({ page, request }) => {
   let problems = await open(page, 'pdf_split');
   await choose(page, [pdf('report.pdf', 4)]);
+  await expect(page.locator('#f-g2pages')).toHaveValue('3-4'); // where it starts
   await page.locator('#f-g1name').fill('cover.pdf');
   await page.locator('#f-g1pages').fill('1-2');
   await page.locator('#f-g2name').fill('end.pdf');
-  await expect(page.locator('#f-g2pages')).toHaveValue('3-4'); // where it starts
   await page.locator('#pb-3').click(); // a page of the PDF itself, out of the part being edited
   await expect(page.locator('#f-g2pages')).toHaveValue('4');
   await page.locator('#b-act').click();
