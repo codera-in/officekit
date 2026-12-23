@@ -40,8 +40,8 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
         </div>
       </details>
       <span class="se-head-end">
-        <button type="button" id="screenshot-undo-button" class="tbtn ok-history-button" disabled aria-label="Undo" title="Undo · ⌘Z">↶</button>
-        <button type="button" id="screenshot-redo-button" class="tbtn ok-history-button" disabled aria-label="Redo" title="Redo · ⇧⌘Z">↷</button>
+        <button type="button" id="screenshot-undo-button" class="tbtn ok-history-button" disabled aria-label="Undo" title="Undo · ⌘Z">${ico('undo')}</button>
+        <button type="button" id="screenshot-redo-button" class="tbtn ok-history-button" disabled aria-label="Redo" title="Redo · ⇧⌘Z">${ico('redo')}</button>
         <span id="screenshot-zoom-level" class="faint mono sezoom" aria-live="polite">100%</span>
         <button type="button" id="screenshot-fit-view" class="link" aria-label="Fit image to view" title="Fit to view · ⌘0">Fit ⌘0</button>
         <button type="button" id="screenshot-keys" class="link" aria-label="Keyboard shortcuts" title="Keyboard shortcuts · ?">?</button>
@@ -49,9 +49,9 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     </div>
     <div id="screenshot-workspace" class="se-work">
       <nav id="screenshot-toolbar" aria-label="Annotation tools" class="toolrail" hidden>
-        ${rail('select','V','Select','dot','select')}${rail('freehand','P','Pen','rename','freehand')}
+        ${rail('select','V','Select','pointer','select')}${rail('freehand','P','Pen','pen','freehand')}
         <details id="screenshot-shape-picker" class="se-menu">
-          <summary class="screenshot-tool" aria-label="Shapes" title="Shapes · R" data-k="R">${ico('crop')}</summary>
+          <summary class="screenshot-tool" aria-label="Shapes" title="Shapes · R" data-k="R">${ico('shapes')}</summary>
           <div class="sepop se-list se-side" role="menu">
             <button type="button" id="screenshot-tool-rectangle" data-screenshot-tool="rectangle" aria-label="Rectangle" title="Rectangle · R">Rectangle</button>
             <button type="button" data-screenshot-tool="rounded_rectangle" aria-label="Rounded rectangle" title="Rounded rectangle · R">Rounded rectangle</button>
@@ -59,9 +59,9 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
             <button type="button" data-screenshot-tool="line" aria-label="Line" title="Line · R">Line</button>
           </div>
         </details>
-        ${rail('arrow','A','Arrow','chev','arrow')}${rail('highlight','H','Highlight','text','highlight')}${rail('text','T','Text','text','text')}
+        ${rail('arrow','A','Arrow','arrow','arrow')}${rail('highlight','H','Highlight','marker','highlight')}${rail('text','T','Text','type','text')}
         <details id="screenshot-stamp-picker" class="se-menu">
-          <summary class="screenshot-tool" aria-label="Stamps" title="Stamps · N" data-k="N">${ico('check')}</summary>
+          <summary class="screenshot-tool" aria-label="Stamps" title="Stamps · N" data-k="N">${ico('stamp')}</summary>
           <div class="sepop se-stamps se-side">
             <button type="button" data-stamp="check" title="Check stamp" aria-label="Check stamp" style="--c:#16a34a">✓</button>
             <button type="button" data-stamp="question" title="Question stamp" aria-label="Question stamp" style="--c:#0284c7">?</button>
@@ -70,10 +70,10 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
             <button type="button" data-stamp="heart" title="Heart stamp" aria-label="Heart stamp" style="--c:#ef4444">♥</button>
           </div>
         </details>
-        ${rail('eraser','E','Eraser','x','eraser')}<i class="sesep" aria-hidden="true"></i>
-        ${rail('crop','C','Crop','crop','crop')}${rail('blur','B','Blur','eye','blur')}${rail('mask','M','Mask','lock','mask')}${rail('pixelate','X','Pixelate','grid','pixelate')}
+        ${rail('eraser','E','Eraser','eraser','eraser')}<i class="sesep" aria-hidden="true"></i>
+        ${rail('crop','C','Crop','crop','crop')}${rail('blur','B','Blur','drop2','blur')}${rail('mask','M','Mask','maskbox','mask')}${rail('pixelate','X','Pixelate','pixels','pixelate')}
         <button type="button" id="screenshot-tool-remove-bg" aria-label="Remove background" aria-pressed="false" title="Remove background · ⇧R" data-k="⇧R" class="screenshot-tool" disabled>${ico('img')}</button>
-        ${rail('frame','F','Frame','window','frame')}
+        ${rail('frame','F','Frame','frame','frame')}
         <button type="button" id="screenshot-tool-copy-text" aria-label="Copy text" aria-pressed="false" title="Copy text · G" data-k="G" class="screenshot-tool">${ico('scan')}</button>
       </nav>
       <div class="se-main">

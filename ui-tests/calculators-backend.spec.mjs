@@ -55,10 +55,10 @@ test('a date difference is the API\'s days, months and weeks', async ({ page, re
 test('a unit conversion shows the API\'s units, and an unknown unit shows its message', async ({ page, request }) => {
   const d = await ask(request, '/api/units/conversions', { query: '5 km' });
   const problems = await open(page, 'units_convert');
-  const rows = page.locator('#tresult .rlist .li');
+  const rows = page.locator('#tresult .ug button');
   await expect(rows).toHaveCount(d.results.length - 1); // the chosen one is the answer above the list
   const meter = d.results.find(r => r.unit === 'meter');
-  await expect(page.locator('#tresult')).toContainText(`${Number(meter.value.toPrecision(10)).toLocaleString('en-US')} meters`);
+  await expect(page.locator('#tresult')).toContainText(new RegExp(`${Number(meter.value.toPrecision(10)).toLocaleString('en-US')}\\s*meters`));
   await page.locator('#un-amt').fill('5 xyz');
   await expect(page.locator('#tresult .errline')).toContainText('"xyz" isn\'t a unit this converter knows.');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);

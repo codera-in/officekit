@@ -86,6 +86,9 @@ const I={
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   palette:'<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.5 0-1-1-1.3-1-2.3 0-.8.7-1.2 1.5-1.2H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   qr:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  shapes:'<rect x="3" y="9" width="12" height="12" rx="2"/><path d="M9.500 6A6 6 0 1 1 18 14.500"/>', arrow:'<path d="M5 19 19 5M9 5h10v10"/>', pointer:'<path d="m5 3 14 8-6 2-3 6z"/>', pen:'<path d="m4 20 1-5L16 4l4 4L9 19z"/>', marker:'<path d="m9 13 7-9 5 4-8 8zM9 13l4 3-2 2H6zM3 21h18"/>', type:'<path d="M5 7V4h14v3M12 4v16M9 20h6"/>',
+  stamp:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>', eraser:'<path d="m4 14 9-9 7 7-8 8H9zM8.500 9.500l7 7M9 20h11"/>', drop2:'<path d="M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/>', maskbox:'<rect x="3" y="7" width="18" height="10" rx="2" fill="currentColor"/>', pixels:'<path d="M4 4h16v16H4z"/><path d="M4 4h5.3v5.3H4zM14.7 4H20v5.3h-5.3zM9.3 9.3h5.4v5.4H9.3zM4 14.7h5.3V20H4zM14.7 14.7H20V20h-5.3z" fill="currentColor" stroke="none"/>', frame:'<rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7" width="10" height="10" rx="1"/>',
+  undo:'<path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/>', redo:'<path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/>',
   crop:'<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/>',
   sign:'<path d="M3 17c3-4 5-9 7-9s-1 9 1 9 3-4 4-4 1 3 3 3h3M3 21h18"/>',
   apps:'<rect x="4" y="4" width="6" height="6" rx="2"/><rect x="14" y="4" width="6" height="6" rx="2"/><rect x="4" y="14" width="6" height="6" rx="2"/><rect x="14" y="14" width="6" height="6" rx="2"/>',
@@ -95,6 +98,19 @@ const I={
   dot:'<circle cx="12" cy="12" r="3"/>'
 };
 const ico=(n,cls='i')=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]||I.dot}</svg>`;
+/* New markup for a screen. A slider that is held (or has the keys) stays the same element: everything around it is
+   replaced, so a drag never breaks off half way. */
+let heldRange=null;
+document.addEventListener('pointerdown',e=>{ heldRange=e.target.matches&&e.target.matches('input[type=range]')?e.target:null; },true);
+['pointerup','pointercancel'].forEach(k=>window.addEventListener(k,()=>{ heldRange=null; },true));
+function setHtml(root,html){
+  const a=document.activeElement, keep=[heldRange,a&&a.matches('input[type=range]')?a:null].find(e=>e&&root.contains(e)); if(!keep){ root.innerHTML=html; return; }
+  const t=document.createElement('template'); t.innerHTML=html;
+  const sync=(o,n)=>{ if(o===keep) return true; const mine=[...o.childNodes].find(x=>x.contains(keep)), name=x=>x.nodeName+(x.className||''), its=[...n.childNodes].filter(x=>name(x)===name(mine)), B=its[[...o.childNodes].filter(x=>name(x)===name(mine)).indexOf(mine)]; if(!B||!sync(mine,B)) return false;
+    if(mine!==keep) [...B.attributes].forEach(x=>mine.setAttribute(x.name,x.value));
+    const all=[...n.childNodes], at=all.indexOf(B); [...o.childNodes].forEach(x=>{ if(x!==mine) x.remove(); }); mine.before(...all.slice(0,at)); mine.after(...all.slice(at+1)); return true; };
+  if(!sync(root,t.content)) root.innerHTML=html;
+}
 const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
   // A result animates in once. A redraw of the same tool (Copy, a tab, a message) must not replay it: that reads as a flicker.
   if(root.id==='v-tool'){ const r=$$('.rise',root); if(r.length&&root._rose===st.spec) r.forEach(e=>e.classList.toggle('rise',false)); root._rose=r.length?st.spec:null; } };
@@ -180,16 +196,16 @@ function paintDash(){
   const css=getComputedStyle(document.documentElement), c1=css.getPropertyValue('--chart').trim(), c2=css.getPropertyValue('--chart-2').trim();
   set('d-cores',M.cores.length?M.cores.length+' cores':'');
   set('d-cpu',has(M.cpu)?`${Math.round(M.cpu)}<small>%</small>`:NA);
-  set('d-cpus',M.load.length?`Load ${M.load.map(x=>x.toFixed(2)).join(' · ')}`:'');
+  const busy=M.cpuH.slice(-10), avg=busy.reduce((s,x)=>s+x,0)/(busy.length||1); set('d-cpus',has(M.cpu)?avg<40?'Plenty to spare':avg<80?'Working':'Very busy':'');
   const cpuCap=niceCap(Math.max(...M.cpuH),[25,50,100]); const drawCpu=v=>set('d-cpug',grid()+spark(M.cpuH,v,c1)); drawCpu(capNow('cpu',cpuCap,drawCpu)); set('d-cpucap',cpuCap+'%');
   set('d-mem',has(M.memUsed)&&has(M.memTot)?`${M.memUsed.toFixed(1)}<small>of ${M.memTot} GB</small>`:NA);
-  set('d-mems',[has(M.pressure)?`Pressure ${M.pressure}`:'',has(M.swap)?`swap ${M.swap} GB`:''].filter(Boolean).join(' · '));
+  set('d-mems',{Normal:'Enough memory',Warning:'Running low',Critical:'Almost full'}[M.pressure]||'');
   set('d-memb',has(M.memTot)&&has(M.app)&&has(M.wired)&&has(M.comp)?`<i style="width:${M.app/M.memTot*100}%;background:var(--chart)"></i><i style="width:${M.wired/M.memTot*100}%;background:var(--chart-2)"></i><i style="width:${M.comp/M.memTot*100}%;background:var(--warn)"></i>`:'');
   set('d-net',has(M.down)?`${fmtRate(M.down)}<small>down</small>`:NA);
   set('d-nets',has(M.up)?`${fmtRate(M.up)} up${M.netLabel?' · '+M.netLabel:''}`:'');
   const netCap=niceCap(Math.max(...M.downH,...M.upH),[250,500,1000,2000,5000,10000]); const drawNet=v=>set('d-netg',grid()+spark(M.downH,v,c1)+spark(M.upH,v,c2,false)); drawNet(capNow('net',netCap,drawNet)); set('d-netcap',netCap>=1000?netCap/1000+' MB/s':netCap+' KB/s');
   show('batt',has(M.batt)); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
-  set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min ${M.charging?'to full':'left'}`:M.onBattery===false?'On power':'',has(M.battHealth)?`health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
+  set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min ${M.charging?'to full':'left'}`:M.onBattery===false?'On power':'',has(M.battHealth)?`Health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
   show('temp',has(M.temp.cpu)); set('d-temp',has(M.temp.cpu)?`${M.temp.cpu}<small>°C</small>`:NA);
   set('d-temps',has(M.temp.cpu)?`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`:'');
   set('d-up',has(M.uptime)?fmtUp(M.uptime):NA); set('d-since',M.since?'Since '+M.since:'');

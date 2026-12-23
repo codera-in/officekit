@@ -146,3 +146,20 @@ test('Copy text and the export request are the 1.0.190 ones', () => {
   assert.deepEqual(plain(R.summary(snap).map(x => x[0])), ['Monthly payment', 'Total interest', 'Total paid']);
   assert.equal(R.tableRows(snap), 24);
 });
+
+test('a saved result keeps the currency it was saved in, whatever is chosen later', () => {
+  const made = K.snapshot('loan_emi', K.request('loan_emi', { principal: 1200, rate: 0, years: 1 }), loan(), '2026-12-22T10:00:00.000Z');
+  R.setCurrency('INR');
+  const kept = { ...R.withCurrency(made), id: 'saved' };
+  R.setCurrency('EUR');
+  assert.equal(kept.inputs.currency, 'INR');
+  assert.match(R.summary(kept)[0][1], /₹/);
+  assert.match(R.snapshotText(kept), /Principal: 1200 ₹/);
+  assert.equal(R.exportRequest(kept, 'xlsx', false).inputs[0].unit, '₹');
+  assert.match(R.summary(made)[0][1], /€/); // not saved: the one chosen now
+  assert.match(R.summary({ ...made, id: 'older' })[0][1], /\$/); // saved before the currency was kept
+  assert.deepEqual(plain(K.restore(kept).values), plain(K.restore(made).values)); // Reuse inputs is unchanged
+  const plainSum = { toolId: 'gcd_lcm', inputs: { integers: [4, 6] }, result: { gcd: '2' } };
+  assert.equal(R.withCurrency(plainSum), plainSum); // no money in it, nothing added
+  R.setCurrency('USD');
+});

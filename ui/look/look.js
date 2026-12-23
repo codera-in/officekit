@@ -114,16 +114,34 @@ function groupJobs(c){
   if(rest.length) jobs.set(jobs.size?'More':'',rest);
   return [...jobs];
 }
+const whatOf=t=>OfficeKitLook.WHAT[t.id]||t.d;
 function toolCard(id,o={}){
-  const t=BYID[id]; if(!t) return ''; const name=o.full?callOf(t):nameOf(t), list=(st.tview||'Grid')==='List';
-  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}" title="${esc(t.d)}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b>${list?`<span>${esc(t.d)}</span>`:''}</span></button>${nlStar(id)}</div>`;
+  const t=BYID[id]; if(!t) return ''; const name=o.full?callOf(t):nameOf(t);
+  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b><span>${esc(whatOf(t))}</span></span></button>${nlStar(id)}</div>`;
 }
+/* The groups share rows so that every row is full from edge to edge, whatever the window's width: groups keep their order,
+   and of all the splits the one whose cards are most alike, and near 270 px, wins. A group too long for one row takes as many as it needs. */
+function jobsLay(){
+  const box=$('#wall .nl-jobs:not(.list)'); if(!box) return; const all=$$('.nl-job',box), W=box.clientWidth, G=18; if(!all.length||!W) return;
+  const n=all.map(j=>$$('.nl-tc',j).length), max=Math.max(1,Math.floor((W+G)/(170+G))), wide=c=>(W-(c-1)*G)/c, off=(a,b)=>Math.log(a/b)**2;
+  const split=aim=>{ const best=[{cost:0,rows:[]}];
+    for(let i=1;i<=n.length;i++) for(let j=i-1,sum=0;j>=0;j--){
+      sum+=n[j]; const solo=j===i-1; if(!solo&&sum>max) break;
+      for(const c of solo&&sum>max?Array.from({length:max},(_,k)=>k+1):[sum]){
+        const cost=best[j].cost+off(wide(c),aim)+(Math.ceil(sum/c)*c-sum)/c;
+        if(!best[i]||cost<best[i].cost) best[i]={cost,rows:[...best[j].rows,[j,i,c]]}; } }
+    return {rows:best[n.length].rows,cost:best[n.length].cost/best[n.length].rows.length+.5*off(aim,270)}; };
+  const rows=[180,200,220,240,260,280,300,330,360,400,440].map(split).sort((a,b)=>a.cost-b.cost)[0].rows, key=rows.join('|'); if(box._rows===key) return; box._rows=key;
+  box.replaceChildren(...rows.map(([a,b,c])=>{ const r=document.createElement('div'); r.className=rows.length>1&&c<3&&wide(c)>340?'nl-row flat':'nl-row'; if(rows.length<2&&c<3) r.style.maxWidth=`${c*560}px`;
+    all.slice(a,b).forEach((s,i)=>{ const k=b-a>1?n[a+i]:c; s.style.flex=`${k} 1 ${(k-1)*G}px`; $('.tcs',s).style.gridTemplateColumns=`repeat(${k},minmax(0,1fr))`; }); r.append(...all.slice(a,b)); return r; }));
+}
+new ResizeObserver(jobsLay).observe($('#wall'));
 function renderAll(){
   const w=$('#wall'), list=(st.tview||'Grid')==='List', q=(st.tq||'').trim(), favs=st.favs.filter(id=>BYID[id]);
   let mode=st.tchip||'All'; if(!['All','Favorites','Recent'].includes(mode)) mode='All';
   const c=curCat(), grid=(ids,o={})=>`<div class="tcs${list?' list':''}"${o.fav?' data-ok-favs':''}>${ids.map((id,i)=>toolCard(id,{...o,i})).join('')}</div>`;
   // The filter narrows what this page shows; the search in the top bar (⌘K) is the one that looks everywhere.
-  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
+  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${whatOf(t)} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
   const title=mode==='All'?c:mode, everywhere=text=>`<a class="link acc" data-ok-pal="${esc(q)}">${text}</a>`;
   let sub='', body='', all=0, shown=0; const keep=ids=>{ const on=ids.filter(hit); all+=ids.length; shown+=on.length; return on; };
   if(mode==='Favorites'){ const on=keep(favs); sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
@@ -132,14 +150,14 @@ function renderAll(){
   } else {
     const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>!canRun(BYID[id]));
     sub=paid?'These need a key. Open any to look.':'';
-    body=`<div class="nl-jobs">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
+    body=`<div class="nl-jobs${list?' list':''}">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
   }
   if(q&&all){ sub=shown?`${shown} of ${all} here · ${everywhere('Search all tools')}`:''; if(!shown) body=`<p class="muted ok-empty">Nothing in ${esc(title)} matches “${esc(q)}”. ${everywhere('Search all tools')}</p>`; }
   const key=mode+c+list; w.classList.toggle('still',w._key===key); w._key=key;
   w.innerHTML=`<div class="nl-wh"><div><h1>${esc(title)}</h1>${sub?`<p>${sub}</p>`:''}</div>
     ${all?`<div class="input ok-filter"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7.500 12h9M10.500 17h3"/></svg><input id="ok-tq" type="search" placeholder="Filter this page" aria-label="Filter ${esc(title)}" value="${esc(st.tq||'')}" autocomplete="off" spellcheck="false"></div>`:''}
     <span class="seg ok-view" role="group" aria-label="Layout">${[['Grid','grid'],['List','text']].map(([x,ic])=>`<button type="button" data-ok-view="${x}" aria-pressed="${x===(list?'List':'Grid')}" aria-label="${x}" title="${x}">${ico(ic)}</button>`).join('')}</span></div>${body}`;
-  sideFavs();
+  jobsLay(); sideFavs();
 }
 /* The side list: which of Favorites, Recent and the groups is open, with the marker sliding to it. */
 function sideMark(){
@@ -222,7 +240,7 @@ function palRow(it,i){
   if(it.k==='mac') return r(w('keyboard'),esc(it.m[0]),esc(it.m[1]),esc(it.m[2]));
   if(it.k==='set') return r(w('gear'),esc(it.s.label),`Settings › ${esc(SET[it.s.sec].t)}`,it.s.on===null?'':it.s.on?'On':'Off');
   if(it.k==='more') return r(w('gear'),`Show all ${it.n} settings`,'');
-  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(t.d),canRun(t)?esc(groupOf(t)):'Needs a key');
+  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(whatOf(t)),canRun(t)?esc(groupOf(t)):'Needs a key');
 }
 function palMark(){
   const box=$('#presults'); let h=$('.hl',box); if(!h){ h=document.createElement('i'); h.className='hl'; box.prepend(h); }
@@ -236,13 +254,13 @@ $('#presults').addEventListener('pointermove',e=>{ const b=e.target.closest('.re
 /* ── every tool's heading: its drawing, its plain name and what it does. The two full editors keep their own bar. ── */
 const EDITORS=['pdf-editor','screenshot-editor'];
 function toolHead(){
-  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&!EDITORS.includes(spec.custom), sum=on&&spec.layout==='calc'&&!spec.custom;
-  h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); if(!on||sum) return;
+  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&(!EDITORS.includes(spec.custom)||spec.custom==='pdf-editor'&&!$('#v-tool .pcx-ed')), sum=on&&spec.layout==='calc'&&!spec.custom;
+  h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); w.toggle('hug',!!on&&!sum&&spec.layout!=='work'); if(!on||sum) return;
   const html=`${nlArt(nlPic(t.id))}<div><h1>${esc(callOf(t))}</h1><p>${esc(spec.lede||t.d)}</p></div>${nlStar(t.id)}`; if(h._html!==html){ h.innerHTML=html; h._html=html; }
 }
 /* The heading is as wide as the tool under it, so the two share their edges whatever width the tool takes. */
-{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) h.style.maxWidth=w+'px'; }), v=$('#v-tool'); let was=null;
-  new MutationObserver(()=>{ const t=$('.tool',v); if(t===was) return; if(was) ro.unobserve(was); was=t; if(t) ro.observe(t); }).observe(v,{childList:true,subtree:true}); }
+{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) { h.style.maxWidth=w+'px'; $('#abar').style.setProperty('--tw',w+'px'); }; }), v=$('#v-tool'); let was=null;
+  new MutationObserver(()=>{ const t=$('.tool',v); if(t===was) return; if(was) ro.unobserve(was); was=t; if(t) ro.observe(t); toolHead(); }).observe(v,{childList:true,subtree:true}); }
 
 /* ── What goes in, drawn: a tool's empty drop area shows the kind of thing it takes, fanned out like Home's papers. Every
    tool draws its own drop area, so they are dressed here in one place. ── */

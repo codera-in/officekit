@@ -69,7 +69,7 @@ function previewHTML(spec,ts){
 
 /* ── split: named page groups that can be added and removed (up to 50) ── */
 const groups=spec=>spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4));
-const splitHeads=spec=>groups(spec).forEach((g,i)=>{ const f=spec.fields.find(x=>x.id===g+'name'); f.group=`PDF ${i+1}`; f.label='Name'; });
+const splitHeads=spec=>groups(spec).forEach((g,i)=>{ const f=spec.fields.find(x=>x.id===g+'name'); f.group=`PDF ${i+1}`; f.label='Name'; f.gone=groups(spec).length>2?g:''; });
 if(SPECS.pdf_split) splitHeads(SPECS.pdf_split);
 function splitSync(spec){
   const ts=tstate(spec), n=groups(spec).length;
@@ -116,7 +116,7 @@ function pdfAfter(spec){
   if(spec.id==='pdf_split'&&v.parity===SPLIT_EVERY&&!ts.done&&files.length&&canRun(t)&&splitBlock(ts)){ act.disabled=true; s.textContent=splitBlock(ts); }
   if(spec.id==='pdf_protect'&&!ts.done&&files.length){ block=protectCheck(v); if(block){ act.disabled=true; if(canRun(t)&&block!==true) s.textContent=block; } }
   if(spec.id==='pdf_unlock'){ const c=$('#tfields'); if(c) c.closest('.card').hidden=!!files.length&&(ts.pcState||'locked')!=='locked'&&!ts.done; }
-  if(spec.id==='pdf_unlock'&&!ts.done&&files.length&&canRun(t)){ const k=ts.pcState||'locked'; if(k==='open'){ act.hidden=true; s.textContent='Nothing to unlock'; } else s.textContent=k==='restricted'?'Ready to remove restrictions':'Press Return to unlock'; }
+  if(spec.id==='pdf_unlock'&&!ts.done&&files.length&&canRun(t)){ const k=ts.pcState||'locked'; if(k==='open'){ act.hidden=true; s.textContent='Nothing to unlock'; } else if(k==='locked'&&!v.password){ act.disabled=true; s.textContent='Type the password to unlock it'; } else s.textContent=k==='restricted'?'Ready to remove restrictions':'Ready to unlock'; }
   if(ts.done){
     const r=ts.result||{}, title=r.title||'', lab=spec.id==='pdf_compare'?'Download report':spec.id==='pdf_text_extract'?`Download ${/Markdown/.test(v.format)?'.md':'.txt'}`:spec.id==='pdf_table_extractor'?`Download ${ts.pcFmt||'CSV'}`:/\.zip$/i.test(title)?'Download ZIP':'Download PDF';
     if(dl&&!dl.hidden) dl.innerHTML=ico('download')+`<span>${esc(lab)}</span>`;
@@ -135,9 +135,9 @@ function pdfAfter(spec){
       if(k==='open') h+=`<div class="pcx-note">This PDF already opens without a password, so there’s nothing to unlock. <a class="link acc" data-tool="pdf_protect">Protect it instead</a></div>`;
       if(k==='restricted') h+=`<div class="pcx-note">This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.</div>`;
       h+=`<p class="faint pcx-cap proto-only">Prototype: try a PDF that is <a class="link" data-pcun="locked">password protected</a> · <a class="link" data-pcun="open">not protected</a> · <a class="link" data-pcun="restricted">restricted</a></p>`; }
-    if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; h+=`<p class="pcx-line mono">${[...String(raw||'')].length} entered · ${bytes(raw)} normalized / 127 bytes</p>`; }
+    if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; if(bytes(raw)>127) h+=`<p class="pcx-line" role="alert">This password is too long. Use up to 127 characters.</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
-      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div><div class="rlist">${g.map(k=>`<div class="li"><b>${esc(v[k+'name']||'Name an output')}</b><span>${v[k+'pages']?`pages ${esc(v[k+'pages'])}`:'No pages chosen yet'}</span><a class="row-act link ${g.length<=2?'dis':''}" data-pcsplit="${k}" aria-label="Remove part" title="${g.length<=2?'Two parts at least':'Remove part'}">×</a></div>`).join('')}</div><p class="faint pcx-cap">Download preview · split-pages.zip</p></div>`;
+      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div></div>`;
       else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, saved together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
       else h+=`<p class="pcx-line">Every ${v.parity==='Odd pages'?'odd':'even'} page of the file goes into one new PDF, in page order.</p>`; }
     if(files.length||spec.id==='pdf_merge'){
@@ -146,7 +146,7 @@ function pdfAfter(spec){
       else if(spec.id==='pdf_split') line=v.parity==='Page ranges'||v.parity===SPLIT_EVERY?'':`One PDF with the ${v.parity==='Odd pages'?'odd':'even'} pages, in order · output: ${stem(files[0])}_${v.parity==='Odd pages'?'odd':'even'}-pages.pdf`;
       else if(spec.id==='pdf_compress') line=`${files[0].name} · ${P[0]} · output: ${out}`;
       else if(P&&!/rendered by the engine/.test(P[0])) line=`${noun(files.length)} · ${P[0]}${out?' · output: '+out:''}`;
-      if(line) h+=`<div class="pcx-prev"><span class="lbl">Output preview</span><p>${esc(line)}</p></div>`;
+      if(line) h+=`<div class="pcx-prev"><span class="lbl">What you get</span><p>${esc(line)}</p></div>`;
       h+=previewHTML(spec,ts);
     }
     if(spec.id==='pdf_compare'&&ts.tab==='Visual') h+=visualHTML(ts);
@@ -192,7 +192,7 @@ function calcPaint(spec){
   if(spec.id==='units_convert'){ if(!unPaint(ts,el)) unitCommas(el); return; }
   const r=moneyResult(ts.result,spec,ts.values), pic=calcPicture(spec,{...ts,result:r}), top=$('.kv .hero',el); if(pic&&top) top.insertAdjacentHTML('afterend',pic); plainAnswer(spec,el);
   if(r.table&&r.table.caption){ const tb=$('.rbody > div[style*="overflow"]',el); if(tb) tb.outerHTML=calcTable(r.table); }
-  if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results live in History</span></div>`); }
+  if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results are in Activity</span></div>`); }
 }
 foldSync=function(spec,ts){
   const f=spec.fields.find(x=>x.id==='fold'); if(!f) return;
@@ -233,8 +233,8 @@ document.addEventListener('click',e=>{
   if((el=q('[data-pccopy]'))){ toast(`Copied ${el.dataset.pccopy}`); const s=$('#status'); if(s) s.textContent=`Copied ${el.dataset.pccopy}`; return; }
   if((el=q('[data-pcsave]'))){ const ts=tstate(spec), key=spec.id+JSON.stringify(ts.values);
     if(!gate(st.tool.n,toolIcon(st.tool),()=>{})) return;
-    if(PCX.saved.has(key)){ toast('This exact result is already saved in History.'); return; }
-    PCX.saved.add(key); toast('Saved on this device. Find it in History → Saved results.'); el.textContent='Saved'; return; }
+    if(PCX.saved.has(key)){ toast('This exact result is already saved in Activity.'); return; }
+    PCX.saved.add(key); toast('Saved on this device. Find it in Activity → Saved results.'); el.textContent='Saved'; return; }
 });
 document.addEventListener('input',e=>{ const T=e.target; if(!T.dataset||!T.dataset.pcvis) return; const ts=tstate(st.spec); ts[T.dataset.pcvis==='old'?'pcOld':'pcNew']=Math.max(1,Math.min(2000,+T.value||1)); });
 document.addEventListener('keydown',e=>{
@@ -265,10 +265,10 @@ BESPOKE['pdf-pages']=(spec,v,t)=>{
         ${found.length?`<p class="pcx-line">${found.length} blank page${found.length>1?'s':''} found. Untick a page to keep it.</p><div class="pcx-chips">${found.map(n=>`<div class="checkrow" role="checkbox" aria-checked="${(ts.blank||[]).includes(n)}" data-pgb="${n}"><span class="ck">${ico('check')}</span><span class="t">Page ${n}</span></div>`).join('')}</div>`:'<p class="pcx-line">No blank pages found. Nothing will be deleted.</p>'}</div>`;
     } else {
       body=`${N>24?`<div class="pcx-grow"><span class="faint">Showing ${from+1}–${Math.min(from+24,N)} of ${N} pages</span><a class="link" data-pg="prev" ${ts.at?'':'aria-disabled="true"'}>Previous pages</a><a class="link" data-pg="next" ${from+24<N?'':'aria-disabled="true"'}>Next pages</a></div>`:`<p class="faint pcx-cap">Showing 1–${N} of ${N} pages</p>`}
-      <div class="pcx-grid">${view.map((p,j)=>{ const i=from+j; return `<div class="pcx-card${p.x?' x':''}" ${del?'':`draggable="true" tabindex="0" data-pgi="${i}" aria-label="Page ${p.n}, position ${i+1}"`}><div class="pg">${'<div class="ln"></div>'.repeat(6)}</div><div class="pcx-cl">Page ${p.n} <span class="faint">· 612 × 792 pt</span></div>${del?`<a class="link ${p.x?'':'red'}" data-pd="${i}">${p.x?'Keep this page':'Delete this page'}</a>`:`<span class="pcx-mv"><a class="link" data-pm="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move page up">↑</a><a class="link" data-pm="${i}" data-d="1" ${i<N-1?'':'aria-disabled="true"'} aria-label="Move page down">↓</a></span>`}</div>`; }).join('')}</div>
-      <p class="faint pcx-cap">${del?`${marked} pages selected for removal · ${N-marked} will remain${marked===N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order. Page dimensions are shown in points.'}</p>`;
+      <div class="pcx-grid">${view.map((p,j)=>{ const i=from+j; return `<div class="pcx-card${p.x?' x':''}" ${del?'':`draggable="true" tabindex="0" data-pgi="${i}" aria-label="Page ${p.n}, position ${i+1}"`}><div class="pg">${'<div class="ln"></div>'.repeat(6)}</div><div class="pcx-cl">Page ${p.n}</div>${del?`<a class="link ${p.x?'':'red'}" data-pd="${i}">${p.x?'Keep this page':'Delete this page'}</a>`:`<span class="pcx-mv"><a class="link" data-pm="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move page earlier">←</a><a class="link" data-pm="${i}" data-d="1" ${i<N-1?'':'aria-disabled="true"'} aria-label="Move page later">→</a></span>`}</div>`; }).join('')}</div>
+      <p class="faint pcx-cap">${del?`${marked} pages selected for removal · ${N-marked} will remain${marked===N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order.'}</p>`;
     }
-    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}<div class="pcx-prev"><span class="lbl">Output preview</span><p>${del?'Selected pages will be removed from a new copy':'The new PDF follows the page order shown below'} · output: ${esc(stem(f))}_${del?'pages-removed':'reordered'}.pdf</p></div>${msgs(spec)}</div>`;
+    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}<div class="pcx-prev"><span class="lbl">What you get</span><p>${del?'Selected pages will be removed from a new copy':'The new PDF follows the page order above'} · output: ${esc(stem(f))}_${del?'pages-removed':'reordered'}.pdf</p></div>${msgs(spec)}</div>`;
     hydrate(v);
     const label=del&&ts.mode==='Blank pages'?(marked?`Delete ${marked} page${marked>1?'s':''}`:'Delete pages'):spec.id==='pdf_reverse_pages'?'Create reordered PDF':spec.action;
     ownBar(del?`${marked} page${marked===1?'':'s'} selected`:'1 PDF ready. Originals remain unchanged.',[{l:label,p:1,dis:del&&(marked===0||marked>=N),fn:paidOr(t,t.n,async()=>{ $('#b-act').innerHTML=`<span class="spin"></span>${del?'Deleting…':'Reordering…'}`; await sleep(900); ts.done={n:marked,left:N-marked}; draw(); })}]);
@@ -336,15 +336,15 @@ BESPOKE['pdf-editor']=(spec,v,t)=>{
   const src0=()=>(ts.certSrc||'Certificate file (.p12 / .pfx)')!=='USB DSC token';
   async function job(label,then){ ts.busy=label; draw(); await sleep(1400); if(!ts.busy) return; ts.busy=0; then(); if(here(spec)) draw(); }
   const draw=()=>{
-    if(!ts.file){ v.innerHTML=`<div style="padding:28px"><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
+    if(!ts.file){ v.innerHTML=`<div><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
     const p=panel(), selTool=['Select','Edit text','Edit images'].includes(ts.tool);
     const marks=ts.marks.filter(m=>/^t,/.test(m)).map((m,i)=>{ const [,x,y]=m.split(','); return `<div class="pcx-ann${ts.selAnn===i?' on':''}" data-pann="${i}" style="left:${x}px;top:${y}px">Initialled · SP</div>`; }).join('');
     v.innerHTML=`<div class="pcx-ed">
       <div class="pcx-edhead"><b>Lease-agreement.pdf</b><span class="faint">14 pages</span><a class="link" data-pe="replace">Replace…</a><a class="link" data-pe="close">Close</a>
-        <span class="pcx-sp"></span>${selTool?`<div class="input sel pcx-obj"><select aria-label="Object" data-pe-obj><option>Select annotation or content</option>${OBJ.slice(0,ts.objs).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>${ts.objs<OBJ.length?'<a class="link" data-pe="more">Load more objects</a>':''}`:''}
+        <span class="pcx-sp"></span>${selTool?`<div class="input sel pcx-obj"><select aria-label="Object" data-pe-obj><option>Items on this page</option>${OBJ.slice(0,ts.objs).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>${ts.objs<OBJ.length?'<a class="link" data-pe="more">Show more items</a>':''}`:''}
         <span class="faint">Page</span><div class="input pcx-pgno"><input type="number" min="1" max="14" value="${ts.page}" aria-label="Page" data-pe-page></div><span class="faint">of 14</span>
         <div class="input sel pcx-zoom"><select aria-label="Zoom" data-pe-zoom>${['Fit width','Fit page','50%','75%','100%','125%','150%','200%','300%','400%'].map(z=>`<option ${z===ts.zoom?'selected':''}>${z}</option>`).join('')}</select></div></div>
-      <div class="pcx-edbar"><div class="seg">${['Annotate','Edit','Sign'].map(m=>`<button aria-pressed="${m===ts.mode}" data-pm2="${m}">${m}</button>`).join('')}</div><div class="seg">${TOOLS[ts.mode].map(x=>`<button aria-pressed="${x===ts.tool}" data-pt2="${x}">${x}</button>`).join('')}</div><span class="pcx-sp"></span><button class="tbtn" title="Undo (⌘Z)" aria-label="Undo" data-pe="undo" ${ts.marks.length||ts.sig?'':'disabled'}>↶</button><button class="tbtn" title="Redo (⇧⌘Z)" aria-label="Redo" data-pe="redo" ${ts.redo.length?'':'disabled'}>↷</button></div>
+      <div class="pcx-edbar"><div class="seg">${['Annotate','Edit','Sign'].map(m=>`<button aria-pressed="${m===ts.mode}" data-pm2="${m}">${m}</button>`).join('')}</div><div class="seg">${TOOLS[ts.mode].map(x=>`<button aria-pressed="${x===ts.tool}" data-pt2="${x}">${x}</button>`).join('')}</div><span class="pcx-sp"></span><button class="tbtn" title="Undo (⌘Z)" aria-label="Undo" data-pe="undo" ${ts.marks.length||ts.sig?'':'disabled'}>${ico('undo')}</button><button class="tbtn" title="Redo (⇧⌘Z)" aria-label="Redo" data-pe="redo" ${ts.redo.length?'':'disabled'}>${ico('redo')}</button></div>
       <div class="pcx-edmain" style="grid-template-columns:120px 1fr ${p?'280px':''}">
         <div class="thumbs" role="listbox" aria-label="Pages">${Array.from({length:6},(_,i)=>`<div class="pg ${i+1===ts.page?'on':''}" data-pp="${i+1}" tabindex="${i+1===ts.page?0:-1}" role="option" aria-selected="${i+1===ts.page}" aria-label="Page ${i+1}">${'<div class="ln"></div>'.repeat(7)}</div>`).join('')}</div>
         <div class="pcx-stage"><div class="pg" id="pepage" style="cursor:${ts.tool==='Pan'?'grab':selTool?'default':'crosshair'}"><div class="pcx-h1" data-pl="h">Residential Lease Agreement</div><div class="pcx-sub">Page ${ts.page} of 14</div>${PARAS.map((x,i)=>`<p data-pl="${i}" class="${ts.marks.includes('h'+i)?'hl ':''}${ts.selText===i?'sel ':''}${ts.marks.includes('e'+i)?'ed':''}">${esc(x)}</p>`).join('')}<div class="pcx-img${ts.selImg?' sel':''}" data-pimg>Company logo</div><p class="pcx-foot" data-pl="footer">Lease ref. LA-2026-0142 · initials ______</p>${marks}${ts.sig?'<div class="pcx-sig">Sam Patel</div>':''}</div></div>
@@ -404,7 +404,7 @@ BESPOKE['color-picker']=(spec,v,t)=>{
   const draw=()=>{
     let r; try{ r=spec.compute({color:ts.values.color}); ts.last=r; ts.err=null }catch(e){ ts.err=e.message; r=ts.last||spec.result; }
     const it=Object.fromEntries(r.items), hex=(it.HEX||'#1F6FEB').slice(0,7), a=Math.round((r.opacity??100)*2.55).toString(16).padStart(2,'0'), op=r.opacity??100;
-    v.innerHTML=`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)} <a class="link" data-cp="info" aria-expanded="${!!ts.info}" title="About the Color converter">ⓘ</a></p>
+    setHtml(v,`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)} <a class="link" data-cp="info" aria-expanded="${!!ts.info}" title="About the Color converter">ⓘ</a></p>
       ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colors, CMYK and color profiles aren't converted.</p><a class="link red" data-cp="clear">Clear recent</a></div>`:''}
       <div class="split r"><div><div class="swatch" style="background:linear-gradient(${hex}${a},${hex}${a}),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/14px 14px"></div>
         <p class="faint" style="font-size:12.5px;margin-top:6px">${op>=100?'Opaque':op+'% opaque'}</p>
@@ -414,9 +414,9 @@ BESPOKE['color-picker']=(spec,v,t)=>{
       <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
         <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
-        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`;
+        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`);
     hydrate(v);
-    const copy=k=>{ addRecent(it.HEX||hex); const s=$('#status'); toast(`Copied ${k}: ${it[k]}`); draw(); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
+    const copy=k=>{ addRecent(it.HEX||hex); const row=lastPress&&lastPress.el.dataset.cp==='copyrow'; draw(); if(row) lastPress.el=$(`[data-cp=copyrow][data-k="${k}"]`,v); toast(`Copied ${k}: ${it[k]}`); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);
     const inp=$('#cpin'); inp.oninput=()=>{ ts.values.color=inp.value; clearTimeout(ts.t); ts.t=setTimeout(()=>{ draw(); const n=$('#cpin'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },150); };
     inp.onchange=()=>{ if(!ts.err){ addRecent(hex); draw(); } };

@@ -46,10 +46,27 @@ function tzFind(q){
     tzAll=[...all.map((z,i)=>({zone:z,city:tzCity(z),say:say(z),own:norm(`${tzCity(z)} ${TZ_WORDS[z]||''}`),words:norm(`${tzCity(z)} ${z} ${TZ_WORDS[z]||''} ${say(z)}`),rank:TZ_WORDS[z]?1:3})),...TZ_PLACES.filter(p=>!ok.size||ok.has(p[1])).map(([city,z,w])=>({zone:z,city,say:say(z),own:norm(`${city} ${w}`),words:norm(`${city} ${w} ${say(z)}`),rank:2}))]; }
   // A whole word of the place or its country first (“india” is Kolkata, not Indianapolis), then a city being typed.
   const ws=norm(q).split(/\s+/).filter(Boolean); if(!ws.length) return [];
-  return tzAll.filter(p=>ws.every(w=>(' '+p.words).includes(' '+w))).map(p=>[(ws.every(w=>(' '+p.own+' ').includes(' '+w+' '))?0:4)+(norm(p.city).startsWith(ws[0])?0:p.rank),p]).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
+  return tzAll.filter(p=>ws.every(w=>(' '+p.words).includes(' '+w))).map(p=>[(ws.every(w=>(' '+p.own+' ').includes(' '+w+' '))?0:4)+(norm(p.city).startsWith(ws[0])?(p.rank<3?0:1.5):p.rank-((' '+p.own).includes(' '+ws[0])?.5:0)),p]).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
 }
 const tzHits=ts=>{ const hits=tzFind(ts.tzQ||''); ts.tzPick=Math.max(0,Math.min(ts.tzPick||0,hits.length-1)); ts.tzHits=hits;
   return hits.length?hits.map((p,i)=>`<button type="button" role="option" aria-selected="${i===ts.tzPick}" data-tzhit="${i}"><b>${esc(p.city)}</b><span>${esc(p.say||p.zone)}</span></button>`).join(''):(ts.tzQ||'').trim()?`<p>No place called “${esc(ts.tzQ.trim())}”. Try the nearest large city.</p>`:''; };
+/* The same finder in a box of its own: places as you type, arrows and Return, or a click. `ok` leaves out zones the
+   screen can't use, `take` gets the place (or the words, when nothing is found), `close` is Esc. */
+const TZ_FIRST=['America/New_York','America/Los_Angeles','Europe/London','Asia/Dubai','Asia/Kolkata','Asia/Tokyo'], TZ_SHOWN={};
+const tzBox=(id,label)=>`<div class="tzf"><div class="input">${ico('search')}<input id="${id}" type="search" role="combobox" aria-expanded="true" aria-controls="${id}-hits" placeholder="${esc(label)}" aria-label="${esc(label)}" autocomplete="off" spellcheck="false"></div><div id="${id}-hits" class="tzhits" role="listbox"></div></div>`;
+function tzBoxLive(id,{ok=()=>true,take,close}){
+  const inp=$('#'+id), box=$(`#${id}-hits`); let hits=[], at=0;
+  const paint=()=>{ const q=inp.value.trim(); hits=(q?tzFind(q):TZ_FIRST.map(z=>tzFind(tzCity(z))[0])).filter(p=>p&&ok(p.zone)); at=Math.max(0,Math.min(at,hits.length-1));
+    box.innerHTML=hits.length?hits.map((p,i)=>`<button type="button" role="option" tabindex="-1" aria-selected="${i===at}" data-k="${i}"><b>${esc(p.city)}</b><span>${esc(p.say||p.zone)}</span></button>`).join(''):`<p>No place called “${esc(q)}”. Try the nearest large city.</p>`; };
+  const pick=p=>{ if(typeof p==='object') TZ_SHOWN[p.zone]=p.city; take(typeof p==='object'?p.zone:p); };
+  inp.oninput=()=>{ at=0; paint(); };
+  inp.onkeydown=e=>{ if(e.isComposing) return;
+    if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); }
+    else if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if(!inp.value.trim()&&!at) return close(); pick(hits[at]||inp.value.trim()); }
+    else if((e.key==='ArrowDown'||e.key==='ArrowUp')&&hits.length){ e.preventDefault(); at=(at+(e.key==='ArrowDown'?1:hits.length-1))%hits.length; paint(); } };
+  box.onclick=e=>{ const b=e.target.closest('[data-k]'); if(b){ e.stopPropagation(); pick(hits[+b.dataset.k]); } };
+  paint(); inp.focus({preventScroll:true}); setTimeout(()=>{ if(box.isConnected) $('#scroll').scrollTop+=Math.max(0,box.getBoundingClientRect().bottom+10-$('#abar').getBoundingClientRect().top); },60); // clear of the bar
+}
 
 /* ── the stage ── */
 function tzPaint(spec){

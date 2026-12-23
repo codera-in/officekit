@@ -71,8 +71,24 @@ closeSheet=function(){
   if(sh._closing) return;
   return closeSheet_done.apply(this,arguments);
 };
+function sampleClip(text){
+  const t=document.createElement('textarea'), was=document.activeElement; t.value=text; t.readOnly=true; t.style.cssText='position:fixed;top:0;opacity:0'; document.body.append(t); t.select(); const ok=document.execCommand('copy'); t.remove(); if(was&&was.focus) was.focus({preventScroll:true});
+  if(!ok&&navigator.clipboard) navigator.clipboard.writeText(text).catch(()=>{});
+}
+/* The sample's copy: what the pressed control stands for, put on the clipboard while the press still counts. */
+function sampleCopy(el,msg){
+  if(/image|screenshot|picture/i.test(msg)) return;
+  const d=el.dataset, said=n=>{ if(!n) return ''; return (n.matches('table')?[...n.rows].map(r=>[...r.cells].map(x=>x.innerText.trim()).join('\t')).join('\n'):n.value??n.innerText.split('\n').filter(l=>!/^(Copy|Copied)$/.test(l.trim())).join('\n')).trim(); };
+  let text=d.pccopy||d.val||d.crcopy||(/^Copied [A-Z][A-Za-z]*: (.+)$/.exec(msg)||[])[1]||'';
+  if(!text&&!el.closest('#abar')){ const row=el.closest('tr,.li,.row,.kv>*,.fld,.card'); if(row){ const c=[...row.children].filter(x=>!x.contains(el)&&x.textContent.trim()); text=said(c.at(-1)); } }
+  const v=$('#scroll>.view.on'), seen=s=>$$(s,v).filter(e=>e.offsetParent&&said(e)&&!/^(Generate|Choose|Paste) /.test(said(e))).at(-1);
+  if(!text&&v) text=said(seen('.pw')||seen('#tresult .rcard, #tresult')||seen('pre,.out,textarea[readonly]')||seen('table')||seen('textarea')||seen('.tool')||v);
+  if(!text) return;
+  sampleClip(text);
+}
 const toast0=toast;
 toast=function(msg){
+  if(OfficeKitData.source!=='real'&&lastPress&&performance.now()-lastPress.t<900&&/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)) sampleCopy(lastPress.el,msg);
   const p=lastPress, fresh=p&&performance.now()-p.t<900&&p.el.isConnected;
   if(/^Copied\b/.test(msg)||/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)){ if(fresh&&(isCopyEl(p.el)||p.el.matches(ACTION_EL))){ copyMorph(p.el,'Copied'); return; } }
   else if(fresh&&p.el.matches(ACTION_EL)&&!NOT_DONE.test(msg)&&DONE_RE.test(msg)) copyMorph(p.el,doneWord(p.el,msg));

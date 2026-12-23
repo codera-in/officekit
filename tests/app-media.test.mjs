@@ -19,7 +19,7 @@ const CAPS = { maxInputBytes: 67108864, maxBatchItems: 30, media: [
 
 test('the Media Toolkit rules are cut from 1.0.190 and the build stops by name when they move or change', () => {
   assert.equal(MC.defaults['audio-normalize'].targetLufs, -14);
-  assert.deepEqual(plain(MC.taskTiles.pdf.map(t => t.title)), ['Lossless compression', 'Visual compression', 'Fit to a size', 'Fit pages', 'Restore crop']);
+  assert.deepEqual(plain(MC.taskTiles.pdf.map(t => t.title)), ['Make smaller', 'Make much smaller', 'Fit to a size', 'Fit pages', 'Restore crop']);
   const named = /build-app-ui: the Media Toolkit rules could not be cut out of assets\/officekit-media\.js/;
   assert.throws(() => mediaCodeSource(source.replace('  const FAILURE_REASONS = ', '  const REASONS = ')), named);
   assert.throws(() => mediaCodeSource(source.replace("'image-optimize': { quality: 82,", "'image-optimize': { quality: 80,")), named);

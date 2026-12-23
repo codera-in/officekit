@@ -107,13 +107,13 @@ test('Copy copies the result with its inputs; Save result keeps it once in Histo
   const copy = (await calls(page)).find(c => c.command === 'result_copy_text');
   expect(copy.args.text).toMatch(/^Loan EMI calculation\n\nInputs\nPrincipal: 50000 \$/);
   await page.locator('[data-pcsave]').click();
-  await expect(page.locator('#toastt')).toHaveText('Saved on this device. Find it in History → Saved results.');
+  await expect(page.locator('#toastt')).toHaveText('Saved on this device. Find it in Activity → Saved results.');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults);
   expect(saved).toHaveLength(1);
   expect(saved[0].toolId).toBe('calculator.loan-emi');
-  expect(saved[0].inputs).toEqual({ principal: 50000, annual_interest_rate: 7.5, tenure_years: 5 });
+  expect(saved[0].inputs).toEqual({ principal: 50000, annual_interest_rate: 7.5, tenure_years: 5, currency: 'USD' });
   await page.locator('[data-pcsave]').click();
-  await expect(page.locator('#toastt')).toHaveText('This exact result is already saved in History.');
+  await expect(page.locator('#toastt')).toHaveText('This exact result is already saved in Activity.');
 });
 
 test('Download… exports through the API and saves the file on this Mac', async ({ page }) => {
@@ -148,7 +148,7 @@ test('locked: the free calculator computes, and Copy, Save and Download… all w
   await open(page, 'loan_emi');
   await expect(page.locator('#tresult')).toContainText(EMI);
   await page.locator('[data-pcsave]').click();
-  await expect(page.locator('#toastt')).toHaveText('Saved on this device. Find it in History → Saved results.');
+  await expect(page.locator('#toastt')).toHaveText('Saved on this device. Find it in Activity → Saved results.');
   await page.locator('#b-dl').click();
   await page.locator('#ok-xf').selectOption('csv');
   await page.locator('[data-ok-xgo]').click();
@@ -171,7 +171,7 @@ test('units: every row copies, and an unknown unit is said without an old answer
     results: [{ unit: 'meter', label: 'meter', symbol: 'm', value: 5000 }, { unit: 'mile', label: 'mile', symbol: 'mi', value: 3.10685596118667 }] };
   const { posts } = await start(page, { routes: { '/api/units/conversions': b => b.query === '5 km' ? KM : { status: 422, json: { detail: '"xyz" isn\'t a unit this converter knows.' } } } });
   await open(page, 'units_convert');
-  await expect(page.locator('#tresult .rlist .li')).toHaveCount(1);
+  await expect(page.locator('#tresult .ug button')).toHaveCount(1);
   await expect(page.locator('#tresult .hero b')).toHaveText('3.107 miles');
   await page.locator('#tresult [data-pccopy="5000 m"]').click();
   await expect(page.locator('#status')).toHaveText('Copied 5000 m');

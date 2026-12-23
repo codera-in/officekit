@@ -77,6 +77,12 @@ function nlBars(cols,names,label){
   return `<div class="nl-chart"><div class="nl-bars nl-keys${cols.length>40?' thin':''}" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each one.">${cols.map(c=>`<i data-tip="${esc([c.t,...c.rows.map(r=>r.join('\t'))].join('\n'))}"><u style="height:${pc(c.b)}%"></u><s style="height:${pc(c.a)}%"></s></i>`).join('')}</div>
     <div class="nl-axis"><span>${esc(cols[0].t)}</span>${cols.length>2?`<span>${esc(mid.t)}</span>`:''}${cols.length>1?`<span>${esc(cols.at(-1).t)}</span>`:''}</div>${nlLegend([[names[0],'a'],[names[1],'b']])}</div>`;
 }
+/* Speech Coach: filler words in each of the last sessions, the number on its column. */
+function nlTrend(xs){
+  const top=Math.max(...xs.map(x=>x.rate),1), n=xs.length, f=x=>x.rate.toFixed(1);
+  return `<h2>Filler words per 100 words, last ${n} sessions</h2><div class="nl-chart nl-trend"><div class="nl-bars nl-keys" tabindex="0" role="group" aria-label="Filler words per 100 words in each session, from ${f(xs[0])} to ${f(xs[n-1])}. Use the arrow keys to read each one.">${xs.map((x,i)=>`<i data-tip="${esc(`${i===n-1?'Latest session':x.when||`Session ${i+1}`}\nFiller words\t${f(x)} per 100`)}"><em>${f(x)}</em><s style="height:calc((100% - 22px)*${(x.rate/top).toFixed(3)})"></s></i>`).join('')}</div>
+    <div class="nl-axis"><span>${esc(xs[0].when||'Oldest')}</span><span>Latest</span></div></div>`;
+}
 /* One total and what it is made of. */
 function nlSplit(parts,label){
   const all=parts.reduce((s,p)=>s+Math.max(0,p.n),0); if(!(all>0)||parts.some(p=>!Number.isFinite(p.n)||p.n<0)) return '';

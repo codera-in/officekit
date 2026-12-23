@@ -118,7 +118,7 @@ test('Protect then unlock: the protected copy needs its password; a wrong one is
 
   problems = await open(page, 'pdf_unlock');
   await choose(page, [{ name: 'payroll_protected.pdf', mimeType: 'application/pdf', buffer: locked.bytes }]);
-  await expect(page.locator('#status')).toHaveText('Press Return to unlock', { timeout: 30_000 });
+  await expect(page.locator('#status')).toHaveText('Type the password to unlock it', { timeout: 30_000 });
   await page.locator('#f-password').fill('not-it');
   await page.locator('#f-password').press('Enter');
   await expect(page.locator('.pdf-uerr')).toBeVisible({ timeout: 30_000 });

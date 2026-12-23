@@ -187,10 +187,10 @@ window.OfficeKitExtensions.register({
   // Canvas size is computed before any upload, so an oversize layout never reaches the server.
   function collageCanvas(params, count) {
     const columns = integerInRange(params.columns, 1, 10, 'Columns');
-    const cellWidth = integerInRange(params.cell_width, 16, 4000, 'Cell width');
-    const cellHeight = integerInRange(params.cell_height, 16, 4000, 'Cell height');
-    const gap = integerInRange(params.gap ?? '0', 0, 200, 'Gap');
-    const padding = integerInRange(params.padding ?? '0', 0, 400, 'Padding');
+    const cellWidth = integerInRange(params.cell_width, 16, 4000, 'Width of each picture');
+    const cellHeight = integerInRange(params.cell_height, 16, 4000, 'Height of each picture');
+    const gap = integerInRange(params.gap ?? '0', 0, 200, 'Space between');
+    const padding = integerInRange(params.padding ?? '0', 0, 400, 'Space around the edge');
     const fit = params.fit === 'cover' ? 'cover' : 'contain';
     const background = params.background === 'transparent' ? 'transparent' : normalizeHex(params.background || '#FFFFFF');
     const format = ['png', 'jpeg', 'webp'].includes(params.format) ? params.format : 'png';
@@ -203,7 +203,7 @@ window.OfficeKitExtensions.register({
       height,
       rows,
       overflow,
-      reason: overflow ? `The canvas would be ${width} × ${height} px. Keep each side at ${LIMITS.collageSide} px or less and the total under 40 million pixels.` : '',
+      reason: overflow ? `The picture would be ${width} × ${height} px, which is too big. Use smaller pictures or fewer columns.` : '',
       layout: { columns, cell_width: cellWidth, cell_height: cellHeight, fit, gap, padding, background, format },
     };
   }

@@ -61,7 +61,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   function draw(){
     if(!here()) return;
     const v=$('#v-tool'), ts=tstate(SPEC), t=BYID.bank_statement;
-    if(X.busy){ v.innerHTML=`<div class="tool" style="max-width:980px">${top(ts)}<div class="card"><b>${esc(X.file.name)}</b><p class="muted" style="margin-top:4px">Analyzing tables, extracting rows &amp; verifying balance checksums...</p><div class="prog stx-prog"><i style="width:${X.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
+    if(X.busy){ v.innerHTML=`<div class="tool" style="max-width:980px"><div class="card"><b>${esc(X.file.name)}</b><p class="muted" style="margin-top:4px">Reading the rows and checking the balances…</p><div class="prog stx-prog"><i style="width:${X.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
     if(!X.data){
       v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
       hydrate(v); noBar(); countButtons(); return; }

@@ -6,7 +6,7 @@
   const STEP_UI = Object.freeze({
     resize: ['Resize', 'sliders'], format: ['Format', 'img'], compress: ['Compress', 'zip'], strip: ['Remove location & camera info', 'shield'],
     rotate_flip: ['Rotate & flip', 'rename'], grayscale: ['Black & white', 'eye'], adjust: ['Brightness & color', 'palette'],
-    border: ['Border & corners', 'window'], density: ['DPI', 'ruler'],
+    border: ['Border & corners', 'window'], density: ['Print size', 'ruler'],
   });
   // Old tool names open Resize, convert & compress on their one step (1.0.190 routes, legacy/index.html 15421–15437).
   const ENTRY = Object.freeze({ image_converter: 'convert', image_resize: 'resize', image_compress: 'compress', image_rotate_flip: 'rotate',

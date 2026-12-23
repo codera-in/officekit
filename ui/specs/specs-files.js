@@ -29,7 +29,9 @@ SPEC({
   },
   fields: [
     { id: "mode", label: "Rename mode", type: "seg", options: ["Number", "Find & replace", "Change case", "Add text", "Use date taken"], default: "Number" },
-    { id: "template", label: "Name", type: "text", default: "{n:3}", maxLength: 100, help: "Use {n} for the number and {n:3} for three digits. The extension is kept.", showIf: { field: "mode", is: "Number" } },
+    { id: "before", label: "Before the number", type: "text", default: "", placeholder: "For example: Holiday ", maxLength: 80, showIf: { field: "mode", is: "Number" } },
+    { id: "after", label: "After the number", type: "text", default: "", maxLength: 80, help: "The ending, such as .jpg, is kept.", showIf: { field: "mode", is: "Number" } },
+    { id: "digits", label: "Number", type: "select", options: ["1, 2, 3", "01, 02, 03", "001, 002, 003", "0001, 0002, 0003"], default: "001, 002, 003", showIf: { field: "mode", is: "Number" } },
     { id: "start", label: "Start at", type: "number", default: 1, min: 0, max: 1000000, showIf: { field: "mode", is: "Number" } },
     { id: "find", label: "Find", type: "text", default: "", maxLength: 100, showIf: { field: "mode", is: "Find & replace" } },
     { id: "replace", label: "Replace with", type: "text", default: "", maxLength: 100, showIf: { field: "mode", is: "Find & replace" } },
@@ -55,10 +57,8 @@ SPEC({
     list.forEach(function (f, idx) {
       var name = typeof f === "string" ? f : f.name, p = splitext(name), base = p[0], ext = p[1], nb = base;
       if (mode === "Number") {
-        var t = String(v.template == null ? "{n:3}" : v.template), m = /\{n(?::(\d{1,2}))?\}/.exec(t);
-        var digits = Math.min(12, Math.max(1, m && m[1] ? Number(m[1]) : 1));
-        var start = Math.max(0, Math.min(1000000, Math.trunc(Number(v.start) || 0)));
-        nb = (m ? t.slice(0, m.index) : t) + String(start + idx).padStart(digits, "0") + (m ? t.slice(m.index + m[0].length) : "");
+        var digits = String(v.digits || "001").split(",")[0].length, start = Math.max(0, Math.min(1000000, Math.trunc(Number(v.start) || 0)));
+        nb = (v.before || "") + String(start + idx).padStart(digits, "0") + (v.after || "");
       } else if (mode === "Find & replace") { if (v.find) nb = base.split(v.find).join(v.replace || ""); }
       else if (mode === "Change case") {
         var c = CASES[v.casing] || "kebab", words = base.match(/[\p{L}\p{N}]+/gu) || [];

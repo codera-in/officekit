@@ -22,8 +22,8 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI"], default: "Smaller for email", help: "Changing any step makes it \"My settings\", remembered for next time." },
-    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "never enlarge" },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing"], default: "Smaller for email", help: "Changing any step makes it \"My settings\", remembered for next time." },
+    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "Small photos are never made bigger." },
     { id: "format", label: "Format · Save as", type: "select", options: ["JPEG", "PNG", "WebP"], default: "JPEG", help: "HEIC isn’t opened by every email app" },
     { id: "quality", label: "Compress · Quality", type: "select", options: ["60", "70", "80", "85", "90", "95"], default: "80", help: "looks the same, much smaller (JPEG and WebP)" },
     { id: "strip", label: "Remove location & camera info", type: "toggle", default: true, help: "GPS location, camera and phone details are left out of the copies" },
@@ -67,7 +67,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Format step; a preset replaces the steps." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Format step; a preset replaces the steps." },
     { id: "format", label: "Format · Save as", type: "select", options: ["JPEG", "PNG", "WebP"], default: "JPEG", help: "HEIC isn’t opened by every email app" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"], help: "Steps run in the order shown; each step can be used once." }
   ],
@@ -109,8 +109,8 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Resize step." },
-    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "never enlarge" },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Resize step." },
+    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "Small photos are never made bigger." },
     { id: "add", label: "+ Add a step", type: "select", options: ["Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
   ],
   action: "Save copies",
@@ -151,7 +151,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Compress step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Compress step." },
     { id: "quality", label: "Compress · Quality", type: "select", options: ["60", "70", "80", "85", "90", "95"], default: "80", help: "looks the same, much smaller (JPEG and WebP)" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
   ],
@@ -192,7 +192,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Rotate & flip step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Rotate & flip step." },
     { id: "turn", label: "Rotate & flip · Turn", type: "select", options: ["None", "90° right", "180°", "90° left"], default: "90° right" },
     { id: "flip", label: "Flip", type: "select", options: ["None", "Left–right", "Top–bottom"], default: "None" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
@@ -233,7 +233,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Black & white step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Black & white step." },
     { id: "bw", label: "Black & white", type: "toggle", default: true, help: "keeps transparency" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Brightness & color", "Border & corners", "DPI"] }
   ],
@@ -273,7 +273,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Brightness & color step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Brightness & color step." },
     { id: "brightness", label: "Brightness", type: "number", default: 10, min: -100, max: 100 },
     { id: "contrast", label: "Contrast", type: "number", default: 0, min: -100, max: 100 },
     { id: "saturation", label: "Color", type: "number", default: 0, min: -100, max: 100 },
@@ -315,7 +315,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Border & corners step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Border & corners step." },
     { id: "width", label: "Width px", type: "number", default: 20, min: 0, max: 2000, unit: "px" },
     { id: "corner_radius", label: "Corner px", type: "number", default: 0, min: 0, max: 5000, unit: "px" },
     { id: "fill", label: "Color", type: "color", default: "#FFFFFF" },
@@ -357,7 +357,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI"], default: "Print 300 DPI", help: "Opens with only the DPI step, which is the Print 300 DPI preset." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing"], default: "For printing", help: "Opens with only the DPI step, which is the Print 300 DPI preset." },
     { id: "dpi", label: "DPI · Print density", type: "select", options: ["72 DPI", "96 DPI", "150 DPI", "300 DPI", "600 DPI"], default: "300 DPI", help: "sets the tag, keeps every pixel" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners"] }
   ],

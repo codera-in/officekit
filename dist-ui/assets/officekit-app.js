@@ -839,14 +839,20 @@
     chosen = code;
     try { store().setItem(CURRENCY_KEY, code); } catch (_) { /* private window: kept until the app closes */ }
   }
-  const moneyFormat = () => new Intl.NumberFormat(undefined, { style: 'currency', currency: currency(), currencyDisplay: 'narrowSymbol' });
-  const sign = () => moneyFormat().formatToParts(0).find(part => part.type === 'currency').value;
-  const usd = value => {
+  const moneyFormat = (code = currency()) => new Intl.NumberFormat(undefined, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' });
+  const sign = code => moneyFormat(code).formatToParts(0).find(part => part.type === 'currency').value;
+  // A result's own currency: the one kept with it, '$' for a save from before that was kept, else the one chosen now.
+  const currencyOf = snapshot => (/^[A-Z]{3}$/.test(snapshot?.inputs?.currency || '') ? snapshot.inputs.currency : snapshot?.id ? 'USD' : currency());
+  const usd = (value, code) => {
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('OfficeKit returned an invalid monetary result.');
-    return moneyFormat().format(value);
+    return moneyFormat(code).format(value);
   };
   // '$' names a money field inside the app; a person reads the chosen currency's own sign.
-  const shownUnit = unit => (typeof unit === 'string' ? unit.replace(/^\$/, () => sign()) : unit);
+  const shownUnit = (unit, snapshot) => (typeof unit === 'string' ? unit.replace(/^\$/, () => sign(currencyOf(snapshot))) : unit);
+  // What History keeps: a result with money in it says which currency it was in.
+  const withCurrency = snapshot => (snapshot && [['inputs', snapshot.inputs], ['results', snapshot.result]].some(([section, data]) =>
+    Object.keys(data || {}).some(name => fieldUnit(snapshot, name, section)?.startsWith('$')))
+    ? { ...snapshot, inputs: { ...snapshot.inputs, currency: currency() } } : snapshot);
 
   function fieldLabel(name, snapshot = null) {
     const labels = {
@@ -866,7 +872,7 @@
     if (typeof value !== 'number') return typeof value === 'string' ? value : JSON.stringify(value);
     const unit = fieldUnit(snapshot, name, section);
     if (unit?.startsWith('$')) {
-      const formatted = usd(value);
+      const formatted = usd(value, currencyOf(snapshot));
       return unit === '$' ? formatted : `${formatted} / ${unit.slice(2)}`;
     }
     const smallOrLarge = value !== 0 && (Math.abs(value) < 1e-9 || Math.abs(value) >= 1e15);
@@ -901,7 +907,7 @@
   function snapshotText(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') throw Error('Select a complete result first.');
     const lines = [snapshot.title || 'OfficeKit result'];
-    const unitFor = (key, section) => shownUnit(snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section));
+    const unitFor = (key, section) => shownUnit(snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section), snapshot);
     for (const [label, data] of [['Inputs', snapshot.inputs], ['Results', snapshot.result]]) {
       if (!data || typeof data !== 'object') continue;
       lines.push('', label);
@@ -928,7 +934,7 @@
       throw new Error('The result contains a value that cannot be exported.');
     }
     if (typeof name !== 'string' || !name || name.length > 160) throw new Error('A result field name is invalid.');
-    return { name, value: safeValue, unit: shownUnit(fieldUnit(snapshot, name, section)) };
+    return { name, value: safeValue, unit: shownUnit(fieldUnit(snapshot, name, section), snapshot) };
   }
 
   const FORMATS = ['markdown', 'html', 'json', 'csv', 'xlsx', 'pptx', 'pdf', 'png', 'jpeg'];
@@ -990,7 +996,7 @@
 
   const exportFileName = (toolId, format) => `${toolId}-result.${{ markdown: 'md', jpeg: 'jpg' }[format] || format}`;
 
-  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd, currency, setCurrency, sign });
+  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd, currency, setCurrency, sign, withCurrency });
 })(window);
 
 // Activity (Phase E): the runs every tool records this session, read the way 1.0.190's assets/officekit-activity.js kept
@@ -2662,7 +2668,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   const STEP_UI = Object.freeze({
     resize: ['Resize', 'sliders'], format: ['Format', 'img'], compress: ['Compress', 'zip'], strip: ['Remove location & camera info', 'shield'],
     rotate_flip: ['Rotate & flip', 'rename'], grayscale: ['Black & white', 'eye'], adjust: ['Brightness & color', 'palette'],
-    border: ['Border & corners', 'window'], density: ['DPI', 'ruler'],
+    border: ['Border & corners', 'window'], density: ['Print size', 'ruler'],
   });
   // Old tool names open Resize, convert & compress on their one step (1.0.190 routes, legacy/index.html 15421–15437).
   const ENTRY = Object.freeze({ image_converter: 'convert', image_resize: 'resize', image_compress: 'compress', image_rotate_flip: 'rotate',
@@ -8938,8 +8944,8 @@ const window={OfficeKitExtensions:{register(){}},addEventListener(){},document:g
   const PRESETS = Object.freeze({
     email: { label: 'Smaller for email', steps: [{ type: 'resize', max_edge: 1600 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
     web: { label: 'For the web (WebP)', steps: [{ type: 'resize', max_edge: 1920 }, { type: 'format', format: 'webp' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
-    instagram: { label: 'Instagram 1080', steps: [{ type: 'resize', max_edge: 1080 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 85 }] },
-    print: { label: 'Print 300 DPI', steps: [{ type: 'density', dpi: 300 }] },
+    instagram: { label: 'Instagram', steps: [{ type: 'resize', max_edge: 1080 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 85 }] },
+    print: { label: 'For printing', steps: [{ type: 'density', dpi: 300 }] },
   });
   // Old tool names open this tool with only their step (the person can add more).
   const ENTRY_STEPS = Object.freeze({
@@ -9523,10 +9529,10 @@ window.OfficeKitExtensions.register({
   // Canvas size is computed before any upload, so an oversize layout never reaches the server.
   function collageCanvas(params, count) {
     const columns = integerInRange(params.columns, 1, 10, 'Columns');
-    const cellWidth = integerInRange(params.cell_width, 16, 4000, 'Cell width');
-    const cellHeight = integerInRange(params.cell_height, 16, 4000, 'Cell height');
-    const gap = integerInRange(params.gap ?? '0', 0, 200, 'Gap');
-    const padding = integerInRange(params.padding ?? '0', 0, 400, 'Padding');
+    const cellWidth = integerInRange(params.cell_width, 16, 4000, 'Width of each picture');
+    const cellHeight = integerInRange(params.cell_height, 16, 4000, 'Height of each picture');
+    const gap = integerInRange(params.gap ?? '0', 0, 200, 'Space between');
+    const padding = integerInRange(params.padding ?? '0', 0, 400, 'Space around the edge');
     const fit = params.fit === 'cover' ? 'cover' : 'contain';
     const background = params.background === 'transparent' ? 'transparent' : normalizeHex(params.background || '#FFFFFF');
     const format = ['png', 'jpeg', 'webp'].includes(params.format) ? params.format : 'png';
@@ -9539,7 +9545,7 @@ window.OfficeKitExtensions.register({
       height,
       rows,
       overflow,
-      reason: overflow ? `The canvas would be ${width} × ${height} px. Keep each side at ${LIMITS.collageSide} px or less and the total under 40 million pixels.` : '',
+      reason: overflow ? `The picture would be ${width} × ${height} px, which is too big. Use smaller pictures or fewer columns.` : '',
       layout: { columns, cell_width: cellWidth, cell_height: cellHeight, fit, gap, padding, background, format },
     };
   }
@@ -11017,35 +11023,35 @@ const operationById=id=>capabilities?capabilities.media.flatMap(m=>m.operations)
 
   const taskTiles = {
     image: [
-      { ops: ['image-optimize'], title: 'Make smaller', hint: 'Optimize', verb: 'Compress' },
+      { ops: ['image-optimize'], title: 'Make smaller', hint: 'Fewer MB', verb: 'Compress' },
       { ops: ['image-convert'], title: 'Convert', hint: 'JPG, PNG, WebP…', verb: 'Convert' },
       { ops: ['image-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
       { ops: ['image-resize'], title: 'Resize', hint: 'Maximum width and height', verb: 'Resize' },
-      { ops: ['image-crop'], title: 'Crop', hint: 'Pixel rectangle', verb: 'Crop' },
+      { ops: ['image-crop'], title: 'Crop', hint: 'Keep one part', verb: 'Crop' },
       { ops: ['image-strip-metadata'], title: 'Remove metadata', hint: 'GPS, camera', verb: 'Clean' },
       { ops: ['image-watermark', 'image-watermark-overlay'], title: 'Watermark', hint: 'Text or logo', verb: 'Watermark' },
     ],
     video: [
-      { ops: ['video-optimize'], title: 'Make smaller', hint: 'Optimize, convert', verb: 'Compress' },
+      { ops: ['video-optimize'], title: 'Make smaller', hint: 'Fewer MB, or another format', verb: 'Compress' },
       { ops: ['video-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
       { ops: ['video-hevc-convert'], title: 'Convert to HEVC', hint: 'Smaller, modern', verb: 'Convert' },
       { ops: ['video-to-gif'], title: 'Make a GIF', hint: 'Short clip', verb: 'Convert' },
       { ops: ['video-resize'], title: 'Resize', hint: 'Pixels', verb: 'Resize' },
-      { ops: ['video-crop'], title: 'Crop', hint: 'Pixel rectangle', verb: 'Crop' },
+      { ops: ['video-crop'], title: 'Crop', hint: 'Keep one part', verb: 'Crop' },
       { ops: ['video-speed'], title: 'Change speed', hint: '0.25× to 4×', verb: '' },
       { ops: ['video-mute'], title: 'Remove audio', hint: 'Silent copy', verb: 'Mute' },
       { ops: ['video-strip-metadata'], title: 'Remove metadata', hint: 'Location, device', verb: 'Clean' },
       { ops: ['video-watermark-overlay'], title: 'Watermark', hint: 'Logo', verb: 'Watermark' },
     ],
     pdf: [
-      { ops: ['pdf-lossless-compress'], title: 'Lossless compression', hint: 'Keeps text and links', verb: 'Compress' },
-      { ops: ['pdf-visual-optimize'], title: 'Visual compression', hint: 'Smaller, pages become images', verb: 'Compress' },
+      { ops: ['pdf-lossless-compress'], title: 'Make smaller', hint: 'Keeps text and links', verb: 'Compress' },
+      { ops: ['pdf-visual-optimize'], title: 'Make much smaller', hint: 'Pages become pictures', verb: 'Compress' },
       { ops: ['pdf-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
       { ops: ['pdf-crop'], title: 'Fit pages', hint: 'A4, Letter, mobile', verb: 'Fit' },
       { ops: ['pdf-uncrop'], title: 'Restore crop', hint: 'Undo Fit pages', verb: 'Restore' },
     ],
     audio: [
-      { ops: ['audio-optimize'], title: 'Make smaller', hint: 'Optimize, convert', verb: 'Compress' },
+      { ops: ['audio-optimize'], title: 'Make smaller', hint: 'Fewer MB, or another format', verb: 'Compress' },
       { ops: ['audio-convert'], title: 'Convert', hint: 'M4A, WAV, FLAC…', verb: 'Convert' },
       { ops: ['audio-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
       { ops: ['audio-normalize'], title: 'Normalize loudness', hint: 'Even volume', verb: 'Normalize' },
@@ -11510,15 +11516,14 @@ const overview={};
   /** The four tiles. Battery is null on a Mac without one, and the page hides that tile. */
   function buildTiles(metrics, temperature = null) {
     const cpuPercent = finite(metrics?.cpu_percent) ? metrics.cpu_percent : null;
-    const load = Array.isArray(metrics?.load_average) && finite(metrics.load_average[0]) ? metrics.load_average[0] : null;
-    const cpuDetail = [finite(temperature) ? `${Math.round(temperature)} °C` : null, load === null ? null : `load ${load.toFixed(1)}`].filter(Boolean).join(' · ');
+    const cpuDetail = finite(temperature) ? `${Math.round(temperature)} °C` : '';
 
     const memory = metrics?.memory;
     const hasBytes = memory && finite(memory.total_bytes) && memory.total_bytes > 0 && finite(memory.used_bytes);
     const memoryPercent = hasBytes ? memory.used_bytes / memory.total_bytes * 100 : finite(metrics?.memory_percent) ? metrics.memory_percent : null;
     const pressure = PRESSURE[metrics?.memory_pressure] || null;
     const swapBytes = finite(metrics?.swap?.used_bytes) ? metrics.swap.used_bytes : null;
-    const memoryDetail = [pressure ? `${pressure[0]} pressure` : null, swapBytes === null ? null : `swap ${formatMemory(swapBytes)}`].filter(Boolean).join(' · ');
+    const memoryDetail = { normal: 'Enough memory', warning: 'Running low', critical: 'Almost full' }[metrics?.memory_pressure] || '';
 
     const disk = diskUsage(metrics);
     const battery = metrics?.battery;
@@ -11527,8 +11532,7 @@ const overview={};
       const source = battery.state === 'charging' ? 'Charging' : battery.power_source === 'ac' ? 'On power' : battery.power_source === 'battery' ? 'On battery' : null;
       batteryTile = {
         value: `${Math.round(battery.percent)}%`,
-        detail: [source, finite(battery.health_percent) ? `health ${Math.round(battery.health_percent)}%` : null,
-          Number.isInteger(battery.cycle_count) ? plural(battery.cycle_count, 'cycle') : null].filter(Boolean).join(' · '),
+        detail: [source, finite(battery.health_percent) ? `Health ${Math.round(battery.health_percent)}%` : null].filter(Boolean).join(' · '),
         percent: Math.min(100, Math.max(0, battery.percent)),
         tone: battery.percent <= 15 && battery.state !== 'charging' ? 'warn' : 'ok',
       };
@@ -15043,6 +15047,14 @@ const audio={}, card={};
     return rates.map((rate, index) => `${Math.round(index * step)},${Math.round(height - 4 - (rate / max) * (height - 8))}`).join(' ');
   }
 
+  /** The same last sessions as numbers, oldest first: [{ rate, when }]. */
+  function trendRates(sessions) {
+    return (Array.isArray(sessions) ? sessions : []).map(session => {
+      const date = new Date(session?.startedAt || '');
+      return { rate: fillerRate(session), when: Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) };
+    }).filter(item => item.rate !== null).slice(-TREND_SESSIONS);
+  }
+
   /** The change in fillers per 100 words between the last five sessions and the five before; null without both. */
   function fillerChange(sessions) {
     const list = Array.isArray(sessions) ? sessions : [];
@@ -15829,7 +15841,7 @@ const audio={}, card={};
     notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
     resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
     // Pure helpers, exported for tests.
-    setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, fillerChange, paceNote, sessionRow, viewFor, panelFor,
+    setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, trendRates, fillerChange, paceNote, sessionRow, viewFor, panelFor,
     coachingRows, coachingSummary, coachingText,
   });
   if (!global.document) return;
@@ -30803,7 +30815,9 @@ SPEC({
   },
   fields: [
     { id: "mode", label: "Rename mode", type: "seg", options: ["Number", "Find & replace", "Change case", "Add text", "Use date taken"], default: "Number" },
-    { id: "template", label: "Name", type: "text", default: "{n:3}", maxLength: 100, help: "Use {n} for the number and {n:3} for three digits. The extension is kept.", showIf: { field: "mode", is: "Number" } },
+    { id: "before", label: "Before the number", type: "text", default: "", placeholder: "For example: Holiday ", maxLength: 80, showIf: { field: "mode", is: "Number" } },
+    { id: "after", label: "After the number", type: "text", default: "", maxLength: 80, help: "The ending, such as .jpg, is kept.", showIf: { field: "mode", is: "Number" } },
+    { id: "digits", label: "Number", type: "select", options: ["1, 2, 3", "01, 02, 03", "001, 002, 003", "0001, 0002, 0003"], default: "001, 002, 003", showIf: { field: "mode", is: "Number" } },
     { id: "start", label: "Start at", type: "number", default: 1, min: 0, max: 1000000, showIf: { field: "mode", is: "Number" } },
     { id: "find", label: "Find", type: "text", default: "", maxLength: 100, showIf: { field: "mode", is: "Find & replace" } },
     { id: "replace", label: "Replace with", type: "text", default: "", maxLength: 100, showIf: { field: "mode", is: "Find & replace" } },
@@ -30829,10 +30843,8 @@ SPEC({
     list.forEach(function (f, idx) {
       var name = typeof f === "string" ? f : f.name, p = splitext(name), base = p[0], ext = p[1], nb = base;
       if (mode === "Number") {
-        var t = String(v.template == null ? "{n:3}" : v.template), m = /\{n(?::(\d{1,2}))?\}/.exec(t);
-        var digits = Math.min(12, Math.max(1, m && m[1] ? Number(m[1]) : 1));
-        var start = Math.max(0, Math.min(1000000, Math.trunc(Number(v.start) || 0)));
-        nb = (m ? t.slice(0, m.index) : t) + String(start + idx).padStart(digits, "0") + (m ? t.slice(m.index + m[0].length) : "");
+        var digits = String(v.digits || "001").split(",")[0].length, start = Math.max(0, Math.min(1000000, Math.trunc(Number(v.start) || 0)));
+        nb = (v.before || "") + String(start + idx).padStart(digits, "0") + (v.after || "");
       } else if (mode === "Find & replace") { if (v.find) nb = base.split(v.find).join(v.replace || ""); }
       else if (mode === "Change case") {
         var c = CASES[v.casing] || "kebab", words = base.match(/[\p{L}\p{N}]+/gu) || [];
@@ -31686,8 +31698,8 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI"], default: "Smaller for email", help: "Changing any step makes it \"My settings\", remembered for next time." },
-    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "never enlarge" },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing"], default: "Smaller for email", help: "Changing any step makes it \"My settings\", remembered for next time." },
+    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "Small photos are never made bigger." },
     { id: "format", label: "Format · Save as", type: "select", options: ["JPEG", "PNG", "WebP"], default: "JPEG", help: "HEIC isn’t opened by every email app" },
     { id: "quality", label: "Compress · Quality", type: "select", options: ["60", "70", "80", "85", "90", "95"], default: "80", help: "looks the same, much smaller (JPEG and WebP)" },
     { id: "strip", label: "Remove location & camera info", type: "toggle", default: true, help: "GPS location, camera and phone details are left out of the copies" },
@@ -31731,7 +31743,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Format step; a preset replaces the steps." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Format step; a preset replaces the steps." },
     { id: "format", label: "Format · Save as", type: "select", options: ["JPEG", "PNG", "WebP"], default: "JPEG", help: "HEIC isn’t opened by every email app" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"], help: "Steps run in the order shown; each step can be used once." }
   ],
@@ -31773,8 +31785,8 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Resize step." },
-    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "never enlarge" },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Resize step." },
+    { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "Small photos are never made bigger." },
     { id: "add", label: "+ Add a step", type: "select", options: ["Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
   ],
   action: "Save copies",
@@ -31815,7 +31827,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Compress step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Compress step." },
     { id: "quality", label: "Compress · Quality", type: "select", options: ["60", "70", "80", "85", "90", "95"], default: "80", help: "looks the same, much smaller (JPEG and WebP)" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
   ],
@@ -31856,7 +31868,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Rotate & flip step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Rotate & flip step." },
     { id: "turn", label: "Rotate & flip · Turn", type: "select", options: ["None", "90° right", "180°", "90° left"], default: "90° right" },
     { id: "flip", label: "Flip", type: "select", options: ["None", "Left–right", "Top–bottom"], default: "None" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
@@ -31897,7 +31909,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Black & white step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Black & white step." },
     { id: "bw", label: "Black & white", type: "toggle", default: true, help: "keeps transparency" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Brightness & color", "Border & corners", "DPI"] }
   ],
@@ -31937,7 +31949,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Brightness & color step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Brightness & color step." },
     { id: "brightness", label: "Brightness", type: "number", default: 10, min: -100, max: 100 },
     { id: "contrast", label: "Contrast", type: "number", default: 0, min: -100, max: 100 },
     { id: "saturation", label: "Color", type: "number", default: 0, min: -100, max: 100 },
@@ -31979,7 +31991,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Border & corners step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing", "My settings"], default: "My settings", help: "Opens with only the Border & corners step." },
     { id: "width", label: "Width px", type: "number", default: 20, min: 0, max: 2000, unit: "px" },
     { id: "corner_radius", label: "Corner px", type: "number", default: 0, min: 0, max: 5000, unit: "px" },
     { id: "fill", label: "Color", type: "color", default: "#FFFFFF" },
@@ -32021,7 +32033,7 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI"], default: "Print 300 DPI", help: "Opens with only the DPI step, which is the Print 300 DPI preset." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram", "For printing"], default: "For printing", help: "Opens with only the DPI step, which is the Print 300 DPI preset." },
     { id: "dpi", label: "DPI · Print density", type: "select", options: ["72 DPI", "96 DPI", "150 DPI", "300 DPI", "600 DPI"], default: "300 DPI", help: "sets the tag, keeps every pixel" },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners"] }
   ],
@@ -33375,14 +33387,14 @@ SPEC({
   result: {
     kind: "stats",
     title: "System overview",
-    items: [["CPU", "23% · 48 °C · load 3.2"], ["Memory", "11.4 of 18 GB · Normal pressure · swap 412 MB"], ["Disk", "176 GB free · 64% full"], ["Battery", "82% · On battery · health 94% · 212 cycles"]],
+    items: [["CPU", "23% · 48 °C"], ["Memory", "11.4 of 18 GB · Enough memory"], ["Disk", "176 GB free · 64% full"], ["Battery", "82% · On battery · Health 94%"]],
     note: "Live · updates every 2 s while open.",
     copy: true, download: false, reveal: false
   },
   errors: [],
   custom: "system-monitor",
   customNotes: [
-    "Four tiles with sparkline/bar: CPU (\"23%\", detail \"48 °C · load 3.2\"), Memory (\"11.4 of 18 GB\", pressure Normal/Warning/Critical · swap), Disk (\"176 GB free\", \"64% full · Free up space\" link to Storage; warns over 90%), Battery (\"82%\", Charging / On power / On battery · health · cycles; hidden on a Mac without one, warns at 15% or less).",
+    "Four tiles with sparkline/bar: CPU (\"23%\", detail \"48 °C\"), Memory (\"11.4 of 18 GB\", Enough memory / Running low / Almost full), Disk (\"176 GB free\", \"64% full · Free up space\" link to Storage; warns over 90%), Battery (\"82%\", Charging / On power / On battery · Battery health; hidden on a Mac without one, warns at 15% or less).",
     "\"What's using your Mac\" table, top 8 apps: App (with process count), CPU (mini bar + %), Memory; sort tabs CPU / Memory / Energy. Apps that can be quit show a row action \"Quit\" that confirms \"Quit {app}? Any unsaved changes in {app} may be lost.\"",
     "Sample rows: Safari 7 · 18% · 2.4 GB; Xcode · 11% · 3.1 GB; Slack 4 · 4% · 980 MB; Music · 2% · 310 MB.",
     "Right column: \"For this Mac\" suggestions (e.g. \"Safari is using 4.9 GB of memory\" when one app holds more than a quarter of memory) and the \"This Mac\" card.",
@@ -34887,6 +34899,32 @@ const SAY = {
   pdf_protect: 'lock encrypt', pdf_editor: 'signature write fill form', pdf_to_images: 'jpg png photo', pdf_from_images: 'photo jpg combine', voice_transcription: 'dictate recording transcribe audio', storage_analyzer: 'free up space disk full',
   dup_finder: 'free up space same', similar_images: 'free up space', loan_emi: 'home mortgage interest emi', bank_statement: 'excel csv transactions', pii_redaction: 'redact mask black out private', image_text: 'ocr copy read', archive_manager: 'extract archive'
 };
+// What each page is for, in one short line under its card
+const WHAT = {
+  pdf_merge: 'Join several PDFs into one', pdf_split: 'Take pages out, or cut one PDF into several', pdf_interleave: 'Fronts and backs, back in order', pdf_n_up: 'Two, four or more pages on a sheet', pdf_booklet: 'Pages in order for printing and folding',
+  pdf_delete_pages: 'Take out pages you don’t need', pdf_reorder_pages: 'Drag pages into the order you want', pdf_rotate_pages: 'Turn sideways or upside-down pages', pdf_resize_pages: 'Make every page A4, Letter or your own size', pdf_crop_margins: 'Trim the white around the pages',
+  pdf_editor: 'Change text, add notes, sign and fill in', pdf_watermark: 'Put words like “Draft” across the pages', pdf_page_numbers: 'Number the pages where you like', pdf_header_footer: 'A line of text or a date on every page', pdf_bates: 'A running number for legal files',
+  pdf_compress: 'Make a big PDF small enough to send', pdf_to_images: 'Save each page as a picture', pdf_from_images: 'Photos or scans in one PDF', pdf_from_documents: 'Turn text, Markdown or HTML into a PDF', pdf_table_extractor: 'Get tables out as a spreadsheet', pdf_text_extract: 'Copy or save the words in a PDF', pdf_grayscale: 'Take the color out before printing',
+  pdf_protect: 'Only people with the password can open it', pdf_unlock: 'Open it without typing the password again', pdf_compare: 'See what changed between two versions', pdf_metadata_view: 'Pages, fonts, author and what’s inside', pdf_flatten: 'Make filled-in forms and notes permanent',
+  image_batch: 'Change size, type or quality of many at once', screenshot_editor: 'Crop, mark up, blur or cut out', image_collage_sheet: 'Several pictures on one page', image_icon_pack: 'Every icon size from one picture',
+  image_text: 'Copy the words out of a picture', image_compare: 'Spot what’s different between two', image_data_uri: 'A picture as text to paste in code', qr_generator: 'For a link, Wi-Fi, contact or any text',
+  voice_transcription: 'Speak or drop a recording, get the words', meeting_notes: 'Record a meeting, get notes and tasks', speech_coach: 'See your pace and filler words as you talk', media_toolkit: 'Convert or shrink video and audio',
+  storage_analyzer: 'See what takes up space and clear it', dup_finder: 'Find exact copies and keep one', similar_images: 'Find near-identical shots', applications: 'See each app’s size and remove it fully', trash_restore: 'Put back what OfficeKit moved there',
+  batch_rename: 'New names for many files at once', find_files: 'Old, empty or broken files in a folder', archive_manager: 'Make a ZIP or open one', file_split_join: 'Cut a big file up, or put it back',
+  file_inspector: 'Real type, size, dates and checksums', folder_compare: 'See what’s new, changed or missing',
+  data_converter: 'Between CSV, Excel, JSON and YAML', data_clean_explore: 'Fix columns, remove repeats, draw charts', text_metrics: 'Words, characters and letter case', text_lines: 'Sort, trim and remove repeated lines', text_find: 'Replace words, or list emails and links', markdown_editor: 'Write with a live preview',
+  bank_statement: 'From a PDF or photo to rows you can check', invoice_manager: 'Make them as PDFs and keep track',
+  loan_emi: 'What you pay each month and in total', compound_interest: 'How savings grow with interest on interest', simple_interest: 'Interest on the first amount only', roi: 'What you made on what you put in', cagr: 'Average growth per year',
+  vat_salestax: 'Add tax to a price, or take it out', margin_markup: 'Profit from cost and price', break_even: 'How many you must sell to cover costs', freelance_rate: 'What to charge to earn what you want', depreciation: 'What something is worth each year',
+  date_difference: 'Days, weeks and months between two dates', business_days: 'Working days, without weekends and holidays', work_hours: 'Hours in a shift, minus breaks', age_calculator: 'In years, months and days', time_zone_converter: 'What time it is there',
+  units_convert: 'Length, weight, volume, temperature and more', math_eval: 'Type a sum, see the answer', everyday_percentages: 'A share, a discount or a change', weighted_average: 'Of a list, with weights if you like', fractions_ratios: 'Add, multiply and simplify', descriptive_statistics: 'Mean, median, spread and range', geometry: 'Area and volume of common shapes', quadratic_solver: 'Solve ax² + bx + c = 0', gcd_lcm: 'What numbers share',
+  pii_redaction: 'Mask names, emails and numbers in a file', pdf_metadata_strip: 'Author, dates and app names', image_exif_strip: 'So a photo doesn’t say where it was taken', password_generator: 'Strong and random, or easy to remember', security_check: 'Is this Mac set up safely?',
+  system_info: 'Model, chip, memory and macOS', system_resources: 'What is slowing it down now', startup_items: 'What opens when you log in',
+  clipboard_manager: 'Everything you copied, and text you reuse', global_launcher: 'Open apps, files and tools by typing', window_layouts: 'Snap windows into halves and corners',
+  ergonomics_break: 'A nudge to get up and stretch', ergonomics_eyes: 'Look away every 20 minutes', ergonomics_water: 'A nudge to drink', ergonomics_posture: 'Know when your head drops', meeting_countdown: 'Time left until your next meeting',
+  devtools_format: 'Tidy, check and convert between them', jwt_inspector: 'Read a token and check its signature', url_codec: 'Make text safe for a link, and back', developer_utilities: 'Encode text, or fingerprint it', uuid_generator: 'Unique ids, one or many', timestamp_converter: 'Computer time to a real date, and back',
+  network_diagnostics: 'Is it the Wi-Fi, the site or your provider?', color_converter: 'HEX, RGB, HSL and more', color_reader: 'From anywhere on the screen'
+};
 // Tasks people start with: id, icon, name, note
 const TASKS = [['pdf_compress', 'zip', 'Compress a PDF', 'Same quality. Scans may stay big'], ['pdf_merge', 'pdf', 'Merge PDFs', 'Join several into one'], ['pdf_editor', 'sign', 'Edit and sign a PDF', 'Change text, add notes, sign'], ['image_batch', 'img', 'Resize or convert photos', 'One photo or hundreds'], ['voice_transcription', 'mic', 'Recording to text', 'A meeting, call or voice note'], ['pdf_table_extractor', 'table', 'PDF tables to Excel', 'Check the rows before you save']];
 const PAGES = Object.entries(LIST).flatMap(([group, js]) => Object.entries(js).flatMap(([job, xs]) => Object.entries(xs).map(([id, name]) => ({ id, name, group, job }))));
@@ -35071,7 +35109,7 @@ const pic = {
   file: `<span class="fig stack">${page('table')}${page('chart')}${page('cover')}</span>`
 };
 
-return Object.freeze({LIST,FOLD,SAY,TASKS,PAGES,PICS,SCENES,page,pic});
+return Object.freeze({LIST,FOLD,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});
 })();
 /* OfficeKit prototype: shell, navigation, Start, search, licence, settings, setup and the desktop surfaces.
    TOOLS (registry export), SEARCH (search tables) and SPECS (per-tool specs) are injected above this script. */
@@ -35161,6 +35199,9 @@ const I={
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   palette:'<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.5 0-1-1-1.3-1-2.3 0-.8.7-1.2 1.5-1.2H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   qr:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  shapes:'<rect x="3" y="9" width="12" height="12" rx="2"/><path d="M9.500 6A6 6 0 1 1 18 14.500"/>', arrow:'<path d="M5 19 19 5M9 5h10v10"/>', pointer:'<path d="m5 3 14 8-6 2-3 6z"/>', pen:'<path d="m4 20 1-5L16 4l4 4L9 19z"/>', marker:'<path d="m9 13 7-9 5 4-8 8zM9 13l4 3-2 2H6zM3 21h18"/>', type:'<path d="M5 7V4h14v3M12 4v16M9 20h6"/>',
+  stamp:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>', eraser:'<path d="m4 14 9-9 7 7-8 8H9zM8.500 9.500l7 7M9 20h11"/>', drop2:'<path d="M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/>', maskbox:'<rect x="3" y="7" width="18" height="10" rx="2" fill="currentColor"/>', pixels:'<path d="M4 4h16v16H4z"/><path d="M4 4h5.3v5.3H4zM14.7 4H20v5.3h-5.3zM9.3 9.3h5.4v5.4H9.3zM4 14.7h5.3V20H4zM14.7 14.7H20V20h-5.3z" fill="currentColor" stroke="none"/>', frame:'<rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7" width="10" height="10" rx="1"/>',
+  undo:'<path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/>', redo:'<path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/>',
   crop:'<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/>',
   sign:'<path d="M3 17c3-4 5-9 7-9s-1 9 1 9 3-4 4-4 1 3 3 3h3M3 21h18"/>',
   apps:'<rect x="4" y="4" width="6" height="6" rx="2"/><rect x="14" y="4" width="6" height="6" rx="2"/><rect x="4" y="14" width="6" height="6" rx="2"/><rect x="14" y="14" width="6" height="6" rx="2"/>',
@@ -35170,6 +35211,19 @@ const I={
   dot:'<circle cx="12" cy="12" r="3"/>'
 };
 const ico=(n,cls='i')=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]||I.dot}</svg>`;
+/* New markup for a screen. A slider that is held (or has the keys) stays the same element: everything around it is
+   replaced, so a drag never breaks off half way. */
+let heldRange=null;
+document.addEventListener('pointerdown',e=>{ heldRange=e.target.matches&&e.target.matches('input[type=range]')?e.target:null; },true);
+['pointerup','pointercancel'].forEach(k=>window.addEventListener(k,()=>{ heldRange=null; },true));
+function setHtml(root,html){
+  const a=document.activeElement, keep=[heldRange,a&&a.matches('input[type=range]')?a:null].find(e=>e&&root.contains(e)); if(!keep){ root.innerHTML=html; return; }
+  const t=document.createElement('template'); t.innerHTML=html;
+  const sync=(o,n)=>{ if(o===keep) return true; const mine=[...o.childNodes].find(x=>x.contains(keep)), name=x=>x.nodeName+(x.className||''), its=[...n.childNodes].filter(x=>name(x)===name(mine)), B=its[[...o.childNodes].filter(x=>name(x)===name(mine)).indexOf(mine)]; if(!B||!sync(mine,B)) return false;
+    if(mine!==keep) [...B.attributes].forEach(x=>mine.setAttribute(x.name,x.value));
+    const all=[...n.childNodes], at=all.indexOf(B); [...o.childNodes].forEach(x=>{ if(x!==mine) x.remove(); }); mine.before(...all.slice(0,at)); mine.after(...all.slice(at+1)); return true; };
+  if(!sync(root,t.content)) root.innerHTML=html;
+}
 const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
   // A result animates in once. A redraw of the same tool (Copy, a tab, a message) must not replay it: that reads as a flicker.
   if(root.id==='v-tool'){ const r=$$('.rise',root); if(r.length&&root._rose===st.spec) r.forEach(e=>e.classList.toggle('rise',false)); root._rose=r.length?st.spec:null; } };
@@ -35255,16 +35309,16 @@ function paintDash(){
   const css=getComputedStyle(document.documentElement), c1=css.getPropertyValue('--chart').trim(), c2=css.getPropertyValue('--chart-2').trim();
   set('d-cores',M.cores.length?M.cores.length+' cores':'');
   set('d-cpu',has(M.cpu)?`${Math.round(M.cpu)}<small>%</small>`:NA);
-  set('d-cpus',M.load.length?`Load ${M.load.map(x=>x.toFixed(2)).join(' · ')}`:'');
+  const busy=M.cpuH.slice(-10), avg=busy.reduce((s,x)=>s+x,0)/(busy.length||1); set('d-cpus',has(M.cpu)?avg<40?'Plenty to spare':avg<80?'Working':'Very busy':'');
   const cpuCap=niceCap(Math.max(...M.cpuH),[25,50,100]); const drawCpu=v=>set('d-cpug',grid()+spark(M.cpuH,v,c1)); drawCpu(capNow('cpu',cpuCap,drawCpu)); set('d-cpucap',cpuCap+'%');
   set('d-mem',has(M.memUsed)&&has(M.memTot)?`${M.memUsed.toFixed(1)}<small>of ${M.memTot} GB</small>`:NA);
-  set('d-mems',[has(M.pressure)?`Pressure ${M.pressure}`:'',has(M.swap)?`swap ${M.swap} GB`:''].filter(Boolean).join(' · '));
+  set('d-mems',{Normal:'Enough memory',Warning:'Running low',Critical:'Almost full'}[M.pressure]||'');
   set('d-memb',has(M.memTot)&&has(M.app)&&has(M.wired)&&has(M.comp)?`<i style="width:${M.app/M.memTot*100}%;background:var(--chart)"></i><i style="width:${M.wired/M.memTot*100}%;background:var(--chart-2)"></i><i style="width:${M.comp/M.memTot*100}%;background:var(--warn)"></i>`:'');
   set('d-net',has(M.down)?`${fmtRate(M.down)}<small>down</small>`:NA);
   set('d-nets',has(M.up)?`${fmtRate(M.up)} up${M.netLabel?' · '+M.netLabel:''}`:'');
   const netCap=niceCap(Math.max(...M.downH,...M.upH),[250,500,1000,2000,5000,10000]); const drawNet=v=>set('d-netg',grid()+spark(M.downH,v,c1)+spark(M.upH,v,c2,false)); drawNet(capNow('net',netCap,drawNet)); set('d-netcap',netCap>=1000?netCap/1000+' MB/s':netCap+' KB/s');
   show('batt',has(M.batt)); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
-  set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min ${M.charging?'to full':'left'}`:M.onBattery===false?'On power':'',has(M.battHealth)?`health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
+  set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min ${M.charging?'to full':'left'}`:M.onBattery===false?'On power':'',has(M.battHealth)?`Health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
   show('temp',has(M.temp.cpu)); set('d-temp',has(M.temp.cpu)?`${M.temp.cpu}<small>°C</small>`:NA);
   set('d-temps',has(M.temp.cpu)?`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`:'');
   set('d-up',has(M.uptime)?fmtUp(M.uptime):NA); set('d-since',M.since?'Since '+M.since:'');
@@ -36126,7 +36180,7 @@ function fieldsHTML(spec,ts){
   const vals=ts.values; let lastGroup=null;
   return (spec.fields||[]).filter(f=>shown(f,vals)).map(f=>{
     const id='f-'+f.id, val=vals[f.id], lbl=esc(flabel(f,vals)), help=f.help&&f.help!=='In the ⓘ note'?`<div class="help">${esc(f.help)}</div>`:'';
-    let head=''; if(f.group&&f.group!==lastGroup){ head=`<div class="fgroup">${esc(f.group)}</div>`; lastGroup=f.group; }
+    let head=''; if(f.group&&f.group!==lastGroup){ head=`<div class="fgroup">${esc(f.group)}${f.gone?`<a class="link" data-pcsplit="${f.gone}">Remove</a>`:''}</div>`; lastGroup=f.group; }
     let c=plainField(f,val,vals,id,lbl,help);
     if(c!==null) return c&&head+c;
     const popup=f.type==='seg'&&(f.options.length>4||f.options.join('').length>30);
@@ -36315,7 +36369,7 @@ BESPOKE['color-picker']=(spec,v,t)=>{
 };
 
 /* ── Launcher: opens Settings › Launcher ── */
-BESPOKE.launcher=()=>{ renderSettings('launcher'); toast('The launcher lives in Settings. Press ⌃⌥Space in any app to open it.'); };
+BESPOKE.launcher=()=>{ renderSettings('launcher'); };
 
 /* ── Clipboard & Snippets studio ── */
 BESPOKE.clipboard=(spec,v,t)=>{
@@ -36461,10 +36515,10 @@ BESPOKE['system-monitor']=(spec,v,t)=>{
     v.innerHTML=`<div class="tool" style="max-width:none"><div style="display:flex;gap:10px;align-items:center;margin-bottom:14px"><span class="chip-ok">Live</span><span class="faint" style="font-size:12.5px">Updates every 2 s while open · read from this Mac only, nothing is sent or kept</span></div>
     <div class="split" style="grid-template-columns:1fr 300px"><div>
       <div class="dash" style="grid-template-columns:repeat(4,1fr)">
-        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${M.cpu==null?'—':Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${[M.temp.cpu!=null?M.temp.cpu+' °C':'',M.load.length?'load '+M.load[0]:''].filter(Boolean).join(' · ')}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
-        <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${(M.memUsed==null?'—':M.memUsed.toFixed(1))}</span><small>of 18 GB</small></div><div class="sub">Pressure Normal · swap 0.4 GB</div></div>
+        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${M.cpu==null?'—':Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${M.temp.cpu!=null?M.temp.cpu+' °C':''}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
+        <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${(M.memUsed==null?'—':M.memUsed.toFixed(1))}</span><small>of 18 GB</small></div><div class="sub">Enough memory</div></div>
         <div class="tile"><h3>${ico('disk')}Disk</h3><div class="big">152<small>GB free</small></div><div class="sub">69% full · <a class="link" data-tool="storage_analyzer">Free up space</a></div></div>
-        <div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${M.batt==null?'—':`${M.batt}<small>%</small>`}</div><div class="sub">On battery · health 91% · 214 cycles</div></div></div>
+        <div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${M.batt==null?'—':`${M.batt}<small>%</small>`}</div><div class="sub">On battery · Health 91%</div></div></div>
       <div class="card" style="margin-top:12px"><div style="display:flex;align-items:center;margin-bottom:6px"><h2 style="margin:0">What’s using your Mac</h2><div class="seg" style="margin-left:auto">${['CPU','Memory','Energy'].map(s=>`<button aria-pressed="${s===ts.sort}" data-ss="${s}">${s}</button>`).join('')}</div></div>
         <table class="tb"><thead><tr><th>App</th><th>CPU</th><th class="r">Memory</th><th></th></tr></thead><tbody>${list.map(a=>`<tr><td>${a[0]}${a[1]>1?` <span class="faint">${a[1]}</span>`:''}</td><td><span style="display:inline-block;width:60px;height:5px;border-radius:3px;background:var(--raised);vertical-align:middle;margin-right:8px"><i style="display:block;height:100%;width:${a[2]*3}%;border-radius:3px;background:var(--chart)"></i></span>${a[2]}%</td><td class="r">${a[3]>=1?a[3].toFixed(1)+' GB':Math.round(a[3]*1024)+' MB'}</td><td class="r">${a[0]==='Finder'?'':`<a class="link" data-quit="${a[0]}">Quit</a>`}</td></tr>`).join('')}</tbody></table></div></div>
     <div><div class="card"><h2>For this Mac · 1 suggestion</h2><div class="rlist"><div class="li" style="color:var(--warn)"><b style="color:var(--ink)">Xcode is using 3.1 GB of memory</b></div><div class="li"><b>✓ Disk has room</b></div><div class="li"><b>✓ Ready for on-device dictation</b></div><div class="li"><b>✓ All OfficeKit tools are supported</b></div></div></div>
@@ -36546,7 +36600,7 @@ BESPOKE['bank-statement']=(spec,v,t)=>{
     const r=spec.result;
     const top=`<div class="fields two" style="margin-bottom:12px">${fieldsHTML(spec,ts)}</div>`;
     if(!ts.stage){ v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}${top}<div class="drop" data-drop><span class="di">${ico('money')}</span><div><b>${esc(spec.input.zone)}</b><span>${esc(spec.input.hint)}</span></div><button class="btn" data-bs="choose">${ico('plus')}Choose statement file…</button></div></div>`; hydrate(v); noBar(); countButtons(); return; }
-    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${top}<div class="card"><b>Statement-Nov-2026.pdf</b><p class="muted" style="margin-top:4px">Analyzing tables, extracting rows &amp; verifying balance checksums...</p><div class="prog"><i style="width:${ts.pct}%"></i></div></div></div>`; ownBar('Working on this Mac',[]); return; }
+    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${top}<div class="card"><b>Statement-Nov-2026.pdf</b><p class="muted" style="margin-top:4px">Reading the rows and checking the balances…</p><div class="prog"><i style="width:${ts.pct}%"></i></div></div></div>`; ownBar('Working on this Mac',[]); return; }
     const pill=s=>s==='Balance matched'?'chip-ok':s==='Starting balance'?'chip-n':'chip-warn';
     v.innerHTML=`<div class="tool" style="max-width:none">${top}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(r.title)}</b><div class="m">Review the table, then copy it or download CSV, XLS or XLSX.</div></div><a class="link" data-bs="again">Choose another statement</a></div>
       <div class="rnote" style="background:var(--ok-soft);color:var(--ok)">${ico('check')}<span><b>All balance movements matched</b> · 7 movements checked · 0 rows unchecked · 0 mismatches</span></div>
@@ -37829,13 +37883,13 @@ function dvB64View(v,spec,view){
   const ph=S.op==='Inspect JWT (unverified)'?'Paste a three-part JWT':hash?'Text to hash (UTF-8)':S.op==='YAML to JSON'?'Paste YAML here':S.op==='Decode Base64'?'Paste Base64 text here':'Paste text or structured data';
   const hint=S.op==='Inspect JWT (unverified)'?'Decoding only: signatures are not verified and claims are not trusted.':hash?'Hashes are computed over UTF-8 text. MD5 and SHA-1 are legacy checksums, not collision-resistant security. The optional HMAC key is used once and cleared with the input.':'Up to 1 MB of text. Nothing is saved or sent.';
   const bar=()=>{ const has=!!S.out, ext=['Format JSON','YAML to JSON'].includes(S.op)?'json':S.op==='JSON to YAML'?'yaml':'txt';
-    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':hash?'Make hashes':'Convert',p:1,dis:S.busy,fn:run}],S.err?'bad':has?'ok':''); };
+    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':hash?'Make hashes':'Convert',p:1,dis:S.busy||!S.text&&!(($('#v-tool textarea')||{}).value),fn:run}],S.err?'bad':has?'ok':''); };
   const run=async()=>{ S.err=''; S.busy=true; bar(); await sleep(250);
     try{ S.out=await dvB64Run(); S.status=`${ico('check')}Done on this Mac. Input is not retained.`; }catch(e){ S.out=''; S.err=e.message; S.keyErr=!!e.key; S.status=''; }
     S.busy=false; draw(); };
   const draw=()=>{
     v.innerHTML=`<div class="tool">${dvStrip(view)}
-      <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of History, Favorites, bookmarks and telemetry.</p>
+      <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.</p>
       <div class="card"><div class="fields">
         <div class="fld"><label for="dvb-op">What to do</label>${dvSel('op',DV_OPS,S.op,'What to do','id="dvb-op"')}</div>
         <div class="fld"><div class="dv-lrow"><label for="dvb-in">Input</label><a class="link" data-dvb="clear">Clear</a></div><textarea class="ta dv-code" id="dvb-in" maxlength="1048576" spellcheck="false" placeholder="${esc(ph)}">${esc(S.text)}</textarea>${S.err&&!S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>
@@ -37845,12 +37899,12 @@ function dvB64View(v,spec,view){
         ${hash?'<p class="dv-notice">The key and the text you paste are never saved.</p>':/JWT/.test(S.op)?'<p class="dv-notice">This shows what is inside the token. It does not check the signature.</p>':''}
       </div></div></div>`;
     hydrate(v); bar();
-    $('#dvb-in').oninput=e=>{ S.text=e.target.value; };
+    $('#dvb-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; if(was!==!S.text) bar(); };
     const k=$('#dvb-key'); if(k) k.oninput=()=>{ S.key=k.value; };
   };
   v.onclick=e=>{ const el=e.target.closest('[data-dvb]'); if(el&&el.dataset.dvb==='clear'){ S.text=''; S.key=''; S.out=''; S.err=''; draw(); $('#status').textContent='Cleared. Input is not retained.'; return; } dvClick(e); };
   v.onchange=e=>{ if(e.target.dataset.dvsel==='op'){ S.op=e.target.value; S.out=''; S.err=''; S.status=''; tstate(SPECS.developer_utilities).view=S.op==='Calculate hashes'?'Hash':'Base64'; openTool('developer_utilities',true); } };
-  dvTip('Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of History, Favorites, bookmarks and telemetry.');
+  dvTip('Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.');
   DV.copy=()=>S.out&&dvCopied('Copied. OfficeKit did not retain the result.');
   draw();
 }
@@ -37959,8 +38013,8 @@ function dvTsView(v){
     $('#dvt-unit').textContent=ok?r.meta:''; const ms=ok?Number((r.items.find(x=>x[0]==='Milliseconds')||[])[1]):null, ago=ok?(r.items.find(x=>x[0]==='Relative')||[])[1]:''; tmSync(ms);
     out.innerHTML=!r?'':!ok?`<div class="errline">${ico('info')}<span>This is not a time OfficeKit can read. Try seconds like 1733307200, or a date like 2026-12-04 15:00.</span></div>`
       :`<div class="card">${tmTable(tmRows(ms,tzHere(),S.zones,ago))}
-        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${Object.keys(TZ_WORDS).map(tzCity).sort().map(z=>`<option value="${esc(z)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
-    const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; paint(); } if(e.key==='Enter'){ const t=z.value.trim(), n=(tzFind(t)[0]||{}).zone||t; const er=zoneErr(n); if(er){ S.zerr=er; paint(); return; } S.zones.push(n); S.adding=false; S.zerr=''; paint(); } }; }
+        <div class="dv-addz">${S.adding?`${tzBox('dvt-zone','City or country')}${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+    if($('#dvt-zone')) tzBoxLive('dvt-zone',{close:()=>{ S.adding=false; S.zerr=''; paint(); },take:z=>{ const er=zoneErr(z); if(er) S.zerr=er; else { S.zones.push(z); S.adding=false; S.zerr=''; } paint(); }});
     ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':'');
   };
   v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card">${tmInputs(S)}</div><div id="dvt-out" style="margin-top:12px"></div></div>`;
@@ -38048,7 +38102,8 @@ function dvFindView(v){
     if(S.mode==='Replace'&&!S.find) msg='Type what to find.';
     else if(S.mode==='Extract'&&S.kind==='My pattern'&&!S.userPattern) msg='Type a pattern to extract.';
     else { try{ if(S.mode==='Replace') dvFindRe(S); else if(S.kind==='My pattern'){ try{ new RegExp(S.userPattern,'u'); }catch(_){ throw Error('The pattern is not valid near character 1.'); } } r=SPECS.text_find.compute(S,S.text); if(r.error) throw Error(r.error); }catch(e){ err=e.message; } }
-    if(S.mode==='Replace'&&m){
+    if(S.mode==='Replace'&&m&&!S.find){ m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; }
+    else if(S.mode==='Replace'&&m){
       let html=esc(S.text.slice(0,200000));
       if(r&&!err){ const re=dvFindRe(S), t=S.text.slice(0,200000); let n=0, last=0, parts=[]; for(const x of t.matchAll(re)){ if(n++>=10000) break; parts.push(esc(t.slice(last,x.index)),`<mark>${esc(x[0])}</mark>`); last=x.index+x[0].length; if(!x[0].length) break; } parts.push(esc(t.slice(last))); html=parts.join(''); }
       m.innerHTML=html||'<span class="faint">Matches are highlighted here.</span>';
@@ -38181,7 +38236,7 @@ BESPOKE.markdown=(spec,v,t)=>{
     else { const hs=heads(); o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.lv-1)*14}px"><b>${esc(h.t)}</b><span>H${h.lv}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
       <p class="dv-tocrow">${dvSel('levels',['Level 2','Levels 2 to 3','Levels 2 to 4'],S.levels,'Table of contents levels')}<a class="link acc" data-dvm="toc" id="dvm-toc" tabindex="0">Insert table of contents</a></p>`; }
     fileBar(); };
-  const bar=()=>ownBar(S.status||'Draft lives in memory only',[{l:'Copy',fn:()=>{ if(!S.text) return toast('Write or open some Markdown first.'); dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }},{l:'Download…',dis:!S.text,fn:dvmDownload},{l:'Save .md',p:1,fn:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }}]);
+  const bar=()=>ownBar(S.status||'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:()=>{ if(!S.text) return toast('Write or open some Markdown first.'); dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }},{l:'Download…',dis:!S.text,fn:dvmDownload},{l:'Save .md',p:1,dis:!S.text,fn:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }}]);
   const draw=()=>{
     const empty=!S.text&&S.mode==='Write Markdown';
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
@@ -38555,7 +38610,7 @@ BESPOKE.network=(spec,v,t)=>{
     if((el=q('[data-nw]'))){ const k=el.dataset.nw; if(k==='opt') NW.opt=!NW.opt; else if(k==='explain') NW.explain=!NW.explain; else if(k==='others') NW.others=!NW.others; draw(); return; } };
   v.onchange=e=>{ const k=e.target.dataset.nwo; if(!k) return; NW.o[k]=e.target.value; if(k==='resolver') NW.o.server=NW_RES[e.target.value]||(e.target.value.startsWith('Other')?NW.o.server:''); draw(); };
   v.onkeydown=e=>{ const tb=e.target.closest&&e.target.closest('[data-nw-tab]'); if(tb&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); NW.tab=NW.tab==='This Mac'?'Check a host':'This Mac'; if(NW.tab==='This Mac') nwReadMac(draw); else draw(); $(`[data-nw-tab="${NW.tab}"]`).focus(); } };
-  dvTip('What leaves this Mac: DNS and ping send only the host you enter, to your resolver and to that host. This Mac is read from this Mac. Nothing runs in the background and results are not uploaded or saved; checked hosts stay out of History. Ping works on macOS and needs permission to run; DNS shows up to 100 records per type.');
+  dvTip('What leaves this Mac: DNS and ping send only the host you enter, to your resolver and to that host. This Mac is read from this Mac. Nothing runs in the background and results are not uploaded or saved; checked hosts stay out of Activity. Ping works on macOS and needs permission to run; DNS shows up to 100 records per type.');
   if(NW.tab==='This Mac') nwReadMac(draw); else draw();
   clearInterval(NW.tick); NW.tick=setInterval(()=>{ if(st.spec===spec&&NW.tab==='This Mac'&&!$('#win').classList.contains('away')&&!NW.busy){ const s=$('#status'); if(s) s.textContent=`Read from this Mac at ${nwClock()} · nothing sent`; } },10000);
 };
@@ -38644,6 +38699,10 @@ const fiHue=n=>{ let h=0; for(const c of n||'') h=(h*31+c.charCodeAt(0))>>>0; re
 const fiPhoto=(name,style='')=>{ const h=fiHue(name); return `<div class="fi-ph" style="background:linear-gradient(160deg,oklch(78% .08 ${h}) 0 45%,oklch(58% .09 ${(h+50)%360}) 45% 70%,oklch(42% .07 ${(h+90)%360}) 70%);${style}"></div>`; };
 const fiDemo=links=>`<p class="fi-demo">Prototype: ${links.map(([k,l,on])=>`<a class="link${on?' acc':''}" data-fidemo="${k}">${esc(l)}</a>`).join(' · ')}</p>`;
 const fiOpts=(opts,val)=>opts.map(o=>{ const [v,l]=Array.isArray(o)?o:[o,o]; return `<option value="${esc(v)}"${String(v)===String(val)?' selected':''}>${esc(l)}</option>`; }).join('');
+const FI_QUALITY=[[60,'Smallest file'],[70,'Smaller file'],[80,'Good'],[85,'Very good'],[90,'High'],[95,'Highest']], FI_DPI=[[72,'On screen · 72'],[96,'On screen · 96'],[150,'Everyday print · 150'],[300,'Sharp print · 300'],[600,'Finest print · 600']];
+/* Choices in words; a value set some other way is listed as its number. */
+const fiWords=(list,cur)=>list.some(x=>x[0]===Number(cur))?list:[...list,[cur,String(cur)]].sort((a,b)=>a[0]-b[0]);
+const fiPct=n=>`${Math.round(n/255*100)}%`; // a color step of 0 to 255, as a person reads it
 const fiF={
   num:(k,l,v,o={})=>`<div class="fld"><label>${esc(l)}</label><div class="input"><input type="number" data-fk="${k}" value="${esc(v)}"${o.min!=null?` min="${o.min}"`:''}${o.max!=null?` max="${o.max}"`:''} step="${o.step||1}" aria-label="${esc(l)}">${o.unit?`<span class="unit">${esc(o.unit)}</span>`:''}</div>${o.help?`<div class="help">${esc(o.help)}</div>`:''}</div>`,
   sel:(k,l,opts,v,help)=>`<div class="fld"><label>${esc(l)}</label><div class="input sel"><select data-fk="${k}" aria-label="${esc(l)}">${fiOpts(opts,v)}</select></div>${help?`<div class="help">${esc(help)}</div>`:''}</div>`,
@@ -38670,9 +38729,9 @@ document.addEventListener('click',e=>{ const a=e.target.closest('#abar [data-fi]
 const fiRun=(ms,step,done)=>{ let i=0; const tk=()=>{ if(step(i++)===false) return; if(i>12) return done(); setTimeout(tk,ms); }; tk(); };
 
 /* ══ Resize, convert & compress ══ */
-const FI_ST=[['resize','Resize','sliders'],['format','Format','img'],['compress','Compress','zip'],['strip','Remove location & camera info','shield'],['rotate','Rotate & flip','rename'],['gray','Black & white','eye'],['adjust','Brightness & color','palette'],['border','Border & corners','window'],['dpi','DPI','ruler']];
+const FI_ST=[['resize','Resize','sliders'],['format','Format','img'],['compress','Compress','zip'],['strip','Remove location & camera info','shield'],['rotate','Rotate & flip','rename'],['gray','Black & white','eye'],['adjust','Brightness & color','palette'],['border','Border & corners','window'],['dpi','Print size','ruler']];
 const FI_DEF={resize:{edge:1600},format:{fmt:'JPEG'},compress:{q:80},strip:{},rotate:{turn:'90° right',flip:'None'},gray:{},adjust:{b:10,c:0,s:0},border:{w:20,r:0,col:'#ffffff'},dpi:{dpi:300}};
-const FI_PRE={'Smaller for email':[['resize',{edge:1600}],['format',{fmt:'JPEG'}],['compress',{q:80}],['strip']],'For the web (WebP)':[['resize',{edge:1920}],['format',{fmt:'WebP'}],['compress',{q:80}],['strip']],'Instagram 1080':[['resize',{edge:1080}],['format',{fmt:'JPEG'}],['compress',{q:85}]],'Print 300 DPI':[['dpi',{dpi:300}]]};
+const FI_PRE={'Smaller for email':[['resize',{edge:1600}],['format',{fmt:'JPEG'}],['compress',{q:80}],['strip']],'For the web (WebP)':[['resize',{edge:1920}],['format',{fmt:'WebP'}],['compress',{q:80}],['strip']],Instagram:[['resize',{edge:1080}],['format',{fmt:'JPEG'}],['compress',{q:85}]],'For printing':[['dpi',{dpi:300}]]};
 const fiMk=list=>list.map(([k,o])=>({k,...FI_DEF[k],...(o||{})}));
 const fiPreOf=steps=>Object.keys(FI_PRE).find(p=>JSON.stringify(fiMk(FI_PRE[p]))===JSON.stringify(steps))||'My settings';
 const FI_ENTRY={image_converter:'format',image_resize:'resize',image_compress:'compress',image_rotate_flip:'rotate',image_grayscale:'gray',image_adjust:'adjust',image_border:'border',image_dpi:'dpi'};
@@ -38703,15 +38762,15 @@ BESPOKE['img-batch']=(spec,v,t)=>{
   const paintPrev=()=>{ const el=$('#fi-prevbox',v); if(el&&S.files.length){ el.innerHTML=prevHTML(); hydrate(el); } bar(); };
   const stepFields=(s,i)=>{ const k=`s:${i}:`, opt=(arr,cur,u)=>[...new Set([...arr,cur])].sort((a,b)=>a-b).map(x=>[x,x+(u||'')]);
     switch(s.k){
-      case 'resize': return fiF.sel(k+'edge','Fit within',opt([800,1080,1280,1600,1920,2560,3840],s.edge,' px'),s.edge,'never enlarge');
-      case 'format': return fiF.sel(k+'fmt','Save as',['JPEG','PNG','WebP'],s.fmt,{JPEG:'HEIC isn’t opened by every email app',WebP:'small, for websites',PNG:'lossless, larger files'}[s.fmt]);
-      case 'compress': return fiF.sel(k+'q','Quality',opt([60,70,80,85,90,95],s.q),s.q,'looks the same, much smaller (JPEG and WebP)');
+      case 'resize': return fiF.sel(k+'edge','Fit within',opt([800,1080,1280,1600,1920,2560,3840],s.edge,' px'),s.edge,'Small photos are never made bigger.');
+      case 'format': return fiF.sel(k+'fmt','Save as',['JPEG','PNG','WebP'],s.fmt,{JPEG:'HEIC isn’t opened by every email app',WebP:'small, for websites',PNG:'keeps every detail, larger files'}[s.fmt]);
+      case 'compress': return fiF.sel(k+'q','Quality',fiWords(FI_QUALITY,s.q),s.q,'Higher keeps more detail and makes a bigger file (JPEG and WebP).');
       case 'strip': return `<p class="fi-note">GPS location, camera and phone details are left out of the copies</p>`;
       case 'rotate': return fiF.sel(k+'turn','Turn',['None','90° right','180°','90° left'],s.turn)+fiF.sel(k+'flip','Flip',['None','Left–right','Top–bottom'],s.flip);
       case 'gray': return `<p class="fi-note">keeps transparency</p>`;
       case 'adjust': return fiF.num(k+'b','Brightness',s.b,{min:-100,max:100})+fiF.num(k+'c','Contrast',s.c,{min:-100,max:100})+fiF.num(k+'s','Color',s.s,{min:-100,max:100});
       case 'border': return fiF.num(k+'w','Width',s.w,{min:0,max:2000,unit:'px'})+fiF.num(k+'r','Corner',s.r,{min:0,max:5000,unit:'px'})+fiF.color(k+'col','Color',s.col);
-      case 'dpi': return fiF.sel(k+'dpi','Print density',opt([72,96,150,300,600],s.dpi,' DPI'),s.dpi,'sets the tag, keeps every pixel');
+      case 'dpi': return fiF.sel(k+'dpi','Dots per inch',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
     } return ''; };
   const stepsCard=()=>{ const used=S.steps.map(s=>s.k), un=FI_ST.filter(x=>!used.includes(x[0]));
     return `<div class="card fi-steps"><h2>Steps, in order</h2>${S.steps.length?S.steps.map((s,i)=>{ const d=FI_ST.find(x=>x[0]===s.k); return `<div class="fi-step"><div class="fi-sh"><span class="fi-n">${i+1}</span>${ico(d[2])}<b>${esc(d[1])}</b><button class="x" data-fi="rm" data-ix="${i}" aria-label="Remove ${esc(d[1])}" title="Remove ${esc(d[1])}">${ico('x')}</button></div><div class="fields">${stepFields(s,i)}</div></div>`; }).join(''):`<p class="faint" style="font-size:13px">Add a step, or pick a preset above.</p>`}
@@ -38773,10 +38832,7 @@ BESPOKE_ACTION['img-batch']=()=>st.barFns&&st.barFns['b-act']&&st.barFns['b-act'
 const FI_RAIL=[['Combine',[['image_collage_sheet','Collage & contact sheet']]],['Export',[['image_icon_pack','App & web icons'],['image_data_uri','Image ↔ data URI']]],['Inspect',[['image_compare','Compare images'],['image_text','Image to text']]]];
 const FI_RAILOF={image_collage:'image_collage_sheet',image_contact_sheet:'image_collage_sheet'};
 function fiShell(spec,t,inner){
-  const cur=FI_RAILOF[spec.id]||spec.id, grp=(FI_RAIL.find(g=>g[1].some(x=>x[0]===cur))||['Combine'])[0];
-  return `<div class="fi-shell"><nav class="fi-rail" aria-label="Image tools">${FI_RAIL.map(([g,items])=>`<div class="fi-rg">${g}</div>${items.map(([id,l])=>`<a class="fi-ri${id===cur?' on':''}" data-tool="${id}"${id===cur?' aria-current="page"':''}>${esc(l)}</a>`).join('')}`).join('')}
-    <p class="fi-rfoot">Smaller, another format or a border: <a class="link" data-tool="image_batch">Resize, convert &amp; compress</a></p></nav>
-    <div class="fi-main"><p class="fi-eyebrow">Image tools · ${grp}</p>${lockLine(t)}${inner}</div></div>`;
+  return `<div class="fi-main">${lockLine(t)}${inner}</div>`;
 }
 const FI_TYPES='JPEG, PNG, WebP, BMP, TIFF or GIF';
 const fiErr=m=>m?`<div class="errline" role="alert">${ico('info')}<span>${esc(m)}</span></div>`:'';
@@ -38789,14 +38845,14 @@ BESPOKE['img-collage']=(spec,v,t)=>{
   const S=ts.fi, one=()=>S.mode==='One image', pool=SPECS.image_collage_sheet.input.sample;
   const canvas=()=>{ const c=S.c, n=Math.max(1,S.files.length), rows=Math.max(1,Math.ceil(n/c.columns)); return [2*c.padding+c.columns*c.cell_width+(c.columns-1)*c.gap,2*c.padding+rows*c.cell_height+(rows-1)*c.gap]; };
   const valid=()=>{ if(one()){ const c=S.c, ok=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b;
-      for(const [k,l,a,b] of [['columns','Columns',1,10],['cell_width','Cell width',16,4000],['cell_height','Cell height',16,4000],['gap','Gap',0,200],['padding','Padding',0,400]]) if(!ok(c[k],a,b)) return `${l} must be a whole number from ${a} to ${b}.`;
-      const [w,h]=canvas(); if(w>10000||h>10000||w*h>4e7) return `The canvas would be ${w} × ${h} px. Keep each side at 10000 px or less and the total under 40 million pixels.`;
+      for(const [k,l,a,b] of [['columns','Columns',1,10],['cell_width','Width of each picture',16,4000],['cell_height','Height of each picture',16,4000],['gap','Space between',0,200],['padding','Space around the edge',0,400]]) if(!ok(c[k],a,b)) return `${l} must be a whole number from ${a} to ${b}.`;
+      const [w,h]=canvas(); if(w>10000||h>10000||w*h>4e7) return `The picture would be ${w} × ${h} px, which is too big. Use smaller pictures or fewer columns.`;
       if(S.files.length&&S.files.length<2) return 'Choose 2 to 50 images.'; }
     else { const p=S.p; if(!(p.columns>=1&&p.columns<=10)) return 'Columns must be a whole number from 1 to 10.'; if(!(p.rows>=1&&p.rows<=20)) return 'Rows must be a whole number from 1 to 20.'; }
     return ''; };
   const rebuild=()=>{ S.prev='Building preview…'; paintPv(); clearTimeout(S.pt); S.pt=setTimeout(()=>{ S.prev='Preview updated.'; if(st.spec===spec) paintPv(); },350); };
-  const readout=()=>{ const p=S.p, n=S.files.length; if(one()){ const [w,h]=canvas(); return `Canvas ${w} × ${h} px`; } const pg=Math.max(1,Math.ceil(n/(p.columns*p.rows))); return `${pg} page${pg>1?'s':''} · ${p.columns*p.rows} per page`; };
-  const pvHTML=()=>`<h2>Preview${S.prev?` · <span class="faint" style="font-weight:400">${esc(S.prev)}</span>`:''}</h2>${preview()}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'Page 1 of the sheet · rendered at 150 DPI with a 4% margin.'}</p>`;
+  const readout=()=>{ const p=S.p, n=S.files.length; if(one()){ const [w,h]=canvas(); return `Saves at ${w} × ${h} px`; } const pg=Math.max(1,Math.ceil(n/(p.columns*p.rows))); return `${pg} page${pg>1?'s':''} · ${p.columns*p.rows} per page`; };
+  const pvHTML=()=>`<h2>Preview${S.prev?` · <span class="faint" style="font-weight:400">${esc(S.prev)}</span>`:''}</h2>${preview()}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'The first page, as it will print.'}</p>`;
   const paintPv=()=>{ const a=$('#fi-pvb',v), b=$('#fi-read',v), c=$('#fi-cerr',v); if(a){ a.innerHTML=pvHTML(); hydrate(a); } if(b) b.textContent=readout(); if(c){ c.innerHTML=fiErr(valid()); hydrate(c); } bar(); };
   const preview=()=>{ if(!S.files.length) return `<div class="fi-empty">${ico('grid')}<span>Add images to see the preview.</span></div>`;
     if(one()){ const c=S.c, [w,h]=canvas(), sc=Math.min(420/w,300/h);
@@ -38807,7 +38863,7 @@ BESPOKE['img-collage']=(spec,v,t)=>{
     const err=valid(), n=S.files.length, lim=one()?50:200;
     const list=n?`<div class="flist fi-clist">${S.files.map((f,i)=>`<div class="frow" draggable="true" data-ci="${i}"><span class="n">${i+1}</span><span class="grip" title="Drag to reorder">${ico('grip')}</span>${fiPhoto(f.name,'width:30px;height:30px;border-radius:6px;flex:none')}<div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div><span class="fi-racts"><a class="row-act" data-fi="up" data-ix="${i}" title="Move up" aria-label="Move up">↑</a><a class="row-act" data-fi="down" data-ix="${i}" title="Move down" aria-label="Move down">↓</a><a class="row-act" data-fi="rm" data-ix="${i}" title="Remove" aria-label="Remove">×</a></span></div>`).join('')}</div>`:'';
     const c=S.c, p=S.p;
-    const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',['Contain','Cover'],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',['PNG','JPEG','WebP'],c.format)
+    const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['Contain','Show the whole picture'],['Cover','Fill the space']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',['PNG','JPEG','WebP'],c.format)
       :fiF.sel('p:page','Page',['A4','Letter'],p.page)+fiF.sel('p:orientation','Orientation',['Portrait','Landscape'],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:names','File names under each image',p.names)+fiF.sel('p:format','Output',[['PDF','PDF'],['ZIP','PNG pages in ZIP']],p.format);
     v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="One image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="Pages (PDF)">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span>${n?`<button class="btn" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</button>`:''}</div>
       <div class="fi-two"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span></div><button class="btn" data-fi="add">${ico('plus')}Choose files…</button></div>`}
@@ -38882,22 +38938,22 @@ BESPOKE['img-compare']=(spec,v,t)=>{
   const S=ts.fi, smp=spec.input.sample||[{name:'homepage-before.png',meta:'1440 × 900'},{name:'homepage-after.png',meta:'1440 × 900'}];
   const stats=()=>{ const tot=1440*900, ch=Math.round(tot*Math.max(0,.0412-(S.th-8)*.00016)); return {tot,ch,p:(ch/tot*100).toFixed(2)}; };
   const draw=()=>{ const A=S.a,B=S.b, both=A&&B, mm=both&&S.mis&&!S.scaled, s=stats();
-    const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${fiPhoto(f.name,'width:34px;height:34px;border-radius:7px;flex:none')}<div><b>${k.toUpperCase()} · ${esc(f.name)}</b><span class="mono faint">${esc(f.meta)}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto">Change ${k.toUpperCase()}</a></div>`:`<div class="drop" data-drop style="min-height:84px"><span class="di">${ico('img')}</span><div><b>${l}</b><span><a class="link acc" data-fi="pick" data-k="${k}">${l}</a></span></div></div>`; };
+    const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${fiPhoto(f.name,'width:34px;height:34px;border-radius:7px;flex:none')}<div><b>${k==='a'?'First':'Second'} · ${esc(f.name)}</b><span class="mono faint">${esc(f.meta)}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto" aria-label="Change the ${k==='a'?'first':'second'} image">Change</a></div>`:`<div class="drop fi-drop2" data-drop><span class="di">${ico('img')}</span><div><b>${l}</b><span>JPEG, PNG, WebP, HEIC and more</span></div><button class="btn" data-fi="pick" data-k="${k}">Choose image…</button></div>`; };
     let view='';
     if(!both) view=`<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MB combined.</p>`;
-    else if(mm) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> A is 1440 × 900 and B is 1280 × 800. No pixel difference was computed. <a class="link" data-fi="scale">Scale B to A</a></span></div>`;
+    else if(mm) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> The first is 1440 × 900 and the second is 1280 × 800. They need the same size to be compared. <a class="link" data-fi="scale">Make the second fit the first</a></span></div>`;
     else { const img=(n,st2)=>fiPhoto(n,st2);
       view=`<div class="ttabs" role="tablist" style="margin-top:14px">${['Side by side','Overlay','Difference'].map(m=>`<button role="tab" aria-selected="${m===S.mode}" data-fk="mode" data-v="${m}">${m}</button>`).join('')}</div>
-      ${S.mode==='Side by side'?`<div class="fi-figs">${[A,B].map((f,i)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:16/10">${img(f.name)}</div><figcaption>${i?'B':'A'} · ${esc(f.name)}</figcaption></figure>`).join('')}</div>`
-       :S.mode==='Overlay'?`<div class="fi-figbox fi-ov" style="aspect-ratio:16/10">${img(A.name)}<div style="position:absolute;inset:0;opacity:${S.op/100}">${img(B.name)}</div></div><div class="fields" style="margin-top:12px"><div class="fld"><label>B opacity</label><div class="rng"><input type="range" min="0" max="100" value="${S.op}" data-fk="op" aria-label="B opacity"><output>${S.op}%</output></div></div></div>`
+      ${S.mode==='Side by side'?`<div class="fi-figs">${[A,B].map((f,i)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:16/10">${img(f.name)}</div><figcaption>${i?'Second':'First'} · ${esc(f.name)}</figcaption></figure>`).join('')}</div>`
+       :S.mode==='Overlay'?`<div class="fi-figbox fi-ov" style="aspect-ratio:16/10">${img(A.name)}<div style="position:absolute;inset:0;opacity:${S.op/100}">${img(B.name)}</div></div><div class="fields" style="margin-top:12px"><div class="fld"><label>How much of the second picture shows</label><div class="rng"><input type="range" min="0" max="100" value="${S.op}" data-fk="op" aria-label="How much of the second picture shows"><output>${S.op}%</output></div></div></div>`
        :`<div class="fi-figbox fi-diff" style="aspect-ratio:16/10"><i style="left:58%;top:12%;width:30%;height:22%"></i><i style="left:8%;top:64%;width:20%;height:9%"></i></div>
-         <div class="fields" style="margin-top:12px"><div class="fld"><label>Threshold (per channel, 0–255)</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Threshold"><output>${S.th}</output></div></div></div>
-         ${s.ch?`<div class="stats" style="margin-top:12px"><div><span>pixels changed &gt; ${S.th}</span><b>${s.p}%</b></div><div><span>of ${s.tot.toLocaleString('en-GB')}</span><b>${s.ch.toLocaleString('en-GB')}</b></div><div><span>max channel delta</span><b>${Math.max(S.th+1,214)}</b></div></div><p class="faint" style="font-size:12.5px;margin-top:8px">Changes are in the region x 82–1268, y 104–662.</p>`:`<p class="muted" style="margin-top:12px">No pixel differed by more than ${S.th} at 1440 × 900.</p>`}
-         <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>Results describe pixels at this resolution only, not visual or perceptual sameness.</span></div>`}`; }
-    v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiDemo([['mis','B is a different size',S.mis]])}`)}</div>`; hydrate(v);
-    ownBar(mm?'Waiting for a choice.':S.msg?esc(S.msg):'Not saved to History.',[{l:'Save difference image',p:1,dis:!both||mm,fn:paidOr(t,t.n,()=>{ if(S.mode!=='Difference'&&!S.dsaved){ S.mode='Difference'; } if(!stats().ch){ S.msg='There is no difference image yet.'; return draw(); } S.msg='Difference image saved.'; toast(`Saved ${A.name.replace(/\.[^.]+$/,'')}-vs-${B.name.replace(/\.[^.]+$/,'')}-difference.png`); draw(); })}],S.msg==='Difference image saved.'?'ok':'');
+         <div class="fields" style="margin-top:12px"><div class="fld"><label>Ignore small color changes</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Ignore small color changes"><output>${fiPct(S.th)}</output></div><div class="help">Higher skips more of the small changes, such as the ones saving a JPEG makes.</div></div></div>
+         ${s.ch?`<div class="stats" style="margin-top:12px"><div><span>of the picture changed</span><b>${s.p}%</b></div><div><span>dots changed, of ${s.tot.toLocaleString()}</span><b>${s.ch.toLocaleString()}</b></div><div><span>biggest color change</span><b>${fiPct(Math.max(S.th+1,214))}</b></div></div><p class="faint" style="font-size:12.5px;margin-top:8px">All the changes fit in an area of 1187 × 559, starting 82 from the left and 104 from the top.</p>`:`<p class="muted" style="margin-top:12px">No change found with this setting. Both pictures are 1440 × 900.</p>`}
+         <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>This compares the pictures dot by dot. It can’t say whether they look the same to a person.</span></div>`}`; }
+    setHtml(v,`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiDemo([['mis','B is a different size',S.mis]])}`)}</div>`); hydrate(v);
+    ownBar(mm?'Waiting for a choice.':S.msg?esc(S.msg):'Not kept in Activity.',[{l:'Save difference image',p:1,dis:!both||mm,fn:paidOr(t,t.n,()=>{ if(S.mode!=='Difference'&&!S.dsaved){ S.mode='Difference'; } if(!stats().ch){ S.msg='There is no difference image yet.'; return draw(); } S.msg='Difference image saved.'; toast(`Saved ${A.name.replace(/\.[^.]+$/,'')}-vs-${B.name.replace(/\.[^.]+$/,'')}-difference.png`); draw(); })}],S.msg==='Difference image saved.'?'ok':'');
   };
-  fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=k==='mode'?val:+val; S.msg=''; if(k==='op'){ const o=$('.fi-ov>div',v), out=$('output',v); if(o) o.style.opacity=val/100; if(out) out.textContent=val+'%'; } else if(k==='th'){ clearTimeout(S.tt); S.tt=setTimeout(draw,180); const out=$('output',v); if(out) out.textContent=val; } },
+  fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=k==='mode'?val:+val; S.msg=''; if(k==='op'){ const o=$('.fi-ov>div',v), out=$('output',v); if(o) o.style.opacity=val/100; if(out) out.textContent=val+'%'; } else if(k==='th'){ clearTimeout(S.tt); S.tt=setTimeout(draw,180); const out=$('output',v); if(out) out.textContent=fiPct(val); } },
     act:(k,el)=>{ if(k==='pick'){ const i=el.dataset.k==='a'?0:1; S[el.dataset.k]={...smp[i]}; S.scaled=false; S.msg=''; } if(k==='scale'){ S.scaled=true; S.mode='Difference'; } draw(); },
     demo:k=>{ S.mis=!S.mis; S.scaled=false; if(!S.a) S.a={...smp[0]}; if(!S.b) S.b={...smp[1]}; }});
   draw();
@@ -38995,32 +39051,32 @@ const MT_L={image:'Images',video:'Video',pdf:'PDF',audio:'Audio'};
 const MT_POS=[['top-left','Top left'],['top-right','Top right'],['center','Centre'],['bottom-left','Bottom left'],['bottom-right','Bottom right']];
 const MT_OPS={
   image:[
-    {id:'optimize',t:'Make smaller',h:'Optimize',op:'Optimize image',v:'Compress',x:.42,f:[{k:'quality',l:'Quality',d:82,min:1,max:100},{k:'meta',l:'Keep metadata',t:'sw',d:false,help:'Metadata is removed by default. Turning this on preserves EXIF and color profile data, which may include camera or location details.'}]},
+    {id:'optimize',t:'Make smaller',h:'Fewer MB',op:'Optimize image',v:'Compress',x:.42,f:[{k:'quality',l:'Quality',d:82,min:1,max:100},{k:'meta',l:'Keep metadata',t:'sw',d:false}]},
     {id:'convert',t:'Convert',h:'JPG, PNG, WebP…',op:'Convert image',v:'Convert',x:.8,f:[{k:'fmt',l:'Result format',t:'sel',d:'WebP',o:['PNG','JPEG','WebP','BMP','TIFF','ICO','PDF','AVIF','JPEG XL']},{k:'quality',l:'Quality',d:90,min:1,max:100}]},
     {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit image to size',v:'Fit',x:.5,f:[{k:'target',l:'Target size (MB)',d:2,min:0.000001,max:32768,step:'any'},{k:'qmin',l:'Minimum quality',d:30,min:1,max:100},{k:'qmax',l:'Maximum quality',d:90,min:1,max:100}]},
     {id:'resize',t:'Resize',h:'Maximum width and height',op:'Resize image',v:'Resize',x:.35,f:[{k:'w',l:'Maximum width (px)',d:1600,min:1,max:10000},{k:'h',l:'Maximum height (px)',d:1600,min:1,max:10000}]},
-    {id:'crop',t:'Crop',h:'Pixel rectangle',op:'Crop image',v:'Crop',x:.3,help:'Crop coordinates are image pixels. The rectangle must fit inside each file.',f:[{k:'x',l:'Left (px)',d:0,min:0,max:40000},{k:'y',l:'Top (px)',d:0,min:0,max:40000},{k:'w',l:'Width (px)',d:1000,min:1,max:40000},{k:'h',l:'Height (px)',d:1000,min:1,max:40000}]},
+    {id:'crop',t:'Crop',h:'Keep one part',op:'Crop image',v:'Crop',x:.3,help:'Crop coordinates are image pixels. The rectangle must fit inside each file.',f:[{k:'x',l:'Left (px)',d:0,min:0,max:40000},{k:'y',l:'Top (px)',d:0,min:0,max:40000},{k:'w',l:'Width (px)',d:1000,min:1,max:40000},{k:'h',l:'Height (px)',d:1000,min:1,max:40000}]},
     {id:'strip',t:'Remove metadata',h:'GPS, camera',op:'Remove image metadata',v:'Clean',x:.98,f:[]},
     {id:'watermark',t:'Watermark',h:'Text or logo',op:'Add text watermark',v:'Watermark',x:1.02,wm:1,f:[]}],
   video:[
-    {id:'optimize',t:'Make smaller',h:'Optimize, convert',op:'Optimize / convert video',v:'Compress',x:.3,f:[{k:'fmt',l:'Result format',t:'sel',d:'MP4 (.m4v)',o:['MP4 (.m4v)','MOV','MP4','WebM','HEVC (x265)','AV1'],help:'Formats this Mac can encode.'},{k:'q',l:'Quality',t:'seg',d:'Balanced',o:['Smaller','Balanced','Higher']}]},
+    {id:'optimize',t:'Make smaller',h:'Fewer MB, or another format',op:'Optimize / convert video',v:'Compress',x:.3,f:[{k:'fmt',l:'Result format',t:'sel',d:'MP4 (.m4v)',o:['MP4 (.m4v)','MOV','MP4','WebM','HEVC (x265)','AV1'],help:'Formats this Mac can encode.'},{k:'q',l:'Quality',t:'seg',d:'Balanced',o:['Smaller','Balanced','Higher']}]},
     {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit video to size',v:'Fit',x:.4,f:[{k:'fmt',l:'Result format',t:'sel',d:'MP4 (.m4v)',o:['MP4 (.m4v)','MOV','MP4','WebM']},{k:'q',l:'Quality',t:'seg',d:'Balanced',o:['Smaller','Balanced','Higher']},{k:'target',l:'Target size (MB)',d:20,min:0.000001,max:32768,step:'any'}]},
     {id:'hevc',t:'Convert to HEVC',h:'Smaller, modern',op:'Convert video to HEVC',v:'Convert',x:.55,f:[]},
     {id:'gif',t:'Make a GIF',h:'Short clip',op:'Convert video to GIF',v:'Convert',x:.4,f:[{k:'w',l:'Maximum width (px)',d:720,min:16,max:1920},{k:'fps',l:'Frames per second',d:15,min:1,max:60},{k:'dur',l:'Maximum duration (seconds)',d:30,min:1,max:60}]},
     {id:'resize',t:'Resize',h:'Pixels',op:'Resize video',v:'Resize',x:.45,f:[{k:'w',l:'Maximum width (px)',d:1280,min:1,max:10000},{k:'h',l:'Maximum height (px)',d:720,min:1,max:10000}]},
-    {id:'crop',t:'Crop',h:'Pixel rectangle',op:'Crop video',v:'Crop',x:.6,help:'Crop coordinates are video pixels. The rectangle must fit inside each file.',f:[{k:'x',l:'Left (px)',d:0,min:0,max:40000},{k:'y',l:'Top (px)',d:0,min:0,max:40000},{k:'w',l:'Width (px)',d:1280,min:1,max:40000},{k:'h',l:'Height (px)',d:720,min:1,max:40000}]},
+    {id:'crop',t:'Crop',h:'Keep one part',op:'Crop video',v:'Crop',x:.6,help:'Crop coordinates are video pixels. The rectangle must fit inside each file.',f:[{k:'x',l:'Left (px)',d:0,min:0,max:40000},{k:'y',l:'Top (px)',d:0,min:0,max:40000},{k:'w',l:'Width (px)',d:1280,min:1,max:40000},{k:'h',l:'Height (px)',d:720,min:1,max:40000}]},
     {id:'speed',t:'Change speed',h:'0.25× to 4×',op:'Change video speed',v:'',x:.9,f:[{k:'speed',l:'Speed (%)',d:100,min:25,max:400}]},
     {id:'mute',t:'Remove audio',h:'Silent copy',op:'Remove video audio',v:'Mute',x:.93,f:[]},
     {id:'strip',t:'Remove metadata',h:'Location, device',op:'Remove video metadata',v:'Clean',x:.99,f:[]},
     {id:'watermark',t:'Watermark',h:'Logo',op:'Add video watermark',v:'Watermark',x:1.02,wm:2,f:[]}],
   pdf:[
-    {id:'lossless',t:'Lossless compression',h:'Keeps text and links',op:'Lossless PDF compression',v:'Compress',x:.78,f:[{k:'profile',l:'Compression profile',t:'sel',d:'balanced',o:[['fast','Fast'],['balanced','Balanced'],['maximum','Maximum']]}]},
-    {id:'visual',t:'Visual compression',h:'Smaller, pages become images',op:'Visual PDF compression',v:'Compress',x:.35,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
+    {id:'lossless',t:'Make smaller',h:'Keeps text and links',op:'Lossless PDF compression',v:'Compress',x:.78,f:[{k:'profile',l:'Compression profile',t:'sel',d:'balanced',o:[['fast','Fast'],['balanced','Balanced'],['maximum','Maximum']]}]},
+    {id:'visual',t:'Make much smaller',h:'Pages become pictures',op:'Visual PDF compression',v:'Compress',x:.35,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
     {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit PDF to size',v:'Fit',x:.5,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'target',l:'Target size (MB)',d:10,min:0.000001,max:32768,step:'any'},{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
     {id:'fitpages',t:'Fit pages',h:'A4, Letter, mobile',op:'Fit PDF pages',v:'Fit',x:1,warn:'This changes each page boundary to the selected size and hides content outside it. Check every page before sharing. Your original is unchanged.',f:[{k:'size',l:'Page size',t:'sel',d:'a4',o:[['a4','A4'],['letter','Letter'],['mobile','Mobile'],['tablet','Tablet']]}]},
     {id:'uncrop',t:'Restore crop',h:'Undo Fit pages',op:'Restore PDF crop',v:'Restore',x:1,f:[]}],
   audio:[
-    {id:'optimize',t:'Make smaller',h:'Optimize, convert',op:'Optimize / convert audio',v:'Compress',x:.55,f:[{k:'fmt',l:'Result format',t:'sel',d:'M4A',o:['M4A','WAV','AIFF','FLAC','MP3']},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
+    {id:'optimize',t:'Make smaller',h:'Fewer MB, or another format',op:'Optimize / convert audio',v:'Compress',x:.55,f:[{k:'fmt',l:'Result format',t:'sel',d:'M4A',o:['M4A','WAV','AIFF','FLAC','MP3']},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
     {id:'convert',t:'Convert',h:'M4A, WAV, FLAC…',op:'Convert audio',v:'Convert',x:.9,f:[{k:'fmt',l:'Result format',t:'sel',d:'M4A',o:['M4A','WAV','AIFF','FLAC','MP3']},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
     {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit audio to size',v:'Fit',x:.5,f:[{k:'target',l:'Target size (MB)',d:10,min:0.000001,max:32768,step:'any'},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
     {id:'normalize',t:'Normalize loudness',h:'Even volume',op:'Normalize loudness',v:'Normalize',x:1,f:[{k:'lufs',l:'Loudness (LUFS)',d:-14,min:-24,max:-5,step:0.1}]},
@@ -39076,7 +39132,7 @@ BESPOKE['media-toolkit']=(spec,v,t)=>{
       ${o.id==='convert'&&m==='image'&&['JPEG','BMP'].includes(vals.fmt)?`<div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>JPEG and BMP cannot preserve transparency. If the source has transparent pixels, OfficeKit composites them onto white. Choose PNG or WebP to retain transparency.</span></div>`:''}
       ${o.warn?`<div class="mt-warn" role="note">${esc(o.warn)}</div>`:''}<p class="help" style="margin-top:8px">${esc(help)}</p>${fiErr(err)}
       <details class="mt-adv"${S.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px">${esc(JSON.stringify(vals,null,1))}</textarea></details>
-      <p style="margin-top:10px;font-size:13px"><a class="link${why||S.pipe?' fi-dim':''}" data-fi="def">Save as local default</a>${S.defaults[m+'.'+o.id]?` <span class="chip-n">Saved local default</span>`:''}</p></div>`;
+      <p style="margin-top:10px;font-size:13px"><a class="link${why||S.pipe?' fi-dim':''}" data-fi="def">Use these settings next time</a>${S.defaults[m+'.'+o.id]?` <span class="chip-n">Saved</span>`:''}</p></div>`;
     const pipe=S.pipe?`<div class="fi-fbar">${ico('sliders')}<div><b>“${esc(S.pipe.name)}” selected</b><span class="faint">${esc(S.pipe.media.toUpperCase())} · ${S.pipe.steps.map(esc).join(' → ')} · It runs locally and remains paused for automatic triggers.</span></div><a class="link" data-fi="unpipe" style="margin-left:auto">Clear</a></div>${S.link?fiErr('Public link imports are only available in a manual operation, not a saved pipeline.'):''}`:'';
     const work=S.phase==='done'?done():`${tabs}${pipe}${S.pipe?'':tiles+settings}`;
     return `${strip}${panel}<div class="mt-grid">${prev}<div>${work}</div></div>${S.msg?fiErr(S.msg):''}`;
@@ -39347,13 +39403,13 @@ BESPOKE['mf-find']=(spec,v,t)=>{
     const D=MF_FIND[ts.chip], range=ts.chip==='Modified between…';
     let err='', rows=D.rows, n=D.n;
     if(range){ if(!ts.from&&!ts.to){ err='Choose a start or end date.'; rows=[]; n=0; } else if(ts.from&&ts.to&&ts.from>ts.to){ err='The start date is after the end date.'; rows=[]; n=0; } }
-    const chips=Object.keys(MF_FIND).map(c=>`<button aria-pressed="${c===ts.chip}" data-mfchip="${esc(c)}">${esc(c)}${c==='Modified between…'?'':` <span class="mf-count">${MF_FIND[c].n}</span>`}</button>`).join('');
-    const extra=ts.chip==='Not opened in'?`<div class="input sel mf-inl"><select data-mfin="age" aria-label="Not opened in">${MF_AGES.map(a=>`<option ${a===ts.age?'selected':''}>${a}</option>`).join('')}</select></div>`:range?`<div class="mf-range"><label>From <span class="input"><input type="date" data-mfin="from" value="${ts.from}"></span></label><label>To <span class="input"><input type="date" data-mfin="to" value="${ts.to}"></span></label><span class="faint">Uses this Mac’s time zone, both days included.</span></div>`:'';
+    const chips=Object.keys(MF_FIND).map(c=>`<button aria-pressed="${c===ts.chip}" data-mfchip="${esc(c)}">${esc(c==='Not opened in'?`${c} ${ts.age}`:c)}${c==='Modified between…'?'':` <span class="mf-count">${MF_FIND[c].n}</span>`}</button>`).join('');
+    const extra=ts.chip==='Not opened in'?`<label class="mf-age">Not opened in <span class="input sel mf-inl"><select data-mfin="age" aria-label="Not opened in">${MF_AGES.map(a=>`<option ${a===ts.age?'selected':''}>${a}</option>`).join('')}</select></span></label>`:range?`<div class="mf-range"><label>From <span class="input"><input type="date" data-mfin="from" value="${ts.from}"></span></label><label>To <span class="input"><input type="date" data-mfin="to" value="${ts.to}"></span></label><span class="faint">Uses this Mac’s time zone, both days included.</span></div>`:'';
     const table=rows.length?`<table class="tb"><thead><tr>${D.cols.map(c=>`<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}<td class="r">${D.link?'':'<button class="row-act" data-mfreveal>Show in Finder</button>'}</td></tr>`).join('')}</tbody></table>${n>200?`<p class="faint mf-hint">Showing 200 of ${n}. Copy list includes all of them.</p>`:''}`:`<p class="${err?'mf-bad':'faint'} mf-empty">${err||'Nothing found.'}</p>`;
     v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${mfChosen('folder','Projects · 4,812 files','Review only · nothing is moved or deleted',[['folder','Change folder…']])}
       <div class="mf-chips">${chips}</div>${extra}<div class="card" style="margin-top:10px;padding:6px 8px">${table}</div>
       <p class="faint mf-hint">App packages are skipped and links are not followed. 2 folders could not be opened (permission denied).${ts.chip==='Empty folders'?' Protected folders cannot be checked.':''} Each list is limited to 2,000 rows; the counts are complete.</p></div>`;
-    hydrate(v); ownBar(ts.mfMsg||'Review only · nothing is moved or deleted',[{l:'Copy list',p:1,dis:!rows.length,fn:paidOr(t,t.n,()=>{ ts.mfMsg=`${n} names copied to clipboard.`; draw(); })}]);
+    hydrate(v); ownBar(ts.mfMsg||'Review only · nothing is moved or deleted',[{l:'Copy list',p:1,dis:!rows.length,fn:paidOr(t,t.n,()=>{ ts.mfMsg=`${n} names copied to clipboard.`; toast('Copied'); draw(); })}]);
   };
   const search=async()=>{ ts.searching=1; draw(); await mfSleep(600); ts.searching=0; ts.folder=1; if(st.spec===spec) draw(); };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
@@ -39462,12 +39518,12 @@ BESPOKE['mf-rename']=(spec,v,t)=>{
     const fields=mfFields({...spec,fields:spec.fields.slice(1)},ts);
     v.innerHTML=`<div class="tool" style="max-width:900px">${head}${lockLine(t)}${mfChosen('rename',`${files.length} files`,'Renames the originals in their own folder',[['files','Change files…']])}
       <div class="card" style="margin-top:12px"><div class="fields two">${fields}</div></div>
-      <div class="card" style="margin-top:12px;padding:6px 8px">${ts.building?'<p class="faint mf-empty">Building the preview…</p>':`<table class="tb"><thead><tr><th>Now</th><th>After</th></tr></thead><tbody>${rows.map(x=>{ const c=/ · (name already taken|same as another new name|not a valid name)$/.exec(x[1]); return `<tr><td>${esc(done?x[1].replace(/ · .*$/,''):x[0])}</td><td>${c?`${esc(x[1].slice(0,c.index))} <span class="chip-warn">${c[1]}</span>`:esc(done?x[0]:x[1])}</td></tr>`; }).join('')}</tbody></table>`}</div>
+      <div class="card" style="margin-top:12px;padding:6px 8px">${ts.building?'<p class="faint mf-empty">Building the preview…</p>':`<table class="tb"><thead><tr><th>${done?'Before':'Now'}</th><th>${done?'Now':'After'}</th></tr></thead><tbody>${rows.map(x=>{ const c=/ · (name already taken|same as another new name|not a valid name)$/.exec(x[1]); return `<tr><td>${esc(x[0])}</td><td>${c?`${esc(x[1].slice(0,c.index))} <span class="chip-warn">${c[1]}</span>`:esc(x[1])}</td></tr>`; }).join('')}</tbody></table>`}</div>
       ${done?'':mfDemo([['taken','A new name is already taken in the folder'],['stale','The preview is more than 5 minutes old']])}</div>`;
     hydrate(v);
     const n=r.actionLabel.replace(/^Rename /,'');
     const status=ts.job?mfJobLine(ts):ts.mfMsg?ts.mfMsg:`${files.length} files · ${clashes?`${clashes} clash${clashes>1?'es':''}: fix before renaming`:'no clashes'}`;
-    ownBar(status,[{l:`Rename ${n}`,p:1,dis:!!clashes||r.actionDisabled||!!ts.job,fn:paidOr(t,t.n,rename)}],ts.mfOk?'ok':'');
+    ownBar(status,[{l:`Rename ${n}`,p:1,dis:!!clashes||r.actionDisabled||!!ts.job||!!done,fn:paidOr(t,t.n,rename)}],ts.mfOk?'ok':'');
   });
   const rename=async()=>{ ts.mfMsg=''; if(!await mfJob(ts,'Renaming…',3,draw)){ ts.mfMsg='Cancelled. Nothing was changed.'; draw(); return; }
     const n=ts.mfFiles.length; ts.renamedN=n; ts.mfOk=1; ts.mfMsg=`Renamed ${n} files. <a class="link" data-mfundo>Undo</a> · undo with ⌘Z · Choose files again to rename more.`; draw(); };
@@ -39704,26 +39760,26 @@ BESPOKE.apps=(spec,v,t)=>{
 BESPOKE.pii=(spec,v,t)=>{
   const ts=tstate(spec); ts.stage=ts.stage||'import'; ts.how=ts.how||'mask';
   const doc=spec.input.sampleText, img=()=>ts.file&&/\.png$/.test(ts.file[0]);
-  const steps=`<div class="mf-steps">${['Choose a file','Review matches','Create a copy'].map((s,i)=>`<span class="${['import','review','done'].indexOf(ts.stage)>=i?'on':''}">${i+1} ${s}</span>`).join('')}</div>`;
-  const head=`<p class="mf-eyebrow">Prepare a file for sharing</p><p class="lede">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p>${steps}`;
+  const steps=()=>`<div class="mf-steps">${['Choose a file','Review matches','Create a copy'].map((s,i)=>`<span class="${['import','review','done'].indexOf(ts.stage)>=i?'on':''}">${i+1} ${s}</span>`).join('')}</div>`;
+  const head=()=>`<p class="mf-eyebrow">Prepare a file for sharing</p><p class="lede">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p>${steps()}`;
   const lineOf=s=>{ const i=doc.indexOf(s); return i<0?'Page 1':'Line '+(doc.slice(0,i).split('\n').length); };
   const draw=()=>{
     const redact=ts.how==='redact', word=redact?'redacted':'masked';
     if(ts.stage==='import'){
-      v.innerHTML=`<div class="tool" style="max-width:860px">${head}${lockLine(t)}${ts.file?mfChosen('shield',`${ts.file[0]} · ${ts.file[1]}`,'',[['file','Choose another file']]):mfZone('shield','Drop a file here','PDF, Word, Excel, PowerPoint, a picture or plain text · up to 64 MB',[['file','Choose a file…']])}${ts.mfErr?`<div class="errline">${ico('info')}<span>${esc(ts.mfErr)}</span></div>`:''}
+      v.innerHTML=`<div class="tool" style="max-width:860px">${head()}${lockLine(t)}${ts.file?mfChosen('shield',`${ts.file[0]} · ${ts.file[1]}`,'',[['file','Choose another file']]):mfZone('shield','Drop a file here','PDF, Word, Excel, PowerPoint, a picture or plain text · up to 64 MB',[['file','Choose a file…']])}${ts.mfErr?`<div class="errline">${ico('info')}<span>${esc(ts.mfErr)}</span></div>`:''}
         <p class="muted mf-hint"><b style="font-weight:600;color:var(--ink)">It can miss things, so check the copy before you share it.</b> It reads English for now. The file stays on this Mac.</p>${mfDemo([['image','An image file'],['big','A file over 64 MB']])}</div>`;
       hydrate(v); ownBar(ts.scanning?'Scanning this file locally…':ts.file?'Ready to scan':'Choose one file to begin.',[{l:'Scan for personal information',p:1,dis:!ts.file||ts.scanning,fn:paidOr(t,t.n,scan)}]); return; }
     const det=ts.found.filter(f=>f.confidence==='high'), pos=ts.found.filter(f=>f.confidence!=='high'), on=ts.found.filter(f=>f.on);
     if(ts.stage==='done'){ let o=doc; on.forEach(f=>o=o.split(f.s).join(redact?'[REDACTED]':f.m)); const out=ts.file[0].replace(/\.[^.]+$/,'')+'-'+word+(img()?'.png':ts.file[0].match(/\.[^.]+$/)[0]);
-      v.innerHTML=`<div class="tool" style="max-width:860px">${head}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${redact?'Redacted':'Masked'} copy created</b><div class="m">${esc(out)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-mfback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img()?'<div class="mf-imgprev"><span>receipt-photo-masked.png</span></div>':`<pre class="out">${esc(o)}</pre>`}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img()?'<a class="link" data-tool="screenshot_editor">Annotate or mask manually</a> opens this image in Image editor. Add a mask, blur, text, highlight, circle, or rectangle.':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
+      v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${redact?'Redacted':'Masked'} copy created</b><div class="m">${esc(out)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-mfback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img()?'<div class="mf-imgprev"><span>receipt-photo-masked.png</span></div>':`<pre class="out">${esc(o)}</pre>`}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img()?'<a class="link" data-tool="screenshot_editor">Annotate or mask manually</a> opens this image in Image editor. Add a mask, blur, text, highlight, circle, or rectangle.':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
       hydrate(v); ownBar(`Created ${esc(out)}. Review the copy before sharing; the source file was not changed.`,[{l:'Copy',fn:()=>toast('Copied the masked text')},{l:'Download',ic:'download',fn:()=>toast(`Saved ${out} to Downloads`)},{l:`Update ${word} copy`,p:1,fn:()=>{ ts.stage='review'; draw(); }}],'ok'); return; }
     let html=esc(doc); ts.found.forEach(f=>{ html=html.split(esc(f.s)).join(`<span class="pii-hit ${f.on?'masked':''}" style="${f.confidence==='high'?'':'background:none;box-shadow:none;border-bottom:1px dashed var(--ink-3)'}">${esc(f.on?(redact?'[REDACTED]':f.m):f.s)}</span>`); });
     const li=f=>`<div class="checkrow" role="checkbox" aria-checked="${f.on}" data-mfpf="${esc(f.s)}"><span class="ck">${ico('check')}</span><span class="t">${esc(f.t)}<span class="mono">${esc(f.s)} · ${lineOf(f.s)}</span></span><span class="${f.confidence==='high'?'chip-ok':'chip-warn'}">${f.confidence==='high'?'High':'Review'}</span></div>`;
     const all=(list,key,lbl)=>list.length?`<div class="checkrow" role="checkbox" aria-checked="${list.every(f=>f.on)}" data-mfall="${key}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:600">${lbl}</b></span><span class="v">${list.filter(f=>f.on).length} selected</span></div>`:'';
-    v.innerHTML=`<div class="tool" style="max-width:none">${head}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(ts.file[0])} <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${img()?'<div class="mf-imgprev"><span>PNG preview · receipt-photo.png</span></div>':`<pre class="out" style="max-height:none;background:var(--card);padding:0;font-size:13px;line-height:24px">${html}</pre>`}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
-      <div class="card"><h2>Review detected information · ${ts.found.length}</h2>${all(det,'high','Select all detected items')}
-        <div class="mf-sub">Detected — High confidence · selected by default</div>${det.map(li).join('')}
-        ${all(pos,'pos','Select all possible values')}<div class="mf-sub">Possible matches — Not selected · review before masking</div>${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
+    v.innerHTML=`<div class="tool" style="max-width:none">${head()}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(ts.file[0])} <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${img()?'<div class="mf-imgprev"><span>PNG preview · receipt-photo.png</span></div>':`<pre class="out" style="max-height:none;background:var(--card);padding:0;font-size:13px;line-height:24px">${html}</pre>`}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
+      <div class="card"><h2>Review detected information · ${ts.found.length}</h2>
+        <div class="mf-sub">Detected — High confidence · selected by default</div>${all(det,'high','Select all detected items')}${det.map(li).join('')}
+        <div class="mf-sub">Possible matches — Not selected · review before masking</div>${all(pos,'pos','Select all possible values')}${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
         <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','m••••@example.com'],['redact','Redact · remove completely','Replace the selected value with [REDACTED].']].map(o=>`<div class="model" role="radio" aria-checked="${ts.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${esc(o[2])}</span></span></div>`).join('')}</div>
         <p class="faint mf-hint">PDFs are flattened to remove hidden text. Images are saved as PNG.</p></div></div></div>`;
     hydrate(v);
@@ -39753,7 +39809,7 @@ BESPOKE['bank-statement']=(spec,v,t)=>{
   const draw=()=>{
     const r=spec.result;
     if(!ts.stage||ts.stage==='err'){ v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}${mfZone('money','Drop a statement here',spec.input.hint,[['file','Choose file…']])}<div class="card" style="margin-top:12px"><h2>Options</h2>${top()}</div>${ts.stage==='err'?`<div class="errline">${ico('info')}<span>${esc(ts.mfErr)}</span></div>`:''}${mfDemo([['type','An unsupported file'],['pdf','An unreadable PDF'],['rows','No transaction rows']])}</div>`; hydrate(v); noBar(); countButtons(); return; }
-    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${top()}<div class="card"><b>Statement-Nov-2026.pdf</b><p class="muted" style="margin-top:4px">Analyzing tables, extracting rows &amp; verifying balance checksums...</p><div class="prog"><i style="width:${ts.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
+    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px"><div class="card"><b>Statement-Nov-2026.pdf</b><p class="muted" style="margin-top:4px">Reading the rows and checking the balances…</p><div class="prog"><i style="width:${ts.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
     const R=REC[ts.rec], rows=r.rows.map((row,i)=>{ const x=[...row]; if(ts.rec==='bad'&&i===5) x[6]='Mismatch'; if(ts.rec==='partial'&&(i===3||i===6)) x[6]=i===3?'Not checked':'Amount not detected'; if(ts.rec==='none'&&i) x[6]='Not checked'; return x; });
     const pill=s=>s==='Balance matched'?'chip-ok':s==='Starting balance'?'chip-n':s==='Mismatch'?'chip-bad':'chip-warn';
     v.innerHTML=`<div class="tool" style="max-width:none">${top()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${rows.length} transactions · ${R[3]}</b><div class="m">Review the table, then copy it or download CSV, XLS or XLSX.</div></div><a class="link" data-mfpick="again">Choose another statement</a></div>
@@ -39793,14 +39849,14 @@ BESPOKE.password=(spec,v,t)=>{
   const draw=keep=>{
     ts.values.mode=ts.tab; const pw=ts.tab==='Password', bits=parseFloat(ts.bits)||0;
     const prev=document.activeElement&&document.activeElement.dataset.pf&&document.activeElement.type;
-    v.innerHTML=`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
+    setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
       ${pw?`<div class="fld"><label>Length</label><div style="display:flex;gap:12px;align-items:center"><input type="range" min="12" max="256" value="${ts.values.length}" data-pf="length" style="flex:1" aria-label="Length"><div class="input" style="width:80px"><input type="number" min="12" max="256" value="${ts.values.length}" data-pf="length" aria-label="Length in characters"></div></div><div class="help">Choose 12–256 characters. Lowercase, uppercase and digits are always included.</div></div>
         <div class="checkrow" role="checkbox" aria-checked="${!!ts.values.symbols}" data-sym style="padding-left:0;margin-top:8px"><span class="ck">${ico('check')}</span><span class="t">Include symbols<span>Adds common special characters such as ! @ # and %.</span></span></div>`
       :`<div class="fields two"><div class="fld"><label>Number of words</label><div class="input sel"><select data-pf="words">${spec.fields[3].options.map(o=>`<option ${o===ts.values.words?'selected':''}>${o}</option>`).join('')}</select></div></div><div class="fld"><label>Word separator</label><div class="input sel"><select data-pf="separator">${['Space','Period','Underscore'].map(o=>`<option ${o===ts.values.separator?'selected':''}>${o}</option>`).join('')}</select></div></div></div><p class="faint" style="font-size:12.5px;margin-top:10px">Uses the bundled EFF long wordlist (7,776 words). It works offline and never downloads a wordlist.</p>`}
       <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${pw?'password':'passphrase'}</span><div class="pw">${ts.out?esc(ts.out):`<span class="faint" style="font:14px var(--font)">Generate to show your ${pw?'password':'passphrase'} here.</span>`}</div>${ts.out?`<div style="display:flex;gap:14px;margin-top:8px"><a class="link" data-pclear>Clear</a></div>`:''}</div></div>
-      <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(parseFloat(ts.bits))}</div><div class="bar"><i style="width:${Math.min(100,bits/110*100)}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${ts.bits?`About ${Math.round(parseFloat(ts.bits))} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`;
+      <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(parseFloat(ts.bits))}</div><div class="bar"><i style="width:${Math.min(100,bits/110*100)}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${ts.bits?`About ${Math.round(parseFloat(ts.bits))} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`);
     hydrate(v); if(keep&&prev){ const n=$(`[data-pf=length][type=${prev}]`,v); n&&n.focus(); }
-    const btns=[]; if(ts.out) btns.push({l:pw?'Copy password':'Copy passphrase',fn:()=>{ ts.msg='Copied to clipboard. OfficeKit did not save it.'; draw(); }});
+    const btns=[]; if(ts.out) btns.push({l:pw?'Copy password':'Copy passphrase',fn:()=>{ ts.msg='Copied to clipboard. OfficeKit did not save it.'; toast('Copied to clipboard'); draw(); }});
     btns.push({l:pw?'Generate password':'Generate passphrase',p:1,fn:paidOr(t,t.n,gen)});
     ownBar(ts.msg||(ts.out?'Generated on this device. It has not been saved.':''),btns);
   };
@@ -39879,7 +39935,7 @@ BESPOKE.invoices=(spec,v,t)=>{
     const sub=ps?0:ts.lines.reduce((a,l)=>a+(exp?+l[3]:l[1]*l[2]),0), dv=+ts.dval||0, disc=ts.disc==='Percent'?sub*dv/100:ts.disc==='Fixed amount'?dv:0, discBad=disc<0||disc>sub, tax=exp||credit?0:Math.round((sub-disc)*0.2*100)/100, total=sub-disc+tax;
     const due={invoice:['Today','On receipt','In 7 days','In 14 days','In 30 days','On a date…'],quote:['In 30 days','In 14 days','On a date…'],proforma:['In 30 days','In 14 days','On a date…'],po:['In 14 days','In 7 days','In 30 days','On a date…']}[ts.kind];
     const party=credit?`<div class="fld"><label>For invoice</label><div class="input sel"><select ${lock?'disabled':''}><option>INV-0042 · Northwind Traders</option><option>INV-0040 · Fabrikam</option><option>Choose an issued invoice…</option></select></div><div class="help">Up to $2,700.00, the balance of INV-0042.</div></div>`
-      :`<div class="fld"><label>${k[2]}</label><div class="input"><input data-mfin="client" list="mf-contacts" value="${esc(ts.client)}" placeholder="Type a client name" ${lock?'disabled':''}></div><datalist id="mf-contacts"><option>Northwind Traders</option><option>Contoso Ltd</option><option>Fabrikam</option><option>Paper & Co</option></datalist>${!ts.client?`<div class="help mf-bad">${ts.kind==='po'?'Choose a supplier to save this draft.':'Choose who to bill to save this draft.'}</div>`:''}</div>`;
+      :`<div class="fld"><label>${k[2]}</label><div class="input"><input data-mfin="client" data-sug="[&quot;Northwind Traders&quot;, &quot;Contoso Ltd&quot;, &quot;Fabrikam&quot;, &quot;Paper & Co&quot;]" value="${esc(ts.client)}" placeholder="Type a client name" ${lock?'disabled':''}></div>${!ts.client?`<div class="help mf-bad">${ts.kind==='po'?'Choose a supplier to save this draft.':'Choose who to bill to save this draft.'}</div>`:''}</div>`;
     const when=exp?`<div class="fld"><label>Period from</label><div class="input"><input type="date" value="2026-12-01"></div></div><div class="fld"><label>Period to</label><div class="input"><input type="date" value="2026-12-31"></div><div class="help">Up to 366 days.</div></div>`:due?`<div class="fld"><label>${k[3]}</label><div class="input sel"><select ${lock?'disabled':''}>${due.map((o,i)=>`<option ${i===(ts.kind==='invoice'?4:0)?'selected':''}>${o}</option>`).join('')}</select></div></div>`:`<div class="fld"><label>${k[3]}</label><div class="input"><input type="date" value="2026-12-18" ${lock?'disabled':''}></div></div>`;
     const extra=ts.kind==='receipt'?`<div class="fld"><label>Payment method</label><div class="input"><input maxlength="80" placeholder="Not stated"></div></div>`:credit?`<div class="fld" style="grid-column:1/-1"><label>Reason (printed)</label><div class="input"><input maxlength="280" placeholder="Returned goods, price correction…"></div></div>`:ps?`<div class="fld" style="grid-column:1/-1"><label>Ship to</label><textarea class="ta" style="min-height:52px" maxlength="500">4 Mill Road, Leeds LS1 2AB</textarea></div>`:'';
     const cols=ps?['Item','Ordered','In this box']:exp?['Description','Date','Category','Amount']:['Item','Details','Qty','Rate','Amount'];
@@ -40198,7 +40254,7 @@ function previewHTML(spec,ts){
 
 /* ── split: named page groups that can be added and removed (up to 50) ── */
 const groups=spec=>spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4));
-const splitHeads=spec=>groups(spec).forEach((g,i)=>{ const f=spec.fields.find(x=>x.id===g+'name'); f.group=`PDF ${i+1}`; f.label='Name'; });
+const splitHeads=spec=>groups(spec).forEach((g,i)=>{ const f=spec.fields.find(x=>x.id===g+'name'); f.group=`PDF ${i+1}`; f.label='Name'; f.gone=groups(spec).length>2?g:''; });
 if(SPECS.pdf_split) splitHeads(SPECS.pdf_split);
 function splitSync(spec){
   const ts=tstate(spec), n=groups(spec).length;
@@ -40245,7 +40301,7 @@ function pdfAfter(spec){
   if(spec.id==='pdf_split'&&v.parity===SPLIT_EVERY&&!ts.done&&files.length&&canRun(t)&&splitBlock(ts)){ act.disabled=true; s.textContent=splitBlock(ts); }
   if(spec.id==='pdf_protect'&&!ts.done&&files.length){ block=protectCheck(v); if(block){ act.disabled=true; if(canRun(t)&&block!==true) s.textContent=block; } }
   if(spec.id==='pdf_unlock'){ const c=$('#tfields'); if(c) c.closest('.card').hidden=!!files.length&&(ts.pcState||'locked')!=='locked'&&!ts.done; }
-  if(spec.id==='pdf_unlock'&&!ts.done&&files.length&&canRun(t)){ const k=ts.pcState||'locked'; if(k==='open'){ act.hidden=true; s.textContent='Nothing to unlock'; } else s.textContent=k==='restricted'?'Ready to remove restrictions':'Press Return to unlock'; }
+  if(spec.id==='pdf_unlock'&&!ts.done&&files.length&&canRun(t)){ const k=ts.pcState||'locked'; if(k==='open'){ act.hidden=true; s.textContent='Nothing to unlock'; } else if(k==='locked'&&!v.password){ act.disabled=true; s.textContent='Type the password to unlock it'; } else s.textContent=k==='restricted'?'Ready to remove restrictions':'Ready to unlock'; }
   if(ts.done){
     const r=ts.result||{}, title=r.title||'', lab=spec.id==='pdf_compare'?'Download report':spec.id==='pdf_text_extract'?`Download ${/Markdown/.test(v.format)?'.md':'.txt'}`:spec.id==='pdf_table_extractor'?`Download ${ts.pcFmt||'CSV'}`:/\.zip$/i.test(title)?'Download ZIP':'Download PDF';
     if(dl&&!dl.hidden) dl.innerHTML=ico('download')+`<span>${esc(lab)}</span>`;
@@ -40264,9 +40320,9 @@ function pdfAfter(spec){
       if(k==='open') h+=`<div class="pcx-note">This PDF already opens without a password, so there’s nothing to unlock. <a class="link acc" data-tool="pdf_protect">Protect it instead</a></div>`;
       if(k==='restricted') h+=`<div class="pcx-note">This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.</div>`;
       h+=`<p class="faint pcx-cap proto-only">Prototype: try a PDF that is <a class="link" data-pcun="locked">password protected</a> · <a class="link" data-pcun="open">not protected</a> · <a class="link" data-pcun="restricted">restricted</a></p>`; }
-    if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; h+=`<p class="pcx-line mono">${[...String(raw||'')].length} entered · ${bytes(raw)} normalized / 127 bytes</p>`; }
+    if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; if(bytes(raw)>127) h+=`<p class="pcx-line" role="alert">This password is too long. Use up to 127 characters.</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
-      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div><div class="rlist">${g.map(k=>`<div class="li"><b>${esc(v[k+'name']||'Name an output')}</b><span>${v[k+'pages']?`pages ${esc(v[k+'pages'])}`:'No pages chosen yet'}</span><a class="row-act link ${g.length<=2?'dis':''}" data-pcsplit="${k}" aria-label="Remove part" title="${g.length<=2?'Two parts at least':'Remove part'}">×</a></div>`).join('')}</div><p class="faint pcx-cap">Download preview · split-pages.zip</p></div>`;
+      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div></div>`;
       else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, saved together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
       else h+=`<p class="pcx-line">Every ${v.parity==='Odd pages'?'odd':'even'} page of the file goes into one new PDF, in page order.</p>`; }
     if(files.length||spec.id==='pdf_merge'){
@@ -40275,7 +40331,7 @@ function pdfAfter(spec){
       else if(spec.id==='pdf_split') line=v.parity==='Page ranges'||v.parity===SPLIT_EVERY?'':`One PDF with the ${v.parity==='Odd pages'?'odd':'even'} pages, in order · output: ${stem(files[0])}_${v.parity==='Odd pages'?'odd':'even'}-pages.pdf`;
       else if(spec.id==='pdf_compress') line=`${files[0].name} · ${P[0]} · output: ${out}`;
       else if(P&&!/rendered by the engine/.test(P[0])) line=`${noun(files.length)} · ${P[0]}${out?' · output: '+out:''}`;
-      if(line) h+=`<div class="pcx-prev"><span class="lbl">Output preview</span><p>${esc(line)}</p></div>`;
+      if(line) h+=`<div class="pcx-prev"><span class="lbl">What you get</span><p>${esc(line)}</p></div>`;
       h+=previewHTML(spec,ts);
     }
     if(spec.id==='pdf_compare'&&ts.tab==='Visual') h+=visualHTML(ts);
@@ -40321,7 +40377,7 @@ function calcPaint(spec){
   if(spec.id==='units_convert'){ if(!unPaint(ts,el)) unitCommas(el); return; }
   const r=moneyResult(ts.result,spec,ts.values), pic=calcPicture(spec,{...ts,result:r}), top=$('.kv .hero',el); if(pic&&top) top.insertAdjacentHTML('afterend',pic); plainAnswer(spec,el);
   if(r.table&&r.table.caption){ const tb=$('.rbody > div[style*="overflow"]',el); if(tb) tb.outerHTML=calcTable(r.table); }
-  if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results live in History</span></div>`); }
+  if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results are in Activity</span></div>`); }
 }
 foldSync=function(spec,ts){
   const f=spec.fields.find(x=>x.id==='fold'); if(!f) return;
@@ -40362,8 +40418,8 @@ document.addEventListener('click',e=>{
   if((el=q('[data-pccopy]'))){ toast(`Copied ${el.dataset.pccopy}`); const s=$('#status'); if(s) s.textContent=`Copied ${el.dataset.pccopy}`; return; }
   if((el=q('[data-pcsave]'))){ const ts=tstate(spec), key=spec.id+JSON.stringify(ts.values);
     if(!gate(st.tool.n,toolIcon(st.tool),()=>{})) return;
-    if(PCX.saved.has(key)){ toast('This exact result is already saved in History.'); return; }
-    PCX.saved.add(key); toast('Saved on this device. Find it in History → Saved results.'); el.textContent='Saved'; return; }
+    if(PCX.saved.has(key)){ toast('This exact result is already saved in Activity.'); return; }
+    PCX.saved.add(key); toast('Saved on this device. Find it in Activity → Saved results.'); el.textContent='Saved'; return; }
 });
 document.addEventListener('input',e=>{ const T=e.target; if(!T.dataset||!T.dataset.pcvis) return; const ts=tstate(st.spec); ts[T.dataset.pcvis==='old'?'pcOld':'pcNew']=Math.max(1,Math.min(2000,+T.value||1)); });
 document.addEventListener('keydown',e=>{
@@ -40394,10 +40450,10 @@ BESPOKE['pdf-pages']=(spec,v,t)=>{
         ${found.length?`<p class="pcx-line">${found.length} blank page${found.length>1?'s':''} found. Untick a page to keep it.</p><div class="pcx-chips">${found.map(n=>`<div class="checkrow" role="checkbox" aria-checked="${(ts.blank||[]).includes(n)}" data-pgb="${n}"><span class="ck">${ico('check')}</span><span class="t">Page ${n}</span></div>`).join('')}</div>`:'<p class="pcx-line">No blank pages found. Nothing will be deleted.</p>'}</div>`;
     } else {
       body=`${N>24?`<div class="pcx-grow"><span class="faint">Showing ${from+1}–${Math.min(from+24,N)} of ${N} pages</span><a class="link" data-pg="prev" ${ts.at?'':'aria-disabled="true"'}>Previous pages</a><a class="link" data-pg="next" ${from+24<N?'':'aria-disabled="true"'}>Next pages</a></div>`:`<p class="faint pcx-cap">Showing 1–${N} of ${N} pages</p>`}
-      <div class="pcx-grid">${view.map((p,j)=>{ const i=from+j; return `<div class="pcx-card${p.x?' x':''}" ${del?'':`draggable="true" tabindex="0" data-pgi="${i}" aria-label="Page ${p.n}, position ${i+1}"`}><div class="pg">${'<div class="ln"></div>'.repeat(6)}</div><div class="pcx-cl">Page ${p.n} <span class="faint">· 612 × 792 pt</span></div>${del?`<a class="link ${p.x?'':'red'}" data-pd="${i}">${p.x?'Keep this page':'Delete this page'}</a>`:`<span class="pcx-mv"><a class="link" data-pm="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move page up">↑</a><a class="link" data-pm="${i}" data-d="1" ${i<N-1?'':'aria-disabled="true"'} aria-label="Move page down">↓</a></span>`}</div>`; }).join('')}</div>
-      <p class="faint pcx-cap">${del?`${marked} pages selected for removal · ${N-marked} will remain${marked===N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order. Page dimensions are shown in points.'}</p>`;
+      <div class="pcx-grid">${view.map((p,j)=>{ const i=from+j; return `<div class="pcx-card${p.x?' x':''}" ${del?'':`draggable="true" tabindex="0" data-pgi="${i}" aria-label="Page ${p.n}, position ${i+1}"`}><div class="pg">${'<div class="ln"></div>'.repeat(6)}</div><div class="pcx-cl">Page ${p.n}</div>${del?`<a class="link ${p.x?'':'red'}" data-pd="${i}">${p.x?'Keep this page':'Delete this page'}</a>`:`<span class="pcx-mv"><a class="link" data-pm="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move page earlier">←</a><a class="link" data-pm="${i}" data-d="1" ${i<N-1?'':'aria-disabled="true"'} aria-label="Move page later">→</a></span>`}</div>`; }).join('')}</div>
+      <p class="faint pcx-cap">${del?`${marked} pages selected for removal · ${N-marked} will remain${marked===N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order.'}</p>`;
     }
-    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}<div class="pcx-prev"><span class="lbl">Output preview</span><p>${del?'Selected pages will be removed from a new copy':'The new PDF follows the page order shown below'} · output: ${esc(stem(f))}_${del?'pages-removed':'reordered'}.pdf</p></div>${msgs(spec)}</div>`;
+    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}<div class="pcx-prev"><span class="lbl">What you get</span><p>${del?'Selected pages will be removed from a new copy':'The new PDF follows the page order above'} · output: ${esc(stem(f))}_${del?'pages-removed':'reordered'}.pdf</p></div>${msgs(spec)}</div>`;
     hydrate(v);
     const label=del&&ts.mode==='Blank pages'?(marked?`Delete ${marked} page${marked>1?'s':''}`:'Delete pages'):spec.id==='pdf_reverse_pages'?'Create reordered PDF':spec.action;
     ownBar(del?`${marked} page${marked===1?'':'s'} selected`:'1 PDF ready. Originals remain unchanged.',[{l:label,p:1,dis:del&&(marked===0||marked>=N),fn:paidOr(t,t.n,async()=>{ $('#b-act').innerHTML=`<span class="spin"></span>${del?'Deleting…':'Reordering…'}`; await sleep(900); ts.done={n:marked,left:N-marked}; draw(); })}]);
@@ -40465,15 +40521,15 @@ BESPOKE['pdf-editor']=(spec,v,t)=>{
   const src0=()=>(ts.certSrc||'Certificate file (.p12 / .pfx)')!=='USB DSC token';
   async function job(label,then){ ts.busy=label; draw(); await sleep(1400); if(!ts.busy) return; ts.busy=0; then(); if(here(spec)) draw(); }
   const draw=()=>{
-    if(!ts.file){ v.innerHTML=`<div style="padding:28px"><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
+    if(!ts.file){ v.innerHTML=`<div><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
     const p=panel(), selTool=['Select','Edit text','Edit images'].includes(ts.tool);
     const marks=ts.marks.filter(m=>/^t,/.test(m)).map((m,i)=>{ const [,x,y]=m.split(','); return `<div class="pcx-ann${ts.selAnn===i?' on':''}" data-pann="${i}" style="left:${x}px;top:${y}px">Initialled · SP</div>`; }).join('');
     v.innerHTML=`<div class="pcx-ed">
       <div class="pcx-edhead"><b>Lease-agreement.pdf</b><span class="faint">14 pages</span><a class="link" data-pe="replace">Replace…</a><a class="link" data-pe="close">Close</a>
-        <span class="pcx-sp"></span>${selTool?`<div class="input sel pcx-obj"><select aria-label="Object" data-pe-obj><option>Select annotation or content</option>${OBJ.slice(0,ts.objs).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>${ts.objs<OBJ.length?'<a class="link" data-pe="more">Load more objects</a>':''}`:''}
+        <span class="pcx-sp"></span>${selTool?`<div class="input sel pcx-obj"><select aria-label="Object" data-pe-obj><option>Items on this page</option>${OBJ.slice(0,ts.objs).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>${ts.objs<OBJ.length?'<a class="link" data-pe="more">Show more items</a>':''}`:''}
         <span class="faint">Page</span><div class="input pcx-pgno"><input type="number" min="1" max="14" value="${ts.page}" aria-label="Page" data-pe-page></div><span class="faint">of 14</span>
         <div class="input sel pcx-zoom"><select aria-label="Zoom" data-pe-zoom>${['Fit width','Fit page','50%','75%','100%','125%','150%','200%','300%','400%'].map(z=>`<option ${z===ts.zoom?'selected':''}>${z}</option>`).join('')}</select></div></div>
-      <div class="pcx-edbar"><div class="seg">${['Annotate','Edit','Sign'].map(m=>`<button aria-pressed="${m===ts.mode}" data-pm2="${m}">${m}</button>`).join('')}</div><div class="seg">${TOOLS[ts.mode].map(x=>`<button aria-pressed="${x===ts.tool}" data-pt2="${x}">${x}</button>`).join('')}</div><span class="pcx-sp"></span><button class="tbtn" title="Undo (⌘Z)" aria-label="Undo" data-pe="undo" ${ts.marks.length||ts.sig?'':'disabled'}>↶</button><button class="tbtn" title="Redo (⇧⌘Z)" aria-label="Redo" data-pe="redo" ${ts.redo.length?'':'disabled'}>↷</button></div>
+      <div class="pcx-edbar"><div class="seg">${['Annotate','Edit','Sign'].map(m=>`<button aria-pressed="${m===ts.mode}" data-pm2="${m}">${m}</button>`).join('')}</div><div class="seg">${TOOLS[ts.mode].map(x=>`<button aria-pressed="${x===ts.tool}" data-pt2="${x}">${x}</button>`).join('')}</div><span class="pcx-sp"></span><button class="tbtn" title="Undo (⌘Z)" aria-label="Undo" data-pe="undo" ${ts.marks.length||ts.sig?'':'disabled'}>${ico('undo')}</button><button class="tbtn" title="Redo (⇧⌘Z)" aria-label="Redo" data-pe="redo" ${ts.redo.length?'':'disabled'}>${ico('redo')}</button></div>
       <div class="pcx-edmain" style="grid-template-columns:120px 1fr ${p?'280px':''}">
         <div class="thumbs" role="listbox" aria-label="Pages">${Array.from({length:6},(_,i)=>`<div class="pg ${i+1===ts.page?'on':''}" data-pp="${i+1}" tabindex="${i+1===ts.page?0:-1}" role="option" aria-selected="${i+1===ts.page}" aria-label="Page ${i+1}">${'<div class="ln"></div>'.repeat(7)}</div>`).join('')}</div>
         <div class="pcx-stage"><div class="pg" id="pepage" style="cursor:${ts.tool==='Pan'?'grab':selTool?'default':'crosshair'}"><div class="pcx-h1" data-pl="h">Residential Lease Agreement</div><div class="pcx-sub">Page ${ts.page} of 14</div>${PARAS.map((x,i)=>`<p data-pl="${i}" class="${ts.marks.includes('h'+i)?'hl ':''}${ts.selText===i?'sel ':''}${ts.marks.includes('e'+i)?'ed':''}">${esc(x)}</p>`).join('')}<div class="pcx-img${ts.selImg?' sel':''}" data-pimg>Company logo</div><p class="pcx-foot" data-pl="footer">Lease ref. LA-2026-0142 · initials ______</p>${marks}${ts.sig?'<div class="pcx-sig">Sam Patel</div>':''}</div></div>
@@ -40533,7 +40589,7 @@ BESPOKE['color-picker']=(spec,v,t)=>{
   const draw=()=>{
     let r; try{ r=spec.compute({color:ts.values.color}); ts.last=r; ts.err=null }catch(e){ ts.err=e.message; r=ts.last||spec.result; }
     const it=Object.fromEntries(r.items), hex=(it.HEX||'#1F6FEB').slice(0,7), a=Math.round((r.opacity??100)*2.55).toString(16).padStart(2,'0'), op=r.opacity??100;
-    v.innerHTML=`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)} <a class="link" data-cp="info" aria-expanded="${!!ts.info}" title="About the Color converter">ⓘ</a></p>
+    setHtml(v,`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)} <a class="link" data-cp="info" aria-expanded="${!!ts.info}" title="About the Color converter">ⓘ</a></p>
       ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colors, CMYK and color profiles aren't converted.</p><a class="link red" data-cp="clear">Clear recent</a></div>`:''}
       <div class="split r"><div><div class="swatch" style="background:linear-gradient(${hex}${a},${hex}${a}),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/14px 14px"></div>
         <p class="faint" style="font-size:12.5px;margin-top:6px">${op>=100?'Opaque':op+'% opaque'}</p>
@@ -40543,9 +40599,9 @@ BESPOKE['color-picker']=(spec,v,t)=>{
       <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
         <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
-        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`;
+        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`);
     hydrate(v);
-    const copy=k=>{ addRecent(it.HEX||hex); const s=$('#status'); toast(`Copied ${k}: ${it[k]}`); draw(); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
+    const copy=k=>{ addRecent(it.HEX||hex); const row=lastPress&&lastPress.el.dataset.cp==='copyrow'; draw(); if(row) lastPress.el=$(`[data-cp=copyrow][data-k="${k}"]`,v); toast(`Copied ${k}: ${it[k]}`); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);
     const inp=$('#cpin'); inp.oninput=()=>{ ts.values.color=inp.value; clearTimeout(ts.t); ts.t=setTimeout(()=>{ draw(); const n=$('#cpin'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },150); };
     inp.onchange=()=>{ if(!ts.err){ addRecent(hex); draw(); } };
@@ -41737,19 +41793,19 @@ BESPOKE['screenshot-editor']=(spec,v,t)=>{
       v.innerHTML=`<div style="padding:28px"><div class="tool">${PO_SE.scr==='off'?`<div class="sebanner">${ico('info')}<span><b>Screen Recording is off.</b> Screenshot capture needs it. Choosing a file still works. <a class="link">Open System Settings</a></span></div>`:''}<div class="drop" data-drop style="min-height:280px;flex-direction:column;justify-content:center;text-align:center"><span class="di">${ico('img')}</span><div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP · <a class="link" data-se="capture">Capture area</a> · <a class="link" data-se="paste">Paste from clipboard ⌘V</a></span></div><button class="btn" data-se="open" style="margin:8px auto 0">${ico('plus')}Choose image…</button><a class="link" data-se="cbsettings" style="font-size:12px">Capture bar settings</a>${err?`<p class="seerr" role="alert">${esc(err)}</p>`:''}</div></div></div>`;
       hydrate(v); ownBar('',[]); return; }
     const [W,H]=dims(), fr=ts.frame!=='None', padp={S:.06,M:.1,L:.16}[ts.pad], pp=Math.round(620*padp);
-    const RAIL=[['Select','V','dot'],['Pen','P','rename'],['Shapes','R',ts.shape==='Circle'?'dot':ts.shape==='Line'?'chev':'crop'],['Arrow','A','chev'],['Highlight','H','text'],['Text','T','text'],['Stamps','N','check'],['Eraser','E','x'],'|',['Crop','C','crop'],['Blur','B','eye'],['Mask','M','lock'],['Pixelate','X','grid'],['Remove background','⇧R','img'],['Frame','F','window'],['Copy text','G','scan']];
+    const RAIL=[['Select','V','pointer'],['Pen','P','pen'],['Shapes','R','shapes'],['Arrow','A','arrow'],['Highlight','H','marker'],['Text','T','type'],['Stamps','N','stamp'],['Eraser','E','eraser'],'|',['Crop','C','crop'],['Blur','B','drop2'],['Mask','M','maskbox'],['Pixelate','X','pixels'],['Remove background','⇧R','img'],['Frame','F','frame'],['Copy text','G','scan']];
     const rbgOff=PO_SE.rbg!=='ok'?{os:'Needs macOS 14',app:'Needs the OfficeKit app'}[PO_SE.rbg]:'';
     const cropBox=ts.crop?`<div class="secrop" style="left:${ts.crop.x}px;top:${ts.crop.y}px;width:${ts.crop.w}px;height:${ts.crop.h}px"><span class="mono">${Math.round(ts.crop.w*SE_PX)} × ${Math.round(ts.crop.h*SE_PX)}</span></div>`:'';
     const vp=ts.cropped, scale=ts.zoom/64*(ts.rot%180?.62:1);
     const canvas=`<div id="secanvas" class="${ts.pan?'sepan':''}" style="position:absolute;left:${vp?-vp.x:0}px;top:${vp?-vp.y:0}px;width:620px;height:388px;overflow:hidden;background:#fbfbfd;color:#1d1d24;cursor:${ts.pan?'grab':ts.tool==='Select'?'default':'crosshair'}">${photo()?photoScene():uiScene()}${ts.marks.map(markHTML).join('')}${cropBox}</div>`;
-    v.innerHTML=`<div class="seed" style="display:flex;flex-direction:column;min-height:700px">
+    setHtml(v,`<div class="seed" style="display:flex;flex-direction:column;min-height:560px;height:100%">
       <div class="sehead"><b style="font-size:13.5px">${photo()?'IMG_2041.jpg':'Screenshot 2026-12-18 at 10.31.png'}</b><span class="faint mono" style="font-size:12px">${W} × ${H}${fr?` · framed ${Math.round(W*(1+2*padp))} × ${Math.round(H*(1+2*padp))}`:''}</span><a class="link" data-se="imgmenu" data-pomenu-anchor title="Image menu: replace, rotate or clear">Image ▾</a>
-        <span style="margin-left:auto;display:flex;gap:4px;align-items:center"><button class="tbtn" title="Undo · ⌘Z" aria-label="Undo" data-se="undo"${ts.undo.length?'':' disabled'}>↶</button><button class="tbtn" title="Redo · ⇧⌘Z" aria-label="Redo" data-se="redo"${ts.redo.length?'':' disabled'}>↷</button><a class="link" data-se="zout" title="Zoom out · ⌘−">−</a><span class="faint mono sezoom" aria-live="polite">${ts.zoom}%</span><a class="link" data-se="zin" title="Zoom in · ⌘+">+</a><a class="link" data-se="fit" title="Fit to view · ⌘0">Fit ⌘0</a><a class="link" data-se="keys" title="Keyboard shortcuts · ?">?</a></span></div>
+        <span style="margin-left:auto;display:flex;gap:4px;align-items:center"><button class="tbtn" title="Undo · ⌘Z" aria-label="Undo" data-se="undo"${ts.undo.length?'':' disabled'}>${ico('undo')}</button><button class="tbtn" title="Redo · ⇧⌘Z" aria-label="Redo" data-se="redo"${ts.redo.length?'':' disabled'}>${ico('redo')}</button><a class="link" data-se="zout" title="Zoom out · ⌘−">−</a><span class="faint mono sezoom" aria-live="polite">${ts.zoom}%</span><a class="link" data-se="zin" title="Zoom in · ⌘+">+</a><a class="link" data-se="fit" title="Fit to view · ⌘0">Fit ⌘0</a><a class="link" data-se="keys" title="Keyboard shortcuts · ?">?</a></span></div>
       <div style="flex:1;display:grid;grid-template-columns:56px 1fr;gap:12px;padding:12px 20px;min-height:0">
         <div class="toolrail" aria-label="Annotation tools">${RAIL.map(r=>r==='|'?'<i class="sesep"></i>':`<button aria-pressed="${r[0]===ts.tool||(r[0]==='Remove background'&&!!ts.rbg)}" data-st="${r[0]}" data-k="${r[1]}" title="${r[0]==='Remove background'&&rbgOff?`Remove background, unavailable: ${rbgOff}`:r[0]==='Shapes'?`Shapes · ${ts.shape} · R`:`${r[0]} · ${r[1]}`}" aria-label="${r[0]}"${r[0]==='Remove background'&&rbgOff?' class="seoff"':''}${r[0]==='Shapes'?' data-pomenu-anchor':''}>${ico(r[2])}</button>`).join('')}</div>
         <div style="display:grid;grid-template-rows:auto 1fr;gap:10px;min-width:0"><div class="optstrip sestrip">${strip()}</div>
           <div class="wsurface" style="display:grid;place-items:center;padding:24px;background:repeating-conic-gradient(var(--raised) 0 25%,var(--card) 0 50%) 0 0/16px 16px">
-            <div class="seframe" style="transform:translate(${ts.ox}px,${ts.oy}px) rotate(${ts.rot}deg) scale(${scale});padding:${fr?pp+'px':'0'};background:${SE_FR[ts.frame]};border-radius:${fr?Math.round(+ts.cor*1.2)+'px':'0'}"><div class="sevp" style="position:relative;width:${vp?vp.w:620}px;height:${vp?vp.h:388}px;overflow:hidden;border-radius:${fr?ts.cor+'px':'4px'};box-shadow:${!fr||ts.shadow?'0 10px 30px -10px oklch(0% 0 0 / .35)':'none'}">${canvas}</div></div></div></div></div></div>`;
+            <div class="seframe" style="transform:translate(${ts.ox}px,${ts.oy}px) rotate(${ts.rot}deg) scale(${scale});padding:${fr?pp+'px':'0'};background:${SE_FR[ts.frame]};border-radius:${fr?Math.round(+ts.cor*1.2)+'px':'0'}"><div class="sevp" style="position:relative;width:${vp?vp.w:620}px;height:${vp?vp.h:388}px;overflow:hidden;border-radius:${fr?ts.cor+'px':'4px'};box-shadow:${!fr||ts.shadow?'0 10px 30px -10px oklch(0% 0 0 / .35)':'none'}">${canvas}</div></div></div></div></div></div>`);
     hydrate(v);
     if(ts.editing!=null){ const ed=v.querySelector('[contenteditable]'); if(ed){ ed.focus(); const r=document.createRange(); r.selectNodeContents(ed); r.collapse(false); const s=getSelection(); s.removeAllRanges(); s.addRange(r); ed.onblur=()=>finishText(); } }
     const copyImg={l:'Copy',kc:['⌘','C'],fn:paidOr(t,'Image editor',()=>{ PO_SE.clip==='fail'?(say('Clipboard access failed.'),draw()):toast('Copied the edited image'+(fr?' with its frame':'')); })};
@@ -42448,7 +42504,7 @@ BESPOKE['speech-coach']=(spec,v,t)=>{
       else { status=modelNotice?`${modelNotice} ${n} practice sessions kept.`:`${n} sessions · 9 had enough speech for a pace estimate.`; retro='Filler words decreased from 3.4 to 2.4 per 100 words. Median pace changed from 151 to 142 words per minute. Compare this with your chosen target; faster is not automatically better. Practice goal: Stay near your pace range and pause between key points.'; }
       const full=PG.coachLoaded&&n>=4&&!(C.on&&micOff);
       body=`${full?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">142<small>words/min</small></div><div class="sub pg-ok">In range (110–160)</div></div><div class="tile"><h3>Filler words</h3><div class="big">2.4<small>per 100 words</small></div><div class="sub">↓ 1.0 since the sessions before</div></div><div class="tile"><h3>Sessions</h3><div class="big">${n}</div><div class="sub">Your usual pitch: 168 Hz</div></div></div>
-        <div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 200 44" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px">${spark([4.1,3.8,3.9,3.2,3.4,2.9,3.1,2.6,2.5,2.4],5,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>`:''}
+        <div class="card" style="margin-top:12px">${nlTrend([4.1,3.8,3.9,3.2,3.4,2.9,3.1,2.6,2.5,2.4].map((rate,i)=>({rate,when:`${9+i} Dec`})))}</div>`:''}
         <div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.paused&&C.on&&!micOff?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${retro?`<p class="pg-retro">${esc(retro)}</p>`:''}
         ${full?`<ul class="pg-pats" aria-label="Common speaking patterns">${pat('filler_words','filler',14)}${pat('grammar.subject_verb','mix-up between subject and verb (“the prices is”)',3,['A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.','The prices is low.','The prices are low.'])}</ul>`:''}</div>
         ${C.practice?`<div class="card" style="margin-top:12px;border:1px solid var(--accent-soft)"><h2>Live workspace · listening, speak naturally</h2><div style="display:flex;gap:20px;align-items:baseline"><span style="font:600 26px var(--display)">142</span><span class="muted">WPM</span><span class="muted" style="margin-left:auto">um, uh ×2 · 3.1 per 100 words</span></div></div>`:''}
@@ -42523,7 +42579,7 @@ BESPOKE.clipboard=(spec,v,t)=>{
     pgPage(spec,draw);
     const more=ts.more?`<div class="pg-menu" role="menu" aria-label="More clipboard actions"><a role="menuitem" class="link" data-pgm2="new">New snippet</a><a role="menuitem" class="link" data-pgm2="import">Import Snippets (JSON)</a><a role="menuitem" class="link" data-pgm2="export">Export Snippets (JSON)</a><hr><a role="menuitem" class="link red" data-pgm2="unpinned">Clear Unpinned History</a><a role="menuitem" class="link red" data-pgm2="all">Clear Everything</a></div>`:'';
     v.innerHTML=`<div class="tool wide" style="max-width:none">
-      <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><a class="link" data-act="gotoset" data-s="clipboard">← Clipboard settings</a><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
+      <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
       ${tabsHTML(spec,{tab:tab()})}${lockLine(t)}${pgBanner('accessibility')}
       <div class="pg-cgrid">
       <div class="card" style="padding:8px">${['All Clips','Pinned Items','Code & JSON','Links & URLs','Images'].map(b=>`<button class="ni" data-board="${b}" ${tab()==='History'&&b===ts.board?'aria-current="page"':''}>${b}${b==='All Clips'?`<small>${PG.clips.length}</small>`:''}</button>`).join('')}
@@ -43239,16 +43295,34 @@ function groupJobs(c){
   if(rest.length) jobs.set(jobs.size?'More':'',rest);
   return [...jobs];
 }
+const whatOf=t=>OfficeKitLook.WHAT[t.id]||t.d;
 function toolCard(id,o={}){
-  const t=BYID[id]; if(!t) return ''; const name=o.full?callOf(t):nameOf(t), list=(st.tview||'Grid')==='List';
-  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}" title="${esc(t.d)}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b>${list?`<span>${esc(t.d)}</span>`:''}</span></button>${nlStar(id)}</div>`;
+  const t=BYID[id]; if(!t) return ''; const name=o.full?callOf(t):nameOf(t);
+  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b><span>${esc(whatOf(t))}</span></span></button>${nlStar(id)}</div>`;
 }
+/* The groups share rows so that every row is full from edge to edge, whatever the window's width: groups keep their order,
+   and of all the splits the one whose cards are most alike, and near 270 px, wins. A group too long for one row takes as many as it needs. */
+function jobsLay(){
+  const box=$('#wall .nl-jobs:not(.list)'); if(!box) return; const all=$$('.nl-job',box), W=box.clientWidth, G=18; if(!all.length||!W) return;
+  const n=all.map(j=>$$('.nl-tc',j).length), max=Math.max(1,Math.floor((W+G)/(170+G))), wide=c=>(W-(c-1)*G)/c, off=(a,b)=>Math.log(a/b)**2;
+  const split=aim=>{ const best=[{cost:0,rows:[]}];
+    for(let i=1;i<=n.length;i++) for(let j=i-1,sum=0;j>=0;j--){
+      sum+=n[j]; const solo=j===i-1; if(!solo&&sum>max) break;
+      for(const c of solo&&sum>max?Array.from({length:max},(_,k)=>k+1):[sum]){
+        const cost=best[j].cost+off(wide(c),aim)+(Math.ceil(sum/c)*c-sum)/c;
+        if(!best[i]||cost<best[i].cost) best[i]={cost,rows:[...best[j].rows,[j,i,c]]}; } }
+    return {rows:best[n.length].rows,cost:best[n.length].cost/best[n.length].rows.length+.5*off(aim,270)}; };
+  const rows=[180,200,220,240,260,280,300,330,360,400,440].map(split).sort((a,b)=>a.cost-b.cost)[0].rows, key=rows.join('|'); if(box._rows===key) return; box._rows=key;
+  box.replaceChildren(...rows.map(([a,b,c])=>{ const r=document.createElement('div'); r.className=rows.length>1&&c<3&&wide(c)>340?'nl-row flat':'nl-row'; if(rows.length<2&&c<3) r.style.maxWidth=`${c*560}px`;
+    all.slice(a,b).forEach((s,i)=>{ const k=b-a>1?n[a+i]:c; s.style.flex=`${k} 1 ${(k-1)*G}px`; $('.tcs',s).style.gridTemplateColumns=`repeat(${k},minmax(0,1fr))`; }); r.append(...all.slice(a,b)); return r; }));
+}
+new ResizeObserver(jobsLay).observe($('#wall'));
 function renderAll(){
   const w=$('#wall'), list=(st.tview||'Grid')==='List', q=(st.tq||'').trim(), favs=st.favs.filter(id=>BYID[id]);
   let mode=st.tchip||'All'; if(!['All','Favorites','Recent'].includes(mode)) mode='All';
   const c=curCat(), grid=(ids,o={})=>`<div class="tcs${list?' list':''}"${o.fav?' data-ok-favs':''}>${ids.map((id,i)=>toolCard(id,{...o,i})).join('')}</div>`;
   // The filter narrows what this page shows; the search in the top bar (⌘K) is the one that looks everywhere.
-  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
+  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${whatOf(t)} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
   const title=mode==='All'?c:mode, everywhere=text=>`<a class="link acc" data-ok-pal="${esc(q)}">${text}</a>`;
   let sub='', body='', all=0, shown=0; const keep=ids=>{ const on=ids.filter(hit); all+=ids.length; shown+=on.length; return on; };
   if(mode==='Favorites'){ const on=keep(favs); sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
@@ -43257,14 +43331,14 @@ function renderAll(){
   } else {
     const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>!canRun(BYID[id]));
     sub=paid?'These need a key. Open any to look.':'';
-    body=`<div class="nl-jobs">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
+    body=`<div class="nl-jobs${list?' list':''}">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
   }
   if(q&&all){ sub=shown?`${shown} of ${all} here · ${everywhere('Search all tools')}`:''; if(!shown) body=`<p class="muted ok-empty">Nothing in ${esc(title)} matches “${esc(q)}”. ${everywhere('Search all tools')}</p>`; }
   const key=mode+c+list; w.classList.toggle('still',w._key===key); w._key=key;
   w.innerHTML=`<div class="nl-wh"><div><h1>${esc(title)}</h1>${sub?`<p>${sub}</p>`:''}</div>
     ${all?`<div class="input ok-filter"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7.500 12h9M10.500 17h3"/></svg><input id="ok-tq" type="search" placeholder="Filter this page" aria-label="Filter ${esc(title)}" value="${esc(st.tq||'')}" autocomplete="off" spellcheck="false"></div>`:''}
     <span class="seg ok-view" role="group" aria-label="Layout">${[['Grid','grid'],['List','text']].map(([x,ic])=>`<button type="button" data-ok-view="${x}" aria-pressed="${x===(list?'List':'Grid')}" aria-label="${x}" title="${x}">${ico(ic)}</button>`).join('')}</span></div>${body}`;
-  sideFavs();
+  jobsLay(); sideFavs();
 }
 /* The side list: which of Favorites, Recent and the groups is open, with the marker sliding to it. */
 function sideMark(){
@@ -43347,7 +43421,7 @@ function palRow(it,i){
   if(it.k==='mac') return r(w('keyboard'),esc(it.m[0]),esc(it.m[1]),esc(it.m[2]));
   if(it.k==='set') return r(w('gear'),esc(it.s.label),`Settings › ${esc(SET[it.s.sec].t)}`,it.s.on===null?'':it.s.on?'On':'Off');
   if(it.k==='more') return r(w('gear'),`Show all ${it.n} settings`,'');
-  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(t.d),canRun(t)?esc(groupOf(t)):'Needs a key');
+  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(whatOf(t)),canRun(t)?esc(groupOf(t)):'Needs a key');
 }
 function palMark(){
   const box=$('#presults'); let h=$('.hl',box); if(!h){ h=document.createElement('i'); h.className='hl'; box.prepend(h); }
@@ -43361,13 +43435,13 @@ $('#presults').addEventListener('pointermove',e=>{ const b=e.target.closest('.re
 /* ── every tool's heading: its drawing, its plain name and what it does. The two full editors keep their own bar. ── */
 const EDITORS=['pdf-editor','screenshot-editor'];
 function toolHead(){
-  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&!EDITORS.includes(spec.custom), sum=on&&spec.layout==='calc'&&!spec.custom;
-  h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); if(!on||sum) return;
+  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&(!EDITORS.includes(spec.custom)||spec.custom==='pdf-editor'&&!$('#v-tool .pcx-ed')), sum=on&&spec.layout==='calc'&&!spec.custom;
+  h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); w.toggle('hug',!!on&&!sum&&spec.layout!=='work'); if(!on||sum) return;
   const html=`${nlArt(nlPic(t.id))}<div><h1>${esc(callOf(t))}</h1><p>${esc(spec.lede||t.d)}</p></div>${nlStar(t.id)}`; if(h._html!==html){ h.innerHTML=html; h._html=html; }
 }
 /* The heading is as wide as the tool under it, so the two share their edges whatever width the tool takes. */
-{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) h.style.maxWidth=w+'px'; }), v=$('#v-tool'); let was=null;
-  new MutationObserver(()=>{ const t=$('.tool',v); if(t===was) return; if(was) ro.unobserve(was); was=t; if(t) ro.observe(t); }).observe(v,{childList:true,subtree:true}); }
+{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) { h.style.maxWidth=w+'px'; $('#abar').style.setProperty('--tw',w+'px'); }; }), v=$('#v-tool'); let was=null;
+  new MutationObserver(()=>{ const t=$('.tool',v); if(t===was) return; if(was) ro.unobserve(was); was=t; if(t) ro.observe(t); toolHead(); }).observe(v,{childList:true,subtree:true}); }
 
 /* ── What goes in, drawn: a tool's empty drop area shows the kind of thing it takes, fanned out like Home's papers. Every
    tool draws its own drop area, so they are dressed here in one place. ── */
@@ -43459,6 +43533,12 @@ function nlBars(cols,names,label){
   return `<div class="nl-chart"><div class="nl-bars nl-keys${cols.length>40?' thin':''}" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each one.">${cols.map(c=>`<i data-tip="${esc([c.t,...c.rows.map(r=>r.join('\t'))].join('\n'))}"><u style="height:${pc(c.b)}%"></u><s style="height:${pc(c.a)}%"></s></i>`).join('')}</div>
     <div class="nl-axis"><span>${esc(cols[0].t)}</span>${cols.length>2?`<span>${esc(mid.t)}</span>`:''}${cols.length>1?`<span>${esc(cols.at(-1).t)}</span>`:''}</div>${nlLegend([[names[0],'a'],[names[1],'b']])}</div>`;
 }
+/* Speech Coach: filler words in each of the last sessions, the number on its column. */
+function nlTrend(xs){
+  const top=Math.max(...xs.map(x=>x.rate),1), n=xs.length, f=x=>x.rate.toFixed(1);
+  return `<h2>Filler words per 100 words, last ${n} sessions</h2><div class="nl-chart nl-trend"><div class="nl-bars nl-keys" tabindex="0" role="group" aria-label="Filler words per 100 words in each session, from ${f(xs[0])} to ${f(xs[n-1])}. Use the arrow keys to read each one.">${xs.map((x,i)=>`<i data-tip="${esc(`${i===n-1?'Latest session':x.when||`Session ${i+1}`}\nFiller words\t${f(x)} per 100`)}"><em>${f(x)}</em><s style="height:calc((100% - 22px)*${(x.rate/top).toFixed(3)})"></s></i>`).join('')}</div>
+    <div class="nl-axis"><span>${esc(xs[0].when||'Oldest')}</span><span>Latest</span></div></div>`;
+}
 /* One total and what it is made of. */
 function nlSplit(parts,label){
   const all=parts.reduce((s,p)=>s+Math.max(0,p.n),0); if(!(all>0)||parts.some(p=>!Number.isFinite(p.n)||p.n<0)) return '';
@@ -43514,7 +43594,7 @@ let remShown='';
 function showReminder(v,id){ const at=`${st.tool} ${id}`, r=id&&$('.pg-erow.hi',v); if(!r||remShown===at) return; remShown=at; r.scrollIntoView({block:'nearest'}); }
 async function copyAnswer(b){
   if(b._t) return; const was=b.dataset.full||b.textContent;
-  try{ if(typeof resultCopy==='function'&&OfficeKitData.source==='real') await resultCopy(was); else if(OfficeKitData.source==='real') await navigator.clipboard.writeText(was); }
+  try{ if(typeof resultCopy==='function'&&OfficeKitData.source==='real') await resultCopy(was); else if(OfficeKitData.source==='real') await navigator.clipboard.writeText(was); else sampleClip(was); }
   catch(_){ toast('Could not copy. Try again.'); return; }
   b.classList.add('done'); b.setAttribute('aria-label','Copied'); // settings.css writes Copied beside the answer
   b._t=setTimeout(()=>{ b.classList.remove('done'); b.setAttribute('aria-label',`Copy ${b.textContent}`); b._t=0; },1400);
@@ -43626,10 +43706,27 @@ function tzFind(q){
     tzAll=[...all.map((z,i)=>({zone:z,city:tzCity(z),say:say(z),own:norm(`${tzCity(z)} ${TZ_WORDS[z]||''}`),words:norm(`${tzCity(z)} ${z} ${TZ_WORDS[z]||''} ${say(z)}`),rank:TZ_WORDS[z]?1:3})),...TZ_PLACES.filter(p=>!ok.size||ok.has(p[1])).map(([city,z,w])=>({zone:z,city,say:say(z),own:norm(`${city} ${w}`),words:norm(`${city} ${w} ${say(z)}`),rank:2}))]; }
   // A whole word of the place or its country first (“india” is Kolkata, not Indianapolis), then a city being typed.
   const ws=norm(q).split(/\s+/).filter(Boolean); if(!ws.length) return [];
-  return tzAll.filter(p=>ws.every(w=>(' '+p.words).includes(' '+w))).map(p=>[(ws.every(w=>(' '+p.own+' ').includes(' '+w+' '))?0:4)+(norm(p.city).startsWith(ws[0])?0:p.rank),p]).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
+  return tzAll.filter(p=>ws.every(w=>(' '+p.words).includes(' '+w))).map(p=>[(ws.every(w=>(' '+p.own+' ').includes(' '+w+' '))?0:4)+(norm(p.city).startsWith(ws[0])?(p.rank<3?0:1.5):p.rank-((' '+p.own).includes(' '+ws[0])?.5:0)),p]).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
 }
 const tzHits=ts=>{ const hits=tzFind(ts.tzQ||''); ts.tzPick=Math.max(0,Math.min(ts.tzPick||0,hits.length-1)); ts.tzHits=hits;
   return hits.length?hits.map((p,i)=>`<button type="button" role="option" aria-selected="${i===ts.tzPick}" data-tzhit="${i}"><b>${esc(p.city)}</b><span>${esc(p.say||p.zone)}</span></button>`).join(''):(ts.tzQ||'').trim()?`<p>No place called “${esc(ts.tzQ.trim())}”. Try the nearest large city.</p>`:''; };
+/* The same finder in a box of its own: places as you type, arrows and Return, or a click. `ok` leaves out zones the
+   screen can't use, `take` gets the place (or the words, when nothing is found), `close` is Esc. */
+const TZ_FIRST=['America/New_York','America/Los_Angeles','Europe/London','Asia/Dubai','Asia/Kolkata','Asia/Tokyo'], TZ_SHOWN={};
+const tzBox=(id,label)=>`<div class="tzf"><div class="input">${ico('search')}<input id="${id}" type="search" role="combobox" aria-expanded="true" aria-controls="${id}-hits" placeholder="${esc(label)}" aria-label="${esc(label)}" autocomplete="off" spellcheck="false"></div><div id="${id}-hits" class="tzhits" role="listbox"></div></div>`;
+function tzBoxLive(id,{ok=()=>true,take,close}){
+  const inp=$('#'+id), box=$(`#${id}-hits`); let hits=[], at=0;
+  const paint=()=>{ const q=inp.value.trim(); hits=(q?tzFind(q):TZ_FIRST.map(z=>tzFind(tzCity(z))[0])).filter(p=>p&&ok(p.zone)); at=Math.max(0,Math.min(at,hits.length-1));
+    box.innerHTML=hits.length?hits.map((p,i)=>`<button type="button" role="option" tabindex="-1" aria-selected="${i===at}" data-k="${i}"><b>${esc(p.city)}</b><span>${esc(p.say||p.zone)}</span></button>`).join(''):`<p>No place called “${esc(q)}”. Try the nearest large city.</p>`; };
+  const pick=p=>{ if(typeof p==='object') TZ_SHOWN[p.zone]=p.city; take(typeof p==='object'?p.zone:p); };
+  inp.oninput=()=>{ at=0; paint(); };
+  inp.onkeydown=e=>{ if(e.isComposing) return;
+    if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); }
+    else if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if(!inp.value.trim()&&!at) return close(); pick(hits[at]||inp.value.trim()); }
+    else if((e.key==='ArrowDown'||e.key==='ArrowUp')&&hits.length){ e.preventDefault(); at=(at+(e.key==='ArrowDown'?1:hits.length-1))%hits.length; paint(); } };
+  box.onclick=e=>{ const b=e.target.closest('[data-k]'); if(b){ e.stopPropagation(); pick(hits[+b.dataset.k]); } };
+  paint(); inp.focus({preventScroll:true}); setTimeout(()=>{ if(box.isConnected) $('#scroll').scrollTop+=Math.max(0,box.getBoundingClientRect().bottom+10-$('#abar').getBoundingClientRect().top); },60); // clear of the bar
+}
 
 /* ── the stage ── */
 function tzPaint(spec){
@@ -43745,7 +43842,7 @@ function unPaint(ts,el){
   const order=unCat(q.cat).map(u=>u[0]), to=unTo(q.cat,q.unit,ts.values.unTo), top=rows.find(x=>x.id===to)||rows[0]; if(!top) return false;
   const say=x=>`${plNum(x.n)??x.n} ${unSay(x.n,x.name)}`, rest=rows.filter(x=>x!==top).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   el.innerHTML=`<div class="rcard rise"><div class="rbody"><div class="kv"><div class="hero"><span>${esc(`${plNum(q.n.replace(/,/g,''))??q.n} ${unSay(q.n,unOf(q.cat,q.unit)[1])} is`)}</span><b class="${say(top).length>22?'long':''}" data-full="${esc(top.copy)}">${esc(say(top))}</b><a class="link ch-copy" data-pccopy="${esc(top.copy)}">Copy</a></div></div>
-    ${rest.length?`<div class="pcx-tcap">In other units</div><div class="rlist">${rest.map(x=>`<div class="li"><b>${esc(say(x))}</b><a class="link pcx-rc" data-pccopy="${esc(x.copy)}">Copy</a></div>`).join('')}</div>`:''}</div></div>`;
+    ${rest.length?`<div class="pcx-tcap">In other units</div><div class="ug">${rest.map(x=>`<button type="button" data-pccopy="${esc(x.copy)}" aria-label="Copy ${esc(say(x))}"><b>${esc(plNum(x.n)??x.n)}</b><span>${esc(unSay(x.n,x.name))}</span>${ico('copy')}</button>`).join('')}</div>`:''}</div></div>`;
   return true;
 }
 
@@ -43819,7 +43916,7 @@ function filterHTML(cols,seen,conds){
   if(!cols.includes(FILT.column)) Object.assign(FILT,{column:cols[0]||'',value:''});
   const all=[...new Set(seen(FILT.column).map(x=>String(x??'')).filter(x=>x.trim()))], vals=[...all].sort().slice(0,50), sizes=all.length>0&&all.every(x=>/^[^\w\s]?\s*[+-]?[\d.,]+%?$|^\d{4}-\d\d-\d\d/.test(x.trim())), ways=FILTER_WAYS.filter(w=>sizes||!/^[gl][te]$/.test(w[0]));
   if(!ways.some(w=>w[0]===FILT.op)) FILT.op='eq'; const blank=fbBlank(FILT.op);
-  return `<div class="fb"><span class="faint">Show rows where</span><div class="input sel"><select data-fb="column" aria-label="Column">${cols.map(c=>`<option ${c===FILT.column?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="input sel"><select data-fb="op" aria-label="Test">${ways.map(([k,l])=>`<option value="${k}" ${k===FILT.op?'selected':''}>${l}</option>`).join('')}</select></div>${blank?'':`<div class="input fb-v"><input data-fb="value" list="fb-vals" aria-label="Value" placeholder="Value" value="${esc(FILT.value)}" spellcheck="false" autocomplete="off"></div><datalist id="fb-vals">${vals.map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist>`}<a class="link acc" role="button" tabindex="0" data-fbadd>Add filter</a></div>
+  return `<div class="fb"><span class="faint">Show rows where</span><div class="input sel"><select data-fb="column" aria-label="Column">${cols.map(c=>`<option ${c===FILT.column?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="input sel"><select data-fb="op" aria-label="Test">${ways.map(([k,l])=>`<option value="${k}" ${k===FILT.op?'selected':''}>${l}</option>`).join('')}</select></div>${blank?'':`<div class="input fb-v"><input data-fb="value" data-sug="${esc(JSON.stringify(vals))}" aria-label="Value" placeholder="Value" value="${esc(FILT.value)}" spellcheck="false" autocomplete="off"></div>`}<a class="link acc" role="button" tabindex="0" data-fbadd>Add filter</a></div>
     ${conds.length?`<div class="fb-on">${conds.map((c,i)=>`<span class="fb-chip">${esc(`${c.column} ${(FILTER_WAYS.find(w=>w[0]===c.op)||['',c.op])[1]}${fbBlank(c.op)?'':` ${c.value}`}`)}<button type="button" class="row-act" data-fbrm="${i}" aria-label="Remove this filter">×</button></span>`).join('')}</div>`:''}`;
 }
 /* conds() reads the list, set(list) keeps it and redraws; redraw() only draws. */
@@ -43838,7 +43935,7 @@ const tmLocal=ms=>{ const d=new Date(ms), p=(n,w=2)=>String(n).padStart(w,'0'), 
 const tmSay=(ms,zone)=>new Intl.DateTimeFormat(undefined,{dateStyle:'full',timeStyle:'medium',timeZone:zone}).format(ms);
 const tmInputs=S=>`<div class="fields two"><div class="fld"><div class="dv-lrow"><label for="dvt-when">Date and time</label><a class="link" data-dvt="now">Now</a></div><div class="input"><input type="datetime-local" step="1" id="dvt-when"></div></div><div class="fld"><div class="dv-lrow"><label for="dvt-in">Or a timestamp <span class="faint" id="dvt-unit"></span></label></div><div class="input"><input id="dvt-in" maxlength="64" value="${esc(S.text)}" placeholder="Paste a number or a date" spellcheck="false" autocomplete="off"></div></div></div>`;
 /* [name, text, what Copy copies, zone when it can be removed] */
-const tmRows=(ms,here,zones,ago)=>[['Your time',tmSay(ms,here),tmSay(ms,here)],...zones.map(z=>[tzCity(z),tmSay(ms,z),tmSay(ms,z),z]),['UTC',tmSay(ms,'UTC'),tmSay(ms,'UTC')],['From now',ago],['For code',new Date(ms).toISOString().replace('.000Z','Z'),new Date(ms).toISOString().replace('.000Z','Z')],['Seconds',String(Math.floor(ms/1000)),String(Math.floor(ms/1000))],['Milliseconds',String(ms),String(ms)]];
+const tmRows=(ms,here,zones,ago)=>[['Your time',tmSay(ms,here),tmSay(ms,here)],...zones.map(z=>[TZ_SHOWN[z]||tzCity(z),tmSay(ms,z),tmSay(ms,z),z]),['UTC',tmSay(ms,'UTC'),tmSay(ms,'UTC')],['From now',ago],['For code',new Date(ms).toISOString().replace('.000Z','Z'),new Date(ms).toISOString().replace('.000Z','Z')],['Seconds',String(Math.floor(ms/1000)),String(Math.floor(ms/1000))],['Milliseconds',String(ms),String(ms)]];
 const tmTable=rows=>`<table class="tb dv-rows"><tbody>${rows.map(x=>`<tr><td class="faint">${esc(x[0])}</td><td class="dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[3]?`<button class="row-act" data-dvt-rm="${esc(x[3])}">Remove</button>`:''}${x[2]?`<button class="row-act" data-dvt-copy="${esc(x[0])}" data-val="${esc(x[2])}">Copy</button>`:''}</td></tr>`).join('')}</tbody></table>`;
 const tmSync=ms=>{ const w=$('#dvt-when'); if(w&&document.activeElement!==w) w.value=ms===null?'':tmLocal(ms); };
 const tmPicked=v=>{ const ms=new Date(v).getTime(); return Number.isFinite(ms)?String(Math.floor(ms/1000)):''; };
@@ -43887,6 +43984,29 @@ function chooseField(f,val,vals,id,lbl,help){
 const SPLIT_EVERY='Every few pages';
 const splitEvery=ts=>{ const n=pageCount(ts), k=Math.floor(+ts.values.every), parts=Math.ceil(n/k); return k>0&&parts>=2&&parts<=50?Array.from({length:parts},(_,i)=>{ const a=i*k+1, b=Math.min(n,a+k-1), p=a===b?`${a}`:`${a}-${b}`; return {name:`pages-${p}.pdf`,pageRanges:p}; }):[]; };
 const splitBlock=ts=>{ const n=pageCount(ts), k=Math.floor(+ts.values.every); return ts.countBad?'OfficeKit could not count the pages of this PDF. Choose the pages yourself instead.':!n?'Counting the pages…':!(k>0)?'Type how many pages each PDF gets.':n<2?'This PDF has only one page.':Math.ceil(n/k)<2?`This PDF has ${n} pages. Use a smaller number to get at least 2 PDFs.`:Math.ceil(n/k)>50?`That makes ${Math.ceil(n/k)} PDFs. Use ${Math.ceil(n/50)} or more pages in each.`:''; };
+
+/* ── What is already there, offered under a box you can also type in: data-sug holds the list as JSON. ── */
+{
+  let box=null, inp=null, at=-1;
+  const shut=()=>{ if(box) box.hidden=true; if(inp) inp.setAttribute('aria-expanded','false'); at=-1; }, up=()=>box&&!box.hidden;
+  const open=el=>{ inp=el; at=-1; const q=el.value.trim().toLowerCase(), xs=JSON.parse(el.dataset.sug||'[]').filter(x=>x.toLowerCase().includes(q)&&x.toLowerCase()!==q).slice(0,8);
+    if(!xs.length) return shut();
+    if(!box){ box=document.createElement('div'); box.id='sug'; box.className='sugbox tzhits'; box.setAttribute('role','listbox'); document.body.append(box); }
+    box.innerHTML=xs.map(x=>`<button type="button" role="option" tabindex="-1" aria-selected="false"><b>${esc(x)}</b></button>`).join('');
+    el.setAttribute('role','combobox'); el.setAttribute('aria-controls','sug'); el.setAttribute('aria-expanded','true');
+    const r=el.closest('.input').getBoundingClientRect(), above=innerHeight-r.bottom<260&&r.top>innerHeight-r.bottom;
+    box.style.cssText=`left:${r.left}px;min-width:${r.width}px;${above?`bottom:${innerHeight-r.top+4}px`:`top:${r.bottom+4}px`}`; box.hidden=false; };
+  const take=b=>{ const el=inp; el.value=b.textContent; shut(); el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); };
+  document.addEventListener('focusin',e=>{ if(e.target.matches('input[data-sug]')) open(e.target); });
+  document.addEventListener('focusout',e=>{ if(e.target===inp) shut(); });
+  document.addEventListener('input',e=>{ if(e.isTrusted&&e.target.matches('input[data-sug]')) open(e.target); },true);
+  document.addEventListener('pointerdown',e=>{ const b=up()&&e.target.closest&&e.target.closest('.sugbox button'); if(b){ e.preventDefault(); take(b); } },true);
+  document.addEventListener('scroll',shut,true);
+  window.addEventListener('keydown',e=>{ if(!up()||e.target!==inp) return; const bs=[...box.children];
+    if(e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); shut(); }
+    else if(e.key==='Enter'&&at>=0){ e.preventDefault(); e.stopImmediatePropagation(); take(bs[at]); }
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); at=(at+(e.key==='ArrowDown'?1:at<0?0:-1)+bs.length)%bs.length; bs.forEach((b,i)=>b.setAttribute('aria-selected',i===at)); } },true);
+}
 
 /* ── Plain tools (owner, 2026-12-22: "check every tool for such findings"): nothing asks for a code or a typed format when a
    control can ask for the thing itself, and an answer reads the way a person would say it. The controls write the same field
@@ -44053,8 +44173,24 @@ closeSheet=function(){
   if(sh._closing) return;
   return closeSheet_done.apply(this,arguments);
 };
+function sampleClip(text){
+  const t=document.createElement('textarea'), was=document.activeElement; t.value=text; t.readOnly=true; t.style.cssText='position:fixed;top:0;opacity:0'; document.body.append(t); t.select(); const ok=document.execCommand('copy'); t.remove(); if(was&&was.focus) was.focus({preventScroll:true});
+  if(!ok&&navigator.clipboard) navigator.clipboard.writeText(text).catch(()=>{});
+}
+/* The sample's copy: what the pressed control stands for, put on the clipboard while the press still counts. */
+function sampleCopy(el,msg){
+  if(/image|screenshot|picture/i.test(msg)) return;
+  const d=el.dataset, said=n=>{ if(!n) return ''; return (n.matches('table')?[...n.rows].map(r=>[...r.cells].map(x=>x.innerText.trim()).join('\t')).join('\n'):n.value??n.innerText.split('\n').filter(l=>!/^(Copy|Copied)$/.test(l.trim())).join('\n')).trim(); };
+  let text=d.pccopy||d.val||d.crcopy||(/^Copied [A-Z][A-Za-z]*: (.+)$/.exec(msg)||[])[1]||'';
+  if(!text&&!el.closest('#abar')){ const row=el.closest('tr,.li,.row,.kv>*,.fld,.card'); if(row){ const c=[...row.children].filter(x=>!x.contains(el)&&x.textContent.trim()); text=said(c.at(-1)); } }
+  const v=$('#scroll>.view.on'), seen=s=>$$(s,v).filter(e=>e.offsetParent&&said(e)&&!/^(Generate|Choose|Paste) /.test(said(e))).at(-1);
+  if(!text&&v) text=said(seen('.pw')||seen('#tresult .rcard, #tresult')||seen('pre,.out,textarea[readonly]')||seen('table')||seen('textarea')||seen('.tool')||v);
+  if(!text) return;
+  sampleClip(text);
+}
 const toast0=toast;
 toast=function(msg){
+  if(OfficeKitData.source!=='real'&&lastPress&&performance.now()-lastPress.t<900&&/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)) sampleCopy(lastPress.el,msg);
   const p=lastPress, fresh=p&&performance.now()-p.t<900&&p.el.isConnected;
   if(/^Copied\b/.test(msg)||/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)){ if(fresh&&(isCopyEl(p.el)||p.el.matches(ACTION_EL))){ copyMorph(p.el,'Copied'); return; } }
   else if(fresh&&p.el.matches(ACTION_EL)&&!NOT_DONE.test(msg)&&DONE_RE.test(msg)) copyMorph(p.el,doneWord(p.el,msg));
@@ -45626,6 +45762,7 @@ async function resultCopy(text){
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
   try{ if(typeof invoke==='function') await invoke('result_copy_text',{text}); else await navigator.clipboard.writeText(text); }
   catch(_){ throw Error('Clipboard access failed. Download the result instead.'); }
+  const p=lastPress; if(p&&performance.now()-p.t<900&&p.el.isConnected&&!p.el._cm&&isCopyEl(p.el)) copyMorph(p.el);
 }
 async function resultSave(blob,fileName){
   if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MB save limit.');
@@ -45698,25 +45835,20 @@ async function calcExport(){
 
 /* Save result: the record store's saved results, once per exact result (officekitRenderCalculationActions). */
 function calcSave(spec,el){
-  const snap=tstate(spec).snap; if(!snap) return;
+  const snap=OfficeKitResults.withCurrency(tstate(spec).snap); if(!snap) return;
   const loaded=REC?REC.read():{ok:false,code:'storage-unavailable'};
   if(!loaded.ok){ recFail(loaded.code||'storage-unavailable'); return; }
-  if(loaded.state.savedResults.some(i=>i.toolId===snap.toolId&&JSON.stringify(i.inputs)===JSON.stringify(snap.inputs)&&JSON.stringify(i.result)===JSON.stringify(snap.result))){ toast('This exact result is already saved in History.'); return; }
+  if(loaded.state.savedResults.some(i=>i.toolId===snap.toolId&&JSON.stringify(i.inputs)===JSON.stringify(snap.inputs)&&JSON.stringify(i.result)===JSON.stringify(snap.result))){ toast('This exact result is already saved in Activity.'); return; }
   const saved=REC.saveResultSnapshot(snap);
   if(!saved.ok){ recFail(saved.code); toast('Could not save this result. Your calculation is unchanged.'); return; }
-  toast('Saved on this device. Find it in History → Saved results.'); el.textContent='Saved';
+  toast('Saved on this device. Find it in Activity → Saved results.'); el.textContent='Saved';
 }
 
-/* Time zones: every zone the API knows, as suggestions (slice loadTimeZones; retried after a failure). */
+/* Time zones: every zone the API knows, for the place finder (slice loadTimeZones; retried after a failure). */
 function calcZones(){
-  if(CALC.zones==='loading') return;
-  if(Array.isArray(CALC.zones)){
-    let dl=$('#ok-tz'); if(!dl){ dl=document.createElement('datalist'); dl.id='ok-tz'; dl.innerHTML=CALC.zones.map(z=>`<option value="${esc(z)}"></option>`).join(''); $('#win').appendChild(dl); }
-    ['#f-from','#f-zone'].forEach(s=>{ const i=$(s); if(i) i.setAttribute('list','ok-tz'); });
-    return;
-  }
+  if(CALC.zones) return;
   CALC.zones='loading';
-  OfficeKitApi.json('/api/calculator/time-zones').then(d=>{ CALC.zones=Array.isArray(d&&d.zones)?d.zones.filter(z=>typeof z==='string'):null; if(CALC.zones) calcZones(); },()=>{ CALC.zones=null; });
+  OfficeKitApi.json('/api/calculator/time-zones').then(d=>{ CALC.zones=Array.isArray(d&&d.zones)?d.zones.filter(z=>typeof z==='string'):null; },()=>{ CALC.zones=null; });
 }
 
 /* The Color converter runs on the 1.0.190 page's own model (assets/officekit-color.js, bundled). */
@@ -45928,8 +46060,8 @@ if(OfficeKitData.source==='real'){
     const rows=()=>{ const ms=Number(TSX.data.unix_milliseconds); return tmRows(ms,tsLocal(),S.zones,DVW.relativeText(ms,Date.now())); };
     const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err; tmSync(ok?Number(TSX.data.unix_milliseconds):null);
       out.innerHTML=err?errLine(err):!ok?'':`<div class="card">${tmTable(rows())}
-        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${[...new Set(TSX.known.filter(z=>TZ_WORDS[z]).map(tzCity))].sort().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
-      const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; draw(); } if(e.key==='Enter') commit(z.value); }; }
+        <div class="dv-addz">${S.adding?`${tzBox('dvt-zone','City or country')}${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+      if($('#dvt-zone')) tzBoxLive('dvt-zone',{ok:z=>!TSX.known.length||TSX.known.includes(z),close:()=>{ S.adding=false; S.zerr=''; draw(); },take:commit});
       ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':''); };
     const commit=raw=>{ const zone=raw.trim(); if(!zone){ S.adding=false; draw(); return; }
       const canon=TSX.known.find(n=>n.toLowerCase()===zone.toLowerCase())||(tzFind(zone).find(p=>!TSX.known.length||TSX.known.includes(p.zone))||{}).zone||zone;
@@ -46036,7 +46168,7 @@ if(OfficeKitData.source==='real'){
     const S=DVS.find;
     const paint=()=>{ const m=$('#dvf-m'), out=$('#dvf-out'); if(!out) return; FDX.data=null;
       const rep=S.mode==='Replace', bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(rep?'replaced.txt':'extracted.txt')},{l:rep?'Copy result':'Copy list',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(rep?'Result copied.':'List copied.')}],cls||'');
-      const reset=msg=>{ out.value=''; if(m) m.innerHTML=esc(S.text.slice(0,200000))||'<span class="faint">Matches are highlighted here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
+      const reset=msg=>{ out.value=''; if(m) m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
       if(!S.text) return reset();
       if(rep&&!S.find) return reset(DSL.MESSAGES.findEmpty);
       if(!rep&&S.kind==='My pattern'&&!S.userPattern) return reset(DSL.MESSAGES.patternEmpty);
@@ -46401,7 +46533,7 @@ if(OfficeKitData.source==='real'){
   BESPOKE.markdown=(spec,v,t)=>{
     if(DV.lastId!==spec.id){ S.mode=spec.id==='html_to_markdown'?'Paste HTML':'Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
     DV.lastId=spec.id; DV.lastView='Markdown'; DV.regen=null; DV.paint=null;
-    const bar=()=>ownBar(S.status?esc(S.status.m):'Draft lives in memory only',[{l:'Copy',fn:mdCopy},{l:'Download…',dis:!S.text,fn:mdDownload},{l:'Save .md',p:1,fn:mdSave}],S.status?(S.status.bad?'bad':'ok'):'');
+    const bar=()=>ownBar(S.status?esc(S.status.m):'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:mdCopy},{l:'Download…',dis:!S.text,fn:mdDownload},{l:'Save .md',p:1,dis:!S.text,fn:mdSave}],S.status?(S.status.bad?'bad':'ok'):'');
     const draw=()=>{
       const empty=!S.text&&S.mode==='Write Markdown';
       v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
@@ -46825,7 +46957,7 @@ if(OfficeKitData.source==='real'){
       pgPage(spec,draw);
       const more=ts.more?`<div class="pg-menu" role="menu" aria-label="More clipboard actions"><a role="menuitem" class="link" data-pgm2="new">New snippet</a><a role="menuitem" class="link" data-pgm2="import">Import Snippets (JSON)</a><a role="menuitem" class="link" data-pgm2="export">Export Snippets (JSON)</a><hr><a role="menuitem" class="link red" data-pgm2="unpinned">Clear Unpinned History</a><a role="menuitem" class="link red" data-pgm2="all">Clear Everything</a></div>`:'';
       v.innerHTML=`<div class="tool wide" style="max-width:none">
-        <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><a class="link" data-act="gotoset" data-s="clipboard">← Clipboard settings</a><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
+        <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
         ${tabsHTML(spec,{tab:tab()})}${lockLine(t)}
         <div class="pg-cgrid">
         <div class="card" style="padding:8px">${Object.keys(CB.BOARDS).map(b=>`<button class="ni" data-board="${b}" ${tab()==='History'&&b===ts.board?'aria-current="page"':''}>${b}${tab()==='History'&&b===ts.board?`<small>${CK.total}</small>`:''}</button>`).join('')}
@@ -47427,11 +47559,11 @@ if(OfficeKitData.source==='real'){
       const from=ts.at*24, view=ts.order.slice(from,from+24);
       body=`${N>24?`<div class="pcx-grow"><span class="faint">Showing ${from+1}–${Math.min(from+24,N)} of ${N} pages</span><a class="link" data-pg="prev" ${ts.at?'':'aria-disabled="true"'}>Previous pages</a><a class="link" data-pg="next" ${from+24<N?'':'aria-disabled="true"'}>Next pages</a></div>`:`<p class="faint pcx-cap">Showing 1–${N} of ${N} pages</p>`}
       <div class="pcx-grid" role="list" aria-label="PDF page thumbnails">${view.map((n,j)=>{ const i=from+j, th=ts.thumbs.get(n), x=del&&ts.del.has(n);
-        return `<div class="pcx-card${x?' x':''}" role="listitem" data-page="${n}" ${del?'':`draggable="true" tabindex="0" data-pgi="${i}" aria-label="Page ${n}, position ${i+1} of ${N}. Use Alt plus arrow keys to reorder."`}><div class="pg" style="display:grid;place-items:center;padding:6px">${th?`<img src="${th.data_uri}" alt="Preview of page ${n}" style="max-width:100%;max-height:100%;object-fit:contain">`:`<span class="faint">${ts.tl?'Loading preview…':'Preview unavailable'}</span>`}</div><div class="pcx-cl">Page ${n} <span class="faint">· ${th?`${Math.round(th.width_points)} × ${Math.round(th.height_points)} pt`:'Page dimensions'}</span></div>${del?`<a class="link ${x?'':'red'}" data-pd="${n}" role="button" aria-pressed="${x}">${x?'Keep this page':'Delete this page'}</a>`:`<span class="pcx-mv"><a class="link" data-pm="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move page up: page ${n}">↑</a><a class="link" data-pm="${i}" data-d="1" ${i<N-1?'':'aria-disabled="true"'} aria-label="Move page down: page ${n}">↓</a></span>`}</div>`; }).join('')}</div>
+        return `<div class="pcx-card${x?' x':''}" role="listitem" data-page="${n}" ${del?'':`draggable="true" tabindex="0" data-pgi="${i}" aria-label="Page ${n}, position ${i+1} of ${N}. Use Alt plus arrow keys to reorder."`}><div class="pg" style="display:grid;place-items:center;padding:6px">${th?`<img src="${th.data_uri}" alt="Preview of page ${n}" style="max-width:100%;max-height:100%;object-fit:contain">`:`<span class="faint">${ts.tl?'Loading preview…':'Preview unavailable'}</span>`}</div><div class="pcx-cl"${th?` title="${Math.round(th.width_points)} × ${Math.round(th.height_points)} pt"`:''}>Page ${n}</div>${del?`<a class="link ${x?'':'red'}" data-pd="${n}" role="button" aria-pressed="${x}">${x?'Keep this page':'Delete this page'}</a>`:`<span class="pcx-mv"><a class="link" data-pm="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move page earlier: page ${n}">←</a><a class="link" data-pm="${i}" data-d="1" ${i<N-1?'':'aria-disabled="true"'} aria-label="Move page later: page ${n}">→</a></span>`}</div>`; }).join('')}</div>
       ${ts.tl?'<p class="faint pcx-cap" role="status">Rendering page previews locally…</p>':''}${ts.loadErr?`<p class="pcx-line" role="alert" style="color:var(--bad)">${esc(ts.loadErr)}</p>`:''}
-      <p class="faint pcx-cap">${del?`${marked} page${marked===1?'':'s'} selected for removal · ${N-marked} will remain${marked>=N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order. Page dimensions are shown in points.'}</p>`;
+      <p class="faint pcx-cap">${del?`${marked} page${marked===1?'':'s'} selected for removal · ${N-marked} will remain${marked>=N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order.'}</p>`;
     }
-    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}<div class="pcx-prev"><span class="lbl">Output preview</span><p>${del?'Selected pages will be removed from a new copy':'The new PDF follows the page order shown below'} · output: ${esc(outName())}</p></div></div>`;
+    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}<div class="pcx-prev"><span class="lbl">What you get</span><p>${del?'Selected pages will be removed from a new copy':'The new PDF follows the page order above'} · output: ${esc(outName())}</p></div></div>`;
     hydrate(v);
     const label=ts.pbusy?(del?'Deleting pages…':'Reordering…'):del&&ts.mode==='blank'?SL.deleteRunLabel(marked):spec.id==='pdf_reverse_pages'?'Create reordered PDF':spec.action;
     const status=ts.perr?esc(ts.perr):ts.pdfMsg?esc(ts.pdfMsg):del?`${marked} page${marked===1?'':'s'} selected`:'1 PDF ready. Originals remain unchanged.';
@@ -47502,7 +47634,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   function draw(){
     if(!here()) return;
     const v=$('#v-tool'), ts=tstate(SPEC), t=BYID.bank_statement;
-    if(X.busy){ v.innerHTML=`<div class="tool" style="max-width:980px">${top(ts)}<div class="card"><b>${esc(X.file.name)}</b><p class="muted" style="margin-top:4px">Analyzing tables, extracting rows &amp; verifying balance checksums...</p><div class="prog stx-prog"><i style="width:${X.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
+    if(X.busy){ v.innerHTML=`<div class="tool" style="max-width:980px"><div class="card"><b>${esc(X.file.name)}</b><p class="muted" style="margin-top:4px">Reading the rows and checking the balances…</p><div class="prog stx-prog"><i style="width:${X.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
     if(!X.data){
       v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
       hydrate(v); noBar(); countButtons(); return; }
@@ -47694,7 +47826,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     railObserver&&railObserver.disconnect(); resizeObserver&&resizeObserver.disconnect(); railObserver=null; S.railRevision=null;
     ui={}; v.innerHTML='';
     if(!S.document){
-      const t=BYID.pdf_editor, pad=node('div'); pad.style.padding='28px';
+      const t=BYID.pdf_editor, pad=node('div');
       pad.innerHTML=`<div class="tool"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div></div>`;
       v.append(pad); hydrate(v); paintBar(); return; }
     const root=node('div',undefined,'pcx-ed'); root.tabIndex=-1; ui.root=root; v.append(root);
@@ -47705,7 +47837,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     head.append(node('span',undefined,'pcx-sp'));
     ui.selected=node('select'); ui.selected.setAttribute('aria-label','Object'); ui.selected.dataset.pdfSelection=''; ui.objects=node('div',undefined,'input sel pcx-obj'); ui.objects.append(ui.selected); head.append(ui.objects);
     ui.selected.onchange=()=>{ S.selected=S.objects.find(o=>o.id===ui.selected.value)||null; showObject(); draw(); update(); };
-    ui.more=link('Load more objects',async()=>{ const r=await json(`${base()}/objects?page=${S.page}&revision=${S.revision}&offset=${S.objects.length}&limit=100`,undefined,'GET'); S.objects.push(...r.objects); fillObjects(r.objects); ui.more.hidden=r.objects.length<100; draw(); status(`${S.objects.length} selectable objects loaded.`); },head); ui.more.hidden=true;
+    ui.more=link('Show more items',async()=>{ const r=await json(`${base()}/objects?page=${S.page}&revision=${S.revision}&offset=${S.objects.length}&limit=100`,undefined,'GET'); S.objects.push(...r.objects); fillObjects(r.objects); ui.more.hidden=r.objects.length<100; draw(); status(`${S.objects.length} selectable objects loaded.`); },head); ui.more.hidden=true;
     head.append(node('span','Page','faint'));
     ui.page=node('input'); ui.page.type='number'; ui.page.min=1; ui.page.setAttribute('aria-label','Page'); const pg=node('div',undefined,'input pcx-pgno'); pg.append(ui.page); head.append(pg);
     ui.page.onchange=()=>run(()=>changePage(Number(ui.page.value)));
@@ -47809,7 +47941,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     const epoch=S.epoch, objects=await json(`${base()}/objects?page=${S.page}&revision=${S.revision}`,undefined,'GET'); if(epoch!==S.epoch) return;
     S.previewScale=0; if(S.previewUrl){ URL.revokeObjectURL(S.previewUrl); S.urls.delete(S.previewUrl); S.previewUrl=null; if(ui.image) ui.image.removeAttribute('src'); }
     S.objects=objects.objects||[]; S.selected=null; S.pendingEdit=null; S.dirty=false;
-    if(here()&&ui.root){ ui.selected.replaceChildren(); const ph=node('option','Select annotation or content'); ph.value=''; ui.selected.append(ph); fillObjects(S.objects);
+    if(here()&&ui.root){ ui.selected.replaceChildren(); const ph=node('option','Items on this page'); ph.value=''; ui.selected.append(ph); fillObjects(S.objects);
       if(SELECT_TOOLS.includes(S.tool)) setTool(S.tool); layout(); draw(); update(); }
     await refreshPreview(true);
     thumbnails();
@@ -48166,8 +48298,8 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
         </div>
       </details>
       <span class="se-head-end">
-        <button type="button" id="screenshot-undo-button" class="tbtn ok-history-button" disabled aria-label="Undo" title="Undo · ⌘Z">↶</button>
-        <button type="button" id="screenshot-redo-button" class="tbtn ok-history-button" disabled aria-label="Redo" title="Redo · ⇧⌘Z">↷</button>
+        <button type="button" id="screenshot-undo-button" class="tbtn ok-history-button" disabled aria-label="Undo" title="Undo · ⌘Z">${ico('undo')}</button>
+        <button type="button" id="screenshot-redo-button" class="tbtn ok-history-button" disabled aria-label="Redo" title="Redo · ⇧⌘Z">${ico('redo')}</button>
         <span id="screenshot-zoom-level" class="faint mono sezoom" aria-live="polite">100%</span>
         <button type="button" id="screenshot-fit-view" class="link" aria-label="Fit image to view" title="Fit to view · ⌘0">Fit ⌘0</button>
         <button type="button" id="screenshot-keys" class="link" aria-label="Keyboard shortcuts" title="Keyboard shortcuts · ?">?</button>
@@ -48175,9 +48307,9 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     </div>
     <div id="screenshot-workspace" class="se-work">
       <nav id="screenshot-toolbar" aria-label="Annotation tools" class="toolrail" hidden>
-        ${rail('select','V','Select','dot','select')}${rail('freehand','P','Pen','rename','freehand')}
+        ${rail('select','V','Select','pointer','select')}${rail('freehand','P','Pen','pen','freehand')}
         <details id="screenshot-shape-picker" class="se-menu">
-          <summary class="screenshot-tool" aria-label="Shapes" title="Shapes · R" data-k="R">${ico('crop')}</summary>
+          <summary class="screenshot-tool" aria-label="Shapes" title="Shapes · R" data-k="R">${ico('shapes')}</summary>
           <div class="sepop se-list se-side" role="menu">
             <button type="button" id="screenshot-tool-rectangle" data-screenshot-tool="rectangle" aria-label="Rectangle" title="Rectangle · R">Rectangle</button>
             <button type="button" data-screenshot-tool="rounded_rectangle" aria-label="Rounded rectangle" title="Rounded rectangle · R">Rounded rectangle</button>
@@ -48185,9 +48317,9 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
             <button type="button" data-screenshot-tool="line" aria-label="Line" title="Line · R">Line</button>
           </div>
         </details>
-        ${rail('arrow','A','Arrow','chev','arrow')}${rail('highlight','H','Highlight','text','highlight')}${rail('text','T','Text','text','text')}
+        ${rail('arrow','A','Arrow','arrow','arrow')}${rail('highlight','H','Highlight','marker','highlight')}${rail('text','T','Text','type','text')}
         <details id="screenshot-stamp-picker" class="se-menu">
-          <summary class="screenshot-tool" aria-label="Stamps" title="Stamps · N" data-k="N">${ico('check')}</summary>
+          <summary class="screenshot-tool" aria-label="Stamps" title="Stamps · N" data-k="N">${ico('stamp')}</summary>
           <div class="sepop se-stamps se-side">
             <button type="button" data-stamp="check" title="Check stamp" aria-label="Check stamp" style="--c:#16a34a">✓</button>
             <button type="button" data-stamp="question" title="Question stamp" aria-label="Question stamp" style="--c:#0284c7">?</button>
@@ -48196,10 +48328,10 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
             <button type="button" data-stamp="heart" title="Heart stamp" aria-label="Heart stamp" style="--c:#ef4444">♥</button>
           </div>
         </details>
-        ${rail('eraser','E','Eraser','x','eraser')}<i class="sesep" aria-hidden="true"></i>
-        ${rail('crop','C','Crop','crop','crop')}${rail('blur','B','Blur','eye','blur')}${rail('mask','M','Mask','lock','mask')}${rail('pixelate','X','Pixelate','grid','pixelate')}
+        ${rail('eraser','E','Eraser','eraser','eraser')}<i class="sesep" aria-hidden="true"></i>
+        ${rail('crop','C','Crop','crop','crop')}${rail('blur','B','Blur','drop2','blur')}${rail('mask','M','Mask','maskbox','mask')}${rail('pixelate','X','Pixelate','pixels','pixelate')}
         <button type="button" id="screenshot-tool-remove-bg" aria-label="Remove background" aria-pressed="false" title="Remove background · ⇧R" data-k="⇧R" class="screenshot-tool" disabled>${ico('img')}</button>
-        ${rail('frame','F','Frame','window','frame')}
+        ${rail('frame','F','Frame','frame','frame')}
         <button type="button" id="screenshot-tool-copy-text" aria-label="Copy text" aria-pressed="false" title="Copy text · G" data-k="G" class="screenshot-tool">${ico('scan')}</button>
       </nav>
       <div class="se-main">
@@ -48565,15 +48697,15 @@ if(OfficeKitData.source==='real'){
   const OPT=(list,cur,unit)=>[...new Set([...list,cur])].sort((a,b)=>a-b).map(x=>[x,x+(unit||'')]);
   function stepFields(s,i){ const k=`s:${i}:`;
     switch(s.type){
-      case 'resize': return fiF.sel(k+'max_edge','Fit within',OPT([800,1080,1280,1600,1920,2560,3840],s.max_edge,' px'),s.max_edge,'never enlarge');
-      case 'format': return fiF.sel(k+'format','Save as',[['jpeg','JPEG'],['png','PNG'],['webp','WebP']],s.format,s.format==='jpeg'?'HEIC isn’t opened by every email app':s.format==='webp'?'small, for websites':'lossless, larger files');
-      case 'compress': return fiF.sel(k+'quality','Quality',OPT([60,70,80,85,90,95],s.quality),s.quality,'looks the same, much smaller (JPEG and WebP)');
+      case 'resize': return fiF.sel(k+'max_edge','Fit within',OPT([800,1080,1280,1600,1920,2560,3840],s.max_edge,' px'),s.max_edge,'Small photos are never made bigger.');
+      case 'format': return fiF.sel(k+'format','Save as',[['jpeg','JPEG'],['png','PNG'],['webp','WebP']],s.format,s.format==='jpeg'?'HEIC isn’t opened by every email app':s.format==='webp'?'small, for websites':'keeps every detail, larger files');
+      case 'compress': return fiF.sel(k+'quality','Quality',fiWords(FI_QUALITY,s.quality),s.quality,'Higher keeps more detail and makes a bigger file (JPEG and WebP).');
       case 'strip': return '<p class="fi-note">GPS location, camera and phone details are left out of the copies</p>';
       case 'rotate_flip': return fiF.sel(k+'degrees_cw','Turn',[[0,'None'],[90,'90° right'],[180,'180°'],[270,'90° left']],s.degrees_cw)+fiF.sel(k+'flip','Flip',[['none','None'],['horizontal','Left–right'],['vertical','Top–bottom']],s.flip);
       case 'grayscale': return '<p class="fi-note">keeps transparency</p>';
       case 'adjust': return fiF.num(k+'brightness','Brightness',s.brightness,{min:-100,max:100})+fiF.num(k+'contrast','Contrast',s.contrast,{min:-100,max:100})+fiF.num(k+'saturation','Color',s.saturation,{min:-100,max:100});
       case 'border': return fiF.num(k+'width','Width',s.width,{min:0,max:2000,unit:'px'})+fiF.num(k+'corner_radius','Corner',s.corner_radius,{min:0,max:5000,unit:'px'})+fiF.color(k+'fill','Color',String(s.fill).toLowerCase());
-      case 'density': return fiF.sel(k+'dpi','Print density',OPT([72,96,150,300,600],s.dpi,' DPI'),s.dpi,'sets the tag, keeps every pixel');
+      case 'density': return fiF.sel(k+'dpi','Dots per inch',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
     } return ''; }
   function stepsCard(){ const add=B.addableSteps(RB.steps);
     return `<div class="card fi-steps"><h2>Steps, in order</h2>${RB.steps.length?RB.steps.map((s,i)=>{ const [title,icon]=IM.STEP_UI[s.type]; return `<div class="fi-step" data-step="${s.type}"><div class="fi-sh"><span class="fi-n">${i+1}</span>${ico(icon)}<b>${esc(title)}</b><button class="x" data-fi="rm" data-ix="${i}" aria-label="Remove ${esc(title)}" title="Remove ${esc(title)}">${ico('x')}</button></div><div class="fields">${stepFields(s,i)}</div></div>`; }).join(''):'<p class="faint" style="font-size:13px">Add a step, or pick a preset above.</p>'}
@@ -48697,7 +48829,7 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec);
     if(!ts.rc) ts.rc={mode:spec.id==='image_contact_sheet'?'pages':'image',files:[],c:{columns:3,cell_width:1200,cell_height:800,gap:20,padding:40,fit:'contain',background:'#ffffff',format:'png'},p:{page:'a4',orientation:'portrait',columns:4,rows:6,show_names:true,format:'pdf'},prev:null,prevMsg:'',busy:false,line:'',bad:false,pick:''};
     const S=ts.rc, one=()=>S.mode==='image';
-    const check=()=>{ try{ if(one()){ const c=T.collageCanvas(S.c,Math.max(S.files.length,2)); return {read:c.overflow?c.reason:`Canvas ${c.width} × ${c.height} px`,err:c.overflow?c.reason:'',ok:!c.overflow&&S.files.length>=2}; }
+    const check=()=>{ try{ if(one()){ const c=T.collageCanvas(S.c,Math.max(S.files.length,2)); return {read:c.overflow?c.reason:`Saves at ${c.width} × ${c.height} px`,err:c.overflow?c.reason:'',ok:!c.overflow&&S.files.length>=2}; }
         const pages=T.contactSheetPages(S.files.length||1,Number(S.p.columns)||1,Number(S.p.rows)||1); T.integerInRange(S.p.columns,1,10,'Columns'); T.integerInRange(S.p.rows,1,20,'Rows');
         return {read:`${pages} page${pages===1?'':'s'} · ${(Number(S.p.columns)||0)*(Number(S.p.rows)||0)} per page`,err:'',ok:S.files.length>=1}; }
       catch(e){ return {read:e.message,err:e.message,ok:false}; } };
@@ -48706,7 +48838,7 @@ if(OfficeKitData.source==='real'){
     const preview=()=>{ clearTimeout(S.pt); if(!check().ok){ S.prev=null; return paintPv(); } S.prevMsg='Building preview…'; paintPv(); const gen=S.gen=(S.gen||0)+1;
       S.pt=setTimeout(async()=>{ try{ const [path,body]=form(true), r=await postForm(path,body), b=await r.blob(); if(gen!==S.gen) return; if(S.prev) URL.revokeObjectURL(S.prev); S.prev=URL.createObjectURL(b); S.prevMsg='Preview updated.'; }
         catch(e){ if(gen!==S.gen) return; S.prevMsg=e.message||'The preview could not be made.'; } if(here(spec)) paintPv(); },350); };
-    const pvHTML=()=>`<h2>Preview${S.prevMsg?` · <span class="faint" style="font-weight:400">${esc(S.prevMsg)}</span>`:''}</h2>${S.prev&&check().ok?`<img src="${S.prev}" alt="Preview" style="max-width:100%;max-height:340px;object-fit:contain;display:block;margin:auto">`:`<div class="fi-empty">${ico('grid')}<span>${S.files.length?'Fix the settings to see the preview.':'Add images to see the preview.'}</span></div>`}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'Page 1 of the sheet · rendered at 150 DPI with a 4% margin.'}</p>`;
+    const pvHTML=()=>`<h2>Preview${S.prevMsg?` · <span class="faint" style="font-weight:400">${esc(S.prevMsg)}</span>`:''}</h2>${S.prev&&check().ok?`<img src="${S.prev}" alt="Preview" style="max-width:100%;max-height:340px;object-fit:contain;display:block;margin:auto">`:`<div class="fi-empty">${ico('grid')}<span>${S.files.length?'Fix the settings to see the preview.':'Add images to see the preview.'}</span></div>`}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'The first page, as it will print.'}</p>`;
     const paintPv=()=>{ if(!here(spec)) return; const a=$('#fi-pvb',v), b=$('#fi-read',v), c=$('#fi-cerr',v), k=check(); if(a){ a.innerHTML=pvHTML(); hydrate(a); } if(b) b.textContent=k.read; if(c){ c.innerHTML=fiErr(k.err); hydrate(c); } bar(); };
     const draw=()=>{ if(!here(spec)) return; const n=S.files.length, c=S.c, p=S.p, k=check();
       const list=n?`<div class="flist fi-clist">${S.files.map((f,i)=>`<div class="frow" draggable="true" data-ci="${i}"><span class="n">${i+1}</span><span class="grip" title="Drag to reorder">${ico('grip')}</span>${thumb(f,30)}<div class="fn"><b>${esc(f.name)}</b><span>${esc(IM.bytesText(f.size))}</span></div><span class="fi-racts"><a class="row-act" data-fi="up" data-ix="${i}" title="Move up" aria-label="Move up">↑</a><a class="row-act" data-fi="down" data-ix="${i}" title="Move down" aria-label="Move down">↓</a><a class="row-act" data-fi="rm" data-ix="${i}" title="Remove" aria-label="Remove">×</a></span></div>`).join('')}</div>`:'';
@@ -48808,26 +48940,26 @@ if(OfficeKitData.source==='real'){
     const take=(slot,list)=>{ const f=list[0]; if(!f) return; if(!okExt(f,EXT)){ S.err=`Choose a supported image file.${S[slot]?' The current image is unchanged.':''}`; return draw(); } if(S[slot]) forget(S[slot]); S[slot]=f; S.align='none'; S.res=null; S.saved=null; S.line=''; compare(); };
     DROPS['img-compare']=(s,list)=>{ if(s!==spec) return; if(list.length>1){ take('a',[list[0]]); take('b',[list[1]]); } else take(S.a?'b':'a',list); };
     const draw=()=>{ if(!here(spec)) return; const A=S.a, B2=S.b, R=S.res;
-      const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${thumb(f,34)}<div><b>${k.toUpperCase()} · ${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto">Change ${k.toUpperCase()}</a></div>`:`<div class="drop" data-drop style="min-height:84px"><span class="di">${ico('img')}</span><div><b>${l}</b><span><a class="link acc" data-fi="pick" data-k="${k}">Choose…</a> or drop it here</span></div></div>`; };
+      const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${thumb(f,34)}<div><b>${k==='a'?'First':'Second'} · ${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto" aria-label="Change the ${k==='a'?'first':'second'} image">Change</a></div>`:`<div class="drop fi-drop2" data-drop><span class="di">${ico('img')}</span><div><b>${l}</b><span>JPEG, PNG, WebP, HEIC and more</span></div><button class="btn" data-fi="pick" data-k="${k}">Choose image…</button></div>`; };
       let view='';
       if(!A||!B2) view='<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MB combined.</p>';
       else if(S.busy&&!R) view='<div class="fi-loading"><span class="spin"></span>Comparing…</div>';
-      else if(R&&!R.comparable) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> A is ${R.a.w} × ${R.a.h} and B is ${R.b.w} × ${R.b.h}. No pixel difference was computed. <a class="link" data-fi="scale">Scale B to A</a></span></div>`;
+      else if(R&&!R.comparable) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> The first is ${R.a.w} × ${R.a.h} and the second is ${R.b.w} × ${R.b.h}. They need the same size to be compared. <a class="link" data-fi="scale">Make the second fit the first</a></span></div>`;
       else if(R){ const tot=R.a.w*R.a.h, pct=((R.changed_ratio||0)*100).toFixed(2), img=(src,alt,extra='')=>`<img src="${esc(src)}" alt="${alt}" style="width:100%;height:100%;object-fit:contain;${extra}">`;
         view=`<div class="ttabs" role="tablist" style="margin-top:14px">${Object.entries(CMODE).map(([k,l])=>`<button role="tab" aria-selected="${k===S.mode}" data-fk="mode" data-v="${k}">${l}</button>`).join('')}</div>
-          ${S.mode==='side'?`<div class="fi-figs">${[A,B2].map((f,i)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${img(urlOf(f),`Image ${i?'B':'A'}`)}</div><figcaption>${i?'B':'A'} · ${esc(f.name)}</figcaption></figure>`).join('')}</div>`
-          :S.mode==='overlay'?`<div class="fi-figbox fi-ov" style="aspect-ratio:${R.a.w}/${R.a.h};position:relative">${img(urlOf(A),'Image A')}<div style="position:absolute;inset:0;opacity:${S.op/100}">${img(urlOf(B2),'Image B')}</div></div><div class="fields" style="margin-top:12px"><div class="fld"><label>B opacity</label><div class="rng"><input type="range" min="0" max="100" value="${S.op}" data-fk="op" aria-label="B opacity"><output>${S.op}%</output></div></div></div>`
+          ${S.mode==='side'?`<div class="fi-figs">${[A,B2].map((f,i)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${img(urlOf(f),`Image ${i?'B':'A'}`)}</div><figcaption>${i?'Second':'First'} · ${esc(f.name)}</figcaption></figure>`).join('')}</div>`
+          :S.mode==='overlay'?`<div class="fi-figbox fi-ov" style="aspect-ratio:${R.a.w}/${R.a.h};position:relative">${img(urlOf(A),'Image A')}<div style="position:absolute;inset:0;opacity:${S.op/100}">${img(urlOf(B2),'Image B')}</div></div><div class="fields" style="margin-top:12px"><div class="fld"><label>How much of the second picture shows</label><div class="rng"><input type="range" min="0" max="100" value="${S.op}" data-fk="op" aria-label="How much of the second picture shows"><output>${S.op}%</output></div></div></div>`
           :`<div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${R.difference_png?img(R.difference_png,'Difference map'):''}</div>
-            <div class="fields" style="margin-top:12px"><div class="fld"><label>Threshold (per channel, 0–255)</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Threshold"><output>${S.th}</output></div></div></div>
-            ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>pixels changed &gt; ${R.threshold}</span><b>${pct}%</b></div><div><span>of ${tot.toLocaleString('en-GB')}</span><b>${R.changed_pixels.toLocaleString('en-GB')}</b></div><div><span>max channel delta</span><b>${R.max_channel_delta??'—'}</b></div></div>${R.bbox?`<p class="faint" style="font-size:12.5px;margin-top:8px">Changes are in the region x ${R.bbox.x}–${R.bbox.x+R.bbox.w-1}, y ${R.bbox.y}–${R.bbox.y+R.bbox.h-1}.</p>`:''}`:`<p class="muted" style="margin-top:12px">${esc(T.comparisonSummary(R))}</p>`}
-            <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>Results describe pixels at this resolution only, not visual or perceptual sameness.</span></div>`}`; }
-      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiErr(S.err)}`)}</div>`; hydrate(v); barLinks();
+            <div class="fields" style="margin-top:12px"><div class="fld"><label>Ignore small color changes</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Ignore small color changes"><output>${fiPct(S.th)}</output></div><div class="help">Higher skips more of the small changes, such as the ones saving a JPEG makes.</div></div></div>
+            ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>of the picture changed</span><b>${pct}%</b></div><div><span>dots changed, of ${tot.toLocaleString()}</span><b>${R.changed_pixels.toLocaleString()}</b></div><div><span>biggest color change</span><b>${R.max_channel_delta==null?'—':fiPct(R.max_channel_delta)}</b></div></div>${R.bbox?`<p class="faint" style="font-size:12.5px;margin-top:8px">All the changes fit in an area of ${R.bbox.w} × ${R.bbox.h}, starting ${R.bbox.x} from the left and ${R.bbox.y} from the top.</p>`:''}`:`<p class="muted" style="margin-top:12px">No change found with this setting. Both pictures are ${R.a.w} × ${R.a.h}.</p>`}
+            <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>This compares the pictures dot by dot. It can’t say whether they look the same to a person.</span></div>`}`; }
+      setHtml(v,`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiErr(S.err)}`)}</div>`); hydrate(v); barLinks();
       const mm=R&&!R.comparable;
-      ownBar(mm?'Waiting for a choice.':S.saved?savedLine(S.saved,'Difference image saved.'):S.line?esc(S.line):'Not saved to History.',[{l:'Save difference image',p:1,dis:!R||mm||!R.difference_png,fn:paidOr(t,t.n,async()=>{
+      ownBar(mm?'Waiting for a choice.':S.saved?savedLine(S.saved,'Difference image saved.'):S.line?esc(S.line):'Not kept in Activity.',[{l:'Save difference image',p:1,dis:!R||mm||!R.difference_png,fn:paidOr(t,t.n,async()=>{
         try{ const o=await saveBlob(T.dataUriToBlob(S.res.difference_png),`${base(S.a)}-vs-${base(S.b)}-difference.png`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ S.line=e.message||'The difference image could not be saved.'; } draw(); })}],S.saved?'ok':''); };
     fiWire(v,spec,{draw,
       set:(k,val)=>{ if(k==='mode'){ S.mode=val; return; } if(k==='op'){ S.op=+val; const o=$('.fi-ov>div',v), out=$('output',v); if(o) o.style.opacity=val/100; if(out) out.textContent=val+'%'; return; }
-        if(k==='th'){ S.th=+val; const out=$('output',v); if(out) out.textContent=val; clearTimeout(S.tt); S.tt=setTimeout(()=>{ S.saved=null; compare(); },250); } },
+        if(k==='th'){ S.th=+val; const out=$('output',v); if(out) out.textContent=fiPct(val); clearTimeout(S.tt); S.tt=setTimeout(()=>{ S.saved=null; compare(); },250); } },
       act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT,false); if(here(spec)) take(el.dataset.k,l); return; } if(k==='scale'){ S.align='scale-b-to-a'; S.mode='diff'; compare(); } }});
     draw(); if(S.a&&S.b&&!S.res&&!S.busy) compare();
   };
@@ -49265,7 +49397,7 @@ if(OfficeKitData.source==='real'){
     return `<div class="card"><h2>Settings · ${esc(o.label)}</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
       ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
       <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
-      <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Save as local default</a>${R.defaults[R.opId]?' <span class="chip-n">Saved local default</span>':''}</p></div>`;
+      <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Use these settings next time</a>${R.defaults[R.opId]?' <span class="chip-n">Saved</span>':''}</p></div>`;
   }
   function linkHTML(){
     return `<details class="mt-link"${R.linkOpen||R.link?' open':''}><summary data-fi="linkopen">Or use a link</summary>
@@ -49446,12 +49578,12 @@ if(OfficeKitData.source==='real'){
     const draw=keep=>{ if(!here(spec)) return;
       const pw=PW.tab==='Password', bits=pwEstimate(), word=pw?'password':'passphrase';
       const focus=document.activeElement&&v.contains(document.activeElement)&&document.activeElement.dataset.pf, type=focus&&document.activeElement.type;
-      v.innerHTML=`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===PW.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
+      setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===PW.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
         ${pw?`<div class="fld"><label>Length</label><div style="display:flex;gap:12px;align-items:center"><input type="range" min="12" max="256" value="${PW.range}" data-pf="range" style="flex:1" aria-label="Length"><div class="input" style="width:80px"><input type="number" min="12" max="256" step="1" value="${esc(PW.length)}" data-pf="length" aria-label="Length in characters"></div></div><div class="help">Choose 12–256 characters. Lowercase, uppercase and digits are always included.</div></div>
           <div class="checkrow" role="checkbox" aria-checked="${PW.symbols}" data-sym style="padding-left:0;margin-top:8px"><span class="ck">${ico('check')}</span><span class="t">Include symbols<span>Adds common special characters such as ! @ # and %.</span></span></div>`
         :`<div class="fields two"><div class="fld"><label>Number of words</label><div class="input sel"><select data-pf="words">${[6,7,8,9,10,11,12].map(n=>`<option value="${n}" ${n===PW.words?'selected':''}>${n} words</option>`).join('')}</select></div></div><div class="fld"><label>Word separator</label><div class="input sel"><select data-pf="separator">${SEPARATORS.map(([k,l])=>`<option value="${k}" ${k===PW.separator?'selected':''}>${l}</option>`).join('')}</select></div></div></div><p class="faint" style="font-size:12.5px;margin-top:10px">Uses the bundled EFF long wordlist (7,776 words). It works offline and never downloads a wordlist.</p>`}
         <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${word}</span><div class="pw" aria-live="polite">${PW.out?esc(PW.out):`<span class="faint" style="font:14px var(--font)">Generate to show your ${word} here.</span>`}</div>${PW.out?`<div style="display:flex;gap:14px;margin-top:8px"><a class="link" data-pclear>Clear</a></div>`:''}</div></div>
-        <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(bits)}</div><div class="bar"><i style="width:${Number.isFinite(bits)?Math.min(100,bits/1.1):0}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${Number.isFinite(bits)?`About ${bits.toFixed(0)} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`;
+        <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(bits)}</div><div class="bar"><i style="width:${Number.isFinite(bits)?Math.min(100,bits/1.1):0}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${Number.isFinite(bits)?`About ${bits.toFixed(0)} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`);
       hydrate(v); if(keep&&focus){ const n=$(`[data-pf="${focus}"][type="${type}"]`,v)||$(`[data-pf="${focus}"]`,v); if(n){ n.focus(); if(n.type==='number') try{ n.setSelectionRange(n.value.length,n.value.length); }catch(_){ /* number fields */ } } }
       bar(); };
     const bar=()=>{ if(!here(spec)) return; const pw=PW.tab==='Password', btns=[];
@@ -49530,9 +49662,9 @@ if(OfficeKitData.source==='real'){
       const li=m=>{ const ctx=m.label.endsWith(CONTEXT); return `<div class="checkrow" role="checkbox" aria-checked="${PI.chosen.has(m.id)}" data-pid="${esc(m.id)}"><span class="ck">${ico('check')}</span><span class="t">${esc(ctx?m.label.slice(0,-CONTEXT.length):m.label)}${ctx?' <span class="chip-warn">Context match · not selected</span>':''}<span class="mono">${esc(m.value)} · ${esc(m.location)}</span></span><span class="${m.confidence==='high'?'chip-ok':'chip-warn'}">${m.confidence==='high'?'High':'Review'}</span></div>`; };
       const all=(list,key,lbl)=>list.length?`<div class="checkrow" role="checkbox" aria-checked="${list.every(m=>PI.chosen.has(m.id))}" data-pall="${key}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:600">${lbl}</b></span><span class="v">${list.filter(m=>PI.chosen.has(m.id)).length} selected</span></div>`:'';
       v.innerHTML=`<div class="tool" style="max-width:none">${head()}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(PI.file.name)} <span class="faint" style="font-weight:400">${esc(PI.report.format)}${PI.report.page_count?` · ${PI.report.page_count} pages`:''}</span> <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${previewHTML()}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
-        <div class="card"><h2>Review detected information · ${M.length} matches</h2><p class="faint" style="font-size:12.5px;margin:-4px 0 8px">${det.length} detected · ${pos.length} possible</p>${all(det,'high','Select all detected items')}
-          <div class="mf-sub">Detected — High confidence · selected by default</div>${det.map(li).join('')}
-          ${all(pos,'possible','Select all possible values')}<div class="mf-sub">Possible matches — Not selected · review before masking</div>${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
+        <div class="card"><h2>Review detected information · ${M.length} matches</h2><p class="faint" style="font-size:12.5px;margin:-4px 0 8px">${det.length} detected · ${pos.length} possible</p>
+          <div class="mf-sub">Detected — High confidence · selected by default</div>${all(det,'high','Select all detected items')}${det.map(li).join('')}
+          <div class="mf-sub">Possible matches — Not selected · review before masking</div>${all(pos,'possible','Select all possible values')}${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
           <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','m••••@example.com · default'],['redact','Redact · remove completely','Replace the selected value with [REDACTED].']].map(o=>`<div class="model" role="radio" aria-checked="${PI.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${esc(o[2])}</span></span></div>`).join('')}</div>
           <p class="faint mf-hint">PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original.</p></div></div></div>`;
       hydrate(v); bar(); };
@@ -49968,8 +50100,8 @@ if(OfficeKitData.source==='real'){
       hydrate(v); ownBar(statusHtml(),[{l:'Copy list',p:1,dis:1}],barCls());
     } else {
       const {columns,rows}=FC.findRows(), r=F.report;
-      const chips=FC.FIND_CHIPS.map(([key,label])=>{ const n=FC.findCount(key); return `<button aria-pressed="${key===F.chip}" data-mfchip="${key}">${esc(label)}${n===null||n===undefined?'':` <span class="mf-count" data-count="${key}">${n.toLocaleString('en-US')}</span>`}</button>`; }).join('');
-      const extra=F.chip==='old'?`<div class="input sel mf-inl"><select data-mfin="age" id="ft-age" aria-label="Not opened in">${FC.AGE_CHOICES.map(([d,l])=>`<option value="${d}" ${d===F.age?'selected':''}>${l}</option>`).join('')}</select></div>`
+      const chips=FC.FIND_CHIPS.map(([key,label])=>{ const n=FC.findCount(key); return `<button aria-pressed="${key===F.chip}" data-mfchip="${key}">${esc(key==='old'?`Not opened in ${(FC.AGE_CHOICES.find(([d])=>d===F.age)||[0,''])[1]}`:label)}${n===null||n===undefined?'':` <span class="mf-count" data-count="${key}">${n.toLocaleString('en-US')}</span>`}</button>`; }).join('');
+      const extra=F.chip==='old'?`<label class="mf-age">Not opened in <span class="input sel mf-inl"><select data-mfin="age" id="ft-age" aria-label="Not opened in">${FC.AGE_CHOICES.map(([d,l])=>`<option value="${d}" ${d===F.age?'selected':''}>${l}</option>`).join('')}</select></span></label>`
         :F.chip==='range'?`<div class="mf-range"><label>From <span class="input"><input type="date" id="ft-from" data-mfin="from" value="${esc(F.from)}"></span></label><label>To <span class="input"><input type="date" id="ft-to" data-mfin="to" value="${esc(F.to)}"></span></label><span class="faint">Uses this Mac’s time zone, both days included.</span></div>`:'';
       const can=!!nativeInvoke();
       const table=rows.length?`<table class="tb"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows.slice(0,FC.ROW_PREVIEW_LIMIT).map(x=>`<tr>${x.cells.map((c,i)=>`<td${i===0?` title="${esc(x.name)}"`:''}${i===columns.length-1&&F.chip==='links'?' class="mono"':''}>${esc(c)}</td>`).join('')}<td class="r">${x.id&&can?`<button class="row-act" data-mfreveal="${esc(x.id)}" aria-label="Show ${esc(FC.baseName(x.name))} in Finder">Show in Finder</button>`:''}</td></tr>`).join('')}</tbody></table>${rows.length>FC.ROW_PREVIEW_LIMIT?`<p class="faint mf-hint">Showing ${FC.ROW_PREVIEW_LIMIT} of ${rows.length.toLocaleString('en-US')}. Copy list includes all of them.</p>`:''}`
@@ -50125,7 +50257,7 @@ if(OfficeKitData.source==='real'){
   const DATE_KEY={'Date and time taken':'datetime','Date taken':'date'};
   // The prototype's fields hold the values; 1.0.190's options are built from them as it built them from its own fields.
   function renameSync(vals){
-    Object.assign(R,{mode:MODE_KEY[vals.mode]||'number',template:String(vals.template??'{n:3}'),start:vals.start,find:String(vals.find??''),replace:String(vals.replace??''),casing:CASE_KEY[vals.casing]||'kebab',datePattern:DATE_KEY[vals.datePattern]||'datetime'});
+    Object.assign(R,{mode:MODE_KEY[vals.mode]||'number',template:`${vals.before??''}{n:${String(vals.digits||'001').split(',')[0].length}}${vals.after??''}`,start:vals.start,find:String(vals.find??''),replace:String(vals.replace??''),casing:CASE_KEY[vals.casing]||'kebab',datePattern:DATE_KEY[vals.datePattern]||'datetime'});
     if(R.mode==='date'){ R.prefix=String(vals.datePrefix??''); R.suffix=''; } else { R.prefix=String(vals.prefix??''); R.suffix=String(vals.suffix??''); }
   }
   async function renamePreview(){
@@ -51399,10 +51531,10 @@ if(OfficeKitData.source==='real'){
       const banner=micOff?`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Needs Microphone access</b><small>Speech to text and Speech Coach cannot hear you without it.</small></span><a class="link acc" data-audperm="microphone">${A.native.microphone==='denied'?'Open System Settings':'Allow'}</a></div>`:'';
       let body='';
       if(ts.tab==='Overview'){
-        const pn=AU.paceNote(M.pace,M.settings), fc=AU.fillerChange(M.sessions), pts=AU.trendPoints(M.sessions);
+        const pn=AU.paceNote(M.pace,M.settings), fc=AU.fillerChange(M.sessions), trend=AU.trendRates(M.sessions);
         const fnote=fc===null?'Lower is better':Math.abs(fc)<0.1?'About the same as before':`${fc<0?'↓':'↑'} ${Math.abs(fc).toFixed(1)} since the sessions before`;
         const tiles=C.loaded&&M.sessions.length&&M.state!=='unavailable'?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">${M.pace===null?'—':M.pace}<small>words/min</small></div><div class="sub${pn.tone==='ok'?' pg-ok':''}">${esc(pn.text)}</div></div><div class="tile"><h3>Filler words</h3><div class="big">${M.fillers}<small>per 100 words</small></div><div class="sub">${esc(fnote)}</div></div><div class="tile"><h3>Sessions</h3><div class="big">${M.sessions.length}</div><div class="sub">${M.pitch===null?'':`Your usual pitch: ${M.pitch} Hz`}</div></div></div>
-          ${pts?`<div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px"><polyline points="${pts}" fill="none" stroke="var(--chart)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>`:''}`:'';
+          ${trend.length>1?`<div class="card" style="margin-top:12px">${nlTrend(trend)}</div>`:''}`:'';
         const status=!C.loaded?(paid?'Loading local coaching history…':'Speech Coach history appears here once OfficeKit is activated.'):C.err||M.status;
         body=`${tiles}<div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.loaded&&M.state==='paused'?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${C.loaded&&!C.err&&M.retro?`<p class="pg-retro">${esc(M.retro)}</p>`:''}
           ${M.pats.length?`<ul class="pg-pats" aria-label="Common speaking patterns">${M.pats.map(p=>`<li class="pg-pat"><p>${esc(p.text)}</p>${p.rule?`<p class="pg-rule"><span>Rule: ${esc(p.rule.rule)}</span><span>Not: ${esc(p.rule.wrong)}</span><b>Say: ${esc(p.rule.right)}</b></p>`:''}<div class="pg-patacts"><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="dismissed" ${p.dismissed?'checked':''} aria-label="${esc(p.label)} pattern Hide this tip"> Hide this tip</label><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="useful" ${p.useful?'checked':''} aria-label="${esc(p.label)} pattern This helped"> This helped</label></div></li>`).join('')}</ul>`:''}</div>

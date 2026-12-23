@@ -62,7 +62,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     railObserver&&railObserver.disconnect(); resizeObserver&&resizeObserver.disconnect(); railObserver=null; S.railRevision=null;
     ui={}; v.innerHTML='';
     if(!S.document){
-      const t=BYID.pdf_editor, pad=node('div'); pad.style.padding='28px';
+      const t=BYID.pdf_editor, pad=node('div');
       pad.innerHTML=`<div class="tool"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div></div>`;
       v.append(pad); hydrate(v); paintBar(); return; }
     const root=node('div',undefined,'pcx-ed'); root.tabIndex=-1; ui.root=root; v.append(root);
@@ -73,7 +73,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     head.append(node('span',undefined,'pcx-sp'));
     ui.selected=node('select'); ui.selected.setAttribute('aria-label','Object'); ui.selected.dataset.pdfSelection=''; ui.objects=node('div',undefined,'input sel pcx-obj'); ui.objects.append(ui.selected); head.append(ui.objects);
     ui.selected.onchange=()=>{ S.selected=S.objects.find(o=>o.id===ui.selected.value)||null; showObject(); draw(); update(); };
-    ui.more=link('Load more objects',async()=>{ const r=await json(`${base()}/objects?page=${S.page}&revision=${S.revision}&offset=${S.objects.length}&limit=100`,undefined,'GET'); S.objects.push(...r.objects); fillObjects(r.objects); ui.more.hidden=r.objects.length<100; draw(); status(`${S.objects.length} selectable objects loaded.`); },head); ui.more.hidden=true;
+    ui.more=link('Show more items',async()=>{ const r=await json(`${base()}/objects?page=${S.page}&revision=${S.revision}&offset=${S.objects.length}&limit=100`,undefined,'GET'); S.objects.push(...r.objects); fillObjects(r.objects); ui.more.hidden=r.objects.length<100; draw(); status(`${S.objects.length} selectable objects loaded.`); },head); ui.more.hidden=true;
     head.append(node('span','Page','faint'));
     ui.page=node('input'); ui.page.type='number'; ui.page.min=1; ui.page.setAttribute('aria-label','Page'); const pg=node('div',undefined,'input pcx-pgno'); pg.append(ui.page); head.append(pg);
     ui.page.onchange=()=>run(()=>changePage(Number(ui.page.value)));
@@ -177,7 +177,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     const epoch=S.epoch, objects=await json(`${base()}/objects?page=${S.page}&revision=${S.revision}`,undefined,'GET'); if(epoch!==S.epoch) return;
     S.previewScale=0; if(S.previewUrl){ URL.revokeObjectURL(S.previewUrl); S.urls.delete(S.previewUrl); S.previewUrl=null; if(ui.image) ui.image.removeAttribute('src'); }
     S.objects=objects.objects||[]; S.selected=null; S.pendingEdit=null; S.dirty=false;
-    if(here()&&ui.root){ ui.selected.replaceChildren(); const ph=node('option','Select annotation or content'); ph.value=''; ui.selected.append(ph); fillObjects(S.objects);
+    if(here()&&ui.root){ ui.selected.replaceChildren(); const ph=node('option','Items on this page'); ph.value=''; ui.selected.append(ph); fillObjects(S.objects);
       if(SELECT_TOOLS.includes(S.tool)) setTool(S.tool); layout(); draw(); update(); }
     await refreshPreview(true);
     thumbnails();

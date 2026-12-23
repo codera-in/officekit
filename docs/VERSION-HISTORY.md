@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.79 → 1.9.80 | Actions beside the work, full rows with a line per tool, unit tiles, one place finder, copies and sliders that answer; no shape in the opening. |
+| 2026-12-22 | docs/TESTING.md | 1.12.468 → 1.12.469 | `reach.spec.mjs`. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.78 → 1.9.79 | Options before typing: units, currency, pages, header parts, filters, moments; wide calculator layout. |
 | 2026-12-22 | docs/TESTING.md | 1.12.467 → 1.12.468 | Tests for the options above. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.77 → 1.9.78 | Plain tools: controls instead of typed formats, answers as people say them, separate tabs, plain words. |

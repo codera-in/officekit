@@ -214,13 +214,13 @@ function dvB64View(v,spec,view){
   const ph=S.op==='Inspect JWT (unverified)'?'Paste a three-part JWT':hash?'Text to hash (UTF-8)':S.op==='YAML to JSON'?'Paste YAML here':S.op==='Decode Base64'?'Paste Base64 text here':'Paste text or structured data';
   const hint=S.op==='Inspect JWT (unverified)'?'Decoding only: signatures are not verified and claims are not trusted.':hash?'Hashes are computed over UTF-8 text. MD5 and SHA-1 are legacy checksums, not collision-resistant security. The optional HMAC key is used once and cleared with the input.':'Up to 1 MB of text. Nothing is saved or sent.';
   const bar=()=>{ const has=!!S.out, ext=['Format JSON','YAML to JSON'].includes(S.op)?'json':S.op==='JSON to YAML'?'yaml':'txt';
-    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':hash?'Make hashes':'Convert',p:1,dis:S.busy,fn:run}],S.err?'bad':has?'ok':''); };
+    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':hash?'Make hashes':'Convert',p:1,dis:S.busy||!S.text&&!(($('#v-tool textarea')||{}).value),fn:run}],S.err?'bad':has?'ok':''); };
   const run=async()=>{ S.err=''; S.busy=true; bar(); await sleep(250);
     try{ S.out=await dvB64Run(); S.status=`${ico('check')}Done on this Mac. Input is not retained.`; }catch(e){ S.out=''; S.err=e.message; S.keyErr=!!e.key; S.status=''; }
     S.busy=false; draw(); };
   const draw=()=>{
     v.innerHTML=`<div class="tool">${dvStrip(view)}
-      <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of History, Favorites, bookmarks and telemetry.</p>
+      <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.</p>
       <div class="card"><div class="fields">
         <div class="fld"><label for="dvb-op">What to do</label>${dvSel('op',DV_OPS,S.op,'What to do','id="dvb-op"')}</div>
         <div class="fld"><div class="dv-lrow"><label for="dvb-in">Input</label><a class="link" data-dvb="clear">Clear</a></div><textarea class="ta dv-code" id="dvb-in" maxlength="1048576" spellcheck="false" placeholder="${esc(ph)}">${esc(S.text)}</textarea>${S.err&&!S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>
@@ -230,12 +230,12 @@ function dvB64View(v,spec,view){
         ${hash?'<p class="dv-notice">The key and the text you paste are never saved.</p>':/JWT/.test(S.op)?'<p class="dv-notice">This shows what is inside the token. It does not check the signature.</p>':''}
       </div></div></div>`;
     hydrate(v); bar();
-    $('#dvb-in').oninput=e=>{ S.text=e.target.value; };
+    $('#dvb-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; if(was!==!S.text) bar(); };
     const k=$('#dvb-key'); if(k) k.oninput=()=>{ S.key=k.value; };
   };
   v.onclick=e=>{ const el=e.target.closest('[data-dvb]'); if(el&&el.dataset.dvb==='clear'){ S.text=''; S.key=''; S.out=''; S.err=''; draw(); $('#status').textContent='Cleared. Input is not retained.'; return; } dvClick(e); };
   v.onchange=e=>{ if(e.target.dataset.dvsel==='op'){ S.op=e.target.value; S.out=''; S.err=''; S.status=''; tstate(SPECS.developer_utilities).view=S.op==='Calculate hashes'?'Hash':'Base64'; openTool('developer_utilities',true); } };
-  dvTip('Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of History, Favorites, bookmarks and telemetry.');
+  dvTip('Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.');
   DV.copy=()=>S.out&&dvCopied('Copied. OfficeKit did not retain the result.');
   draw();
 }
@@ -344,8 +344,8 @@ function dvTsView(v){
     $('#dvt-unit').textContent=ok?r.meta:''; const ms=ok?Number((r.items.find(x=>x[0]==='Milliseconds')||[])[1]):null, ago=ok?(r.items.find(x=>x[0]==='Relative')||[])[1]:''; tmSync(ms);
     out.innerHTML=!r?'':!ok?`<div class="errline">${ico('info')}<span>This is not a time OfficeKit can read. Try seconds like 1733307200, or a date like 2026-12-04 15:00.</span></div>`
       :`<div class="card">${tmTable(tmRows(ms,tzHere(),S.zones,ago))}
-        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${Object.keys(TZ_WORDS).map(tzCity).sort().map(z=>`<option value="${esc(z)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
-    const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; paint(); } if(e.key==='Enter'){ const t=z.value.trim(), n=(tzFind(t)[0]||{}).zone||t; const er=zoneErr(n); if(er){ S.zerr=er; paint(); return; } S.zones.push(n); S.adding=false; S.zerr=''; paint(); } }; }
+        <div class="dv-addz">${S.adding?`${tzBox('dvt-zone','City or country')}${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+    if($('#dvt-zone')) tzBoxLive('dvt-zone',{close:()=>{ S.adding=false; S.zerr=''; paint(); },take:z=>{ const er=zoneErr(z); if(er) S.zerr=er; else { S.zones.push(z); S.adding=false; S.zerr=''; } paint(); }});
     ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':'');
   };
   v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card">${tmInputs(S)}</div><div id="dvt-out" style="margin-top:12px"></div></div>`;
@@ -433,7 +433,8 @@ function dvFindView(v){
     if(S.mode==='Replace'&&!S.find) msg='Type what to find.';
     else if(S.mode==='Extract'&&S.kind==='My pattern'&&!S.userPattern) msg='Type a pattern to extract.';
     else { try{ if(S.mode==='Replace') dvFindRe(S); else if(S.kind==='My pattern'){ try{ new RegExp(S.userPattern,'u'); }catch(_){ throw Error('The pattern is not valid near character 1.'); } } r=SPECS.text_find.compute(S,S.text); if(r.error) throw Error(r.error); }catch(e){ err=e.message; } }
-    if(S.mode==='Replace'&&m){
+    if(S.mode==='Replace'&&m&&!S.find){ m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; }
+    else if(S.mode==='Replace'&&m){
       let html=esc(S.text.slice(0,200000));
       if(r&&!err){ const re=dvFindRe(S), t=S.text.slice(0,200000); let n=0, last=0, parts=[]; for(const x of t.matchAll(re)){ if(n++>=10000) break; parts.push(esc(t.slice(last,x.index)),`<mark>${esc(x[0])}</mark>`); last=x.index+x[0].length; if(!x[0].length) break; } parts.push(esc(t.slice(last))); html=parts.join(''); }
       m.innerHTML=html||'<span class="faint">Matches are highlighted here.</span>';
@@ -566,7 +567,7 @@ BESPOKE.markdown=(spec,v,t)=>{
     else { const hs=heads(); o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.lv-1)*14}px"><b>${esc(h.t)}</b><span>H${h.lv}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
       <p class="dv-tocrow">${dvSel('levels',['Level 2','Levels 2 to 3','Levels 2 to 4'],S.levels,'Table of contents levels')}<a class="link acc" data-dvm="toc" id="dvm-toc" tabindex="0">Insert table of contents</a></p>`; }
     fileBar(); };
-  const bar=()=>ownBar(S.status||'Draft lives in memory only',[{l:'Copy',fn:()=>{ if(!S.text) return toast('Write or open some Markdown first.'); dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }},{l:'Download…',dis:!S.text,fn:dvmDownload},{l:'Save .md',p:1,fn:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }}]);
+  const bar=()=>ownBar(S.status||'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:()=>{ if(!S.text) return toast('Write or open some Markdown first.'); dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }},{l:'Download…',dis:!S.text,fn:dvmDownload},{l:'Save .md',p:1,dis:!S.text,fn:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }}]);
   const draw=()=>{
     const empty=!S.text&&S.mode==='Write Markdown';
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
@@ -940,7 +941,7 @@ BESPOKE.network=(spec,v,t)=>{
     if((el=q('[data-nw]'))){ const k=el.dataset.nw; if(k==='opt') NW.opt=!NW.opt; else if(k==='explain') NW.explain=!NW.explain; else if(k==='others') NW.others=!NW.others; draw(); return; } };
   v.onchange=e=>{ const k=e.target.dataset.nwo; if(!k) return; NW.o[k]=e.target.value; if(k==='resolver') NW.o.server=NW_RES[e.target.value]||(e.target.value.startsWith('Other')?NW.o.server:''); draw(); };
   v.onkeydown=e=>{ const tb=e.target.closest&&e.target.closest('[data-nw-tab]'); if(tb&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); NW.tab=NW.tab==='This Mac'?'Check a host':'This Mac'; if(NW.tab==='This Mac') nwReadMac(draw); else draw(); $(`[data-nw-tab="${NW.tab}"]`).focus(); } };
-  dvTip('What leaves this Mac: DNS and ping send only the host you enter, to your resolver and to that host. This Mac is read from this Mac. Nothing runs in the background and results are not uploaded or saved; checked hosts stay out of History. Ping works on macOS and needs permission to run; DNS shows up to 100 records per type.');
+  dvTip('What leaves this Mac: DNS and ping send only the host you enter, to your resolver and to that host. This Mac is read from this Mac. Nothing runs in the background and results are not uploaded or saved; checked hosts stay out of Activity. Ping works on macOS and needs permission to run; DNS shows up to 100 records per type.');
   if(NW.tab==='This Mac') nwReadMac(draw); else draw();
   clearInterval(NW.tick); NW.tick=setInterval(()=>{ if(st.spec===spec&&NW.tab==='This Mac'&&!$('#win').classList.contains('away')&&!NW.busy){ const s=$('#status'); if(s) s.textContent=`Read from this Mac at ${nwClock()} · nothing sent`; } },10000);
 };

@@ -39,7 +39,7 @@ BESPOKE['color-picker']=(spec,v,t)=>{
 };
 
 /* ── Launcher: opens Settings › Launcher ── */
-BESPOKE.launcher=()=>{ renderSettings('launcher'); toast('The launcher lives in Settings. Press ⌃⌥Space in any app to open it.'); };
+BESPOKE.launcher=()=>{ renderSettings('launcher'); };
 
 /* ── Clipboard & Snippets studio ── */
 BESPOKE.clipboard=(spec,v,t)=>{
@@ -185,10 +185,10 @@ BESPOKE['system-monitor']=(spec,v,t)=>{
     v.innerHTML=`<div class="tool" style="max-width:none"><div style="display:flex;gap:10px;align-items:center;margin-bottom:14px"><span class="chip-ok">Live</span><span class="faint" style="font-size:12.5px">Updates every 2 s while open · read from this Mac only, nothing is sent or kept</span></div>
     <div class="split" style="grid-template-columns:1fr 300px"><div>
       <div class="dash" style="grid-template-columns:repeat(4,1fr)">
-        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${M.cpu==null?'—':Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${[M.temp.cpu!=null?M.temp.cpu+' °C':'',M.load.length?'load '+M.load[0]:''].filter(Boolean).join(' · ')}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
-        <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${(M.memUsed==null?'—':M.memUsed.toFixed(1))}</span><small>of 18 GB</small></div><div class="sub">Pressure Normal · swap 0.4 GB</div></div>
+        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${M.cpu==null?'—':Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${M.temp.cpu!=null?M.temp.cpu+' °C':''}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
+        <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${(M.memUsed==null?'—':M.memUsed.toFixed(1))}</span><small>of 18 GB</small></div><div class="sub">Enough memory</div></div>
         <div class="tile"><h3>${ico('disk')}Disk</h3><div class="big">152<small>GB free</small></div><div class="sub">69% full · <a class="link" data-tool="storage_analyzer">Free up space</a></div></div>
-        <div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${M.batt==null?'—':`${M.batt}<small>%</small>`}</div><div class="sub">On battery · health 91% · 214 cycles</div></div></div>
+        <div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${M.batt==null?'—':`${M.batt}<small>%</small>`}</div><div class="sub">On battery · Health 91%</div></div></div>
       <div class="card" style="margin-top:12px"><div style="display:flex;align-items:center;margin-bottom:6px"><h2 style="margin:0">What’s using your Mac</h2><div class="seg" style="margin-left:auto">${['CPU','Memory','Energy'].map(s=>`<button aria-pressed="${s===ts.sort}" data-ss="${s}">${s}</button>`).join('')}</div></div>
         <table class="tb"><thead><tr><th>App</th><th>CPU</th><th class="r">Memory</th><th></th></tr></thead><tbody>${list.map(a=>`<tr><td>${a[0]}${a[1]>1?` <span class="faint">${a[1]}</span>`:''}</td><td><span style="display:inline-block;width:60px;height:5px;border-radius:3px;background:var(--raised);vertical-align:middle;margin-right:8px"><i style="display:block;height:100%;width:${a[2]*3}%;border-radius:3px;background:var(--chart)"></i></span>${a[2]}%</td><td class="r">${a[3]>=1?a[3].toFixed(1)+' GB':Math.round(a[3]*1024)+' MB'}</td><td class="r">${a[0]==='Finder'?'':`<a class="link" data-quit="${a[0]}">Quit</a>`}</td></tr>`).join('')}</tbody></table></div></div>
     <div><div class="card"><h2>For this Mac · 1 suggestion</h2><div class="rlist"><div class="li" style="color:var(--warn)"><b style="color:var(--ink)">Xcode is using 3.1 GB of memory</b></div><div class="li"><b>✓ Disk has room</b></div><div class="li"><b>✓ Ready for on-device dictation</b></div><div class="li"><b>✓ All OfficeKit tools are supported</b></div></div></div>
@@ -270,7 +270,7 @@ BESPOKE['bank-statement']=(spec,v,t)=>{
     const r=spec.result;
     const top=`<div class="fields two" style="margin-bottom:12px">${fieldsHTML(spec,ts)}</div>`;
     if(!ts.stage){ v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}${top}<div class="drop" data-drop><span class="di">${ico('money')}</span><div><b>${esc(spec.input.zone)}</b><span>${esc(spec.input.hint)}</span></div><button class="btn" data-bs="choose">${ico('plus')}Choose statement file…</button></div></div>`; hydrate(v); noBar(); countButtons(); return; }
-    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${top}<div class="card"><b>Statement-Nov-2026.pdf</b><p class="muted" style="margin-top:4px">Analyzing tables, extracting rows &amp; verifying balance checksums...</p><div class="prog"><i style="width:${ts.pct}%"></i></div></div></div>`; ownBar('Working on this Mac',[]); return; }
+    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${top}<div class="card"><b>Statement-Nov-2026.pdf</b><p class="muted" style="margin-top:4px">Reading the rows and checking the balances…</p><div class="prog"><i style="width:${ts.pct}%"></i></div></div></div>`; ownBar('Working on this Mac',[]); return; }
     const pill=s=>s==='Balance matched'?'chip-ok':s==='Starting balance'?'chip-n':'chip-warn';
     v.innerHTML=`<div class="tool" style="max-width:none">${top}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(r.title)}</b><div class="m">Review the table, then copy it or download CSV, XLS or XLSX.</div></div><a class="link" data-bs="again">Choose another statement</a></div>
       <div class="rnote" style="background:var(--ok-soft);color:var(--ok)">${ico('check')}<span><b>All balance movements matched</b> · 7 movements checked · 0 rows unchecked · 0 mismatches</span></div>

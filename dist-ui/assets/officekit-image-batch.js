@@ -34,8 +34,8 @@
   const PRESETS = Object.freeze({
     email: { label: 'Smaller for email', steps: [{ type: 'resize', max_edge: 1600 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
     web: { label: 'For the web (WebP)', steps: [{ type: 'resize', max_edge: 1920 }, { type: 'format', format: 'webp' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
-    instagram: { label: 'Instagram 1080', steps: [{ type: 'resize', max_edge: 1080 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 85 }] },
-    print: { label: 'Print 300 DPI', steps: [{ type: 'density', dpi: 300 }] },
+    instagram: { label: 'Instagram', steps: [{ type: 'resize', max_edge: 1080 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 85 }] },
+    print: { label: 'For printing', steps: [{ type: 'density', dpi: 300 }] },
   });
   // Old tool names open this tool with only their step (the person can add more).
   const ENTRY_STEPS = Object.freeze({

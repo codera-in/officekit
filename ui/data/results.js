@@ -71,14 +71,20 @@
     chosen = code;
     try { store().setItem(CURRENCY_KEY, code); } catch (_) { /* private window: kept until the app closes */ }
   }
-  const moneyFormat = () => new Intl.NumberFormat(undefined, { style: 'currency', currency: currency(), currencyDisplay: 'narrowSymbol' });
-  const sign = () => moneyFormat().formatToParts(0).find(part => part.type === 'currency').value;
-  const usd = value => {
+  const moneyFormat = (code = currency()) => new Intl.NumberFormat(undefined, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' });
+  const sign = code => moneyFormat(code).formatToParts(0).find(part => part.type === 'currency').value;
+  // A result's own currency: the one kept with it, '$' for a save from before that was kept, else the one chosen now.
+  const currencyOf = snapshot => (/^[A-Z]{3}$/.test(snapshot?.inputs?.currency || '') ? snapshot.inputs.currency : snapshot?.id ? 'USD' : currency());
+  const usd = (value, code) => {
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('OfficeKit returned an invalid monetary result.');
-    return moneyFormat().format(value);
+    return moneyFormat(code).format(value);
   };
   // '$' names a money field inside the app; a person reads the chosen currency's own sign.
-  const shownUnit = unit => (typeof unit === 'string' ? unit.replace(/^\$/, () => sign()) : unit);
+  const shownUnit = (unit, snapshot) => (typeof unit === 'string' ? unit.replace(/^\$/, () => sign(currencyOf(snapshot))) : unit);
+  // What History keeps: a result with money in it says which currency it was in.
+  const withCurrency = snapshot => (snapshot && [['inputs', snapshot.inputs], ['results', snapshot.result]].some(([section, data]) =>
+    Object.keys(data || {}).some(name => fieldUnit(snapshot, name, section)?.startsWith('$')))
+    ? { ...snapshot, inputs: { ...snapshot.inputs, currency: currency() } } : snapshot);
 
   function fieldLabel(name, snapshot = null) {
     const labels = {
@@ -98,7 +104,7 @@
     if (typeof value !== 'number') return typeof value === 'string' ? value : JSON.stringify(value);
     const unit = fieldUnit(snapshot, name, section);
     if (unit?.startsWith('$')) {
-      const formatted = usd(value);
+      const formatted = usd(value, currencyOf(snapshot));
       return unit === '$' ? formatted : `${formatted} / ${unit.slice(2)}`;
     }
     const smallOrLarge = value !== 0 && (Math.abs(value) < 1e-9 || Math.abs(value) >= 1e15);
@@ -133,7 +139,7 @@
   function snapshotText(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') throw Error('Select a complete result first.');
     const lines = [snapshot.title || 'OfficeKit result'];
-    const unitFor = (key, section) => shownUnit(snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section));
+    const unitFor = (key, section) => shownUnit(snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section), snapshot);
     for (const [label, data] of [['Inputs', snapshot.inputs], ['Results', snapshot.result]]) {
       if (!data || typeof data !== 'object') continue;
       lines.push('', label);
@@ -160,7 +166,7 @@
       throw new Error('The result contains a value that cannot be exported.');
     }
     if (typeof name !== 'string' || !name || name.length > 160) throw new Error('A result field name is invalid.');
-    return { name, value: safeValue, unit: shownUnit(fieldUnit(snapshot, name, section)) };
+    return { name, value: safeValue, unit: shownUnit(fieldUnit(snapshot, name, section), snapshot) };
   }
 
   const FORMATS = ['markdown', 'html', 'json', 'csv', 'xlsx', 'pptx', 'pdf', 'png', 'jpeg'];
@@ -222,5 +228,5 @@
 
   const exportFileName = (toolId, format) => `${toolId}-result.${{ markdown: 'md', jpeg: 'jpg' }[format] || format}`;
 
-  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd, currency, setCurrency, sign });
+  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd, currency, setCurrency, sign, withCurrency });
 })(window);

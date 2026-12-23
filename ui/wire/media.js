@@ -310,7 +310,7 @@ if(OfficeKitData.source==='real'){
     return `<div class="card"><h2>Settings · ${esc(o.label)}</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
       ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
       <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
-      <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Save as local default</a>${R.defaults[R.opId]?' <span class="chip-n">Saved local default</span>':''}</p></div>`;
+      <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Use these settings next time</a>${R.defaults[R.opId]?' <span class="chip-n">Saved</span>':''}</p></div>`;
   }
   function linkHTML(){
     return `<details class="mt-link"${R.linkOpen||R.link?' open':''}><summary data-fi="linkopen">Or use a link</summary>

@@ -57,7 +57,8 @@ test('System overview reads this Mac with 1.0.190’s tiles, apps, suggestions a
   const v = page.locator('#v-tool');
   await expect(v.locator('#sm-cpu')).toHaveText('37');
   await expect(v).toContainText('of 16 GB');
-  await expect(v).toContainText('Normal pressure · swap 410 MB');
+  await expect(v).toContainText('Enough memory');
+  for (const shorthand of ['load ', 'swap', 'pressure']) await expect(v).not.toContainText(shorthand);
   await expect(v).toContainText('200GB free');
   await expect(v).toContainText('60% full');
   await expect(v).toContainText('Northwind Editor');

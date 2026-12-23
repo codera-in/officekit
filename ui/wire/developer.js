@@ -94,8 +94,8 @@ if(OfficeKitData.source==='real'){
     const rows=()=>{ const ms=Number(TSX.data.unix_milliseconds); return tmRows(ms,tsLocal(),S.zones,DVW.relativeText(ms,Date.now())); };
     const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err; tmSync(ok?Number(TSX.data.unix_milliseconds):null);
       out.innerHTML=err?errLine(err):!ok?'':`<div class="card">${tmTable(rows())}
-        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${[...new Set(TSX.known.filter(z=>TZ_WORDS[z]).map(tzCity))].sort().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
-      const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; draw(); } if(e.key==='Enter') commit(z.value); }; }
+        <div class="dv-addz">${S.adding?`${tzBox('dvt-zone','City or country')}${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+      if($('#dvt-zone')) tzBoxLive('dvt-zone',{ok:z=>!TSX.known.length||TSX.known.includes(z),close:()=>{ S.adding=false; S.zerr=''; draw(); },take:commit});
       ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':''); };
     const commit=raw=>{ const zone=raw.trim(); if(!zone){ S.adding=false; draw(); return; }
       const canon=TSX.known.find(n=>n.toLowerCase()===zone.toLowerCase())||(tzFind(zone).find(p=>!TSX.known.length||TSX.known.includes(p.zone))||{}).zone||zone;
@@ -202,7 +202,7 @@ if(OfficeKitData.source==='real'){
     const S=DVS.find;
     const paint=()=>{ const m=$('#dvf-m'), out=$('#dvf-out'); if(!out) return; FDX.data=null;
       const rep=S.mode==='Replace', bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(rep?'replaced.txt':'extracted.txt')},{l:rep?'Copy result':'Copy list',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(rep?'Result copied.':'List copied.')}],cls||'');
-      const reset=msg=>{ out.value=''; if(m) m.innerHTML=esc(S.text.slice(0,200000))||'<span class="faint">Matches are highlighted here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
+      const reset=msg=>{ out.value=''; if(m) m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
       if(!S.text) return reset();
       if(rep&&!S.find) return reset(DSL.MESSAGES.findEmpty);
       if(!rep&&S.kind==='My pattern'&&!S.userPattern) return reset(DSL.MESSAGES.patternEmpty);

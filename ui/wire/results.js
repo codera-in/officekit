@@ -16,6 +16,7 @@ async function resultCopy(text){
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
   try{ if(typeof invoke==='function') await invoke('result_copy_text',{text}); else await navigator.clipboard.writeText(text); }
   catch(_){ throw Error('Clipboard access failed. Download the result instead.'); }
+  const p=lastPress; if(p&&performance.now()-p.t<900&&p.el.isConnected&&!p.el._cm&&isCopyEl(p.el)) copyMorph(p.el);
 }
 async function resultSave(blob,fileName){
   if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MB save limit.');

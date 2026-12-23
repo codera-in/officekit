@@ -205,8 +205,8 @@ if(OfficeKitData.source==='real'){
       hydrate(v); ownBar(statusHtml(),[{l:'Copy list',p:1,dis:1}],barCls());
     } else {
       const {columns,rows}=FC.findRows(), r=F.report;
-      const chips=FC.FIND_CHIPS.map(([key,label])=>{ const n=FC.findCount(key); return `<button aria-pressed="${key===F.chip}" data-mfchip="${key}">${esc(label)}${n===null||n===undefined?'':` <span class="mf-count" data-count="${key}">${n.toLocaleString('en-US')}</span>`}</button>`; }).join('');
-      const extra=F.chip==='old'?`<div class="input sel mf-inl"><select data-mfin="age" id="ft-age" aria-label="Not opened in">${FC.AGE_CHOICES.map(([d,l])=>`<option value="${d}" ${d===F.age?'selected':''}>${l}</option>`).join('')}</select></div>`
+      const chips=FC.FIND_CHIPS.map(([key,label])=>{ const n=FC.findCount(key); return `<button aria-pressed="${key===F.chip}" data-mfchip="${key}">${esc(key==='old'?`Not opened in ${(FC.AGE_CHOICES.find(([d])=>d===F.age)||[0,''])[1]}`:label)}${n===null||n===undefined?'':` <span class="mf-count" data-count="${key}">${n.toLocaleString('en-US')}</span>`}</button>`; }).join('');
+      const extra=F.chip==='old'?`<label class="mf-age">Not opened in <span class="input sel mf-inl"><select data-mfin="age" id="ft-age" aria-label="Not opened in">${FC.AGE_CHOICES.map(([d,l])=>`<option value="${d}" ${d===F.age?'selected':''}>${l}</option>`).join('')}</select></span></label>`
         :F.chip==='range'?`<div class="mf-range"><label>From <span class="input"><input type="date" id="ft-from" data-mfin="from" value="${esc(F.from)}"></span></label><label>To <span class="input"><input type="date" id="ft-to" data-mfin="to" value="${esc(F.to)}"></span></label><span class="faint">Uses this Mac’s time zone, both days included.</span></div>`:'';
       const can=!!nativeInvoke();
       const table=rows.length?`<table class="tb"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows.slice(0,FC.ROW_PREVIEW_LIMIT).map(x=>`<tr>${x.cells.map((c,i)=>`<td${i===0?` title="${esc(x.name)}"`:''}${i===columns.length-1&&F.chip==='links'?' class="mono"':''}>${esc(c)}</td>`).join('')}<td class="r">${x.id&&can?`<button class="row-act" data-mfreveal="${esc(x.id)}" aria-label="Show ${esc(FC.baseName(x.name))} in Finder">Show in Finder</button>`:''}</td></tr>`).join('')}</tbody></table>${rows.length>FC.ROW_PREVIEW_LIMIT?`<p class="faint mf-hint">Showing ${FC.ROW_PREVIEW_LIMIT} of ${rows.length.toLocaleString('en-US')}. Copy list includes all of them.</p>`:''}`
@@ -362,7 +362,7 @@ if(OfficeKitData.source==='real'){
   const DATE_KEY={'Date and time taken':'datetime','Date taken':'date'};
   // The prototype's fields hold the values; 1.0.190's options are built from them as it built them from its own fields.
   function renameSync(vals){
-    Object.assign(R,{mode:MODE_KEY[vals.mode]||'number',template:String(vals.template??'{n:3}'),start:vals.start,find:String(vals.find??''),replace:String(vals.replace??''),casing:CASE_KEY[vals.casing]||'kebab',datePattern:DATE_KEY[vals.datePattern]||'datetime'});
+    Object.assign(R,{mode:MODE_KEY[vals.mode]||'number',template:`${vals.before??''}{n:${String(vals.digits||'001').split(',')[0].length}}${vals.after??''}`,start:vals.start,find:String(vals.find??''),replace:String(vals.replace??''),casing:CASE_KEY[vals.casing]||'kebab',datePattern:DATE_KEY[vals.datePattern]||'datetime'});
     if(R.mode==='date'){ R.prefix=String(vals.datePrefix??''); R.suffix=''; } else { R.prefix=String(vals.prefix??''); R.suffix=String(vals.suffix??''); }
   }
   async function renamePreview(){

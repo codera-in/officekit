@@ -17,7 +17,7 @@ let remShown='';
 function showReminder(v,id){ const at=`${st.tool} ${id}`, r=id&&$('.pg-erow.hi',v); if(!r||remShown===at) return; remShown=at; r.scrollIntoView({block:'nearest'}); }
 async function copyAnswer(b){
   if(b._t) return; const was=b.dataset.full||b.textContent;
-  try{ if(typeof resultCopy==='function'&&OfficeKitData.source==='real') await resultCopy(was); else if(OfficeKitData.source==='real') await navigator.clipboard.writeText(was); }
+  try{ if(typeof resultCopy==='function'&&OfficeKitData.source==='real') await resultCopy(was); else if(OfficeKitData.source==='real') await navigator.clipboard.writeText(was); else sampleClip(was); }
   catch(_){ toast('Could not copy. Try again.'); return; }
   b.classList.add('done'); b.setAttribute('aria-label','Copied'); // settings.css writes Copied beside the answer
   b._t=setTimeout(()=>{ b.classList.remove('done'); b.setAttribute('aria-label',`Copy ${b.textContent}`); b._t=0; },1400);

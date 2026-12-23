@@ -50,7 +50,7 @@
 .pcx-mv [aria-disabled=true],.pcx-grow [aria-disabled=true]{opacity:.35;pointer-events:none}
 .pcx-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:2px;margin-top:6px}
 /* PDF editor */
-.pcx-ed{display:flex;flex-direction:column;min-height:700px;height:100%}
+.pcx-ed{display:flex;flex-direction:column;min-height:560px;height:100%}
 .pcx-edhead,.pcx-edbar{display:flex;gap:10px;align-items:center;padding:8px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:13px}
 .pcx-sp{flex:1}
 .pcx-obj{height:28px;width:210px}.pcx-pgno{height:28px;width:58px}.pcx-zoom{height:28px;width:110px}

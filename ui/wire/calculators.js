@@ -48,25 +48,20 @@ async function calcExport(){
 
 /* Save result: the record store's saved results, once per exact result (officekitRenderCalculationActions). */
 function calcSave(spec,el){
-  const snap=tstate(spec).snap; if(!snap) return;
+  const snap=OfficeKitResults.withCurrency(tstate(spec).snap); if(!snap) return;
   const loaded=REC?REC.read():{ok:false,code:'storage-unavailable'};
   if(!loaded.ok){ recFail(loaded.code||'storage-unavailable'); return; }
-  if(loaded.state.savedResults.some(i=>i.toolId===snap.toolId&&JSON.stringify(i.inputs)===JSON.stringify(snap.inputs)&&JSON.stringify(i.result)===JSON.stringify(snap.result))){ toast('This exact result is already saved in History.'); return; }
+  if(loaded.state.savedResults.some(i=>i.toolId===snap.toolId&&JSON.stringify(i.inputs)===JSON.stringify(snap.inputs)&&JSON.stringify(i.result)===JSON.stringify(snap.result))){ toast('This exact result is already saved in Activity.'); return; }
   const saved=REC.saveResultSnapshot(snap);
   if(!saved.ok){ recFail(saved.code); toast('Could not save this result. Your calculation is unchanged.'); return; }
-  toast('Saved on this device. Find it in History → Saved results.'); el.textContent='Saved';
+  toast('Saved on this device. Find it in Activity → Saved results.'); el.textContent='Saved';
 }
 
-/* Time zones: every zone the API knows, as suggestions (slice loadTimeZones; retried after a failure). */
+/* Time zones: every zone the API knows, for the place finder (slice loadTimeZones; retried after a failure). */
 function calcZones(){
-  if(CALC.zones==='loading') return;
-  if(Array.isArray(CALC.zones)){
-    let dl=$('#ok-tz'); if(!dl){ dl=document.createElement('datalist'); dl.id='ok-tz'; dl.innerHTML=CALC.zones.map(z=>`<option value="${esc(z)}"></option>`).join(''); $('#win').appendChild(dl); }
-    ['#f-from','#f-zone'].forEach(s=>{ const i=$(s); if(i) i.setAttribute('list','ok-tz'); });
-    return;
-  }
+  if(CALC.zones) return;
   CALC.zones='loading';
-  OfficeKitApi.json('/api/calculator/time-zones').then(d=>{ CALC.zones=Array.isArray(d&&d.zones)?d.zones.filter(z=>typeof z==='string'):null; if(CALC.zones) calcZones(); },()=>{ CALC.zones=null; });
+  OfficeKitApi.json('/api/calculator/time-zones').then(d=>{ CALC.zones=Array.isArray(d&&d.zones)?d.zones.filter(z=>typeof z==='string'):null; },()=>{ CALC.zones=null; });
 }
 
 /* The Color converter runs on the 1.0.190 page's own model (assets/officekit-color.js, bundled). */

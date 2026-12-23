@@ -136,7 +136,7 @@ if(OfficeKitData.source==='real'){
   BESPOKE.markdown=(spec,v,t)=>{
     if(DV.lastId!==spec.id){ S.mode=spec.id==='html_to_markdown'?'Paste HTML':'Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
     DV.lastId=spec.id; DV.lastView='Markdown'; DV.regen=null; DV.paint=null;
-    const bar=()=>ownBar(S.status?esc(S.status.m):'Draft lives in memory only',[{l:'Copy',fn:mdCopy},{l:'Download…',dis:!S.text,fn:mdDownload},{l:'Save .md',p:1,fn:mdSave}],S.status?(S.status.bad?'bad':'ok'):'');
+    const bar=()=>ownBar(S.status?esc(S.status.m):'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:mdCopy},{l:'Download…',dis:!S.text,fn:mdDownload},{l:'Save .md',p:1,dis:!S.text,fn:mdSave}],S.status?(S.status.bad?'bad':'ok'):'');
     const draw=()=>{
       const empty=!S.text&&S.mode==='Write Markdown';
       v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
@@ -560,7 +560,7 @@ if(OfficeKitData.source==='real'){
       pgPage(spec,draw);
       const more=ts.more?`<div class="pg-menu" role="menu" aria-label="More clipboard actions"><a role="menuitem" class="link" data-pgm2="new">New snippet</a><a role="menuitem" class="link" data-pgm2="import">Import Snippets (JSON)</a><a role="menuitem" class="link" data-pgm2="export">Export Snippets (JSON)</a><hr><a role="menuitem" class="link red" data-pgm2="unpinned">Clear Unpinned History</a><a role="menuitem" class="link red" data-pgm2="all">Clear Everything</a></div>`:'';
       v.innerHTML=`<div class="tool wide" style="max-width:none">
-        <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><a class="link" data-act="gotoset" data-s="clipboard">← Clipboard settings</a><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
+        <div class="pg-chead"><h2 class="pg-ctitle">All clips and snippets</h2><span class="pg-sp"></span><a class="link" data-pgqp>Quick paste <span class="kc">⌥</span><span class="kc">V</span></a><a class="link acc" data-pgm2="new">New snippet</a><span class="pg-mwrap"><a class="link" data-pgmore aria-haspopup="menu" aria-expanded="${!!ts.more}">More ▾</a>${more}</span></div>
         ${tabsHTML(spec,{tab:tab()})}${lockLine(t)}
         <div class="pg-cgrid">
         <div class="card" style="padding:8px">${Object.keys(CB.BOARDS).map(b=>`<button class="ni" data-board="${b}" ${tab()==='History'&&b===ts.board?'aria-current="page"':''}>${b}${tab()==='History'&&b===ts.board?`<small>${CK.total}</small>`:''}</button>`).join('')}

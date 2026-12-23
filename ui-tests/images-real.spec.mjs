@@ -106,7 +106,7 @@ test('Resize, convert & compress opens empty, reads photos from the native selec
   expect(problems).toEqual([]);
 });
 
-test('a changed step becomes My settings, steps can be added and removed, and Instagram 1080 is 1.0.190’s', async ({ page }) => {
+test('a changed step becomes My settings, steps can be added and removed, and Instagram is 1.0.190’s', async ({ page }) => {
   await page.addInitScript(() => localStorage.removeItem('officekit.image-batch.my-settings'));
   const { posts } = await start(page, { tools: ['image_batch'], jobs: { 'image-preview': PREVIEW, 'image-estimate': { estimated_bytes: 1 } } });
   await open(page, 'image_batch');
@@ -248,7 +248,7 @@ test('Collage builds a live preview from the engine, saves collage.png and offer
   await pick(page, '#v-tool [data-fi="add"]', [png('b.png'), { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
   await expect(page.locator('#v-tool .fi-clist .frow')).toHaveCount(2);
   await expect(page.locator('#v-tool .errline')).toContainText('Choose a supported image file.');
-  await expect(page.locator('#fi-read')).toHaveText('Canvas 3720 × 880 px');
+  await expect(page.locator('#fi-read')).toHaveText('Saves at 3720 × 880 px');
   await expect(page.locator('#fi-pvb img')).toBeVisible();
   const prev = posts.find(p => p.path === '/api/image-collages').body;
   expect(prev).toContain('name="preview_max_edge"');
@@ -259,7 +259,7 @@ test('Collage builds a live preview from the engine, saves collage.png and offer
   await expect(page.locator('#b-act')).toBeDisabled();
   await page.locator('#v-tool [data-fk="c:columns"]').fill('2');
   await page.locator('#v-tool [data-fk="c:columns"]').dispatchEvent('change');
-  await expect(page.locator('#fi-read')).toHaveText('Canvas 2500 × 880 px');
+  await expect(page.locator('#fi-read')).toHaveText('Saves at 2500 × 880 px');
   await expect(page.locator('#fi-pvb')).toContainText('Preview updated.');
   await page.locator('#b-act').click();
   await expect(page.locator('#status')).toContainText('Saved. Your originals are unchanged.');
@@ -344,7 +344,7 @@ test('Image ↔ data URI encodes through the route, copies the URI and checks pa
   await expect.poll(async () => (await calls(page, 'result_save')).map(x => x.suggestedName)).toEqual(['decoded-image.png']);
 });
 
-test('Compare images shows the size mismatch with Scale B to A, then the difference with its counts', async ({ page }) => {
+test('Compare images shows the size mismatch and its fix, then the difference with its counts', async ({ page }) => {
   const diff = `data:image/png;base64,${PNG1}`;
   const { posts } = await start(page, { tools: ['image_compare'], routes: { '/api/image-comparisons': req => req.postData().includes('scale-b-to-a')
     ? { json: { comparable: true, a: { w: 10, h: 10 }, b: { w: 10, h: 10 }, threshold: 8, changed_pixels: 5, changed_ratio: 0.05, max_channel_delta: 200, difference_png: diff, bbox: { x: 1, y: 2, w: 3, h: 4 } } }
@@ -352,11 +352,11 @@ test('Compare images shows the size mismatch with Scale B to A, then the differe
   await open(page, 'image_compare');
   await pick(page, '#v-tool [data-fi="pick"][data-k="a"]', [png('before.png')]);
   await pick(page, '#v-tool [data-fi="pick"][data-k="b"]', [png('after.png')]);
-  await expect(page.locator('#v-tool .errline')).toContainText('A is 10 × 10 and B is 20 × 20. No pixel difference was computed.');
+  await expect(page.locator('#v-tool .errline')).toContainText('The first is 10 × 10 and the second is 20 × 20. They need the same size to be compared.');
   await expect(page.locator('#b-act')).toBeDisabled();
   await page.locator('#v-tool [data-fi="scale"]').click();
   await expect(page.locator('#v-tool .stats')).toContainText('5.00%');
-  await expect(page.locator('#v-tool')).toContainText('Changes are in the region x 1–3, y 2–5.');
+  await expect(page.locator('#v-tool')).toContainText('All the changes fit in an area of 3 × 4');
   expect(posts.filter(p => p.path === '/api/image-comparisons')).toHaveLength(2);
   await page.locator('#b-act').click();
   await expect.poll(async () => (await calls(page, 'result_save')).map(x => x.suggestedName)).toEqual(['before-vs-after-difference.png']);

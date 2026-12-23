@@ -210,7 +210,7 @@ test('Unlock: a wrong password is said under the field and nothing is saved; a P
     '/api/pdf/unlock': { status: 422, json: { detail: 'Incorrect password. Please enter the valid password provided by your bank or institution.' } } } });
   await open(page, 'pdf_unlock');
   await choose(page, [pdfFile('statement.pdf')]);
-  await expect(page.locator('#status')).toHaveText('Press Return to unlock');
+  await expect(page.locator('#status')).toHaveText('Type the password to unlock it');
   await page.locator('#f-password').fill('wrong-one');
   await page.locator('#f-password').press('Enter');
   await expect(page.locator('.pdf-uerr')).toHaveText('That password didn’t open this PDF. Check caps lock and try again.');
@@ -383,7 +383,7 @@ test('Delete pages: the real page count and images, 24 at a time; the chosen pag
   await expect(page.locator('#v-tool .pcx-fhead')).toContainText('30 pages');
   await expect(page.locator('#v-tool .pcx-card img')).toHaveCount(24);
   await expect(page.locator('#v-tool .pcx-grow')).toContainText('Showing 1–24 of 30 pages');
-  await expect(page.locator('#v-tool .pcx-card').first()).toContainText('612 × 792 pt');
+  await expect(page.locator('#v-tool .pcx-card .pcx-cl').first()).toHaveAttribute('title', '612 × 792 pt');
   expect(posts.filter(p => p.path === '/api/pdf/page-thumbnails').map(p => field(p.body, 'page_numbers'))).toEqual(['1', Array.from({ length: 24 }, (_, i) => i + 1).join(',')]);
   await expect(page.locator('#b-act')).toBeDisabled();
   for (const n of [2, 3, 5]) await page.locator(`#v-tool [data-pd="${n}"]`).click();

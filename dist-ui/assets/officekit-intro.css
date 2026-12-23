@@ -19,9 +19,8 @@ body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .wstage{flex:1;min-height:0;position:relative}
 .wwall{position:relative;height:100%;margin:0;overflow:hidden;visibility:hidden;font-family:var(--display);font-weight:700;line-height:1.22;letter-spacing:-.035em}
-.wwall.ready{visibility:visible;-webkit-mask-image:radial-gradient(farthest-side,#000 calc(var(--lit) - 45%),transparent var(--lit));mask-image:radial-gradient(farthest-side,#000 calc(var(--lit) - 45%),transparent var(--lit));animation:wread 2s .3s cubic-bezier(.4,0,.5,1) backwards}
-/* light spreads from the middle of the black */
-@property --lit{syntax:'<percentage>';inherits:false;initial-value:210%}@keyframes wread{from{--lit:0%}}.wwall.broken{overflow:visible;-webkit-mask-image:none;mask-image:none}
+/* the words come up out of the black, all of them together */
+.wwall.ready{visibility:visible;animation:wread 1.4s .3s ease-out backwards}@keyframes wread{from{opacity:0}}.wwall.broken{overflow:visible}
 .wwall span{position:relative;display:inline-block;white-space:nowrap}.wwall.broken span{visibility:hidden}
 .wwall b{display:inline-block;font-weight:700;transition:color 1.2s ease}.wwall.lit b{color:var(--art-acc)}
 .wwall i{position:absolute;inset:.1em -.05em -.06em;border-radius:.06em;background:var(--bar);transform:scaleX(0)}

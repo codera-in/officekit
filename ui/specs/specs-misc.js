@@ -751,14 +751,14 @@ SPEC({
   result: {
     kind: "stats",
     title: "System overview",
-    items: [["CPU", "23% · 48 °C · load 3.2"], ["Memory", "11.4 of 18 GB · Normal pressure · swap 412 MB"], ["Disk", "176 GB free · 64% full"], ["Battery", "82% · On battery · health 94% · 212 cycles"]],
+    items: [["CPU", "23% · 48 °C"], ["Memory", "11.4 of 18 GB · Enough memory"], ["Disk", "176 GB free · 64% full"], ["Battery", "82% · On battery · Health 94%"]],
     note: "Live · updates every 2 s while open.",
     copy: true, download: false, reveal: false
   },
   errors: [],
   custom: "system-monitor",
   customNotes: [
-    "Four tiles with sparkline/bar: CPU (\"23%\", detail \"48 °C · load 3.2\"), Memory (\"11.4 of 18 GB\", pressure Normal/Warning/Critical · swap), Disk (\"176 GB free\", \"64% full · Free up space\" link to Storage; warns over 90%), Battery (\"82%\", Charging / On power / On battery · health · cycles; hidden on a Mac without one, warns at 15% or less).",
+    "Four tiles with sparkline/bar: CPU (\"23%\", detail \"48 °C\"), Memory (\"11.4 of 18 GB\", Enough memory / Running low / Almost full), Disk (\"176 GB free\", \"64% full · Free up space\" link to Storage; warns over 90%), Battery (\"82%\", Charging / On power / On battery · Battery health; hidden on a Mac without one, warns at 15% or less).",
     "\"What's using your Mac\" table, top 8 apps: App (with process count), CPU (mini bar + %), Memory; sort tabs CPU / Memory / Energy. Apps that can be quit show a row action \"Quit\" that confirms \"Quit {app}? Any unsaved changes in {app} may be lost.\"",
     "Sample rows: Safari 7 · 18% · 2.4 GB; Xcode · 11% · 3.1 GB; Slack 4 · 4% · 980 MB; Music · 2% · 310 MB.",
     "Right column: \"For this Mac\" suggestions (e.g. \"Safari is using 4.9 GB of memory\" when one app holds more than a quarter of memory) and the \"This Mac\" card.",

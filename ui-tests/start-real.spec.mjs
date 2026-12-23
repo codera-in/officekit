@@ -65,12 +65,12 @@ test('Start shows this Mac\'s readings, not the prototype\'s', async ({ page }) 
   await open(page);
   await expect(page.locator('#d-cpu')).toHaveText('14%');
   await expect(page.locator('#d-mem')).toHaveText('11.4of 18 GB');
-  await expect(page.locator('#d-mems')).toHaveText('Pressure Normal · swap 0.4 GB');
+  await expect(page.locator('#d-mems')).toHaveText('Enough memory');
   await expect(start(page)).toContainText('153.4GB free of 494');
   await expect(page.locator('#d-net')).toHaveText('420 KB/sdown');
   await expect(page.locator('#d-nets')).toHaveText('36 KB/s up');
   await expect(page.locator('#d-batt')).toHaveText('82%');
-  await expect(page.locator('#d-batts')).toHaveText('5 h 12 min left · health 88%');
+  await expect(page.locator('#d-batts')).toHaveText('5 h 12 min left · Health 88%');
   await expect(page.locator('#d-temp')).toHaveText('51°C');
   await expect(page.locator('#d-up')).toHaveText('2 d 3 h 5 min');
   await expect(start(page)).toContainText('Mac Studio');
@@ -224,7 +224,7 @@ test('Bluetooth panel: each device with the one level macOS gives', async ({ pag
 test('charging: the tile and panel say time to full, and health matches in both', async ({ page }) => {
   await serve(page, { metrics: { ...METRICS, battery: { ...METRICS.battery, power_source: 'ac', state: 'charging', time_remaining_seconds: 83 * 60, health_percent: 100, designed_capacity_mah: 6000, full_charge_capacity_mah: 5580 } } });
   await open(page);
-  await expect(page.locator('#d-batts')).toHaveText('1 h 23 min to full · health 100%');
+  await expect(page.locator('#d-batts')).toHaveText('1 h 23 min to full · Health 100%');
   const p = await fact(page, 'batt');
   await expect(p).toContainText('Charging · 1 h 23 min to full');
   await expect(p).toContainText('Health100%');

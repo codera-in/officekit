@@ -71,9 +71,12 @@ test('the top tabs share one pill that slides to the tab pressed', async ({ page
 test('a chart says its values under the hand, and an answer copies with the word beside it, not in a tooltip', async ({ page }) => {
   await open(page);
   await goTool(page, 'loan_emi');
-  const bars = await page.locator('#tresult .nl-bars').boundingBox();
-  await page.mouse.move(bars.x + bars.width / 2, bars.y + bars.height / 2);
-  await expect(page.locator('#nl-tip')).toContainText('Month');
+  // The page slides in, so the hand goes to where the chart is now.
+  await expect(async () => {
+    const bars = await page.locator('#tresult .nl-bars').boundingBox();
+    await page.mouse.move(bars.x + bars.width / 2, bars.y + bars.height / 2, { steps: 3 });
+    await expect(page.locator('#nl-tip')).toContainText('Month', { timeout: 300 });
+  }).toPass({ timeout: 5000 });
   await expect(page.locator('#nl-tip')).toContainText('Interest');
   await page.mouse.move(5, 5);
   const answer = page.locator('#tresult .hero b.nl-copy');

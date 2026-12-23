@@ -81,7 +81,7 @@ function fieldsHTML(spec,ts){
   const vals=ts.values; let lastGroup=null;
   return (spec.fields||[]).filter(f=>shown(f,vals)).map(f=>{
     const id='f-'+f.id, val=vals[f.id], lbl=esc(flabel(f,vals)), help=f.help&&f.help!=='In the ⓘ note'?`<div class="help">${esc(f.help)}</div>`:'';
-    let head=''; if(f.group&&f.group!==lastGroup){ head=`<div class="fgroup">${esc(f.group)}</div>`; lastGroup=f.group; }
+    let head=''; if(f.group&&f.group!==lastGroup){ head=`<div class="fgroup">${esc(f.group)}${f.gone?`<a class="link" data-pcsplit="${f.gone}">Remove</a>`:''}</div>`; lastGroup=f.group; }
     let c=plainField(f,val,vals,id,lbl,help);
     if(c!==null) return c&&head+c;
     const popup=f.type==='seg'&&(f.options.length>4||f.options.join('').length>30);
