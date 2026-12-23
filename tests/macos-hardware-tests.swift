@@ -50,7 +50,13 @@ struct MacOSHardwareTests {
         // The menu bar reads every 5 seconds, a little late each time. That must reuse the last sample, not wait.
         require(hardwareCanReuseSample(age: 2) && hardwareCanReuseSample(age: 5.4) && hardwareCanReuseSample(age: 15), "A sample from the last reading is reused")
         require(!hardwareCanReuseSample(age: 15.1) && !hardwareCanReuseSample(age: 600), "After a long gap a fresh sample is taken")
-        require(!hardwareCanReuseSample(age: -1), "A clock that went backwards takes a fresh sample")
+        require(!hardwareCanReuseSample(age: -1), "An impossible age takes a fresh sample")
+        let clockStart = hardwareSampleClock()
+        Thread.sleep(forTimeInterval: 0.05)
+        let clockStep = hardwareSampleClock() - clockStart
+        require(clockStep >= 0.045 && clockStep < 5, "The sample clock counts seconds")
+        let reader = (try? String(contentsOfFile: "src-tauri/macos-hardware.swift", encoding: .utf8)) ?? ""
+        require(reader.contains("hardwareSampleClock() - start!.at") && !reader.contains("Date("), "Samples are never timed with a clock that can be set")
 
         // The live reader returns bounded JSON or reports it does not fit.
         var buffer = [CChar](repeating: 0, count: 2048)

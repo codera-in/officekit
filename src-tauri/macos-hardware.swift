@@ -58,6 +58,10 @@ func hardwarePowerWatts(energy: Int64, unit: String, seconds: Double) -> Double?
     return watts.isFinite && watts > 0 && watts < 500 ? watts : nil
 }
 
+/// Seconds on a clock that nobody can set and that keeps counting while the Mac sleeps. With the normal clock, a
+/// correction between two samples would change the measured time and so the watts.
+func hardwareSampleClock() -> TimeInterval { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
+
 /// Whether the last sample can start the next window. The menu bar reads every 5 seconds and always a little late,
 /// so the limit is well above that; otherwise nearly every reading would wait for a new first sample.
 func hardwareCanReuseSample(age: TimeInterval) -> Bool { (0...15).contains(age) }
@@ -140,7 +144,7 @@ private final class OfficeKitIOReport {
     private let stateResidency: IOReportStateResidency
     private let subscription: UnsafeRawPointer
     private let channels: CFMutableDictionary
-    private var previous: (sample: CFDictionary, at: Date)?
+    private var previous: (sample: CFDictionary, at: TimeInterval)?
 
     init?() {
         guard let library = dlopen("/usr/lib/libIOReport.dylib", RTLD_LAZY) else { return nil }
@@ -180,15 +184,15 @@ private final class OfficeKitIOReport {
     /// short fresh window, so the first reading after a long gap is not an average over minutes.
     func window() -> (delta: CFDictionary, seconds: Double)? {
         var start = previous
-        if start == nil || !hardwareCanReuseSample(age: Date().timeIntervalSince(start!.at)) {
+        if start == nil || !hardwareCanReuseSample(age: hardwareSampleClock() - start!.at) {
             guard let first = sample() else { return nil }
-            start = (first, Date())
+            start = (first, hardwareSampleClock())
             Thread.sleep(forTimeInterval: 0.15)
         }
         guard let first = start, let now = sample() else { return nil }
-        let at = Date()
+        let at = hardwareSampleClock()
         previous = (now, at)
-        let seconds = at.timeIntervalSince(first.at)
+        let seconds = at - first.at
         guard seconds > 0.05, let delta = createDelta(first.sample, now, nil)?.takeRetainedValue() else { return nil }
         return (delta, seconds)
     }
