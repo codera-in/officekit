@@ -15,7 +15,7 @@ export const LIST = {
   },
   'Audio & video': {
     'Record and transcribe': { voice_transcription: 'Speech to text', meeting_notes: 'Meeting notes', speech_coach: 'Speech coach' },
-    'Convert': { media_toolkit: 'Media toolkit' }
+    'Convert': { media_toolkit: 'Shrink or convert media' }
   },
   'Files & storage': {
     'Free up space': { storage_analyzer: 'Clean up storage', dup_finder: 'Duplicate files', similar_images: 'Similar photos', applications: 'Applications', trash_restore: 'Restore from Trash' },
@@ -87,8 +87,8 @@ export const WHAT = {
   pdf_compress: 'Make a big PDF small enough to send', pdf_to_images: 'Save each page as a picture', pdf_from_images: 'Photos or scans in one PDF', pdf_from_documents: 'Turn text, Markdown or HTML into a PDF', pdf_table_extractor: 'Get tables out as a spreadsheet', pdf_text_extract: 'Copy or save the words in a PDF', pdf_grayscale: 'Take the color out before printing',
   pdf_protect: 'Only people with the password can open it', pdf_unlock: 'Open it without typing the password again', pdf_compare: 'See what changed between two versions', pdf_metadata_view: 'Pages, fonts, author and what’s inside', pdf_flatten: 'Make filled-in forms and notes permanent',
   image_batch: 'Change size, type or quality of many at once', screenshot_editor: 'Crop, mark up, blur or cut out', image_collage_sheet: 'Several pictures on one page', image_icon_pack: 'Every icon size from one picture',
-  image_text: 'Copy the words out of a picture', image_compare: 'Spot what’s different between two', image_data_uri: 'A picture as text to paste in code', qr_generator: 'For a link, Wi-Fi, contact or any text',
-  voice_transcription: 'Speak or drop a recording, get the words', meeting_notes: 'Record a meeting, get notes and tasks', speech_coach: 'See your pace and filler words as you talk', media_toolkit: 'Convert or shrink video and audio',
+  image_text: 'Copy the words out of a picture', image_compare: 'Spot what’s different between two', image_data_uri: 'A picture as text to paste into a web page', qr_generator: 'For a link, Wi-Fi, contact or any text',
+  voice_transcription: 'Speak or drop a recording, get the words', meeting_notes: 'Record a meeting, get notes and tasks', speech_coach: 'See your pace and filler words as you talk', media_toolkit: 'Smaller videos, sound and pictures, or another format',
   storage_analyzer: 'See what takes up space and clear it', dup_finder: 'Find exact copies and keep one', similar_images: 'Find near-identical shots', applications: 'See each app’s size and remove it fully', trash_restore: 'Put back what OfficeKit moved there',
   batch_rename: 'New names for many files at once', find_files: 'Old, empty or broken files in a folder', archive_manager: 'Make a ZIP or open one', file_split_join: 'Cut a big file up, or put it back',
   file_inspector: 'Real type, size, dates and checksums', folder_compare: 'See what’s new, changed or missing',

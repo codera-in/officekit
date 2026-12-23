@@ -59,6 +59,7 @@ APPLE_TOUCH_NAME = "web/apple-touch-icon.png"
 APPLE_TOUCH_SIZE = 180
 WINDOWS_ICO_NAME = "windows/app.ico"
 WINDOWS_ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
+MACOS_ICNS_NAME = "macos/icon.icns"
 MACOS_ICONSET = (
     (16, "16x16"), (32, "16x16@2x"), (32, "32x32"), (64, "32x32@2x"),
     (128, "128x128"), (256, "128x128@2x"), (256, "256x256"), (512, "256x256@2x"),
@@ -373,6 +374,9 @@ class ImageComposeEngine:
             for size, label in MACOS_ICONSET:
                 entries.append((f"macos/icon.iconset/icon_{label}.png", _encode_bounded(scaled(size), "PNG")))
                 produced_sizes.add(size)
+            icns = io.BytesIO()
+            scaled(1024).save(icns, format="ICNS", append_images=[scaled(size) for size in (16, 32, 64, 128, 256, 512)])
+            entries.append((MACOS_ICNS_NAME, icns.getvalue()))
 
         archive_output = _BoundedImageBuffer(FileConverterEngine.MAX_RESIZE_OUTPUT_BYTES)
         with zipfile.ZipFile(archive_output, "w", compression=zipfile.ZIP_DEFLATED) as archive:

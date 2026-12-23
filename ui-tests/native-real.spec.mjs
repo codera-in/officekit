@@ -176,7 +176,7 @@ test('capture bar, launcher, notices, meeting card and media hand-offs open thei
   await fire(page, 'meeting-result-action', { id: 'm1', action: 'open-notes' });
   await expect(crumb(page)).toHaveText('Settings');
   await fire(page, 'officekit-media-file-drop', { id: 'sel-9', files: [] });
-  await expect(crumb(page)).toHaveText('Media toolkit');
+  await expect(crumb(page)).toHaveText('Shrink or convert media');
   await fire(page, 'officekit-media-file-drop-error', { message: 'Drop at most 30 files at a time' });
   await expect(page.locator('#toastt')).toHaveText('Drop at most 30 files at a time');
   await page.locator('.ni[data-nav="tools"]').click();

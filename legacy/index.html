@@ -6737,7 +6737,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 }
             }
             if (!webClipboard || typeof webClipboard.read !== 'function') return null;
-            const items = await webClipboard.read();
+            const items = await webClipboard.read().catch(() => { throw new Error('OfficeKit could not read the clipboard. Press ⌘V to paste, or choose the image file.'); });
             for (const item of items) {
                 const type = item.types.find(value => ['image/png', 'image/jpeg'].includes(value));
                 if (!type) continue;

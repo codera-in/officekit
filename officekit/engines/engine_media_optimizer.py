@@ -75,7 +75,10 @@ class MediaOptimizerEngine:
         for operation in operations:
             if not isinstance(operation, MediaOperation):
                 raise ConversionInputError()
+            before = current
             current, output = cls._apply(current, filename, operation, cancel_event, watermark_image, source_is_heif)
+            if not source_is_heif and operation.operation_id in {"image-optimize", "pdf-lossless-compress"}:
+                current, output = cls._smaller_of(before, operation, output)
             source_is_heif = False
             if operation.operation_id == "image-pii-mask":
                 mask_attributes = dict(output.attributes)
@@ -86,6 +89,26 @@ class MediaOptimizerEngine:
                 attributes.pop("no_op", None)
             output = MediaOutput(output.data, output.extension, output.media_type, attributes)
         return output
+
+    @classmethod
+    def _smaller_of(cls, original: bytes, operation: MediaOperation, output: MediaOutput):
+        """"Make smaller" never hands back a bigger file: the original stays, still without its hidden details."""
+        kept, extension, media_type = original, "pdf", "application/pdf"
+        if operation.operation_id == "image-optimize":
+            format_name = cls._image_info(original)[0]
+            extension, media_type = cls._EXTENSIONS[format_name]
+            if not operation.options.get("preserve_metadata", False):
+                from .engine_image_tools import ImageToolInputError, ImageToolsEngine
+                try:
+                    kept = ImageToolsEngine.without_details(original)
+                except ImageToolInputError:
+                    kept = None
+        if kept is None or len(output.data) < len(kept):
+            return output.data, output
+        attributes = {key: output.attributes[key] for key in ("width", "height", "lossless") if key in output.attributes}
+        if "compression_ratio" in output.attributes:
+            attributes["compression_ratio"] = 1.0
+        return kept, MediaOutput(kept, extension, media_type, {**attributes, "kept_original": True})
 
     @classmethod
     def _apply(cls, input_bytes: bytes, filename: str, operation: MediaOperation, cancel_event=None, watermark_image=None, source_is_heif=False):

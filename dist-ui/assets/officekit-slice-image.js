@@ -1151,7 +1151,7 @@ window.OfficeKitExtensions.register({
     },
     'icon-pack': {
       markup() {
-        if (!state.files.file) return emptyState('file', 'Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.');
+        if (!state.files.file) return emptyState('file', 'Build favicons, Windows .ico and macOS .icns in one ZIP.');
         return html`${fileBar()}<div class="image-tools__controls">
           <fieldset><legend>Platforms</legend>
             <label class="image-tools__check"><input type="checkbox" checked data-param="web"> Web (favicon 16–48, PNG 16–512, apple-touch 180)</label>

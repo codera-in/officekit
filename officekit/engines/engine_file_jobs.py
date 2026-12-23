@@ -656,7 +656,8 @@ class FileJobStore:
                     total_in += len(content)
                     total_out += len(rendition.content)
                     written.append({'name': out_name, 'source': os.path.basename(item.name), 'in_bytes': len(content), 'out_bytes': len(rendition.content),
-                                    'width': rendition.width, 'height': rendition.height})
+                                    'width': rendition.width, 'height': rendition.height,
+                                    **({'removed': self._removed_details(item.name, content, rendition.content)} if plan.strip_metadata else {})})
                 if not written:
                     raise ValueError('None of the selected images could be processed.')
                 self._check(job)
@@ -680,8 +681,21 @@ class FileJobStore:
                         shutil.rmtree(stage_path, ignore_errors=True)
                 if stage_fd is not None:
                     os.close(stage_fd)
-        return {'saved': True, 'displayName': name, 'count': len(written), 'size_bytes': total_out, 'total_in_bytes': total_in,
+        path = os.path.join(parent, name)
+        folder = SelectedFile(job.request.selection_ids[0], parent, path, name, identity(os.lstat(path)))
+        job.reveal_items[folder.id] = folder
+        return {'saved': True, 'displayName': name, 'folder_id': folder.id, 'count': len(written), 'size_bytes': total_out, 'total_in_bytes': total_in,
                 'files': written, 'skipped': skipped, 'left_out': other, 'complete': not skipped}
+
+    @staticmethod
+    def _removed_details(name, content, saved):
+        """The kinds of hidden detail that were in the original and are not in the copy."""
+        try:
+            left = {row['kind'] for row in image_batch.hidden_details(saved)}
+            found = image_batch.hidden_details(image_batch.readable_bytes(name, content))
+        except Exception:
+            return []
+        return [row['kind'] for row in found if row['kind'] not in left]
 
     def _files(self, job, key=None):
         for item in self.selections.iter_files(key or job.request.selection_ids[0],

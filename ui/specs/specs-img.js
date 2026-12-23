@@ -383,7 +383,7 @@ SPEC({
 SPEC({
   id: "image_exif_view",
   src: "assets/officekit-slice-image.js:11 (workspace photo); assets/officekit-file-tools.js:190-260,323-380; engine_image_batch.py:324-360",
-  lede: "Reads the file on this Mac and shows when a photo was taken, the camera and its settings; the location stays hidden until you press Show.",
+  lede: "When a photo was taken and with which camera. If it says where, that stays hidden until you press Show.",
   layout: "wide",
   tabs: null,
   input: {
@@ -420,7 +420,7 @@ SPEC({
 SPEC({
   id: "image_palette",
   src: "assets/officekit-slice-image.js:16 (workspace photo); assets/officekit-file-tools.js:233-237; engine_image_batch.py:330 (palette count=5)",
-  lede: "The File inspector’s Photo section shows the five dominant colors of a photo as swatches you can copy as HEX.",
+  lede: "The five colors a photo is made of most. Press one to copy its code.",
   layout: "wide",
   tabs: null,
   input: {
@@ -656,7 +656,7 @@ SPEC({
 SPEC({
   id: "image_data_uri",
   src: "assets/officekit-slice-image.js:38-47,270-275,860-942,1141-1147; officekit/engines/engine_image_tools.py:42-43,89-91,940-975",
-  lede: "Turn an image into a base64 data URI and back again; the round trip keeps every byte.",
+  lede: "Turn an image into text you can paste into a web page, and turn such text back into an image.",
   layout: "wide",
   tabs: null,
   input: {
@@ -689,21 +689,21 @@ SPEC({
 SPEC({
   id: "image_icon_pack",
   src: "assets/officekit-slice-image.js:262-271,1034-1047,1152-1170; officekit/engines/engine_image_compose.py:46-66,330-382",
-  lede: "Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square.",
+  lede: "Make every icon size for a website, Windows and Mac apps from one picture, in one ZIP.",
   layout: "wide",
   tabs: null,
   input: {
     kind: "files",
     accept: [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"],
     multiple: false, max: 1,
-    zone: "Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.",
+    zone: "Make website, Windows and Mac app icons from one picture, in one ZIP.",
     sample: [{ name: "app-logo.png", meta: "1024 × 1024 · 212 KB" }]
   },
   fields: [
     { id: "web", label: "Web (favicon 16–48, PNG 16–512, apple-touch 180)", type: "toggle", default: true },
     { id: "windows", label: "Windows (app.ico 16–256)", type: "toggle", default: false },
-    { id: "macos", label: "macOS (.iconset folder 16–1024)", type: "toggle", default: false },
-    { id: "fit", label: "Fit", type: "select", options: ["Pad transparent", "Crop centre"], default: "Pad transparent", help: ".icns is not built. Run iconutil on a Mac to convert the .iconset folder." }
+    { id: "macos", label: "macOS (icon.icns, and each size 16–1024 as PNG)", type: "toggle", default: false },
+    { id: "fit", label: "Fit", type: "select", options: ["Pad transparent", "Crop centre"], default: "Pad transparent" }
   ],
   action: "Save ZIP",
   live: false,
@@ -872,7 +872,7 @@ SPEC({
 SPEC({
   id: "media_toolkit",
   src: "index.html:2465-2520; assets/officekit-media.js:14-130,170-272,470-520; officekit/engines/engine_media_capabilities.py:45,85-103",
-  lede: "Prepare a new copy locally. Your selected originals remain unchanged.",
+  lede: "Make videos, sound, pictures and PDFs smaller, or change their format. You get new copies; your originals stay as they are.",
   layout: "form",
   tabs: ["Prepare", "Automations"],
   input: {

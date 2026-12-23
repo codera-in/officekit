@@ -15,13 +15,13 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const SM=[['S','S'],['M','M'],['L','L']], SMLX=[...SM,['XL','XL']];
   const MARKUP=`<section id="tab-screenshot" class="screenshot-editor seed hidden" aria-labelledby="screenshot-heading">
   <h1 id="screenshot-heading" class="sr-only">Image editor</h1>
-  <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
-  <div id="screenshot-source-actions" class="se-empty">
+  <div id="screenshot-source-actions" class="se-empty tool wide">
+    <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
     <div class="drop" data-drop>
       <span class="di">${ico('img')}</span>
-      <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP · <a href="#" id="screenshot-capture-button" class="link">Capture area</a><span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
-      <button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button>
-      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset">Capture bar settings</a>
+      <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP<span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
+      <span class="se-acts"><button type="button" id="screenshot-capture-button" class="btn primary">${ico('crop')}Capture part of the screen</button><button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button></span>
+      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset" hidden>Capture bar settings</a>
       <p id="screenshot-status" role="status" aria-live="polite" class="seerr"></p>
       <input id="screenshot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/tiff,.png,.jpg,.jpeg,.webp,.tif,.tiff" class="sr-only" aria-label="Choose a screenshot image">
     </div>
@@ -296,7 +296,9 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const back_se=back;
   back=function(){ if(keepEsc){ keepEsc=false; return; } return back_se.apply(this,arguments); };
   // Without the shell there is no capture (1.0.190 hid the link too).
-  if(!native()){ byId('screenshot-capture-button').hidden=true; byId('screenshot-capture-separator').hidden=true; }
+  if(!native()) byId('screenshot-capture-button').hidden=true;
+  // Empty, it is a page like the others, with their heading; with an image in it, it is the full editor.
+  new MutationObserver(()=>{ if(here()) toolHead(); }).observe(byId('screenshot-editor-shell'),{attributes:true,attributeFilter:['hidden']});
 
   BESPOKE['screenshot-editor']=(spec,v)=>{
     ['onclick','oninput','onchange','onkeydown','ondblclick','onpointerdown','ondragstart','ondragover','ondrop'].forEach(h=>{ v[h]=null; });
