@@ -3887,8 +3887,9 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
   setLatest:data=>{ officekitLatestMetrics=data; },setCadence:seconds=>{ officekitDrawerCadenceSeconds=seconds; },setRecording:on=>{ meetingRecordingActive=on===true; }});
 })();
 /* What's new (approved 2026-12-05, item 6). The feed comes from Rust (release_feed_fetch) as text. This file checks
-   its shape with the same limits the publisher uses (scripts/release-notes.mjs), keeps only the versions newer than
-   the installed one, and renders them with text nodes only, so nothing from the feed is ever written as markup. */
+   its shape with the same limits the publisher uses (scripts/release-notes.mjs), keeps the versions newer than
+   the installed one (or that version too, after an update), and renders them with text nodes only, so nothing
+   from the feed is ever written as markup. */
 (function (global) {
   'use strict';
 
@@ -3939,6 +3940,14 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
     const versions = feed?.versions || [];
     if (!installed || !VERSION.test(String(installed))) return versions.slice(0, 3);
     return versions.filter(entry => compareVersions(entry.version, installed) > 0);
+  }
+
+  // The installed version and anything newer, newest first. The "Updated to" banner's What's new uses this,
+  // because the version just installed is not newer than itself.
+  function installedAndNewer(feed, installed) {
+    const versions = feed?.versions || [];
+    if (!installed || !VERSION.test(String(installed))) return versions.slice(0, 3);
+    return versions.filter(entry => compareVersions(entry.version, installed) >= 0);
   }
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -4022,7 +4031,7 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
   }
 
   global.OfficeKitReleaseFeed = Object.freeze({
-    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, between, parseReleaseBody, formatDate, displayLine, renderEntries,
+    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, installedAndNewer, between, parseReleaseBody, formatDate, displayLine, renderEntries,
   });
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -7559,15 +7568,30 @@ window.OfficeKitExtensions.register({
       showError('devlive-timestamp-error', error?.message || slice().MESSAGES.timestamp);
     }
   }
+  // A row that is already there keeps its buttons: replacing them would swallow a click in progress.
+  function showRows(body, rows) {
+    // By label: icons are added to the buttons later, so the nodes themselves never compare equal.
+    const labels = act => [...act.children].map(node => node.getAttribute('aria-label')).join('|');
+    rows.forEach((row, index) => {
+      const old = body.children[index];
+      if (!old) { body.append(row); return; }
+      const [oldKey, oldValue, oldAct] = old.children; const [key, value, act] = row.children;
+      if (oldKey.textContent !== key.textContent || labels(oldAct) !== labels(act)) { old.replaceWith(row); return; }
+      oldValue.textContent = value.textContent;
+      [...act.children].forEach((next, at) => { oldAct.children[at].onclick = next.onclick; });
+    });
+    while (body.children.length > rows.length) body.lastElementChild.remove();
+  }
   function renderTimestamp(data, local) {
-    const body = byId('devlive-timestamp-rows'); body.replaceChildren();
+    const rows = [];
     const byZone = new Map(data.conversions.map(item => [item.zone, item]));
     const mine = byZone.get(local);
-    if (mine) body.append(tsRow(`Your time (${mine.abbreviation})`, zoneRowText(mine), true));
-    body.append(tsRow('UTC', data.instant_utc, true));
-    for (const zone of ts.zones) { const item = byZone.get(zone); if (item) body.append(tsRow(zone.split('/').pop().replaceAll('_', ' '), zoneRowText(item), true, zone)); }
-    body.append(tsRow('Milliseconds', data.unix_milliseconds, true));
-    body.append(tsRow('Relative', relativeText(Date.parse(data.instant_utc), Date.now()), false));
+    if (mine) rows.push(tsRow(`Your time (${mine.abbreviation})`, zoneRowText(mine), true));
+    rows.push(tsRow('UTC', data.instant_utc, true));
+    for (const zone of ts.zones) { const item = byZone.get(zone); if (item) rows.push(tsRow(zone.split('/').pop().replaceAll('_', ' '), zoneRowText(item), true, zone)); }
+    rows.push(tsRow('Milliseconds', data.unix_milliseconds, true));
+    rows.push(tsRow('Relative', relativeText(Date.parse(data.instant_utc), Date.now()), false));
+    showRows(byId('devlive-timestamp-rows'), rows);
     byId('devlive-timestamp-card').hidden = false;
     byId('devlive-timestamp-add').hidden = ts.zones.length >= MAX_ZONES;
   }
@@ -8730,8 +8754,8 @@ const window={};
     async function choose(){if(options.chooseDocument){const selection=await options.chooseDocument();if(!selection)return;const body=new FormData();body.append('selection_id',typeof selection==='string'?selection:selection.selection_id);await load(body,selection.name||'Selected PDF');}else file.click();}
     async function openFile(picked){if(picked.size>64*1024*1024)throw Error('Choose a PDF smaller than 64 MB.');const body=new FormData();body.append('file',picked);await load(body,picked.name);}
     async function load(body,name){status('Opening PDF…');const doc=await json('/api/pdf-documents',body);await release();state.document=doc;state.revision=doc.revision;state.history=[doc.revision];state.cursor=0;state.page=1;state.fit='width';state.scale=1;state.previewScale=0;state.mode='annotate';state.epoch++;ui.name.textContent=name;ui.meta.textContent=`${doc.page_count} ${doc.page_count===1?'page':'pages'}`;update();await render();status(doc.permissions?.can_edit===false?'This signed document is read-only for editing. Permitted additional signing remains available.':'PDF ready. Choose a tool to begin.');}
-    async function release(){state.epoch++;state.previewGeneration++;for(const url of state.urls)URL.revokeObjectURL(url);state.urls.clear();state.thumbnailUrls.clear();state.previewUrl=null;state.previewScale=0;state.railRevision=null;const doc=state.document;state.document=null;state.provider=null;state.selected=null;state.artifact=null;state.placement=null;state.signedVerification=null;state.pendingEdit=null;state.dirty=false;state.ocrApply=null;state.tool='select';state.mode='annotate';ui.inspector.replaceChildren();ui.inspector.hidden=true;ui.thumbnails.replaceChildren();if(doc)try{await request(`/api/pdf-documents/${encodeURIComponent(doc.id)}`,undefined,'DELETE');}catch{}}
-    async function clear(){await release();ui.name.textContent='Choose a PDF';ui.meta.textContent='';ui.svg.replaceChildren();ui.image.removeAttribute('src');status('Choose a PDF to begin.');}
+    async function release(atServer=true){state.epoch++;state.previewGeneration++;for(const url of state.urls)URL.revokeObjectURL(url);state.urls.clear();state.thumbnailUrls.clear();state.previewUrl=null;state.previewScale=0;state.railRevision=null;const doc=state.document;state.document=null;state.provider=null;state.selected=null;state.artifact=null;state.placement=null;state.signedVerification=null;state.pendingEdit=null;state.dirty=false;state.ocrApply=null;state.tool='select';state.mode='annotate';ui.inspector.replaceChildren();ui.inspector.hidden=true;ui.thumbnails.replaceChildren();if(doc&&atServer)try{await request(`/api/pdf-documents/${encodeURIComponent(doc.id)}`,undefined,'DELETE');}catch{}}
+    async function clear(atServer=true){await release(atServer);ui.name.textContent='Choose a PDF';ui.meta.textContent='';ui.svg.replaceChildren();ui.image.removeAttribute('src');status('Choose a PDF to begin.');}
     function base(){return `/api/pdf-documents/${encodeURIComponent(state.document.id)}`;}
     function geometry(){return state.document.pages.find(p=>p.page===state.page)||state.document.pages[state.page-1];}
     async function render(){const epoch=state.epoch;const objects=await json(`${base()}/objects?page=${state.page}&revision=${state.revision}`,undefined,'GET');if(epoch!==state.epoch)return;state.previewScale=0;if(state.previewUrl){URL.revokeObjectURL(state.previewUrl);state.urls.delete(state.previewUrl);state.previewUrl=null;ui.image.removeAttribute('src');}state.objects=objects.objects||[];state.selected=null;state.pendingEdit=null;state.dirty=false;ui.selected.replaceChildren();const placeholder=node('option','Select annotation or content');placeholder.value='';ui.selected.append(placeholder);for(const obj of state.objects){const opt=node('option',`${obj.kind}: ${(obj.text||obj.id).slice(0,45)}`);opt.value=obj.id;ui.selected.append(opt);}ui.more.hidden=state.objects.length<100;if(SELECT_TOOLS.includes(state.tool))setTool(state.tool);layout();draw();update();await refreshPreview(true);/* The page list is a side panel: a slow or stalled image must not hold the editor at "Opening PDF…". */void thumbnails();}
@@ -8883,7 +8907,7 @@ const window={};
         status('Review every recognised region before applying.');
       };
     }
-    const api={openFile: picked=>run(()=>openFile(picked)),clear:()=>run(clear),state,async destroy(){state.destroyed=true;resizeObserver?.disconnect();railObserver?.disconnect();await release();root.replaceChildren();delete root.pdfEditor;}};root.pdfEditor=api;update();return api;
+    const api={openFile: picked=>run(()=>openFile(picked)),clear:()=>run(clear),async forget(){await clear(false);update();},state,async destroy(){state.destroyed=true;resizeObserver?.disconnect();railObserver?.disconnect();await release();root.replaceChildren();delete root.pdfEditor;}};root.pdfEditor=api;update();return api;
   }
   global.OfficeKitPdfEditor={mount,pointInPage,displayPoint,annotationChange,previewDescriptor,textEditDefaults,REPLACEMENT_FONTS};
 })(typeof window==='undefined'?globalThis:window);
@@ -12159,11 +12183,12 @@ const global={officekitCsvFormulaGuard:csvFormulaGuard};
     const stem = String(value || '').replace(/\.zip$/i, '').replace(/[\\/:\x00-\x1f]/g, '-').trim();
     return `${stem || 'archive'}.zip`;
   };
-  const rename = { selection: null, mode: 'number', template: '{n:3}', start: 1, find: '', replace: '', casing: 'kebab', prefix: '', suffix: '', datePattern: 'datetime', preview: null, timer: null, applying: false };
-  const RENAME_MODES = Object.freeze([['number', 'Number'], ['replace', 'Find & replace'], ['case', 'Change case'], ['text', 'Add text'], ['date', 'Use date taken']]);
+  const rename = { selection: null, mode: 'content', template: '{n:3}', start: 1, find: '', replace: '', casing: 'kebab', prefix: '', suffix: '', datePattern: 'datetime', preview: null, timer: null, applying: false };
+  const RENAME_MODES = Object.freeze([['content', 'By content'], ['number', 'Number'], ['replace', 'Find & replace'], ['case', 'Change case'], ['text', 'Add text'], ['date', 'Use date taken']]);
   const CASE_CHOICES = Object.freeze([['kebab', 'kebab-case'], ['snake', 'snake_case'], ['camel', 'camelCase'], ['title', 'Title Case'], ['lower', 'lowercase'], ['upper', 'UPPERCASE']]);
-  function renameOptions() {
-    switch (rename.mode) {
+  const CLASH_TEXT = Object.freeze({ exists: 'name already taken', duplicate: 'same as another new name', invalid: 'not a valid name', changed: 'changed since it was read' });
+  function renameOptions(mode = rename.mode) {
+    switch (mode) {
       case 'number': {
         const match = /\{n(?::(\d{1,2}))?\}/.exec(rename.template);
         const digits = Math.min(12, Math.max(1, match?.[1] ? Number(match[1]) : 1));
@@ -14710,6 +14735,9 @@ function createOfficeKitDictationHistory(storage, createId = () => crypto.random
             const KEY = 'officekit.dictation.history.v1';
             const RETENTION_KEY = 'officekit.dictation.history.retention.v1';
             const MAX_ENTRIES = 25;
+            // Dictations are short and many, recordings long and few: a day of dictating must not push out a meeting.
+            // Recordings may take all but this many places. The total stays 25, which older builds can still read.
+            const DICTATIONS_KEPT = 10;
             const MAX_TRANSCRIPT_LENGTH = 262144;
             const RETENTION_DAYS = [7, 30, 90];
             let cached = null;
@@ -14821,9 +14849,19 @@ function createOfficeKitDictationHistory(storage, createId = () => crypto.random
                 const entry = { id: createId(), text, source, createdAt: now() };
                 if (kept) entry.steps = kept;
                 if (extra?.tool === 'voice' && source === 'meeting') entry.tool = 'voice';
-                const entries=[entry, ...list()].slice(0, MAX_ENTRIES);
-                while(entries.length>1&&JSON.stringify(entries).length>2_000_000)entries.pop();
+                const entries = [entry, ...list()];
+                while (entries.length > 1 && (entries.length > MAX_ENTRIES || JSON.stringify(entries).length > 2_000_000)) dropOldest(entries);
                 return write(entries);
+            }
+
+            // Makes room for the newest entry, which is never the one dropped.
+            function dropOldest(entries) {
+                const dictations = entries.filter(item => item.source === 'push-to-talk').length;
+                const dictationGoes = dictations > DICTATIONS_KEPT;
+                for (let index = entries.length - 1; index > 0; index -= 1) {
+                    if ((entries[index].source === 'push-to-talk') === dictationGoes) { entries.splice(index, 1); return; }
+                }
+                entries.pop();
             }
 
             function list() {
@@ -14975,7 +15013,7 @@ const audio={}, card={};
     }),
     meeting: Object.freeze({
       toolId: 'meeting_notes', title: 'Meeting Notes',
-      description: 'Record or import a meeting and get the transcript, decisions and action items. Nothing leaves this Mac.',
+      description: 'Everything stays on this Mac. Audio is kept only while a meeting records and is deleted once its transcript is saved.',
       panels: Object.freeze([['record', 'Record'], ['import', 'Import a recording'], ['saved', 'Saved meetings']]),
     }),
     coach: Object.freeze({
@@ -15016,6 +15054,10 @@ const audio={}, card={};
     coaching: null,
     coachingLoading: null,
     pendingCoach: null,
+    // What the recorder last said about its sources, and recordings it could not finish.
+    health: null,
+    interrupted: [],
+    finishing: false,
   };
   // A stop's coach note belongs to the result shown for that stop: older than this, it is someone else's.
   const PENDING_COACH_MS = 10 * 60 * 1000;
@@ -15203,6 +15245,34 @@ const audio={}, card={};
 
   // ---------- DOM ----------
 
+  /** The one thing worth saying about the sources of a running recording, or null when all is well. */
+  function sourceWarning(health, view) {
+    if (!health) return null;
+    const both = health.system !== 'off';
+    if (health.microphone === 'missing') {
+      return { source: 'microphone', title: 'Your microphone stopped coming through', detail: both && health.system === 'ok' ? 'This Mac’s audio is still recording.' : 'Nothing is being recorded until it comes back.' };
+    }
+    if (health.system === 'missing') return { source: 'system', title: 'This Mac’s audio stopped coming through', detail: 'Your microphone is still recording.' };
+    if (health.recoverable === false) {
+      return { source: null, title: `This ${view === 'meeting' ? 'meeting' : 'recording'} could not be saved as it goes`, detail: 'This Mac may be low on space. Recording goes on, but is lost if OfficeKit closes.' };
+    }
+    return null;
+  }
+
+  /** "A meeting was interrupted today at 10:42" and how much of it is safe. */
+  function interruptedText(item, now = new Date()) {
+    const started = new Date(item.startedAt * 1000);
+    const day = date => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const days = Math.round((day(now) - day(started)) / 86_400_000);
+    const when = days === 0 ? 'today' : days === 1 ? 'yesterday' : `on ${started.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}`;
+    const time = started.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const [amount, unit] = item.seconds < 60 ? [item.seconds, 'second'] : [Math.round(item.seconds / 60), 'minute'];
+    return {
+      title: `A ${item.owner === 'voice' ? 'recording' : 'meeting'} was interrupted ${when} at ${time}`,
+      detail: `${amount} ${unit}${amount === 1 ? ' is' : 's are'} safe on this Mac.`,
+    };
+  }
+
   function make(tag, className, text) {
     const node = doc().createElement(tag);
     if (className) node.className = className;
@@ -15332,13 +15402,18 @@ const audio={}, card={};
     show(byId('meeting-source'), view === 'meeting' && !mine);
     show(byId('audio-mic'), !mine);
     show(byId('audio-live'), mine);
+    show(byId('meeting-own-notes-box'), mine && view === 'meeting');
+    renderHealth(view, mine);
+    const interrupted = recording ? null : interruptedFor(view);
+    renderInterrupted(interrupted);
     const toggle = byId('meeting-record-toggle');
     const label = byId('meeting-record-btn-text');
-    if (label) label.textContent = mine ? 'Stop' : 'Start recording';
+    if (label) label.textContent = mine ? 'Stop recording' : 'Start recording';
     if (toggle) {
       toggle.classList.toggle('btn-error', mine);
-      toggle.classList.toggle('btn-primary', !mine);
-      toggle.disabled = toggle.dataset.busy === 'true' || (!mine && (recording || !state.native?.desktop || setupShown));
+      toggle.classList.toggle('btn-primary', !mine && !interrupted);
+      toggle.classList.toggle('btn-outline', !mine && !!interrupted);
+      toggle.disabled = toggle.dataset.busy === 'true' || state.finishing || (!mine && (recording || !state.native?.desktop || setupShown));
     }
     const title = byId('audio-mic-title');
     if (title) title.textContent = recording && !mine ? `Recording in ${VIEWS[state.owner]?.title || 'another tool'}` : view === 'meeting' ? 'Start the meeting recording' : 'Start recording';
@@ -15346,6 +15421,103 @@ const audio={}, card={};
     if (hint) hint.replaceChildren(...micHint(view, recording && !mine));
     const timer = byId('meeting-timer');
     if (timer && !mine) timer.textContent = '00:00';
+  }
+
+  function renderHealth(view, mine) {
+    const sides = byId('audio-sides');
+    show(sides, mine && view === 'meeting');
+    show(byId('audio-wave'), view !== 'meeting');
+    const health = mine ? state.health : null;
+    const both = state.recordSource === 'dual';
+    for (const item of sides?.querySelectorAll('[data-audio-side]') || []) {
+      const side = item.dataset.audioSide;
+      const name = side === 'system' ? 'Others' : both ? 'You' : 'Microphone';
+      const missing = health?.[side] === 'missing';
+      item.hidden = side === 'system' && !both;
+      item.dataset.state = missing ? 'missing' : 'ok';
+      item.firstElementChild.textContent = missing ? `${name}: no sound` : name;
+      const bar = item.querySelector('.ok-audio-level i');
+      if (bar) bar.style.width = `${Math.round(Math.min(1, Math.max(0, Number(health?.[`${side}_level`]) || 0)) * 100)}%`;
+    }
+    const warning = sourceWarning(health, view);
+    const box = byId('audio-source-warning');
+    if (!box) return;
+    // Written only when it changes, so it is announced once and not twice a second.
+    if (warning && (byId('audio-source-warning-title').textContent !== warning.title || byId('audio-source-warning-detail').textContent !== warning.detail)) {
+      byId('audio-source-warning-title').textContent = warning.title;
+      byId('audio-source-warning-detail').textContent = warning.detail;
+    } else if (!warning) {
+      byId('audio-source-warning-title').textContent = '';
+      byId('audio-source-warning-detail').textContent = '';
+    }
+    box.dataset.source = warning?.source || '';
+    show(byId('audio-source-retry'), !!warning?.source);
+    show(box, !!warning);
+  }
+
+  const interruptedFor = view => state.interrupted.find(item => item.owner === view) || null;
+
+  function renderInterrupted(item) {
+    show(byId('audio-interrupted'), !!item);
+    if (!item) return;
+    const text = interruptedText(item);
+    const action = item.owner === 'voice' ? 'Make the transcript' : 'Make the notes';
+    byId('audio-interrupted-title').textContent = text.title;
+    byId('audio-interrupted-detail').textContent = state.finishing ? 'Transcribing it on this Mac. A long meeting takes a few minutes.' : text.detail;
+    const finish = byId('audio-interrupted-finish');
+    finish.textContent = state.finishing ? 'Working…' : action;
+    finish.disabled = state.finishing;
+    show(byId('audio-interrupted-delete'), !state.finishing);
+  }
+
+  function recordError(error, fallback) {
+    const box = byId('meeting-record-error');
+    if (!box) return;
+    box.textContent = !error ? '' : typeof error === 'string' ? error : (error.message || fallback);
+    box.classList.toggle('hidden', !error);
+  }
+
+  async function retrySource() {
+    const call = invoke();
+    const source = byId('audio-source-warning')?.dataset.source;
+    if (!call || !source) return;
+    recordError(null);
+    try { await call('dictation_meeting_restart_source', { source }); }
+    catch (error) { recordError(error, 'The audio source could not be started.'); }
+  }
+
+  async function finishInterrupted() {
+    const call = invoke();
+    const item = interruptedFor(state.view);
+    if (!call || !item || state.finishing) return;
+    state.finishing = true;
+    recordError(null);
+    render();
+    try {
+      const payload = await call('dictation_meeting_finish_interrupted', { id: item.id });
+      state.finishing = false;
+      state.interrupted = state.interrupted.filter(other => other.id !== item.id);
+      const title = item.owner === 'meeting' ? `Meeting notes · ${new Date(item.startedAt * 1000).toLocaleDateString()}` : '';
+      global.officekitFinishMeetingRecording?.(payload, { id: item.id, title, startedAt: item.startedAt });
+      if (!payload?.text?.trim() && !(payload?.failed_seconds > 0)) recordError('No speech was found in that recording, so it was deleted.');
+    } catch (error) {
+      state.finishing = false;
+      recordError(error, 'The recording could not be transcribed. It is still saved.');
+      render();
+    }
+  }
+
+  async function deleteInterrupted() {
+    const call = invoke();
+    const item = interruptedFor(state.view);
+    if (!call || !item || state.finishing) return;
+    if (!global.confirm(`Delete this interrupted ${item.owner === 'voice' ? 'recording' : 'meeting'} from this Mac?`)) return;
+    recordError(null);
+    try {
+      await call('dictation_meeting_delete_recording', { id: item.id });
+      state.interrupted = state.interrupted.filter(other => other.id !== item.id);
+    } catch (error) { recordError(error, 'The recording could not be deleted.'); }
+    render();
   }
 
   function micHint(view, elsewhere) {
@@ -15392,7 +15564,11 @@ const audio={}, card={};
     if (result.seconds > 0) byId('audio-result-length').textContent = durationText(result.seconds);
     show(byId('dictation-word-count'), !['notes', 'coaching'].includes(state.resultTab));
     const saved = byId('audio-result-saved');
-    if (saved) saved.textContent = view === 'meeting' ? (result.snapshotId ? 'Saved to Saved meetings' : 'Not saved yet') : (result.historyId ? 'Saved to History' : 'Not in History');
+    if (saved) {
+      const where = view === 'meeting' ? (result.snapshotId ? 'Saved to Saved meetings' : 'Not saved yet') : (result.historyId ? 'Saved to History' : 'Not in History');
+      // Part of the sound had no transcript: say so for as long as the result is shown.
+      saved.textContent = result.failedSeconds > 0 ? `${where} · ${durationText(result.failedSeconds)} not transcribed${result.canRetry ? ', try again in Record' : ''}` : where;
+    }
     const again = byId('audio-result-new');
     if (again) again.textContent = view === 'meeting' ? 'Record another' : result.from === 'file' ? 'Transcribe another file' : 'Start a new recording';
     const edit = byId('audio-result-edit');
@@ -15535,12 +15711,15 @@ const audio={}, card={};
     state.reading = true;
     const safe = async (command, args) => { try { return await call(command, args); } catch (_) { return null; } };
     try {
-      const [model, microphone, accessibility, screen, hotkey, coach, quick] = await Promise.all([
+      const [model, microphone, accessibility, screen, hotkey, coach, quick, interrupted] = await Promise.all([
         safe('dictation_model_status'), safe('dictation_microphone_permission'), safe('dictation_accessibility_permission'),
         state.view === 'meeting' ? safe('dictation_screen_recording_permission') : Promise.resolve(null),
         safe('dictation_hotkey_status'), state.view === 'coach' ? safe('speech_coach_status') : Promise.resolve(null),
         state.view === 'coach' ? safe('quick_controls_status') : Promise.resolve(null),
+        state.view === 'coach' ? Promise.resolve(null) : safe('dictation_meeting_interrupted'),
       ]);
+      // While one is being finished the recorder lists none; keep showing it.
+      if (Array.isArray(interrupted) && !state.finishing) state.interrupted = interrupted.filter(item => typeof item?.id === 'string' && Number.isFinite(item.startedAt) && Number.isFinite(item.seconds));
       const label = typeof global.dictationHotkeyLabel === 'function' ? global.dictationHotkeyLabel(hotkey?.key, hotkey?.custom_binding) : 'your key';
       state.native = {
         desktop: true,
@@ -15618,7 +15797,7 @@ const audio={}, card={};
       coachSessionId = state.pendingCoach.id;
     }
     if (view === 'meeting' && from === 'record') state.pendingCoach = null;
-    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId };
+    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId, title: result.title || '', failedSeconds: Number(result.failedSeconds) || 0, canRetry: result.canRetry !== false, ownNotes: String(result.ownNotes || ''), draftAt: result.draftAt || null };
     state.resultTab = view === 'meeting' ? 'notes' : 'transcript';
     global.officekitAudioToolView = view;
     render();
@@ -15630,23 +15809,106 @@ const audio={}, card={};
   }
 
   function recordingChanged(owner, recordSource) {
-    if (owner) { state.owner = owner; state.recordSource = recordSource || 'microphone'; state.seconds = 0; state.result = state.result?.view === owner ? null : state.result; }
+    // A coach note still waiting here was of an earlier recording that had no transcript.
+    state.health = null;
+    if (owner) startOwnNotes(owner);
+    if (owner) { state.pendingCoach = null; state.owner = owner; state.recordSource = recordSource || 'microphone'; state.seconds = 0; state.result = state.result?.view === owner ? null : state.result; }
     render();
   }
 
-  function progress(seconds) {
+  // What the person writes while a meeting records. Each recording has its own draft on this Mac, so a crash does not
+  // lose it; it goes once the notes that hold it are saved, or after the week an interrupted recording is kept.
+  const DRAFTS_KEY = 'officekit.meeting.own-notes.v1';
+  const DRAFTS_KEPT = 5;
+  const DRAFT_DAYS = 7;
+
+  function readDrafts(now = Date.now()) {
+    try {
+      const drafts = JSON.parse(global.localStorage.getItem(DRAFTS_KEY) || '[]');
+      const kept = (Array.isArray(drafts) ? drafts : [])
+        .filter(draft => Number.isFinite(draft?.at) && typeof draft.text === 'string' && draft.text.length <= 20_000 && now - draft.at < DRAFT_DAYS * 86_400_000)
+        .slice(0, DRAFTS_KEPT);
+      // Expired ones are deleted, not only hidden.
+      if (kept.length !== drafts.length) saveDrafts(kept);
+      return kept;
+    } catch { return []; }
+  }
+
+  function saveDrafts(drafts) {
+    try { global.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); return true; } catch { return false; /* The box still holds the text. */ }
+  }
+
+  /**
+   * Saves the draft that started at `at`; an empty one is removed. `link` ties it to its `recording`, and to the
+   * `history` entry with its transcript once there is one. False when it could not be saved.
+   */
+  function writeDraft(at, text, link = {}) {
+    const drafts = readDrafts();
+    const others = drafts.filter(draft => draft.at !== at);
+    const draft = { ...drafts.find(other => other.at === at), at, text, ...link };
+    return saveDrafts((text.trim() ? [draft, ...others] : others).slice(0, DRAFTS_KEPT));
+  }
+
+  /** The draft of an interrupted recording. Never guessed by time: it could belong to the meeting before. */
+  const draftOf = ({ id }) => readDrafts().find(draft => id && draft.recording === id) || null;
+
+  /** Goes on with a meeting whose notes were not saved when OfficeKit closed. False when `historyId` is not one. */
+  function resumeNotes(historyId) {
+    const draft = readDrafts().find(other => other.history && other.history === historyId);
+    if (!draft) return false;
+    finishTranscript('meeting', { historyId, ownNotes: draft.text, draftAt: draft.at, title: `Meeting notes · ${new Date(draft.at).toLocaleDateString()}`, from: 'recovered' });
+    return true;
+  }
+
+  function startOwnNotes(owner) {
+    state.draftRecording = null;
+    state.draftAt = owner === 'meeting' ? Date.now() : null;
+    const box = byId('meeting-own-notes');
+    if (box) box.value = '';
+  }
+
+  /** The person's own notes of the meeting being shown, or of the one that has just stopped. */
+  function ownNotes() {
+    if (state.result?.view === 'meeting') return state.result.ownNotes.trim();
+    return state.draftAt ? String(byId('meeting-own-notes')?.value || '').trim() : '';
+  }
+
+  function progress(seconds, health) {
     state.seconds = Math.max(0, Number(seconds) || 0);
     const timer = byId('meeting-timer');
     if (timer) timer.textContent = clockText(state.seconds);
+    if (typeof health?.recording_id === 'string' && state.draftAt && state.draftRecording !== health.recording_id) {
+      state.draftRecording = health.recording_id;
+      writeDraft(state.draftAt, String(byId('meeting-own-notes')?.value || ''), { recording: health.recording_id });
+    }
+    if (!health?.microphone) return;
+    state.health = health;
+    renderHealth(state.view, recordingActive() && state.owner === state.view);
   }
 
-  /** Called when a recording stops and its transcript is saved. Meeting recordings go on to make notes. */
-  function recordingFinished({ owner, historyId, text }) {
+  /**
+   * Called when a recording stops and its transcript is saved. Meeting recordings go on to make notes. `release` deletes
+   * the recording's audio: at once, or only with the saved notes when what the person wrote could not be tied to History.
+   */
+  function recordingFinished({ owner, historyId, text, failedSeconds = 0, canRetry = true, recovered = null, release = null }) {
     const view = viewFor(owner || state.owner || state.view);
     const seconds = state.seconds;
+    const draft = view !== 'meeting' ? null
+      : recovered ? draftOf(recovered)
+        : state.draftAt ? { at: state.draftAt, text: String(byId('meeting-own-notes')?.value || '') } : null;
+    const own = draft?.text.trim() || '';
+    // The recording goes once its transcript is in History, so from here the entry leads back to what was written.
+    const safe = !own || (typeof historyId === 'string' && writeDraft(draft.at, draft.text, { history: historyId }));
+    state.held = safe ? null : { at: draft.at, release };
+    if (safe) release?.();
+    state.draftAt = null;
     state.owner = null;
-    if (!text) { render(); return; }
-    finishTranscript(view, { historyId, seconds, from: 'record' });
+    state.health = null;
+    // A recording that could not be finished, or whose transcript could not be saved, shows up once the recorder has
+    // let go of it.
+    if (failedSeconds > 0 || !text || !historyId) setTimeout(() => { if (visible()) readNative(); }, 1000);
+    if (!text && !own) { render(); return; }
+    finishTranscript(view, { historyId, seconds, failedSeconds, canRetry, ownNotes: own, draftAt: own ? draft.at : null, title: recovered?.title, from: recovered ? 'recovered' : 'record' });
   }
 
   function fileTranscribed({ view, historyId }) {
@@ -15667,8 +15929,16 @@ const audio={}, card={};
   function notesReady() {
     if (!state.result || state.result.view !== 'meeting') { render(); return; }
     if (typeof global.saveMeetingNotes === 'function') {
-      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
-      if (id) { state.result.snapshotId = id; state.result.title = state.result.title || meetingTitle(); }
+      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, newRecording: !['history', 'saved'].includes(state.result.from), title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
+      if (id) {
+        state.result.snapshotId = id;
+        state.result.title = state.result.title || meetingTitle();
+        if (state.result.draftAt) {
+          if (state.held?.at === state.result.draftAt) { state.held.release?.(); state.held = null; }
+          writeDraft(state.result.draftAt, '');
+          state.result.draftAt = null;
+        }
+      }
     }
     render();
   }
@@ -15864,6 +16134,9 @@ const audio={}, card={};
       event.preventDefault();
       openSettings(event.currentTarget.dataset.selector);
     });
+    byId('audio-source-retry')?.addEventListener('click', event => { event.preventDefault(); retrySource(); });
+    byId('audio-interrupted-finish')?.addEventListener('click', finishInterrupted);
+    byId('audio-interrupted-delete')?.addEventListener('click', event => { event.preventDefault(); deleteInterrupted(); });
     for (const radio of doc().querySelectorAll('input[name="meeting-audio-source"]')) {
       radio.addEventListener('change', () => {
         if (state.native) state.native.source = source();
@@ -15899,6 +16172,8 @@ const audio={}, card={};
       clearTimeout(state.saveTimer);
       state.saveTimer = setTimeout(() => { if (notes.value.trim() && state.result?.view === 'meeting') notesReady(); }, EDIT_SAVE_MS);
     });
+    byId('meeting-own-notes')?.addEventListener('input', event => { if (state.draftAt) writeDraft(state.draftAt, event.target.value, state.draftRecording ? { recording: state.draftRecording } : {}); });
+    readDrafts();
     for (const id of ['dictate-transcript', 'dictation-translation-text', 'notes-markdown-output']) byId(id)?.addEventListener('input', () => renderResult(state.view));
     doc().addEventListener('officekit:tab-shown', () => { if (visible()) readNative(); });
     global.addEventListener('focus', () => { if (visible()) readNative(); });
@@ -15910,11 +16185,11 @@ const audio={}, card={};
     // The saved-meeting card's Open notes / Open transcript pick the tab; its title is the calendar event's.
     setResultTab: tab => { state.resultTab = String(tab || ''); render(); },
     calendarTitle: () => state.calendar?.title || '',
-    coachSaved,
+    coachSaved, ownNotes, resumeNotes,
     notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
     resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
     // Pure helpers, exported for tests.
-    setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, trendRates, fillerChange, paceNote, sessionRow, viewFor, panelFor,
+    sourceWarning, interruptedText, setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, trendRates, fillerChange, paceNote, sessionRow, viewFor, panelFor,
     coachingRows, coachingSummary, coachingText,
   });
   if (!global.document) return;
@@ -15948,10 +16223,10 @@ const audio={}, card={};
     return `Meeting at ${time}`;
   }
 
-  /** The first discussion points of the notes, as one short paragraph. */
+  /** The first summary points of the notes, as one short paragraph. */
   function summaryFrom(markdown) {
     const lines = String(markdown || '').split('\n');
-    const start = lines.findIndex(line => /^##\s.*Key Discussion Points/.test(line));
+    const start = lines.findIndex(line => /^##\s+Summary\s*$/.test(line));
     if (start < 0) return '';
     const points = [];
     for (const line of lines.slice(start + 1)) {
@@ -15971,12 +16246,24 @@ const audio={}, card={};
     return Math.min(999, (text.match(/^- \[ \] /gm) || []).length);
   }
 
-  const wordsIn = text => (String(text || '').trim().match(/\S+/g) || []).length;
+  // "[11:42] Others: " at the start of a line of a meeting transcript.
+  const LINE_LABEL = /^\[(?:\d+:)?\d{2}:\d{2}\] (?:(?:You|Others): )?/gm;
+  const spoken = text => String(text || '').replace(LINE_LABEL, '');
+  const wordsIn = text => (spoken(text).trim().match(/\S+/g) || []).length;
   const minutesOf = seconds => Math.min(24 * 60, Math.max(1, Math.round((Number(seconds) || 0) / 60)));
+
+  /** "31:20", or "1:02:05" from an hour on. */
+  function clock(value) {
+    const total = Math.max(0, Math.floor(Number(value) || 0));
+    const pad = part => String(part).padStart(2, '0');
+    const hours = Math.floor(total / 3600);
+    return `${hours ? `${hours}:` : ''}${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+  }
 
   /**
    * invoke: the Tauri invoke function; onScreen(): true when the Meeting recorder is in front, so the result is
-   * already visible and no card is needed; handlers: { 'open-notes', 'open-transcript', 'open-recorder', copy, retry }.
+   * already visible and no card is needed; handlers: { 'open-notes', 'open-transcript', 'open-recorder', copy, retry,
+   * 'stop-recording' }.
    */
   function create({ invoke, onScreen = () => false, handlers = {}, now = () => Date.now() }) {
     let session = null;
@@ -16002,18 +16289,31 @@ const audio={}, card={};
         if (session && !session.quiet) Promise.resolve(invoke('meeting_result_close')).catch(() => {});
         session = null;
       },
+      /** The call app let go of the microphone: ask whether to stop. Nothing stops until the person says so. */
+      callEnded(app) {
+        const name = clip(oneLine(app), 40) || 'Your browser';
+        session = { id: `call-${now()}`, title: 'Has your call ended?', seconds, words: 0, step: '', quiet: false };
+        return send('call-ended', { summary: `${name} stopped using the microphone. OfficeKit is still recording, ${clock(seconds)}.` });
+      },
+      /** The call is back, or the recording ended some other way: the question goes. */
+      callBack() {
+        if (session?.step !== 'call-ended') return;
+        session = null;
+        Promise.resolve(invoke('meeting_result_close')).catch(() => {});
+      },
       /** Recording stopped; the last seconds are still being turned into text. */
       stopping(calendarTitle) {
+        if (onScreen()) this.callBack();
         const stoppedAt = now();
         session = { id: `meeting-${stoppedAt}`, title: titleFor(calendarTitle, stoppedAt), seconds, words: 0, step: '', quiet: Boolean(onScreen()) };
         return send('finishing');
       },
       /** The transcript is saved (or nothing was heard). Starts a card if the stop came without "stopping". */
-      transcriptSaved({ text, seconds: total, calendarTitle }) {
-        if (!session) this.stopping(calendarTitle);
+      transcriptSaved({ text, seconds: total, calendarTitle, ownNotes = false }) {
+        if (!session || session.step === 'call-ended') this.stopping(calendarTitle);
         if (Number.isFinite(total) && total > 0) session.seconds = total;
         session.words = wordsIn(text);
-        return send(session.words ? 'notes' : 'empty');
+        return send(session.words || ownNotes ? 'notes' : 'empty');
       },
       notesSaved(markdown) {
         if (!session || !['notes', 'failed'].includes(session.step)) return Promise.resolve();
@@ -16035,7 +16335,8 @@ const audio={}, card={};
         if (!session || payload?.id !== session.id) return;
         const action = String(payload.action || '');
         // Closed on the card: later steps of this meeting stay quiet.
-        if (action === 'close') { session = null; return; }
+        if (action === 'close' || action === 'keep-recording') { session = null; return; }
+        if (action === 'stop-recording') { await handlers['stop-recording']?.(); return; }
         if (action === 'retry') { await send('notes'); handlers.retry?.(); return; }
         if (action === 'copy') { await handlers.copy?.(); return; }
         if (!handlers[action]) return;
@@ -16046,7 +16347,7 @@ const audio={}, card={};
     };
   }
 
-  global.OfficeKitMeetingCard = Object.freeze({ create, titleFor, summaryFrom, actionItemsFrom, wordsIn, minutesOf });
+  global.OfficeKitMeetingCard = Object.freeze({ create, titleFor, summaryFrom, actionItemsFrom, wordsIn, spoken, minutesOf });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 })(card,card);
@@ -16414,7 +16715,7 @@ function createOfficeKitDictationSuggestions(storage) {
             return Object.freeze({ list, learn, remove, dismiss });
         }
 function createOfficeKitDictationSmartPreferences(storage) {
-            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 });
+            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true, appleSummary: true });
             const KEYS = Object.freeze({
                 rawAudio: 'officekit.dictation.raw-audio',
                 fixGrammar: 'officekit.dictation.fix-grammar',
@@ -16424,6 +16725,8 @@ function createOfficeKitDictationSmartPreferences(storage) {
                 fasterResults: 'officekit.dictation.faster-results',
                 readySound: 'officekit.dictation.ready-sound',
                 keepMicReadySeconds: 'officekit.dictation.keep-mic-ready-seconds',
+                askWhenCallEnds: 'officekit.dictation.ask-when-call-ends',
+                appleSummary: 'officekit.dictation.apple-meeting-summary',
             });
             // Keep mic ready: seconds the microphone stays open after a dictation (0 = close at once).
             const KEEP_MIC_READY_SECONDS = Object.freeze([0, 1, 2, 5, 30]);
@@ -16451,7 +16754,7 @@ function createOfficeKitDictationSmartPreferences(storage) {
             }
 
             function all() {
-                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds') };
+                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds'), askWhenCallEnds: read('askWhenCallEnds'), appleSummary: read('appleSummary') };
             }
 
             return Object.freeze({ all, set });
@@ -16824,6 +17127,19 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
     } catch (_) {}
   }
 
+  // Most tool pages show their name in the shared title row. Storage analyser & cleaner in the desktop app shows
+  // its own heading, which has no box (display: contents), so its text is measured.
+  function toolTitle(tab) {
+    const section = document.getElementById('tab-' + tab);
+    if (!section || section.classList.contains('hidden')) return null;
+    const title = document.getElementById('ok-toolbar-title');
+    const own = [...section.querySelectorAll('h1')].find(el => !el.closest('[hidden], .hidden'));
+    if (!own || title?.getClientRects().length) return title;
+    const text = document.createRange();
+    text.selectNodeContents(own);
+    return { getBoundingClientRect: () => text.getBoundingClientRect() };
+  }
+
   const steps = [
     {
       tab: 'tools',
@@ -16844,7 +17160,7 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
     },
     {
       tab: 'dictate',
-      target: () => document.querySelector('#tab-dictate h1, #tab-dictate h2'),
+      target: () => toolTitle('dictate'),
       badge: 'Step 3 of 7 · STT & System Rights',
       title: 'Speech-to-Text & System Rights',
       icon: 'fa-microphone text-rose-500',
@@ -16862,7 +17178,7 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
       tab: 'settings',
       // Window layouts live in Settings › Windows & desktops (they moved out of the top bar).
       onEnter: () => { if (typeof window.officekitOpenSettings === 'function') window.officekitOpenSettings('windows'); },
-      target: () => document.getElementById('officekit-window-snap') || document.getElementById('tab-settings'),
+      target: () => document.getElementById('window-layout-heading') || document.getElementById('tab-settings'),
       badge: 'Step 5 of 7 · Window Arrangement & HUD',
       title: 'Window Layouts & Menu Bar Telemetry',
       icon: 'fa-window-restore text-indigo-500',
@@ -16870,7 +17186,7 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
     },
     {
       tab: 'workspace',
-      target: () => document.querySelector('#tab-workspace h1, #tab-workspace h2') || document.getElementById('quick-volume'),
+      target: () => toolTitle('workspace'),
       badge: 'Step 6 of 7 · Storage & Vault',
       title: 'Storage Analyzer & Local Cleanup',
       icon: 'fa-database text-amber-500',
@@ -16896,14 +17212,12 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
     modalEl = document.createElement('div');
     modalEl.id = 'officekit-tour-modal';
     modalEl.className = 'fixed inset-0 z-[100] overflow-hidden pointer-events-auto transition-opacity';
-    modalEl.setAttribute('role', 'dialog');
-    modalEl.setAttribute('aria-modal', 'true');
-    modalEl.setAttribute('aria-label', 'OfficeKit Tour');
+    // The card is the dialog, not this full-window layer: dialogs get a solid fill, which would hide the app.
     modalEl.hidden = true;
 
     modalEl.innerHTML = `
       <div id="officekit-tour-spotlight" class="ok-tour-spotlight" style="opacity: 0;"></div>
-      <div id="officekit-tour-card" class="fixed z-[105] w-full max-w-sm rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 p-6 shadow-2xl transition-all duration-300 pointer-events-auto">
+      <div id="officekit-tour-card" role="dialog" aria-modal="true" aria-label="OfficeKit Tour" class="fixed z-[105] w-full max-w-sm rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 p-6 shadow-2xl transition-all duration-300 pointer-events-auto">
         <div id="officekit-tour-arrow" class="arrow-hidden"></div>
         <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10 mb-3">
           <span id="officekit-tour-badge" class="text-[11px] font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider"></span>
@@ -16974,10 +17288,6 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
       window.addEventListener('resize', () => {
         if (isOpen) positionStep(currentStep);
       }, { passive: true });
-
-      window.addEventListener('scroll', () => {
-        if (isOpen) positionStep(currentStep);
-      }, { passive: true });
     }
 
     return modalEl;
@@ -17010,6 +17320,9 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
 
     const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
     const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
+
+    // The outline's shadow dims the app; without a target the layer does.
+    modal.style.backgroundColor = rect ? '' : 'rgba(15, 23, 42, 0.45)';
 
     if (rect && spotlight) {
       const pad = 6;
@@ -17081,12 +17394,12 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
         card.style.transform = 'none';
         if (arrow) arrow.className = 'arrow-hidden';
       } else if (placement === 'center') {
-        card.style.top = '50%';
+        card.style.top = `${cardTop}px`;
         card.style.bottom = 'auto';
-        card.style.left = '50%';
+        card.style.left = `${cardLeft}px`;
         card.style.right = 'auto';
         card.style.width = '';
-        card.style.transform = 'translate(-50%, -50%)';
+        card.style.transform = 'none';
         if (arrow) arrow.className = 'arrow-hidden';
       } else {
         card.style.top = `${cardTop}px`;
@@ -17113,6 +17426,23 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
         }
       }
     }
+  }
+
+  // Pages scroll inside the app, not the window, and lay out after the step opens, so the target is watched
+  // while the tour is open and the outline and card follow it.
+  let following = false;
+  let followed = '';
+  function follow() {
+    if (!isOpen || typeof requestAnimationFrame !== 'function') { following = false; return; }
+    following = true;
+    let rect = null;
+    try { rect = steps[currentStep].target?.()?.getBoundingClientRect(); } catch (_) {}
+    const now = rect ? [currentStep, rect.left, rect.top, rect.width, rect.height].join() : String(currentStep);
+    if (now !== followed) {
+      followed = now;
+      positionStep(currentStep);
+    }
+    requestAnimationFrame(follow);
   }
 
   // While the app is locked (or still checking) a paid tab is not switched to: the guarded switchTab would
@@ -17169,9 +17499,7 @@ const win={get location(){ return globalThis.location; },addEventListener(){}};
     }
 
     positionStep(idx);
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => positionStep(idx));
-    }
+    if (!following) follow();
   }
 
   function navigate(delta) {
@@ -17254,7 +17582,7 @@ return Object.freeze({shouldAutoStart:()=>win.OfficeKitTour.shouldAutoStart(),KE
 // The 1.0.190 Settings models (Phase F), unchanged in a private scope: first-run setup's permissions, tools and speech
 // model, and the global desktop helpers. Their page halves find no document. ui/wire/settings.js uses them.
 // The settings list (assets/officekit-settings-index.js) for ⌘K and the launcher's open-at-a-row (ui/wire/settings.js).
-const OfficeKitSettingsIndex=Object.freeze({"version":1,"categories":{"general":"General","storage":"Storage","permissions":"Permissions","agents":"AI agents","clipboard":"Clipboard & snippets","launcher":"Launcher","screenshots":"Screenshots","dictation":"Dictation","windows":"Windows & desktops","ergonomics":"Ergonomics"},"features":[{"id":"clipboard","label":"Clipboard & snippets","help":"History of what you copy, and ;keyword snippets, from any app","keywords":["clipboard","clipboard history","copy","paste","snippets","text expansion","clipboard manager","maccy","espanso"]},{"id":"launcher","label":"Launcher","help":"Find apps, tools, snippets and settings from any app","keywords":["launcher","spotlight","alfred","raycast","global launcher","search anywhere"]},{"id":"screenshots","label":"Screenshots","help":"The screenshot shortcut and the capture bar","keywords":["screenshot","capture","screen shot","capture bar"]},{"id":"dictation","label":"Dictation","help":"Hold a key and talk to type in any app","keywords":["dictation","speech to text","voice typing","talk to type","push to talk"]},{"id":"windows","label":"Windows & desktops","help":"Snap windows to halves and corners; name and switch desktops","keywords":["window","windows","snap","layout","rectangle","magnet","desktops","spaces"]},{"id":"ergonomics","label":"Ergonomics","help":"Reminders to rest your eyes, move and drink water while you work","keywords":["ergonomics","break","eye rest","water","posture","stretch","meeting countdown","reminder"]}],"settings":[{"id":"general.login","category":"general","label":"Open at login","help":"So shortcuts and the menu-bar items are always ready","keywords":["startup","start at login","launch at login","login item","boot"],"selector":"input[data-gs-tool=\"login\"]","toggle":true},{"id":"general.crash-restart","category":"general","label":"Restart after a crash","help":"If OfficeKit closes unexpectedly, open it again","keywords":["crash","relaunch","reopen","keep running"],"selector":"input[data-gs-tool=\"crash_restart\"]","toggle":true},{"id":"general.theme","category":"general","label":"Theme","help":"Light, dark or follow macOS","keywords":["dark mode","light mode","appearance","theme","colour scheme","color scheme"],"selector":"[data-gs-row=\"theme\"]"},{"id":"general.glass","category":"general","label":"Glass","help":"How see-through the capture bar, HUD, Quick Access, Stats and the Speech Coach workspace are","keywords":["glass","liquid glass","transparency","transparent","see-through","blur","frosted","opacity","translucent"],"selector":"[data-gs-row=\"glass\"]"},{"id":"general.finder","category":"general","label":"Open in OfficeKit (Finder)","help":"Adds it to Finder's right-click menu, under Quick Actions","keywords":["finder","right click","quick action","services","context menu"],"selector":"input[data-gs-tool=\"finder\"]","toggle":true},{"id":"general.setup","category":"general","label":"First-run setup","help":"Run setup again to choose tools, the speech model and permissions","keywords":["setup","onboarding","run setup","welcome"],"selector":"#general-settings [data-gs-row=\"setup\"]"},{"id":"storage.auto-check","category":"storage","label":"Check storage automatically","help":"A quiet, low-priority scan when the Mac is idle and on power; nothing is removed","keywords":["storage","disk space","auto scan","automatic check","disk full","cleanup","free space"],"selector":"#storage-auto-check","toggle":true},{"id":"storage.frequency","category":"storage","label":"How often to check storage","help":"Daily, weekly or monthly","keywords":["storage","schedule","weekly","how often","scan frequency"],"selector":"#storage-frequency"},{"id":"storage.free-percent","category":"storage","label":"Notify when free space is low","help":"Under 5–20% free, or under 20 GB","keywords":["storage","notification","low disk","disk full","free space","threshold"],"selector":"#storage-free-percent"},{"id":"storage.safe-gb","category":"storage","label":"Notify when space can be freed","help":"When this much can be freed safely","keywords":["storage","notification","reclaim","caches","threshold"],"selector":"#storage-safe-gb"},{"id":"storage.scope","category":"storage","label":"What the storage check looks at","help":"The whole computer or only your home folder","keywords":["storage","scope","home folder","local disks"],"selector":"#storage-scope"},{"id":"storage.old-downloads","category":"storage","label":"Old downloads age","help":"Downloads not opened in this many days are listed as your files","keywords":["downloads","old files","storage","age"],"selector":"#storage-older-than"},{"id":"storage.skip-folders","category":"storage","label":"Folders the storage check skips","help":"Folders and drives the check never looks in","keywords":["storage","skip","exclude","ignore folder"],"selector":"#storage-skip-row"},{"id":"permissions.accessibility","category":"permissions","label":"Accessibility permission","help":"Lets OfficeKit paste, expand snippets and move windows","keywords":["accessibility","permission","allow","privacy"],"selector":"[data-gs-permission=\"accessibility\"]"},{"id":"permissions.microphone","category":"permissions","label":"Microphone permission","help":"Needed for dictation and meeting notes","keywords":["microphone","mic","permission","audio"],"selector":"[data-gs-permission=\"microphone\"]"},{"id":"permissions.screen","category":"permissions","label":"Screen Recording permission","help":"Needed to capture screenshots and system audio","keywords":["screen recording","screen capture","permission"],"selector":"[data-gs-permission=\"screen\"]"},{"id":"permissions.calendar","category":"permissions","label":"Calendar permission","help":"Needed for meeting countdowns","keywords":["calendar","permission","events","meetings"],"selector":"[data-gs-permission=\"calendar\"]"},{"id":"agents.skill","category":"agents","label":"Agent skill","help":"Install the OfficeKit skill for Claude Code, Codex and other agents","keywords":["agent","ai","claude","codex","skill","install skill"],"selector":"#agents-skill-install"},{"id":"agents.skill-targets","category":"agents","label":"Agents that get the skill","help":"Tick the agent apps on this Mac that should get the OfficeKit skill","keywords":["agent","claude code","codex","skill","targets"],"selector":"input[data-skill-target]","toggle":true},{"id":"agents.mcp","category":"agents","label":"Connect through MCP","help":"A copy-ready config for Claude Desktop, Cursor and others","keywords":["mcp","model context protocol","cursor","claude desktop","config"],"selector":"#agents-copy"},{"id":"agents.tools.pdf","category":"agents","label":"Agents can use PDF tools","help":"What agents can use","keywords":["agent","pdf","allow"],"selector":"input[data-agent-group=\"pdf\"]","toggle":true},{"id":"agents.tools.image","category":"agents","label":"Agents can use image tools","help":"What agents can use","keywords":["agent","images","allow"],"selector":"input[data-agent-group=\"image\"]","toggle":true},{"id":"agents.tools.calc","category":"agents","label":"Agents can use calculators and units","help":"What agents can use","keywords":["agent","calculator","units","allow"],"selector":"input[data-agent-group=\"calc\"]","toggle":true},{"id":"agents.tools.privacy","category":"agents","label":"Agents can use privacy tools","help":"What agents can use","keywords":["agent","privacy","redact","allow"],"selector":"input[data-agent-group=\"privacy\"]","toggle":true},{"id":"agents.tools.dev","category":"agents","label":"Agents can use developer and security tools","help":"What agents can use","keywords":["agent","developer","security","allow"],"selector":"input[data-agent-group=\"dev\"]","toggle":true},{"id":"agents.tools.system","category":"agents","label":"Agents can use system info","help":"What agents can use","keywords":["agent","system","allow"],"selector":"input[data-agent-group=\"system\"]","toggle":true},{"id":"agents.folders","category":"agents","label":"Files agents can use","help":"The folders agents may read from","keywords":["agent","folders","files","access","allowed folders"],"selector":"#agents-change-folders"},{"id":"agents.output","category":"agents","label":"Agent output folder","help":"Where agents save their results","keywords":["agent","output","results folder"],"selector":"#agents-reveal-output"},{"id":"clipboard.any-app","category":"clipboard","label":"Use OfficeKit from any app","help":"Turns on the launcher, clipboard history and snippets","keywords":["global","background","any app","shortcuts"],"selector":"#global-desktop-enabled","toggle":true},{"id":"clipboard.history","category":"clipboard","label":"Save clipboard history","help":"Saves what you copy so you can paste it again later","keywords":["clipboard","history","copy","paste","save clips"],"selector":"#global-desktop-capture","toggle":true},{"id":"clipboard.shortcut","category":"clipboard","label":"Clipboard history shortcut","help":"The key that opens the clipboard panel from any app","keywords":["clipboard","shortcut","hotkey","paste panel"],"selector":"#global-desktop-shortcut-clipboard-history"},{"id":"clipboard.pause","category":"clipboard","label":"Pause clipboard history","help":"Stop saving what you copy for a while","keywords":["pause","stop","private","incognito"],"selector":"#global-clipboard-pause-off"},{"id":"clipboard.panel-filter","category":"clipboard","label":"Clipboard panel opens on","help":"All, text, images, links or pinned","keywords":["panel","filter","default view"],"selector":"#global-clipboard-panel-text"},{"id":"clipboard.skip-apps","category":"clipboard","label":"Apps to skip","help":"Nothing copied in these apps is saved","keywords":["exclude","ignore","password manager","1password","keychain","private apps"],"selector":"#global-desktop-edit-panel"},{"id":"clipboard.keep-clips","category":"clipboard","label":"Keep up to … clips","help":"Older clips are removed first. Pinned clips are kept","keywords":["retention","limit","history size","how many"],"selector":"#global-desktop-retention-clips"},{"id":"clipboard.keep-days","category":"clipboard","label":"Keep clips for … days","help":"Older clips are removed. Pinned clips are kept","keywords":["retention","days","expire","delete old"],"selector":"#global-desktop-retention-days"},{"id":"clipboard.trim","category":"clipboard","label":"Trim copied text","help":"Removes spaces, tabs and blank lines from the start and end of text you copy","keywords":["trim","whitespace","spaces","blank lines","tabs","clean"],"selector":"#clipboard-trim-row input[type=\"checkbox\"]","toggle":true},{"id":"clipboard.snippets-panel","category":"clipboard","label":"Snippets panel","help":"Pick a snippet to paste from any app","keywords":["snippets","panel","templates"],"selector":"#global-desktop-snippets-enabled","toggle":true},{"id":"clipboard.snippets-shortcut","category":"clipboard","label":"Snippets shortcut","help":"The key that opens the snippets panel","keywords":["snippets","shortcut","hotkey"],"selector":"#global-desktop-shortcut-snippets-panel"},{"id":"clipboard.expansion","category":"clipboard","label":"Expand snippet keywords while typing","help":"Type a ;keyword in any app and it expands to the saved text","keywords":["text expansion","expand","keyword","espanso","abbreviation"],"selector":"#global-desktop-expansion","toggle":true},{"id":"launcher.any-app","category":"launcher","label":"Use OfficeKit from any app (Launcher)","help":"The launcher needs this on","keywords":["global","background"],"selector":"input[data-gs-tool=\"desktop\"]","toggle":true},{"id":"launcher.enabled","category":"launcher","label":"Launcher","help":"Turn off to free its shortcut for other apps","keywords":["launcher","spotlight","alfred","raycast"],"selector":"#global-launcher-enabled","toggle":true},{"id":"launcher.shortcut","category":"launcher","label":"Launcher shortcut","help":"⌘Space works once Spotlight's shortcut is off","keywords":["launcher","shortcut","hotkey","command space","spotlight"],"selector":"#global-desktop-shortcut-launcher"},{"id":"launcher.show","category":"launcher","label":"Show in launcher results","help":"Apps, tools and snippets","keywords":["launcher","results","apps","tools","snippets"],"selector":"#global-launcher-show-apps"},{"id":"launcher.calculator","category":"launcher","label":"Launcher calculator","help":"Sums like 24*7+12 and 15% of 800","keywords":["calculator","math","sum","quick result"],"selector":"#global-launcher-quick-calculator","toggle":true},{"id":"launcher.uuid","category":"launcher","label":"Launcher UUID generator","help":"Type uuid or guid","keywords":["uuid","guid","quick result"],"selector":"#global-launcher-quick-uuid","toggle":true},{"id":"launcher.password","category":"launcher","label":"Launcher password generator","help":"Type pw or password","keywords":["password","generator","pw","quick result"],"selector":"#global-launcher-quick-password","toggle":true},{"id":"launcher.password-length","category":"launcher","label":"Password default length","help":"8–128 characters","keywords":["password","length"],"selector":"#global-launcher-password-length"},{"id":"launcher.password-symbols","category":"launcher","label":"Password special characters","help":"Which punctuation passwords may use","keywords":["password","symbols","punctuation"],"selector":"#global-launcher-password-symbols"},{"id":"launcher.filter-keys","category":"launcher","label":"Launcher filter keys","help":"Jump to a filter while the launcher is open","keywords":["filter","keys","launcher"],"selector":"#global-launcher-filter-name"},{"id":"screenshots.shortcut","category":"screenshots","label":"Screenshot shortcut","help":"Take a screenshot from any app","keywords":["screenshot","capture","shortcut","print screen","hotkey"],"selector":"#screenshot-shortcut"},{"id":"screenshots.capture-bar","category":"screenshots","label":"Show the capture bar","help":"A small preview after each screenshot, with quick actions","keywords":["capture bar","preview","screenshot","floating"],"selector":"[data-cb-row=\"enabled\"] input","toggle":true},{"id":"screenshots.macos","category":"screenshots","label":"Capture bar for macOS screenshots","help":"⌘⇧3 / 4 / 5","keywords":["macos screenshots","desktop folder","screenshot folder"],"selector":"[data-cb-row=\"folder\"] input","toggle":true},{"id":"screenshots.officekit-shortcut","category":"screenshots","label":"Capture bar for the OfficeKit shortcut","help":"The capture shortcut opens the preview","keywords":["capture shortcut","preview"],"selector":"[data-cb-row=\"shortcut\"] input","toggle":true},{"id":"screenshots.clipboard","category":"screenshots","label":"Images copied to the clipboard","help":"Capture bar · show it for copied images","keywords":["clipboard images","copied image","capture bar"],"selector":"[data-cb-row=\"clipboard\"] input","toggle":true},{"id":"screenshots.auto-compress","category":"screenshots","label":"Auto-compress screenshots","help":"Compress or convert each new screenshot","keywords":["compress","webp","convert","smaller"],"selector":"[data-cb-row=\"autoAction\"] select"},{"id":"screenshots.close-after","category":"screenshots","label":"Close the preview after","help":"Seconds before the capture bar closes","keywords":["close","timeout","seconds","preview"],"selector":"[data-cb-row=\"closeAfterSeconds\"] select"},{"id":"screenshots.keep-originals","category":"screenshots","label":"Keep originals","help":"Days to keep the original after compressing","keywords":["originals","backup","keep"],"selector":"[data-cb-row=\"keepOriginalsDays\"] select"},{"id":"screenshots.mask-style","category":"screenshots","label":"Mask style","help":"How Mask PII covers what it finds","keywords":["mask","pii","privacy","redact","blur","pixelate","personal details"],"selector":"[data-cb-row=\"maskStyle\"] select"},{"id":"screenshots.mask-faces","category":"screenshots","label":"Also mask faces","help":"Found with Apple Vision on this Mac","keywords":["mask","faces","privacy","pii"],"selector":"[data-cb-row=\"maskFaces\"] input","toggle":true},{"id":"screenshots.mask-barcodes","category":"screenshots","label":"Also mask QR codes and barcodes","help":"They often hold links, names or account numbers","keywords":["mask","qr code","barcode","privacy","pii"],"selector":"[data-cb-row=\"maskBarcodes\"] input","toggle":true},{"id":"screenshots.mask-new","category":"screenshots","label":"Mask every new screenshot","help":"Runs before auto-compress. Restore original still undoes it","keywords":["mask","pii","privacy","automatic","every screenshot"],"selector":"[data-cb-row=\"maskNew\"] input","toggle":true},{"id":"screenshots.corner","category":"screenshots","label":"Capture bar corner","help":"Where the preview appears","keywords":["corner","position","bottom right"],"selector":"[data-cb-row=\"corner\"]"},{"id":"dictation.shortcut","category":"dictation","label":"Speech to text shortcut","help":"Hold a key to dictate anywhere","keywords":["dictation","speech","voice","hold key","push to talk"],"selector":"input[data-gs-tool=\"dictation\"]","toggle":true},{"id":"dictation.model","category":"dictation","label":"Speech model","help":"Parakeet or Whisper, downloaded to this Mac","keywords":["model","whisper","parakeet","speech model","language"],"selector":"[data-gs-model]"},{"id":"dictation.key","category":"dictation","label":"Dictation key","help":"The key you hold to dictate, or a custom key combination","keywords":["hotkey","shortcut","hold key","fn","option","custom shortcut","push to talk key"],"selector":"#dictation-hotkey-choice"},{"id":"dictation.spoken-language","category":"dictation","label":"Spoken language","help":"The language you speak, or auto-detect","keywords":["language","spoken language","auto-detect","tamil","hindi","english"],"selector":"#dictation-spoken-language"},{"id":"dictation.output-language","category":"dictation","label":"Transcript output","help":"Keep the spoken language or translate to English","keywords":["translate","translation","english","output language"],"selector":"#dictation-output-language"},{"id":"dictation.smart-cleanup","category":"dictation","label":"Smart cleanup","help":"Remove filler words and fix punctuation on this Mac","keywords":["cleanup","filler words","punctuation","smart dictation"],"selector":"#dictation-smart-cleanup","toggle":true},{"id":"dictation.fix-grammar","category":"dictation","label":"Fix grammar","help":"Fix grammar in dictated text on this Mac","keywords":["grammar","correct","fix"],"selector":"#dictation-fix-grammar","toggle":true},{"id":"dictation.app-context","category":"dictation","label":"Use the app you are typing in","help":"Adapt formatting to the focused app","keywords":["app context","per app","formatting"],"selector":"#dictation-app-context","toggle":true},{"id":"dictation.field-text","category":"dictation","label":"Use text around the cursor","help":"Read nearby text to spell names and terms","keywords":["field text","context","names"],"selector":"#dictation-field-text","toggle":true},{"id":"dictation.faster-results","category":"dictation","label":"Faster results","help":"Show text sooner with a lighter pass","keywords":["fast","speed","latency","faster"],"selector":"#dictation-faster-results","toggle":true},{"id":"dictation.ready-sound","category":"dictation","label":"Ready sound","help":"A quiet tick when the microphone is ready","keywords":["ready sound","beep","tick","mic ready","airpods","sound"],"selector":"#dictation-ready-sound","toggle":true},{"id":"dictation.keep-mic-ready","category":"dictation","label":"Keep mic ready","help":"How long the microphone stays open after dictation","keywords":["keep mic","warm","microphone","mic hold","instant start","orange dot"],"selector":"#dictation-keep-mic-ready"},{"id":"dictation.raw-audio","category":"dictation","label":"Keep raw audio for 24 hours","help":"For troubleshooting; kept on this Mac only","keywords":["raw audio","troubleshooting","debug","recording"],"selector":"#dictation-raw-audio","toggle":true},{"id":"dictation.app-modes","category":"dictation","label":"Per-app dictation","help":"Choose how dictation behaves in each app","keywords":["per app","app modes","apps"],"selector":"#dictation-app-modes"},{"id":"dictation.dictionary","category":"dictation","label":"Personal dictionary","help":"Words and names dictation should spell your way","keywords":["dictionary","vocabulary","names","misheard","words","import","export"],"selector":"#dictation-dictionary-section"},{"id":"dictation.coach","category":"dictation","label":"Speech Coach","help":"Pace and filler-word cues while you speak","keywords":["speech coach","pace","filler words","coach","speaking","live cues"],"selector":"#speech-coach-enabled","toggle":true},{"id":"dictation.coach-context","category":"dictation","label":"Speech Coach practice context","help":"Conversation, presentation, interview or dictation","keywords":["context","presentation","interview","practice"],"selector":"#speech-coach-context"},{"id":"dictation.coach-focus","category":"dictation","label":"Speech Coach focus","help":"What the next session focuses on","keywords":["focus","pace","grammar","vocabulary"],"selector":"#speech-coach-focus"},{"id":"dictation.coach-pace","category":"dictation","label":"Speech Coach pace zone","help":"Words per minute that count as in range","keywords":["pace","wpm","words per minute","speed"],"selector":"#speech-coach-pace-zone"},{"id":"dictation.coach-placement","category":"dictation","label":"Speech Coach HUD position","help":"Where the cue window sits on screen","keywords":["hud","overlay","position","placement"],"selector":"#speech-coach-placement"},{"id":"dictation.coach-hud","category":"dictation","label":"Show the Speech Coach HUD","help":"The small cue window while you speak","keywords":["hud","overlay","show","cue window"],"selector":"#speech-coach-overlay-visible","toggle":true},{"id":"dictation.history-cleanup","category":"dictation","label":"Automatically clear old transcripts","help":"Delete transcripts after 7, 30 or 90 days","keywords":["history","transcripts","retention","auto clear","delete","privacy"],"selector":"#dictation-history-auto-clear","toggle":true},{"id":"dictation.history-days","category":"dictation","label":"Keep transcripts for","help":"7, 30 or 90 days when automatic cleanup is on","keywords":["history","days","retention","keep"],"selector":"#dictation-history-retention-days"},{"id":"windows.layouts","category":"windows","label":"Window layouts","help":"Halves, corners, maximize, with shortcuts","keywords":["window","snap","halves","maximize","rectangle","tile"],"selector":"input[data-gs-tool=\"windows\"]","toggle":true},{"id":"windows.desktops","category":"windows","label":"Desktops in the menu bar","help":"Name your desktops and go to any of them","keywords":["desktops","spaces","menu bar","switch desktop"],"selector":"input[data-gs-tool=\"desktops\"]","toggle":true},{"id":"windows.layout","category":"windows","label":"Window layout","help":"Snap this window to halves and corners, or move it to another screen","keywords":["layout","snap","halves","corners","move to screen","monitor","fullscreen","center"],"selector":"#officekit-window-snap"},{"id":"windows.snap-drag","category":"windows","label":"Snap while dragging","help":"Pause near a screen edge to preview and apply a layout","keywords":["snap","drag","edge","preview"],"selector":"#window-snap-edge-toggle","toggle":true},{"id":"windows.every-app","category":"windows","label":"Window shortcuts work in every app","help":"Uses the same Accessibility access as voice dictation","keywords":["window","shortcuts","every app","accessibility","global"],"selector":"#global-windows-enabled","toggle":true},{"id":"windows.edge-drag","category":"windows","label":"Snap by dragging to a screen edge","help":"Preview first, snap on release","keywords":["snap","drag","edge","any window"],"selector":"#global-windows-edge-drag","toggle":true},{"id":"windows.gap","category":"windows","label":"Gap between windows","help":"Applied to every layout","keywords":["gap","spacing","padding","pixels"],"selector":"#global-windows-gap"},{"id":"ergonomics.pause","category":"ergonomics","label":"Pause reminders","help":"For 1 hour, until tomorrow or until you turn them back on","keywords":["pause","stop reminders","resume","snooze","try one now"],"selector":"#ergonomics-now"},{"id":"ergonomics.eyes","category":"ergonomics","label":"Rest your eyes reminders","help":"Every 20 min, look away for 20 s","keywords":["eyes","eye rest","eye strain","20-20-20","screen time"],"selector":"[data-setting=\"eyes.enabled\"]","toggle":true},{"id":"ergonomics.breaks","category":"ergonomics","label":"Move & stretch reminders","help":"Every 50 min, a short break with a stretch","keywords":["break","stretch","move","stand up","movement break"],"selector":"[data-setting=\"breaks.enabled\"]","toggle":true},{"id":"ergonomics.water","category":"ergonomics","label":"Have some water reminders","help":"A gentle nudge every hour","keywords":["water","drink","hydrate"],"selector":"[data-setting=\"water.enabled\"]","toggle":true},{"id":"ergonomics.posture","category":"ergonomics","label":"Head-angle nudges","help":"AirPods Pro notice when your head stays tilted down","keywords":["posture","head","head angle","neck","slouch","airpods"],"selector":"#ergonomics-posture-toggle","toggle":true},{"id":"ergonomics.meetings","category":"ergonomics","label":"Meeting countdowns","help":"30 min before meetings in macOS Calendar","keywords":["meeting","calendar","countdown","next meeting","calendars"],"selector":"[data-setting=\"meetings.enabled\"]","toggle":true},{"id":"ergonomics.record-offer","category":"ergonomics","label":"Offer to record calls","help":"Meeting countdown","keywords":["record","meeting notes","call"],"selector":"[data-setting=\"meetings.offerRecording\"]","toggle":true},{"id":"ergonomics.quiet-hours","category":"ergonomics","label":"Quiet hours","help":"No reminders between these times","keywords":["quiet","do not disturb","hours","night"],"selector":"[data-setting=\"quietHours.enabled\"]","toggle":true},{"id":"ergonomics.companion","category":"ergonomics","label":"Companion position","help":"Which corner of the screen the reminder companion uses","keywords":["companion","mascot","corner","position"],"selector":"#ergonomics-row-corner"},{"id":"ergonomics.reduced-motion","category":"ergonomics","label":"Reduce companion motion","help":"A still image instead of animation","keywords":["motion","animation","reduce motion"],"selector":"[data-setting=\"reducedMotion\"]","toggle":true}]});
+const OfficeKitSettingsIndex=Object.freeze({"version":1,"categories":{"general":"General","storage":"Storage","permissions":"Permissions","agents":"AI agents","clipboard":"Clipboard & snippets","launcher":"Launcher","screenshots":"Screenshots","dictation":"Dictation","windows":"Windows & desktops","ergonomics":"Ergonomics"},"features":[{"id":"clipboard","label":"Clipboard & snippets","help":"History of what you copy, and ;keyword snippets, from any app","keywords":["clipboard","clipboard history","copy","paste","snippets","text expansion","clipboard manager","maccy","espanso"]},{"id":"launcher","label":"Launcher","help":"Find apps, tools, snippets and settings from any app","keywords":["launcher","spotlight","alfred","raycast","global launcher","search anywhere"]},{"id":"screenshots","label":"Screenshots","help":"The screenshot shortcut and the capture bar","keywords":["screenshot","capture","screen shot","capture bar"]},{"id":"dictation","label":"Dictation","help":"Hold a key and talk to type in any app","keywords":["dictation","speech to text","voice typing","talk to type","push to talk"]},{"id":"windows","label":"Windows & desktops","help":"Snap windows to halves and corners; name and switch desktops","keywords":["window","windows","snap","layout","rectangle","magnet","desktops","spaces"]},{"id":"ergonomics","label":"Ergonomics","help":"Reminders to rest your eyes, move and drink water while you work","keywords":["ergonomics","break","eye rest","water","posture","stretch","meeting countdown","reminder"]}],"settings":[{"id":"general.login","category":"general","label":"Open at login","help":"So shortcuts and the menu-bar items are always ready","keywords":["startup","start at login","launch at login","login item","boot"],"selector":"input[data-gs-tool=\"login\"]","toggle":true},{"id":"general.crash-restart","category":"general","label":"Restart after a crash","help":"If OfficeKit closes unexpectedly, open it again","keywords":["crash","relaunch","reopen","keep running"],"selector":"input[data-gs-tool=\"crash_restart\"]","toggle":true},{"id":"general.theme","category":"general","label":"Theme","help":"Light, dark or follow macOS","keywords":["dark mode","light mode","appearance","theme","colour scheme","color scheme"],"selector":"[data-gs-row=\"theme\"]"},{"id":"general.glass","category":"general","label":"Glass","help":"How see-through the capture bar, HUD, Quick Access, Stats and the Speech Coach workspace are","keywords":["glass","liquid glass","transparency","transparent","see-through","blur","frosted","opacity","translucent"],"selector":"[data-gs-row=\"glass\"]"},{"id":"general.finder","category":"general","label":"Open in OfficeKit (Finder)","help":"Adds it to Finder's right-click menu, under Quick Actions","keywords":["finder","right click","quick action","services","context menu"],"selector":"input[data-gs-tool=\"finder\"]","toggle":true},{"id":"general.setup","category":"general","label":"First-run setup","help":"Run setup again to choose tools, the speech model and permissions","keywords":["setup","onboarding","run setup","welcome"],"selector":"#general-settings [data-gs-row=\"setup\"]"},{"id":"storage.auto-check","category":"storage","label":"Check storage automatically","help":"A quiet, low-priority scan when the Mac is idle and on power; nothing is removed","keywords":["storage","disk space","auto scan","automatic check","disk full","cleanup","free space"],"selector":"#storage-auto-check","toggle":true},{"id":"storage.frequency","category":"storage","label":"How often to check storage","help":"Daily, weekly or monthly","keywords":["storage","schedule","weekly","how often","scan frequency"],"selector":"#storage-frequency"},{"id":"storage.free-percent","category":"storage","label":"Notify when free space is low","help":"Under 5–20% free, or under 20 GB","keywords":["storage","notification","low disk","disk full","free space","threshold"],"selector":"#storage-free-percent"},{"id":"storage.safe-gb","category":"storage","label":"Notify when space can be freed","help":"When this much can be freed safely","keywords":["storage","notification","reclaim","caches","threshold"],"selector":"#storage-safe-gb"},{"id":"storage.scope","category":"storage","label":"What the storage check looks at","help":"The whole computer or only your home folder","keywords":["storage","scope","home folder","local disks"],"selector":"#storage-scope"},{"id":"storage.old-downloads","category":"storage","label":"Old downloads age","help":"Downloads not opened in this many days are listed as your files","keywords":["downloads","old files","storage","age"],"selector":"#storage-older-than"},{"id":"storage.skip-folders","category":"storage","label":"Folders the storage check skips","help":"Folders and drives the check never looks in","keywords":["storage","skip","exclude","ignore folder"],"selector":"#storage-skip-row"},{"id":"permissions.accessibility","category":"permissions","label":"Accessibility permission","help":"Lets OfficeKit paste, expand snippets and move windows","keywords":["accessibility","permission","allow","privacy"],"selector":"[data-gs-permission=\"accessibility\"]"},{"id":"permissions.microphone","category":"permissions","label":"Microphone permission","help":"Needed for dictation and meeting notes","keywords":["microphone","mic","permission","audio"],"selector":"[data-gs-permission=\"microphone\"]"},{"id":"permissions.screen","category":"permissions","label":"Screen Recording permission","help":"Needed to capture screenshots and system audio","keywords":["screen recording","screen capture","permission"],"selector":"[data-gs-permission=\"screen\"]"},{"id":"permissions.calendar","category":"permissions","label":"Calendar permission","help":"Needed for meeting countdowns","keywords":["calendar","permission","events","meetings"],"selector":"[data-gs-permission=\"calendar\"]"},{"id":"agents.skill","category":"agents","label":"Agent skill","help":"Install the OfficeKit skill for Claude Code, Codex and other agents","keywords":["agent","ai","claude","codex","skill","install skill"],"selector":"#agents-skill-install"},{"id":"agents.skill-targets","category":"agents","label":"Agents that get the skill","help":"Tick the agent apps on this Mac that should get the OfficeKit skill","keywords":["agent","claude code","codex","skill","targets"],"selector":"input[data-skill-target]","toggle":true},{"id":"agents.mcp","category":"agents","label":"Connect through MCP","help":"A copy-ready config for Claude Desktop, Cursor and others","keywords":["mcp","model context protocol","cursor","claude desktop","config"],"selector":"#agents-copy"},{"id":"agents.tools.pdf","category":"agents","label":"Agents can use PDF tools","help":"What agents can use","keywords":["agent","pdf","allow"],"selector":"input[data-agent-group=\"pdf\"]","toggle":true},{"id":"agents.tools.image","category":"agents","label":"Agents can use image tools","help":"What agents can use","keywords":["agent","images","allow"],"selector":"input[data-agent-group=\"image\"]","toggle":true},{"id":"agents.tools.calc","category":"agents","label":"Agents can use calculators and units","help":"What agents can use","keywords":["agent","calculator","units","allow"],"selector":"input[data-agent-group=\"calc\"]","toggle":true},{"id":"agents.tools.privacy","category":"agents","label":"Agents can use privacy tools","help":"What agents can use","keywords":["agent","privacy","redact","allow"],"selector":"input[data-agent-group=\"privacy\"]","toggle":true},{"id":"agents.tools.dev","category":"agents","label":"Agents can use developer and security tools","help":"What agents can use","keywords":["agent","developer","security","allow"],"selector":"input[data-agent-group=\"dev\"]","toggle":true},{"id":"agents.tools.system","category":"agents","label":"Agents can use system info","help":"What agents can use","keywords":["agent","system","allow"],"selector":"input[data-agent-group=\"system\"]","toggle":true},{"id":"agents.folders","category":"agents","label":"Files agents can use","help":"The folders agents may read from","keywords":["agent","folders","files","access","allowed folders"],"selector":"#agents-change-folders"},{"id":"agents.output","category":"agents","label":"Agent output folder","help":"Where agents save their results","keywords":["agent","output","results folder"],"selector":"#agents-reveal-output"},{"id":"clipboard.any-app","category":"clipboard","label":"Use OfficeKit from any app","help":"Turns on the launcher, clipboard history and snippets","keywords":["global","background","any app","shortcuts"],"selector":"#global-desktop-enabled","toggle":true},{"id":"clipboard.history","category":"clipboard","label":"Save clipboard history","help":"Saves what you copy so you can paste it again later","keywords":["clipboard","history","copy","paste","save clips"],"selector":"#global-desktop-capture","toggle":true},{"id":"clipboard.shortcut","category":"clipboard","label":"Clipboard history shortcut","help":"The key that opens the clipboard panel from any app","keywords":["clipboard","shortcut","hotkey","paste panel"],"selector":"#global-desktop-shortcut-clipboard-history"},{"id":"clipboard.pause","category":"clipboard","label":"Pause clipboard history","help":"Stop saving what you copy for a while","keywords":["pause","stop","private","incognito"],"selector":"#global-clipboard-pause-off"},{"id":"clipboard.panel-filter","category":"clipboard","label":"Clipboard panel opens on","help":"All, text, images, links or pinned","keywords":["panel","filter","default view"],"selector":"#global-clipboard-panel-text"},{"id":"clipboard.skip-apps","category":"clipboard","label":"Apps to skip","help":"Nothing copied in these apps is saved","keywords":["exclude","ignore","password manager","1password","keychain","private apps"],"selector":"#global-desktop-edit-panel"},{"id":"clipboard.keep-clips","category":"clipboard","label":"Keep up to … clips","help":"Older clips are removed first. Pinned clips are kept","keywords":["retention","limit","history size","how many"],"selector":"#global-desktop-retention-clips"},{"id":"clipboard.keep-days","category":"clipboard","label":"Keep clips for … days","help":"Older clips are removed. Pinned clips are kept","keywords":["retention","days","expire","delete old"],"selector":"#global-desktop-retention-days"},{"id":"clipboard.trim","category":"clipboard","label":"Trim copied text","help":"Removes spaces, tabs and blank lines from the start and end of text you copy","keywords":["trim","whitespace","spaces","blank lines","tabs","clean"],"selector":"#clipboard-trim-row input[type=\"checkbox\"]","toggle":true},{"id":"clipboard.snippets-panel","category":"clipboard","label":"Snippets panel","help":"Pick a snippet to paste from any app","keywords":["snippets","panel","templates"],"selector":"#global-desktop-snippets-enabled","toggle":true},{"id":"clipboard.snippets-shortcut","category":"clipboard","label":"Snippets shortcut","help":"The key that opens the snippets panel","keywords":["snippets","shortcut","hotkey"],"selector":"#global-desktop-shortcut-snippets-panel"},{"id":"clipboard.expansion","category":"clipboard","label":"Expand snippet keywords while typing","help":"Type a ;keyword in any app and it expands to the saved text","keywords":["text expansion","expand","keyword","espanso","abbreviation"],"selector":"#global-desktop-expansion","toggle":true},{"id":"launcher.any-app","category":"launcher","label":"Use OfficeKit from any app (Launcher)","help":"The launcher needs this on","keywords":["global","background"],"selector":"input[data-gs-tool=\"desktop\"]","toggle":true},{"id":"launcher.enabled","category":"launcher","label":"Launcher","help":"Turn off to free its shortcut for other apps","keywords":["launcher","spotlight","alfred","raycast"],"selector":"#global-launcher-enabled","toggle":true},{"id":"launcher.shortcut","category":"launcher","label":"Launcher shortcut","help":"⌘Space works once Spotlight's shortcut is off","keywords":["launcher","shortcut","hotkey","command space","spotlight"],"selector":"#global-desktop-shortcut-launcher"},{"id":"launcher.show","category":"launcher","label":"Show in launcher results","help":"Apps, tools and snippets","keywords":["launcher","results","apps","tools","snippets"],"selector":"#global-launcher-show-apps"},{"id":"launcher.calculator","category":"launcher","label":"Launcher calculator","help":"Sums like 24*7+12 and 15% of 800","keywords":["calculator","math","sum","quick result"],"selector":"#global-launcher-quick-calculator","toggle":true},{"id":"launcher.uuid","category":"launcher","label":"Launcher UUID generator","help":"Type uuid or guid","keywords":["uuid","guid","quick result"],"selector":"#global-launcher-quick-uuid","toggle":true},{"id":"launcher.password","category":"launcher","label":"Launcher password generator","help":"Type pw or password","keywords":["password","generator","pw","quick result"],"selector":"#global-launcher-quick-password","toggle":true},{"id":"launcher.password-length","category":"launcher","label":"Password default length","help":"8–128 characters","keywords":["password","length"],"selector":"#global-launcher-password-length"},{"id":"launcher.password-symbols","category":"launcher","label":"Password special characters","help":"Which punctuation passwords may use","keywords":["password","symbols","punctuation"],"selector":"#global-launcher-password-symbols"},{"id":"launcher.filter-keys","category":"launcher","label":"Launcher filter keys","help":"Jump to a filter while the launcher is open","keywords":["filter","keys","launcher"],"selector":"#global-launcher-filter-name"},{"id":"screenshots.shortcut","category":"screenshots","label":"Screenshot shortcut","help":"Take a screenshot from any app","keywords":["screenshot","capture","shortcut","print screen","hotkey"],"selector":"#screenshot-shortcut"},{"id":"screenshots.capture-bar","category":"screenshots","label":"Show the capture bar","help":"A small preview after each screenshot, with quick actions","keywords":["capture bar","preview","screenshot","floating"],"selector":"[data-cb-row=\"enabled\"] input","toggle":true},{"id":"screenshots.macos","category":"screenshots","label":"Capture bar for macOS screenshots","help":"⌘⇧3 / 4 / 5","keywords":["macos screenshots","desktop folder","screenshot folder"],"selector":"[data-cb-row=\"folder\"] input","toggle":true},{"id":"screenshots.officekit-shortcut","category":"screenshots","label":"Capture bar for the OfficeKit shortcut","help":"The capture shortcut opens the preview","keywords":["capture shortcut","preview"],"selector":"[data-cb-row=\"shortcut\"] input","toggle":true},{"id":"screenshots.clipboard","category":"screenshots","label":"Images copied to the clipboard","help":"Capture bar · show it for copied images","keywords":["clipboard images","copied image","capture bar"],"selector":"[data-cb-row=\"clipboard\"] input","toggle":true},{"id":"screenshots.auto-compress","category":"screenshots","label":"Auto-compress screenshots","help":"Compress or convert each new screenshot","keywords":["compress","webp","convert","smaller"],"selector":"[data-cb-row=\"autoAction\"] select"},{"id":"screenshots.close-after","category":"screenshots","label":"Close the preview after","help":"Seconds before the capture bar closes","keywords":["close","timeout","seconds","preview"],"selector":"[data-cb-row=\"closeAfterSeconds\"] select"},{"id":"screenshots.keep-originals","category":"screenshots","label":"Keep originals","help":"Days to keep the original after compressing","keywords":["originals","backup","keep"],"selector":"[data-cb-row=\"keepOriginalsDays\"] select"},{"id":"screenshots.mask-style","category":"screenshots","label":"Mask style","help":"How Mask PII covers what it finds","keywords":["mask","pii","privacy","redact","blur","pixelate","personal details"],"selector":"[data-cb-row=\"maskStyle\"] select"},{"id":"screenshots.mask-faces","category":"screenshots","label":"Also mask faces","help":"Found with Apple Vision on this Mac","keywords":["mask","faces","privacy","pii"],"selector":"[data-cb-row=\"maskFaces\"] input","toggle":true},{"id":"screenshots.mask-barcodes","category":"screenshots","label":"Also mask QR codes and barcodes","help":"They often hold links, names or account numbers","keywords":["mask","qr code","barcode","privacy","pii"],"selector":"[data-cb-row=\"maskBarcodes\"] input","toggle":true},{"id":"screenshots.mask-new","category":"screenshots","label":"Mask every new screenshot","help":"Runs before auto-compress. Restore original still undoes it","keywords":["mask","pii","privacy","automatic","every screenshot"],"selector":"[data-cb-row=\"maskNew\"] input","toggle":true},{"id":"screenshots.corner","category":"screenshots","label":"Capture bar corner","help":"Where the preview appears","keywords":["corner","position","bottom right"],"selector":"[data-cb-row=\"corner\"]"},{"id":"dictation.shortcut","category":"dictation","label":"Speech to text shortcut","help":"Hold a key to dictate anywhere","keywords":["dictation","speech","voice","hold key","push to talk"],"selector":"input[data-gs-tool=\"dictation\"]","toggle":true},{"id":"dictation.model","category":"dictation","label":"Speech model","help":"Parakeet or Whisper, downloaded to this Mac","keywords":["model","whisper","parakeet","speech model","language"],"selector":"[data-gs-model]"},{"id":"dictation.key","category":"dictation","label":"Dictation key","help":"The key you hold to dictate, or a custom key combination","keywords":["hotkey","shortcut","hold key","fn","option","custom shortcut","push to talk key"],"selector":"#dictation-hotkey-choice"},{"id":"dictation.spoken-language","category":"dictation","label":"Spoken language","help":"The language you speak, or auto-detect","keywords":["language","spoken language","auto-detect","tamil","hindi","english"],"selector":"#dictation-spoken-language"},{"id":"dictation.output-language","category":"dictation","label":"Transcript output","help":"Keep the spoken language or translate to English","keywords":["translate","translation","english","output language"],"selector":"#dictation-output-language"},{"id":"dictation.smart-cleanup","category":"dictation","label":"Smart cleanup","help":"Remove filler words and fix punctuation on this Mac","keywords":["cleanup","filler words","punctuation","smart dictation"],"selector":"#dictation-smart-cleanup","toggle":true},{"id":"dictation.fix-grammar","category":"dictation","label":"Fix grammar","help":"Fix grammar in dictated text on this Mac","keywords":["grammar","correct","fix"],"selector":"#dictation-fix-grammar","toggle":true},{"id":"dictation.app-context","category":"dictation","label":"Use the app you are typing in","help":"Adapt formatting to the focused app","keywords":["app context","per app","formatting"],"selector":"#dictation-app-context","toggle":true},{"id":"dictation.field-text","category":"dictation","label":"Use text around the cursor","help":"Read nearby text to spell names and terms","keywords":["field text","context","names"],"selector":"#dictation-field-text","toggle":true},{"id":"dictation.faster-results","category":"dictation","label":"Faster results","help":"Show text sooner with a lighter pass","keywords":["fast","speed","latency","faster"],"selector":"#dictation-faster-results","toggle":true},{"id":"dictation.ready-sound","category":"dictation","label":"Ready sound","help":"A quiet tick when the microphone is ready","keywords":["ready sound","beep","tick","mic ready","airpods","sound"],"selector":"#dictation-ready-sound","toggle":true},{"id":"dictation.keep-mic-ready","category":"dictation","label":"Keep mic ready","help":"How long the microphone stays open after dictation","keywords":["keep mic","warm","microphone","mic hold","instant start","orange dot"],"selector":"#dictation-keep-mic-ready"},{"id":"dictation.ask-when-call-ends","category":"dictation","label":"Ask to stop when a call ends","help":"Shows a card when the call app lets go of the microphone","keywords":["meeting","call","recording","stop","zoom","teams"],"selector":"#dictation-ask-when-call-ends","toggle":true},{"id":"dictation.meeting-summary","category":"dictation","label":"Meeting summary","help":"Apple Intelligence on this Mac, or Basic keyword rules","keywords":["meeting","notes","summary","apple intelligence","ai"],"selector":"#dictation-meeting-summary"},{"id":"dictation.raw-audio","category":"dictation","label":"Keep raw audio for 24 hours","help":"For troubleshooting; kept on this Mac only","keywords":["raw audio","troubleshooting","debug","recording"],"selector":"#dictation-raw-audio","toggle":true},{"id":"dictation.app-modes","category":"dictation","label":"Per-app dictation","help":"Choose how dictation behaves in each app","keywords":["per app","app modes","apps"],"selector":"#dictation-app-modes"},{"id":"dictation.dictionary","category":"dictation","label":"Personal dictionary","help":"Words and names dictation should spell your way","keywords":["dictionary","vocabulary","names","misheard","words","import","export"],"selector":"#dictation-dictionary-section"},{"id":"dictation.coach","category":"dictation","label":"Speech Coach","help":"Pace and filler-word cues while you speak","keywords":["speech coach","pace","filler words","coach","speaking","live cues"],"selector":"#speech-coach-enabled","toggle":true},{"id":"dictation.coach-context","category":"dictation","label":"Speech Coach practice context","help":"Conversation, presentation, interview or dictation","keywords":["context","presentation","interview","practice"],"selector":"#speech-coach-context"},{"id":"dictation.coach-focus","category":"dictation","label":"Speech Coach focus","help":"What the next session focuses on","keywords":["focus","pace","grammar","vocabulary"],"selector":"#speech-coach-focus"},{"id":"dictation.coach-pace","category":"dictation","label":"Speech Coach pace zone","help":"Words per minute that count as in range","keywords":["pace","wpm","words per minute","speed"],"selector":"#speech-coach-pace-zone"},{"id":"dictation.coach-placement","category":"dictation","label":"Speech Coach HUD position","help":"Where the cue window sits on screen","keywords":["hud","overlay","position","placement"],"selector":"#speech-coach-placement"},{"id":"dictation.coach-hud","category":"dictation","label":"Show the Speech Coach HUD","help":"The small cue window while you speak","keywords":["hud","overlay","show","cue window"],"selector":"#speech-coach-overlay-visible","toggle":true},{"id":"dictation.history-cleanup","category":"dictation","label":"Automatically clear old transcripts","help":"Delete transcripts after 7, 30 or 90 days","keywords":["history","transcripts","retention","auto clear","delete","privacy"],"selector":"#dictation-history-auto-clear","toggle":true},{"id":"dictation.history-days","category":"dictation","label":"Keep transcripts for","help":"7, 30 or 90 days when automatic cleanup is on","keywords":["history","days","retention","keep"],"selector":"#dictation-history-retention-days"},{"id":"windows.layouts","category":"windows","label":"Window layouts","help":"Halves, corners, maximize, with shortcuts","keywords":["window","snap","halves","maximize","rectangle","tile"],"selector":"input[data-gs-tool=\"windows\"]","toggle":true},{"id":"windows.desktops","category":"windows","label":"Desktops in the menu bar","help":"Name your desktops and go to any of them","keywords":["desktops","spaces","menu bar","switch desktop"],"selector":"input[data-gs-tool=\"desktops\"]","toggle":true},{"id":"windows.layout","category":"windows","label":"Window layout","help":"Snap this window to halves and corners, or move it to another screen","keywords":["layout","snap","halves","corners","move to screen","monitor","fullscreen","center"],"selector":"#officekit-window-snap"},{"id":"windows.snap-drag","category":"windows","label":"Snap while dragging","help":"Pause near a screen edge to preview and apply a layout","keywords":["snap","drag","edge","preview"],"selector":"#window-snap-edge-toggle","toggle":true},{"id":"windows.every-app","category":"windows","label":"Window shortcuts work in every app","help":"Uses the same Accessibility access as voice dictation","keywords":["window","shortcuts","every app","accessibility","global"],"selector":"#global-windows-enabled","toggle":true},{"id":"windows.edge-drag","category":"windows","label":"Snap by dragging to a screen edge","help":"Preview first, snap on release","keywords":["snap","drag","edge","any window"],"selector":"#global-windows-edge-drag","toggle":true},{"id":"windows.gap","category":"windows","label":"Gap between windows","help":"Applied to every layout","keywords":["gap","spacing","padding","pixels"],"selector":"#global-windows-gap"},{"id":"ergonomics.pause","category":"ergonomics","label":"Pause reminders","help":"For 1 hour, until tomorrow or until you turn them back on","keywords":["pause","stop reminders","resume","snooze","try one now"],"selector":"#ergonomics-now"},{"id":"ergonomics.eyes","category":"ergonomics","label":"Rest your eyes reminders","help":"Every 20 min, look away for 20 s","keywords":["eyes","eye rest","eye strain","20-20-20","screen time"],"selector":"[data-setting=\"eyes.enabled\"]","toggle":true},{"id":"ergonomics.breaks","category":"ergonomics","label":"Move & stretch reminders","help":"Every 50 min, a short break with a stretch","keywords":["break","stretch","move","stand up","movement break"],"selector":"[data-setting=\"breaks.enabled\"]","toggle":true},{"id":"ergonomics.water","category":"ergonomics","label":"Have some water reminders","help":"A gentle nudge every hour","keywords":["water","drink","hydrate"],"selector":"[data-setting=\"water.enabled\"]","toggle":true},{"id":"ergonomics.posture","category":"ergonomics","label":"Head-angle nudges","help":"AirPods Pro notice when your head stays tilted down","keywords":["posture","head","head angle","neck","slouch","airpods"],"selector":"#ergonomics-posture-toggle","toggle":true},{"id":"ergonomics.meetings","category":"ergonomics","label":"Meeting countdowns","help":"30 min before meetings in macOS Calendar","keywords":["meeting","calendar","countdown","next meeting","calendars"],"selector":"[data-setting=\"meetings.enabled\"]","toggle":true},{"id":"ergonomics.record-offer","category":"ergonomics","label":"Offer to record calls","help":"Meeting countdown","keywords":["record","meeting notes","call"],"selector":"[data-setting=\"meetings.offerRecording\"]","toggle":true},{"id":"ergonomics.quiet-hours","category":"ergonomics","label":"Quiet hours","help":"No reminders between these times","keywords":["quiet","do not disturb","hours","night"],"selector":"[data-setting=\"quietHours.enabled\"]","toggle":true},{"id":"ergonomics.companion","category":"ergonomics","label":"Companion position","help":"Which corner of the screen the reminder companion uses","keywords":["companion","mascot","corner","position"],"selector":"#ergonomics-row-corner"},{"id":"ergonomics.reduced-motion","category":"ergonomics","label":"Reduce companion motion","help":"A still image instead of animation","keywords":["motion","animation","reduce motion"],"selector":"[data-setting=\"reducedMotion\"]","toggle":true}]});
 const OfficeKitSettingsCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const doc={readyState:'complete',getElementById(){ return null; },querySelector(){ return null; },querySelectorAll(){ return []; },addEventListener(){},removeEventListener(){},dispatchEvent(){}};
@@ -19220,15 +19548,24 @@ window.OfficeKitExtensions.register({
       fields.set(id, { input, record, key, label });
       return input;
     }
-    async function request(path, method = 'GET', body = null, binary = false) {
+    // Requests that fail together share one reconnection.
+    let reattaching = null;
+    /** The helper forgets the open folder when it stops after a while without use. The page's own data stays as it is. */
+    async function reattach() {
+      reattaching ||= invoke('invoice_library_reconnect', { bindingId: state.library.id }).finally(() => { reattaching = null; });
+      try { await reattaching; return true; } catch { return false; }
+    }
+    async function request(path, method = 'GET', body = null, binary = false, again = true) {
       const options = { method, headers: { 'Content-Type': 'application/json' } };
       if (body !== null) options.body = JSON.stringify(body);
       const response = await fetchImpl(apiUrl(path), options);
       if (!response.ok) {
         let payload;
         try { payload = (await response.json()) || {}; } catch { payload = {}; }
+        // Refused before anything was done, so sending it again cannot do it twice.
+        if (again && state.library && payload.error?.code === 'LIBRARY_NOT_FOUND' && await reattach()) return request(path, method, body, binary, false);
         const error = new Error(payload.error?.message || payload.detail || `Invoice request failed (${response.status}).`);
-        error.status = response.status; error.details = payload.error?.details || []; throw error;
+        error.status = response.status; error.code = payload.error?.code; error.details = payload.error?.details || []; throw error;
       }
       if (binary) return response.blob();
       const result = await response.json();
@@ -19349,7 +19686,14 @@ window.OfficeKitExtensions.register({
       await run(async () => {
         state.opening = true;
         try {
-          if (state.library) { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
+          if (state.library) {
+            try { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
+            catch (error) {
+              if (error.code !== 'LIBRARY_NOT_FOUND') throw error;
+              // Its folder could not be opened again: the list offers Locate….
+              state.missing[state.library.id] = true; state.library = null;
+            }
+          }
           await loadBindings();
           const last = readJson(LAST_KEY, '');
           const binding = state.bindings.find(item => item.id === last);

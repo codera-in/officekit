@@ -525,6 +525,38 @@ impl LicenseGate {
         Self::send(action, transport)
     }
 
+    /// Give a sidecar that just started the licence as it is now. It is checked again after each push, so a change made
+    /// meanwhile is not missed. Does not take the cycle lock: a check-in may hold that while it waits for the network.
+    pub fn push_current(
+        &self,
+        clock: impl Fn() -> Option<u64>,
+        transport: &impl EntitlementTransport,
+    ) -> Result<(), PushError> {
+        loop {
+            let entitlement = self.entitlement(clock());
+            match &entitlement {
+                Some((_, body)) => transport.put(body)?,
+                None => transport.delete()?,
+            }
+            // Compared by when it ends: the time left is always a little less.
+            let licence = |entitlement: Option<(GateSummary, EntitlementPush)>| {
+                entitlement.map(|(summary, _)| summary)
+            };
+            if licence(entitlement) == licence(self.entitlement(clock())) {
+                return Ok(());
+            }
+        }
+    }
+
+    fn entitlement(&self, now_epoch: Option<u64>) -> Option<(GateSummary, EntitlementPush)> {
+        if self.state(now_epoch) != LockState::Active {
+            return None;
+        }
+        let summary = locked(&self.shared.inner).summary.clone()?;
+        let body = push_body(&summary, now_epoch?)?;
+        Some((summary, body))
+    }
+
     /// Record an evaluation without contacting the sidecar (startup: the sidecar is not up yet).
     pub fn evaluate_locally(&self, now_epoch: u64, evaluate: impl FnOnce() -> Evaluation) {
         let _cycle = locked(&self.shared.cycle);
@@ -827,7 +859,8 @@ use CommandClass::{Exempt, Paid};
 /// `/api/release`); Settings is the agents panel, so `agent_*` are Paid.
 pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Backend wiring the webview needs before it can show anything.
-    ("check_backend_status", Exempt),
+    ("backend_state", Exempt),
+    ("backend_prewarm", Exempt),
     ("officekit_api_token", Exempt),
     ("officekit_api_origin", Exempt),
     // Activation and lock state.
@@ -1027,6 +1060,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("raw_audio_show", Paid),
     ("dictation_set_llm_polish", Paid),
     ("dictation_polish_available", Paid),
+    ("meeting_notes_summarize", Paid),
     ("dictation_prepare_model", Paid),
     ("dictation_microphone_permission", Paid),
     ("dictation_request_microphone_permission", Paid),
@@ -1047,6 +1081,11 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("dictation_meeting_record_start", Paid),
     ("dictation_meeting_record_stop", Paid),
     ("dictation_meeting_status", Paid),
+    ("dictation_meeting_restart_source", Paid),
+    ("dictation_meeting_interrupted", Paid),
+    ("dictation_meeting_finish_interrupted", Paid),
+    // Removes a recording's temporary audio. It must not stay behind when the licence ends during a meeting.
+    ("dictation_meeting_delete_recording", Exempt),
     ("dictation_screen_recording_permission", Paid),
     ("dictation_request_screen_recording_permission", Paid),
 ];
@@ -1424,6 +1463,55 @@ mod tests {
         assert_eq!(gate.state(NOW), LockState::Active);
         assert_eq!(require_paid(&gate, NOW), Ok(()));
         assert_eq!(*transport.calls.borrow(), ["PUT 1800"]);
+    }
+
+    #[test]
+    fn a_new_sidecar_gets_the_licence_as_it_is_even_when_it_changes_meanwhile() {
+        let clock = || Some(NOW);
+        let gate = LicenseGate::new();
+        let transport = Recorder::default();
+        gate.push_current(clock, &transport).unwrap();
+        gate.evaluate_locally(NOW, || Evaluation::Active(summary(None)));
+        gate.push_current(clock, &transport).unwrap();
+        assert_eq!(*transport.calls.borrow(), ["DELETE", "PUT 1800"]);
+
+        /// Locks the gate while the first push is on its way.
+        struct Interrupted(LicenseGate, Recorder);
+        impl EntitlementTransport for Interrupted {
+            fn put(&self, body: &EntitlementPush) -> Result<(), PushError> {
+                self.0.evaluate_locally(NOW, || Evaluation::Locked);
+                self.1.put(body)
+            }
+            fn delete(&self) -> Result<(), PushError> {
+                self.1.delete()
+            }
+        }
+        let interrupted = Interrupted(gate.clone(), Recorder::default());
+        gate.push_current(clock, &interrupted).unwrap();
+        assert_eq!(*interrupted.1.calls.borrow(), ["PUT 1800", "DELETE"]);
+
+        /// Renews the licence while the first push is on its way.
+        struct Renewed(LicenseGate, Recorder);
+        impl EntitlementTransport for Renewed {
+            fn put(&self, body: &EntitlementPush) -> Result<(), PushError> {
+                self.0
+                    .evaluate_locally(NOW, || Evaluation::Active(summary(None)));
+                self.1.put(body)
+            }
+            fn delete(&self) -> Result<(), PushError> {
+                self.1.delete()
+            }
+        }
+        gate.evaluate_locally(NOW, || Evaluation::Active(summary(Some(NOW + 90))));
+        let renewed = Renewed(gate.clone(), Recorder::default());
+        gate.push_current(clock, &renewed).unwrap();
+        assert_eq!(*renewed.1.calls.borrow(), ["PUT 90", "PUT 1800"]);
+
+        *transport.fail.borrow_mut() = Some(PushError::Unavailable);
+        assert_eq!(
+            gate.push_current(clock, &transport),
+            Err(PushError::Unavailable)
+        );
     }
 
     #[test]
@@ -2714,11 +2802,13 @@ mod tests {
     }
 
     fn command_names(source: &str) -> BTreeSet<String> {
-        let marker = ["#[tauri", "::command]"].concat();
+        // Also with options, such as `(async)`.
+        let marker = ["#[tauri", "::command"].concat();
         let lines: Vec<&str> = source.lines().collect();
         let mut names = BTreeSet::new();
         for (index, line) in lines.iter().enumerate() {
-            if line.trim() != marker {
+            let options = line.trim().strip_prefix(marker.as_str());
+            if !options.is_some_and(|rest| rest.starts_with([']', '('])) {
                 continue;
             }
             let declaration = lines[index + 1..]
@@ -2751,6 +2841,16 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn the_command_scan_sees_commands_with_options() {
+        let marker = ["#[tauri", "::command"].concat();
+        let source = format!(
+            "{marker}]\nfn plain() {{}}\n{marker}(async)]\npub fn waits() {{}}\n{marker}s]\nfn other() {{}}\n"
+        );
+        let names: Vec<String> = command_names(&source).into_iter().collect();
+        assert_eq!(names, ["plain", "waits"]);
     }
 
     #[test]
@@ -2804,7 +2904,8 @@ mod tests {
                 "support_ticket_updates",
                 "support_ticket_list",
                 "license_state",
-                "check_backend_status",
+                "backend_state",
+                "backend_prewarm",
                 "officekit_api_token",
                 "officekit_api_origin",
                 "result_copy_text",
@@ -2832,7 +2933,8 @@ mod tests {
             "result_save",
             "officekit_api_token",
             "officekit_api_origin",
-            "check_backend_status",
+            "backend_state",
+            "backend_prewarm",
             "license_activate",
             "license_deactivate",
             "support_ticket_submit",

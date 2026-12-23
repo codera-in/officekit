@@ -22,12 +22,16 @@ concurrency:
 
 jobs:
   # Decides whether a pull request changes anything besides docs. Docs-only pull requests skip the test jobs,
-  # and a skipped job counts as passing for required checks, so they can still merge. Pushes to main, the daily
+  # and a skipped job counts as passing for required checks, so they can still merge. A push to main skips them
+  # when a passed run already tested exactly this code, normally the merged pull request's own run. The daily
   # schedule and manual runs always run everything.
   changes:
     name: Detect code changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
 
@@ -38,13 +42,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Look for an earlier passed run of this code
+        id: earlier
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/tested-tree.mjs
+
       - name: Decide whether code changed
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
+          TESTED: ${{ steps.earlier.outputs.tested }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ "$EVENT_NAME" = "push" ] && [ "$TESTED" = "true" ]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -103,14 +119,6 @@ jobs:
       - name: Run Node and Python test suites
         run: npm test
 
-      - name: Install the browser the UI tests use
-        run: npx playwright install webkit
-
-      # A locked first launch must show the activation flow and nothing else: no license_required toast
-      # and no error dialog. These tests caught that, but only when run by hand, and v1.0.108 shipped.
-      - name: Run the locked-app UI tests
-        run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test ui-tests/locked-app.spec.mjs
-
       - name: Build media CLI resource for Rust tests
         run: |
           mkdir -p src-tauri/binaries
@@ -129,7 +137,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     # The whole Playwright suite. Before this job only locked-app ran in CI, so the other specs went stale
     # unnoticed (257 of 1006 failing on main in November 2026). One run takes about 97 minutes, so it is
-    # split into 5 shards that run in parallel (the free plan's macOS concurrency).
+    # split into 5 shards that run in parallel (the free plan's macOS concurrency). It includes locked-app: a
+    # locked first launch must show the activation flow and nothing else (v1.0.108 shipped with an error dialog).
     name: UI tests (shard ${{ matrix.shard }} of 5)
     runs-on: macos-latest
     timeout-minutes: 60
@@ -180,9 +189,38 @@ jobs:
 
       - name: Keep failure screenshots and traces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-test-failures-shard-${{ matrix.shard }}
           path: .test-artifacts/ui
           retention-days: 7
           if-no-files-found: ignore
+
+  # Runs only when every test job passed. The name holds the git tree that was tested, for a pull request the
+  # merge result; scripts/tested-tree.mjs looks it up.
+  record:
+    name: Record the tested code
+    needs: [verify, ui-suite]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Name the tested tree
+        id: tree
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "$tree" > tested-tree.txt
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the record
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested-tree.txt
+          retention-days: 90
+          overwrite: true

@@ -38,6 +38,10 @@ test('mounted DMG smoke checks the Parakeet deployment minimum and Swift runtime
 
 test('mounted DMG smoke verifies the Vision OCR helper deployment target', () => {
   assert.match(script, /officekit-vision-ocr/);
+  assert.match(script, /officekit-file-namer/);
+  assert.match(script, /file naming helper must target macOS 14\.0/);
+  assert.match(script, /file naming helper does not report its status/);
+  assert.match(script, /LC_LOAD_WEAK_DYLIB/, 'a release without the on-device model, or one that cannot start on macOS 14, must fail');
   assert.match(script, /LC_BUILD_VERSION/);
   assert.match(script, /Vision OCR helper must target macOS 14\.0/);
 });

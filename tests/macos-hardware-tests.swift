@@ -47,6 +47,17 @@ struct MacOSHardwareTests {
         }
         require(hardwareFrequencyTable(blob) == [600, 0, 3228, 0], "Hertz and kilohertz entries become MHz and junk becomes zero")
 
+        // The menu bar reads every 5 seconds, a little late each time. That must reuse the last sample, not wait.
+        require(hardwareCanReuseSample(age: 2) && hardwareCanReuseSample(age: 5.4) && hardwareCanReuseSample(age: 15), "A sample from the last reading is reused")
+        require(!hardwareCanReuseSample(age: 15.1) && !hardwareCanReuseSample(age: 600), "After a long gap a fresh sample is taken")
+        require(!hardwareCanReuseSample(age: -1), "An impossible age takes a fresh sample")
+        let clockStart = hardwareSampleClock()
+        Thread.sleep(forTimeInterval: 0.05)
+        let clockStep = hardwareSampleClock() - clockStart
+        require(clockStep >= 0.045 && clockStep < 5, "The sample clock counts seconds")
+        let reader = (try? String(contentsOfFile: "src-tauri/macos-hardware.swift", encoding: .utf8)) ?? ""
+        require(reader.contains("hardwareSampleClock() - start!.at") && !reader.contains("Date("), "Samples are never timed with a clock that can be set")
+
         // The live reader returns bounded JSON or reports it does not fit.
         var buffer = [CChar](repeating: 0, count: 2048)
         let length = officeKitMacOSHardwareRead(&buffer, Int32(buffer.count))
@@ -64,6 +75,19 @@ struct MacOSHardwareTests {
             require(fans.count <= 4 && fans.allSatisfy { ($0["rpm"] as? Int ?? -1) >= 0 }, "Fan speeds are bounded")
         }
         require(officeKitMacOSHardwareRead(&buffer, 4) == -1, "A buffer that is too small is reported, not overrun")
+        // Registry values: names stored as data are read as text, nested values are kept, the rest is dropped.
+        let mixed: [String: Any] = ["name": Data("Mac\0junk".utf8), "count": 3, "list": [1], "nested": ["on": true]]
+        let kept = hardwareRegistryValue(mixed) as? [String: Any]
+        require(kept?["name"] as? String == "Mac" && kept?["count"] as? Int == 3, "Data and numbers are read")
+        require(kept?["list"] == nil && (kept?["nested"] as? [String: Any])?["on"] as? Bool == true, "Lists are left out")
+        require(hardwareRegistryValue(Double.nan) == nil, "A number JSON cannot hold is left out")
+        var registry = [CChar](repeating: 0, count: 4096)
+        let read = officeKitMacOSRegistryRead("IOPlatformExpertDevice", "model\nmissing", &registry, Int32(registry.count))
+        let bytes = registry.prefix(Int(max(0, read))).map { UInt8(bitPattern: $0) }
+        let entries = (try? JSONSerialization.jsonObject(with: Data(bytes))) as? [[String: Any]]
+        require(entries?.count == 1 && entries?.first?.keys.sorted() == ["model"], "Only the named properties are returned")
+        require(officeKitMacOSRegistryRead("IOPlatformExpertDevice", "model", &registry, 4) == -1, "A small buffer is reported")
+        require(officeKitMacOSRegistryRead("NoSuchClass", "model", &registry, 64) == 2, "An unknown class gives an empty list")
         print("Hardware reading: \(json)")
     }
 }

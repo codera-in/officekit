@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::originals::CaptureError;
 use super::settings::{AutoAction, ConvertFormat, PrivacySettings};
+use crate::media_pipelines::{self, Pipeline};
 
 /// The media job API's operation limit (`MAX_MEDIA_OPERATIONS` in the sidecar).
 pub const MAX_MEDIA_OPERATIONS: usize = 8;
@@ -220,6 +221,8 @@ pub struct Sidecar {
     pub address: SocketAddr,
     pub api_token: String,
     pub native_token: String,
+    /// The saved pipelines file, read directly.
+    pub pipelines: Option<std::path::PathBuf>,
 }
 
 pub struct JobOutput {
@@ -229,14 +232,21 @@ pub struct JobOutput {
     pub attributes: Value,
 }
 
-/// Every sidecar request has a deadline, so a hung sidecar can never stall a job past
-/// `JOB_TIMEOUT` or keep the file grant from being released.
-const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 20_000 });
+/// Every sidecar request has a deadline, so a hung sidecar can never stall a job for good
+/// or keep the file grant from being released.
+const REQUEST_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(500)
+} else {
+    crate::backend::with_start(20)
+};
 
 /// Copy text: the server tries Vision (up to 30 s), then RapidOCR, then Tesseract (up to 30 s),
 /// so the request outlasts the whole chain on a large image rather than giving up mid-read.
-const TEXT_REQUEST_TIMEOUT: Duration =
-    Duration::from_millis(if cfg!(test) { 500 } else { 120_000 });
+const TEXT_REQUEST_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(500)
+} else {
+    crate::backend::with_start(120)
+};
 /// The image-texts route's own input limit: 64 MiB, the same as an artifact.
 pub const MAX_TEXT_IMAGE_BYTES: u64 = MAX_ARTIFACT_BYTES;
 /// The text and line boxes of a large page stay well under this.
@@ -429,38 +439,31 @@ impl Sidecar {
         }
     }
 
+    /// The saved pipelines for images. A missing or unusable file means none.
+    fn saved_image_pipelines(&self) -> Vec<Pipeline> {
+        self.pipelines
+            .as_deref()
+            .and_then(|path| media_pipelines::read(path).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|pipeline| pipeline.media == "image")
+            .collect()
+    }
+
     /// The operations of a saved image pipeline.
     pub fn pipeline(&self, id: Uuid) -> Result<Vec<Value>, CaptureError> {
-        let list = self.get_json("/api/media-pipelines")?;
-        let pipeline = list
-            .as_array()
-            .and_then(|items| {
-                items
-                    .iter()
-                    .find(|item| item["id"].as_str() == Some(&id.to_string()))
-            })
-            .filter(|item| item["media"].as_str() == Some("image"))
-            .ok_or(CaptureError::CompressFailed)?;
-        pipeline["operations"]
-            .as_array()
-            .cloned()
+        self.saved_image_pipelines()
+            .into_iter()
+            .find(|pipeline| pipeline.id == id)
+            .map(|pipeline| pipeline.operations.into_iter().map(Value::Object).collect())
             .ok_or(CaptureError::CompressFailed)
     }
 
     /// Saved image pipelines as `(id, name)` for the menu.
     pub fn image_pipelines(&self) -> Vec<(String, String)> {
-        self.get_json("/api/media-pipelines")
-            .ok()
-            .and_then(|list| list.as_array().cloned())
-            .unwrap_or_default()
+        self.saved_image_pipelines()
             .into_iter()
-            .filter(|item| item["media"].as_str() == Some("image"))
-            .filter_map(|item| {
-                Some((
-                    item["id"].as_str()?.to_string(),
-                    item["name"].as_str()?.chars().take(64).collect(),
-                ))
-            })
+            .map(|pipeline| (pipeline.id.to_string(), pipeline.name))
             .take(20)
             .collect()
     }
@@ -554,7 +557,7 @@ impl Sidecar {
 /// A loopback fake of the sidecar's job API, shared with the runtime tests (MP-3 records the
 /// operations of every job a card runs).
 #[cfg(test)]
-pub(super) mod fake_sidecar {
+pub(crate) mod fake_sidecar {
     use super::Sidecar;
     use serde_json::Value;
     use std::io::{BufRead, BufReader, Read, Write};
@@ -638,8 +641,18 @@ pub(super) mod fake_sidecar {
             address,
             api_token: "api-token".into(),
             native_token: "grant-token".into(),
+            pipelines: None,
         };
         (sidecar, seen)
+    }
+
+    /// Gives the client a saved pipelines file, written the way Python writes it.
+    pub fn save_pipelines(sidecar: &mut Sidecar, pipelines: Value) -> std::path::PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("officekit-pipelines-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&path, pipelines.to_string()).unwrap();
+        sidecar.pipelines = Some(path.clone());
+        path
     }
 
     /// The operations of every media job the stub was asked to run, in order.
@@ -661,7 +674,7 @@ pub(super) mod fake_sidecar {
 #[cfg(test)]
 mod tests {
     use super::super::settings::MaskStyle;
-    use super::fake_sidecar::{json_body, stub, Route};
+    use super::fake_sidecar::{json_body, save_pipelines, stub, Route, Seen};
     use super::*;
     use std::net::TcpListener;
     use std::sync::Arc;
@@ -881,53 +894,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    fn pipelines_route() -> Arc<Route> {
-        Arc::new(|_, path| match path {
-            "/api/media-pipelines" => json_body(json!([
+    fn saved_pipelines() -> (
+        Sidecar,
+        Arc<std::sync::Mutex<Vec<Seen>>>,
+        std::path::PathBuf,
+    ) {
+        let (mut sidecar, seen) = stub(Arc::new(|_, _| (404, b"{}".to_vec())));
+        let step = json!({ "operationId": "image-optimize", "options": {} });
+        let path = save_pipelines(
+            &mut sidecar,
+            json!([
                 { "id": "4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b", "name": "Web", "media": "image",
-                  "operations": [{ "operationId": "image-optimize", "options": {} }] },
+                  "operations": [step], "outputNameTemplate": null, "state": "paused" },
                 { "id": "11111111-2222-4333-8444-555555555555", "name": "Podcast", "media": "audio",
-                  "operations": [] },
-                { "id": "66666666-7777-4888-9999-aaaaaaaaaaaa", "name": "x".repeat(100), "media": "image",
-                  "operations": [] },
-            ])),
-            _ => (404, b"{}".to_vec()),
-        })
+                  "operations": [{ "operationId": "audio-normalize", "options": {} }], "state": "paused" },
+            ]),
+        );
+        (sidecar, seen, path)
     }
 
     #[test]
-    fn saved_image_pipelines_are_listed_and_others_are_not() {
-        let (sidecar, _) = stub(pipelines_route());
-        let list = sidecar.image_pipelines();
-        assert_eq!(list.len(), 2, "the audio pipeline is left out");
+    fn saved_image_pipelines_are_read_from_disk_without_calling_python() {
+        let (sidecar, seen, path) = saved_pipelines();
+        let web = "4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b";
         assert_eq!(
-            list[0],
-            (
-                "4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b".to_string(),
-                "Web".to_string()
-            )
+            sidecar.image_pipelines(),
+            [(web.to_string(), "Web".to_string())],
+            "the audio pipeline is left out"
         );
         assert_eq!(
-            list[1].1.chars().count(),
-            64,
-            "long names are cut to 64 characters"
-        );
-    }
-
-    #[test]
-    fn running_a_pipeline_uses_its_operations_and_only_for_images() {
-        let (sidecar, _) = stub(pipelines_route());
-        let image = Uuid::parse_str("4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b").unwrap();
-        assert_eq!(
-            sidecar.pipeline(image).unwrap(),
+            sidecar.pipeline(Uuid::parse_str(web).unwrap()).unwrap(),
             vec![json!({ "operationId": "image-optimize", "options": {} })]
         );
         let audio = Uuid::parse_str("11111111-2222-4333-8444-555555555555").unwrap();
-        assert_eq!(sidecar.pipeline(audio), Err(CaptureError::CompressFailed));
-        assert_eq!(
-            sidecar.pipeline(Uuid::new_v4()),
-            Err(CaptureError::CompressFailed)
-        );
+        for other in [audio, Uuid::new_v4()] {
+            assert_eq!(sidecar.pipeline(other), Err(CaptureError::CompressFailed));
+        }
+        std::fs::write(&path, "damaged").unwrap();
+        assert!(sidecar.image_pipelines().is_empty());
+        assert!(seen.lock().unwrap().is_empty(), "Python is never asked");
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

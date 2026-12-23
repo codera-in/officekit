@@ -1,6 +1,6 @@
 # LLD: Global desktop tools (clipboard, snippets, window manager)
 
-Version: 1.0.0 · 2026-10-19
+Version: 1.1.0 · 2026-12-23: clipboard store in the app process. Earlier: 1.0.0 · 2026-10-19
 
 HLD: `docs/hld/global-desktop-tools.md`. Contract rows C1–C5 below are the HLD's contract-surface rows in order: C1 `POST /api/clipboard/clips`, C2 `GET /api/clipboard/history`, C3 `GET/PUT /api/clipboard/global-settings`, C4 `POST /api/clipboard/snippets`, C5 Tauri commands.
 
@@ -59,3 +59,20 @@ Checkpoint commits: "feat(windows): global layouts and restore", "feat(windows):
 - Coverage: 100% unit coverage on new Python and pure Rust/Swift logic; native AppKit/Carbon glue is covered by manual acceptance and called out as such.
 - Review: `/se-review` after each phase; UX reviewer checks the shipped cards against `design/README.md`'s approval record.
 - Hold-out: dictation fixes in the main checkout stay uncommitted and separate.
+
+## Clipboard store in the app process (2026-12-23)
+
+| File | Change |
+| --- | --- |
+| `src-tauri/src/clipboard_store.rs`, `clipboard_store.sql` (new) | `ClipboardStore::handle(method, target, body)` answers every `/api/clipboard/*` route with the Python paths, bodies, bounds and status codes. Same schema, file, 0600 mode, retention and skip rules. Writes take the lock first (`BEGIN IMMEDIATE`) and wait up to 5 s for the other process |
+| `src-tauri/src/clipboard_text.rs` (new) | Content type, text transforms, snippet templates |
+| `src-tauri/src/global_clipboard.rs` | `ClipboardClient` checks the licence, then calls the store. Tool search, image text and media capabilities still go to the Python API. The wait for the API at launch is gone |
+| `src-tauri/src/lib.rs` | A licence state change refreshes the clipboard worker |
+
+Known differences from Python, none reachable from the app's own requests: `strftime` codes outside chrono's set fall
+back to the plain date or time, JSON layout keeps a number's digits as written, and the reason after "Invalid JSON" is
+worded differently.
+
+Tests: `clipboard_store_tests.rs` replays the shared requests and covers retention, timed pause, an older database, two
+writers at once and file permissions. `tests/test_clipboard_parity_unittest.py` replays the same file against Python;
+record it again with `OFFICEKIT_RECORD_PARITY=1` after an intended change.

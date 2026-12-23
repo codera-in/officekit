@@ -155,8 +155,19 @@ test('rename modes build the engine options and number templates clamp their val
   const fileTools = loadTools();
   const { state } = fileTools;
   assert.ok(state, 'state is exposed for the test');
-  // Default is Number with a three digit counter.
-  assert.deepEqual(plain(fileTools.renameOptions()), { pattern_type: 'sequence', prefix: '', suffix: '', start_num: 1, digits: 3 });
+  // Number starts with a three digit counter.
+  assert.deepEqual(plain(fileTools.renameOptions('number')), { pattern_type: 'sequence', prefix: '', suffix: '', start_num: 1, digits: 3 });
+});
+
+test('By content is the first rename mode and says in words what the scan left alone', () => {
+  const fileTools = loadTools();
+  assert.match(toolsSource, /RENAME_MODES = Object\.freeze\(\[\['content', 'By content'\], \['number'/);
+  assert.deepEqual(plain(fileTools.contentSummary({ skipped: { media: 9, password: 3, cloud: 2 }, nothing: 0, overLimit: 0 })),
+    ['14 skipped: 9 audio and video, 3 password-protected, 2 only in iCloud']);
+  assert.deepEqual(plain(fileTools.contentSummary({ skipped: { odd: 1 }, nothing: 1, overLimit: 2 })), [
+    '1 skipped: 1 other types', '1 file had nothing to name it by and was left alone',
+    '2 more files could be renamed. Rename these first, then choose the folder again.']);
+  assert.deepEqual(plain(fileTools.contentSummary({ skipped: {}, nothing: 0, overLimit: 0 })), []);
 });
 
 test('the page ships the new module, with one main button per tool and no old tool UI left behind', () => {

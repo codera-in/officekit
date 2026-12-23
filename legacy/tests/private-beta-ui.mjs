@@ -95,9 +95,10 @@ test('allowed statement tool navigation records history and opens its screen', (
 test('beta packaging contains scope manifest and native profile is not webview-controlled', () => {
   const sidecar = fs.readFileSync('scripts/build-backend-sidecar.mjs', 'utf8');
   const native = fs.readFileSync('src-tauri/src/lib.rs', 'utf8');
+  const launcher = fs.readFileSync('src-tauri/src/backend_process.rs', 'utf8');
   const build = fs.readFileSync('src-tauri/build.rs', 'utf8');
   assert.match(sidecar, /release-profile\.json/);
-  assert.match(native, /\.env\(\s*"OFFICEKIT_RELEASE_PROFILE",\s*env!\("OFFICEKIT_RELEASE_PROFILE"\),?\s*\)/);
+  assert.match(launcher, /\.env\(\s*"OFFICEKIT_RELEASE_PROFILE",\s*env!\("OFFICEKIT_RELEASE_PROFILE"\),?\s*\)/);
   assert.match(native, /if dictation_commands_enabled\(env!\("OFFICEKIT_RELEASE_PROFILE"\)\)/);
   assert.match(build, /cargo:rerun-if-env-changed=OFFICEKIT_RELEASE_PROFILE/);
 });

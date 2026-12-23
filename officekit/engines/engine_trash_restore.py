@@ -260,6 +260,11 @@ class TrashRestorer:
         if not self.ledger.remove(record_id):
             raise FileNotFoundError('Item is no longer in the list')
 
+    def holds(self):
+        with self.lock:
+            self._prune()
+            return [('restore-grant', grant.expires - self.clock()) for grant in self.grants.values()]
+
     def _prune(self):
         now = self.clock()
         self.grants = {key: grant for key, grant in self.grants.items() if grant.expires > now}

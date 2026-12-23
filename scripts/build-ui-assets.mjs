@@ -99,6 +99,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-clipboard.js'), path.join(stage, 'officekit-clipboard.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-global-desktop.js'), path.join(stage, 'officekit-global-desktop.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-outcome.js'), path.join(stage, 'officekit-outcome.js')),
+      copyFile(path.join(resolvedRoot, 'assets', 'officekit-helper.js'), path.join(stage, 'officekit-helper.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-tools-glance.js'), path.join(stage, 'officekit-tools-glance.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-release-feed.js'), path.join(stage, 'officekit-release-feed.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-section-nav.js'), path.join(stage, 'officekit-section-nav.js')),

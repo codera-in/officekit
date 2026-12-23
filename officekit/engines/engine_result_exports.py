@@ -15,7 +15,6 @@ import zipfile
 from io import BytesIO
 from xml.sax.saxutils import escape
 
-from openpyxl import Workbook
 
 
 class ResultExportEngine:
@@ -424,6 +423,8 @@ class ResultExportEngine:
         )
         if cell_count > cls.MAX_XLSX_CELLS:
             raise ValueError(f"XLSX result exceeds the {cls.MAX_XLSX_CELLS:,}-cell export limit")
+
+        from openpyxl import Workbook
 
         workbook = Workbook()
         sheet = workbook.active

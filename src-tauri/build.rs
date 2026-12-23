@@ -21,8 +21,10 @@ fn main() {
     println!("cargo:rustc-env=OFFICEKIT_BUILD_EPOCH={}", build_epoch());
     println!("cargo:rerun-if-changed=macos-dictation.swift");
     println!("cargo:rerun-if-changed=macos-dictation-capsule.swift");
+    println!("cargo:rerun-if-changed=macos-meeting-aligner.swift");
     println!("cargo:rerun-if-changed=macos-dictation-context.swift");
     println!("cargo:rerun-if-changed=macos-dictation-polish.swift");
+    println!("cargo:rerun-if-changed=macos-meeting-notes.swift");
     println!("cargo:rerun-if-changed=macos-global.swift");
     println!("cargo:rerun-if-changed=macos-global-logic.swift");
     println!("cargo:rerun-if-changed=macos-launcher.swift");
@@ -195,8 +197,10 @@ fn compile_macos_dictation_bridge() {
             "macos-audio-tap.h",
             "macos-dictation.swift",
             "macos-dictation-capsule.swift",
+            "macos-meeting-aligner.swift",
             "macos-dictation-context.swift",
             "macos-dictation-polish.swift",
+            "macos-meeting-notes.swift",
             "macos-global.swift",
             "macos-global-logic.swift",
             "macos-launcher-logic.swift",

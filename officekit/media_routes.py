@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
@@ -49,7 +49,6 @@ from officekit.engines.engine_media_pipeline_triggers import (
     MediaPipelineTriggerStoreError,
     TRIGGER_TARGETS,
 )
-from officekit.engines.engine_media_folder_automation import MediaFolderAutomationStore
 from officekit.engines.engine_media_preset_zones import (
     MediaPresetZoneCreate,
     MediaPresetZoneRebind,
@@ -163,29 +162,6 @@ class MediaOperationDefaultUpdate(BaseModel):
     options: dict[str, Any]
 
 
-class MediaFolderWatchCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    selectionId: StrictStr
-    pipelineId: StrictStr
-
-
-class MediaFolderWatchUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    paused: bool
-
-
-class MediaFolderWatchResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    id: StrictStr
-    folderName: StrictStr
-    pipelineId: StrictStr
-    pipelineName: StrictStr
-    state: Literal["watching", "paused"]
-    processedCount: int
-    lastOutcome: dict | None
-    recentOutcomes: list[dict]
-
-
 def _stream_artifact(stream):
     try:
         while chunk := stream.read(1024 * 1024):
@@ -199,7 +175,6 @@ def create_media_router(
     import_store: MediaImportStore | None = None,
     image_staging_store: MediaStagingStore | None = None,
     pipeline_store: MediaPipelineStore | None = None,
-    folder_store: MediaFolderAutomationStore | None = None,
     watermark_staging_store: MediaStagingStore | None = None,
     preset_zone_store: MediaPresetZoneStore | None = None,
     operation_defaults_store: MediaOperationDefaultsStore | None = None,
@@ -353,53 +328,6 @@ def create_media_router(
             raise HTTPException(status_code=503, detail="Saved preset zones could not be updated safely; the file was left unchanged.") from error
         return Response(status_code=204)
 
-    @router.get("/api/media-folder-watches", response_model=list[MediaFolderWatchResponse])
-    def list_folder_watches():
-        if folder_store is None:
-            raise HTTPException(status_code=503, detail="Watched folders are not available in this build.")
-        return folder_store.list()
-
-    @router.post("/api/media-folder-watches", status_code=201, response_model=MediaFolderWatchResponse)
-    def add_folder_watch(body: MediaFolderWatchCreate, request: Request):
-        if folder_store is None:
-            raise HTTPException(status_code=503, detail="Watched folders are not available in this build.")
-        try:
-            folder_store.selections.authorize(request.headers.get("X-OfficeKit-Native-Grant", ""))
-            return folder_store.add(body.selectionId, body.pipelineId)
-        except PermissionError as error:
-            raise HTTPException(status_code=403, detail="A native folder grant is required.") from error
-        except FileNotFoundError as error:
-            raise HTTPException(status_code=404, detail="The selected folder or saved pipeline is unavailable.") from error
-        except OverflowError as error:
-            raise HTTPException(status_code=429, detail="The watched-folder limit has been reached.") from error
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail="Choose one granted folder and a valid saved pipeline.") from error
-        except MediaPipelineStoreError as error:
-            raise HTTPException(status_code=503, detail="Saved pipeline settings are unavailable; the file was left unchanged.") from error
-
-    @router.patch("/api/media-folder-watches/{watch_id}", response_model=MediaFolderWatchResponse)
-    def update_folder_watch(watch_id: str, body: MediaFolderWatchUpdate):
-        if folder_store is None:
-            raise HTTPException(status_code=503, detail="Watched folders are not available in this build.")
-        try:
-            return folder_store.set_paused(watch_id, body.paused)
-        except FileNotFoundError as error:
-            raise HTTPException(status_code=404, detail="Watched folder is unavailable.") from error
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail="The watched-folder state is invalid.") from error
-
-    @router.delete("/api/media-folder-watches/{watch_id}", status_code=204)
-    def delete_folder_watch(watch_id: str):
-        if folder_store is None:
-            raise HTTPException(status_code=503, detail="Watched folders are not available in this build.")
-        try:
-            folder_store.remove(watch_id)
-        except FileNotFoundError as error:
-            raise HTTPException(status_code=404, detail="Watched folder is unavailable.") from error
-        except RuntimeError as error:
-            raise HTTPException(status_code=409, detail="Wait for active folder jobs to finish before removing this folder.") from error
-        return Response(status_code=204)
-
     @router.get("/api/media-pipelines", response_model=list[MediaPipelineResponse])
     def list_pipelines():
         if pipeline_store is None:
@@ -458,8 +386,6 @@ def create_media_router(
             raise HTTPException(status_code=503, detail="Saved media pipelines are not available in this build.")
         try:
             with pipeline_store.coordination_lock():
-                if folder_store is not None and folder_store.uses_pipeline(pipeline_id):
-                    raise HTTPException(status_code=409, detail="Remove or reconfigure watched folders before deleting this pipeline.")
                 if preset_zone_store is not None and preset_zone_store.uses_pipeline(pipeline_id):
                     raise HTTPException(status_code=409, detail="Remove or reconfigure preset zones before deleting this pipeline.")
                 if pipeline_trigger_store is not None and pipeline_trigger_store.uses_pipeline(pipeline_id):

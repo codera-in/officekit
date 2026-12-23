@@ -160,7 +160,7 @@ test('calculator render and History wiring keep reopen read-only and expose save
   assert.match(html, /Saved calculator snapshots and meeting notes stay only in this device's local storage/);
   // Meeting notes save themselves when made, and edits replace the saved copy (approved 2026-12-04).
   assert.match(html, /function saveMeetingNotes\(options = \{\}\)/);
-  assert.match(html, /if \(options\.replaceId && options\.replaceId !== saved\.snapshot\.id\) officekitRecordStore\.deleteSavedResult\(options\.replaceId\);/);
+  assert.match(html, /result: \{ markdown \}, replaceId: options\.replaceId,/);
   assert.match(html, /officekitDownloadSavedMeetingNotes/);
   assert.match(html, /no separate transcript field/);
   assert.match(html, /officekitResultExportReturnFocus\?\.focus/);

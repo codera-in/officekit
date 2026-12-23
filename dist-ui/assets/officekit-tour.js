@@ -113,6 +113,19 @@
     } catch (_) {}
   }
 
+  // Most tool pages show their name in the shared title row. Storage analyser & cleaner in the desktop app shows
+  // its own heading, which has no box (display: contents), so its text is measured.
+  function toolTitle(tab) {
+    const section = document.getElementById('tab-' + tab);
+    if (!section || section.classList.contains('hidden')) return null;
+    const title = document.getElementById('ok-toolbar-title');
+    const own = [...section.querySelectorAll('h1')].find(el => !el.closest('[hidden], .hidden'));
+    if (!own || title?.getClientRects().length) return title;
+    const text = document.createRange();
+    text.selectNodeContents(own);
+    return { getBoundingClientRect: () => text.getBoundingClientRect() };
+  }
+
   const steps = [
     {
       tab: 'tools',
@@ -133,7 +146,7 @@
     },
     {
       tab: 'dictate',
-      target: () => document.querySelector('#tab-dictate h1, #tab-dictate h2'),
+      target: () => toolTitle('dictate'),
       badge: 'Step 3 of 7 · STT & System Rights',
       title: 'Speech-to-Text & System Rights',
       icon: 'fa-microphone text-rose-500',
@@ -151,7 +164,7 @@
       tab: 'settings',
       // Window layouts live in Settings › Windows & desktops (they moved out of the top bar).
       onEnter: () => { if (typeof window.officekitOpenSettings === 'function') window.officekitOpenSettings('windows'); },
-      target: () => document.getElementById('officekit-window-snap') || document.getElementById('tab-settings'),
+      target: () => document.getElementById('window-layout-heading') || document.getElementById('tab-settings'),
       badge: 'Step 5 of 7 · Window Arrangement & HUD',
       title: 'Window Layouts & Menu Bar Telemetry',
       icon: 'fa-window-restore text-indigo-500',
@@ -159,7 +172,7 @@
     },
     {
       tab: 'workspace',
-      target: () => document.querySelector('#tab-workspace h1, #tab-workspace h2') || document.getElementById('quick-volume'),
+      target: () => toolTitle('workspace'),
       badge: 'Step 6 of 7 · Storage & Vault',
       title: 'Storage Analyzer & Local Cleanup',
       icon: 'fa-database text-amber-500',
@@ -185,14 +198,12 @@
     modalEl = document.createElement('div');
     modalEl.id = 'officekit-tour-modal';
     modalEl.className = 'fixed inset-0 z-[100] overflow-hidden pointer-events-auto transition-opacity';
-    modalEl.setAttribute('role', 'dialog');
-    modalEl.setAttribute('aria-modal', 'true');
-    modalEl.setAttribute('aria-label', 'OfficeKit Tour');
+    // The card is the dialog, not this full-window layer: dialogs get a solid fill, which would hide the app.
     modalEl.hidden = true;
 
     modalEl.innerHTML = `
       <div id="officekit-tour-spotlight" class="ok-tour-spotlight" style="opacity: 0;"></div>
-      <div id="officekit-tour-card" class="fixed z-[105] w-full max-w-sm rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 p-6 shadow-2xl transition-all duration-300 pointer-events-auto">
+      <div id="officekit-tour-card" role="dialog" aria-modal="true" aria-label="OfficeKit Tour" class="fixed z-[105] w-full max-w-sm rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 p-6 shadow-2xl transition-all duration-300 pointer-events-auto">
         <div id="officekit-tour-arrow" class="arrow-hidden"></div>
         <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10 mb-3">
           <span id="officekit-tour-badge" class="text-[11px] font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider"></span>
@@ -263,10 +274,6 @@
       window.addEventListener('resize', () => {
         if (isOpen) positionStep(currentStep);
       }, { passive: true });
-
-      window.addEventListener('scroll', () => {
-        if (isOpen) positionStep(currentStep);
-      }, { passive: true });
     }
 
     return modalEl;
@@ -299,6 +306,9 @@
 
     const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
     const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
+
+    // The outline's shadow dims the app; without a target the layer does.
+    modal.style.backgroundColor = rect ? '' : 'rgba(15, 23, 42, 0.45)';
 
     if (rect && spotlight) {
       const pad = 6;
@@ -370,12 +380,12 @@
         card.style.transform = 'none';
         if (arrow) arrow.className = 'arrow-hidden';
       } else if (placement === 'center') {
-        card.style.top = '50%';
+        card.style.top = `${cardTop}px`;
         card.style.bottom = 'auto';
-        card.style.left = '50%';
+        card.style.left = `${cardLeft}px`;
         card.style.right = 'auto';
         card.style.width = '';
-        card.style.transform = 'translate(-50%, -50%)';
+        card.style.transform = 'none';
         if (arrow) arrow.className = 'arrow-hidden';
       } else {
         card.style.top = `${cardTop}px`;
@@ -402,6 +412,23 @@
         }
       }
     }
+  }
+
+  // Pages scroll inside the app, not the window, and lay out after the step opens, so the target is watched
+  // while the tour is open and the outline and card follow it.
+  let following = false;
+  let followed = '';
+  function follow() {
+    if (!isOpen || typeof requestAnimationFrame !== 'function') { following = false; return; }
+    following = true;
+    let rect = null;
+    try { rect = steps[currentStep].target?.()?.getBoundingClientRect(); } catch (_) {}
+    const now = rect ? [currentStep, rect.left, rect.top, rect.width, rect.height].join() : String(currentStep);
+    if (now !== followed) {
+      followed = now;
+      positionStep(currentStep);
+    }
+    requestAnimationFrame(follow);
   }
 
   // While the app is locked (or still checking) a paid tab is not switched to: the guarded switchTab would
@@ -458,9 +485,7 @@
     }
 
     positionStep(idx);
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => positionStep(idx));
-    }
+    if (!following) follow();
   }
 
   function navigate(delta) {

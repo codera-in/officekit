@@ -158,6 +158,30 @@ test.describe('Developer utilities', () => {
     expect(await page.evaluate(() => localStorage.getItem('officekit.timestamp.zones.v1'))).toBe('[]');
   });
 
+  test('Timestamp: rows that update during a click do not swallow it, and Copy copies the new value', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('officekit.timestamp.zones.v1', '["America/New_York"]'));
+    let release; const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/developer/time-zones', async route => { await held; await route.fallback(); });
+    await page.reload();
+    await waitForAppReady(page);
+    await open(page, 'timestamp_converter');
+    await page.locator('#devlive-timestamp-input').fill('1733307200');
+    const remove = page.getByRole('button', { name: 'Remove America/New_York' });
+    await remove.hover();
+    await page.mouse.down();
+    release();
+    await expect.poll(() => page.locator('#devlive-timestamp-zones option').count()).toBeGreaterThan(100);
+    await page.locator('#devlive-timestamp-input').fill('1733307260');
+    await expect(page.locator('#devlive-timestamp-rows')).toContainText('2024-12-04T10:14:20Z');
+    await page.mouse.up();
+    await expect(page.locator('#devlive-timestamp-rows')).not.toContainText('New York');
+    await page.locator('#devlive-timestamp-input').fill('1733307200');
+    await expect(page.locator('#devlive-timestamp-rows')).toContainText('1733307200000');
+    await page.evaluate(() => { window.__copied = []; window.officekitCopyResultText = async text => { window.__copied.push(text); }; });
+    await page.getByRole('button', { name: 'Copy Milliseconds' }).click();
+    await expect.poll(() => copied(page)).toEqual(['1733307200000']);
+  });
+
   test('Timestamp: bad input is explained, zone names are checked and at most eight zones are kept', async ({ page }) => {
     await open(page, 'timestamp_converter');
     await page.locator('#devlive-timestamp-input').fill('next tuesday');

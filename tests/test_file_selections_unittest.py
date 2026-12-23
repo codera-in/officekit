@@ -179,7 +179,8 @@ def test_scan_bounds_multiple_roots_and_session_caps(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         list(store.iter_files(single))
     monkeypatch.setattr(module, 'MAX_SESSIONS', 0)
-    with pytest.raises(ValueError):
+    # The app answers 503 for this one: it passes, unlike a selection that is not valid.
+    with pytest.raises(RuntimeError):
         store.register_native([str(source)], credential='secret')
     with pytest.raises(ValueError):
         store.register_output(str(tmp_path / 'new'), 'file', 'split', credential='secret')

@@ -1,5 +1,5 @@
 ---
-version: 1.0.0
+version: 1.2.1
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -17,3 +17,40 @@ version: 1.0.0
    comment file needs a sentence on what was actually checked.
 4. **Stable IDs across rounds**; verify claimed fixes against the new diff before
    re-issuing sign-off.
+5. **State that outlives a request** (a process, a job, a journal, a licence, a
+   lock file). When the diff adds or changes one, list its states and answer each
+   question in the comment file, with file:line. An unanswered one is a MAJOR.
+   - **In between**: what does another thread or process see after the first of
+     two writes and before the second? Which fields must change together?
+   - **Swallowed failure**: for every ignored error and every "done" that is
+     returned, did the thing really happen? What does the next start make of what
+     is left on disk?
+   - **Refused or late**: a request to stop, delete or push that is refused,
+     times out or arrives during a start or stop. Who tries again?
+   - **Look, then act**: can the file, port or process be another one by the time
+     it is used? Is it checked after the move, and before a secret is sent?
+   - **Back again**: after a restart, a sleep, a power cut or a drive that is
+     connected again, are saved ids, times and open pages still valid?
+   - **New wait**: something that used to be running may now have to start. Which
+     deadlines of its callers were set without that, and which thread waits? Never
+     the main one.
+   - **Two at once**: can two jobs do this at the same time, or touch what another
+     job is working on?
+6. **The author's own review does not count as the review.** Code from the session
+   that wrote it needs a reviewer that did not (CodeRabbit or a fresh se-review
+   board). Without one it is not merged into `main`. Only the owner can decide
+   otherwise, for one pull request, and its description says so.
+7. **A finding is a claim.** Check it against the code and the existing tests
+   before changing anything; a fix that breaks a test of intended behaviour is the
+   wrong fix. Record what was rejected and why.
+8. **Learn from what others find.** When CodeRabbit, the owner or a user finds a
+   real problem that our own review did not raise, the pull request that fixes it
+   also contains or records, once per root cause:
+   - a regression test that fails without the fix;
+   - an Active entry in `docs/PITFALLS.md` that says why our review missed it. The
+     file is not in git: write it in the main checkout too, or new workspaces do
+     not get it;
+   - a new question in rule 5, or a new rule here, when none of the present ones
+     would have caught it.
+   The description of the pull request names the entries. Without them the review
+   is not closed.

@@ -448,7 +448,7 @@ export function dictationCodeSource(html) {
     const steps = api.steps({ text: 'um hello', capture: { recorded_seconds: 2, speech_seconds: 1, had_speech: true, level_db: -20 } }, { steps: { after_smart: 'hello', dictionary_changes: [], rules_text: 'hello', polished: true }, delivery_status: 'paste-requested-clipboard-retained' });
     const failed = api.failure('no-speech', 'Nothing heard', {});
     ok = words.join() === 'Kubernetes' && vocab.join() === 'OfficeKit,Kubernetes'
-      && JSON.stringify(smart) === '{"smartCleanup":true,"appContext":true,"fieldText":false,"fasterResults":true,"fixGrammar":false,"rawAudio":false,"readySound":false,"keepMicReadySeconds":2}'
+      && JSON.stringify(smart) === '{"smartCleanup":true,"appContext":true,"fieldText":false,"fasterResults":true,"fixGrammar":false,"rawAudio":false,"readySound":false,"keepMicReadySeconds":2,"askWhenCallEnds":true,"appleSummary":true}'
       && JSON.stringify(modes.nativeModes()) === '{"com.tinyspeck.slackmacgap":{"smart":false}}' && pref.shouldEnable() === true
       && custom && custom.keyCode === 2 && custom.modifierMask === 3 && api.customHotkey() === null
       && api.KEYCODES.KeyD === 2 && api.KEYCODES.F13 === 105 && api.MODELS.whisper_medium.translateEnglish === true && api.MODELS.parakeet_v3.translateEnglish !== true
@@ -597,7 +597,7 @@ export function audioCodeSource(html, audioTools, meetingCard) {
   const card = run(meetingCard, 'officekit-meeting-card.js').OfficeKitMeetingCard;
   ok = false;
   try {
-    ok = !!card && card.summaryFrom('## Key Discussion Points\n- One\n- Two\n- Three\n') === 'One. Two.' && card.actionItemsFrom('## Action Items\n- [ ] a\n- [ ] b') === 2
+    ok = !!card && card.summaryFrom('## Summary\n- One\n- Two\n- Three\n') === 'One. Two.' && card.actionItemsFrom('## Action Items\n- [ ] a\n- [ ] b') === 2
       && card.titleFor(' Standup ', 0) === 'Standup' && card.minutesOf(30) === 1 && typeof card.create === 'function';
   } catch (_) { ok = false; }
   if (!ok) fail('assets/officekit-meeting-card.js', 'it no longer answers as 1.0.190 did');

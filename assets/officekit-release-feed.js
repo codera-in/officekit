@@ -1,6 +1,7 @@
 /* What's new (approved 2026-12-05, item 6). The feed comes from Rust (release_feed_fetch) as text. This file checks
-   its shape with the same limits the publisher uses (scripts/release-notes.mjs), keeps only the versions newer than
-   the installed one, and renders them with text nodes only, so nothing from the feed is ever written as markup. */
+   its shape with the same limits the publisher uses (scripts/release-notes.mjs), keeps the versions newer than
+   the installed one (or that version too, after an update), and renders them with text nodes only, so nothing
+   from the feed is ever written as markup. */
 (function (global) {
   'use strict';
 
@@ -51,6 +52,14 @@
     const versions = feed?.versions || [];
     if (!installed || !VERSION.test(String(installed))) return versions.slice(0, 3);
     return versions.filter(entry => compareVersions(entry.version, installed) > 0);
+  }
+
+  // The installed version and anything newer, newest first. The "Updated to" banner's What's new uses this,
+  // because the version just installed is not newer than itself.
+  function installedAndNewer(feed, installed) {
+    const versions = feed?.versions || [];
+    if (!installed || !VERSION.test(String(installed))) return versions.slice(0, 3);
+    return versions.filter(entry => compareVersions(entry.version, installed) >= 0);
   }
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -134,6 +143,6 @@
   }
 
   global.OfficeKitReleaseFeed = Object.freeze({
-    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, between, parseReleaseBody, formatDate, displayLine, renderEntries,
+    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, installedAndNewer, between, parseReleaseBody, formatDate, displayLine, renderEntries,
   });
 })(typeof window !== 'undefined' ? window : globalThis);

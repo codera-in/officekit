@@ -12,9 +12,9 @@ use tauri::{Emitter, Manager, RunEvent, State};
 #[cfg(target_os = "macos")]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Builder as GlobalShortcutBuilder, ShortcutState};
+use tauri_plugin_shell::process::CommandEvent;
 #[cfg(test)]
 use tauri_plugin_shell::process::TerminatedPayload;
-use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use uuid::Uuid;
 
@@ -212,7 +212,6 @@ unsafe extern "C" {
         offset: u64,
         capacity: u64,
     ) -> u64;
-    fn officekit_dictation_drain_samples(destination: *mut f32, capacity: u64) -> u64;
     fn officekit_dictation_clear_samples();
     fn officekit_dictation_accessibility_status() -> i32;
     fn officekit_dictation_request_accessibility_permission() -> i32;
@@ -287,11 +286,9 @@ static SPEECH_COACH_LANGUAGE_SUGGESTION_PENDING: AtomicBool = AtomicBool::new(fa
 const BACKEND_ADDRESS: &str = "127.0.0.1:8000";
 /// The first launch of a freshly installed sidecar takes about 30 s on macOS while the system
 /// scans the new binary, so this must stay well above that or the app aborts at launch.
-const BACKEND_START_TIMEOUT: Duration = Duration::from_secs(120);
 const BACKEND_CONNECT_TIMEOUT: Duration = Duration::from_millis(150);
 const MAX_HEALTH_RESPONSE_BYTES: usize = 16 * 1024;
 const BACKEND_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MAX_DICTATION_CLEANUP_RESPONSE_BYTES: usize = 1_200_000;
 
 #[cfg(target_os = "macos")]
 fn should_keep_background_after_main_window_close(window_label: &str) -> bool {
@@ -306,10 +303,15 @@ fn should_show_main_window_after_reopen(
     !has_visible_windows && !companion_hid_recently
 }
 
+mod agent_session;
 mod agent_settings;
 mod app_settings;
+mod backend;
+mod backend_process;
 mod call_detect;
 mod capture_bar;
+mod clipboard_store;
+mod clipboard_text;
 mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
@@ -318,6 +320,7 @@ mod companion_position;
 mod crash_restart;
 mod desktops;
 mod dictation;
+mod dictation_cleanup;
 mod dictation_quality;
 mod ergonomics;
 mod ergonomics_access;
@@ -326,6 +329,9 @@ mod ergonomics_access;
 mod ergonomics_access_tests;
 mod external_link;
 mod file_intake_catalogue;
+mod folder_publish;
+mod folder_watches;
+mod gateway;
 mod global_clipboard;
 mod global_desktop;
 mod headphone_motion;
@@ -338,10 +344,20 @@ mod license_gate;
 #[cfg(test)]
 mod license_guard_tests;
 mod licensing;
+mod media_pipelines;
+mod media_worker;
 mod meeting_calendar;
+mod meeting_notes;
+#[cfg(target_os = "macos")]
+mod meeting_recorder;
 mod meeting_result;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod meeting_spool;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod meeting_turns;
 mod menu_stats;
 mod native_glass;
+mod own_routes;
 mod panic_log;
 mod quick_pause;
 mod quit_guard;
@@ -353,9 +369,17 @@ mod speech_model;
 mod storage_auto;
 mod support_ticket;
 mod system_hardware;
+#[cfg(target_os = "macos")]
+mod system_native;
+#[cfg(target_os = "macos")]
+mod system_processes;
 mod system_sensors;
+#[cfg(target_os = "macos")]
+mod system_stats;
 #[cfg(test)]
 mod test_keys;
+mod tool_search;
+mod update_check;
 mod update_download;
 mod update_install;
 mod window_manager;
@@ -363,10 +387,13 @@ mod window_runtime;
 mod workspace_native;
 pub use dictation::transcribe_qwen3_chunks;
 
-struct BackendProcess(Mutex<Option<CommandChild>>);
 struct BackendApiToken(String);
+/// What agents use instead of the API token.
+struct AgentToken(String);
+/// Where the app's own calls to Python go. A call there starts Python when it is not running.
 struct BackendApiAddress(SocketAddr);
-
+/// The address the page uses.
+struct GatewayAddress(SocketAddr);
 const WINDOW_MIN_WIDTH: f64 = 1100.0;
 const WINDOW_MIN_HEIGHT: f64 = 760.0;
 
@@ -800,20 +827,14 @@ fn apply_window_bounds(
         .map_err(|_| "The window could not move to that layout".to_string())
 }
 
-fn select_backend_address_from(preferred: SocketAddr) -> std::io::Result<SocketAddr> {
+/// Opens the local API's port and keeps it until exit: the usual one, or another when it is taken.
+fn bind_gateway_from(preferred: SocketAddr) -> std::io::Result<TcpListener> {
     if TcpStream::connect_timeout(&preferred, BACKEND_CONNECT_TIMEOUT).is_err() {
         if let Ok(listener) = TcpListener::bind(preferred) {
-            return listener.local_addr();
+            return Ok(listener);
         }
     }
-    TcpListener::bind("127.0.0.1:0")?.local_addr()
-}
-
-fn select_backend_address() -> std::io::Result<SocketAddr> {
-    let preferred = BACKEND_ADDRESS
-        .parse::<SocketAddr>()
-        .expect("valid loopback address");
-    select_backend_address_from(preferred)
+    TcpListener::bind("127.0.0.1:0")
 }
 
 fn license_public_keys() -> Result<BTreeMap<String, String>, LicenseClientError> {
@@ -869,7 +890,7 @@ fn license_check_in(
     keys: &BTreeMap<String, String>,
     device_key: &MacKeychainLicenseStore,
     store: &mut MacKeychainLicenseStore,
-    client: &license_gate::LoopbackEntitlementClient,
+    client: &backend_process::PythonProcess,
 ) -> Option<CheckInRun> {
     let base_url = configured_license_api_base_url().ok()?;
     let mut api = HttpActivationApi::new(base_url).ok()?;
@@ -885,7 +906,7 @@ fn license_check_in(
 /// back; a check-in that is due runs after it and pushes or clears again itself when its answer
 /// changes anything, so a removal still lands on this same tick. Never panics; returns false
 /// when the push failed so the caller can retry on a short backoff.
-fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlementClient) -> bool {
+fn license_push_tick(gate: &LicenseGate, client: &backend_process::PythonProcess) -> bool {
     let keys = license_public_keys().unwrap_or_default();
     let device_key = MacKeychainLicenseStore::new();
     let mut store = MacKeychainLicenseStore::new();
@@ -909,6 +930,14 @@ fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlem
         }
     }
     pushed
+}
+
+/// True while the licence is live, or in a development build unlocked on purpose.
+fn paid_features_unlocked(app: &tauri::AppHandle) -> bool {
+    license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref())
+        || app
+            .try_state::<LicenseGate>()
+            .is_some_and(|gate| license_gate::require_paid(&gate, unix_now()).is_ok())
 }
 
 /// "Check now" on the badge: a check-in at once, whatever the schedule. Returns the lock state it
@@ -950,7 +979,7 @@ fn license_startup_check(gate: &LicenseGate) {
     license_gate::check_from_store(gate, unix_now(), &keys, &store, &store);
 }
 
-struct LicensePushClient(Arc<license_gate::LoopbackEntitlementClient>);
+struct LicensePushClient(Arc<backend_process::PythonProcess>);
 
 #[tauri::command]
 async fn license_activate(
@@ -1244,7 +1273,8 @@ struct DictationRuntimeState {
     #[cfg(target_os = "macos")]
     meeting_recording: bool,
     #[cfg(target_os = "macos")]
-    meeting_stop_tx: Option<std::sync::mpsc::Sender<()>>,
+    /// Ends the recorder and hands it the last samples.
+    meeting_stop_tx: Option<std::sync::mpsc::Sender<meeting_spool::Audio>>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -1252,13 +1282,6 @@ struct DictationMeetingStatus {
     is_recording: bool,
     source: String,
     duration_seconds: f64,
-}
-
-#[derive(Clone, serde::Serialize)]
-struct DictationMeetingChunk {
-    text: String,
-    translated_text: Option<String>,
-    is_final: bool,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -2844,6 +2867,26 @@ fn transcribe_samples_buffer(
         return Ok(String::new());
     }
     let samples = &samples[trimmed.range];
+    decode_speech(
+        engine,
+        model,
+        samples,
+        translate_to_english,
+        spoken_language,
+        hints,
+    )
+}
+
+/// Decodes audio already known to be speech, without checking it for silence again.
+#[cfg(target_os = "macos")]
+fn decode_speech(
+    engine: &mut speech_model::SpeechModel<DictationEngine>,
+    model: DictationModel,
+    samples: &[f32],
+    translate_to_english: bool,
+    spoken_language: Option<&str>,
+    hints: &dictation_quality::DecodeHints,
+) -> Result<String, String> {
     let engine = engine.get_or_load()?;
     match model {
         DictationModel::Qwen3Asr => match engine {
@@ -3495,121 +3538,14 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>) {
-    let start_instant = std::time::Instant::now();
-    let mut last_progress_instant = std::time::Instant::now();
-    loop {
-        thread::sleep(Duration::from_millis(200));
-
-        let is_stop_requested = rx.try_recv().is_ok();
-        let elapsed = start_instant.elapsed().as_secs_f64();
-
-        if last_progress_instant.elapsed() >= Duration::from_millis(500) {
-            last_progress_instant = std::time::Instant::now();
-            let _ = app.emit(
-                "dictation-meeting-progress",
-                DictationMeetingProgress {
-                    duration_seconds: elapsed,
-                },
-            );
-        }
-
-        let sample_count = unsafe { officekit_dictation_sample_count() };
-        let should_drain = sample_count >= DICTATION_SAMPLE_RATE * 10
-            || (is_stop_requested && sample_count >= DICTATION_SAMPLE_RATE / 2);
-
-        if should_drain && sample_count > 0 {
-            let mut initialization_failure = None;
-            let mut chunk = vec![0.0f32; sample_count as usize];
-            let drained =
-                unsafe { officekit_dictation_drain_samples(chunk.as_mut_ptr(), sample_count) };
-            chunk.truncate(drained as usize);
-
-            if !chunk.is_empty() {
-                if let Some(runtime) = app.try_state::<DictationRuntime>() {
-                    if let Ok(current) = runtime.0.lock() {
-                        let hints =
-                            dictation_quality::decode_hints(&current.vocabulary_terms, None);
-                        if let Some(engine) = current.engine.as_ref() {
-                            let engine_handle = engine.clone();
-                            if let Ok(mut engine) = engine.lock() {
-                                if let Ok(text) = transcribe_samples_buffer(
-                                    &mut engine,
-                                    current.model,
-                                    &chunk,
-                                    false,
-                                    current.spoken_language.as_deref(),
-                                    &hints,
-                                ) {
-                                    let trimmed = text.trim();
-                                    if !trimmed.is_empty() {
-                                        let translated_text = current
-                                            .translate_to_english
-                                            .then(|| {
-                                                transcribe_samples_buffer(
-                                                    &mut engine,
-                                                    current.model,
-                                                    &chunk,
-                                                    true,
-                                                    current.spoken_language.as_deref(),
-                                                    &hints,
-                                                )
-                                                .ok()
-                                            })
-                                            .flatten()
-                                            .filter(|translated| !translated.trim().is_empty());
-                                        let _ = app.emit(
-                                            "dictation-meeting-chunk",
-                                            DictationMeetingChunk {
-                                                text: trimmed.to_string(),
-                                                translated_text,
-                                                is_final: is_stop_requested,
-                                            },
-                                        );
-                                    }
-                                }
-                                initialization_failure = engine
-                                    .error()
-                                    .map(|error| (engine_handle, error.to_owned()));
-                            }
-                        }
-                    }
-                }
-            }
-            chunk.fill(0.0);
-            if let Some((engine, error)) = initialization_failure {
-                report_speech_model_failure(&app, &engine, &error, elapsed);
-                break;
-            }
-        }
-
-        if is_stop_requested {
-            let _ = app.emit(
-                "dictation-meeting-stopped",
-                DictationMeetingProgress {
-                    duration_seconds: elapsed,
-                },
-            );
-            break;
-        }
-
-        if let Some(runtime) = app.try_state::<DictationRuntime>() {
-            if let Ok(current) = runtime.0.lock() {
-                if !current.meeting_recording {
-                    break;
-                }
-            }
-        }
-    }
-}
-
+/// How a meeting recording ended: `Stopped` keeps its transcript, `Abandoned` has nothing to keep.
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn dictation_meeting_record_start(
     app: tauri::AppHandle,
     runtime: State<'_, DictationRuntime>,
     source: Option<String>,
+    owner: Option<meeting_spool::Owner>,
 ) -> Result<DictationMeetingStatus, String> {
     let source_str = source.unwrap_or_else(|| "microphone".into());
     let is_dual = source_str == "dual";
@@ -3638,6 +3574,8 @@ fn dictation_meeting_record_start(
     if is_dual && unsafe { officekit_dictation_screen_recording_permission_status() } != 0 {
         return Err("Allow Screen & System Audio Recording access in System Settings for dual meeting capture".into());
     }
+    let busy = meeting_recorder::Busy::take()
+        .ok_or("The last recording is still being transcribed. Try again in a moment")?;
 
     let start_code =
         unsafe { officekit_dictation_start_meeting_capture(if is_dual { 1 } else { 0 }) };
@@ -3659,17 +3597,14 @@ fn dictation_meeting_record_start(
     }
 
     current.meeting_recording = true;
+    forget_last_call();
     current.set_capture_active(true);
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (tx, rx) = std::sync::mpsc::channel();
     current.meeting_stop_tx = Some(tx);
     drop(current);
 
-    let monitor_app = app.clone();
-    if thread::Builder::new()
-        .name("officekit-meeting-recorder".into())
-        .spawn(move || run_meeting_recorder(monitor_app, rx))
-        .is_err()
-    {
+    let owner = owner.unwrap_or(meeting_spool::Owner::Meeting);
+    if meeting_recorder::spawn(app.clone(), rx, busy, owner, is_dual).is_err() {
         unsafe { officekit_dictation_stop_capture() };
         if let Ok(mut current) = runtime.0.lock() {
             current.meeting_recording = false;
@@ -3707,9 +3642,8 @@ fn dictation_meeting_record_stop(
         });
     }
 
-    if let Some(tx) = current.meeting_stop_tx.take() {
-        let _ = tx.send(());
-    }
+    let recorder = current.meeting_stop_tx.take();
+    let last_audio = meeting_recorder::stop_capture_and_take_audio();
     current.meeting_recording = false;
     current.set_capture_active(false);
     drop(current);
@@ -3717,8 +3651,9 @@ fn dictation_meeting_record_stop(
     // meeting-saved-popup, 2026-12-16); "dictation-meeting-stopped" follows once the last seconds are transcribed.
     let _ = _app.emit("dictation-meeting-stopping", ());
 
-    thread::sleep(Duration::from_millis(350));
-    unsafe { officekit_dictation_stop_capture() };
+    if let Some(recorder) = recorder {
+        let _ = recorder.send(last_audio);
+    }
     // Saves the one coaching note for this meeting, with its corrections.
     finish_meeting_coaching(&_app);
 
@@ -3727,6 +3662,54 @@ fn dictation_meeting_record_stop(
         source: "microphone".into(),
         duration_seconds: 0.0,
     })
+}
+
+/// Starts one source of the running recording again: 0 the microphone, 1 this Mac's audio.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_restart_source(source: String) -> Result<(), String> {
+    let source = match source.as_str() {
+        "microphone" => meeting_recorder::Source::Microphone,
+        "system" => meeting_recorder::Source::System,
+        _ => return Err("Unknown audio source".into()),
+    };
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::restart(source))
+        .await
+        .map_err(|_| "The audio source could not be started".to_string())?
+}
+
+/// Recordings a crash or a failed transcription left unfinished, newest first.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_interrupted(
+    app: tauri::AppHandle,
+) -> Result<Vec<meeting_spool::Interrupted>, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::interrupted(&app))
+        .await
+        .map_err(|_| "Unfinished recordings could not be read".to_string())?
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_finish_interrupted(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<meeting_recorder::Stopped, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::finish_interrupted(&app, &id))
+        .await
+        .map_err(|_| "The recording could not be transcribed. It is still saved".to_string())?
+}
+
+/// Deletes a recording's temporary audio: its transcript is saved, or the person chose Delete.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn dictation_meeting_delete_recording(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || meeting_recorder::delete(&app, &id))
+        .await
+        .map_err(|_| "The recording could not be deleted".to_string())?
 }
 
 /// While Speech Coach is on, it coaches a meeting recording from the microphone only and opens the
@@ -3821,10 +3804,18 @@ pub(crate) fn start_meeting_recording_from_reminder(app: &tauri::AppHandle) -> R
 /// tool last shown and saved it as a Voice recording without notes (reported 2026-12-16).
 #[cfg(target_os = "macos")]
 fn start_meeting_recording_natively(app: &tauri::AppHandle) -> Result<(), String> {
-    dictation_meeting_record_start(app.clone(), app.state(), Some("microphone".into()))?;
+    let source = meeting_recorder::native_source(
+        unsafe { officekit_dictation_screen_recording_permission_status() } == 0,
+    );
+    dictation_meeting_record_start(
+        app.clone(),
+        app.state(),
+        Some(source.into()),
+        Some(meeting_spool::Owner::Meeting),
+    )?;
     let _ = app.emit(
         "dictation-meeting-started",
-        serde_json::json!({ "owner": "meeting", "source": "microphone" }),
+        serde_json::json!({ "owner": "meeting", "source": source }),
     );
     Ok(())
 }
@@ -3881,6 +3872,42 @@ pub(crate) fn coach_me_call_tick(app: &tauri::AppHandle) {
     speech_coach::coach_me_tick(&coach, call_detect::current_call().is_some());
 }
 
+static CALL_END: Mutex<Option<call_detect::CallEnd>> = Mutex::new(None);
+
+/// A new recording knows nothing of the last one's call, even when it starts before the next tick.
+#[cfg(target_os = "macos")]
+fn forget_last_call() {
+    *CALL_END
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// Called every second. While a meeting is recorded it notices the call app letting go of the microphone and tells
+/// the page, which asks whether to stop. Which app holds the microphone is read only while recording.
+pub(crate) fn meeting_call_tick(app: &tauri::AppHandle) {
+    #[derive(Clone, serde::Serialize)]
+    struct Ended {
+        app: Option<&'static str>,
+    }
+    let recording = meeting_recording_active(app);
+    let call = if recording {
+        call_detect::current_call()
+    } else {
+        None
+    };
+    let change = CALL_END
+        .lock()
+        .ok()
+        .and_then(|mut end| end.get_or_insert_default().tick(recording, call));
+    let _ = match change {
+        Some(call_detect::CallChange::Ended(name)) => {
+            app.emit_to("main", "meeting-call-ended", Ended { app: name })
+        }
+        Some(call_detect::CallChange::Back) => app.emit_to("main", "meeting-call-back", ()),
+        None => Ok(()),
+    };
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn meeting_recording_active(app: &tauri::AppHandle) -> bool {
     app.try_state::<DictationRuntime>()
@@ -3895,6 +3922,30 @@ pub(crate) fn meeting_recording_active(_app: &tauri::AppHandle) -> bool {
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn dictation_meeting_record_start() -> Result<DictationMeetingStatus, String> {
+    Err("Meeting recording is only supported on macOS".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_restart_source() -> Result<(), String> {
+    Err("Meeting recording is only supported on macOS".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_interrupted() -> Vec<serde_json::Value> {
+    Vec::new()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_finish_interrupted() -> Result<serde_json::Value, String> {
+    Err("Meeting recording is only supported on macOS".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn dictation_meeting_delete_recording() -> Result<(), String> {
     Err("Meeting recording is only supported on macOS".into())
 }
 
@@ -4363,7 +4414,7 @@ pub(crate) fn toggle_meeting_recording(_app: &tauri::AppHandle) -> Result<bool, 
 }
 
 #[tauri::command]
-fn quick_controls_status(app: tauri::AppHandle) -> Result<QuickControlsSnapshot, String> {
+async fn quick_controls_status(app: tauri::AppHandle) -> Result<QuickControlsSnapshot, String> {
     quick_controls_snapshot(&app)
 }
 
@@ -4792,8 +4843,6 @@ async fn dictation_cleanup_and_paste(
     words: Option<Vec<String>>,
     fix_grammar: Option<bool>,
     app_modes: Option<BTreeMap<String, dictation_quality::AppMode>>,
-    token: State<'_, BackendApiToken>,
-    backend_address: State<'_, BackendApiAddress>,
     runtime: State<'_, DictationRuntime>,
 ) -> Result<DictationTranscript, String> {
     let fix_grammar = fix_grammar.unwrap_or(false);
@@ -4823,8 +4872,6 @@ async fn dictation_cleanup_and_paste(
         dictation_quality::resolve_app_mode(&app_modes, focus_context.as_ref(), smart, fix_grammar);
     let focused_app = dictation_quality::focused_app_label(focus_context.as_ref())
         .map(|(name, bundle_id)| DictationFocusedApp { name, bundle_id });
-    let token = token.0.clone();
-    let address = backend_address.0;
     let result = tauri::async_runtime::spawn_blocking(move || {
         if let Some(generation) = capture_generation {
             if unsafe { officekit_dictation_overlay_valid(generation) } == 0 {
@@ -4835,18 +4882,8 @@ async fn dictation_cleanup_and_paste(
             .map_err(|_| "The local transcript is invalid".to_string())?;
         validate_dictionary(&dictionary)
             .map_err(|_| "The personal dictionary is invalid".to_string())?;
-        let outcome = cleanup_dictation_text_with(
-            address,
-            &token,
-            &text,
-            &dictionary,
-            &dictation_quality::CleanupOptions {
-                smart,
-                language: language.as_deref(),
-                context: focus_context.as_ref(),
-            },
-            &words,
-        )?;
+        let outcome =
+            cleanup_dictation_text(&text, &dictionary, smart, language.as_deref(), &words)?;
         let rules_text = outcome.text;
         // Harper's clear grammar fixes, only when asked. Anything the person keeps in their
         // dictionary or word list is never changed.
@@ -5935,6 +5972,31 @@ fn dictation_set_llm_polish(
     Ok(enabled)
 }
 
+/// Notes on a meeting from the language model on this Mac. An error means the page uses the keyword rules instead. A
+/// newer request ends an older one: the transcript it was reading has changed.
+#[tauri::command]
+async fn meeting_notes_summarize(
+    transcript: String,
+    own_notes: String,
+) -> Result<meeting_notes::Summary, String> {
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    if transcript.len() > 1024 * 1024 || own_notes.len() > 128 * 1024 {
+        return Err("The transcript is too long to summarise".into());
+    }
+    let request = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        meeting_notes::summarize(
+            &transcript,
+            &own_notes,
+            || LATEST.load(Ordering::SeqCst) != request,
+            meeting_notes::ask_model,
+        )
+        .map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "The summary could not be made on this Mac".to_string())?
+}
+
 #[tauri::command]
 fn dictation_polish_available() -> bool {
     #[cfg(target_os = "macos")]
@@ -6272,16 +6334,17 @@ fn dictation_prepare_model() -> Result<DictationModelStatus, String> {
     Err(dictation_status_for(ModelState::Unsupported, DictationModel::ParakeetV3).message)
 }
 
+/// Whether Python runs, for the page. The same value is sent as the event `backend-state`.
 #[tauri::command]
-fn check_backend_status(
-    token: State<'_, BackendApiToken>,
-    address: State<'_, BackendApiAddress>,
-) -> Result<String, String> {
-    if backend_is_ready(address.0, &token.0) {
-        Ok("OfficeKit local API is ready".into())
-    } else {
-        Err("OfficeKit local API is not ready".into())
-    }
+fn backend_state(backend: State<'_, Arc<backend::Backend>>) -> backend::Snapshot {
+    backend.snapshot()
+}
+
+/// Starts Python before the page needs it. Returns at once.
+#[tauri::command]
+fn backend_prewarm(backend: State<'_, Arc<backend::Backend>>) -> backend::Snapshot {
+    backend.prewarm();
+    backend.snapshot()
 }
 
 #[tauri::command]
@@ -6290,7 +6353,7 @@ fn officekit_api_token(token: State<'_, BackendApiToken>) -> String {
 }
 
 #[tauri::command]
-fn officekit_api_origin(address: State<'_, BackendApiAddress>) -> String {
+fn officekit_api_origin(address: State<'_, GatewayAddress>) -> String {
     format!("http://{}", address.0)
 }
 
@@ -6309,12 +6372,15 @@ fn file_intake_ack(
     queue.acknowledge(&selection_id)
 }
 
+/// Whether Python answers at `address`. The port is free while Python is stopped, so another process may have
+/// taken it: the answer must prove it knows the token, and the token itself is not sent.
 fn backend_is_ready(address: SocketAddr, token: &str) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&address, BACKEND_CONNECT_TIMEOUT) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(BACKEND_CONNECT_TIMEOUT));
-    let request = health_request(&address.to_string(), token);
+    let challenge = Uuid::new_v4().simple().to_string();
+    let request = health_request(&address.to_string(), &challenge);
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
     }
@@ -6327,12 +6393,12 @@ fn backend_is_ready(address: SocketAddr, token: &str) -> bool {
     {
         return false;
     }
-    health_response_is_accepted(&response)
+    health_response_is_accepted(&response, token, &challenge)
 }
 
-fn health_request(address: &str, token: &str) -> String {
+fn health_request(address: &str, challenge: &str) -> String {
     format!(
-        "GET /api/health HTTP/1.0\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        "GET /api/health HTTP/1.0\r\nHost: {address}\r\nX-OfficeKit-Challenge: {challenge}\r\nConnection: close\r\n\r\n"
     )
 }
 
@@ -6340,7 +6406,23 @@ fn startup_event_is_failure(event: &CommandEvent) -> bool {
     matches!(event, CommandEvent::Terminated(_) | CommandEvent::Error(_))
 }
 
-fn health_response_is_accepted(response: &[u8]) -> bool {
+fn health_proof_is_valid(proof: &str, token: &str, challenge: &str) -> bool {
+    use hmac::{Hmac, KeyInit, Mac};
+    let Ok(mut expected) = Hmac::<sha2::Sha256>::new_from_slice(token.as_bytes()) else {
+        return false;
+    };
+    expected.update(b"officekit-health:");
+    expected.update(challenge.as_bytes());
+    let expected = expected.finalize().into_bytes();
+    // Each challenge is used once, so the time this comparison takes tells nobody anything.
+    proof
+        == expected
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+}
+
+fn health_response_is_accepted(response: &[u8], token: &str, challenge: &str) -> bool {
     if response.len() > MAX_HEALTH_RESPONSE_BYTES {
         return false;
     }
@@ -6363,24 +6445,10 @@ fn health_response_is_accepted(response: &[u8]) -> bool {
     payload.get("service").and_then(|value| value.as_str()) == Some("officekit-api")
         && payload.get("status").and_then(|value| value.as_str()) == Some("ok")
         && payload.get("version").and_then(|value| value.as_str()) == Some(BACKEND_VERSION)
-}
-
-#[cfg(test)]
-fn cleanup_dictation_text(
-    address: SocketAddr,
-    token: &str,
-    transcript: &str,
-    dictionary: &BTreeMap<String, String>,
-) -> Result<String, String> {
-    cleanup_dictation_text_with(
-        address,
-        token,
-        transcript,
-        dictionary,
-        &dictation_quality::CleanupOptions::default(),
-        &[],
-    )
-    .map(|outcome| outcome.text)
+        && payload
+            .get("proof")
+            .and_then(|value| value.as_str())
+            .is_some_and(|proof| health_proof_is_valid(proof, token, challenge))
 }
 
 const POLISH_TIMEOUT_MILLISECONDS: u64 = 4_000;
@@ -6405,127 +6473,30 @@ fn polish_with_system_model(text: &str) -> Result<String, &'static str> {
     dictation_quality::accept_llm_output(text, rewritten)
 }
 
-fn cleanup_dictation_text_with(
-    address: SocketAddr,
-    token: &str,
+/// Cleans the transcript in the app and checks the result can be pasted.
+fn cleanup_dictation_text(
     transcript: &str,
     dictionary: &BTreeMap<String, String>,
-    options: &dictation_quality::CleanupOptions<'_>,
+    smart: bool,
+    language: Option<&str>,
     words: &[String],
 ) -> Result<CleanupOutcome, String> {
-    if !address.ip().is_loopback()
-        || !token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        || validate_dictionary(dictionary).is_err()
-        || transcript.len() > 262_144
-    {
-        return Err("Dictation cleanup input is invalid".into());
-    }
-    let mut request = dictation_quality::cleanup_request_body(transcript, dictionary, options);
-    request["include_steps"] = true.into();
-    if !words.is_empty() {
-        request["words"] = serde_json::json!(words);
-    }
-    let body =
-        serde_json::to_vec(&request).map_err(|_| "Local transcript cleanup failed".to_string())?;
-    if body.len() > MAX_DICTATION_CLEANUP_RESPONSE_BYTES {
-        return Err("Dictation cleanup input is too large".into());
-    }
-
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500))
-        .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-    write!(
-        stream,
-        "POST /api/dictate/cleanup HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    )
-    .and_then(|_| stream.write_all(&body))
-    .map_err(|_| "Local transcript cleanup is unavailable".to_string())?;
-
-    let mut response = Vec::new();
-    stream
-        .take((MAX_DICTATION_CLEANUP_RESPONSE_BYTES + 1) as u64)
-        .read_to_end(&mut response)
-        .map_err(|_| "Local transcript cleanup failed".to_string())?;
-    if response.len() > MAX_DICTATION_CLEANUP_RESPONSE_BYTES {
-        return Err("Local transcript cleanup returned an oversized response".into());
-    }
-    let boundary = response
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .ok_or_else(|| "Local transcript cleanup returned an invalid response".to_string())?;
-    let headers = std::str::from_utf8(&response[..boundary])
-        .map_err(|_| "Local transcript cleanup returned an invalid response".to_string())?;
-    let status = headers
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<u16>().ok());
-    let response_body = &response[boundary + 4..];
-    if status != Some(200) {
-        return Err("Local transcript cleanup failed".into());
-    }
-    let content_length = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("content-length")
-            .then(|| value.trim().parse::<usize>().ok())
-            .flatten()
-    });
-    if content_length != Some(response_body.len()) {
-        return Err("Local transcript cleanup returned an incomplete response".into());
-    }
-    let payload: serde_json::Value = serde_json::from_slice(response_body)
-        .map_err(|_| "Local transcript cleanup returned an invalid response".to_string())?;
-    let cleaned = payload
-        .get("cleaned_text")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| "Local transcript cleanup returned an invalid response".to_string())?;
-    validate_paste_text(cleaned)
+    let cleaned = dictation_cleanup::clean(transcript, dictionary, smart, language, words)
+        .map_err(|_| "Dictation cleanup input is invalid".to_string())?;
+    validate_paste_text(&cleaned.text)
         .map_err(|_| "Local transcript cleanup returned an invalid result".to_string())?;
-    // The steps are best-effort: a missing or odd shape never blocks the paste.
-    let steps = payload.get("steps");
-    let after_smart = steps
-        .and_then(|steps| steps.get("after_smart"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string);
-    let dictionary_changes = steps
-        .and_then(|steps| steps.get("dictionary_changes"))
-        .and_then(serde_json::Value::as_array)
-        .map(|changes| {
-            changes
-                .iter()
-                .filter_map(|change| {
-                    Some(DictionaryChange {
-                        from: change.get("from")?.as_str()?.to_string(),
-                        to: change.get("to")?.as_str()?.to_string(),
-                    })
-                })
-                .take(50)
-                .collect()
-        })
-        .unwrap_or_default();
     Ok(CleanupOutcome {
-        text: cleaned.to_string(),
-        after_smart,
-        dictionary_changes,
+        text: cleaned.text,
+        after_smart: cleaned.after_smart,
+        dictionary_changes: cleaned
+            .changes
+            .into_iter()
+            .map(|change| DictionaryChange {
+                from: change.from,
+                to: change.to,
+            })
+            .collect(),
     })
-}
-
-fn stop_backend(app: &tauri::AppHandle) {
-    if let Some(state) = app.try_state::<BackendProcess>() {
-        if let Ok(mut child_slot) = state.0.lock() {
-            if let Some(child) = child_slot.take() {
-                let _ = child.kill();
-            }
-        }
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -6534,8 +6505,9 @@ fn stop_dictation(app: &tauri::AppHandle) {
         if let Ok(mut current) = runtime.0.lock() {
             current.hotkey_state = HotkeyState::Disabled;
             if current.meeting_recording {
+                let last_audio = meeting_recorder::stop_capture_and_take_audio();
                 if let Some(tx) = current.meeting_stop_tx.take() {
-                    let _ = tx.send(());
+                    let _ = tx.send(last_audio);
                 }
                 current.meeting_recording = false;
             }
@@ -6816,6 +6788,8 @@ pub fn run() {
         }
         app.manage(coach_runtime);
         start_raw_audio_sweeper(app.handle());
+        #[cfg(target_os = "macos")]
+        meeting_recorder::start_sweeper(app.handle());
         app.manage(coach_workspace::CoachWorkspaceRuntime::default());
         // Tell the webviews whenever the licence state changes so they can re-run initialisers
         // that were refused while locked. Payload: the lowercase state word only.
@@ -6839,6 +6813,8 @@ pub fn run() {
                     }
                 });
             }
+            // Clipboard history starts and stops with the licence too.
+            global_clipboard::request_refresh();
         });
         if ergonomics_access::profile_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             ergonomics::start(app.handle());
@@ -6890,58 +6866,95 @@ pub fn run() {
                 std::io::Error::other(format!("Speech Coach analyzer could not start: {error}"))
             })?;
 
-        let address = select_backend_address()?;
+        let preferred = BACKEND_ADDRESS
+            .parse::<SocketAddr>()
+            .expect("valid loopback address");
+        let gateway_listener = bind_gateway_from(preferred)?;
+        app.manage(GatewayAddress(gateway_listener.local_addr()?));
+        // Only macOS ships a build that starts fast enough to be stopped when idle.
+        let on_demand = cfg!(target_os = "macos");
+        let backend = backend::Backend::new(
+            TcpListener::bind("127.0.0.1:0")?.local_addr()?,
+            on_demand.then_some(backend::IDLE_STOP_AFTER),
+        );
+        app.manage(backend.clone());
+        let app_listener = TcpListener::bind("127.0.0.1:0")?;
+        let address = app_listener.local_addr()?;
         app.manage(BackendApiAddress(address));
 
         let api_token = Uuid::new_v4().to_string();
         let native_token = Uuid::new_v4().to_string();
-        let backend_command = app
-            .shell()
-            .sidecar("officekit-backend")
-            .map_err(|error| {
-                std::io::Error::other(format!("OfficeKit backend sidecar is missing: {error}"))
-            })?
-            .env("OFFICEKIT_API_TOKEN", &api_token)
-            .env("OFFICEKIT_NATIVE_GRANT_TOKEN", &native_token)
-            .env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))
-            .env(
-                "OFFICEKIT_RELEASE_MANIFEST_URL",
-                "https://officekit.app/releases/latest.json",
-            )
-            .env(
-                "OFFICEKIT_RELEASE_PROFILE",
-                env!("OFFICEKIT_RELEASE_PROFILE"),
-            )
-            .env("OFFICEKIT_API_PORT", address.port().to_string());
-        // The sidecar exits on its own when this process is gone without a clean shutdown. macOS only:
-        // its sidecar is a PyInstaller --onedir build exec'd directly, so the app is its parent; the
-        // --onefile builds elsewhere run under a bootloader parent and would exit at once.
-        #[cfg(target_os = "macos")]
-        let backend_command =
-            backend_command.env("OFFICEKIT_PARENT_PID", std::process::id().to_string());
-        #[cfg(debug_assertions)]
-        let backend_command = {
-            let candidate = format!(
-                "{}/../.build/backend-sidecar/dist/officekit-backend/officekit-backend",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            if std::path::Path::new(&candidate).is_file() {
-                backend_command.env("OFFICEKIT_BACKEND_EXECUTABLE", candidate)
-            } else {
-                backend_command
-            }
-        };
-        let (mut events, child) = backend_command.spawn().map_err(|error| {
-            std::io::Error::other(format!("OfficeKit backend failed to start: {error}"))
-        })?;
         app.manage(BackendApiToken(api_token.clone()));
-        let push_client =
-            license_gate::LoopbackEntitlementClient::new(address, &api_token, &native_token)
-                .map(Arc::new)
-                .map_err(|_| {
-                    std::io::Error::other("OfficeKit licence push could not be configured")
-                })?;
-        app.manage(LicensePushClient(push_client.clone()));
+        app.manage(workspace_native::NativeGrantToken(native_token.clone()));
+        let agent_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        app.manage(AgentToken(agent_token.clone()));
+        let python = backend_process::PythonProcess::new(
+            app.handle().clone(),
+            backend.clone(),
+            backend_process::Tokens {
+                api: api_token.clone(),
+                native: native_token.clone(),
+                agent: agent_token.clone(),
+            },
+            app.state::<LicenseGate>().inner().clone(),
+        )
+        .map_err(|_| std::io::Error::other("OfficeKit licence push could not be configured"))?;
+        app.manage(LicensePushClient(python.clone()));
+        let watches = folder_watches::FolderWatches::new(
+            Arc::new(media_worker::MediaWorker {
+                address,
+                api_token: api_token.clone(),
+                native_token: native_token.clone(),
+            }),
+            media_pipelines::default_path(),
+        );
+        app.manage(watches.clone());
+        let own_routes_app = app.handle().clone();
+        let gateway = gateway::Gateway::new(
+            api_token.clone(),
+            gateway::AgentAccess {
+                token: agent_token.clone(),
+                allows: agent_session::is_agent_route,
+            },
+            backend.clone(),
+            move |method, path| {
+                own_routes::owns(method, path)
+                    || own_routes::deletes_watched_pipeline(&watches, method, path)
+            },
+            Arc::new(move |method, target, body| {
+                own_routes::answer(&own_routes_app, method, target, body)
+            }),
+        );
+        let gateway_port = gateway_listener.local_addr()?.port();
+        tauri::async_runtime::spawn(gateway.serve(gateway_listener));
+        tauri::async_runtime::spawn(
+            gateway::Gateway::for_app(api_token.clone(), backend.clone()).serve(app_listener),
+        );
+        agent_session::publish(gateway_port, &agent_token);
+        thread::Builder::new()
+            .name("officekit-backend-supervisor".into())
+            .spawn({
+                let (backend, python) = (backend.clone(), python.clone());
+                move || backend.run(&python)
+            })?;
+        if !on_demand {
+            backend.prewarm();
+        } else if let Some(folder) = clipboard_store::support_directory() {
+            let backend = backend.clone();
+            tauri::async_runtime::spawn(async move {
+                let marker = folder.join("python-started-version");
+                backend
+                    .start_once_for(env!("CARGO_PKG_VERSION"), &marker)
+                    .await;
+            });
+        }
+        let mut changes = backend.changes();
+        let page = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            while changes.changed().await.is_ok() {
+                let _ = page.emit_to("main", "backend-state", backend.snapshot());
+            }
+        });
         if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             global_clipboard::start(app.handle());
         }
@@ -6955,6 +6968,7 @@ pub fn run() {
                 address,
                 api_token: api_token.clone(),
                 native_token: native_token.clone(),
+                pipelines: media_pipelines::default_path(),
             },
             Box::new(move || {
                 capture_dev_unlock || license_gate::require_paid(&capture_gate, unix_now()).is_ok()
@@ -6973,60 +6987,25 @@ pub fn run() {
                 capture_dev_unlock || license_gate::require_paid(&storage_gate, unix_now()).is_ok()
             }),
         );
-        app.manage(workspace_native::NativeGrantToken(native_token));
-        app.manage(BackendProcess(Mutex::new(Some(child))));
-        if let Err(error) = workspace_native::install_tray(app.handle()) {
-            stop_backend(app.handle());
-            return Err(error.into());
+        workspace_native::install_tray(app.handle())?;
+        // Checks the licence now and every PUSH_INTERVAL, also after a sleep that outlasted it, and
+        // passes it on to a running Python. A new one gets it as part of its start.
+        let gate = app.state::<LicenseGate>().inner().clone();
+        thread::spawn(move || {
+            license_gate::run_push_loop(
+                |delay| {
+                    backend::wait_awake_or_asleep(delay, std::time::SystemTime::now);
+                    true
+                },
+                || license_push_tick(&gate, &python),
+            );
+        });
+        // Files Finder sent before startup finished are opened now.
+        let waiting = app.state::<PendingOpenedFiles>().take();
+        if !waiting.is_empty() {
+            open_files_from_finder(app.handle(), waiting);
         }
-
-        let deadline = Instant::now() + BACKEND_START_TIMEOUT;
-        while Instant::now() < deadline {
-            if events
-                .try_recv()
-                .is_ok_and(|event| startup_event_is_failure(&event))
-            {
-                stop_backend(app.handle());
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe,
-                    "OfficeKit backend exited before it became healthy",
-                )
-                .into());
-            }
-            if backend_is_ready(address, &api_token) {
-                // Startup push (the API answers /api/health), then every PUSH_INTERVAL.
-                let gate = app.state::<LicenseGate>().inner().clone();
-                thread::spawn(move || {
-                    license_gate::run_push_loop(
-                        |delay| {
-                            thread::sleep(delay);
-                            true
-                        },
-                        || license_push_tick(&gate, &push_client),
-                    );
-                });
-                tauri::async_runtime::spawn(async move {
-                    while let Some(event) = events.recv().await {
-                        if let CommandEvent::Terminated(_) = event {
-                            break;
-                        }
-                    }
-                });
-                // Files Finder sent before startup finished are opened now that the backend answers.
-                let waiting = app.state::<PendingOpenedFiles>().take();
-                if !waiting.is_empty() {
-                    open_files_from_finder(app.handle(), waiting);
-                }
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        stop_backend(app.handle());
-        Err(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "OfficeKit backend did not become healthy within 120 seconds",
-        )
-        .into())
+        Ok(())
     });
     // Every webview invoke passes `command_guard` first: exempt commands run, paid and
     // unclassified commands are rejected with `license_required` unless the licence is Active.
@@ -7051,7 +7030,8 @@ pub fn run() {
                 ergonomics::ergonomics_quick_controls_set_enabled,
                 window_snap,
                 window_snap_set_edge_enabled,
-                check_backend_status,
+                backend_state,
+                backend_prewarm,
                 open_network_settings,
                 open_cloudflare_speed_test,
                 open_checkout_page,
@@ -7167,6 +7147,7 @@ pub fn run() {
                 raw_audio_show,
                 dictation_set_llm_polish,
                 dictation_polish_available,
+                meeting_notes_summarize,
                 dictation_prepare_model,
                 dictation_microphone_permission,
                 dictation_request_microphone_permission,
@@ -7204,6 +7185,10 @@ pub fn run() {
                 dictation_meeting_record_start,
                 dictation_meeting_record_stop,
                 dictation_meeting_status,
+                dictation_meeting_restart_source,
+                dictation_meeting_interrupted,
+                dictation_meeting_finish_interrupted,
+                dictation_meeting_delete_recording,
                 dictation_screen_recording_permission,
                 dictation_request_screen_recording_permission,
                 global_desktop::global_desktop_status,
@@ -7241,7 +7226,8 @@ pub fn run() {
             tauri::generate_handler![
                 window_snap,
                 window_snap_set_edge_enabled,
-                check_backend_status,
+                backend_state,
+                backend_prewarm,
                 open_network_settings,
                 open_cloudflare_speed_test,
                 open_checkout_page,
@@ -7413,7 +7399,10 @@ pub fn run() {
                 headphone_motion::shutdown();
                 global_desktop::shutdown();
                 stop_dictation(app);
-                stop_backend(app);
+                if let Some(python) = app.try_state::<LicensePushClient>() {
+                    python.0.quit();
+                    agent_session::withdraw(&app.state::<AgentToken>().0);
+                }
                 crash_restart::shutdown();
             }
         });
@@ -7455,7 +7444,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::battery_in_power_report;
-    use super::cleanup_dictation_text_with;
 
     // Opening a file with OfficeKit from Finder while it is not running: macOS sends the file before
     // startup has stored the backend address. Reading it then panicked inside a macOS callback, which
@@ -7503,7 +7491,7 @@ mod tests {
         cleanup_dictation_text, dictation_accessibility_status_for,
         dictation_microphone_status_for, dictation_permission_settings_url, health_request,
         health_response_is_accepted, startup_event_is_failure, with_capture_numbers, CommandEvent,
-        DictionaryChange, TerminatedPayload,
+        TerminatedPayload,
     };
     use crate::dictation::MicrophonePermission;
     use crate::dictation_quality;
@@ -8409,10 +8397,12 @@ mod tests {
             std::time::Duration::from_millis(50)
         )
         .is_ok());
-        let selected = super::select_backend_address_from(preferred).unwrap();
+        let selected = super::bind_gateway_from(preferred)
+            .unwrap()
+            .local_addr()
+            .unwrap();
         assert_ne!(selected, preferred);
-        let second_listener = std::net::TcpListener::bind(selected).unwrap();
-        assert_eq!(second_listener.local_addr().unwrap(), selected);
+        assert!(selected.ip().is_loopback());
     }
 
     #[test]
@@ -8458,10 +8448,6 @@ mod tests {
             .unwrap_err()
             .contains("push-to-talk"));
     }
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::sync::mpsc;
-    use std::thread;
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -8476,56 +8462,6 @@ mod tests {
         assert!(!should_show_main_window_after_reopen(true, false));
         // Closing the mascot hides the last window; that is not a Dock reopen.
         assert!(!should_show_main_window_after_reopen(false, true));
-    }
-
-    fn mock_cleanup_server(response: Vec<u8>) -> (std::net::SocketAddr, mpsc::Receiver<Vec<u8>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind local cleanup fixture");
-        let address = listener.local_addr().expect("read fixture address");
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept local cleanup request");
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let mut byte = [0_u8];
-                stream.read_exact(&mut byte).expect("read cleanup header");
-                request.push(byte[0]);
-                assert!(request.len() < 16384);
-            }
-            let headers = std::str::from_utf8(&request).expect("UTF-8 cleanup headers");
-            let length = headers
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    name.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().unwrap())
-                })
-                .expect("request content length");
-            let mut body = vec![0_u8; length];
-            stream.read_exact(&mut body).expect("read cleanup body");
-            request.extend(body);
-            let _ = sender.send(request);
-            // Match the packaged ASGI server: a client EOF before the response
-            // is a disconnect, not a request-body delimiter.
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_millis(30)))
-                .unwrap();
-            if matches!(stream.peek(&mut [0_u8]), Ok(0)) {
-                return;
-            }
-            stream.write_all(&response).expect("write cleanup response");
-        });
-        (address, receiver)
-    }
-
-    fn cleanup_response(status: u16, body: &[u8]) -> Vec<u8> {
-        format!(
-            "HTTP/1.0 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-            body.len()
-        )
-        .into_bytes()
-        .into_iter()
-        .chain(body.iter().copied())
-        .collect()
     }
 
     #[test]
@@ -8566,68 +8502,51 @@ mod tests {
     }
 
     #[test]
-    fn local_cleanup_sends_only_authenticated_loopback_json_and_reads_typed_text() {
-        let response = cleanup_response(200, br#"{"cleaned_text":"Hello, OfficeKit."}"#);
-        let (address, request_receiver) = mock_cleanup_server(response);
+    fn cleanup_runs_in_the_app_and_reports_each_stage() {
         let dictionary =
             std::collections::BTreeMap::from([("offis kit".to_string(), "OfficeKit".to_string())]);
-        let cleaned = cleanup_dictation_text(address, "local-test-token", "hello", &dictionary)
-            .expect("cleanup result");
-        assert_eq!(cleaned, "Hello, OfficeKit.");
-
-        let request = String::from_utf8(request_receiver.recv().expect("captured request"))
-            .expect("UTF-8 request");
-        assert!(request.starts_with("POST /api/dictate/cleanup HTTP/1.0\r\n"));
-        assert!(request.contains("Authorization: Bearer local-test-token\r\n"));
-        assert!(request.contains(r#""transcript":"hello""#));
-        assert!(request.contains(r#""offis kit":"OfficeKit""#));
-    }
-
-    #[test]
-    fn local_cleanup_asks_for_steps_sends_the_word_list_and_reads_each_stage() {
-        let response = cleanup_response(
-            200,
-            br#"{"cleaned_text":"Ship easydp.","steps":{"after_smart":"ship easy D P","dictionary_changes":[{"from":"easy D P","to":"easydp"},{"from":1}]}}"#,
-        );
-        let (address, request_receiver) = mock_cleanup_server(response);
-        let outcome = cleanup_dictation_text_with(
-            address,
-            "local-test-token",
-            "um ship easy D P",
-            &std::collections::BTreeMap::new(),
-            &dictation_quality::CleanupOptions::default(),
+        let outcome = cleanup_dictation_text(
+            "um ship easy D P with offis kit",
+            &dictionary,
+            true,
+            Some("en"),
             &["easydp".to_string()],
         )
         .expect("cleanup outcome");
-        assert_eq!(outcome.text, "Ship easydp.");
-        assert_eq!(outcome.after_smart.as_deref(), Some("ship easy D P"));
+        assert_eq!(outcome.text, "Ship easydp with OfficeKit.");
         assert_eq!(
-            outcome.dictionary_changes,
-            vec![DictionaryChange {
-                from: "easy D P".into(),
-                to: "easydp".into()
-            }]
+            outcome.after_smart.as_deref(),
+            Some("ship easy D P with offis kit")
         );
-        let request = String::from_utf8(request_receiver.recv().expect("captured request"))
-            .expect("UTF-8 request");
-        assert!(request.contains(r#""include_steps":true"#));
-        assert!(request.contains(r#""words":["easydp"]"#));
+        let changes: Vec<_> = outcome
+            .dictionary_changes
+            .iter()
+            .map(|change| (change.from.as_str(), change.to.as_str()))
+            .collect();
+        assert_eq!(
+            changes,
+            [("easy D P", "easydp"), ("offis kit", "OfficeKit")]
+        );
+        let plain = cleanup_dictation_text("hello", &dictionary, false, None, &[]).unwrap();
+        assert_eq!(plain.text, "Hello.");
+        assert!(plain.after_smart.is_none() && plain.dictionary_changes.is_empty());
     }
 
     #[test]
-    fn local_cleanup_without_steps_in_the_response_still_returns_the_text() {
-        let (address, _) = mock_cleanup_server(cleanup_response(200, br#"{"cleaned_text":"Hi."}"#));
-        let outcome = cleanup_dictation_text_with(
-            address,
-            "token",
-            "hi",
-            &std::collections::BTreeMap::new(),
-            &dictation_quality::CleanupOptions::default(),
-            &[],
-        )
-        .expect("cleanup outcome");
-        assert_eq!(outcome.text, "Hi.");
-        assert!(outcome.after_smart.is_none() && outcome.dictionary_changes.is_empty());
+    fn cleanup_refuses_unusable_input_and_results_too_long_to_paste() {
+        let none = std::collections::BTreeMap::new();
+        for text in ["", " \n ", "bad\0text"] {
+            assert_eq!(
+                cleanup_dictation_text(text, &none, false, None, &[]).map(|outcome| outcome.text),
+                Err("Dictation cleanup input is invalid".into())
+            );
+        }
+        // Within the character limit, but longer than a paste in bytes.
+        assert_eq!(
+            cleanup_dictation_text(&"é".repeat(140_000), &none, false, None, &[])
+                .map(|outcome| outcome.text),
+            Err("Local transcript cleanup returned an invalid result".into())
+        );
     }
 
     #[test]
@@ -8676,65 +8595,6 @@ mod tests {
         assert_eq!(
             with_capture_numbers("Audio capture failed".into(), &capture),
             "Audio capture failed"
-        );
-    }
-
-    #[test]
-    fn local_cleanup_rejects_bad_status_incomplete_and_oversized_responses() {
-        let (address, _) = mock_cleanup_server(cleanup_response(401, b"{}"));
-        assert_eq!(
-            cleanup_dictation_text(
-                address,
-                "token",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Local transcript cleanup failed".into())
-        );
-
-        let (address, _) =
-            mock_cleanup_server(b"HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\n{}".to_vec());
-        assert_eq!(
-            cleanup_dictation_text(
-                address,
-                "token",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Local transcript cleanup returned an incomplete response".into())
-        );
-
-        let (address, _) =
-            mock_cleanup_server(vec![b'x'; super::MAX_DICTATION_CLEANUP_RESPONSE_BYTES + 1]);
-        assert_eq!(
-            cleanup_dictation_text(
-                address,
-                "token",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Local transcript cleanup returned an oversized response".into())
-        );
-    }
-
-    #[test]
-    fn local_cleanup_rejects_remote_addresses_and_header_injection() {
-        let remote = "192.0.2.1:8000"
-            .parse()
-            .expect("parse documentation address");
-        assert_eq!(
-            cleanup_dictation_text(remote, "token", "hello", &std::collections::BTreeMap::new()),
-            Err("Dictation cleanup input is invalid".into())
-        );
-        let local = "127.0.0.1:8000".parse().expect("parse loopback address");
-        assert_eq!(
-            cleanup_dictation_text(
-                local,
-                "token\r\nX-Test: forged",
-                "hello",
-                &std::collections::BTreeMap::new()
-            ),
-            Err("Dictation cleanup input is invalid".into())
         );
     }
 
@@ -8830,35 +8690,68 @@ mod tests {
     }
 
     #[test]
-    fn readiness_request_carries_the_ephemeral_sidecar_token() {
-        let request = health_request("127.0.0.1:8000", "secret-token");
+    fn readiness_request_sends_a_challenge_and_never_the_token() {
+        let request = health_request("127.0.0.1:8000", CHALLENGE);
 
-        assert!(request.contains("Authorization: Bearer secret-token\r\n"));
+        assert!(request.contains(&format!("X-OfficeKit-Challenge: {CHALLENGE}\r\n")));
+        assert!(!request.contains("Authorization"));
         assert!(request.starts_with("GET /api/health HTTP/1.0\r\n"));
+    }
+
+    // The same value is in tests/test_backend_main_unittest.py.
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    const CHALLENGE: &str = "00112233445566778899aabbccddeeff";
+    const PROOF: &str = "657c1a9f97131a5949389d810f607be51d6eb19c0e15c9409b37a96163c29b37";
+
+    #[test]
+    fn readiness_needs_a_proof_made_with_this_launchs_token() {
+        let answer = |proof: &str| {
+            format!(
+                "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{proof}\"}}",
+                env!("CARGO_PKG_VERSION")
+            )
+        };
+        let accepted = |proof: &str, token: &str, challenge: &str| {
+            health_response_is_accepted(answer(proof).as_bytes(), token, challenge)
+        };
+        assert!(accepted(PROOF, TOKEN, CHALLENGE));
+        assert!(!accepted(
+            PROOF,
+            "another-token-of-the-same-length",
+            CHALLENGE
+        ));
+        assert!(!accepted(PROOF, TOKEN, "ffeeddccbbaa99887766554433221100"));
+        assert!(!accepted(&PROOF[..62], TOKEN, CHALLENGE));
+        assert!(!accepted("", TOKEN, CHALLENGE));
+        assert!(!accepted("not hex", TOKEN, CHALLENGE));
     }
 
     #[test]
     fn readiness_accepts_only_the_officekit_health_payload() {
         let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\"}}",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{PROOF}\"}}",
             env!("CARGO_PKG_VERSION")
         );
 
-        assert!(health_response_is_accepted(response.as_bytes()));
+        assert!(health_response_is_accepted(
+            response.as_bytes(),
+            TOKEN,
+            CHALLENGE
+        ));
     }
 
     #[test]
     fn readiness_rejects_non_success_http_statuses() {
         let response = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\"}";
 
-        assert!(!health_response_is_accepted(response));
+        assert!(!health_response_is_accepted(response, TOKEN, CHALLENGE));
     }
 
     #[test]
     fn readiness_rejects_an_unrelated_service() {
         let response = b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"other\"}";
 
-        assert!(!health_response_is_accepted(response));
+        assert!(!health_response_is_accepted(response, TOKEN, CHALLENGE));
     }
 
     #[test]
@@ -8867,30 +8760,54 @@ mod tests {
             b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\"}";
         let wrong_version = b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"0.0.0\"}";
 
-        assert!(!health_response_is_accepted(missing_version));
-        assert!(!health_response_is_accepted(wrong_version));
+        assert!(!health_response_is_accepted(
+            missing_version,
+            TOKEN,
+            CHALLENGE
+        ));
+        assert!(!health_response_is_accepted(
+            wrong_version,
+            TOKEN,
+            CHALLENGE
+        ));
     }
 
     #[test]
     fn readiness_rejects_oversized_health_responses_even_if_json_is_valid() {
         let mut response = format!(
-            "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\"}}",
+            "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{PROOF}\"}}",
             env!("CARGO_PKG_VERSION")
         )
         .into_bytes();
         response.extend(std::iter::repeat(b' ').take(16 * 1024));
 
-        assert!(!health_response_is_accepted(&response));
+        assert!(!health_response_is_accepted(&response, TOKEN, CHALLENGE));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_recording_started_at_once_forgets_the_last_ones_call() {
+        let mut end = super::call_detect::CallEnd::default();
+        for _ in 0..60 {
+            end.tick(true, Some(Some("Zoom")));
+        }
+        *super::CALL_END.lock().unwrap() = Some(end);
+        super::forget_last_call();
+        assert_eq!(*super::CALL_END.lock().unwrap(), None);
     }
 
     #[test]
     fn readiness_rejects_malformed_or_incomplete_payloads() {
-        assert!(!health_response_is_accepted(b"not http"));
+        assert!(!health_response_is_accepted(b"not http", TOKEN, CHALLENGE));
         assert!(!health_response_is_accepted(
-            b"HTTP/1.1 200 OK\r\n\r\nnot json"
+            b"HTTP/1.1 200 OK\r\n\r\nnot json",
+            TOKEN,
+            CHALLENGE
         ));
         assert!(!health_response_is_accepted(
-            b"HTTP/1.1 200 OK\r\n\r\n{\"service\":\"officekit-api\"}"
+            b"HTTP/1.1 200 OK\r\n\r\n{\"service\":\"officekit-api\"}",
+            TOKEN,
+            CHALLENGE
         ));
     }
 }

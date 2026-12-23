@@ -376,6 +376,19 @@ class ApplicationsEngine:
             job['future'] = self.executor.submit(self._run, job)
             return self.status(key)
 
+    def holds(self):
+        """A finished check holds too: its items can be cleaned only while this process remembers them."""
+        with self.lock:
+            now = self.clock()
+            held = []
+            for job in self.jobs.values():
+                left = job['created'] + SCAN_TTL_SECONDS - now
+                if job['state'] in {'queued', 'running'}:
+                    held.append(('scan', None))
+                elif job['state'] == 'ready' and left > 0:
+                    held.append(('scan', left))
+            return held + [('cleanup', plan['expiresAt'] - now) for plan in self.plans.values() if plan['expiresAt'] > now]
+
     def _job(self, key):
         job = self.jobs.get(key) if isinstance(key, str) else None
         if job is None or self.clock() - job['created'] >= SCAN_TTL_SECONDS:

@@ -102,7 +102,7 @@ test('the locked-gate smoke probes a gated route and a free route, never an exem
   const free = readGateTable('FREE_ROUTES');
   const exempt = readGateTable('GATE_EXEMPT_ROUTES');
   const gated = readGateTable('ROUTE_FEATURES');
-  assert.ok(free.length > 10 && exempt.length === 10 && gated.length > 100, 'tables must parse');
+  assert.ok(free.length > 10 && exempt.length === 12 && gated.length > 100, 'tables must parse');
   assert.equal(tableHas(free, 'GET', LOCKED_PROBE_PATH), false, 'locked probe is a free route');
   assert.equal(tableHas(exempt, 'GET', LOCKED_PROBE_PATH), false, 'locked probe is an exempt route');
   assert.equal(tableHas(gated, 'GET', LOCKED_PROBE_PATH), true, 'locked probe is not a gated route');
@@ -836,7 +836,7 @@ test('packaged meeting-notes result must preserve the expected heuristic classif
   const result = {
     ...expected,
     word_count: expected.transcript.split(/\s+/).length,
-    markdown: `# Meeting Notes\n\n## 🎙️ Full Transcript\n\n${fence}text\n${expected.transcript}\n${fence}`,
+    markdown: `# Meeting Notes\n\n## Full Transcript\n\n${fence}text\n${expected.transcript}\n${fence}`,
   };
 
   assert.equal(isMeetingNotesResponse(200, result, expected), true);

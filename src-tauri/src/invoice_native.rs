@@ -7,7 +7,8 @@ use tauri::State;
 
 /// Paths and the native credential remain outside the webview. The backend
 /// revalidates its remembered directory identity before authorizing this binding.
-#[tauri::command]
+// Not on the main thread: Python may have to start first, and the window must not freeze meanwhile.
+#[tauri::command(async)]
 pub fn invoice_library_reconnect(
     binding_id: String,
     token: State<'_, NativeGrantToken>,
@@ -22,7 +23,7 @@ pub fn invoice_library_reconnect(
     let agent = ureq::Agent::new_with_config(
         ureq::config::Config::builder()
             .max_redirects(0)
-            .timeout_global(Some(std::time::Duration::from_secs(15)))
+            .timeout_global(Some(crate::backend::with_start(15)))
             .build(),
     );
     let response = agent

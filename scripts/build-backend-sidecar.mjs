@@ -26,6 +26,38 @@ export function visionHelperArgs({ source, arch, output, defines = [], extraSour
   ];
 }
 
+/**
+ * swiftc arguments for the file naming helper (Apple's on-device model). The framework exists only in the macOS 26 SDK
+ * and later, so it is linked weakly and the helper still starts on macOS 14; an older SDK builds it without the model.
+ */
+export function namerHelperArgs({ source, arch, output, hasFoundationModels, defines = [], extraSources = [] }) {
+  return [
+    '-parse-as-library',
+    ...defines.flatMap((name) => ['-D', name]),
+    source,
+    ...extraSources,
+    '-O', '-target', `${arch}-apple-macosx14.0`,
+    ...(hasFoundationModels
+      ? ['-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'FoundationModels', '-Xlinker', '-weak_framework', '-Xlinker', 'FoundationModels']
+      : []),
+    '-o', output,
+  ];
+}
+
+/** The Command Line Tools have the framework but not the compiler plugin its macros need. */
+export function namerBuildError({ stderr, stdout }) {
+  const output = (stderr || stdout || 'Unable to build the macOS file naming helper').trim();
+  return output.includes('FoundationModelsMacros')
+    ? `The file naming helper needs full Xcode, not only the Command Line Tools. Select it with xcode-select.\n${output}`
+    : output;
+}
+
+export function sdkHasFoundationModels(run = spawnSync, exists = fs.existsSync) {
+  const sdk = run('xcrun', ['--sdk', 'macosx', '--show-sdk-path'], { encoding: 'utf8' });
+  if (sdk.error || sdk.status !== 0) return false;
+  return exists(path.join(sdk.stdout.trim(), 'System/Library/Frameworks/FoundationModels.framework'));
+}
+
 export function sidecarPlan({
   root = REPO_ROOT,
   targetTriple,
@@ -65,6 +97,8 @@ export function sidecarPlan({
   const jxlLicensePath = pathApi.join(root, 'assets', 'licenses', 'pylibjxl-BSD-3-Clause.txt');
   const visionSource = platform === 'darwin' ? pathApi.join(root, 'src-tauri', 'macos-vision-ocr.swift') : null;
   const visionOutput = platform === 'darwin' ? pathApi.join(resourceDir, 'officekit-vision-ocr') : null;
+  const namerSource = platform === 'darwin' ? pathApi.join(root, 'src-tauri', 'macos-file-namer.swift') : null;
+  const namerOutput = platform === 'darwin' ? pathApi.join(resourceDir, 'officekit-file-namer') : null;
   const mediaTransformSource = platform === 'darwin' ? pathApi.join(root, 'src-tauri', 'macos-media-transform.swift') : null;
   const mediaTransformOutput = platform === 'darwin' ? pathApi.join(resourceDir, 'officekit-media-transform') : null;
   const swiftArch = targetTriple.startsWith('aarch64-') ? 'arm64' : targetTriple.startsWith('x86_64-') ? 'x86_64' : null;
@@ -129,6 +163,7 @@ export function sidecarPlan({
   const launcherSource = platform === 'darwin' ? pathApi.join(root, 'src-tauri', 'sidecar-launcher.rs') : null;
   return { python, pythonCandidates, args, output, distRoot, workRoot, extension, resourceDir, bundleResourceDir,
     launcherSource, mediaCliSource, mediaCliOutput, visionSource, visionOutput, visionArgs,
+    namerSource, namerOutput, swiftArch,
     mediaTransformSource, mediaTransformOutput, mediaTransformArgs, targetTriple, archiveEngineRoot, archiveEngineFiles };
 }
 
@@ -177,6 +212,15 @@ function main() {
       throw new Error((visionBuild.stderr || visionBuild.stdout || 'Unable to build the macOS Vision OCR helper').trim());
     }
     fs.chmodSync(plan.visionOutput, 0o755);
+  }
+  if (plan.namerSource) {
+    const hasFoundationModels = sdkHasFoundationModels();
+    if (!hasFoundationModels) process.stdout.write('This SDK has no FoundationModels: Rename files by content is built without on-device AI.\n');
+    const namerBuild = spawnSync('swiftc', namerHelperArgs({
+      source: plan.namerSource, arch: plan.swiftArch, output: plan.namerOutput, hasFoundationModels,
+    }), { cwd: REPO_ROOT, encoding: 'utf8' });
+    if (namerBuild.status !== 0) throw new Error(namerBuildError(namerBuild));
+    fs.chmodSync(plan.namerOutput, 0o755);
   }
   if (plan.mediaTransformSource) {
     const mediaTransformBuild = spawnSync('swiftc', plan.mediaTransformArgs, { cwd: REPO_ROOT, encoding: 'utf8' });

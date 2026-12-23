@@ -111,13 +111,25 @@ def test_media_job_applies_validated_pipeline_output_name_template(tmp_path):
     jobs.close()
 
 
-@pytest.mark.parametrize("sequence", [True, 0, -1, 10_001, "2", 1.5])
-def test_media_job_rejects_invalid_internal_output_sequence(tmp_path, sequence):
+@pytest.mark.parametrize("sequence", [True, 0, -1, 10_001, "2", 1.5, None])
+def test_media_job_rejects_an_invalid_first_output_number(tmp_path, sequence):
     selections, _selection, files = create_selection(tmp_path)
     jobs = MediaJobStore(selections, executor=RecordingExecutor())
-    with pytest.raises(ValueError, match="Output sequence"):
-        jobs.submit(request_for([selected_job_item(files[0])]), output_sequence_start=sequence)
+    with pytest.raises(ValueError, match="outputSequenceStart"):
+        jobs.submit({"items": [selected_job_item(files[0])], "outputSequenceStart": sequence})
     assert not jobs.jobs
+    jobs.close()
+
+
+def test_media_job_numbers_outputs_from_the_requested_start(tmp_path):
+    selections, _selection, files = create_selection(tmp_path)
+    executor = RecordingExecutor()
+    jobs = MediaJobStore(selections, executor=executor)
+    item = selected_job_item(files[0], "image-resize", {"max_width": 16, "max_height": 12})
+    item["outputNameTemplate"] = "%f-%i.{ext}"
+    created = jobs.submit({"items": [item], "outputSequenceStart": 10_000})
+    executor.run_all()
+    assert jobs.status(created["id"])["items"][0]["outputName"] == "photo-10000.png"
     jobs.close()
 
 
@@ -167,6 +179,27 @@ def test_native_media_job_stages_and_retains_file_backed_output(tmp_path, monkey
     with artifact["file"] as stream:
         assert stream.read() == b"prepared video"
     assert Path(files[0].path).read_bytes() == b"selected source"
+    jobs.close()
+
+
+def test_a_job_that_just_finished_is_not_out_of_date(tmp_path):
+    """The runtime asks for holds from another thread at any moment, also between two assignments."""
+    selections, _, files = create_selection(tmp_path)
+    executor = RecordingExecutor()
+    jobs = MediaJobStore(selections, executor=executor, clock=lambda: 1000.0)
+    submitted = jobs.submit(request_for([selected_job_item(files[0])]))
+    job = jobs.jobs[submitted["id"]]
+    seen = []
+
+    class Watched(type(job)):
+        def __setattr__(self, name, value):
+            super().__setattr__(name, value)
+            if name == "state" and value not in {"queued", "running"}:
+                seen.append(self.expires)
+
+    job.__class__ = Watched
+    executor.run_all()
+    assert seen == [1000.0 + jobs.JOB_TTL]
     jobs.close()
 
 

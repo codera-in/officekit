@@ -755,7 +755,7 @@ pub fn register_file_intake(
 
 /// Deadline for a file-intake read grant (state-changing routes such as storage cleanup
 /// keep no native deadline; their outcome is only known when the service answers).
-const FILE_INTAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const FILE_INTAKE_TIMEOUT: std::time::Duration = crate::backend::with_start(20);
 
 fn validate_reveal_ids(job_id: &str, item_id: &str) -> Result<(), String> {
     for value in [job_id, item_id] {
@@ -1304,23 +1304,22 @@ pub async fn file_selection_open(
 }
 
 /// Grant one folder for session-scoped automatic preparation. The path stays
-/// in the native/backend grant and is never returned to the webview.
+/// in the app process and is never returned to the webview.
 #[tauri::command]
 pub async fn media_folder_watch_open(
     app: tauri::AppHandle,
     pipeline_id: String,
-    token: State<'_, NativeGrantToken>,
-    api_token: State<'_, super::BackendApiToken>,
-    backend_address: State<'_, super::BackendApiAddress>,
+    watches: State<'_, crate::folder_watches::FolderWatches>,
 ) -> Result<Option<Value>, String> {
+    if !crate::own_routes::has_folder_watches() {
+        return Err("Watched folders are not available in this version".into());
+    }
     let pipeline = uuid::Uuid::parse_str(&pipeline_id)
         .map_err(|_| "Choose a saved media pipeline".to_string())?;
     if pipeline.to_string() != pipeline_id {
         return Err("Choose a saved media pipeline".into());
     }
-    let credential = token.0.clone();
-    let api_credential = api_token.0.clone();
-    let address = backend_address.0;
+    let watches = watches.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let selected = app
             .dialog()
@@ -1333,33 +1332,7 @@ pub async fn media_folder_watch_open(
         let path = selected
             .into_path()
             .map_err(|_| "Only a local folder can be watched".to_string())?;
-        if !path.is_dir() {
-            return Err("Choose a folder to watch".into());
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = std::fs::read_dir(&path)
-                .map_err(|_| "OfficeKit could not access the selected folder".to_string())?;
-        }
-        let selection = register(
-            address,
-            &credential,
-            &api_credential,
-            "file-selections",
-            json!({"paths":[path],"access":"read-write"}),
-        )?;
-        let selection_id = selection
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "The folder grant was not created".to_string())?;
-        register(
-            address,
-            &credential,
-            &api_credential,
-            "media-folder-watches",
-            json!({"selectionId":selection_id,"pipelineId":pipeline.to_string()}),
-        )
-        .map(Some)
+        watches.add(&path, pipeline).map(Some)
     })
     .await
     .map_err(|_| "Folder automation is unavailable".to_string())?
@@ -4006,8 +3979,15 @@ mod tests {
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(1)))
                 .unwrap();
-            let mut request = [0u8; 4096];
-            let _ = std::io::Read::read(&mut stream, &mut request);
+            // The whole request: closing with some of it unread would cut the answer off.
+            let mut request = Vec::new();
+            let mut part = [0u8; 4096];
+            while !request.ends_with(b"\r\n\r\n{}") {
+                match std::io::Read::read(&mut stream, &mut part) {
+                    Ok(read) if read > 0 => request.extend_from_slice(&part[..read]),
+                    _ => break,
+                }
+            }
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

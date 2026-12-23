@@ -381,6 +381,13 @@ async function smoke(dmgPath) {
     if (visionHelperMinimum !== '14.0') {
       throw new Error(`DMG Vision OCR helper must target macOS 14.0; found ${visionHelperMinimum || 'no deployment target'}.`);
     }
+    const namerPath = path.join(appPath, 'Contents', 'Resources', 'resources', 'officekit-backend', 'officekit-file-namer');
+    const namerBuild = run('otool', ['-l', namerPath]);
+    const namerMinimum = namerBuild.match(/cmd LC_BUILD_VERSION[\s\S]*?minos ([0-9]+(?:\.[0-9]+){0,2})/)?.[1];
+    if (namerMinimum !== '14.0') throw new Error(`DMG file naming helper must target macOS 14.0; found ${namerMinimum || 'no deployment target'}.`);
+    // A strong link stops the helper on macOS 14 and 15; no link means the release was built without the model.
+    if (!/cmd LC_LOAD_WEAK_DYLIB\s+cmdsize \d+\s+name \S*FoundationModels\.framework/.test(namerBuild)) throw new Error('DMG file naming helper must link FoundationModels weakly.');
+    if (!/^(available|off|preparing|unsupported)$/.test(run(namerPath, ['--status']).trim())) throw new Error('DMG file naming helper does not report its status.');
     const executableName = run('plutil', ['-extract', 'CFBundleExecutable', 'raw', infoPlistPath]).trim();
     const appExecutablePath = path.join(appPath, 'Contents', 'MacOS', executableName);
     const loadCommands = run('otool', ['-l', appExecutablePath]);

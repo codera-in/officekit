@@ -40,6 +40,14 @@ test('no tour step points at an element the slim bar removed', () => {
   assert.match(tourJs, /data-sidebar-tab="activity"/);
 });
 
+test('the tour card stays above its target and the full-window layer is not a dialog', () => {
+  const css = fs.readFileSync(path.join(root, 'assets/officekit.input.css'), 'utf8');
+  assert.doesNotMatch(css, /\.ok-tour-highlight\s*\{[^}]*z-index/, 'a raised target covers the card');
+  assert.match(css, /#officekit-tour-card \{[^}]*background-color: var\(--ok-surface-opaque\)/);
+  assert.match(tourJs, /id="officekit-tour-card" role="dialog" aria-modal="true" aria-label="OfficeKit Tour"/);
+  assert.doesNotMatch(tourJs, /modalEl\.setAttribute\('role'/, 'a dialog fill on the layer hides the app');
+});
+
 test('assets/officekit-tour.js parses and defines window.OfficeKitTour with 7 steps', () => {
   const context = {
     window: {},

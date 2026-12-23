@@ -36,6 +36,9 @@ MAX_ENTITLEMENT_BODY_BYTES = 16 * 1024
 GATE_EXEMPT_ROUTES = frozenset({
     ("GET", "/api/health"),
     ("GET", "/api/release"),
+    # Asked by the app, with its native grant: may this process stop, and stop.
+    ("GET", "/api/runtime-holds"),
+    ("POST", "/api/runtime-shutdowns"),
     ("GET", "/api/license/status"),
     ("PUT", "/api/license/entitlement"),
     ("DELETE", "/api/license/entitlement"),
@@ -233,10 +236,6 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/images/resize"): None,
     ("GET", "/api/media-artifacts/{artifact_id}"): None,
     ("GET", "/api/media-capabilities"): None,
-    ("GET", "/api/media-folder-watches"): None,
-    ("POST", "/api/media-folder-watches"): None,
-    ("DELETE", "/api/media-folder-watches/{watch_id}"): None,
-    ("PATCH", "/api/media-folder-watches/{watch_id}"): None,
     ("POST", "/api/media-image-stagings"): None,
     ("DELETE", "/api/media-image-stagings/{staging_id}"): None,
     ("POST", "/api/media-import-previews"): None,

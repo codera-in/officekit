@@ -5,20 +5,37 @@ import multiprocessing
 import os
 import sys
 
-from officekit.engines import engine_parent_watch
+from officekit.engines import engine_parent_watch, engine_rename_journal, engine_temp_roots
 from officekit.mcp import agent_log
 from officekit.mcp import session as agent_session
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
 
+
+def runs_behind_gateway(environment=None):
+    """True when the desktop app answers on the public port itself and passes requests on to this process."""
+    return (os.environ if environment is None else environment).get("OFFICEKIT_GATEWAY") == "1"
+
+
+def agent_token(environment=None):
+    """The app's token for agents, which stays the same when this process is started again. Without the app one is
+    minted per launch, and a token from the parent is ignored."""
+    given = (os.environ if environment is None else environment).get(agent_session.AGENT_TOKEN_ENV)
+    if not runs_behind_gateway(environment):
+        return agent_session.new_agent_token()
+    if not agent_session.is_agent_token(given):
+        raise RuntimeError("The OfficeKit sidecar requires a valid agent token from the desktop app")
+    return given
+
+
 if sys.argv[1:2] not in (["--media-cli"], ["--media-mcp"], ["--agent-cli"], ["--agent-mcp"]):
     import uvicorn
 
-    # Minted per launch, never taken from the parent. The app reads it at import; it is then removed
-    # from the environment so the sidecar's child processes do not inherit it.
-    AGENT_TOKEN = os.environ[agent_session.AGENT_TOKEN_ENV] = agent_session.new_agent_token()
-    from app import app
+    # The app reads it at import; it is then removed from the environment so the sidecar's child
+    # processes do not inherit it.
+    AGENT_TOKEN = os.environ[agent_session.AGENT_TOKEN_ENV] = agent_token()
+    from app import app, close_stores, rename_journal
     from officekit.engines.engine_api_security import load_sidecar_api_token
 
     os.environ.pop(agent_session.AGENT_TOKEN_ENV, None)
@@ -51,6 +68,16 @@ def start_parent_watch(environment=None):
     if parent_pid is None:
         return None
     return engine_parent_watch.start_watch_thread(parent_pid)
+
+
+def start_temp_sweep():
+    """Remove temp folders left by an API process that was killed."""
+    return engine_temp_roots.start_sweep_thread()
+
+
+def start_rename_recovery(journal):
+    """Roll back a batch rename that was cut off by a crash or a kill."""
+    return engine_rename_journal.start_recovery_thread(journal)
 
 
 def start_agent_session(port, token, environment=None):
@@ -106,7 +133,10 @@ if __name__ == "__main__":
     if exit_code is None:
         load_sidecar_api_token(os.environ)
         start_parent_watch()
-        start_agent_session(sidecar_api_port(), AGENT_TOKEN)
+        start_temp_sweep()
+        start_rename_recovery(rename_journal)
+        if not runs_behind_gateway():
+            start_agent_session(sidecar_api_port(), AGENT_TOKEN)
         uvicorn.run(
             app,
             host="127.0.0.1",
@@ -114,6 +144,9 @@ if __name__ == "__main__":
             reload=False,
             log_level="warning",
             access_log=False,
+            # At quit an answer that takes longer than this is cut off.
+            timeout_graceful_shutdown=2,
         )
+        close_stores()
     else:
         raise SystemExit(exit_code)

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OfficeKit - The Private All-in-One Office & Financial Toolkit</title>
     <script src="./assets/officekit-outcome.js"></script>
+    <script src="./assets/officekit-helper.js"></script>
     <script src="./assets/officekit-tools-glance.js"></script>
     <script src="./assets/officekit-release-feed.js"></script>
     <script src="./assets/officekit-formatters.js"></script>
@@ -117,7 +118,9 @@
                 if (!Object.hasOwn(snapshot, 'kind')) return true;
                 return snapshot.kind === 'meeting-notes' && snapshot.toolId === 'dictate_stt' &&
                     snapshot.inputs && typeof snapshot.inputs === 'object' && !Array.isArray(snapshot.inputs) &&
-                    Object.keys(snapshot.inputs).length === 0 && snapshot.result && typeof snapshot.result === 'object' &&
+                    // The only input is the id of a coached meeting's coach note.
+                    Object.keys(snapshot.inputs).every(key => key === 'coachSessionId' && typeof snapshot.inputs[key] === 'string' && UUID.test(snapshot.inputs[key])) &&
+                    snapshot.result && typeof snapshot.result === 'object' &&
                     !Array.isArray(snapshot.result) && Object.keys(snapshot.result).length === 1 &&
                     typeof snapshot.result.markdown === 'string' && snapshot.result.markdown.trim().length > 0 &&
                     snapshot.result.markdown.length <= 262144;
@@ -272,7 +275,9 @@
                     const failure = failRead(loaded);
                     if (failure) return failure;
                     if (loaded.state.savedResults.some(item => item.id === snapshot.id)) return { ok: false, code: 'id-collision' };
-                    const saved = write({ ...loaded.state, savedResults: [snapshot, ...loaded.state.savedResults] });
+                    // One write swaps the earlier copy: a failed one leaves it as it was, and a full store has room for an edit.
+                    const others = loaded.state.savedResults.filter(item => item.id !== input.replaceId);
+                    const saved = write({ ...loaded.state, savedResults: [snapshot, ...others] });
                     return saved.ok ? { ok: true, snapshot } : saved;
                 } catch (error) {
                     return { ok: false, code: /Sensitive fields/.test(error.message) ? 'sensitive-input' : 'invalid-snapshot' };
@@ -649,7 +654,7 @@
             return Object.freeze({ list, learn, remove, dismiss });
         }
         function createOfficeKitDictationSmartPreferences(storage) {
-            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 });
+            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2, askWhenCallEnds: true, appleSummary: true });
             const KEYS = Object.freeze({
                 rawAudio: 'officekit.dictation.raw-audio',
                 fixGrammar: 'officekit.dictation.fix-grammar',
@@ -659,6 +664,8 @@
                 fasterResults: 'officekit.dictation.faster-results',
                 readySound: 'officekit.dictation.ready-sound',
                 keepMicReadySeconds: 'officekit.dictation.keep-mic-ready-seconds',
+                askWhenCallEnds: 'officekit.dictation.ask-when-call-ends',
+                appleSummary: 'officekit.dictation.apple-meeting-summary',
             });
             // Keep mic ready: seconds the microphone stays open after a dictation (0 = close at once).
             const KEEP_MIC_READY_SECONDS = Object.freeze([0, 1, 2, 5, 30]);
@@ -686,7 +693,7 @@
             }
 
             function all() {
-                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds') };
+                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds'), askWhenCallEnds: read('askWhenCallEnds'), appleSummary: read('appleSummary') };
             }
 
             return Object.freeze({ all, set });
@@ -784,6 +791,9 @@
             const KEY = 'officekit.dictation.history.v1';
             const RETENTION_KEY = 'officekit.dictation.history.retention.v1';
             const MAX_ENTRIES = 25;
+            // Dictations are short and many, recordings long and few: a day of dictating must not push out a meeting.
+            // Recordings may take all but this many places. The total stays 25, which older builds can still read.
+            const DICTATIONS_KEPT = 10;
             const MAX_TRANSCRIPT_LENGTH = 262144;
             const RETENTION_DAYS = [7, 30, 90];
             let cached = null;
@@ -895,9 +905,19 @@
                 const entry = { id: createId(), text, source, createdAt: now() };
                 if (kept) entry.steps = kept;
                 if (extra?.tool === 'voice' && source === 'meeting') entry.tool = 'voice';
-                const entries=[entry, ...list()].slice(0, MAX_ENTRIES);
-                while(entries.length>1&&JSON.stringify(entries).length>2_000_000)entries.pop();
+                const entries = [entry, ...list()];
+                while (entries.length > 1 && (entries.length > MAX_ENTRIES || JSON.stringify(entries).length > 2_000_000)) dropOldest(entries);
                 return write(entries);
+            }
+
+            // Makes room for the newest entry, which is never the one dropped.
+            function dropOldest(entries) {
+                const dictations = entries.filter(item => item.source === 'push-to-talk').length;
+                const dictationGoes = dictations > DICTATIONS_KEPT;
+                for (let index = entries.length - 1; index > 0; index -= 1) {
+                    if ((entries[index].source === 'push-to-talk') === dictationGoes) { entries.splice(index, 1); return; }
+                }
+                entries.pop();
             }
 
             function list() {
@@ -1035,7 +1055,7 @@
                     <button type="button" role="menuitem" id="officekit-help-shortcuts">Keyboard shortcuts<kbd>⌘/</kbd></button>
                     <button type="button" role="menuitem" data-officekit-click="openSupportModal()">Report a problem…</button>
                     <div class="ok-help-menu__appearance" role="group" aria-label="Appearance"><span id="officekit-appearance-label">Appearance</span><span class="ok-segmented"><button type="button" class="ok-segment" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" class="ok-segment" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" class="ok-segment" data-theme-choice="system" aria-pressed="true">Auto</button></span></div>
-                    <button type="button" role="menuitem" id="officekit-help-licence" data-officekit-click="openLicenseBadge()" class="ok-help-menu__about"><span id="app-build-version">Version 1.0.190</span><span id="officekit-help-licence-state"></span></button>
+                    <button type="button" role="menuitem" id="officekit-help-licence" data-officekit-click="openLicenseBadge()" class="ok-help-menu__about"><span id="app-build-version">Version 1.1.2</span><span id="officekit-help-licence-state"></span></button>
                     <p class="ok-help-menu__privacy">Files stay on this Mac</p>
                 </div>
             </div>
@@ -1072,7 +1092,7 @@
       <main id="app-main" class="flex-1 min-w-0 mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div id="update-banner" class="ok-update-banner" role="status" aria-live="polite" hidden>
           <span class="ok-update-banner__icon" aria-hidden="true"><i class="fa-solid fa-arrow-up"></i></span>
-          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" id="update-banner-whatsnew" class="ok-text-link" data-officekit-click="openWhatsNew()">What's new</button></p>
+          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" id="update-banner-whatsnew" class="ok-text-link" data-officekit-click="openWhatsNewFromBanner()">What's new</button></p>
           <button type="button" id="update-banner-open" class="btn btn-primary btn-sm" data-officekit-click="openUpdateFromBanner()">Update…</button>
           <button type="button" id="update-banner-dismiss" class="ok-update-banner__close" aria-label="Hide until the next version" title="Hide until the next version" data-officekit-click="dismissUpdateBanner()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
@@ -1405,6 +1425,17 @@
                         <div class="flex items-start justify-between gap-4 pt-3">
                             <div class="min-w-0"><h3 id="dictation-keep-mic-ready-title" class="text-sm font-semibold text-slate-900">Keep mic ready</h3><p id="dictation-keep-mic-ready-hint" class="mt-1 text-sm text-slate-600">After you finish, the microphone stays open this long so a quick follow-up starts at once. Nothing is recorded while it waits. macOS shows the orange mic dot meanwhile.</p></div>
                             <div class="flex min-h-11 shrink-0 items-center"><select id="dictation-keep-mic-ready" class="select select-sm" aria-labelledby="dictation-keep-mic-ready-title" aria-describedby="dictation-keep-mic-ready-hint"><option value="0">Close at once</option><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="5">5 seconds</option><option value="30">30 seconds</option></select></div>
+                        </div>
+                    </div>
+                    <div id="dictation-meetings" class="mt-4 border-t border-slate-200 pt-4">
+                        <h3 class="text-sm font-semibold text-slate-900">Meetings</h3>
+                        <div class="mt-2 flex items-start justify-between gap-4">
+                            <div class="min-w-0"><h4 id="dictation-ask-when-call-ends-title" class="text-sm font-semibold text-slate-900">Ask to stop when a call ends</h4><p id="dictation-ask-when-call-ends-hint" class="mt-1 text-sm text-slate-600">Shows a card when the call app lets go of the microphone while a meeting is recorded. The recording never stops by itself.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-ask-when-call-ends" class="toggle toggle-primary" aria-labelledby="dictation-ask-when-call-ends-title" aria-describedby="dictation-ask-when-call-ends-hint"></label>
+                        </div>
+                        <div class="mt-2 flex items-start justify-between gap-4">
+                            <div class="min-w-0"><h4 id="dictation-meeting-summary-title" class="text-sm font-semibold text-slate-900">Meeting summary</h4><p id="dictation-meeting-summary-hint" class="mt-1 text-sm text-slate-600">Apple Intelligence runs on this Mac. Basic uses keyword rules, and is used whenever Apple Intelligence is not available. <span id="dictation-meeting-summary-state"></span></p></div>
+                            <div class="flex min-h-11 shrink-0 items-center"><select id="dictation-meeting-summary" class="select select-sm" aria-labelledby="dictation-meeting-summary-title" aria-describedby="dictation-meeting-summary-hint"><option value="apple">Apple Intelligence</option><option value="basic">Basic</option></select></div>
                         </div>
                     </div>
                     <div id="dictation-troubleshooting" class="mt-4 border-t border-slate-200 pt-4">
@@ -3119,6 +3150,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 </div>
 
                 <div id="audio-record" class="grid gap-3">
+                    <div id="audio-interrupted" class="ok-audio-note" hidden>
+                        <span role="status"><b id="audio-interrupted-title"></b><span id="audio-interrupted-detail"></span></span>
+                        <span class="ok-audio-note-actions"><a href="#" id="audio-interrupted-delete" class="ok-text-link ok-audio-danger">Delete</a><button type="button" id="audio-interrupted-finish" class="btn btn-primary">Make the notes</button></span>
+                    </div>
                     <fieldset id="meeting-source" class="ok-audio-src" hidden>
                         <legend class="sr-only">What to record</legend>
                         <label class="ok-audio-opt"><input type="radio" name="meeting-audio-source" value="dual" checked><b>Microphone + this Mac’s audio</b><span>For calls in Zoom, Meet, Teams…</span></label>
@@ -3130,9 +3165,18 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         <span id="audio-mic-hint"></span>
                     </div>
                     <div id="audio-live" class="ok-audio-live" hidden>
-                        <div class="ok-audio-meter"><span id="meeting-timer" class="ok-audio-timer" role="timer" aria-label="Recording time">00:00</span><span class="ok-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
-                        <p class="ok-audio-label" id="dictation-live-heading">Live transcript</p>
-                        <p id="dictation-live-transcript" role="status" aria-live="polite" aria-atomic="false" aria-labelledby="dictation-live-heading" class="ok-audio-transcript">Waiting for speech…</p>
+                        <div class="ok-audio-meter"><span id="meeting-timer" class="ok-audio-timer" role="timer" aria-label="Recording time">00:00</span><span id="audio-wave" class="ok-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                            <ul id="audio-sides" class="ok-audio-sides" aria-label="Sound coming in" hidden>
+                                <li data-audio-side="microphone"><span>You</span><span class="ok-audio-level" aria-hidden="true"><i></i></span></li>
+                                <li data-audio-side="system"><span>Others</span><span class="ok-audio-level" aria-hidden="true"><i></i></span></li>
+                            </ul></div>
+                        <div id="audio-source-warning" class="ok-audio-note" data-tone="warn" hidden><span role="alert"><b id="audio-source-warning-title"></b><span id="audio-source-warning-detail"></span></span><a href="#" id="audio-source-retry" class="ok-text-link">Try again</a></div>
+                        <div class="ok-audio-both">
+                            <div><p class="ok-audio-label" id="dictation-live-heading">Live transcript</p>
+                                <p id="dictation-live-transcript" role="status" aria-live="polite" aria-atomic="false" aria-labelledby="dictation-live-heading" class="ok-audio-transcript">Waiting for speech…</p></div>
+                            <div id="meeting-own-notes-box" hidden><label class="ok-audio-label" for="meeting-own-notes">Your notes</label>
+                                <textarea id="meeting-own-notes" class="ok-audio-text ok-audio-transcript" rows="6" maxlength="20000" placeholder="What matters to you. It goes into the notes."></textarea></div>
+                        </div>
                     </div>
                     <p id="meeting-record-error" role="alert" class="hidden ok-audio-error"></p>
                     <div class="ok-action-dock" data-audio-dock="record"><button type="button" id="meeting-record-toggle" data-officekit-click="toggleMeetingRecording()" class="btn btn-primary"><span id="meeting-record-btn-text">Start recording</span></button></div>
@@ -3390,6 +3434,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (!isTauri || requestUrl.hostname !== '127.0.0.1' || !requestUrl.pathname.startsWith('/api/')) {
                     return originalFetch(input, init);
                 }
+                const followed = window.officekitHelper?.follow() ?? (answered => answered);
                 if (!window.__TAURI__ || !window.__TAURI__.core || typeof window.__TAURI__.core.invoke !== 'function') {
                     throw new Error('OfficeKit could not establish its authenticated local API connection.');
                 }
@@ -3423,7 +3468,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
                 headers.set('Authorization', `Bearer ${token}`);
                 const targetInput = input instanceof Request ? new Request(targetUrl.href, input) : targetUrl.href;
-                return originalFetch(targetInput, { ...init, headers });
+                return followed(originalFetch(targetInput, { ...init, headers }));
             };
         }
         officekitInstallApiAuth();
@@ -7510,7 +7555,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let fileWorkspaceArtifactName = null;
 
         const OFFICEKIT_DELEGATED_ACTIONS = new Set([
-            'officekitFocusGlobalSearch', 'openWhatsNew', 'closeWhatsNew', 'installUpdateAndRestart', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
+            'officekitFocusGlobalSearch', 'openWhatsNewFromBanner', 'closeWhatsNew', 'installUpdateAndRestart', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
             'clearLicenseEmailInvalid', 'clearRecentToolHistory', 'closeCrashModal', 'crashNoticeDismiss', 'crashNoticeSend', 'crashNoticeSetRestart', 'closeLicenseModal', 'closeLicenseDetails', 'copyLicenseDetails', 'openLicenseBadge', 'openLicenseDeactivate', 'closeLicenseDeactivate', 'submitLicenseDeactivate', 'closeSupportModal', 'showSupportTab', 'closeSttOverlay', 'configureDictationHotkey', 'copyCrashLog', 'copyDictationTranslation', 'copyMeetingMarkdown',
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
@@ -8387,6 +8432,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let dictationModelPendingDelete = null;
         let lastDictationModelState = null;
         let dictationModelPreferenceLoaded = false;
+        let lastDictationModelId = null;
         let dictationOutputModeInitialized = false;
         let currentDictationMode = 'transcribe';
         let currentDictationSpokenLanguage = 'auto';
@@ -8790,11 +8836,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     dictationModelPreferenceLoaded = true;
                     let preferred = null;
                     try { preferred = window.localStorage.getItem('officekit.dictation.model'); } catch (_) {}
+                    // Settings and setup save the choice in the app's own settings; local storage may hold an older one.
+                    try { preferred = (await tauriInvoke()('app_settings_status'))?.modelId || preferred; } catch (_) {}
                     if (Object.hasOwn(DICTATION_MODEL_DETAILS, preferred) && preferred !== status.model_id) {
                         status = await tauriInvoke()('dictation_model_select', { modelId: preferred });
                     }
                 }
                 choice.value = status.model_id;
+                if (status.model_id !== lastDictationModelId) {
+                    // The native side drops the language and translation on every switch, so both are applied again below.
+                    lastDictationModelId = status.model_id;
+                    dictationOutputModeInitialized = false;
+                    currentDictationMode = 'transcribe';
+                    currentDictationSpokenLanguage = 'auto';
+                    try { window.localStorage.setItem('officekit.dictation.model', status.model_id); } catch (_) {}
+                }
                 updateDictationModelDetails(status.model_id);
                 if (!dictationOutputModeInitialized) {
                     dictationOutputModeInitialized = true;
@@ -8815,7 +8871,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                             } catch (_) { currentDictationSpokenLanguage = 'auto'; }
                         }
                     }
-                    updateDictationModeControls(status.model_id);
+                    updateDictationModelDetails(status.model_id);
                 }
                 officekitOutcome.show(statusElement, { state: dictationModelOutcomeState(status.state), text: status.message });
                 renderDictationModelProgress(status.state === 'preparing' ? status.progress : null);
@@ -8839,6 +8895,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 return null;
             }
         }
+
+        // Settings › Dictation and setup change the model themselves; the language, details and model list follow here.
+        function followDictationModelChoice() {
+            if (dictationModelPreferenceLoaded && window.__TAURI__?.core?.invoke) void refreshDictationModelStatus();
+        }
+        document.addEventListener('officekit:settings-rendered', followDictationModelChoice);
+        document.addEventListener('officekit:setup-closed', followDictationModelChoice);
 
         async function selectDictationModel(modelId) {
             const choice = document.getElementById('dictation-model-choice');
@@ -9364,6 +9427,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-raw-audio').checked = preferences.rawAudio;
             document.getElementById('dictation-ready-sound').checked = preferences.readySound;
             document.getElementById('dictation-keep-mic-ready').value = String(preferences.keepMicReadySeconds);
+            document.getElementById('dictation-ask-when-call-ends').checked = preferences.askWhenCallEnds;
+            document.getElementById('dictation-meeting-summary').value = preferences.appleSummary ? 'apple' : 'basic';
             const state = document.getElementById('dictation-field-text-state');
             state.textContent = preferences.fieldText ? 'On' : 'Off';
             state.className = preferences.fieldText
@@ -9433,6 +9498,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             } catch (_) { await refreshDictationRawAudioStatus('The recordings could not be cleared.'); }
         }
 
+        async function refreshMeetingSummaryState() {
+            const state = document.getElementById('dictation-meeting-summary-state');
+            if (!state || !window.__TAURI__?.core?.invoke) return;
+            let available = null;
+            try { available = await tauriInvoke()('dictation_polish_available'); } catch (_) { /* say nothing when unsure */ }
+            state.textContent = available === false ? 'It is not available on this Mac right now.' : '';
+        }
+
         async function changeDictationSmartPreference(name, input) {
             const message = document.getElementById('dictation-smart-message');
             // Keep mic ready is a select of seconds; every other setting is a switch.
@@ -9470,14 +9543,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             try { dictationSmartPreferencesStore = createOfficeKitDictationSmartPreferences(window.localStorage); }
             catch (_) {
                 officekitOutcome.show(document.getElementById('dictation-smart-message'), { state: 'error', text: 'Smart dictation settings are unavailable. Standard cleanup is used.' });
-                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-ready-sound', 'dictation-keep-mic-ready', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
+                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-ready-sound', 'dictation-keep-mic-ready', 'dictation-ask-when-call-ends', 'dictation-meeting-summary', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
                 return;
             }
             renderDictationSmartPreferences();
-            for (const [id, name] of [['dictation-smart-cleanup', 'smartCleanup'], ['dictation-fix-grammar', 'fixGrammar'], ['dictation-app-context', 'appContext'], ['dictation-field-text', 'fieldText'], ['dictation-faster-results', 'fasterResults'], ['dictation-ready-sound', 'readySound'], ['dictation-keep-mic-ready', 'keepMicReadySeconds'], ['dictation-raw-audio', 'rawAudio']]) {
+            for (const [id, name] of [['dictation-smart-cleanup', 'smartCleanup'], ['dictation-fix-grammar', 'fixGrammar'], ['dictation-app-context', 'appContext'], ['dictation-field-text', 'fieldText'], ['dictation-faster-results', 'fasterResults'], ['dictation-ready-sound', 'readySound'], ['dictation-keep-mic-ready', 'keepMicReadySeconds'], ['dictation-ask-when-call-ends', 'askWhenCallEnds'], ['dictation-raw-audio', 'rawAudio']]) {
                 const input = document.getElementById(id);
                 input.addEventListener('change', () => changeDictationSmartPreference(name, input));
             }
+            const summary = document.getElementById('dictation-meeting-summary');
+            summary.addEventListener('change', () => {
+                try { dictationSmartPreferencesStore.set('appleSummary', summary.value === 'apple'); }
+                catch (error) { officekitOutcome.show(document.getElementById('dictation-smart-message'), { state: 'error', text: error.message }); }
+                renderDictationSmartPreferences();
+            });
+            void refreshMeetingSummaryState();
             document.getElementById('dictation-raw-audio-show').addEventListener('click', showDictationRawAudioFolder);
             document.getElementById('dictation-raw-audio-clear').addEventListener('click', clearDictationRawAudio);
             applyDictationContextOptions();
@@ -9492,6 +9572,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     await applyDictationMicReadyOption();
                     await applyDictationRawAudioOption();
                     refreshDictationRawAudioStatus();
+                    void refreshMeetingSummaryState();
                 });
             }
         }
@@ -9785,7 +9866,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function updateDictationWordCount() {
             const value = document.getElementById('dictate-transcript').value.trim();
-            const count = value ? value.split(/\s+/).length : 0;
+            const count = window.OfficeKitMeetingCard.wordsIn(value);
             document.getElementById('dictation-word-count').textContent = `${count} ${count === 1 ? 'word' : 'words'}`;
         }
 
@@ -10297,6 +10378,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 dictationEditBaseline = entry.text;
                 setDictationLiveTranscript(entry.text);
                 updateDictationWordCount();
+                if (window.OfficeKitAudio?.resumeNotes?.(entry.id)) return;
                 window.OfficeKitAudio?.showResult({ view: 'voice', historyId: entry.id, from: 'history' });
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Transcript reopened from this Mac’s history.' });
             } catch (error) {
@@ -10457,7 +10539,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     const source = owner === 'meeting'
                         ? (document.querySelector('input[name="meeting-audio-source"]:checked')?.value === 'microphone' ? 'microphone' : 'dual')
                         : 'microphone';
-                    await tauriInvoke()('dictation_meeting_record_start', { source });
+                    await tauriInvoke()('dictation_meeting_record_start', { source, owner });
                     officekitMeetingCard()?.reset();
                     meetingRecordingActive = true;
                     meetingRecordingOwner = owner;
@@ -10528,11 +10610,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!transcript) return;
             const existing = transcript.value.trim();
             const recognizedText = payload.text.trim();
-            meetingTranscriptDraft = meetingTranscriptDraft ? `${meetingTranscriptDraft} ${recognizedText}` : recognizedText;
-            transcript.value = existing ? `${existing} ${recognizedText}` : recognizedText;
+            // A meeting comes as timed lines ("[11:42] Others: …"), a voice recording as running text.
+            const gap = payload.owner === 'meeting' ? '\n' : ' ';
+            meetingTranscriptDraft = meetingTranscriptDraft ? `${meetingTranscriptDraft}${gap}${recognizedText}` : recognizedText;
+            transcript.value = existing ? `${existing}${gap}${recognizedText}` : recognizedText;
             const translatedText = typeof payload.translated_text === 'string' ? payload.translated_text.trim() : '';
             if (translatedText) {
-                meetingTranslationDraft = meetingTranslationDraft ? `${meetingTranslationDraft} ${translatedText}` : translatedText;
+                meetingTranslationDraft = meetingTranslationDraft ? `${meetingTranslationDraft}${gap}${translatedText}` : translatedText;
                 const translationResult = document.getElementById('dictation-translation-result');
                 const translationEditor = document.getElementById('dictation-translation-text');
                 translationEditor.value = meetingTranslationDraft;
@@ -10545,7 +10629,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function handleNativeMeetingProgress(event) {
             const payload = event?.payload;
             if (payload && Number.isFinite(payload.duration_seconds)) {
-                window.OfficeKitAudio?.progress(payload.duration_seconds);
+                window.OfficeKitAudio?.progress(payload.duration_seconds, payload);
                 officekitMeetingCard()?.progress(payload.duration_seconds);
             }
         }
@@ -10574,9 +10658,18 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         return Promise.resolve(invoke('result_copy_text', { text })).catch(() => {});
                     },
                     retry: () => { void processMeetingNotes(); },
+                    'stop-recording': () => (meetingRecordingActive ? toggleMeetingRecording() : officekitMeetingCard()?.callBack()),
                 },
             });
             return officekitMeetingCardInstance;
+        }
+
+        // The call being recorded lost the microphone (10 s ago, watched by the desktop shell). A voice recording is not
+        // a call, and the question can be turned off in Settings › Dictation.
+        function handleMeetingCallEnded(event) {
+            if (!meetingRecordingActive || meetingRecordingOwner !== 'meeting') return;
+            if (dictationSmartPreferencesStore?.all().askWhenCallEnds === false) return;
+            void officekitMeetingCard()?.callEnded(event?.payload?.app);
         }
 
         function officekitMeetingRecorderOnScreen() {
@@ -10626,24 +10719,63 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (owner === 'meeting') void officekitMeetingCard()?.stopping(window.OfficeKitAudio?.calendarTitle?.() || '');
         }
 
+        // The recorder's own copy of the audio goes as soon as its transcript is safely in History, or nothing was said.
+        // Otherwise it stays, and the Record tab offers to finish it, unless no audio is left to try again with.
+        function releaseMeetingRecording(payload, saved) {
+            const id = payload?.recording_id;
+            if (typeof id !== 'string' || !id || !saved || (payload.failed_seconds > 0 && payload.can_retry !== false)) return;
+            void Promise.resolve(tauriInvoke()('dictation_meeting_delete_recording', { id })).catch(() => {});
+        }
+
         function handleNativeMeetingStopped(event) {
-            if (Number.isFinite(event?.payload?.duration_seconds)) window.OfficeKitAudio?.progress(event.payload.duration_seconds);
-            const completedTranscript = meetingTranscriptDraft.trim();
-            const completedTranslation = meetingTranslationDraft.trim();
-            const owner = meetingRecordingOwner || (window.officekitAudioToolView === 'meeting' ? 'meeting' : 'voice');
+            finishMeetingRecording(event?.payload);
+        }
+
+        /** Saves a finished recording's transcript and shows it. `recovered` is one that was interrupted, with its title. */
+        function finishMeetingRecording(payload, recovered = null) {
+            if (Number.isFinite(payload?.duration_seconds)) window.OfficeKitAudio?.progress(payload.duration_seconds);
+            // The recorder's transcript is in order and has what a second try recovered; the live words may not.
+            const whole = typeof payload?.text === 'string';
+            const completedTranscript = (whole ? payload.text : meetingTranscriptDraft).trim();
+            const completedTranslation = (whole ? payload.translated_text || '' : meetingTranslationDraft).trim();
+            const owner = ['meeting', 'voice'].includes(payload?.owner) ? payload.owner
+                : meetingRecordingOwner || (window.officekitAudioToolView === 'meeting' ? 'meeting' : 'voice');
+            const failedSeconds = Number(payload?.failed_seconds) || 0;
+            const canRetry = payload?.can_retry !== false;
+            if (recovered) resetAudioResultText();
+            if (whole) {
+                const editor = document.getElementById('dictate-transcript');
+                if (editor) editor.value = completedTranscript;
+                const translation = document.getElementById('dictation-translation-text');
+                if (translation) translation.value = completedTranslation;
+                document.getElementById('dictation-translation-result')?.classList.toggle('hidden', !completedTranslation);
+                updateDictationWordCount();
+            }
             let historyId = null;
             if (completedTranscript) {
                 setDictationLiveTranscript(completedTranscript);
                 // Voice recordings are marked so History can tell them from meetings; older builds read them as meetings.
                 historyId = saveDictationHistory(completedTranscript, 'meeting', undefined, owner === 'voice' ? { tool: 'voice' } : undefined) || null;
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: completedTranslation
-                    ? 'The transcript and its English translation are ready and saved on this Mac.'
-                    : owner === 'meeting' ? 'The meeting transcript is saved on this Mac. Making the notes…' : 'The transcript is ready and saved on this Mac.' });
-            } else setDictationLiveTranscript('', 'Recording stopped. No speech has been recognized yet.');
-            if (owner === 'meeting') {
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), !historyId
+                    ? { state: 'error', text: 'The transcript could not be saved to History. Copy or download it now.' }
+                    : { state: 'info', text: completedTranslation
+                        ? 'The transcript and its English translation are ready and saved on this Mac.'
+                        : owner === 'meeting' ? 'The meeting transcript is saved on this Mac. Making the notes…' : 'The transcript is ready and saved on this Mac.' });
+            } else {
+                setDictationLiveTranscript('', 'Recording stopped. No speech has been recognized yet.');
+                const problem = document.getElementById('meeting-record-error');
+                if (problem && failedSeconds > 0) {
+                    problem.textContent = canRetry
+                        ? 'The recording could not be transcribed. It is kept on this Mac, so you can try again.'
+                        : 'The recording could not be transcribed, and its sound could not be saved on this Mac.';
+                    problem.classList.remove('hidden');
+                }
+            }
+            if (owner === 'meeting' && !recovered) {
                 void officekitMeetingCard()?.transcriptSaved({
                     text: completedTranscript,
-                    seconds: event?.payload?.duration_seconds,
+                    ownNotes: !!window.OfficeKitAudio?.ownNotes?.(),
+                    seconds: payload?.duration_seconds,
                     calendarTitle: window.OfficeKitAudio?.calendarTitle?.() || '',
                 });
             }
@@ -10653,8 +10785,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             meetingRecordingOwner = null;
             const button = document.getElementById('meeting-record-toggle');
             if (button) { delete button.dataset.busy; button.disabled = false; }
-            window.OfficeKitAudio?.recordingFinished({ owner, historyId, text: completedTranscript });
+            const release = () => releaseMeetingRecording(payload, !!historyId || !completedTranscript);
+            window.OfficeKitAudio?.recordingFinished({ owner, historyId, text: completedTranscript, failedSeconds, canRetry, recovered, release });
         }
+        window.officekitFinishMeetingRecording = finishMeetingRecording;
 
         async function connectNativeDictationEvents() {
             const listen = window.__TAURI__.event?.listen;
@@ -10668,6 +10802,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 ['dictation-hotkey-state', refreshDictationHotkeyStatus],
                 ['dictation-meeting-started', handleNativeMeetingStarted],
                 ['dictation-meeting-stopping', handleNativeMeetingStopping],
+                ['meeting-call-ended', handleMeetingCallEnded],
+                ['meeting-call-back', () => officekitMeetingCard()?.callBack()],
                 ['speech-coach-meeting-saved', handleCoachMeetingSaved],
                 ['dictation-meeting-chunk', handleNativeMeetingChunk],
                 ['dictation-meeting-progress', handleNativeMeetingProgress],
@@ -10871,7 +11007,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         /**
          * Saves the open meeting notes on this Mac (History › Saved results and Meeting Notes › Saved meetings).
          * Only the Markdown is stored, never the transcript or audio. `replaceId` swaps an earlier copy of the same
-         * notes, so edits update the saved meeting instead of adding another. Returns the saved id, or null.
+         * notes, so edits update the saved meeting instead of adding another. `newRecording` never reuses another meeting
+         * that happens to have the same notes. Returns the saved id, or null.
          */
         function saveMeetingNotes(options = {}) {
             const markdown = document.getElementById('notes-markdown-output').value;
@@ -10879,7 +11016,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!markdown.trim() || markdown.length > 262144) return null;
             const loaded = officekitRecordStore?.read();
             if (!loaded?.ok) { showRecordStoreError(loaded?.code || 'storage-unavailable'); return null; }
-            const existing = loaded.state.savedResults.find(item => item.kind === 'meeting-notes' && item.result?.markdown === markdown);
+            const coachSessionId = typeof options.coachSessionId === 'string' ? options.coachSessionId : '';
+            // The same notes without their coach note are saved again with it, replacing the unlinked copy. Another
+            // meeting with the same words keeps its own copy: taking its id here would let a later edit replace it.
+            const existing = loaded.state.savedResults.find(item => item.kind === 'meeting-notes' && item.result?.markdown === markdown
+                && (options.replaceId ? item.id === options.replaceId : !options.newRecording)
+                && (!coachSessionId || item.inputs?.coachSessionId === coachSessionId));
             if (existing) {
                 if (!options.quiet) officekitOutcome.show(status, { state: 'success', text: 'These exact notes are already saved.' });
                 return existing.id;
@@ -10889,15 +11031,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const saved = officekitRecordStore.saveResultSnapshot({
                 // A coached meeting keeps the id of its coach note, so the saved meeting opens with its Coaching tab.
                 kind: 'meeting-notes', toolId: 'dictate_stt', title, createdAt,
-                inputs: typeof options.coachSessionId === 'string' && options.coachSessionId ? { coachSessionId: options.coachSessionId.slice(0, 64) } : {},
-                result: { markdown },
+                inputs: coachSessionId ? { coachSessionId } : {},
+                result: { markdown }, replaceId: options.replaceId,
             });
             if (!saved.ok) {
                 showRecordStoreError(saved.code);
                 officekitOutcome.show(status, { state: 'error', text: 'Could not save these notes. Your edited notes are unchanged.' });
                 return null;
             }
-            if (options.replaceId && options.replaceId !== saved.snapshot.id) officekitRecordStore.deleteSavedResult(options.replaceId);
             renderSavedResults();
             // Auto-saves are quiet: the result's "Saved to Saved meetings" line says it, and a new status line here would
             // shift the bar under a click that blurred the notes (an edit is saved on change).
@@ -10920,10 +11061,20 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         // The notes come from a local formatter that picks out decisions and action items; it is not AI.
+        /** The summary by the language model on this Mac, or null: then the notes are made with keyword rules. */
+        async function summarizeMeetingOnThisMac(transcript, ownNotes) {
+            if (!transcript || !window.__TAURI__?.core?.invoke || dictationSmartPreferencesStore?.all().appleSummary === false) return null;
+            try {
+                const summary = await tauriInvoke()('meeting_notes_summarize', { transcript, ownNotes });
+                return Array.isArray(summary?.points) ? summary : null;
+            } catch (_) { return null; }
+        }
+
         async function processMeetingNotes() {
             const transcriptInput = document.getElementById('dictate-transcript');
             const transcript = transcriptInput.value.trim();
-            if (!transcript) {
+            const ownNotes = window.OfficeKitAudio?.ownNotes?.() || '';
+            if (!transcript && !ownNotes) {
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'There is no transcript to make notes from yet.' });
                 return;
             }
@@ -10938,10 +11089,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             syncMeetingNotesActionState();
             officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'working', text: 'Making the meeting notes on this Mac…' });
             try {
+                const summary = await summarizeMeetingOnThisMac(transcript, ownNotes);
+                if (requestSequence !== meetingNotesRequestSequence) return;
                 const res = await fetch(officekitApiUrl('/api/dictate/format-notes'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ transcript })
+                    body: JSON.stringify({ transcript, ...(ownNotes ? { own_notes: ownNotes } : {}), ...(summary ? { summary } : {}) })
                 });
                 const data = await res.json();
                 if (requestSequence !== meetingNotesRequestSequence || document.getElementById('dictate-transcript').value.trim() !== transcript) return;
@@ -16437,7 +16590,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const banner = document.getElementById('update-banner');
             if (!banner) return;
             officekitInstallOutcomeShown = true;
-            banner.dataset.mode = 'installed';
+            banner.dataset.mode = outcome.installed ? 'installed' : 'install-failed';
             document.getElementById('update-banner-open').hidden = true;
             document.getElementById('update-banner-title').textContent = outcome.installed
                 ? `Updated to OfficeKit ${outcome.to}.`
@@ -16790,13 +16943,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             void officekitUpdateRefresh();
         }
 
-        // What's new: the feed from the latest release, shown newest first. Only versions newer than the installed one.
-        // A failed load says so in the dialog; it never blocks anything else.
+        // What's new: the feed from the latest release, shown newest first. An available update lists only versions
+        // newer than this one. The one-time "Updated to" banner includes the version just installed, which is not
+        // newer than itself. A failed load says so in the dialog; it never blocks anything else.
         async function officekitInstalledVersion() {
             try { return await officekitUpdateInvoke('app_version'); } catch (error) { return ''; }
         }
 
-        async function openWhatsNew() {
+        // Only the banner's own link includes the installed version. Quick controls opens the same list for an update.
+        function openWhatsNewFromBanner() {
+            return openWhatsNew(document.getElementById('update-banner')?.dataset.mode === 'installed');
+        }
+
+        async function openWhatsNew(justUpdated = false) {
             const dialog = document.getElementById('whatsnew-dialog');
             const list = document.getElementById('whatsnew-list');
             const status = document.getElementById('whatsnew-status');
@@ -16808,9 +16967,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const text = await officekitUpdateInvoke('release_feed_fetch');
                 const feed = globalThis.OfficeKitReleaseFeed?.parseFeed(text);
                 if (!feed) { status.textContent = "What's new could not be read."; return; }
-                const entries = globalThis.OfficeKitReleaseFeed.newerThan(feed, await officekitInstalledVersion());
-                status.textContent = entries.length ? '' : "You're up to date.";
-                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries);
+                const installed = await officekitInstalledVersion();
+                const pick = justUpdated ? 'installedAndNewer' : 'newerThan';
+                const entries = globalThis.OfficeKitReleaseFeed[pick](feed, installed);
+                // A newer version's notes do not stand in for the ones of the version just installed.
+                const missing = justUpdated && !entries.some(entry => entry.version === installed);
+                status.textContent = missing ? "Notes for this version aren't available yet."
+                    : entries.length ? '' : "You're up to date.";
+                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries, document);
             } catch (error) {
                 status.textContent = typeof error === 'string' && error ? error : "What's new could not be loaded.";
             }

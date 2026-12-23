@@ -132,16 +132,6 @@ async function waitForJob(origin, id, auth) {
   throw new Error('Packaged media job did not finish within 30 seconds.');
 }
 
-async function waitForFile(predicate, label, timeoutMs = 25_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = predicate();
-    if (value) return value;
-    await new Promise(resolve => setTimeout(resolve, 200));
-  }
-  throw new Error(`Timed out waiting for ${label}.`);
-}
-
 async function submitSelectionJob(origin, auth, source, operationId, options) {
   const { payload: selection } = await request(origin, '/api/file-selections', {
     ...auth, method: 'POST', expectedStatus: 201, body: { paths: [source], access: 'read' },
@@ -265,53 +255,6 @@ async function smoke(binary) {
     requireCondition(fs.readFileSync(pipelinePath, 'utf8') === '{broken', 'Corrupt settings were silently replaced.');
     fs.writeFileSync(pipelinePath, validPipelineBytes);
 
-    const watchFolder = path.join(tempRoot, 'watched-folder');
-    fs.mkdirSync(watchFolder);
-    fs.copyFileSync(source, path.join(watchFolder, 'existing.jpg'));
-    const existingWatchOutput = path.join(watchFolder, 'existing_prepared.jpg');
-    fs.writeFileSync(existingWatchOutput, Buffer.from('user-owned-existing-output'));
-    const outputCollision = path.join(watchFolder, 'new-watch_prepared.jpg');
-    const collisionBytes = Buffer.from('user-owned-collision-output');
-    fs.writeFileSync(outputCollision, collisionBytes);
-    const { payload: watchSelection } = await request(origin, '/api/file-selections', {
-      ...auth, method: 'POST', expectedStatus: 201,
-      body: { paths: [watchFolder], access: 'read-write' },
-    });
-    const watchManifest = await request(origin, `/api/file-selections/${watchSelection.id}`, auth);
-    requireCondition(watchManifest.payload.access === 'read-write' && watchManifest.payload.files.length === 3,
-      `The packaged watched-folder grant returned access=${watchManifest.payload.access} and ${watchManifest.payload.files.length} files.`);
-    const createdWatch = await request(origin, '/api/media-folder-watches', {
-      ...auth, method: 'POST', expectedStatus: 201,
-      body: { selectionId: watchSelection.id, pipelineId: pipeline.id },
-    });
-    const watch = createdWatch.payload;
-    requireCondition(watch.state === 'watching' && watch.folderName === 'watched-folder' &&
-      !JSON.stringify(watch).includes(watchFolder), 'The watched-folder response disclosed a path or wrong grant state.');
-    await request(origin, `/api/media-pipelines/${pipeline.id}`, { ...auth, method: 'DELETE', expectedStatus: 409 });
-    const watchedSource = path.join(watchFolder, 'new-watch.jpg');
-    fs.copyFileSync(source, watchedSource);
-    const watchedSourceHash = createHash('sha256').update(fs.readFileSync(watchedSource)).digest('hex');
-    const watchedOutput = await waitForFile(() => fs.existsSync(path.join(watchFolder, 'new-watch_prepared (2).jpg'))
-      ? path.join(watchFolder, 'new-watch_prepared (2).jpg') : null, 'collision-safe watched-folder output');
-    const watchedBytes = fs.readFileSync(watchedOutput);
-    verifyDecodedOutput('image', watchedBytes, path.join(tempRoot, 'watched-output-verify.jpg'));
-    requireCondition(fs.readFileSync(outputCollision).equals(collisionBytes), 'Watched-folder automation replaced an existing output.');
-    requireCondition(createHash('sha256').update(fs.readFileSync(watchedSource)).digest('hex') === watchedSourceHash,
-      'Watched-folder automation changed its selected source.');
-    const watchState = await request(origin, '/api/media-folder-watches', auth);
-    requireCondition(watchState.payload.length === 1 && watchState.payload[0].processedCount === 1 &&
-      watchState.payload[0].recentOutcomes.at(-1)?.state === 'ready' &&
-      watchState.payload[0].recentOutcomes.at(-1)?.outputName === path.basename(watchedOutput) &&
-      !JSON.stringify(watchState.payload).includes(watchFolder),
-    'The packaged watched-folder service did not report a successful recent outcome.');
-    const pausedWatch = await request(origin, `/api/media-folder-watches/${watch.id}`, {
-      ...auth, method: 'PATCH', expectedStatus: 200, body: { paused: true },
-    });
-    requireCondition(pausedWatch.payload.state === 'paused', 'The packaged watched-folder service did not pause.');
-    await request(origin, `/api/media-folder-watches/${watch.id}`, { ...auth, method: 'DELETE', expectedStatus: 204 });
-    requireCondition((await request(origin, '/api/media-folder-watches', auth)).payload.length === 0,
-      'Removing a folder grant did not stop its packaged watcher.');
-    await request(origin, `/api/file-selections/${watchSelection.id}`, { ...auth, method: 'DELETE', expectedStatus: 204 });
     await request(origin, `/api/media-pipelines/${pipeline.id}`, { ...auth, method: 'DELETE', expectedStatus: 204 });
 
     const imageRun = await submitSelectionJob(origin, auth, source, 'image-optimize', { quality: 82 });

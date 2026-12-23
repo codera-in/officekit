@@ -63,6 +63,11 @@ test('only the versions newer than the installed one are shown, newest first', (
   assert.deepEqual(toPlain(feed.newerThan(sample, '1.0.152')).map(entry => entry.version), ['1.0.154', '1.0.153']);
   assert.deepEqual(toPlain(feed.newerThan(sample, '1.0.154')), []);
   assert.deepEqual(toPlain(feed.newerThan(sample, '')).map(entry => entry.version), ['1.0.154', '1.0.153', '1.0.152']);
+  // The version just installed is not newer than itself. The Updated-to banner still has to show its notes.
+  assert.deepEqual(toPlain(feed.installedAndNewer(sample, '1.0.154')).map(entry => entry.version), ['1.0.154']);
+  assert.deepEqual(toPlain(feed.installedAndNewer(sample, '1.0.153')).map(entry => entry.version), ['1.0.154', '1.0.153']);
+  assert.deepEqual(toPlain(feed.installedAndNewer(sample, '1.0.200')), []);
+  assert.deepEqual(toPlain(feed.installedAndNewer(sample, '')).map(entry => entry.version), ['1.0.154', '1.0.153', '1.0.152']);
 });
 
 test('feed text is written with text nodes only, so nothing from a release can become markup', () => {
@@ -113,11 +118,13 @@ test('the What\'s new list is styled: date at the right, coloured group labels i
 test('the main window has a What\'s new list that loads the feed through Rust and checks it first', () => {
   assert.match(index, /<div id="whatsnew-dialog"[^>]*role="dialog"/);
   assert.match(index, /<div id="whatsnew-list"/);
-  assert.match(index, /data-officekit-click="openWhatsNew\(\)">What's new<\/button>/);
-  const body = index.slice(index.indexOf('async function openWhatsNew()'), index.indexOf('function closeWhatsNew'));
+  assert.match(index, /data-officekit-click="openWhatsNewFromBanner\(\)">What's new<\/button>/);
+  assert.match(index, /'openWhatsNewFromBanner', 'closeWhatsNew'/, 'the page may run the banner link');
+  const body = index.slice(index.indexOf('async function openWhatsNew('), index.indexOf('function closeWhatsNew'));
   assert.match(body, /officekitUpdateInvoke\('release_feed_fetch'\)/);
   assert.match(body, /OfficeKitReleaseFeed\?\.parseFeed\(text\)/);
-  assert.match(body, /newerThan\(feed, await officekitInstalledVersion\(\)\)/);
+  assert.match(body, /justUpdated \? 'installedAndNewer' : 'newerThan'/);
+  assert.match(body, /Notes for this version aren't available yet\./);
   assert.match(index, /window\.__TAURI__\?\.event\?\.listen\?\.\('release-feed-open'/);
 });
 

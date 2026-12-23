@@ -474,7 +474,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::new_with_config(
         ureq::config::Config::builder()
             .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(30)))
+            .timeout_global(Some(crate::backend::with_start(30)))
             .build(),
     )
 }

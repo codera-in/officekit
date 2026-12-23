@@ -12,7 +12,6 @@ from pydantic import Field
 
 from . import models as m
 from .domain import InvoiceError, InvoiceService, report_csv
-from .pdf import normalize_logo, render_pdf
 from .storage import InvoiceStorageError
 
 PREFIX = "/api/invoice-libraries"
@@ -213,15 +212,21 @@ def create_invoice_router(libraries, release_profile="development"):
 
     @router.post(PREFIX + "/{library_id}/document-previews", response_class=Response, responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}}})
     def preview(library_id: m.Identifier, body: m.Preview):
+        from .pdf import render_pdf
+
         return binary_response(render_pdf(service.preview(library_id, body), libraries.get(library_id)), "invoice-preview.pdf", "application/pdf", inline=True)
 
     @router.get(PREFIX + "/{library_id}/documents/{identifier}/pdf", response_class=Response, responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}}})
     def pdf(library_id: m.Identifier, identifier: m.Identifier):
+        from .pdf import render_pdf
+
         value = service.record(library_id, "documents", identifier)
         return binary_response(render_pdf(value, libraries.get(library_id)), "invoice-" + identifier + ".pdf", "application/pdf")
 
     @router.post(PREFIX + "/{library_id}/assets", status_code=201, response_model=m.AssetRecord)
     def asset(library_id: m.Identifier, body: m.AssetWrite, response: Response):
+        from .pdf import normalize_logo
+
         repo = libraries.get(library_id)
         selection = libraries.selections.get(body.selection_id)
         if len(selection.roots) != 1 or selection.roots[0][2]:
