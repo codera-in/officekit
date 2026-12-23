@@ -185,6 +185,22 @@ test('opens on the last result with the disk bar, the headline and safe groups p
   await shot(page, 'storage-results');
 });
 
+test('the app tour marks the title this page keeps for itself', async ({ page }) => {
+  await setup(page);
+  await openStorage(page);
+  await page.evaluate(() => OfficeKitTour.start(5));
+  await expect(page.locator('#officekit-tour-badge')).toContainText('Step 6 of 7');
+  await expect.poll(() => page.evaluate(() => {
+    const text = document.createRange();
+    text.selectNodeContents(document.getElementById('direct-file-title'));
+    const title = text.getBoundingClientRect();
+    const outline = document.getElementById('officekit-tour-spotlight');
+    const box = outline.getBoundingClientRect();
+    return title.width > 100 && getComputedStyle(outline).opacity === '1' && Math.abs(box.left - Math.max(0, title.left - 6)) <= 1
+      && Math.abs(box.top - Math.max(0, title.top - 6)) <= 1 && Math.abs(box.height - title.height - 12) <= 1;
+  })).toBe(true);
+});
+
 test('Review expands a group in place; recent items start unticked and the button follows the selection', async ({ page }) => {
   await setup(page);
   await openStorage(page);

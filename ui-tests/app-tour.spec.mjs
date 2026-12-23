@@ -75,7 +75,7 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await expect(modal.locator('#officekit-tour-title')).toContainText('Speech-to-Text & System Rights');
   await expect(modal.locator('#officekit-tour-desc')).toContainText('Accessibility');
   await expect(modal.locator('#officekit-tour-desc')).toContainText('Microphone');
-  await expect(page.locator('#ok-toolbar-title')).toHaveClass(/ok-tour-highlight/);
+  await expect(page.locator('#ok-toolbar-title')).toHaveText('Voice Transcription');
   await expect(page.locator('#tab-dictate')).toBeVisible();
 
   // Step 4: Clipboard History & Snippets Studio
@@ -98,7 +98,6 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await page.keyboard.press('ArrowRight');
   await expect(modal.locator('#officekit-tour-badge')).toContainText('Step 6 of 7');
   await expect(modal.locator('#officekit-tour-title')).toContainText('Storage Analyzer & Local Cleanup');
-  await expect(page.locator('#ok-toolbar-title')).toHaveClass(/ok-tour-highlight/);
   await expect(page.locator('#tab-workspace')).toBeVisible();
 
   // Step 7: Activity Monitor
