@@ -633,9 +633,11 @@ a.link:active{display:inline-block}
 
 /* a wide window: the file and its pages beside the choices (desk.js) */
 #v-tool .tool.desk:not(.calc,.work){display:grid;grid-template-columns:minmax(0,1fr) 380px;column-gap:28px;align-items:start;max-width:var(--page)!important}
-#v-tool .tool.desk:has(>.dk-r:not(:has(>:not(:empty):not([hidden])))){grid-template-columns:minmax(0,1fr)}
+#v-tool .tool.desk:not(.calc,.work,:has(>.dk-r>:not(:empty):not([hidden]))){grid-template-columns:minmax(0,1fr)}
 .tool.desk>*{grid-column:1/-1;min-width:0}.tool.desk>.dk-l{grid-column:1}.tool.desk>.dk-r{grid-column:2;position:sticky;top:0}
-.tool.desk:has(>.dk-r:not(:has(>:not(:empty):not([hidden]))))>.dk-r{display:none}
+.tool.desk:not(:has(>.dk-r>:not(:empty):not([hidden])))>.dk-r{display:none}
+/* the new pages say what you get, so that note goes, and its column with it when nothing else is there */
+#v-tool .tool.desk:has(#dk .dk-h):has(>.dk-r>#pcx:only-child>.pcx-prev:only-child){grid-template-columns:minmax(0,1fr)}#v-tool .tool.desk:has(#dk .dk-h):has(>.dk-r>#pcx:only-child>.pcx-prev:only-child)>.dk-r{display:none}
 .dk-r>.card{margin-top:0!important}.dk-r .fields.two{grid-template-columns:minmax(0,1fr)}
 .v-tool .tool.desk #tinput>.drop{min-height:clamp(260px,54vh,640px)}
 #dk{margin-top:16px}.dk-h{display:flex;align-items:center;gap:14px;min-height:34px;margin-bottom:10px;font-size:13.5px;color:var(--ink-2)}.dk-h>span{min-width:0;overflow-wrap:anywhere}.dk-h b{font-weight:600;color:var(--ink);margin-right:6px}.dk-h .seg{flex:none}
@@ -865,7 +867,7 @@ a.link:active{display:inline-block}
 .pb-n b{font-weight:600;color:var(--ink)}.pb-n i{font-style:normal;opacity:.7}
 .pb-c::before{content:"";position:absolute;inset:-7px -7px 0;border-radius:12px;background:transparent;transition:background-color .14s,box-shadow .14s}
 .pb-c>*{position:relative}.pb-c>:is(.pb-t,.pb-x){position:absolute}
-.pb.arrange .pb-c:hover::before,.pb.part .pb-c:hover::before{background:var(--hover)}
+.pb-c:hover::before{background:var(--hover)}
 .pb.arrange .pb-c.on::before{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
 .pb-c:focus-visible::before{box-shadow:inset 0 0 0 2px var(--accent)}
 .pb-t{right:6px;top:6px;display:flex;gap:2px;padding:3px;border-radius:9px;background:var(--popup);box-shadow:var(--shadow-pop);opacity:0;pointer-events:none;transition:opacity .14s}
@@ -877,9 +879,10 @@ a.link:active{display:inline-block}
 .pb-c.lift .pb-p img{box-shadow:0 0 0 .5px #0003,0 22px 40px -14px #000a}.pb-c.lift::before{background:transparent!important;box-shadow:none!important}.pb-c.lift .pb-n{opacity:0}
 .pb-c.lead[data-many]::after{content:attr(data-many);position:absolute;right:-6px;top:-8px;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;line-height:24px;text-align:center}
 .pb-x{right:8px;top:8px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--bad);color:#fff;opacity:0;transform:scale(.7);transition:opacity .14s,transform .2s var(--ease)}.pb-x svg{width:14px;height:14px;stroke-width:2.6}
-.pb.mark .pb-c:hover .pb-x{opacity:.45;transform:none}.pb.mark .pb-c.goes .pb-x{opacity:1;transform:none}.pb.mark .goes .pb-p img,.pb.mark .goes .pb-w{opacity:.3}.pb.mark .goes .pb-n span{text-decoration:line-through}
+.pb.mark .pb-c.goes .pb-x{opacity:1;transform:none}.pb.mark .goes .pb-p img,.pb.mark .goes .pb-w{opacity:.3}.pb.mark .goes .pb-n span{text-decoration:line-through}
 .pb-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.pb-strip{display:flex;flex-wrap:wrap;gap:18px;align-items:end}.pb-strip figure{margin:0;width:112px}.pb-strip figure>div{display:grid;place-items:center;height:146px}.pb-strip img{max-width:100%;max-height:100%;border-radius:3px;background:#fff;box-shadow:0 0 0 .5px #0003,0 6px 16px -8px #0007}
+.pb-strip+p{margin-top:12px;font-size:13px}.pb-strip .pb-w{height:auto;aspect-ratio:1/1.35}
+.pb-keys{margin:0 0 16px;font-size:13px;color:var(--ink-3)}.pb-keys summary{width:max-content}.pb-keys p{margin-top:6px}.pb-line+.pb-keys{margin-top:-10px}
 .pb-strip figcaption{display:flex;justify-content:center;gap:5px;margin-top:8px;font-size:13px;color:var(--ink-3)}.pb-strip figcaption b{color:var(--ink);font-weight:600}.pb-strip figcaption i{font-style:normal}.pb-strip>p{align-self:center}
 .pb-file{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;font-size:13.5px}.pb-file b{font-weight:600}.pb-file span{color:var(--ink-3)}
 .rcard>.rhead .pb-do{margin-left:auto}.pb-parts{margin-top:14px;max-height:320px;overflow:auto}.pb-parts .li span{font-family:var(--font)}
@@ -895,6 +898,12 @@ a.link:active{display:inline-block}
 /* what a file or a result is, said in plain type */
 .rhead .m,.rfoot,.frow .fn span,.mt-frow .fn span,.fi-fig figcaption{font-family:var(--font);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){.pb-c,.pb-c.near,.pb-p,.pb-p img,.pb-x,.pb-t{transition:none!important;animation:none!important}}
+.dk-g figcaption small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.pd-lock{display:flex;flex-wrap:wrap;align-items:center;gap:28px;padding:24px;border-radius:14px;background:var(--raised)}.pd-lock>div{flex:1 1 260px}.pd-lock>div>b{font-size:17px;font-weight:600}.pd-lock p{margin-top:6px;color:var(--ink-2)}.pd-lock .kv{margin-top:10px}
+.pd-lock figure{position:relative;flex:0 1 300px;margin:0}.pd-lock img{display:block;width:100%;border-radius:4px;background:#fff;box-shadow:0 1px 2px #0002,0 8px 22px -10px #0005}
+.pd-lock figure span,.pd-key{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--accent);color:#fff}.pd-lock figure span{position:absolute;inset:0;margin:auto}.pd-lock :is(figure span,.pd-key) svg{width:28px;height:28px}
+.pd-info .row{gap:14px}.pd-info .row b{min-width:0;overflow-wrap:anywhere;text-align:right}.pd-info del{color:var(--ink-3)}
+.rcard:has(.pd-vs){overflow:clip}.pd-vs{position:sticky;top:56px;z-index:2;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0 10px;background:var(--card);font-size:13px;font-weight:600}.pd-vs span{min-width:0;padding:7px 12px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pd-vs .d{background:var(--bad-soft)}.pd-vs .a{background:var(--ok-soft)}
 #tresult .rbody>.dk-g{margin-top:2px}#tresult .rbody>.dk-g+p{margin-top:12px;font-size:13px}
 .pdf-read :is(pre.out,.diff){font:14px/22px var(--font)}
 /* Media: the files, large, above what to do with them */

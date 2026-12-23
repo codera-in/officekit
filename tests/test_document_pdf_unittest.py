@@ -46,7 +46,7 @@ def test_markdown_document_has_text_pages_and_sizes():
     content, pages = doc.render_document_pdf(blocks, options())
     assert content.startswith(b"%PDF") and pages == 1
     text = pdf_text(content)[0]
-    for word in ("Report", "bold", "Part one", "[x]", "done", "nested", "quoted", "print('hi')", "[Image: diagram]", "| a | b |", "End."):
+    for word in ("Report", "bold", "Part one", "[x]", "done", "nested", "quoted", "print('hi')", "[Image: diagram]", "End."):
         assert word in text
     with pikepdf.open(io.BytesIO(content)) as pdf:
         width, height = (float(value) for value in pdf.pages[0].mediabox[2:])
@@ -90,6 +90,32 @@ def test_text_and_html_sources():
     content, _ = doc.render_document_pdf(html_blocks, options())
     text = pdf_text(content)[0]
     assert "Hi" in text and "there" in text and "bad" not in text
+
+
+def table_text(source, source_format="markdown", **changes):
+    content, pages = doc.render_document_pdf(doc.source_blocks(source, source_format), options(**changes))
+    return "\n".join(pdf_text(content)), pages, content
+
+
+def test_markdown_tables_are_drawn_as_tables():
+    text, _, content = table_text("| Item | Price |\n|:--|--:|\n| Cards, 500 | **48.00** |\n| A \\| B | |\n| short |")
+    assert all(word in text for word in ("Item", "Price", "Cards, 500", "48.00", "A | B", "short"))
+    assert "--" not in text and "**" not in text and "| Item" not in text
+    assert "/Helvetica-Bold" in font_names(content)
+    # Inside a list or a quote too, and a long one goes on over the page with its heading again.
+    assert "|--" not in table_text("- one\n\n  | a | b |\n  |---|---|\n  | c | d |")[0]
+    long, pages, _ = table_text("| Name | No |\n|---|---|\n" + "\n".join(f"| row {n} | {n} |" for n in range(120)))
+    assert pages > 1 and long.count("Name") == pages and "row 119" in long
+    # A cell taller than a page is split, not refused.
+    assert table_text("| a | b |\n|---|---|\n| " + "word " * 3000 + "| x |")[1] > 1
+
+
+def test_what_is_not_a_table_stays_as_typed():
+    source = "| a | b |\n|---|---|\n| c | d |"
+    assert "|---|---|" in table_text(source, "text")[0]
+    assert "|---|" in table_text("| a | b | c |\n|---|---|\n| d |")[0]
+    wide = "|" + " a |" * 40 + "\n|" + "---|" * 40
+    assert "---|" in table_text(wide)[0]
 
 
 def test_refusals_have_codes():

@@ -44,7 +44,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
   const wrap=el=>el.closest('.fld,.pe-check')||el;
 
   /* ── status, requests, the busy guard ── */
-  function status(message,error=false){ S.msg=message; S.err=error; if(error) toast(message); paintBar(); }
+  function status(message,error=false){ S.msg=message; S.err=error; if(error&&S.document) toast(message); paintBar(); }
   async function request(path,body,method='POST'){
     const init={method,cache:'no-store'}; if(body instanceof FormData) init.body=body; else if(body!==undefined){ init.headers={'Content-Type':'application/json'}; init.body=JSON.stringify(body); }
     const response=await window.fetch(OfficeKitApi.url(path),init);
@@ -63,7 +63,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     ui={}; v.innerHTML='';
     if(!S.document){
       const t=BYID.pdf_editor, pad=node('div');
-      pad.innerHTML=`<div class="tool"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div></div>`;
+      pad.innerHTML=`<div class="tool"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. Your originals are unchanged. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div></div>`;
       v.append(pad); hydrate(v); paintBar(); return; }
     const root=node('div',undefined,'pcx-ed'); root.tabIndex=-1; ui.root=root; v.append(root);
     // Head: file name, pages, Replace… and Close; object list, page number and zoom at the right.
@@ -127,7 +127,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     if(!here()) return;
     const a=primaryAction(), m=S.msg?`<span ${S.err?'role="alert"':''}>${esc(S.msg)}</span>`:'';
     const cancel=S.job?' <a class="link" href="#" role="button" data-pe-cancel aria-label="Cancel operation">Cancel</a>':'';
-    ownBar((S.busy&&!S.err?'<span class="spin"></span>':'')+m+cancel,a?[{l:a.label,p:1,ic:a.ic,dis:S.busy||!!a.disabled,fn:gated(()=>run(a.action))}]:[],S.err?'bad':'');
+    ownBar((S.busy&&!S.err?'<span class="spin"></span>':'')+m+cancel,a?[{l:a.label,p:1,ic:a.ic,dis:S.busy||!!a.disabled,fn:gated(()=>run(a.action))}]:[],S.err&&S.document?'bad':'');
   }
   function update(){
     if(!here()) return;

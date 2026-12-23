@@ -102,7 +102,7 @@ function pagesField(f,val,vals,id,help){
 }
 
 /* ── header and footer: what goes in each corner ── */
-const SLOTS=[['','Nothing'],['{n}','Page number'],['Page {n} of {total}','Page 3 of 20'],['{date}','Today’s date'],['{file}','File name']];
+const SLOTS=[['','Nothing'],['{n}','Page number'],['Page {n} of {total}','Page X of Y'],['{date}','Today’s date'],['{file}','File name']];
 const usesDate=v=>['Left','Centre','Right'].some(x=>String(v[(v.band==='Header'?'h':'f')+x]||'').includes('{date}'));
 /* The four ways the date can print, shown with today's own date. */
 const dateSays=()=>{ const d=new Date(), p=n=>String(n).padStart(2,'0'), y=d.getFullYear(), m=p(d.getMonth()+1), a=p(d.getDate()); return {'8 Dec 2026':`${d.getDate()} ${d.toLocaleDateString('en-US',{month:'short'})} ${y}`,'2026-12-08':`${y}-${m}-${a}`,'08/12/2026':`${a}/${m}/${y} (day first)`,'12/08/2026':`${m}/${a}/${y} (month first)`}; };

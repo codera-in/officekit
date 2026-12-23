@@ -95,7 +95,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: true, min: 2, max: 20,
     zone: PDF_ZONE,
-    hint: "Merge accepts 2–20 files (64 MB total). Original files are never changed.",
+    hint: "Merge accepts 2–20 files (64 MB total). Your originals are unchanged.",
     sample: [
       { name: "Lease-agreement.pdf", meta: "12 pages · 2.4 MB" },
       { name: "Inventory-schedule.pdf", meta: "5 pages · 810 KB" },
@@ -137,7 +137,7 @@ SPEC({
     { id: "g1pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g2name", label: "Name of the new PDF", type: "text", default: "part-2.pdf", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g2pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" },
-      help: "For example 1-3, 5. A page can go into one part only. The new PDFs are saved together in one ZIP." }
+      help: "For example 1-3, 5. A page can go into one part only." }
   ],
   action: "Create 2 PDFs",
   live: false,
@@ -904,7 +904,7 @@ SPEC({
     { id: "margin", label: "Margin (10–40 mm)", type: "number", default: 20, min: 10, max: 40, unit: "mm", group: "Details" },
     { id: "fontSize", label: "Font size (9–14 pt)", type: "number", default: 11, min: 9, max: 14, unit: "pt" },
     { id: "pageNumbers", label: "Page numbers", type: "toggle", default: true },
-    { id: "toc", label: "Table of contents from the headings", type: "toggle", default: false, help: "Tables and raw HTML are shown as plain text. Links stay as text." }
+    { id: "toc", label: "Table of contents from the headings", type: "toggle", default: false, help: "Tables on a web page and raw HTML are shown as plain text." }
   ],
   action: "Create PDF",
   live: false,

@@ -18,7 +18,7 @@ const AGAIN={pdf_merge:'Merge more PDFs',pdf_split:'Split another PDF',pdf_odd_e
 /* States that are not errors but only show on some files. */
 const MORE={pdf_text_extract:['[Preview shortened. Download the full extracted text.]'],pdf_grayscale:['Rasterize instead (offered with the refusal above; it switches the method)'],pdf_flatten:['This PDF has a signed signature field … no longer verifies. · I understand the signature will no longer be valid'],pdf_unlock:['This PDF already opens without a password, so there’s nothing to unlock. · Protect it instead','This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.'],pdf_delete_pages:['No blank pages found. Nothing will be deleted.','Preview unavailable'],pdf_compress:['This PDF was already well compressed.']};
 
-const msgs=spec=>{ const m=[...new Set([...(spec.errors||[]),...(MORE[spec.id]||[])])]; return m.length?`<details class="pcx-msgs"><summary>Prototype: messages this tool can show (${m.length})</summary><ul>${m.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''; };
+const msgs=spec=>{ if(OfficeKitData.source==='real') return ''; const m=[...new Set([...(spec.errors||[]),...(MORE[spec.id]||[])])]; return m.length?`<details class="pcx-msgs"><summary>Prototype: messages this tool can show (${m.length})</summary><ul>${m.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''; };
 const setHTML=(el,html)=>{ if(el&&el._pcx!==html){ el._pcx=html; el.innerHTML=html; hydrate(el); } };
 /* What comes out: the new file as itself, its name (the end is never cut) and one line on it. The bar says the original stays as it is. */
 wyg=(name,note)=>{
@@ -114,7 +114,7 @@ function pdfAfter(spec){
   const need=(spec.input||{}).min||1;
   if(canRun(t)&&!ts.busy&&!ts.done){
     if(!files.length&&!(spec.id==='pdf_from_documents'&&v.text)) s.textContent=img?'Choose images to begin.':spec.id==='pdf_from_documents'?'Choose a document or paste text to begin.':need>1?`Choose ${need} PDFs to begin.`:'Choose a PDF to begin.';
-    else if(files.length>=need) s.textContent=`${noun(files.length)} ready. Originals remain unchanged.`;
+    else if(files.length>=need) s.textContent=`${noun(files.length)} ready. Your originals are unchanged.`;
   }
   if(spec.id==='pdf_from_documents'&&!files.length&&String(v.text||'').trim()&&!ts.done){ act.disabled=false; if(canRun(t)) s.textContent='Pasted text ready.'; }
   let block=''; pageGridSync(ts); plainPreview();
@@ -144,8 +144,8 @@ function pdfAfter(spec){
       h+=`<p class="faint pcx-cap proto-only">Prototype: try a PDF that is <a class="link" data-pcun="locked">password protected</a> · <a class="link" data-pcun="open">not protected</a> · <a class="link" data-pcun="restricted">restricted</a></p>`; }
     if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; if(bytes(raw)>127) h+=`<p class="pcx-line" role="alert">This password is too long. Use up to 127 characters.</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
-      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div></div>`;
-      else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, saved together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
+      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">You get ${g.length} PDFs, together in one ZIP file.</span></div></div>`;
+      else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
       else h+=`<p class="pcx-line">Every ${v.parity==='Odd pages'?'odd':'even'} page of the file goes into one new PDF, in page order.</p>`; }
     if(files.length||spec.id==='pdf_merge'){
       const odd=v.parity==='Odd pages', all=/rendered by the engine/.test((P||[''])[0]);
@@ -155,12 +155,13 @@ function pdfAfter(spec){
       if(OfficeKitData.source!=='real'||spec.id==='pdf_bates') h+=previewHTML(spec,ts); // the app shows the new pages themselves (ui/wire/pdf.js look)
     }
     if(spec.id==='pdf_compare'&&ts.tab==='Visual') h+=visualHTML(ts);
-    if(!/inspect|metadata_view/.test(spec.id)&&!(spec.id==='pdf_unlock'&&ts.pcState==='open')&&!h.includes('class="wyg"')) h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'A new output file will be created. Your selected original stays unchanged.':spec.id==='pdf_to_images'?'The pictures are saved together in one ZIP. Your original stays unchanged.':'A new PDF will be created. Nothing overwrites your selected originals.'}</p>`;
+    if(!/inspect|metadata_view|split/.test(spec.id)&&!(spec.id==='pdf_unlock'&&ts.pcState==='open')&&!h.includes('class="wyg"')) h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'You get a new file. Your originals are unchanged.':spec.id==='pdf_to_images'?'The pictures are saved together in one ZIP. Your originals are unchanged.':'You get a new PDF. Your originals are unchanged.'}</p>`;
   } else {
     if(spec.id==='pdf_table_extractor'){ const T=[['Page 2 · Table 1 · 42 rows · 4 columns'],['Page 3 · Table 1 · 18 rows · 3 columns'],['Page 5 · Table 2 · 7 rows · 5 columns']], sel=ts.pcTable||0;
       h+=`<div class="pcx-sec"><span class="lbl">3 tables found · choose one</span>${T.map((x,i)=>`<div class="checkrow" role="radio" aria-checked="${i===sel}" data-pctable="${i}"><span class="ck pcx-radio">${ico('dot')}</span><span class="t">${esc(x[0])}</span></div>`).join('')}<div class="fld pcx-fmt"><span class="lbl">Export as</span><div class="seg" role="group" aria-label="Export as">${['CSV','XLS','XLSX'].map(f=>`<button aria-pressed="${(ts.pcFmt||'CSV')===f}" data-pcfmt="${f}">${f}</button>`).join('')}</div></div><p class="faint pcx-cap">Saved as ${esc(stem(files[0]))}_page_0${[2,3,5][sel]}_table_0${[1,1,2][sel]}.${(ts.pcFmt||'CSV').toLowerCase()} · formula-safe export.</p></div>`; }
     if(spec.id==='pdf_compare'){ h+=ts.tab==='Visual'?visualHTML(ts):`<p class="pcx-line">Changed pages: <a class="link" data-pcpage="3">Page 3</a> · <a class="link" data-pcpage="6">Page 6</a></p>`; }
   }
+  if(ts.done&&spec.id==='pdf_bates') h+=previewHTML(spec,ts); // the numbers per file stay
   h+=msgs(spec);
   setHTML(box,h);
   res.hidden=spec.id==='pdf_compare'&&ts.tab==='Visual'&&!ts.error;
@@ -220,7 +221,7 @@ barClick=function(id){
   const spec=st.spec;
   if(spec&&spec.layout==='calc'&&!spec.custom&&id==='b-copy'&&!(st.barFns&&st.barFns[id])&&canRun(st.tool)){ toast('Result copied with inputs and units.'); return; }
   const r=click0(id);
-  if(isPdf(spec)&&id==='b-dl'&&canRun(st.tool)) setTimeout(()=>{ const s=$('#status'); if(s) s.innerHTML=`${ico('check')}Download started. Your original PDF remains unchanged.`; },0);
+  if(isPdf(spec)&&id==='b-dl'&&canRun(st.tool)) setTimeout(()=>{ const s=$('#status'); if(s) s.innerHTML=`${ico('check')}Download started. Your originals are unchanged.`; },0);
   return r;
 };
 
@@ -341,7 +342,7 @@ BESPOKE['pdf-editor']=(spec,v,t)=>{
   const src0=()=>(ts.certSrc||'Certificate file (.p12 / .pfx)')!=='USB DSC token';
   async function job(label,then){ ts.busy=label; draw(); await sleep(1400); if(!ts.busy) return; ts.busy=0; then(); if(here(spec)) draw(); }
   const draw=()=>{
-    if(!ts.file){ v.innerHTML=`<div><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
+    if(!ts.file){ v.innerHTML=`<div><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. Your originals are unchanged. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
     const p=panel(), selTool=['Select','Edit text','Edit images'].includes(ts.tool);
     const marks=ts.marks.filter(m=>/^t,/.test(m)).map((m,i)=>{ const [,x,y]=m.split(','); return `<div class="pcx-ann${ts.selAnn===i?' on':''}" data-pann="${i}" style="left:${x}px;top:${y}px">Initialled · SP</div>`; }).join('');
     v.innerHTML=`<div class="pcx-ed">
