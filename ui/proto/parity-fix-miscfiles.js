@@ -468,50 +468,6 @@ BESPOKE.apps=(spec,v,t)=>{
   if(!ts.seen){ ts.seen=1; check(); } else draw();
 };
 
-/* ── Find & mask personal information: choose → scan → review → create a separate copy ── */
-BESPOKE.pii=(spec,v,t)=>{
-  const ts=tstate(spec); ts.stage=ts.stage||'import'; ts.how=ts.how||'mask';
-  const doc=spec.input.sampleText, img=()=>ts.file&&/\.png$/.test(ts.file[0]);
-  const steps=()=>`<div class="mf-steps">${['Choose a file','Review matches','Create a copy'].map((s,i)=>`<span class="${['import','review','done'].indexOf(ts.stage)>=i?'on':''}">${i+1} ${s}</span>`).join('')}</div>`;
-  const head=()=>`<p class="mf-eyebrow">Prepare a file for sharing</p><p class="lede">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p>${steps()}`;
-  const lineOf=s=>{ const i=doc.indexOf(s); return i<0?'Page 1':'Line '+(doc.slice(0,i).split('\n').length); };
-  const draw=()=>{
-    const redact=ts.how==='redact', word=redact?'redacted':'masked';
-    if(ts.stage==='import'){
-      v.innerHTML=`<div class="tool" style="max-width:860px">${head()}${lockLine(t)}${ts.file?mfChosen('shield',`${ts.file[0]} · ${ts.file[1]}`,'',[['file','Choose another file']]):mfZone('shield','Drop a file here','PDF, Word, Excel, PowerPoint, a picture or plain text · up to 64 MB',[['file','Choose a file…']])}${ts.mfErr?`<div class="errline">${ico('info')}<span>${esc(ts.mfErr)}</span></div>`:''}
-        <p class="muted mf-hint"><b style="font-weight:600;color:var(--ink)">It can miss things, so check the copy before you share it.</b> It reads English for now. The file stays on this Mac.</p>${mfDemo([['image','An image file'],['big','A file over 64 MB']])}</div>`;
-      hydrate(v); ownBar(ts.scanning?'<span class="spin"></span>Scanning this file locally…':ts.file?'Ready to scan':'Choose one file to begin.',[{l:'Scan for personal information',p:1,dis:!ts.file||ts.scanning,fn:paidOr(t,t.n,scan)}]); return; }
-    const det=ts.found.filter(f=>f.confidence==='high'), pos=ts.found.filter(f=>f.confidence!=='high'), on=ts.found.filter(f=>f.on);
-    if(ts.stage==='done'){ let o=doc; on.forEach(f=>o=o.split(f.s).join(redact?'[REDACTED]':f.m)); const out=ts.file[0].replace(/\.[^.]+$/,'')+'-'+word+(img()?'.png':ts.file[0].match(/\.[^.]+$/)[0]);
-      v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${redact?'Redacted':'Masked'} copy created</b><div class="m">${esc(out)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-mfback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img()?'<div class="mf-imgprev"><span>receipt-photo-masked.png</span></div>':`<pre class="out">${esc(o)}</pre>`}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img()?'<a class="link" data-tool="screenshot_editor">Annotate or mask manually</a> opens this image in Image editor. Add a mask, blur, text, highlight, circle, or rectangle.':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
-      hydrate(v); ownBar(`Created ${esc(out)}. Review the copy before sharing; the source file was not changed.`,[{l:'Copy',fn:()=>toast('Copied the masked text')},{l:'Download',ic:'download',fn:()=>toast(`Saved ${out} to Downloads`)},{l:`Update ${word} copy`,p:1,fn:()=>{ ts.stage='review'; draw(); }}],'ok'); return; }
-    let html=esc(doc); ts.found.forEach(f=>{ html=html.split(esc(f.s)).join(`<span class="pii-hit ${f.on?'masked':''}" style="${f.confidence==='high'?'':'background:none;box-shadow:none;border-bottom:1px dashed var(--ink-3)'}">${esc(f.on?(redact?'[REDACTED]':f.m):f.s)}</span>`); });
-    const li=f=>`<div class="checkrow" role="checkbox" aria-checked="${f.on}" data-mfpf="${esc(f.s)}"><span class="ck">${ico('check')}</span><span class="t">${esc(f.t)}<span class="mono">${esc(f.s)} · ${lineOf(f.s)}</span></span><span class="${f.confidence==='high'?'chip-ok':'chip-warn'}">${f.confidence==='high'?'High':'Review'}</span></div>`;
-    const all=(list,key,lbl)=>list.length?`<div class="checkrow" role="checkbox" aria-checked="${list.every(f=>f.on)}" data-mfall="${key}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:600">${lbl}</b></span><span class="v">${list.filter(f=>f.on).length} selected</span></div>`:'';
-    v.innerHTML=`<div class="tool" style="max-width:none">${head()}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(ts.file[0])} <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${img()?'<div class="mf-imgprev"><span>PNG preview · receipt-photo.png</span></div>':`<pre class="out" style="max-height:none;background:var(--card);padding:0;font-size:13px;line-height:24px">${html}</pre>`}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
-      <div class="card"><h2>Review detected information · ${ts.found.length}</h2>
-        <div class="mf-sub">Detected — High confidence · selected by default</div>${all(det,'high','Select all detected items')}${det.map(li).join('')}
-        <div class="mf-sub">Possible matches — Not selected · review before masking</div>${all(pos,'pos','Select all possible values')}${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
-        <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','m••••@example.com'],['redact','Redact · remove completely','Replace the selected value with [REDACTED].']].map(o=>`<div class="model" role="radio" aria-checked="${ts.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${esc(o[2])}</span></span></div>`).join('')}</div>
-        <p class="faint mf-hint">PDFs are flattened to remove hidden text. Images are saved as PNG.</p></div></div></div>`;
-    hydrate(v);
-    ownBar(ts.making?`<span class="spin"></span>Creating a separate ${word} copy…`:`Found ${ts.found.length} possible personal-information items. Review every match before creating the copy.`,[{l:`Create ${word} copy`,p:1,dis:!on.length||ts.making,fn:paidOr(t,t.n,async()=>{ ts.making=1; draw(); await mfSleep(500); ts.making=0; ts.stage='done'; if(st.spec===spec) draw(); })}]);
-  };
-  const scan=async()=>{ ts.scanning=1; draw(); await mfSleep(500); ts.scanning=0;
-    const r=spec.compute({high:true,possible:true,mode:'Mask'},doc), rm=spec.compute({high:true,possible:true,mode:'Mask'},doc).text;
-    ts.found=[...r.detected,...r.possible].map(x=>{ const i=doc.indexOf(x.s), lines=doc.split('\n'), ln=doc.slice(0,i).split('\n').length-1, col=lines[ln].indexOf(x.s); const ml=rm.split('\n')[ln]||''; return {...x,on:x.confidence==='high',m:ml.slice(col,col+x.s.length)||x.s}; });
-    ts.stage='review'; if(st.spec===spec) draw(); };
-  v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-    if(q('[data-mfpick]')){ ts.stage='import'; ts.file=['customer-notes.txt','TXT · 0.1 MB']; ts.mfErr=''; draw(); return; }
-    if((el=q('[data-mfdemo]'))){ ts.stage='import'; if(el.dataset.mfdemo==='big'){ ts.file=null; ts.mfErr='Choose a supported file no larger than 64 MB.'; } else { ts.file=['receipt-photo.png','PNG · 2.4 MB']; ts.mfErr=''; } draw(); return; }
-    if(q('[data-mfback]')){ ts.stage='review'; draw(); return; }
-    if((el=q('[data-mfall]'))){ const list=ts.found.filter(f=>(f.confidence==='high')===(el.dataset.mfall==='high')), to=!list.every(f=>f.on); list.forEach(f=>f.on=to); draw(); return; }
-    if((el=q('[data-mfpf]'))){ const x=ts.found.find(y=>y.s===el.dataset.mfpf); x.on=!x.on; draw(); return; }
-    if((el=q('[data-how]'))){ ts.how=el.dataset.how; draw(); }
-  };
-  draw();
-};
-
 /* ── Bank statement extractor ── */
 BESPOKE['bank-statement']=(spec,v,t)=>{
   const ts=tstate(spec); ts.rec=ts.rec||'ok';

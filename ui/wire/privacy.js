@@ -1,5 +1,5 @@
 /* ── Privacy & security (Phase D5): the Password & Passphrase Generator and Find & mask personal information run on
-   1.0.190's own client and routes, in the prototype's markup. A generated secret lives only in this page's memory: it is
+   1.0.190's own client and routes. A generated secret lives only in this page's memory: it is
    never toasted, notified, recorded, stored or logged, and leaving the page forgets it. The PII file stays in page
    memory as 1.0.190 kept it; nothing about it is recorded. Fixture mode keeps the prototype. ── */
 if(OfficeKitData.source==='real'){
@@ -54,118 +54,47 @@ if(OfficeKitData.source==='real'){
     draw();
   };
 
-  /* ══ Find & mask personal information (legacy/index.html PII REDACTION REVIEW FLOW) ══ */
-  const PII_ACCEPT=['.txt','.md','.csv','.pdf','.png','.jpg','.jpeg','.webp','.tif','.tiff','.bmp','.gif','.docx','.xlsx','.pptx'];
-  const PI={file:null,report:null,chosen:new Set(),how:'mask',preview:'',previewUrl:'',out:null,outText:'',outUrl:'',stage:'import',busy:'',msg:'Choose one file to begin.',bad:false,seq:0,saved:null};
-  const piiForget=()=>{ PI.seq+=1; for(const k of ['previewUrl','outUrl']) if(PI[k]){ URL.revokeObjectURL(PI[k]); PI[k]=''; } Object.assign(PI,{report:null,chosen:new Set(),preview:'',out:null,outText:'',stage:'import',busy:'',saved:null,how:'mask'}); };
-  const piiReset=()=>{ piiForget(); PI.file=null; PI.msg='Choose one file to begin.'; PI.bad=false; };
-  const piiAccept=file=>{ piiForget(); PI.file=null;
-    if(!file||!/\.(txt|md|csv|pdf|png|jpe?g|webp|tiff?|bmp|gif|docx|xlsx|pptx)$/i.test(file.name||'')||!Number.isSafeInteger(file.size)||file.size<=0||file.size>64*1024*1024){ PI.msg='Choose a supported file no larger than 64 MB.'; PI.bad=true; return; }
-    PI.file=file; PI.msg='Ready to scan locally. Your original file stays unchanged.'; PI.bad=false; };
-  const pickOne=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=PII_ACCEPT.join(','); i.onchange=()=>res((i.files||[])[0]||null); i.click(); });
-  const summary=f=>`${f.name} · ${PV.fileType(f)} · ${(f.size/(1024*1024)).toFixed(2)} MB`;
-  const CONTEXT=' · Context match';
-  // The text preview marks each found value where it appears (solid: detected, dashed: possible), from the scan's own values.
-  function marked(text){
-    let html=esc(text); const seen=new Set();
-    for(const m of PI.report.matches.slice().sort((a,b)=>b.value.length-a.value.length)){ const k=esc(m.value); if(seen.has(k)) continue; seen.add(k);
-      html=html.split(k).join(`<span class="pii-hit ${PI.chosen.has(m.id)?'masked':''}" style="${m.confidence==='high'?'':'background:none;box-shadow:none;border-bottom:1px dashed var(--ink-3)'}">${k}</span>`); }
-    return html;
+  /* ══ Hide personal details: ui/look/hide.js draws it; the engine reads the file and makes the copy ══ */
+  const PII_TYPES=new Set(Object.keys(HD_WHAT)), num=x=>typeof x==='number'&&Number.isFinite(x), whole=x=>Number.isSafeInteger(x)&&x>=0, words=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
+  // The engine's answer is checked before anything of it is drawn: every find has to sit inside the file it came with.
+  function reviewOf(r){
+    const wrong=()=>{ throw Error('OfficeKit could not read its own answer. Try the file again.'); }, list=x=>Array.isArray(x)?x:wrong();
+    if(!r||typeof r!=='object'||!words(r.format,8)||(r.pages===null)===(r.blocks===null)) wrong();
+    const pages=r.pages&&list(r.pages), blocks=r.blocks&&list(r.blocks), long=new Map(), ids=new Set();
+    if(pages&&(!pages.length||pages.length>100||pages.some(p=>!p||!(num(p.width)&&p.width>0&&num(p.height)&&p.height>0)))) wrong();
+    for(const b of blocks||[]){ if(!b||!words(b.id,400)||long.has(b.id)||!words(b.where,80)||typeof b.text!=='string') wrong(); long.set(b.id,b.text.length); }
+    if(list(r.matches).length>2000) wrong();
+    for(const m of r.matches){ if(!m||!/^[a-f0-9]{24}$/.test(m.id)||ids.has(m.id)||!PII_TYPES.has(m.type)||!words(m.value,400)||typeof m.hidden!=='string'||typeof m.suggested!=='boolean') wrong(); ids.add(m.id);
+      if(pages?!(whole(m.page)&&m.page>=1&&m.page<=pages.length&&Array.isArray(m.box)&&m.box.length===4&&m.box.every(n=>num(n)&&n>=0&&n<=1)&&m.box[0]<m.box[2]&&m.box[1]<m.box[3])
+        :!(long.has(m.block)&&whole(m.start)&&whole(m.end)&&m.start<m.end&&m.end<=long.get(m.block))) wrong(); }
+    if(r.sheets!==null&&list(r.sheets).some(s=>!s||typeof s.name!=='string'||list(s.rows).some(w=>!w||!whole(w.row)||list(w.cells).length>40))) wrong();
+    return {format:r.format,pages,blocks,sheets:r.sheets,more:r.more===true,matches:r.matches.map(m=>({...m}))};
   }
-  async function piiPreview(file,report,seq){
-    const ext=PV.fileType(file).toLowerCase();
-    if(['png','jpg','jpeg','webp','tif','tiff','bmp','gif'].includes(ext)){ PI.previewUrl=URL.createObjectURL(file); PI.preview={img:PI.previewUrl,alt:`Preview of ${file.name}`}; return; }
-    if(ext==='pdf'){ try{ const r=await OfficeKitPdfCode.thumbnails(file,[1]); if(seq!==PI.seq) return; PI.preview={img:r.pages[0].data_uri,alt:`Preview of ${file.name}, page 1 of ${r.page_count}`}; }
-      catch(_){ PI.preview={err:'This PDF could not be previewed. Review the detected locations and values before creating a copy.'}; } return; }
-    if(['txt','md','csv'].includes(ext)&&file.size<=8*1024*1024){ try{ const text=await file.text(); if(seq===PI.seq) PI.preview={text:text.slice(0,30000)}; }catch(_){ PI.preview={note:report.format}; } return; }
-    PI.preview={note:report.format};
-  }
-  BESPOKE.pii=(spec,v,t)=>{
-    const steps=()=>`<div class="mf-steps">${['Choose a file','Review matches','Create a copy'].map((s,i)=>`<span class="${['import','review','done'].indexOf(PI.stage)>=i?'on':''}">${i+1} ${s}</span>`).join('')}</div>`;
-    const head=()=>`<p class="mf-eyebrow">Prepare a file for sharing</p><p class="lede">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p>${steps()}`;
-    const word=()=>PI.how==='redact'?'redacted':'masked';
-    const previewHTML=()=>{ const p=PI.preview||{};
-      if(p.img) return `<div class="mf-imgprev" style="background:none"><img src="${esc(p.img)}" alt="${esc(p.alt)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`;
-      if(p.text!==undefined) return `<pre class="out" style="max-height:540px;background:var(--card);padding:0;font-size:13px;line-height:24px">${marked(p.text)}</pre>`;
-      if(p.err) return `<div class="errline">${ico('info')}<span>${esc(p.err)}</span></div>`;
-      if(p.note) return `<div class="mf-imgprev"><span>${esc(p.note)} preview · Review each detected value and its location in the list. OfficeKit will preserve this file format in the redacted copy.</span></div>`;
-      return '<p class="faint mf-empty">Building the preview…</p>'; };
-    const draw=()=>{ if(!here(spec)) return;
-      if(PI.stage==='import'){
-        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}${lockLine(t)}${PI.file?mfChosen('shield',summary(PI.file),'',[['file','Choose another file']]):mfZone('shield','Drop a file here','PDF, Word, Excel, PowerPoint, a picture or plain text · up to 64 MB',[['file','Choose a file…']])}
-          <p class="muted mf-hint"><b style="font-weight:600;color:var(--ink)">It can miss things, so check the copy before you share it.</b> It reads English for now. The file stays on this Mac.</p></div>`;
-        hydrate(v); return bar(); }
-      if(PI.stage==='done'){ const img=PI.out.blob.type.startsWith('image/');
-        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${PI.out.how==='redact'?'Redacted':'Masked'} copy created</b><div class="m">${esc(PI.out.name)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-pback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img?`<div class="mf-imgprev" style="background:none"><img src="${esc(PI.outUrl)}" alt="Preview of ${esc(PI.out.name)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`:PI.outText?`<pre class="out">${esc(PI.outText)}</pre>`:''}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img?'<a class="link" data-pmanual>Annotate or mask manually</a>':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
-        hydrate(v); return bar(); }
-      const M=PI.report.matches, det=M.filter(m=>m.confidence==='high'), pos=M.filter(m=>m.confidence!=='high');
-      const li=m=>{ const ctx=m.label.endsWith(CONTEXT); return `<div class="checkrow" role="checkbox" aria-checked="${PI.chosen.has(m.id)}" data-pid="${esc(m.id)}"><span class="ck">${ico('check')}</span><span class="t">${esc(ctx?m.label.slice(0,-CONTEXT.length):m.label)}${ctx?' <span class="chip-warn">Context match · not selected</span>':''}<span class="mono">${esc(m.value)} · ${esc(m.location)}</span></span><span class="${m.confidence==='high'?'chip-ok':'chip-warn'}">${m.confidence==='high'?'High':'Review'}</span></div>`; };
-      const all=(list,key,lbl)=>list.length?`<div class="checkrow" role="checkbox" aria-checked="${list.every(m=>PI.chosen.has(m.id))}" data-pall="${key}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:600">${lbl}</b></span><span class="v">${list.filter(m=>PI.chosen.has(m.id)).length} selected</span></div>`:'';
-      v.innerHTML=`<div class="tool" style="max-width:none">${head()}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(PI.file.name)} <span class="faint" style="font-weight:400">${esc(PI.report.format)}${PI.report.page_count?` · ${PI.report.page_count} pages`:''}</span> <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${previewHTML()}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
-        <div class="card"><h2>Review detected information · ${M.length} matches</h2><p class="faint" style="font-size:12.5px;margin:-4px 0 8px">${det.length} detected · ${pos.length} possible</p>
-          <div class="mf-sub">Detected — High confidence · selected by default</div>${all(det,'high','Select all detected items')}${det.map(li).join('')}
-          <div class="mf-sub">Possible matches — Not selected · review before masking</div>${all(pos,'possible','Select all possible values')}${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
-          <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','m••••@example.com · default'],['redact','Redact · remove completely','Replace the selected value with [REDACTED].']].map(o=>`<div class="model" role="radio" aria-checked="${PI.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${esc(o[2])}</span></span></div>`).join('')}</div>
-          <p class="faint mf-hint">PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original.</p></div></div></div>`;
-      hydrate(v); bar(); };
-    const bar=()=>{ if(!here(spec)) return; const w=word();
-      if(PI.stage==='import') return ownBar(PI.busy?'<span class="spin"></span>Scanning this file locally…':esc(PI.msg),[{l:'Scan for personal information',p:1,dis:!PI.file||!!PI.busy,fn:paidOr(t,t.n,scan)}],PI.bad?'bad':'');
-      if(PI.stage==='done'){ const img=PI.out.blob.type.startsWith('image/');
-        const line=PI.saved&&PI.saved.state==='saved'?`${ico('check')}${esc(`Saved ${PI.saved.name}.`)} <a class="link acc" data-preveal>Show in Finder</a>`:esc(PI.msg);
-        return ownBar(line,[{l:img?'Copy image':'Copy summary',fn:copy},{l:'Download',ic:'download',fn:download},{l:`Update ${w} copy`,p:1,fn:()=>{ PI.stage='review'; PI.msg=''; draw(); }}],PI.bad?'bad':'ok'); }
-      ownBar(PI.busy?`<span class="spin"></span>Creating a separate ${w} copy…`:esc(PI.msg),[{l:PI.out?`Update ${w} copy`:`Create ${w} copy`,p:1,dis:!!PI.busy,fn:paidOr(t,t.n,create)}],PI.bad?'bad':''); };
-    const scan=async()=>{ const file=PI.file; if(!file||PI.busy) return; const seq=++PI.seq; PI.busy='scan'; PI.msg=''; PI.bad=false; bar();
-      try{ const body=new FormData(); body.append('file',file,file.name);
-        const report=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/scan'),{method:'POST',body,cache:'no-store'}));
-        if(seq!==PI.seq||file!==PI.file) return;
-        PI.report=PV.validateScan(report,file); PI.chosen=new Set(report.matches.filter(m=>m.confidence==='high').map(m=>m.id)); PI.preview=''; PI.stage='review';
-        PI.msg=report.matches.length?`Found ${report.matches.length} possible personal-information item(s). Review every match before creating the copy.`:'No likely personal information was found. Review the entire file before sharing.';
-        PI.busy=''; draw(); await piiPreview(file,report,seq); if(seq===PI.seq) draw(); }
-      catch(e){ if(seq!==PI.seq) return; PI.busy=''; PI.msg=(e&&e.message)||'The file could not be scanned. Check its format and try again.'; PI.bad=true; draw(); } };
-    const create=async()=>{ const file=PI.file; if(!file||!PI.report||PI.busy) return; const how=PI.how, w=how==='redact'?'redacted':'masked', seq=PI.seq;
-      PI.busy='create'; PI.msg=''; PI.bad=false; bar();
-      try{ const body=new FormData(); body.append('file',file,file.name); body.append('selected_ids',JSON.stringify(PI.report.matches.filter(m=>PI.chosen.has(m.id)).map(m=>m.id))); body.append('mode',how);
-        const r=await window.fetch(OfficeKitApi.url('/api/privacy/pii/redact'),{method:'POST',body,cache:'no-store'});
-        if(!r.ok){ const d=await PV.readResponse(r); throw Error(typeof d==='string'?d:`The ${w} copy could not be created.`); }
-        const blob=await r.blob(); if(!blob.size||blob.size>128*1024*1024) throw Error('The output file exceeds OfficeKit’s safe download limit.');
-        const disp=r.headers.get('Content-Disposition')||'', utf8=/filename\*=UTF-8''([^;]+)/i.exec(disp), plain=/filename="?([^";]+)"?/i.exec(disp);
-        let given=''; try{ given=decodeURIComponent((utf8&&utf8[1])||(plain&&plain[1])||''); }catch(_){ given=''; }
-        if(seq!==PI.seq) return;
-        const name=PV.outputName(file,given,how,blob.type);
-        if(PI.outUrl) URL.revokeObjectURL(PI.outUrl); PI.outUrl=blob.type.startsWith('image/')?URL.createObjectURL(blob):'';
-        PI.outText=/^text\//.test(blob.type)||/\.(txt|md|csv)$/i.test(name)?(await blob.text()).slice(0,30000):'';
-        PI.out={blob,name,how}; PI.saved=null; PI.stage='done'; PI.msg=`Created ${name}. Review the copy before sharing; the source file was not changed.`; }
-      catch(e){ if(seq!==PI.seq) return; PI.msg=(e&&e.message)||`The ${w} copy could not be created. Scan the file again.`; PI.bad=true; }
-      finally{ if(seq===PI.seq){ PI.busy=''; draw(); } } };
-    // 1.0.190 officekitPublishBinaryResult: Copy image for a PNG copy, otherwise a summary of the output (no contents).
-    const copy=async()=>{ const o=PI.out; if(!o) return;
-      try{ if(o.blob.type.startsWith('image/')) await PV.copyImage(o.blob); else await resultCopy(`Find & Mask Personal Information\nOutput: ${o.name}\nSize: ${o.blob.size.toLocaleString()} bytes`);
-        PI.msg=o.blob.type.startsWith('image/')?'Image copied.':'Summary copied.'; PI.bad=false; PI.saved=null; }
-      catch(e){ PI.msg=(e&&e.message)||'Clipboard access failed. Download the result instead.'; PI.bad=true; }
-      bar(); };
-    const download=async()=>{ const o=PI.out; if(!o) return;
-      try{ const r=await resultSave(o.blob,o.name); PI.saved=r.state==='cancelled'?null:r; PI.msg=r.state==='cancelled'?'Save cancelled.':r.state==='saved'?`Saved ${r.name}.`:'Download started.'; PI.bad=false; if(r.state==='saved') toast(`Saved ${r.name}.`); }
-      catch(e){ PI.msg=e.message; PI.bad=true; }
-      bar(); };
-    const choose=async()=>{ const f=await pickOne(); if(!f||!here(spec)) return; piiAccept(f); draw(); };
-    PI.drop=(s,list)=>{ if(s===spec&&list.length){ piiAccept(list[0]); draw(); } };
-    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if(q('[data-mfpick]')){ choose(); return; }
-      // 1.0.190 officekitPiiOpenManualEditor: the image copy opens in the Image editor; the original and the copy stay unchanged.
-      if(q('[data-pmanual]')&&PI.out&&PI.out.blob.type.startsWith('image/')){ NB.editFile={file:new File([PI.out.blob],PI.out.name,{type:PI.out.blob.type}),note:'Editing the masked copy. Export creates another separate image; the original and masked copy stay unchanged.'}; openToolNav('screenshot_editor'); return; }
-      if(q('[data-pback]')){ PI.stage='review'; PI.msg=''; PI.saved=null; draw(); return; }
-      if(PI.busy) return;
-      if((el=q('[data-pall]'))){ const list=PI.report.matches.filter(m=>(m.confidence==='high')===(el.dataset.pall==='high')), on=!list.every(m=>PI.chosen.has(m.id)); list.forEach(m=>on?PI.chosen.add(m.id):PI.chosen.delete(m.id)); draw(); return; }
-      if((el=q('[data-pid]'))){ const id=el.dataset.pid; PI.chosen.has(id)?PI.chosen.delete(id):PI.chosen.add(id); draw(); return; }
-      if((el=q('[data-how]'))){ PI.how=el.dataset.how; draw(); } };
-    draw();
+  const piiForm=(file,rest={})=>{ const body=new FormData(); body.append('file',file,file.name); for(const k in rest) body.append(k,rest[k]); return body; };
+  const isPic=file=>/^image\//.test(file.type)||/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file.name);
+  HIDE.source={
+    async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal}))); },
+    async page(file,n,edge){
+      if(isPic(file)) return URL.createObjectURL(file);
+      const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];
+      if(!p||p.page_number!==n||typeof p.data_base64!=='string') throw Error('This page could not be shown.');
+      return URL.createObjectURL(new Blob([Uint8Array.from(atob(p.data_base64),c=>c.charCodeAt(0))],{type:'image/png'})); },
+    async make(file,{ids,extra,mode}){
+      const r=await window.fetch(OfficeKitApi.url('/api/privacy/pii/redact'),{method:'POST',body:piiForm(file,{selected_ids:JSON.stringify(ids),mode,...(extra.length?{extra:JSON.stringify(extra)}:{})}),cache:'no-store'});
+      if(!r.ok){ const d=await PV.readResponse(r); throw Error(typeof d==='string'?d:'The copy could not be made. Try again.'); }
+      const blob=await r.blob(); if(!blob.size||blob.size>128*1024*1024) throw Error('The copy is too large to save safely.');
+      const said=/filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('Content-Disposition')||'')||/filename="?([^";]+)"?/i.exec(r.headers.get('Content-Disposition')||''); let given=''; try{ given=decodeURIComponent(said?said[1]:''); }catch(_){ given=''; }
+      return {blob,name:PV.outputName(file,given,mode,blob.type)}; },
+    save:(blob,name)=>resultSave(blob,name),
+    copy:async out=>out.blob.type.startsWith('image/')?PV.copyImage(out.blob):resultCopy(await out.blob.text()),
+    reveal(){ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; if(typeof f==='function') f('result_reveal').catch(()=>toast('Finder could not show the saved file.')); },
+    // The copy opens in the Image editor; the original and the copy stay as they are.
+    edit(out){ NB.editFile={file:new File([out.blob],out.name,{type:out.blob.type}),note:'This is the copy with details hidden. Saving makes another picture.'}; openToolNav('screenshot_editor'); },
+    // A file handed over from Home, ⌘O or Finder is read from the selection, once.
+    async waiting(){ const set=st.intake; if(!set||st.fromIntake!=='pii_redaction'||typeof set.selection!=='string'||set._takenBy) return; set._takenBy='pii_redaction'; const f=set.files.find(x=>x.on&&x.id); if(!f) return;
+      try{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'}); if(!r.ok) throw Error(); const b=await r.blob(); if(hdHere()) hdOpen(new File([b],f.name,{type:b.type})); }
+      catch(_){ toast('OfficeKit could not open this file.'); } },
   };
-  // The bar's Show in Finder (after a native save) and drops on PII's own zone, only while its page is on screen.
-  document.addEventListener('click',e=>{ if(st.view==='tool'&&st.spec&&st.spec.custom==='pii'&&e.target.closest&&e.target.closest('#abar [data-preveal]')){
-    const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; if(typeof f==='function') f('result_reveal').catch(()=>toast('Finder could not show the saved file.')); } });
-  document.addEventListener('dragover',e=>{ if(st.view==='tool'&&st.spec&&st.spec.custom==='pii'&&PI.stage==='import'&&e.target.closest&&e.target.closest('#v-tool [data-drop]')) e.preventDefault(); },true);
-  document.addEventListener('drop',e=>{ const s=st.spec; if(!(st.view==='tool'&&s&&s.custom==='pii'&&PI.stage==='import'&&e.target.closest&&e.target.closest('#v-tool [data-drop]'))) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if(PI.drop) PI.drop(s,Array.from(e.dataTransfer&&e.dataTransfer.files||[])); },true);
 
   /* ── open and leaving: the generator forgets its secret whenever its page opens or another page does ── */
   const openTool_pv=openTool;

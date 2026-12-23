@@ -25,6 +25,8 @@ class PiiEnglishEntityDetector:
         r"\b(?:pvt\.?\s*Ltd\.?|private\s+limited|limited|ltd\.?|incorporated|inc\.?|"
         r"corporation|corp\.?|llc|llp|gmbh|s\.a\.?|s\.p\.a\.)\s*$", re.I,
     )
+    # A name: capitalised words, joined by small words such as "of".
+    _NAME_RUN = re.compile(r"[A-Z][\w&.'’\-]*(?:[ \t]+(?:(?:of|and|for|the|&)[ \t]+)*[A-Z][\w&.'’\-]*)*")
     _DOMAIN = re.compile(r"(?<![@\w])(?:https?://)?(?:www\.)?([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})(?![\w])", re.I)
     _ROLE_OR_DESCRIPTION = re.compile(
         r"\b(?:builder|engineer|developer|architect|manager|director|founder|president|vp|"
@@ -72,10 +74,12 @@ class PiiEnglishEntityDetector:
                 value = organization_field.group("value").strip()
                 value_start = organization_field.start("value") + len(organization_field.group("value")) - len(organization_field.group("value").lstrip())
                 self._append(matches, seen, value, "organization", offset + leading + value_start)
-            elif has_institution:
-                self._append(matches, seen, stripped, "organization", offset + leading)
-            elif has_company_suffix:
-                self._append(matches, seen, stripped, "organization", offset + leading)
+            elif has_institution or has_company_suffix:
+                # Only the name, not the sentence around it.
+                names = [run for run in self._NAME_RUN.finditer(stripped)
+                         if (self._INSTITUTION if has_institution else self._CORPORATE_SUFFIX).search(run.group()) and re.search(r"\s", run.group())]
+                for run in names:
+                    self._append(matches, seen, run.group(), "organization", offset + leading + run.start())
             elif domain:
                 prefix = stripped[:domain.start(1)].strip().rstrip("(").strip()
                 if prefix.lower() in {"http://", "https://", "http://www.", "https://www.", "www."}:
@@ -100,8 +104,8 @@ class PiiEnglishEntityDetector:
                 ):
                     continue
                 if has_institution:
-                    kind, value, start, end = "organization", stripped, 0, len(stripped)
-                elif label in {"ORG", "FAC"}:
+                    continue
+                if label in {"ORG", "FAC"}:
                     if not has_company_suffix and self._ROLE_OR_DESCRIPTION.search(stripped):
                         continue
                     kind = "organization"

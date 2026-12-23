@@ -425,7 +425,7 @@ SPEC({
 SPEC({
   id: "pii_redaction",
   src: "index.html:1630-1650 (tab-pii), officekit/engines/engine_pii_redaction.py:30-60 (_PATTERNS), :141-166 (_luhn, _valid_iban), :308-337 (_mask_value, _replace_matches), officekit/engines/pii_span_resolver.py",
-  lede: "Review likely personal information in one local file, choose what to hide, then create a separate masked copy.",
+  lede: "Finds names, addresses, numbers and other private details in a file, and hides them in a copy you can share.",
   layout: "wide",
   tabs: null,
   input: {

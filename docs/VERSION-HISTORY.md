@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.10.0 → 1.10.1 | Hide personal details: the page is the control. |
+| 2026-12-23 | docs/TESTING.md | 1.13.0 → 1.13.1 | Hide personal details. |
+| 2026-12-23 | API-CONTRACT.md | 1.133.0 → 1.134.0 | `POST /api/privacy/pii/review`, `extra` on the redaction, `edge` on page thumbnails. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.9.86 / 1.9.71 → 1.10.0 | The new look and main (v1.1.2) joined. |
 | 2026-12-23 | docs/TESTING.md | 1.12.475 / 1.12.468 → 1.13.0 | The new look and main (v1.1.2) joined. |
 | 2026-12-23 | API-CONTRACT.md | 1.124.0 / 1.132.1 → 1.133.0 | The new look and main (v1.1.2) joined. |

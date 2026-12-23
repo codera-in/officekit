@@ -33493,7 +33493,7 @@ SPEC({
 SPEC({
   id: "pii_redaction",
   src: "index.html:1630-1650 (tab-pii), officekit/engines/engine_pii_redaction.py:30-60 (_PATTERNS), :141-166 (_luhn, _valid_iban), :308-337 (_mask_value, _replace_matches), officekit/engines/pii_span_resolver.py",
-  lede: "Review likely personal information in one local file, choose what to hide, then create a separate masked copy.",
+  lede: "Finds names, addresses, numbers and other private details in a file, and hides them in a copy you can share.",
   layout: "wide",
   tabs: null,
   input: {
@@ -36991,46 +36991,6 @@ BESPOKE.password=(spec,v,t)=>{
   draw();
 };
 
-/* ── Find & mask personal information ── */
-BESPOKE.pii=(spec,v,t)=>{
-  const ts=tstate(spec); ts.stage=ts.stage||'import'; ts.how=ts.how||'mask';
-  const doc=spec.input.sampleText||'Customer: Jordan Ellis\nEmail: jordan.ellis@northwind.example\nCard: 4539 1488 0323 4821';
-  const maskOne=(type,s)=>{
-    if(ts.how==='redact') return '[REDACTED]';
-    if(/card/i.test(type)) return s.replace(/\d(?=(?:\D*\d){4})/g,'•');
-    if(/email/i.test(type)){ const [a,b]=s.split('@'); return a[0]+'•'.repeat(Math.max(3,a.length-1))+'@'+b; }
-    if(/phone/i.test(type)) return s.replace(/\d(?=(?:\D*\d){4})/g,'•');
-    if(/name/i.test(type)) return s.split(' ').map(w=>w[0]+'•'.repeat(w.length-1)).join(' ');
-    if(/date|birth/i.test(type)) return s.replace(/^\d{1,2}([\/.-])\d{1,2}/,'••$1••');
-    return s.split(' ').map(w=>w[0]+'•'.repeat(Math.max(0,w.length-1))).join(' ');
-  };
-  const draw=()=>{
-    if(ts.stage==='import'){
-      v.innerHTML=`<div class="tool">${lockLine(t)}<p class="lede">${esc(spec.lede)}</p><div class="drop" data-drop><span class="di">${ico('shield')}</span><div><b>Choose a file</b><span>${esc(spec.input.hint)}</span><span style="margin-top:4px">Finds emails, phone numbers, cards, IBANs and more. English only, and it can miss things: review before you share.</span></div><button class="btn" data-pii="choose">${ico('plus')}Choose a file…</button></div></div>`;
-      hydrate(v); ownBar('Choose one file to begin.',[{l:'Create masked copy',p:1,dis:1}]); return;
-    }
-    if(!ts.found){ const r=spec.compute({high:true,possible:false,mode:'Mask · keep a little visible'},doc); ts.found=[...r.detected.map(x=>({...x,on:true})),...r.possible.map(x=>({...x,on:false}))]; }
-    if(ts.stage==='done'){
-      v.innerHTML=`<div class="tool"><div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>Masked copy created</b><div class="m">customer-notes-${ts.how==='redact'?'redacted':'masked'}.txt · ${ts.found.filter(f=>f.on).length} values ${ts.how==='redact'?'redacted':'masked'}</div></div><a class="link" data-tact="reveal">Show in Finder</a><a class="link" data-pii="again">Choose another file</a></div><div class="rbody"><pre class="out">${esc(ts.out)}</pre></div><div class="rnote">${ico('info')}<span>${esc(spec.result.note)} Need to hide something by hand? <a class="link" data-tool="screenshot_editor">Annotate or mask manually</a></span></div></div></div>`;
-      hydrate(v); ownBar(`${ico('check')}Ready`,[{l:'Download',p:1,ic:'download',fn:()=>toast('Saved customer-notes-masked.txt to Downloads')}],'ok'); return;
-    }
-    let html=esc(doc); ts.found.forEach(f=>{ html=html.split(esc(f.s)).join(`<span class="pii-hit ${f.on?'':'possible'}" style="${f.on?'':'background:none;box-shadow:inset 0 -1.5px 0 var(--ink-3);border-bottom:1px dashed var(--ink-3)'}">${esc(f.on?maskOne(f.t,f.s):f.s)}</span>`); });
-    const det=ts.found.filter(f=>f.confidence==='high'), pos=ts.found.filter(f=>f.confidence!=='high');
-    const li=(f)=>`<div class="checkrow" role="checkbox" aria-checked="${f.on}" data-pf="${esc(f.s)}"><span class="ck">${ico('check')}</span><span class="t">${esc(f.t)}<span class="mono">${esc(f.s)}</span></span></div>`;
-    v.innerHTML=`<div class="tool" style="max-width:none">${lockLine(t)}<div class="split" style="grid-template-columns:1fr 360px"><div class="card"><h2>Selected file · customer-notes.txt <a class="link" data-pii="again" style="float:right">Choose another file</a></h2><pre class="out" style="max-height:none;background:var(--card);padding:0;font-size:13px;line-height:24px">${html}</pre><p class="faint" style="font-size:12px;margin-top:10px">Solid = detected, selected by default · dashed = possible, not selected</p></div>
-      <div class="card"><h2>Review detected information · ${ts.found.length}</h2>
-        <div style="font-size:12.5px;font-weight:600;margin:4px 0">Detected · high confidence</div>${det.map(li).join('')}
-        <div style="font-size:12.5px;font-weight:600;margin:12px 0 4px">Possible matches · review before masking</div>${pos.map(li).join('')}
-        <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','card •••• 4821, name J••••• E••••'],['redact','Redact · remove completely','[REDACTED]']].map(o=>`<div class="model" role="radio" aria-checked="${ts.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div></div></div>`;
-    hydrate(v);
-    ownBar(`${ts.found.filter(f=>f.on).length} values selected`,[{l:'Create masked copy',p:1,fn:paidOr(t,'Find & mask personal information',()=>{ let o=doc; ts.found.filter(f=>f.on).forEach(f=>o=o.split(f.s).join(maskOne(f.t,f.s))); ts.out=o; ts.stage='done'; draw(); })}]);
-  };
-  v.onclick=e=>{ const a=e.target.closest('[data-pii]'), f=e.target.closest('[data-pf]'), h=e.target.closest('[data-how]');
-    if(a){ if(a.dataset.pii==='choose'){ ts.stage='review'; ts.found=null; } else { ts.stage='import'; } draw(); }
-    else if(f){ const x=ts.found.find(y=>y.s===f.dataset.pf); x.on=!x.on; draw(); } else if(h){ ts.how=h.dataset.how; draw(); } };
-  draw();
-};
-
 /* ── Bank statement extractor ── */
 BESPOKE['bank-statement']=(spec,v,t)=>{
   const ts=tstate(spec);
@@ -40203,50 +40163,6 @@ BESPOKE.apps=(spec,v,t)=>{
     const r=q('[data-app]'); if(r&&r.getAttribute('aria-disabled')!=='true'){ const a=ts.apps.find(x=>x[0]===r.dataset.app); a[4]=a[4]?0:1; draw(); }
   };
   if(!ts.seen){ ts.seen=1; check(); } else draw();
-};
-
-/* ── Find & mask personal information: choose → scan → review → create a separate copy ── */
-BESPOKE.pii=(spec,v,t)=>{
-  const ts=tstate(spec); ts.stage=ts.stage||'import'; ts.how=ts.how||'mask';
-  const doc=spec.input.sampleText, img=()=>ts.file&&/\.png$/.test(ts.file[0]);
-  const steps=()=>`<div class="mf-steps">${['Choose a file','Review matches','Create a copy'].map((s,i)=>`<span class="${['import','review','done'].indexOf(ts.stage)>=i?'on':''}">${i+1} ${s}</span>`).join('')}</div>`;
-  const head=()=>`<p class="mf-eyebrow">Prepare a file for sharing</p><p class="lede">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p>${steps()}`;
-  const lineOf=s=>{ const i=doc.indexOf(s); return i<0?'Page 1':'Line '+(doc.slice(0,i).split('\n').length); };
-  const draw=()=>{
-    const redact=ts.how==='redact', word=redact?'redacted':'masked';
-    if(ts.stage==='import'){
-      v.innerHTML=`<div class="tool" style="max-width:860px">${head()}${lockLine(t)}${ts.file?mfChosen('shield',`${ts.file[0]} · ${ts.file[1]}`,'',[['file','Choose another file']]):mfZone('shield','Drop a file here','PDF, Word, Excel, PowerPoint, a picture or plain text · up to 64 MB',[['file','Choose a file…']])}${ts.mfErr?`<div class="errline">${ico('info')}<span>${esc(ts.mfErr)}</span></div>`:''}
-        <p class="muted mf-hint"><b style="font-weight:600;color:var(--ink)">It can miss things, so check the copy before you share it.</b> It reads English for now. The file stays on this Mac.</p>${mfDemo([['image','An image file'],['big','A file over 64 MB']])}</div>`;
-      hydrate(v); ownBar(ts.scanning?'<span class="spin"></span>Scanning this file locally…':ts.file?'Ready to scan':'Choose one file to begin.',[{l:'Scan for personal information',p:1,dis:!ts.file||ts.scanning,fn:paidOr(t,t.n,scan)}]); return; }
-    const det=ts.found.filter(f=>f.confidence==='high'), pos=ts.found.filter(f=>f.confidence!=='high'), on=ts.found.filter(f=>f.on);
-    if(ts.stage==='done'){ let o=doc; on.forEach(f=>o=o.split(f.s).join(redact?'[REDACTED]':f.m)); const out=ts.file[0].replace(/\.[^.]+$/,'')+'-'+word+(img()?'.png':ts.file[0].match(/\.[^.]+$/)[0]);
-      v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${redact?'Redacted':'Masked'} copy created</b><div class="m">${esc(out)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-mfback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img()?'<div class="mf-imgprev"><span>receipt-photo-masked.png</span></div>':`<pre class="out">${esc(o)}</pre>`}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img()?'<a class="link" data-tool="screenshot_editor">Annotate or mask manually</a> opens this image in Image editor. Add a mask, blur, text, highlight, circle, or rectangle.':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
-      hydrate(v); ownBar(`Created ${esc(out)}. Review the copy before sharing; the source file was not changed.`,[{l:'Copy',fn:()=>toast('Copied the masked text')},{l:'Download',ic:'download',fn:()=>toast(`Saved ${out} to Downloads`)},{l:`Update ${word} copy`,p:1,fn:()=>{ ts.stage='review'; draw(); }}],'ok'); return; }
-    let html=esc(doc); ts.found.forEach(f=>{ html=html.split(esc(f.s)).join(`<span class="pii-hit ${f.on?'masked':''}" style="${f.confidence==='high'?'':'background:none;box-shadow:none;border-bottom:1px dashed var(--ink-3)'}">${esc(f.on?(redact?'[REDACTED]':f.m):f.s)}</span>`); });
-    const li=f=>`<div class="checkrow" role="checkbox" aria-checked="${f.on}" data-mfpf="${esc(f.s)}"><span class="ck">${ico('check')}</span><span class="t">${esc(f.t)}<span class="mono">${esc(f.s)} · ${lineOf(f.s)}</span></span><span class="${f.confidence==='high'?'chip-ok':'chip-warn'}">${f.confidence==='high'?'High':'Review'}</span></div>`;
-    const all=(list,key,lbl)=>list.length?`<div class="checkrow" role="checkbox" aria-checked="${list.every(f=>f.on)}" data-mfall="${key}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:600">${lbl}</b></span><span class="v">${list.filter(f=>f.on).length} selected</span></div>`:'';
-    v.innerHTML=`<div class="tool" style="max-width:none">${head()}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(ts.file[0])} <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${img()?'<div class="mf-imgprev"><span>PNG preview · receipt-photo.png</span></div>':`<pre class="out" style="max-height:none;background:var(--card);padding:0;font-size:13px;line-height:24px">${html}</pre>`}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
-      <div class="card"><h2>Review detected information · ${ts.found.length}</h2>
-        <div class="mf-sub">Detected — High confidence · selected by default</div>${all(det,'high','Select all detected items')}${det.map(li).join('')}
-        <div class="mf-sub">Possible matches — Not selected · review before masking</div>${all(pos,'pos','Select all possible values')}${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
-        <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','m••••@example.com'],['redact','Redact · remove completely','Replace the selected value with [REDACTED].']].map(o=>`<div class="model" role="radio" aria-checked="${ts.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${esc(o[2])}</span></span></div>`).join('')}</div>
-        <p class="faint mf-hint">PDFs are flattened to remove hidden text. Images are saved as PNG.</p></div></div></div>`;
-    hydrate(v);
-    ownBar(ts.making?`<span class="spin"></span>Creating a separate ${word} copy…`:`Found ${ts.found.length} possible personal-information items. Review every match before creating the copy.`,[{l:`Create ${word} copy`,p:1,dis:!on.length||ts.making,fn:paidOr(t,t.n,async()=>{ ts.making=1; draw(); await mfSleep(500); ts.making=0; ts.stage='done'; if(st.spec===spec) draw(); })}]);
-  };
-  const scan=async()=>{ ts.scanning=1; draw(); await mfSleep(500); ts.scanning=0;
-    const r=spec.compute({high:true,possible:true,mode:'Mask'},doc), rm=spec.compute({high:true,possible:true,mode:'Mask'},doc).text;
-    ts.found=[...r.detected,...r.possible].map(x=>{ const i=doc.indexOf(x.s), lines=doc.split('\n'), ln=doc.slice(0,i).split('\n').length-1, col=lines[ln].indexOf(x.s); const ml=rm.split('\n')[ln]||''; return {...x,on:x.confidence==='high',m:ml.slice(col,col+x.s.length)||x.s}; });
-    ts.stage='review'; if(st.spec===spec) draw(); };
-  v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-    if(q('[data-mfpick]')){ ts.stage='import'; ts.file=['customer-notes.txt','TXT · 0.1 MB']; ts.mfErr=''; draw(); return; }
-    if((el=q('[data-mfdemo]'))){ ts.stage='import'; if(el.dataset.mfdemo==='big'){ ts.file=null; ts.mfErr='Choose a supported file no larger than 64 MB.'; } else { ts.file=['receipt-photo.png','PNG · 2.4 MB']; ts.mfErr=''; } draw(); return; }
-    if(q('[data-mfback]')){ ts.stage='review'; draw(); return; }
-    if((el=q('[data-mfall]'))){ const list=ts.found.filter(f=>(f.confidence==='high')===(el.dataset.mfall==='high')), to=!list.every(f=>f.on); list.forEach(f=>f.on=to); draw(); return; }
-    if((el=q('[data-mfpf]'))){ const x=ts.found.find(y=>y.s===el.dataset.mfpf); x.on=!x.on; draw(); return; }
-    if((el=q('[data-how]'))){ ts.how=el.dataset.how; draw(); }
-  };
-  draw();
 };
 
 /* ── Bank statement extractor ── */
@@ -44562,6 +44478,267 @@ const splitBlock=ts=>{ const n=pageCount(ts), k=Math.floor(+ts.values.every); re
     else if(e.key==='Enter'&&at>=0){ e.preventDefault(); e.stopImmediatePropagation(); take(bs[at]); }
     else if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); at=(at+(e.key==='ArrowDown'?1:at<0?0:-1)+bs.length)%bs.length; bs.forEach((b,i)=>b.setAttribute('aria-selected',i===at)); } },true);
 }
+
+/* ── Hide personal details: the page is the control ──
+   The file is on the stage as it will be shared: what is hidden is already black, exactly where and how the copy will
+   have it. A click on a detail hides or shows it; dragging over a page, or selecting words, hides something the search
+   missed. The panel says the same in words. One button saves the copy, and then the real copy is what is shown.
+   HIDE.source reads and makes files: the sample's own (parity-fix-miscfiles.js) or the engine (ui/wire/privacy.js):
+     review(file,signal) → {format,matches,pages,blocks,sheets,more}   page(file,n,edge) → image address
+     make(file,{ids,extra,mode}) → {blob,name}   save(blob,name) → {state,name}   copy({blob,name}) */
+const HIDE={source:null,accept:['.txt','.md','.csv','.pdf','.png','.jpg','.jpeg','.webp','.tif','.tiff','.bmp','.gif','.docx','.xlsx','.pptx'],
+  file:null,rep:null,items:[],on:new Set(),own:[],how:'mask',stage:'start',err:'',busy:'',out:null,saved:null,seq:0,abort:null,undo:[],pics:new Map(),seen:null,first:false};
+const HD_PIC=/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i, HD_WORDS=/\.(txt|md|csv)$/i, HD_KEEP=24; // page pictures held at once
+const HD_KINDS=[['People',['person']],['Addresses',['address']],['Email addresses',['email']],['Phone numbers',['phone']],['Bank and card numbers',['card','iban']],['ID numbers',['ssn','passport','tax_id']],['Dates',['dob','date']],['Online names',['username','ip_address']],['Organizations',['organization']]];
+const HD_WHAT={person:'Name',address:'Address',email:'Email address',phone:'Phone number',card:'Card number',iban:'Bank account',ssn:'Social Security number',passport:'Passport number',tax_id:'Tax number',dob:'Date of birth',date:'Date',username:'Username',ip_address:'IP address',organization:'Organization'};
+const hdHere=()=>st.view==='tool'&&st.spec&&st.spec.custom==='pii';
+const hdPlural=(n,one,many=one+'s')=>`${n.toLocaleString()} ${n===1?one:many}`;
+
+function hdForget(){
+  HIDE.seq+=1; if(HIDE.abort) HIDE.abort.abort(); if(HIDE.seen) HIDE.seen.disconnect();
+  for(const u of HIDE.pics.values()) if(/^blob:/.test(u)) URL.revokeObjectURL(u);
+  Object.assign(HIDE,{file:null,rep:null,items:[],on:new Set(),own:[],stage:'start',err:'',busy:'',out:null,saved:null,abort:null,undo:[],pics:new Map(),seen:null});
+}
+function hdTake(file){
+  hdForget();
+  if(!file||!HIDE.accept.some(x=>String(file.name||'').toLowerCase().endsWith(x))) HIDE.err='OfficeKit can’t read this kind of file here. Use a PDF, Word, Excel or PowerPoint file, a picture or plain text.';
+  else if(!Number.isSafeInteger(file.size)||file.size<=0) HIDE.err='This file is empty.';
+  else if(file.size>64*1024*1024) HIDE.err='This file is over 64 MB. Choose a smaller one.';
+  else HIDE.file=file;
+}
+/* One row per detail, however often the file says it. */
+function hdRows(rep){
+  const by=new Map();
+  for(const m of rep.matches){ const key=m.type+'\n'+m.value; if(!by.has(key)) by.set(key,{type:m.type,value:m.value,hidden:m.hidden,hits:[]}); by.get(key).hits.push(m); }
+  const rows=[...by.values()]; rows.forEach((r,i)=>{ r.i=i; r.maybe=!r.hits.some(m=>m.suggested); r.hits.forEach(m=>m.row=r); });
+  return rows;
+}
+const hdOn=x=>x.own||HIDE.on.has(x.id);
+const hdCount=()=>HIDE.on.size+HIDE.own.length;
+const hdSaid=x=>x.own?(x.value?[...x.value].map((c,i,a)=>/\s/.test(c)?c:i===0&&a.length>1?c:'•').join(''):''):x.hidden;
+/* What the copy will read in that place. */
+const hdLeft=(x,text)=>HIDE.how==='redact'?(text?'[REDACTED]':''):hdSaid(x);
+
+/* ── the file on the stage ── */
+const hdTip=x=>x.own?'You hid this. Click to show it.':`${HD_WHAT[x.type]||'Detail'}. Click to ${hdOn(x)?'show':'hide'} it.`;
+const hdSay=x=>x.own?'Hidden by you':`${HD_WHAT[x.type]||'Detail'}, ${x.value}`;
+function hdMarks(p){
+  const pg=HIDE.rep.pages[p-1], pad=(/pdf/i.test(HIDE.rep.format)?1.5:2), px=pad/pg.width, py=pad/pg.height, here=[...HIDE.rep.matches,...HIDE.own].filter(x=>x.page===p);
+  return here.map((x,i)=>{ const g=x.own?0:1, x0=Math.max(0,x.box[0]-px*g), y0=Math.max(0,x.box[1]-py*g), x1=Math.min(1,x.box[2]+px*g), y1=Math.min(1,x.box[3]+py*g), said=hdLeft(x,false), at=n=>(n*100).toFixed(3)+'%';
+    return `<button type="button" class="hd-m" data-hd="${esc(x.id)}" aria-pressed="${!!hdOn(x)}" aria-label="${esc(hdSay(x))}" title="${esc(hdTip(x))}" style="left:${at(x0)};top:${at(y0)};width:${at(x1-x0)};height:${at(y1-y0)};--n:${Math.max(1,[...said].length)};--i:${i}"><span>${esc(said)}</span></button>`; }).join('');
+}
+function hdWords(b){
+  const cp=[...b.text], hits=[...(HIDE.rep.in.get(b.id)||[]),...HIDE.own.filter(x=>x.block===b.id)].sort((a,c)=>a.start-c.start); let at=0, out='';
+  const plain=(s,e)=>e>s?`<span data-s="${s}">${esc(cp.slice(s,e).join(''))}</span>`:'';
+  hits.forEach((x,i)=>{ out+=plain(at,x.start)+`<span class="hd-t" role="button" tabindex="0" data-hd="${esc(x.id)}" data-s="${x.start}" data-e="${x.end}" aria-pressed="${!!hdOn(x)}" aria-label="${esc(hdSay(x))}" title="${esc(hdTip(x))}" style="--i:${i}">${esc(hdOn(x)?hdLeft(x,true):cp.slice(x.start,x.end).join(''))}</span>`; at=x.end; });
+  return out+plain(at,cp.length);
+}
+const hdBlock=(b,tag='p')=>`<${tag} data-hb="${esc(b.id)}">${hdWords(b)}</${tag}>`;
+const hdCol=n=>{ let s=''; for(n+=1;n>0;n=Math.floor((n-1)/26)) s=String.fromCharCode(65+(n-1)%26)+s; return s; };
+function hdSheets(){
+  const at=HIDE.rep.byId, used=new Set();
+  const html=HIDE.rep.sheets.filter(s=>s.rows.length).map(s=>{ const wide=Math.max(...s.rows.map(r=>r.cells.length));
+    return `<section class="hd-paper hd-sheet"><h3>${esc(s.name)}</h3><div class="hd-grid"><table><thead><tr><th></th>${Array.from({length:wide},(_,i)=>`<th scope="col">${hdCol(i)}</th>`).join('')}</tr></thead><tbody>${s.rows.map(r=>`<tr><th scope="row">${r.row}</th>${Array.from({length:wide},(_,i)=>{ const c=r.cells[i], b=c&&c.block&&at.get(c.block); if(b){ used.add(b.id); return `<td data-hb="${esc(b.id)}">${hdWords(b)}</td>`; } return `<td>${c&&c.text?esc(c.text):''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>`; }).join('');
+  const rest=HIDE.rep.blocks.filter(b=>!used.has(b.id)&&(HIDE.rep.in.has(b.id)));
+  return html+(rest.length?`<section class="hd-paper"><h3>Also in this file</h3>${rest.map(b=>hdBlock(b)).join('')}</section>`:'');
+}
+function hdFile(){
+  const r=HIDE.rep;
+  if(r.pages) return r.pages.map((p,i)=>`<figure class="hd-pg" data-p="${i+1}" style="aspect-ratio:${p.width}/${p.height}"><img alt="${r.pages.length>1?`Page ${i+1}`:esc(HIDE.file.name)}" draggable="false">${HIDE.stage==='saved'?'':hdMarks(i+1)}</figure>${r.pages.length>1?`<figcaption>${i+1} of ${r.pages.length}</figcaption>`:''}`).map(x=>`<div class="hd-leaf">${x}</div>`).join('');
+  if(!r.blocks.length) return '<section class="hd-paper"><p class="faint">There are no words in this file.</p></section>';
+  if(r.sheets&&r.sheets.some(s=>s.rows.length)) return hdSheets();
+  const groups=[]; for(const b of r.blocks){ const g=groups[groups.length-1]; if(g&&g[0]===b.where) g[1].push(b); else groups.push([b.where,[b]]); }
+  return groups.map(([where,bs])=>`<section class="hd-paper${/csv/i.test(r.format)?' mono':''}">${where==='Text'?'':`<h3>${esc(where)}</h3>`}${bs.map(b=>hdBlock(b,'p')).join('')}</section>`).join('');
+}
+/* Pages come in as they are scrolled to, as sharp as they are shown; the ones far behind are let go. */
+function hdPictures(){
+  if(HIDE.seen) HIDE.seen.disconnect(); if(!HIDE.rep||!HIDE.rep.pages) return;
+  const file=HIDE.stage==='saved'?HIDE.out.file:HIDE.file, tag=HIDE.stage==='saved'?'copy':'own', seq=HIDE.seq, near=new Set(), wait=[]; let busy=false;
+  const put=(fig,url)=>{ const im=$('img',fig); im.onload=()=>fig.classList.add('in'); im.src=url; };
+  const next=async()=>{ if(busy) return; const fig=wait.shift(); if(!fig) return; if(!near.has(fig)||!fig.isConnected) return next(); busy=true;
+    const n=+fig.dataset.p, key=tag+n, r=fig.getBoundingClientRect();
+    try{ let url=HIDE.pics.get(key); if(!url) url=await HIDE.source.page(file,n,Math.round(Math.max(160,Math.min(2400,Math.max(r.width,r.height)*(devicePixelRatio||1)))));
+      if(seq!==HIDE.seq){ if(/^blob:/.test(url)) URL.revokeObjectURL(url); return; }
+      HIDE.pics.delete(key); HIDE.pics.set(key,url); if(fig.isConnected) put(fig,url);
+      for(const [k,u] of HIDE.pics){ if(HIDE.pics.size<=HD_KEEP) break; const f=k.startsWith(tag)&&$(`#v-tool .hd-pg[data-p="${k.slice(tag.length)}"]`); if(f&&near.has(f)) continue;
+        HIDE.pics.delete(k); if(/^blob:/.test(u)) URL.revokeObjectURL(u); if(f){ f.classList.remove('in'); $('img',f).removeAttribute('src'); } } }
+    catch(_){ if(fig.isConnected) fig.classList.add('miss'); }
+    busy=false; next(); };
+  HIDE.seen=new IntersectionObserver(es=>{ for(const e of es){ if(e.isIntersecting){ near.add(e.target); if(!e.target.classList.contains('in')) wait.push(e.target); } else near.delete(e.target); } next(); },{root:$('#scroll'),rootMargin:'900px 0px'});
+  $$('#v-tool .hd-pg').forEach(f=>HIDE.seen.observe(f));
+}
+
+/* ── the panel ── */
+const hdOwnWhere=x=>x.page&&HIDE.rep.pages.length>1?`Page ${x.page}`:'Show';
+const hdPlace=r=>r.hits.length>1?hdPlural(r.hits.length,'place'):HIDE.rep.pages&&HIDE.rep.pages.length>1?`Page ${r.hits[0].page}`:'Find';
+function hdRowSync(n,r){
+  const on=r.hits.filter(hdOn).length, all=r.hits.length, b=$('.hd-i',n); b.setAttribute('aria-checked',on===all?'true':on?'mixed':'false');
+  const s=$('.hd-v',n), text=on?(HIDE.how==='redact'?(HIDE.rep.pages?'Blacked out':'[REDACTED]'):r.hidden):'Stays visible'; s.classList.toggle('no',!on); s.textContent=text; $('.hd-some',n).textContent=on&&on<all?`${on} of ${all} places`:'';
+}
+const hdRow=r=>`<div class="hd-row" data-hr="${r.i}"><button type="button" class="hd-i" role="checkbox" aria-checked="true"><span class="ck">${ico('check')}</span><span class="t"><b>${esc(r.value)}</b><span><i class="hd-v"></i> <em class="hd-some"></em></span></span></button><button type="button" class="hd-go" aria-label="Go to ${esc(r.value)}">${esc(hdPlace(r))}</button></div>`;
+const hdGroup=(name,rows,note='')=>`<section class="hd-g" data-hg="${esc(rows.map(r=>r.i).join())}"><h3>${esc(name)}${rows.length>1?'<button type="button" class="link" data-hgall></button>':''}</h3>${note?`<p>${note}</p>`:''}${rows.map(hdRow).join('')}</section>`;
+const hdOwnHTML=()=>HIDE.own.length?`<section class="hd-g"><h3>Hidden by you</h3>${HIDE.own.map(x=>`<div class="hd-row" data-ho="${esc(x.id)}"><span class="hd-i still"><span class="t"><b>${esc(x.value||'Part of the page')}</b></span></span><button type="button" class="hd-go" aria-label="Go to it">${hdOwnWhere(x)}</button><button type="button" class="hd-x" aria-label="Show it again" title="Show it again">${ico('x')}</button></div>`).join('')}</section>`:'';
+function hdSide(){
+  if(HIDE.stage==='saved'){ const s=HIDE.saved||{}, pic=HIDE.out.blob.type.startsWith('image/');
+    return `<div class="hd-done"><span class="ok">${ico('check')}</span><h2 tabindex="-1">${s.state==='saved'?'Copy saved':'Copy ready'}</h2><p><b>${esc(s.name||HIDE.out.name)}</b></p><p>${hdPlural(hdCount(),'detail')} hidden. This is the copy itself; what is black is gone from it and can’t be brought back. Your original has not changed.</p>
+      <p class="hd-links"><a class="link" data-hdo="back">Change what is hidden</a>${pic&&HIDE.source.edit?'<a class="link" data-hdo="edit">Open it in the Image editor</a>':''}<a class="link" data-hdo="another">Hide details in another file</a></p></div>`; }
+  const top=`<header><h2 title="${esc(HIDE.file.name)}">${esc(HIDE.file.name)}</h2><a class="link" data-hdo="another">Another file</a></header>`;
+  if(HIDE.stage==='scan'||HIDE.busy) return top+'<div class="fi-loading"></div>';
+  const rows=HIDE.items, sure=rows.filter(r=>!r.maybe), maybe=rows.filter(r=>r.maybe);
+  return `${top}<div class="hd-sum" aria-live="polite"><b></b><button type="button" class="link" data-hdo="look"></button></div>
+    <div class="seg" role="group" aria-label="How to hide">${[['mask','Keep a hint'],['redact','Black out']].map(([k,l])=>`<button type="button" aria-pressed="${HIDE.how===k}" data-hhow="${k}">${l}</button>`).join('')}</div><p class="hd-how"></p>
+    <div class="hd-own">${hdOwnHTML()}</div>
+    ${HD_KINDS.map(([name,types])=>[name,sure.filter(r=>types.includes(r.type))]).filter(([,l])=>l.length).map(([n,l])=>hdGroup(n,l)).join('')}
+    ${maybe.length?hdGroup('Have a look at these',maybe,'They could be private, or not. Click the ones to hide.').replace('hd-g','hd-g look'):''}
+    <p class="hd-tail">${rows.length?'':'<b>Nothing personal was found.</b> '}The search can miss things, so read the page once. ${HIDE.rep.pages?'Drag over':'Select'} anything else you want to hide.${HIDE.rep.more?' Only the start of this long file is shown here; all of it was searched.':''}</p>`;
+}
+/* Everything that follows from what is hidden, in place: nothing is drawn again, so focus and scroll stay. */
+function hdSync(){
+  if(!hdHere()||HIDE.stage!=='review'||HIDE.busy) return; const v=$('#v-tool'), by=new Map([...HIDE.rep.matches,...HIDE.own].map(x=>[x.id,x]));
+  $$('.hd-m,.hd-t',v).forEach(n=>{ const x=by.get(n.dataset.hd); if(!x) return; const on=!!hdOn(x); n.setAttribute('aria-pressed',on); n.title=hdTip(x);
+    if(n.matches('.hd-m')){ const said=hdLeft(x,false); $('span',n).textContent=said; n.style.setProperty('--n',Math.max(1,[...said].length)); }
+    else { const text=on?hdLeft(x,true):[...HIDE.rep.byId.get(x.block).text].slice(x.start,x.end).join(''); if(n.textContent!==text) n.textContent=text; } });
+  $$('.hd-row[data-hr]',v).forEach(n=>hdRowSync(n,HIDE.items[+n.dataset.hr]));
+  $$('[data-hgall]',v).forEach(b=>{ const all=b.closest('.hd-g').dataset.hg.split(',').every(i=>HIDE.items[+i].hits.every(hdOn)); b.textContent=all?'Show all':'Hide all'; });
+  const n=hdCount(), left=HIDE.items.filter(r=>r.maybe&&!r.hits.some(hdOn)).length, sum=$('.hd-sum',v), eg=[...HIDE.rep.matches].find(x=>hdOn(x)&&['card','phone','email'].includes(x.type))||HIDE.rep.matches.find(hdOn);
+  $('b',sum).textContent=n?`${hdPlural(n,'detail')} hidden`:'Nothing hidden yet'; $('.link',sum).textContent=left?`${left} more to look at`:'';
+  $('.hd-how',v).textContent=HIDE.how==='redact'?'Nothing of it can be read in the copy.':eg?`A little stays, so people can tell which one it is: ${eg.hidden}`:'A little stays, so people can tell which one it is.';
+  $$('[data-hhow]',v).forEach(b=>b.setAttribute('aria-pressed',b.dataset.hhow===HIDE.how));
+  hdBar();
+}
+function hdBar(){
+  if(!hdHere()) return; const t=BYID[st.spec.id];
+  if(HIDE.stage==='start') return HIDE.file&&!unlocked()?ownBar('Your file has not been read yet.',[{l:'Find personal details',p:1,fn:paidOr(t,t.n,hdScan)}]):HIDE.file&&HIDE.err?ownBar('',[{l:'Try again',p:1,fn:hdScan}]):noBar();
+  if(HIDE.stage==='scan') return ownBar(`<span class="spin"></span>Looking for personal details…`,[{l:'Stop',fn:()=>{ hdForget(); hdDraw(); }}]);
+  if(HIDE.busy) return ownBar(`<span class="spin"></span>${esc(HIDE.busy)}`,[]);
+  const kind=HD_PIC.test(HIDE.file.name)?'Copy picture':HD_WORDS.test(HIDE.file.name)?'Copy text':'';
+  if(HIDE.stage==='saved') return ownBar(esc(HIDE.note||'Your original stays as it is.'),[kind&&{l:kind,fn:hdCopy},HIDE.saved&&HIDE.saved.state==='saved'&&HIDE.source.reveal?{l:'Show in Finder',p:1,fn:()=>HIDE.source.reveal()}:{l:'Save the copy',p:1,fn:hdSave}].filter(Boolean),'ok');
+  const n=hdCount(); ownBar(HIDE.err?esc(HIDE.err):HIDE.note?esc(HIDE.note):n?'Your original stays as it is.':'Hide at least one detail to make a copy.',[kind&&{l:kind,dis:!n,fn:paidOr(t,t.n,hdCopy)},{l:'Save the copy',p:1,dis:!n,fn:paidOr(t,t.n,hdSave)}].filter(Boolean),HIDE.err?'bad':'');
+}
+
+/* ── doing ── */
+const hdChanged=fn=>{ HIDE.undo.push({on:[...HIDE.on],own:[...HIDE.own]}); if(HIDE.undo.length>200) HIDE.undo.shift(); HIDE.first=false; HIDE.err=HIDE.note=''; fn(); };
+function hdRedraw(){ const v=$('#v-tool'); $('.hd-own',v).innerHTML=hdOwnHTML();
+  if(HIDE.rep.pages) $$('.hd-pg',v).forEach(f=>{ $$('.hd-m',f).forEach(m=>m.remove()); f.insertAdjacentHTML('beforeend',hdMarks(+f.dataset.p)); });
+  else $$('[data-hb]',v).forEach(n=>{ const b=HIDE.rep.byId.get(n.dataset.hb); n.innerHTML=hdWords(b); }); hdSync(); }
+function hdFlip(id){ const own=HIDE.own.findIndex(x=>x.id===id);
+  if(own>=0){ hdChanged(()=>HIDE.own.splice(own,1)); hdRedraw(); return; }
+  hdChanged(()=>HIDE.on.has(id)?HIDE.on.delete(id):HIDE.on.add(id)); hdSync(); }
+const hdSet=(rows,on)=>{ hdChanged(()=>rows.forEach(r=>r.hits.forEach(m=>on?HIDE.on.add(m.id):HIDE.on.delete(m.id)))); hdSync(); };
+let hdNo=0;
+function hdAdd(list){ if(!list.length) return; hdChanged(()=>HIDE.own.push(...list.slice(0,500-HIDE.own.length).map(x=>({...x,id:`own${++hdNo}`,own:true})))); hdRedraw(); }
+/* The words selected in each part of the text, but not what is hidden already: a find inside is hidden as itself. */
+function hdSelected(){
+  const sel=getSelection(); if(!sel||sel.isCollapsed||!sel.rangeCount) return; const range=sel.getRangeAt(0), doc=$('#v-tool .hd-doc'); if(!doc||!range.intersectsNode(doc)) return;
+  const len=s=>[...s].length, list=[], turn=[], done=new Set();
+  for(const n of $$('[data-hb]',doc)){ if(done.has(n.dataset.hb)||!range.intersectsNode(n)) continue; const b=HIDE.rep.byId.get(n.dataset.hb), cp=[...b.text]; let s=null, e=null;
+    for(const k of n.children){ if(!range.intersectsNode(k)||!k.firstChild) continue; const from=+k.dataset.s, to=k.dataset.e?+k.dataset.e:from+len(k.textContent);
+      const a=!k.dataset.e&&range.startContainer===k.firstChild?from+len(k.textContent.slice(0,range.startOffset)):from, z=!k.dataset.e&&range.endContainer===k.firstChild?from+len(k.textContent.slice(0,range.endOffset)):to;
+      if(z>a){ s=s===null?a:Math.min(s,a); e=e===null?z:Math.max(e,z); } }
+    if(s===null) continue; done.add(b.id); let at=s;
+    const taken=[...(HIDE.rep.in.get(b.id)||[]),...HIDE.own.filter(x=>x.block===b.id)].filter(x=>x.start<e&&x.end>s).sort((x,y)=>x.start-y.start);
+    const piece=(p,q)=>{ while(p<q&&/\s/.test(cp[p])) p++; while(q>p&&/\s/.test(cp[q-1])) q--; if(q>p&&/[\p{L}\p{N}]/u.test(cp.slice(p,q).join(''))) list.push({block:b.id,start:p,end:q,value:cp.slice(p,q).join('')}); };
+    for(const x of taken){ piece(at,x.start); at=Math.max(at,x.end); if(!x.own&&!HIDE.on.has(x.id)) turn.push(x.id); } piece(at,e); }
+  sel.removeAllRanges(); if(!list.length&&!turn.length) return;
+  hdChanged(()=>{ turn.forEach(id=>HIDE.on.add(id)); HIDE.own.push(...list.slice(0,500-HIDE.own.length).map(x=>({...x,id:`own${++hdNo}`,own:true}))); }); hdRedraw();
+}
+/* Go to a detail; pressing again goes to its next place. */
+function hdGo(ids){ const all=ids.flatMap(id=>$$(`#v-tool .hd-doc [data-hd="${CSS.escape(id)}"]`)); if(!all.length) return; const k=ids.join(); HIDE.goAt=HIDE.goKey===k?(HIDE.goAt+1)%all.length:0; HIDE.goKey=k;
+  const n=all[HIDE.goAt]; n.scrollIntoView({block:'center',inline:'center',behavior:RM.matches?'auto':'smooth'}); $$('.hd-doc .here').forEach(x=>x.classList.remove('here')); void n.offsetWidth; n.classList.add('here'); setTimeout(()=>n.classList.remove('here'),1600); }
+async function hdScan(){
+  const file=HIDE.file; if(!file||HIDE.stage==='scan') return; const seq=++HIDE.seq, stop=HIDE.abort=new AbortController(); HIDE.stage='scan'; HIDE.err=HIDE.note=''; hdDraw();
+  try{ const rep=await HIDE.source.review(file,stop.signal); if(seq!==HIDE.seq) return;
+    rep.in=new Map(); rep.byId=new Map((rep.blocks||[]).map(b=>[b.id,b])); for(const m of rep.matches) if(m.block){ if(!rep.in.has(m.block)) rep.in.set(m.block,[]); rep.in.get(m.block).push(m); }
+    Object.assign(HIDE,{rep,items:hdRows(rep),on:new Set(rep.matches.filter(m=>m.suggested).map(m=>m.id)),own:[],undo:[],stage:'review',first:true}); hdDraw(); }
+  catch(e){ if(seq!==HIDE.seq) return; HIDE.stage='start'; HIDE.err=(e&&e.message)||'This file could not be read.'; hdDraw(); }
+}
+/* The copy for what is hidden now; made once, however often it is saved or copied. */
+async function hdMake(){
+  const own=HIDE.own.map(x=>x.page?{page:x.page,box:x.box}:{block:x.block,start:x.start,end:x.end}), ids=HIDE.rep.matches.filter(m=>HIDE.on.has(m.id)).map(m=>m.id), key=JSON.stringify([HIDE.how,ids,own]);
+  if(HIDE.out&&HIDE.out.key===key) return HIDE.out;
+  const seq=HIDE.seq; HIDE.busy='Making the copy…'; hdPanel();
+  try{ const made=await HIDE.source.make(HIDE.file,{ids,extra:own,mode:HIDE.how}); if(seq!==HIDE.seq) return null;
+    for(const [k,u] of [...HIDE.pics]) if(k.startsWith('copy')){ HIDE.pics.delete(k); if(/^blob:/.test(u)) URL.revokeObjectURL(u); }
+    return HIDE.out={...made,key,file:new File([made.blob],made.name,{type:made.blob.type})}; }
+  finally{ if(seq===HIDE.seq){ HIDE.busy=''; hdPanel(); } }
+}
+async function hdSave(){ if(HIDE.busy) return; const seq=HIDE.seq; HIDE.err=HIDE.note='';
+  try{ const out=await hdMake(); if(!out) return; const r=await HIDE.source.save(out.blob,out.name); if(seq!==HIDE.seq) return;
+    if(r.state==='cancelled'){ HIDE.note='Not saved.'; hdBar(); return; }
+    HIDE.saved=r; HIDE.stage='saved'; hdDraw(); $('#scroll').scrollTop=0; const h=$('.hd-done h2'); if(h) h.focus({preventScroll:true}); }
+  catch(e){ if(seq!==HIDE.seq) return; HIDE.err=(e&&e.message)||'The copy could not be made. Try again.'; hdBar(); } }
+async function hdCopy(){ if(HIDE.busy) return; const seq=HIDE.seq; HIDE.err=HIDE.note='';
+  try{ const out=await hdMake(); if(!out) return; await HIDE.source.copy(out); if(seq!==HIDE.seq) return; HIDE.note=`Copied with ${hdPlural(hdCount(),'detail')} hidden.`; toast('Copied'); }
+  catch(e){ if(seq!==HIDE.seq) return; HIDE.err=(e&&e.message)||'It could not be copied. Save the copy instead.'; } hdBar(); }
+const hdPick=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=HIDE.accept.join(','); i.onchange=()=>res((i.files||[])[0]||null); i.click(); });
+/* A new file is read at once; a Mac without a licence is asked first and nothing is read. */
+function hdOpen(file){ hdTake(file); if(HIDE.file&&unlocked()) hdScan(); else hdDraw(); }
+
+/* ── drawing the page ── */
+function hdPanel(){ const p=hdHere()&&$('#v-tool .hd-side'); if(!p) return; p.innerHTML=hdSide(); hydrate(p); $('#v-tool .hd-doc').inert=!!HIDE.busy; if(HIDE.busy||HIDE.stage!=='review') hdBar(); else hdSync(); }
+function hdDraw(){
+  if(!hdHere()) return; const v=$('#v-tool'), t=BYID[st.spec.id];
+  if(HIDE.stage==='start'){
+    v.innerHTML=`<div class="tool" style="max-width:860px"><p class="lede">${esc(st.spec.lede)}</p>${lockLine(t)}${HIDE.file?mfChosen('shield',HIDE.file.name,fmtBytes(HIDE.file.size),[['file','Another file']]):mfZone('shield','Drop a file here','PDF, Word, Excel, PowerPoint, a picture or plain text · up to 64 MB',[['file','Choose a file…']])}${HIDE.err?`<div class="errline" role="alert">${ico('info')}<span>${esc(HIDE.err)}</span></div>`:''}
+      <p class="muted mf-hint">Names, addresses, phone numbers, card numbers and other details are found for you. You see each one on the page before anything is saved. The file stays on this Mac. The search works best in English.</p></div>`;
+    hydrate(v); hdBar(); countButtons(); return; }
+  const scan=HIDE.stage==='scan', page=scan&&(HD_PIC.test(HIDE.file.name)||/\.pdf$/i.test(HIDE.file.name));
+  v.innerHTML=`<div class="tool hd${HIDE.stage==='saved'?' saved':''}">${HIDE.stage==='review'?lockLine(t):''}<div class="hd-doc${HIDE.first?' first':''}${scan?' scan':''}">${scan?(page?'<div class="hd-leaf"><figure class="hd-pg"><img alt="" draggable="false"></figure></div>':`<section class="hd-paper wait" aria-hidden="true">${'<i></i>'.repeat(9)}</section>`):hdFile()}</div><aside class="hd-side" aria-label="What is hidden">${hdSide()}</aside></div>`;
+  hydrate(v); hdFit();
+  if(scan){ hdBar(); if(page){ const seq=HIDE.seq, fig=$('.hd-pg',v); HIDE.source.page(HIDE.file,1,1600).then(url=>{ if(seq!==HIDE.seq){ if(/^blob:/.test(url)) URL.revokeObjectURL(url); return; } HIDE.pics.set('own1',url); if(fig.isConnected){ $('img',fig).onload=()=>fig.classList.add('in'); $('img',fig).src=url; } }).catch(()=>{}); } return; }
+  hdPictures(); if(HIDE.stage==='review') hdSync(); else { $$('.hd-t',v).forEach(n=>{ if(n.getAttribute('aria-pressed')!=='true') n.replaceWith(document.createTextNode(n.textContent)); }); $('.hd-doc',v).inert=true; hdBar(); }
+}
+/* The panel is as tall as what is in view, between the top and the bar. */
+const hdFit=()=>{ const s=$('#scroll'), h=$('#v-tool .hd'); if(h) h.style.setProperty('--hd-h',`${s.clientHeight-($('#abar').offsetHeight||60)-24}px`); };
+new ResizeObserver(hdFit).observe($('#scroll'));
+
+BESPOKE.pii=(spec,v)=>{
+  v.onclick=e=>{ if(!hdHere()) return; const q=s=>e.target.closest(s); let el;
+    if(q('[data-mfpick]')||q('[data-hdo="another"]')){ hdPick().then(f=>{ if(f&&hdHere()) hdOpen(f); }); return; }
+    if(HIDE.stage==='saved'){ if(q('[data-hdo="back"]')){ HIDE.stage='review'; HIDE.note=''; hdDraw(); } else if(q('[data-hdo="edit"]')) HIDE.source.edit(HIDE.out); return; }
+    if(HIDE.stage!=='review'||HIDE.busy) return;
+    if((el=q('[data-hhow]'))){ HIDE.how=el.dataset.hhow; HIDE.first=false; HIDE.err=HIDE.note=''; hdSync(); return; }
+    if(q('[data-hdo="look"]')){ $('.hd-g.look',v).scrollIntoView({block:'center',behavior:RM.matches?'auto':'smooth'}); hdGo(HIDE.items.filter(r=>r.maybe&&!r.hits.some(hdOn)).flatMap(r=>r.hits.map(m=>m.id))); return; }
+    if((el=q('[data-hgall]'))){ const rows=el.closest('.hd-g').dataset.hg.split(',').map(i=>HIDE.items[+i]); hdSet(rows,!rows.every(r=>r.hits.every(hdOn))); return; }
+    if((el=q('.hd-row[data-ho]'))){ if(q('.hd-x')) hdFlip(el.dataset.ho); else hdGo([el.dataset.ho]); return; }
+    if((el=q('.hd-row[data-hr]'))){ const r=HIDE.items[+el.dataset.hr]; if(q('.hd-go')) hdGo(r.hits.map(m=>m.id)); else hdSet([r],!r.hits.every(hdOn)); return; }
+    if((el=q('.hd-m,.hd-t'))&&!(getSelection()&&!getSelection().isCollapsed)) hdFlip(el.dataset.hd); };
+  v.onkeydown=e=>{ if(!hdHere()||HIDE.stage!=='review') return; const el=e.target.closest&&e.target.closest('.hd-t');
+    if(el&&(e.key===' '||e.key==='Enter')){ e.preventDefault(); const id=el.dataset.hd; hdFlip(id); const n=$(`#v-tool .hd-doc [data-hd="${CSS.escape(id)}"]`); if(n) n.focus(); } };
+  // A detail and its line light up together, whichever is pointed at.
+  v.onpointerover=v.onfocusin=e=>{ if(!hdHere()||HIDE.stage!=='review') return; $$('.lit',v).forEach(n=>n.classList.remove('lit')); const m=e.target.closest('.hd-m,.hd-t'), row=e.target.closest('.hd-row');
+    if(row){ const ids=row.dataset.ho?[row.dataset.ho]:HIDE.items[+row.dataset.hr].hits.map(x=>x.id); $$('.hd-m,.hd-t',v).forEach(n=>{ if(ids.includes(n.dataset.hd)) n.classList.add('lit'); }); }
+    else if(m){ const x=HIDE.rep.matches.find(y=>y.id===m.dataset.hd), n=x?$(`.hd-row[data-hr="${x.row.i}"]`,v):$(`.hd-row[data-ho="${CSS.escape(m.dataset.hd)}"]`,v), side=$('.hd-side',v); if(!n) return; n.classList.add('lit');
+      const a=n.getBoundingClientRect(), b=side.getBoundingClientRect(); if(a.top<b.top+8||a.bottom>b.bottom-8) side.scrollTo({top:side.scrollTop+a.top-b.top-b.height/2,behavior:RM.matches?'auto':'smooth'}); } };
+  v.onpointerdown=e=>{ if(!hdHere()||HIDE.stage!=='review'||HIDE.busy||e.button) return; const fig=e.target.closest('.hd-pg');
+    if(!fig){ if(e.target.closest('.hd-doc')) addEventListener('pointerup',()=>setTimeout(()=>{ if(hdHere()&&HIDE.stage==='review'&&!HIDE.rep.pages) hdSelected(); }),{once:true}); return; }
+    if(e.target.closest('.hd-m')) return; e.preventDefault();
+    const box=document.createElement('i'), r=fig.getBoundingClientRect(), at=p=>[Math.max(0,Math.min(1,(p.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(p.clientY-r.top)/r.height))], [ax,ay]=at(e); let b=null;
+    box.className='hd-new'; fig.append(box); fig.setPointerCapture(e.pointerId);
+    const move=p=>{ const [x,y]=at(p); b=[Math.min(ax,x),Math.min(ay,y),Math.max(ax,x),Math.max(ay,y)]; Object.assign(box.style,{left:b[0]*100+'%',top:b[1]*100+'%',width:(b[2]-b[0])*100+'%',height:(b[3]-b[1])*100+'%'}); };
+    const end=ok=>{ fig.removeEventListener('pointermove',move); fig.onpointerup=fig.onpointercancel=null; removeEventListener('keydown',esc_,true); box.remove(); if(ok&&b&&(b[2]-b[0])*r.width>=5&&(b[3]-b[1])*r.height>=5) hdAdd([{page:+fig.dataset.p,box:b.map(n=>+n.toFixed(5))}]); };
+    const esc_=k=>{ if(k.key==='Escape'){ k.preventDefault(); k.stopImmediatePropagation(); end(false); } };
+    fig.addEventListener('pointermove',move); fig.onpointerup=()=>end(true); fig.onpointercancel=()=>end(false); addEventListener('keydown',esc_,true); };
+  hdDraw(); if(HIDE.source.waiting) HIDE.source.waiting();
+};
+document.addEventListener('keydown',e=>{ if(!hdHere()||HIDE.stage!=='review'||HIDE.busy||!(e.metaKey||e.ctrlKey)||e.shiftKey||e.key.toLowerCase()!=='z'||/INPUT|TEXTAREA/.test(e.target.tagName)) return; const u=HIDE.undo.pop(); if(!u) return; e.preventDefault(); HIDE.on=new Set(u.on); HIDE.own=u.own; HIDE.err=HIDE.note=''; hdRedraw(); });
+/* A file dropped anywhere on the page takes the place of the one shown. */
+document.addEventListener('dragover',e=>{ if(hdHere()&&e.target.closest&&e.target.closest('#v-tool')) e.preventDefault(); },true);
+document.addEventListener('drop',e=>{ const f=hdHere()&&e.target.closest&&e.target.closest('#v-tool')&&e.dataTransfer&&e.dataTransfer.files; if(!f||!f.length) return; e.preventDefault(); e.stopImmediatePropagation(); hdOpen(f[0]); },true);
+
+/* The sample invoice of Hide personal details: words as [x, line, size, bold, width, text], and what the engine finds in it. */
+const HIDE_INVOICE={pages:[[[56.0,79.9,20.0,1,195.6,"HarbourPrintWorks"],[430.0,80.0,14.0,1,83.3,"Invoice2214"],[56.0,100.0,10.0,0,158.4,"Unit4,DockRoad,BristolBS16XN"],[430.0,98.0,10.0,0,59.5,"Nov10,2026"],[56.0,160.0,11.0,1,30.6,"Billto"],[56.0,178.0,11.0,0,110.6,"Customer:JordanEllis"],[56.0,194.0,11.0,0,214.6,"Address:42HarbourLane,BristolBS14QA"],[56.0,210.0,11.0,0,156.0,"jordan.ellis@northwind.example"],[56.0,226.0,11.0,0,89.0,"+442079460958"],[56.0,280.0,11.0,0,99.0,"Businesscards,500"],[480.0,280.0,11.0,0,27.5,"48.00"],[56.0,306.0,11.0,0,91.7,"Letterheads,1,000"],[480.0,306.0,11.0,0,33.6,"126.00"],[56.0,332.0,11.0,0,39.7,"Delivery"],[480.0,332.0,11.0,0,27.5,"12.50"],[56.0,366.0,11.0,1,26.3,"Total"],[480.0,366.0,11.0,1,33.6,"186.50"],[56.0,440.0,11.0,1,45.8,"Payment"],[56.0,458.0,11.0,0,354.6,"PaytoIBANGB82WEST12345698765432within30days,orbycard."],[56.0,474.0,11.0,0,169.4,"Cardonfile:4539148803436467"],[56.0,520.0,11.0,0,476.3,"ThankyouforprintingwithHarbourPrintWorks.QuestionsgotoPriyaRamanon01174960123."]],[[56.0,79.9,18.0,1,113.0,"Deliverynote"],[56.0,120.0,11.0,0,292.8,"DelivertoJordanEllisat42HarbourLane,BristolBS14QA."],[56.0,140.0,11.0,0,350.1,"Call+442079460958onarrival.Dateofbirth:14/03/1988(agecheck)."]]],
+  finds:[["address","Unit 4, Dock Road, Bristol BS1 6XN","U••• •• •••• ••••• ••••••• ••• •••",1,[0.09407,0.10936,0.36015,0.12124],1],["person","Jordan Ellis","J••••• E••••",1,[0.18444,0.20107,0.27993,0.21413],1],["address","42 Harbour Lane, Bristol BS1 4QA","4• ••••••• ••••• ••••••• ••• •••",1,[0.17213,0.22007,0.45458,0.23314],1],["email","jordan.ellis@northwind.example","j•••••••••••@northwind.example",1,[0.09407,0.23908,0.35621,0.25214],1],["phone","+44 20 7946 0958","+•• •• •••• 0958",1,[0.09407,0.25808,0.24357,0.27115],1],["iban","GB82 WEST 1234 5698 7654 32","•••• •••• •••• •••• ••54 32",1,[0.19987,0.53365,0.47003,0.54672],1],["card","4539 1488 0343 6467","•••• •••• •••• 6467",1,[0.19883,0.55266,0.37863,0.56572],1],["person","Priya Raman","P•••• R••••",1,[0.62811,0.6073,0.7349,0.62036],1],["phone","0117 496 0123","•••• ••• 0123",1,[0.76572,0.6073,0.89415,0.62036],1],["person","Jordan Ellis","J••••• E••••",2,[0.17725,0.13218,0.27275,0.14524],1],["address","42 Harbour Lane, Bristol BS1 4QA","4• ••••••• ••••• ••••••• ••• •••",2,[0.29843,0.13218,0.58602,0.14524],1],["phone","+44 20 7946 0958","+•• •• •••• 0958",2,[0.13103,0.15593,0.28053,0.169],1],["dob","14/03/1988","••/••/1988",2,[0.48285,0.15593,0.57532,0.169],1]]};
+const HIDE_SAMPLE={
+  review:async()=>{ await mfSleep(900); return {format:'PDF',pages:[1,2].map(()=>({width:595,height:842})),blocks:null,sheets:null,more:false,
+    matches:HIDE_INVOICE.finds.map(([type,value,hidden,page,box,s],i)=>({id:'s'+i,type,value,hidden,page,box,suggested:!!s}))}; },
+  page:async(file,n)=>{ const P=HIDE_INVOICE, made=file.made||{ids:[],extra:[]}, bars=[...P.finds.map((f,i)=>({page:f[3],box:f[4],text:made.mode==='mask'?f[2]:'',on:made.ids.includes('s'+i)})).filter(b=>b.on),...made.extra], bar=b=>{ const [x,y,X,Y]=b.box, h=(Y-y)*842+3; return `<rect x="${x*595-1.5}" y="${y*842-1.5}" width="${(X-x)*595+3}" height="${h}"/>${b.text?`<text x="${(x+X)/2*595}" y="${y*842+h*.62}" font-size="${Math.min(h*.7,((X-x)*595)*1.6/b.text.length)}" text-anchor="middle" fill="#fff">${esc(b.text)}</text>`:''}`; };
+    return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842" width="1190" height="1684" font-family="Helvetica,Arial,sans-serif"><rect width="595" height="842" fill="#fff"/>${P.pages[n-1].map(([x,y,s,b,w,t])=>`<text x="${x}" y="${y}" font-size="${s}" ${b?'font-weight="700"':''} textLength="${w}">${esc(t)}</text>`).join('')}${bars.filter(b=>b.page===n).map(bar).join('')}</svg>`); },
+  make:async(file,made)=>{ await mfSleep(500); HIDE_SAMPLE.made=made; return {name:'invoice-2214-'+(made.mode==='mask'?'masked':'redacted')+'.pdf',blob:new Blob(['sample'],{type:'application/pdf'})}; },
+  save:async(blob,name)=>{ HIDE.out.file.made=HIDE_SAMPLE.made; return {state:'saved',name}; },
+  copy:async()=>{}, reveal:()=>toast('Shown in Finder'),
+};
+HIDE.source=HIDE_SAMPLE;
 
 /* ── Plain tools (owner, 2026-12-22: "check every tool for such findings"): nothing asks for a code or a typed format when a
    control can ask for the thing itself, and an answer reads the way a person would say it. The controls write the same field
@@ -50264,7 +50441,7 @@ if(OfficeKitData.source==='real'){
 }
 
 /* ── Privacy & security (Phase D5): the Password & Passphrase Generator and Find & mask personal information run on
-   1.0.190's own client and routes, in the prototype's markup. A generated secret lives only in this page's memory: it is
+   1.0.190's own client and routes. A generated secret lives only in this page's memory: it is
    never toasted, notified, recorded, stored or logged, and leaving the page forgets it. The PII file stays in page
    memory as 1.0.190 kept it; nothing about it is recorded. Fixture mode keeps the prototype. ── */
 if(OfficeKitData.source==='real'){
@@ -50319,118 +50496,47 @@ if(OfficeKitData.source==='real'){
     draw();
   };
 
-  /* ══ Find & mask personal information (legacy/index.html PII REDACTION REVIEW FLOW) ══ */
-  const PII_ACCEPT=['.txt','.md','.csv','.pdf','.png','.jpg','.jpeg','.webp','.tif','.tiff','.bmp','.gif','.docx','.xlsx','.pptx'];
-  const PI={file:null,report:null,chosen:new Set(),how:'mask',preview:'',previewUrl:'',out:null,outText:'',outUrl:'',stage:'import',busy:'',msg:'Choose one file to begin.',bad:false,seq:0,saved:null};
-  const piiForget=()=>{ PI.seq+=1; for(const k of ['previewUrl','outUrl']) if(PI[k]){ URL.revokeObjectURL(PI[k]); PI[k]=''; } Object.assign(PI,{report:null,chosen:new Set(),preview:'',out:null,outText:'',stage:'import',busy:'',saved:null,how:'mask'}); };
-  const piiReset=()=>{ piiForget(); PI.file=null; PI.msg='Choose one file to begin.'; PI.bad=false; };
-  const piiAccept=file=>{ piiForget(); PI.file=null;
-    if(!file||!/\.(txt|md|csv|pdf|png|jpe?g|webp|tiff?|bmp|gif|docx|xlsx|pptx)$/i.test(file.name||'')||!Number.isSafeInteger(file.size)||file.size<=0||file.size>64*1024*1024){ PI.msg='Choose a supported file no larger than 64 MB.'; PI.bad=true; return; }
-    PI.file=file; PI.msg='Ready to scan locally. Your original file stays unchanged.'; PI.bad=false; };
-  const pickOne=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=PII_ACCEPT.join(','); i.onchange=()=>res((i.files||[])[0]||null); i.click(); });
-  const summary=f=>`${f.name} · ${PV.fileType(f)} · ${(f.size/(1024*1024)).toFixed(2)} MB`;
-  const CONTEXT=' · Context match';
-  // The text preview marks each found value where it appears (solid: detected, dashed: possible), from the scan's own values.
-  function marked(text){
-    let html=esc(text); const seen=new Set();
-    for(const m of PI.report.matches.slice().sort((a,b)=>b.value.length-a.value.length)){ const k=esc(m.value); if(seen.has(k)) continue; seen.add(k);
-      html=html.split(k).join(`<span class="pii-hit ${PI.chosen.has(m.id)?'masked':''}" style="${m.confidence==='high'?'':'background:none;box-shadow:none;border-bottom:1px dashed var(--ink-3)'}">${k}</span>`); }
-    return html;
+  /* ══ Hide personal details: ui/look/hide.js draws it; the engine reads the file and makes the copy ══ */
+  const PII_TYPES=new Set(Object.keys(HD_WHAT)), num=x=>typeof x==='number'&&Number.isFinite(x), whole=x=>Number.isSafeInteger(x)&&x>=0, words=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
+  // The engine's answer is checked before anything of it is drawn: every find has to sit inside the file it came with.
+  function reviewOf(r){
+    const wrong=()=>{ throw Error('OfficeKit could not read its own answer. Try the file again.'); }, list=x=>Array.isArray(x)?x:wrong();
+    if(!r||typeof r!=='object'||!words(r.format,8)||(r.pages===null)===(r.blocks===null)) wrong();
+    const pages=r.pages&&list(r.pages), blocks=r.blocks&&list(r.blocks), long=new Map(), ids=new Set();
+    if(pages&&(!pages.length||pages.length>100||pages.some(p=>!p||!(num(p.width)&&p.width>0&&num(p.height)&&p.height>0)))) wrong();
+    for(const b of blocks||[]){ if(!b||!words(b.id,400)||long.has(b.id)||!words(b.where,80)||typeof b.text!=='string') wrong(); long.set(b.id,b.text.length); }
+    if(list(r.matches).length>2000) wrong();
+    for(const m of r.matches){ if(!m||!/^[a-f0-9]{24}$/.test(m.id)||ids.has(m.id)||!PII_TYPES.has(m.type)||!words(m.value,400)||typeof m.hidden!=='string'||typeof m.suggested!=='boolean') wrong(); ids.add(m.id);
+      if(pages?!(whole(m.page)&&m.page>=1&&m.page<=pages.length&&Array.isArray(m.box)&&m.box.length===4&&m.box.every(n=>num(n)&&n>=0&&n<=1)&&m.box[0]<m.box[2]&&m.box[1]<m.box[3])
+        :!(long.has(m.block)&&whole(m.start)&&whole(m.end)&&m.start<m.end&&m.end<=long.get(m.block))) wrong(); }
+    if(r.sheets!==null&&list(r.sheets).some(s=>!s||typeof s.name!=='string'||list(s.rows).some(w=>!w||!whole(w.row)||list(w.cells).length>40))) wrong();
+    return {format:r.format,pages,blocks,sheets:r.sheets,more:r.more===true,matches:r.matches.map(m=>({...m}))};
   }
-  async function piiPreview(file,report,seq){
-    const ext=PV.fileType(file).toLowerCase();
-    if(['png','jpg','jpeg','webp','tif','tiff','bmp','gif'].includes(ext)){ PI.previewUrl=URL.createObjectURL(file); PI.preview={img:PI.previewUrl,alt:`Preview of ${file.name}`}; return; }
-    if(ext==='pdf'){ try{ const r=await OfficeKitPdfCode.thumbnails(file,[1]); if(seq!==PI.seq) return; PI.preview={img:r.pages[0].data_uri,alt:`Preview of ${file.name}, page 1 of ${r.page_count}`}; }
-      catch(_){ PI.preview={err:'This PDF could not be previewed. Review the detected locations and values before creating a copy.'}; } return; }
-    if(['txt','md','csv'].includes(ext)&&file.size<=8*1024*1024){ try{ const text=await file.text(); if(seq===PI.seq) PI.preview={text:text.slice(0,30000)}; }catch(_){ PI.preview={note:report.format}; } return; }
-    PI.preview={note:report.format};
-  }
-  BESPOKE.pii=(spec,v,t)=>{
-    const steps=()=>`<div class="mf-steps">${['Choose a file','Review matches','Create a copy'].map((s,i)=>`<span class="${['import','review','done'].indexOf(PI.stage)>=i?'on':''}">${i+1} ${s}</span>`).join('')}</div>`;
-    const head=()=>`<p class="mf-eyebrow">Prepare a file for sharing</p><p class="lede">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p>${steps()}`;
-    const word=()=>PI.how==='redact'?'redacted':'masked';
-    const previewHTML=()=>{ const p=PI.preview||{};
-      if(p.img) return `<div class="mf-imgprev" style="background:none"><img src="${esc(p.img)}" alt="${esc(p.alt)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`;
-      if(p.text!==undefined) return `<pre class="out" style="max-height:540px;background:var(--card);padding:0;font-size:13px;line-height:24px">${marked(p.text)}</pre>`;
-      if(p.err) return `<div class="errline">${ico('info')}<span>${esc(p.err)}</span></div>`;
-      if(p.note) return `<div class="mf-imgprev"><span>${esc(p.note)} preview · Review each detected value and its location in the list. OfficeKit will preserve this file format in the redacted copy.</span></div>`;
-      return '<p class="faint mf-empty">Building the preview…</p>'; };
-    const draw=()=>{ if(!here(spec)) return;
-      if(PI.stage==='import'){
-        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}${lockLine(t)}${PI.file?mfChosen('shield',summary(PI.file),'',[['file','Choose another file']]):mfZone('shield','Drop a file here','PDF, Word, Excel, PowerPoint, a picture or plain text · up to 64 MB',[['file','Choose a file…']])}
-          <p class="muted mf-hint"><b style="font-weight:600;color:var(--ink)">It can miss things, so check the copy before you share it.</b> It reads English for now. The file stays on this Mac.</p></div>`;
-        hydrate(v); return bar(); }
-      if(PI.stage==='done'){ const img=PI.out.blob.type.startsWith('image/');
-        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${PI.out.how==='redact'?'Redacted':'Masked'} copy created</b><div class="m">${esc(PI.out.name)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-pback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img?`<div class="mf-imgprev" style="background:none"><img src="${esc(PI.outUrl)}" alt="Preview of ${esc(PI.out.name)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`:PI.outText?`<pre class="out">${esc(PI.outText)}</pre>`:''}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img?'<a class="link" data-pmanual>Annotate or mask manually</a>':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
-        hydrate(v); return bar(); }
-      const M=PI.report.matches, det=M.filter(m=>m.confidence==='high'), pos=M.filter(m=>m.confidence!=='high');
-      const li=m=>{ const ctx=m.label.endsWith(CONTEXT); return `<div class="checkrow" role="checkbox" aria-checked="${PI.chosen.has(m.id)}" data-pid="${esc(m.id)}"><span class="ck">${ico('check')}</span><span class="t">${esc(ctx?m.label.slice(0,-CONTEXT.length):m.label)}${ctx?' <span class="chip-warn">Context match · not selected</span>':''}<span class="mono">${esc(m.value)} · ${esc(m.location)}</span></span><span class="${m.confidence==='high'?'chip-ok':'chip-warn'}">${m.confidence==='high'?'High':'Review'}</span></div>`; };
-      const all=(list,key,lbl)=>list.length?`<div class="checkrow" role="checkbox" aria-checked="${list.every(m=>PI.chosen.has(m.id))}" data-pall="${key}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:600">${lbl}</b></span><span class="v">${list.filter(m=>PI.chosen.has(m.id)).length} selected</span></div>`:'';
-      v.innerHTML=`<div class="tool" style="max-width:none">${head()}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(PI.file.name)} <span class="faint" style="font-weight:400">${esc(PI.report.format)}${PI.report.page_count?` · ${PI.report.page_count} pages`:''}</span> <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${previewHTML()}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
-        <div class="card"><h2>Review detected information · ${M.length} matches</h2><p class="faint" style="font-size:12.5px;margin:-4px 0 8px">${det.length} detected · ${pos.length} possible</p>
-          <div class="mf-sub">Detected — High confidence · selected by default</div>${all(det,'high','Select all detected items')}${det.map(li).join('')}
-          <div class="mf-sub">Possible matches — Not selected · review before masking</div>${all(pos,'possible','Select all possible values')}${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
-          <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','m••••@example.com · default'],['redact','Redact · remove completely','Replace the selected value with [REDACTED].']].map(o=>`<div class="model" role="radio" aria-checked="${PI.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${esc(o[2])}</span></span></div>`).join('')}</div>
-          <p class="faint mf-hint">PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original.</p></div></div></div>`;
-      hydrate(v); bar(); };
-    const bar=()=>{ if(!here(spec)) return; const w=word();
-      if(PI.stage==='import') return ownBar(PI.busy?'<span class="spin"></span>Scanning this file locally…':esc(PI.msg),[{l:'Scan for personal information',p:1,dis:!PI.file||!!PI.busy,fn:paidOr(t,t.n,scan)}],PI.bad?'bad':'');
-      if(PI.stage==='done'){ const img=PI.out.blob.type.startsWith('image/');
-        const line=PI.saved&&PI.saved.state==='saved'?`${ico('check')}${esc(`Saved ${PI.saved.name}.`)} <a class="link acc" data-preveal>Show in Finder</a>`:esc(PI.msg);
-        return ownBar(line,[{l:img?'Copy image':'Copy summary',fn:copy},{l:'Download',ic:'download',fn:download},{l:`Update ${w} copy`,p:1,fn:()=>{ PI.stage='review'; PI.msg=''; draw(); }}],PI.bad?'bad':'ok'); }
-      ownBar(PI.busy?`<span class="spin"></span>Creating a separate ${w} copy…`:esc(PI.msg),[{l:PI.out?`Update ${w} copy`:`Create ${w} copy`,p:1,dis:!!PI.busy,fn:paidOr(t,t.n,create)}],PI.bad?'bad':''); };
-    const scan=async()=>{ const file=PI.file; if(!file||PI.busy) return; const seq=++PI.seq; PI.busy='scan'; PI.msg=''; PI.bad=false; bar();
-      try{ const body=new FormData(); body.append('file',file,file.name);
-        const report=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/scan'),{method:'POST',body,cache:'no-store'}));
-        if(seq!==PI.seq||file!==PI.file) return;
-        PI.report=PV.validateScan(report,file); PI.chosen=new Set(report.matches.filter(m=>m.confidence==='high').map(m=>m.id)); PI.preview=''; PI.stage='review';
-        PI.msg=report.matches.length?`Found ${report.matches.length} possible personal-information item(s). Review every match before creating the copy.`:'No likely personal information was found. Review the entire file before sharing.';
-        PI.busy=''; draw(); await piiPreview(file,report,seq); if(seq===PI.seq) draw(); }
-      catch(e){ if(seq!==PI.seq) return; PI.busy=''; PI.msg=(e&&e.message)||'The file could not be scanned. Check its format and try again.'; PI.bad=true; draw(); } };
-    const create=async()=>{ const file=PI.file; if(!file||!PI.report||PI.busy) return; const how=PI.how, w=how==='redact'?'redacted':'masked', seq=PI.seq;
-      PI.busy='create'; PI.msg=''; PI.bad=false; bar();
-      try{ const body=new FormData(); body.append('file',file,file.name); body.append('selected_ids',JSON.stringify(PI.report.matches.filter(m=>PI.chosen.has(m.id)).map(m=>m.id))); body.append('mode',how);
-        const r=await window.fetch(OfficeKitApi.url('/api/privacy/pii/redact'),{method:'POST',body,cache:'no-store'});
-        if(!r.ok){ const d=await PV.readResponse(r); throw Error(typeof d==='string'?d:`The ${w} copy could not be created.`); }
-        const blob=await r.blob(); if(!blob.size||blob.size>128*1024*1024) throw Error('The output file exceeds OfficeKit’s safe download limit.');
-        const disp=r.headers.get('Content-Disposition')||'', utf8=/filename\*=UTF-8''([^;]+)/i.exec(disp), plain=/filename="?([^";]+)"?/i.exec(disp);
-        let given=''; try{ given=decodeURIComponent((utf8&&utf8[1])||(plain&&plain[1])||''); }catch(_){ given=''; }
-        if(seq!==PI.seq) return;
-        const name=PV.outputName(file,given,how,blob.type);
-        if(PI.outUrl) URL.revokeObjectURL(PI.outUrl); PI.outUrl=blob.type.startsWith('image/')?URL.createObjectURL(blob):'';
-        PI.outText=/^text\//.test(blob.type)||/\.(txt|md|csv)$/i.test(name)?(await blob.text()).slice(0,30000):'';
-        PI.out={blob,name,how}; PI.saved=null; PI.stage='done'; PI.msg=`Created ${name}. Review the copy before sharing; the source file was not changed.`; }
-      catch(e){ if(seq!==PI.seq) return; PI.msg=(e&&e.message)||`The ${w} copy could not be created. Scan the file again.`; PI.bad=true; }
-      finally{ if(seq===PI.seq){ PI.busy=''; draw(); } } };
-    // 1.0.190 officekitPublishBinaryResult: Copy image for a PNG copy, otherwise a summary of the output (no contents).
-    const copy=async()=>{ const o=PI.out; if(!o) return;
-      try{ if(o.blob.type.startsWith('image/')) await PV.copyImage(o.blob); else await resultCopy(`Find & Mask Personal Information\nOutput: ${o.name}\nSize: ${o.blob.size.toLocaleString()} bytes`);
-        PI.msg=o.blob.type.startsWith('image/')?'Image copied.':'Summary copied.'; PI.bad=false; PI.saved=null; }
-      catch(e){ PI.msg=(e&&e.message)||'Clipboard access failed. Download the result instead.'; PI.bad=true; }
-      bar(); };
-    const download=async()=>{ const o=PI.out; if(!o) return;
-      try{ const r=await resultSave(o.blob,o.name); PI.saved=r.state==='cancelled'?null:r; PI.msg=r.state==='cancelled'?'Save cancelled.':r.state==='saved'?`Saved ${r.name}.`:'Download started.'; PI.bad=false; if(r.state==='saved') toast(`Saved ${r.name}.`); }
-      catch(e){ PI.msg=e.message; PI.bad=true; }
-      bar(); };
-    const choose=async()=>{ const f=await pickOne(); if(!f||!here(spec)) return; piiAccept(f); draw(); };
-    PI.drop=(s,list)=>{ if(s===spec&&list.length){ piiAccept(list[0]); draw(); } };
-    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if(q('[data-mfpick]')){ choose(); return; }
-      // 1.0.190 officekitPiiOpenManualEditor: the image copy opens in the Image editor; the original and the copy stay unchanged.
-      if(q('[data-pmanual]')&&PI.out&&PI.out.blob.type.startsWith('image/')){ NB.editFile={file:new File([PI.out.blob],PI.out.name,{type:PI.out.blob.type}),note:'Editing the masked copy. Export creates another separate image; the original and masked copy stay unchanged.'}; openToolNav('screenshot_editor'); return; }
-      if(q('[data-pback]')){ PI.stage='review'; PI.msg=''; PI.saved=null; draw(); return; }
-      if(PI.busy) return;
-      if((el=q('[data-pall]'))){ const list=PI.report.matches.filter(m=>(m.confidence==='high')===(el.dataset.pall==='high')), on=!list.every(m=>PI.chosen.has(m.id)); list.forEach(m=>on?PI.chosen.add(m.id):PI.chosen.delete(m.id)); draw(); return; }
-      if((el=q('[data-pid]'))){ const id=el.dataset.pid; PI.chosen.has(id)?PI.chosen.delete(id):PI.chosen.add(id); draw(); return; }
-      if((el=q('[data-how]'))){ PI.how=el.dataset.how; draw(); } };
-    draw();
+  const piiForm=(file,rest={})=>{ const body=new FormData(); body.append('file',file,file.name); for(const k in rest) body.append(k,rest[k]); return body; };
+  const isPic=file=>/^image\//.test(file.type)||/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file.name);
+  HIDE.source={
+    async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal}))); },
+    async page(file,n,edge){
+      if(isPic(file)) return URL.createObjectURL(file);
+      const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];
+      if(!p||p.page_number!==n||typeof p.data_base64!=='string') throw Error('This page could not be shown.');
+      return URL.createObjectURL(new Blob([Uint8Array.from(atob(p.data_base64),c=>c.charCodeAt(0))],{type:'image/png'})); },
+    async make(file,{ids,extra,mode}){
+      const r=await window.fetch(OfficeKitApi.url('/api/privacy/pii/redact'),{method:'POST',body:piiForm(file,{selected_ids:JSON.stringify(ids),mode,...(extra.length?{extra:JSON.stringify(extra)}:{})}),cache:'no-store'});
+      if(!r.ok){ const d=await PV.readResponse(r); throw Error(typeof d==='string'?d:'The copy could not be made. Try again.'); }
+      const blob=await r.blob(); if(!blob.size||blob.size>128*1024*1024) throw Error('The copy is too large to save safely.');
+      const said=/filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('Content-Disposition')||'')||/filename="?([^";]+)"?/i.exec(r.headers.get('Content-Disposition')||''); let given=''; try{ given=decodeURIComponent(said?said[1]:''); }catch(_){ given=''; }
+      return {blob,name:PV.outputName(file,given,mode,blob.type)}; },
+    save:(blob,name)=>resultSave(blob,name),
+    copy:async out=>out.blob.type.startsWith('image/')?PV.copyImage(out.blob):resultCopy(await out.blob.text()),
+    reveal(){ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; if(typeof f==='function') f('result_reveal').catch(()=>toast('Finder could not show the saved file.')); },
+    // The copy opens in the Image editor; the original and the copy stay as they are.
+    edit(out){ NB.editFile={file:new File([out.blob],out.name,{type:out.blob.type}),note:'This is the copy with details hidden. Saving makes another picture.'}; openToolNav('screenshot_editor'); },
+    // A file handed over from Home, ⌘O or Finder is read from the selection, once.
+    async waiting(){ const set=st.intake; if(!set||st.fromIntake!=='pii_redaction'||typeof set.selection!=='string'||set._takenBy) return; set._takenBy='pii_redaction'; const f=set.files.find(x=>x.on&&x.id); if(!f) return;
+      try{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'}); if(!r.ok) throw Error(); const b=await r.blob(); if(hdHere()) hdOpen(new File([b],f.name,{type:b.type})); }
+      catch(_){ toast('OfficeKit could not open this file.'); } },
   };
-  // The bar's Show in Finder (after a native save) and drops on PII's own zone, only while its page is on screen.
-  document.addEventListener('click',e=>{ if(st.view==='tool'&&st.spec&&st.spec.custom==='pii'&&e.target.closest&&e.target.closest('#abar [data-preveal]')){
-    const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; if(typeof f==='function') f('result_reveal').catch(()=>toast('Finder could not show the saved file.')); } });
-  document.addEventListener('dragover',e=>{ if(st.view==='tool'&&st.spec&&st.spec.custom==='pii'&&PI.stage==='import'&&e.target.closest&&e.target.closest('#v-tool [data-drop]')) e.preventDefault(); },true);
-  document.addEventListener('drop',e=>{ const s=st.spec; if(!(st.view==='tool'&&s&&s.custom==='pii'&&PI.stage==='import'&&e.target.closest&&e.target.closest('#v-tool [data-drop]'))) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if(PI.drop) PI.drop(s,Array.from(e.dataTransfer&&e.dataTransfer.files||[])); },true);
 
   /* ── open and leaving: the generator forgets its secret whenever its page opens or another page does ── */
   const openTool_pv=openTool;

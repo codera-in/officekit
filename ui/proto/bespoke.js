@@ -223,46 +223,6 @@ BESPOKE.password=(spec,v,t)=>{
   draw();
 };
 
-/* ── Find & mask personal information ── */
-BESPOKE.pii=(spec,v,t)=>{
-  const ts=tstate(spec); ts.stage=ts.stage||'import'; ts.how=ts.how||'mask';
-  const doc=spec.input.sampleText||'Customer: Jordan Ellis\nEmail: jordan.ellis@northwind.example\nCard: 4539 1488 0323 4821';
-  const maskOne=(type,s)=>{
-    if(ts.how==='redact') return '[REDACTED]';
-    if(/card/i.test(type)) return s.replace(/\d(?=(?:\D*\d){4})/g,'•');
-    if(/email/i.test(type)){ const [a,b]=s.split('@'); return a[0]+'•'.repeat(Math.max(3,a.length-1))+'@'+b; }
-    if(/phone/i.test(type)) return s.replace(/\d(?=(?:\D*\d){4})/g,'•');
-    if(/name/i.test(type)) return s.split(' ').map(w=>w[0]+'•'.repeat(w.length-1)).join(' ');
-    if(/date|birth/i.test(type)) return s.replace(/^\d{1,2}([\/.-])\d{1,2}/,'••$1••');
-    return s.split(' ').map(w=>w[0]+'•'.repeat(Math.max(0,w.length-1))).join(' ');
-  };
-  const draw=()=>{
-    if(ts.stage==='import'){
-      v.innerHTML=`<div class="tool">${lockLine(t)}<p class="lede">${esc(spec.lede)}</p><div class="drop" data-drop><span class="di">${ico('shield')}</span><div><b>Choose a file</b><span>${esc(spec.input.hint)}</span><span style="margin-top:4px">Finds emails, phone numbers, cards, IBANs and more. English only, and it can miss things: review before you share.</span></div><button class="btn" data-pii="choose">${ico('plus')}Choose a file…</button></div></div>`;
-      hydrate(v); ownBar('Choose one file to begin.',[{l:'Create masked copy',p:1,dis:1}]); return;
-    }
-    if(!ts.found){ const r=spec.compute({high:true,possible:false,mode:'Mask · keep a little visible'},doc); ts.found=[...r.detected.map(x=>({...x,on:true})),...r.possible.map(x=>({...x,on:false}))]; }
-    if(ts.stage==='done'){
-      v.innerHTML=`<div class="tool"><div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>Masked copy created</b><div class="m">customer-notes-${ts.how==='redact'?'redacted':'masked'}.txt · ${ts.found.filter(f=>f.on).length} values ${ts.how==='redact'?'redacted':'masked'}</div></div><a class="link" data-tact="reveal">Show in Finder</a><a class="link" data-pii="again">Choose another file</a></div><div class="rbody"><pre class="out">${esc(ts.out)}</pre></div><div class="rnote">${ico('info')}<span>${esc(spec.result.note)} Need to hide something by hand? <a class="link" data-tool="screenshot_editor">Annotate or mask manually</a></span></div></div></div>`;
-      hydrate(v); ownBar(`${ico('check')}Ready`,[{l:'Download',p:1,ic:'download',fn:()=>toast('Saved customer-notes-masked.txt to Downloads')}],'ok'); return;
-    }
-    let html=esc(doc); ts.found.forEach(f=>{ html=html.split(esc(f.s)).join(`<span class="pii-hit ${f.on?'':'possible'}" style="${f.on?'':'background:none;box-shadow:inset 0 -1.5px 0 var(--ink-3);border-bottom:1px dashed var(--ink-3)'}">${esc(f.on?maskOne(f.t,f.s):f.s)}</span>`); });
-    const det=ts.found.filter(f=>f.confidence==='high'), pos=ts.found.filter(f=>f.confidence!=='high');
-    const li=(f)=>`<div class="checkrow" role="checkbox" aria-checked="${f.on}" data-pf="${esc(f.s)}"><span class="ck">${ico('check')}</span><span class="t">${esc(f.t)}<span class="mono">${esc(f.s)}</span></span></div>`;
-    v.innerHTML=`<div class="tool" style="max-width:none">${lockLine(t)}<div class="split" style="grid-template-columns:1fr 360px"><div class="card"><h2>Selected file · customer-notes.txt <a class="link" data-pii="again" style="float:right">Choose another file</a></h2><pre class="out" style="max-height:none;background:var(--card);padding:0;font-size:13px;line-height:24px">${html}</pre><p class="faint" style="font-size:12px;margin-top:10px">Solid = detected, selected by default · dashed = possible, not selected</p></div>
-      <div class="card"><h2>Review detected information · ${ts.found.length}</h2>
-        <div style="font-size:12.5px;font-weight:600;margin:4px 0">Detected · high confidence</div>${det.map(li).join('')}
-        <div style="font-size:12.5px;font-weight:600;margin:12px 0 4px">Possible matches · review before masking</div>${pos.map(li).join('')}
-        <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','card •••• 4821, name J••••• E••••'],['redact','Redact · remove completely','[REDACTED]']].map(o=>`<div class="model" role="radio" aria-checked="${ts.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div></div></div>`;
-    hydrate(v);
-    ownBar(`${ts.found.filter(f=>f.on).length} values selected`,[{l:'Create masked copy',p:1,fn:paidOr(t,'Find & mask personal information',()=>{ let o=doc; ts.found.filter(f=>f.on).forEach(f=>o=o.split(f.s).join(maskOne(f.t,f.s))); ts.out=o; ts.stage='done'; draw(); })}]);
-  };
-  v.onclick=e=>{ const a=e.target.closest('[data-pii]'), f=e.target.closest('[data-pf]'), h=e.target.closest('[data-how]');
-    if(a){ if(a.dataset.pii==='choose'){ ts.stage='review'; ts.found=null; } else { ts.stage='import'; } draw(); }
-    else if(f){ const x=ts.found.find(y=>y.s===f.dataset.pf); x.on=!x.on; draw(); } else if(h){ ts.how=h.dataset.how; draw(); } };
-  draw();
-};
-
 /* ── Bank statement extractor ── */
 BESPOKE['bank-statement']=(spec,v,t)=>{
   const ts=tstate(spec);

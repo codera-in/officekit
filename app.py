@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Optional, Dict, Any, List, Literal, Union
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response, HTMLResponse, JSONResponse, FileResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -197,6 +198,7 @@ app.add_middleware(
         "/api/images/resize": MAX_IMAGE_BATCH_INPUT_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/screenshot/edit": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/privacy/pii/scan": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
+        "/api/privacy/pii/review": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/privacy/pii/redact": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/convert/data": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/convert/data/sheets": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
@@ -1008,15 +1010,30 @@ async def scan_personal_information_endpoint(file: UploadFile = File(...)):
         raise HTTPException(status_code=422, detail=error.public_message) from error
 
 
+@app.post("/api/privacy/pii/review")
+async def review_personal_information_endpoint(file: UploadFile = File(...)):
+    """The scan for the app's own review page: the document's text or page sizes, and where every find sits."""
+    content = await read_api_upload(file)
+    try:
+        return await run_in_threadpool(PiiRedactionEngine.review, file.filename or "", content)
+    except PiiOcrUnavailable as error:
+        raise HTTPException(status_code=503, detail=error.public_message) from error
+    except PiiRedactionError as error:
+        raise HTTPException(status_code=422, detail=error.public_message) from error
+
+
 @app.post("/api/privacy/pii/redact")
 async def redact_personal_information_endpoint(
     file: UploadFile = File(...),
     selected_ids: str = Form(..., max_length=128_000),
     mode: str = Form("mask", max_length=16),
+    extra: str = Form("[]", max_length=128_000),
 ):
-    """Create a separate copy with selected matches partially masked or fully redacted."""
+    """Create a separate copy with selected matches partially masked or fully redacted.
+
+    ``extra`` lists places marked by hand: page boxes (shares of the page) or character ranges of a text block."""
     try:
-        parsed_ids = json.loads(selected_ids)
+        parsed_ids, own_places = json.loads(selected_ids), json.loads(extra)
         if not isinstance(parsed_ids, list) or len(parsed_ids) > PiiRedactionEngine.MAX_MATCHES or any(
             not isinstance(item, str) for item in parsed_ids
         ):
@@ -1025,7 +1042,7 @@ async def redact_personal_information_endpoint(
         raise HTTPException(status_code=422, detail="The selected matches are invalid. Scan the file again.") from error
     content = await read_api_upload(file)
     try:
-        output, filename, media_type = PiiRedactionEngine.redact(file.filename or "", content, parsed_ids, mode=mode)
+        output, filename, media_type = await run_in_threadpool(PiiRedactionEngine.redact, file.filename or "", content, parsed_ids, mode=mode, extra=own_places)
     except PiiOcrUnavailable as error:
         raise HTTPException(status_code=503, detail=error.public_message) from error
     except PiiRedactionError as error:
@@ -2143,8 +2160,9 @@ async def api_pdf_text_extract(
 async def api_render_pdf_page_thumbnails(
     file: UploadFile = File(...),
     page_numbers: str = Form(..., max_length=4_096),
+    edge: int | None = Form(None, ge=160, le=2_400),
 ):
-    """Return an ordered bounded set of local PDF page thumbnails."""
+    """Return an ordered bounded set of local PDF page thumbnails; ``edge`` asks for a larger page to read."""
     content = await read_api_upload(file)
     try:
         parts = page_numbers.split(",")
@@ -2154,7 +2172,7 @@ async def api_render_pdf_page_thumbnails(
             raise ValueError("Invalid thumbnail page list")
         requested_pages = [int(part) for part in parts]
         result = PdfImageExportEngine.render_page_thumbnails(
-            content, requested_pages,
+            content, requested_pages, edge=edge,
         )
     except (ValueError, OSError, RuntimeError):
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE) from None

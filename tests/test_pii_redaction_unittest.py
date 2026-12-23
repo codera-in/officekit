@@ -12,7 +12,7 @@ def _txt(text):
 
 
 def test_text_scan_classifies_confident_and_possible_matches_and_masks_selection():
-    content = _txt("Contact: Maya Chen\nEmail: maya@example.com\nPhone: +1 (415) 555-0138\nDate: 2026-10-12")
+    content = _txt("Contact: Maya Chen\nEmail: maya@example.com\nPhone: +1 (415) 555-0138\nDate: 1986-10-12")
     scan = PiiRedactionEngine.scan("intake.txt", content)
     assert [(item["label"], item["confidence"]) for item in scan["matches"]] == [
         ("Person name", "possible"),

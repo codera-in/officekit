@@ -63,40 +63,61 @@ test('the generator’s length and character-set bounds hold on the real API', a
   expect(problems).toEqual([]);
 });
 
-test('Find & mask masks a CSV by default and redacts on request, leaving the original unchanged', async ({ page }) => {
+const pick = async (page, file) => { const fc = page.waitForEvent('filechooser'); await page.locator('#v-tool [data-mfpick], #v-tool [data-hdo="another"]').first().click(); await (await fc).setFiles(file); };
+
+test('Hide personal details masks a table by default, blacks out on request and leaves the original as it was', async ({ page }) => {
   const dir = await mkdtemp(join(tmpdir(), 'officekit-pii-'));
   try {
-    const csv = 'name,email,phone\nJordan Ellis,jordan.ellis@northwind.example,+44 20 7946 0958\n';
+    const csv = 'name,email,phone,note\nJordan Ellis,jordan.ellis@northwind.example,+44 20 7946 0958,ring Jordan Ellis at noon\n';
     const file = join(dir, 'customers.csv');
     await writeFile(file, csv);
     const problems = await start(page);
     await open(page, 'pii_redaction');
-    const fc = page.waitForEvent('filechooser');
-    await page.locator('#v-tool [data-mfpick]').first().click();
-    await (await fc).setFiles(file);
+    await pick(page, file);
+    // The name is known from its column, and hidden where the note says it too.
+    await expect(page.locator('.hd-sum b')).toHaveText('4 details hidden', { timeout: 30_000 });
+    await expect(page.locator('.hd-row', { hasText: 'Jordan Ellis' })).toContainText('2 places');
     await page.locator('#b-act').click();
-    await expect(page.locator('#v-tool')).toContainText('Review detected information', { timeout: 30_000 });
-    await expect(page.locator('#v-tool')).toContainText('jordan.ellis@northwind.example');
+    await expect(page.locator('.hd-done')).toContainText('customers-masked.csv', { timeout: 30_000 });
+    expect(await savedText(page)).toBe('name,email,phone,note\nJ••••• E••••,j•••••••••••@northwind.example,+•• •• •••• 0958,ring J••••• E•••• at noon\n');
+    await page.locator('[data-hdo="back"]').click();
+    await page.locator('[data-hhow="redact"]').click();
     await page.locator('#b-act').click();
-    await expect(page.locator('#v-tool')).toContainText('Masked copy created', { timeout: 30_000 });
-    await expect(page.locator('#v-tool')).toContainText('customers-masked.csv');
-    await page.locator('#abar .btn', { hasText: 'Download' }).click();
-    await expect(page.locator('#abar')).toContainText('Show in Finder');
-    const masked = await savedText(page);
-    expect(masked).not.toContain('jordan.ellis@northwind.example');
-    expect(masked).toContain('@northwind.example');
-    expect(masked).toContain('•');
-    await page.locator('#b-act').click();
-    await page.locator('#v-tool [data-how="redact"]').click();
-    await page.locator('#b-act').click();
-    await expect(page.locator('#v-tool')).toContainText('Redacted copy created', { timeout: 30_000 });
-    await page.locator('#abar .btn', { hasText: 'Download' }).click();
-    await expect(page.locator('#abar')).toContainText('Show in Finder');
-    const redacted = await savedText(page);
-    expect(redacted).toContain('[REDACTED]');
-    expect(redacted).not.toContain('northwind');
+    await expect(page.locator('.hd-done')).toContainText('customers-redacted.csv', { timeout: 30_000 });
+    expect(await savedText(page)).toBe('name,email,phone,note\n[REDACTED],[REDACTED],[REDACTED],ring [REDACTED] at noon\n');
     const { readFile } = await import('node:fs/promises');
     expect(await readFile(file, 'utf8')).toBe(csv);
     expect(problems).toEqual([]);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+// One page of Helvetica lines, 20 points apart.
+function pdf(lines) {
+  const text = `BT /F1 14 Tf 60 700 Td 20 TL ${lines.map(l => `(${l}) Tj T*`).join(' ')} ET`, out = ['%PDF-1.4\n'], at = [];
+  ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${text.length}>>stream\n${text}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'].forEach((o, i) => { at.push(out.join('').length); out.push(`${i + 1} 0 obj${o}endobj\n`); });
+  const xref = out.join('').length;
+  return Buffer.from(`${out.join('')}xref\n0 6\n0000000000 65535 f \n${at.map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`, 'latin1');
+}
+
+test('a PDF is blacked out where its details sit, and a drag hides what was missed', async ({ page }) => {
+  const problems = await start(page);
+  await open(page, 'pii_redaction');
+  await pick(page, { name: 'letter.pdf', mimeType: 'application/pdf', buffer: pdf(['Write to jordan.ellis@northwind.example', 'Project Kingfisher', 'Nothing else']) });
+  const bar = page.locator('.hd-m').first(), sheet = page.locator('.hd-pg');
+  await expect(bar).toHaveText('j•••••••••••@northwind.example', { timeout: 30_000 });
+  await expect(sheet).toHaveClass(/\bin\b/, { timeout: 15_000 });
+  // "Project Kingfisher" is on the second line: 60 to 200 points across, 90 to 118 down.
+  const r = await sheet.boundingBox(), at = (x, y) => [r.x + r.width * x / 612, r.y + r.height * y / 792];
+  await page.mouse.move(...at(55, 98)); await page.mouse.down(); await page.mouse.move(...at(120, 110), { steps: 4 }); await page.mouse.move(...at(200, 118), { steps: 4 }); await page.mouse.up();
+  await expect(page.locator('.hd-own')).toContainText('Part of the page');
+  await expect(page.locator('.hd-sum b')).toHaveText('2 details hidden');
+  await page.locator('#b-act').click();
+  await expect(page.locator('.hd-done')).toContainText('letter-masked.pdf', { timeout: 30_000 });
+  await expect(page.locator('.hd-m')).toHaveCount(0);
+  await expect(sheet).toHaveClass(/\bin\b/, { timeout: 15_000 });
+  // The picture shown is the saved copy: black over both places, white under the last line.
+  const dark = await page.evaluate(async () => { const im = document.querySelector('.hd-pg img'); await im.decode(); const c = document.createElement('canvas'); c.width = 612; c.height = 792; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 612, 792); const px = (a, b) => x.getImageData(a, b, 1, 1).data[0]; return [px(62, 108), px(190, 116), px(300, 300)]; });
+  expect(dark[0]).toBeLessThan(40); expect(dark[1]).toBeLessThan(40); expect(dark[2]).toBeGreaterThan(240);
+  expect(problems).toEqual([]);
 });

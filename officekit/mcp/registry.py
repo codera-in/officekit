@@ -317,6 +317,7 @@ NOT_FOR_AGENTS = (
     ("*", "/api/pdf-workspace-*", "The PDF editor and signing are stateful sessions; signing uses the user's keys."),
     ("*", "/api/pdf/*/previews", _PREVIEW),
     ("*", "/api/pdf/page-thumbnails", _PREVIEW),
+    ("*", "/api/privacy/pii/review", "Holds the document's full text for the app's own review page; agents use pii-scan, which returns masked hints."),
     ("*", "/api/pdf/comparisons/page-images", _PREVIEW),
 )
 

@@ -1,0 +1,198 @@
+"""The review screen of Hide personal details: every find has its place, what it turns into, and people can add their own."""
+
+import io
+import json
+import zipfile
+from datetime import date
+
+import pytest
+from PIL import Image
+from fastapi.testclient import TestClient
+from reportlab.pdfgen import canvas
+
+from app import app
+from officekit.engines.engine_pii_redaction import PiiRedactionEngine, PiiRedactionError
+from officekit.engines.pii_english_entities import PiiEnglishEntityDetector
+
+MAIL = "maya.lopez@example.com"
+
+
+def pdf(crop=None, rotate=0):
+    out = io.BytesIO()
+    page = canvas.Canvas(out, pagesize=(400, 300))
+    if crop:
+        page.setCropBox(crop)
+    if rotate:
+        page.setPageRotation(rotate)
+        page.translate(*((300, 0) if rotate == 90 else (400, 300)))
+        page.rotate(rotate)
+    page.setFont("Helvetica", 14)
+    page.drawString(120, 200 if not rotate else 100, MAIL)
+    page.showPage()
+    page.save()
+    return out.getvalue()
+
+
+def dark_share(image, box):
+    region = image.convert("L").crop([round(box[0] * image.width), round(box[1] * image.height), round(box[2] * image.width), round(box[3] * image.height)])
+    pixels = region.tobytes()
+    return sum(value < 60 for value in pixels) / len(pixels)
+
+
+def rendered(content):
+    import pypdfium2
+    return pypdfium2.PdfDocument(content)[0].render(scale=2).to_pil().convert("RGB")
+
+
+@pytest.mark.parametrize("crop, rotate", [(None, 0), ((60, 40, 380, 280), 0), (None, 90), ((60, 60, 260, 290), 90), ((60, 60, 260, 290), 180), ((-20, -10, 380, 280), 0)])
+def test_a_pdf_find_is_placed_on_its_page_and_the_copy_is_black_exactly_there(crop, rotate):
+    content = pdf(crop, rotate)
+    report = PiiRedactionEngine.review("letter.pdf", content)
+    [found] = [match for match in report["matches"] if match["type"] == "email"]
+    assert found["page"] == 1 and found["value"] == MAIL and found["hidden"].startswith("m•")
+    assert len(report["pages"]) == 1 and report["blocks"] is None
+    before = rendered(content)
+    assert 0.02 < dark_share(before, found["box"]) < 0.6, "the box sits on the words"
+    copy, _, _ = PiiRedactionEngine.redact("letter.pdf", content, [found["id"]], mode="redact")
+    assert dark_share(rendered(copy), found["box"]) > 0.99
+
+
+def test_a_place_the_scan_missed_can_be_hidden_too_on_a_pdf_and_a_picture():
+    copy, name, _ = PiiRedactionEngine.redact("letter.pdf", pdf(), [], mode="mask", extra=[{"page": 1, "box": [0.1, 0.7, 0.4, 0.8]}])
+    assert name == "letter-masked.pdf" and dark_share(rendered(copy), [0.11, 0.71, 0.39, 0.79]) > 0.99
+    picture = io.BytesIO()
+    Image.new("RGB", (200, 100), "white").save(picture, "PNG")
+    copy, _, kind = PiiRedactionEngine.redact("photo.png", picture.getvalue(), [], ocr_observations=[], extra=[{"page": 1, "box": [0, 0, 0.5, 0.5]}])
+    image = Image.open(io.BytesIO(copy))
+    assert kind == "image/png" and image.getpixel((40, 20)) == (0, 0, 0) and image.getpixel((150, 80)) == (255, 255, 255)
+
+
+def test_text_finds_point_into_the_text_and_own_picks_are_hidden():
+    text = f"Hi 👋 Maya\nWrite to {MAIL} or ask Sam."
+    report = PiiRedactionEngine.review("note.txt", text.encode())
+    [block] = report["blocks"]
+    [found] = [match for match in report["matches"] if match["type"] == "email"]
+    assert block["text"] == text and text[found["start"]:found["end"]] == MAIL and found["block"] == block["id"]
+    at = text.index("Sam")
+    copy, _, _ = PiiRedactionEngine.redact("note.txt", text.encode(), [found["id"]], mode="redact", extra=[{"block": block["id"], "start": at, "end": at + 3}])
+    assert copy.decode() == "Hi 👋 Maya\nWrite to [REDACTED] or ask [REDACTED]."
+
+
+def docx(*paragraphs):
+    out = io.BytesIO()
+    body = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in paragraphs)
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("word/document.xml", f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>')
+        archive.writestr("docProps/core.xml", f"<c><creator>{MAIL}</creator></c>")
+    return out.getvalue()
+
+
+def test_a_word_file_reads_as_paragraphs_and_hidden_details_in_the_file_info_are_said():
+    content = docx("Dear team,", f"Reach me at {MAIL}.", "Thanks, Sam")
+    report = PiiRedactionEngine.review("letter.docx", content)
+    assert [block["text"] for block in report["blocks"] if block["where"] == "Text"] == ["Dear team,", f"Reach me at {MAIL}.", "Thanks, Sam"]
+    assert [block["text"] for block in report["blocks"] if block["where"] == "File info"] == [MAIL]
+    last = report["blocks"][2]
+    copy, _, _ = PiiRedactionEngine.redact("letter.docx", content, [match["id"] for match in report["matches"]], mode="redact",
+                                           extra=[{"block": last["id"], "start": 8, "end": 11}])
+    everything = b"".join(zipfile.ZipFile(io.BytesIO(copy)).read(name) for name in ("word/document.xml", "docProps/core.xml")).decode()
+    assert MAIL not in everything and "Thanks, [REDACTED]" in everything
+
+
+@pytest.mark.parametrize("extra", [
+    "x", [1], [{"page": 2, "box": [0, 0, 1, 1]}], [{"page": 1, "box": [0.5, 0, 0.5, 1]}], [{"page": 1, "box": [0, 0, 2, 1]}],
+    [{"page": 1, "box": [0, 0, float("nan"), 1]}], [{"block": "nope", "start": 0, "end": 1}], [{"page": True, "box": [0, 0, 1, 1]}],
+])
+def test_a_place_that_does_not_exist_is_refused_and_nothing_is_made(extra):
+    with pytest.raises(PiiRedactionError):
+        PiiRedactionEngine.redact("letter.pdf", pdf(), [], extra=extra)
+
+
+def test_a_text_place_past_the_end_is_refused():
+    with pytest.raises(PiiRedactionError):
+        PiiRedactionEngine.redact("note.txt", b"short", [], extra=[{"block": "text", "start": 0, "end": 99}])
+
+
+@pytest.mark.parametrize("line, name", [
+    ("apps, agentic AI payments and enterprise treasury. These are options on Nimbus Pte. Ltd.", "Nimbus Pte. Ltd."),
+    ("I studied at Northstar School of Engineering in 2019", "Northstar School of Engineering"),
+    ("the kids go to school by bus", None),
+])
+def test_an_organization_is_its_name_not_the_sentence_around_it(line, name):
+    found = [item["value"] for item in PiiEnglishEntityDetector().detect(line) if item["type"] == "organization"]
+    assert found == ([name] if name else [])
+
+
+def test_a_date_from_this_year_on_is_not_offered_as_a_birth_date():
+    year = date.today().year
+    text = f"Printed Nov 10, {year}. Review on 2/3/{year + 1}. Born 4 kids: Mar 3, 1984."
+    values = [match["value"] for match in PiiRedactionEngine.scan("a.txt", text.encode())["matches"] if match["type"] == "date"]
+    assert values == ["Mar 3, 1984"]
+    assert [match["type"] for match in PiiRedactionEngine.scan("b.txt", f"Date of birth: 02/03/{year}".encode())["matches"]] == ["dob"]
+
+
+def test_the_review_and_own_places_go_through_the_api():
+    with TestClient(app) as client:
+        headers = {"authorization": f"Bearer {app.state.api_token}"} if getattr(app.state, "api_token", None) else {}
+        report = client.post("/api/privacy/pii/review", files={"file": ("n.txt", b"Write to a.b@example.com", "text/plain")}, headers=headers)
+        assert report.status_code == 200, report.text
+        assert report.json()["blocks"][0]["text"] == "Write to a.b@example.com"
+        made = client.post("/api/privacy/pii/redact", headers=headers, files={"file": ("n.txt", b"Ask Sam", "text/plain")},
+                           data={"selected_ids": "[]", "mode": "redact", "extra": json.dumps([{"block": "text", "start": 4, "end": 7}])})
+        assert made.status_code == 200 and made.content == b"Ask [REDACTED]"
+        assert client.post("/api/privacy/pii/redact", headers=headers, files={"file": ("n.txt", b"Ask Sam", "text/plain")},
+                           data={"selected_ids": "[]", "extra": "{"}).status_code == 422
+        page = client.post("/api/pdf/page-thumbnails", headers=headers, files={"file": ("l.pdf", pdf(), "application/pdf")}, data={"page_numbers": "1", "edge": "800"})
+        assert page.status_code == 200
+        import base64
+        assert max(Image.open(io.BytesIO(base64.b64decode(page.json()["pages"][0]["data_base64"]))).size) == 800
+
+
+def test_a_name_given_once_is_hidden_everywhere_in_the_file(monkeypatch):
+    monkeypatch.setattr(PiiRedactionEngine, "_read_names", staticmethod(lambda text: [("person", "Priya Raman"), ("person", "Bath"), ("address", "18 Quay Street,\nBristol BS1 5HF"), ("address", "Bristol")]))
+    content = docx("Customer: Jordan Ellis", "Ring Jordan Ellis, or Priya Raman. Not Priya Ramanujan.", "18 Quay Street,", "Bristol BS1 5HF", "Ask Jordan in Bath, Bristol.")
+    report = PiiRedactionEngine.review("letter.docx", content)
+    found = [(match["value"], match["suggested"]) for match in report["matches"] if match["type"] != "email"]
+    assert found == [("Jordan Ellis", True), ("Jordan Ellis", True), ("Priya Raman", True), ("Priya", False),
+                     ("18 Quay Street", True), ("Bristol BS1 5HF", True), ("Jordan", False)]
+    copy, _, _ = PiiRedactionEngine.redact("letter.docx", content, [match["id"] for match in report["matches"]], mode="redact")
+    body = zipfile.ZipFile(io.BytesIO(copy)).read("word/document.xml").decode()
+    assert "Ellis" not in body and "Quay" not in body and "Not [REDACTED] Ramanujan." in body
+
+
+def test_an_iban_ends_where_the_number_ends():
+    text = "Pay to IBAN GB82 WEST 1234 5698 7654 32 within 30 days"
+    match, = PiiRedactionEngine.review("pay.txt", text.encode())["matches"]
+    assert (match["type"], match["value"]) == ("iban", "GB82 WEST 1234 5698 7654 32")
+
+
+def test_a_workbook_is_reviewed_as_its_sheets_and_its_name_column_is_people(monkeypatch):
+    openpyxl = pytest.importorskip("openpyxl")
+    monkeypatch.setattr(PiiRedactionEngine, "_read_names", staticmethod(lambda text: []))
+    book = openpyxl.Workbook()
+    book.active.title = "Customers"
+    for row in (["Name", "Email", "Since"], ["Jordan Ellis", MAIL, date(2024, 5, 1)], ["Mateo Cruz", None, None]):
+        book.active.append(row)
+    book.create_sheet("Notes")["B3"] = "Refund Jordan Ellis"
+    out = io.BytesIO()
+    book.save(out)
+    report = PiiRedactionEngine.review("customers.xlsx", out.getvalue())
+    words = {block["id"]: block["text"] for block in report["blocks"]}
+    shown = [[sheet["name"], [[row["row"], [cell and (words.get(cell.get("block")) or cell.get("text")) for cell in row["cells"]]] for row in sheet["rows"]]] for sheet in report["sheets"]]
+    assert shown == [["Customers", [[1, ["Name", "Email", "Since"]], [2, ["Jordan Ellis", MAIL, "2024-05-01"]], [3, ["Mateo Cruz"]]]], ["Notes", [[3, [None, "Refund Jordan Ellis"]]]]]
+    assert [match["value"] for match in report["matches"]] == ["Jordan Ellis", MAIL, "Mateo Cruz", "Jordan Ellis"]
+    products = PiiRedactionEngine.review("stock.csv", b"Name,Price\nBlue Widget,4\n")
+    people = PiiRedactionEngine.review("people.csv", b"name;email\nAda Byron;x\n")
+    assert products["matches"] == [] and [match["value"] for match in people["matches"]] == ["Ada Byron"]
+
+
+def test_the_name_reader_is_checked_and_can_be_missing():
+    from types import SimpleNamespace
+    from officekit.engines.engine_macos_ocr import VisionOcrError, VisionOcrUnavailable, read_names
+    answer = lambda body, code=0: (lambda arguments, **options: SimpleNamespace(returncode=code, stdout=body))
+    assert read_names("Ask Ada Byron", "/helper", answer(b'{"names":[{"kind":"person","text":"Ada Byron"}]}')) == [("person", "Ada Byron")]
+    for body in (b"no", b"[]", b'{"names":[{"kind":"pet","text":"Rex"}]}', b'{"names":[{"kind":"person","text":" "}]}'):
+        with pytest.raises(VisionOcrError):
+            read_names("Ask Ada Byron", "/helper", answer(body))
+    with pytest.raises(VisionOcrUnavailable):
+        read_names("Ask Ada Byron", helper_lookup=lambda: None)
