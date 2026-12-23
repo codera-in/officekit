@@ -1,6 +1,6 @@
 # On-demand Python API behind a Rust gateway — HLD
 
-**Version:** 1.1.6 · Folder watcher built in Rust, so a watch no longer keeps Python running, 2026-12-23. Earlier: 1.1.5 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.4 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
+**Version:** 1.1.7 · Runtime holds, shutdown and rename journal as built; a tool that leaves the screen keeps its files, 2026-12-23. Earlier: 1.1.6 · Folder watcher built in Rust, so a watch no longer keeps Python running, 2026-12-23. Earlier: 1.1.5 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.4 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
 
 Requirements, the current-state map and the measurements: `review/on-demand-sidecar/requirements.md`.
 Acceptance criteria ODS-1 … ODS-14: `docs/PRD.md`. Decision record: `docs/ARCHITECTURE.md`, 2026-12-22.
@@ -90,21 +90,24 @@ Python reports these through `GET /api/runtime-holds`. Nothing in this table is 
 | State in Python's memory | Hold kind | Ends when |
 |---|---|---|
 | A request being served | `request` | The response is sent |
-| Running or queued file, media or PDF job; a scan; a cleanup | `file-job`, `media-job`, `pdf-job`, `scan`, `cleanup` | The job ends |
-| An open PDF in the editor | `pdf-document` | The editor closes it, or 30 minutes idle, when Python drops the document itself, as today |
-| A loaded table | `data-table` | The tool closes it, or 30 minutes idle, when Python drops the table itself, as today |
+| Running or queued file, media or PDF job; a scan; a cleanup plan | `file-job`, `media-job`, `pdf-job`, `scan`, `cleanup` | The job ends. A finished file or media job and a finished scan hold until their result expires (30 minutes), because the page still reads, saves or cleans from it |
+| An open PDF in the editor | `pdf-document` | The editor closes it, or 30 minutes idle |
+| A loaded table | `data-table` | The tool closes it, or 30 minutes idle |
 | Picked files and save grants | `file-selection`, `output-grant`, `restore-grant` | The tool releases them, or 30 and 10 minutes |
 | Staged screenshots | `staged-media` | Used, or 5 minutes |
-| An open invoice library | `invoice-library` | The library closes |
-| Batch-rename undo (8 hours today) | not a hold | Moved to a journal on disk, so it survives a stop and a crash |
+| An open invoice library | `invoice-library` | 30 minutes without use. Invoices are saved as they change; the page then reconnects to the folder as it does after a launch |
+| Uploaded copies | `workspace` | The page removes them, or 30 minutes without use |
+| Batch-rename undo (8 hours today) | `rename-undo`, only when the disk could not be written | Kept in a journal on disk, so it survives a stop and a crash |
 
-Two changes make this workable:
+Two decisions make this workable:
 
-- **Rename journal.** Batch rename writes its plan and progress to `rename-journal.json` in the app data folder
-  before it moves a file. Undo reads the journal. At start Python finishes or rolls back a rename that was cut off,
-  so no file stays under an `.officekit-rename-…` name. This also closes today's risk from a crash mid-rename.
-- **Release on close.** A tool that leaves the screen releases its selections, table or document, so a hold does
-  not outlive the tool by 30 minutes.
+- **Rename journal.** Batch rename writes its plan to a file of its own in `rename-journal/` in the app data folder
+  before it moves a file, and turns that file into the undo when all have moved. One file per rename, so two copies of
+  OfficeKit cannot overwrite each other. At start Python rolls back a rename whose process has ended. Files are
+  recognised by their id on disk and never replace another file; a missing drive is tried again for 30 days. This also closes today's risk from a crash mid-rename.
+- **No release on leaving a tool.** The first version of this design released files when a tool left the screen. Coming
+  back would then show a tool without the files that were chosen in it, which is worse than Python staying up to
+  30 minutes longer. Files are released where they are today: when others are chosen, or the tool is cleared.
 
 In practice Python stops 5 minutes after the last tool use, or when the last hold expires.
 
@@ -142,7 +145,8 @@ No hosted database. Two local changes, reviewed by the code reviewer and QA (thi
 
 - `clipboard.db` (SQLite): Rust becomes the owner of the schema and its migrations in the clipboard pull request.
   The Python engine stops migrating and pruning at import and opens the file as it finds it.
-- `rename-journal.json`: new, in the app data folder, written atomically, removed when the undo period ends.
+- `rename-journal/<id>.json`: new, in the app data folder (0700, files 0600), written atomically; paths and file ids
+  only. Removed after the undo, after 8 hours, or when 20 newer ones exist.
 
 The three temporary roots carry the process id that made them (`officekit-workspaces-pid<id>-…`, `officekit-media-pid<id>-…`,
 `officekit-media-staging-pid<id>-…`). At every Python start, those whose process is gone are removed. Folders from
@@ -209,8 +213,8 @@ Each pull request stays under the 50-file limit and leaves the app shippable.
 | 5 | **Built.** Gateway: listener, authentication, streaming forwarder; health and clipboard routes answered by Rust | **Decision point passed:** 0.25 ms added to a small request, 5 ms to a 50 MB upload (debug build) |
 | 6 | **Built.** Release, tool search and update check in Rust; system stats, support summary and processes in Rust on macOS. Banner and licence status stay in Python: the app never asks for them | Page load and the stats poll no longer need Python |
 | 7 | **Built:** dictation cleanup in Rust; the capture bar reads pipelines from disk; folder watcher in Rust, with the Python one removed | Nothing in the background needs Python |
-| 8 | Runtime holds and shutdown routes; rename journal; release on close | Python can report and stop safely |
-| 9 | Start-on-demand, idle stop and prewarm; "Initialising…" and the two error messages; Windows job object and Linux input pipe; final measurements | Python runs only for PDF and converter work |
+| 8 | **Built.** Runtime holds and shutdown routes; rename journal | Python can report and stop safely |
+| 9 | Start-on-demand, idle stop and prewarm; "Initialising…" and the two error messages; Windows job object; final measurements | Python runs only for PDF and converter work |
 
 ## Risks
 

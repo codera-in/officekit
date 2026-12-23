@@ -894,6 +894,12 @@ class TableStore:
             self._purge(self._clock())
             return len(self._tables)
 
+    def holds(self) -> list[tuple[str, float]]:
+        with self._lock:
+            now = self._clock()
+            self._purge(now)
+            return [("data-table", self._idle_s - (now - stored.last_used)) for stored in self._tables.values()]
+
     def _purge(self, now: float) -> None:
         for table_id in [k for k, v in self._tables.items() if now - v.last_used >= self._idle_s]:
             del self._tables[table_id]

@@ -5,7 +5,7 @@ import multiprocessing
 import os
 import sys
 
-from officekit.engines import engine_parent_watch, engine_temp_roots
+from officekit.engines import engine_parent_watch, engine_rename_journal, engine_temp_roots
 from officekit.mcp import agent_log
 from officekit.mcp import session as agent_session
 
@@ -18,7 +18,7 @@ if sys.argv[1:2] not in (["--media-cli"], ["--media-mcp"], ["--agent-cli"], ["--
     # Minted per launch, never taken from the parent. The app reads it at import; it is then removed
     # from the environment so the sidecar's child processes do not inherit it.
     AGENT_TOKEN = os.environ[agent_session.AGENT_TOKEN_ENV] = agent_session.new_agent_token()
-    from app import app
+    from app import app, close_stores, rename_journal
     from officekit.engines.engine_api_security import load_sidecar_api_token
 
     os.environ.pop(agent_session.AGENT_TOKEN_ENV, None)
@@ -56,6 +56,11 @@ def start_parent_watch(environment=None):
 def start_temp_sweep():
     """Remove temp folders left by an API process that was killed."""
     return engine_temp_roots.start_sweep_thread()
+
+
+def start_rename_recovery(folder):
+    """Roll back a batch rename that was cut off by a crash or a kill."""
+    return engine_rename_journal.start_recovery_thread(folder)
 
 
 def start_agent_session(port, token, environment=None):
@@ -112,6 +117,7 @@ if __name__ == "__main__":
         load_sidecar_api_token(os.environ)
         start_parent_watch()
         start_temp_sweep()
+        start_rename_recovery(rename_journal.folder)
         start_agent_session(sidecar_api_port(), AGENT_TOKEN)
         uvicorn.run(
             app,
@@ -120,6 +126,9 @@ if __name__ == "__main__":
             reload=False,
             log_level="warning",
             access_log=False,
+            # At quit an answer that takes longer than this is cut off.
+            timeout_graceful_shutdown=2,
         )
+        close_stores()
     else:
         raise SystemExit(exit_code)

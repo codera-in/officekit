@@ -99,6 +99,14 @@ class PdfWorkspace:
         self.providers = {key: value for key, value in self.providers.items() if value['expires'] > self.clock()}
         self.jobs = {key: value for key, value in self.jobs.items() if value['state'] in {'queued', 'running'} or value['expires'] > self.clock()}
 
+    def holds(self):
+        with self.lock:
+            self._prune()
+            now = self.clock()
+            return [('pdf-job', None) for job in self.jobs.values() if job['state'] in {'queued', 'running'}] + [
+                ('pdf-document', None if value.get('busy') else value['expires'] - now)
+                for value in [*self.documents.values(), *self.providers.values()]]
+
     def _used(self):
         return (sum(len(data) for d in self.documents.values() for data in d['revisions'].values())
                 + sum(len(a['data']) for a in self.artifacts.values())

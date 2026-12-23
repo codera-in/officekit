@@ -27,6 +27,7 @@ from .engine_file_inspect import DEVELOPMENT_ONLY_KINDS, INSPECT_KINDS, FileAgeO
 from .engine_file_tools import FindFilesOptions, date_taken_name, find_files, inspect_files
 from .engine_file_type import FileTypeDetector
 from .engine_name_marks import settle
+from .engine_rename_journal import TEMPORARY_PREFIX
 from .engine_rename_suggest import MAX_SUGGESTIONS, RenameScan, skip_folder
 from .engine_similar_images import SimilarImageEngine
 from . import engine_archive_manager
@@ -253,12 +254,14 @@ class Job:
 
 
 class FileJobStore:
-    def __init__(self, selections, clock=time.monotonic, trash=None, *, release_profile):
+    def __init__(self, selections, clock=time.monotonic, trash=None, *, release_profile, journal=None):
         # Required: the private-beta exclusion must not depend on a caller remembering an argument (ARCH-3).
         self.selections = selections
         self.clock = clock
         self.trash = trash
         self.release_profile = release_profile
+        # Where a rename is written down. Without it an undo lives in memory only.
+        self.journal = journal
         self.jobs = {}
         self.previews = {}
         self.lock = threading.RLock()
@@ -284,6 +287,8 @@ class FileJobStore:
             self.previews = {key: preview for key, preview in self.previews.items() if preview['expires'] > self.clock()}
             if request.kind in RENAME_CHECK_KINDS:
                 self._drop_old_checks(request)
+            if request.kind == 'rename-undo':
+                self._restore_undo(request.options['preview_id'], request.selection_ids[0])
             if len(self.jobs) >= MAX_JOBS or sum(job.state in {'queued', 'running'} for job in self.jobs.values()) >= MAX_PENDING:
                 raise RuntimeError('File job queue is full')
             for existing in self.jobs.values():
@@ -326,6 +331,29 @@ class FileJobStore:
             self.jobs[key] = job
             self.executor.submit(self._run, job, grant)
             return {'id': key, 'state': 'queued'}
+
+    def _restore_undo(self, key, selection_id):
+        """An undo outlives the process that did the rename."""
+        saved = self.journal.undo(key) if self.journal and key not in self.previews else None
+        if saved and saved[0] == selection_id:
+            _, selection, mapping, seconds = saved
+            self.selections.restore(selection_id, selection, seconds)
+            self.previews[key] = {'selection': selection_id, 'mapping': mapping, 'clashes': 0, 'undo': True, 'saved': True, 'expires': self.clock() + seconds}
+
+    def holds(self):
+        """A finished job holds too: the page reads its result in parts, and later jobs and Show in Finder use it."""
+        with self.lock:
+            now = self.clock()
+            held = []
+            for job in self.jobs.values():
+                if job.state in {'queued', 'running'}:
+                    held.append(('file-job', None))
+                elif job.result is not None and job.expires > now:
+                    held.append(('file-job', job.expires - now))
+            for preview in self.previews.values():
+                if preview['expires'] > now and not preview.get('saved'):
+                    held.append(('rename-undo' if preview.get('undo') else 'file-job', preview['expires'] - now))
+            return held
 
     def status(self, key):
         with self.lock:
@@ -1134,7 +1162,12 @@ class FileJobStore:
         for item, target in mapping:
             if self._taken_by_other(target, sources, {member.signature[:2] for member, _ in mapping}):
                 raise FileExistsError('Rename destination changed')
+        moves = [(item, target, TEMPORARY_PREFIX + str(uuid.uuid4())) for item, target in mapping if item.path != target]
+        selection_id = job.request.selection_ids[0]
+        journal_id = str(uuid.uuid4())
         self._begin_mutation(job)
+        # Written before the first file moves, so a stop halfway can be put right at the next start.
+        journaled = bool(moves) and self.journal is not None and self.journal.begin(journal_id, selection_id, self.selections.get(selection_id), moves)
         staged = []
         staged_by_path = {}
         published = []
@@ -1142,9 +1175,7 @@ class FileJobStore:
         folders = {}
         try:
             self._allow_open_folders(len({os.path.dirname(item.path) for item, _ in mapping}))
-            for item, target in mapping:
-                if item.path == target:
-                    continue
+            for item, target, temporary in moves:
                 # One descriptor per folder, not per file: macOS allows an app 256 open files by default.
                 folder = os.path.dirname(item.path)
                 if folder not in folders:
@@ -1152,7 +1183,6 @@ class FileJobStore:
                 parent = folders[folder]
                 original = os.path.basename(item.path) if parent is not None else item.path
                 target = os.path.basename(target) if parent is not None else target
-                temporary = '.officekit-rename-' + str(uuid.uuid4())
                 if parent is None:
                     temporary = os.path.join(os.path.dirname(item.path), temporary)
                 exclusive_rename(original, temporary, parent)
@@ -1169,11 +1199,14 @@ class FileJobStore:
                 published.append((original, temporary, target, parent, expected))
             undo_id = None
             if staged and not preview.get('undo'):
-                undo_id = self._remember_undo(job.request.selection_ids[0], [(item, target) for item, target in mapping if item.path != target])
+                undo_id = self._remember_undo(selection_id, [(item, target) for item, target, _ in moves], journal_id if journaled else None)
+                journaled = journaled and undo_id is None
             if 'declined' in preview:
                 self._settle_names([(item, target) for item, target in mapping] + [(item, item.path) for item in preview['declined']])
+            if journaled:
+                self.journal.remove(journal_id)
             if undoing:
-                self.previews.pop(key, None)
+                self._forget_undo(key)
             return {'renamed': len(staged), 'missing': missing, 'rollback': None, 'complete': True, 'undoId': undo_id}
         except Exception:
             rollback_complete = True
@@ -1192,6 +1225,8 @@ class FileJobStore:
                     pass
                 except OSError:
                     rollback_complete = False
+            if rollback_complete and self.journal is not None:
+                self.journal.remove(journal_id)
             recovery = []
             for item, target_path in mapping:
                 original = os.path.basename(item.path)
@@ -1279,8 +1314,13 @@ class FileJobStore:
         except OSError:
             return True
 
-    def _remember_undo(self, selection_id, renamed):
-        """Keep the reverse of a finished rename so it can be undone later in this session."""
+    def _forget_undo(self, key):
+        if self.journal is not None:
+            self.journal.remove(key)
+        return self.previews.pop(key, None)
+
+    def _remember_undo(self, selection_id, renamed, journal_id=None):
+        """Keep the reverse of a finished rename so it can be undone later: on disk when the rename is written down."""
         reverse = []
         for item, target in renamed:
             try:
@@ -1290,16 +1330,17 @@ class FileJobStore:
             folder = os.path.dirname(item.name)
             name = f'{folder}/{os.path.basename(target)}' if folder else os.path.basename(target)
             reverse.append((dataclasses.replace(item, path=target, name=name, signature=signature), item.path))
-        key = str(uuid.uuid4())
+        key = journal_id or str(uuid.uuid4())
+        saved = journal_id is not None and self.journal.finish(key, selection_id, self.selections.get(selection_id), reverse, UNDO_TTL)
         with self.lock:
             undos = sorted((k for k, preview in self.previews.items() if preview.get('undo')), key=lambda k: self.previews[k]['expires'])
             for stale in undos[:max(0, len(undos) - MAX_UNDOS + 1)]:
-                dropped = self.previews.pop(stale)['selection']
+                dropped = self._forget_undo(stale)['selection']
                 if not any(preview.get('undo') and preview['selection'] == dropped for preview in self.previews.values()):
                     self.selections.release(dropped)
             # Undo works for the rest of the session, so the selection it needs must live as long.
-            self.selections.keep(selection_id, UNDO_TTL)
-            self.previews[key] = {'selection': selection_id, 'mapping': reverse, 'clashes': 0, 'undo': True, 'expires': self.clock() + UNDO_TTL}
+            self.selections.keep(selection_id, UNDO_TTL, saved=saved)
+            self.previews[key] = {'selection': selection_id, 'mapping': reverse, 'clashes': 0, 'undo': True, 'saved': saved, 'expires': self.clock() + UNDO_TTL}
         return key
 
     def _copy(self, source, target, job, budget):

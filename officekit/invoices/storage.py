@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import stat
+import time
 import uuid
 import io
 import zipfile
@@ -495,9 +496,14 @@ class LibraryRepository:
             return data
 
 
+LIBRARY_IDLE_SECONDS = 1800
+
+
 class InvoiceLibraries:
-    def __init__(self, selections, settings_path):
+    def __init__(self, selections, settings_path, clock=time.monotonic):
         self.selections = selections
+        self.clock = clock
+        self.last_used = {}
         self.settings_path = os.path.abspath(os.fspath(settings_path))
         self.repositories = {}
         self.bindings = {}
@@ -572,10 +578,17 @@ class InvoiceLibraries:
     def get(self, library_id):
         if library_id not in self.repositories:
             raise InvoiceStorageError('LIBRARY_NOT_FOUND', 'Choose or reconnect the invoice folder first.', 404)
+        self.last_used[library_id] = self.clock()
         return self.repositories[library_id]
+
+    def holds(self):
+        """Invoices are saved as they change. An open library holds so that the page need not reconnect to its folder."""
+        now = self.clock()
+        return [('invoice-library', used + LIBRARY_IDLE_SECONDS - now) for used in list(self.last_used.values()) if used + LIBRARY_IDLE_SECONDS > now]
 
     def _metadata(self, repo):
         state = repo.read()
+        self.last_used[repo.library_id] = self.clock()
         return {'id': repo.library_id, 'library_id': repo.library_id, 'label': self.bindings[repo.library_id]['label'],
                 'status': 'ready', 'revision': state['revision'], 'businesses': list(state['businesses'].values()),
                 'capabilities': {'write': True, 'direct_folder': True, 'sync': False}}

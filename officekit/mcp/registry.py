@@ -288,6 +288,8 @@ NOT_FOR_AGENTS = (
     ("*", "/", _APP_PLUMBING),
     ("*", "/api/health", _APP_PLUMBING),
     ("*", "/api/release", _APP_PLUMBING),
+    ("*", "/api/runtime-holds", _APP_PLUMBING),
+    ("*", "/api/runtime-shutdowns", _APP_PLUMBING),
     ("*", "/api/communications/*", _APP_PLUMBING),
     ("*", "/api/system/check-update", "Update checks belong to the app."),
     ("*", "/api/tools/search", "The app's own tool search; agents list actions with `help <group>`."),

@@ -192,6 +192,11 @@ class MediaStagingStore:
             self.records.pop(grant.id, None)
         _unlink(grant.path)
 
+    def holds(self):
+        with self.lock:
+            self._prune()
+            return [('staged-media', None if claimed else expires - self.clock()) for _grant, expires, claimed in self.records.values()]
+
     def _prune(self):
         now = self.clock()
         for grant_id, (grant, expires, claimed) in tuple(self.records.items()):
