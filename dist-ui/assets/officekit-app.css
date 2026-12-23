@@ -3998,7 +3998,7 @@ a.link:active{display:inline-block}
 /* In a narrow column a sentence takes the whole width: under its label, never squeezed beside a control. */
 .dk-r .fld>.help{grid-column:1/-1!important;grid-row:auto!important}
 .rlist.so-tips .li{display:block}.rlist.so-tips .li>*{display:block}.rlist.so-tips .li span{font-family:var(--font);margin-top:2px}
-.fi-chead .link,.rhead .link{white-space:nowrap}
+.fi-chead .link,.rhead .link{white-space:nowrap}.fi-chead .link:has(>svg){display:inline-flex;align-items:center;gap:5px}
 .toast.plain svg{display:none}
 /* The PDF editor before a file is chosen is an ordinary page. */
 .win.hug[data-view=tool] .scroll.flush{padding:12px max(48px,calc((100% - var(--page))/2)) 28px}
