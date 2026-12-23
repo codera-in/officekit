@@ -1013,7 +1013,7 @@ Python environment. Do not edit it by hand.
 | altgraph | 0.17.5 | MIT | https://altgraph.readthedocs.io |
 | annotated-doc | 0.0.5 | MIT | https://github.com/fastapi/annotated-doc |
 | annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types |
-| antlr4-python3-runtime | 4.9.3 | BSD | http://www.antlr.org |
+| antlr4-python3-runtime | 4.13.2 | BSD | http://www.antlr.org |
 | anyio | 4.16.0 | MIT | https://anyio.readthedocs.io/en/latest/ |
 | asn1crypto | 1.5.1 | MIT | https://github.com/wbond/asn1crypto |
 | attrs | 26.1.0 | MIT | https://www.attrs.org/ |
@@ -1043,7 +1043,7 @@ Python environment. Do not edit it by hand.
 | mcp-types | 2.3.0 | MIT | https://modelcontextprotocol.io |
 | multidict | 7.1.0 | Apache-2.0 | https://github.com/aio-libs/multidict |
 | numpy | 2.5.3 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://numpy.org |
-| omegaconf | 2.3.0 | BSD License | https://github.com/omry/omegaconf |
+| omegaconf | 2.4.0 | BSD License | https://github.com/hydra-ecosystem/omegaconf |
 | onnxruntime | 1.25.1 | MIT License | https://onnxruntime.ai |
 | opencv-python | 4.13.0.90 | Apache 2.0 | https://github.com/opencv/opencv-python |
 | openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io |
