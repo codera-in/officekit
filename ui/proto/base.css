@@ -875,7 +875,6 @@ button.mrow:hover{background:var(--hover)}
 .tbtn:disabled{opacity:.35;pointer-events:none}
 
 /* ⌘K stages the focus: the window steps back under the scrim while search drops in */
-.win.staged{transform:scale(.985)}
 
 /* a still copy of the page being left, fading over the new one while the tool's drawing glides to its place */
 .frozen *{animation:none!important;transition:none!important}

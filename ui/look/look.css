@@ -69,7 +69,7 @@
 .bars ::-webkit-scrollbar-track,.bars ::-webkit-scrollbar-corner{background:transparent}
 .bars ::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:9px;background:var(--int) padding-box}
 .bars ::-webkit-scrollbar-thumb:hover{background:var(--ink-3) padding-box}
-.bars .win[data-view=start] .scroll{background:linear-gradient(var(--ind) 0 0) top/100% var(--hero-h,0) no-repeat local,var(--bg)}
+.bars .win[data-view=start] .scroll{background:linear-gradient(var(--ind) 0 0) 0 var(--hero-y,0)/100% var(--hero-h,0) no-repeat,var(--bg)}
 .win[data-view=tool]:not(.editing) .scroll{padding-top:12px}
 .win:is([data-view=files],[data-view=tools],[data-view=intake]) .view.on{height:100%}
 .win:is([data-view=activity],[data-view=settings],[data-view=history],[data-view=start]) :is(.card,.scard,.tile,.mfacts,.freeline){background:var(--art);box-shadow:none}

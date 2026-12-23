@@ -1891,12 +1891,12 @@ fn app_control_steps(permission: AccessibilityPermission, macos: i32) -> &'stati
             "Only the apps you chose are allowed. In System & App Protection Override, open OfficeKit and choose Override System Protections."
         }
         AccessibilityPermission::Denied if macos >= 2703 => {
-            "In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections."
+            "In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line. Already in the list? Remove it with − first: that entry belongs to an earlier copy."
         }
         AccessibilityPermission::Denied if macos >= 2700 => {
-            "In Device Control and Data Access, switch OfficeKit on."
+            "In Device Control and Data Access, switch OfficeKit on. Already on? Remove it with − and add it again."
         }
-        AccessibilityPermission::Denied => "In Accessibility, switch OfficeKit on.",
+        AccessibilityPermission::Denied => "In Accessibility, switch OfficeKit on. Already on? Remove it with − and add it again.",
     }
 }
 
@@ -8845,6 +8845,10 @@ mod tests {
         assert!(steps(Denied, 2702).contains("Device Control and Data Access"));
         assert!(steps(Denied, 2703).contains("Override System Protections"));
         assert!(steps(Denied, 2801).contains("System & App Protection Override"));
+        // A copy with another signature leaves an entry that no longer counts.
+        assert!([2605, 2702, 2703]
+            .iter()
+            .all(|macos| steps(Denied, *macos).contains("Remove it with −")));
         assert!(steps(ChosenApps, 2703).starts_with("Only the apps you chose"));
         assert_eq!(steps(Granted, 2703), "");
     }

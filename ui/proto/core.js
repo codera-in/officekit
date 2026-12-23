@@ -627,8 +627,8 @@ function setSearch(q){
 }
 const MAC_FEATURES=[['Clipboard & snippets','History of what you copy, and ;keyword snippets, from any app','⌘⌥V','clipboard'],['Launcher','Find apps, tools, snippets and settings from any app','⌃⌥Space','launcher'],['Screenshots','The screenshot shortcut and the capture bar','⌘⇧6','screenshots'],['Dictation','Hold a key and talk to type in any app','Hold ⌥','dictation'],['Windows & desktops','Snap windows to halves and corners; name and switch desktops','⌃⌥←','windows'],['Ergonomics','Reminders to rest your eyes, move and drink water while you work','','ergonomics']];
 let palSel=0,palItems=[],palAll=false;
-function openPal(){ $('#win').classList.add('staged'); $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
-function closePal(){ $('#win').classList.remove('staged'); $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
+function openPal(){ $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
+function closePal(){ $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
 function palRender(){
   const q=$('#pin').value, r=$('#presults'); palItems=[];
   if(!q.trim()){

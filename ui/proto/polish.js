@@ -482,10 +482,6 @@ document.addEventListener('click',e=>{
 });
 sideFavs();
 
-/* ── Every modal gets the ⌘K entrance: the window eases back while the panel rises in ── */
-new MutationObserver(()=>{ $('#win').classList.toggle('staged',$('#scrim').classList.contains('on')||$('#pal').classList.contains('on')); })
-  .observe($('#scrim'),{attributes:true,attributeFilter:['class']});
-
 /* ── Reveals: every <details> opens and closes with a smooth height change and a turning chevron ── */
 document.addEventListener('click',e=>{
   const s=e.target.closest&&e.target.closest('summary'), d=s&&s.parentElement;

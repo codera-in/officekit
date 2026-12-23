@@ -36632,8 +36632,8 @@ function setSearch(q){
 }
 const MAC_FEATURES=[['Clipboard & snippets','History of what you copy, and ;keyword snippets, from any app','⌘⌥V','clipboard'],['Launcher','Find apps, tools, snippets and settings from any app','⌃⌥Space','launcher'],['Screenshots','The screenshot shortcut and the capture bar','⌘⇧6','screenshots'],['Dictation','Hold a key and talk to type in any app','Hold ⌥','dictation'],['Windows & desktops','Snap windows to halves and corners; name and switch desktops','⌃⌥←','windows'],['Ergonomics','Reminders to rest your eyes, move and drink water while you work','','ergonomics']];
 let palSel=0,palItems=[],palAll=false;
-function openPal(){ $('#win').classList.add('staged'); $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
-function closePal(){ $('#win').classList.remove('staged'); $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
+function openPal(){ $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
+function closePal(){ $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
 function palRender(){
   const q=$('#pin').value, r=$('#presults'); palItems=[];
   if(!q.trim()){
@@ -42934,7 +42934,7 @@ const PG_PERMS=[
 const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
 const pgP=id=>PG_PERMS.find(p=>p.id===id);
 // What to press in System Settings; the app fills in the words its version of macOS uses (ui/wire/settings.js).
-PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections.'}; PG.asked={};
+PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line.'}; PG.asked={};
 const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||'';
 const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
@@ -44379,8 +44379,9 @@ const filePic=name=>/\.(png|jpe?g|webp|heic|gif|tiff?|bmp)$/i.test(name)?'photo'
   const measure=()=>{ const d=document.createElement('div'); d.style.cssText='position:fixed;left:-99px;width:50px;height:50px;overflow:scroll'; document.documentElement.append(d);
     const root=document.documentElement, on=root.classList.contains('bars'); root.classList.remove('bars'); const wide=d.offsetWidth>d.clientWidth; d.remove(); if(wide!==on||wide) root.classList.toggle('bars',wide); };
   measure(); addEventListener('focus',measure);
-  // The strip beside Home's indigo top is indigo too.
+  // The strip beside Home's indigo top is indigo too. A `local` background never reaches under a scroll bar, so it is moved here.
   const hero=()=>$('#scroll').style.setProperty('--hero-h',($('#v-start>.nl-top')||{offsetHeight:0}).offsetHeight+'px'); new ResizeObserver(hero).observe($('#v-start')); hero();
+  $('#scroll').addEventListener('scroll',e=>e.target.style.setProperty('--hero-y',-e.target.scrollTop+'px'),{passive:true});
 }
 
 /* ── Charts that answer when pointed at (owner, 2026-12-21): one readout for every graph in the app. A mark carries its
@@ -45861,10 +45862,6 @@ document.addEventListener('click',e=>{
   if(e.target.closest&&e.target.closest('[data-sf-more]')){ st.tchip='Favorites'; st.tq=''; $('[data-nav="tools"]').click(); }
 });
 sideFavs();
-
-/* ── Every modal gets the ⌘K entrance: the window eases back while the panel rises in ── */
-new MutationObserver(()=>{ $('#win').classList.toggle('staged',$('#scrim').classList.contains('on')||$('#pal').classList.contains('on')); })
-  .observe($('#scrim'),{attributes:true,attributeFilter:['class']});
 
 /* ── Reveals: every <details> opens and closes with a smooth height change and a turning chevron ── */
 document.addEventListener('click',e=>{

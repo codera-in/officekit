@@ -22,6 +22,13 @@ test('scroll bars that stay on screen are thin and take the colour of what is un
   expect(look.bar).toBeLessThanOrEqual(10);
   expect(look.side).toBe(true);
   expect(parseFloat(look.hero)).toBeGreaterThan(100);
+  // The strip itself, in pixels: indigo beside the top, and it moves with the page.
+  const strip = async () => { const box = await page.locator('#scroll').boundingBox();
+    const shot = await page.screenshot({ clip: { x: box.x + box.width - 1, y: box.y + 4, width: 1, height: 1 }, scale: 'css' });
+    return page.evaluate(async src => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); }, `data:image/png;base64,${shot.toString('base64')}`); };
+  expect((await strip())[2]).toBeGreaterThan((await strip())[0] + 60);
+  await page.evaluate(() => { const s = document.querySelector('#scroll'); document.querySelector('#v-start').style.minHeight = '3000px'; s.scrollTop = 1200; });
+  await expect.poll(async () => { const [r, , b] = await strip(); return Math.abs(b - r); }).toBeLessThan(30);
 });
 
 test('the search puts a tool whose shown name matches first', async ({ page }) => {

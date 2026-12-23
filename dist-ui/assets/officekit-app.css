@@ -875,7 +875,6 @@ button.mrow:hover{background:var(--hover)}
 .tbtn:disabled{opacity:.35;pointer-events:none}
 
 /* ⌘K stages the focus: the window steps back under the scrim while search drops in */
-.win.staged{transform:scale(.985)}
 
 /* a still copy of the page being left, fading over the new one while the tool's drawing glides to its place */
 .frozen *{animation:none!important;transition:none!important}
@@ -2655,7 +2654,6 @@ html.vt-theme::view-transition-old(root){animation:theme-recede .8s cubic-bezier
 
 /* One entrance for everything that pops up: the ⌘K motion. */
 .win{transition:transform .34s cubic-bezier(.2,1,.3,1),opacity .25s var(--ease),filter .3s var(--ease)}
-.win.staged{transform:scale(.985);filter:saturate(.92)}
 .pal,.sheet{transition:opacity .18s var(--ease),transform .34s cubic-bezier(.2,1.12,.32,1)}
 .pal:not(.on),.sheet:not(.on){transform:translateY(-10px) scale(.97)}
 .helpmenu,.bellmenu,.pomenu{transition:opacity .16s var(--ease),transform .3s cubic-bezier(.2,1.12,.32,1)!important}
@@ -3427,7 +3425,7 @@ input.serange{width:96px}
 .bars ::-webkit-scrollbar-track,.bars ::-webkit-scrollbar-corner{background:transparent}
 .bars ::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:9px;background:var(--int) padding-box}
 .bars ::-webkit-scrollbar-thumb:hover{background:var(--ink-3) padding-box}
-.bars .win[data-view=start] .scroll{background:linear-gradient(var(--ind) 0 0) top/100% var(--hero-h,0) no-repeat local,var(--bg)}
+.bars .win[data-view=start] .scroll{background:linear-gradient(var(--ind) 0 0) 0 var(--hero-y,0)/100% var(--hero-h,0) no-repeat,var(--bg)}
 .win[data-view=tool]:not(.editing) .scroll{padding-top:12px}
 .win:is([data-view=files],[data-view=tools],[data-view=intake]) .view.on{height:100%}
 .win:is([data-view=activity],[data-view=settings],[data-view=history],[data-view=start]) :is(.card,.scard,.tile,.mfacts,.freeline){background:var(--art);box-shadow:none}

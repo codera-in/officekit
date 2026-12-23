@@ -290,6 +290,7 @@ const filePic=name=>/\.(png|jpe?g|webp|heic|gif|tiff?|bmp)$/i.test(name)?'photo'
   const measure=()=>{ const d=document.createElement('div'); d.style.cssText='position:fixed;left:-99px;width:50px;height:50px;overflow:scroll'; document.documentElement.append(d);
     const root=document.documentElement, on=root.classList.contains('bars'); root.classList.remove('bars'); const wide=d.offsetWidth>d.clientWidth; d.remove(); if(wide!==on||wide) root.classList.toggle('bars',wide); };
   measure(); addEventListener('focus',measure);
-  // The strip beside Home's indigo top is indigo too.
+  // The strip beside Home's indigo top is indigo too. A `local` background never reaches under a scroll bar, so it is moved here.
   const hero=()=>$('#scroll').style.setProperty('--hero-h',($('#v-start>.nl-top')||{offsetHeight:0}).offsetHeight+'px'); new ResizeObserver(hero).observe($('#v-start')); hero();
+  $('#scroll').addEventListener('scroll',e=>e.target.style.setProperty('--hero-y',-e.target.scrollTop+'px'),{passive:true});
 }
