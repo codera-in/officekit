@@ -27,6 +27,7 @@ from .engine_media_import import (
 from .engine_media_optimizer import MediaOperationUnavailableError, MediaOptimizerEngine
 from .engine_media_native import NativeMediaCancelledError, NativeMediaUnavailableError, _safe_extension, convert_native_media_to_file
 from .engine_media_pdf import MediaPdfCancelledError
+from . import engine_temp_roots
 from .engine_media_staging import (
     MediaStagingStore,
     StagedImageGrant,
@@ -126,13 +127,11 @@ class MediaJobStore:
         self.artifacts = {}
         self.retained_bytes = 0
         self.lock = threading.RLock()
-        self.root = staging_root or tempfile.mkdtemp(prefix="officekit-media-")
+        self.root = staging_root or tempfile.mkdtemp(prefix=engine_temp_roots.owned_prefix(engine_temp_roots.MEDIA))
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         self.executor = executor or ThreadPoolExecutor(max_workers=self.MAX_WORKERS, thread_name_prefix="officekit-media")
 
-    def submit(self, request, *, output_sequence_start=1):
-        if isinstance(output_sequence_start, bool) or not isinstance(output_sequence_start, int) or not 1 <= output_sequence_start <= 10_000:
-            raise ValueError("Output sequence must be an integer from 1 to 10000")
+    def submit(self, request):
         if not isinstance(request, MediaJobCreate):
             request = MediaJobCreate.model_validate(request)
         with self.lock:
@@ -145,7 +144,7 @@ class MediaJobStore:
             items = []
             watermark_image = None
             try:
-                for sequence, request_item in enumerate(request.items, output_sequence_start):
+                for sequence, request_item in enumerate(request.items, request.output_sequence_start):
                     item = self._resolve_item(request_item)
                     item.sequence = sequence
                     items.append(item)
@@ -277,6 +276,13 @@ class MediaJobStore:
         if job is None or (job.state not in {"queued", "running"} and job.expires <= self.clock()):
             raise MediaJobNotFoundError("Media job is unavailable")
         return job
+
+    def holds(self):
+        """A finished job holds while its prepared copies can still be saved."""
+        with self.lock:
+            self._prune()
+            return [("media-job", None if job.state in {"queued", "running"} else job.expires - self.clock())
+                    for job in self.jobs.values() if job.state in {"queued", "running"} or job.artifact_paths]
 
     def _prune(self):
         for job_id, job in tuple(self.jobs.items()):

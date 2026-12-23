@@ -2823,17 +2823,14 @@ mod tests {
         attributes: Value,
         pipeline_ops: Vec<Value>,
     ) -> (Sidecar, Arc<Mutex<Vec<media::fake_sidecar::Seen>>>) {
-        use media::fake_sidecar::{json_body, stub};
+        use media::fake_sidecar::{json_body, save_pipelines, stub};
         let png = one_pixel_png();
-        stub(Arc::new(move |method, path| match (method, path) {
+        let (mut sidecar, seen) = stub(Arc::new(move |method, path| match (method, path) {
             ("POST", "/api/file-selections") => json_body(json!({ "id": "sel-1" })),
             ("GET", "/api/file-selections/sel-1") => {
                 json_body(json!({ "files": [{ "id": "file-1" }] }))
             }
             ("DELETE", "/api/file-selections/sel-1") => (204, Vec::new()),
-            ("GET", "/api/media-pipelines") => json_body(json!([
-                { "id": PIPELINE, "name": "Web", "media": "image", "operations": pipeline_ops.clone() }
-            ])),
             ("POST", "/api/media-jobs") => json_body(json!({ "id": "job-1" })),
             ("GET", "/api/media-jobs/job-1") => json_body(json!({
                 "state": state,
@@ -2841,7 +2838,15 @@ mod tests {
             })),
             ("GET", "/api/media-artifacts/art-1") => (200, png.clone()),
             _ => (404, b"{}".to_vec()),
-        }))
+        }));
+        if !pipeline_ops.is_empty() {
+            save_pipelines(
+                &mut sidecar,
+                json!([{ "id": PIPELINE, "name": "Web", "media": "image",
+                    "operations": pipeline_ops, "state": "paused" }]),
+            );
+        }
+        (sidecar, seen)
     }
 
     fn found() -> Value {

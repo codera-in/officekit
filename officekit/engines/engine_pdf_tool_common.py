@@ -9,8 +9,6 @@ from collections.abc import Callable
 
 import pikepdf
 import pypdfium2 as pdfium
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_ranges import parse_page_ranges
@@ -288,6 +286,9 @@ def register_font(path: str) -> str:
     The name is keyed by the file's absolute path, so a different font file never reuses another file's
     registration. Every style of the family maps to the same face, so emphasis markup never fails.
     """
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
     name = f"{_FONT_NAME_PREFIX}-{hashlib.sha256(os.path.abspath(path).encode('utf-8')).hexdigest()[:12]}"
     if name not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont(name, path))

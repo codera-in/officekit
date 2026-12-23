@@ -123,7 +123,7 @@ pub fn validate_dictionary(dictionary: &BTreeMap<String, String>) -> Result<(), 
         {
             return Err(DictionaryError::InvalidEntry);
         }
-        if !normalized_sources.insert(source.to_lowercase()) {
+        if !normalized_sources.insert(caseless::default_case_fold_str(source)) {
             return Err(DictionaryError::DuplicateSource);
         }
     }

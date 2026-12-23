@@ -392,14 +392,6 @@ pub fn parse_focus_context(bytes: &[u8]) -> Option<FocusContext> {
     (context != FocusContext::default()).then_some(context)
 }
 
-/// Options for the loopback cleanup request. The default is today's request.
-#[derive(Default)]
-pub struct CleanupOptions<'a> {
-    pub smart: bool,
-    pub language: Option<&'a str>,
-    pub context: Option<&'a FocusContext>,
-}
-
 /// Accept a short alphabetic language tag such as `en` or `pt-br`; anything else is dropped.
 pub fn validate_language_hint(language: &str) -> Option<String> {
     let trimmed = language.trim();
@@ -482,43 +474,6 @@ pub fn resolve_app_mode(
         chosen.smart.unwrap_or(smart),
         chosen.fix_grammar.unwrap_or(fix_grammar),
     )
-}
-
-/// Build the JSON body for `POST /api/dictate/cleanup`. Without smart mode the body
-/// is exactly the original `{transcript, dictionary}`. Smart cleanup adds only the
-/// app name, bundle id and field role; optional field text stays in the native layer.
-pub fn cleanup_request_body(
-    transcript: &str,
-    dictionary: &std::collections::BTreeMap<String, String>,
-    options: &CleanupOptions<'_>,
-) -> serde_json::Value {
-    let mut body = serde_json::json!({
-        "transcript": transcript,
-        "dictionary": dictionary,
-    });
-    if !options.smart {
-        return body;
-    }
-    body["mode"] = "smart".into();
-    if let Some(language) = options.language {
-        body["language"] = language.into();
-    }
-    if let Some(context) = options.context {
-        let mut object = serde_json::Map::new();
-        for (key, value) in [
-            ("app_name", &context.app_name),
-            ("bundle_id", &context.bundle_id),
-            ("field_role", &context.field_role),
-        ] {
-            if let Some(value) = value {
-                object.insert(key.to_string(), value.clone().into());
-            }
-        }
-        if !object.is_empty() {
-            body["context"] = serde_json::Value::Object(object);
-        }
-    }
-    body
 }
 
 pub const MAX_VOCABULARY_TERMS: usize = 256;
@@ -1214,95 +1169,6 @@ mod tests {
         assert!(loud.speech_seconds >= 0.5 && loud.speech_seconds < 1.5);
         assert_eq!(loud.level_db, Some(-10.0));
         assert_eq!(capture_stats(&[]).recorded_seconds, 0.0);
-    }
-
-    #[test]
-    fn rules_cleanup_body_is_exactly_the_original_request() {
-        let dictionary = std::collections::BTreeMap::from([("a".to_string(), "B".to_string())]);
-        let context = FocusContext {
-            app_name: Some("Slack".into()),
-            field_text: Some("secret draft".into()),
-            ..FocusContext::default()
-        };
-        let body = cleanup_request_body(
-            "hello",
-            &dictionary,
-            &CleanupOptions {
-                smart: false,
-                language: Some("en"),
-                context: Some(&context),
-            },
-        );
-        let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["dictionary", "transcript"]);
-        assert!(!body.to_string().contains("secret"));
-    }
-
-    #[test]
-    fn field_text_never_goes_into_the_loopback_cleanup_request() {
-        let context = FocusContext {
-            app_name: Some("Mail".into()),
-            field_text: Some("private draft text".into()),
-            ..FocusContext::default()
-        };
-        let body = cleanup_request_body(
-            "hello",
-            &std::collections::BTreeMap::new(),
-            &CleanupOptions {
-                smart: true,
-                language: None,
-                context: Some(&context),
-            },
-        );
-        let serialized = body.to_string();
-        assert!(!serialized.contains("private draft text"));
-        assert!(!serialized.contains("field_text"));
-    }
-
-    #[test]
-    fn smart_cleanup_body_carries_mode_language_and_only_present_context() {
-        let dictionary = std::collections::BTreeMap::new();
-        let context = FocusContext {
-            app_name: Some("Slack".into()),
-            field_role: Some("AXTextArea".into()),
-            ..FocusContext::default()
-        };
-        let body = cleanup_request_body(
-            "hello",
-            &dictionary,
-            &CleanupOptions {
-                smart: true,
-                language: Some("en"),
-                context: Some(&context),
-            },
-        );
-        assert_eq!(body["mode"], "smart");
-        assert_eq!(body["language"], "en");
-        assert_eq!(
-            body["context"],
-            serde_json::json!({"app_name": "Slack", "field_role": "AXTextArea"})
-        );
-        let bare = cleanup_request_body(
-            "hello",
-            &dictionary,
-            &CleanupOptions {
-                smart: true,
-                ..CleanupOptions::default()
-            },
-        );
-        assert_eq!(bare["mode"], "smart");
-        assert!(bare.get("language").is_none() && bare.get("context").is_none());
-        let empty = FocusContext::default();
-        let without = cleanup_request_body(
-            "hello",
-            &dictionary,
-            &CleanupOptions {
-                smart: true,
-                language: None,
-                context: Some(&empty),
-            },
-        );
-        assert!(without.get("context").is_none());
     }
 
     #[test]

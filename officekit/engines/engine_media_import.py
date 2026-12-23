@@ -16,7 +16,6 @@ from typing import Callable
 from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 import uuid
 
-import aiohttp
 
 
 MAX_MEDIA_IMPORT_BYTES = 64 * 1024 * 1024
@@ -102,8 +101,11 @@ class MediaImportGrant:
     expires: float
 
 
-class PinnedAddressResolver(aiohttp.abc.AbstractResolver):
-    """Return only the IP addresses validated immediately before connection."""
+class PinnedAddressResolver:
+    """Return only the IP addresses validated immediately before connection.
+
+    Implements aiohttp's AbstractResolver interface without inheriting it, so aiohttp loads on first use.
+    """
 
     def __init__(self, addresses):
         self.addresses = tuple(addresses)
@@ -175,6 +177,8 @@ class SafePublicUrlTransport:
             raise MediaImportRejectedError("The media size changed after preview. Preview the URL again.")
 
     async def _request(self, url, preview, cancel_event=None, output_path=None):
+        import aiohttp
+
         current_url = validate_public_https_url(url)
         for redirect_count in range(MAX_MEDIA_IMPORT_REDIRECTS + 1):
             if cancel_event is not None and cancel_event.is_set():
@@ -363,6 +367,11 @@ class MediaImportStore:
                 os.fsync(output.fileno())
             return filename, content_type, len(content)
         return asyncio.run(downloader(grant, destination, cancel_event))
+
+    def holds(self):
+        with self.lock:
+            self._prune()
+            return [('staged-media', grant.expires - self.clock()) for grant in self.grants.values()]
 
     def _prune(self):
         now = self.clock()

@@ -110,7 +110,33 @@ OfficeKit maintains **61 passing unit & end-to-end integration tests**:
 
 ---
 
-## 6. How to Re-Run Benchmarks
+## 6. Python API Start and Memory (2026-12-22)
+
+Two packaged helpers built on the same Mac with the same tools: release commit 452c9b4 (v1.0.192) and the same commit with tool-only libraries loaded on first use. Eight starts each, alternating, after one uncounted start. Start is process launch to the first `/api/health` answer; memory is the physical footprint after two idle seconds.
+
+| Packaged helper | Before | After | Change |
+| :--- | :--- | :--- | :--- |
+| **Start, median (range)** | 1,397 ms (1,262–1,789) | 1,161 ms (1,013–1,440) | −236 ms (−17%) |
+| **Memory, median (range)** | 132.3 MB (128.4–133.1) | 109.6 MB (107.3–112.0) | −22.7 MB (−17%) |
+
+Loaded on first use: aiohttp, ReportLab, openpyxl, lxml and dnspython. Still loaded at start: Pillow, pikepdf and pypdfium2 (2 to 2.5 MB each, used across the engines' error handling) and numpy (needed by the JPEG XL plugin, which registers before any image is opened). With every tool library stubbed out the app still needs about 84 MB from source, against 121 MB, so this change takes a little over half of what lazy loading could give. `tests/test_startup_imports_unittest.py` keeps the list out of startup.
+
+### Start on demand (2026-12-23)
+
+Measured on the same Mac with the app's own launcher code and the Python API **run from source**, not the packaged helper. The packaged start above (1,161 ms) is the better guide to what a user waits.
+
+| What | Result |
+| :--- | :--- |
+| Launch, window open, no file tool used | No Python process, so about 110 MB less than before |
+| First request with Python stopped, licence included | 1.02 s |
+| Request after an idle stop or a crash | 0.84–0.86 s |
+| Added to a request while Python runs (debug build) | 0.25 ms; 5 ms for a 50 MB upload |
+
+Not measured yet: the packaged app, the first start after an update or a reboot, processor use over an idle hour, and Windows and Linux.
+
+---
+
+## 7. How to Re-Run Benchmarks
 
 ```bash
 # Activate virtual environment

@@ -205,7 +205,7 @@ def test_hostname_normalizes_idn_and_one_trailing_root_dot():
 
 @pytest.mark.parametrize("encoded", ["x" * 254, "bad_label"])
 def test_rejects_overlong_or_invalid_ascii_result_from_idna(encoded):
-    with patch("officekit.engines.engine_network_dns.idna.encode", return_value=encoded.encode("ascii")):
+    with patch("idna.encode", return_value=encoded.encode("ascii")):
         with pytest.raises(DnsLookupError, match="hostname"):
             make_engine().lookup("example.test")
 

@@ -1,5 +1,5 @@
 //! Global clipboard history and snippets: native capture and picker events are forwarded to the
-//! local sidecar store, and panel content is built from its responses.
+//! local clipboard store (`clipboard_store`), and panel content is built from its responses.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
@@ -13,6 +13,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::clipboard_store::{self, ClipboardStore};
 use crate::global_desktop::{
     LauncherOptions, ShortcutSetting, ACTION_CLIPBOARD_HISTORY, ACTION_LAUNCHER,
     ACTION_SNIPPETS_PANEL,
@@ -24,7 +25,6 @@ const MAX_TITLE_CHARS: usize = 90;
 const MAX_QUEUED_CAPTURES: usize = 64;
 const MAX_PROMPT_ANSWER_BYTES: usize = 64 * 1024;
 const MAX_CLIPBOARD_TEXT_BYTES: usize = 256 * 1024;
-const BACKEND_WAIT_ATTEMPTS: usize = 120;
 
 // ---------------------------------------------------------------------------
 // Sidecar client
@@ -103,16 +103,86 @@ impl Sidecar {
     }
 
     fn ok(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
-        match self.request(method, path, body)? {
-            (200..=299, value) => Ok(value),
-            // A locked app is a state, not a fault: pass the code through so the page can stay quiet
-            // instead of showing "The local store rejected the request".
-            (403, value) if value["error"]["code"] == "license_required" => {
-                Err("license_required".into())
+        accepted(self.request(method, path, body)?)
+    }
+}
+
+fn accepted(answer: (u16, Value)) -> Result<Value, String> {
+    match answer {
+        (200..=299, value) => Ok(value),
+        // A locked app is a state, not a fault: pass the code through so the page can stay quiet
+        // instead of showing "The local store rejected the request".
+        (403, value) if value["error"]["code"] == "license_required" => {
+            Err("license_required".into())
+        }
+        _ => Err("The local store rejected the request".into()),
+    }
+}
+
+/// Clipboard history and snippets, kept by the app itself. Requests use the paths of the local API.
+struct ClipboardClient {
+    licensed: bool,
+    store: Option<std::sync::Arc<ClipboardStore>>,
+}
+
+/// The opened store. A failed open is tried again at the next request.
+static STORE: Mutex<Option<std::sync::Arc<ClipboardStore>>> = Mutex::new(None);
+
+impl ClipboardClient {
+    fn for_app(app: &AppHandle) -> Self {
+        let opened = || STORE.lock().unwrap_or_else(|error| error.into_inner());
+        let mut store = opened().clone();
+        if store.is_none() {
+            // Opening may wait for another writer, so the lock is not held meanwhile.
+            store = clipboard_store::default_path()
+                .and_then(|path| ClipboardStore::open(&path).ok())
+                .map(std::sync::Arc::new);
+            if let Some(store) = &store {
+                *opened() = Some(store.clone());
             }
-            _ => Err("The local store rejected the request".into()),
+        }
+        Self {
+            licensed: crate::paid_features_unlocked(app),
+            store,
         }
     }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), String> {
+        if !self.licensed {
+            return Ok((403, license_required()));
+        }
+        let store = self
+            .store
+            .as_ref()
+            .ok_or("The clipboard store is unavailable")?;
+        Ok(store.handle(method, path, body))
+    }
+
+    fn ok(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        accepted(self.request(method, path, body)?)
+    }
+}
+
+/// The answer to a paid request without a licence.
+pub fn license_required() -> Value {
+    json!({"error": {"code": "license_required", "message": "An active OfficeKit licence is required."}})
+}
+
+/// Answers the page's `/api/clipboard/*` requests.
+pub fn answer_api(
+    app: &AppHandle,
+    method: &str,
+    target: &str,
+    body: Option<&Value>,
+) -> (u16, Value) {
+    ClipboardClient::for_app(app)
+        .request(method, target, body)
+        .unwrap_or_else(|message| (500, json!({ "detail": message })))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -1480,30 +1550,17 @@ fn history_is_on(settings: &Value) -> bool {
         && !settings["capture_paused"].as_bool().unwrap_or(false)
 }
 
-fn app_sidecar(app: &AppHandle) -> Result<Sidecar, String> {
-    let address = app
-        .try_state::<crate::BackendApiAddress>()
-        .ok_or("Clipboard history is starting. Try again in a moment.")?
-        .0;
-    let token = app
-        .try_state::<crate::BackendApiToken>()
-        .ok_or("Clipboard history is starting. Try again in a moment.")?
-        .0
-        .clone();
-    Ok(Sidecar { address, token })
-}
-
 /// Clipboard history as Quick controls shows it; unavailable reads as off.
 pub fn history_enabled(app: &AppHandle) -> bool {
-    app_sidecar(app)
-        .and_then(|sidecar| sidecar.ok("GET", "/api/clipboard/global-settings", None))
+    ClipboardClient::for_app(app)
+        .ok("GET", "/api/clipboard/global-settings", None)
         .map(|value| history_is_on(&value["settings"]))
         .unwrap_or(false)
 }
 
 /// Switches clipboard history on or off and tells the watcher right away.
 pub fn set_history_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
-    app_sidecar(app)?
+    ClipboardClient::for_app(app)
         .ok(
             "POST",
             "/api/clipboard/global-settings",
@@ -1650,6 +1707,47 @@ pub fn pause_remaining(paused_until: f64, now: f64) -> Option<Duration> {
     ))
 }
 
+/// How long to wait before asking again when the store did not answer.
+const SETTINGS_RETRY: Duration = Duration::from_secs(5);
+static SETTINGS_RETRY_QUEUED: AtomicBool = AtomicBool::new(false);
+
+/// Runs `task` after `delay`, unless one is already waiting. Returns whether it was queued.
+fn queue_once(queued: &'static AtomicBool, delay: Duration, task: fn()) -> bool {
+    if queued.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let started = std::thread::Builder::new()
+        .name("officekit-clipboard-retry".into())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            queued.store(false, Ordering::SeqCst);
+            task();
+        })
+        .is_ok();
+    if !started {
+        queued.store(false, Ordering::SeqCst);
+    }
+    started
+}
+
+#[derive(Debug, PartialEq)]
+enum SettingsRead {
+    Ready(Value),
+    /// No live licence: capture is off until the licence state changes.
+    Locked,
+    /// No usable answer. Capture stops, because the user may just have paused it, and the settings
+    /// are read again shortly. Nothing is lost: saving a copy needs the same store.
+    Unavailable,
+}
+
+fn read_settings(store: &ClipboardClient) -> SettingsRead {
+    match store.ok("GET", "/api/clipboard/global-settings", None) {
+        Ok(value) => SettingsRead::Ready(value["settings"].clone()),
+        Err(code) if code == "license_required" => SettingsRead::Locked,
+        Err(_) => SettingsRead::Unavailable,
+    }
+}
+
 struct Worker {
     app: AppHandle,
     mode: PanelMode,
@@ -1687,7 +1785,6 @@ impl Worker {
     }
 
     fn run(mut self, receiver: mpsc::Receiver<Event>) {
-        self.wait_for_backend();
         self.refresh();
         while let Ok(event) = receiver.recv() {
             match event {
@@ -1712,17 +1809,8 @@ impl Worker {
         Some(Sidecar { address, token })
     }
 
-    fn wait_for_backend(&self) {
-        for _ in 0..BACKEND_WAIT_ATTEMPTS {
-            if self.sidecar().is_some_and(|sidecar| {
-                sidecar
-                    .request("GET", "/api/clipboard/global-settings", None)
-                    .is_ok()
-            }) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
+    fn store(&self) -> ClipboardClient {
+        ClipboardClient::for_app(&self.app)
     }
 
     fn notice(&self, code: &str, message: &str) {
@@ -1733,14 +1821,23 @@ impl Worker {
     }
 
     fn refresh(&mut self) {
-        let Some(sidecar) = self.sidecar() else {
-            return;
-        };
+        let store = self.store();
         let enabled = crate::global_desktop::desktop_enabled(&self.app);
-        let settings = sidecar
-            .ok("GET", "/api/clipboard/global-settings", None)
-            .map(|value| value["settings"].clone())
-            .unwrap_or(Value::Null);
+        let settings = match read_settings(&store) {
+            // A build without the clipboard cannot show or stop it, so it never captures.
+            SettingsRead::Ready(_) if !crate::own_routes::has_clipboard() => Value::Null,
+            SettingsRead::Ready(settings) => settings,
+            SettingsRead::Locked => Value::Null,
+            SettingsRead::Unavailable => {
+                CAPTURE_PAUSED.store(true, Ordering::Relaxed);
+                native::capture_stop();
+                native::keywords_configure(b"[]", false);
+                queue_once(&SETTINGS_RETRY_QUEUED, SETTINGS_RETRY, || {
+                    send(Event::Refresh);
+                });
+                return;
+            }
+        };
         // A pause stops the watcher but keeps saved history; a timed pause wakes the worker when it ends.
         let paused = settings["capture_paused"].as_bool().unwrap_or(false);
         CAPTURE_PAUSED.store(paused, Ordering::Relaxed);
@@ -1763,7 +1860,7 @@ impl Worker {
         } else {
             native::capture_stop();
         }
-        let snippets = sidecar
+        let snippets = store
             .ok("GET", "/api/clipboard/snippets", None)
             .unwrap_or(Value::Null);
         self.keywords = expansion_table(&snippets);
@@ -1785,9 +1882,7 @@ impl Worker {
         if CAPTURE_PAUSED.load(Ordering::Relaxed) {
             return;
         }
-        let Some(sidecar) = self.sidecar() else {
-            return;
-        };
+        let store = self.store();
         let mut body = json!({
             "source_app": captured.app_name,
             "source_bundle_id": captured.bundle_id,
@@ -1802,20 +1897,14 @@ impl Worker {
         } else {
             return;
         }
-        let _ = sidecar.request("POST", "/api/clipboard/clips", Some(&body));
+        let _ = store.request("POST", "/api/clipboard/clips", Some(&body));
     }
 
     fn open_panel(&mut self, action: &str) {
-        let Some(sidecar) = self.sidecar() else {
-            self.notice(
-                "store-unavailable",
-                "The local clipboard store is not ready yet.",
-            );
-            return;
-        };
+        let store = self.store();
         let built = if action == ACTION_CLIPBOARD_HISTORY {
             self.mode = PanelMode::Clipboard;
-            sidecar
+            store
                 .ok(
                     "GET",
                     "/api/clipboard/history?limit=100&include_images=false",
@@ -1824,7 +1913,7 @@ impl Worker {
                 .map(|history| {
                     let (mut panel, mut entries) = clips_panel(&history, now_seconds());
                     add_dictations(&mut panel, &mut entries, &held_dictations(), now_seconds());
-                    let choice = sidecar
+                    let choice = store
                         .ok("GET", "/api/clipboard/global-settings", None)
                         .ok()
                         .and_then(|value| {
@@ -1838,36 +1927,33 @@ impl Worker {
                 })
         } else if action == ACTION_SNIPPETS_PANEL {
             self.mode = PanelMode::Snippets;
-            sidecar
+            store
                 .ok("GET", "/api/clipboard/snippets", None)
                 .and_then(|snippets| {
-                    let folders = sidecar
+                    let folders = store
                         .ok("GET", "/api/clipboard/folders", None)
                         .unwrap_or(Value::Null);
                     Ok(snippets_panel(&snippets, &folders))
                 })
         } else if action == ACTION_LAUNCHER {
             self.mode = PanelMode::Launcher;
-            sidecar
-                .ok("GET", "/api/tools/search?q=", None)
-                .and_then(|tools| {
-                    let snippets = sidecar
-                        .ok("GET", "/api/clipboard/snippets", None)
-                        .unwrap_or(Value::Null);
-                    let home = self.app.path().home_dir().ok();
-                    let apps = launcher_apps::installed_apps(home.as_deref());
-                    let filters = crate::global_desktop::launcher_filters(&self.app);
-                    let recent = combined_recent(&self.recent);
-                    let desktop_rows = crate::desktops::launcher_rows_for(&self.app);
-                    let sources = LauncherSources {
-                        apps: &apps,
-                        recent: &recent,
-                        filters: &filters,
-                        desktops: &desktop_rows,
-                        options: crate::global_desktop::launcher_options(&self.app),
-                    };
-                    Ok(launcher_panel(&tools, &snippets, &sources))
-                })
+            let tools = crate::own_routes::launcher_tools();
+            let snippets = store
+                .ok("GET", "/api/clipboard/snippets", None)
+                .unwrap_or(Value::Null);
+            let home = self.app.path().home_dir().ok();
+            let apps = launcher_apps::installed_apps(home.as_deref());
+            let filters = crate::global_desktop::launcher_filters(&self.app);
+            let recent = combined_recent(&self.recent);
+            let desktop_rows = crate::desktops::launcher_rows_for(&self.app);
+            let sources = LauncherSources {
+                apps: &apps,
+                recent: &recent,
+                filters: &filters,
+                desktops: &desktop_rows,
+                options: crate::global_desktop::launcher_options(&self.app),
+            };
+            Ok(launcher_panel(&tools, &snippets, &sources))
         } else {
             return;
         };
@@ -1937,10 +2023,8 @@ impl Worker {
         if self.mode != PanelMode::Clipboard {
             return;
         }
-        let Some(sidecar) = self.sidecar() else {
-            return;
-        };
-        if let Ok(history) = sidecar.ok(
+        let store = self.store();
+        if let Ok(history) = store.ok(
             "GET",
             "/api/clipboard/history?limit=100&include_images=false",
             None,
@@ -1966,19 +2050,17 @@ impl Worker {
             (PanelEntry::Clip { has_image }, 0 | 1) => self.paste_clip(id, has_image, target),
             (PanelEntry::Clip { has_image: true }, PANEL_ACTION_IMAGE) => self.send_clip_image(id),
             (PanelEntry::Clip { .. }, 2) => {
-                if let Some(sidecar) = self.sidecar() {
-                    let _ = sidecar.request(
-                        "POST",
-                        &format!("/api/clipboard/clips/{id}/pin"),
-                        Some(&json!({})),
-                    );
-                }
+                let _ = self.store().request(
+                    "POST",
+                    &format!("/api/clipboard/clips/{id}/pin"),
+                    Some(&json!({})),
+                );
                 self.refresh_panel();
             }
             (PanelEntry::Clip { .. }, 3) => {
-                if let Some(sidecar) = self.sidecar() {
-                    let _ = sidecar.request("DELETE", &format!("/api/clipboard/clips/{id}"), None);
-                }
+                let _ = self
+                    .store()
+                    .request("DELETE", &format!("/api/clipboard/clips/{id}"), None);
                 self.refresh_panel();
             }
             (PanelEntry::Snippet { content }, 0 | 1) => self.insert_snippet(&content, target),
@@ -2222,22 +2304,17 @@ impl Worker {
     /// One image row's PNG for its thumbnail, preview pane or larger view. Nothing about the image is logged.
     fn send_clip_image(&self, id: &str) {
         let png = self
-            .sidecar()
-            .and_then(|sidecar| {
-                sidecar
-                    .ok("GET", &format!("/api/clipboard/clips/{id}"), None)
-                    .ok()
-            })
+            .store()
+            .ok("GET", &format!("/api/clipboard/clips/{id}"), None)
+            .ok()
             .and_then(|response| clip_image_png(&response))
             .unwrap_or_default();
         native::panel_image(id, &png);
     }
 
     fn paste_clip(&self, id: &str, has_image: bool, target: i32) {
-        let Some(sidecar) = self.sidecar() else {
-            return;
-        };
-        let Ok(response) = sidecar.ok("GET", &format!("/api/clipboard/clips/{id}"), None) else {
+        let store = self.store();
+        let Ok(response) = store.ok("GET", &format!("/api/clipboard/clips/{id}"), None) else {
             return;
         };
         let clip = &response["clip"];
@@ -2259,7 +2336,7 @@ impl Worker {
         // The item that was just used goes to the top of the history, whether or not the watcher
         // sees the paste as a new copy.
         if code == 0 {
-            let _ = sidecar.ok(
+            let _ = store.ok(
                 "POST",
                 &format!("/api/clipboard/clips/{id}/use"),
                 Some(&json!({})),
@@ -2268,23 +2345,20 @@ impl Worker {
         self.report_paste(code);
     }
 
-    fn render(&self, sidecar: &Sidecar, template: &str, values: Value) -> Option<String> {
+    fn render(&self, store: &ClipboardClient, template: &str, values: Value) -> Option<String> {
         let clipboard = if template_uses_clipboard(template) {
             native::clipboard_text(MAX_CLIPBOARD_TEXT_BYTES).unwrap_or_default()
         } else {
             String::new()
         };
         let body = json!({"template": template, "values": values, "current_clipboard": clipboard});
-        sidecar
+        store
             .ok("POST", "/api/clipboard/snippets/render", Some(&body))
             .ok()
             .and_then(|value| value["rendered"].as_str().map(str::to_string))
     }
 
     fn insert_snippet(&self, content: &str, target: i32) {
-        let Some(sidecar) = self.sidecar() else {
-            return;
-        };
         let variables = template_prompt_variables(content);
         let values = if variables.is_empty() {
             json!({})
@@ -2297,7 +2371,8 @@ impl Worker {
                 _ => return,
             }
         };
-        match self.render(&sidecar, content, values) {
+        // Made after the prompt: the licence is checked when the snippet is used, however long that took.
+        match self.render(&self.store(), content, values) {
             Some(rendered) if !rendered.is_empty() => {
                 self.report_paste(native::paste(0, rendered.as_bytes(), target));
             }
@@ -2309,10 +2384,8 @@ impl Worker {
         let Some(template) = self.keywords.get(trigger) else {
             return;
         };
-        let Some(sidecar) = self.sidecar() else {
-            return;
-        };
-        let Some(rendered) = self.render(&sidecar, template, json!({})) else {
+        let store = self.store();
+        let Some(rendered) = self.render(&store, template, json!({})) else {
             return;
         };
         if rendered.is_empty() {
@@ -2396,6 +2469,113 @@ mod tests {
             address,
             token: "abc-123".into(),
         }
+    }
+
+    fn client(licensed: bool) -> (ClipboardClient, std::path::PathBuf) {
+        let directory =
+            std::env::temp_dir().join(format!("officekit-client-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let store = ClipboardStore::open(&directory.join("clipboard.db")).unwrap();
+        let client = ClipboardClient {
+            licensed,
+            store: Some(std::sync::Arc::new(store)),
+        };
+        (client, directory)
+    }
+
+    #[test]
+    fn an_unreadable_store_stops_capture_until_one_later_read_succeeds() {
+        let source = include_str!("global_clipboard.rs");
+        let branch = source
+            .split("SettingsRead::Unavailable => {")
+            .nth(1)
+            .unwrap();
+        let branch = branch.split("return;").next().unwrap();
+        for stop in [
+            "CAPTURE_PAUSED.store(true",
+            "native::capture_stop()",
+            "native::keywords_configure(b\"[]\", false)",
+            "queue_once(&SETTINGS_RETRY_QUEUED",
+        ] {
+            assert!(branch.contains(stop), "{stop}");
+        }
+    }
+
+    #[test]
+    fn failed_reads_share_one_pending_retry() {
+        static QUEUED: AtomicBool = AtomicBool::new(false);
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let retry = || {
+            queue_once(&QUEUED, Duration::from_millis(50), || {
+                RUNS.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        assert!(retry());
+        assert!(!retry() && !retry());
+        while RUNS.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(retry(), "a finished retry makes room for the next");
+    }
+
+    #[test]
+    fn capture_settings_come_from_the_app_and_follow_the_licence() {
+        let (mut client, directory) = client(false);
+        assert_eq!(read_settings(&client), SettingsRead::Locked);
+        assert_eq!(
+            client
+                .request(
+                    "POST",
+                    "/api/clipboard/clips",
+                    Some(&json!({"text_content": "x"}))
+                )
+                .unwrap()
+                .0,
+            403,
+            "nothing is stored without a licence"
+        );
+        client.licensed = true;
+        let SettingsRead::Ready(settings) = read_settings(&client) else {
+            panic!("a licensed app reads its settings with no other process running");
+        };
+        assert_eq!(settings["capture_enabled"], true);
+        client.store = None;
+        assert_eq!(
+            read_settings(&client),
+            SettingsRead::Unavailable,
+            "a store that cannot be opened is told apart from a locked app"
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn only_clipboard_requests_go_to_the_clipboard_store() {
+        let source = include_str!("global_clipboard.rs");
+        let worker = source.split("mod tests {").next().unwrap();
+        let calls = regex::Regex::new(
+            r#"(\w+)(?:\(\))?\s*\.(?:ok|request)\(\s*"[A-Z]+",\s*(?:&format!\(\s*)?"(/api/[^"]*)""#,
+        )
+        .unwrap();
+        let mut seen = 0;
+        for call in calls.captures_iter(worker) {
+            let to_store = !call[1].contains("sidecar");
+            assert_eq!(
+                to_store,
+                call[2].starts_with("/api/clipboard/"),
+                "{}",
+                &call[0]
+            );
+            seen += 1;
+        }
+        assert!(seen > 10, "only {seen} calls were checked");
+    }
+
+    #[test]
+    fn a_licence_change_tells_the_clipboard_worker() {
+        let source = include_str!("lib.rs");
+        let hook = source.split(".on_change(move |state| {").nth(1).unwrap();
+        let hook = hook.split("});").next().unwrap();
+        assert!(hook.contains("global_clipboard::request_refresh();"));
     }
 
     #[test]

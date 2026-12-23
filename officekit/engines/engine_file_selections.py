@@ -157,6 +157,8 @@ class Selection:
     expires: float
     pins: int = 0
     revoked: bool = False
+    # Until when it keeps the API process running, when that is not as long as it can be used.
+    held_until: float | None = None
 
 
 @dataclass(frozen=True)
@@ -198,7 +200,7 @@ class FileSelectionStore:
         with self.lock:
             self._prune()
             if len(self.selections) >= MAX_SESSIONS:
-                raise ValueError('Too many active selections')
+                raise RuntimeError('Too many active selections')
             key = str(uuid.uuid4())
             self.selections[key] = Selection(tuple(roots), access, self.clock() + SELECTION_TTL)
             return self.metadata(key)
@@ -231,11 +233,37 @@ class FileSelectionStore:
                 self.selections[key].pins = max(0, self.selections[key].pins - 1)
             self._prune()
 
-    def keep(self, key, seconds):
-        """Hold a selection for a review or an undo that outlives the usual idle limit."""
+    def keep(self, key, seconds, saved=False):
+        """Hold a selection for a review or an undo that outlives the usual idle limit. A saved undo brings its
+        selection back by itself, so it does not keep the process running."""
         with self.lock:
             value = self.get(key)
-            value.expires = max(value.expires, self.clock() + seconds)
+            until = self.clock() + seconds
+            if saved:
+                value.held_until = value.expires if value.held_until is None else value.held_until
+            elif value.held_until is not None:
+                value.held_until = max(value.held_until, until)
+            value.expires = max(value.expires, until)
+
+    def restore(self, key, selection, seconds):
+        """Bring back the selection of an undo that outlived the process it was chosen in."""
+        with self.lock:
+            self._prune()
+            if key not in self.selections:
+                now = self.clock()
+                selection.expires, selection.held_until = now + seconds, now
+                self.selections[key] = selection
+
+    def holds(self):
+        with self.lock:
+            self._prune()
+            now = self.clock()
+            held = [('output-grant', grant.expires - now) for grant in self.outputs.values()]
+            for value in self.selections.values():
+                until = value.expires if value.held_until is None else value.held_until
+                if value.pins or until > now:
+                    held.append(('file-selection', None if value.pins else until - now))
+            return held
 
     def release(self, key):
         """End a longer hold: the usual idle limit applies again."""

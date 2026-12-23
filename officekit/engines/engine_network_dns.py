@@ -5,11 +5,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import time
-from typing import Callable, Literal
-
-import dns.exception
-import dns.resolver
-import idna
+from typing import Any, Callable, Literal
 
 
 SUPPORTED_RECORD_TYPES = ("A", "AAAA", "CNAME", "NS", "MX", "TXT", "SPF", "DKIM")
@@ -32,6 +28,8 @@ class DnsLookupInputError(DnsLookupError):
 
 
 def normalize_dns_hostname(hostname: str) -> str:
+    import idna
+
     if not isinstance(hostname, str) or not hostname or len(hostname) > 1024:
         raise DnsLookupInputError("A valid DNS hostname is required.")
     if hostname.endswith(".."):
@@ -69,7 +67,7 @@ def normalize_nameserver(nameserver: str | None) -> str | None:
 
 
 class DnsLookup:
-    def __init__(self, resolver_factory: Callable[[], dns.resolver.Resolver] = dns.resolver.Resolver):
+    def __init__(self, resolver_factory: Callable[[], Any] | None = None):
         self._resolver_factory = resolver_factory
 
     def lookup(
@@ -81,6 +79,9 @@ class DnsLookup:
         timeout_seconds: float = 3.0,
         selector: str | None = None,
     ) -> dict:
+        import dns.exception
+        import dns.resolver
+
         name = normalize_dns_hostname(hostname)
         server = normalize_nameserver(nameserver)
         if record_type not in SUPPORTED_RECORD_TYPES:
@@ -99,7 +100,7 @@ class DnsLookup:
         ):
             raise DnsLookupInputError("DNS timeout must be between 0.2 and 5 seconds.")
 
-        resolver = self._resolver_factory()
+        resolver = (self._resolver_factory or dns.resolver.Resolver)()
         resolver.lifetime = float(timeout_seconds)
         if server is not None:
             resolver.nameservers = [server]

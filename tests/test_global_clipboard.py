@@ -384,3 +384,22 @@ def test_api_pause_and_panel_filter_are_strict(client):
     assert client.post("/api/clipboard/global-settings", json={"capture_paused_until": 1}).status_code == 422
     assert client.post("/api/clipboard/global-settings", json={"panel_default_filter": "links"}).json()["settings"]["panel_default_filter"] == "links"
     client.post("/api/clipboard/global-settings", json={"panel_default_filter": "text"})
+
+
+def test_a_column_the_desktop_app_added_at_the_same_moment_does_not_stop_the_api(tmp_path, monkeypatch):
+    path = str(tmp_path / "clipboard.db")
+    ClipboardStore(db_path=path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE clips DROP COLUMN source_bundle_id")
+    real_connect = sqlite3.connect
+
+    class Raced(sqlite3.Connection):
+        def execute(self, sql, *arguments):
+            if sql.startswith("ALTER TABLE clips ADD COLUMN"):
+                with real_connect(path) as other:
+                    other.execute(sql)
+            return super().execute(sql, *arguments)
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *arguments, **options: real_connect(*arguments, **{**options, "factory": Raced}))
+    store = ClipboardStore(db_path=path)
+    assert store.add_clip("kept", source_bundle_id="com.apple.Notes")["source_bundle_id"] == "com.apple.Notes"

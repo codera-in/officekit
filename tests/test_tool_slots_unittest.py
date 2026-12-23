@@ -1,8 +1,10 @@
 import asyncio
 import io
 import json
+import tempfile
 import re
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -58,6 +60,26 @@ class ToolCatalogCliTests(unittest.TestCase):
         payload = json.loads(output.getvalue())
         self.assertEqual([tool["id"] for tool in payload["tools"]], [tool["id"] for tool in TOOL_REGISTRY])
         self.assertEqual(set(payload["slices"]), {"calculators", "developer", "files", "image", "pdf_tools", "invoices"})
+
+    def test_the_desktop_apps_copy_of_the_search_is_current(self):
+        # The app answers tool search from this copy (src-tauri/src/tool_search.rs); its Rust test compares the answers.
+        hint = "run python3 -m officekit.tool_catalog --write"
+        self.assertEqual(
+            catalog_cli.SEARCH_INDEX_PATH.read_text(encoding="utf-8"), catalog_cli.rendered(catalog_cli.search_index()), hint
+        )
+        self.assertEqual(
+            catalog_cli.PARITY_PATH.read_text(encoding="utf-8"), catalog_cli.rendered(catalog_cli.search_parity()), hint
+        )
+
+    def test_write_refreshes_both_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            index, parity = Path(folder) / "index.json", Path(folder) / "parity.json"
+            with mock.patch.object(catalog_cli, "SEARCH_INDEX_PATH", index), mock.patch.object(
+                catalog_cli, "PARITY_PATH", parity
+            ):
+                self.assertEqual(catalog_cli.main(["--write"]), 0)
+            self.assertEqual(json.loads(index.read_text(encoding="utf-8"))["tools"][0]["id"], TOOL_REGISTRY[0]["id"])
+            self.assertIn("pdf_editor", json.loads(parity.read_text(encoding="utf-8"))["pdf e"])
 
     def test_other_arguments_print_usage(self):
         errors = io.StringIO()

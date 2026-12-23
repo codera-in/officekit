@@ -1,6 +1,7 @@
 """Browser-origin policy for the loopback-only OfficeKit desktop API."""
 
 import hmac
+import re
 import secrets
 from collections.abc import Mapping
 from urllib.parse import urlsplit
@@ -89,6 +90,16 @@ def load_sidecar_api_token(environment: Mapping[str, str]) -> str:
     ):
         raise RuntimeError("The OfficeKit sidecar requires a valid desktop API token")
     return token
+
+
+HEALTH_CHALLENGE_HEADER = "X-OfficeKit-Challenge"
+
+
+def health_proof(challenge: str | None, token: str | None) -> str | None:
+    """Shows the app that this process holds its token, before the app sends that token to this port."""
+    if not token or not isinstance(challenge, str) or not re.fullmatch(r"[0-9a-f]{32}", challenge):
+        return None
+    return hmac.new(token.encode(), b"officekit-health:" + challenge.encode(), "sha256").hexdigest()
 
 
 def is_api_authorization_valid(authorization: str | None, expected_token: str | None) -> bool:

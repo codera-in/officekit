@@ -1,5 +1,42 @@
 # Version history
 
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.1 → 1.7.2 | Review of #102 and #103: rename recovery after a drive is connected again; an undo waits for it. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.0 → 1.7.1 | Python proves who it is before it gets a token. |
+| 2026-12-23 | API-CONTRACT.md | 1.131.0 → 1.132.0 | Challenge and proof on `GET /api/health`. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.7 → 1.2.0 | Step 9 as built, with its differences from the first design. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.6.0 → 1.7.0 | Step 9: start on demand, idle stop, agent session and the waiting state. |
+| 2026-12-23 | API-CONTRACT.md | 1.130.0 → 1.131.0 | On-demand start as built. |
+| 2026-12-23 | docs/MCP-AGENT-SUPPORT.md | 1.3.3 → 1.4.0 | The app owns the agent session; a call starts Python. |
+| 2026-12-23 | docs/TESTING.md | 1.12.461 → 1.12.462 | How the on-demand Python API is tested. |
+| 2026-12-23 | API-CONTRACT.md | 1.129.0 → 1.130.0 | Runtime holds and shutdown as built. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.6 → 1.1.7 | Holds and rename journal as built; no release when a tool leaves the screen. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.5.0 → 1.6.0 | Step 8: holds, shutdown and the rename journal. |
+| 2026-12-23 | API-CONTRACT.md | 1.128.0 → 1.129.0 | Watched folders move into the app; the route that added one is gone; `outputSequenceStart` on media jobs. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.5 → 1.1.6 | Folder watcher built in Rust; a watch no longer keeps Python running. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.4.0 → 1.5.0 | Step 7: watched folders, with the checks on the file, the copy and the build. |
+| 2026-12-23 | API-CONTRACT.md | 1.127.0 → 1.128.0 | Dictation cleanup runs inside the app, with a limit on the text between replacements; the capture bar reads saved pipelines from their file. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.4 → 1.1.5 | Dictation cleanup and pipeline reads built, `caseless` listed as a dependency; the folder watcher gets its own pull request. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.3.0 → 1.4.0 | Step 7: dictation cleanup, with its text limit, and saved pipelines. |
+| 2026-12-23 | API-CONTRACT.md | 1.126.0 → 1.127.0 | Release, tool search, update check, system stats and processes answered by the app. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.3 → 1.1.4 | Step 6 built on macOS; other systems keep Python for system stats. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.2.0 → 1.3.0 | Step 6: app data. |
+| 2026-12-23 | API-CONTRACT.md | 1.125.0 → 1.126.0 | Gateway built: address, authentication, forwarding, clipboard and health routes. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.2 → 1.1.3 | Gateway built and measured; release and licence status move to step 6. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.1.0 → 1.2.0 | Step 5: the gateway. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.1 → 1.1.2 | Restart after a crash as built; steps 2 to 4 marked built. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.0.0 → 1.1.0 | Step 4: the app keeps the Python API running. |
+| 2026-12-23 | docs/hld/global-desktop-tools.md | 1.0.1 → 1.1.0 | The app process stores clipboard history itself. |
+| 2026-12-23 | docs/lld/global-desktop-tools.md | 1.0.0 → 1.1.0 | `clipboard_store.rs`, `clipboard_text.rs` and the shared request file. |
+| 2026-12-23 | docs/hld/on-demand-sidecar.md | 1.1.0 → 1.1.1 | PR #95 review: wait for a rename at quit; Linux helpers end by a closed pipe; clipboard writer between steps 3 and 5. |
+| 2026-12-23 | API-CONTRACT.md | 1.125.0 → 1.125.1 | PR #95 review: Python ending after response headers; bound of a forced stop. |
+| 2026-12-22 | docs/hld/on-demand-sidecar.md | 1.0.1 → 1.1.0 | Owner decision: core features in Rust or Swift, Python as a background worker for PDF and converters; delivery reordered, clipboard first. |
+| 2026-12-22 | docs/lld/on-demand-sidecar.md | new → 1.0.0 | on-demand-sidecar step 1: file map and tests as built. |
+| 2026-12-22 | docs/hld/on-demand-sidecar.md | 1.0.0 → 1.0.1 | Step 1 built and measured; lazy-loading floor corrected from 41 MB to about 84 MB; temp folders named by process. |
+| 2026-12-22 | docs/hld/on-demand-sidecar.md | new → 1.0.0 | /se-plan on-demand-sidecar: HLD. |
+| 2026-12-22 | API-CONTRACT.md | 1.124.3 → 1.125.0 | /se-plan on-demand-sidecar: planned gateway rules, `runtime-holds` and `runtime-shutdowns`, `backend_prewarm` and `backend_state`, the routes Rust answers itself. |
+| 2026-12-22 | docs/ARCHITECTURE.md | 1.2.21 → 1.2.22 | /se-plan on-demand-sidecar: Python keeps every route and Rust answers a named list first; no registry "served by" field. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.69 → 1.9.70 | on-demand-sidecar: "Tool helper starting" shared state: inline "Initialising…" in the tool's status line, error popup on a failed start, no toast (approved mock recorded here; mock file removed). |
+| 2026-12-22 | docs/PRD.md | 1.0.67 → 1.0.68 | /se-plan on-demand-sidecar: acceptance criteria ODS-1 … ODS-14. |
 | 2026-12-22 | docs/lld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: order of own notes, History and release. |
 | 2026-12-22 | docs/ARCHITECTURE.md | 1.2.20 → 1.2.21 | PR 93 review: Meeting summary ADR: what the transcript check does not catch. |
 | 2026-12-22 | docs/hld/meeting-recording.md | 1.2.0 → 1.2.1 | PR 93 review: Own notes tied to their recording and History entry. |

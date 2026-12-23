@@ -1,6 +1,6 @@
 # OfficeKit MCP and agent skill support
 
-Version: 1.3.3 (2026-12-15) · The startup-items and security-status agent reads are development-only (not in the release profile). Earlier: 1.3.2 (2026-12-14) · System `startup-items` and `security-status` (read-only); Applications removal and startup item changes stay in the app. 1.3.1 (2026-12-13) · Image `read-text` (Copy text, OCR on this Mac). 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
+Version: 1.4.0 (2026-12-23) · The app owns the agent session, and an agent call starts the Python API when it is not running. Earlier: 1.3.3 (2026-12-15) · The startup-items and security-status agent reads are development-only (not in the release profile). Earlier: 1.3.2 (2026-12-14) · System `startup-items` and `security-status` (read-only); Applications removal and startup item changes stay in the app. 1.3.1 (2026-12-13) · Image `read-text` (Copy text, OCR on this Mac). 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
 every route is offered or excluded with a reason (CI-enforced), `help <group>` lists actions, and
 two-file tools take their files in order. Earlier: 1.2.0 (2026-12-11), agent tools served by the
 running app, readable licence errors and the call log; 1.1.1 (2026-10-21).
@@ -21,12 +21,13 @@ worked, so the bug looked like "anything with a file fails".
 
 Now, owner decision 2026-12-11:
 
-- On start, the sidecar mints a per-launch **agent token** and writes
+- On start, the app mints a per-launch **agent token** and writes
   `~/.officekit/agent-session.json` (`{version, port, token, pid}`, mode 0600, written atomically;
-  override the path with `OFFICEKIT_AGENT_SESSION`). The token is minted fresh at every launch,
-  never taken from the parent environment, and removed from the sidecar's environment after the
-  app reads it. Readers ignore a file whose `pid` is no longer running, so a crash or SIGKILL
-  needs no cleanup. A normal exit also removes the file, but only if it is still that sidecar's.
+  override the path with `OFFICEKIT_AGENT_SESSION`). `port` is the app's own gateway, so a call
+  starts the Python API when it is not running (changed 2026-12-23; before, the sidecar wrote the
+  file with its own port). The token is minted fresh at every launch and handed to Python at each
+  start, which removes it from its environment once read. Readers ignore a file whose `pid` is no longer running, so a crash or SIGKILL
+  needs no cleanup. A normal exit also removes the file, but only if it is still that app's.
 - The CLI and MCP server read the file (ignored if it is a symlink, not owned by the user,
   readable by others or malformed) and send requests to `127.0.0.1:<port>` with that token.
   Files are still read by the CLI under the folder policy below and uploaded over loopback.
@@ -52,8 +53,8 @@ Each tool call appends one line to `~/Library/Logs/OfficeKit/agent.log` (elsewhe
 `~/.officekit/logs/agent.log`; override with `OFFICEKIT_AGENT_LOG`): time, group, action and
 `ok`, `error http=<status> code=<api error code>` or `error kind=<local error class>`. Lines never
 hold paths, file names, parameters, results or error messages. The log rotates to `agent.log.1`
-at 1 MiB. A failure to write it never fails a call. If the app's sidecar cannot write its
-session file, it logs `sidecar session error kind=<class>` there. That is the line to look for
+at 1 MiB. A failure to write it never fails a call. If the app cannot write its session file,
+it says so on its standard error, not here. That is the line to look for
 when agents say the app cannot be reached while it is open.
 
 ### Scope
