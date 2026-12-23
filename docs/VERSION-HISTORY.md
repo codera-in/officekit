@@ -1,6 +1,6 @@
 # Version history
 
-| 2026-12-23 | DESIGN_SYSTEM.md | 1.14.0 → 1.15.0 | One name, App control, for the permission macOS 27 renamed twice. Remove location from photos checks the whole batch first and saves nothing when no photo holds details. Results stop at their own top edge; a save is said once. A rename can be undone after OfficeKit was closed. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.14.0 → 1.15.0 | One name, App control, for the permission macOS 27 renamed twice. Remove location from photos checks the whole batch first and saves nothing when no photo holds details. Results stop at their own top edge; a save is said once. A rename can be undone after OfficeKit was closed. The automatic storage check waits until Storage was opened once. |
 | 2026-12-23 | docs/TESTING.md | 1.17.0 → 1.18.0 | App control and the Mac window. |
 | 2026-12-23 | API-CONTRACT.md | 1.136.0 → 1.137.0 | `steps` and `chosen_apps` on App control; `with_details` on `image-estimate`. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.13.0 → 1.14.0 | PDF, image, media, text, table and calculator tools show what they will do and what they did; nothing to do is said plainly. |
