@@ -359,7 +359,7 @@ async function smoke(binary) {
       ...auth, method: 'POST', expectedStatus: 413,
       body: { items: [{ source: { kind: 'selection', selectionId: oversizedSelection.id, fileId: oversizedManifest.files[0].id }, operations: [{ operationId: 'image-optimize', options: {} }] }] },
     });
-    requireCondition(tooLarge.payload.detail.includes('64 MiB'), 'The packaged sidecar did not enforce its input resource bound.');
+    requireCondition(tooLarge.payload.detail.includes('64 MB'), 'The packaged sidecar did not enforce its input resource bound.');
     await request(origin, `/api/file-selections/${oversizedSelection.id}`, { ...auth, method: 'DELETE', expectedStatus: 204 });
 
     const audioSource = path.join(tempRoot, 'tone.wav');
