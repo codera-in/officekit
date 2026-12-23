@@ -59,3 +59,23 @@ test('a corrupt store is reported and never overwritten', () => {
   assert.equal(s.data[KEY], '{"version":1,"favorites":"nope"}');
   assert.equal(r.toggleFavorite('Not An Id').code, 'invalid-tool-id');
 });
+
+const NOTES = { kind: 'meeting-notes', toolId: 'dictate_stt', title: 'Standup', createdAt: '2026-12-02T10:00:00.000Z', inputs: {}, result: { markdown: '# Notes' } };
+test('meeting notes may carry their coach session and nothing else', () => {
+  const r = store(memory()), id = '33333333-3333-4333-8333-333333333333';
+  assert.equal(r.saveResultSnapshot({ ...NOTES, inputs: { coachSessionId: id } }).ok, true);
+  assert.equal(r.read().state.savedResults[0].inputs.coachSessionId, id);
+  assert.equal(r.saveResultSnapshot({ ...NOTES, inputs: { coachSessionId: 'c1' } }).ok, false);
+  assert.equal(r.saveResultSnapshot({ ...NOTES, inputs: { transcript: 'words' } }).ok, false);
+});
+
+test('an edited copy replaces the earlier one in the same write; a failed write keeps the earlier one', () => {
+  const s = memory({ [KEY]: JSON.stringify(OLD) }), r = store(s);
+  const first = r.saveResultSnapshot(NOTES).snapshot;
+  const second = r.saveResultSnapshot({ ...NOTES, result: { markdown: '# Edited' }, replaceId: first.id }).snapshot;
+  assert.deepEqual(plain(r.read().state.savedResults.map(x => x.id)), [second.id, OLD.savedResults[0].id]);
+  const before = s.data[KEY];
+  s.setItem = () => { throw new Error('full'); };
+  assert.equal(r.saveResultSnapshot({ ...NOTES, result: { markdown: '# Again' }, replaceId: second.id }).ok, false);
+  assert.equal(s.data[KEY], before);
+});

@@ -591,14 +591,17 @@ export function audioCodeSource(html, audioTools, meetingCard) {
       && audio.readyLine('voice', 'record', { ...native, model: { state: 'ready', model: 'Parakeet v3' } }, { language: 'English' }).parts.join(' · ') === 'Ready · Parakeet v3 · English · Microphone'
       && audio.historyKind({ source: 'meeting', tool: 'voice' }) === 'RECORDING' && audio.historyKind({ source: 'audio-file' }) === 'FILE'
       && audio.coachingSummary({ corrections: [{ said: 'a', better: 'b', times: 2 }], fillerWords: 3, recognizedWords: 100, paceWpm: 140 }).tips === 2
-      && audio.clockText(3725) === '1:02:05' && audio.durationText(90) === '2 min';
+      && audio.clockText(3725) === '1:02:05' && audio.durationText(90) === '2 min'
+      && audio.sourceWarning({ microphone: 'ok', system: 'missing' }, 'meeting').source === 'system' && audio.sourceWarning({ microphone: 'ok', system: 'ok' }, 'meeting') === null
+      && audio.interruptedText({ owner: 'meeting', startedAt: 0, seconds: 600 }).detail === '10 minutes are safe on this Mac.'
+      && audio.readDrafts().length === 0 && audio.writeDraft(1, 'x') === false && audio.draftOf({ id: 'a' }) === null;
   } catch (_) { ok = false; }
   if (!ok) fail('assets/officekit-audio-tools.js', 'it no longer answers as 1.0.190 did');
   const card = run(meetingCard, 'officekit-meeting-card.js').OfficeKitMeetingCard;
   ok = false;
   try {
     ok = !!card && card.summaryFrom('## Summary\n- One\n- Two\n- Three\n') === 'One. Two.' && card.actionItemsFrom('## Action Items\n- [ ] a\n- [ ] b') === 2
-      && card.titleFor(' Standup ', 0) === 'Standup' && card.minutesOf(30) === 1 && typeof card.create === 'function';
+      && card.wordsIn('[11:42] Others: two words') === 2 && card.titleFor(' Standup ', 0) === 'Standup' && card.minutesOf(30) === 1 && typeof card.create === 'function';
   } catch (_) { ok = false; }
   if (!ok) fail('assets/officekit-meeting-card.js', 'it no longer answers as 1.0.190 did');
   return { cuts, audioTools, meetingCard };
@@ -710,7 +713,7 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|choose|suggest|plain|work|desk)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
-  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
+  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'speech.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
   if (!fixture) dataFiles[1] = shippedSourceSwitch(dataFiles[1]);
   const data = dataFiles.join('\n');
   const harness = fixture ? await read('fixture', 'harness.js') : '';
@@ -905,7 +908,7 @@ return Object.freeze(window.OfficeKitErgonomicsCore);
 // find no document). The pages (ui/wire/audio.js) drive the same native commands and events with them.
 const OfficeKitAudioCode=(()=>{
 ${audio.cuts}
-const audio={}, card={};
+const audio={get localStorage(){ return window.localStorage; }}, card={}; // a meeting's own-notes drafts
 (function(window,globalThis){
 ${audio.audioTools}
 })(audio,audio);

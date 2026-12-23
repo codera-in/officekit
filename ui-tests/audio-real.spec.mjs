@@ -1,73 +1,11 @@
-import { goTool } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
-import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+import { READY, SAMPLE, bar, calls, fire, open, record, session, start, stopRec, v } from './audio-shell.mjs';
+import { buttonCount } from './catalogue-real.mjs';
 
 // Voice Transcription, Meeting Notes and Speech Coach on a stubbed shell (plan 2026-12-20-redesign-phase-d6-audio-remaining,
 // D6-2). Recording, permissions, the speech model and file transcription are native commands that need macOS permissions,
 // so they are stubbed here; the notes route is stubbed too (a real-backend check is in the last test). Nothing from the
 // prototype's sample shows, a recording raises the Quit question, and a locked Mac sends no dictation or coach command.
-const TOOLS = [rec('voice_transcription', 'Voice Transcription', 'Audio & Dictation'), rec('meeting_notes', 'Meeting Notes', 'Audio & Dictation'),
-  rec('speech_coach', 'Speech Coach', 'Audio & Dictation'), rec('loan_emi', 'Loan EMI', 'Calculators')];
-const READY = { model: { state: 'ready', model: 'Parakeet v3' }, mic: { permission: 'granted', input_available: true }, acc: { permission: 'granted' }, screen: { permission: 'granted' } };
-const session = (over = {}) => ({ id: 's1', context: 'casual', focus: 'pace', startedAt: '2026-12-19T10:00:00Z', durationSeconds: 120, speechSeconds: 90, recognizedWords: 200, paceWpm: 140, fillerWords: 4, ...over });
-
-async function start(page, { lic = 'active', native = READY, notes = [], file = null, history = null, saved = null, realNotes = false } = {}) {
-  await page.addInitScript(([lic, native, notes, file, history, saved]) => {
-    if (history) localStorage.setItem('officekit.dictation.history.v1', JSON.stringify(history));
-    if (saved) localStorage.setItem('officekit.records.v1', JSON.stringify(saved));
-    Object.assign(window, { __lic: lic, __calls: [], __native: native, __listeners: {}, __fail: {}, __notes: notes, __file: file, __emits: [] });
-    const invoke = async (cmd, args) => {
-      window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
-      if (cmd === 'license_state') return window.__lic;
-      if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
-      if (cmd === 'file_intake_pending') return [];
-      if (window.__lic !== 'active' && !['officekit_quit', 'app_version'].includes(cmd)) throw 'license_required';
-      if (window.__fail[cmd]) throw window.__fail[cmd];
-      const N = window.__native;
-      if (cmd === 'dictation_model_status') return N.model;
-      if (cmd === 'dictation_microphone_permission') return N.mic;
-      if (cmd === 'dictation_accessibility_permission') return N.acc;
-      if (cmd === 'dictation_screen_recording_permission') return N.screen;
-      if (cmd === 'dictation_hotkey_status') return { state: 'disabled' };
-      if (cmd === 'dictation_prepare_model') { window.__native = { ...N, model: { state: 'ready', model: 'Parakeet v3' } }; return null; }
-      if (cmd === 'dictation_request_microphone_permission') { window.__native = { ...N, mic: { permission: 'granted', input_available: true } }; return null; }
-      if (cmd === 'dictation_transcribe_audio_file') { if (typeof window.__file === 'string') throw window.__file; return window.__file; }
-      if (cmd === 'speech_coach_status') return { state: 'listening', settings: { enabled: true, paused: false, context: 'casual', focus: 'pace' } };
-      if (cmd === 'speech_coach_notes') return window.__notes;
-      if (cmd === 'speech_coach_rules') return [];
-      if (cmd === 'speech_coach_set_pattern_useful') { window.__notes = window.__notes.map(n => ({ ...n, usefulPatterns: args.useful ? [args.patternId] : [] })); return null; }
-      if (cmd === 'quick_controls_status') return { listenIn: false };
-      if (cmd === 'quick_controls_set_tool') return { listenIn: args.enabled };
-      if (cmd === 'ergonomics_get_state') return { calendar: { status: 'disabled' } };
-      return null;
-    };
-    const listen = async (n, fn) => { (window.__listeners[n] = window.__listeners[n] || []).push(fn); return () => {}; };
-    window.__TAURI__ = { core: { invoke }, event: { listen, emit: async n => { window.__emits.push(n); } } };
-  }, [lic, native, notes, file, history, saved]);
-  await serveCatalogue(page, { tools: TOOLS });
-  const formats = [];
-  if (!realNotes) await page.route('**/api/dictate/format-notes', async route => {
-    const body = route.request().postDataJSON(); formats.push(body.transcript);
-    if (body.transcript.includes('FAIL')) return route.fulfill({ status: 500, json: { detail: 'Error processing notes' } });
-    return route.fulfill({ json: { markdown: `# Meeting notes\n\n## Decisions\n- ${body.transcript.slice(0, 20)}` } });
-  });
-  const problems = await openApp(page);
-  return { problems, formats };
-}
-const IDS = { 'Voice Transcription': 'voice_transcription', 'Meeting Notes': 'meeting_notes', 'Speech Coach': 'speech_coach' };
-async function open(page, name) {
-  await goTool(page, IDS[name]);
-  await expect(page.locator('#v-tool')).toBeVisible();
-}
-const fire = (page, name, payload) => page.evaluate(([n, p]) => Promise.all((window.__listeners[n] || []).map(fn => fn({ payload: p }))), [name, payload]);
-const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
-const v = page => page.locator('#v-tool');
-const bar = page => page.locator('#abar');
-// Start and Stop are one round button in the card (owner, 2026-12-20); the bar never carries either.
-const record = page => v(page).getByRole('button', { name: /^Start (the meeting )?recording$/ }).click();
-const stopRec = page => v(page).getByRole('button', { name: 'Stop recording' }).click();
-const SAMPLE = /Prototype:|Q3 planning|Priya|Kickoff/;
-
 test('Voice Transcription opens on this Mac\'s speech setup and an empty History, never the sample', async ({ page }) => {
   const { problems } = await start(page);
   await open(page, 'Voice Transcription');
@@ -98,8 +36,8 @@ test('a recording streams its words, saves to History on stop, and asks before Q
   const { problems } = await start(page);
   await open(page, 'Voice Transcription');
   await record(page);
-  expect(await calls(page, 'dictation_meeting_record_start')).toEqual([{ source: 'microphone' }]);
-  await expect(v(page).locator('[data-audlive]')).toContainText('Recording; recognized words');
+  expect(await calls(page, 'dictation_meeting_record_start')).toEqual([{ source: 'microphone', owner: 'voice' }]);
+  await expect(v(page).locator('[data-audlive]')).toContainText('Words appear here a few seconds after they are said.');
   await fire(page, 'dictation-meeting-chunk', { text: 'hello there', translated_text: '' });
   await fire(page, 'dictation-meeting-progress', { duration_seconds: 65 });
   await expect(v(page).locator('[data-audlive]')).toHaveText('hello there');
@@ -231,26 +169,27 @@ test('Copy changes only its label and the message: the result does not animate i
   expect(await text.evaluate(e => e.scrollTop)).toBe(120);
 });
 
+const COACHED = '33333333-3333-4333-8333-333333333333';
 test('a meeting recording makes notes, saves them to Saved meetings, and a coached meeting gets a Coaching tab', async ({ page }) => {
-  const { formats, problems } = await start(page, { notes: [session({ id: 'c1', meeting: true, corrections: [{ said: 'more better', better: 'better', why: 'Comparative' }] })] });
+  const { formats, problems } = await start(page, { notes: [session({ id: COACHED, meeting: true, corrections: [{ said: 'more better', better: 'better', why: 'Comparative' }] })] });
   await open(page, 'Meeting Notes');
   await expect(v(page).locator('[data-audsrc="dual"]')).toHaveAttribute('aria-checked', 'true');
   await record(page);
-  expect(await calls(page, 'dictation_meeting_record_start')).toEqual([{ source: 'dual' }]);
+  expect(await calls(page, 'dictation_meeting_record_start')).toEqual([{ source: 'dual', owner: 'meeting' }]);
   await fire(page, 'dictation-meeting-chunk', { text: 'we decided to ship on friday' });
   await stopRec(page);
-  await fire(page, 'speech-coach-meeting-saved', { sessionId: 'c1' });
+  await fire(page, 'speech-coach-meeting-saved', { sessionId: COACHED });
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 30 });
-  await expect(v(page).locator('[data-audnotes]')).toHaveValue(/# Meeting notes/);
+  await expect(v(page).locator('.nt[data-s="Decisions"]')).toContainText('we');
   expect(formats).toEqual(['we decided to ship on friday']);
   await expect(v(page).locator('.pg-msg')).toHaveText('Meeting notes are ready. Review or edit them before sharing.');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults);
   expect(saved).toHaveLength(1);
-  expect(saved[0]).toMatchObject({ kind: 'meeting-notes', toolId: 'dictate_stt', inputs: {} }); // 1.0.190's store refuses a coach id
+  expect(saved[0]).toMatchObject({ kind: 'meeting-notes', toolId: 'dictate_stt', inputs: { coachSessionId: COACHED } });
   expect(JSON.stringify(saved[0])).not.toContain('ship on friday</'); // only the Markdown, never the raw transcript field
   expect(saved[0].result).toEqual({ markdown: expect.stringContaining('# Meeting notes') });
   await v(page).getByRole('tab', { name: 'Coaching' }).click();
-  await expect(v(page).locator('.pg-ctable')).toContainText('more better');
+  await expect(v(page).locator('.co-fix')).toContainText('more better');
   await v(page).getByRole('tab', { name: 'Transcript' }).click();
   await v(page).locator('[data-audtr]').fill('we decided to ship on monday');
   await expect(v(page).locator('.pg-msg')).toHaveText('The transcript changed. Make the notes again from the Notes tab.');
@@ -258,7 +197,7 @@ test('a meeting recording makes notes, saves them to Saved meetings, and a coach
   await v(page).getByRole('tab', { name: 'Saved meetings' }).click();
   await expect(v(page).locator('.pg-mlist li')).toHaveCount(1);
   await v(page).locator('[data-audmopen]').click();
-  await expect(v(page).locator('[data-audnotes]')).toHaveValue(/# Meeting notes/);
+  await expect(v(page).locator('.nt[data-s="Decisions"]')).toContainText('we');
   await expect(v(page).getByRole('tab', { name: 'Transcript' })).toHaveCount(0);
   expect(problems).toEqual([]);
 });
@@ -269,7 +208,7 @@ test('a notes failure is said inline and the card is told; an empty recording sa
   await record(page);
   await stopRec(page);
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 3 });
-  await expect(v(page).locator('.pg-err')).toContainText('Recording stopped. No speech has been recognized yet.');
+  await expect(v(page).locator('.au-rt .err')).toContainText('Recording stopped. No speech has been recognized yet.');
   await record(page);
   await fire(page, 'dictation-meeting-chunk', { text: 'FAIL please' });
   await stopRec(page);
@@ -287,15 +226,15 @@ test('Speech Coach shows this Mac\'s sessions, records pattern feedback and star
   const { problems } = await start(page, { notes });
   await open(page, 'Speech Coach');
   await expect(v(page).locator('.pg-ready')).toContainText('Live cues are on in every app');
-  await expect(v(page).locator('.tile').first()).toContainText('140');
+  await expect(v(page).locator('.co-nums')).toContainText('140');
   await expect(v(page)).not.toContainText(SAMPLE);
   await v(page).locator('[data-audpat="filler_words"][data-k="useful"]').check();
   await expect.poll(() => calls(page, 'speech_coach_set_pattern_useful')).toEqual([{ patternId: 'filler_words', useful: true }]);
-  await bar(page).getByRole('button', { name: 'Start a practice session' }).click();
+  await v(page).getByRole('button', { name: 'Start a practice session' }).click();
   expect(await calls(page, 'quick_controls_set_tool')).toEqual([{ tool: 'listenIn', enabled: true }]);
-  await expect(bar(page).getByRole('button', { name: 'Stop practice session' })).toBeVisible();
+  await expect(v(page).getByRole('button', { name: 'Stop practice session' })).toBeVisible();
   await v(page).getByRole('tab', { name: 'Sessions' }).click();
-  await expect(v(page).locator('.pg-slist > li')).toHaveCount(4);
+  await expect(v(page).locator('.co-row[data-coshow]')).toHaveCount(4);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
@@ -318,10 +257,9 @@ test('real backend: the local notes formatter turns a recorded transcript into s
   await stopRec(page);
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 12 });
   await expect(v(page).locator('.pg-msg')).toHaveText('Meeting notes are ready. Review or edit them before sharing.', { timeout: 20_000 });
-  const md = await v(page).locator('[data-audnotes]').inputValue();
-  expect(md).toContain('Friday');
+  await expect(v(page).locator('.nt[data-s="Decisions"]')).toContainText('Friday');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults);
-  expect(saved[0].result.markdown).toBe(md);
+  expect(saved[0].result.markdown).toContain('Friday');
   expect(problems).toEqual([]);
 });
 
@@ -340,7 +278,7 @@ test('away from the page, the meeting card follows the notes and its Copy and Op
   expect((await calls(page, 'result_copy_text'))[0].text).toContain('# Meeting notes');
   await fire(page, 'meeting-result-action', { id, action: 'open-notes' });
   await expect(page.locator('#crumbs b')).toHaveText('Meeting notes');
-  await expect(v(page).locator('[data-audnotes]')).toHaveValue(/# Meeting notes/);
+  await expect(v(page).locator('.nt[data-s="Decisions"]')).toContainText('we');
   // A press for a card this window did not make does nothing.
   await fire(page, 'meeting-result-action', { id: 'other', action: 'copy' });
   expect(await calls(page, 'result_copy_text')).toHaveLength(1);
