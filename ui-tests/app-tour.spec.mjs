@@ -152,7 +152,9 @@ test('every tour step keeps its card on top, its outline on the target and the a
       return {
         covered,
         targetShown: mark.width > 20 && mark.height > 10,
-        outlineOnTarget: Math.abs(outline.left + outline.width / 2 - mark.left - mark.width / 2) <= 7 && Math.abs(outline.top + outline.height / 2 - mark.top - mark.height / 2) <= 7,
+        // 6 px of space on every side; the outline never starts outside the window.
+        outlineOnTarget: Math.abs(outline.left - Math.max(0, mark.left - 6)) <= 1 && Math.abs(outline.top - Math.max(0, mark.top - 6)) <= 1
+          && Math.abs(outline.width - mark.width - 12) <= 1 && Math.abs(outline.height - mark.height - 12) <= 1,
         cardSolid: !/\/|rgba/.test(paper),
         layerClear: getComputedStyle(document.getElementById('officekit-tour-modal')).backgroundColor === 'rgba(0, 0, 0, 0)',
         buttons: [...card.querySelectorAll('button')].filter(button => button.getClientRects().length).length,
