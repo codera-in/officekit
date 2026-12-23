@@ -80,7 +80,7 @@ if(OfficeKitData.source==='real'){
 
   /* ── Dictation ── */
   const D=()=>DXA.state;
-  const SMART={'Smart cleanup':'smartCleanup','Fix grammar':'fixGrammar','Use the app you are typing in':'appContext','Use text around the cursor':'fieldText','Faster results':'fasterResults','Ready sound':'readySound','Keep raw audio for 24 hours':'rawAudio'};
+  const SMART={'Smart cleanup':'smartCleanup','Fix grammar':'fixGrammar','Use the app you are typing in':'appContext','Use text around the cursor':'fieldText','Faster results':'fasterResults','Ready sound':'readySound','Ask to stop when a call ends':'askWhenCallEnds','Keep raw audio for 24 hours':'rawAudio'};
   const APPLY={appContext:'context',fieldText:'context',fasterResults:'speed',readySound:'mic',keepMicReadySeconds:'mic',rawAudio:'raw'};
   const KEY_OPTS=Object.entries({fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom key combination…'});
   const LANGS=[['auto','Auto-detect'],['ta','Tamil'],['en','English'],['hi','Hindi'],['te','Telugu'],['ml','Malayalam'],['kn','Kannada'],['bn','Bengali'],['mr','Marathi'],['gu','Gujarati'],['ur','Urdu'],['si','Sinhala'],['ar','Arabic'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['fr','French'],['de','German'],['es','Spanish'],['pt','Portuguese'],['ru','Russian'],['id','Indonesian'],['ms','Malay'],['th','Thai']];
@@ -89,11 +89,12 @@ if(OfficeKitData.source==='real'){
     'Next-session focus':['focus',[['pace','Speaking pace'],['fillers','Filler words'],['pauses','Pauses between points'],['grammar','Grammar suggestions'],['vocabulary','Vocabulary suggestions']]],
     'Pace zone · WPM':['pace',[['90-130','90–130'],['100-150','100–150'],['110-160','110–160'],['120-170','120–170'],['130-180','130–180'],['140-190','140–190'],['150-200','150–200']]],
     'HUD position':['placement',[['top_center','Top center'],['top_left','Top left'],['top_right','Top right'],['bottom_center','Bottom center'],['bottom_left','Bottom left'],['bottom_right','Bottom right']]]};
+  const SUMMARY=[['apple','Apple Intelligence'],['basic','Basic']];
   const mb=b=>{ const v=Number(b); return !Number.isFinite(v)||v<=0?'0 MB':v>=1024**3?`${(v/1024**3).toFixed(2)} GB`:`${Math.round(v/1024**2)} MB`; };
   const hist=()=>window.OfficeKitAudioHistory&&window.OfficeKitAudioHistory.store();
   const hotkeyLabel=h=>h?OfficeKitAudioCode.hotkeyLabel(h.key,h.custom_binding):'Left Option';
   PANE.dictation={
-    load:async()=>{ if(!DXA) return; await Promise.all([readPerms(),DXA.refreshModel(),DXA.refreshHotkey(),readInventory(),readCoach(),readRaw()]); syncModel(); },
+    load:async()=>{ if(!DXA) return; await Promise.all([readPerms(),DXA.refreshModel(),DXA.refreshHotkey(),readInventory(),readCoach(),readRaw(),readApple()]); syncModel(); },
     row(r){
       if(!DXA) return;
       const [k,l]=r, S=DXA.stores, p=DXA.prefs()||{}, h=D().hotkey, m=D().model||{}, model=m.model_id||'parakeet_v3', det=OfficeKitDictationCode.MODELS[model]||{};
@@ -111,6 +112,7 @@ if(OfficeKitData.source==='real'){
       if(k==='model') return modelRows(m);
       if(k==='tg'&&SMART[l]) return R.tg(r,p[SMART[l]],'dict.smart.'+SMART[l]);
       if(k==='sel'&&l==='Keep mic ready') return R.sel(r,MIC_READY,optIdx(MIC_READY,p.keepMicReadySeconds),'dict.smart.keepMicReadySeconds');
+      if(k==='sel'&&l==='Meeting summary') return R.sel([k,l,r[2]+(SR.apple===false?' It is not available on this Mac right now, so Basic is used.':'')],SUMMARY,p.appleSummary===false?1:0,'dict.smart.appleSummary');
       if(k==='note'&&/^Apps you have dictated into/.test(l)) return R.note(l);
       if(k==='perapp'){ let apps=[]; try{ apps=S.modes?S.modes.list():[]; }catch(_){ apps=[]; }
         if(!apps.length) return R.note('No apps yet. Dictate into an app and it will appear here. Needs “Use the app you are typing in” to be on.');
@@ -144,6 +146,7 @@ if(OfficeKitData.source==='real'){
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
       <p class="snote">${esc(info[2])}. ${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
   }
+  async function readApple(){ const f=native(); if(!f) return; try{ SR.apple=!!await f('dictation_polish_available'); }catch(_){ SR.apple=undefined; } }
   async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
   async function readCoach(){ const s=await call('speech_coach_status'); SR.coach=s&&s.settings?s.settings:null; }
   async function readRaw(){
@@ -310,6 +313,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ say('dictation',errText(e,'The transcript output could not be changed.'),true); } redraw('dictation'); return; }
     if(key==='dict.model'){ x.blur(); await setModel(x.value); return; }
     if(key==='dict.smart.keepMicReadySeconds'){ await smartPref('keepMicReadySeconds',Number(x.value)); return; }
+    if(key==='dict.smart.appleSummary'){ await smartPref('appleSummary',x.value==='apple'); return; }
     if(key==='dict.app'){ try{ DXA.stores.modes.setChoice(x.dataset.app,x.dataset.f,x.value); say('dictation',''); }catch(e){ say('dictation',e.message,true); redraw('dictation'); } return; }
     if(key==='dict.hist.days'){ setRetention(histPolicy().enabled,x.value); return; }
     if(key.startsWith('coach.')){ coachSet(key.slice(6),x.value); return; }
@@ -796,7 +800,7 @@ if(OfficeKitData.source==='real'){
   };
   // The launcher's "open this setting" (launcher-open-setting): Settings at that row, as ⌘K opens it.
   window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;
-    const go=()=>settingsAt(e.category,e.label); if(st.view==='settings') go(); else { st.sset=e.category; navTo('settings'); setTimeout(go,260); } return true; };
+    const go=()=>settingsAt(e.category,e.label); if(st.view==='settings') go(); else { st.sset=e.category; navTo('settings'); setTimeout(()=>{ if(st.view==='settings') go(); },260); } return true; };
 
   // 1.0.190's Global Launcher entry opened Settings › Launcher; the prototype's toast named a shortcut the user may have changed.
   BESPOKE.launcher=()=>renderSettings('launcher');

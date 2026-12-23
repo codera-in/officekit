@@ -94,7 +94,7 @@ test('the launcher opens tools and settings by checked id; notices are shown as 
 test('meeting card, What\'s new and the Media Toolkit', async () => {
   const { fire } = await bridge();
   // Every press on the card goes to the card that made it (1.0.190 officekitMeetingCard().act), with its id.
-  for (const action of ['open-notes', 'open-transcript', 'open-coaching', 'open-recorder', 'copy', 'retry', 'close']) {
+  for (const action of ['open-notes', 'open-transcript', 'open-coaching', 'open-recorder', 'copy', 'retry', 'close', 'stop-recording', 'keep-recording']) {
     assert.deepEqual(fire('meeting-result-action', { id: 'm1', action }), [['meeting', { id: 'm1', action }]], action);
   }
   for (const bad of [{ id: 'm1', action: 'open-everything' }, { action: 'copy' }, { id: 7, action: 'copy' }, { id: 'x'.repeat(200), action: 'copy' }]) {

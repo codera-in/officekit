@@ -90,7 +90,8 @@
           if (!Object.hasOwn(snapshot, 'kind')) return true;
           return snapshot.kind === 'meeting-notes' && snapshot.toolId === 'dictate_stt' &&
               snapshot.inputs && typeof snapshot.inputs === 'object' && !Array.isArray(snapshot.inputs) &&
-              Object.keys(snapshot.inputs).length === 0 && snapshot.result && typeof snapshot.result === 'object' &&
+              Object.keys(snapshot.inputs).every(key => key === 'coachSessionId' && typeof snapshot.inputs[key] === 'string' && UUID.test(snapshot.inputs[key])) &&
+              snapshot.result && typeof snapshot.result === 'object' &&
               !Array.isArray(snapshot.result) && Object.keys(snapshot.result).length === 1 &&
               typeof snapshot.result.markdown === 'string' && snapshot.result.markdown.trim().length > 0 &&
               snapshot.result.markdown.length <= 262144;
@@ -245,7 +246,9 @@
               const failure = failRead(loaded);
               if (failure) return failure;
               if (loaded.state.savedResults.some(item => item.id === snapshot.id)) return { ok: false, code: 'id-collision' };
-              const saved = write({ ...loaded.state, savedResults: [snapshot, ...loaded.state.savedResults] });
+              // `replaceId` swaps an earlier copy in the same write, so a full disk can never leave neither.
+              const others = loaded.state.savedResults.filter(item => item.id !== input.replaceId);
+              const saved = write({ ...loaded.state, savedResults: [snapshot, ...others] });
               return saved.ok ? { ok: true, snapshot } : saved;
           } catch (error) {
               return { ok: false, code: /Sensitive fields/.test(error.message) ? 'sensitive-input' : 'invalid-snapshot' };

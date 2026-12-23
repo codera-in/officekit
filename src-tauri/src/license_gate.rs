@@ -1070,6 +1070,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("dictation_capture_start", Paid),
     ("dictation_capture_stop", Paid),
     ("dictation_transcribe_audio_file", Paid),
+    // Only ends work already running. It must still answer when the licence ends meanwhile.
+    ("dictation_transcription_stop", Exempt),
     ("quick_access_transcribe", Paid),
     ("dictation_hotkey_status", Paid),
     ("dictation_hotkey_configure", Paid),

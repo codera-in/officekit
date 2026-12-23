@@ -379,6 +379,8 @@ mod system_stats;
 #[cfg(test)]
 mod test_keys;
 mod tool_search;
+#[cfg(target_os = "macos")]
+mod transcription_watch;
 mod update_check;
 mod update_download;
 mod update_install;
@@ -2523,7 +2525,10 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
 }
 
 #[cfg(target_os = "macos")]
-fn decode_audio_file_to_samples(path: &std::path::Path) -> Result<Vec<f32>, String> {
+fn decode_audio_file_to_samples(
+    path: &std::path::Path,
+    stopped: impl Fn() -> bool,
+) -> Result<Vec<f32>, String> {
     use std::os::unix::fs::PermissionsExt;
 
     const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
@@ -2572,6 +2577,11 @@ fn decode_audio_file_to_samples(path: &std::path::Path) -> Result<Vec<f32>, Stri
                     );
                 }
                 break;
+            }
+            if stopped() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(transcription_watch::STOPPED.into());
             }
             if started.elapsed() > Duration::from_secs(120)
                 || std::fs::metadata(&wav_path)
@@ -2689,38 +2699,40 @@ async fn dictation_transcribe_audio_file(
                 Arc::clone(current.engine.as_ref().unwrap()),
             )
         };
-        let mut samples = decode_audio_file_to_samples(&path)?;
+        // From here on the page can say how far it is, and stop it.
+        let running = transcription_watch::begin(&app)?;
+        let watch = running.watch();
+        watch.step(transcription_watch::Step::Reading);
+        let mut samples = decode_audio_file_to_samples(&path, || watch.stopped())?;
         let count = samples.len() as u64;
+        let mut say = |engine: &mut speech_model::SpeechModel<DictationEngine>,
+                       to_english: bool| {
+            transcribe_file_samples(
+                engine,
+                model,
+                &samples,
+                to_english,
+                language.as_deref(),
+                &hints,
+                watch,
+            )
+        };
         let (result, translated) = match engine.lock() {
-            Ok(mut engine) => {
-                let source = transcribe_samples_buffer(
-                    &mut engine,
-                    model,
-                    &samples,
-                    false,
-                    language.as_deref(),
-                    &hints,
-                );
-                match source {
-                    Ok(text) if translate => {
-                        let translated = transcribe_samples_buffer(
-                            &mut engine,
-                            model,
-                            &samples,
-                            true,
-                            language.as_deref(),
-                            &hints,
-                        )
+            Ok(mut engine) => match say(&mut engine, false) {
+                Ok(text) if translate => {
+                    let translated = say(&mut engine, true)
                         .ok()
                         .filter(|text| !text.trim().is_empty());
-                        (Ok(text), translated)
-                    }
-                    other => (other, None),
+                    (Ok(text), translated)
                 }
-            }
+                other => (other, None),
+            },
             Err(_) => (Err("Local transcription is busy; try again".into()), None),
         };
         samples.fill(0.0);
+        if watch.stopped() {
+            return Err(transcription_watch::STOPPED.into());
+        }
         let mut transcript = captured_transcript(result?, count)?;
         transcript.translated_text = translated;
         Ok(transcript)
@@ -2733,6 +2745,83 @@ async fn dictation_transcribe_audio_file(
 #[tauri::command]
 async fn dictation_transcribe_audio_file() -> Result<DictationTranscript, String> {
     Err("Local audio transcription is available in the macOS desktop app".into())
+}
+
+/// Transcribes a whole audio file, telling `watch` how far it is. Whisper reports that itself; the other models get the
+/// sound in pieces of about half a minute, cut in pauses.
+#[cfg(target_os = "macos")]
+fn transcribe_file_samples(
+    engine: &mut speech_model::SpeechModel<DictationEngine>,
+    model: DictationModel,
+    samples: &[f32],
+    translate_to_english: bool,
+    spoken_language: Option<&str>,
+    hints: &dictation_quality::DecodeHints,
+    watch: &Arc<transcription_watch::Watch>,
+) -> Result<String, String> {
+    use transcription_watch::{Live, Step};
+
+    let trimmed = dictation_quality::trim_silence(samples);
+    if !trimmed.had_speech {
+        return Ok(String::new());
+    }
+    let pieces = if model.whisper_variant().is_some() {
+        vec![trimmed.range]
+    } else {
+        transcription_watch::pieces(&dictation_quality::speech_runs(samples))
+            .iter()
+            .map(|piece| transcription_watch::padded(piece, samples.len()))
+            .collect()
+    };
+    if !engine.is_loaded() {
+        watch.step(Step::Loading);
+        engine.get_or_load()?;
+    }
+    let step = if translate_to_english {
+        Step::Translating
+    } else {
+        Step::Transcribing
+    };
+    let total = samples.len() as u64;
+    let mut said: Vec<String> = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if watch.stopped() {
+            return Err(transcription_watch::STOPPED.into());
+        }
+        let live = Live {
+            watch: Arc::clone(watch),
+            step,
+            range: piece.start as u64..piece.end as u64,
+            total,
+        };
+        live.percent(0);
+        let text = decode_speech(
+            engine,
+            model,
+            &samples[piece],
+            translate_to_english,
+            spoken_language,
+            hints,
+            Some(&live),
+        )?;
+        live.percent(100);
+        said.push(text.trim().to_string());
+    }
+    said.retain(|text| !text.is_empty());
+    Ok(said.join(" "))
+}
+
+/// Ends the file or the interrupted recording being transcribed. False when there is none.
+#[tauri::command]
+fn dictation_transcription_stop() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        transcription_watch::stop()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2874,10 +2963,12 @@ fn transcribe_samples_buffer(
         translate_to_english,
         spoken_language,
         hints,
+        None,
     )
 }
 
-/// Decodes audio already known to be speech, without checking it for silence again.
+/// Decodes audio already known to be speech, without checking it for silence again. With `live`, Whisper says how far it
+/// is and gives up when it is told to stop; the other models run to the end of what they were given.
 #[cfg(target_os = "macos")]
 fn decode_speech(
     engine: &mut speech_model::SpeechModel<DictationEngine>,
@@ -2886,6 +2977,7 @@ fn decode_speech(
     translate_to_english: bool,
     spoken_language: Option<&str>,
     hints: &dictation_quality::DecodeHints,
+    live: Option<&transcription_watch::Live>,
 ) -> Result<String, String> {
     let engine = engine.get_or_load()?;
     match model {
@@ -2931,9 +3023,25 @@ fn decode_speech(
                 params.set_print_progress(false);
                 params.set_print_realtime(false);
                 params.set_print_timestamps(false);
-                state
-                    .full(params, samples)
-                    .map_err(|_| "Local Whisper transcription failed".to_string())?;
+                if let Some(live) = live {
+                    let told = live.clone();
+                    params.set_progress_callback_safe(move |percent| told.percent(percent));
+                    // whisper-rs's own safe abort callback reads its closure as the wrong type. The flag lives in
+                    // `live`, which outlives this call.
+                    unsafe {
+                        params.set_abort_callback(Some(whisper_told_to_stop));
+                        params.set_abort_callback_user_data(
+                            std::ptr::from_ref(live.watch.flag()).cast_mut().cast(),
+                        );
+                    }
+                }
+                state.full(params, samples).map_err(|_| {
+                    if live.is_some_and(|live| live.watch.stopped()) {
+                        transcription_watch::STOPPED.to_string()
+                    } else {
+                        "Local Whisper transcription failed".to_string()
+                    }
+                })?;
                 let text = state
                     .as_iter()
                     .map(|segment| segment.to_string())
@@ -2965,6 +3073,13 @@ fn decode_speech(
             DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
         },
     }
+}
+
+/// Whisper asks this many times a second whether to give up.
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn whisper_told_to_stop(flag: *mut std::ffi::c_void) -> bool {
+    // SAFETY: `decode_speech` passes the stop flag of a `Watch` it holds until the decoder returns.
+    unsafe { &*flag.cast::<AtomicBool>() }.load(Ordering::SeqCst)
 }
 
 /// Tells the menu bar that quick dictation is no longer recording.
@@ -5976,6 +6091,7 @@ fn dictation_set_llm_polish(
 /// newer request ends an older one: the transcript it was reading has changed.
 #[tauri::command]
 async fn meeting_notes_summarize(
+    app: tauri::AppHandle,
     transcript: String,
     own_notes: String,
 ) -> Result<meeting_notes::Summary, String> {
@@ -5985,11 +6101,24 @@ async fn meeting_notes_summarize(
     }
     let request = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
     tauri::async_runtime::spawn_blocking(move || {
+        let latest = || LATEST.load(Ordering::SeqCst) == request;
+        let parts = meeting_notes::part_count(&transcript);
+        let mut done = 0;
         meeting_notes::summarize(
             &transcript,
             &own_notes,
-            || LATEST.load(Ordering::SeqCst) != request,
-            meeting_notes::ask_model,
+            || !latest(),
+            |task, input| {
+                let answer = meeting_notes::ask_model(task, input);
+                if task == meeting_notes::Task::Extract && latest() {
+                    done += 1;
+                    let _ = app.emit(
+                        "meeting-notes-progress",
+                        serde_json::json!({ "done": done, "parts": parts }),
+                    );
+                }
+                answer
+            },
         )
         .map_err(str::to_owned)
     })
@@ -7157,6 +7286,7 @@ pub fn run() {
                 dictation_capture_start,
                 dictation_capture_stop,
                 dictation_transcribe_audio_file,
+                dictation_transcription_stop,
                 quick_access_transcribe,
                 coach_workspace::coach_workspace_snapshot,
                 coach_workspace::coach_workspace_corrected_text,
@@ -8068,7 +8198,7 @@ mod tests {
             "cached Whisper Medium required; this test never downloads"
         );
         let mut samples =
-            super::decode_audio_file_to_samples(std::path::Path::new(&fixture)).unwrap();
+            super::decode_audio_file_to_samples(std::path::Path::new(&fixture), || false).unwrap();
         let footprint = || {
             let output = std::process::Command::new("/usr/bin/footprint")
                 .args([

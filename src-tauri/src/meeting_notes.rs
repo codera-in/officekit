@@ -108,6 +108,11 @@ fn said(line: &str) -> Said<'_> {
     }
 }
 
+/// How many parts `summarize` will read, for "3 of 7" while it works.
+pub fn part_count(transcript: &str) -> usize {
+    parts(transcript).len()
+}
+
 /// Whole lines, at most `PART_BYTES` together. A longer line is cut after a sentence, or between words.
 fn parts(transcript: &str) -> Vec<String> {
     let mut parts = vec![String::new()];

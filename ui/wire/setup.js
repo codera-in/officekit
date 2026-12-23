@@ -98,6 +98,7 @@ if(OfficeKitData.source==='real'){
   closeSetup=function(){
     const was=isOn(); close0.apply(this,arguments); if(!was) return;
     clearInterval(SS.poll);
+    if(window.OfficeKitDictation) OfficeKitDictation.refreshModel(); // a model chosen here is the one dictation uses next
     if(st.setupDone) SU.markDone();
     // A first run leads to Home, unless setup opened over the tool the person activated for (Continue went back to it).
     if(SS.first){ SS.first=false; if(st.view!=='tool') navTo('start'); }

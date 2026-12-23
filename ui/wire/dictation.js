@@ -75,8 +75,13 @@ if(OfficeKitData.source==='real'){
     const f=native(); if(!f) return null;
     try{
       let status=await f('dictation_model_status');
-      if(!DX.modelPref){ DX.modelPref=true; const want=get('officekit.dictation.model');
+      if(!DX.modelPref){ DX.modelPref=true; let want=get('officekit.dictation.model');
+        // Settings and setup save the choice in the app's own settings; local storage may hold an older one.
+        try{ want=((await f('app_settings_status'))||{}).modelId||want; }catch(_){ /* the older one */ }
         if(Object.hasOwn(DC.MODELS,want)&&want!==status.model_id) status=await f('dictation_model_select',{modelId:want}); }
+      // The native side drops the language and translation on every switch (setup, Settings), so both are applied again.
+      if(status.model_id&&status.model_id!==DX.lastModel){ DX.lastModel=status.model_id; DX.modeInit=false; DX.mode='transcribe'; DX.lang='auto';
+        try{ localStorage.setItem('officekit.dictation.model',status.model_id); }catch(_){ /* the native choice is in force */ } }
       if(!DX.modeInit){ DX.modeInit=true;
         if(get('officekit.dictation.mode')==='translate_english'&&DC.MODELS[status.model_id]&&DC.MODELS[status.model_id].translateEnglish){
           DX.mode='translate_english'; try{ await f('dictation_set_translation_mode',{enabled:true}); }catch(_){ DX.mode='transcribe'; } }
@@ -159,7 +164,7 @@ if(OfficeKitData.source==='real'){
   }
   // The licence: start once it is active (1.0.190 sent the paid commands again on officekit-license-active).
   const setLic_dx=setLic; setLic=function(v){ const was=unlocked(), r=setLic_dx.apply(this,arguments); if(!was&&unlocked()) start(); return r; };
-  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()) start(); })();
+  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
   window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
     entries,prefs,SPOKEN,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});

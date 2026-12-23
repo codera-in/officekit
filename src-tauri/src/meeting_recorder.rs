@@ -6,8 +6,8 @@
 
 use super::{
     decode_speech, dictation_quality, meeting_spool, meeting_turns, register_deferred_speech_model,
-    report_speech_model_failure, speech_model, speech_model_available, unix_now, update_install,
-    DictationEngine, DictationRuntime,
+    report_speech_model_failure, speech_model, speech_model_available, transcription_watch,
+    unix_now, update_install, DictationEngine, DictationRuntime,
 };
 use meeting_spool::{Audio, Meta, Owner, Piece};
 use meeting_turns::{Line, Speaker};
@@ -99,11 +99,14 @@ struct Job {
 enum Failure<M> {
     Chunk,
     Model(M),
+    /// The person stopped it. What was transcribed before stays.
+    Stopped,
 }
 
 struct Finished<M> {
     pieces: Vec<Piece>,
     model: Option<M>,
+    stopped: bool,
 }
 
 /// Transcribes jobs as they arrive, then tries the failed ones once more.
@@ -116,6 +119,7 @@ fn transcribe_jobs<M>(
     let mut finished = Finished {
         pieces: Vec::new(),
         model: None,
+        stopped: false,
     };
     let mut failed = Vec::new();
     let mut run = |mut job: Job, finished: &mut Finished<M>| -> Option<Job> {
@@ -148,16 +152,20 @@ fn transcribe_jobs<M>(
                 finished.model = Some(model);
                 Some(job)
             }
+            Err(Failure::Stopped) => {
+                finished.stopped = true;
+                Some(job)
+            }
         }
     };
     for job in jobs {
         failed.extend(run(job, &mut finished));
-        if finished.model.is_some() {
+        if finished.model.is_some() || finished.stopped {
             break;
         }
     }
     for job in failed {
-        if finished.model.is_none() {
+        if finished.model.is_none() && !finished.stopped {
             run(job, &mut finished);
         }
     }
@@ -427,6 +435,7 @@ fn transcribe_chunk(
     audio: &Audio,
     start: u64,
     owner: Owner,
+    live: Option<&transcription_watch::Live>,
 ) -> Result<Piece, Failure<(Engine, String)>> {
     let runtime = app.state::<DictationRuntime>();
     let (engine, model, language, translate, hints) = {
@@ -446,7 +455,15 @@ fn transcribe_chunk(
         let mut loaded = engine.lock().map_err(|_| Failure::Chunk)?;
         let run = |samples: &[f32], to_english: bool| {
             let language = language.as_deref();
-            decode_speech(&mut loaded, model, samples, to_english, language, &hints)
+            decode_speech(
+                &mut loaded,
+                model,
+                samples,
+                to_english,
+                language,
+                &hints,
+                live,
+            )
         };
         lines = say(&parts, start, translate, run);
         problem = loaded.error().map(str::to_owned);
@@ -456,6 +473,9 @@ fn transcribe_chunk(
     }
     if let Some(problem) = problem {
         return Err(Failure::Model((engine, problem)));
+    }
+    if live.is_some_and(|live| live.watch.stopped()) {
+        return Err(Failure::Stopped);
     }
     Ok(Piece {
         start,
@@ -563,7 +583,7 @@ fn record(app: tauri::AppHandle, rx: Receiver<Audio>, busy: Busy, owner: Owner, 
             let finished = transcribe_jobs(
                 queue,
                 worker_directory.as_deref(),
-                |audio, start| transcribe_chunk(&worker_app, audio, start, owner),
+                |audio, start| transcribe_chunk(&worker_app, audio, start, owner, None),
                 |piece| {
                     let piece = std::slice::from_ref(piece);
                     let text = transcript(piece, owner);
@@ -749,8 +769,12 @@ pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, S
             );
         }
     }
+    let running = transcription_watch::begin(app)?;
+    let watch = running.watch();
     let (jobs, queue) = std::sync::mpsc::channel();
+    let mut done = total;
     for (start, frames) in meeting_spool::missing(&pieces, total, CHUNK_FRAMES) {
+        done -= frames.min(done);
         let _ = jobs.send(Job {
             start,
             frames,
@@ -761,9 +785,27 @@ pub fn finish_interrupted(app: &tauri::AppHandle, id: &str) -> Result<Stopped, S
     let finished = transcribe_jobs(
         queue,
         Some(&directory),
-        |audio, start| transcribe_chunk(app, audio, start, meta.owner),
+        |audio, start| {
+            // The empty range: Whisper starts from nought again for each turn, so only whole stretches are counted.
+            let live = transcription_watch::Live {
+                watch: Arc::clone(watch),
+                step: transcription_watch::Step::Transcribing,
+                range: done..done,
+                total,
+            };
+            live.percent(0);
+            let result = transcribe_chunk(app, audio, start, meta.owner, Some(&live));
+            if result.is_ok() {
+                done += audio.frames();
+                watch.done(live.step, done, total);
+            }
+            result
+        },
         |_| {},
     );
+    if finished.stopped || watch.stopped() {
+        return Err(transcription_watch::STOPPED.into());
+    }
     if finished.model.is_some() {
         return Err("The speech model could not be loaded. The recording is still saved".into());
     }
@@ -855,6 +897,29 @@ mod tests {
             tx.send(job).unwrap();
         }
         rx
+    }
+
+    #[test]
+    fn stopping_keeps_what_was_done_and_tries_nothing_again() {
+        let jobs = queue(vec![job(0, 10), job(10, 10), job(20, 10), job(30, 10)]);
+        let mut asked = Vec::new();
+        let finished = transcribe_jobs(
+            jobs,
+            None,
+            |audio, start| {
+                asked.push(start);
+                match start {
+                    0 => Err(Failure::<()>::Chunk),
+                    20 => Err(Failure::Stopped),
+                    _ => Ok(said(audio, start)),
+                }
+            },
+            |_| {},
+        );
+        assert!(finished.stopped);
+        assert_eq!(asked, [0, 10, 20], "the failed stretch is not tried again");
+        assert_eq!(finished.pieces.len(), 1);
+        assert_eq!(finished.pieces[0].start, 10);
     }
 
     fn said(audio: &Audio, start: u64) -> Piece {

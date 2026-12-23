@@ -131,3 +131,28 @@ test('a locked Mac can look but changes nothing', async ({ page }) => {
   expect(await page.evaluate(() => localStorage.getItem('officekit.dictation.fix-grammar'))).toBe(null);
   expect(await page.evaluate(() => window.__calls.map(c => c.command).filter(c => c.startsWith('dictation_')))).toEqual([]);
 });
+
+test('Meetings: asking when a call ends and the summary are kept on this Mac, and a Mac without Apple Intelligence says so', async ({ page }) => {
+  await startSettings(page, { native: { ...NATIVE, dictation_polish_available: false } });
+  await openSettings(page, 'dictation');
+  const p = pane(page), ask = p.locator('[data-sk="dict.smart.askWhenCallEnds"]'), summary = p.locator('[data-sk="dict.smart.appleSummary"]');
+  await expect(ask).toHaveAttribute('aria-checked', 'true');
+  await expect(summary).toHaveValue('apple');
+  await expect(p).toContainText('It is not available on this Mac right now, so Basic is used.');
+  await ask.click();
+  await expect(ask).toHaveAttribute('aria-checked', 'false');
+  await summary.selectOption('basic');
+  const kept = k => page.evaluate(x => localStorage.getItem(x), k);
+  await expect.poll(() => kept('officekit.dictation.ask-when-call-ends')).toBe('0');
+  await expect.poll(() => kept('officekit.dictation.apple-meeting-summary')).toBe('0');
+  await expect(summary).toHaveValue('basic');
+});
+
+for (const [words, label] of [['call ends', 'Ask to stop when a call ends'], ['meeting summary', 'Meeting summary']]) test(`⌘K finds “${label}” and opens Settings › Dictation`, async ({ page }) => {
+  await startSettings(page, { native: NATIVE });
+  await page.keyboard.press('Meta+k');
+  await page.locator('#pin').fill(words);
+  await page.locator('#presults .res').filter({ hasText: label }).first().click();
+  await expect(page.locator('#v-settings h1')).toHaveText(/Dictation/);
+  await expect(page.locator('#v-settings .ps-hl')).toContainText(label);
+});
