@@ -6,14 +6,15 @@ import vm from 'node:vm';
 // The redesigned app's data layer (plan 2026-12-19-redesign-port-prototype, Task A2). The local-API client is the
 // old page's, moved here unchanged; its tests moved with it from tests/ui-api-routing.test.mjs.
 const api = fs.readFileSync(new URL('../ui/data/api.js', import.meta.url), 'utf8');
+const helper = fs.readFileSync(new URL('../ui/data/helper.js', import.meta.url), 'utf8');
 const source = fs.readFileSync(new URL('../ui/data/source.js', import.meta.url), 'utf8');
 const TOKEN = '0123456789abcdef0123456789abcdef';
 
 function load({ protocol = 'tauri:', hostname = 'localhost', search = '', invoke, internals, fetch = async () => ({ ok: true }) } = {}) {
   const window = { location: { protocol, hostname, search, href: `${protocol}//${hostname}/${search}` }, setTimeout, clearTimeout, fetch,
     __TAURI__: invoke ? { core: { invoke } } : undefined, __TAURI_INTERNALS__: internals, addEventListener() {} };
-  const context = { window, URL, Headers, Request, Promise, AbortController, URLSearchParams, console };
-  vm.runInNewContext(`${api}\n${source}`, context);
+  const context = { window, URL, Headers, Request, Promise, AbortController, URLSearchParams, console, setTimeout, clearTimeout };
+  vm.runInNewContext(`${api}\n${source}\n${helper}`, context);
   return window;
 }
 

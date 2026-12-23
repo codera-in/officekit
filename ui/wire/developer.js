@@ -93,10 +93,17 @@ if(OfficeKitData.source==='real'){
     if(!TSX.loaded){ TSX.loaded=true; DSL.getJson('/api/developer/time-zones').then(d=>{ if(Array.isArray(d.zones)) TSX.known=d.zones.filter(z=>typeof z==='string'); if(typeof d.local_zone==='string') TSX.local=d.local_zone; if(st.spec&&dvViewOf(st.spec)==='Timestamp') paint(); },()=>{ TSX.loaded=false; }); }
     const rows=()=>{ const ms=Number(TSX.data.unix_milliseconds); return tmRows(ms,tsLocal(),S.zones,DVW.relativeText(ms,Date.now())); };
     const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err; tmSync(ok?Number(TSX.data.unix_milliseconds):null);
+      // The same rows with new values stay where they are: drawing them anew would swallow a click in progress.
+      if(ok&&!S.adding&&!$('#dvt-zone')){ const d=document.createElement('template'); d.innerHTML=tmTable(rows());
+        const next=$$('tr',d.content), have=$$('.dv-rows tr',out), name=tr=>tr.cells[0].textContent+$$('button',tr).length;
+        if(have.length===next.length&&next.every((tr,i)=>name(tr)===name(have[i]))){
+          next.forEach((tr,i)=>{ have[i].cells[1].textContent=tr.cells[1].textContent; const c=$('[data-dvt-copy]',tr); if(c) $('[data-dvt-copy]',have[i]).dataset.val=c.dataset.val; });
+          return utcBar(ok); } }
       out.innerHTML=err?errLine(err):!ok?'':`<div class="card">${tmTable(rows())}
         <div class="dv-addz">${S.adding?`${tzBox('dvt-zone','City or country')}${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
       if($('#dvt-zone')) tzBoxLive('dvt-zone',{ok:z=>!TSX.known.length||TSX.known.includes(z),close:()=>{ S.adding=false; S.zerr=''; draw(); },take:commit});
-      ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':''); };
+      utcBar(ok); };
+    const utcBar=ok=>ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':'');
     const commit=raw=>{ const zone=raw.trim(); if(!zone){ S.adding=false; draw(); return; }
       const canon=TSX.known.find(n=>n.toLowerCase()===zone.toLowerCase())||(tzFind(zone).find(p=>!TSX.known.length||TSX.known.includes(p.zone))||{}).zone||zone;
       if(!/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(canon)||(TSX.known.length&&!TSX.known.includes(canon))){ S.zerr=`No place called “${zone}”. Try the nearest large city.`; draw(); return; }

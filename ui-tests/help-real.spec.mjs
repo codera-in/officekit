@@ -12,7 +12,7 @@ const FEED = JSON.stringify({ schema: 1, versions: [
 const UPDATE = { status: 'update_available', current_version: '1.0.190', latest_version: '9.9.9', update_available: true, release_notes: '## New\n- Manifest note', download_url: 'https://officekit.app/d.dmg', download_sha256: 'a'.repeat(64), download_size: 212_400_000 };
 const CURRENT = { status: 'up_to_date', current_version: '1.0.190', latest_version: '1.0.190', update_available: false, release_notes: '' };
 
-async function start(page, { lic = 'active', profile = 'development', update = UPDATE, banner = { active: false, banner_type: 'info', message: '' }, native = {} } = {}) {
+async function start(page, { lic = 'active', profile = 'development', update = UPDATE, banner = { active: false, banner_type: 'info', message: '' }, native = {}, feed = FEED } = {}) {
   await page.addInitScript(([lic, native, feed]) => {
     Object.assign(window, { __lic: lic, __calls: [], __listeners: {}, __n: native, __feed: feed, __dl: [] });
     const exempt = new Set(['license_state', 'license_status', 'support_ticket_submit', 'support_ticket_updates', 'support_ticket_list', 'crash_notice_pending', 'crash_notice_dismiss', 'update_install_outcome', 'app_version', 'open_checkout_page']);
@@ -29,7 +29,7 @@ async function start(page, { lic = 'active', profile = 'development', update = U
       return v === undefined ? null : JSON.parse(JSON.stringify(v));
     };
     window.__TAURI__ = { core: { invoke }, event: { listen: async (n, fn) => { window.__listeners[n] = fn; return () => {}; }, emit: async () => {} } };
-  }, [lic, native, FEED]);
+  }, [lic, native, feed]);
   await serveCatalogue(page);
   const api = [];
   await page.route('**/api/release', route => { api.push('release'); return route.fulfill({ json: { profile, tool_ids: profile === 'private-beta' ? ['loan_emi'] : [], version: '1.0.190', edition: null } }); });
@@ -255,4 +255,25 @@ test('an inactive communications message shows nothing; a revoked Mac sees its l
   await start(page, { lic: 'revoked', banner: { active: true, banner_type: 'info', message: 'Hello' } });
   await expect(notice(page)).toContainText('This license is no longer active.');
   await expect(notice(page)).not.toContainText('Hello');
+});
+
+test('What’s new after an install starts with the installed version; before one it lists only newer ones', async ({ page }) => {
+  const own = await (await page.request.get('/')).text().then(t => /name="officekit-version" content="([^"]+)"/.exec(t)[1]);
+  const v = (version, line) => ({ version, date: '2026-12-19', new: [line], improved: [], fixed: [] });
+  const feed = list => JSON.stringify({ schema: 1, versions: list });
+  await start(page, { update: CURRENT, native: { update_install_outcome: { from: '1.0.189', to: own, installed: true } }, feed: feed([v('9.0.1', 'Later work'), v(own, 'What you just got'), v('1.0.1', 'Old news')]) });
+  await notice(page).getByText('What’s new').click();
+  await expect(sheet(page)).toContainText('What you just got');
+  await expect(sheet(page)).not.toContainText('Old news');
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  // The update-available notice and Quick controls open the same list for an update.
+  await page.evaluate(() => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.act = 'whatsnew'; document.querySelector('#win').append(b); b.click(); });
+  await expect(sheet(page)).toContainText('Later work');
+  await expect(sheet(page)).not.toContainText('What you just got');
+});
+
+test('What’s new after an install says when this version has no notes yet', async ({ page }) => {
+  await start(page, { update: CURRENT, native: { update_install_outcome: { from: '1.0.189', to: '1.0.190', installed: true } }, feed: JSON.stringify({ schema: 1, versions: [{ version: '1.0.1', date: '2025-01-01', new: ['Old news'], improved: [], fixed: [] }] }) });
+  await notice(page).getByText('What’s new').click();
+  await expect(sheet(page)).toContainText('Notes for this version aren’t available yet.');
 });

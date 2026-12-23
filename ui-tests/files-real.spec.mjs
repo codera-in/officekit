@@ -121,6 +121,7 @@ test('Rename files previews, flags clashes, renames with the preview id and undo
     reports: { 'rename-preview': () => (previews++ === 0 ? CLASHING : PREVIEW), 'rename-apply': { renamed: 2, undoId: 'u1' }, 'rename-undo': { renamed: 2 } } });
   await open(page, 'batch_rename');
   const v = page.locator('#v-tool');
+  await v.locator('[data-mfseg="mode"][data-v="Number"]').click();
   await expect(page.locator('#b-act')).toBeDisabled();
   await v.locator('[data-mfpick="files"]').click();
   expect(await calls(page, 'file_selection_open')).toEqual([{ mode: 'files', access: 'read-write' }]);
@@ -199,4 +200,145 @@ test('Compare two files asks for one file per side and shows 1.0.190’s verdict
   await expect(v).toContainText('new line');
   expect(jobs[0]).toEqual({ kind: 'compare-files', selectionIds: ['b', 'c'], options: {} });
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+// Rename by content (docs/lld/rename-by-content.md) on a fixed report, for states a real folder cannot produce on every Mac.
+const ROW = { id: 'r1', oldName: 'meeting notes.pdf', newName: 'Lease.pdf', group: 'mismatch', basis: 'title' };
+const REPORT = { files: [ROW], fine: [], fineCount: 0, nothing: 0, overLimit: 0, skipped: {}, model: 'available', stopped: false, read: 1 };
+async function byContent(page, answer) {
+  const state = { running: null, hold: null, cancelled: 0, ...answer };
+  const kinds = {}; let n = 0; const jobs = [], released = [];
+  await start(page, { native: { selections: [SEL('s1', ['Downloads']), SEL('s2', ['Other'])] } });
+  await page.route('**/api/file-selections/*', route => { released.push(route.request().url().split('/').pop()); return route.fulfill({ status: 204 }); });
+  await page.route('**/api/file-jobs**', async route => {
+    const req = route.request(), url = new URL(req.url()), m = /file-jobs\/(j\d+)(\/results|\/cancellations)?/.exec(url.pathname);
+    if (!m) { const body = JSON.parse(req.postData()); jobs.push(body); if (state.fail) return route.fulfill({ status: 503, json: { detail: state.fail } }); kinds[`j${++n}`] = body; return route.fulfill({ json: { id: `j${n}`, state: 'queued' } }); }
+    const job = kinds[m[1]];
+    if (m[2] === '/cancellations') { state.cancelled++; state.running = null; return route.fulfill({ status: 202, json: {} }); }
+    if (m[2] === '/results') {
+      if (job.kind === 'rename-choices' && state.hold) await state.hold;
+      return route.fulfill({ json: { 'rename-suggest': state.report, 'rename-choices': { previewId: 'p1', clashes: state.clash ? 1 : 0, files: (job.options.names || []).map(x => ({ id: x.fileId, newName: x.name, clash: state.clash || null })) },
+        'rename-apply': { renamed: 1, undoId: 'u1' }, 'rename-undo': state.undo || { renamed: 1, missing: 0 } }[job.kind] });
+    }
+    return route.fulfill({ json: job.kind === 'rename-suggest' && state.running ? state.running : { state: 'ready' } });
+  });
+  await open(page, 'batch_rename');
+  await page.locator('#v-tool [data-mfpick="folder"]').click();
+  const kindsRun = kind => jobs.filter(j => j.kind === kind).length;
+  return { state, jobs, released, ran: kindsRun };
+}
+const nameField = (page, name) => page.getByRole('textbox', { name: `New name for ${name}`, exact: true });
+const tick = (page, name) => page.getByRole('checkbox', { name: `Rename ${name}`, exact: true });
+
+for (const [model, sentence] of [['off', 'Apple Intelligence is turned off'], ['preparing', 'Apple Intelligence is still getting ready'], ['unsupported', 'Apple Intelligence isn’t available'], ['available', null], ['unused', null]]) {
+  test(`By content says why there is no local AI: ${model}`, async ({ page }) => {
+    await byContent(page, { report: { ...REPORT, model } });
+    await expect(nameField(page, 'meeting notes.pdf')).toBeVisible();
+    if (sentence) await expect(page.locator('.rc-ai')).toHaveText(`${sentence}, so names come only from titles, headings and dates.`);
+    else await expect(page.locator('.rc-ai')).toHaveCount(0);
+  });
+}
+
+test('By content shows real progress and suggestions while it reads, holds other presses back, and Stop keeps what it found', async ({ page }) => {
+  const running = { state: 'running', progress: 212, total: 446, insights: { read: 212, suggested: 1, rows: [{ ...ROW, group: 'random' }] } };
+  const run = await byContent(page, { running, report: { ...REPORT, stopped: true } });
+  const v = page.locator('#v-tool');
+  await expect(v.locator('.wk-n')).toHaveText('212 of 446 files');
+  await expect(v.locator('.wk-s')).toHaveText('1 suggestion so far');
+  await expect(v.locator('.wk')).toHaveCount(1);
+  await expect(nameField(page, 'meeting notes.pdf')).toBeDisabled();
+  await expect(page.locator('#b-act')).toHaveText('Stop');
+  expect(await buttonCount(page)).toBe(1);
+  await v.locator('[data-mfseg][data-v="Number"]').click();
+  await expect(page.locator('#status')).toHaveText('Stop reading before you change the mode.');
+  await expect(v.locator('[data-mfseg][data-v="By content"]')).toHaveAttribute('aria-pressed', 'true');
+  await v.locator('[data-mfpick="folder"]').click();
+  await page.waitForTimeout(600);
+  await expect(page.locator('#status')).toHaveText('Stop reading before you choose other files.');
+  expect((await calls(page, 'file_selection_open')).length).toBe(1);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#status')).toHaveText('Stopped early · 0 of 1 selected · no clashes');
+  expect(run.state.cancelled).toBe(1);
+});
+
+test('By content: typing ticks the row, and a clash found on the click stops the rename', async ({ page }) => {
+  const run = await byContent(page, { report: REPORT });
+  await expect(page.locator('#status')).toHaveText('0 of 1 selected · no clashes');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await nameField(page, 'meeting notes.pdf').pressSequentially('!');
+  await expect(nameField(page, 'meeting notes.pdf')).toBeFocused();
+  await expect(tick(page, 'meeting notes.pdf')).toBeChecked();
+  await expect(page.locator('#b-act')).toHaveText('Rename 1 file');
+  await expect.poll(() => run.ran('rename-choices')).toBe(1);
+  await page.waitForTimeout(600); // past the guard against a late click on Stop
+  run.state.clash = 'changed';
+  await page.locator('#b-act').click();
+  await expect(page.locator('.rc-note')).toHaveText('changed since it was read');
+  await expect(nameField(page, 'meeting notes.pdf')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#status')).toHaveText('1 clash to fix · 1 of 1 selected');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  expect(run.ran('rename-apply')).toBe(0);
+});
+
+test('By content: Cancel during the last check renames nothing and gives the names back', async ({ page }) => {
+  const run = await byContent(page, { report: { ...REPORT, files: [{ ...ROW, group: 'random' }] } });
+  await expect(page.locator('#b-act')).toHaveText('Rename 1 file');
+  await page.waitForTimeout(600);
+  let release; run.state.hold = new Promise(r => { release = r; });
+  await page.locator('#b-act').click();
+  await expect(nameField(page, 'meeting notes.pdf')).toBeDisabled();
+  await expect(page.locator('#rc-sub')).toBeDisabled();
+  await page.locator('#status [data-mfcancel]').click();
+  release();
+  await expect(nameField(page, 'meeting notes.pdf')).toBeEnabled();
+  await expect(page.locator('#b-act')).toBeEnabled();
+  expect(run.ran('rename-apply')).toBe(0);
+});
+
+test('By content: a click meant for Stop never renames, and a waiting check never writes into the next tool', async ({ page }) => {
+  await page.addInitScript(() => new MutationObserver((_, me) => { const b = document.getElementById('b-act'); if (b && b.textContent.includes('Rename 1 file')) { me.disconnect(); window.__late = true; b.click(); } }).observe(document, { subtree: true, childList: true, characterData: true }));
+  const run = await byContent(page, { report: { ...REPORT, files: [{ ...ROW, group: 'random' }] } });
+  await expect.poll(() => page.evaluate(() => window.__late)).toBe(true);
+  await page.waitForTimeout(300);
+  expect(run.ran('rename-choices') + run.ran('rename-apply')).toBe(0);
+  await nameField(page, 'meeting notes.pdf').fill('Other.pdf');
+  await open(page, 'file_inspector');
+  const before = await page.locator('#status').textContent();
+  await page.waitForTimeout(600);
+  expect(await page.locator('#status').textContent()).toBe(before);
+  expect(run.ran('rename-choices')).toBe(0);
+});
+
+test('By content says when every name is fine, says why files were left alone, and shows a failed read', async ({ page }) => {
+  const run = await byContent(page, { report: { ...REPORT, files: [], fine: ['lease.pdf'], fineCount: 1, skipped: { media: 1, password: 2 } } });
+  await expect(page.locator('.rc-none')).toHaveText('Every name already fits its file.');
+  await expect(page.locator('.rc-rest')).toContainText('3 skipped: 1 audio and video, 2 password-protected');
+  await page.locator('.rc-rest summary').click();
+  await expect(page.locator('.rc-rest li')).toHaveText('lease.pdf');
+  expect(await buttonCount(page)).toBe(0);
+  run.state.fail = 'File job queue is full';
+  await page.locator('#rc-sub').click();
+  await expect(page.locator('#status')).toHaveText('File job queue is full');
+  await expect(page.locator('#rc-sub')).toBeEnabled();
+});
+
+test('By content: Undo says how many files are no longer there', async ({ page }) => {
+  await byContent(page, { report: { ...REPORT, files: [{ ...ROW, group: 'random' }] }, undo: { renamed: 0, missing: 1 } });
+  await expect(page.locator('#b-act')).toHaveText('Rename 1 file');
+  await page.waitForTimeout(600);
+  await page.locator('#b-act').click();
+  await expect(page.locator('.rc-done')).toContainText('Renamed 1 file');
+  await page.locator('.rc-done [data-mfundo]').click();
+  await expect(page.locator('#status')).toHaveText('Nothing left to undo: 1 file moved, replaced or deleted since.');
+});
+
+test('By content: after a long list is renamed, the result and its Undo are on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await byContent(page, { report: { ...REPORT, files: Array.from({ length: 30 }, (_, i) => ({ ...ROW, id: `r${i}`, oldName: `f${i}.pdf`, newName: `Lease ${i}.pdf`, group: 'random' })) } });
+  await expect(page.locator('#b-act')).toHaveText('Rename 30 files');
+  await page.locator('#scroll').evaluate(s => { s.scrollTop = s.scrollHeight; });
+  await page.waitForTimeout(600);
+  await page.locator('#b-act').click();
+  await expect(page.locator('.rc-done')).toContainText('Renamed');
+  await expect(page.locator('.rc-done [data-mfundo]')).toBeInViewport({ ratio: 1 });
 });

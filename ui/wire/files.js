@@ -13,7 +13,7 @@ if(OfficeKitData.source==='real'){
   const onPage=c=>st.view==='tool'&&st.spec&&st.spec.custom===c;
   const repaint=c=>{ const s=st.spec; if(st.view==='tool'&&s&&MINE.has(s.custom)&&(!c||s.custom===c)) BESPOKE[s.custom](s,$('#v-tool'),BYID[s.id]); };
   // The bar's status line: text, an optional Cancel or Undo link, then more text (1.0.190 setStatus / appendUndoLink).
-  const FT={token:0,busy:false,jobId:null,status:'',tone:'',link:'',after:'',undo:[],busyTool:''};
+  const FT={token:0,busy:false,jobId:null,status:'',tone:'',link:'',after:'',undo:[],busyTool:'',cancel:()=>{}};
   const say=(text,tone='',link='',after='')=>{ Object.assign(FT,{status:text||'',tone,link,after}); };
   const statusHtml=fallback=>{ const text=FT.status||fallback||''; return (FT.busy&&FT.link==='cancel'?'<span class="spin"></span>':'')+esc(text)+(FT.link==='cancel'?' <a class="link" data-mfcancel>Cancel</a>':FT.link==='undo'?' <a class="link" data-mfundo>Undo</a>':'')+esc(FT.after); };
   const barCls=()=>FT.tone==='bad'?'bad':FT.tone==='ok'?'ok':'';
@@ -43,12 +43,9 @@ if(OfficeKitData.source==='real'){
     const created=await (await api('/api/file-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)})).json();
     if(hooks.onCreated) hooks.onCreated(created.id);
     if(!SCAN[kind]||hooks.onCreated) return poll(created,hooks);
-    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title:SCAN[kind],state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',
-      cancel:()=>cancelJob(created.id)};
-    RUNS.unshift(run); RUNS.splice(50);
-    try{ const out=await poll(created,{onProgress:p=>{ if(Number.isFinite(p.progress)) run.done=p.progress; if(Number.isFinite(p.total)) run.total=p.total; }}); run.state='done'; return out; }
-    catch(e){ run.state=e.cancelled?'cancelled':'failed'; run.error=e.cancelled?'':e.message; throw e; }
-    finally{ run.finished=new Date().toISOString(); delete run.cancel; }
+    const run=newRun(SCAN[kind],()=>cancelJob(created.id));
+    try{ const out=await poll(created,{onProgress:p=>runCount(run,p)}); endRun(run,'done'); return out; }
+    catch(e){ endRun(run,e.cancelled?'cancelled':'failed',e.cancelled?'':e.message); throw e; }
   }
   async function poll(created,hooks){
     for(;;){
@@ -78,15 +75,20 @@ if(OfficeKitData.source==='real'){
     try{ await resultCopy(text); say(done,'ok'); }catch(_){ say('Could not access the clipboard.','bad'); }
     repaint();
   }
-  // One long job with a Cancel link in the status line; the bar button waits meanwhile (1.0.190 withBusy).
+  // A run for Activity; the caller sets its end with endRun.
+  const newRun=(title,cancel)=>{ const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title,state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',cancel}; RUNS.unshift(run); RUNS.splice(50); return run; };
+  const endRun=(run,state,error='')=>{ Object.assign(run,{state,error,finished:new Date().toISOString()}); delete run.cancel; };
+  const runCount=(run,p)=>{ if(Number.isFinite(p.progress)) run.done=p.progress; if(Number.isFinite(p.total)) run.total=p.total; };
+  // One long job with a Cancel link in the status line; the bar button waits meanwhile (1.0.190 withBusy). A Cancel
+  // pressed before the first job has its id, or between two jobs, is kept.
   async function withBusy(tool,text,task){
-    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title:text.replace(/…$/,''),state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',
-      cancel:()=>FT.jobId?cancelJob(FT.jobId):false};
-    RUNS.unshift(run); RUNS.splice(50);
+    let cancelled=false;
+    FT.cancel=()=>{ cancelled=true; return FT.jobId?cancelJob(FT.jobId):undefined; };
+    const run=newRun(text.replace(/…$/,''),FT.cancel);
     FT.busy=true; FT.busyTool=tool; FT.jobId=null; say(text,'','cancel'); repaint();
-    try{ await task({onCreated:id=>{ FT.jobId=id; },onProgress:p=>{ if(Number.isFinite(p.progress)) run.done=p.progress; if(Number.isFinite(p.total)) run.total=p.total; if(FT.link==='cancel'){ FT.status=`${text} ${p.progress?`${p.progress.toLocaleString('en-US')} done`:''}`.trim(); repaint(tool); } }}); run.state='done'; }
-    catch(e){ run.state=e.cancelled?'cancelled':'failed'; say(e.cancelled?'Cancelled. Nothing was changed.':e.message,e.cancelled?'':'bad'); }
-    finally{ run.finished=new Date().toISOString(); delete run.cancel; FT.busy=false; FT.busyTool=''; FT.jobId=null; repaint(); }
+    try{ await task({cancelled:()=>cancelled,onCreated:id=>{ FT.jobId=id; if(cancelled) cancelJob(id); },onProgress:p=>{ runCount(run,p); if(FT.link==='cancel'){ FT.status=`${text} ${p.progress?`${p.progress.toLocaleString('en-US')} done`:''}`.trim(); repaint(tool); } }}); endRun(run,'done'); }
+    catch(e){ endRun(run,e.cancelled?'cancelled':'failed'); say(e.cancelled?'Cancelled. Nothing was changed.':e.message,e.cancelled?'':'bad'); }
+    finally{ FT.busy=false; FT.busyTool=''; FT.jobId=null; repaint(); }
   }
   const busyLine=()=>FT.busy&&FT.link==='cancel';
 
@@ -345,7 +347,7 @@ if(OfficeKitData.source==='real'){
       ownBar(statusHtml(fallback),[{l:label,p:1,dis:!ready||FT.busy||!nativeInvoke()||blocked,fn:paidOr(t,t.n,zipRun)}],barCls());
     });
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if(q('[data-mfcancel]')){ if(FT.jobId) cancelJob(FT.jobId); return; }
+      if(q('[data-mfcancel]')){ if(FT.busy) FT.cancel(); return; }
       if((el=q('[data-mfmode]'))){ if(el.dataset.mfmode===Z.mode) return; Z.mode=el.dataset.mfmode; say(''); if(Z.selection) zipAccept(Z.selection,Z.mode); else repaint(); return; }
       if((el=q('[data-mfpick]'))){ if(!askPaid(spec)) return; choose(el.dataset.mfpick==='folder'?'folder':'files').then(sel=>{ if(sel) zipAccept(sel,Z.mode); }); return; }
       if(q('[data-mfall]')){ const on=!(ext.length>0&&Z.picked.size===ext.length); Z.picked=on?new Set(ext.map(x=>x.id)):new Set(); say(''); repaint(); return; }
@@ -358,11 +360,12 @@ if(OfficeKitData.source==='real'){
   /* ══ Rename files: live preview, clash flags, then Rename N files with Undo (⌘Z) ══ */
   const R=FC.rename;
   Object.assign(R,{selection:null,preview:null});
+  Object.assign(SPECS.batch_rename.fields[0],{options:FC.RENAME_MODES.map(([,l])=>l),default:'By content'});
   const MODE_KEY=Object.fromEntries(FC.RENAME_MODES.map(([k,l])=>[l,k])), CASE_KEY=Object.fromEntries(FC.CASE_CHOICES.map(([k,l])=>[l,k]));
   const DATE_KEY={'Date and time taken':'datetime','Date taken':'date'};
   // The prototype's fields hold the values; 1.0.190's options are built from them as it built them from its own fields.
   function renameSync(vals){
-    Object.assign(R,{mode:MODE_KEY[vals.mode]||'number',template:`${vals.before??''}{n:${String(vals.digits||'001').split(',')[0].length}}${vals.after??''}`,start:vals.start,find:String(vals.find??''),replace:String(vals.replace??''),casing:CASE_KEY[vals.casing]||'kebab',datePattern:DATE_KEY[vals.datePattern]||'datetime'});
+    Object.assign(R,{mode:MODE_KEY[vals.mode]||'content',template:`${vals.before??''}{n:${String(vals.digits||'001').split(',')[0].length}}${vals.after??''}`,start:vals.start,find:String(vals.find??''),replace:String(vals.replace??''),casing:CASE_KEY[vals.casing]||'kebab',datePattern:DATE_KEY[vals.datePattern]||'datetime'});
     if(R.mode==='date'){ R.prefix=String(vals.datePrefix??''); R.suffix=''; } else { R.prefix=String(vals.prefix??''); R.suffix=String(vals.suffix??''); }
   }
   async function renamePreview(){
@@ -386,16 +389,151 @@ if(OfficeKitData.source==='real'){
     const last=FT.undo[FT.undo.length-1]; if(!last||FT.busy) return;
     await withBusy('mf-rename','Undoing…',async hooks=>{
       const {report}=await runJob('rename-undo',[last.selectionId],{previewId:last.undoId},null,hooks);
-      FT.undo.pop(); dropSelection(last.selectionId);
-      say(`Undone: ${FC.count(report.renamed,'file')} have their old names back.`,'ok'); });
+      FT.undo.pop(); dropSelection(last.selectionId); K.done=null;
+      const gone=report.missing?`${FC.count(report.missing,'file')} moved, replaced or deleted since.`:'';
+      if(report.renamed||!gone) say(`Undone: ${report.renamed===1?'1 file has its old name':`${FC.count(report.renamed,'file')} have their old names`} back. ${gone}`.trim(),'ok'); else say(`Nothing left to undo: ${gone}`); });
   }
-  const CLASH={exists:'name already taken',duplicate:'same as another new name',invalid:'not a valid name'};
+  const CLASH=FC.CLASH_TEXT;
+  /* ── By content (docs/lld/rename-by-content.md): read the start of each file, suggest a name where today's doesn't fit,
+     and rename only what is ticked. The rules and words are 1.1's own (FC.content and the functions beside it); the page
+     is drawn whole when the phase changes and touched in place while a name is typed, so the caret never moves. ── */
+  const K=FC.content;
+  const renameStart=()=>{ if(R.mode!=='content') return renamePreview(); if(K.phase==='idle') return contentRead(); };
+  function renameRedraw(ts){ clearTimeout(K.timer); say(''); renameSync(ts.values); R.preview=null; repaint(); if(R.selection) renameStart(); }
+  function renameTake(sel){
+    if(FT.busy){ dropSelection(sel.id); return contentNotice('Stop reading before you choose other files.'); }
+    const prev=R.selection; R.selection=sel; R.preview=null; FC.contentReset(); K.done=null; if(prev) dropSelection(prev.id);
+    say(''); repaint('mf-rename'); return renameStart();
+  }
+  function renamePick(mode){
+    if(FT.busy) return contentNotice('Stop reading before you choose other files.');
+    choose(mode==='folder'?'folder':'files','read-write').then(sel=>{ if(sel) renameTake({...sel,filesOnly:mode!=='folder'}); });
+  }
+  // Said in the bar for a moment while the reading goes on.
+  function contentNotice(text){ K.notice=text; clearTimeout(K.noticeTimer); K.noticeTimer=setTimeout(()=>{ K.notice=''; contentSync(); },FC.NOTICE_MS); contentSync(); }
+  const contentShown=()=>onPage('mf-rename')&&R.mode==='content';
+  async function contentRead(){
+    if(!R.selection||FT.busy) return;
+    const changes=FC.contentChanges(), refocus=document.activeElement&&document.activeElement.id==='rc-sub', key=st.spec.id;
+    let jobId=null, failure='';
+    FC.contentReset(true); Object.assign(K,{phase:'reading',stopping:false,live:null,notice:'',done:null}); delete WK.at[key];
+    K.stop=()=>{ K.stopping=true; contentSync(); return jobId?cancelJob(jobId):undefined; };
+    const run=newRun('Read names',K.stop);
+    FT.busy=true; FT.busyTool='mf-rename'; say(''); repaint('mf-rename');
+    try{
+      const {id,report}=await runJob('rename-suggest',[R.selection.id],{includeSubfolders:K.subfolders},null,{
+        onCreated:made=>{ jobId=made; if(K.stopping) cancelJob(made); },
+        onProgress:p=>{ runCount(run,p); if(K.stopping) return; const live=p.insights||{}, more=Array.isArray(live.rows)&&live.rows.length!==K.rows.length;
+          K.live={read:p.progress||0,total:p.total||0,suggested:live.suggested||0}; if(more) K.rows=live.rows.map(FC.contentRow);
+          if(contentShown()) more?repaint('mf-rename'):contentSync(); }});
+      K.rows=report.files.map(FC.contentRow); FC.contentRestore(changes);
+      Object.assign(K,{report,sourceId:id,phase:'ready',readyAt:Date.now()}); endRun(run,report.stopped?'cancelled':'done');
+    }catch(e){ FC.contentReset(true); failure=e.cancelled?'':e.message; endRun(run,e.cancelled?'cancelled':'failed',failure); }
+    Object.assign(FT,{busy:false,busyTool:''}); Object.assign(K,{stop:null,notice:''});
+    if(failure) say(failure,'bad'); repaint('mf-rename');
+    // The box was disabled while reading, which drops its focus.
+    if(refocus&&document.activeElement===document.body&&$('#rc-sub')) $('#rc-sub').focus();
+    if(changes.size&&K.phase==='ready') contentChanged();
+  }
+  // The names as they stand now, checked by the engine; each clash is marked beside its name.
+  async function contentCheck(hooks={}){
+    const run=K.check=(K.check||0)+1, chosen=FC.contentChosen().filter(r=>r.newName.trim());
+    let plan=null;
+    if(chosen.length) plan=(await runJob('rename-choices',[R.selection.id],{sourceJobId:K.sourceId,names:chosen.map(r=>({fileId:r.id,name:r.newName.trim()})),declined:K.rows.filter(r=>!r.on).map(r=>r.id)},null,{onCreated:hooks.onCreated||(()=>{})})).report;
+    if(run!==K.check) return plan;
+    const clashes=new Map(plan?plan.files.map(f=>[f.id,f.clash]):[]);
+    for(const r of K.rows) r.clash=clashes.get(r.id)||null;
+    contentSync(); return plan;
+  }
+  function contentChanged(){
+    clearTimeout(K.timer); contentSync(); const source=K.sourceId;
+    K.timer=setTimeout(()=>{ if(FT.busy||K.sourceId!==source||!contentShown()) return;
+      contentCheck().catch(e=>{ if(K.sourceId===source&&contentShown()){ say(e.message,'bad'); contentSync(); } }); },300);
+  }
+  async function contentApply(){
+    // Stop turns into Rename in the same place: a click meant for Stop must not rename.
+    if(FT.busy||K.phase!=='ready'||!FC.contentChosen().length||FC.contentClashes()||Date.now()-K.readyAt<FC.CLICK_GUARD_MS) return;
+    clearTimeout(K.timer); const selectionId=R.selection.id;
+    await withBusy('mf-rename','Renaming…',async hooks=>{
+      const plan=await contentCheck(hooks);
+      if(hooks.cancelled()) throw Object.assign(Error('Cancelled.'),{cancelled:true});
+      if(!plan||plan.clashes||FC.contentClashes()){ say(''); return; }
+      const names=FC.contentChosen().map(r=>{ const f=plan.files.find(x=>x.id===r.id); return [r.oldName,(f&&f.newName)||r.newName.trim()]; });
+      const {report}=await runJob('rename-apply',[selectionId],{previewId:plan.previewId},null,hooks);
+      if(report.undoId) FT.undo.push({undoId:report.undoId,selectionId,count:report.renamed});
+      R.selection=null; FC.contentReset(); K.done={n:report.renamed,names,undo:!!report.undoId}; say(''); });
+    // The list was scrolled down to its end: what happened, and Undo, are at the top.
+    if(contentShown()) $('.rc-done .rhead')?.scrollIntoView({block:'nearest'});
+  }
+  const contentWork=()=>{ const l=K.live; return {key:st.spec.id,title:K.stopping?'Stopping…':l&&l.total?'Reading files…':'Looking for files…',pct:l&&l.total?l.read/l.total*100:null,
+    count:l&&l.total?`${l.read.toLocaleString('en-US')} of ${FC.count(l.total,'file')}`:'',step:l&&l.total?`${FC.count(l.suggested,'suggestion')} so far`:''}; };
+  function contentBar(){
+    if(busyLine()) return [statusHtml(),[{l:'Rename',p:1,dis:1}],barCls()];
+    if(K.phase==='reading') return [esc(K.notice||''),[{l:'Stop',dis:K.stopping,fn:()=>K.stop&&K.stop()}],K.notice?'bad':''];
+    if(K.phase!=='ready'){
+      // A reading that failed is started again from the same place.
+      if(R.selection) return [statusHtml(),[{l:'Read again',p:1,fn:contentRead}],barCls()];
+      if(FT.status) return [statusHtml(),[],barCls()];
+      const last=!K.done&&FT.undo[FT.undo.length-1]; return [last?`Last rename: ${FC.count(last.count,'file')}. <a class="link" data-mfundo>Undo</a>`:'',[],'']; }
+    if(!K.rows.length) return [esc(FT.status),[],barCls()];
+    const n=FC.contentChosen().length, bad=FC.contentClashes(), of=`${n.toLocaleString('en-US')} of ${K.rows.length.toLocaleString('en-US')} selected`;
+    const text=FT.tone==='bad'?FT.status:bad?`${FC.count(bad,'clash','clashes')} to fix · ${of}`:`${K.report.stopped?'Stopped early · ':''}${of} · no clashes`;
+    return [esc(text),[{l:n?`Rename ${FC.count(n,'file')}`:'Rename',p:1,dis:!n||!!bad,fn:paidOr(BYID[st.spec.id],BYID[st.spec.id].n,contentApply)}],bad||FT.tone==='bad'?'bad':''];
+  }
+  // Marks, ticks, counts and the bar as they stand, without redrawing a field somebody is typing in.
+  function contentSync(){
+    if(!contentShown()) return;
+    const v=$('#v-tool'), wk=$('#ft-rename-content .wk',v); if(wk&&K.phase==='reading') workSet(wk,contentWork());
+    if(K.rows.length){
+      $$('tr[data-rc]',v).forEach(tr=>{ const r=K.rows[tr.dataset.rc], clash=r.on?FC.contentClash(r):null, input=$('input[type=text]',tr), note=$('.rc-note',tr);
+        tr.classList.toggle('off',!r.on); $('input[type=checkbox]',tr).checked=r.on;
+        if(clash) input.setAttribute('aria-invalid','true'); else input.removeAttribute('aria-invalid'); wkText(note,clash?CLASH[clash]||'clash':''); });
+      $$('[data-rcall]',v).forEach(box=>{ const rows=K.rows.filter(r=>r.group===box.dataset.rcall), on=rows.filter(r=>r.on).length; box.checked=on===rows.length; box.indeterminate=on>0&&on<rows.length; });
+    }
+    // Written only when it differs, so a screen reader is not interrupted on every key.
+    const [text,btns,cls]=contentBar(), said=JSON.stringify([text,btns.map(b=>[b.l,!!b.dis]),cls]); if(said===K.said) return;
+    K.said=said; ownBar(text,btns,cls);
+  }
+  const contentName=name=>`${esc(FC.baseName(name))}${FC.folderOf(name)?`<small>${esc(FC.folderOf(name))}</small>`:''}`;
+  function contentTable(){
+    const off=K.phase==='ready'&&!FT.busy?'':' disabled';
+    return `<table class="rc-t"><thead><tr><th></th><th>Now</th><th>New name</th><th>Based on</th></tr></thead>${FC.GROUPS.map(([key,title,hint])=>{ const rows=K.rows.map((r,i)=>[r,i]).filter(([r])=>r.group===key); if(!rows.length) return '';
+      return `<tbody><tr class="rc-g"><td><input type="checkbox" data-rcall="${key}" aria-label="All in ${esc(title)}"${off}></td><td colspan="3"><b>${esc(title)}</b> <span>${FC.count(rows.length,'file')}${K.phase==='reading'?' so far':esc(hint)}</span></td></tr>${rows.map(([r,i])=>`<tr data-rc="${i}"${r.on?'':' class="off"'}><td><input type="checkbox" aria-label="Rename ${esc(r.oldName)}"${r.on?' checked':''}${off}></td><td class="rc-old">${contentName(r.oldName)}</td><td class="rc-new"><input type="text" value="${esc(r.newName)}" maxlength="240" autocomplete="off" spellcheck="false" aria-label="New name for ${esc(r.oldName)}" aria-describedby="rc-n${i}"${off}><small class="rc-note" id="rc-n${i}"></small></td><td class="rc-from">${esc(FC.BASIS_TEXT[r.basis]||'Text')}</td></tr>`).join('')}</tbody>`; }).join('')}</table>`;
+  }
+  function contentPage(spec,v,t,head,name){
+    const reading=K.phase==='reading', rep=K.phase==='ready'?K.report:null, links=R.selection?[['folder','Change folder…'],['files','Choose files…']]:[['folder','Choose folder…'],['files','Choose files…']];
+    const sub=R.selection&&R.selection.filesOnly?'':`<label class="rc-sub"><input type="checkbox" id="rc-sub"${K.subfolders?' checked':''}${reading||FT.busy?' disabled':''}> Include subfolders</label>`;
+    let body='';
+    const done=!K.done?'':`<div class="rcard rise rc-done"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>Renamed ${FC.count(K.done.n,'file')}</b><div class="m">${K.done.undo?'Undo puts every old name back.':''}</div></div>${K.done.undo?'<a class="link acc" data-mfundo>Undo</a>':''}</div><table class="rc-t"><tbody>${K.done.names.slice(0,FC.ROW_PREVIEW_LIMIT).map(([a,b])=>`<tr><td class="rc-old">${contentName(a)}</td><td class="rc-new"><b>${esc(b)}</b></td></tr>`).join('')}</tbody></table></div>`;
+    if(reading) body+=workCard(contentWork());
+    if(rep&&FC.MODEL_TEXT[rep.model]) body+=`<p class="rc-ai">${ico('info')}<span>${esc(FC.MODEL_TEXT[rep.model])}, so names come only from titles, headings and dates.</span></p>`;
+    if(K.rows.length) body+=`<div class="card rc-card">${contentTable()}</div>`;
+    else if(rep) body+=`<div class="card rc-none"><b>${rep.stopped?'Stopped before anything was found.':rep.fineCount&&!rep.nothing?'Every name already fits its file.':'No better names were found.'}</b></div>`;
+    if(rep){ const lines=FC.contentSummary(rep), more=rep.fineCount-rep.fine.length;
+      if(rep.fineCount||lines.length) body+=`<div class="rc-rest">${rep.fineCount?`<details><summary>${FC.count(rep.fineCount,'name')} already fine</summary><ul>${rep.fine.map(n=>`<li>${esc(n)}</li>`).join('')}${more>0?`<li>and ${more.toLocaleString('en-US')} more</li>`:''}</ul></details>`:''}${lines.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`; }
+    v.innerHTML=`<div class="tool">${head}${lockLine(t)}${done}${R.selection?mfChosen('rename',name,'Reads only the beginning of each file, on this Mac',links):mfZone('rename','Drop a folder or files here','Finds files whose names don’t match what’s inside and suggests better ones. Nothing is renamed until you say so.',links)}${sub}<div id="ft-rename-content">${body}</div></div>`;
+    hydrate(v); K.said=null; contentSync();
+    const ts=tstate(spec), fc=mfFieldEvents(v,ts,()=>renameRedraw(ts));
+    v.oninput=v.onchange=e=>{ const x=e.target, tr=x.closest('[data-rc]');
+      if(x.id==='rc-sub'){ if(e.type!=='change') return; K.subfolders=x.checked; if(R.selection) contentRead(); return; }
+      if(x.dataset.rcall){ if(e.type==='change'){ K.rows.forEach(r=>{ if(r.group===x.dataset.rcall) r.on=x.checked; }); say(''); contentChanged(); } return; }
+      if(!tr) return; const r=K.rows[tr.dataset.rc];
+      if(x.type==='checkbox'){ if(e.type!=='change') return; r.on=x.checked; } else { if(e.type!=='input') return; r.newName=x.value; r.on=true; }
+      say(''); contentChanged(); };
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if(q('[data-mfcancel]')){ if(FT.busy) FT.cancel(); return; }
+      if(q('[data-mfundo]')){ if(askPaid(spec)) renameUndo(); return; }
+      if(q('[data-mfseg]')&&FT.busy) return contentNotice('Stop reading before you change the mode.');
+      if(fc(e)) return;
+      if((el=q('[data-mfpick]'))&&askPaid(spec)) renamePick(el.dataset.mfpick); };
+  }
   BESPOKE['mf-rename']=(spec,v,t)=>{
     const ts=tstate(spec), p=R.preview;
     renameSync(ts.values);
     const head=`<div class="mf-headrow"><div class="seg" role="group" aria-label="Rename mode">${spec.fields[0].options.map(o=>`<button aria-pressed="${o===ts.values.mode}" data-mfseg="mode" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
-    const links=[['files',R.selection?'Change files…':'Choose files…'],['folder','Choose folder…']];
     const name=R.selection&&R.selection.displayNames.join(', ');
+    if(R.mode==='content') return contentPage(spec,v,t,head,name);
+    const links=[['files',R.selection?'Change files…':'Choose files…'],['folder','Choose folder…']];
     let table, status='', tone=FT.tone, link=FT.link, after=FT.after, btn={l:'Rename',dis:true};
     if(!R.selection) table='<p class="faint mf-empty">Choose files to see each old name become its new name before anything changes.</p>';
     else if(!p) table='<p class="faint mf-empty">Building the preview…</p>';
@@ -417,12 +555,12 @@ if(OfficeKitData.source==='real'){
       hydrate(v); ownBar(shown,[{l:btn.l,p:1,dis:btn.dis||FT.busy,fn:paidOr(t,t.n,renameApply)}],(busyLine()||FT.status?barCls():tone==='bad'?'bad':''));
     });
     // A changed option rebuilds the preview 220 ms after the last keystroke (1.0.190 renameSchedule).
-    const fc=mfFieldEvents(v,ts,()=>{ say(''); renameSync(ts.values); if(R.selection){ R.preview=null; repaint(); renamePreview(); } else repaint(); });
+    const fc=mfFieldEvents(v,ts,()=>renameRedraw(ts));
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if(q('[data-mfcancel]')){ if(FT.jobId) cancelJob(FT.jobId); return; }
+      if(q('[data-mfcancel]')){ if(FT.busy) FT.cancel(); return; }
       if(q('[data-mfundo]')){ if(askPaid(spec)) renameUndo(); return; }
       if(fc(e)) return;
-      if((el=q('[data-mfpick]'))){ if(!askPaid(spec)) return; choose(el.dataset.mfpick==='folder'?'folder':'files','read-write').then(sel=>{ if(!sel) return; const prev=R.selection; R.selection=sel; R.preview=null; if(prev) dropSelection(prev.id); say(''); repaint('mf-rename'); renamePreview(); }); }
+      if((el=q('[data-mfpick]'))){ if(!askPaid(spec)) return; renamePick(el.dataset.mfpick); }
     };
   };
   document.addEventListener('keydown',e=>{
@@ -474,7 +612,7 @@ if(OfficeKitData.source==='real'){
     });
     const fc=mfFieldEvents(v,ts,()=>repaint());
     v.onclick=e=>{ if(fc(e)) return; const q=s=>e.target.closest(s); let el;
-      if(q('[data-mfcancel]')){ if(FT.jobId) cancelJob(FT.jobId); return; }
+      if(q('[data-mfcancel]')){ if(FT.busy) FT.cancel(); return; }
       if((el=q('[data-mfmode]'))){ if(el.dataset.mfmode===S.mode) return; S.mode=el.dataset.mfmode; if(S.selection) dropSelection(S.selection.id); Object.assign(S,{selection:null,size:null}); say(''); repaint(); return; }
       if(q('[data-mfpick]')){ if(!askPaid(spec)) return; choose('files').then(sel=>{ if(sel) splitTake(sel); }); }
     };
@@ -490,7 +628,7 @@ if(OfficeKitData.source==='real'){
     if(c==='mf-inspect') return inspectAccept(sel);
     if(c==='mf-find'){ const prev=F.selection; F.selection=sel; if(prev) dropSelection(prev.id); return findRun(); }
     if(c==='mf-zip') return zipAccept(sel,'');
-    if(c==='mf-rename'){ const prev=R.selection; R.selection=sel; R.preview=null; if(prev) dropSelection(prev.id); repaint(c); return renamePreview(); }
+    if(c==='mf-rename') return renameTake(sel);
     if(c==='mf-split') return splitTake(sel);
     if(c==='mf-compare'){ if(C.slots.some(s=>s&&s.id===sel.id)) return; const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun(); }
   }

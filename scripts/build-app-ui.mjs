@@ -260,9 +260,9 @@ const FILE_TOOL_CUTS = [
   ['  const PART_SIZES', '  const state = {'], ['  const bytesText', '  const sleep ='], ['  function checksumMatch', '  async function inspectFixExtension'],
   ['  const find = {', '  async function findRun'], ['  function findRows', '  function findRender'], ['  const COMPARE_CHIPS', '  async function compareChoose'],
   ['  const defaultZipName', '  async function zipChoose'], ['  const zipSafeName', '  async function zipRun'], ['  const rename = {', '  async function renameChoose'],
-  ['  const split = {', '  async function splitChoose'],
+  ['  const split = {', '  async function splitChoose'], ['  const content = {', '  const contentSaveScroll'], ['  function contentChanges', '  async function contentRead'],
 ];
-const FILE_TOOL_NAMES = 'PART_SIZES,MIN_PART_BYTES,MAX_PART_BYTES,AGE_CHOICES,ROW_PREVIEW_LIMIT,ARCHIVE_PAGE,ARCHIVE_PICK_LIMIT,bytesText,whenText,dayText,count,baseName,folderOf,checksumMatch,inspectDetails,permissionText,find,FIND_CHIPS,epochDay,findRows,findCount,COMPARE_CHIPS,compareCsv,defaultZipName,zipSafeName,rename,RENAME_MODES,CASE_CHOICES,renameOptions,split,splitChunk';
+const FILE_TOOL_NAMES = 'PART_SIZES,MIN_PART_BYTES,MAX_PART_BYTES,AGE_CHOICES,ROW_PREVIEW_LIMIT,ARCHIVE_PAGE,ARCHIVE_PICK_LIMIT,bytesText,whenText,dayText,count,baseName,folderOf,checksumMatch,inspectDetails,permissionText,find,FIND_CHIPS,epochDay,findRows,findCount,COMPARE_CHIPS,compareCsv,defaultZipName,zipSafeName,rename,RENAME_MODES,CASE_CHOICES,CLASH_TEXT,renameOptions,content,CLICK_GUARD_MS,NOTICE_MS,BASIS_TEXT,GROUPS,MODEL_TEXT,contentReset,contentRow,contentChosen,contentClash,contentClashes,contentChanges,contentRestore,contentSummary,split,splitChunk';
 export function fileToolsCodeSource(source) {
   const fail = why => { throw new Error(`build-app-ui: the Files tools code could not be cut out of assets/officekit-file-tools.js (${why}). Update fileToolsCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
   const code = FILE_TOOL_CUTS.map(([from, to]) => {
@@ -288,7 +288,9 @@ export function fileToolsCodeSource(source) {
       && tiny === null && api.splitChunk() === 25 * 1024 ** 2 && api.MAX_PART_BYTES === 4 * 1024 ** 3 - 1 && api.zipSafeName('a/b') === 'a-b.zip'
       && found.rows[0].cells[0] === 'b.txt' && found.rows[0].cells[1] === 'a' && api.findCount('empty-files') === 1
       && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: { size_bytes: 1, modified_at: 'm' }, right: null }] }).startsWith('File,Status,')
-      && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: null, right: null }] }).includes("'=x,Same");
+      && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: null, right: null }] }).includes("'=x,Same")
+      && api.RENAME_MODES[0][1] === 'By content' && api.contentRow({ newName: 'a', group: 'random' }).on === true && api.contentRow({ newName: 'a', group: 'mismatch' }).on === false
+      && api.contentClash({ on: true, newName: ' ' }) === 'invalid' && api.contentSummary({ skipped: { media: 2 }, nothing: 1 }).join('|') === '2 skipped: 2 audio and video|1 file had nothing to name it by and was left alone';
   } catch (_) { ok = false; }
   if (!ok) fail('it no longer answers as 1.0.190 did');
   return code;
@@ -712,8 +714,8 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const look = `const OfficeKitLook=(()=>{\n${(await Promise.all(['catalog.mjs', 'pics.mjs', 'scenes.mjs', 'pages.mjs'].map(f => read('look', f)))).join('\n').replace(/^import .*\n/gm, '').replace(/^export /gm, '')}\nreturn Object.freeze({LIST,FOLD,SAME,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});\n})();`;
   const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|choose|suggest|hide|hide-sample|plain|work|desk)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
-  const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'speech.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
+  const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js', 'helper.js'].map(f => read('wire', f)))).join('\n');
+  const dataFiles = await Promise.all(['api.js', 'source.js', 'helper.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'speech.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
   if (!fixture) dataFiles[1] = shippedSourceSwitch(dataFiles[1]);
   const data = dataFiles.join('\n');
   const harness = fixture ? await read('fixture', 'harness.js') : '';

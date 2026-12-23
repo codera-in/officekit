@@ -186,18 +186,31 @@ const TOUR=[['[data-nav="start"]','Step 1 of 7 · Your files','Everything stays 
 const TR={i:0,on:false,from:null,dont:false,seen:false};
 function tour(){ TR.from=route(); TR.on=true; TR.i=0; tourPaint(); }
 function tourPaint(){
-  const [where,badge,title,desc]=TOUR[TR.i], tip=$('#tourtip'); $$('.tourhi').forEach(x=>x.classList.remove('tourhi'));
-  let sel=where;
-  if(where==='@windows'){ if(st.view!=='settings'||st.sset!=='windows'){ st.sset='windows'; navTo('settings'); } sel='#v-settings .scard'; }
-  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); sel=canRun(BYID[where])?'#v-tool':'.tbar [data-nav="tools"]'; }
-  setTimeout(()=>{ const el=$(sel)||$('#search'), r=el.getBoundingClientRect(), mr=$('#mac').getBoundingClientRect();
+  const [where,badge,title,desc]=TOUR[TR.i], tip=$('#tourtip');
+  TR.sel=where; TR.at='';
+  if(where==='@windows'){ if(st.view!=='settings'||st.sset!=='windows'){ st.sset='windows'; navTo('settings'); } TR.sel='#v-settings h1'; }
+  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); TR.sel=canRun(BYID[where])?'#toolhead h1':'.tbar [data-nav="tools"]'; }
     tip.innerHTML=`<div class="ok-tt"><span class="faint">${esc(badge)}</span><a class="ok-tx" data-ok-tour="x" aria-label="Close tour">${ico('x')}</a></div><b class="ok-ttl">${esc(title)}</b><div>${esc(desc)}</div>
       <div class="ok-tdots" aria-hidden="true">${TOUR.map((_,i)=>`<i class="${i===TR.i?'on':''}"></i>`).join('')}</div>
       <div class="ok-tnav"><label class="ok-tdont"><input type="checkbox" data-ok-tour="dont" ${TR.dont?'checked':''}> Don’t show on start</label><a class="link${TR.i?'':' ok-dis'}" data-ok-tour="back" ${TR.i?'':'aria-disabled="true"'}>Back</a><a class="link acc" data-ok-tour="next">${TR.i===TOUR.length-1?'Get Started':'Next'}</a></div>`;
-    tip.style.left=Math.min(mr.width-310,Math.max(10,r.left-mr.left+(sel==='#v-tool'?24:0)))+'px'; tip.style.top=Math.min(mr.height-230,(sel==='#v-tool'||sel==='#v-settings .scard'?r.top-mr.top+60:r.bottom-mr.top+10))+'px';
-    tip.setAttribute('aria-label',title); tip.classList.add('on'); if(sel!=='#v-tool'&&sel!=='#v-settings .scard') el.classList.add('tourhi'); },where.startsWith('#')||where.startsWith('[')?0:320);
+  tip.setAttribute('aria-label',title); tip.classList.add('on'); if(!TR.follows){ TR.follows=true; tourFollow(); }
 }
-function tourEnd(){ TR.on=false; TR.seen=true; $('#tourtip').classList.remove('on'); $$('.tourhi').forEach(x=>x.classList.remove('tourhi')); if(TR.from) goRoute(TR.from); }
+/* What the step points at. A title is outlined by its words, not by the empty line after them. */
+function tourRect(){
+  const el=$(TR.sel); if(!el||!el.getClientRects().length) return null; if(el.tagName!=='H1') return el.getBoundingClientRect();
+  const words=document.createRange(); words.selectNodeContents(el); return words.getBoundingClientRect();
+}
+/* Pages scroll, and lay out after they open, so the outline and the card stay with what they point at. */
+function tourFollow(){
+  const m=$('#tourmark')||$('#mac').appendChild(Object.assign(document.createElement('i'),{id:'tourmark'}));
+  if(!TR.on){ TR.follows=false; m.hidden=true; return; }
+  const r=tourRect(), mr=$('#mac').getBoundingClientRect(), tip=$('#tourtip'), at=r?[r.left,r.top,r.width,r.height,mr.width,mr.height].join():''; m.hidden=!r;
+  if(r&&at!==TR.at){ TR.at=at;
+    Object.assign(m.style,{left:`${r.left-mr.left-6}px`,top:`${r.top-mr.top-6}px`,width:`${r.width+12}px`,height:`${r.height+12}px`});
+    tip.style.left=Math.min(mr.width-310,Math.max(10,r.left-mr.left-6))+'px'; tip.style.top=Math.max(10,Math.min(mr.height-tip.offsetHeight-10,r.bottom-mr.top+18))+'px'; }
+  requestAnimationFrame(tourFollow);
+}
+function tourEnd(){ TR.on=false; TR.seen=true; $('#tourtip').classList.remove('on'); if(TR.from) goRoute(TR.from); }
 document.addEventListener('click',e=>{ const el=e.target.closest('[data-ok-tour]'); if(!el) return; const k=el.dataset.okTour;
   if(k==='dont'){ TR.dont=el.checked; TR.seen=true; return; } e.preventDefault();
   if(k==='x') tourEnd(); else if(k==='back'&&TR.i){ TR.i--; tourPaint(); } else if(k==='next'){ if(TR.i===TOUR.length-1) tourEnd(); else { TR.i++; tourPaint(); } } });

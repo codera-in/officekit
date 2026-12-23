@@ -80,16 +80,20 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
 
   /* What's new (legacy openWhatsNew): the release feed's versions newer than this one, written as text only. */
   const RF=OfficeKitReleaseFeed, GROUPS=[['new','New'],['improved','Improved'],['fixed','Fixed']];
-  whatsNew=async function(){
+  // After an update ("Updated to" notice) the version just installed leads the list; it is not newer than itself.
+  ACT.whatsinstalled=()=>whatsNew(true);
+  whatsNew=async function(justUpdated=false){
     sheet(`<h2>What’s new in OfficeKit</h2><p class="faint" id="ok-wn">Loading…</p><div class="acts"><button class="btn primary" data-act="close">Close</button></div>`); growFrom($('#sheet'));
     let text=null, failed='What’s new could not be loaded.';
     try{ text=await call('release_feed_fetch'); }catch(e){ if(typeof e==='string'&&e&&e!=='license_required') failed=e.slice(0,200); }
     const w=$('#ok-wn'); if(!w) return; // closed, or another sheet took its place
     const parsed=text==null?null:RF.parseFeed(text);
     if(!parsed){ w.className='amsg err'; w.textContent=text==null?failed:'What’s new could not be read.'; return; }
-    const entries=RF.newerThan(parsed,OKV);
-    if(!entries.length){ w.textContent='You’re up to date.'; return; }
-    w.outerHTML=`<div class="ok-relbox">${entries.map(e=>`<div class="ok-rel"><b>${esc(e.version)}</b><span class="faint"> · ${esc(RF.formatDate(e.date))}</span>${GROUPS.filter(([k])=>e[k].length).map(([k,l])=>`<div class="ok-relg">${l}</div><ul>${e[k].map(x=>`<li>${esc(RF.displayLine(x))}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>`;
+    const entries=RF[justUpdated?'installedAndNewer':'newerThan'](parsed,OKV);
+    // A newer version's notes do not stand in for the ones of the version just installed.
+    const missing=justUpdated&&!entries.some(e=>e.version===OKV)?'Notes for this version aren’t available yet.':'';
+    if(!entries.length){ w.textContent=missing||'You’re up to date.'; return; }
+    w.outerHTML=`${missing?`<p class="sub">${missing}</p>`:''}<div class="ok-relbox">${entries.map(e=>`<div class="ok-rel"><b>${esc(e.version)}</b><span class="faint"> · ${esc(RF.formatDate(e.date))}</span>${GROUPS.filter(([k])=>e[k].length).map(([k,l])=>`<div class="ok-relg">${l}</div><ul>${e[k].map(x=>`<li>${esc(RF.displayLine(x))}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>`;
   };
 
   OfficeKitNative.bind(T.event,{

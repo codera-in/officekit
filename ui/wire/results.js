@@ -1,13 +1,13 @@
 /* Result actions shared by the tool pages (Phase D1, generalised in D2): one POST, Copy and the file save. */
 // One POST with a bounded wait, as the page's fetch: {status, body}; status 0 when the API could not be reached.
 async function resultPost(path,body){
-  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),15000);
+  const ctl=new AbortController(), stop=OfficeKitHelper.limit(15000,()=>ctl.abort());
   try{
     const r=await window.fetch(OfficeKitApi.url(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:ctl.signal});
     let data=null; try{ data=await r.json(); }catch(_){ data=null; }
     return {status:r.status,body:data};
   }catch(_){ return {status:0,body:null}; }
-  finally{ clearTimeout(timer); }
+  finally{ stop(); }
 }
 /* Copy (assets/officekit-results.js copyText) and the file save (downloadBlob): native in the app, the browser's otherwise. */
 async function resultCopy(text){

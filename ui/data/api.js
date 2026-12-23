@@ -15,6 +15,8 @@
     if (!isTauri() || requestUrl.hostname !== '127.0.0.1' || !requestUrl.pathname.startsWith('/api/')) {
       return originalFetch(input, init);
     }
+    // Read before anything is awaited: it belongs to the press that is happening now.
+    const followed = window.OfficeKitHelper.follow();
     if (!window.__TAURI__ || !window.__TAURI__.core || typeof window.__TAURI__.core.invoke !== 'function') {
       throw new Error('OfficeKit could not establish its authenticated local API connection.');
     }
@@ -42,15 +44,15 @@
     for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
     headers.set('Authorization', `Bearer ${token}`);
     const targetInput = input instanceof Request ? new Request(targetUrl.href, input) : targetUrl.href;
-    return originalFetch(targetInput, { ...init, headers });
+    return followed(originalFetch(targetInput, { ...init, headers }));
   };
 
   // JSON from the API with a bounded wait. An HTTP error rejects with the API's `detail` and the status.
   async function json(path, { timeoutMs = 15000, ...init } = {}) {
     const controller = new AbortController();
-    let timer;
+    let stop;
     const timeout = new Promise((_, reject) => {
-      timer = window.setTimeout(() => { controller.abort(); reject(new Error('OfficeKit local API request timed out.')); }, timeoutMs);
+      stop = window.OfficeKitHelper.limit(timeoutMs, () => { controller.abort(); reject(new Error('OfficeKit local API request timed out.')); });
     });
     try {
       const response = await Promise.race([window.fetch(url(path), { ...init, signal: controller.signal }), timeout]);
@@ -63,7 +65,7 @@
       }
       return body;
     } finally {
-      window.clearTimeout(timer);
+      stop();
     }
   }
 

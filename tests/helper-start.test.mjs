@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { writeAppBundle } from '../scripts/build-app-ui.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const outcomeSource = read('assets/officekit-outcome.js');
 const helperSource = read('assets/officekit-helper.js');
-const html = read('index.html');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function status() {
@@ -275,11 +277,71 @@ test('the kept popup is not replaced by the tool\'s own message while it is open
   assert.equal(nodes['#ok-error-text'].textContent, 'Another');
 });
 
-test('every API request of the app goes through the helper, and the bundle ships it', () => {
-  assert.match(html, /const followed = window\.officekitHelper\?\.follow\(\)/);
-  assert.match(html, /return followed\(originalFetch\(targetInput/);
-  assert.ok(html.indexOf('officekit-helper.js') > html.indexOf('officekit-outcome.js'));
-  assert.ok(html.indexOf('officekit-helper.js') < html.indexOf('officekitInstallApiAuth();'));
-  assert.match(read('scripts/build-ui-assets.mjs'), /officekit-helper\.js/);
-  assert.match(read('assets/officekit.input.css'), /\[data-starting\]::before \{ animation: none/);
+test('every API request of the app goes through the helper, and the bundle ships it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'officekit-bundle-'));
+  try {
+    await writeAppBundle({ root: new URL('..', import.meta.url).pathname, outDir: dir });
+    const app = readFileSync(join(dir, 'officekit-app.js'), 'utf8');
+    assert.match(app, /const followed = window\.OfficeKitHelper\.follow\(\)/);
+    // The one place that reaches the network, and it is followed.
+    assert.match(app, /return followed\(originalFetch\(targetInput/);
+    assert.equal(app.match(/originalFetch\(targetInput/g).length, 1);
+    assert.match(app, /window\.OfficeKitHelper = Object\.freeze/);
+    assert.match(app, /Object\.assign\(H\.page,\{/);
+    // A time limit on an answer never counts the engine's own start.
+    assert.doesNotMatch(app, /setTimeout\(\(\)=>ctl\.abort\(\),15000\)/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** The new window's helper (ui/data/helper.js) with a clock the test moves. */
+function newHelper({ state = 'stopped', key = 'batch_rename' } = {}) {
+  const calls = [], said = [], listeners = {}, timers = new Map();
+  let now = 10_000, id = 0, emit;
+  const context = { Date: { now: () => now }, Promise, Object, Set, Infinity,
+    setTimeout: (run, ms) => { timers.set(++id, { run, at: now + ms }); return id; }, clearTimeout: t => timers.delete(t),
+    document: { addEventListener: (type, run) => { listeners[type] = run; } },
+    __TAURI__: { core: { invoke: async command => { calls.push(command); return command === 'backend_state' ? { state } : null; } }, event: { listen: async (_, run) => { emit = s => run({ payload: { state: s } }); } } } };
+  context.window = context;
+  vm.runInNewContext(read('ui/data/helper.js'), context);
+  const H = context.OfficeKitHelper;
+  Object.assign(H.page, { key: () => key, show: () => said.push('show'), clear: () => said.push('clear'), notStarted: () => said.push('not started'), restarted: () => said.push('restarted'), stopped: () => said.push('stopped') });
+  const pass = ms => { const end = now + ms; for (;;) { const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0]; if (!due) break; timers.delete(due[0]); now = due[1].at; due[1].run(); } now = end; };
+  return { H, calls, said, pass, press: () => listeners.click({}), emit: s => emit(s), timers, leave: () => { key = null; } };
+}
+const says = (status, code) => ({ status, clone: () => ({ json: async () => ({ error: { code } }) }) });
+
+test('new window: a press starts the engine, says so after 0.3 s, and the answer clears it', async () => {
+  const t = newHelper(); await tick(); await tick();
+  t.press(); assert.ok(t.calls.includes('backend_prewarm'));
+  t.emit('starting');
+  let finish; const done = t.H.follow()(new Promise(r => { finish = r; }));
+  t.pass(299); assert.ok(!t.said.includes('show'));
+  t.pass(1); assert.ok(t.said.includes('show'));
+  t.emit('ready'); assert.equal(t.said.at(-1), 'clear');
+  finish(says(200)); await done; assert.equal(t.timers.size, 0);
+});
+
+test('new window: a request nobody pressed for, and a tool the app answers itself, say nothing', async () => {
+  const t = newHelper(); await tick(); await tick();
+  t.emit('starting'); void t.H.follow()(new Promise(() => {})); t.pass(2000);
+  await t.H.follow()(Promise.resolve(says(503, 'backend_unavailable')));
+  t.leave(); t.press(); void t.H.follow()(new Promise(() => {})); t.pass(2000);
+  assert.ok(!t.said.includes('show') && !t.said.includes('not started'));
+  assert.ok(!t.calls.includes('backend_prewarm'));
+});
+
+test('new window: a failed start and a restart are said, and other refusals are left to the tool', async () => {
+  const t = newHelper(); await tick(); await tick();
+  t.press();
+  for (const [status, code] of [[503, 'backend_unavailable'], [502, 'backend_restarted'], [503, 'queue_full'], [404, 'backend_restarted']]) await t.H.follow()(Promise.resolve(says(status, code)));
+  assert.deepEqual(t.said.filter(x => /started/.test(x)), ['not started', 'restarted']);
+  t.emit('ready'); t.emit('starting'); assert.ok(t.said.includes('stopped'));
+});
+
+test('new window: a time limit does not count the start of the engine', async () => {
+  const t = newHelper(); await tick(); await tick();
+  let late = 0; t.H.limit(15_000, () => { late++; });
+  t.emit('starting'); t.pass(40_000); assert.equal(late, 0);
+  t.emit('ready'); t.pass(14_000); assert.equal(late, 0);
+  t.pass(20_000); assert.equal(late, 1);
 });
