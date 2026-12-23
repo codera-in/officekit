@@ -163,7 +163,7 @@ behind a build flag if it misses the 3 s target.
 | Crate | Needed for | Trigger |
 |---|---|---|
 | `hyper`, `tokio` (already shipped inside Tauri) | Gateway listener and forwarder | The gateway itself |
-| `plist`, `unicode-normalization`, `form_urlencoded` (already in the lock file) | App names, tool search and queries in Rust | Python must not be needed for them. System stats use macOS calls directly instead of `sysinfo`, which does not report memory the way Activity Monitor does |
+| `plist`, `unicode-normalization`, `form_urlencoded`, `percent-encoding` (already in the lock file) | App names, tool search, queries and paths in Rust | Python must not be needed for them. System stats use macOS calls directly instead of `sysinfo`, which does not report memory the way Activity Monitor does |
 | `caseless` (already in the lock file) | Dictation cleanup in Rust | Names such as "Maße" must match as they do in Python, and Rust's own lower-casing does not fold them |
 | `fancy-regex`, new | Dictation cleanup in Rust | The cleanup rules look at the text around a match and match repeated words, which `regex` cannot do |
 | `rustix` (already in the lock file) | Saving a copy into a watched folder | It must never replace a file or follow a link, which the standard library cannot promise |

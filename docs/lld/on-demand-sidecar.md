@@ -124,12 +124,19 @@ Python. `cargo test --lib print_the_answers -- --ignored --nocapture` prints the
 | `officekit/engines/engine_media_folder_automation.py` | Removed, with its routes and tests |
 | `officekit/engines/engine_media_models.py` | `outputSequenceStart` on a media job |
 
-- **Python only sees single files.** Each file gets its own read grant, given back when its job ends. Only the app can
-  write to the folder.
+- **Python only sees single files.** Each file gets its own read grant, given back when its job ends, or ended by its
+  own time limit if that request fails. The app checks that the grant holds one file and that it is still the file that
+  settled before it asks for the job. Only the app can write to the folder.
 - **While Python is away** settled files wait and nothing is reported. A job Python forgot because it ended is
-  submitted again, at most twice, so a file that ends Python cannot do so forever.
+  submitted again, at most twice, so a file that ends Python cannot do so forever. The same holds when Python ends after
+  the copy was ready but before the app had all of it. A copy has a time limit by size, so a stuck one cannot stop the
+  other watches.
 - **Before a copy is saved** the source must still be the same file, checked again after the copy is written. The copy
-  is written under a temporary name and dropped on any failure.
+  is written under a temporary name and dropped on any failure. On Windows the folder and those above it are held open
+  meanwhile, which stops anyone replacing them with a junction; this part is compiled for Windows but not yet run there.
+- **A pipeline being deleted while a folder is added** is checked again once the watch exists. In the short time left
+  the delete can still win; the watch then pauses and says that its pipeline was removed.
+- **A private beta** has no page to manage watches, so the picker refuses to add one.
 - **Running jobs are followed first**, so a removed pipeline or an unreadable folder no longer leaves a watch that
   cannot be removed.
 

@@ -8,6 +8,7 @@ use crate::{
 use crate::{system_processes, system_stats};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::sync::LazyLock;
 use tauri::Manager;
 
@@ -21,6 +22,11 @@ fn item_id<'a>(path: &'a str, collection: &str) -> Option<&'a str> {
         .strip_prefix(collection.trim_end_matches('/'))?
         .strip_prefix('/')?;
     (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+/// The path as Python reads it: `%34` is `4`.
+fn decoded(path: &str) -> Cow<'_, str> {
+    percent_encoding::percent_decode_str(path).decode_utf8_lossy()
 }
 
 /// What a private beta build ships (`release-profile.json`).
@@ -61,7 +67,7 @@ fn is_listed(method: &str, path: &str) -> bool {
 /// Whether a request deletes a pipeline a watched folder uses. The app refuses those; Python handles the rest.
 pub fn deletes_watched_pipeline(watches: &FolderWatches, method: &str, path: &str) -> bool {
     method == "DELETE"
-        && item_id(path, PIPELINES)
+        && item_id(&decoded(path), PIPELINES)
             .and_then(|id| id.parse().ok())
             .is_some_and(|id| watches.uses_pipeline(id))
 }
@@ -111,6 +117,11 @@ pub fn owns(method: &str, path: &str) -> bool {
 /// Whether this build has the clipboard. A private beta does not.
 pub fn has_clipboard() -> bool {
     owns("GET", "/api/clipboard/global-settings")
+}
+
+/// Whether this build has watched folders. A private beta has no page to manage them.
+pub fn has_folder_watches() -> bool {
+    owns("GET", FOLDER_WATCHES)
 }
 
 fn refusal(status: u16, detail: impl Into<String>) -> (u16, Value) {
@@ -236,7 +247,7 @@ pub fn answer(
         }
         "/api/tools/search" => search(target),
         _ if !paid_features_unlocked(app) => (403, global_clipboard::license_required()),
-        _ if path.starts_with(PIPELINES) => refusal(
+        _ if decoded(path).starts_with(PIPELINES) => refusal(
             409,
             "Remove or reconfigure watched folders before deleting this pipeline.",
         ),
@@ -278,6 +289,7 @@ mod tests {
             assert_eq!(owns(method, path), !is_private_beta(), "{method} {path}");
         }
         assert_eq!(has_clipboard(), !is_private_beta());
+        assert_eq!(has_folder_watches(), !is_private_beta());
         for (method, path) in [
             ("POST", "/api/release"),
             ("PUT", "/api/license/entitlement"),
@@ -311,7 +323,7 @@ mod tests {
         impl Prepare for Idle {
             fn submit(
                 &self,
-                _: &std::path::Path,
+                _: &crate::folder_watches::Marker,
                 _: &crate::media_pipelines::Pipeline,
                 _: u32,
             ) -> Result<Job, SubmitError> {
@@ -366,6 +378,13 @@ mod tests {
             deletes_watched_pipeline(&watches, method, &format!("{PIPELINES}{id}"))
         };
         assert!(deletes("DELETE", pipeline));
+        let encoded = pipeline.replacen('4', "%34", 1);
+        assert!(deletes("DELETE", &encoded));
+        assert!(deletes_watched_pipeline(
+            &watches,
+            "DELETE",
+            &format!("/api/media%2Dpipelines%2F{encoded}")
+        ));
         assert!(!deletes("PUT", pipeline));
         assert!(!deletes("DELETE", "x"));
         assert_eq!(call("DELETE", &path, None), (204, Value::Null));

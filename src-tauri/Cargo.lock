@@ -5071,6 +5071,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "p256",
+ "percent-encoding",
  "plist",
  "regex",
  "rsa",
