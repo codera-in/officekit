@@ -153,13 +153,13 @@
   .ok-activity-mini-row { align-items: flex-start; }
   .ok-activity-mini-row > span { flex: 1 1 100%; white-space: normal; }
 }
-.ok-tour-highlight { position: relative !important; z-index: 102 !important; }
+/* The step's target is seen through the outline's clear middle. Raising it above the tour would cover the card. */
 .ok-tour-spotlight {
   position: fixed;
   border-radius: 14px;
   pointer-events: none;
   z-index: 101;
-  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72),
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.45),
               0 0 0 2.5px #38bdf8,
               0 0 24px rgba(56, 189, 248, 0.5);
   transition: top 0.35s cubic-bezier(0.16, 1, 0.3, 1),
@@ -172,12 +172,12 @@
 }
 @keyframes ok-tour-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72),
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.45),
                 0 0 0 2.5px #38bdf8,
                 0 0 24px rgba(56, 189, 248, 0.5);
   }
   50% {
-    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72),
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.45),
                 0 0 0 3.5px #0ea5e9,
                 0 0 36px rgba(14, 165, 233, 0.75);
   }
@@ -189,6 +189,7 @@
 #officekit-tour-card {
   position: fixed;
   z-index: 105;
+  background-color: var(--ok-surface-opaque) !important;
   transition: top 0.35s cubic-bezier(0.16, 1, 0.3, 1),
               left 0.35s cubic-bezier(0.16, 1, 0.3, 1),
               opacity 0.25s ease;

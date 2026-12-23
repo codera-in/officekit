@@ -75,7 +75,7 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await expect(modal.locator('#officekit-tour-title')).toContainText('Speech-to-Text & System Rights');
   await expect(modal.locator('#officekit-tour-desc')).toContainText('Accessibility');
   await expect(modal.locator('#officekit-tour-desc')).toContainText('Microphone');
-  await expect(page.locator('#tab-dictate h1, #tab-dictate h2').first()).toHaveClass(/ok-tour-highlight/);
+  await expect(page.locator('#ok-toolbar-title')).toHaveClass(/ok-tour-highlight/);
   await expect(page.locator('#tab-dictate')).toBeVisible();
 
   // Step 4: Clipboard History & Snippets Studio
@@ -98,7 +98,7 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await page.keyboard.press('ArrowRight');
   await expect(modal.locator('#officekit-tour-badge')).toContainText('Step 6 of 7');
   await expect(modal.locator('#officekit-tour-title')).toContainText('Storage Analyzer & Local Cleanup');
-  await expect(page.locator('#tab-workspace h1, #tab-workspace h2').first()).toHaveClass(/ok-tour-highlight/);
+  await expect(page.locator('#ok-toolbar-title')).toHaveClass(/ok-tour-highlight/);
   await expect(page.locator('#tab-workspace')).toBeVisible();
 
   // Step 7: Activity Monitor
@@ -132,6 +132,34 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await page.keyboard.press('Escape');
   await expect(modal).toBeHidden();
   await expect(page.locator('.ok-tour-highlight')).toHaveCount(0);
+});
+
+test('every tour step keeps its card on top, its outline on the target and the app visible behind it', async ({ page }) => {
+  await startTour(page);
+  for (let step = 1; step <= 7; step += 1) {
+    await expect(page.locator('#officekit-tour-badge')).toContainText(`Step ${step} of 7`);
+    await expect.poll(() => page.evaluate((index) => {
+      const card = document.getElementById('officekit-tour-card');
+      const box = card.getBoundingClientRect();
+      const target = OfficeKitTour.getSteps()[index].target();
+      const mark = target.getBoundingClientRect();
+      const outline = document.getElementById('officekit-tour-spotlight').getBoundingClientRect();
+      let covered = 0;
+      for (let x = 1; x < 6; x += 1) for (let y = 1; y < 6; y += 1) {
+        if (!card.contains(document.elementFromPoint(box.left + box.width * x / 6, box.top + box.height * y / 6))) covered += 1;
+      }
+      const paper = getComputedStyle(card).backgroundColor;
+      return {
+        covered,
+        targetShown: mark.width > 20 && mark.height > 10,
+        outlineOnTarget: Math.abs(outline.left + outline.width / 2 - mark.left - mark.width / 2) <= 7 && Math.abs(outline.top + outline.height / 2 - mark.top - mark.height / 2) <= 7,
+        cardSolid: !/\/|rgba/.test(paper),
+        layerClear: getComputedStyle(document.getElementById('officekit-tour-modal')).backgroundColor === 'rgba(0, 0, 0, 0)',
+        buttons: [...card.querySelectorAll('button')].filter(button => button.getClientRects().length).length,
+      };
+    }, step - 1), `step ${step}`).toEqual({ covered: 0, targetShown: true, outlineOnTarget: true, cardSolid: true, layerClear: true, buttons: 3 });
+    if (step < 7) await page.locator('#officekit-tour-next').click();
+  }
 });
 
 test('Auto-start flow: triggers on fresh install, re-triggers on version update, respects user preference', async ({ page }) => {
