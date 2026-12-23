@@ -1,6 +1,6 @@
 # On-demand Python API behind a Rust gateway — HLD
 
-**Version:** 1.2.0 · Step 9 built: start on demand, idle stop and the "Initialising…" state on macOS; Windows and Linux keep Python running, 2026-12-23. Earlier: 1.1.6 · Runtime holds, shutdown and rename journal as built; a tool that leaves the screen keeps its files, 2026-12-23. Earlier: 1.1.5 · Folder watcher built in Rust, so a watch no longer keeps Python running, 2026-12-23. Earlier: 1.1.4 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.3 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.2 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.1 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
+**Version:** 1.2.0 · Step 9 built: start on demand, idle stop and the "Initialising…" state on macOS; Windows and Linux keep Python running, 2026-12-23. Earlier: 1.1.7 · Runtime holds, shutdown and rename journal as built; a tool that leaves the screen keeps its files, 2026-12-23. Earlier: 1.1.6 · Folder watcher built in Rust, so a watch no longer keeps Python running, 2026-12-23. Earlier: 1.1.5 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.4 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
 
 Requirements, the current-state map and the measurements: `review/on-demand-sidecar/requirements.md`.
 Acceptance criteria ODS-1 … ODS-14: `docs/PRD.md`. Decision record: `docs/ARCHITECTURE.md`, 2026-12-22.
@@ -35,9 +35,9 @@ retiring the Python copies of routes Rust answers.
 Version 1.0.0 gave 41 MB as the floor. That counted the web framework only. OfficeKit's own routes, models and
 engine code take about 45 MB more, and lazy loading cannot remove them; only stopping the process can.
 
-Not measured yet: the first start after an install or update, a start after a reboot, the gateway's added latency,
+Not measured yet: the first start after an install or update, a start after a reboot,
 and the share of Python's CPU time that is polling. Each is measured in the pull request that can measure it
-(ODS-14).
+(ODS-14). The gateway's added time was measured in step 5 and is in the delivery table.
 
 ## Shape
 
@@ -73,7 +73,7 @@ that keeps the native grant. So the same code starts Python for them, and none o
 | While running | The licence is refreshed every 15 minutes. The gateway counts forwarded requests in flight. |
 | No forwarded request for `IDLE_STOP_AFTER` (300 s) | The gateway sends `POST /api/runtime-shutdowns {reason: "idle", force: false}`. `202`: Python cleans up and exits. `409`: the answer lists what is holding it; the gateway asks again after 60 s. |
 | Python ends unexpectedly | State becomes `stopped`. Requests in flight get `502 backend_restarted`. The next request starts it again. A start that fails is tried again after 0.5 s, 2 s and 5 s, within the 60 s a request waits. |
-| Quit or update | `POST /api/runtime-shutdowns {force: true}`, wait up to 3 s, then kill. |
+| Quit or update | `POST /api/runtime-shutdowns {force: true}`, wait up to 3 s, then kill. While a batch rename is moving files the wait is up to 30 s. A process ended after that is rolled back from the rename journal at the next start. |
 
 A background start that nothing is waiting for never shows anything. A start has `BACKEND_START_TIMEOUT` (60 s),
 long enough for the first start after an update.
@@ -165,6 +165,7 @@ start, and that start has not been measured. There Python still starts with the 
 |---|---|---|
 | `hyper`, `tokio` (already shipped inside Tauri) | Gateway listener and forwarder | The gateway itself |
 | `plist`, `unicode-normalization`, `form_urlencoded` (already in the lock file) | App names, tool search and queries in Rust | Python must not be needed for them. System stats use macOS calls directly instead of `sysinfo`, which does not report memory the way Activity Monitor does |
+| `caseless` (already in the lock file) | Dictation cleanup in Rust | Names such as "Maße" must match as they do in Python, and Rust's own lower-casing does not fold them |
 | `fancy-regex`, new | Dictation cleanup in Rust | The cleanup rules look at the text around a match and match repeated words, which `regex` cannot do |
 | `rustix` (already in the lock file) | Saving a copy into a watched folder | It must never replace a file or follow a link, which the standard library cannot promise |
 | `rusqlite` (bundled SQLite), new | Clipboard store in Rust | Every clipboard copy keeps Python awake |
@@ -204,7 +205,7 @@ Each pull request stays under the 50-file limit and leaves the app shippable.
 |---|---|---|
 | 1 | **Built.** Lazy imports in the Python API; sweep of old temp folders; baseline in `PERFORMANCE_REPORT.md` | 23 MB less memory (17%) and a 0.24 s faster start (17%) |
 | 2 | **Built. Fix.** Clipboard history stays off when the licence reaches Python after the clipboard worker asks | Copies are recorded after every launch |
-| 3 | **Built.** Clipboard store in Rust: the watcher writes `clipboard.db` itself; Python only reads it for the page and is retired from it in pull request 5 | A copy is saved whatever Python is doing |
+| 3 | **Built.** Clipboard store in Rust: the watcher writes `clipboard.db` itself; Python stops recording copies. Its page routes still pin and delete, in the same file under SQLite locking, until Rust answers them in pull request 5 | A copy is saved whatever Python is doing |
 | 4 | **Built.** Backend supervisor: restart after a crash, licence push on every start and after sleep. The one client and the start and stop states come with the gateway (5) and on-demand start (9), their first users | A crash no longer needs an app restart |
 | 5 | **Built.** Gateway: listener, authentication, streaming forwarder; health and clipboard routes answered by Rust | **Decision point passed:** 0.25 ms added to a small request, 5 ms to a 50 MB upload (debug build) |
 | 6 | **Built.** Release, tool search and update check in Rust; system stats, support summary and processes in Rust on macOS. Banner and licence status stay in Python: the app never asks for them | Page load and the stats poll no longer need Python |

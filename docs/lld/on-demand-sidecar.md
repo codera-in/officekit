@@ -67,14 +67,16 @@ quitting, and a wait ended by a nudge, by sleep and by a clock set back.
   cannot run a request twice. Once sent, a request is never repeated.
 
 Tests (`gateway_tests.rs`) use real sockets: refused callers never reach Python; the page can read refusals; own
-routes work with Python down; forwarded requests keep method, path, query, headers and body and lose the native grant;
-waiting for a restart and its licence; a dropped request; the limit of 64. `measure_the_added_time` is the measurement.
+routes work with Python down; forwarded requests keep method, path, query, body and headers, except the native grant, `Expect`, and headers that
+describe one connection (the hop-by-hop ones and any named by `Connection`);
+waiting for a restart and its licence; a dropped request; the limit of 64, which counts a request until its answer has been passed on, and the separate limit
+of 64 for own routes. `measure_the_added_time` is the measurement.
 
 ## Step 6 — app data
 
 | File | Change |
 |---|---|
-| `src-tauri/src/own_routes.rs` (new) | The list of routes the app answers, their query and body checks, and the licence rule. A private beta build answers only the routes in `release-profile.json` |
+| `src-tauri/src/own_routes.rs` (new) | The list of routes the app answers, their query and body checks, and the licence rule. A private beta build answers only the routes in `release-profile.json`, and captures no clipboard because it has no clipboard routes |
 | `src-tauri/src/system_native.rs` (new, macOS) | One function per kernel or IOKit reading, each optional |
 | `src-tauri/src/system_stats.rs` (new, macOS) | Metrics, resource overview and support summary from those readings |
 | `src-tauri/src/system_processes.rs` (new, macOS) | Process list, grouping by application, and Quit |
@@ -88,7 +90,7 @@ waiting for a restart and its licence; a dropped request; the limit of 64. `meas
 - **Processor load** is added up from the per-core counters. The kernel refreshes its own total only a few times a
   second, so a 100 ms sample of that total can show no time passing.
 - **Quit** checks the start time as well as the process number while it waits, so a reused number is not taken for
-  the old process.
+  the old process. A start time that cannot be read does not count as ended, and a refused signal is reported.
 - **Still separate programs:** `pmset` (battery state, each reading), `ioreg` (graphics time per process, only while
   the process list is open) and `system_profiler` (battery health, every 30 minutes).
 
@@ -99,7 +101,7 @@ Python. `cargo test --lib print_the_answers -- --ignored --nocapture` prints the
 
 | File | Change |
 |---|---|
-| `src-tauri/src/dictation_cleanup.rs` (new) | Python's cleanup rules: smart removals, word list, dictionary, spoken punctuation |
+| `src-tauri/src/dictation_cleanup.rs` (new) | Python's cleanup rules: smart removals, word list, dictionary, spoken punctuation. Case folding (`caseless`), word characters and digits follow Python's definitions. Text over 1 MiB between replacements is refused, because the app, unlike the Python process, must not run out of memory |
 | `src-tauri/src/media_pipelines.rs` (new) | Reads and checks `media-pipelines.json` |
 | `src-tauri/src/lib.rs`, `dictation_quality.rs` | `dictation_cleanup_and_paste` calls the function; the HTTP request and its body are gone |
 | `src-tauri/src/capture_bar/media.rs` | The capture bar's pipeline menu and runs use the file |

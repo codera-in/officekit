@@ -5,7 +5,6 @@
 //! Nothing here logs a body, a query, a token or a file name.
 
 use std::convert::Infallible;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,12 +16,12 @@ use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::backend::Backend;
 
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
-/// Requests handed to Python at the same time.
+/// Requests handed to Python at the same time, each until its answer has been passed on.
 const MAX_IN_FLIGHT: usize = 64;
 /// The largest body read for a route the app answers itself.
 const MAX_NATIVE_BODY_BYTES: usize = 64 * 1024 * 1024;
@@ -67,7 +66,9 @@ pub struct Gateway {
     /// Whether the native grant is passed on. Only the app itself has one.
     keeps_grant: bool,
     backend: Arc<Backend>,
-    in_flight: Semaphore,
+    in_flight: Arc<Semaphore>,
+    /// The same limit for the routes answered here. Apart, so slow Python work never blocks these.
+    own_in_flight: Arc<Semaphore>,
     owns: Box<OwnsRoute>,
     native: Arc<NativeRoutes>,
 }
@@ -86,7 +87,8 @@ impl Gateway {
             agents: Some(agents),
             keeps_grant: false,
             backend,
-            in_flight: Semaphore::new(MAX_IN_FLIGHT),
+            in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            own_in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             owns: Box::new(owns),
             native,
         })
@@ -99,7 +101,8 @@ impl Gateway {
             agents: None,
             keeps_grant: true,
             backend,
-            in_flight: Semaphore::new(MAX_IN_FLIGHT),
+            in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            own_in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             owns: Box::new(|_, _| false),
             native: Arc::new(|_, _, _| (404, Value::Null)),
         })
@@ -188,6 +191,9 @@ impl Gateway {
     }
 
     async fn answer_natively(&self, request: Request<Incoming>) -> Response<Body> {
+        let Ok(slot) = self.own_in_flight.clone().try_acquire_owned() else {
+            return busy();
+        };
         let (parts, body) = request.into_parts();
         let too_large = || detail(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.");
         // A declared size is refused before anything is read; the limit below covers the rest.
@@ -201,6 +207,8 @@ impl Gateway {
         };
         let native = self.native.clone();
         let answer = tokio::task::spawn_blocking(move || {
+            // Held until the work ends, even when the caller has left.
+            let _slot = slot;
             let body = if bytes.is_empty() {
                 None
             } else {
@@ -231,12 +239,8 @@ impl Gateway {
     }
 
     async fn forward(&self, request: Request<Incoming>) -> Answer {
-        let Ok(_slot) = self.in_flight.try_acquire() else {
-            return Answer::Own(problem(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "backend_busy",
-                "OfficeKit is busy. Try again in a moment.",
-            ));
+        let Ok(slot) = self.in_flight.clone().try_acquire_owned() else {
+            return Answer::Own(busy());
         };
         // Python stays up until its answer begins; from then on it counts the request itself.
         let Ok((_using, stream)) = self.backend.connect().await else {
@@ -247,7 +251,7 @@ impl Gateway {
             ));
         };
         let _ = stream.set_nodelay(true);
-        match send(stream, request, self.keeps_grant).await {
+        match send(stream, request, self.keeps_grant, slot).await {
             Ok(response) => Answer::Python(response),
             Err(_) => Answer::Own(problem(
                 StatusCode::BAD_GATEWAY,
@@ -265,10 +269,12 @@ enum Answer {
     Python(Response<Body>),
 }
 
+/// `slot` is given back when the answer has been passed on, failed, or is no longer wanted.
 async fn send(
     stream: TcpStream,
     request: Request<Incoming>,
     keeps_grant: bool,
+    slot: OwnedSemaphorePermit,
 ) -> hyper::Result<Response<Body>> {
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
@@ -289,7 +295,14 @@ async fn send(
         .send_request(Request::from_parts(parts, body))
         .await?;
     drop_connection_headers(response.headers_mut());
-    Ok(response.map(|body| body.map_err(BoxError::from).boxed_unsync()))
+    Ok(response.map(|body| {
+        body.map_frame(move |frame| {
+            let _held = &slot;
+            frame
+        })
+        .map_err(BoxError::from)
+        .boxed_unsync()
+    }))
 }
 
 fn drop_connection_headers(headers: &mut HeaderMap) {
@@ -360,6 +373,14 @@ fn problem(status: StatusCode, code: &str, message: &str) -> Response<Body> {
     reply(
         status,
         &json!({"error": {"code": code, "message": message}}),
+    )
+}
+
+fn busy() -> Response<Body> {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "backend_busy",
+        "OfficeKit is busy. Try again in a moment.",
     )
 }
 

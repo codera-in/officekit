@@ -117,6 +117,25 @@ pub fn support_directory() -> Option<PathBuf> {
     Some(root.join("OfficeKit"))
 }
 
+/// For databases made before the global desktop layer.
+fn add_bundle_column(connection: &Connection) -> rusqlite::Result<()> {
+    let exists = || -> rusqlite::Result<bool> {
+        connection.query_row(
+            "SELECT count(*) > 0 FROM pragma_table_info('clips') WHERE name = 'source_bundle_id'",
+            [],
+            |row| row.get(0),
+        )
+    };
+    if exists()? {
+        return Ok(());
+    }
+    match connection.execute("ALTER TABLE clips ADD COLUMN source_bundle_id TEXT", []) {
+        // Another process that opened the file at the same time may have added it first.
+        Err(error) if !exists()? => Err(error),
+        _ => Ok(()),
+    }
+}
+
 impl ClipboardStore {
     pub fn open(path: &Path) -> Answer<Self> {
         Self::open_with(path, DEFAULT_MAX_CLIPS, wall_clock)
@@ -134,14 +153,7 @@ impl ClipboardStore {
         };
         let connection = store.connect()?;
         connection.execute_batch(include_str!("clipboard_store.sql"))?;
-        let has_bundle: bool = connection.query_row(
-            "SELECT count(*) > 0 FROM pragma_table_info('clips') WHERE name = 'source_bundle_id'",
-            [],
-            |row| row.get(0),
-        )?;
-        if !has_bundle {
-            connection.execute("ALTER TABLE clips ADD COLUMN source_bundle_id TEXT", [])?;
-        }
+        add_bundle_column(&connection)?;
         connection.execute(
             "INSERT OR IGNORE INTO snippet_folders (id, name, icon, created_at) VALUES ('default', 'General', 'fa-folder', ?)",
             [now()],
@@ -771,9 +783,21 @@ impl ClipboardStore {
             ("DELETE", ["snippets", id]) => {
                 self.delete("DELETE FROM snippets WHERE id = ?", id, "Snippet not found")
             }
+            _ if is_known(&parts) => refuse(405, "Method Not Allowed"),
             _ => refuse(404, "Not Found"),
         }
     }
+}
+
+/// Whether some method is answered at this path.
+fn is_known(parts: &[&str]) -> bool {
+    matches!(
+        parts,
+        ["history" | "clear" | "global-settings" | "transform"]
+            | ["clips" | "folders" | "snippets"]
+            | ["clips" | "folders" | "snippets", _]
+            | ["clips", _, "pin" | "use"]
+    )
 }
 
 // --- Input checks (the bounds of the Python request models) ---------------------------

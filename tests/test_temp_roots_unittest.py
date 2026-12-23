@@ -97,6 +97,31 @@ def test_one_failure_does_not_stop_the_sweep(tmp_path, monkeypatch):
     assert len(list(tmp_path.iterdir())) == 1
 
 
+def test_a_folder_too_deep_to_remove_does_not_stop_the_sweep(tmp_path, monkeypatch):
+    first, second = (folder(tmp_path, f"{roots.MEDIA}-pid{GONE}-{name}") for name in ("aa", "bb"))
+    remove = roots.shutil.rmtree
+
+    def too_deep(path):
+        if path == str(first):
+            raise RecursionError
+        remove(path)
+
+    monkeypatch.setattr(roots.shutil, "rmtree", too_deep)
+    monkeypatch.setattr(roots.os, "listdir", lambda _: [first.name, second.name])
+    assert sweep(tmp_path) == 1
+    assert first.exists() and not second.exists()
+
+
+@pytest.mark.parametrize("inside_profile", [True, False])
+def test_without_file_owners_only_a_temp_folder_in_the_users_profile_is_swept(tmp_path, monkeypatch, inside_profile):
+    monkeypatch.delattr(roots.os, "getuid", raising=False)
+    profile = tmp_path if inside_profile else tmp_path / "someone"
+    monkeypatch.setattr(roots.os.path, "expanduser", lambda _: str(profile))
+    path = folder(tmp_path, f"{roots.MEDIA}-pid{GONE}-ab12")
+    assert sweep(tmp_path) == int(inside_profile)
+    assert path.exists() is not inside_profile
+
+
 def test_a_missing_temp_directory_is_not_an_error(tmp_path):
     assert roots.sweep_abandoned(str(tmp_path / "none")) == 0
 

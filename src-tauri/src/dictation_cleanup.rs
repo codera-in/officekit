@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
+use caseless::default_case_fold_str as casefold;
 use fancy_regex::{Captures, Regex as LookRegex, RegexBuilder};
 use regex::Regex;
 
@@ -12,6 +13,9 @@ pub const MAX_TRANSCRIPT_CHARACTERS: usize = 262_144;
 const MAX_WORDS: usize = 256;
 const MAX_WORD_CHARACTERS: usize = 64;
 const MAX_REPORTED_CHANGES: usize = 50;
+/// The longest transcript in bytes. One replacement can feed the next, so a small dictionary could otherwise
+/// double the text on every pass until the app runs out of memory. Python has no such limit.
+const MAX_WORKING_BYTES: usize = 4 * MAX_TRANSCRIPT_CHARACTERS;
 const MAX_SNAP_TRANSCRIPT_CHARACTERS: usize = 20_000;
 const MAX_SNAP_SPAN_TOKENS: usize = 4;
 const MIN_SNAP_LETTERS: usize = 4;
@@ -55,7 +59,7 @@ pub struct Cleaned {
     pub changes: Vec<Change>,
 }
 
-/// The transcript, dictionary or word list cannot be used.
+/// The transcript, dictionary or word list cannot be used, or the replacements make the text too long.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unsupported;
 
@@ -109,6 +113,17 @@ static EXTRA_LINES: LazyLock<Regex> = LazyLock::new(|| plain(r"\n{3,}"));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| plain(r"[ \t]+"));
 static SENTENCE_FIRST_LETTER: LazyLock<Regex> =
     LazyLock::new(|| plain(r"(^|[.!?][ \t]+|\n+)([a-z])"));
+/// Python's `\w`: letters, numbers and the underscore, without combining marks.
+static WORD_CHARACTER: LazyLock<Regex> = LazyLock::new(|| plain(r"^[\p{L}\p{N}_]$"));
+/// Python's `str.isdigit`: decimal digits, and digits such as ² or ①, but not Ⅳ or ½.
+static DIGIT: LazyLock<Regex> = LazyLock::new(|| {
+    plain(concat!(
+        r"^[\p{Nd}²³¹\u{1369}-\u{1371}\u{19DA}\u{2070}\u{2074}-\u{2079}\u{2080}-\u{2089}",
+        r"\u{2460}-\u{2468}\u{2474}-\u{247C}\u{2488}-\u{2490}\u{24EA}\u{24F5}-\u{24FD}\u{24FF}",
+        r"\u{2776}-\u{277E}\u{2780}-\u{2788}\u{278A}-\u{2792}\u{10A40}-\u{10A43}",
+        r"\u{10E60}-\u{10E68}\u{11052}-\u{1105A}\u{1F100}-\u{1F10A}]$"
+    ))
+});
 static SPOKEN: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     SPOKEN_PUNCTUATION
         .iter()
@@ -128,17 +143,26 @@ fn substitute(
     }
 }
 
-fn is_word(character: char) -> bool {
-    character.is_alphanumeric() || character == '_'
+fn is_one_of(class: &Regex, character: char) -> bool {
+    class.is_match(character.encode_utf8(&mut [0; 4]))
 }
 
-/// Replaces the matches that are not part of a longer word. `on_match` sees each one replaced.
+fn is_word(character: char) -> bool {
+    is_one_of(&WORD_CHARACTER, character)
+}
+
+fn is_digit(character: char) -> bool {
+    is_one_of(&DIGIT, character)
+}
+
+/// Replaces the matches that are not part of a longer word. `on_match` sees each one replaced. Stops as soon
+/// as the result would pass `MAX_WORKING_BYTES`.
 fn replace_whole(
     pattern: &Regex,
     text: &str,
     replacement: &str,
     mut on_match: impl FnMut(&str),
-) -> String {
+) -> Result<String, Unsupported> {
     let mut out = String::with_capacity(text.len());
     let (mut copied, mut from) = (0, 0);
     while let Some(found) = pattern.find_at(text, from) {
@@ -149,14 +173,21 @@ fn replace_whole(
             from = found.start() + first.map_or(1, char::len_utf8);
             continue;
         }
+        let kept = found.start() - copied;
+        if out.len() + kept + replacement.len() > MAX_WORKING_BYTES {
+            return Err(Unsupported);
+        }
         on_match(found.as_str());
         out.push_str(&text[copied..found.start()]);
         out.push_str(replacement);
         copied = found.end();
         from = found.end();
     }
+    if out.len() + text.len() - copied > MAX_WORKING_BYTES {
+        return Err(Unsupported);
+    }
     out.push_str(&text[copied..]);
-    out
+    Ok(out)
 }
 
 /// Judges from the text only: mostly ASCII letters and at least two different common English words.
@@ -223,8 +254,7 @@ fn smart_rules(text: &str, language: Option<&str>) -> String {
 
 /// Rough spelling-to-sound key: letters and digits only, similar letters merged, doubles dropped.
 fn sound_key(text: &str) -> Vec<u8> {
-    let mut key: String = text
-        .to_lowercase()
+    let mut key: String = casefold(text)
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect();
@@ -283,10 +313,7 @@ fn snap_to_word_list(text: &str, words: &[&str], changes: &mut Vec<Change>) -> S
     if words.is_empty() || text.chars().count() > MAX_SNAP_TRANSCRIPT_CHARACTERS {
         return text.to_string();
     }
-    let listed: HashMap<String, &str> = words
-        .iter()
-        .map(|word| (word.to_lowercase(), *word))
-        .collect();
+    let listed: HashMap<String, &str> = words.iter().map(|word| (casefold(word), *word)).collect();
     let targets: Vec<(&str, Vec<u8>)> = words
         .iter()
         .map(|word| (*word, sound_key(word)))
@@ -307,7 +334,7 @@ fn snap_to_word_list(text: &str, words: &[&str], changes: &mut Vec<Change>) -> S
                 }
             }
             let original = &text[tokens[index].start()..last.end()];
-            if let Some(word) = listed.get(&original.to_lowercase()) {
+            if let Some(word) = listed.get(&casefold(original)) {
                 if span == 1 {
                     chosen = Some((word, 1));
                 }
@@ -365,7 +392,7 @@ fn accepted_words(words: &[String]) -> Result<Vec<&str>, Unsupported> {
         {
             return Err(Unsupported);
         }
-        if seen.insert(trimmed.to_lowercase()) {
+        if seen.insert(casefold(trimmed)) {
             accepted.push(trimmed);
         }
     }
@@ -379,9 +406,8 @@ fn space_punctuation(text: &str) -> String {
             let all = found.get(0).expect("whole match");
             let before = text[..all.start()].chars().next_back();
             let after = text[all.end()..].chars().next();
-            let inside_number = all.len() == 1
-                && before.is_some_and(char::is_numeric)
-                && after.is_some_and(char::is_numeric);
+            let inside_number =
+                all.len() == 1 && before.is_some_and(is_digit) && after.is_some_and(is_digit);
             format!("{}{}", &found[1], if inside_number { "" } else { " " })
         })
         .into_owned()
@@ -419,28 +445,24 @@ pub fn clean(
     let mut changes = Vec::new();
     text = snap_to_word_list(&text, &words, &mut changes);
     let mut replacements: Vec<_> = dictionary.iter().collect();
-    replacements.sort_by_key(|(source, _)| {
-        (
-            std::cmp::Reverse(source.chars().count()),
-            source.to_lowercase(),
-        )
-    });
+    replacements
+        .sort_by_key(|(source, _)| (std::cmp::Reverse(source.chars().count()), casefold(source)));
     for (source, target) in replacements {
         let pattern =
             Regex::new(&format!("(?i){}", regex::escape(source))).map_err(|_| Unsupported)?;
         text = replace_whole(&pattern, &text, target, |found| {
-            if found != target {
+            if found != target && changes.len() < MAX_REPORTED_CHANGES {
                 changes.push(Change {
                     from: found.into(),
                     to: target.clone(),
                 });
             }
-        });
+        })?;
     }
     changes.truncate(MAX_REPORTED_CHANGES);
 
     for (pattern, symbol) in SPOKEN.iter() {
-        text = replace_whole(pattern, &text, symbol, |_| {});
+        text = replace_whole(pattern, &text, symbol, |_| {})?;
     }
     text = space_punctuation(&text);
     text = LINE_BREAK.replace_all(&text, "\n").into_owned();
@@ -525,6 +547,36 @@ mod tests {
         ]);
         assert_eq!(
             clean("hello", &repeated, false, None, &[]),
+            Err(Unsupported)
+        );
+    }
+
+    #[test]
+    fn replacements_that_feed_each_other_stop_at_the_limit() {
+        let letters: Vec<char> = ('a'..='z').collect();
+        let mut doubling: BTreeMap<String, String> = letters
+            .windows(2)
+            .map(|pair| (pair[0].to_string(), format!("{0} {0}", pair[1])))
+            .collect();
+        doubling.insert("z".into(), "z z".into());
+        assert_eq!(clean("a", &doubling, false, None, &[]), Err(Unsupported));
+
+        let few: BTreeMap<String, String> = doubling.into_iter().take(10).collect();
+        let cleaned = clean("a", &few, false, None, &[]).unwrap();
+        assert_eq!(cleaned.text.split(' ').count(), 1 << 10);
+        assert_eq!(cleaned.changes.len(), MAX_REPORTED_CHANGES);
+        assert_eq!(cleaned.changes[0].from, "a");
+    }
+
+    #[test]
+    fn the_working_limit_allows_every_accepted_transcript_and_nothing_longer() {
+        let longest = "😀".repeat(MAX_TRANSCRIPT_CHARACTERS);
+        assert_eq!(longest.len(), MAX_WORKING_BYTES);
+        let pattern = plain("x");
+        assert!(replace_whole(&pattern, &longest, "y", |_| {}).is_ok());
+        let one_more = longest + " x";
+        assert_eq!(
+            replace_whole(&pattern, &one_more, "", |_| {}),
             Err(Unsupported)
         );
     }
