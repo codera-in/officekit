@@ -2766,11 +2766,13 @@ mod tests {
     }
 
     fn command_names(source: &str) -> BTreeSet<String> {
-        let marker = ["#[tauri", "::command]"].concat();
+        // Also with options, such as `(async)`.
+        let marker = ["#[tauri", "::command"].concat();
         let lines: Vec<&str> = source.lines().collect();
         let mut names = BTreeSet::new();
         for (index, line) in lines.iter().enumerate() {
-            if line.trim() != marker {
+            let options = line.trim().strip_prefix(marker.as_str());
+            if !options.is_some_and(|rest| rest.starts_with([']', '('])) {
                 continue;
             }
             let declaration = lines[index + 1..]
@@ -2803,6 +2805,16 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn the_command_scan_sees_commands_with_options() {
+        let marker = ["#[tauri", "::command"].concat();
+        let source = format!(
+            "{marker}]\nfn plain() {{}}\n{marker}(async)]\npub fn waits() {{}}\n{marker}s]\nfn other() {{}}\n"
+        );
+        let names: Vec<String> = command_names(&source).into_iter().collect();
+        assert_eq!(names, ["plain", "waits"]);
     }
 
     #[test]

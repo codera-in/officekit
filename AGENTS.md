@@ -28,7 +28,7 @@ Use Conventional Commit prefixes such as `feat:`, `fix:`, `docs:`, or `chore(tau
 
 ## Review
 
-Before a pull request into `main` is merged, somebody other than its author reviews it: CodeRabbit or the review board (`/se-review`). The author's own review does not count. Use the checklist in `.claude/se-rules/personas/reviewer.md`. When an outside review finds a real problem that ours missed, the same pull request adds the regression test, the pitfall entry and, when no rule would have caught it, the rule (rule 8 there). Owner rule, 2026-12-23.
+Before a pull request into `main` is merged, somebody other than its author reviews it: CodeRabbit or the review board (`/se-review`). The author's own review does not count. Only the owner can decide otherwise, for one pull request, and its description says so. Use the checklist in `.claude/se-rules/personas/reviewer.md`. When an outside review finds a real problem that ours missed, the same pull request adds the regression test, the pitfall entry and, when no rule would have caught it, the rule (rule 8 there). Owner rule, 2026-12-23.
 
 ## Security & Configuration
 

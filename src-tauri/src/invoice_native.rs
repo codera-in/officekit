@@ -7,7 +7,8 @@ use tauri::State;
 
 /// Paths and the native credential remain outside the webview. The backend
 /// revalidates its remembered directory identity before authorizing this binding.
-#[tauri::command]
+// Not on the main thread: Python may have to start first, and the window must not freeze meanwhile.
+#[tauri::command(async)]
 pub fn invoice_library_reconnect(
     binding_id: String,
     token: State<'_, NativeGrantToken>,

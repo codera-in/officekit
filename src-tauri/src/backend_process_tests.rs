@@ -140,6 +140,22 @@ fn a_licence_change_reaches_a_running_python_and_waits_for_the_start_otherwise()
     assert_eq!(pushes.get(), 2);
 }
 
+#[test]
+fn a_missed_licence_change_is_given_only_to_a_python_that_proves_itself_again() {
+    let licence = LicenceState::default();
+    give_missed(
+        &licence,
+        || panic!("nothing was missed"),
+        || panic!("given"),
+    );
+    licence.missed.store(true, SeqCst);
+    give_missed(&licence, || false, || panic!("given to a stranger"));
+    assert!(licence.missed.load(SeqCst), "kept for the next time");
+    let given = std::cell::Cell::new(false);
+    give_missed(&licence, || true, || given.set(true));
+    assert!(given.get() && !licence.missed.load(SeqCst));
+}
+
 /// The same process as in the app, started from the source checkout instead of the bundle.
 struct FromSource {
     home: std::path::PathBuf,

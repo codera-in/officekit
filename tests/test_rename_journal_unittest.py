@@ -274,8 +274,9 @@ def test_files_a_failed_repair_left_behind_are_not_renamed_and_are_tried_again(f
     jobs.close()
 
 
-@pytest.mark.parametrize("other_file", [False, True])
-def test_an_undo_works_after_its_drive_came_back_under_another_number(folder, journal, other_file):
+@pytest.mark.parametrize("changed", [None, "id", "time"])
+def test_an_undo_works_after_its_drive_came_back_under_another_number(folder, journal, changed):
+    """A copy on a backup drive has the same names, sizes and times, but not the same ids."""
     jobs, key = store(journal, folder)
     undo = {"previewId": run(jobs, key, "rename-apply", swap(jobs, key))["result"]["undoId"]}
     jobs.close()
@@ -283,12 +284,13 @@ def test_an_undo_works_after_its_drive_came_back_under_another_number(folder, jo
     entry = json.loads(path.read_text())
     for file in entry["files"]:
         file["signature"][0] += 1
-        file["signature"][3] += other_file
+        file["signature"][1] += changed == "id"
+        file["signature"][3] += changed == "time"
         file["signature"][5] = None
     path.write_text(json.dumps(entry))
     jobs, _ = store(RenameJournal(journal.folder), folder)
     result = run(jobs, key, "rename-undo", undo)["result"]
-    assert (result["renamed"], result["missing"]) == ((0, 2) if other_file else (2, 0))
+    assert (result["renamed"], result["missing"]) == ((0, 2) if changed else (2, 0))
     jobs.close()
 
 
@@ -331,6 +333,78 @@ def test_a_rename_whose_record_cannot_be_cleared_is_taken_back(folder, journal, 
     assert run(jobs, key, "rename-apply", swap(jobs, key))["state"] == "ready"
     assert [entry["state"] for entry in entries(journal)] == ["undo"]
     jobs.close()
+
+
+def test_a_rename_that_is_only_partly_taken_back_keeps_its_record(folder, journal, monkeypatch):
+    jobs, key = store(journal, folder)
+    options = swap(jobs, key)
+    monkeypatch.setattr(journal, "finish", lambda *args: journal.remove(args[0]))
+    begin, rename = journal.begin, engine_file_jobs.exclusive_rename
+
+    def then_locked(*args):
+        done = begin(*args)
+        os.chmod(journal.folder, 0o500)
+        return done
+
+    def no_way_back(source, target, parent):
+        if source.startswith(".officekit-rename-") and os.path.exists(folder / "stop"):
+            raise PermissionError
+        rename(source, target, parent)
+        if {"a.txt", "b.txt"} <= {path.name for path in folder.iterdir()} and source.startswith(".officekit-rename-"):
+            (folder / "stop").touch()
+
+    monkeypatch.setattr(journal, "begin", then_locked)
+    monkeypatch.setattr(engine_file_jobs, "exclusive_rename", no_way_back)
+    status = run(jobs, key, "rename-apply", options)
+    os.chmod(journal.folder, 0o700)
+    assert status["state"] == "failed"
+    assert sum(name.startswith(".officekit-rename-") for name in contents(folder)) == 2
+    monkeypatch.undo()
+    # Another rename does not clear it away, and the next start puts the files right.
+    (folder / "stop").unlink()
+    (folder / "c.txt").write_text("c")
+    other, _ = store(journal, folder)
+    chosen = other.selections.register_native([str(folder / "c.txt")], "read-write", "grant")["id"]
+    plan = run(other, chosen, "rename-preview", {"pattern_type": "affix", "prefix": "x-"})["result"]
+    assert run(other, chosen, "rename-apply", {"previewId": plan["previewId"]})["state"] == "ready"
+    RenameJournal(journal.folder, process_started=lambda pid: None).recover()
+    assert contents(folder) == {"a.txt": "a", "b.txt": "b", "x-c.txt": "c"}
+    jobs.close()
+    other.close()
+
+
+def test_a_settled_folder_is_not_touched_when_another_one_is_tried_again(folder, journal, monkeypatch):
+    second = folder.with_name("second")
+    second.mkdir()
+    (second / "c.txt").write_text("c")
+    jobs, _ = store(journal, folder)
+    key = jobs.selections.register_native([str(folder), str(second)], "read-write", "grant")["id"]
+    plan = run(jobs, key, "rename-preview", {"pattern_type": "affix", "prefix": "x-"})["result"]
+    saved = jobs.previews[plan["previewId"]]["mapping"]
+    moves = [(item, target, f".officekit-rename-{index}") for index, (item, target) in enumerate(saved)]
+    assert journal.begin("11111111-1111-4111-8111-111111111111", key, jobs.selections.get(key), moves)
+    jobs.close()
+    for item, _, temporary in moves:
+        os.rename(item.path, Path(item.path).with_name(temporary))
+    (folder / "a.txt").write_text("in the way")
+
+    restarted = RenameJournal(journal.folder, process_started=lambda pid: None)
+    rename = engine_rename_journal.exclusive_rename
+
+    def refuse_second(source, target, parent):
+        if "c.txt" in target:
+            raise PermissionError
+        rename(source, target, parent)
+
+    monkeypatch.setattr(engine_rename_journal, "exclusive_rename", refuse_second)
+    restarted.recover()
+    assert contents(folder) == {"a.txt": "in the way", "x-a.txt": "a", "b.txt": "b"}
+    monkeypatch.setattr(engine_rename_journal, "exclusive_rename", rename)
+    (folder / "a.txt").unlink()
+    assert not restarted.is_stranded({str(second / "c.txt")})
+    assert contents(second) == {"c.txt": "c"}
+    assert contents(folder) == {"x-a.txt": "a", "b.txt": "b"}
+    assert entries(restarted) == []
 
 
 def test_the_new_names_are_on_disk_before_the_record_says_so(folder, journal, monkeypatch):

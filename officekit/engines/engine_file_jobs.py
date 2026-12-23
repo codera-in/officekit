@@ -1250,6 +1250,8 @@ class FileJobStore:
             if rollback_complete and self.journal is not None:
                 with contextlib.suppress(OSError):  # the files have their old names, so the record can do no harm
                     self.journal.remove(journal_id)
+            elif self.journal is not None:
+                self.journal.keep(journal_id)
             recovery = []
             for item, target_path in mapping:
                 original = os.path.basename(item.path)
@@ -1305,8 +1307,9 @@ class FileJobStore:
                 if now[0] == item.signature[0]:
                     same = now[1] == item.signature[1] or created
                 else:
-                    # A drive gets a new number when it is connected again, and some give their files new ids too.
-                    same = now[2:4] == item.signature[2:4] or (now[1] == item.signature[1] and created)
+                    # A drive gets a new number when it is connected again. Size and time alone prove nothing: a backup
+                    # drive in the same place has them too.
+                    same = now[1] == item.signature[1] and (now[2:4] == item.signature[2:4] or created)
                 if not stat.S_ISREG(value.st_mode) or not same:
                     missing += 1
                     continue

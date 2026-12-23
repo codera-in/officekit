@@ -102,14 +102,16 @@ class RenameJournal:
         return os.path.join(self.folder, f'{uuid.UUID(key)}.json')
 
     def _write(self, key, state, selection_id, selection, files, ttl):
-        """True once the entry is safely on disk."""
-        path = self._path(key)
-        temporary = f'{path}.{uuid.uuid4().hex}.tmp'
         entry = _Entry(version=1, state=state, pid=os.getpid(), started=self.process_started(os.getpid()) or 0.0,
                        expires=self.clock() + ttl, files=files,
                        selection=_Selection(id=selection_id, access=selection.access,
                                             roots=[_Root(path=root, identity=list(ids), directory=directory)
                                                    for root, ids, directory in selection.roots]))
+        return self._save(self._path(key), entry)
+
+    def _save(self, path, entry):
+        """True once the entry is safely on disk."""
+        temporary = f'{path}.{uuid.uuid4().hex}.tmp'
         try:
             data = entry.model_dump_json().encode()
             if len(data) > MAX_JOURNAL_BYTES:
@@ -162,6 +164,10 @@ class RenameJournal:
         """Fails when the entry stays: the next start would then roll a finished rename back."""
         if not self._unlink(self._path(key)):
             raise OSError('OfficeKit could not update its record of this rename')
+
+    def keep(self, key):
+        """A rename that could not be taken back completely needs its entry, also when deleting it was tried before."""
+        self.undeleted.discard(self._path(key))
 
     def _read(self, path):
         try:
@@ -229,9 +235,15 @@ class RenameJournal:
         # Every folder is tried, also after one that is not there.
         states = {folder: self._roll_back_folder(folder, files) for folder, files in folders.items()}
         self.stranded.pop(path, None)
-        if set(states.values()) == {'done'}:
+        left = [file for folder, files in folders.items() if states[folder] != 'done' for file in files]
+        if not left:
             self._unlink(path)
-        elif 'stranded' in states.values():
+            return
+        if len(left) < len(entry.files):
+            # What is settled is not looked at again: a file could change its name long after.
+            entry = entry.model_copy(update={'files': left})
+            self._save(path, entry)
+        if 'stranded' in states.values():
             self.stranded[path] = (entry, {name for folder, files in folders.items() if states[folder] == 'stranded'
                                            for file in files for name in (file.path, file.target)})
 

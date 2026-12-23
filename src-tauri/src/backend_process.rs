@@ -262,9 +262,11 @@ impl Host for Arc<PythonProcess> {
     }
 
     fn goes_on(&self) {
-        if self.licence_state.missed.swap(false, SeqCst) {
-            self.give_licence();
-        }
+        give_missed(
+            &self.licence_state,
+            || crate::backend_is_ready(self.backend.address(), &self.tokens.api),
+            || self.give_licence(),
+        );
     }
 
     fn kill(&self) {
@@ -282,6 +284,15 @@ impl EntitlementTransport for PythonProcess {
 
     fn delete(&self) -> Result<(), PushError> {
         push_if_running(&self.backend, &self.licence_state, || self.licence.delete())
+    }
+}
+
+/// No answer to the stop is not a refusal: Python may be gone and its port taken. So it proves again who it is
+/// before it gets a token. If it cannot, the change stays missed and the next start gives it.
+fn give_missed(licence: &LicenceState, is_ours: impl FnOnce() -> bool, give: impl FnOnce()) {
+    if licence.missed.load(SeqCst) && is_ours() {
+        licence.missed.store(false, SeqCst);
+        give();
     }
 }
 

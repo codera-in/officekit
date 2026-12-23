@@ -1,12 +1,16 @@
 # Version history
 
-| 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.1.0 → 1.2.0 | What an outside review finds becomes a test, a pitfall entry and, when needed, a rule (owner). |
-| 2026-12-23 | docs/PRD.md | 1.0.68 → 1.0.69 | ODS-2 exception: one background start for each new version (owner). |
-| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.3 → 1.7.4 | How that start works. |
-| 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.0.0 → 1.1.0 | Checklist for state that outlives a request, a reviewer other than the author, and checking findings; #102 and #103 were merged on the author's review alone and 11 major findings came later (#105). |
-| 2026-12-23 | API-CONTRACT.md | 1.132.0 → 1.132.1 | A forced shutdown waits up to 30 s for a batch rename. |
-| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.2 → 1.7.3 | CodeRabbit review of #102 and #103. |
-| 2026-12-23 | docs/TESTING.md | 1.12.462 → 1.12.463 | Cargo commands name the manifest. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.4 → 1.7.5 | CodeRabbit review of #107. Author: Claude, for the owner. |
+| 2026-12-23 | docs/TESTING.md | 1.12.463 → 1.12.464 | First-start check, and the test for commands on the main thread (#107). Author: Claude, for the owner. |
+| 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.2.0 → 1.2.1 | Only the owner can merge without an independent review (#107). Author: Claude, for the owner. |
+| 2026-12-23 | .claude/se-rules/versioning.md | 1.0.0 → 1.0.1 | The pitfalls file is kept out of git on purpose (#107). Author: Claude, for the owner. |
+| 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.1.0 → 1.2.0 | What an outside review finds becomes a test, a pitfall entry and, when needed, a rule (owner). Author: Claude, for the owner. |
+| 2026-12-23 | docs/PRD.md | 1.0.68 → 1.0.69 | ODS-2 exception: one background start for each new version (owner). Author: Claude, for the owner. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.3 → 1.7.4 | How that start works. Author: Claude, for the owner. |
+| 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.0.0 → 1.1.0 | Checklist for state that outlives a request, a reviewer other than the author, and checking findings; #102 and #103 were merged on the author's review alone and 11 major findings came later (#105). Author: Claude, for the owner. |
+| 2026-12-23 | API-CONTRACT.md | 1.132.0 → 1.132.1 | A forced shutdown waits up to 30 s for a batch rename. Author: Claude, for the owner. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.2 → 1.7.3 | CodeRabbit review of #102 and #103. Author: Claude, for the owner. |
+| 2026-12-23 | docs/TESTING.md | 1.12.462 → 1.12.463 | Cargo commands name the manifest. Author: Claude, for the owner. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.1 → 1.7.2 | Review of #102 and #103: rename recovery after a drive is connected again; an undo waits for it. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.0 → 1.7.1 | Python proves who it is before it gets a token. |
 | 2026-12-23 | API-CONTRACT.md | 1.131.0 → 1.132.0 | Challenge and proof on `GET /api/health`. |

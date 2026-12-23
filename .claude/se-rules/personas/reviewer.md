@@ -1,5 +1,5 @@
 ---
-version: 1.2.0
+version: 1.2.1
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -32,10 +32,12 @@ version: 1.2.0
    - **Back again**: after a restart, a sleep, a power cut or a drive that is
      connected again, are saved ids, times and open pages still valid?
    - **New wait**: something that used to be running may now have to start. Which
-     deadlines of its callers were set without that?
+     deadlines of its callers were set without that, and which thread waits? Never
+     the main one.
 6. **The author's own review does not count as the review.** Code from the session
    that wrote it needs a reviewer that did not (CodeRabbit or a fresh se-review
-   board). If that is skipped, the pull request says so and names who decided it.
+   board). Without one it is not merged into `main`. Only the owner can decide
+   otherwise, for one pull request, and its description says so.
 7. **A finding is a claim.** Check it against the code and the existing tests
    before changing anything; a fix that breaks a test of intended behaviour is the
    wrong fix. Record what was rejected and why.

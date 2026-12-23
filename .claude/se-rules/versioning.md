@@ -1,5 +1,5 @@
 ---
-version: 1.0.0
+version: 1.0.1
 ---
 
 # Versioning & pitfalls rules
@@ -30,7 +30,9 @@ Rules:
 ## Pitfalls file
 
 - Location: `docs/PITFALLS.md` (or `PITFALLS.md` at the repo root if there is no
-  `docs/`). Committed — it is only useful if it persists.
+  `docs/`). In this public repository git ignores it
+  on purpose: the main checkout has the copy that new workspaces get, so every new
+  entry is written there too.
 - Every bug — caught in review, in dev, or in production — gets an **Active** entry:
   what happened, root cause (*why* it was missed and which phase let it through),
   prevention, **a regression test (required — the entry is incomplete without its
