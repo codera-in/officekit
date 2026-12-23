@@ -9,7 +9,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 // is checked for its page count through the API's own page reader.
 const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const AUTH = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` };
-const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_protect', 'Protect PDF'],
+const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_reorder_pages', 'Reorder pages'], ['pdf_protect', 'Protect PDF'],
   ['pdf_unlock', 'Unlock PDF'], ['pdf_compress', 'Compress PDF'], ['pdf_to_images', 'PDF to images'], ['pdf_from_images', 'Images to PDF'],
   ['pdf_from_documents', 'Documents to PDF'], ['pdf_odd_even_pages', 'Odd pages'], ['pdf_rotate_pages', 'Rotate pages'], ['pdf_header_footer', 'Header and footer'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 
@@ -80,8 +80,7 @@ test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pag
   await page.locator('#f-g1name').fill('cover.pdf');
   await page.locator('#f-g1pages').fill('1-2');
   await page.locator('#f-g2name').fill('end.pdf');
-  await expect(page.locator('[data-pgto="g2pages"][data-pgpick="1"]')).toBeDisabled(); // already in the first part
-  await page.locator('[data-pgto="g2pages"][data-pgpick="4"]').check(); // the count comes from the PDF itself
+  await page.locator('#pb-4').click(); // a page of the PDF itself, into the part being edited
   await expect(page.locator('#f-g2pages')).toHaveValue('4');
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('report_split-pages.zip', { timeout: 30_000 });
@@ -93,13 +92,26 @@ test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pag
 
   problems = await open(page, 'pdf_delete_pages');
   await choose(page, [pdf('deck.pdf', 4)], '#v-tool [data-pg="choose"]');
-  await expect(page.locator('#v-tool .pcx-card img')).toHaveCount(4, { timeout: 30_000 });
-  await page.locator('#v-tool [data-pd="2"]').click();
+  await expect(page.locator('#v-tool .pb-c img')).toHaveCount(4, { timeout: 30_000 });
+  await page.locator('#pb-2').click();
   await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .rhead b')).toHaveText('Page deleted', { timeout: 30_000 });
   const out = await download(page, () => page.locator('#b-act').click());
   expect(out.name).toBe('deck_pages-removed.pdf');
   expect(await pageCount(request, out.bytes)).toBe(3);
+  expect(problems).toEqual([]);
+
+  problems = await open(page, 'pdf_reorder_pages');
+  await choose(page, [pdf('deck.pdf', 4)], '#v-tool [data-pg="choose"]');
+  await page.locator('#pb-4').click();
+  await page.keyboard.press('r');
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.locator('#pb-1').click();
+  await page.keyboard.press('Backspace');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-tool .rhead .m')).toHaveText('3 pages · new order · 1 turned · 1 taken out', { timeout: 30_000 });
+  const moved = await download(page, () => page.locator('#b-act').click());
+  expect(await pageCount(request, moved.bytes)).toBe(3);
   expect(problems).toEqual([]);
 });
 

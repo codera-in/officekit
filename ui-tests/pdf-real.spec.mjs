@@ -7,7 +7,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 // Show in Finder and Copy hold the real result. Passwords never reach a toast, the status line or a run record.
 const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_compress', 'Compress PDF'], ['pdf_protect', 'Protect PDF'], ['pdf_unlock', 'Unlock PDF'],
   ['pdf_rotate_pages', 'Rotate pages'], ['pdf_text_extract', 'Extract PDF text'], ['pdf_metadata_view', 'Inspect PDF'], ['pdf_to_images', 'PDF to images'],
-  ['pdf_table_extractor', 'Extract PDF tables'], ['pdf_compare', 'Compare PDFs'], ['pdf_delete_pages', 'Delete pages'], ['pdf_reorder_pages', 'Reorder pages'],
+  ['pdf_table_extractor', 'Extract PDF tables'], ['pdf_compare', 'Compare PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_reorder_pages', 'Reorder pages'],
   ['pdf_reverse_pages', 'Reverse pages'], ['pdf_delete_blank_pages', 'Delete blank pages'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 const PDF = { status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF' };
 const ZIP = { status: 200, headers: { 'content-type': 'application/zip', 'x-officekit-page-count': '3' }, body: Buffer.from('PK\u0003\u0004rest-of-zip') };
@@ -379,67 +379,141 @@ const choosePdf = async (page, files) => {
   await page.locator('#v-tool [data-pg="choose"]').click();
   await (await fc).setFiles(files);
 };
-const cardPages = page => page.locator('#v-tool .pcx-card').evaluateAll(cards => cards.map(c => +c.dataset.page));
+// The board's pages in the order they stand, as a screen reader hears them.
+const boardPages = page => page.locator('#v-tool .pb').evaluate(b => (b.getAttribute('aria-owns') || '').split(' ').map(id => +id.slice(3)));
+const tile = (page, n) => page.locator(`#pb-${n}`);
+const reads = posts => posts.filter(p => p.path === '/api/pdf/page-thumbnails').map(p => field(p.body, 'page_numbers').split(',').map(Number));
+const settled = page => page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'));
+async function drag(page, from, to) {
+  await settled(page);
+  const a = await tile(page, from).boundingBox(), b = await tile(page, to).boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + 40); await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 8 });
+}
 
-test('Delete pages: the real page count and images, 24 at a time; the chosen pages go in the request and Download saves', async ({ page }) => {
+test('Delete pages: pressing marks real pages, ⇧ marks a run, the new numbers show, and ⌘Z brings them back', async ({ page }) => {
   const { posts, problems } = await start(page, { tool: 'pdf_delete_pages', routes: { '/api/pdf/page-thumbnails': thumbs(30), '/api/pdf/pages/delete': PDF } });
   await open(page, 'pdf_delete_pages');
-  await expect(page.locator('#v-tool .pcx-card')).toHaveCount(0);
-  await expect(page.locator('#status')).toHaveText('Select one PDF to load page thumbnails.');
+  await expect(page.locator('#status')).toHaveText('Choose a PDF to see its pages.');
   await page.locator('#v-tool [data-drop]').evaluate(z => {
     const dt = new DataTransfer(); ['a.pdf', 'b.pdf'].forEach(n => dt.items.add(new File(['%PDF-1.4'], n, { type: 'application/pdf' })));
     z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
   await expect(page.locator('#status')).toHaveText('This task accepts one PDF. Choose a single file.');
   await choosePdf(page, [pdfFile('report.pdf')]);
-  await expect(page.locator('#v-tool .pcx-fhead')).toContainText('30 pages');
-  await expect(page.locator('#v-tool .pcx-card img')).toHaveCount(24);
-  await expect(page.locator('#v-tool .pcx-grow')).toContainText('Showing 1–24 of 30 pages');
-  await expect(page.locator('#v-tool .pcx-card .pcx-cl').first()).toHaveAttribute('title', '612 × 792 pt');
-  expect(posts.filter(p => p.path === '/api/pdf/page-thumbnails').map(p => field(p.body, 'page_numbers'))).toEqual(['1', Array.from({ length: 24 }, (_, i) => i + 1).join(',')]);
+  await expect(page.locator('#v-tool .pb-head')).toContainText('30 pages');
   await expect(page.locator('#b-act')).toBeDisabled();
-  for (const n of [2, 3, 5]) await page.locator(`#v-tool [data-pd="${n}"]`).click();
-  await expect(page.locator('#v-tool .pcx-cap').last()).toHaveText('3 pages selected for removal · 27 will remain');
-  await page.locator('#v-tool [data-pg="next"]').click();
-  await expect(page.locator('#v-tool .pcx-grow')).toContainText('Showing 25–30 of 30 pages');
-  await expect(page.locator('#v-tool .pcx-card img')).toHaveCount(6);
-  expect(field(posts.filter(p => p.path === '/api/pdf/page-thumbnails').at(-1).body, 'page_numbers')).toBe('25,26,27,28,29,30');
+  await tile(page, 2).click(); await tile(page, 5).click({ modifiers: ['Shift'] }); await tile(page, 4).click();
+  await expect(page.locator('#b-act')).toHaveText('Delete 3 pages');
+  await expect(page.locator('#status')).toHaveText('27 pages will stay.');
+  await expect(tile(page, 4).locator('.pb-n')).toHaveText('4→2');
+  await expect(tile(page, 5)).toHaveAttribute('aria-label', 'Page 5, goes');
+  await page.keyboard.press('Meta+z');
+  await expect(page.locator('#b-act')).toHaveText('Delete 4 pages');
+  await page.keyboard.press('Meta+Shift+z');
+  await expect(page.locator('#b-act')).toHaveText('Delete 3 pages');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .rhead b')).toHaveText('Pages deleted', { timeout: 10_000 });
   await expect(page.locator('#v-tool .rhead .m')).toHaveText('3 pages removed · 27 pages left.');
-  const run = posts.find(p => p.path === '/api/pdf/pages/delete').body;
-  expect([field(run, 'page_ranges')]).toEqual(['2-3,5']);
+  await expect(page.locator('#v-tool .pb-strip figcaption').nth(1)).toHaveText('4→2');
+  expect(field(posts.find(p => p.path === '/api/pdf/pages/delete').body, 'page_ranges')).toBe('2-3,5');
   await expect(page.locator('#v-tool .rbody')).toContainText('report_pages-removed.pdf');
   await page.locator('#b-act').click();
   await expect.poll(() => calls(page, 'result_save')).toHaveLength(1);
   expect((await calls(page, 'result_save'))[0].suggestedName).toBe('report_pages-removed.pdf');
   await page.locator('#v-tool [data-tact="reveal"]').click();
   await expect.poll(() => calls(page, 'result_reveal')).toHaveLength(1);
-  const runs = await page.evaluate(() => window.OfficeKitPdfRuns.list());
-  expect(runs[0]).toMatchObject({ tool: 'pdf_delete_pages', state: 'done', output: 'report_pages-removed.pdf' });
+  expect((await page.evaluate(() => window.OfficeKitPdfRuns.list()))[0]).toMatchObject({ tool: 'pdf_delete_pages', state: 'done', output: 'report_pages-removed.pdf' });
+  await page.locator('#v-tool [data-pg="back"]').click(); // the pages are still marked as they were
+  await expect(page.locator('#b-act')).toHaveText('Delete 3 pages');
   expect(problems).toEqual([]);
 });
 
-test('Reorder pages: ↑/↓, Alt+arrows, Reverse and Reset change the order sent; Reverse pages opens reversed', async ({ page }) => {
-  const { posts, problems } = await start(page, { tool: 'pdf_reorder_pages', routes: { '/api/pdf/page-thumbnails': thumbs(4), '/api/pdf/pages/reorder': PDF } });
+test('Reorder pages: drag one or several, Escape puts them back, turn, take out, undo; the request is the board', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_reorder_pages', routes: { '/api/pdf/page-thumbnails': thumbs(6), '/api/pdf/pages/reorder': PDF } });
   await open(page, 'pdf_reorder_pages');
   await choosePdf(page, [pdfFile('deck.pdf')]);
-  await expect.poll(() => cardPages(page)).toEqual([1, 2, 3, 4]);
-  await page.locator('#v-tool [data-pm="0"][data-d="1"]').click();
-  await expect.poll(() => cardPages(page)).toEqual([2, 1, 3, 4]);
-  await page.locator('#v-tool [data-pgi="3"]').focus();
-  await page.keyboard.press('Alt+ArrowUp');
-  await expect.poll(() => cardPages(page)).toEqual([2, 1, 4, 3]);
-  await page.locator('#v-tool [data-pg="rev"]').click();
-  await expect.poll(() => cardPages(page)).toEqual([3, 4, 1, 2]);
-  await page.locator('#v-tool [data-pg="reset"]').click();
-  await page.locator('#v-tool [data-pm="2"][data-d="-1"]').click();
-  await expect.poll(() => cardPages(page)).toEqual([1, 3, 2, 4]);
+  await expect.poll(() => boardPages(page)).toEqual([1, 2, 3, 4, 5, 6]);
+  await expect(page.locator('#b-act')).toBeDisabled(); // nothing has changed yet
+  await drag(page, 1, 3);
+  await expect.poll(() => boardPages(page)).toEqual([2, 3, 1, 4, 5, 6]); // the others make room before the drop
+  await page.keyboard.press('Escape'); await page.mouse.up();
+  await expect.poll(() => boardPages(page)).toEqual([1, 2, 3, 4, 5, 6]);
+  await drag(page, 1, 3); await page.mouse.up();
+  await expect.poll(() => boardPages(page)).toEqual([2, 3, 1, 4, 5, 6]);
+  await expect(tile(page, 1).locator('.pb-n')).toHaveText('1→3');
+  await settled(page);
+  await tile(page, 5).click(); await tile(page, 6).click({ modifiers: ['Meta'] });
+  await expect(page.locator('#v-tool .pb-do')).toContainText('2 selected');
+  await drag(page, 6, 2); await page.mouse.up();
+  await expect.poll(() => boardPages(page)).toEqual([5, 6, 2, 3, 1, 4]);
+  await page.locator('#v-tool [data-pg="right"]').click(); // both that are selected
+  await settled(page);
+  await tile(page, 3).hover(); await tile(page, 3).locator('[data-pbt="out"]').click();
+  await expect.poll(() => boardPages(page)).toEqual([5, 6, 2, 1, 4]);
+  await page.locator('#v-tool .pb').press('Meta+z');
+  await expect.poll(() => boardPages(page)).toEqual([5, 6, 2, 3, 1, 4]);
+  await page.keyboard.press('Meta+Shift+z');
+  await expect.poll(() => boardPages(page)).toEqual([5, 6, 2, 1, 4]);
+  await expect(page.locator('#status')).toHaveText('5 pages · new order · 2 turned · 1 taken out');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.locator('#b-act').click();
-  await expect(page.locator('#v-tool .rhead b')).toHaveText('Pages reordered', { timeout: 10_000 });
-  await expect(page.locator('#v-tool .rhead .m')).toHaveText('4 pages in the new order.');
-  expect(field(posts.find(p => p.path === '/api/pdf/pages/reorder').body, 'page_order')).toBe('1,3,2,4');
+  await expect(page.locator('#v-tool .rhead b')).toHaveText('New PDF ready', { timeout: 10_000 });
+  const sent = posts.find(p => p.path === '/api/pdf/pages/reorder').body;
+  expect(['page_order', 'removed', 'rotations'].map(n => field(sent, n))).toEqual(['5-6,2,1,4', '3', '{"5":90,"6":90}']);
+  expect(problems).toEqual([]);
+});
+
+test('Reorder pages by keyboard: arrows walk, ⌥ arrows move, R turns, ⌫ takes out, and focus stays on the page', async ({ page }) => {
+  const { problems } = await start(page, { tool: 'pdf_reorder_pages', routes: { '/api/pdf/page-thumbnails': thumbs(4) } });
+  await open(page, 'pdf_reorder_pages');
+  await choosePdf(page, [pdfFile('deck.pdf')]);
+  await tile(page, 1).focus();
+  await page.keyboard.press('ArrowRight'); await expect(tile(page, 2)).toBeFocused();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect.poll(() => boardPages(page)).toEqual([1, 3, 2, 4]);
+  await expect(tile(page, 2)).toBeFocused();
+  await page.keyboard.press('r');
+  await expect(tile(page, 2)).toHaveAttribute('aria-label', 'Page 2, becomes page 3, turned right');
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => boardPages(page)).toEqual([1, 3, 4]);
+  await expect(tile(page, 4)).toBeFocused();
+  await page.locator('#v-tool [data-pg="rev"]').click();
+  await expect.poll(() => boardPages(page)).toEqual([4, 3, 1]);
+  await page.locator('#v-tool [data-pg="reset"]').click();
+  await expect.poll(() => boardPages(page)).toEqual([1, 2, 3, 4]);
+  for (let i = 0; i < 4; i++) { await tile(page, (await boardPages(page))[0]).focus(); await page.keyboard.press('Backspace'); }
+  await expect(page.locator('#status')).toHaveText('Keep at least one page.');
+  expect(await boardPages(page)).toHaveLength(1);
+  expect(problems).toEqual([]);
+});
+
+for (const [width, height] of [[960, 700], [1440, 900], [3440, 1440]]) test(`The page board fits ${width} px with 3 pages and with 300, and reads pictures only as they come near`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  let count = 3;
+  const { posts, problems } = await start(page, { tool: 'pdf_reorder_pages', routes: { '/api/pdf/page-thumbnails': body => thumbs(count)(body) } });
+  await open(page, 'pdf_reorder_pages');
+  await choosePdf(page, [pdfFile('three.pdf')]);
+  await expect(page.locator('#v-tool .pb-c img')).toHaveCount(3);
+  await settled(page);
+  const last = await tile(page, 3).boundingBox();
+  expect(last.x + last.width).toBeLessThanOrEqual(width);
+  expect(last.height).toBeLessThan(height * 0.85);
+  count = 300; const before = reads(posts).length;
+  const fc = page.waitForEvent('filechooser');
+  await page.locator('#v-tool [data-pg="change"]').click();
+  await (await fc).setFiles([pdfFile('long.pdf')]);
+  await expect.poll(() => boardPages(page).then(p => p.length)).toBe(300);
+  await expect(tile(page, 1).locator('img')).toBeVisible();
+  await page.waitForTimeout(500);
+  const early = reads(posts).slice(before).flat();
+  expect(Math.max(...early)).toBeLessThan(150);
+  await tile(page, 300).scrollIntoViewIfNeeded();
+  await expect(tile(page, 300).locator('img')).toBeVisible();
+  expect(await page.evaluate(() => { const s = document.querySelector('#scroll'); return s.scrollWidth <= s.clientWidth + 1; })).toBe(true);
+  await page.locator('#v-tool [data-pg="rev"]').click();
+  await expect.poll(() => boardPages(page).then(p => p[0])).toBe(300);
   expect(problems).toEqual([]);
 });
 
@@ -448,8 +522,9 @@ test('Reverse pages opens the real pages in reverse; a preview error is said and
   const { posts } = await start(page, { tool: 'pdf_reverse_pages', routes: { '/api/pdf/page-thumbnails': body => (fail ? { status: 422, contentType: 'application/json', body: JSON.stringify({ detail: 'This PDF is damaged.' }) } : thumbs(3)(body)) } });
   await open(page, 'pdf_reverse_pages');
   await choosePdf(page, [pdfFile('scan.pdf')]);
-  await expect.poll(() => cardPages(page)).toEqual([3, 2, 1]);
-  await expect(page.locator('#b-act')).toHaveText('Create reordered PDF');
+  await expect.poll(() => boardPages(page)).toEqual([3, 2, 1]);
+  await expect(page.locator('#b-act')).toHaveText('Create new PDF');
+  await expect(page.locator('#b-act')).toBeEnabled();
   fail = true;
   const fc = page.waitForEvent('filechooser');
   await page.locator('#v-tool [data-pg="change"]').click();
@@ -459,7 +534,15 @@ test('Reverse pages opens the real pages in reverse; a preview error is said and
   expect(posts.filter(p => p.path !== '/api/pdf/page-thumbnails')).toEqual([]);
 });
 
-test('Delete blank pages: the found pages come ticked, unticking keeps one, and the level asks again', async ({ page }) => {
+test('A file WebKit first sends empty is asked for again, not called unreadable', async ({ page }) => {
+  let asked = 0;
+  await start(page, { tool: 'pdf_reorder_pages', routes: { '/api/pdf/page-thumbnails': body => (asked++ ? thumbs(3)(body) : { status: 422, contentType: 'application/json', body: '{"detail":"The PDF file is invalid."}' }) } });
+  await open(page, 'pdf_reorder_pages');
+  await choosePdf(page, [pdfFile('scan.pdf')]);
+  await expect.poll(() => boardPages(page)).toEqual([1, 2, 3]);
+});
+
+test('Delete blank pages: the found pages come marked on the board, pressing keeps one, and the level asks again', async ({ page }) => {
   const reports = [];
   const { posts, problems } = await start(page, { tool: 'pdf_delete_blank_pages', routes: {
     '/api/pdf/page-thumbnails': thumbs(5),
@@ -467,17 +550,36 @@ test('Delete blank pages: the found pages come ticked, unticking keeps one, and 
     '/api/pdf/pages/delete': PDF } });
   await open(page, 'pdf_delete_blank_pages');
   await choosePdf(page, [pdfFile('scan.pdf')]);
-  await expect(page.locator('#v-tool .pcx-line')).toHaveText('2 blank pages found. Untick a page to keep it.');
+  await expect(page.locator('#v-tool .pb-line')).toHaveText('2 blank pages found: 2, 4. Press a page to keep it.');
   await expect(page.locator('#b-act')).toHaveText('Delete 2 pages');
-  await page.locator('#v-tool [data-pgb="4"]').click();
+  await tile(page, 4).click();
   await expect(page.locator('#b-act')).toHaveText('Delete 1 page');
   await page.locator('#v-tool #pc-blank').selectOption('white');
   await expect.poll(() => reports).toEqual([{ blank: 'near_white' }, { blank: 'white' }]);
   await expect(page.locator('#b-act')).toHaveText('Delete 2 pages');
-  await page.locator('#v-tool [data-pgb="2"]').click();
+  await tile(page, 2).click();
   await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .rhead b')).toHaveText('Page deleted', { timeout: 10_000 });
   expect(field(posts.find(p => p.path === '/api/pdf/pages/delete').body, 'page_ranges')).toBe('4');
+  expect(problems).toEqual([]);
+});
+
+test('Split: pressing pages on the board fills the chosen part, a page is in one part only, and the result lists each PDF', async ({ page }) => {
+  const { problems } = await start(page, { tool: 'pdf_split', routes: { '/api/pdf/page-thumbnails': thumbs(6), '/api/pdf/split/groups': { status: 200, headers: { 'content-type': 'application/zip' }, body: 'PK\u0003\u0004zip' } } });
+  await open(page, 'pdf_split');
+  await choose(page, [pdfFile('book.pdf')]);
+  await tile(page, 1).click(); await tile(page, 4).click({ modifiers: ['Shift'] });
+  await expect(page.locator('#f-g1pages')).toHaveValue('1-4');
+  await page.locator('#f-g2name').focus(); // the part being edited is the part being filled
+  await expect(page.locator('#sb-to')).toHaveValue('g2');
+  await tile(page, 4).click(); await tile(page, 6).click();
+  await expect(page.locator('#f-g1pages')).toHaveValue('1-3');
+  await expect(page.locator('#f-g2pages')).toHaveValue('4, 6');
+  await expect(page.locator('#sb .pb-line')).toContainText('1 page left out so far.');
+  await expect(tile(page, 4)).toHaveAttribute('aria-label', 'Page 4, in part-2');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .pb-parts .li')).toHaveText([/part-1\.pdf\s*pages 1-3/, /part-2\.pdf\s*pages 4, 6/], { timeout: 10_000 });
+  await expect(page.locator('#sb')).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

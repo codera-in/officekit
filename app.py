@@ -2152,8 +2152,10 @@ async def api_pdf_text_extract(
 async def api_render_pdf_page_thumbnails(
     file: UploadFile = File(...),
     page_numbers: str = Form(..., max_length=4_096),
+    max_edge: int = Form(PdfImageExportEngine.THUMBNAIL_EDGE_PIXELS, ge=PdfImageExportEngine.MIN_THUMBNAIL_EDGE_PIXELS,
+                         le=PdfImageExportEngine.MAX_THUMBNAIL_EDGE_PIXELS),
 ):
-    """Return an ordered bounded set of local PDF page thumbnails."""
+    """Return an ordered bounded set of local PDF page thumbnails, at most ``max_edge`` pixels on the long side."""
     content = await read_api_upload(file)
     try:
         parts = page_numbers.split(",")
@@ -2163,7 +2165,7 @@ async def api_render_pdf_page_thumbnails(
             raise ValueError("Invalid thumbnail page list")
         requested_pages = [int(part) for part in parts]
         result = await run_pdf(
-            PdfImageExportEngine.render_page_thumbnails, content, requested_pages,
+            PdfImageExportEngine.render_page_thumbnails, content, requested_pages, max_edge=max_edge,
         )
     except (ValueError, OSError, RuntimeError):
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE) from None

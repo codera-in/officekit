@@ -19,16 +19,19 @@ class PdfImageExportEngine:
     MAX_OUTPUT_BYTES = 128 * 1024 * 1024
     MAX_THUMBNAIL_DOCUMENT_PAGES = 2_000
     MAX_THUMBNAIL_WINDOW = 24
-    MAX_THUMBNAIL_EDGE_PIXELS = 240
+    THUMBNAIL_EDGE_PIXELS = 240
+    MIN_THUMBNAIL_EDGE_PIXELS, MAX_THUMBNAIL_EDGE_PIXELS = 64, 640
     MAX_THUMBNAIL_RESPONSE_BYTES = 16 * 1024 * 1024
 
     @classmethod
-    def render_page_thumbnails(cls, content, page_numbers, pdfium_module=None):
+    def render_page_thumbnails(cls, content, page_numbers, pdfium_module=None, max_edge=THUMBNAIL_EDGE_PIXELS):
         """Render a bounded, ordered set of source pages for local page review."""
         if not isinstance(content, bytes) or not content or len(content) > cls.MAX_PDF_BYTES:
             raise ValueError("PDF input is empty or exceeds the processing limit")
         if not isinstance(page_numbers, list) or not 1 <= len(page_numbers) <= cls.MAX_THUMBNAIL_WINDOW:
             raise ValueError("Select between 1 and 24 pages for thumbnail preview")
+        if type(max_edge) is not int or not cls.MIN_THUMBNAIL_EDGE_PIXELS <= max_edge <= cls.MAX_THUMBNAIL_EDGE_PIXELS:
+            raise ValueError("Page pictures are 64 to 640 pixels on the long side")
         if any(
             isinstance(number, bool) or not isinstance(number, int)
             or not 1 <= number <= cls.MAX_THUMBNAIL_DOCUMENT_PAGES
@@ -64,7 +67,7 @@ class PdfImageExportEngine:
                     width_points, height_points = page.get_size()
                     if not all(math.isfinite(value) and value > 0 for value in (width_points, height_points)):
                         raise ValueError("PDF page dimensions are invalid")
-                    scale = min(cls.MAX_THUMBNAIL_EDGE_PIXELS / max(width_points, height_points), 1.0)
+                    scale = min(max_edge / max(width_points, height_points), 1.0)
                     bitmap = page.render(
                         scale=scale,
                         fill_color=(255, 255, 255, 255),

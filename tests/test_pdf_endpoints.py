@@ -12,6 +12,7 @@ pytest.importorskip("PIL")
 pytest.importorskip("pandas")
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import app
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
@@ -384,6 +385,28 @@ def test_page_thumbnails_route_returns_ordered_local_images_in_bounded_window(cl
         assert item["width_points"] > 0
         assert item["height_points"] > 0
         assert base64.b64decode(item["data_base64"]).startswith(b"\x89PNG\r\n\x1a\n")
+
+
+@pytest.mark.parametrize("edge, size", [(None, (240, 180)), (560, (560, 420)), (64, (64, 48))])
+def test_page_thumbnails_are_as_sharp_as_the_board_asks(client, edge, size):
+    response = client.post(
+        "/api/pdf/page-thumbnails",
+        files={"file": ("source.pdf", make_pdf([(800, 600)]), "application/pdf")},
+        data={"page_numbers": "1", **({"max_edge": edge} if edge else {})},
+    )
+    assert response.status_code == 200
+    with Image.open(io.BytesIO(base64.b64decode(response.json()["pages"][0]["data_base64"]))) as picture:
+        assert picture.size == size
+
+
+@pytest.mark.parametrize("edge", [63, 641, "big"])
+def test_page_thumbnails_refuse_sizes_outside_the_bounds(client, edge):
+    response = client.post(
+        "/api/pdf/page-thumbnails",
+        files={"file": ("source.pdf", make_pdf([(800, 600)]), "application/pdf")},
+        data={"page_numbers": "1", "max_edge": edge},
+    )
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("page_numbers", ["4", "0", "1,1", "1-2", ",1", ",".join(map(str, range(1, 26)))])
