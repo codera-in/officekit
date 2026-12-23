@@ -260,9 +260,9 @@ const FILE_TOOL_CUTS = [
   ['  const PART_SIZES', '  const state = {'], ['  const bytesText', '  const sleep ='], ['  function checksumMatch', '  async function inspectFixExtension'],
   ['  const find = {', '  async function findRun'], ['  function findRows', '  function findRender'], ['  const COMPARE_CHIPS', '  async function compareChoose'],
   ['  const defaultZipName', '  async function zipChoose'], ['  const zipSafeName', '  async function zipRun'], ['  const rename = {', '  async function renameChoose'],
-  ['  const split = {', '  async function splitChoose'],
+  ['  const split = {', '  async function splitChoose'], ['  const content = {', '  const contentSaveScroll'], ['  function contentChanges', '  async function contentRead'],
 ];
-const FILE_TOOL_NAMES = 'PART_SIZES,MIN_PART_BYTES,MAX_PART_BYTES,AGE_CHOICES,ROW_PREVIEW_LIMIT,ARCHIVE_PAGE,ARCHIVE_PICK_LIMIT,bytesText,whenText,dayText,count,baseName,folderOf,checksumMatch,inspectDetails,permissionText,find,FIND_CHIPS,epochDay,findRows,findCount,COMPARE_CHIPS,compareCsv,defaultZipName,zipSafeName,rename,RENAME_MODES,CASE_CHOICES,renameOptions,split,splitChunk';
+const FILE_TOOL_NAMES = 'PART_SIZES,MIN_PART_BYTES,MAX_PART_BYTES,AGE_CHOICES,ROW_PREVIEW_LIMIT,ARCHIVE_PAGE,ARCHIVE_PICK_LIMIT,bytesText,whenText,dayText,count,baseName,folderOf,checksumMatch,inspectDetails,permissionText,find,FIND_CHIPS,epochDay,findRows,findCount,COMPARE_CHIPS,compareCsv,defaultZipName,zipSafeName,rename,RENAME_MODES,CASE_CHOICES,CLASH_TEXT,renameOptions,content,CLICK_GUARD_MS,NOTICE_MS,BASIS_TEXT,GROUPS,MODEL_TEXT,contentReset,contentRow,contentChosen,contentClash,contentClashes,contentChanges,contentRestore,contentSummary,split,splitChunk';
 export function fileToolsCodeSource(source) {
   const fail = why => { throw new Error(`build-app-ui: the Files tools code could not be cut out of assets/officekit-file-tools.js (${why}). Update fileToolsCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
   const code = FILE_TOOL_CUTS.map(([from, to]) => {
@@ -288,7 +288,9 @@ export function fileToolsCodeSource(source) {
       && tiny === null && api.splitChunk() === 25 * 1024 ** 2 && api.MAX_PART_BYTES === 4 * 1024 ** 3 - 1 && api.zipSafeName('a/b') === 'a-b.zip'
       && found.rows[0].cells[0] === 'b.txt' && found.rows[0].cells[1] === 'a' && api.findCount('empty-files') === 1
       && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: { size_bytes: 1, modified_at: 'm' }, right: null }] }).startsWith('File,Status,')
-      && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: null, right: null }] }).includes("'=x,Same");
+      && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: null, right: null }] }).includes("'=x,Same")
+      && api.RENAME_MODES[0][1] === 'By content' && api.contentRow({ newName: 'a', group: 'random' }).on === true && api.contentRow({ newName: 'a', group: 'mismatch' }).on === false
+      && api.contentClash({ on: true, newName: ' ' }) === 'invalid' && api.contentSummary({ skipped: { media: 2 }, nothing: 1 }).join('|') === '2 skipped: 2 audio and video|1 file had nothing to name it by and was left alone';
   } catch (_) { ok = false; }
   if (!ok) fail('it no longer answers as 1.0.190 did');
   return code;

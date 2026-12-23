@@ -652,3 +652,30 @@ a.link:active{display:inline-block}
 .toast.plain svg{display:none}
 /* The PDF editor before a file is chosen is an ordinary page. */
 .win.hug[data-view=tool] .scroll.flush{padding:12px max(48px,calc((100% - var(--page))/2)) 28px}
+
+/* ── Rename files › By content (ui/wire/files.js) ── */
+.rc-sub{display:inline-flex;align-items:center;gap:8px;margin:12px 4px 0;font-size:13.5px;color:var(--ink-2)}
+:is(.rc-sub,.rc-t) input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:var(--accent)}
+#ft-rename-content>*{margin-top:12px}
+.rc-card{padding:4px 10px 8px!important}
+.rc-t{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
+.rc-t th{padding:9px 10px;text-align:left;font-size:12.5px;font-weight:500;color:var(--ink-3)}
+.rc-t :is(th,td):first-child{width:38px}.rc-t th:nth-child(2){width:36%}.rc-t th:last-child{width:168px}
+.rc-t td{padding:7px 10px;vertical-align:middle;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.rc-g td{padding-top:16px;color:var(--ink-3);font-size:13px}.rc-g b{color:var(--ink);font-weight:600;font-size:14px}
+.rc-old{color:var(--ink-2)}.rc-old small,.rc-note{display:block;font-size:12.5px;color:var(--ink-3)}
+.rc-new input{width:100%;height:34px;padding:0 10px;border:0;border-radius:8px;background:transparent;box-shadow:inset 0 0 0 1px var(--line-2);font:600 14px var(--font);color:var(--ink)}
+.rc-new input:hover:not(:disabled){background:var(--hover)}
+.rc-new input:focus{outline:0;box-shadow:inset 0 0 0 2px var(--accent)}
+.rc-new input:disabled{box-shadow:none;opacity:1;-webkit-text-fill-color:currentColor}
+.rc-new input[aria-invalid]{box-shadow:inset 0 0 0 1.5px var(--bad)}
+.rc-note{margin:4px 10px 0;color:var(--bad)}.rc-note:empty{display:none}
+.rc-t .off .rc-new input{font-weight:400;color:var(--ink-3)}
+.rc-from{font-size:13px;color:var(--ink-3)}
+.rc-t th:nth-child(3){padding-left:20px}
+.rc-done{margin-bottom:16px}.rc-done .rc-t td:first-child{width:42%;padding-left:20px}.rc-done .rhead .m{font-family:var(--font)}.rc-done .rhead .link{margin-left:auto}
+.rc-ai{display:flex;gap:9px;align-items:center;padding:0 4px;font-size:13.5px;color:var(--ink-2)}.rc-ai svg{width:16px;height:16px;flex:none}
+.rc-none{padding:34px 20px!important;text-align:center;font-size:15px}
+.rc-rest{padding:0 4px;font-size:13px;color:var(--ink-3)}.rc-rest>*+*{margin-top:6px}
+.rc-rest summary{cursor:default;color:var(--ink-2)}.rc-rest ul{max-height:220px;margin:6px 0 0;padding:0 0 0 18px;overflow:auto;list-style:none}
+@media(max-width:1000px){.rc-t th:last-child{width:120px}}
