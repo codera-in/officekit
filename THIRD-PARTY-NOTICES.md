@@ -41,7 +41,7 @@ Python environment. Do not edit it by hand.
 | @parcel/watcher-linux-x64-musl | 2.6.0 | MIT | https://www.npmjs.com/package/@parcel/watcher-linux-x64-musl |
 | @parcel/watcher-win32-arm64 | 2.6.0 | MIT | https://www.npmjs.com/package/@parcel/watcher-win32-arm64 |
 | @parcel/watcher-win32-x64 | 2.6.0 | MIT | https://www.npmjs.com/package/@parcel/watcher-win32-x64 |
-| @playwright/test | 1.65.2 | Apache-2.0 | https://www.npmjs.com/package/@playwright/test |
+| @playwright/test | 1.66.0 | Apache-2.0 | https://www.npmjs.com/package/@playwright/test |
 | @tailwindcss/cli | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/cli |
 | @tailwindcss/node | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/node |
 | @tailwindcss/oxide | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/oxide |
@@ -58,18 +58,18 @@ Python environment. Do not edit it by hand.
 | @tailwindcss/oxide-win32-arm64-msvc | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/oxide-win32-arm64-msvc |
 | @tailwindcss/oxide-win32-x64-msvc | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/oxide-win32-x64-msvc |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/api |
-| @tauri-apps/cli | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli |
-| @tauri-apps/cli-darwin-arm64 | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-darwin-arm64 |
-| @tauri-apps/cli-darwin-x64 | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-darwin-x64 |
-| @tauri-apps/cli-linux-arm-gnueabihf | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm-gnueabihf |
-| @tauri-apps/cli-linux-arm64-gnu | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm64-gnu |
-| @tauri-apps/cli-linux-arm64-musl | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm64-musl |
-| @tauri-apps/cli-linux-riscv64-gnu | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-riscv64-gnu |
-| @tauri-apps/cli-linux-x64-gnu | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-x64-gnu |
-| @tauri-apps/cli-linux-x64-musl | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-x64-musl |
-| @tauri-apps/cli-win32-arm64-msvc | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-arm64-msvc |
-| @tauri-apps/cli-win32-ia32-msvc | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-ia32-msvc |
-| @tauri-apps/cli-win32-x64-msvc | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-x64-msvc |
+| @tauri-apps/cli | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli |
+| @tauri-apps/cli-darwin-arm64 | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-darwin-arm64 |
+| @tauri-apps/cli-darwin-x64 | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-darwin-x64 |
+| @tauri-apps/cli-linux-arm-gnueabihf | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm-gnueabihf |
+| @tauri-apps/cli-linux-arm64-gnu | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm64-gnu |
+| @tauri-apps/cli-linux-arm64-musl | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-arm64-musl |
+| @tauri-apps/cli-linux-riscv64-gnu | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-riscv64-gnu |
+| @tauri-apps/cli-linux-x64-gnu | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-x64-gnu |
+| @tauri-apps/cli-linux-x64-musl | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-linux-x64-musl |
+| @tauri-apps/cli-win32-arm64-msvc | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-arm64-msvc |
+| @tauri-apps/cli-win32-ia32-msvc | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-ia32-msvc |
+| @tauri-apps/cli-win32-x64-msvc | 2.13.1 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli-win32-x64-msvc |
 | @tybys/wasm-util | 0.10.3 | MIT | https://www.npmjs.com/package/@tybys/wasm-util |
 | @types/istanbul-lib-coverage | 2.0.6 | MIT | https://www.npmjs.com/package/@types/istanbul-lib-coverage |
 | 7zip-bin-full | 26.6.0 | MIT | https://www.npmjs.com/package/7zip-bin-full |
@@ -128,8 +128,8 @@ Python environment. Do not edit it by hand.
 | path-scurry | 2.0.2 | BlueOak-1.0.0 | https://www.npmjs.com/package/path-scurry |
 | picocolors | 1.1.1 | ISC | https://www.npmjs.com/package/picocolors |
 | picomatch | 4.0.7 | MIT | https://www.npmjs.com/package/picomatch |
-| playwright | 1.65.2 | Apache-2.0 | https://www.npmjs.com/package/playwright |
-| playwright-core | 1.65.2 | Apache-2.0 | https://www.npmjs.com/package/playwright-core |
+| playwright | 1.66.0 | Apache-2.0 | https://www.npmjs.com/package/playwright |
+| playwright-core | 1.66.0 | Apache-2.0 | https://www.npmjs.com/package/playwright-core |
 | semver | 7.8.5 | ISC | https://www.npmjs.com/package/semver |
 | shebang-command | 2.0.0 | MIT | https://www.npmjs.com/package/shebang-command |
 | shebang-regex | 3.0.0 | MIT | https://www.npmjs.com/package/shebang-regex |
@@ -1026,7 +1026,7 @@ Python environment. Do not edit it by hand.
 | dnspython | 2.8.0 | ISC | https://www.dnspython.org |
 | et_xmlfile | 2.0.0 | MIT | https://foss.heptapod.net/openpyxl/et_xmlfile |
 | fastapi | 0.142.2 | MIT | https://github.com/fastapi/fastapi |
-| flatbuffers | 25.12.19 | Apache 2.0 | https://google.github.io/flatbuffers/ |
+| flatbuffers | 26.12.11 | Apache 2.0 | https://google.github.io/flatbuffers/ |
 | frozenlist | 1.8.0 | Apache-2.0 | https://github.com/aio-libs/frozenlist |
 | h11 | 0.16.0 | MIT | https://github.com/python-hyper/h11 |
 | httpcore | 1.0.9 | BSD-3-Clause | https://www.encode.io/httpcore |
@@ -1034,13 +1034,13 @@ Python environment. Do not edit it by hand.
 | httpx | 0.28.1 | BSD-3-Clause | https://github.com/encode/httpx/blob/master/CHANGELOG.md |
 | httpx2 | 2.13.1 | BSD-3-Clause | https://github.com/pydantic/httpx2/blob/main/src/httpx2/CHANGELOG.md |
 | idna | 3.20 | BSD-3-Clause | https://github.com/kjd/idna/blob/master/HISTORY.md |
-| iniconfig | 2.3.0 | MIT | https://github.com/pytest-dev/iniconfig |
+| iniconfig | 2.3.1 | MIT | https://github.com/pytest-dev/iniconfig |
 | jsonschema | 4.26.0 | MIT | https://github.com/python-jsonschema/jsonschema |
 | jsonschema-specifications | 2025.9.1 | MIT | https://jsonschema-specifications.readthedocs.io/ |
 | lxml | 6.1.3 | BSD-3-Clause | https://lxml.de/ |
 | macholib | 1.16.4 | MIT | http://github.com/ronaldoussoren/macholib |
-| mcp | 2.2.0 | MIT | https://modelcontextprotocol.io |
-| mcp-types | 2.2.0 | MIT | https://modelcontextprotocol.io |
+| mcp | 2.3.0 | MIT | https://modelcontextprotocol.io |
+| mcp-types | 2.3.0 | MIT | https://modelcontextprotocol.io |
 | multidict | 7.1.0 | Apache-2.0 | https://github.com/aio-libs/multidict |
 | numpy | 2.5.3 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://numpy.org |
 | omegaconf | 2.3.0 | BSD License | https://github.com/omry/omegaconf |
@@ -1050,29 +1050,29 @@ Python environment. Do not edit it by hand.
 | opentelemetry-api | 1.45.0 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api |
 | oscrypto | 1.3.0 | MIT | https://github.com/wbond/oscrypto |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | https://packaging.pypa.io/ |
-| pandas | 3.0.6 | BSD License | https://pandas.pydata.org |
+| pandas | 3.1.1 | BSD-3-Clause | https://pandas.pydata.org |
 | pdfminer.six | 20260107 | MIT | https://github.com/pdfminer/pdfminer.six |
 | pdfplumber | 0.11.10 | MIT License | https://github.com/jsvine/pdfplumber |
-| pikepdf | 10.16.0 | MPL-2.0 | https://pikepdf.readthedocs.io/ |
-| pillow | 12.3.0 | MIT-CMU | https://pillow.readthedocs.io/en/stable/releasenotes/index.html |
+| pikepdf | 10.18.3 | MPL-2.0 | https://pikepdf.readthedocs.io/ |
+| pillow | 13.0.0 | MIT-CMU | https://pillow.readthedocs.io/en/stable/releasenotes/index.html |
 | pip | 26.2.1 | MIT | https://pip.pypa.io/en/stable/news/ |
 | pluggy | 1.7.0 | MIT | https://github.com/pytest-dev/pluggy |
 | propcache | 0.5.4 | Apache-2.0 | https://github.com/aio-libs/propcache |
-| protobuf | 7.36.2 | 3-Clause BSD License | https://developers.google.com/protocol-buffers/ |
+| protobuf | 7.37.1 | BSD-3-Clause | https://developers.google.com/protocol-buffers/ |
 | psutil | 7.2.2 | BSD-3-Clause | https://github.com/giampaolo/psutil |
 | pyclipper | 1.4.0 | MIT | https://github.com/fonttools/pyclipper |
 | pycparser | 3.0 | BSD-3-Clause | https://github.com/eliben/pycparser |
-| pydantic | 2.14.3 | MIT | https://github.com/pydantic/pydantic |
-| pydantic_core | 2.50.4 | MIT | https://github.com/pydantic/pydantic |
+| pydantic | 2.14.4 | MIT | https://github.com/pydantic/pydantic |
+| pydantic_core | 2.50.5 | MIT | https://github.com/pydantic/pydantic |
 | Pygments | 2.21.0 | BSD-2-Clause | https://pygments.org |
-| pyHanko | 0.37.0 | MIT | https://github.com/MatthiasValvekens/pyHanko |
-| pyhanko-certvalidator | 0.32.1 | MIT | https://github.com/MatthiasValvekens/pyHanko/tree/master/pkgs/pyhanko-certvalidator |
+| pyHanko | 0.38.2 | MIT | https://github.com/MatthiasValvekens/pyHanko |
+| pyhanko-certvalidator | 0.33.0 | MIT | https://github.com/MatthiasValvekens/pyHanko/tree/master/pkgs/pyhanko-certvalidator |
 | pyinstaller | 6.22.3 | GNU General Public License v2 (GPLv2) | https://pyinstaller.org |
-| pyinstaller-hooks-contrib | 2026.10 | Apache Software License; GNU General Public License v2 (GPLv2) | https://github.com/pyinstaller/pyinstaller-hooks-contrib |
+| pyinstaller-hooks-contrib | 2026.11 | Apache Software License; GNU General Public License v2 (GPLv2) | https://github.com/pyinstaller/pyinstaller-hooks-contrib |
 | PyJWT | 2.15.1 | MIT | https://github.com/jpadilla/pyjwt |
 | pylibjxl | 0.5.0 | BSD-3-Clause | https://github.com/twn39/pylibjxl |
 | pypdf | 6.19.0 | BSD-3-Clause | https://github.com/py-pdf/pypdf/issues |
-| pypdfium2 | 5.13.0 | BSD-3-Clause, Apache-2.0, dependency licenses | https://github.com/pypdfium2-team/pypdfium2 |
+| pypdfium2 | 5.15.2 | BSD-3-Clause, Apache-2.0, dependency licenses | https://github.com/pypdfium2-team/pypdfium2 |
 | pytesseract | 0.3.13 | Apache License 2.0 | https://github.com/madmaze/pytesseract |
 | pytest | 9.1.1 | MIT | https://docs.pytest.org/en/stable/changelog.html |
 | python-dateutil | 2.9.0.post0 | Dual License | https://github.com/dateutil/dateutil |
