@@ -331,3 +331,14 @@ test('By content: Undo says how many files are no longer there', async ({ page }
   await page.locator('.rc-done [data-mfundo]').click();
   await expect(page.locator('#status')).toHaveText('Nothing left to undo: 1 file moved, replaced or deleted since.');
 });
+
+test('By content: after a long list is renamed, the result and its Undo are on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await byContent(page, { report: { ...REPORT, files: Array.from({ length: 30 }, (_, i) => ({ ...ROW, id: `r${i}`, oldName: `f${i}.pdf`, newName: `Lease ${i}.pdf`, group: 'random' })) } });
+  await expect(page.locator('#b-act')).toHaveText('Rename 30 files');
+  await page.locator('#scroll').evaluate(s => { s.scrollTop = s.scrollHeight; });
+  await page.waitForTimeout(600);
+  await page.locator('#b-act').click();
+  await expect(page.locator('.rc-done')).toContainText('Renamed');
+  await expect(page.locator('.rc-done [data-mfundo]')).toBeInViewport({ ratio: 1 });
+});

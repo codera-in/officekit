@@ -164,13 +164,15 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     await render();
     status(doc.permissions&&doc.permissions.can_edit===false?'This signed document is read-only for editing. Permitted additional signing remains available.':'PDF ready. Choose a tool to begin.');
   }
-  async function release(){
+  async function release(tell=true){
     S.epoch++; S.previewGeneration++; for(const u of S.urls) URL.revokeObjectURL(u); S.urls.clear(); S.thumbnailUrls.clear();
     const doc=S.document;
     Object.assign(S,{previewUrl:null,previewScale:0,railRevision:null,document:null,provider:null,selected:null,artifact:null,placement:null,signedVerification:null,pendingEdit:null,dirty:false,ocrApply:null,tool:'select',mode:'annotate',objects:[],job:null});
-    if(doc) try{ await request(`/api/pdf-documents/${encodeURIComponent(doc.id)}`,undefined,'DELETE'); }catch(_){ /* already gone */ }
+    if(doc&&tell) try{ await request(`/api/pdf-documents/${encodeURIComponent(doc.id)}`,undefined,'DELETE'); }catch(_){ /* already gone */ }
   }
-  async function clear(){ await release(); S.name=''; if(here()) build($('#v-tool')); status('Choose a PDF to begin.'); }
+  async function clear(tell){ await release(tell); S.name=''; if(here()) build($('#v-tool')); status('Choose a PDF to begin.'); }
+  // The engine that held the open PDF ended (ui/wire/helper.js): close it here without asking the engine.
+  window.OfficeKitPdfOpen=Object.freeze({open:()=>!!S.document,forget:()=>{ S.busy=false; return clear(false); }});
   const base=()=>`/api/pdf-documents/${encodeURIComponent(S.document.id)}`;
   const geometry=()=>S.document.pages.find(p=>p.page===S.page)||S.document.pages[S.page-1];
   async function render(){

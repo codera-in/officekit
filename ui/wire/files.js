@@ -462,6 +462,8 @@ if(OfficeKitData.source==='real'){
       const {report}=await runJob('rename-apply',[selectionId],{previewId:plan.previewId},null,hooks);
       if(report.undoId) FT.undo.push({undoId:report.undoId,selectionId,count:report.renamed});
       R.selection=null; FC.contentReset(); K.done={n:report.renamed,names,undo:!!report.undoId}; say(''); });
+    // The list was scrolled down to its end: what happened, and Undo, are at the top.
+    if(contentShown()) $('.rc-done .rhead')?.scrollIntoView({block:'nearest'});
   }
   const contentWork=()=>{ const l=K.live; return {key:st.spec.id,title:K.stopping?'Stopping…':l&&l.total?'Reading files…':'Looking for files…',pct:l&&l.total?l.read/l.total*100:null,
     count:l&&l.total?`${l.read.toLocaleString('en-US')} of ${FC.count(l.total,'file')}`:'',step:l&&l.total?`${FC.count(l.suggested,'suggestion')} so far`:''}; };
@@ -469,6 +471,8 @@ if(OfficeKitData.source==='real'){
     if(busyLine()) return [statusHtml(),[{l:'Rename',p:1,dis:1}],barCls()];
     if(K.phase==='reading') return [esc(K.notice||''),[{l:'Stop',dis:K.stopping,fn:()=>K.stop&&K.stop()}],K.notice?'bad':''];
     if(K.phase!=='ready'){
+      // A reading that failed is started again from the same place.
+      if(R.selection) return [statusHtml(),[{l:'Read again',p:1,fn:contentRead}],barCls()];
       if(FT.status) return [statusHtml(),[],barCls()];
       const last=!K.done&&FT.undo[FT.undo.length-1]; return [last?`Last rename: ${FC.count(last.count,'file')}. <a class="link" data-mfundo>Undo</a>`:'',[],'']; }
     if(!K.rows.length) return [esc(FT.status),[],barCls()];
