@@ -51,7 +51,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
 
   /* ── the page ── */
   const guidance=`<p class="faint mf-hint">Leave these on Automatic unless amounts or dates come out wrong. Check the rows before you save.</p>`;
-  const top=ts=>`<div class="fields two" style="margin-bottom:4px">${mfFields({...SPEC,fields:SPEC.fields.map(f=>({...f,help:''}))},ts)}</div>${guidance}`;
+  const top=ts=>`<div class="card" style="margin:12px 0"><div class="fields two">${mfFields({...SPEC,fields:SPEC.fields.map(f=>({...f,help:''}))},ts)}</div>${guidance}</div>`;
   const TONE={ok:'chip-ok',warn:'chip-warn',bad:'chip-bad',n:'chip-n'};
   // 1.0.190 statementCellMarkup: long dates (24+) and descriptions (80+) show a preview that expands.
   function cell(value,label){ const text=String(value??'').trim(); if(!text) return '-'; const e=esc(text);
@@ -64,13 +64,13 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
     if(!X.data){
       v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
       hydrate(v); noBar(); countButtons(); return; }
-    const d=X.data, R=SD.reconciliation(d), ex=SD.excluded(d), rows=d.transactions||[];
+    const d=X.data, R=SD.reconciliation(d), ex=SD.excluded(d), rows=d.transactions||[], said=rows.some(tx=>SD.rowState(tx).label!=='Not checked'); // with no balances at all, the line above says it once
     v.innerHTML=`<div class="tool" style="max-width:none">${top(ts)}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(R.headline)}</b><div class="m">${esc(R.detail)}</div></div><a class="link" data-mfpick="again">Choose another statement</a></div>
       ${X.resultMsg?`<div class="rnote" role="status" style="color:var(--ok)">${ico('check')}<span>${esc(X.resultMsg)}</span></div>`:''}
       <div class="rnote" role="status" aria-live="polite"><span class="${TONE[R.tone]}">${esc(R.title)}</span><span>${esc(R.message)}<br><span class="faint" aria-label="Reconciliation counts">${esc(R.counts)}</span></span></div>
       ${ex?`<div class="rnote" role="status" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(ex.title)} These source rows were not counted as transactions. <details class="mf-disc" style="margin-top:6px"><summary>Review excluded rows</summary><p>${ex.items.map(esc).join('<br>')}${ex.overflow?`<br>${esc(ex.overflow)}`:''}</p></details></span></div>`:''}
-      <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${['#','Date','Description','Debit (Out)','Credit (In)','Balance','Status'].map((c,i)=>`<th class="${i>=3&&i<=5?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(tx=>{ const s=SD.rowState(tx);
-        return `<tr class="${s.tone==='bad'?'mf-badrow':s.tone==='warn'?'mf-warnrow':''}"><td class="faint">${esc(tx.id)}</td><td>${cell(tx.date||'-','Date')}</td><td>${cell(tx.description||'-','Description')}</td><td class="r">${tx.debit!=null?SD.amount(tx.debit):'-'}</td><td class="r">${tx.credit!=null?SD.amount(tx.credit):'-'}</td><td class="r">${tx.balance!=null?SD.amount(tx.balance):'-'}</td><td><span class="${TONE[s.tone]}">${esc(s.label)}</span></td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${['#','Date','Description','Debit (Out)','Credit (In)','Balance',...(said?['Status']:[])].map((c,i)=>`<th class="${i>=3&&i<=5?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(tx=>{ const s=SD.rowState(tx);
+        return `<tr class="${s.tone==='bad'?'mf-badrow':s.tone==='warn'?'mf-warnrow':''}"><td class="faint">${esc(tx.id)}</td><td>${cell(tx.date||'-','Date')}</td><td>${cell(tx.description||'-','Description')}</td><td class="r">${tx.debit!=null?SD.amount(tx.debit):'-'}</td><td class="r">${tx.credit!=null?SD.amount(tx.credit):'-'}</td><td class="r">${tx.balance!=null?SD.amount(tx.balance):'-'}</td>${said?`<td><span class="${TONE[s.tone]}">${esc(s.label)}</span></td>`:''}</tr>`; }).join('')}</tbody></table></div></div>
       <div class="rfoot">${ico('mac')}Amounts have no currency symbol because the source currency is not inferred or converted. A balance check confirms arithmetic only. It does not verify the statement’s authenticity. Missing amounts stay unverified. Long values show two lines and expand; exports keep full values.</div></div></div>`;
     hydrate(v);
     ownBar(`${SD.plural(rows.length,'transaction')}`,[{l:'Review & correct',fn:paidOr(t,t.n,review)},{l:'Copy',fn:paidOr(t,t.n,copy)},{l:'Download',p:1,ic:'download',fn:paidOr(t,t.n,downloadSheet)}],'ok');

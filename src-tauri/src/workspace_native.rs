@@ -1212,6 +1212,96 @@ fn register_with(
         .map_err(|_| "The selected files returned invalid metadata".into())
 }
 
+/// A file the page already has open: its selection, its id there and its name.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedFile {
+    pub selection_id: String,
+    pub file_id: String,
+    pub file_name: String,
+}
+
+/// A private copy of one selected audio file, read from the local API. The path of the original never reaches this code or
+/// the page. The copy goes when this value does.
+pub struct SelectedFileCopy {
+    folder: std::path::PathBuf,
+    file: std::path::PathBuf,
+}
+
+impl SelectedFileCopy {
+    pub fn fetch(
+        address: std::net::SocketAddr,
+        api_token: &str,
+        selection_id: &str,
+        file_id: &str,
+        name: &str,
+    ) -> Result<Self, String> {
+        const GONE: &str = "This file is no longer open in OfficeKit. Choose it again.";
+        const FAILED: &str = "The audio file could not be read";
+        let kind = std::path::Path::new(name)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .map(str::to_ascii_lowercase)
+            .filter(|kind| matches!(kind.as_str(), "wav" | "mp3" | "m4a"));
+        let (Some(kind), Ok(selection), Ok(file)) = (
+            kind,
+            uuid::Uuid::parse_str(selection_id),
+            uuid::Uuid::parse_str(file_id),
+        ) else {
+            return Err("Choose a WAV, MP3, or M4A audio file".into());
+        };
+        let agent = ureq::Agent::new_with_config(
+            ureq::config::Config::builder()
+                .max_redirects(0)
+                .timeout_global(Some(std::time::Duration::from_secs(60)))
+                .build(),
+        );
+        let response = agent
+            .get(format!(
+                "http://{address}/api/file-selections/{selection}/files/{file}/content"
+            ))
+            .header("Authorization", &format!("Bearer {api_token}"))
+            .call()
+            .map_err(|error| match error {
+                ureq::Error::StatusCode(413) => {
+                    "Choose a non-empty WAV, MP3, or M4A audio file no larger than 64 MiB"
+                }
+                ureq::Error::StatusCode(_) => GONE,
+                _ => FAILED,
+            })?;
+        let folder = std::env::temp_dir().join(format!("officekit-audio-{}", uuid::Uuid::new_v4()));
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&folder)
+                .map_err(|_| FAILED)?;
+        }
+        let copy = Self {
+            file: folder.join(format!("audio.{kind}")),
+            folder,
+        };
+        let mut out = std::fs::File::create_new(&copy.file).map_err(|_| FAILED)?;
+        let limit = MAX_SAVE_BYTES as u64;
+        let mut body = std::io::Read::take(response.into_body().into_reader(), limit + 1);
+        let read = std::io::copy(&mut body, &mut out).map_err(|_| FAILED)?;
+        if read > limit {
+            return Err(FAILED.into());
+        }
+        Ok(copy)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.file
+    }
+}
+
+impl Drop for SelectedFileCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
 fn validate_selection_filter(
     paths: &[std::path::PathBuf],
     filter_kind: Option<&str>,
@@ -4003,6 +4093,89 @@ mod tests {
         assert!(MAX_SYSTEM_TOOL_RESPONSE_BYTES > 16_050 * 1024);
         assert_eq!(MAX_REGISTER_RESPONSE_BYTES, 1024 * 1024);
     }
+    /// Answers one GET with `body` and gives back the request line.
+    fn serve_file(
+        status: &str,
+        body: &'static [u8],
+    ) -> (std::net::SocketAddr, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let status = status.to_string();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut part = [0u8; 4096];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match std::io::Read::read(&mut stream, &mut part) {
+                    Ok(read) if read > 0 => request.extend_from_slice(&part[..read]),
+                    _ => break,
+                }
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(body);
+            String::from_utf8_lossy(&request)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        });
+        (address, server)
+    }
+
+    #[test]
+    fn a_file_picked_in_the_app_is_copied_privately_and_removed_when_done() {
+        use std::os::unix::fs::PermissionsExt;
+        let selection = uuid::Uuid::new_v4().to_string();
+        let file = uuid::Uuid::new_v4().to_string();
+        let (address, server) = serve_file("200 OK", b"sound");
+        let copy =
+            SelectedFileCopy::fetch(address, "api", &selection, &file, "Interview.M4A").unwrap();
+        assert_eq!(
+            server.join().unwrap(),
+            format!("GET /api/file-selections/{selection}/files/{file}/content HTTP/1.1")
+        );
+        assert_eq!(std::fs::read(copy.path()).unwrap(), b"sound");
+        assert_eq!(copy.path().extension().unwrap(), "m4a");
+        let folder = copy.path().parent().unwrap().to_path_buf();
+        assert_eq!(
+            std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        drop(copy);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn a_picked_file_with_a_wrong_id_or_kind_is_refused_before_any_request() {
+        let address: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        for (selection, file, name) in [
+            ("../x", id.as_str(), "a.wav"),
+            (id.as_str(), "f/1", "a.wav"),
+            (id.as_str(), id.as_str(), "a.mov"),
+            (id.as_str(), id.as_str(), "wav"),
+        ] {
+            assert_eq!(
+                SelectedFileCopy::fetch(address, "api", selection, file, name)
+                    .err()
+                    .unwrap(),
+                "Choose a WAV, MP3, or M4A audio file"
+            );
+        }
+        let (address, server) = serve_file("404 Not Found", b"{}");
+        assert_eq!(
+            SelectedFileCopy::fetch(address, "api", &id, &id, "a.wav")
+                .err()
+                .unwrap(),
+            "This file is no longer open in OfficeKit. Choose it again."
+        );
+        server.join().unwrap();
+    }
+
     #[test]
     fn uninstaller_path_must_be_an_absolute_app_bundle() {
         for valid in [

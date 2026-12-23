@@ -78,7 +78,7 @@ test('File inspector opens empty, reads the chosen file with file-inspect and ch
   await expect(page.locator('#b-act')).toBeDisabled();
   await v.locator('[data-mfpick="files"]').click();
   await expect(v).toContainText('Plain text · text/plain');
-  await expect(v).toContainText('2,048 bytes · 2.0 KB');
+  await expect(v).toContainText('2.0 KB · 2,048 bytes');
   await expect(v).toContainText('Unavailable on this system');
   await expect(v).toContainText('1 link not followed.');
   expect(jobs[0]).toEqual({ kind: 'file-inspect', selectionIds: ['s1'], options: { includeSubfolders: false } });

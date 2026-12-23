@@ -478,7 +478,7 @@ const CATALOGUE=[
   ['Privacy',1,1,['txt','md','csv','pdf','png','jpg','jpeg','webp','tif','tiff','bmp','gif','docx','xlsx','pptx'],[['pii_redaction','Find & mask personal information','Review detected sensitive values before creating a masked copy.']]],
   /* From /api/media-capabilities: each media operation is a tile. The two speech tools are the redesign's addition. */
   ['Audio / Video operations',1,30,['m4a','mp3','wav','aac','flac','mov','mp4','m4v'],[['media_toolkit','Convert audio or video','Open Media Toolkit settings for this operation.'],['media_toolkit','Trim or cut','Open Media Toolkit settings for this operation.'],['media_toolkit','Extract audio','Open Media Toolkit settings for this operation.']],'native'],
-  ['Speech',1,1,['m4a','mp3','wav','aac','mov','mp4'],[['voice_transcription','Transcribe on this Mac','Speech to text, with an optional English translation.'],['meeting_notes','Make meeting notes','A summary, action items and the full transcript.']],'native']];
+  ['Speech',1,1,['m4a','mp3','wav'],[['voice_transcription','Transcribe on this Mac','Speech to text, with an optional English translation.'],['meeting_notes','Make meeting notes','A summary, action items and the full transcript.']]]];
 const GROUP_IC={PDF:'pdf',Statements:'money',Images:'img',Data:'table','File utilities':'folder',Archives:'zip',Privacy:'shield','Audio / Video operations':'video',Speech:'mic'};
 const ALIAS={pdf_unlock:'remove password decrypt unprotect',pdf_protect:'add password encrypt lock',pdf_delete_pages:'remove pages',pdf_merge:'combine join',pdf_compress:'reduce size shrink smaller'};
 const MiB=1048576, LIMIT=64*MiB;
@@ -486,7 +486,7 @@ const ifile=(name,bytes,meta)=>({name,bytes,meta:meta||'',on:true});
 const SAMPLE_SETS=[
   {origin:'Opened from Finder',files:[ifile('Lease-agreement.pdf',2.4*MiB,'12 pages'),ifile('Appendix-B.pdf',640*1024,'3 pages'),ifile('Signed-cover.pdf',210*1024,'1 page')]},
   {origin:'Dropped into OfficeKit',files:[ifile('IMG_0412.HEIC',2.1*MiB),ifile('IMG_0413.HEIC',2.3*MiB),ifile('IMG_0414.HEIC',2.2*MiB),ifile('IMG_0415.HEIC',1.9*MiB)]},
-  {origin:'Selected in Finder',files:[ifile('Team sync.m4a',54*MiB,'58 min')]},
+  {origin:'Selected in Finder',files:[ifile('Team sync.m4a',4.2*MiB,'4 min')]},
   {origin:'Opened from Finder',files:[ifile('Statement-Mar-2026.pdf',380*1024,'4 pages')]},
   {origin:'Dropped into OfficeKit',files:[ifile('Scanned archive 1998.pdf',96*MiB,'412 pages')]}];
 let sampleIx=0;

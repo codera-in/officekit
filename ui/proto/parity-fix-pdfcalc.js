@@ -152,7 +152,7 @@ function pdfAfter(spec){
       if(spec.id==='pdf_merge') h+=files.length<2?wyg('','Choose at least two PDF files to merge.'):wyg(out,`${files.length} files in one PDF, in the order shown`);
       else if(spec.id==='pdf_split') h+=v.parity==='Page ranges'||v.parity===SPLIT_EVERY?'':wyg(`${stem(files[0])}_${odd?'odd':'even'}-pages.pdf`,`The ${odd?'odd':'even'} pages in one PDF, in order`);
       else if(P&&!(spec.id==='pdf_unlock'&&ts.pcState==='open')) h+=wyg(out,all?'':P[0]);
-      h+=previewHTML(spec,ts);
+      if(OfficeKitData.source!=='real'||spec.id==='pdf_bates') h+=previewHTML(spec,ts); // the app shows the new pages themselves (ui/wire/pdf.js look)
     }
     if(spec.id==='pdf_compare'&&ts.tab==='Visual') h+=visualHTML(ts);
     if(!/inspect|metadata_view/.test(spec.id)&&!(spec.id==='pdf_unlock'&&ts.pcState==='open')&&!h.includes('class="wyg"')) h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'A new output file will be created. Your selected original stays unchanged.':spec.id==='pdf_to_images'?'The pictures are saved together in one ZIP. Your original stays unchanged.':'A new PDF will be created. Nothing overwrites your selected originals.'}</p>`;

@@ -201,7 +201,7 @@ if(OfficeKitData.source==='real'){
   const STOPPED='Transcription stopped';
   const STEP={choose:['Choose a recording…','It is turned into text on this Mac'],reading:['Opening the recording…',''],loading:['Getting the speech model ready…',''],transcribing:['Turning speech into text…','On this Mac'],translating:['Translating into English…','On this Mac']};
   function workOpts(){ const w=A.work, [title,step]=STEP[w.step]||STEP.transcribing, known=w.total>0&&w.done!==null;
-    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
+    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
   function workMoved(p){ const w=A.work, was=w.step; if(!STEP[p.step]) return;
     w.step=p.step; w.total=Number.isFinite(p.total_seconds)?p.total_seconds:0; w.done=Number.isFinite(p.done_seconds)?Math.min(p.done_seconds,w.total||p.done_seconds):null;
     if(w.run) w.run.percent=w.total>0&&w.done!==null?w.done/w.total*100:undefined;
@@ -209,15 +209,20 @@ if(OfficeKitData.source==='real'){
   const workHTML=()=>`<div class="au-work">${workCard(workOpts())}${A.work.step==='choose'?'':`<button class="btn" data-austop ${A.work.stopping?'disabled':''}>${A.work.stopping?'Stopping…':'Stop'}</button>`}</div>`;
   function stopWork(){ const f=native(), w=A.work; if(!f||!w||w.stopping) return; w.stopping=true; paint();
     Promise.resolve(f('dictation_transcription_stop')).then(ok=>{ if(ok===false&&A.work===w){ w.stopping=false; paint(); } }).catch(()=>{ if(A.work===w){ w.stopping=false; paint(); } }); }
-  async function transcribeFile(view){
-    const f=native(), V=A[view]; if(V.fileBusy||A.work) return;
+  // A recording picked on the tool choice (dropped, or opened from Finder) is read at once, on the tab that shows it.
+  function handedFile(id){ const set=st.intake; if(!set||st.fromIntake!==id||typeof set.selection!=='string'||set._takenBy) return null;
+    set._takenBy=id; const f=set.files.find(x=>x.on&&x.id); return f?{selectionId:set.selection,fileId:f.id,fileName:f.name}:null; }
+  // The drop area once a handed file could not be read: its name, and another try without choosing it again.
+  const givenLine=(V,attr)=>V.given?`<b>${esc(V.given.fileName)}</b><span><a class="link acc" ${attr}="given" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Try again</a> · <a class="link" ${attr}="file" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Choose another file…</a></span>`:'';
+  async function transcribeFile(view,given){
+    const f=native(), V=A[view]; V.given=given||null; if(V.fileBusy||A.work){ if(given){ V.fileMsg='Wait for the current transcription to finish, then try again.'; V.fileTone=''; paint(); } return; }
     if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }
     const run=RUNS.start(TOOL[view],'Transcribe an audio file',{cancel:stopWork});
-    V.fileBusy=true; V.fileMsg=''; V.fileTone=''; A.work={view,kind:'file',step:'choose',done:null,total:0,stopping:false,run}; paint();
+    V.fileBusy=true; V.fileMsg=''; V.fileTone=''; A.work={view,kind:'file',step:given?'reading':'choose',name:given?given.fileName:'',done:null,total:0,stopping:false,run}; paint();
     try{
-      const p=await f('dictation_transcribe_audio_file');
+      const p=await (given?f('dictation_transcribe_audio_file',{picked:given}):f('dictation_transcribe_audio_file'));
       const text=typeof (p&&p.text)==='string'?p.text.trim():''; if(!text) throw Error('No speech was recognized in this audio file.');
-      RUNS.end(run,'done'); A.work=null;
+      RUNS.end(run,'done'); A.work=null; V.given=null;
       const translation=typeof (p&&p.translated_text)==='string'?p.translated_text.trim():'';
       const saved=saveHistory(text,view==='meeting'?'meeting':'audio-file'), historyId=typeof saved==='string'?saved:null, lost='The transcript could not be saved to History. Copy or download it now.';
       if(view==='meeting'){ showMeeting({transcript:text,historyId,seconds:0,from:'file'}); if(saved) say('meeting','Audio transcribed on this Mac. Making the notes…'); else say('meeting',lost,'bad'); makeNotes(); }
@@ -477,7 +482,7 @@ if(OfficeKitData.source==='real'){
   }
 
   BESPOKE.dictation=(spec,v,t)=>{
-    const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t);
+    const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t), given=handedFile(t.id); if(given){ ts.tab='Transcribe a file'; V.result=null; V.msg=''; }
     const draw=()=>{
       pgPage(spec,draw); const panel=PANEL.voice[ts.tab]||'record';
       const r=V.result, mine=!!A.rec&&A.rec.owner==='voice', other=!!A.rec&&!mine, steps=r||mine||!paid?'':stepsHTML('voice',panel);
@@ -493,7 +498,7 @@ if(OfficeKitData.source==='real'){
           :(steps||`<div class="card rec pg-rec">${recBtn('voice',false,off)}<b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>
           ${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`)+interruptedHTML('voice')+(V.msg?msgLine(V):'');
       } else if(panel==='file'){
-        body=steps||(A.work&&A.work.kind==='file'&&A.work.view===VIEW[spec.custom]?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
+        body=steps||(A.work&&A.work.kind==='file'&&A.work.view===VIEW[spec.custom]?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div>${givenLine(V,'data-aud')||`<b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>`}${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
           <p class="faint pg-hint">A recorded meeting? <a class="link" data-audgo="meeting">Make meeting notes from it in Meeting Notes</a></p>`;
       } else { const h=ts.detail&&histList().find(x=>x.id===ts.detail&&x.steps); if(!h) ts.detail=null; body=h?stepsView(h):historyHTML(); }
       const keep=pgKeep(v);
@@ -528,6 +533,7 @@ if(OfficeKitData.source==='real'){
         if(k==='start') paidOr(t,'Speech to text',()=>toggle('voice'))();
         else if(k==='stop'){ if(e.detail<2) toggle('voice'); } // the second half of a double-click on Start lands here
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Speech to text',()=>transcribeFile('voice'))(); }
+        else if(k==='given'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Speech to text',()=>transcribeFile('voice',V.given))(); }
         else if(k==='back'){ ts.detail=null; draw(); }
         else if(k==='rawaudio') ask(t,'Speech to text',()=>{ native()&&native()('raw_audio_show').catch(()=>{ A.hist.fb.detail='The raw audio folder could not be opened.'; draw(); }); });
         else if(k==='again'){ const from=V.result&&V.result.from; V.result=null; V.msg=''; ts.tab=from==='file'?'Transcribe a file':'Record'; draw(); }
@@ -546,6 +552,7 @@ if(OfficeKitData.source==='real'){
     v.onkeydown=e=>{ if(e.key==='Enter'&&e.target.matches('[data-cvl]')){ e.preventDefault(); return; }
       const el=e.target.closest('[data-audopen],[data-audsteps]'); if(el&&e.key==='Enter'&&el.tagName==='P'){ e.preventDefault(); el.click(); } };
     draw();
+    if(given) paidOr(t,'Speech to text',()=>transcribeFile('voice',given))();
     if(paid&&!A.reading) readNative('voice',t);
   };
 
@@ -572,6 +579,7 @@ if(OfficeKitData.source==='real'){
   }
   BESPOKE['meeting-notes']=(spec,v,t)=>{
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.meeting, paid=canRun(t);
+    const given=handedFile(t.id); if(given&&!(V.result&&V.result.notesState==='making')){ ts.tab='Import a recording'; V.result=null; V.msg=''; }
     const draw=()=>{
       pgPage(spec,draw); const panel=PANEL.meeting[ts.tab]||'record';
       const r=V.result, mine=!!A.rec&&A.rec.owner==='meeting', other=!!A.rec&&!mine, making=r&&r.notesState==='making';
@@ -606,7 +614,7 @@ if(OfficeKitData.source==='real'){
         else body=(steps||`<div class="card au-rec">${recBtn('meeting',false,other||!!A.work)}<div class="au-rt"><b>${other?`Recording in ${esc(recName())}`:'Start recording'}</b><span>${hint}</span>${V.recErr?`<span class="err" role="alert">${esc(V.recErr)}</span>`:''}</div></div>`)+interruptedHTML('meeting')+(V.msg?msgLine(V):'')
           +`<h2 class="au-q" id="pg-src">What to record</h2><div class="au-src" role="radiogroup" aria-labelledby="pg-src">${SOURCES.map(o=>`<div class="card" role="radio" tabindex="${V.source===o[0]?0:-1}" aria-checked="${V.source===o[0]}" data-audsrc="${o[0]}"><svg viewBox="0 0 120 76" aria-hidden="true">${o[3]}</svg><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div>`;
       } else if(panel==='import'){
-        body=steps||(A.work&&A.work.kind==='file'&&A.work.view==='meeting'?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
+        body=steps||(A.work&&A.work.kind==='file'&&A.work.view==='meeting'?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div>${givenLine(V,'data-audmn')||`<b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Choose file…</a></span>`}${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
       } else { const list=savedMeetings();
         body=`<div class="card">${list.length?`<ul class="pg-mlist au-rows" aria-label="Saved meetings">${list.map(m=>{ const d=new Date(m.createdAt||m.savedAt||''), md=m.result&&m.result.markdown||'', todo=AC.card.actionItemsFrom(md);
           return `<li><div class="au-row" role="button" tabindex="0" data-audmopen="${esc(m.id)}" aria-label="Open ${esc(m.title)}"><span class="au-ic" aria-hidden="true">${ico('user')}</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${esc(AC.card.summaryFrom(md))}</span></span>${todo?`<span class="au-c">${todo} to do</span>`:''}<span class="au-c">${Number.isNaN(d.getTime())?'':esc(d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}</span></div></li>`; }).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`; }
@@ -642,6 +650,7 @@ if(OfficeKitData.source==='real'){
         if(k==='start') paidOr(t,'Meeting Notes',()=>toggle('meeting'))();
         else if(k==='stop'){ if(e.detail<2) toggle('meeting'); } // the second half of a double-click on Start lands here
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Meeting Notes',()=>transcribeFile('meeting'))(); }
+        else if(k==='given'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Meeting Notes',()=>transcribeFile('meeting',V.given))(); }
         else if(k==='basic'){ if(V.making&&V.making.skip) V.making.skip(); }
         else if(k==='remake'){ V.msg=''; V.tone=''; if(V.result&&V.result.notes) V.result.own=SP.ownNotes(V.result.notes)||V.result.own; paidOr(t,'Meeting Notes',makeNotes)(); }
         else if(k==='again'){ V.result=null; V.msg=''; ts.tab='Record'; draw(); }
@@ -669,6 +678,7 @@ if(OfficeKitData.source==='real'){
       const own=kind==='text', html=`<div class="nt-l" data-kind="${kind}"><p contenteditable="plaintext-only" role="textbox" data-nt="${i}"${own?' data-own="1"':''} data-kind="${kind}" aria-label="Note"></p></div>`, prev=$(`[data-nt="${i-1}"]`,v), at=prev&&prev.closest('.nt-l')||$('.nt[data-s="Your Notes"] h3',v);
       if(at){ at.insertAdjacentHTML('afterend',html); $(`[data-nt="${i}"]`,v).focus(); } }
     draw();
+    if(given) paidOr(t,'Meeting Notes',()=>transcribeFile('meeting',given))();
     if(paid&&!A.reading) readNative('meeting',t);
   };
   function activeMeetingText(r){

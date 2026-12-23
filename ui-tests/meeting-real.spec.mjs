@@ -270,3 +270,22 @@ test('Speech Coach with no sessions says what will be shown and shows no numbers
   await expect(v(page).locator('.co-nums,.co-line')).toHaveCount(0);
   await expect(v(page).getByRole('button', { name: 'Start a practice session' })).toBeEnabled();
 });
+
+for (const [id, crumb] of [['voice_transcription', 'Speech to text'], ['meeting_notes', 'Meeting notes']]) {
+  test(`a recording picked on the tool choice is read at once by ${crumb}, and can be tried again`, async ({ page }) => {
+    await start(page);
+    await page.route('**/api/file-selections/sel-a**', r => r.fulfill({ json: { id: 'sel-a', displayNames: [], access: 'read', expiresAt: 0, offset: 0, hasMore: false, files: [{ id: 'f1', name: 'Interview.m4a', size_bytes: 4e6 }] } }));
+    await page.evaluate(() => { const queue = [{ id: 'sel-a', intakeSource: 'open_with' }]; window.__fn.file_intake_pending = () => queue.splice(0); });
+    await fire(page, 'officekit-file-intake', null);
+    await wait(page, 'dictation_transcribe_audio_file');
+    await page.locator(`#v-intake [data-ok-pick="${id}"]`).click();
+    await expect(v(page).locator('.au-work')).toContainText('Interview.m4a');
+    expect(await calls(page, 'dictation_transcribe_audio_file')).toEqual([{ picked: { selectionId: 'sel-a', fileId: 'f1', fileName: 'Interview.m4a' } }]);
+    await page.evaluate(() => window.__no('Prepare the selected local speech model before transcribing audio'));
+    await expect(v(page).locator('.drop')).toContainText('Interview.m4a');
+    await v(page).getByText('Try again', { exact: true }).click();
+    await expect.poll(async () => (await calls(page, 'dictation_transcribe_audio_file')).at(-1)).toEqual({ picked: { selectionId: 'sel-a', fileId: 'f1', fileName: 'Interview.m4a' } });
+    await page.evaluate(() => window.__ok({ text: 'We ship on Friday.' }));
+    await expect(v(page).locator('.rcard')).toBeVisible();
+  });
+}

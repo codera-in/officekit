@@ -549,7 +549,7 @@ SPEC({
 SPEC({
   id: "password_generator",
   src: "index.html:1853-1880 (tab-password), index.html:7440-7480 (generate/copy), app.py:2868-2900, officekit/engines/engine_devtools.py:370-530",
-  lede: "Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask.",
+  lede: "Create a random password or an easier-to-remember passphrase. A new one is ready each time you open this page.",
   layout: "wide",
   tabs: ["Password", "Passphrase"],
   input: { kind: "none" },

@@ -2662,8 +2662,20 @@ fn parse_mono_f32_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
 #[tauri::command]
 async fn dictation_transcribe_audio_file(
     app: tauri::AppHandle,
+    picked: Option<workspace_native::PickedFile>,
 ) -> Result<DictationTranscript, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // A file already open in OfficeKit (dropped, or opened from Finder) needs no second choosing.
+        if let Some(picked) = picked {
+            let copy = workspace_native::SelectedFileCopy::fetch(
+                app.state::<BackendApiAddress>().0,
+                &app.state::<BackendApiToken>().0,
+                &picked.selection_id,
+                &picked.file_id,
+                &picked.file_name,
+            )?;
+            return transcribe_audio_path(&app, copy.path());
+        }
         let selected = app
             .dialog()
             .file()
@@ -2676,69 +2688,74 @@ async fn dictation_transcribe_audio_file(
         let path = selected
             .into_path()
             .map_err(|_| "Choose a local audio file".to_string())?;
-        let runtime = app.state::<DictationRuntime>();
-        let (model, translate, language, hints, engine) = {
-            let mut current = runtime
-                .0
-                .lock()
-                .map_err(|_| "Dictation model is unavailable".to_string())?;
-            register_deferred_speech_model(&mut current)?;
-            if !speech_model_available(&current) {
-                return Err(
-                    "Prepare the selected local speech model before transcribing audio".into(),
-                );
-            }
-            if current.capture_active || current.meeting_recording {
-                return Err("Stop the current recording before transcribing an audio file".into());
-            }
-            (
-                current.model,
-                current.translate_to_english,
-                current.spoken_language.clone(),
-                dictation_quality::decode_hints(&current.vocabulary_terms, None),
-                Arc::clone(current.engine.as_ref().unwrap()),
-            )
-        };
-        // From here on the page can say how far it is, and stop it.
-        let running = transcription_watch::begin(&app)?;
-        let watch = running.watch();
-        watch.step(transcription_watch::Step::Reading);
-        let mut samples = decode_audio_file_to_samples(&path, || watch.stopped())?;
-        let count = samples.len() as u64;
-        let mut say = |engine: &mut speech_model::SpeechModel<DictationEngine>,
-                       to_english: bool| {
-            transcribe_file_samples(
-                engine,
-                model,
-                &samples,
-                to_english,
-                language.as_deref(),
-                &hints,
-                watch,
-            )
-        };
-        let (result, translated) = match engine.lock() {
-            Ok(mut engine) => match say(&mut engine, false) {
-                Ok(text) if translate => {
-                    let translated = say(&mut engine, true)
-                        .ok()
-                        .filter(|text| !text.trim().is_empty());
-                    (Ok(text), translated)
-                }
-                other => (other, None),
-            },
-            Err(_) => (Err("Local transcription is busy; try again".into()), None),
-        };
-        samples.fill(0.0);
-        if watch.stopped() {
-            return Err(transcription_watch::STOPPED.into());
-        }
-        let mut transcript = captured_transcript(result?, count)?;
-        transcript.translated_text = translated;
-        Ok(transcript)
+        transcribe_audio_path(&app, &path)
     })
     .await
     .map_err(|_| "Audio transcription stopped unexpectedly".to_string())?
+}
+
+#[cfg(target_os = "macos")]
+fn transcribe_audio_path(
+    app: &tauri::AppHandle,
+    path: &std::path::Path,
+) -> Result<DictationTranscript, String> {
+    let runtime = app.state::<DictationRuntime>();
+    let (model, translate, language, hints, engine) = {
+        let mut current = runtime
+            .0
+            .lock()
+            .map_err(|_| "Dictation model is unavailable".to_string())?;
+        register_deferred_speech_model(&mut current)?;
+        if !speech_model_available(&current) {
+            return Err("Prepare the selected local speech model before transcribing audio".into());
+        }
+        if current.capture_active || current.meeting_recording {
+            return Err("Stop the current recording before transcribing an audio file".into());
+        }
+        (
+            current.model,
+            current.translate_to_english,
+            current.spoken_language.clone(),
+            dictation_quality::decode_hints(&current.vocabulary_terms, None),
+            Arc::clone(current.engine.as_ref().unwrap()),
+        )
+    };
+    // From here on the page can say how far it is, and stop it.
+    let running = transcription_watch::begin(app)?;
+    let watch = running.watch();
+    watch.step(transcription_watch::Step::Reading);
+    let mut samples = decode_audio_file_to_samples(path, || watch.stopped())?;
+    let count = samples.len() as u64;
+    let mut say = |engine: &mut speech_model::SpeechModel<DictationEngine>, to_english: bool| {
+        transcribe_file_samples(
+            engine,
+            model,
+            &samples,
+            to_english,
+            language.as_deref(),
+            &hints,
+            watch,
+        )
+    };
+    let (result, translated) = match engine.lock() {
+        Ok(mut engine) => match say(&mut engine, false) {
+            Ok(text) if translate => {
+                let translated = say(&mut engine, true)
+                    .ok()
+                    .filter(|text| !text.trim().is_empty());
+                (Ok(text), translated)
+            }
+            other => (other, None),
+        },
+        Err(_) => (Err("Local transcription is busy; try again".into()), None),
+    };
+    samples.fill(0.0);
+    if watch.stopped() {
+        return Err(transcription_watch::STOPPED.into());
+    }
+    let mut transcript = captured_transcript(result?, count)?;
+    transcript.translated_text = translated;
+    Ok(transcript)
 }
 
 #[cfg(not(target_os = "macos"))]

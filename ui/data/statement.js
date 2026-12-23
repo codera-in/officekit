@@ -39,7 +39,7 @@
   function rowState(tx) {
     const s = {
       ok: ['Balance matched', 'ok'], baseline: ['Starting balance', 'n'], reconciliation_warning: ['Mismatch', 'bad'],
-      unverified: [tx && tx.balance != null && tx.debit == null && tx.credit == null ? 'Amount not detected' : 'Not checked', 'warn'],
+      unverified: [tx && tx.balance != null && tx.debit == null && tx.credit == null ? 'Amount not detected' : 'Not checked', tx && tx.balance != null && tx.debit == null && tx.credit == null ? 'warn' : 'n'],
     }[tx && tx.status] || ['Not checked', 'n'];
     return { label: s[0], tone: s[1] };
   }

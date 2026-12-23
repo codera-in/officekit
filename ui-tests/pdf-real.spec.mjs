@@ -595,10 +595,15 @@ test('a wide window shows the chosen PDF’s own first pages, read once; a PDF t
   await open(page, 'pdf_compress');
   await choose(page, [pdfFile('report.pdf')]);
   await expect(page.locator('#dk img')).toHaveCount(3);
+  // The new pages take their place, with what the new file is; Before brings the originals back.
+  await expect(page.locator('#dk .dk-h')).toContainText('report_compressed.pdf');
+  await expect(page.locator('#dk img').first()).toHaveAttribute('alt', 'New page 1');
+  await page.locator('#dk').getByRole('button', { name: 'Before' }).click();
+  await expect(page.locator('#dk img').first()).toHaveAttribute('alt', 'Page 1');
+  await page.locator('#dk').getByRole('button', { name: 'After' }).click();
   const reads = posts.filter(p => p.path.endsWith('thumbnails')).length;
-  expect(reads).toBeLessThanOrEqual(2);
-  await page.locator('#tfields select').first().selectOption({ index: 1 });
-  await page.waitForTimeout(200);
+  expect(reads).toBeLessThanOrEqual(4);
+  await page.waitForTimeout(600);
   expect(posts.filter(p => p.path.endsWith('thumbnails')).length).toBe(reads);
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rcard')).toBeVisible({ timeout: 10_000 });
@@ -606,7 +611,6 @@ test('a wide window shows the chosen PDF’s own first pages, read once; a PDF t
   await page.locator('#tresult [data-tact="again"]').click();
   await choose(page, [pdfFile('locked.pdf', '%PDF-1.4 locked')]);
   await expect(page.locator('#tinput .frow')).toHaveCount(1);
-  await expect(page.locator('#dk img')).toHaveCount(0);
   await expect(page.locator('#b-act')).toBeEnabled();
   expect(problems).toEqual([]);
 });

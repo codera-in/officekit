@@ -287,7 +287,7 @@ if(OfficeKitData.source==='real'){
           :`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'}</span><span style="margin-top:8px"><a class="link acc" data-fi="add">Choose files…</a></span></div></div>${S.pick?fiErr(S.pick):''}`}${S.bad?fiErr(S.line):''}`)}</div>`;
       hydrate(v); bar(); };
     const add=list=>{ const lim=one()?T.LIMITS.collageFiles:T.LIMITS.contactSheetFiles, ok=list.filter(f=>okExt(f,EXT));
-      S.pick=ok.length<list.length?'Choose a supported image file.':''; S.files=[...S.files,...ok].slice(0,lim); S.line=''; S.bad=false; draw(); preview(); };
+      S.pick=ok.length<list.length?'Choose a supported image file.':''; S.files=[...S.files,...ok].slice(0,lim); if(!S.cols) S.c.columns=Math.min(3,Math.max(2,S.files.length)); /* two pictures fill the width until Columns is set */ S.line=''; S.bad=false; draw(); preview(); };
     DROPS['img-collage']=(s,list)=>{ if(s===spec) add(list); };
     const save=async()=>{ const k=check(); if(!k.ok||S.busy) return; S.busy=true; S.line=''; S.bad=false; bar();
       try{ const [path,body]=form(false), r=await postForm(path,body), b=await r.blob(), o=await saveBlob(b,outName(r,b,one()?'collage':'contact-sheet'));
@@ -299,7 +299,7 @@ if(OfficeKitData.source==='real'){
     fiWire(v,spec,{draw,
       set:(key,val)=>{ S.saved=null;
         if(key==='mode'){ S.mode=val; if(one()&&S.files.length>T.LIMITS.collageFiles) S.files=S.files.slice(0,T.LIMITS.collageFiles); preview(); return; }
-        const [g,f]=key.split(':'); if(val==='!') val=!S[g][f]; S[g][f]=val; S.line=''; S.bad=false; preview(); },
+        const [g,f]=key.split(':'); if(val==='!') val=!S[g][f]; S[g][f]=val; if(key==='c:columns') S.cols=true; S.line=''; S.bad=false; preview(); },
       act:async(k,el)=>{ const i=+(el&&el.dataset.ix);
         if(k==='add'){ if(!askPaid(spec)) return; const list=await pickFiles(EXT,true); if(list.length&&here(spec)) add(list); return; }
         if(k==='up'&&i>0) [S.files[i-1],S.files[i]]=[S.files[i],S.files[i-1]];

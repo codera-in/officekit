@@ -256,10 +256,22 @@
     protect: 'Protecting…', 'metadata-view': 'Reading…', metadata: 'Removing metadata…', 'n-up': 'Placing pages…', booklet: 'Making booklet…',
     'crop-margins': 'Cropping…', interleave: 'Interleaving…', 'header-footer': 'Stamping…', bates: 'Numbering…', compare: 'Comparing…', documents: 'Creating PDF…',
   };
+  // The PDFs in a ZIP this app made (sizes in the local headers, stored or deflated), so their pages can be shown.
+  async function zipPdfs(blob, most) {
+    const buf = await blob.arrayBuffer(), v = new DataView(buf), out = []; let i = 0;
+    while (out.length < most && i + 30 <= buf.byteLength && v.getUint32(i, true) === 0x04034b50) {
+      const size = v.getUint32(i + 18, true), from = i + 30 + v.getUint16(i + 26, true) + v.getUint16(i + 28, true), method = v.getUint16(i + 8, true);
+      if (v.getUint16(i + 6, true) & 8 || from + size > buf.byteLength || ![0, 8].includes(method)) break;
+      const name = new TextDecoder().decode(new Uint8Array(buf, i + 30, v.getUint16(i + 26, true))).split('/').pop(), data = new Blob([buf.slice(from, from + size)]);
+      if (/\.pdf$/i.test(name)) out.push(new File([method ? await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : data], name, { type: 'application/pdf' }));
+      i = from + size;
+    }
+    return out;
+  }
   const working = id => WORKING[SLICE[id] || CORE[id]] || 'Working…';
 
   window.OfficeKitPdf = Object.freeze({
     SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, coreRequest, compactPages, acceptCore,
-    outputName, tableName, size, saving, plural, done, working,
+    outputName, tableName, size, saving, plural, done, working, zipPdfs,
   });
 })(typeof window === 'undefined' ? globalThis : window);

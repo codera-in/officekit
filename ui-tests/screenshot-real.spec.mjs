@@ -389,3 +389,11 @@ test('the editor keys pick 1.0.190 tools, a stamp places on a click, mask is an 
   await page.keyboard.press('Escape');
   await expect(page.locator('#tab-screenshot')).toHaveCount(0);
 });
+
+test('an image picked on the tool choice opens in the editor, once', async ({ page }) => {
+  const id = '22222222-2222-4222-8222-222222222222';
+  await start(page, { queue: [{ id: 'sel-open', intakeSource: 'open_with' }], selections: { 'sel-open': [{ id, name: 'Opened.png', size_bytes: PNG.length }] } });
+  await page.locator('#v-intake [data-ok-pick="screenshot_editor"]').click();
+  await expect(page.locator('#screenshot-canvas')).toBeVisible();
+  await expect.poll(() => page.locator('#screenshot-canvas').evaluate(c => [c.width, c.height])).toEqual([200, 120]);
+});

@@ -66,7 +66,7 @@ test('the reconciliation banner and done headline follow renderStatementResults'
 test('row states, amounts and excluded rows', () => {
   assert.deepEqual(plain(S.rowState({ status: 'ok' })), { label: 'Balance matched', tone: 'ok' });
   assert.deepEqual(plain(S.rowState({ status: 'unverified', balance: 5, debit: null, credit: null })), { label: 'Amount not detected', tone: 'warn' });
-  assert.deepEqual(plain(S.rowState({ status: 'unverified', balance: 5, debit: 1 })), { label: 'Not checked', tone: 'warn' });
+  assert.deepEqual(plain(S.rowState({ status: 'unverified', balance: 5, debit: 1 })), { label: 'Not checked', tone: 'n' });
   assert.deepEqual(plain(S.rowState({ status: 'weird' })), { label: 'Not checked', tone: 'n' });
   assert.equal(S.amount(2), '2.00');
   assert.equal(S.amount(null), '-');

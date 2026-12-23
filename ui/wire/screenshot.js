@@ -238,7 +238,16 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   };
   // A file another page hands over (Find & mask's "Annotate or mask manually"): {file, note}.
   const fromPage=f=>loadFile(f.file,null,f.note).then(ok=>{ if(!ok&&f.back) f.back(); });
+  // The image picked for this tool on the tool choice (dropped, or opened from Finder), once per pick.
+  async function fromIntake(){
+    const set=st.intake; if(!set||st.fromIntake!==SPEC.id||typeof set.selection!=='string'||set._takenBy) return;
+    set._takenBy=SPEC.id; const f=set.files.find(x=>x.on&&x.id), type=f&&TYPES[String(f.name).split('.').pop().toLowerCase()]; if(!type) return;
+    try{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
+      if(!r.ok) throw Error(); await loadFile(new File([await r.blob()],f.name,{type})); }
+    catch(_){ C.status('This image could not be opened. Choose it again.'); }
+  }
   function take(){
+    if(canRun(T())) fromIntake();
     if(NB.image){ const img=NB.image; NB.image=null; if(ask(()=>fromNative(img))) fromNative(img); }
     if(NB.editFile){ const f=NB.editFile; NB.editFile=null; if(ask(()=>fromPage(f))) fromPage(f); }
   }

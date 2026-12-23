@@ -19,7 +19,7 @@ export async function start(page, { lic = 'active', native = READY, notes = [], 
       window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
       if (cmd === 'license_state') return window.__lic;
       if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
-      if (cmd === 'file_intake_pending') return [];
+      if (cmd === 'file_intake_pending') return window.__fn[cmd] ? window.__fn[cmd]() : [];
       if (window.__lic !== 'active' && !['officekit_quit', 'app_version'].includes(cmd)) throw 'license_required';
       if (window.__fail[cmd]) throw window.__fail[cmd];
       if (window.__fn[cmd]) return window.__fn[cmd](args);

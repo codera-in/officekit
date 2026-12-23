@@ -2756,11 +2756,23 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     protect: 'Protecting…', 'metadata-view': 'Reading…', metadata: 'Removing metadata…', 'n-up': 'Placing pages…', booklet: 'Making booklet…',
     'crop-margins': 'Cropping…', interleave: 'Interleaving…', 'header-footer': 'Stamping…', bates: 'Numbering…', compare: 'Comparing…', documents: 'Creating PDF…',
   };
+  // The PDFs in a ZIP this app made (sizes in the local headers, stored or deflated), so their pages can be shown.
+  async function zipPdfs(blob, most) {
+    const buf = await blob.arrayBuffer(), v = new DataView(buf), out = []; let i = 0;
+    while (out.length < most && i + 30 <= buf.byteLength && v.getUint32(i, true) === 0x04034b50) {
+      const size = v.getUint32(i + 18, true), from = i + 30 + v.getUint16(i + 26, true) + v.getUint16(i + 28, true), method = v.getUint16(i + 8, true);
+      if (v.getUint16(i + 6, true) & 8 || from + size > buf.byteLength || ![0, 8].includes(method)) break;
+      const name = new TextDecoder().decode(new Uint8Array(buf, i + 30, v.getUint16(i + 26, true))).split('/').pop(), data = new Blob([buf.slice(from, from + size)]);
+      if (/\.pdf$/i.test(name)) out.push(new File([method ? await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : data], name, { type: 'application/pdf' }));
+      i = from + size;
+    }
+    return out;
+  }
   const working = id => WORKING[SLICE[id] || CORE[id]] || 'Working…';
 
   window.OfficeKitPdf = Object.freeze({
     SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, coreRequest, compactPages, acceptCore,
-    outputName, tableName, size, saving, plural, done, working,
+    outputName, tableName, size, saving, plural, done, working, zipPdfs,
   });
 })(typeof window === 'undefined' ? globalThis : window);
 
@@ -2805,7 +2817,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   function rowState(tx) {
     const s = {
       ok: ['Balance matched', 'ok'], baseline: ['Starting balance', 'n'], reconciliation_warning: ['Mismatch', 'bad'],
-      unverified: [tx && tx.balance != null && tx.debit == null && tx.credit == null ? 'Amount not detected' : 'Not checked', 'warn'],
+      unverified: [tx && tx.balance != null && tx.debit == null && tx.credit == null ? 'Amount not detected' : 'Not checked', tx && tx.balance != null && tx.debit == null && tx.credit == null ? 'warn' : 'n'],
     }[tx && tx.status] || ['Not checked', 'n'];
     return { label: s[0], tone: s[1] };
   }
@@ -33907,7 +33919,7 @@ SPEC({
 SPEC({
   id: "password_generator",
   src: "index.html:1853-1880 (tab-password), index.html:7440-7480 (generate/copy), app.py:2868-2900, officekit/engines/engine_devtools.py:370-530",
-  lede: "Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask.",
+  lede: "Create a random password or an easier-to-remember passphrase. A new one is ready each time you open this page.",
   layout: "wide",
   tabs: ["Password", "Passphrase"],
   input: { kind: "none" },
@@ -36325,7 +36337,7 @@ const CATALOGUE=[
   ['Privacy',1,1,['txt','md','csv','pdf','png','jpg','jpeg','webp','tif','tiff','bmp','gif','docx','xlsx','pptx'],[['pii_redaction','Find & mask personal information','Review detected sensitive values before creating a masked copy.']]],
   /* From /api/media-capabilities: each media operation is a tile. The two speech tools are the redesign's addition. */
   ['Audio / Video operations',1,30,['m4a','mp3','wav','aac','flac','mov','mp4','m4v'],[['media_toolkit','Convert audio or video','Open Media Toolkit settings for this operation.'],['media_toolkit','Trim or cut','Open Media Toolkit settings for this operation.'],['media_toolkit','Extract audio','Open Media Toolkit settings for this operation.']],'native'],
-  ['Speech',1,1,['m4a','mp3','wav','aac','mov','mp4'],[['voice_transcription','Transcribe on this Mac','Speech to text, with an optional English translation.'],['meeting_notes','Make meeting notes','A summary, action items and the full transcript.']],'native']];
+  ['Speech',1,1,['m4a','mp3','wav'],[['voice_transcription','Transcribe on this Mac','Speech to text, with an optional English translation.'],['meeting_notes','Make meeting notes','A summary, action items and the full transcript.']]]];
 const GROUP_IC={PDF:'pdf',Statements:'money',Images:'img',Data:'table','File utilities':'folder',Archives:'zip',Privacy:'shield','Audio / Video operations':'video',Speech:'mic'};
 const ALIAS={pdf_unlock:'remove password decrypt unprotect',pdf_protect:'add password encrypt lock',pdf_delete_pages:'remove pages',pdf_merge:'combine join',pdf_compress:'reduce size shrink smaller'};
 const MiB=1048576, LIMIT=64*MiB;
@@ -36333,7 +36345,7 @@ const ifile=(name,bytes,meta)=>({name,bytes,meta:meta||'',on:true});
 const SAMPLE_SETS=[
   {origin:'Opened from Finder',files:[ifile('Lease-agreement.pdf',2.4*MiB,'12 pages'),ifile('Appendix-B.pdf',640*1024,'3 pages'),ifile('Signed-cover.pdf',210*1024,'1 page')]},
   {origin:'Dropped into OfficeKit',files:[ifile('IMG_0412.HEIC',2.1*MiB),ifile('IMG_0413.HEIC',2.3*MiB),ifile('IMG_0414.HEIC',2.2*MiB),ifile('IMG_0415.HEIC',1.9*MiB)]},
-  {origin:'Selected in Finder',files:[ifile('Team sync.m4a',54*MiB,'58 min')]},
+  {origin:'Selected in Finder',files:[ifile('Team sync.m4a',4.2*MiB,'4 min')]},
   {origin:'Opened from Finder',files:[ifile('Statement-Mar-2026.pdf',380*1024,'4 pages')]},
   {origin:'Dropped into OfficeKit',files:[ifile('Scanned archive 1998.pdf',96*MiB,'412 pages')]}];
 let sampleIx=0;
@@ -41025,7 +41037,7 @@ function pdfAfter(spec){
       if(spec.id==='pdf_merge') h+=files.length<2?wyg('','Choose at least two PDF files to merge.'):wyg(out,`${files.length} files in one PDF, in the order shown`);
       else if(spec.id==='pdf_split') h+=v.parity==='Page ranges'||v.parity===SPLIT_EVERY?'':wyg(`${stem(files[0])}_${odd?'odd':'even'}-pages.pdf`,`The ${odd?'odd':'even'} pages in one PDF, in order`);
       else if(P&&!(spec.id==='pdf_unlock'&&ts.pcState==='open')) h+=wyg(out,all?'':P[0]);
-      h+=previewHTML(spec,ts);
+      if(OfficeKitData.source!=='real'||spec.id==='pdf_bates') h+=previewHTML(spec,ts); // the app shows the new pages themselves (ui/wire/pdf.js look)
     }
     if(spec.id==='pdf_compare'&&ts.tab==='Visual') h+=visualHTML(ts);
     if(!/inspect|metadata_view/.test(spec.id)&&!(spec.id==='pdf_unlock'&&ts.pcState==='open')&&!h.includes('class="wyg"')) h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'A new output file will be created. Your selected original stays unchanged.':spec.id==='pdf_to_images'?'The pictures are saved together in one ZIP. Your original stays unchanged.':'A new PDF will be created. Nothing overwrites your selected originals.'}</p>`;
@@ -46328,17 +46340,25 @@ async function deskRead(files){
 /* Compare › Visual shows both pages itself: that is the work, so it goes on the left. */
 const sideBySide=()=>st.spec.id==='pdf_compare'&&tstate(st.spec).tab==='Visual';
 function deskPages(tool,ts){
-  const files=deskFiles(ts), show=files.length&&!ts.done&&!sideBySide()&&!$('#sb',tool)&&!$('#tresult>:not(.wk)',tool), key=show?st.spec.id+'|'+files.map(f=>f.name+(f.file?`${f.file.size}.${f.file.lastModified}`:'')).join('|'):'';
+  const files=deskFiles(ts), show=(tool.classList.contains('desk')&&files.length||ts.look)&&!ts.done&&!sideBySide()&&!$('#sb',tool)&&!$('#tresult>:not(.wk)',tool), key=show?st.spec.id+'|'+files.map(f=>f.name+(f.file?`${f.file.size}.${f.file.lastModified}`:'')).join('|'):'';
   let box=$('#dk',tool);
   if(!show){ if(box) box.remove(); return; }
-  if(!box){ box=document.createElement('section'); box.id='dk'; box.setAttribute('aria-label','Preview'); $('#tresult',tool).before(box); }
+  if(!box){ box=document.createElement('section'); box.id='dk'; box.setAttribute('aria-label','Preview'); tool.classList.contains('desk')?$('#tresult',tool).before(box):$('#tinput',tool).after(box); }
   if(DK.key!==key){ DK.key=key; if(DK.got&&DK.got.urls) DK.got.urls.forEach(u=>URL.revokeObjectURL(u)); DK.got=null;
     const mine=deskRead(files); mine.catch(()=>null).then(got=>{ if(DK.key!==key){ if(got&&got.urls) got.urls.forEach(u=>URL.revokeObjectURL(u)); return; } DK.got=got||{html:[]}; deskPaint($('#dk')); }); }
   deskPaint(box);
 }
+const deskNow=()=>{ const t=$('#v-tool .tool'); if(t&&st.spec) deskPages(t,tstate(st.spec)); };
+/* With the new pages made ahead (ui/wire/pdf.js look) they are what is shown; Before brings the originals back. */
 function deskPaint(box){
-  const g=DK.got; if(!box||box._dk===g&&g) return; box._dk=g; if(!g||!g.html.length){ box.innerHTML=''; return; }
-  const n=g.html.length; box.innerHTML=`<div class="dk-g n${Math.min(n,4)}">${g.html.map(([p,c])=>`<figure>${p}<figcaption title="${esc(c)}">${esc(c)}</figcaption></figure>`).join('')}</div>${g.total>n?`<p class="faint">${g.each?`The first ${n} of ${g.total} files`:`The first ${n} of ${g.total} pages`}</p>`:''}`;
+  const ts=st.spec?tstate(st.spec):{}, l=ts.look, after=l&&l.pages&&!l.before, has=!!(DK.got&&DK.got.html.length);
+  const img=p=>[`<img src="${esc(p.data_uri)}" alt="${p.name?`Page 1 of ${esc(p.name)}`:`New page ${p.page_number}`}">`,p.name||`Page ${p.page_number}`];
+  const g=after?(l.pages._g=l.pages._g||{total:l.pages.total,each:!!(l.pages.list[0]||{}).name,html:l.pages.list.map(img)}):DK.got; if(!box) return;
+  const head=l?`<header class="dk-h">${l.pages&&has?`<div class="seg" role="group" aria-label="Show">${[['before','Before'],['after','After']].map(([k,x])=>`<button data-dk="${k}" aria-pressed="${(k==='before')===!!l.before}">${x}</button>`).join('')}</div>`:''}<span role="status">${l.busy?`<span class="spin"></span>${l.note?'Updating…':'Making the new pages…'}`:l.bad?esc(l.bad):`<b>${esc(l.out.name)}</b> ${esc(l.note)}`}</span></header>`:'';
+  box.classList.toggle('busy',!!(after&&(l.busy||l.bad)));
+  if(box._h!==head){ box._h=head; let h=$('.dk-h',box); if(h) h.remove(); box.insertAdjacentHTML('afterbegin',head); }
+  if(box._dk===g&&g) return; const swap=!!box._dk&&after; box._dk=g; [...box.children].forEach(x=>{ if(!x.matches('.dk-h')) x.remove(); }); if(!g||!g.html.length) return;
+  const n=g.html.length; box.insertAdjacentHTML('beforeend',`<div class="dk-g n${Math.min(n,4)}${swap?' swap':''}">${g.html.map(([p,c])=>`<figure>${p}<figcaption title="${esc(c)}">${esc(c)}</figcaption></figure>`).join('')}</div>${g.total>n?`<p class="faint">${g.each?`The first ${n} of ${g.total} files`:`The first ${n} of ${g.total} pages`}</p>`:''}`);
 }
 function desk(){
   const v=$('#v-tool'), tool=$('.tool',v), inp=tool&&$('#tinput',tool), res=tool&&$('#tresult',tool), spec=st.spec; if(!inp||!res||!spec) return;
@@ -46351,6 +46371,7 @@ function desk(){
   } else if(on){
     const l=$('.dk-l',tool), r=$('.dk-r',tool), d=$('#dk',tool); if(d) d.remove(); l.before(inp,...[card,pcx,$('#sb',tool)].filter(Boolean),res); l.remove(); r.remove(); tool.classList.remove('desk');
   }
+  if(!fits&&(tstate(spec).look||$('#dk',tool))) deskPages(tool,tstate(spec)); // one column: only the new pages, under the file
   if(held&&held!==document.activeElement&&tool.contains(held)) held.focus({preventScroll:true}); // moving a field drops its focus
 }
 { const v=$('#v-tool'); new MutationObserver(desk).observe(v,{childList:true,subtree:true});
@@ -48672,43 +48693,102 @@ if(OfficeKitData.source==='real'){
     return {w,run,end};
   }
   const stopBtn=w=>({l:w.stopping?'Stopping…':'Cancel',dis:w.stopping,fn:()=>w.stop()});
-  async function pdfRun(spec){
+  // What the options ask for: {bad} says why it can't run yet.
+  function ask(spec,ts,files){
+    const id=spec.id, k=sliceKey(id); if(!k) return {req:PD.coreRequest(id,ts.values,extraFor(spec,ts))};
+    const o=SL.state(k); Object.assign(o,PD.sliceOptions(id,ts.values));
+    if(k==='watermark') o.imageFile=ts.wmImage||null;
+    if(k==='flatten') Object.assign(o,{acknowledge:!!ts.flattenAck,signed:!!ts.flattenAck});
+    return {bad:SL.validate(k,files)};
+  }
+  // …and the new file with what the done card says about it.
+  async function make(spec,ts,files,req,send){
+    const id=spec.id, k=sliceKey(id); let r, name;
+    if(k){ r=await SL.run(k,files,send,apiUrl); return {r,out:{blob:r.blob,name:r.name},done:()=>PD.done(id,{files,blob:r.blob,line:SL.doneLine(k,r,{...SL.state(k)})})}; }
+    r=await CL.runTask(req.task,files,req.options,send); name=PD.outputName(req.task,files,req.options);
+    return {r,out:{blob:r.blob,name,from:req.task==='images'?files[0]:null},done:()=>PD.done(id,{files,blob:r.blob,task:req.task,options:req.options,result:r,protectMode:req.options.mode})};
+  }
+
+  /* ── The new pages before anything is saved ──
+     Where the result is pages, they are made while the options change and shown in the originals' place (ui/look/desk.js),
+     so the button only has to save them. Tools that only read a file read it as soon as it is chosen. Nothing is kept:
+     the next change replaces it. A big file waits for the button. */
+  const LOOK=new Set(['pdf_rotate_pages','pdf_watermark','pdf_page_numbers','pdf_resize_pages','pdf_grayscale','pdf_flatten','pdf_n_up','pdf_booklet','pdf_crop_margins','pdf_interleave','pdf_header_footer',
+    'pdf_date_stamp','pdf_bates','pdf_from_documents','pdf_from_images','pdf_compress','pdf_merge','pdf_odd_even_pages','pdf_even_pages']);
+  const READ=new Set(['pdf_text_extract','pdf_table_extractor','pdf_metadata_view','pdf_inspect','pdf_compare']);
+  const LOOK_MAX=25*1024*1024, LOOK_AFTER=400;
+  const lookSig=(spec,ts)=>JSON.stringify([ts.values,filesOf(ts).map(f=>[f.name,f.size,f.lastModified]),ts.wmImage&&[ts.wmImage.name,ts.wmImage.size],!!ts.flattenAck]);
+  function lookSync(spec){
+    const ts=tstate(spec), id=spec.id; if(!(LOOK.has(id)||READ.has(id))||ts.busy||ts.done||ts.reading) return;
+    const files=filesOf(ts), ready=canRun(BYID[id])&&files.length>=((spec.input||{}).min||1)&&files.reduce((n,f)=>n+f.size,0)<=LOOK_MAX||id==='pdf_from_documents'&&!files.length&&!!String(ts.values.text||'').trim()&&canRun(BYID[id]);
+    if(!ready){ if(ts.look||ts.lookSig){ lookStop(ts); ts.look=null; } return; }
+    const sig=lookSig(spec,ts); if(sig===ts.lookSig) return;
+    lookStop(ts); ts.lookSig=sig; if(ts.look) ts.look.busy=true;
+    if(ts.result||ts.error){ ts.result=ts.error=null; paintResult(spec); } // the old answer was for the old options
+    ts.lookT=setTimeout(()=>{ if(!here(spec)){ ts.lookSig=''; return; } READ.has(id)?pdfRun(spec,true):look(spec,sig); },ts.look?LOOK_AFTER:60);
+  }
+  function lookStop(ts){ clearTimeout(ts.lookT); ts.lookSig=''; if(ts.lookW){ ts.lookW.stop(); ts.lookW.end(); ts.lookW=null; } }
+  async function look(spec,sig){
+    const ts=tstate(spec), files=filesOf(ts), {bad,req}=ask(spec,ts,files), was=ts.look, now=ts.look={sig,busy:true,pages:was&&was.pages,note:was&&was.note,before:was&&was.before};
+    if(bad){ Object.assign(now,{busy:false,bad}); deskNow(); return; }
+    const w=ts.lookW=engineWork('',()=>{}); deskNow();
+    const send=(u,i)=>w.fetch(u,i), again=async()=>{ try{ return await make(spec,ts,files,req,send); }catch(e){ if(w.stopping||e&&e.code) throw e; return make(spec,ts,files,req,send); } }; // asked twice: see pagesTwice
+    try{
+      const m=await again(); if(ts.look!==now) return; const d=m.done(), out=m.out;
+      const pdfs=/\.pdf$/i.test(out.name||'')?[new File([out.blob],out.name,{type:'application/pdf'})]:await PD.zipPdfs(out.blob,8), one=pdfs.length?await pageOne(pdfs[0]):null;
+      if(pdfs.length===1){ const n=Math.min(one.page_count,8), got=n>1?await pagesTwice(pdfs[0],Array.from({length:n},(_,i)=>i+1)):one; now.pages={total:one.page_count,list:got.pages}; if(pdfs[0].name===out.name) out.pages=now.pages; }
+      else now.pages=one&&{total:pdfs.length,list:[one,...await Promise.all(pdfs.slice(1).map(pageOne))].map((x,i)=>({...x.pages[0],name:pdfs[i].name}))};
+      if(ts.look!==now||ts.lookSig!==sig) return;
+      Object.assign(now,{busy:false,out,done:d,note:[d.detail.replace(/\.$/,''),!d.detail.includes('→')&&PD.size(out.blob.size)].filter(Boolean).join(' · ')});
+    }catch(e){ if(w.stopping||ts.look!==now||ts.lookSig!==sig) return; Object.assign(now,{busy:false,bad:e&&e.message||'The new pages could not be shown.'}); }
+    finally{ w.end(); if(ts.lookW===w) ts.lookW=null; }
+    if(here(spec)){ deskNow(); bar(spec); }
+  }
+  // The pages shown are the file: the button saves that one. Changing your mind in the save window changes nothing.
+  async function lookSave(spec){
+    const ts=tstate(spec), l=ts.look;
+    try{ const r=await resultSave(l.out.blob,l.out.name); if(r.state==='cancelled') return;
+      const at=new Date().toISOString(); RUNS.unshift({id:crypto.randomUUID(),tool:spec.id,title:BYID[spec.id].n,state:'done',started:at,finished:at,output:l.out.name,error:''}); RUNS.splice(50);
+      Object.assign(ts,{out:l.out,done:true,saved:r.state==='saved',took:0,pdfMsg:'',stopNote:''}); ts.result=resultFor(spec,ts,l.done);
+      if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); resultInView(); }
+      if(r.state==='saved'){ toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your original PDF remains unchanged.`,'ok'); } else say('Download started. Your original PDF remains unchanged.','ok');
+    }catch(e){ say(e.message,'bad'); }
+  }
+  document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('#dk [data-dk]'), ts=b&&st.spec&&tstate(st.spec); if(ts&&ts.look){ ts.look.before=b.dataset.dk==='before'; deskNow(); } });
+
+  async function pdfRun(spec,auto){
     const ts=tstate(spec), t=BYID[spec.id], id=spec.id, k=sliceKey(id);
     if($('#b-act').disabled||ts.busy) return;
     if(!isFree(t)&&!gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); runAction(); })) return;
     const files=filesOf(ts);
     if(coreTask(id)==='protect'){ const p=PD.protectProblem(ts.values); if(p){ ts.pdfMsg=p; bar(spec); return; } }
     if(id==='pdf_unlock'&&ts.pcState==='locked'&&!String(ts.values.password||'')){ ts.pdfMsg='Enter the known PDF password.'; bar(spec); const i=$('#f-password'); if(i) i.focus(); return; }
-    let req=null;
-    if(k){ const o=SL.state(k); Object.assign(o,PD.sliceOptions(id,ts.values));
-      if(k==='watermark') o.imageFile=ts.wmImage||null;
-      if(k==='flatten') Object.assign(o,{acknowledge:!!ts.flattenAck,signed:!!ts.flattenAck});
-      const bad=SL.validate(k,files); if(bad){ ts.pdfMsg=bad; bar(spec); return; } }
-    else req=PD.coreRequest(id,ts.values,extraFor(spec,ts));
+    if(!auto&&ts.look&&ts.look.out&&ts.look.sig===lookSig(spec,ts)) return lookSave(spec);
+    const {bad,req}=ask(spec,ts,files), seen=ts.look&&ts.look.note; if(bad){ ts.pdfMsg=bad; bar(spec); return; }
+    if(LOOK.has(id)){ lookStop(ts); ts.look=null; ts.lookSig=lookSig(spec,ts); }
     ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
     const {w,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
     let out=null, done=null;
     try{
-      if(k){
+      if(READ.has(id)&&k){
         const r=await SL.run(k,files,w.fetch,apiUrl);
         if(r.kind==='json'){ ts.report=r.report; out={copy:SL.reportText(r.report)}; done={headline:'PDF inspected',detail:SL.reportStatus(r.report)}; }
         else if(r.kind==='compare'){
           const pdf=await SL.send(SL.buildCompareReportRequest(files),w.fetch,apiUrl);
           ts.report=r.report; out={blob:pdf.blob,name:pdf.name,copy:SL.comparisonText(r.report,files)};
           done={headline:'PDFs compared',detail:compareSays(r.report)};
-        } else { out={blob:r.blob,name:r.name}; done=PD.done(id,{files,blob:r.blob,line:SL.doneLine(k,r,{...SL.state(k)})}); }
-      } else if(req.task==='text'){
+        }
+      } else if(req&&req.task==='text'){
         const r=await CL.extractText(files[0],req.options,w.fetch), name=PD.outputName('text',files,req.options);
         const missing=r.missingTextPages.length?` · no text to copy on page${r.missingTextPages.length===1?'':'s'} ${r.missingTextPages.join(', ')}`:'';
         out={blob:r.blob,name,copy:r.text,preview:r.text.slice(0,20000)+(r.text.length>20000?'\n\n[Preview shortened. Download the full extracted text.]':''),line:`${r.characterCount.toLocaleString()} characters${missing}`};
         done=PD.done(id,{files,result:r,text:r.text});
-      } else if(req.task==='tables'){
+      } else if(req&&req.task==='tables'){
         const r=await CL.tablePreview(files[0],w.fetch); ts.tables=r; ts.tableSel=0;
         if(!r.tables.length) throw Error('No selectable PDF tables were found. Scanned-page OCR is not included in this export.');
         out={tables:true}; done=PD.done(id,{tables:r.tables.length});
       } else {
-        const r=await CL.runTask(req.task,files,req.options,w.fetch), name=PD.outputName(req.task,files,req.options);
-        out={blob:r.blob,name,from:req.task==='images'?files[0]:null}; done=PD.done(id,{files,blob:r.blob,task:req.task,options:req.options,result:r,protectMode:req.options.mode});
+        const m=await make(spec,ts,files,req,w.fetch); out=m.out; done=m.done();
       }
       ts.out=out; ts.done=true; run.state='done'; run.output=out.name||'';
       clearSecrets();
@@ -48725,6 +48805,8 @@ if(OfficeKitData.source==='real'){
     if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(from) wkSettle($('#v-tool').firstElementChild,from); if(ts.done) resultInView();
        if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
     if(w.stopped) return;
+    if(auto&&here(spec)) return; // it was only read, and the answer is on screen
+    if(ts.done&&seen&&here(spec)) return download(spec); // its pages were already seen, so the button said Save
     if(ts.error||ts.unlockWrong){ notify({title:`${t.n} couldn’t finish`,body:ts.error||'Nothing was saved',tool:id,bad:true,away:!here(spec)}); }
     else{ notify({title:`${t.n} finished`,body:[ts.result.title,ts.result.meta].filter(Boolean).join(' · '),tool:id,away:!here(spec)}); }
   }
@@ -48826,7 +48908,7 @@ if(OfficeKitData.source==='real'){
     return r;
   };
   const resetTool_pdf=resetTool;
-  resetTool=function(spec){ if(isPdf(spec)){ const ts=tstate(spec); if(pagesTool(spec)) pagesClear(ts); Object.assign(ts,{out:null,report:null,tables:null,saved:false,pdfMsg:'',unlockWrong:false,pcState:undefined,wmImage:null,flattenAck:false,needAck:false}); clearSecrets(); } return resetTool_pdf.apply(this,arguments); };
+  resetTool=function(spec){ if(isPdf(spec)){ const ts=tstate(spec); lookStop(ts); ts.look=null; if(pagesTool(spec)) pagesClear(ts); Object.assign(ts,{out:null,report:null,tables:null,saved:false,pdfMsg:'',unlockWrong:false,pcState:undefined,wmImage:null,flattenAck:false,needAck:false}); clearSecrets(); } return resetTool_pdf.apply(this,arguments); };
   const show_pdf=show;
   show=function(view){ if(view!=='tool') clearSecrets(); return show_pdf.apply(this,arguments); };
 
@@ -48870,6 +48952,8 @@ if(OfficeKitData.source==='real'){
     if(batch(spec.id)&&!ts.done) $$('#tinput .frow').forEach((row,i)=>{ if(row.dataset.i) return; row.dataset.i=i; row.tabIndex=0;
       const x=$('.x',row); if(x&&ts.files.length>1) x.insertAdjacentHTML('beforebegin',`<span class="pcx-mv"><a class="link" data-pdf-mv="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move up: ${esc(ts.files[i].name)}">↑</a><a class="link" data-pdf-mv="${i}" data-d="1" ${i<ts.files.length-1?'':'aria-disabled="true"'} aria-label="Move down: ${esc(ts.files[i].name)}">↓</a></span>`); });
     if(spec.id==='pdf_split') splitBoard(spec);
+    lookSync(spec);
+    if(ts.look&&ts.look.note&&!ts.done&&!ts.work&&!act.disabled&&canRun(BYID[spec.id])){ const l=$('#b-actl'); if(l) l.textContent=ts.look.out&&/\.zip$/i.test(ts.look.out.name)?'Save ZIP':'Save new PDF'; }
     if(spec.id==='pdf_watermark'){ const i=$('#f-image'); if(i){ i.readOnly=true; i.style.cursor='pointer'; } }
     if(ts.done&&!ts.busy){ s.innerHTML=`${ico('check')}<b>Done</b>${+ts.took>=1?` · in ${esc(ts.took)} s`:''}`; if(sliceKey(spec.id)==='metadata-view') $('#b-copy').className='btn'; }
     if(ts.reading&&canRun(BYID[spec.id])){ s.className='status'; s.textContent='Reading the chosen files…'; act.disabled=true; }
@@ -49120,7 +49204,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
 
   /* ── the page ── */
   const guidance=`<p class="faint mf-hint">Leave these on Automatic unless amounts or dates come out wrong. Check the rows before you save.</p>`;
-  const top=ts=>`<div class="fields two" style="margin-bottom:4px">${mfFields({...SPEC,fields:SPEC.fields.map(f=>({...f,help:''}))},ts)}</div>${guidance}`;
+  const top=ts=>`<div class="card" style="margin:12px 0"><div class="fields two">${mfFields({...SPEC,fields:SPEC.fields.map(f=>({...f,help:''}))},ts)}</div>${guidance}</div>`;
   const TONE={ok:'chip-ok',warn:'chip-warn',bad:'chip-bad',n:'chip-n'};
   // 1.0.190 statementCellMarkup: long dates (24+) and descriptions (80+) show a preview that expands.
   function cell(value,label){ const text=String(value??'').trim(); if(!text) return '-'; const e=esc(text);
@@ -49133,13 +49217,13 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
     if(!X.data){
       v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
       hydrate(v); noBar(); countButtons(); return; }
-    const d=X.data, R=SD.reconciliation(d), ex=SD.excluded(d), rows=d.transactions||[];
+    const d=X.data, R=SD.reconciliation(d), ex=SD.excluded(d), rows=d.transactions||[], said=rows.some(tx=>SD.rowState(tx).label!=='Not checked'); // with no balances at all, the line above says it once
     v.innerHTML=`<div class="tool" style="max-width:none">${top(ts)}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(R.headline)}</b><div class="m">${esc(R.detail)}</div></div><a class="link" data-mfpick="again">Choose another statement</a></div>
       ${X.resultMsg?`<div class="rnote" role="status" style="color:var(--ok)">${ico('check')}<span>${esc(X.resultMsg)}</span></div>`:''}
       <div class="rnote" role="status" aria-live="polite"><span class="${TONE[R.tone]}">${esc(R.title)}</span><span>${esc(R.message)}<br><span class="faint" aria-label="Reconciliation counts">${esc(R.counts)}</span></span></div>
       ${ex?`<div class="rnote" role="status" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(ex.title)} These source rows were not counted as transactions. <details class="mf-disc" style="margin-top:6px"><summary>Review excluded rows</summary><p>${ex.items.map(esc).join('<br>')}${ex.overflow?`<br>${esc(ex.overflow)}`:''}</p></details></span></div>`:''}
-      <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${['#','Date','Description','Debit (Out)','Credit (In)','Balance','Status'].map((c,i)=>`<th class="${i>=3&&i<=5?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(tx=>{ const s=SD.rowState(tx);
-        return `<tr class="${s.tone==='bad'?'mf-badrow':s.tone==='warn'?'mf-warnrow':''}"><td class="faint">${esc(tx.id)}</td><td>${cell(tx.date||'-','Date')}</td><td>${cell(tx.description||'-','Description')}</td><td class="r">${tx.debit!=null?SD.amount(tx.debit):'-'}</td><td class="r">${tx.credit!=null?SD.amount(tx.credit):'-'}</td><td class="r">${tx.balance!=null?SD.amount(tx.balance):'-'}</td><td><span class="${TONE[s.tone]}">${esc(s.label)}</span></td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${['#','Date','Description','Debit (Out)','Credit (In)','Balance',...(said?['Status']:[])].map((c,i)=>`<th class="${i>=3&&i<=5?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(tx=>{ const s=SD.rowState(tx);
+        return `<tr class="${s.tone==='bad'?'mf-badrow':s.tone==='warn'?'mf-warnrow':''}"><td class="faint">${esc(tx.id)}</td><td>${cell(tx.date||'-','Date')}</td><td>${cell(tx.description||'-','Description')}</td><td class="r">${tx.debit!=null?SD.amount(tx.debit):'-'}</td><td class="r">${tx.credit!=null?SD.amount(tx.credit):'-'}</td><td class="r">${tx.balance!=null?SD.amount(tx.balance):'-'}</td>${said?`<td><span class="${TONE[s.tone]}">${esc(s.label)}</span></td>`:''}</tr>`; }).join('')}</tbody></table></div></div>
       <div class="rfoot">${ico('mac')}Amounts have no currency symbol because the source currency is not inferred or converted. A balance check confirms arithmetic only. It does not verify the statement’s authenticity. Missing amounts stay unverified. Long values show two lines and expand; exports keep full values.</div></div></div>`;
     hydrate(v);
     ownBar(`${SD.plural(rows.length,'transaction')}`,[{l:'Review & correct',fn:paidOr(t,t.n,review)},{l:'Copy',fn:paidOr(t,t.n,copy)},{l:'Download',p:1,ic:'download',fn:paidOr(t,t.n,downloadSheet)}],'ok');
@@ -49993,7 +50077,16 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   };
   // A file another page hands over (Find & mask's "Annotate or mask manually"): {file, note}.
   const fromPage=f=>loadFile(f.file,null,f.note).then(ok=>{ if(!ok&&f.back) f.back(); });
+  // The image picked for this tool on the tool choice (dropped, or opened from Finder), once per pick.
+  async function fromIntake(){
+    const set=st.intake; if(!set||st.fromIntake!==SPEC.id||typeof set.selection!=='string'||set._takenBy) return;
+    set._takenBy=SPEC.id; const f=set.files.find(x=>x.on&&x.id), type=f&&TYPES[String(f.name).split('.').pop().toLowerCase()]; if(!type) return;
+    try{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
+      if(!r.ok) throw Error(); await loadFile(new File([await r.blob()],f.name,{type})); }
+    catch(_){ C.status('This image could not be opened. Choose it again.'); }
+  }
   function take(){
+    if(canRun(T())) fromIntake();
     if(NB.image){ const img=NB.image; NB.image=null; if(ask(()=>fromNative(img))) fromNative(img); }
     if(NB.editFile){ const f=NB.editFile; NB.editFile=null; if(ask(()=>fromPage(f))) fromPage(f); }
   }
@@ -50347,7 +50440,7 @@ if(OfficeKitData.source==='real'){
           :`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'}</span><span style="margin-top:8px"><a class="link acc" data-fi="add">Choose files…</a></span></div></div>${S.pick?fiErr(S.pick):''}`}${S.bad?fiErr(S.line):''}`)}</div>`;
       hydrate(v); bar(); };
     const add=list=>{ const lim=one()?T.LIMITS.collageFiles:T.LIMITS.contactSheetFiles, ok=list.filter(f=>okExt(f,EXT));
-      S.pick=ok.length<list.length?'Choose a supported image file.':''; S.files=[...S.files,...ok].slice(0,lim); S.line=''; S.bad=false; draw(); preview(); };
+      S.pick=ok.length<list.length?'Choose a supported image file.':''; S.files=[...S.files,...ok].slice(0,lim); if(!S.cols) S.c.columns=Math.min(3,Math.max(2,S.files.length)); /* two pictures fill the width until Columns is set */ S.line=''; S.bad=false; draw(); preview(); };
     DROPS['img-collage']=(s,list)=>{ if(s===spec) add(list); };
     const save=async()=>{ const k=check(); if(!k.ok||S.busy) return; S.busy=true; S.line=''; S.bad=false; bar();
       try{ const [path,body]=form(false), r=await postForm(path,body), b=await r.blob(), o=await saveBlob(b,outName(r,b,one()?'collage':'contact-sheet'));
@@ -50359,7 +50452,7 @@ if(OfficeKitData.source==='real'){
     fiWire(v,spec,{draw,
       set:(key,val)=>{ S.saved=null;
         if(key==='mode'){ S.mode=val; if(one()&&S.files.length>T.LIMITS.collageFiles) S.files=S.files.slice(0,T.LIMITS.collageFiles); preview(); return; }
-        const [g,f]=key.split(':'); if(val==='!') val=!S[g][f]; S[g][f]=val; S.line=''; S.bad=false; preview(); },
+        const [g,f]=key.split(':'); if(val==='!') val=!S[g][f]; S[g][f]=val; if(key==='c:columns') S.cols=true; S.line=''; S.bad=false; preview(); },
       act:async(k,el)=>{ const i=+(el&&el.dataset.ix);
         if(k==='add'){ if(!askPaid(spec)) return; const list=await pickFiles(EXT,true); if(list.length&&here(spec)) add(list); return; }
         if(k==='up'&&i>0) [S.files[i-1],S.files[i]]=[S.files[i],S.files[i-1]];
@@ -51570,7 +51663,7 @@ if(OfficeKitData.source==='real'){
       if(rep.skipped_links) extras.push(`${FC.count(rep.skipped_links,'link')} not followed.`);
       if(rep.denied_folders) extras.push(`${FC.count(rep.denied_folders,'folder')} could not be opened (permission denied).`);
       for(const n of rep.platform_limits||[]) extras.push(n);
-      const details=`<div class="card"><h2>${esc(FC.baseName(row.name))}</h2><div class="kv">${kv('Real type',esc(row.detected_type+mime))}${row.extension_matches===false?`<div class="row mf-warnrow" data-mismatch="true"><span></span><b class="mf-v"><span class="chip-warn">Name says ${esc(row.extension||'no extension')} · doesn’t match</span>${row.suggested_extension?` <a class="link" data-mfren>Rename to ${esc(row.suggested_extension)}…</a>`:''}</b></div>`:''}${kv('Size',`${row.size_bytes.toLocaleString('en-US')} bytes · ${FC.bytesText(row.size_bytes)}`)}${kv('Created',row.created_at?esc(FC.whenText(row.created_at)):'Unavailable on this system')}${kv('Modified',esc(FC.whenText(row.modified_at)))}${kv('Permissions',esc(`${FC.permissionText(row)} · ${row.mode}`))}${kv('Location',where)}</div>
+      const details=`<div class="card"><h2>${esc(FC.baseName(row.name))}</h2><div class="kv">${kv('Real type',esc(row.detected_type+mime))}${row.extension_matches===false?`<div class="row mf-warnrow" data-mismatch="true"><span></span><b class="mf-v"><span class="chip-warn">Name says ${esc(row.extension||'no extension')} · doesn’t match</span>${row.suggested_extension?` <a class="link" data-mfren>Rename to ${esc(row.suggested_extension)}…</a>`:''}</b></div>`:''}${kv('Size',row.size_bytes<1024?`${row.size_bytes} bytes`:`${FC.bytesText(row.size_bytes)} · ${row.size_bytes.toLocaleString('en-US')} bytes`)}${kv('Created',row.created_at?esc(FC.whenText(row.created_at)):'Unavailable on this system')}${kv('Modified',esc(FC.whenText(row.modified_at)))}${kv('Permissions',esc(`${FC.permissionText(row)} · ${row.mode}`))}${kv('Location',where)}</div>
         <h2 style="margin-top:14px">Checksums</h2><div class="kv">${sum('sha256','SHA-256','')}${sum('sha512','SHA-512','')}${sum('md5','MD5',' · not for security')}</div>
         <div class="fld" style="margin-top:12px"><label for="mf-check">Check against</label><div class="input"><input id="mf-check" data-mfin="check" value="${esc(INS.check)}" placeholder="Paste the expected checksum" spellcheck="false" autocomplete="off"></div><div class="help" id="ft-check-result" role="status">${verdict?`<span class="${verdict.ok?'mf-good':'mf-bad'}">${esc(verdict.text)}</span>`:'Spaces and colons are ignored; upper or lower case both work.'}</div></div>
         ${extras.length?`<p class="faint mf-hint">${esc(extras.join(' '))}</p>`:''}</div>`;
@@ -52867,7 +52960,7 @@ if(OfficeKitData.source==='real'){
   const STOPPED='Transcription stopped';
   const STEP={choose:['Choose a recording…','It is turned into text on this Mac'],reading:['Opening the recording…',''],loading:['Getting the speech model ready…',''],transcribing:['Turning speech into text…','On this Mac'],translating:['Translating into English…','On this Mac']};
   function workOpts(){ const w=A.work, [title,step]=STEP[w.step]||STEP.transcribing, known=w.total>0&&w.done!==null;
-    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
+    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
   function workMoved(p){ const w=A.work, was=w.step; if(!STEP[p.step]) return;
     w.step=p.step; w.total=Number.isFinite(p.total_seconds)?p.total_seconds:0; w.done=Number.isFinite(p.done_seconds)?Math.min(p.done_seconds,w.total||p.done_seconds):null;
     if(w.run) w.run.percent=w.total>0&&w.done!==null?w.done/w.total*100:undefined;
@@ -52875,15 +52968,20 @@ if(OfficeKitData.source==='real'){
   const workHTML=()=>`<div class="au-work">${workCard(workOpts())}${A.work.step==='choose'?'':`<button class="btn" data-austop ${A.work.stopping?'disabled':''}>${A.work.stopping?'Stopping…':'Stop'}</button>`}</div>`;
   function stopWork(){ const f=native(), w=A.work; if(!f||!w||w.stopping) return; w.stopping=true; paint();
     Promise.resolve(f('dictation_transcription_stop')).then(ok=>{ if(ok===false&&A.work===w){ w.stopping=false; paint(); } }).catch(()=>{ if(A.work===w){ w.stopping=false; paint(); } }); }
-  async function transcribeFile(view){
-    const f=native(), V=A[view]; if(V.fileBusy||A.work) return;
+  // A recording picked on the tool choice (dropped, or opened from Finder) is read at once, on the tab that shows it.
+  function handedFile(id){ const set=st.intake; if(!set||st.fromIntake!==id||typeof set.selection!=='string'||set._takenBy) return null;
+    set._takenBy=id; const f=set.files.find(x=>x.on&&x.id); return f?{selectionId:set.selection,fileId:f.id,fileName:f.name}:null; }
+  // The drop area once a handed file could not be read: its name, and another try without choosing it again.
+  const givenLine=(V,attr)=>V.given?`<b>${esc(V.given.fileName)}</b><span><a class="link acc" ${attr}="given" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Try again</a> · <a class="link" ${attr}="file" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Choose another file…</a></span>`:'';
+  async function transcribeFile(view,given){
+    const f=native(), V=A[view]; V.given=given||null; if(V.fileBusy||A.work){ if(given){ V.fileMsg='Wait for the current transcription to finish, then try again.'; V.fileTone=''; paint(); } return; }
     if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }
     const run=RUNS.start(TOOL[view],'Transcribe an audio file',{cancel:stopWork});
-    V.fileBusy=true; V.fileMsg=''; V.fileTone=''; A.work={view,kind:'file',step:'choose',done:null,total:0,stopping:false,run}; paint();
+    V.fileBusy=true; V.fileMsg=''; V.fileTone=''; A.work={view,kind:'file',step:given?'reading':'choose',name:given?given.fileName:'',done:null,total:0,stopping:false,run}; paint();
     try{
-      const p=await f('dictation_transcribe_audio_file');
+      const p=await (given?f('dictation_transcribe_audio_file',{picked:given}):f('dictation_transcribe_audio_file'));
       const text=typeof (p&&p.text)==='string'?p.text.trim():''; if(!text) throw Error('No speech was recognized in this audio file.');
-      RUNS.end(run,'done'); A.work=null;
+      RUNS.end(run,'done'); A.work=null; V.given=null;
       const translation=typeof (p&&p.translated_text)==='string'?p.translated_text.trim():'';
       const saved=saveHistory(text,view==='meeting'?'meeting':'audio-file'), historyId=typeof saved==='string'?saved:null, lost='The transcript could not be saved to History. Copy or download it now.';
       if(view==='meeting'){ showMeeting({transcript:text,historyId,seconds:0,from:'file'}); if(saved) say('meeting','Audio transcribed on this Mac. Making the notes…'); else say('meeting',lost,'bad'); makeNotes(); }
@@ -53143,7 +53241,7 @@ if(OfficeKitData.source==='real'){
   }
 
   BESPOKE.dictation=(spec,v,t)=>{
-    const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t);
+    const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t), given=handedFile(t.id); if(given){ ts.tab='Transcribe a file'; V.result=null; V.msg=''; }
     const draw=()=>{
       pgPage(spec,draw); const panel=PANEL.voice[ts.tab]||'record';
       const r=V.result, mine=!!A.rec&&A.rec.owner==='voice', other=!!A.rec&&!mine, steps=r||mine||!paid?'':stepsHTML('voice',panel);
@@ -53159,7 +53257,7 @@ if(OfficeKitData.source==='real'){
           :(steps||`<div class="card rec pg-rec">${recBtn('voice',false,off)}<b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>
           ${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`)+interruptedHTML('voice')+(V.msg?msgLine(V):'');
       } else if(panel==='file'){
-        body=steps||(A.work&&A.work.kind==='file'&&A.work.view===VIEW[spec.custom]?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
+        body=steps||(A.work&&A.work.kind==='file'&&A.work.view===VIEW[spec.custom]?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div>${givenLine(V,'data-aud')||`<b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>`}${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
           <p class="faint pg-hint">A recorded meeting? <a class="link" data-audgo="meeting">Make meeting notes from it in Meeting Notes</a></p>`;
       } else { const h=ts.detail&&histList().find(x=>x.id===ts.detail&&x.steps); if(!h) ts.detail=null; body=h?stepsView(h):historyHTML(); }
       const keep=pgKeep(v);
@@ -53194,6 +53292,7 @@ if(OfficeKitData.source==='real'){
         if(k==='start') paidOr(t,'Speech to text',()=>toggle('voice'))();
         else if(k==='stop'){ if(e.detail<2) toggle('voice'); } // the second half of a double-click on Start lands here
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Speech to text',()=>transcribeFile('voice'))(); }
+        else if(k==='given'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Speech to text',()=>transcribeFile('voice',V.given))(); }
         else if(k==='back'){ ts.detail=null; draw(); }
         else if(k==='rawaudio') ask(t,'Speech to text',()=>{ native()&&native()('raw_audio_show').catch(()=>{ A.hist.fb.detail='The raw audio folder could not be opened.'; draw(); }); });
         else if(k==='again'){ const from=V.result&&V.result.from; V.result=null; V.msg=''; ts.tab=from==='file'?'Transcribe a file':'Record'; draw(); }
@@ -53212,6 +53311,7 @@ if(OfficeKitData.source==='real'){
     v.onkeydown=e=>{ if(e.key==='Enter'&&e.target.matches('[data-cvl]')){ e.preventDefault(); return; }
       const el=e.target.closest('[data-audopen],[data-audsteps]'); if(el&&e.key==='Enter'&&el.tagName==='P'){ e.preventDefault(); el.click(); } };
     draw();
+    if(given) paidOr(t,'Speech to text',()=>transcribeFile('voice',given))();
     if(paid&&!A.reading) readNative('voice',t);
   };
 
@@ -53238,6 +53338,7 @@ if(OfficeKitData.source==='real'){
   }
   BESPOKE['meeting-notes']=(spec,v,t)=>{
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.meeting, paid=canRun(t);
+    const given=handedFile(t.id); if(given&&!(V.result&&V.result.notesState==='making')){ ts.tab='Import a recording'; V.result=null; V.msg=''; }
     const draw=()=>{
       pgPage(spec,draw); const panel=PANEL.meeting[ts.tab]||'record';
       const r=V.result, mine=!!A.rec&&A.rec.owner==='meeting', other=!!A.rec&&!mine, making=r&&r.notesState==='making';
@@ -53272,7 +53373,7 @@ if(OfficeKitData.source==='real'){
         else body=(steps||`<div class="card au-rec">${recBtn('meeting',false,other||!!A.work)}<div class="au-rt"><b>${other?`Recording in ${esc(recName())}`:'Start recording'}</b><span>${hint}</span>${V.recErr?`<span class="err" role="alert">${esc(V.recErr)}</span>`:''}</div></div>`)+interruptedHTML('meeting')+(V.msg?msgLine(V):'')
           +`<h2 class="au-q" id="pg-src">What to record</h2><div class="au-src" role="radiogroup" aria-labelledby="pg-src">${SOURCES.map(o=>`<div class="card" role="radio" tabindex="${V.source===o[0]?0:-1}" aria-checked="${V.source===o[0]}" data-audsrc="${o[0]}"><svg viewBox="0 0 120 76" aria-hidden="true">${o[3]}</svg><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div>`;
       } else if(panel==='import'){
-        body=steps||(A.work&&A.work.kind==='file'&&A.work.view==='meeting'?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
+        body=steps||(A.work&&A.work.kind==='file'&&A.work.view==='meeting'?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div>${givenLine(V,'data-audmn')||`<b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Choose file…</a></span>`}${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
       } else { const list=savedMeetings();
         body=`<div class="card">${list.length?`<ul class="pg-mlist au-rows" aria-label="Saved meetings">${list.map(m=>{ const d=new Date(m.createdAt||m.savedAt||''), md=m.result&&m.result.markdown||'', todo=AC.card.actionItemsFrom(md);
           return `<li><div class="au-row" role="button" tabindex="0" data-audmopen="${esc(m.id)}" aria-label="Open ${esc(m.title)}"><span class="au-ic" aria-hidden="true">${ico('user')}</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${esc(AC.card.summaryFrom(md))}</span></span>${todo?`<span class="au-c">${todo} to do</span>`:''}<span class="au-c">${Number.isNaN(d.getTime())?'':esc(d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}</span></div></li>`; }).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`; }
@@ -53308,6 +53409,7 @@ if(OfficeKitData.source==='real'){
         if(k==='start') paidOr(t,'Meeting Notes',()=>toggle('meeting'))();
         else if(k==='stop'){ if(e.detail<2) toggle('meeting'); } // the second half of a double-click on Start lands here
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Meeting Notes',()=>transcribeFile('meeting'))(); }
+        else if(k==='given'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Meeting Notes',()=>transcribeFile('meeting',V.given))(); }
         else if(k==='basic'){ if(V.making&&V.making.skip) V.making.skip(); }
         else if(k==='remake'){ V.msg=''; V.tone=''; if(V.result&&V.result.notes) V.result.own=SP.ownNotes(V.result.notes)||V.result.own; paidOr(t,'Meeting Notes',makeNotes)(); }
         else if(k==='again'){ V.result=null; V.msg=''; ts.tab='Record'; draw(); }
@@ -53335,6 +53437,7 @@ if(OfficeKitData.source==='real'){
       const own=kind==='text', html=`<div class="nt-l" data-kind="${kind}"><p contenteditable="plaintext-only" role="textbox" data-nt="${i}"${own?' data-own="1"':''} data-kind="${kind}" aria-label="Note"></p></div>`, prev=$(`[data-nt="${i-1}"]`,v), at=prev&&prev.closest('.nt-l')||$('.nt[data-s="Your Notes"] h3',v);
       if(at){ at.insertAdjacentHTML('afterend',html); $(`[data-nt="${i}"]`,v).focus(); } }
     draw();
+    if(given) paidOr(t,'Meeting Notes',()=>transcribeFile('meeting',given))();
     if(paid&&!A.reading) readNative('meeting',t);
   };
   function activeMeetingText(r){

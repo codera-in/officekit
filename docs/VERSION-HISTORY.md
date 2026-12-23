@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.11.0 → 1.12.0 | PDF tools show the real new pages; a file picked on the tool choice goes to every tool offered. |
+| 2026-12-23 | docs/TESTING.md | 1.14.0 → 1.15.0 | Live PDF results, and files handed to speech, meeting notes and the image editor. |
+| 2026-12-23 | API-CONTRACT.md | 1.134.0 → 1.135.0 | Progress and Cancel for a request, a stop for app removal, `max_edge` on page thumbnails. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.10.2 → 1.11.0 | One place for the action; live tools; Automatic; meetings, rename by content and engine start. |
 | 2026-12-23 | docs/TESTING.md | 1.13.2 → 1.14.0 | The same, and the sweep's picture mode. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.10.1 → 1.10.2 | Clipboard and Snippets are the launcher's panel with the chosen item shown whole. |

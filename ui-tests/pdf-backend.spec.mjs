@@ -11,7 +11,7 @@ const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873
 const AUTH = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` };
 const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_reorder_pages', 'Reorder pages'], ['pdf_protect', 'Protect PDF'],
   ['pdf_unlock', 'Unlock PDF'], ['pdf_compress', 'Compress PDF'], ['pdf_to_images', 'PDF to images'], ['pdf_from_images', 'Images to PDF'],
-  ['pdf_from_documents', 'Documents to PDF'], ['pdf_odd_even_pages', 'Odd pages'], ['pdf_rotate_pages', 'Rotate pages'], ['pdf_header_footer', 'Header and footer'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
+  ['pdf_from_documents', 'Documents to PDF'], ['pdf_watermark', 'Watermark PDF'], ['pdf_bates', 'Bates numbers'], ['pdf_text_extract', 'Text from a PDF'], ['pdf_odd_even_pages', 'Odd pages'], ['pdf_rotate_pages', 'Rotate pages'], ['pdf_header_footer', 'Header and footer'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 
 // A plain PDF with `pages` pages, each saying its number; the cross-reference offsets are exact.
 function makePdf(pages) {
@@ -287,4 +287,32 @@ test('Header and footer parts are chosen by name; own text shows words and sends
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead')).toBeVisible({ timeout: 30_000 });
   expect(bodies.at(-1)).toContain('Draft {file}{date}');
+});
+
+test('The new pages show while the options change, and the button saves exactly those; a ZIP shows its PDFs; text is read at once', async ({ page, request }) => {
+  let runs = 0; page.on('request', r => { if (r.url().endsWith('/api/pdf/watermarks')) runs += 1; });
+  const problems = await open(page, 'pdf_watermark');
+  await choose(page, [pdf('plan.pdf', 2)]);
+  const head = page.locator('#dk .dk-h'), first = page.locator('#dk img').first(), act = page.locator('#b-act');
+  await expect(head).toContainText('plan-watermarked.pdf'); await expect(first).toHaveAttribute('alt', 'New page 1');
+  await expect(act).toContainText('Save new PDF');
+  const was = await first.getAttribute('src');
+  await page.locator('#f-text').fill('DRAFT');
+  await expect.poll(() => first.getAttribute('src')).not.toBe(was);
+  await expect(head).toContainText('plan-watermarked.pdf');
+  // Something missing is said where the pages are, and the last pages stay.
+  await page.locator('#f-text').fill(''); await expect(head).not.toContainText('plan-watermarked.pdf'); await expect(page.locator('#dk img')).toHaveCount(2);
+  await page.locator('#f-text').fill('FINAL'); await expect(head).toContainText('plan-watermarked.pdf');
+  const before = runs, out = await download(page, () => act.click());
+  expect(out.name).toBe('plan-watermarked.pdf'); expect(runs).toBe(before); expect(await pageCount(request, out.bytes)).toBe(2);
+  await expect(page.locator('#tresult .rhead b')).toHaveText('plan-watermarked.pdf');
+  // Another option after that: the finished card goes and the new pages are back.
+  await page.locator('#f-text').fill('AGAIN'); await expect(head).toContainText('plan-watermarked.pdf'); await expect(page.locator('#tresult .rcard')).toHaveCount(0);
+  await open(page, 'pdf_bates');
+  await choose(page, [pdf('a.pdf', 2), pdf('b.pdf', 1)]);
+  await expect(page.locator('#dk figcaption')).toHaveText(['a-bates.pdf', 'b-bates.pdf']); await expect(act).toContainText('Save ZIP');
+  await open(page, 'pdf_text_extract');
+  await choose(page, [pdf('words.pdf', 2)]);
+  await expect(page.locator('#tresult')).toContainText('Page 2'); await expect(page.locator('#b-copy')).toBeVisible();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3); expect(problems).toEqual([]);
 });
