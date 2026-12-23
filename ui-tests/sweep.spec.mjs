@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile, appendFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile, appendFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -9,8 +9,10 @@ import { routeAuthenticatedApi } from './authenticated-app.mjs';
 // nothing, work that never ends, text cut off, or something under the bar. Slow, so it runs only when asked:
 //   OFFICEKIT_SWEEP=/a/folder npx playwright test --project=desktop-webkit sweep
 // Its findings go to <folder>/<tool>.json; a person reads them. Only an uncaught page error fails it.
+// With OFFICEKIT_SWEEP_LOOK=1 it only pictures each tool ready to run and done (<tool>-1.png, <tool>-2.png), and
+// OFFICEKIT_SWEEP_FILES names a folder whose files stand in for the ones below.
 // It works in a folder of its own. Quitting apps, storage, the Trash, the network and support are blocked outright.
-const OUT = process.env.OFFICEKIT_SWEEP;
+const OUT = process.env.OFFICEKIT_SWEEP, LOOK = !!process.env.OFFICEKIT_SWEEP_LOOK;
 const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const GRANT = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, 'x-officekit-native-grant': process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN };
 const NEVER = /\/api\/(system\/processes|trash|support|network|communications|storage|application|startup)/;
@@ -26,7 +28,8 @@ test.beforeAll(async () => { if (!OUT) return; await mkdir(OUT, { recursive: tru
   await w('sales.csv', 'name,city,amount\nAsha,Pune,1200\nBen,Leeds,800\nAsha,Pune,1200\nCara,Rome,\n'); await w('notes.md', '# Notes\n\nHello **world**\n'); await w('data.json', '{"a":1,"b":[1,2]}');
   await w('copy-a.txt', 'same text'); await w('copy-b.txt', 'same text'); await w('empty.txt', '');
   for (const [n, f] of [['photo.jpg', 'similar-images/cc0/dandelion.jpg'], ['photo-2.jpg', 'similar-images/cc0/landscape.jpg']]) await w(n, await readFile(new URL(f, FIX)));
-  await w('tone.mp3', await readFile(new URL('media/audio-tone.mp3', FIX))); });
+  await w('tone.mp3', await readFile(new URL('media/audio-tone.mp3', FIX)));
+  if (process.env.OFFICEKIT_SWEEP_FILES) for (const n of await readdir(process.env.OFFICEKIT_SWEEP_FILES)) await w(n, await readFile(path.join(process.env.OFFICEKIT_SWEEP_FILES, n))); });
 test.afterAll(async () => { if (dir) await rm(dir, { recursive: true, force: true }); }); // made above, by this file
 
 const picture = page => page.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 420; const x = c.getContext('2d'); x.fillStyle = '#e8eefc'; x.fillRect(0, 0, 640, 420); x.fillStyle = '#4f46e5'; x.fillRect(60, 60, 220, 160); x.fillStyle = '#111'; x.font = '40px Helvetica'; x.fillText('Invoice 2041', 60, 320); return c.toDataURL('image/png').split(',')[1]; });
@@ -53,7 +56,7 @@ for (const tool of TOOLS.filter(t => !WHOLE_MAC.has(t.id))) {
     });
     await routeAuthenticatedApi(page);
     await page.route(u => NEVER.test(u.pathname), r => r.fulfill({ status: 503, json: { detail: 'Not in the sweep.' } }));
-    const png = () => picture(page).then(b => ({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(b, 'base64') }));
+    const png = () => LOOK ? readFile(path.join(dir, 'photo.jpg')).then(buffer => ({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer })) : picture(page).then(b => ({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(b, 'base64') }));
     await page.exposeFunction('__pick', async () => { const r = await request.post(`${API}/api/file-selections`, { headers: GRANT, data: { paths: [dir], access: 'read' } }); return r.ok() ? r.json() : null; });
 
     const go = async () => { await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => page.goto('/', { waitUntil: 'domcontentloaded', timeout: 20_000 })); await page.waitForFunction(() => document.querySelector('#v-start.on, #v-start') && document.querySelector('.tbar [data-nav="tools"]')); await page.waitForTimeout(250);
@@ -91,7 +94,10 @@ for (const tool of TOOLS.filter(t => !WHOLE_MAC.has(t.id))) {
 
     await go(); if (await page.evaluate(() => document.querySelector('#win').dataset.view) !== 'tool') { note('did not open', tool.id, await page.evaluate(() => document.querySelector('#win').dataset.view)); }
     else {
-      await look('empty'); await feed(); await look('with something in it'); await run(); await look('after the main action');
+      await look('empty'); await feed(); await look('with something in it');
+      const shoot = n => LOOK ? page.screenshot({ path: path.join(OUT, `${tool.id}-${n}.png`) }) : null;
+      await shoot(1); await run(); await look('after the main action'); await shoot(2);
+      if (LOOK) { await writeFile(path.join(OUT, `${tool.id}.json`), JSON.stringify(found, null, 1)); return; }
       const size = page.viewportSize();
       for (const [w, h] of [[960, 640], [3440, 1300], [1728, 1050]]) { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(350); await look(`at ${w} by ${h}`); await page.screenshot({ path: path.join(OUT, `${tool.id}-${w}.png`) }); }
       await page.setViewportSize(size); await page.waitForTimeout(250);

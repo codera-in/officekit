@@ -439,7 +439,8 @@
           if (!Object.hasOwn(snapshot, 'kind')) return true;
           return snapshot.kind === 'meeting-notes' && snapshot.toolId === 'dictate_stt' &&
               snapshot.inputs && typeof snapshot.inputs === 'object' && !Array.isArray(snapshot.inputs) &&
-              Object.keys(snapshot.inputs).length === 0 && snapshot.result && typeof snapshot.result === 'object' &&
+              Object.keys(snapshot.inputs).every(key => key === 'coachSessionId' && typeof snapshot.inputs[key] === 'string' && UUID.test(snapshot.inputs[key])) &&
+              snapshot.result && typeof snapshot.result === 'object' &&
               !Array.isArray(snapshot.result) && Object.keys(snapshot.result).length === 1 &&
               typeof snapshot.result.markdown === 'string' && snapshot.result.markdown.trim().length > 0 &&
               snapshot.result.markdown.length <= 262144;
@@ -594,7 +595,9 @@
               const failure = failRead(loaded);
               if (failure) return failure;
               if (loaded.state.savedResults.some(item => item.id === snapshot.id)) return { ok: false, code: 'id-collision' };
-              const saved = write({ ...loaded.state, savedResults: [snapshot, ...loaded.state.savedResults] });
+              // `replaceId` swaps an earlier copy in the same write, so a full disk can never leave neither.
+              const others = loaded.state.savedResults.filter(item => item.id !== input.replaceId);
+              const saved = write({ ...loaded.state, savedResults: [snapshot, ...others] });
               return saved.ok ? { ok: true, snapshot } : saved;
           } catch (error) {
               return { ok: false, code: /Sensitive fields/.test(error.message) ? 'sensitive-input' : 'invalid-snapshot' };
@@ -618,6 +621,127 @@
   /* OFFICEKIT RECORD STORE END */
 
   window.OfficeKitRecords = Object.freeze({ create: createOfficeKitRecordStore });
+})();
+
+// What was said, as people read it (tests/app-speech.test.mjs). A transcript becomes a conversation, meeting notes become
+// lines a person can edit without seeing Markdown, and a Speech Coach session becomes the one thing to work on. Pure:
+// nothing here reads, stores or sends anything, and nothing is said that the engine did not measure.
+(() => {
+  /* ── A transcript: "[11:42] Others: We agreed." → who, when and the words ── */
+  const LABEL = /^\[((?:\d+:)?\d{2}:\d{2})\] (?:(You|Others): )?/;
+  const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
+
+  /** [{ who, items: [{ i, time, text }] }]: following lines by the same side are one turn. `i` is the line edited. */
+  function turns(text) {
+    const out = [];
+    String(text || '').split('\n').forEach((line, i) => {
+      const m = LABEL.exec(line), words = m ? line.slice(m[0].length) : line, last = out[out.length - 1];
+      if (!m && !words.trim()) return;
+      const item = { i, time: m ? m[1] : '', text: words.trim() };
+      if (last && (!m || last.who === (m[2] || ''))) last.items.push(item);
+      else out.push({ who: (m && m[2]) || '', items: [item] });
+    });
+    return out;
+  }
+  const isConversation = text => String(text || '').split('\n').some(line => LABEL.test(line));
+  /** The same transcript with new words on line `i`; its time and name stay. */
+  function setTurn(text, i, words) {
+    const lines = String(text || '').split('\n');
+    if (lines[i] === undefined) return text;
+    const m = LABEL.exec(lines[i]);
+    lines[i] = (m ? m[0] : '') + oneLine(words);
+    return lines.join('\n');
+  }
+
+  /* ── Meeting notes: Markdown from POST /api/dictate/format-notes ── */
+  const MARKS = /\\([\\`*_{}[\]()#+\-.!|>~<&])/g;
+  const plain = s => s.replace(MARKS, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const escaped = s => oneLine(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\\`*_{}[\]#|~]/g, '\\$&');
+  const EMPTY = /^No (discussion points were extracted|formal decisions were recorded|action items were identified)\.?$/;
+  const SOURCE = /^(Summary by Apple Intelligence|Picked out by keyword rules|\d+ of \d+ parts? of the meeting)/;
+  const ITEM = /^- (?:\[([ xX])\] )?(.*)$/;
+  const TAIL = /^(.*?)((?: \((?:\d+:)?\d{2}:\d{2}\))?)$/;
+  const HEAD = '## Full Transcript';
+
+  /** The notes without their transcript, and the transcript out of its fence ('' when there is none). */
+  function split(markdown) {
+    const md = String(markdown || ''), at = md.startsWith(HEAD) ? 0 : md.lastIndexOf(`\n${HEAD}`);
+    if (at < 0) return { body: md, rest: '', transcript: '' };
+    const rest = md.slice(at), m = /(`{3,})text\n([\s\S]*?)\n\1\s*$/.exec(rest);
+    return m ? { body: md.slice(0, at), rest, transcript: m[2] } : { body: md, rest: '', transcript: '' };
+  }
+
+  /** [{ title, own, lines: [{ i, kind: 'item'|'task'|'text', text, who, time, done, empty }] }] and the source lines. */
+  function notes(markdown) {
+    const sections = [], source = [];
+    let now = null;
+    split(markdown).body.split('\n').forEach((line, i) => {
+      if (/^# /.test(line)) return;
+      if (/^## /.test(line)) { now = { i, title: plain(line.slice(3).trim()), own: /^## Your Notes\s*$/.test(line), lines: [] }; sections.push(now); return; }
+      if (!line.trim()) return;
+      if (!now && SOURCE.test(line)) { source.push(line); return; }
+      if (!now) { now = { i: -1, title: '', own: false, lines: [] }; sections.push(now); }
+      const m = now.own ? null : ITEM.exec(line);
+      if (!m) { now.lines.push({ i, kind: 'text', text: now.own ? line : plain(line), who: '', time: '', done: false, empty: false }); return; }
+      const [, body, tail] = TAIL.exec(m[2]), who = /^(You|Others): /.exec(body);
+      now.lines.push({ i, kind: m[1] === undefined ? 'item' : 'task', text: plain(who ? body.slice(who[0].length) : body), who: who ? who[1] : '',
+        time: tail.replace(/[ ()]/g, ''), done: /x/i.test(m[1] || ''), empty: EMPTY.test(body) });
+    });
+    return { source, sections };
+  }
+  const change = (markdown, fn) => { const lines = String(markdown || '').split('\n'); fn(lines); return lines.join('\n'); };
+  const parts = line => { const m = ITEM.exec(line); if (!m) return null; const [, body, tail] = TAIL.exec(m[2]), who = /^(You|Others): /.exec(body); return { mark: line.slice(0, line.length - m[2].length), who: who ? who[0] : '', tail }; };
+  const setLine = (markdown, i, words, own) => change(markdown, lines => { const p = own ? null : parts(lines[i] || ''); lines[i] = p ? p.mark + p.who + escaped(words) + p.tail : own ? oneLine(words) : escaped(words); });
+  const tick = (markdown, i, done) => change(markdown, lines => { lines[i] = lines[i].replace(/^- \[[ xX]\]/, done ? '- [x]' : '- [ ]'); });
+  /** A new empty line after line `i`, of the kind asked for ('item', 'task' or 'text'). Its number is i + 1. */
+  const addLine = (markdown, i, kind) => change(markdown, lines => { lines.splice(i + 1, 0, kind === 'task' ? '- [ ] ' : kind === 'item' ? '- ' : ''); });
+  const dropLine = (markdown, i) => change(markdown, lines => { lines.splice(i, 1); });
+  /** What the person wrote themselves, so making the notes again keeps it. */
+  const ownNotes = markdown => (notes(markdown).sections.find(s => s.own)?.lines || []).map(l => l.text).join('\n');
+
+  /* ── Speech Coach: what a session's numbers say ── */
+  const MIN = 110, MAX = 160;
+  const FEW = 2; // filler words in every 100: up to here there is nothing to point at
+  const rateOf = s => { const words = Number(s?.recognizedWords) || 0; return words >= 20 ? (Number(s.fillerWords) || 0) * 100 / words : null; };
+  const paceOf = s => (Number.isFinite(s?.paceWpm) ? s.paceWpm : null);
+  const range = settings => ({ min: Number(settings?.targetPaceMin) || MIN, max: Number(settings?.targetPaceMax) || MAX });
+  const hides = (s, id) => (s?.dismissedPatterns || []).includes(id);
+  const corrections = s => (Array.isArray(s?.corrections) ? s.corrections : []).filter(c => typeof c?.said === 'string' && typeof c?.better === 'string')
+    .map(c => ({ said: c.said, better: c.better, why: String(c.why || ''), times: Math.max(1, Number(c.times) || 1) })).sort((a, b) => b.times - a.times);
+  const times = n => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+
+  /** The one thing to improve in this session, in words: { key, headline, detail }. */
+  function glance(session, settings) {
+    const pace = paceOf(session), rate = rateOf(session), { min, max } = range(settings), fix = corrections(session)[0], n = Number(session?.fillerWords) || 0;
+    const say = {
+      pace: () => (pace === null || (pace >= min && pace <= max) ? null : pace > max
+        ? { headline: 'Slow down a little', detail: `You spoke at ${pace} words a minute. Your range is ${min} to ${max}.` }
+        : { headline: 'Pick up the pace a little', detail: `You spoke at ${pace} words a minute. Your range is ${min} to ${max}.` }),
+      fillers: () => (rate === null || rate <= FEW || hides(session, 'filler_words') ? null
+        : { headline: 'Pause instead of saying “um”', detail: `You used ${n} filler words, about ${Math.round(rate)} in every 100.` }),
+      words: () => (fix ? { headline: `Say “${fix.better}”`, detail: `You said “${fix.said}” ${times(fix.times)}.${fix.why ? ` ${fix.why.replace(/[.\s]+$/, '')}.` : ''}` } : null),
+    };
+    const first = { fillers: 'fillers', grammar: 'words', vocabulary: 'words' }[settings?.focus] || 'pace';
+    for (const key of [first, 'pace', 'fillers', 'words']) { const s = say[key](); if (s) return { key, ...s }; }
+    if (pace === null && rate === null) return { key: 'short', headline: 'Too short to measure', detail: 'Speak for at least 10 seconds, and about 20 words, to see your pace.' };
+    const good = [pace === null ? '' : `your pace was in range, at ${pace} words a minute`, rate === null || hides(session, 'filler_words') ? '' : n ? `only ${n} filler ${n === 1 ? 'word' : 'words'}` : 'no filler words'].filter(Boolean).join(', with ');
+    return { key: 'good', headline: 'That went well', detail: good ? `${good[0].toUpperCase()}${good.slice(1)}.` : '' };
+  }
+
+  const kindOf = s => (s?.meeting ? 'meeting' : s?.context || 'casual');
+  /** Sessions like this one, oldest first, that have the number asked for: only like is compared with like. */
+  function trend(sessions, session, what, limit = 30) {
+    const value = what === 'pace' ? paceOf : s => (hides(s, 'filler_words') ? null : rateOf(s));
+    return (Array.isArray(sessions) ? sessions : []).filter(s => kindOf(s) === kindOf(session)).map(s => ({ id: s.id, at: s.startedAt, value: value(s) })).filter(p => p.value !== null).slice(-limit);
+  }
+  /** How this session compares with the ones like it before: the change from their average, or null without any. */
+  function against(points, id) {
+    const at = points.findIndex(p => p.id === id); if (at < 1) return null;
+    const before = points.slice(Math.max(0, at - 5), at);
+    return { change: points[at].value - before.reduce((a, p) => a + p.value, 0) / before.length, count: before.length };
+  }
+
+  window.OfficeKitSpeech = Object.freeze({ turns, isConversation, setTurn, split, notes, setLine, tick, addLine, dropLine, ownNotes, glance, trend, against, corrections, rateOf, paceOf, range, times, kindOf });
 })();
 
 // Home's "Pick up where you left off": this session's runs and the results saved on this Mac, newest first, at most four.
@@ -692,7 +816,7 @@
     'launcher-open-setting': (h, x) => typeof x.settingId === 'string' && /^[a-z0-9.-]{1,80}$/.test(x.settingId) && h.setting(x.settingId),
     'global-desktop-notice': (h, x) => h.notice(message(x.message, 'OfficeKit could not finish that.')),
     // A press on the meeting card goes back to the card that made it (assets/officekit-meeting-card.js act()).
-    'meeting-result-action': (h, x) => typeof x.id === 'string' && x.id.length <= 128 && /^(open-(notes|transcript|coaching|recorder)|copy|retry|close)$/.test(x.action)
+    'meeting-result-action': (h, x) => typeof x.id === 'string' && x.id.length <= 128 && /^(open-(notes|transcript|coaching|recorder)|copy|retry|close|stop-recording|keep-recording)$/.test(x.action)
       && h.meeting({ id: x.id, action: x.action }),
     'release-feed-open': h => h.whatsNew(),
     'officekit-media-file-drop': (h, x) => typeof x.id === 'string' && x.id && h.mediaDrop(x),
@@ -14994,7 +15118,7 @@ function dictationHotkeyLabel(key, customBinding = null) {
             if (key === 'custom' && customBinding && typeof customBinding.label === 'string') return customBinding.label;
             return dictationHotkeyLabels[key] || dictationHotkeyLabels.left_option;
         }
-const audio={}, card={};
+const audio={get localStorage(){ return window.localStorage; }}, card={}; // a meeting's own-notes drafts
 (function(window,globalThis){
 (function (global) {
   'use strict';
@@ -16191,6 +16315,8 @@ const audio={}, card={};
     // Pure helpers, exported for tests.
     sourceWarning, interruptedText, setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, trendRates, fillerChange, paceNote, sessionRow, viewFor, panelFor,
     coachingRows, coachingSummary, coachingText,
+    // The own-notes drafts, shared with the redesigned page (ui/wire/audio.js).
+    readDrafts, writeDraft, draftOf,
   });
   if (!global.document) return;
   if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', bind);
@@ -43351,6 +43477,8 @@ Object.assign(SET,{
       ['tg','Faster results','Finalizes completed phrases while you are still speaking. Turn off if words go missing after pauses.',true],
       ['tg','Ready sound','A short, quiet tick the moment the microphone is ready. Helpful with AirPods.',false],
       ['sel','Keep mic ready','After you finish, the mic stays open this long so a quick follow-up starts at once. Nothing is recorded while it waits.',['Close at once','1 second','2 seconds','5 seconds','30 seconds'],2]]],
+    ['Meetings',[['tg','Ask to stop when a call ends','Shows a card when the call app lets go of the microphone while a meeting is recorded. The recording never stops by itself.',true],
+      ['sel','Meeting summary','Apple Intelligence runs on this Mac. Basic uses keyword rules, and is used whenever Apple Intelligence is not available.',['Apple Intelligence','Basic'],0]]],
     ['Per app',[['note','Apps you have dictated into. “Default” follows the switches above. Only the app name is kept, on this Mac.'],
       ['perapp',[['Slack',0,0],['Mail',1,0],['Notes',0,2]]]]],
     ['Personal dictionary',[['note','Saved on this Mac and applied to future transcripts. 3 of 256 terms.'],
@@ -43557,7 +43685,7 @@ document.addEventListener('change',e=>{
   psSaved();
 },true);
 
-SETTINGS_INDEX.push(...[["Open at login","general"],["Restart after a crash","general"],["Theme","general"],["Glass","general"],["Open in OfficeKit (Finder)","general"],["First-run setup","general"],["Check storage automatically","storage"],["How often to check storage","storage"],["Notify when free space is low","storage"],["Notify when space can be freed","storage"],["What the storage check looks at","storage"],["Old downloads age","storage"],["Folders the storage check skips","storage"],["Accessibility permission","permissions"],["Microphone permission","permissions"],["Screen Recording permission","permissions"],["Calendar permission","permissions"],["Agent skill","agents"],["Agents that get the skill","agents"],["Connect through MCP","agents"],["Agents can use PDF tools","agents"],["Agents can use image tools","agents"],["Agents can use calculators and units","agents"],["Agents can use privacy tools","agents"],["Agents can use developer and security tools","agents"],["Agents can use system info","agents"],["Files agents can use","agents"],["Agent output folder","agents"],["Use OfficeKit from any app","clipboard"],["Save clipboard history","clipboard"],["Clipboard history shortcut","clipboard"],["Pause clipboard history","clipboard"],["Clipboard panel opens on","clipboard"],["Apps to skip","clipboard"],["Keep up to … clips","clipboard"],["Keep clips for … days","clipboard"],["Trim copied text","clipboard"],["Snippets panel","clipboard"],["Snippets shortcut","clipboard"],["Expand snippet keywords while typing","clipboard"],["Use OfficeKit from any app (Launcher)","launcher"],["Launcher","launcher"],["Launcher shortcut","launcher"],["Show in launcher results","launcher"],["Launcher calculator","launcher"],["Launcher UUID generator","launcher"],["Launcher password generator","launcher"],["Password default length","launcher"],["Password special characters","launcher"],["Launcher filter keys","launcher"],["Screenshot shortcut","screenshots"],["Show the capture bar","screenshots"],["Capture bar for macOS screenshots","screenshots"],["Capture bar for the OfficeKit shortcut","screenshots"],["Images copied to the clipboard","screenshots"],["Auto-compress screenshots","screenshots"],["Close the preview after","screenshots"],["Keep originals","screenshots"],["Mask style","screenshots"],["Also mask faces","screenshots"],["Also mask QR codes and barcodes","screenshots"],["Mask every new screenshot","screenshots"],["Capture bar corner","screenshots"],["Speech to text shortcut","dictation"],["Speech model","dictation"],["Dictation key","dictation"],["Custom key combination","dictation"],["Spoken language","dictation"],["Transcript output","dictation"],["Smart cleanup","dictation"],["Fix grammar","dictation"],["Use the app you are typing in","dictation"],["Use text around the cursor","dictation"],["Faster results","dictation"],["Ready sound","dictation"],["Keep mic ready","dictation"],["Keep raw audio for 24 hours","dictation"],["Per-app dictation","dictation"],["Personal dictionary","dictation"],["Speech Coach","dictation"],["Speech Coach practice context","dictation"],["Speech Coach focus","dictation"],["Speech Coach pace zone","dictation"],["Speech Coach HUD position","dictation"],["Show the Speech Coach HUD","dictation"],["Automatically clear old transcripts","dictation"],["Keep transcripts for","dictation"],["Window shortcuts work in","windows"],["Desktops in the menu bar","windows"],["Window layouts","windows"],["Ignored apps","windows"],["Snap when dragged to a screen edge","windows"],["Gap between windows","windows"],["Press the same half again","windows"],["Pause reminders","ergonomics"],["Rest your eyes reminders","ergonomics"],["Move & stretch reminders","ergonomics"],["Have some water reminders","ergonomics"],["Head-angle nudges","ergonomics"],["Meeting countdowns","ergonomics"],["Offer to record calls","ergonomics"],["Quiet hours","ergonomics"],["Companion position","ergonomics"],["Reduce companion motion","ergonomics"]]
+SETTINGS_INDEX.push(...[["Ask to stop when a call ends","dictation"],["Meeting summary","dictation"],["Open at login","general"],["Restart after a crash","general"],["Theme","general"],["Glass","general"],["Open in OfficeKit (Finder)","general"],["First-run setup","general"],["Check storage automatically","storage"],["How often to check storage","storage"],["Notify when free space is low","storage"],["Notify when space can be freed","storage"],["What the storage check looks at","storage"],["Old downloads age","storage"],["Folders the storage check skips","storage"],["Accessibility permission","permissions"],["Microphone permission","permissions"],["Screen Recording permission","permissions"],["Calendar permission","permissions"],["Agent skill","agents"],["Agents that get the skill","agents"],["Connect through MCP","agents"],["Agents can use PDF tools","agents"],["Agents can use image tools","agents"],["Agents can use calculators and units","agents"],["Agents can use privacy tools","agents"],["Agents can use developer and security tools","agents"],["Agents can use system info","agents"],["Files agents can use","agents"],["Agent output folder","agents"],["Use OfficeKit from any app","clipboard"],["Save clipboard history","clipboard"],["Clipboard history shortcut","clipboard"],["Pause clipboard history","clipboard"],["Clipboard panel opens on","clipboard"],["Apps to skip","clipboard"],["Keep up to … clips","clipboard"],["Keep clips for … days","clipboard"],["Trim copied text","clipboard"],["Snippets panel","clipboard"],["Snippets shortcut","clipboard"],["Expand snippet keywords while typing","clipboard"],["Use OfficeKit from any app (Launcher)","launcher"],["Launcher","launcher"],["Launcher shortcut","launcher"],["Show in launcher results","launcher"],["Launcher calculator","launcher"],["Launcher UUID generator","launcher"],["Launcher password generator","launcher"],["Password default length","launcher"],["Password special characters","launcher"],["Launcher filter keys","launcher"],["Screenshot shortcut","screenshots"],["Show the capture bar","screenshots"],["Capture bar for macOS screenshots","screenshots"],["Capture bar for the OfficeKit shortcut","screenshots"],["Images copied to the clipboard","screenshots"],["Auto-compress screenshots","screenshots"],["Close the preview after","screenshots"],["Keep originals","screenshots"],["Mask style","screenshots"],["Also mask faces","screenshots"],["Also mask QR codes and barcodes","screenshots"],["Mask every new screenshot","screenshots"],["Capture bar corner","screenshots"],["Speech to text shortcut","dictation"],["Speech model","dictation"],["Dictation key","dictation"],["Custom key combination","dictation"],["Spoken language","dictation"],["Transcript output","dictation"],["Smart cleanup","dictation"],["Fix grammar","dictation"],["Use the app you are typing in","dictation"],["Use text around the cursor","dictation"],["Faster results","dictation"],["Ready sound","dictation"],["Keep mic ready","dictation"],["Keep raw audio for 24 hours","dictation"],["Per-app dictation","dictation"],["Personal dictionary","dictation"],["Speech Coach","dictation"],["Speech Coach practice context","dictation"],["Speech Coach focus","dictation"],["Speech Coach pace zone","dictation"],["Speech Coach HUD position","dictation"],["Show the Speech Coach HUD","dictation"],["Automatically clear old transcripts","dictation"],["Keep transcripts for","dictation"],["Window shortcuts work in","windows"],["Desktops in the menu bar","windows"],["Window layouts","windows"],["Ignored apps","windows"],["Snap when dragged to a screen edge","windows"],["Gap between windows","windows"],["Press the same half again","windows"],["Pause reminders","ergonomics"],["Rest your eyes reminders","ergonomics"],["Move & stretch reminders","ergonomics"],["Have some water reminders","ergonomics"],["Head-angle nudges","ergonomics"],["Meeting countdowns","ergonomics"],["Offer to record calls","ergonomics"],["Quiet hours","ergonomics"],["Companion position","ergonomics"],["Reduce companion motion","ergonomics"]]
 .filter(([l])=>!SETTINGS_INDEX.some(s=>s[0].toLowerCase()===l.toLowerCase())));
 window.addEventListener('keydown',e=>{
   if((e.key===' '||e.key==='Enter')&&e.target.matches&&e.target.matches('#v-settings .pck,#v-settings .pcorner i')){ e.preventDefault(); e.stopPropagation(); e.target.click(); }
@@ -46034,7 +46162,7 @@ document.addEventListener('keydown',e=>{
   if(mod&&e.key==='['&&!typing){ e.preventDefault(); back(); return; }
   if(mod&&e.key==='/'){ e.preventDefault(); shortcutsDialog(); return; }
   if(mod&&e.key==='o'){ e.preventDefault(); intake(); return; }
-  if(mod&&e.key==='Enter'&&st.view==='tool'){ e.preventDefault(); const b=$('#b-act'), r=$('#v-tool .recbtn'); if(r) r.click(); else if(!b.hidden&&!b.disabled) barClick('b-act'); return; }
+  if(mod&&e.key==='Enter'&&st.view==='tool'){ e.preventDefault(); const b=$('#b-act'), r=$('#v-tool :is(.recbtn,[data-mainact])'); if(r) r.click(); else if(!b.hidden&&!b.disabled) barClick('b-act'); return; }
 });
 document.addEventListener('keyup',e=>{ if(e.key==='Alt'){ clearTimeout(altTimer); if($('#hud').classList.contains('on')&&altAlone) hudStop(); altAlone=false; } });
 function recordKeys(el){ if(recKeysEl) return; recKeysEl=el; el.dataset.prev=el.innerHTML; el.classList.add('rec'); el.innerHTML='<span class="rectext">Type the new shortcut…</span>'; }
@@ -51830,7 +51958,7 @@ if(OfficeKitData.source==='real'){
    saved meeting notes) and are never logged. Every command here is paid: a locked Mac reads nothing native and asks to
    activate first. One recording at a time; leaving the page does not stop it, and Quit asks while it runs. ── */
 if(OfficeKitData.source==='real'){
-  const AC=OfficeKitAudioCode, AU=AC.audio;
+  const AC=OfficeKitAudioCode, AU=AC.audio, SP=OfficeKitSpeech;
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
   const errText=(e,fallback)=>typeof e==='string'&&e?e:(e&&e.message)||fallback;
   const isLicence=e=>String(e&&e.message||e).includes('license_required');
@@ -51841,13 +51969,14 @@ if(OfficeKitData.source==='real'){
   // Redraws the open audio page only; reading this Mac's state happens when a page opens, a tab changes or the window gains focus.
   const paint=()=>{ if(viewOf()&&PG.redraw&&PG.redrawSpec===st.spec) PG.redraw(); };
   const day=()=>new Date().toISOString().slice(0,10);
-  const words=s=>AC.wordCount(s);
+  const words=s=>AC.card.wordsIn(s); // times and names are not words
+  const prefs=()=>(window.OfficeKitDictation&&OfficeKitDictation.prefs())||{};
   const ask=(t,label,fn)=>{ if(gate(label,toolIcon(t),()=>{ openTool(t.id,true); fn(); })) fn(); };
 
-  const A={native:null,reading:false,poll:0,rec:null,calendar:null,pendingCoach:null,coaching:null,coachingLoading:null,
+  const A={native:null,reading:false,poll:0,rec:null,work:null,held:null,interrupted:[],calendar:null,pendingCoach:null,coaching:null,coachingLoading:null,
     voice:{result:null,fileBusy:false,fileMsg:'',fileTone:'',recErr:'',msg:'',tone:'',copied:false,busy:false},
-    meeting:{result:null,fileBusy:false,fileMsg:'',fileTone:'',recErr:'',msg:'',tone:'',copied:false,busy:false,source:'dual',seq:0},
-    coach:{status:null,notes:[],rules:[],loaded:false,loading:false,msg:'',practice:false,busy:false},
+    meeting:{result:null,fileBusy:false,fileMsg:'',fileTone:'',recErr:'',msg:'',tone:'',copied:false,busy:false,source:'dual',seq:0,making:null},
+    coach:{status:null,notes:[],rules:[],loaded:false,loading:false,msg:'',practice:false,busy:false,show:null,what:'fillers'},
     hist:{msg:'',tone:'',fb:{}}};
   const say=(view,msg,tone='')=>{ A[view].msg=msg; A[view].tone=tone; };
 
@@ -51868,20 +51997,24 @@ if(OfficeKitData.source==='real'){
   }
   const savedMeetings=()=>{ try{ const l=REC&&REC.read(); return l&&l.ok?l.state.savedResults.filter(x=>x.kind==='meeting-notes'):[]; }catch(_){ return []; } };
   const meetingTitle=()=>A.calendar&&A.calendar.title?A.calendar.title:`Meeting notes · ${new Date().toLocaleDateString()}`;
-  // 1.0.190 saveMeetingNotes: only the Markdown is kept (never the transcript or audio); an edit replaces the earlier copy.
+  // Only the Markdown is kept (never the transcript as a field, or audio); an edit replaces the earlier copy in one write.
+  // Another meeting that happens to have the same notes keeps its own copy. A coached meeting keeps its coach note's id.
   function saveMeetingNotes(r){
     const markdown=r.notes||''; if(!markdown.trim()||markdown.length>262144||!REC) return null;
-    const loaded=REC.read(); if(!loaded||!loaded.ok){ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; }
-    const same=loaded.state.savedResults.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown); if(same) return same.id;
-    const createdAt=new Date().toISOString(), title=(r.title||meetingTitle()).trim().slice(0,120);
-    // 1.0.190 also sent inputs.coachSessionId, but its store (ui/data/records.js, unchanged) refuses any meeting-notes inputs,
-    // so a coached meeting never saved there. Saving with none keeps the notes; the Coaching tab lasts while the result is open.
-    const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt,inputs:{},result:{markdown}});
-    if(!saved.ok){ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; }
-    if(r.snapshotId&&r.snapshotId!==saved.snapshot.id) REC.deleteSavedResult(r.snapshotId);
-    return saved.snapshot.id;
+    const bad=()=>{ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
+    const loaded=REC.read(); if(!loaded||!loaded.ok) return bad();
+    const list=loaded.state.savedResults, coach=r.coachSessionId||'', fresh=!['history','saved'].includes(r.from);
+    const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
+    const old=list.find(x=>x.id===r.snapshotId), title=(r.title||meetingTitle()).trim().slice(0,120);
+    const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:coach?{coachSessionId:coach}:{},result:{markdown},replaceId:r.snapshotId||undefined});
+    return saved.ok?saved.snapshot.id:bad();
   }
-  function notesReady(){ const r=A.meeting.result; if(!r) return; const id=saveMeetingNotes(r); if(id){ r.snapshotId=id; r.title=r.title||meetingTitle(); } }
+  // The notes were made or edited. Once they are saved, what the person wrote is in them, so its draft and any audio kept for it go.
+  function notesReady(){
+    const r=A.meeting.result; if(!r) return; const id=saveMeetingNotes(r); if(!id) return;
+    r.snapshotId=id; r.title=r.title||meetingTitle();
+    if(r.draftAt){ if(A.held&&A.held.at===r.draftAt){ if(A.held.release) A.held.release(); A.held=null; } AU.writeDraft(r.draftAt,''); r.draftAt=null; }
+  }
 
   /* ══ This Mac's speech setup (assets/officekit-audio-tools.js readNative) ══ */
   async function readNative(view,t){
@@ -51889,8 +52022,10 @@ if(OfficeKitData.source==='real'){
     if(!canRun(t)||A.reading) return; A.reading=true;
     const safe=async(c,a)=>{ try{ return await f(c,a); }catch(_){ return null; } };
     try{
-      const [model,mic,acc,screen,hotkey,coach,quick]=await Promise.all([safe('dictation_model_status'),safe('dictation_microphone_permission'),safe('dictation_accessibility_permission'),
-        view==='meeting'?safe('dictation_screen_recording_permission'):null,safe('dictation_hotkey_status'),view==='coach'?safe('speech_coach_status'):null,view==='coach'?safe('quick_controls_status'):null]);
+      const [model,mic,acc,screen,hotkey,coach,quick,left]=await Promise.all([safe('dictation_model_status'),safe('dictation_microphone_permission'),safe('dictation_accessibility_permission'),
+        view==='meeting'?safe('dictation_screen_recording_permission'):null,safe('dictation_hotkey_status'),view==='coach'?safe('speech_coach_status'):null,view==='coach'?safe('quick_controls_status'):null,view==='coach'?null:safe('dictation_meeting_interrupted')]);
+      // While one is being finished the recorder lists none; keep showing it.
+      if(Array.isArray(left)&&!(A.work&&A.work.kind==='finish')) A.interrupted=left.filter(x=>x&&typeof x.id==='string'&&Number.isFinite(x.startedAt)&&Number.isFinite(x.seconds));
       A.native={desktop:true,model:model&&typeof model==='object'?{state:model.state,model:model.model,message:model.message,progress:model.progress}:null,
         microphone:(mic&&mic.permission)||'unknown',inputMissing:!!mic&&mic.permission==='granted'&&mic.input_available===false,accessibility:(acc&&acc.permission)||'unknown',
         screen:(screen&&screen.permission)||(A.native&&A.native.screen)||'unknown',source:A.meeting.source,
@@ -51917,24 +52052,61 @@ if(OfficeKitData.source==='real'){
   const card=AC.card.create({invoke:(c,a)=>native()(c,a),onScreen:()=>document.hasFocus()&&!document.hidden&&viewOf()==='meeting',
     handlers:{'open-notes':()=>openResult('notes'),'open-transcript':()=>openResult('transcript'),'open-coaching':()=>openResult('coaching'),'open-recorder':()=>openResult(null),
       copy:()=>{ const r=A.meeting.result, text=r&&r.notes||''; if(!text.trim()) return undefined; return Promise.resolve(native()('result_copy_text',{text})).catch(()=>{}); },
-      retry:()=>{ makeNotes(); }}});
+      retry:()=>{ makeNotes(); },
+      // Nothing was stopped by the app itself; if the recording has ended some other way, the question goes.
+      'stop-recording':()=>{ if(A.rec&&A.rec.owner==='meeting'&&!A.rec.stopping) return toggle('meeting'); card.callBack(); return undefined; }}});
   function openResult(tab){ if(tab&&A.meeting.result) A.meeting.result.tab=tab; if(BYID.meeting_notes) openToolNav('meeting_notes'); }
   window.OfficeKitMeetingAct=payload=>card.act(payload);
 
+  const LEVELS=40;
   function startRec(owner,source){
-    card.reset(); A.rec={owner,source,seconds:0,draft:'',translation:'',stopping:false};
+    card.reset(); A.pendingCoach=null; // a coach note still waiting was of an earlier recording that had no transcript
+    A.rec={owner,source,seconds:0,draft:'',translation:'',stopping:false,health:null,mic:[],mac:[],at:owner==='meeting'?Date.now():null,own:'',id:null};
     A[owner].result=null; A[owner].recErr=''; A[owner].msg=''; quitFlag(true);
   }
   async function toggle(view){
-    const f=native(), V=A[view]; if(!f||V.busy) return;
+    const f=native(), V=A[view]; if(V.busy) return;
+    if(!f){ V.recErr='Recording works in the OfficeKit desktop app.'; paint(); return; }
     V.busy=true; V.recErr=''; paint();
     try{
       if(!A.rec){ const source=view==='meeting'?A.meeting.source:'microphone';
-        await f('dictation_meeting_record_start',{source}); startRec(view,source); }
+        await f('dictation_meeting_record_start',{source,owner:view}); if(!A.rec) startRec(view,source); }
       else if(A.rec.owner===view&&!A.rec.stopping){ // The "stopped" event can arrive before the command returns; it has already cleared the recording then.
         await f('dictation_meeting_record_stop'); if(A.rec) A.rec.stopping=true; quitFlag(false); }
     }catch(e){ V.recErr=errText(e,'Recording failed.'); }
     finally{ V.busy=false; paint(); }
+  }
+  async function retrySource(){
+    const f=native(), R=A.rec, w=R&&AU.sourceWarning(R.health,R.owner); if(!f||!w||!w.source) return;
+    A[R.owner].recErr='';
+    try{ await f('dictation_meeting_restart_source',{source:w.source}); }catch(e){ A[R.owner].recErr=errText(e,'The audio source could not be started.'); }
+    livePaint();
+  }
+  // A recording's audio goes only once nothing in it can still be lost.
+  const releaseAudio=id=>{ const f=native(); if(id&&f) Promise.resolve(f('dictation_meeting_delete_recording',{id})).catch(()=>{ /* the recorder clears it after seven days */ }); };
+  /* A recording has ended (or an interrupted one was finished): its transcript goes to History, then its audio may go, then a
+     meeting's notes are made. `d` is what the page had: {owner, draft, translation, seconds, own, at, title, recovered}. */
+  function finished(p,d){
+    p=p||{}; const owner=d.owner, whole=typeof p.text==='string', text=(whole?p.text:d.draft||'').trim(), translation=(whole?String(p.translated_text||''):d.translation||'').trim();
+    const seconds=Number.isFinite(p.duration_seconds)?p.duration_seconds:d.seconds||0, failed=Number(p.failed_seconds)||0, canRetry=p.can_retry!==false, V=A[owner];
+    const own=owner==='meeting'?String(d.own||'').trim():'';
+    const saved=text?saveHistory(text,'meeting',undefined,owner==='voice'?{tool:'voice'}:undefined):true, historyId=typeof saved==='string'?saved:null;
+    const release=p.recording_id&&saved&&!(failed>0&&canRetry)?()=>releaseAudio(p.recording_id):null;
+    // From here the History entry leads back to what the person wrote; without one, the audio waits until the notes are saved.
+    const safe=!own||(!!historyId&&AU.writeDraft(d.at,d.own,{history:historyId}));
+    A.held=safe?null:{at:d.at,release}; if(safe&&release) release();
+    if(owner==='meeting'&&!d.recovered) card.transcriptSaved({text,ownNotes:!!own,seconds,calendarTitle:A.calendar?A.calendar.title:''});
+    // One that could not be finished shows up on the page once the recorder has let go of it.
+    if(failed>0||!text||!saved) setTimeout(()=>{ const v=viewOf(); if(v&&v!=='coach') readNative(v,BYID[TOOL[v]]); },1000);
+    V.recErr=!text&&failed>0?canRetry?'The recording could not be transcribed. It is kept on this Mac, so you can try again.':'The recording could not be transcribed, and its sound could not be saved on this Mac.'
+      :!text&&!own?d.recovered?'No speech was found in that recording, so it was deleted.':'Recording stopped. No speech has been recognized yet.':'';
+    if(!text&&!own){ paint(); return; }
+    const lost='The transcript could not be saved to History. Copy or download it now.';
+    if(owner==='voice'){ V.result={text,translation,historyId,seconds,from:'record',tab:'transcript',failed,canRetry};
+      if(saved) say('voice',translation?'The transcript and its English translation are ready and saved on this Mac.':'The transcript is ready and saved on this Mac.'); else say('voice',lost,'bad'); paint(); return; }
+    showMeeting({transcript:text,historyId,seconds,from:d.recovered?'recovered':'record',title:d.title,own,draftAt:own?d.at:null,failed,canRetry});
+    if(saved) say('meeting',text?'The meeting transcript is saved on this Mac. Making the notes…':'Making the notes from what you wrote…'); else say('meeting',lost,'bad');
+    makeNotes();
   }
   async function bindRecorder(){
     const listen=window.__TAURI__&&window.__TAURI__.event&&window.__TAURI__.event.listen; if(typeof listen!=='function') return;
@@ -51942,35 +52114,32 @@ if(OfficeKitData.source==='real'){
     // A recording started outside the page (the reminder's Record, Quick controls, the launcher) is a meeting.
     await on('dictation-meeting-started',p=>{ card.reset(); if(A.rec) return; startRec('meeting',p&&p.source==='dual'?'dual':'microphone'); paint(); });
     await on('dictation-meeting-chunk',p=>{ if(!A.rec||!p||typeof p.text!=='string'||!p.text.trim()) return;
-      A.rec.draft=A.rec.draft?`${A.rec.draft} ${p.text.trim()}`:p.text.trim();
-      const tr=typeof p.translated_text==='string'?p.translated_text.trim():''; if(tr) A.rec.translation=A.rec.translation?`${A.rec.translation} ${tr}`:tr;
-      const live=$('#v-tool [data-audlive]'); if(live) live.textContent=A.rec.draft; });
-    await on('dictation-meeting-progress',p=>{ if(!p||!Number.isFinite(p.duration_seconds)) return; if(A.rec) A.rec.seconds=p.duration_seconds; card.progress(p.duration_seconds);
-      const tm=$('#v-tool [data-audtimer]'); if(tm) tm.textContent=AU.clockText(p.duration_seconds); });
-    await on('dictation-meeting-stopping',()=>{ if((A.rec?A.rec.owner:'meeting')==='meeting') card.stopping(A.calendar?A.calendar.title:''); });
+      const R=A.rec, gap=R.owner==='meeting'?'\n':' ', tr=typeof p.translated_text==='string'?p.translated_text.trim():'';
+      R.draft=R.draft?R.draft+gap+p.text.trim():p.text.trim(); if(tr) R.translation=R.translation?R.translation+gap+tr:tr;
+      livePaint(); });
+    await on('dictation-meeting-progress',p=>{ if(!p||!Number.isFinite(p.duration_seconds)) return; card.progress(p.duration_seconds);
+      const R=A.rec; if(!R) return; R.seconds=p.duration_seconds;
+      // The draft is tied to its recording as soon as the recording has an id, so a crash finds it again.
+      if(typeof p.recording_id==='string'&&R.id!==p.recording_id){ R.id=p.recording_id; if(R.at) AU.writeDraft(R.at,R.own,{recording:R.id}); }
+      if(p.microphone){ R.health=p; for(const [list,level] of [[R.mic,p.microphone_level],[R.mac,p.system_level]]){ list.push(Math.max(0,Math.min(1,Number(level)||0))); if(list.length>LEVELS) list.shift(); } }
+      livePaint(); });
+    await on('dictation-meeting-stopping',()=>{ if((A.rec?A.rec.owner:'meeting')==='meeting') card.stopping(A.calendar?A.calendar.title:''); if(A.rec&&!A.rec.stopping){ A.rec.stopping=true; paint(); } });
     await on('dictation-meeting-stopped',p=>{
-      const r=A.rec||{owner:viewOf()==='meeting'?'meeting':'voice',draft:'',translation:'',seconds:0}, owner=r.owner;
-      const seconds=p&&Number.isFinite(p.duration_seconds)?p.duration_seconds:r.seconds, text=r.draft.trim(), translation=r.translation.trim();
-      A.rec=null; quitFlag(false);
-      let historyId=null;
-      if(text) historyId=saveHistory(text,'meeting',undefined,owner==='voice'?{tool:'voice'}:undefined)||null;
-      if(owner==='meeting') card.transcriptSaved({text,seconds,calendarTitle:A.calendar?A.calendar.title:''});
-      if(!text){ A[owner].recErr='Recording stopped. No speech has been recognized yet.'; paint(); return; }
-      if(owner==='voice'){ A.voice.result={text,translation,historyId,seconds,from:'record',tab:'transcript'};
-        say('voice',translation?'The transcript and its English translation are ready and saved on this Mac.':'The transcript is ready and saved on this Mac.'); paint(); return; }
-      showMeeting({transcript:text,historyId,seconds,from:'record'}); say('meeting','The meeting transcript is saved on this Mac. Making the notes…'); makeNotes();
-    });
+      const r=A.rec||{draft:'',translation:'',seconds:0,own:'',at:null}, said=p&&(p.owner==='voice'||p.owner==='meeting')?p.owner:null;
+      const owner=said||r.owner||(viewOf()==='meeting'?'meeting':'voice'); A.rec=null; quitFlag(false);
+      finished(p,{...r,owner}); });
+    await on('meeting-call-ended',p=>{ if(!A.rec||A.rec.owner!=='meeting'||A.rec.stopping||prefs().askWhenCallEnds===false) return; card.callEnded(p&&p.app); });
+    await on('meeting-call-back',()=>card.callBack());
+    await on('dictation-transcription-progress',p=>{ if(A.work&&p) workMoved(p); });
+    await on('meeting-notes-progress',p=>{ const M=A.meeting.making; if(!M||M.basic||!p||!(p.parts>0)) return; const first=!M.parts; M.done=Math.min(p.parts,Number(p.done)||0); M.parts=p.parts; if(first) return paint(); const el=$('#v-tool .wk'); if(el&&viewOf()==='meeting') workSet(el,makingOpts()); });
     // A coached meeting's note was saved as it stopped: the meeting's result gets a Coaching tab, and the card its tips.
     await on('speech-coach-meeting-saved',async p=>{ const id=p&&typeof p.sessionId==='string'&&p.sessionId.length<=64?p.sessionId:null; if(!id) return;
       const r=A.meeting.result;
-      if(r&&r.from==='record'&&!r.coachSessionId){ r.coachSessionId=id; paint(); } else A.pendingCoach={id,at:Date.now()};
+      if(r&&r.from==='record'&&!r.coachSessionId){ r.coachSessionId=id; if(r.snapshotId) notesReady(); paint(); } else A.pendingCoach={id,at:Date.now()};
       try{ const notes=await native()('speech_coach_notes'), s=Array.isArray(notes)?notes.find(x=>x&&x.id===id):null, tips=s?AU.coachingSummary(s).tips:0; if(tips>0) await card.coachingTips(tips); }catch(_){ /* the card still shows the saved notes */ } });
     await on('dictation-error',p=>{ if(p&&p.speech_model===true&&typeof p.message==='string'&&p.meeting){ A.meeting.recErr=p.message; paint(); } });
   }
   bindRecorder();
-  // The bar's wave while recording (the prototype's own motion); still under Reduce motion.
-  setInterval(()=>{ if(!A.rec||A.rec.stopping||RM.matches) return; $$('#v-tool .pg-wave i').forEach(i=>i.style.height=(4+Math.random()*34)+'px'); },250);
-
   /* ══ Audio files (1.0.190 transcribeDictationAudioFile): the shell's own picker, transcribed on this Mac ══ */
   // For Activity (Phase E): the tool, state and times only; never a transcript or a file name.
   const RUNS=OfficeKitTasks.recorder();
@@ -51978,57 +52147,113 @@ if(OfficeKitData.source==='real'){
   // Push-to-talk (ui/wire/dictation.js, Phase F) saves to the same History store and refreshes the Speech Coach notes.
   window.OfficeKitAudioHistory=Object.freeze({save:(...a)=>{ const id=saveHistory(...a); paint(); return id; },list:histList,policy:histPolicy,store:()=>HS,repaint:paint,
     coach:()=>{ A.coach.loaded=false; if(viewOf()==='coach') refreshCoach(st.spec&&BYID[st.spec.id]); }});
+  /* Work the speech engine reports on: a file, or an interrupted recording. The time done out of the length comes from the
+     engine; a step it cannot measure shows only the time spent (workCard). Stop ends it in the engine, not only here. */
+  const STOPPED='Transcription stopped';
+  const STEP={choose:['Choose a recording…','It is turned into text on this Mac'],reading:['Opening the recording…',''],loading:['Getting the speech model ready…',''],transcribing:['Turning speech into text…','On this Mac'],translating:['Translating into English…','On this Mac']};
+  function workOpts(){ const w=A.work, [title,step]=STEP[w.step]||STEP.transcribing, known=w.total>0&&w.done!==null;
+    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
+  function workMoved(p){ const w=A.work, was=w.step; if(!STEP[p.step]) return;
+    w.step=p.step; w.total=Number.isFinite(p.total_seconds)?p.total_seconds:0; w.done=Number.isFinite(p.done_seconds)?Math.min(p.done_seconds,w.total||p.done_seconds):null;
+    if(w.run) w.run.percent=w.total>0&&w.done!==null?w.done/w.total*100:undefined;
+    if(viewOf()!==w.view) return; const el=$('#v-tool .au-work .wk'); if(!el||was==='choose') paint(); else workSet(el,workOpts()); }
+  const workHTML=()=>`<div class="au-work">${workCard(workOpts())}${A.work.step==='choose'?'':`<button class="btn" data-austop ${A.work.stopping?'disabled':''}>${A.work.stopping?'Stopping…':'Stop'}</button>`}</div>`;
+  function stopWork(){ const f=native(), w=A.work; if(!f||!w||w.stopping) return; w.stopping=true; paint();
+    Promise.resolve(f('dictation_transcription_stop')).then(ok=>{ if(ok===false&&A.work===w){ w.stopping=false; paint(); } }).catch(()=>{ if(A.work===w){ w.stopping=false; paint(); } }); }
   async function transcribeFile(view){
-    const f=native(), V=A[view]; if(V.fileBusy) return;
+    const f=native(), V=A[view]; if(V.fileBusy||A.work) return;
     if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }
-    V.fileBusy=true; V.fileMsg='Choose an audio file to transcribe on this Mac…'; V.fileTone=''; paint();
-    const run=RUNS.start(TOOL[view],'Transcribe an audio file');
+    const run=RUNS.start(TOOL[view],'Transcribe an audio file',{cancel:stopWork});
+    V.fileBusy=true; V.fileMsg=''; V.fileTone=''; A.work={view,kind:'file',step:'choose',done:null,total:0,stopping:false,run}; paint();
     try{
       const p=await f('dictation_transcribe_audio_file');
       const text=typeof (p&&p.text)==='string'?p.text.trim():''; if(!text) throw Error('No speech was recognized in this audio file.');
-      RUNS.end(run,'done');
+      RUNS.end(run,'done'); A.work=null;
       const translation=typeof (p&&p.translated_text)==='string'?p.translated_text.trim():'';
-      const historyId=saveHistory(text,view==='meeting'?'meeting':'audio-file')||null;
-      V.fileMsg='';
-      if(view==='meeting'){ showMeeting({transcript:text,historyId,seconds:0,from:'file'}); say('meeting','Audio transcribed on this Mac. Making the notes…'); makeNotes(); }
+      const saved=saveHistory(text,view==='meeting'?'meeting':'audio-file'), historyId=typeof saved==='string'?saved:null, lost='The transcript could not be saved to History. Copy or download it now.';
+      if(view==='meeting'){ showMeeting({transcript:text,historyId,seconds:0,from:'file'}); if(saved) say('meeting','Audio transcribed on this Mac. Making the notes…'); else say('meeting',lost,'bad'); makeNotes(); }
       else { A.voice.result={text,translation,historyId,seconds:0,from:'file',tab:'transcript'};
-        say('voice',translation?'Audio transcribed on this Mac, with an English translation.':'Audio transcribed on this Mac and saved to History.'); }
+        if(saved) say('voice',translation?'Audio transcribed on this Mac, with an English translation.':'Audio transcribed on this Mac and saved to History.'); else say('voice',lost,'bad'); }
     }catch(e){ const m=errText(e,'Audio could not be transcribed.');
+      if(m===STOPPED){ RUNS.end(run,'cancelled'); V.fileMsg='Stopped. Nothing was saved, and your file is unchanged.'; V.fileTone=''; }
       // Closing the picker is not a task: it leaves Activity.
-      if(/cancel/i.test(m)) RUNS.drop(run); else if(run.state==='running') RUNS.end(run,'failed',{error:'Audio could not be transcribed.'});
-      if(/cancel/i.test(m)){ V.fileMsg='No file was chosen.'; V.fileTone=''; }
-      else if(/prepare|model/i.test(m)){ V.fileMsg='Download the speech model in Settings › Dictation, then try again.'; V.fileTone='err'; }
-      else { V.fileMsg=m; V.fileTone='err'; } }
-    finally{ V.fileBusy=false; paint(); }
+      else if(/cancel/i.test(m)){ RUNS.drop(run); V.fileMsg='No file was chosen.'; V.fileTone=''; }
+      else { if(run.state==='running') RUNS.end(run,'failed',{error:'Audio could not be transcribed.'});
+        V.fileMsg=/prepare|model/i.test(m)?'Download the speech model in Settings › Dictation, then try again.':m; V.fileTone='err'; } }
+    finally{ V.fileBusy=false; if(A.work&&A.work.run===run) A.work=null; paint(); }
+  }
+
+  /* ══ A recording OfficeKit could not finish (a crash, a quit, a model that failed): finish it, or delete it ══ */
+  const interruptedFor=view=>A.interrupted.find(x=>x.owner===view)||null;
+  async function finishInterrupted(view){
+    const f=native(), item=interruptedFor(view), V=A[view]; if(!f||!item||A.work||A.rec) return;
+    const run=RUNS.start(TOOL[view],'Finish a recording',{cancel:stopWork});
+    A.work={view,kind:'finish',step:'loading',done:null,total:0,stopping:false,run}; V.recErr=''; V.msg=''; paint();
+    try{
+      const p=await f('dictation_meeting_finish_interrupted',{id:item.id});
+      RUNS.end(run,'done'); A.work=null; A.interrupted=A.interrupted.filter(x=>x.id!==item.id);
+      const draft=view==='meeting'?AU.draftOf(item):null;
+      finished(p,{owner:view,seconds:item.seconds,own:draft?draft.text:'',at:draft?draft.at:null,recovered:true,title:view==='meeting'?`Meeting notes · ${new Date(item.startedAt*1000).toLocaleDateString()}`:''});
+    }catch(e){ const m=errText(e,'The recording could not be transcribed. It is still saved.'), stop=m===STOPPED; A.work=null;
+      RUNS.end(run,stop?'cancelled':'failed',{error:stop?'':'The recording could not be transcribed.'});
+      if(stop) say(view,'Stopped. What is already done is kept, so you can go on later.'); else V.recErr=m; paint(); }
+  }
+  function deleteInterrupted(view){
+    const item=interruptedFor(view); if(!item||A.work) return;
+    pgConfirm(`Delete this interrupted ${view==='voice'?'recording':'meeting'} from this Mac?`,'Its sound and anything already transcribed are removed. This cannot be undone.','Delete',async()=>{
+      const V=A[view]; V.recErr='';
+      try{ await native()('dictation_meeting_delete_recording',{id:item.id}); A.interrupted=A.interrupted.filter(x=>x.id!==item.id); }
+      catch(e){ V.recErr=errText(e,'The recording could not be deleted.'); } paint(); });
+  }
+  function interruptedHTML(view){
+    const item=interruptedFor(view); if(!item||A.rec) return ''; if(A.work&&A.work.kind==='finish') return A.work.view===view?workHTML():'';
+    const x=AU.interruptedText(item);
+    return `<div class="card au-left" role="group" aria-label="Interrupted recording"><span class="au-ic" aria-hidden="true">${ico('undo')}</span><span class="au-lt"><b>${esc(x.title)}</b><span>${esc(x.detail)}</span></span><a class="link red" data-auleft="delete">Delete</a><button class="btn primary" data-auleft="finish" ${A.work?'disabled':''}>${view==='voice'?'Make the transcript':'Make the notes'}</button></div>`;
   }
 
   /* ══ Meeting notes (1.0.190 processMeetingNotes): a local formatter picks out decisions and action items ══ */
   function showMeeting(d){
     let coach=null; if(d.from==='record'&&A.pendingCoach&&Date.now()-A.pendingCoach.at<600000) coach=A.pendingCoach.id; if(d.from==='record') A.pendingCoach=null;
-    A.meeting.result={transcript:d.transcript||'',notes:d.notes||'',notesState:d.notes?'ready':'idle',historyId:d.historyId||null,snapshotId:d.snapshotId||null,seconds:d.seconds||0,from:d.from,
-      hasTranscript:d.from!=='saved',coachSessionId:d.coachSessionId||coach,title:d.title||'',tab:'notes'};
+    const old=d.notes?SP.split(d.notes).transcript:''; // saved notes carry their transcript
+    A.meeting.result={transcript:d.transcript||old,notes:d.notes||'',notesState:d.notes?'ready':'idle',stale:false,historyId:d.historyId||null,snapshotId:d.snapshotId||null,seconds:d.seconds||0,from:d.from,
+      own:d.own||(d.notes?SP.ownNotes(d.notes):''),draftAt:d.draftAt||null,failed:d.failed||0,canRetry:d.canRetry!==false,hasTranscript:!!(d.transcript||old),coachSessionId:d.coachSessionId||coach,title:d.title||'',when:d.when||new Date().toISOString(),tab:'notes'};
+  }
+  // OfficeKit closed before these notes were saved: opening the transcript goes on with them.
+  function resumeNotes(entry){
+    const draft=AU.readDrafts().find(x=>x.history&&x.history===entry.id); if(!draft) return false;
+    showMeeting({transcript:entry.text,historyId:entry.id,from:'recovered',own:draft.text,draftAt:draft.at,title:`Meeting notes · ${new Date(draft.at).toLocaleDateString()}`});
+    A.meeting.msg=''; openToolNav('meeting_notes'); makeNotes(); return true;
+  }
+  const makingOpts=()=>{ const M=A.meeting.making||{}; return {key:'meeting_notes',title:'Making the notes…',step:M.parts?'Reading the meeting on this Mac':'On this Mac',pct:M.parts?M.done/M.parts*100:null,count:M.parts?`${M.done} of ${M.parts} parts`:''}; };
+  /** The summary by Apple's model on this Mac, or null: then the notes are made with keyword rules. */
+  async function summarize(transcript,ownNotes,M){
+    const f=native(); if(!f||!transcript||prefs().appleSummary===false) return null;
+    const skip=new Promise(done=>{ M.skip=()=>{ M.basic=true; done(null); Promise.resolve(f('meeting_notes_summarize',{transcript:'',ownNotes:''})).catch(()=>{ /* a new request ends the one before */ }); }; });
+    try{ const s=await Promise.race([f('meeting_notes_summarize',{transcript,ownNotes}),skip]); return s&&Array.isArray(s.points)?s:null; }catch(_){ return null; }
   }
   async function makeNotes(){
-    const r=A.meeting.result; if(!r) return; const transcript=r.transcript.trim();
-    if(!transcript){ say('meeting','There is no transcript to make notes from yet.'); paint(); return; }
+    const r=A.meeting.result; if(!r) return; const transcript=r.transcript.trim(), own=(r.own||'').trim();
+    if(!transcript&&!own){ say('meeting','There is no transcript to make notes from yet.'); paint(); return; }
     if(A.rec){ say('meeting','Stop the recording before making notes.'); paint(); return; }
-    const seq=++A.meeting.seq; r.notesState='making'; r.notes=''; if(!A.meeting.msg) say('meeting','Making the meeting notes on this Mac…'); paint();
-    const run=RUNS.start('meeting_notes','Make the notes');
+    const seq=++A.meeting.seq, M=A.meeting.making={done:0,parts:0,basic:false,skip:null}; r.notesState='making'; if(!A.meeting.msg) say('meeting','Making the meeting notes on this Mac…'); paint();
+    const run=RUNS.start('meeting_notes','Make the notes'), late=()=>seq!==A.meeting.seq||A.meeting.result!==r||r.transcript.trim()!==transcript;
+    const summary=await summarize(transcript,own,M); M.parts=0; M.skip=null;
+    if(late()){ RUNS.end(run,'cancelled'); return; }
     let res=null, data=null;
-    try{ res=await window.fetch(OfficeKitApi.url('/api/dictate/format-notes'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript}),cache:'no-store'});
+    try{ res=await window.fetch(OfficeKitApi.url('/api/dictate/format-notes'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript,...(own?{own_notes:own}:{}),...(summary?{summary}:{})}),cache:'no-store'});
       try{ data=await res.json(); }catch(_){ data=null; } }
     catch(_){ res=null; }
     const md=data&&data.markdown, made=res&&res.ok&&typeof md==='string'&&md.trim()&&md.length<=262144;
     RUNS.end(run,made?'done':'failed',{error:made?'':'The notes could not be made.'});
-    const cur=A.meeting.result; if(seq!==A.meeting.seq||cur!==r||r.transcript.trim()!==transcript) return;
-    if(!res||!res.ok||typeof md!=='string'||!md.trim()||md.length>262144){
+    if(late()) return; A.meeting.making=null;
+    if(!made){
       r.notesState='failed'; card.notesFailed('could not finish');
       const why=!res?'The notes could not be made. The local service is not answering. Try again.':!res.ok?String((data&&typeof data.detail==='string'&&data.detail)||'Error processing notes').slice(0,300):'The notes service returned an invalid Markdown result.';
       say('meeting',why,'bad'); paint();
       // 1.0.190 processMeetingNotes opened "This operation didn't finish" for every notes failure but a licence refusal.
       if(!(res&&res.status===403)&&st.view==='tool'&&st.tool&&st.tool.id==='meeting_notes'&&window.OfficeKitOpError) window.OfficeKitOpError(why);
       return; }
-    r.notes=md; r.notesState='ready'; say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
+    r.notes=md; r.stale=false; r.notesState='ready'; if(A.meeting.tone!=='bad') say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
   }
 
   /* ══ Coaching (Speech Coach notes, 1.0.190 refreshSpeechCoachNotes) ══ */
@@ -52080,7 +52305,29 @@ if(OfficeKitData.source==='real'){
     try{ await f(cmd); }catch(e){ A[view].recErr=errText(e,'Permission request failed.'); }
     A.reading=false; readNative(view,t);
   }
-  const live=view=>`<button class="recbtn on" ${view==='voice'?'data-aud':'data-audmn'}="stop" aria-label="Stop recording">${ico('stop')}</button><b class="pg-mict">Stop recording</b><div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(A.rec.seconds)}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-audlive role="status" aria-live="polite">${esc(A.rec.draft||'Recording; recognized words will appear here as each segment is transcribed.')}</p>`;
+  /* ── While it records: what is heard, who says what, and the person's own notes. Drawn once, then only the parts that change
+     are written, so the notes keep their cursor and a warning is announced once. ── */
+  const HEARING='Words appear here a few seconds after they are said.';
+  const sidesOf=R=>R.owner==='voice'?[['microphone','',R.mic]]:R.source==='dual'?[['microphone','You',R.mic],['system','Others',R.mac]]:[['microphone','Microphone',R.mic]];
+  const bars=list=>Array.from({length:LEVELS},(_,i)=>`<i style="--h:${(list[list.length-LEVELS+i]||0).toFixed(2)}"></i>`).join('');
+  const levels=R=>`<div class="au-sides">${sidesOf(R).map(([side,name,list])=>`<div class="au-side" data-auside="${side}">${name?`<span class="au-sn">${name}</span>`:''}<span class="au-bars" aria-hidden="true">${bars(list)}</span></div>`).join('')}</div>`;
+  const WARN='<div class="au-warn" data-auwarn role="status" aria-live="assertive" hidden><span><b></b><span></span></span><a class="link" data-auretry>Try again</a></div>';
+  // One transcript as a conversation. Each line can be changed in place when `edit` is on.
+  const convo=(text,edit)=>SP.turns(text).map(t=>`<div class="cv" data-who="${t.who}">${t.who?`<b class="cv-w">${t.who}</b>`:''}${t.items.map(x=>`<div class="cv-l"${x.time?` data-at="${x.time}"`:''}><time>${x.time}</time><p${edit?` contenteditable="plaintext-only" role="textbox" aria-label="${esc([t.who,x.time].filter(Boolean).join(', ')||'Transcript line')}" data-cvl="${x.i}"`:''}>${esc(x.text)}</p></div>`).join('')}</div>`).join('');
+  const liveText=R=>!R.draft?`<p class="faint">${HEARING}</p>`:R.owner==='meeting'?convo(R.draft,false):esc(R.draft);
+  const recBtn=(view,on,off)=>`<button class="recbtn${on?' on':''}" ${view==='voice'?'data-aud':'data-audmn'}="${on?'stop':'start'}" aria-label="${on?'Stop recording':view==='voice'?'Start recording':'Start the meeting recording'}" ${off?'disabled':''}>${ico(on?'stop':'mic')}</button>`;
+  const liveKey=(view,panel)=>`${view}:${panel}:${A.rec.stopping?'end':'on'}`;
+  function livePaint(){
+    const root=$('#v-tool [data-aulive]'), R=A.rec; if(!root||!R||viewOf()!==R.owner) return;
+    const tm=$('[data-audtimer]',root); if(tm) wkText(tm,AU.clockText(R.seconds));
+    for(const [side,name,list] of sidesOf(R)){ const el=$(`[data-auside="${side}"]`,root); if(!el) continue; const missing=!!R.health&&R.health[side]==='missing';
+      el.classList.toggle('off',missing); if(name) wkText($('.au-sn',el),missing?`${name}: no sound`:name);
+      $$('.au-bars i',el).forEach((b,i)=>b.style.setProperty('--h',(list[list.length-LEVELS+i]||0).toFixed(2))); }
+    const w=R.stopping?null:AU.sourceWarning(R.health,R.owner), box=$('[data-auwarn]',root);
+    if(box){ const say=w?`${w.title}|${w.detail}`:''; if(box._say!==say){ box._say=say; $('b',box).textContent=w?w.title:''; $('span>span',box).textContent=w?w.detail:''; box.hidden=!w; $('[data-auretry]',box).hidden=!(w&&w.source); } }
+    const err=$('[data-auerr]',root); if(err) wkText(err,A[R.owner].recErr||'');
+    const t=$('[data-audlive]',root); if(t&&t._draft!==R.draft){ const end=t.scrollHeight-t.scrollTop-t.clientHeight<48; t._draft=R.draft; t.innerHTML=liveText(R); if(end) t.scrollTop=t.scrollHeight; }
+  }
   const recName=()=>A.rec?(BYID[TOOL[A.rec.owner]]||{n:'another tool'}).n:'';
   const resTabs=(tabs,cur)=>tabs.length<2?'':`<div class="ttabs pg-rtabs" role="tablist" aria-label="Result">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${k===cur}" data-audrt="${k}">${l}</button>`).join('')}</div>`;
   const msgLine=V=>V.msg?`<p class="pg-msg ${V.tone==='bad'?'err':V.tone||''}" role="status">${esc(V.msg)}</p>`:'';
@@ -52105,6 +52352,17 @@ if(OfficeKitData.source==='real'){
         toast(view==='meeting'?'Meeting notes deleted from this Mac.':'Transcript deleted from this Mac.'); paint(); } });
   }
 
+  // Part of the sound had no transcript: say so for as long as the result is shown.
+  const lostNote=r=>r.failed>0?` · ${AU.durationText(r.failed)} not transcribed${r.canRetry?', try again in Record':''}`:'';
+  // What both recorders and both file tabs answer.
+  function sharedClick(e,view,t){
+    const q=x=>e.target.closest(x), name=view==='voice'?'Speech to text':'Meeting Notes'; let el;
+    if(q('[data-auretry]')){ retrySource(); return true; }
+    if(q('[data-austop]')){ stopWork(); return true; }
+    if((el=q('[data-auleft]'))){ const k=el.dataset.auleft; ask(t,name,()=>k==='finish'?finishInterrupted(view):deleteInterrupted(view)); return true; }
+    return false;
+  }
+
   /* ══ Voice Transcription ══ */
   const FLAG_BAD=['no-speech','capture-error','model-error'];
   function historyHTML(){
@@ -52114,7 +52372,7 @@ if(OfficeKitData.source==='real'){
       const left=pol.enabled&&!Number.isNaN(date.getTime())?Math.max(0,Math.ceil((date.getTime()+pol.days*86400000-Date.now())/86400000)):null;
       const exp=left===null?'Auto-clear off':left===0?'Clears when history refreshes':`Auto-clears in ${left} ${left===1?'day':'days'}`;
       const can=h.text||h.steps, id=esc(h.id);
-      return `<li class="pg-hrow"><span class="pg-kind" data-kind="${kind}">${kind}</span><div class="pg-hbody"><p class="pg-htext${can?' open':''}${h.text?'':' fail'}" ${can?`tabindex="0" role="button" data-aud${h.text?'open':'steps'}="${id}" title="${h.text?'Open this transcript':'See how this attempt went'}"`:''}>${esc(h.text||AC.failureSummary(h))}</p>
+      return `<li class="pg-hrow"><span class="au-ic" data-kind="${kind}" aria-hidden="true">${ico({FILE:'wave',RECORDING:'mic',MEETING:'user',DICTATION:'keyboard'}[kind])}</span><div class="pg-hbody"><p class="pg-htext${can?' open':''}${h.text?'':' fail'}" ${can?`tabindex="0" role="button" data-aud${h.text?'open':'steps'}="${id}" title="${h.text?'Open this transcript':'See how this attempt went'}"`:''}>${esc(h.text?AC.card.spoken(h.text):AC.failureSummary(h))}</p>
         <span class="pg-hmeta"><span>${esc(when)}</span><span>${src}</span><span>${exp}</span>${fail||lost?`<span class="pg-flag ${fail&&FLAG_BAD.includes(fail.kind)?'bad':'warn'}">${fail?esc(AC.FAILURE[fail.kind]||''):'Words lost'}</span>`:''}${h.steps?`<a class="link" data-audsteps="${id}" aria-label="Show how the transcript from ${esc(when)} was made">How it was made</a>`:h.source==='push-to-talk'?'<span>No steps recorded</span>':''}</span>${h.text&&fail?`<span class="pg-fb">${esc(AC.failureSummary(h))}</span>`:''}${fb[h.id]?`<span class="pg-fb" role="status">${esc(fb[h.id])}</span>`:''}</div>
         <div class="pg-hact">${h.text?`<a class="link" data-audopen="${id}" aria-label="Open the transcript from ${esc(when)}">Open</a><button class="row-act pg-ia" data-audhcopy="${id}" title="Copy transcript" aria-label="Copy transcript">${ico('copy')}</button><button class="row-act pg-ia" data-audhdl="${id}" title="Download transcript" aria-label="Download transcript">${ico('download')}</button>`:''}<button class="row-act pg-ia" data-audrm="${id}" title="Remove transcript" aria-label="Remove transcript from ${esc(when)}">${ico('trash')}</button></div></li>`; }).join('');
     return `<div class="card pg-hist"><h2 id="pg-hh">History</h2>${n?`<ul class="pg-hlist" aria-labelledby="pg-hh">${rows}</ul>`:'<p class="muted pg-empty">Recordings, files and dictation from other apps appear here.</p>'}
@@ -52173,25 +52431,27 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t);
     const draw=()=>{
       pgPage(spec,draw); const panel=PANEL.voice[ts.tab]||'record';
-      const r=V.result, mine=!!A.rec&&A.rec.owner==='voice'&&!A.rec.stopping, other=!!A.rec&&A.rec.owner!=='voice', steps=r||mine||!paid?'':stepsHTML('voice',panel);
+      const r=V.result, mine=!!A.rec&&A.rec.owner==='voice', other=!!A.rec&&!mine, steps=r||mine||!paid?'':stepsHTML('voice',panel);
+      if(mine&&$(`[data-aulive="${liveKey('voice',panel)}"]`,v)){ livePaint(); return; }
       let body='';
       if(r){
         const tabs=[['transcript','Transcript'],...(r.translation?[['translation','English translation']]:[])], rt=tabs.some(x=>x[0]===r.tab)?r.tab:'transcript', text=rt==='translation'?r.translation:r.text;
-        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody"><textarea class="ta pg-ta" data-audedit maxlength="262144" aria-label="${rt==='transcript'?'Transcript text':'Editable English translation'}" placeholder="The transcript appears here.">${esc(text)}</textarea>
-          <p class="pg-meta" data-audmeta>${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}<span data-audwords>${words(text)} ${words(text)===1?'word':'words'}</span> · ${r.historyId?'Saved to History':'Not in History'} · <a class="link" data-aud="edit">Edit</a> · <a class="link" data-aud="again">${r.from==='file'?'Transcribe another file':'Start a new recording'}</a> · <a class="link red" data-aud="del">Delete</a></p>${msgLine(V)}</div></div>`;
+        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody">${SP.isConversation(text)?`<div class="au-talk" data-autalk>${convo(text,true)}</div>`:`<textarea class="ta pg-ta au-ta" data-audedit maxlength="262144" aria-label="${rt==='transcript'?'Transcript text':'Editable English translation'}" placeholder="The transcript appears here.">${esc(text)}</textarea>`}
+          <p class="pg-meta" data-audmeta>${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}<span data-audwords>${words(text)} ${words(text)===1?'word':'words'}</span> · ${r.historyId?'Saved to History':'Not in History'}${lostNote(r)} · <a class="link" data-aud="again">${r.from==='file'?'Transcribe another file':'Start a new recording'}</a> · <a class="link red" data-aud="del">Delete</a></p>${msgLine(V)}</div></div>`;
       } else if(panel==='record'){
-        body=steps||`<div class="card rec pg-rec">${mine?live('voice'):`<button class="recbtn" data-aud="start" aria-label="Start recording" ${other||(A.rec&&A.rec.stopping)?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>`}
-          ${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`;
+        const off=other||!!A.work;
+        body=mine?`<div class="card rec pg-rec" data-aulive="${liveKey('voice',panel)}">${A.rec.stopping?`${workCard({key:spec.id,title:'Writing down the last words…',step:'On this Mac'})}`:`${recBtn('voice',true)}<b class="pg-mict">Stop recording</b><div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(A.rec.seconds)}</div>${levels(A.rec)}`}${WARN}<p class="pg-err" data-auerr role="status" aria-live="assertive"></p><div class="au-said" data-audlive role="log" aria-label="What is being said" tabindex="0">${liveText(A.rec)}</div></div>`
+          :(steps||`<div class="card rec pg-rec">${recBtn('voice',false,off)}<b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>
+          ${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`)+interruptedHTML('voice')+(V.msg?msgLine(V):'');
       } else if(panel==='file'){
-        body=steps||(V.fileBusy?workCard({key:spec.id,title:'Transcribing your recording…',step:'Choose the file first. It is turned into text on this Mac.'}):'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
+        body=steps||(A.work&&A.work.kind==='file'&&A.work.view===VIEW[spec.custom]?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
           <p class="faint pg-hint">A recorded meeting? <a class="link" data-audgo="meeting">Make meeting notes from it in Meeting Notes</a></p>`;
       } else { const h=ts.detail&&histList().find(x=>x.id===ts.detail&&x.steps); if(!h) ts.detail=null; body=h?stepsView(h):historyHTML(); }
       const keep=pgKeep(v);
-      v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${steps&&!mine?'':readyHTML('voice',panel)}${lockLine(t)}${body}${mine?'':'<p class="faint" style="font-size:12.5px;margin-top:16px">Related: <a class="link" data-tool="meeting_notes">Meeting Notes</a> records a call and gets decisions and action items. <a class="link" data-tool="speech_coach">Speech Coach</a> shows how you’re pacing.</p>'}</div>`;
+      v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${steps&&!mine?'':readyHTML('voice',panel)}${lockLine(t)}${body}</div>`;
       hydrate(v); keep();
-      if(mine) ownBar('Recording on this Mac',[]);
-      else if(A.rec&&A.rec.stopping&&A.rec.owner==='voice') ownBar('Recording stopped. The transcript is being finished.',[]);
-      else if(r){ const text=r.tab==='translation'?r.translation:r.text;
+      if(mine) livePaint();
+      if(r&&!mine){ const text=r.tab==='translation'?r.translation:r.text;
         ownBar(`${ico('check')}Transcribed on this Mac`,[{l:V.copied?'Copied ✓':'Copy',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>copyText('voice',r.tab==='translation'?r.translation:r.text))},
           {l:'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>r.tab==='translation'?saveText('voice',r.translation,`officekit-translation-${day()}.txt`,'text/plain;charset=utf-8','English translation downloaded as a text file.','English translation saved.')
             :saveText('voice',r.text,`transcript-${day()}.txt`,'text/plain;charset=utf-8','Transcript downloaded as a text file.','Transcript saved.'))}],'ok'); }
@@ -52204,8 +52464,10 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; ts.detail=null; if(V.result){ V.result=null; V.msg=''; } draw(); readNative('voice',t); return; }
       if((el=q('[data-audrt]'))){ V.result.tab=el.dataset.audrt; V.msg=''; draw(); return; }
       if((el=q('[data-aud="model"],[data-audperm]'))){ ask(t,'Speech to text',()=>setupAct(el,'voice',t)); return; }
+      if(sharedClick(e,'voice',t)) return;
       if((el=q('[data-audgo]'))){ const s=SPECS.meeting_notes; if(s) tstate(s).tab='Import a recording'; openToolNav('meeting_notes'); return; }
       if((el=q('[data-audopen]'))){ const h=histById(el.dataset.audopen); if(!h||!h.text) return;
+        if(resumeNotes(h)) return;
         V.result={text:h.text,translation:'',historyId:h.id,seconds:0,from:'history',tab:'transcript'}; say('voice','Transcript reopened from this Mac’s history.'); draw(); return; }
       if((el=q('[data-audsteps]'))){ ts.detail=el.dataset.audsteps; A.hist.fb.detail=''; draw(); $('[data-aud="back"]',v)?.focus(); return; }
       if((el=q('[data-audhcopy]'))){ const h=histById(el.dataset.audhcopy); ask(t,'Speech to text',async()=>{ try{ await resultCopy(h.text); A.hist.fb[h.id]='Complete transcript copied.'; }catch(x){ A.hist.fb[h.id]=x.message; } draw(); }); return; }
@@ -52219,7 +52481,6 @@ if(OfficeKitData.source==='real'){
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Speech to text',()=>transcribeFile('voice'))(); }
         else if(k==='back'){ ts.detail=null; draw(); }
         else if(k==='rawaudio') ask(t,'Speech to text',()=>{ native()&&native()('raw_audio_show').catch(()=>{ A.hist.fb.detail='The raw audio folder could not be opened.'; draw(); }); });
-        else if(k==='edit') $('[data-audedit]',v)?.focus();
         else if(k==='again'){ const from=V.result&&V.result.from; V.result=null; V.msg=''; ts.tab=from==='file'?'Transcribe a file':'Record'; draw(); }
         else if(k==='del') remove('voice');
         else if(k==='clearall') ask(t,'Speech to text',()=>pgConfirm('Clear all transcripts?','Every transcript in History is removed from this Mac. Saved meeting notes are kept.','Clear all',()=>{
@@ -52227,90 +52488,137 @@ if(OfficeKitData.source==='real'){
         return; }
     };
     // Typing in the result keeps the editor: only the word count changes. A changed transcript drops its translation (1.0.190).
-    v.oninput=e=>{ const r=V.result; if(!r||!e.target.matches('[data-audedit]')) return;
+    v.oninput=e=>{ const r=V.result; if(!r) return;
+      if(e.target.matches('[data-cvl]')){ r.text=SP.setTurn(r.text,+e.target.dataset.cvl,e.target.textContent); wkText($('[data-audwords]',v),`${words(r.text)} words`); return; }
+      if(!e.target.matches('[data-audedit]')) return;
       if(r.tab==='translation') r.translation=e.target.value;
       else { r.text=e.target.value; if(r.translation){ r.translation=''; say('voice','Source transcript changed. Translate it again to refresh the English result.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } }
       const n=words(e.target.value), w=$('[data-audwords]',v); if(w) w.textContent=`${n} ${n===1?'word':'words'}`; };
-    v.onkeydown=e=>{ const el=e.target.closest('[data-audopen],[data-audsteps]'); if(el&&e.key==='Enter'&&el.tagName==='P'){ e.preventDefault(); el.click(); } };
+    v.onkeydown=e=>{ if(e.key==='Enter'&&e.target.matches('[data-cvl]')){ e.preventDefault(); return; }
+      const el=e.target.closest('[data-audopen],[data-audsteps]'); if(el&&e.key==='Enter'&&el.tagName==='P'){ e.preventDefault(); el.click(); } };
     draw();
     if(paid&&!A.reading) readNative('voice',t);
   };
 
   /* ══ Meeting Notes ══ */
+  const SOURCES=[['dual','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…','<g class="a"><rect x="10" y="10" width="64" height="26" rx="9"/><path d="M22 34v10l11-10z"/></g><g class="b"><rect x="56" y="34" width="54" height="24" rx="9"/><path d="M98 56v10L87 56z"/></g><path class="w" d="M24 23h36"/><path class="x" d="M70 46h26"/>'],
+    ['microphone','Microphone only','For a meeting in the room','<g class="a"><rect x="48" y="8" width="24" height="38" rx="12"/></g><path class="l" d="M38 34a22 22 0 0 0 44 0M60 56v10M48 67h24"/><path class="l" d="M22 26v14M10 30v6M98 26v14M110 30v6"/>']];
+  const NOTE_NAME={'Action Items':'Action items','Your Notes':'Your notes','Meeting Notes':'Meeting notes'};
+  /* The notes as people read them; every line is changed where it stands, and kept as the same Markdown underneath. */
+  function notesHTML(r){
+    const N=SP.notes(r.notes), known=new Set(SP.turns(r.transcript).flatMap(t=>t.items.map(x=>x.time)));
+    const line=(x,own)=>{ const text=`<p contenteditable="plaintext-only" role="textbox" data-nt="${x.i}"${own?' data-own="1"':''} data-kind="${x.kind}" aria-label="${x.kind==='task'?'Action item':'Note'}">${esc(x.text)}</p>`;
+      return `<div class="nt-l${x.done?' done':''}" data-kind="${x.kind}">${x.kind==='task'?`<input type="checkbox" class="pg-cb" data-ntick="${x.i}" ${x.done?'checked':''} aria-label="Done: ${esc(x.text)}">`:x.kind==='item'?'<i class="nt-m" aria-hidden="true"></i>':''}${x.who?`<span class="nt-w">${x.who}</span>`:''}${text}${x.time?known.has(x.time)?`<a class="link nt-at" data-ntat="${x.time}" title="See it in the transcript">${x.time}</a>`:`<span class="nt-at">${x.time}</span>`:''}</div>`; };
+    return `<div class="nt-doc">${N.sections.map(x=>{ const none=x.lines.length===1&&x.lines[0].empty, kind=x.title==='Action Items'?'task':x.own?'text':'item', last=x.lines.at(-1);
+      return `<section class="nt" data-s="${esc(x.title)}">${x.title?`<h3>${esc(NOTE_NAME[x.title]||x.title)}</h3>`:''}${none?'':x.lines.map(l=>line(l,x.own)).join('')}${x.i<0?'':`<p class="nt-add">${none?'<span>None found.</span> ':''}<a class="link" data-ntadd="${last?last.i:x.i}" data-kind="${kind}" ${none?`data-none="${last.i}"`:''}>${kind==='task'?'Add an action item':kind==='text'?'Add a line':x.title==='Decisions'?'Add a decision':'Add a point'}</a></p>`}</section>`; }).join('')}</div>${N.source.length?`<p class="pg-meta">${N.source.map(esc).join(' ')}</p>`:''}`;
+  }
+  // The numbers and corrections of a coached session: Speech Coach and a meeting's Coaching tab show the same.
+  const fixesHTML=list=>`<ul class="co-fix">${list.map(c=>`<li><span class="co-said"><span class="sr">You said </span>${esc(c.said)}</span><span class="co-to" aria-hidden="true">${ico('chev')}</span><span class="co-better"><b><span class="sr">Better: </span>${esc(c.better)}</b>${c.why||c.times>1?`<span>${esc([c.why,c.times>1?`said ${SP.times(c.times)}`:''].filter(Boolean).join(' · '))}</span>`:''}</span></li>`).join('')}</ul>`;
+  function numsHTML(s,settings,vs){
+    const pace=SP.paceOf(s), rate=SP.rateOf(s), {min,max}=SP.range(settings), lo=Math.min(min-50,pace===null?min:pace-15), hi=Math.max(max+50,pace===null?max:pace+15), x=n=>((n-lo)/(hi-lo)*100).toFixed(1)+'%';
+    const where=pace===null?'':pace<min?`${min-pace} below your range`:pace>max?`${pace-max} above your range`:'In your range', n=Number(s.fillerWords)||0, on=rate===null?0:Math.min(100,Math.round(rate));
+    const moved=vs&&Math.abs(vs.change)>=0.1?`${Math.abs(vs.change).toFixed(1)} ${vs.change<0?'fewer':'more'} than ${vs.count===1?'the time before':`the ${vs.count} before`}`:vs?'About the same as before':'';
+    return `<div class="co-nums"><div><h3>Pace</h3><p class="co-n"><b>${pace===null?'—':pace}</b> words a minute</p>${pace===null?'<p class="co-s">Not enough speech to measure</p>':`<div class="co-scale" role="img" aria-label="${pace} words a minute. Your range is ${min} to ${max}."><i class="co-band" style="left:${x(min)};right:calc(100% - ${x(max)})"></i><i class="co-mark" style="left:${x(pace)}"></i><span style="left:${x(min)}">${min}</span><span style="left:${x(max)}">${max}</span></div><p class="co-s" data-ok="${pace>=min&&pace<=max?1:0}">${where}</p>`}</div>
+      <div><h3>Filler words</h3><p class="co-n"><b>${rate===null?n:rate.toFixed(1)}</b> ${rate===null?'in all':'in every 100 words'}</p>${rate===null?'':`<div class="co-dots" role="img" aria-label="${n} filler words in ${s.recognizedWords} words">${Array.from({length:100},(_,i)=>`<i${i<on?' class="on"':''}></i>`).join('')}</div>`}<p class="co-s">${moved||(n?`${n} in ${Number(s.recognizedWords).toLocaleString()} words`:'None')}</p></div></div>`;
+  }
   BESPOKE['meeting-notes']=(spec,v,t)=>{
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.meeting, paid=canRun(t);
     const draw=()=>{
       pgPage(spec,draw); const panel=PANEL.meeting[ts.tab]||'record';
-      const r=V.result, mine=!!A.rec&&A.rec.owner==='meeting'&&!A.rec.stopping, other=!!A.rec&&A.rec.owner!=='meeting', making=r&&r.notesState==='making';
+      const r=V.result, mine=!!A.rec&&A.rec.owner==='meeting', other=!!A.rec&&!mine, making=r&&r.notesState==='making';
+      if(mine&&$(`[data-aulive="${liveKey('meeting',panel)}"]`,v)){ livePaint(); return; }
       const steps=r||mine||!paid?'':stepsHTML('meeting',panel);
       let body='';
       if(making){
-        body=`${workCard({key:spec.id,title:'Making the notes…',step:'Usually about 20 s, on this Mac'})}<div class="card" style="margin-top:12px"><h2>${esc(r.title||meetingTitle())}</h2>${[r.from==='file'?'Recording transcribed':'Recording saved',r.historyId?'Transcript saved (in History)':'Transcript ready','Making the notes'].map((s,i)=>`<div class="checkrow" style="cursor:default" aria-checked="${i<2}" role="checkbox" aria-disabled="true"><span class="ck">${ico('check')}</span><span class="t">${s}</span>${i===2?'<span class="pg-spin" aria-hidden="true"></span>':''}</div>`).join('')}</div>`;
+        const M=V.making||{};
+        body=`<div class="au-work">${workCard(makingOpts())}${M.skip&&M.parts?'<a class="link" data-audmn="basic">Use simple notes now</a>':''}</div>${r.transcript?`<div class="rcard"><div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle())}</h2>${msgLine(V)}<div class="au-talk">${SP.isConversation(r.transcript)?convo(r.transcript,false):`<p>${esc(r.transcript)}</p>`}</div></div></div>`:''}`;
       } else if(r){
         const coaching=coachingOf(r), tabs=[['notes','Notes'],...(r.hasTranscript?[['transcript','Transcript']]:[]),...(coaching?[['coaching','Coaching']]:[])];
-        const rt=tabs.some(x=>x[0]===r.tab)?r.tab:'notes';
+        const rt=tabs.some(x=>x[0]===r.tab)?r.tab:'notes', d=new Date(r.when);
         let pane='';
-        if(rt==='notes') pane=r.notesState==='ready'?`<textarea class="ta pg-ta" data-audnotes maxlength="262144" spellcheck="false" aria-label="Editable meeting notes Markdown" style="min-height:300px">${esc(r.notes)}</textarea>`
-          :`<p class="pg-empty">${r.notesState==='stale'?'The transcript changed.':'The notes are not ready.'} <a class="link acc" data-audmn="remake">Make the notes again</a></p>`;
-        else if(rt==='transcript') pane=`<textarea class="ta pg-ta" data-audtr maxlength="262144" aria-label="Transcript text">${esc(r.transcript)}</textarea>`;
-        else { const s=AU.coachingSummary(coaching), rows=AU.coachingRows(coaching);
-          pane=`<div class="pg-ctiles"><div><span>Pace</span><b>${s.pace===null?'—':s.pace} <small>words/min</small></b></div><div><span>Filler words</span><b>${s.fillers}</b><small>${s.fillerRate===null?'filler words':`${s.fillerRate} per 100 words`}</small></div><div><span>Corrections</span><b>${s.corrections}</b><small>${s.repeats?`${s.repeats} said again`:'this meeting'}</small></div></div>
-            ${rows.length?`<table class="pg-ctable" aria-label="Language corrections"><thead><tr><th scope="col">You said</th><th scope="col">Better</th><th scope="col">Why</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${x.filler?esc(x.said):`<s>${esc(x.said)}</s>`}${x.times?` <span class="faint">×${x.times}</span>`:''}</td><td><b>${esc(x.better)}</b></td><td class="faint">${esc(x.why)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Nothing to correct in this meeting.</p>'}
+        if(rt==='notes') pane=r.notesState==='ready'?`${r.stale?'<p class="au-stale">The transcript changed after these notes were made. <a class="link acc" data-audmn="remake">Make the notes again</a></p>':''}<div data-notes>${notesHTML(r)}</div>`
+          :'<p class="pg-empty">The notes are not ready. <a class="link acc" data-audmn="remake">Make the notes again</a></p>';
+        else if(rt==='transcript') pane=SP.isConversation(r.transcript)?`<div class="au-talk" data-autalk>${convo(r.transcript,true)}</div>`:`<textarea class="ta pg-ta au-ta" data-audtr maxlength="262144" aria-label="Transcript text">${esc(r.transcript)}</textarea>`;
+        else { const fixes=SP.corrections(coaching);
+          pane=`${numsHTML(coaching,null,null)}${fixes.length?`<h3 class="co-sub">Say it better</h3>${fixesHTML(fixes)}`:'<p class="muted">Nothing to correct in this meeting.</p>'}
             <p class="faint pg-fine">Private to you. Not part of the notes, Copy notes or the notes’ download. <a class="link" data-audmn="allcoaching">See all coaching</a></p>`; }
         r.shown=rt;
-        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody">${pane}
-          <p class="pg-meta">${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}${rt==='transcript'?`<span data-audwords>${words(r.transcript)} words</span> · `:''}${r.snapshotId?'Saved to Saved meetings':'Not saved yet'}${rt==='coaching'?'':` · <a class="link" data-audmn="edit">${rt==='notes'?'Edit notes':'Edit'}</a>`} · <a class="link" data-audmn="again">Record another</a> · <a class="link red" data-audmn="del">Delete</a></p>
-          ${msgLine(V)}</div></div>`;
+        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle())}</h2>
+          <p class="pg-meta">${Number.isNaN(d.getTime())?'':`${esc(d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}))} · `}${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}${rt==='transcript'?`<span data-audwords>${words(r.transcript)} words</span> · `:''}<span data-ausaved>${r.snapshotId?'Saved to Saved meetings':'Not saved yet'}</span>${lostNote(r)} · <a class="link" data-audmn="again">Record another</a> · <a class="link red" data-audmn="del">Delete</a></p>
+          ${msgLine(V)}${pane}</div></div>`;
       } else if(panel==='record'){
-        const src=`<div class="card" ${mine?'inert':''}><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['dual','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['microphone','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${(mine?A.rec.source:V.source)===o[0]}" data-audsrc="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
-        const ev=A.calendar, at=ev&&Number.isFinite(ev.start)?new Date(ev.start*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):'';
-        const hint=other?'Stop that recording first.':ev?`Your calendar meeting: <b>${esc(ev.title)}</b>${at?` at ${esc(at)}`:''}. Its title is used as the note’s name.`:'Notes are made when you stop. Decisions and action items are picked out of the transcript.';
-        body=src+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine?live('meeting'):`<button class="recbtn" data-audmn="start" aria-label="Start the meeting recording" ${other||(A.rec&&A.rec.stopping)?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start the meeting recording'}</b><p class="faint pg-mich">${hint}</p>`}${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`);
+        const ev=A.calendar, at=ev&&Number.isFinite(ev.start)?new Date(ev.start*1000).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'';
+        const hint=other?'Stop that recording first.':ev?`<b>${esc(ev.title)}</b>${at?` at ${esc(at)}`:''}. The notes get its name.`:'Notes are made when you stop.';
+        if(mine){ const R=A.rec;
+          body=`<div class="au-meet" data-aulive="${liveKey('meeting',panel)}">${R.stopping?workCard({key:spec.id,title:'Writing down the last words…',step:'On this Mac'}):`<div class="card au-rec">${recBtn('meeting',true)}<div class="au-rt"><div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(R.seconds)}</div><span>${ev?esc(ev.title):'Notes are made when you stop.'}</span></div>${levels(R)}</div>`}
+            ${WARN}<p class="pg-err" data-auerr role="status" aria-live="assertive"></p>
+            <div class="au-two"><section class="card"><h2 id="au-tlk">Conversation</h2><div class="au-talk" data-audlive role="log" aria-labelledby="au-tlk" tabindex="0">${liveText(R)}</div></section>
+            <section class="card"><h2 id="au-own">Your notes</h2><textarea class="au-own" data-audown maxlength="20000" aria-labelledby="au-own" placeholder="Write what matters to you. It is kept with the notes.">${esc(R.own)}</textarea></section></div></div>`; }
+        else body=(steps||`<div class="card au-rec">${recBtn('meeting',false,other||!!A.work)}<div class="au-rt"><b>${other?`Recording in ${esc(recName())}`:'Start recording'}</b><span>${hint}</span>${V.recErr?`<span class="err" role="alert">${esc(V.recErr)}</span>`:''}</div></div>`)+interruptedHTML('meeting')+(V.msg?msgLine(V):'')
+          +`<h2 class="au-q" id="pg-src">What to record</h2><div class="au-src" role="radiogroup" aria-labelledby="pg-src">${SOURCES.map(o=>`<div class="card" role="radio" tabindex="${V.source===o[0]?0:-1}" aria-checked="${V.source===o[0]}" data-audsrc="${o[0]}"><svg viewBox="0 0 120 76" aria-hidden="true">${o[3]}</svg><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div>`;
       } else if(panel==='import'){
-        body=steps||(V.fileBusy?workCard({key:spec.id,title:'Transcribing your recording…',step:'Choose the file first. It is turned into text on this Mac.'}):'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
+        body=steps||(A.work&&A.work.kind==='file'&&A.work.view==='meeting'?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec||A.work?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
       } else { const list=savedMeetings();
-        body=`<div class="card">${list.length?`<ul class="pg-mlist" aria-label="Saved meetings">${list.map(m=>{ const d=new Date(m.createdAt||m.savedAt||''); return `<li><span class="pg-kind" data-kind="MEETING">MEETING</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${Number.isNaN(d.getTime())?'':esc(d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</span></span><a class="link" data-audmopen="${esc(m.id)}" aria-label="Open ${esc(m.title)}">Open</a></li>`; }).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`; }
+        body=`<div class="card">${list.length?`<ul class="pg-mlist au-rows" aria-label="Saved meetings">${list.map(m=>{ const d=new Date(m.createdAt||m.savedAt||''), md=m.result&&m.result.markdown||'', todo=AC.card.actionItemsFrom(md);
+          return `<li><div class="au-row" role="button" tabindex="0" data-audmopen="${esc(m.id)}" aria-label="Open ${esc(m.title)}"><span class="au-ic" aria-hidden="true">${ico('user')}</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${esc(AC.card.summaryFrom(md))}</span></span>${todo?`<span class="au-c">${todo} to do</span>`:''}<span class="au-c">${Number.isNaN(d.getTime())?'':esc(d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}</span></div></li>`; }).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`; }
       const ready=mine||(!steps&&!r&&panel!=='saved')?readyHTML('meeting',panel):'';
       const keep=pgKeep(v);
-      v.innerHTML=`<div class="tool">${making?'':tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}</div>`;
+      v.innerHTML=`<div class="tool au-page">${making?'':tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}</div>`;
       hydrate(v); keep();
-      if(mine) ownBar('Recording · notes are made when you stop',[]);
-      else if(A.rec&&A.rec.stopping&&A.rec.owner==='meeting') ownBar('Recording stopped. The transcript is being finished.',[]);
-      else if(making) ownBar('Making the notes…',[]);
-      else if(r){ const rt=r.shown, text=activeMeetingText(r);
+      if(mine) livePaint();
+      if(r&&!making){ const rt=r.shown, text=activeMeetingText(r);
         ownBar(r.snapshotId?`${ico('check')}Notes saved`:'',[{l:V.copied?'Copied ✓':rt==='notes'?'Copy notes':'Copy',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>copyText('meeting',activeMeetingText(r)))},
           {l:rt==='notes'?'Download .md':'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>downloadMeeting(r))}],r.snapshotId?'ok':''); }
-      else if(panel==='record') ownBar(steps?'Set up what is listed above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[]);
       else ownBar('',[]);
     };
+    // The notes redraw in place after a line is added, removed or ticked; the cursor goes to line `at`.
+    const redoNotes=(r,at)=>{ const box=$('[data-notes]',v); if(!box) return; box.innerHTML=notesHTML(r); if(at!==undefined){ const p=$(`[data-nt="${at}"]`,box); if(p){ p.focus(); const g=getSelection(); g.selectAllChildren(p); g.collapseToEnd(); } } };
+    // Edits are saved shortly after typing stops (1.0.190: saving on blur dropped clicks on Copy in WebKit).
+    const saveSoon=r=>{ clearTimeout(V.saveT); V.saveT=setTimeout(()=>{ if(r.notes.trim()&&V.result===r){ notesReady(); if(r.snapshotId) wkText($('[data-ausaved]',v),'Saved to Saved meetings'); } },700); };
+    const talkChanged=r=>{ wkText($('[data-audwords]',v),`${words(r.transcript)} words`); A.meeting.seq++; if(r.stale||r.notesState!=='ready') return; r.stale=true;
+      say('meeting','The transcript changed. Make the notes again from the Notes tab.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.pg-meta',v).insertAdjacentHTML('afterend',msgLine(V)); };
     v.onclick=e=>{
       const q=s=>e.target.closest(s); let el;
       if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; if(V.result&&V.result.notesState!=='making'){ V.result=null; V.msg=''; } draw(); readNative('meeting',t); return; }
       if((el=q('[data-audrt]'))){ V.result.tab=el.dataset.audrt; V.msg=''; draw(); return; }
       if((el=q('[data-audsrc]'))){ V.source=el.dataset.audsrc; if(A.native) A.native.source=V.source; draw(); A.reading=false; readNative('meeting',t); return; }
       if((el=q('[data-aud="model"],[data-audperm]'))){ ask(t,'Meeting Notes',()=>setupAct(el,'meeting',t)); return; }
+      if(sharedClick(e,'meeting',t)) return;
+      if((el=q('[data-ntat]'))){ V.result.tab='transcript'; V.msg=''; draw(); const at=$(`.cv-l[data-at="${el.dataset.ntat}"]`,v); if(at){ at.scrollIntoView({block:'center'}); at.classList.add('here'); } return; }
+      if((el=q('[data-ntadd]'))){ const r=V.result, i=+el.dataset.ntadd, none=el.dataset.none!==undefined; r.notes=SP.addLine(r.notes,i,el.dataset.kind); if(none) r.notes=SP.dropLine(r.notes,i); redoNotes(r); const p=$(`[data-nt="${none?i:i+1}"]`,v); if(p) p.focus(); else redoNew(r,none?i:i+1,el.dataset.kind); return; }
       if((el=q('[data-audmopen]'))){ const m=savedMeetings().find(x=>x.id===el.dataset.audmopen); if(!m) return;
-        showMeeting({notes:typeof (m.result&&m.result.markdown)==='string'?m.result.markdown:'',snapshotId:m.id,from:'saved',title:m.title,coachSessionId:m.inputs&&typeof m.inputs.coachSessionId==='string'?m.inputs.coachSessionId:null});
+        showMeeting({notes:typeof (m.result&&m.result.markdown)==='string'?m.result.markdown:'',snapshotId:m.id,from:'saved',title:m.title,when:m.createdAt||m.savedAt,coachSessionId:m.inputs&&typeof m.inputs.coachSessionId==='string'?m.inputs.coachSessionId:null});
         V.msg=''; draw(); return; }
       if((el=q('[data-audmn]'))){ const k=el.dataset.audmn;
         if(k==='start') paidOr(t,'Meeting Notes',()=>toggle('meeting'))();
-        else if(k==='stop'){ if(e.detail<2) toggle('meeting'); }
+        else if(k==='stop'){ if(e.detail<2) toggle('meeting'); } // the second half of a double-click on Start lands here
         else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Meeting Notes',()=>transcribeFile('meeting'))(); }
-        else if(k==='remake') paidOr(t,'Meeting Notes',makeNotes)();
-        else if(k==='edit'){ const f=$('[data-audnotes],[data-audtr]',v); f&&f.focus(); }
+        else if(k==='basic'){ if(V.making&&V.making.skip) V.making.skip(); }
+        else if(k==='remake'){ V.msg=''; V.tone=''; if(V.result&&V.result.notes) V.result.own=SP.ownNotes(V.result.notes)||V.result.own; paidOr(t,'Meeting Notes',makeNotes)(); }
         else if(k==='again'){ V.result=null; V.msg=''; ts.tab='Record'; draw(); }
         else if(k==='del') remove('meeting');
         else if(k==='allcoaching'){ const s=SPECS.speech_coach; if(s) tstate(s).tab='Sessions'; openToolNav('speech_coach'); }
         return; }
     };
-    v.oninput=e=>{ const r=V.result; if(!r) return;
-      // Notes edits are saved shortly after typing stops (1.0.190: saving on blur dropped clicks on Copy in WebKit).
-      if(e.target.matches('[data-audnotes]')){ r.notes=e.target.value; clearTimeout(V.saveT); V.saveT=setTimeout(()=>{ if(r.notes.trim()&&V.result===r){ notesReady(); const m=$('.pg-meta',v); if(m&&r.snapshotId) m.innerHTML=m.innerHTML.replace('Not saved yet','Saved to Saved meetings'); } },700); }
-      if(e.target.matches('[data-audtr]')){ r.transcript=e.target.value; const n=words(r.transcript), w=$('[data-audwords]',v); if(w) w.textContent=`${n} words`;
-        // A changed transcript invalidates the notes (1.0.190 invalidateMeetingNotes).
-        if(r.notesState!=='stale'){ A.meeting.seq++; const had=r.notesState==='ready'||r.notesState==='making'; r.notesState='stale'; r.notes='';
-          if(had){ say('meeting','The transcript changed. Make the notes again from the Notes tab.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } } } };
-    v.onkeydown=e=>{ const s=e.target.closest('[data-audsrc]'); if(s&&(e.key===' '||e.key==='Enter')){ e.preventDefault(); s.click(); } };
+    v.onchange=e=>{ const r=V.result; if(!r||!e.target.matches('[data-ntick]')) return; r.notes=SP.tick(r.notes,+e.target.dataset.ntick,e.target.checked); e.target.closest('.nt-l').classList.toggle('done',e.target.checked); saveSoon(r); };
+    v.oninput=e=>{ const el=e.target;
+      if(el.matches('[data-audown]')){ const R=A.rec; if(R&&R.at){ R.own=el.value; AU.writeDraft(R.at,R.own,R.id?{recording:R.id}:{}); } return; }
+      const r=V.result; if(!r) return;
+      if(el.matches('[data-nt]')){ r.notes=SP.setLine(r.notes,+el.dataset.nt,el.textContent,!!el.dataset.own); saveSoon(r); }
+      else if(el.matches('[data-audtr]')){ r.transcript=el.value; talkChanged(r); }
+      else if(el.matches('[data-cvl]')){ r.transcript=SP.setTurn(r.transcript,+el.dataset.cvl,el.textContent); talkChanged(r); } };
+    v.onkeydown=e=>{ const el=e.target;
+      const s=el.closest('[data-audsrc]'); if(s&&(e.key===' '||e.key==='Enter')){ e.preventDefault(); s.click(); return; }
+      if(s&&/^Arrow/.test(e.key)){ e.preventDefault(); const o=$$('[data-audsrc]',v).find(x=>x!==s); if(o){ o.click(); $(`[data-audsrc="${o.dataset.audsrc}"]`,v).focus(); } return; }
+      if(e.key==='Enter'&&el.matches('[data-audmopen]')||e.key===' '&&el.matches('[data-audmopen]')){ e.preventDefault(); el.click(); return; }
+      if(e.key==='Enter'&&el.matches('[data-cvl]')){ e.preventDefault(); return; }
+      const r=V.result; if(!r||!el.matches('[data-nt]')) return; const i=+el.dataset.nt, kind=el.dataset.kind;
+      if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); if(!el.textContent.trim()) return; r.notes=SP.addLine(r.notes,i,kind); redoNew(r,i+1,kind); }
+      else if(e.key==='Backspace'&&!el.textContent){ e.preventDefault(); const all=$$('[data-nt]',v), before=all[all.indexOf(el)-1]; r.notes=SP.dropLine(r.notes,i); redoNotes(r,before?+before.dataset.nt:undefined); saveSoon(r); } };
+    // A new line is empty, and an empty line of plain text is not a line of the notes yet: it is drawn after the one before it.
+    function redoNew(r,i,kind){ redoNotes(r,i); if($(`[data-nt="${i}"]`,v)) return;
+      const own=kind==='text', html=`<div class="nt-l" data-kind="${kind}"><p contenteditable="plaintext-only" role="textbox" data-nt="${i}"${own?' data-own="1"':''} data-kind="${kind}" aria-label="Note"></p></div>`, prev=$(`[data-nt="${i-1}"]`,v), at=prev&&prev.closest('.nt-l')||$('.nt[data-s="Your Notes"] h3',v);
+      if(at){ at.insertAdjacentHTML('afterend',html); $(`[data-nt="${i}"]`,v).focus(); } }
     draw();
     if(paid&&!A.reading) readNative('meeting',t);
   };
@@ -52325,84 +52633,89 @@ if(OfficeKitData.source==='real'){
     return saveText('meeting',text,`${rt==='coaching'?'coaching':'transcript'}-${day()}.txt`,'text/plain;charset=utf-8',`${rt==='coaching'?'Coaching':'Transcript'} downloaded as a text file.`,`${rt==='coaching'?'Coaching':'Transcript'} saved.`);
   }
 
-  /* ══ Speech Coach (1.0.190 renderSpeechCoachNoteDetails and the audio module's renderCoach) ══ */
-  const LANG_PATTERNS={'grammar.subject_verb':'mix-up between subject and verb (“the prices is”)','grammar.tense':'verb tense','grammar.articles':'article use','grammar.prepositions':'preposition choice','grammar.sentence_clarity':'sentence clarity',
-    'vocabulary.vague_word':'vague word choice','vocabulary.repetition':'repeated wording','vocabulary.precision':'word precision','vocabulary.word_choice':'word choice'};
-  const GOALS={pace:'Stay near your pace range and pause between key points.',fillers:'Replace a filler word with a brief pause when you notice one.',pauses:'Leave a brief pause between main points.',grammar:'Check a possible grammar suggestion, then try the corrected phrasing in your next sentence.'};
-  function coachModel(){
-    const C=A.coach, settings=C.status&&C.status.settings||null, context=settings&&settings.context||'casual', focus=settings&&settings.focus||'pace', state=C.status&&C.status.state||'unavailable';
-    const sessions=C.notes.filter(x=>x&&x.context===context&&(x.focus||'pace')===focus), eligible=sessions.filter(x=>Number.isFinite(x.paceWpm)&&x.recognizedWords>=20&&x.speechSeconds>=10);
-    const recent=sessions.slice(-5).filter(x=>!(x.dismissedPatterns||[]).includes('filler_words'));
-    const wsum=recent.reduce((a,x)=>a+(Number(x.recognizedWords)||0),0), fsum=recent.reduce((a,x)=>a+(Number(x.fillerWords)||0),0);
-    const med=l=>l.length?l[Math.floor(l.length/2)]:null;
-    const pace=med(eligible.slice(-5).map(x=>Number(x.paceWpm)).filter(Number.isFinite).sort((a,b)=>a-b)), pitch=med(sessions.map(x=>x.pitchMedianHz).filter(Number.isFinite).sort((a,b)=>a-b));
-    const paceModel=state==='waiting_for_model'?'Live cues need a speech model. Download one in Settings › Dictation; microphone audio stays on this Mac.':'';
-    const langModel=['grammar','vocabulary'].includes(focus)&&!(C.status&&C.status.languageModelAvailable)?'Grammar and vocabulary suggestions need Apple’s on-device language model (macOS 26 and supported Apple Intelligence settings). Pace and pitch monitoring remain available.':'';
-    const notice=[paceModel,langModel].filter(Boolean).join(' ');
-    let status='', retro='';
-    if(state==='unavailable'){ status='Speech Coach is enabled, but microphone monitoring is unavailable. Check microphone permission and input device in System Settings.'; retro='Your saved session notes remain available. Re-enable the coach after microphone access is restored.'; }
-    else if(sessions.length<4){ status=notice||(sessions.length?`Baseline building: ${sessions.length} of 4 comparable ${context} sessions. Short samples do not count toward pace.`:'No completed sessions yet. Enable Speech Coach, then dictate naturally to build a private baseline.');
-      if(notice&&sessions.length) status+=` Baseline building: ${sessions.length} of 4 sessions.`;
-      retro=`Progress will appear after four sessions. Next-session focus: ${focus}.`; }
-    else { const split=Math.floor(sessions.length/2), first=sessions.slice(0,split), second=sessions.slice(split);
-      const rate=g=>{ const vis=g.filter(x=>!(x.dismissedPatterns||[]).includes('filler_words')), d=vis.reduce((a,x)=>a+(Number(x.recognizedWords)||0),0); return d?vis.reduce((a,x)=>a+(Number(x.fillerWords)||0),0)*100/d:null; };
-      const gp=g=>med(g.map(x=>x.paceWpm).filter(Number.isFinite).sort((a,b)=>a-b));
-      const bf=rate(first), af=rate(second), bp=gp(first), ap=gp(second), notes=[];
-      if(bf!==null&&af!==null){ const c=af-bf; notes.push(c<-0.1?`Filler words decreased from ${bf.toFixed(1)} to ${af.toFixed(1)} per 100 words.`:c>0.1?`Filler words increased from ${bf.toFixed(1)} to ${af.toFixed(1)} per 100 words.`:`Filler words stayed about the same at ${af.toFixed(1)} per 100 words.`); }
-      if(bp!==null&&ap!==null) notes.push(`Median pace changed from ${bp} to ${ap} words per minute. Compare this with your chosen target; faster is not automatically better.`);
-      status=notice?`${notice} ${sessions.length} practice sessions kept.`:`${sessions.length} sessions · ${eligible.length} had enough speech for a pace estimate.`;
-      retro=notes.length?`${notes.join(' ')} Practice goal: ${GOALS[focus]||'Try one more precise word when it makes your point clearer.'}`:'There is not enough comparable data for a progress claim yet. Keep recording sessions in this context.'; }
-    const pats=[];
-    if(state!=='unavailable'&&sessions.reduce((a,x)=>a+(Number(x.fillerWords)||0),0)>=3){ const part=sessions.filter(x=>(Number(x.fillerWords)||0)>0);
-      pats.push({id:'filler_words',label:'filler',dismissed:part.length>0&&part.every(x=>(x.dismissedPatterns||[]).includes('filler_words')),useful:part.some(x=>(x.usefulPatterns||[]).includes('filler_words')),
-        text:(n=>n?`Filler words (um, uh, erm) appeared ${n} times. Try a short pause when you notice one.`:'You hid this filler pattern. Turn it back on to include it in your notes and trend.')(sessions.filter(x=>!(x.dismissedPatterns||[]).includes('filler_words')).reduce((a,x)=>a+(Number(x.fillerWords)||0),0))}); }
-    if(state!=='unavailable') for(const [id,label] of Object.entries(LANG_PATTERNS)){ const part=sessions.filter(x=>(x.languagePatterns||[]).includes(id)); if(!part.length) continue;
-      const count=part.filter(x=>!(x.dismissedPatterns||[]).includes(id)).reduce((a,x)=>a+x.languagePatterns.filter(p=>p===id).length,0), dismissed=part.every(x=>(x.dismissedPatterns||[]).includes(id));
-      pats.push({id,label,dismissed,useful:part.some(x=>(x.usefulPatterns||[]).includes(id)),rule:dismissed?null:C.rules.find(r=>r&&r.id===id),
-        text:dismissed?`You hid the possible ${label} pattern. It remains excluded from this view.`:`Possible ${label} appeared ${count} times in recognized speech. Check each suggestion against the transcript and your meaning.`}); }
-    return {settings,state,sessions,pace,pitch,fillers:wsum>0?(fsum*100/wsum).toFixed(1):'—',status,retro,pats};
+  /* ══ Speech Coach: the last session first. How did it go, the one thing to work on, then the way there over time. ══ */
+  const TIPS={'filler_words':'Pause where you would say “um”','grammar.subject_verb':'Match the verb to its subject','grammar.tense':'Stay in one tense','grammar.articles':'Check “a”, “an” and “the”','grammar.prepositions':'Check small words such as “in”, “on” and “at”','grammar.sentence_clarity':'Finish one sentence before the next',
+    'vocabulary.vague_word':'Swap a vague word for an exact one','vocabulary.repetition':'Say it once, or in new words','vocabulary.precision':'Choose the more exact word','vocabulary.word_choice':'Check this choice of word'};
+  const KIND={meeting:'Meeting',casual:'Conversation',practice:'Practice',presentation:'Presentation',interview:'Interview',dictation:'Dictation'}, MANY={meeting:'meetings',casual:'conversations',practice:'practice sessions',presentation:'presentations',interview:'interviews',dictation:'dictations'};
+  const kindName=s=>KIND[SP.kindOf(s)]||KIND.casual;
+  const at=(iso,long)=>{ const d=new Date(iso||''); return Number.isNaN(d.getTime())?'':d.toLocaleString(undefined,{day:'numeric',month:long?'long':'short',hour:'numeric',minute:'2-digit'}); };
+  const onDay=iso=>{ const d=new Date(iso||''); return Number.isNaN(d.getTime())?'':d.toLocaleDateString(undefined,{day:'numeric',month:'short'}); };
+  // Habits the coach heard more than once across sessions like the one shown. Hidden ones stay listed, so they can come back.
+  function habits(like){
+    const out=[], hidden=(x,id)=>(x.dismissedPatterns||[]).includes(id), add=(id,part,count)=>{ if(part.length) out.push({id,n:part.filter(x=>!hidden(x,id)).reduce((a,x)=>a+count(x),0),dismissed:part.every(x=>hidden(x,id)),useful:part.some(x=>(x.usefulPatterns||[]).includes(id)),rule:A.coach.rules.find(r=>r&&r.id===id)}); };
+    if(like.reduce((a,x)=>a+(Number(x.fillerWords)||0),0)>=3) add('filler_words',like.filter(x=>Number(x.fillerWords)>0),x=>Number(x.fillerWords)||0);
+    for(const id of Object.keys(TIPS)) if(id!=='filler_words') add(id,like.filter(x=>(x.languagePatterns||[]).includes(id)),x=>x.languagePatterns.filter(y=>y===id).length);
+    return out;
+  }
+  function trendHTML(all,shown,what,settings){
+    const pts=SP.trend(all,shown,what), other=what==='pace'?'fillers':'pace', many=MANY[SP.kindOf(shown)]||'sessions', byId=new Map(all.map(x=>[x.id,x]));
+    const seg=`<div class="seg" role="group" aria-label="What to show">${[['fillers','Filler words'],['pace','Pace']].map(([k,l])=>`<button data-cowhat="${k}" aria-pressed="${k===what}">${l}</button>`).join('')}</div>`;
+    const head=`<div class="co-ch"><h2>${what==='pace'?'Words a minute':'Filler words in every 100'}</h2>${seg}</div>`;
+    if(pts.length<2) return `<section class="card">${head}<p class="muted co-wait">${pts.length?`One session so far. The picture starts with your next ${KIND[SP.kindOf(shown)].toLowerCase()}.`:'No session like this one had enough speech to measure.'}</p></section>`;
+    const {min,max}=SP.range(settings), vals=pts.map(p=>p.value), lo=what==='pace'?Math.min(min,...vals)-15:0, hi=what==='pace'?Math.max(max,...vals)+15:Math.max(4,...vals)*1.18, n=pts.length;
+    const X=i=>(i+.5)/n*100, Y=x=>(hi-x)/(hi-lo)*100, f=x=>what==='pace'?String(Math.round(x)):x.toFixed(1), at0=pts.findIndex(p=>p.id===shown.id);
+    const tip=p=>{ const x=byId.get(p.id), o=other==='pace'?SP.paceOf(x):SP.rateOf(x); return [at(p.at),`${what==='pace'?'Pace':'Filler words'}\t${what==='pace'?`${f(p.value)} words a minute`:`${f(p.value)} in 100`}`,...(o===null?[]:[`${other==='pace'?'Pace':'Filler words'}\t${other==='pace'?`${o} words a minute`:`${o.toFixed(1)} in 100`}`])].join('\n'); };
+    return `<section class="card">${head}<div class="nl-line nl-keys co-line" tabindex="0" role="group" aria-label="${what==='pace'?'Words a minute':'Filler words in every 100 words'} in your last ${n} ${many}, from ${f(vals[0])} to ${f(vals[n-1])}. Use the arrow keys to read each one, and Return to open it.">
+      ${what==='pace'?`<i class="co-zone" style="top:${Y(max).toFixed(1)}%;bottom:${(100-Y(min)).toFixed(1)}%"><span>Your range</span></i>`:''}<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="z" d="M${X(0)} 100${pts.map((p,i)=>`L${X(i).toFixed(2)} ${Y(p.value).toFixed(2)}`).join('')}L${X(n-1)} 100Z" ${what==='pace'?'style="display:none"':''}/><path class="la" d="${pts.map((p,i)=>`${i?'L':'M'}${X(i).toFixed(2)} ${Y(p.value).toFixed(2)}`).join('')}"/></svg>
+      ${pts.map((p,i)=>`<b class="pt${i===at0?' now':''}" style="left:${X(i).toFixed(2)}%;top:${Y(p.value).toFixed(2)}%">${i===at0||(at0<0&&i===n-1)?`<em>${f(p.value)}</em>`:''}</b>`).join('')}<div class="hit">${pts.map(p=>`<i data-tip="${esc(tip(p))}" data-coshow="${esc(p.id)}"></i>`).join('')}</div></div>
+      <div class="nl-axis"><span>${esc(onDay(pts[0].at))}</span><span>Your last ${n} ${many}</span><span>${esc(onDay(pts[n-1].at))}</span></div></section>`;
   }
   BESPOKE['speech-coach']=(spec,v,t)=>{
     const ts=tstate(spec); ts.tab=ts.tab||'Overview'; const C=A.coach, paid=canRun(t);
+    const button=()=>`<button class="btn ${C.practice?'danger':'primary'}" data-mainact data-copractice ${C.busy||(A.native&&!A.native.desktop)?'disabled':''}>${ico(C.practice?'stop':'mic')}${C.practice?'Stop practice session':'Start a practice session'}</button>`;
+    const said=()=>C.practice?'<p class="co-d" role="status">Speak as you normally would. The coach window shows your cues, and nothing is saved as a transcript.</p>':C.msg?`<p class="pg-msg ${C.tone||''}" role="status">${esc(C.msg)}</p>`:'';
+    // What stops the coach from listening, if anything does: one line, with the way out.
+    function notice(state,settings,like){
+      const N=A.native;
+      if(N&&N.desktop&&N.microphone!=='granted'&&N.microphone!=='unknown') return `<div class="au-warn" role="status"><span><b>Needs Microphone access</b><span>Speech Coach cannot hear you without it.</span></span><a class="link" data-audperm="microphone">${N.microphone==='denied'?'Open System Settings':'Allow'}</a></div>`;
+      const line=state==='unavailable'?'The microphone cannot be used right now. Your saved sessions are still here.':state==='waiting_for_model'?'Live cues need a speech model. Download one in Settings › Dictation.':state==='paused'?'Speech Coach is paused. Resume it from the OfficeKit menu bar controls.'
+        :settings&&['grammar','vocabulary'].includes(settings.focus)&&!(C.status&&C.status.languageModelAvailable)?'Grammar and vocabulary tips need Apple Intelligence, which is not available on this Mac right now. Pace and filler words still work.':'';
+      return line?`<p class="co-note">${ico('info')}<span>${line}</span></p>`:'';
+    }
     const draw=()=>{
-      pgPage(spec,draw); const panel=PANEL.coach[ts.tab]||'overview';
-      const M=coachModel(), micOff=!!A.native&&A.native.desktop&&A.native.microphone!=='granted'&&A.native.microphone!=='unknown';
-      const banner=micOff?`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Needs Microphone access</b><small>Speech to text and Speech Coach cannot hear you without it.</small></span><a class="link acc" data-audperm="microphone">${A.native.microphone==='denied'?'Open System Settings':'Allow'}</a></div>`:'';
+      pgPage(spec,draw); const settings=C.status&&C.status.settings||null, state=C.status&&C.status.state||'', all=C.notes.filter(x=>x&&x.id), last=all.at(-1), shown=all.find(x=>x.id===C.show)||last;
       let body='';
-      if(ts.tab==='Overview'){
-        const pn=AU.paceNote(M.pace,M.settings), fc=AU.fillerChange(M.sessions), trend=AU.trendRates(M.sessions);
-        const fnote=fc===null?'Lower is better':Math.abs(fc)<0.1?'About the same as before':`${fc<0?'↓':'↑'} ${Math.abs(fc).toFixed(1)} since the sessions before`;
-        const tiles=C.loaded&&M.sessions.length&&M.state!=='unavailable'?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">${M.pace===null?'—':M.pace}<small>words/min</small></div><div class="sub${pn.tone==='ok'?' pg-ok':''}">${esc(pn.text)}</div></div><div class="tile"><h3>Filler words</h3><div class="big">${M.fillers}<small>per 100 words</small></div><div class="sub">${esc(fnote)}</div></div><div class="tile"><h3>Sessions</h3><div class="big">${M.sessions.length}</div><div class="sub">${M.pitch===null?'':`Your usual pitch: ${M.pitch} Hz`}</div></div></div>
-          ${trend.length>1?`<div class="card" style="margin-top:12px">${nlTrend(trend)}</div>`:''}`:'';
-        const status=!C.loaded?(paid?'Loading local coaching history…':'Speech Coach history appears here once OfficeKit is activated.'):C.err||M.status;
-        body=`${tiles}<div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.loaded&&M.state==='paused'?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${C.loaded&&!C.err&&M.retro?`<p class="pg-retro">${esc(M.retro)}</p>`:''}
-          ${M.pats.length?`<ul class="pg-pats" aria-label="Common speaking patterns">${M.pats.map(p=>`<li class="pg-pat"><p>${esc(p.text)}</p>${p.rule?`<p class="pg-rule"><span>Rule: ${esc(p.rule.rule)}</span><span>Not: ${esc(p.rule.wrong)}</span><b>Say: ${esc(p.rule.right)}</b></p>`:''}<div class="pg-patacts"><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="dismissed" ${p.dismissed?'checked':''} aria-label="${esc(p.label)} pattern Hide this tip"> Hide this tip</label><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="useful" ${p.useful?'checked':''} aria-label="${esc(p.label)} pattern This helped"> This helped</label></div></li>`).join('')}</ul>`:''}</div>
-          ${C.msg?`<p class="pg-msg ${C.tone||''}" role="status">${esc(C.msg)}</p>`:''}`;
+      if(!C.loaded||C.err||!all.length&&ts.tab==='Overview'){
+        const quiet=!C.loaded?(paid?'Opening your sessions…':''):C.err;
+        body=quiet?`<div class="card"><p class="muted pg-empty" role="status">${esc(quiet)}</p></div>`:`<div class="card co-first"><h2>Speak, then see how it went</h2><p>After each session you get one thing to work on, your pace, and how often you say “um”. Everything is measured on this Mac.</p>${button()}${said()}</div>`;
+      } else if(ts.tab==='Overview'){
+        const like=all.filter(x=>SP.kindOf(x)===SP.kindOf(shown)), g=SP.glance(shown,settings), fixes=SP.corrections(shown), H=habits(like), pitch=like.map(x=>x.pitchMedianHz).filter(Number.isFinite).sort((a,b)=>a-b);
+        body=`<section class="card co-hero" data-key="${g.key}"><div class="co-say"><p class="co-when">${shown===last?'Your last session':`<a class="link" data-coshow="">Back to your last session</a>`} · ${kindName(shown)}${shown.startedAt?` · ${esc(at(shown.startedAt,true))}`:''} · ${AU.durationText(shown.durationSeconds||shown.speechSeconds||0)}</p>
+            <h2 class="co-h">${esc(g.headline)}</h2><p class="co-d">${esc(g.detail)}</p><div class="co-go">${button()}</div>${said()}</div>${numsHTML(shown,settings,SP.against(SP.trend(all,shown,'fillers'),shown.id))}</section>
+          ${trendHTML(all,shown,C.what,settings)}
+          ${fixes.length||H.length?`<div class="co-two">${fixes.length?`<section class="card"><h2>What you said, and what is better</h2>${fixesHTML(fixes)}</section>`:''}${H.length?`<section class="card"><h2>Habits to work on</h2><ul class="co-hab" aria-label="Common speaking patterns">${H.map(h=>`<li class="${h.dismissed?'hid':''}"><b>${esc(TIPS[h.id])}</b><p>${h.dismissed?'Hidden. It is left out of your results.':`${h.id==='filler_words'?`You said “um”, “uh” or “erm” ${SP.times(h.n)}`:`Heard ${SP.times(h.n)}`} in your last ${like.length===1?KIND[SP.kindOf(shown)].toLowerCase():`${like.length} ${MANY[SP.kindOf(shown)]||'sessions'}`}.${h.id==='filler_words'?'':' Check it against what you meant.'}`}</p>${h.rule&&!h.dismissed?`<p class="co-eg">For example: <s>${esc(h.rule.wrong)}</s> <span>${esc(h.rule.right)}</span></p>`:''}
+            <div class="pg-patacts"><label><input type="checkbox" class="pg-cb" data-audpat="${esc(h.id)}" data-k="useful" ${h.useful?'checked':''}> This helped</label><label><input type="checkbox" class="pg-cb" data-audpat="${esc(h.id)}" data-k="dismissed" ${h.dismissed?'checked':''}> Hide this tip</label></div></li>`).join('')}</ul></section>`:''}</div>`:''}
+          ${pitch.length?`<p class="pg-foot">Your usual voice pitch in ${MANY[SP.kindOf(shown)]||'sessions'} is ${pitch[Math.floor(pitch.length/2)]} Hz.</p>`:''}`;
       } else {
-        const S=M.sessions.slice().reverse();
-        body=`<div class="card"><h2 id="pg-csh">Speech Coach sessions</h2>${S.length?`<ul class="pg-slist" aria-labelledby="pg-csh">${S.map(s=>{ const row=AU.sessionRow(s), corr=AU.coachingRows(s).filter(x=>!x.filler);
-          return `<li><span class="pg-kind" data-kind="${row.kind}">${row.kind}</span><span class="pg-mt"><b>${esc(row.title)}</b><span>${esc(row.meta)}</span>${corr.length?`<details class="pg-fold"><summary>${corr.length} ${corr.length===1?'correction':'corrections'}</summary><ul>${corr.map(c=>`<li><s>${esc(c.said)}${c.times?` ×${c.times}`:''}</s> → <b>${esc(c.better)}</b></li>`).join('')}</ul></details>`:''}</span></li>`; }).join('')}</ul>`
+        body=`<div class="card">${all.length?`<div class="co-rows" role="table" aria-label="Speech Coach sessions"><div class="co-row head" role="row"><span role="columnheader">Session</span><span role="columnheader">Length</span><span role="columnheader">Words a minute</span><span role="columnheader">Fillers in 100</span><span role="columnheader">To correct</span></div>${all.slice().reverse().map(x=>{ const pace=SP.paceOf(x), rate=SP.rateOf(x), n=SP.corrections(x).length;
+            return `<div class="co-row" role="row" tabindex="0" data-coshow="${esc(x.id)}" aria-label="Open ${kindName(x)}, ${esc(at(x.startedAt))}"><span role="cell"><b>${kindName(x)}</b><small>${esc(at(x.startedAt))}</small></span><span role="cell">${AU.durationText(x.durationSeconds||x.speechSeconds||0)}</span><span role="cell">${pace===null?'—':pace}</span><span role="cell">${rate===null?'—':rate.toFixed(1)}</span><span role="cell">${n||'—'}</span></div>`; }).join('')}</div>`
           :'<p class="muted pg-empty">No sessions yet. Turn on Speech Coach in Settings, then speak in any app or start a practice session.</p>'}
-          <p class="pg-foot">Kept on this Mac: the numbers and a coached meeting’s corrections, never the audio${C.notes.length?' · <a class="link red" data-audc="clear">Clear coach history</a>':''}</p></div>${C.msg?`<p class="pg-msg ${C.tone||''}" role="status">${esc(C.msg)}</p>`:''}`;
+          <p class="pg-foot">Kept on this Mac: the numbers and a coached meeting’s corrections, never the sound${all.length?' · <a class="link red" data-audc="clear">Clear coach history</a>':''}</p></div>${said()}`;
       }
-      v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${readyHTML('coach',panel)}${lockLine(t)}${banner}${body}</div>`;
-      hydrate(v);
-      ownBar(C.practice?'Practice session started':'',[{l:C.practice?'Stop practice session':'Start a practice session',p:!C.practice,red:C.practice,dis:C.busy||(!!A.native&&!A.native.desktop),fn:paidOr(t,'Speech Coach',practice)}]);
+      const main=!!document.activeElement?.matches?.('[data-copractice]');
+      v.innerHTML=`<div class="tool co">${tabsHTML(spec,ts)}${readyHTML('coach',ts.tab==='Overview'?'overview':'sessions')}${lockLine(t)}${C.loaded?notice(state,settings):''}${body}</div>`;
+      hydrate(v); if(main) $('[data-copractice]',v)?.focus(); ownBar('',[]);
     };
     async function practice(){
       const f=native(); if(!f||C.busy) return; C.busy=true; draw();
       try{ const snap=await f('quick_controls_set_tool',{tool:'listenIn',enabled:!C.practice}); C.practice=typeof (snap&&snap.listenIn)==='boolean'?snap.listenIn:!C.practice;
-        C.msg=C.practice?'Practice session started. The coach window shows your cues; it is not saved as a transcript.':'Practice session ended. Its numbers are in Sessions.'; C.tone=''; refreshCoach(t); }
+        C.msg=C.practice?'':'Practice session ended. Its numbers show here once there was enough speech.'; C.tone=''; C.show=null; refreshCoach(t); }
       catch(e){ C.msg=errText(e,'The practice session could not start.'); C.tone='err'; }
       finally{ C.busy=false; draw(); }
     }
+    const show=id=>{ C.show=id||null; C.msg=''; nlTip.hide(); if(ts.tab!=='Overview') ts.tab='Overview'; draw(); };
     v.onclick=e=>{
       const q=s=>e.target.closest(s); let el;
       if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; draw(); return; }
       if((el=q('[data-audperm]'))){ ask(t,'Speech Coach',()=>setupAct(el,'coach',t)); return; }
+      if(q('[data-copractice]')){ paidOr(t,'Speech Coach',practice)(); return; }
+      if((el=q('[data-cowhat]'))){ C.what=el.dataset.cowhat; draw(); $(`[data-cowhat="${C.what}"]`,v)?.focus({preventScroll:true}); return; }
+      if((el=q('[data-coshow]'))){ show(el.dataset.coshow); return; }
       if(q('[data-audc="clear"]')){ ask(t,'Speech Coach',()=>pgConfirm('Clear coach history?','Clear all saved Speech Coach notes and progress from this Mac?','Clear',async()=>{
-        try{ await native()('speech_coach_clear_notes'); C.notes=[]; C.msg=''; }catch(_){ C.msg='Speech Coach history could not be cleared.'; C.tone='err'; } draw(); })); return; }
+        try{ await native()('speech_coach_clear_notes'); C.notes=[]; C.show=null; C.msg=''; }catch(_){ C.msg='Speech Coach history could not be cleared.'; C.tone='err'; } draw(); })); return; }
     };
+    v.onkeydown=e=>{ if(e.key!=='Enter') return; const el=e.target;
+      if(el.matches('.co-row[data-coshow]')) show(el.dataset.coshow); else if(el.matches('.co-line')){ const p=$$('[data-coshow]',el)[+el.dataset.at||0]; if(p) show(p.dataset.coshow); } };
     v.onchange=e=>{ const c=e.target.closest('[data-audpat]'); if(!c) return;
       if(!gate('Speech Coach','mic',()=>openTool(t.id,true))){ c.checked=!c.checked; return; }
       const dismissed=c.dataset.k==='dismissed', cmd=dismissed?'speech_coach_set_pattern_dismissed':'speech_coach_set_pattern_useful';
@@ -52490,8 +52803,13 @@ if(OfficeKitData.source==='real'){
     const f=native(); if(!f) return null;
     try{
       let status=await f('dictation_model_status');
-      if(!DX.modelPref){ DX.modelPref=true; const want=get('officekit.dictation.model');
+      if(!DX.modelPref){ DX.modelPref=true; let want=get('officekit.dictation.model');
+        // Settings and setup save the choice in the app's own settings; local storage may hold an older one.
+        try{ want=((await f('app_settings_status'))||{}).modelId||want; }catch(_){ /* the older one */ }
         if(Object.hasOwn(DC.MODELS,want)&&want!==status.model_id) status=await f('dictation_model_select',{modelId:want}); }
+      // The native side drops the language and translation on every switch (setup, Settings), so both are applied again.
+      if(status.model_id&&status.model_id!==DX.lastModel){ DX.lastModel=status.model_id; DX.modeInit=false; DX.mode='transcribe'; DX.lang='auto';
+        try{ localStorage.setItem('officekit.dictation.model',status.model_id); }catch(_){ /* the native choice is in force */ } }
       if(!DX.modeInit){ DX.modeInit=true;
         if(get('officekit.dictation.mode')==='translate_english'&&DC.MODELS[status.model_id]&&DC.MODELS[status.model_id].translateEnglish){
           DX.mode='translate_english'; try{ await f('dictation_set_translation_mode',{enabled:true}); }catch(_){ DX.mode='transcribe'; } }
@@ -52574,7 +52892,7 @@ if(OfficeKitData.source==='real'){
   }
   // The licence: start once it is active (1.0.190 sent the paid commands again on officekit-license-active).
   const setLic_dx=setLic; setLic=function(v){ const was=unlocked(), r=setLic_dx.apply(this,arguments); if(!was&&unlocked()) start(); return r; };
-  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()) start(); })();
+  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
   window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
     entries,prefs,SPOKEN,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
@@ -52662,7 +52980,7 @@ if(OfficeKitData.source==='real'){
 
   /* ── Dictation ── */
   const D=()=>DXA.state;
-  const SMART={'Smart cleanup':'smartCleanup','Fix grammar':'fixGrammar','Use the app you are typing in':'appContext','Use text around the cursor':'fieldText','Faster results':'fasterResults','Ready sound':'readySound','Keep raw audio for 24 hours':'rawAudio'};
+  const SMART={'Smart cleanup':'smartCleanup','Fix grammar':'fixGrammar','Use the app you are typing in':'appContext','Use text around the cursor':'fieldText','Faster results':'fasterResults','Ready sound':'readySound','Ask to stop when a call ends':'askWhenCallEnds','Keep raw audio for 24 hours':'rawAudio'};
   const APPLY={appContext:'context',fieldText:'context',fasterResults:'speed',readySound:'mic',keepMicReadySeconds:'mic',rawAudio:'raw'};
   const KEY_OPTS=Object.entries({fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom key combination…'});
   const LANGS=[['auto','Auto-detect'],['ta','Tamil'],['en','English'],['hi','Hindi'],['te','Telugu'],['ml','Malayalam'],['kn','Kannada'],['bn','Bengali'],['mr','Marathi'],['gu','Gujarati'],['ur','Urdu'],['si','Sinhala'],['ar','Arabic'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['fr','French'],['de','German'],['es','Spanish'],['pt','Portuguese'],['ru','Russian'],['id','Indonesian'],['ms','Malay'],['th','Thai']];
@@ -52671,11 +52989,12 @@ if(OfficeKitData.source==='real'){
     'Next-session focus':['focus',[['pace','Speaking pace'],['fillers','Filler words'],['pauses','Pauses between points'],['grammar','Grammar suggestions'],['vocabulary','Vocabulary suggestions']]],
     'Pace zone · WPM':['pace',[['90-130','90–130'],['100-150','100–150'],['110-160','110–160'],['120-170','120–170'],['130-180','130–180'],['140-190','140–190'],['150-200','150–200']]],
     'HUD position':['placement',[['top_center','Top center'],['top_left','Top left'],['top_right','Top right'],['bottom_center','Bottom center'],['bottom_left','Bottom left'],['bottom_right','Bottom right']]]};
+  const SUMMARY=[['apple','Apple Intelligence'],['basic','Basic']];
   const mb=b=>{ const v=Number(b); return !Number.isFinite(v)||v<=0?'0 MB':v>=1024**3?`${(v/1024**3).toFixed(2)} GB`:`${Math.round(v/1024**2)} MB`; };
   const hist=()=>window.OfficeKitAudioHistory&&window.OfficeKitAudioHistory.store();
   const hotkeyLabel=h=>h?OfficeKitAudioCode.hotkeyLabel(h.key,h.custom_binding):'Left Option';
   PANE.dictation={
-    load:async()=>{ if(!DXA) return; await Promise.all([readPerms(),DXA.refreshModel(),DXA.refreshHotkey(),readInventory(),readCoach(),readRaw()]); syncModel(); },
+    load:async()=>{ if(!DXA) return; await Promise.all([readPerms(),DXA.refreshModel(),DXA.refreshHotkey(),readInventory(),readCoach(),readRaw(),readApple()]); syncModel(); },
     row(r){
       if(!DXA) return;
       const [k,l]=r, S=DXA.stores, p=DXA.prefs()||{}, h=D().hotkey, m=D().model||{}, model=m.model_id||'parakeet_v3', det=OfficeKitDictationCode.MODELS[model]||{};
@@ -52693,6 +53012,7 @@ if(OfficeKitData.source==='real'){
       if(k==='model') return modelRows(m);
       if(k==='tg'&&SMART[l]) return R.tg(r,p[SMART[l]],'dict.smart.'+SMART[l]);
       if(k==='sel'&&l==='Keep mic ready') return R.sel(r,MIC_READY,optIdx(MIC_READY,p.keepMicReadySeconds),'dict.smart.keepMicReadySeconds');
+      if(k==='sel'&&l==='Meeting summary') return R.sel([k,l,r[2]+(SR.apple===false?' It is not available on this Mac right now, so Basic is used.':'')],SUMMARY,p.appleSummary===false?1:0,'dict.smart.appleSummary');
       if(k==='note'&&/^Apps you have dictated into/.test(l)) return R.note(l);
       if(k==='perapp'){ let apps=[]; try{ apps=S.modes?S.modes.list():[]; }catch(_){ apps=[]; }
         if(!apps.length) return R.note('No apps yet. Dictate into an app and it will appear here. Needs “Use the app you are typing in” to be on.');
@@ -52726,6 +53046,7 @@ if(OfficeKitData.source==='real'){
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
       <p class="snote">${esc(info[2])}. ${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
   }
+  async function readApple(){ const f=native(); if(!f) return; try{ SR.apple=!!await f('dictation_polish_available'); }catch(_){ SR.apple=undefined; } }
   async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
   async function readCoach(){ const s=await call('speech_coach_status'); SR.coach=s&&s.settings?s.settings:null; }
   async function readRaw(){
@@ -52892,6 +53213,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ say('dictation',errText(e,'The transcript output could not be changed.'),true); } redraw('dictation'); return; }
     if(key==='dict.model'){ x.blur(); await setModel(x.value); return; }
     if(key==='dict.smart.keepMicReadySeconds'){ await smartPref('keepMicReadySeconds',Number(x.value)); return; }
+    if(key==='dict.smart.appleSummary'){ await smartPref('appleSummary',x.value==='apple'); return; }
     if(key==='dict.app'){ try{ DXA.stores.modes.setChoice(x.dataset.app,x.dataset.f,x.value); say('dictation',''); }catch(e){ say('dictation',e.message,true); redraw('dictation'); } return; }
     if(key==='dict.hist.days'){ setRetention(histPolicy().enabled,x.value); return; }
     if(key.startsWith('coach.')){ coachSet(key.slice(6),x.value); return; }
@@ -53378,7 +53700,7 @@ if(OfficeKitData.source==='real'){
   };
   // The launcher's "open this setting" (launcher-open-setting): Settings at that row, as ⌘K opens it.
   window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;
-    const go=()=>settingsAt(e.category,e.label); if(st.view==='settings') go(); else { st.sset=e.category; navTo('settings'); setTimeout(go,260); } return true; };
+    const go=()=>settingsAt(e.category,e.label); if(st.view==='settings') go(); else { st.sset=e.category; navTo('settings'); setTimeout(()=>{ if(st.view==='settings') go(); },260); } return true; };
 
   // 1.0.190's Global Launcher entry opened Settings › Launcher; the prototype's toast named a shortcut the user may have changed.
   BESPOKE.launcher=()=>renderSettings('launcher');
@@ -54066,6 +54388,7 @@ if(OfficeKitData.source==='real'){
   closeSetup=function(){
     const was=isOn(); close0.apply(this,arguments); if(!was) return;
     clearInterval(SS.poll);
+    if(window.OfficeKitDictation) OfficeKitDictation.refreshModel(); // a model chosen here is the one dictation uses next
     if(st.setupDone) SU.markDone();
     // A first run leads to Home, unless setup opened over the tool the person activated for (Continue went back to it).
     if(SS.first){ SS.first=false; if(st.view!=='tool') navTo('start'); }

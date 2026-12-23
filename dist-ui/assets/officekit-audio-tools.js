@@ -1193,6 +1193,8 @@
     // Pure helpers, exported for tests.
     sourceWarning, interruptedText, setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, trendRates, fillerChange, paceNote, sessionRow, viewFor, panelFor,
     coachingRows, coachingSummary, coachingText,
+    // The own-notes drafts, shared with the redesigned page (ui/wire/audio.js).
+    readDrafts, writeDraft, draftOf,
   });
   if (!global.document) return;
   if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', bind);
