@@ -1,6 +1,7 @@
 """Bounded background media jobs over native-authorized files."""
 
 from dataclasses import dataclass, field
+import mimetypes
 import os
 import shutil
 import stat
@@ -472,6 +473,8 @@ class MediaJobStore:
                 with open(watermark_path, "xb") as watermark_file:
                     watermark_file.write(job.watermark_image)
             result = None
+            only = item.operations[0] if len(item.operations) == 1 else None
+            shrinking = only is not None and only.operation_id in {"audio-optimize", "video-optimize"}
             for operation in item.operations:
                 previous_path = current_path
                 result = convert_native_media_to_file(
@@ -484,10 +487,16 @@ class MediaJobStore:
                     **({"watermark_image_path": watermark_path} if operation.operation_id == "video-watermark-overlay" else {}),
                 )
                 current_path, extension, media_type, attributes, size = result
-                if previous_path != current_path:
+                if previous_path != current_path and not shrinking:
                     os.unlink(previous_path)
             if result is None:
                 raise MediaOperationUnavailableError("No native media operation was selected.")
+            if shrinking and size >= input_size and current_path != source_path:
+                # M4A and M4V are what "Make smaller" picks by itself, so they are no request for another format.
+                own = _safe_extension(item.name)
+                if own == extension or only.options.get("target_format", "m4a") in {"m4a", "m4v"}:
+                    own_type = media_type if own == extension else mimetypes.guess_type(item.name)[0] or "application/octet-stream"
+                    return MediaFileOutput(source_path, workspace, own, own_type, input_size, {"kept_original": True})
             return MediaFileOutput(current_path, workspace, extension, media_type, size, attributes)
         except NativeMediaUnavailableError as error:
             shutil.rmtree(workspace, ignore_errors=True)

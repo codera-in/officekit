@@ -601,3 +601,23 @@ def test_watermark_rejects_animated_images_and_oversized_outputs(monkeypatch):
     monkeypatch.setattr(FileConverterEngine, "MAX_CONVERT_OUTPUT_BYTES", 1)
     with pytest.raises(ConversionInputError):
         MediaOptimizerEngine.execute(image_bytes("PNG", (100, 80)), "large.png", [operation("image-watermark", {"text": "mark"})])
+
+
+def test_make_smaller_keeps_the_original_when_it_cannot_shrink_it(monkeypatch):
+    exif = Image.Exif()
+    exif[0x010F] = "TestCam"
+    buffer = io.BytesIO()
+    Image.effect_noise((200, 150), 60).convert("RGB").save(buffer, "JPEG", quality=30, exif=exif.tobytes())
+    source = buffer.getvalue()
+    result = MediaOptimizerEngine.execute(source, "photo.jpg", [operation("image-optimize", {"quality": 95})])
+    assert result.attributes["kept_original"] is True and result.extension == "jpg"
+    assert len(result.data) < len(source) and b"TestCam" not in result.data  # the promise about hidden details still holds
+    kept = MediaOptimizerEngine.execute(source, "photo.jpg", [operation("image-optimize", {"quality": 95, "preserve_metadata": True})])
+    assert kept.data == source
+    shrunk = MediaOptimizerEngine.execute(source, "photo.jpg", [operation("image-optimize", {"quality": 10})])
+    assert "kept_original" not in shrunk.attributes and len(shrunk.data) < len(source)
+
+    from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
+    monkeypatch.setattr(AdvancedPdfEngine, "compress_pdf", staticmethod(lambda data, _profile: (data + b"more", 0)))
+    result = MediaOptimizerEngine.execute(b"%PDF-1.7", "a.pdf", [operation("pdf-lossless-compress", {})])
+    assert result.data == b"%PDF-1.7" and result.attributes == {"lossless": True, "compression_ratio": 1.0, "kept_original": True}

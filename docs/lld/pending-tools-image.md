@@ -10,7 +10,7 @@ The back end was built to this LLD. These points were settled during the build a
 - `/api/data-uri-images` checks the decoded bytes against the declared MIME as well as the encoder does (`MIME_MISMATCH`, 422).
 - `X-OfficeKit-Image-Density` is `<x>,<y>,inch` in dots per inch, with `cm` input converted (for example `299.72,299.72,inch`).
 - `/api/image-rendition-batches` with more than 50 files is 413 `TOO_LARGE_INPUT`, as the existing resize batch does. Zero files is 422. The collage (2–50) and contact-sheet (1–200) file-count bounds are 422 `INVALID_OPTIONS`.
-- The ZIP for icon packs places members under `web/`, `windows/` and `macos/icon.iconset/`.
+- The ZIP for icon packs places members under `web/`, `windows/` and `macos/` (`icon.icns` and `icon.iconset/`).
 - `/api/image-comparisons` reports the dimensions as `a.w`, `a.h`, `b.w` and `b.h`.
 - `palette.sampled_pixels` counts pixels kept after the alpha threshold. `excluded_transparent_pixels` counts the rest.
 - Rendition output keeps the source EXIF without Orientation, as the HLD states, and so it can keep GPS coordinates that the source file already has. This is an open owner decision (see the HLD open questions), not a change from this LLD.
@@ -193,7 +193,7 @@ Icon pack: first frame → `exif_transpose` → RGBA. Non-square: `pad` centres 
 - `windows/app.ico` (16, 24, 32, 48, 64, 128, 256)
 - `macos/icon.iconset/icon_{16,32,128,256,512}x{…}.png` plus `@2x` (sizes 16–1024)
 
-No `.icns`, no manifest (the UI says so). Sizes above the base square edge are upscaled and returned as `upscaled_sizes` (sorted, unique). Platforms selection: the set of folders included.
+`macos/icon.icns` is written beside them by Pillow. No manifest. Sizes above the base square edge are upscaled and returned as `upscaled_sizes` (sorted, unique). Platforms selection: the set of folders included.
 
 ### Routes (`officekit/routes/image.py`)
 

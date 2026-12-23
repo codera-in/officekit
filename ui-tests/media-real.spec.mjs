@@ -135,7 +135,7 @@ test('one kind names the action, a bad setting blocks it, and Cancel asks the se
   await open(page);
   await page.locator('#v-tool [data-fi="choose"]').click();
   await expect(page.locator('#v-tool .ttabs [data-fi="kind"]')).toHaveCount(0);
-  await expect(page.locator('#b-act')).toHaveText(/Compress 2 images/);
+  await expect(page.locator('#b-act')).toHaveText(/Make 2 images smaller/);
   await page.locator('#v-tool [data-fk="o:quality"]').fill('0');
   await expect(page.locator('#b-act')).toBeDisabled();
   await expect(page.locator('#status')).toHaveText('Correct the highlighted operation settings before preparing files.');

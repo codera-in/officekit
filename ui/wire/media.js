@@ -111,7 +111,7 @@ if(OfficeKitData.source==='real'){
   async function checkLink(){
     const why=M.linkProblem(R.url); if(why){ R.linkMsg=why; R.linkBad=true; return R.draw(); }
     R.checking=true; R.link=null; R.linkMsg='Checking public link…'; R.linkBad=false; R.draw();
-    try{ R.link=await (await api('/api/media-import-previews',json('',{url:R.url.trim()}),'The link could not be previewed.')).json(); R.linkMsg='Link checked. The file is not downloaded until you press Prepare.';
+    try{ R.link=await (await api('/api/media-import-previews',json('',{url:R.url.trim()}),'The link could not be previewed.')).json(); R.linkMsg='Link checked. The file is not downloaded until you press the button above.';
       const k=M.linkKind(String(R.link.contentType||'')); if(k&&!R.files.length) selectKind(k); }
     catch(e){ R.linkMsg=e.message||'The public media link could not be previewed.'; R.linkBad=true; }
     finally{ R.checking=false; if(here()) R.draw(); }
@@ -313,15 +313,16 @@ if(OfficeKitData.source==='real'){
     const mine=checked().filter(f=>kindOfFile(f)===R.kind), some=mine.slice(0,LOOK_MAX); if(!some.length) return '';
     return `<div class="mt-looks n${Math.min(some.length,4)}">${some.map(f=>`<figure>${look(f)}<figcaption title="${esc(f.name)}"><b>${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'')}</span></figcaption></figure>`).join('')}</div>${mine.length>some.length?`<p class="faint mt-more">and ${mine.length-some.length} more</p>`:''}`;
   }
+  const kindTabs=()=>{ const ks=batchKinds();
+    return ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
+      return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:''; };
   function tilesHTML(){
     const off=[];
     const tiles=(MC.taskTiles[R.kind]||[]).map(tile=>{ const os=tile.ops.map(op).filter(Boolean); if(!os.length) return '';
       const ok=os.some(o=>o.available), why=ok?'':(os[0].reason||'Not available on this Mac'); if(!ok){ off.push([tile.title,why]); return ''; }
       return `<button class="mt-tile" aria-pressed="${tile.ops.includes(R.opId)}" data-fi="task" data-t="${esc(tile.ops.find(id=>(op(id)||{}).available)||tile.ops[0])}"${R.running?' aria-disabled="true"':''}><b>${esc(tile.title)}</b><span>${esc(tile.hint)}</span></button>`; }).join('');
     const ks=batchKinds(), cur=(MC.taskTiles[R.kind]||[]).find(t=>t.ops.includes(R.opId)), variants=cur&&cur.ops.length>1?cur.ops.filter(op):[];
-    const tabs=ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
-      return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:'';
-    return `${tabs}${looksHTML()}<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>${off.length?`<p class="faint mt-off" title="${esc([...new Set(off.map(x=>x[1]))].join(' '))}">Not in this version yet: ${esc(off.map(x=>x[0]).join(', '))}.</p>`:''}
+    return `<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>${off.length?`<p class="faint mt-off" title="${esc([...new Set(off.map(x=>x[1]))].join(' '))}">Not in this version yet: ${esc(off.map(x=>x[0]).join(', '))}.</p>`:''}
       ${variants.length>1?`<div class="fields" style="margin-top:10px">${fiF.seg('variant',`${cur.title} type`,variants.map(id=>MC.variantLabels[id]||id),MC.variantLabels[R.opId]||R.opId)}</div>`:''}
       ${R.caps?'':R.capsErr?`<p class="fi-chk" data-tone="bad" style="margin-top:10px">${esc(R.capsErr)}</p>`:'<p class="faint" style="font-size:12.5px;margin-top:10px">Loading operation availability…</p>'}</div>`;
   }
@@ -336,15 +337,16 @@ if(OfficeKitData.source==='real'){
   }
   function linkHTML(){
     return `<details class="mt-link"${R.linkOpen||R.link?' open':''}><summary data-fi="linkopen">Or use a link</summary>
-      ${R.link?`<div class="fi-fbar">${ico('link')}<div><b>${esc(R.link.host)} · ${esc(R.link.contentType)} · ${R.link.sizeBytes==null?'size unknown':esc(M.size(R.link.sizeBytes))} · expires in ${Number(R.link.expiresInSeconds)||0} seconds</b><span class="faint">Link checked. The file is not downloaded until you press Prepare.</span></div><a class="link" data-fi="unlink" style="margin-left:auto">Remove link</a></div>`
+      ${R.link?`<div class="fi-fbar">${ico('link')}<div><b>${esc(R.link.host)} · ${esc(R.link.contentType)} · ${R.link.sizeBytes==null?'size unknown':esc(M.size(R.link.sizeBytes))} · expires in ${Number(R.link.expiresInSeconds)||0} seconds</b><span class="faint">Link checked. The file is not downloaded until you press the button above.</span></div><a class="link" data-fi="unlink" style="margin-left:auto">Remove link</a></div>`
       :`<div class="mt-linkrow"><div class="input"><input type="url" data-fiin="url" value="${esc(R.url)}" maxlength="2048" placeholder="https://example.org/photo.webp" aria-label="Public HTTPS media link"></div><a class="link acc" data-fi="check">${R.checking?'Checking public link…':'Check link'}</a></div>
        <p class="help">A direct link to an image, video, PDF or audio file. Public HTTPS only; YouTube and X pages, sign-in links and private network addresses are refused.</p>`}
       ${R.linkMsg&&!R.link?`<p class="fi-chk" data-tone="${R.linkBad?'bad':'ok'}">${esc(R.linkMsg)}</p>`:''}
-      <p class="faint" style="font-size:12px;margin-top:6px">OfficeKit checks the link and file details first. The file is fetched only after you press the Prepare button. It is processed on this device and the result stays in OfficeKit until you save it.</p></details>`;
+      <p class="faint" style="font-size:12px;margin-top:6px">OfficeKit checks the link and file details first. The file is fetched only after you press the button above. It is processed on this device and the result stays in OfficeKit until you save it.</p></details>`;
   }
   // A mix of tasks, or a batch that didn't shrink, wasn't "compressed": it is ready.
   function doneVerb(all){
     const v=M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
+    if(ok.length&&ok.length===all.length&&ok.every(M.kept)) return M.KEPT;
     return new Set(all.map(itemKind)).size>1||v==='compressed'&&ok.length&&add('outputBytes')>=add('inputBytes')?'ready':v;
   }
   function doneHTML(){
@@ -371,7 +373,7 @@ if(OfficeKitData.source==='real'){
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
-    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
+    const looks=looksHTML(), work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${kindTabs()}<div class="${looks?'mt-work':''}">${looks?`<div>${looks}</div>`:''}<div>${tilesHTML()}${settingsHTML()}</div></div>`;
     return `${strip}${panel}<div>${work}</div>`;
   }
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
@@ -457,7 +459,7 @@ if(OfficeKitData.source==='real'){
         if(n) btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))});
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
       const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
-      const lbl=M.runLabel(MC,total,batchKinds(),R.opId);
+      const kinds=[...new Set(checked().map(kindOfFile))], lbl=M.runLabel(MC,total,kinds.length?kinds:[R.kind],kinds.length>1?kinds.map(k=>k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id):R.opId);
       ownBar(err?esc('Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
         [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
     R.draw=draw;

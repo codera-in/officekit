@@ -43,10 +43,11 @@ test('kinds, labels and verbs are 1.0.190\'s', () => {
   assert.equal(M.kindOf(MC, 'deck.pdf'), 'pdf');
   assert.equal(M.kindOf(MC, 'notes.txt'), null);
   assert.equal(M.runLabel(MC, 0, ['image'], 'image-optimize'), 'Prepare');
-  assert.equal(M.runLabel(MC, 2, ['image'], 'image-optimize'), 'Compress 2 images');
+  assert.equal(M.runLabel(MC, 2, ['image'], 'image-optimize'), 'Make 2 images smaller');
+  assert.equal(M.runLabel(MC, 6, ['image', 'pdf', 'audio'], ['image-optimize', 'pdf-lossless-compress', 'audio-optimize']), 'Make 6 files smaller');
   assert.equal(M.runLabel(MC, 1, ['audio'], 'audio-artwork'), 'Resize artwork of 1 audio file');
-  assert.equal(M.runLabel(MC, 3, ['image', 'video'], 'image-optimize'), 'Prepare 3 files');
-  assert.equal(M.runLabel(MC, 1, ['video'], 'video-speed'), 'Prepare 1 file');
+  assert.equal(M.runLabel(MC, 3, ['image', 'video'], ['image-optimize', 'video-mute']), 'Prepare 3 files');
+  assert.equal(M.runLabel(MC, 1, ['video'], 'video-speed'), 'Prepare 1 video');
   assert.equal(M.resultVerb(MC, 'image-convert', { targetFormat: 'webp' }), 'converted to WEBP');
   assert.equal(M.resultVerb(MC, 'video-hevc-convert', {}), 'converted');
   assert.equal(M.resultVerb(MC, 'video-mute', {}), 'muted');
@@ -93,4 +94,12 @@ test('help, warnings, result lines and failure reasons say it plainly', () => {
   assert.equal(M.logoProblem({ type: 'image/gif', size: 10 }), 'Choose a PNG, JPEG or WebP logo up to 5 MB.');
   assert.equal(M.logoProblem({ type: 'image/png', size: 5 * 1048576 + 1 }), 'Choose a PNG, JPEG or WebP logo up to 5 MB.');
   assert.equal(M.logoProblem({ type: 'image/png', size: 2048 }), '');
+});
+
+test('a file that would only have grown says it stayed as it was', () => {
+  const item = { inputBytes: 2000, outputBytes: 2000, attributes: { kept_original: true } };
+  assert.equal(M.detailLine(item), '2.0 KB · already as small as it gets');
+  assert.equal(M.detailLine({ ...item, outputBytes: 1500 }), '1.5 KB · already as small as it gets, hidden details removed');
+  assert.equal(M.batchHeadline({ ok: 1, total: 1, noun: 'image', verb: M.KEPT }), '1 image already as small as it gets');
+  assert.equal(M.batchHeadline({ ok: 2, total: 2, noun: 'image', many: 'images', verb: M.KEPT }), '2 images already as small as they get');
 });

@@ -2959,7 +2959,68 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     return rows;
   }
 
-  window.OfficeKitImages = Object.freeze({ STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
+  /* ── what a photo's copy will be, said before it is made ── */
+  const NAMED = { JPG: 'JPG', JPEG: 'JPG', HEIC: 'HEIC', HEIF: 'HEIC', TIF: 'TIFF', WEBP: 'WebP' };
+  const formatOf = name => { const e = (/\.([^.]+)$/.exec(name || '') || ['', ''])[1].toUpperCase(); return NAMED[e] || e; };
+  const step = (steps, type) => steps.find(s => s.type === type);
+  function outFormat(name, steps) {
+    const chosen = step(steps, 'format'), from = formatOf(name);
+    return chosen ? { jpeg: 'JPG', png: 'PNG', webp: 'WebP' }[chosen.format] : from === 'HEIC' ? 'JPG' : from;
+  }
+  // The converter starts on a format the photos are not in already. null: the steps can stay.
+  function startForFiles(id, steps, files) {
+    if (id !== 'image_converter' || !step(steps, 'format')) return null;
+    const jpegs = files.length > 0 && files.every(f => formatOf(f.name) === 'JPG');
+    return jpegs ? steps.map(s => (s.type === 'format' ? { ...s, format: 'png' } : s)) : null;
+  }
+  // Resize and Border start on numbers that show on this photo: a size below its own, a corner it can be seen in.
+  const EDGES = [800, 1080, 1280, 1600, 1920, 2560, 3840];
+  function startForPhoto(id, steps, photo, name) {
+    const longest = Math.max(photo.width, photo.height);
+    if (id === 'image_resize') {
+      const s = step(steps, 'resize'); if (!s || longest > s.max_edge) return null;
+      const edge = EDGES.filter(x => x < longest).pop() || Math.round(longest / 2);
+      return edge < 16 ? null : steps.map(x => (x === s ? { ...s, max_edge: edge } : x));
+    }
+    if (id === 'image_border') {
+      const s = step(steps, 'border'); if (!s || s.corner_radius) return null;
+      const next = steps.map(x => (x === s ? { ...s, width: Math.min(2000, Math.max(2, Math.round(longest * 0.03))), corner_radius: Math.max(4, Math.round(longest * 0.06)) } : x));
+      // A JPG has no see-through corners, so a rounded one would not show.
+      return outFormat(name, steps) === 'JPG' && !step(steps, 'format') ? [...next, { type: 'format', format: 'png' }] : next;
+    }
+    return null;
+  }
+  function resizeNote(steps, photo) {
+    const s = step(steps, 'resize'), longest = Math.max(photo.width, photo.height);
+    if (!s || longest > s.max_edge) return '';
+    return longest === s.max_edge ? `Already ${s.max_edge} px, nothing to resize` : `Already smaller than ${s.max_edge} px, nothing to resize`;
+  }
+  // Why a copy takes more room than its original; '' when it does not.
+  function biggerNote(name, steps, before, after) {
+    if (!(after > before * 1.05)) return '';
+    const from = formatOf(name), to = outFormat(name, steps);
+    if (from !== to) return to === 'PNG' ? `Bigger than the ${from}: PNG keeps every dot exactly. It suits drawings and screenshots; for photos JPG is much smaller.`
+      : `Bigger than the ${from}: ${to} needs more room for the same picture.`;
+    return step(steps, 'border') ? 'Bigger than before: the border adds to the picture.' : 'A little bigger than before: the changed picture had to be saved again.';
+  }
+  const printSize = (photo, dpi) => { const cm = px => (px / dpi * 2.54).toFixed(px / dpi * 2.54 < 10 ? 1 : 0).replace(/\.0$/, ''); return `${cm(photo.width)} × ${cm(photo.height)} cm`; };
+
+  // What Remove location & camera info finds in one photo: a word for each kind, its value where that is safe to show.
+  const DETAILS = { location: 'Location', date: 'Date taken', camera: 'Camera', author: 'Names and notes', edits: 'Editing history' };
+  function foundRows(details) {
+    const left = new Set((details.left || []).map(d => d.kind));
+    return (details.found || []).map(d => ({ label: DETAILS[d.kind] || d.kind, gone: !left.has(d.kind),
+      text: d.kind === 'location' ? 'Where it was taken' : d.kind === 'date' ? exifDate(d.text) : d.text || 'From a photo app' }));
+  }
+  // The whole batch after a save: how many copies lost something. '' when nothing was to be removed by these steps.
+  function removedLine(report) {
+    const files = (report && report.files || []).filter(f => Array.isArray(f.removed)); if (!files.length) return '';
+    const had = files.filter(f => f.removed.length).length, rest = files.length - had;
+    if (!had) return files.length === 1 ? '' : 'None of these photos had location or camera details.';
+    return rest ? `Details removed from ${had} of ${files.length} photos. The other ${rest === 1 ? 'one' : rest} had none.` : files.length === 1 ? '' : `Details removed from all ${files.length} photos.`;
+  }
+
+  window.OfficeKitImages = Object.freeze({ formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
     bytesText, photos, stepDefaults, acceptPhotos, saveLine, exifDate, photoRows });
 })();
 
@@ -2989,12 +3050,12 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     return { rows, ops };
   }
 
-  // runLabel: "Compress 2 images"; a mixed batch or a task without a verb says "Prepare 3 files".
-  function runLabel(MC, total, kinds, opId) {
+  // runLabel: the task in words, "Make 6 files smaller". Kinds that each do something else share only "Prepare 3 files".
+  function runLabel(MC, total, kinds, opIds) {
     if (!total) return 'Prepare';
-    const kind = kinds.length === 1 ? kinds[0] : null, tile = kind && MC.tileForOperation(opId);
-    const verb = tile ? tile.verb : '';
-    return verb ? `${verb} ${total} ${MC.nounFor(kind, total)}` : `Prepare ${total} ${total === 1 ? 'file' : 'files'}`;
+    const tiles = [].concat(opIds).map(MC.tileForOperation), noun = MC.nounFor(kinds.length === 1 ? kinds[0] : null, total);
+    const verbs = new Set(tiles.map(tile => (tile ? tile.verb : ''))), verb = verbs.size === 1 ? [...verbs][0] : '';
+    return verb === 'Compress' ? `Make ${total} ${noun} smaller` : verb ? `${verb} ${total} ${noun}` : `Prepare ${total} ${noun}`;
   }
   function resultVerb(MC, opId, options) {
     if (!opId) return 'prepared';
@@ -3023,9 +3084,12 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     const direction = after === before || change === 0 ? 'about the same size' : after < before ? `${change}% smaller` : `${change}% larger`;
     return `${size(before)} → ${size(after)}, ${direction}.`;
   }
+  // "Make smaller" could not: the service handed the original back (attributes.kept_original).
+  const KEPT = 'kept', kept = item => Boolean(item.attributes && item.attributes.kept_original);
   function batchHeadline({ ok, total, noun, verb, many }) {
     const okCount = Math.max(0, Number(ok) || 0), totalCount = Math.max(okCount, Number(total) || 0), nouns = many || `${noun}s`;
     if (!okCount) return `No ${nouns} ${verb}`;
+    if (verb === KEPT) return `${plural(okCount, noun, nouns)} already as small as ${okCount === 1 ? 'it gets' : 'they get'}`;
     if (okCount < totalCount) return `${okCount.toLocaleString('en-US')} of ${plural(totalCount, noun, nouns)} ${verb}`;
     return `${plural(okCount, noun, nouns)} ${verb}`;
   }
@@ -3067,6 +3131,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   // renderResults' detail for a ready file: sizes, the change, a size or loudness target, and the PDF/codec notes.
   function detailLine(item) {
     const a = item.attributes || {}, has = Number.isSafeInteger(item.inputBytes);
+    if (kept(item)) return `${size(item.outputBytes)} · already as small as it gets${has && item.outputBytes < item.inputBytes ? ', hidden details removed' : ''}`;
     const delta = has && item.inputBytes > 0 ? item.outputBytes === item.inputBytes ? ' · same size' : ` · ${Math.round(Math.abs(1 - item.outputBytes / item.inputBytes) * 100)}% ${item.outputBytes < item.inputBytes ? 'smaller' : 'larger'}` : '';
     const comparison = has ? `${size(item.inputBytes)} → ${size(item.outputBytes)}${delta}` : size(item.outputBytes);
     const target = Number.isFinite(a.output_lufs)
@@ -3090,7 +3155,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
 
   window.OfficeKitMedia = Object.freeze({
     MAX_FILES, KIND_LABEL, KIND_ICON, NO_DESKTOP, kindOf, operations, operation, firstAvailable, intakeRows, runLabel, resultVerb, resultNoun,
-    size, saving, batchHeadline, helpFor, warningFor, toField, fromField, problem, detailLine, failure, linkProblem, linkKind, logoProblem,
+    size, saving, KEPT, kept, batchHeadline, helpFor, warningFor, toField, fromField, problem, detailLine, failure, linkProblem, linkKind, logoProblem,
   });
 })();
 
@@ -32793,7 +32858,7 @@ SPEC({
 SPEC({
   id: "image_exif_view",
   src: "assets/officekit-slice-image.js:11 (workspace photo); assets/officekit-file-tools.js:190-260,323-380; engine_image_batch.py:324-360",
-  lede: "Reads the file on this Mac and shows when a photo was taken, the camera and its settings; the location stays hidden until you press Show.",
+  lede: "When a photo was taken and with which camera. If it says where, that stays hidden until you press Show.",
   layout: "wide",
   tabs: null,
   input: {
@@ -32830,7 +32895,7 @@ SPEC({
 SPEC({
   id: "image_palette",
   src: "assets/officekit-slice-image.js:16 (workspace photo); assets/officekit-file-tools.js:233-237; engine_image_batch.py:330 (palette count=5)",
-  lede: "The File inspector’s Photo section shows the five dominant colors of a photo as swatches you can copy as HEX.",
+  lede: "The five colors a photo is made of most. Press one to copy its code.",
   layout: "wide",
   tabs: null,
   input: {
@@ -33066,7 +33131,7 @@ SPEC({
 SPEC({
   id: "image_data_uri",
   src: "assets/officekit-slice-image.js:38-47,270-275,860-942,1141-1147; officekit/engines/engine_image_tools.py:42-43,89-91,940-975",
-  lede: "Turn an image into a base64 data URI and back again; the round trip keeps every byte.",
+  lede: "Turn an image into text you can paste into a web page, and turn such text back into an image.",
   layout: "wide",
   tabs: null,
   input: {
@@ -33099,21 +33164,21 @@ SPEC({
 SPEC({
   id: "image_icon_pack",
   src: "assets/officekit-slice-image.js:262-271,1034-1047,1152-1170; officekit/engines/engine_image_compose.py:46-66,330-382",
-  lede: "Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square.",
+  lede: "Make every icon size for a website, Windows and Mac apps from one picture, in one ZIP.",
   layout: "wide",
   tabs: null,
   input: {
     kind: "files",
     accept: [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"],
     multiple: false, max: 1,
-    zone: "Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.",
+    zone: "Make website, Windows and Mac app icons from one picture, in one ZIP.",
     sample: [{ name: "app-logo.png", meta: "1024 × 1024 · 212 KB" }]
   },
   fields: [
     { id: "web", label: "Web (favicon 16–48, PNG 16–512, apple-touch 180)", type: "toggle", default: true },
     { id: "windows", label: "Windows (app.ico 16–256)", type: "toggle", default: false },
-    { id: "macos", label: "macOS (.iconset folder 16–1024)", type: "toggle", default: false },
-    { id: "fit", label: "Fit", type: "select", options: ["Pad transparent", "Crop centre"], default: "Pad transparent", help: ".icns is not built. Run iconutil on a Mac to convert the .iconset folder." }
+    { id: "macos", label: "macOS (icon.icns, and each size 16–1024 as PNG)", type: "toggle", default: false },
+    { id: "fit", label: "Fit", type: "select", options: ["Pad transparent", "Crop centre"], default: "Pad transparent" }
   ],
   action: "Save ZIP",
   live: false,
@@ -33282,7 +33347,7 @@ SPEC({
 SPEC({
   id: "media_toolkit",
   src: "index.html:2465-2520; assets/officekit-media.js:14-130,170-272,470-520; officekit/engines/engine_media_capabilities.py:45,85-103",
-  lede: "Prepare a new copy locally. Your selected originals remain unchanged.",
+  lede: "Make videos, sound, pictures and PDFs smaller, or change their format. You get new copies; your originals stay as they are.",
   layout: "form",
   tabs: ["Prepare", "Automations"],
   input: {
@@ -35582,7 +35647,7 @@ const LIST = {
   },
   'Audio & video': {
     'Record and transcribe': { voice_transcription: 'Speech to text', meeting_notes: 'Meeting notes', speech_coach: 'Speech coach' },
-    'Convert': { media_toolkit: 'Media toolkit' }
+    'Convert': { media_toolkit: 'Shrink or convert media' }
   },
   'Files & storage': {
     'Free up space': { storage_analyzer: 'Clean up storage', dup_finder: 'Duplicate files', similar_images: 'Similar photos', applications: 'Applications', trash_restore: 'Restore from Trash' },
@@ -35654,8 +35719,8 @@ const WHAT = {
   pdf_compress: 'Make a big PDF small enough to send', pdf_to_images: 'Save each page as a picture', pdf_from_images: 'Photos or scans in one PDF', pdf_from_documents: 'Turn text, Markdown or HTML into a PDF', pdf_table_extractor: 'Get tables out as a spreadsheet', pdf_text_extract: 'Copy or save the words in a PDF', pdf_grayscale: 'Take the color out before printing',
   pdf_protect: 'Only people with the password can open it', pdf_unlock: 'Open it without typing the password again', pdf_compare: 'See what changed between two versions', pdf_metadata_view: 'Pages, fonts, author and what’s inside', pdf_flatten: 'Make filled-in forms and notes permanent',
   image_batch: 'Change size, type or quality of many at once', screenshot_editor: 'Crop, mark up, blur or cut out', image_collage_sheet: 'Several pictures on one page', image_icon_pack: 'Every icon size from one picture',
-  image_text: 'Copy the words out of a picture', image_compare: 'Spot what’s different between two', image_data_uri: 'A picture as text to paste in code', qr_generator: 'For a link, Wi-Fi, contact or any text',
-  voice_transcription: 'Speak or drop a recording, get the words', meeting_notes: 'Record a meeting, get notes and tasks', speech_coach: 'See your pace and filler words as you talk', media_toolkit: 'Convert or shrink video and audio',
+  image_text: 'Copy the words out of a picture', image_compare: 'Spot what’s different between two', image_data_uri: 'A picture as text to paste into a web page', qr_generator: 'For a link, Wi-Fi, contact or any text',
+  voice_transcription: 'Speak or drop a recording, get the words', meeting_notes: 'Record a meeting, get notes and tasks', speech_coach: 'See your pace and filler words as you talk', media_toolkit: 'Smaller videos, sound and pictures, or another format',
   storage_analyzer: 'See what takes up space and clear it', dup_finder: 'Find exact copies and keep one', similar_images: 'Find near-identical shots', applications: 'See each app’s size and remove it fully', trash_restore: 'Put back what OfficeKit moved there',
   batch_rename: 'New names for many files at once', find_files: 'Old, empty or broken files in a folder', archive_manager: 'Make a ZIP or open one', file_split_join: 'Cut a big file up, or put it back',
   file_inspector: 'Real type, size, dates and checksums', folder_compare: 'See what’s new, changed or missing',
@@ -39632,13 +39697,13 @@ BESPOKE['img-collage']=(spec,v,t)=>{
 /* ══ App & web icons ══ */
 BESPOKE['img-icons']=(spec,v,t)=>{
   const ts=tstate(spec); if(!ts.fi) ts.fi={file:null,web:true,win:false,mac:false,fit:'Pad transparent',msg:'',bad:false};
-  const S=ts.fi, SZ={web:['favicon.ico 16, 32, 48','favicon-16x16.png','favicon-32x32.png','android-chrome-192x192.png','android-chrome-512x512.png','apple-touch-icon.png 180'],win:['app.ico 16, 24, 32, 48, 64, 128, 256'],mac:['icon_16x16 … icon_512x512@2x (16–1024 px)']};
+  const S=ts.fi, SZ={web:['favicon.ico 16, 32, 48','favicon-16x16.png','favicon-32x32.png','android-chrome-192x192.png','android-chrome-512x512.png','apple-touch-icon.png 180'],win:['app.ico 16, 24, 32, 48, 64, 128, 256'],mac:['icon.icns','icon_16x16 … icon_512x512@2x (16–1024 px)']};
   const draw=()=>{ const f=S.file, none=!S.web&&!S.win&&!S.mac;
-    const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.</b><span>${FI_TYPES} · up to 64 MB · a square image of 1024 px or more looks sharpest</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>`
+    const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Make website, Windows and Mac app icons from one picture, in one ZIP.</b><span>${FI_TYPES} · up to 64 MB · a square image of 1024 px or more looks sharpest</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>`
       :`<div class="fi-fbar">${fiPhoto(f.name,'width:40px;height:40px;border-radius:9px;flex:none')}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(f.meta)}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>
-       <div class="card" style="margin-top:12px"><h2>Platforms</h2>${fiF.ck('web','Web (favicon 16–48, PNG 16–512, apple-touch 180)',S.web,'web/favicon.ico, favicon PNGs, android-chrome 192 and 512, apple-touch-icon')}${fiF.ck('win','Windows (app.ico 16–256)',S.win)}${fiF.ck('mac','macOS (.iconset folder 16–1024)',S.mac,'.icns is not built. Run iconutil on a Mac to convert the .iconset folder.')}
+       <div class="card" style="margin-top:12px"><h2>Platforms</h2>${fiF.ck('web','Web (favicon 16–48, PNG 16–512, apple-touch 180)',S.web,'web/favicon.ico, favicon PNGs, android-chrome 192 and 512, apple-touch-icon')}${fiF.ck('win','Windows (app.ico 16–256)',S.win)}${fiF.ck('mac','macOS (icon.icns, and each size 16–1024 as PNG)',S.mac)}
        <div class="fields" style="margin-top:8px">${fiF.sel('fit','Fit',['Pad transparent','Crop centre'],S.fit)}</div></div>
-       <div class="card"><h2>In the ZIP</h2>${none?`<p class="faint" style="font-size:13px">Choose at least one platform.</p>`:`<div class="rlist">${['web','win','mac'].filter(k=>S[k]).flatMap(k=>SZ[k].map(x=>`<div class="li"><b>${{web:'web/',win:'windows/',mac:'macos/icon.iconset/'}[k]}${esc(x)}</b></div>`)).join('')}</div>`}</div>
+       <div class="card"><h2>In the ZIP</h2>${none?`<p class="faint" style="font-size:13px">Choose at least one platform.</p>`:`<div class="rlist">${['web','win','mac'].filter(k=>S[k]).flatMap(k=>SZ[k].map(x=>`<div class="li"><b>${{web:'web/',win:'windows/',mac:'macos/'}[k]}${esc(x)}</b></div>`)).join('')}</div>`}</div>
        ${S.mac&&f.w<1024?`<div class="rnote" style="border-radius:10px;margin-top:12px">${ico('info')}<span>Enlarged sizes (edges may look soft): 1024</span></div>`:''}${fiErr(S.bad?S.msg:'')}`;
     v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner+fiDemo([['http','Server refuses (415)']]))}</div>`; hydrate(v);
     ownBar(S.msg&&!S.bad?esc(S.msg):f?'Originals are unchanged.':'Choose an image to begin.',[{l:'Save ZIP',p:1,kc:['⌘','↩'],dis:!f,fn:paidOr(t,t.n,()=>{ if(none){ S.msg='Choose at least one platform.'; S.bad=true; return draw(); } S.msg='ZIP saved.'; S.bad=false; toast(`Saved ${f.name.replace(/\.[^.]+$/,'')}-icons.zip`); draw(); })}],S.msg&&!S.bad?'ok':'');
@@ -44156,7 +44221,7 @@ $('#presults').addEventListener('pointermove',e=>{ const b=e.target.closest('.re
 /* ── every tool's heading: its drawing, its plain name and what it does. The two full editors keep their own bar. ── */
 const EDITORS=['pdf-editor','screenshot-editor'];
 function toolHead(){
-  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&(!EDITORS.includes(spec.custom)||spec.custom==='pdf-editor'&&!$('#v-tool .pcx-ed')), sum=on&&spec.layout==='calc'&&!spec.custom;
+  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&(!EDITORS.includes(spec.custom)||spec.custom==='pdf-editor'&&!$('#v-tool .pcx-ed')||spec.custom==='screenshot-editor'&&!!$('#v-tool #screenshot-editor-shell[hidden]')), sum=on&&spec.layout==='calc'&&!spec.custom;
   h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); w.toggle('hug',!!on&&!sum&&(spec.layout!=='work'||spec.custom==='pdf-editor')); if(!on||sum) return;
   const html=`${nlArt(nlPic(t.id))}<div><h1>${esc(callOf(t))}</h1><p>${esc(spec.lede||t.d)}</p></div>${nlStar(t.id)}`; if(h._html!==html){ h.innerHTML=html; h._html=html; }
 }
@@ -49893,13 +49958,13 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const SM=[['S','S'],['M','M'],['L','L']], SMLX=[...SM,['XL','XL']];
   const MARKUP=`<section id="tab-screenshot" class="screenshot-editor seed hidden" aria-labelledby="screenshot-heading">
   <h1 id="screenshot-heading" class="sr-only">Image editor</h1>
-  <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
-  <div id="screenshot-source-actions" class="se-empty">
+  <div id="screenshot-source-actions" class="se-empty tool wide">
+    <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
     <div class="drop" data-drop>
       <span class="di">${ico('img')}</span>
-      <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP · <a href="#" id="screenshot-capture-button" class="link">Capture area</a><span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
-      <button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button>
-      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset">Capture bar settings</a>
+      <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP<span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
+      <span class="se-acts"><button type="button" id="screenshot-capture-button" class="btn primary">${ico('crop')}Capture part of the screen</button><button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button></span>
+      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset" hidden>Capture bar settings</a>
       <p id="screenshot-status" role="status" aria-live="polite" class="seerr"></p>
       <input id="screenshot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/tiff,.png,.jpg,.jpeg,.webp,.tif,.tiff" class="sr-only" aria-label="Choose a screenshot image">
     </div>
@@ -50174,7 +50239,9 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const back_se=back;
   back=function(){ if(keepEsc){ keepEsc=false; return; } return back_se.apply(this,arguments); };
   // Without the shell there is no capture (1.0.190 hid the link too).
-  if(!native()){ byId('screenshot-capture-button').hidden=true; byId('screenshot-capture-separator').hidden=true; }
+  if(!native()) byId('screenshot-capture-button').hidden=true;
+  // Empty, it is a page like the others, with their heading; with an image in it, it is the full editor.
+  new MutationObserver(()=>{ if(here()) toolHead(); }).observe(byId('screenshot-editor-shell'),{attributes:true,attributeFilter:['hidden']});
 
   BESPOKE['screenshot-editor']=(spec,v)=>{
     ['onclick','oninput','onchange','onkeydown','ondblclick','onpointerdown','ondragstart','ondragover','ondrop'].forEach(h=>{ v[h]=null; });
@@ -50263,15 +50330,18 @@ if(OfficeKitData.source==='real'){
     const entry=IM.ENTRY[spec.id];
     if(entry){ RB.steps=clone(B.ENTRY_STEPS[entry]); RB.preset=B.presetFor(RB.steps); RB.entry=true; }
     else if(RB.entry||!RB.opened){ const mine=readMine(); RB.steps=clone(mine||B.PRESETS.email.steps); RB.preset=mine?'mine':'email'; RB.entry=false; }
-    RB.opened=true; RB.status=''; RB.tone=''; RB.done=false;
+    RB.opened=true; RB.status=''; RB.tone=''; RB.done=false; RB.id=spec.id; RB.started=false; if(RB.files.length) startFiles();
     if(RB.selection) schedule();
   }
+  // A page for one job starts on a setting that does something for these photos, until the person changes one.
+  const startWith=steps=>{ if(!steps) return false; RB.steps=steps; RB.preset=B.presetFor(steps); return true; };
+  const startFiles=()=>startWith(IM.startForFiles(RB.id,RB.steps,RB.files));
   async function batchAccept(selection,owned){
     let files;
     try{ const r=IM.acceptPhotos(await listed(selection)); if(r.error) throw Error(r.error); files=r.files; }
     catch(e){ if(owned) dropSelection(selection.id); batchSay(e.message,'bad'); return false; }
     const prev=RB.selection; if(prev&&prev.id!==selection.id&&RB.owned) dropSelection(prev.id);
-    Object.assign(RB,{selection,owned,files,index:0,preview:null,previewError:'',estimate:null,grant:null,status:'',tone:'',done:false});
+    Object.assign(RB,{selection,owned,files,index:0,preview:null,previewError:'',estimate:null,grant:null,status:'',tone:'',done:false}); if(RB.started!=='set'){ RB.started=false; startFiles(); }
     if(RB.draw) RB.draw(); schedule(); return true;
   }
   async function batchChoose(mode){
@@ -50281,7 +50351,7 @@ if(OfficeKitData.source==='real'){
   }
   async function batchChange(){
     const f=nativeInvoke(); if(!f){ batchSay(IM.NO_DESKTOP,'bad'); return; }
-    try{ const g=await f('file_output_choose',{kind:'directory',suggestedName:'Smaller photos',jobKind:'image-batch',overwrite:false}); if(g){ RB.grant=g; batchBar(); } }
+    try{ const g=await f('file_output_choose',{kind:'directory',suggestedName:'Smaller photos',jobKind:'image-batch',overwrite:false}); if(g){ RB.grant=g; RB.status=''; RB.done=false; batchBar(); } }
     catch(e){ batchSay((e&&e.message)||'The folder could not be chosen.','bad'); }
   }
   const batchSay=(text,tone)=>{ RB.status=text; RB.tone=tone||''; if(RB.draw) RB.draw(); };
@@ -50295,7 +50365,8 @@ if(OfficeKitData.source==='real'){
   }
   async function refresh(run,previewOnly){
     const sel=RB.selection, file=RB.files[RB.index], jobs=[
-      runJob('image-preview',[sel.id],{steps:RB.steps,file_id:file.id},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run){ RB.preview=report; RB.previewError=''; } },
+      runJob('image-preview',[sel.id],{steps:RB.steps,file_id:file.id},{jobs:RB.jobs}).then(({report})=>{ if(run!==RB.run) return; RB.preview=report; RB.previewError='';
+        if(!RB.started){ RB.started=true; if(startWith(IM.startForPhoto(RB.id,RB.steps,report.before,file.name))){ if(RB.draw) RB.draw(); schedule(); } } },
         e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; } })];
     if(!previewOnly||!RB.estimate) jobs.push(runJob('image-estimate',[sel.id],{steps:RB.steps},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run) RB.estimate=report; },e=>{ if(run===RB.run&&!e.cancelled) RB.estimate=null; }));
     await Promise.all(jobs); if(run!==RB.run) return; paintPreview(); batchBar();
@@ -50307,9 +50378,9 @@ if(OfficeKitData.source==='real'){
     RB.busy=true; RB.progress=null; RB.status=''; st.running=t.n; $('#actbadge').hidden=false; if(RB.draw) RB.draw();
     const jobs=new Set(), run=RUNS.start(spec.id,t.n,{unit:'photos',cancel:()=>{ if(!jobs.size) return false; for(const id of jobs) cancelJob(id); }});
     try{
-      const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,jobs,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; run.done=RB.progress[0]; run.total=p.total; batchBar(); } }});
+      const {id,report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,jobs,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; run.done=RB.progress[0]; run.total=p.total; batchBar(); } }});
       RUNS.end(run,'done');
-      const line=IM.saveLine(report); RB.status=line.text; RB.tone=line.bad?'bad':'ok'; RB.done=true;
+      const line=IM.saveLine(report); RB.status=line.text; RB.tone=line.bad?'bad':'ok'; RB.done=true; RB.report=report; RB.folder=report.folder_id?{jobId:id,itemId:report.folder_id}:null; if(!RB.preview) schedule(true);
       notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
     }catch(e){
       RB.status=e.cancelled?'Cancelled. Nothing was saved.':`${e.message} Nothing was saved.`; RB.tone='bad';
@@ -50318,7 +50389,7 @@ if(OfficeKitData.source==='real'){
       schedule(true);
     }finally{ RB.busy=false; RB.progress=null; st.running=null; $('#actbadge').hidden=true; if(RB.draw) RB.draw(); }
   }
-  function edited(){ RB.preset=B.presetFor(RB.steps); if(RB.preset==='mine'&&RB.steps.length) writeMine(RB.steps); RB.status=''; RB.done=false; const h=$('#ib-presets'); if(h){ h.innerHTML=presetSeg(); } schedule(); }
+  function edited(){ RB.started='set'; RB.preset=B.presetFor(RB.steps); if(RB.preset==='mine'&&RB.steps.length) writeMine(RB.steps); RB.status=''; RB.done=false; const h=$('#ib-presets'); if(h){ h.innerHTML=presetSeg(); } schedule(); }
   function presetSeg(){
     const list=Object.entries(B.PRESETS).map(([k,p])=>[k,p.label]); if(readMine()||RB.preset==='mine') list.push(['mine','My settings']);
     return `<div class="seg" role="group" aria-label="Presets">${list.map(([k,l])=>`<button aria-pressed="${k===RB.preset}" data-fi="preset" data-p="${k}">${esc(l)}</button>`).join('')}</div>${RB.from?`<span class="chip-n">From File inspector · Make a clean copy</span>`:''}`;
@@ -50327,13 +50398,13 @@ if(OfficeKitData.source==='real'){
   function stepFields(s,i){ const k=`s:${i}:`;
     switch(s.type){
       case 'resize': return fiF.sel(k+'max_edge','Fit within',OPT([800,1080,1280,1600,1920,2560,3840],s.max_edge,' px'),s.max_edge,'Small photos are never made bigger.');
-      case 'format': return fiF.sel(k+'format','Save as',[['jpeg','JPEG'],['png','PNG'],['webp','WebP']],s.format,s.format==='jpeg'?'HEIC isn’t opened by every email app':s.format==='webp'?'small, for websites':'keeps every detail, larger files');
+      case 'format': return fiF.sel(k+'format','Save as',[['jpeg','JPEG'],['png','PNG'],['webp','WebP']],s.format,s.format==='jpeg'?(RB.files.some(f=>IM.formatOf(f.name)==='HEIC')?'HEIC isn’t opened by every email app':'opens everywhere, small files'):s.format==='webp'?'small, for websites':'keeps every detail, larger files');
       case 'compress': return fiF.sel(k+'quality','Quality',fiWords(FI_QUALITY,s.quality),s.quality,'Higher keeps more detail and makes a bigger file (JPEG and WebP).');
       case 'strip': return '<p class="fi-note">GPS location, camera and phone details are left out of the copies</p>';
       case 'rotate_flip': return fiF.sel(k+'degrees_cw','Turn',[[0,'None'],[90,'90° right'],[180,'180°'],[270,'90° left']],s.degrees_cw)+fiF.sel(k+'flip','Flip',[['none','None'],['horizontal','Left–right'],['vertical','Top–bottom']],s.flip);
       case 'grayscale': return '<p class="fi-note">keeps transparency</p>';
       case 'adjust': return fiF.num(k+'brightness','Brightness',s.brightness,{min:-100,max:100})+fiF.num(k+'contrast','Contrast',s.contrast,{min:-100,max:100})+fiF.num(k+'saturation','Color',s.saturation,{min:-100,max:100});
-      case 'border': return fiF.num(k+'width','Width',s.width,{min:0,max:2000,unit:'px'})+fiF.num(k+'corner_radius','Corner',s.corner_radius,{min:0,max:5000,unit:'px'})+fiF.color(k+'fill','Color',String(s.fill).toLowerCase());
+      case 'border': return fiF.num(k+'width','Width',s.width,{min:0,max:2000,unit:'px'})+fiF.num(k+'corner_radius','Corner',s.corner_radius,{min:0,max:5000,unit:'px',help:s.corner_radius&&RB.files.length&&IM.outFormat(RB.files[RB.index].name,RB.steps)==='JPG'?'A JPG can’t have see-through corners, so they take the border color. Save as PNG to keep them clear.':''})+fiF.color(k+'fill','Color',String(s.fill).toLowerCase());
       case 'density': return fiF.sel(k+'dpi','Print at',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
     } return ''; }
   function stepsCard(){ const add=B.addableSteps(RB.steps);
@@ -50341,9 +50412,23 @@ if(OfficeKitData.source==='real'){
       ${add.length?`<div class="input sel fi-add"><select data-fich="add" aria-label="Add a step"><option value="">+ Add a step</option>${add.map(k=>`<option value="${k}">${esc(IM.STEP_UI[k][0])}</option>`).join('')}</select></div>`:''}</div>`; }
   function previewHTML(){
     const f=RB.files[Math.min(RB.index,RB.files.length-1)], p=RB.preview;
+    const only=type=>RB.steps.length===1&&RB.steps[0].type===type, has=type=>RB.steps.find(s=>s.type===type), print=has('density');
     const fig=(side,cap)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${p[side].width}/${p[side].height}"><img src="${esc(p[side].data_uri)}" alt="${side==='before'?'Before':'After'} ${esc(f.name)}" style="width:100%;height:100%;object-fit:contain"></div><figcaption>${esc(cap)}</figcaption></figure>`;
-    return `<h2>${esc(f.name)}${p?` · ${p.before.width} × ${p.before.height}`:''}</h2>${RB.previewError?`<div class="errline" role="alert">${ico('info')}<span>${esc(RB.previewError)}</span></div>`:!p?'<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>'
-      :`<div class="fi-figs">${fig('before',`Before · ${IM.bytesText(p.before.size_bytes)}`)}${fig('after',`After · ${p.after.width} × ${p.after.height} · ${IM.bytesText(p.after.size_bytes)}`)}</div>`}<p class="faint" style="font-size:12px;margin-top:10px">Click a photo in the list to preview it.</p>`;
+    const from=IM.formatOf(f.name), to=IM.outFormat(f.name,RB.steps), head=`<h2>${esc(f.name)}${p?` · ${p.before.width} × ${p.before.height}`:''}${from!==to?` · ${from} → ${to}`:''}</h2>`;
+    if(RB.previewError) return `${head}<div class="errline" role="alert">${ico('info')}<span>${esc(RB.previewError)}</span></div>`;
+    if(!p) return `${head}<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>`;
+    const sized=(side,l)=>print?`${l} · ${side==='after'?`prints at ${IM.printSize(p.after,print.dpi)}`:p.before.dpi?`prints at ${IM.printSize(p.before,p.before.dpi)}`:'no print size set'}`:'';
+    const figs=p.details&&only('strip')?`<div class="fi-one">${fig('after',`${IM.bytesText(p.before.size_bytes)} → ${IM.bytesText(p.after.size_bytes)} · the picture itself stays the same`)}</div>`
+      :`<div class="fi-figs${has('border')?' mat':''}">${fig('before',sized('before','Before')||`Before · ${IM.bytesText(p.before.size_bytes)}`)}${fig('after',sized('after','After')||`After · ${p.after.width} × ${p.after.height} · ${IM.bytesText(p.after.size_bytes)}`)}</div>`;
+    const same=from===to&&only('format')?`Already a ${to}, so it is copied as it is`:'';
+    const notes=[IM.resizeNote(RB.steps,p.before),same,IM.biggerNote(f.name,RB.steps,p.before.size_bytes,p.after.size_bytes)].filter(Boolean);
+    return `${head}${figs}${notes.map(n=>`<p class="fi-say">${esc(n)}</p>`).join('')}${p.details?foundHTML(p.details):''}${RB.files.length>1?'<p class="faint" style="font-size:12px;margin-top:10px">Click a photo in the list to preview it.</p>':''}`;
+  }
+  // What this photo says about the person, and whether the copy still says it (read from both files by the engine).
+  function foundHTML(d){
+    const rows=IM.foundRows(d), all=RB.done?IM.removedLine(RB.report):'', line=all?`<p class="fi-say">${esc(all)}</p>`:'';
+    if(!rows.length) return `<div class="fi-found"><p><b>No location or camera details in this photo</b></p>${line}</div>`;
+    return `<div class="fi-found"><h3>Found in this photo</h3>${rows.map(r=>`<div class="fi-frow"><span>${esc(r.label)}</span><b title="${esc(r.text)}">${esc(r.text)}</b><em class="${r.gone&&RB.done?'ok':''}">${!r.gone?'Stays in the copy':RB.done?`${ico('check')}Removed`:'Will be removed'}</em></div>`).join('')}${line}</div>`;
   }
   const paintPreview=()=>{ const el=$('#fi-prevbox'); if(el&&RB.files.length&&BATCH.has(st.spec&&st.spec.id)){ el.innerHTML=previewHTML(); hydrate(el); } };
   function batchBar(){
@@ -50353,6 +50438,8 @@ if(OfficeKitData.source==='real'){
     if(RB.busy) s=`<span class="spin"></span>${RB.progress?`Saving ${RB.progress[0]} of ${RB.progress[1]}…`:'Saving…'}`;
     else if(RB.status) s=(RB.tone==='ok'?ico('check'):'')+esc(RB.status);
     FI.bar=k=>{ if(k==='change') batchChange(); };
+    // Saved: the button shows the new folder until something changes, so pressing again never makes a second copy.
+    if(RB.done&&RB.folder&&!RB.busy) return ownBar(s,[{l:'Show in Finder',ic:'folder',p:1,fn:()=>invoke('file_job_reveal',RB.folder).catch(()=>toast('Finder could not show the saved folder.'))}],RB.tone==='bad'?'bad':'ok');
     ownBar(s,[{l:n?`Save ${IM.photos(n)}`:'Save',p:1,kc:['⌘','↩'],dis:!n||!RB.steps.length||RB.busy||!nativeInvoke(),fn:paidOr(t,t.n,batchSave)}],RB.status&&!RB.busy?(RB.tone==='bad'?'bad':'ok'):'');
   }
   BESPOKE['img-batch']=(spec,v,t)=>{
@@ -50374,7 +50461,7 @@ if(OfficeKitData.source==='real'){
       act:(k,el)=>{
         if(k==='files'||k==='folder'){ if(gate(t.n,toolIcon(t),()=>batchChoose(k))) batchChoose(k); return; }
         if(k==='pick'){ RB.index=+el.dataset.ix; draw(); schedule(true); return; }
-        if(k==='preset'){ const p=el.dataset.p, steps=p==='mine'?readMine():B.PRESETS[p]&&B.PRESETS[p].steps; if(!steps) return; RB.steps=clone(steps); RB.preset=p; RB.from=''; RB.status=''; RB.done=false; draw(); schedule(); return; }
+        if(k==='preset'){ const p=el.dataset.p, steps=p==='mine'?readMine():B.PRESETS[p]&&B.PRESETS[p].steps; if(!steps) return; RB.steps=clone(steps); RB.started='set'; RB.preset=p; RB.from=''; RB.status=''; RB.done=false; draw(); schedule(); return; }
         if(k==='rm'){ RB.steps.splice(+el.dataset.ix,1); edited(); draw(); return; }
         if(k==='change:add'){ if(!el.value||!DEF[el.value]) return; RB.steps.push(clone(DEF[el.value])); edited(); draw(); } }});
     // A number field is stored on input; on its change (blur, as Save is clicked) show the clamped value without a redraw
@@ -50388,7 +50475,8 @@ if(OfficeKitData.source==='real'){
   const RP={selection:null,file:null,photo:null,loading:false,err:''};
   async function photoLoad(loc){
     const f=RP.file; if(!RP.selection||!f) return; RP.loading=true; RP.err=''; if(RP.draw) RP.draw();
-    try{ const {report}=await runJob('photo-details',[RP.selection.id],{file_id:f.id,include_location:!!loc}); if(RP.file!==f) return; RP.photo=report.photo||null; if(!RP.photo) RP.err='This file has no photo details to show.'; }
+    try{ const {report}=await runJob('photo-details',[RP.selection.id],{file_id:f.id,include_location:!!loc}); if(RP.file!==f) return; const src=RP.photo&&RP.photo.src; RP.photo=report.photo||null; if(!RP.photo) RP.err='This file has no photo details to show.';
+      else if(src) RP.photo.src=src; else runJob('image-preview',[RP.selection.id],{steps:[],file_id:f.id}).then(({report:r})=>{ if(RP.file===f&&RP.photo){ RP.photo.src=r.before.data_uri; if(RP.draw) RP.draw(); } },()=>{ /* the facts stand without the picture */ }); }
     catch(e){ if(RP.file!==f) return; RP.photo=null; RP.err=e.message; }
     finally{ if(RP.file===f){ RP.loading=false; if(RP.draw) RP.draw(); } }
   }
@@ -50401,21 +50489,22 @@ if(OfficeKitData.source==='real'){
   }
   BESPOKE['img-photo']=(spec,v,t)=>{
     const draw=()=>{ if(!here(spec)) return; const f=RP.file, p=RP.photo;
-      const kv=(l,val)=>`<div class="row"><span>${esc(l)}</span><b>${val}</b></div>`;
-      const card=p?`<div class="card" style="margin-top:12px"><h2>Photo</h2><div class="kv">${IM.photoRows(p).map(([l,x])=>kv(l,esc(x))).join('')}
-          ${kv('Location',!p.location.present?'None':p.location.text?`${esc(p.location.text)} <a class="link" data-fi="hide">Hide</a>`:'Hidden <a class="link" data-fi="show">Show</a>')}
-          ${p.colors.length?kv('Colors',`<span class="fi-pal">${p.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span><a class="link" data-fi="hex">Copy HEX</a>`):''}</div>
-          <p class="faint" style="font-size:12.5px;margin-top:10px">Remove location and camera info: <a class="link" data-fi="clean">Make a clean copy…</a></p></div>`:'';
-      const inner=!f?`<div class="drop" data-drop><span class="di">${ico('file')}</span><div><b>Drop a file here, or choose one</b><span>Photos get a Photo card: JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC or HEIF</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose files…</a></span></div></div>`
+      const kv=(l,val)=>`<div class="row"><span>${esc(l)}</span><b>${val}</b></div>`, colors=spec.id==='image_palette', pic=p?`<div class="fi-pic">${p.src?`<img src="${esc(p.src)}" alt="${esc(f.name)}">`:'<span class="spin"></span>'}</div>`:'';
+      const facts=p&&(p.taken||p.camera||p.location.present);
+      const card=!p?'':colors?`<div class="card fi-cols">${pic}<div class="fi-sws">${p.colors.map(c=>`<button class="fi-swb" data-fi="hex" data-h="${esc(c.hex)}" title="Press to copy ${esc(c.hex)}"><i style="background:${esc(c.hex)}"></i><b>${esc(c.hex)}</b></button>`).join('')}</div><p class="faint">Press a color to copy its code, or <a class="link" data-fi="hex">copy all ${p.colors.length}</a>.</p></div>`
+        :`<div class="card fi-facts">${pic}<div>${facts?'':'<p class="fi-none"><b>No camera or date details in this photo</b></p>'}<div class="kv">${IM.photoRows(p).map(([l,x])=>kv(l,esc(x))).join('')}
+          ${kv('Location',!p.location.present?'None':p.location.text?`${esc(p.location.text)} <a class="link" data-fi="hide">Hide</a>`:'Hidden <a class="link" data-fi="show">Show</a>')}</div>
+          ${facts?'<p class="faint" style="font-size:12.5px;margin-top:10px">Remove location and camera info: <a class="link" data-fi="clean">Make a clean copy…</a></p>':''}</div></div>`;
+      const inner=!f?`<div class="drop" data-drop><span class="di">${ico('file')}</span><div><b>Drop a photo here, or choose one</b><span>JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose files…</a></span></div></div>`
         :`<div class="fi-fbar"><div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size_bytes))}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Choose another</a></div>${RP.loading?'<div class="fi-loading"><span class="spin"></span>Reading the photo…</div>':''}${card}`;
-      v.innerHTML=`<div class="tool wide" style="max-width:820px">${lockLine(t)}<p class="lede">${esc(spec.lede)}</p>${inner}${fiErr(RP.err)}</div>`; hydrate(v);
+      v.innerHTML=`<div class="tool wide" style="max-width:1040px">${lockLine(t)}<p class="lede">${esc(spec.lede)}</p>${inner}${fiErr(RP.err)}</div>`; hydrate(v);
       ownBar(f?'Read on this Mac · the file isn’t changed':'Choose a photo to begin',[]); };
     RP.draw=draw;
-    fiWire(v,spec,{draw,set:()=>{},act:k=>{
+    fiWire(v,spec,{draw,set:()=>{},act:(k,el)=>{
       if(k==='pick'){ if(gate(t.n,toolIcon(t),photoChoose)) photoChoose(); return; }
       if(k==='show') return photoLoad(true);
       if(k==='hide'){ RP.photo.location={present:true}; return draw(); }
-      if(k==='hex') return resultCopy(RP.photo.colors.map(c=>c.hex).join(', ')).then(()=>toast('Colors copied to clipboard.'),e=>toast(e.message));
+      if(k==='hex') return resultCopy(el.dataset.h||RP.photo.colors.map(c=>c.hex).join(', ')).then(()=>toast(el.dataset.h?`${el.dataset.h} copied.`:'Colors copied to clipboard.'),e=>toast(e.message));
       if(k==='clean'){ const sel=RP.selection; RB.from='inspector'; openTool('image_exif_strip'); batchAccept(sel,false); } }});
     draw();
   };
@@ -50474,7 +50563,7 @@ if(OfficeKitData.source==='real'){
       const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['contain','Show the whole picture'],['cover','Fill the space']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']],c.format)
         :fiF.sel('p:page','Page',[['a4','A4'],['letter','Letter']],p.page)+fiF.sel('p:orientation','Orientation',[['portrait','Portrait'],['landscape','Landscape']],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:show_names','File names under each image',p.show_names)+fiF.sel('p:format','Output',[['pdf','PDF'],['png-zip','PNG pages in ZIP']],p.format);
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="pages">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span><a class="link acc" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</a></div>
-        ${n?`<div class="fi-two fi-big"><div class="card fi-pv" id="fi-pvb">${pvHTML()}</div><div>${list}${S.pick?fiErr(S.pick):''}
+        ${n?`<div class="fi-two fi-big"><div class="card fi-pv${one()?'':' page'}" id="fi-pvb">${pvHTML()}</div><div>${list}${S.pick?fiErr(S.pick):''}
           <div class="card" style="margin-top:12px"><h2>${one()?'One image':'Pages'}</h2><div class="fields">${opts}</div><p class="mono faint fi-read" id="fi-read" aria-live="polite">${esc(k.read)}</p><div id="fi-cerr">${fiErr(k.err)}</div></div></div></div>`
           :`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'}</span><span style="margin-top:8px"><a class="link acc" data-fi="add">Choose files…</a></span></div></div>${S.pick?fiErr(S.pick):''}`}${S.bad?fiErr(S.line):''}`)}</div>`;
       hydrate(v); bar(); };
@@ -50517,10 +50606,11 @@ if(OfficeKitData.source==='real'){
       try{ const r=await postForm('/api/icon-packs',body); S.up=r.headers.get('X-OfficeKit-Upscaled-Sizes')||''; const b=await r.blob(), o=await saveBlob(b,outName(r,b,`${base(S.file)}-icons`)); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'ZIP saved.'; S.bad=false; }
       catch(e){ S.line=e.message; S.bad=true; } finally{ S.busy=false; if(here(spec)) draw(); } };
     const draw=()=>{ if(!here(spec)) return; const f=S.file;
-      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.</b><span>${FI_TYPES} · up to 64 MB · a square image of 1024 px or more looks sharpest</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Make website, Windows and Mac app icons from one picture, in one ZIP.</b><span>${FI_TYPES} · up to 64 MB · a square image of 1024 px or more looks sharpest</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
         :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>
-         <div class="card" style="margin-top:12px"><h2>Platforms</h2>${fiF.ck('web','Web (favicon 16–48, PNG 16–512, apple-touch 180)',S.web)}${fiF.ck('windows','Windows (app.ico 16–256)',S.windows)}${fiF.ck('macos','macOS (.iconset folder 16–1024)',S.macos,'.icns is not built. Run iconutil on a Mac to convert the .iconset folder.')}
-         <div class="fields" style="margin-top:8px">${fiF.sel('fit','Fit',[['pad','Pad transparent'],['crop','Crop centre']],S.fit)}</div></div>
+         <div class="card" style="margin-top:12px"><h2>How it looks at each size</h2><div class="fi-icons">${[256,128,64,32,16].map(n=>`<figure><img src="${urlOf(f)}" alt="" style="width:${n}px;height:${n}px;object-fit:${S.fit==='crop'?'cover':'contain'}"><figcaption>${n} px</figcaption></figure>`).join('')}</div></div>
+         <div class="card" style="margin-top:12px"><h2>Platforms</h2>${fiF.ck('web','Web (favicon 16–48, PNG 16–512, apple-touch 180)',S.web)}${fiF.ck('windows','Windows (app.ico 16–256)',S.windows)}${fiF.ck('macos','macOS (icon.icns, and each size 16–1024 as PNG)',S.macos)}
+         <div class="fields" style="margin-top:8px">${fiF.sel('fit','Fit',[['pad','Show the whole picture'],['crop','Fill the square']],S.fit)}</div></div>
          ${S.up?`<div class="rnote" style="border-radius:10px;margin-top:12px">${ico('info')}<span>Enlarged sizes (edges may look soft): ${esc(S.up)}</span></div>`:''}`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); barLinks();
       ownBar(S.busy?'<span class="spin"></span>Building…':S.saved?savedLine(S.saved,'ZIP saved.'):S.line&&!S.bad?esc(S.line):f?'Choose platforms and save the ZIP.':'Choose an image to begin.',[{l:'Save ZIP',p:1,kc:['⌘','↩'],dis:!f||S.busy,fn:paidOr(t,t.n,save)}],S.saved?'ok':''); };
@@ -50542,14 +50632,14 @@ if(OfficeKitData.source==='real'){
         const o=await saveBlob(b,`decoded-image.${sub==='svg+xml'?'svg':sub}`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Image saved.'; S.bad=false; }
       catch(e){ S.line=e.message; S.bad=true; } if(here(spec)) draw(); };
     const draw=()=>{ if(!here(spec)) return; const enc=S.dir==='encode', f=S.file, c=T.validateDataUriText(S.text);
-      const head=`<div class="fields" style="margin-bottom:14px">${fiF.sel('dir','Direction',[['encode','Image → URI'],['decode','URI → Image']],S.dir)}</div>`;
-      const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Encode an image as base64 text. SVG is never previewed.</b><span>${FI_TYPES} · up to 8 MB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
+      const head=`<div class="fields" style="margin-bottom:14px">${fiF.sel('dir','Direction',[['encode','Image to text'],['decode','Text back to image']],S.dir)}</div>`;
+      const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Turn an image into text you can paste into a web page</b><span>${FI_TYPES} · up to 8 MB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
           :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${S.busy?'Encoding image as text…':S.uri?`${esc(S.uri.mime)} · ${S.uri.byte_length} bytes → ${S.uri.data_uri_length} characters of text.`:''}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>${S.uri?`<textarea class="ta mono fi-uri" readonly aria-label="Data URI">${esc(S.uri.data_uri)}</textarea>`:''}`)
-        :`<div class="fld"><label for="fi-uri">Data URI</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&!c.ok?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(c.ok?'ok':'bad'):''}" aria-live="polite">${esc(c.ok?'Looks like an image data URI.':c.reason)}</div></div>`;
+        :`<div class="fld"><label for="fi-uri">Paste the image’s text (a data URI)</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&!c.ok?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(c.ok?'ok':'bad'):''}" aria-live="polite">${esc(c.ok?'Looks like an image data URI.':c.reason)}</div></div>`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,head+inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); bar(); };
     const bar=()=>{ if(!here(spec)) return; barLinks(); const ok=T.validateDataUriText(S.text).ok, msg=S.saved?savedLine(S.saved,S.line):S.line&&!S.bad?esc(S.line):'Read on this Mac · nothing uploaded';
       if(S.dir==='encode') ownBar(msg,[{l:'Save .txt',dis:!S.uri,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([S.uri.data_uri],{type:'text/plain;charset=utf-8'}),`${base(S.file)}-data-uri.txt`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Text saved.'; S.bad=false; }catch(e){ S.line=e.message; S.bad=true; } draw(); })},
-        {l:'Copy URI',p:1,dis:!S.uri,fn:paidOr(t,t.n,()=>resultCopy(S.uri.data_uri).then(()=>{ S.saved=null; S.line='Data URI copied.'; S.bad=false; toast('Data URI copied.'); bar(); },e=>{ S.line=e.message; S.bad=true; draw(); }))}],S.line&&!S.bad?'ok':'');
+        {l:'Copy text',p:1,dis:!S.uri,fn:paidOr(t,t.n,()=>resultCopy(S.uri.data_uri).then(()=>{ S.saved=null; S.line='Text copied.'; S.bad=false; toast('Text copied.'); bar(); },e=>{ S.line=e.message; S.bad=true; draw(); }))}],S.line&&!S.bad?'ok':'');
       else ownBar(msg,[{l:'Save image',p:1,dis:!ok,fn:paidOr(t,t.n,decode)}],S.line&&!S.bad?'ok':''); };
     fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.line=''; S.bad=false; S.saved=null; },
       act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT,false); if(here(spec)) take(l); return; }
@@ -50616,14 +50706,14 @@ if(OfficeKitData.source==='real'){
     const draw=()=>{ if(!here(spec)) return; const f=RT.file, r=RT.res;
       const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('scan')}</span><div><b>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</b><span>JPEG, PNG, WebP, BMP, TIFF, GIF or HEIC · up to 64 MB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>${fiErr(RT.err)}`
         :`<div class="fi-two fi-ocr"><div class="card"><h2>${esc(f.name)} <a class="link" data-fi="pick" style="float:right;font-weight:400">Change image</a></h2><div class="fi-figbox" style="aspect-ratio:${r?`${r.width}/${r.height}`:'16/10'}"><img src="${urlOf(f)}" alt="The image being read" style="width:100%;height:100%;object-fit:contain"></div></div>
-          <div class="fld"><label for="fi-ocrt">Recognised text</label><textarea class="ta" id="fi-ocrt" rows="12" data-fiin="text" ${r?'':'disabled'} placeholder="${RT.busy?'Reading text…':''}" spellcheck="false">${esc(RT.text)}</textarea>${fiErr(RT.err)}</div></div>`;
+          <div class="fld"><label for="fi-ocrt">Recognised text</label><textarea class="ta" id="fi-ocrt" rows="12" data-fiin="text" ${r?r.lines.length?'':'readonly':'disabled'} placeholder="${RT.busy?'Reading text…':r&&!r.lines.length?'No text found':''}" spellcheck="false">${esc(RT.text)}</textarea>${fiErr(RT.err)}</div></div>`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar(); };
-    const bar=()=>{ if(!here(spec)) return; const r=RT.res, ok=!!(r&&r.lines.length); barLinks();
+    const bar=()=>{ if(!here(spec)) return; const r=RT.res, ok=!!(r&&RT.text.trim()); barLinks();
       const s=RT.busy?'<span class="spin"></span>Reading text…':RT.saved?savedLine(RT.saved,'Text saved.'):RT.line?esc(RT.line):r&&!r.lines.length?'No text found in this image.':ok?esc(`${OCR.summary(r)} · read on this Mac with ${READERS[r.engine]}`):RT.err&&RT.file?esc(RT.err):'Read on this Mac · nothing is uploaded';
       ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.line=e.message; } bar(); })},
         {l:'Copy text',p:1,dis:!ok,fn:paidOr(t,t.n,()=>resultCopy(RT.text).then(()=>{ RT.saved=null; RT.line='Text copied.'; toast('Text copied.'); bar(); },e=>{ RT.line=e.message; bar(); }))}],ok||RT.saved?'ok':RT.err&&RT.file?'bad':''); };
     RT.draw=draw;
-    fiWire(v,spec,{draw,set:()=>{},act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT_TEXT,false); if(l[0]&&here(spec)) readText(spec,l[0]); return; } if(k==='input:text'){ RT.text=el.value; RT.line=''; RT.saved=null; } }});
+    fiWire(v,spec,{draw,set:()=>{},act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT_TEXT,false); if(l[0]&&here(spec)) readText(spec,l[0]); return; } if(k==='input:text'){ RT.text=el.value; RT.line=''; RT.saved=null; bar(); } }});
     draw();
   };
 
@@ -50827,7 +50917,7 @@ if(OfficeKitData.source==='real'){
   async function checkLink(){
     const why=M.linkProblem(R.url); if(why){ R.linkMsg=why; R.linkBad=true; return R.draw(); }
     R.checking=true; R.link=null; R.linkMsg='Checking public link…'; R.linkBad=false; R.draw();
-    try{ R.link=await (await api('/api/media-import-previews',json('',{url:R.url.trim()}),'The link could not be previewed.')).json(); R.linkMsg='Link checked. The file is not downloaded until you press Prepare.';
+    try{ R.link=await (await api('/api/media-import-previews',json('',{url:R.url.trim()}),'The link could not be previewed.')).json(); R.linkMsg='Link checked. The file is not downloaded until you press the button above.';
       const k=M.linkKind(String(R.link.contentType||'')); if(k&&!R.files.length) selectKind(k); }
     catch(e){ R.linkMsg=e.message||'The public media link could not be previewed.'; R.linkBad=true; }
     finally{ R.checking=false; if(here()) R.draw(); }
@@ -51029,15 +51119,16 @@ if(OfficeKitData.source==='real'){
     const mine=checked().filter(f=>kindOfFile(f)===R.kind), some=mine.slice(0,LOOK_MAX); if(!some.length) return '';
     return `<div class="mt-looks n${Math.min(some.length,4)}">${some.map(f=>`<figure>${look(f)}<figcaption title="${esc(f.name)}"><b>${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'')}</span></figcaption></figure>`).join('')}</div>${mine.length>some.length?`<p class="faint mt-more">and ${mine.length-some.length} more</p>`:''}`;
   }
+  const kindTabs=()=>{ const ks=batchKinds();
+    return ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
+      return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:''; };
   function tilesHTML(){
     const off=[];
     const tiles=(MC.taskTiles[R.kind]||[]).map(tile=>{ const os=tile.ops.map(op).filter(Boolean); if(!os.length) return '';
       const ok=os.some(o=>o.available), why=ok?'':(os[0].reason||'Not available on this Mac'); if(!ok){ off.push([tile.title,why]); return ''; }
       return `<button class="mt-tile" aria-pressed="${tile.ops.includes(R.opId)}" data-fi="task" data-t="${esc(tile.ops.find(id=>(op(id)||{}).available)||tile.ops[0])}"${R.running?' aria-disabled="true"':''}><b>${esc(tile.title)}</b><span>${esc(tile.hint)}</span></button>`; }).join('');
     const ks=batchKinds(), cur=(MC.taskTiles[R.kind]||[]).find(t=>t.ops.includes(R.opId)), variants=cur&&cur.ops.length>1?cur.ops.filter(op):[];
-    const tabs=ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
-      return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:'';
-    return `${tabs}${looksHTML()}<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>${off.length?`<p class="faint mt-off" title="${esc([...new Set(off.map(x=>x[1]))].join(' '))}">Not in this version yet: ${esc(off.map(x=>x[0]).join(', '))}.</p>`:''}
+    return `<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>${off.length?`<p class="faint mt-off" title="${esc([...new Set(off.map(x=>x[1]))].join(' '))}">Not in this version yet: ${esc(off.map(x=>x[0]).join(', '))}.</p>`:''}
       ${variants.length>1?`<div class="fields" style="margin-top:10px">${fiF.seg('variant',`${cur.title} type`,variants.map(id=>MC.variantLabels[id]||id),MC.variantLabels[R.opId]||R.opId)}</div>`:''}
       ${R.caps?'':R.capsErr?`<p class="fi-chk" data-tone="bad" style="margin-top:10px">${esc(R.capsErr)}</p>`:'<p class="faint" style="font-size:12.5px;margin-top:10px">Loading operation availability…</p>'}</div>`;
   }
@@ -51052,15 +51143,16 @@ if(OfficeKitData.source==='real'){
   }
   function linkHTML(){
     return `<details class="mt-link"${R.linkOpen||R.link?' open':''}><summary data-fi="linkopen">Or use a link</summary>
-      ${R.link?`<div class="fi-fbar">${ico('link')}<div><b>${esc(R.link.host)} · ${esc(R.link.contentType)} · ${R.link.sizeBytes==null?'size unknown':esc(M.size(R.link.sizeBytes))} · expires in ${Number(R.link.expiresInSeconds)||0} seconds</b><span class="faint">Link checked. The file is not downloaded until you press Prepare.</span></div><a class="link" data-fi="unlink" style="margin-left:auto">Remove link</a></div>`
+      ${R.link?`<div class="fi-fbar">${ico('link')}<div><b>${esc(R.link.host)} · ${esc(R.link.contentType)} · ${R.link.sizeBytes==null?'size unknown':esc(M.size(R.link.sizeBytes))} · expires in ${Number(R.link.expiresInSeconds)||0} seconds</b><span class="faint">Link checked. The file is not downloaded until you press the button above.</span></div><a class="link" data-fi="unlink" style="margin-left:auto">Remove link</a></div>`
       :`<div class="mt-linkrow"><div class="input"><input type="url" data-fiin="url" value="${esc(R.url)}" maxlength="2048" placeholder="https://example.org/photo.webp" aria-label="Public HTTPS media link"></div><a class="link acc" data-fi="check">${R.checking?'Checking public link…':'Check link'}</a></div>
        <p class="help">A direct link to an image, video, PDF or audio file. Public HTTPS only; YouTube and X pages, sign-in links and private network addresses are refused.</p>`}
       ${R.linkMsg&&!R.link?`<p class="fi-chk" data-tone="${R.linkBad?'bad':'ok'}">${esc(R.linkMsg)}</p>`:''}
-      <p class="faint" style="font-size:12px;margin-top:6px">OfficeKit checks the link and file details first. The file is fetched only after you press the Prepare button. It is processed on this device and the result stays in OfficeKit until you save it.</p></details>`;
+      <p class="faint" style="font-size:12px;margin-top:6px">OfficeKit checks the link and file details first. The file is fetched only after you press the button above. It is processed on this device and the result stays in OfficeKit until you save it.</p></details>`;
   }
   // A mix of tasks, or a batch that didn't shrink, wasn't "compressed": it is ready.
   function doneVerb(all){
     const v=M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
+    if(ok.length&&ok.length===all.length&&ok.every(M.kept)) return M.KEPT;
     return new Set(all.map(itemKind)).size>1||v==='compressed'&&ok.length&&add('outputBytes')>=add('inputBytes')?'ready':v;
   }
   function doneHTML(){
@@ -51087,7 +51179,7 @@ if(OfficeKitData.source==='real'){
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
-    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
+    const looks=looksHTML(), work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${kindTabs()}<div class="${looks?'mt-work':''}">${looks?`<div>${looks}</div>`:''}<div>${tilesHTML()}${settingsHTML()}</div></div>`;
     return `${strip}${panel}<div>${work}</div>`;
   }
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
@@ -51173,7 +51265,7 @@ if(OfficeKitData.source==='real'){
         if(n) btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))});
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
       const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
-      const lbl=M.runLabel(MC,total,batchKinds(),R.opId);
+      const kinds=[...new Set(checked().map(kindOfFile))], lbl=M.runLabel(MC,total,kinds.length?kinds:[R.kind],kinds.length>1?kinds.map(k=>k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id):R.opId);
       ownBar(err?esc('Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
         [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
     R.draw=draw;

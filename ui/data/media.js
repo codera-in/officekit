@@ -24,12 +24,12 @@
     return { rows, ops };
   }
 
-  // runLabel: "Compress 2 images"; a mixed batch or a task without a verb says "Prepare 3 files".
-  function runLabel(MC, total, kinds, opId) {
+  // runLabel: the task in words, "Make 6 files smaller". Kinds that each do something else share only "Prepare 3 files".
+  function runLabel(MC, total, kinds, opIds) {
     if (!total) return 'Prepare';
-    const kind = kinds.length === 1 ? kinds[0] : null, tile = kind && MC.tileForOperation(opId);
-    const verb = tile ? tile.verb : '';
-    return verb ? `${verb} ${total} ${MC.nounFor(kind, total)}` : `Prepare ${total} ${total === 1 ? 'file' : 'files'}`;
+    const tiles = [].concat(opIds).map(MC.tileForOperation), noun = MC.nounFor(kinds.length === 1 ? kinds[0] : null, total);
+    const verbs = new Set(tiles.map(tile => (tile ? tile.verb : ''))), verb = verbs.size === 1 ? [...verbs][0] : '';
+    return verb === 'Compress' ? `Make ${total} ${noun} smaller` : verb ? `${verb} ${total} ${noun}` : `Prepare ${total} ${noun}`;
   }
   function resultVerb(MC, opId, options) {
     if (!opId) return 'prepared';
@@ -58,9 +58,12 @@
     const direction = after === before || change === 0 ? 'about the same size' : after < before ? `${change}% smaller` : `${change}% larger`;
     return `${size(before)} → ${size(after)}, ${direction}.`;
   }
+  // "Make smaller" could not: the service handed the original back (attributes.kept_original).
+  const KEPT = 'kept', kept = item => Boolean(item.attributes && item.attributes.kept_original);
   function batchHeadline({ ok, total, noun, verb, many }) {
     const okCount = Math.max(0, Number(ok) || 0), totalCount = Math.max(okCount, Number(total) || 0), nouns = many || `${noun}s`;
     if (!okCount) return `No ${nouns} ${verb}`;
+    if (verb === KEPT) return `${plural(okCount, noun, nouns)} already as small as ${okCount === 1 ? 'it gets' : 'they get'}`;
     if (okCount < totalCount) return `${okCount.toLocaleString('en-US')} of ${plural(totalCount, noun, nouns)} ${verb}`;
     return `${plural(okCount, noun, nouns)} ${verb}`;
   }
@@ -102,6 +105,7 @@
   // renderResults' detail for a ready file: sizes, the change, a size or loudness target, and the PDF/codec notes.
   function detailLine(item) {
     const a = item.attributes || {}, has = Number.isSafeInteger(item.inputBytes);
+    if (kept(item)) return `${size(item.outputBytes)} · already as small as it gets${has && item.outputBytes < item.inputBytes ? ', hidden details removed' : ''}`;
     const delta = has && item.inputBytes > 0 ? item.outputBytes === item.inputBytes ? ' · same size' : ` · ${Math.round(Math.abs(1 - item.outputBytes / item.inputBytes) * 100)}% ${item.outputBytes < item.inputBytes ? 'smaller' : 'larger'}` : '';
     const comparison = has ? `${size(item.inputBytes)} → ${size(item.outputBytes)}${delta}` : size(item.outputBytes);
     const target = Number.isFinite(a.output_lufs)
@@ -125,6 +129,6 @@
 
   window.OfficeKitMedia = Object.freeze({
     MAX_FILES, KIND_LABEL, KIND_ICON, NO_DESKTOP, kindOf, operations, operation, firstAvailable, intakeRows, runLabel, resultVerb, resultNoun,
-    size, saving, batchHeadline, helpFor, warningFor, toField, fromField, problem, detailLine, failure, linkProblem, linkKind, logoProblem,
+    size, saving, KEPT, kept, batchHeadline, helpFor, warningFor, toField, fromField, problem, detailLine, failure, linkProblem, linkKind, logoProblem,
   });
 })();

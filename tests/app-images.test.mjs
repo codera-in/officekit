@@ -62,3 +62,41 @@ test('the Photo card rows are 1.0.190\'s', () => {
   assert.equal(I.exifDate('nonsense'), 'nonsense');
   assert.match(I.exifDate('2026:09:14 18:42:00'), /2026/);
 });
+
+test('a page for one job starts on a setting that changes these photos', () => {
+  const jpg = [{ name: 'a.jpg' }, { name: 'b.JPEG' }], convert = B.ENTRY_STEPS.convert;
+  assert.deepEqual(plain(I.startForFiles('image_converter', convert, jpg)), [{ type: 'format', format: 'png' }]);
+  assert.equal(I.startForFiles('image_converter', convert, [{ name: 'a.jpg' }, { name: 'b.heic' }]), null);
+  assert.equal(I.startForFiles('image_batch', convert, jpg), null);
+  const size = (width, height) => ({ width, height }), edge = p => (plain(I.startForPhoto('image_resize', B.ENTRY_STEPS.resize, p, 'a.jpg')) || [{}])[0].max_edge;
+  assert.equal(edge(size(4000, 3000)), undefined); // 1600 already does something
+  assert.equal(edge(size(1080, 1440)), 1280);
+  assert.equal(edge(size(512, 384)), 256);
+  assert.equal(edge(size(20, 10)), undefined); // under the engine's 16 px
+  assert.deepEqual(plain(I.startForPhoto('image_border', B.ENTRY_STEPS.border, size(1000, 800), 'a.jpg')), [{ ...plain(B.ENTRY_STEPS.border[0]), width: 30, corner_radius: 60 }, { type: 'format', format: 'png' }]);
+  assert.equal(I.startForPhoto('image_border', B.ENTRY_STEPS.border, size(1000, 800), 'a.png').length, 1);
+});
+
+test('what a copy will be is said in plain words', () => {
+  const resize = [{ type: 'resize', max_edge: 1600 }], png = [{ type: 'format', format: 'png' }];
+  assert.equal(I.resizeNote(resize, { width: 512, height: 384 }), 'Already smaller than 1600 px, nothing to resize');
+  assert.equal(I.resizeNote(resize, { width: 1600, height: 900 }), 'Already 1600 px, nothing to resize');
+  assert.equal(I.resizeNote(resize, { width: 4000, height: 3000 }), '');
+  assert.equal(I.outFormat('a.heic', []), 'JPG');
+  assert.equal(I.outFormat('a.jpg', png), 'PNG');
+  assert.match(I.biggerNote('a.jpg', png, 100, 300), /^Bigger than the JPG: PNG keeps every dot/);
+  assert.equal(I.biggerNote('a.heic', [], 100, 200), 'Bigger than the HEIC: JPG needs more room for the same picture.');
+  assert.equal(I.biggerNote('a.jpg', resize, 100, 101), '');
+  assert.equal(I.printSize({ width: 512, height: 384 }, 300), '4.3 × 3.3 cm');
+  assert.equal(I.printSize({ width: 4000, height: 3000 }, 100), '102 × 76 cm');
+});
+
+test('Remove location says what was found and what is gone, never a coordinate', () => {
+  const rows = plain(I.foundRows({ found: [{ kind: 'location', text: '' }, { kind: 'camera', text: 'Apple iPhone 16 Pro' }], left: [{ kind: 'camera', text: 'x' }] }));
+  assert.deepEqual(rows, [{ label: 'Location', gone: true, text: 'Where it was taken' }, { label: 'Camera', gone: false, text: 'Apple iPhone 16 Pro' }]);
+  const report = (...removed) => ({ files: removed.map(r => ({ removed: r })) });
+  assert.equal(I.removedLine(report(['date'], [])), 'Details removed from 1 of 2 photos. The other one had none.');
+  assert.equal(I.removedLine(report(['date'], ['date'])), 'Details removed from all 2 photos.');
+  assert.equal(I.removedLine(report([], [])), 'None of these photos had location or camera details.');
+  assert.equal(I.removedLine({ files: [{ name: 'a' }] }), '');
+});

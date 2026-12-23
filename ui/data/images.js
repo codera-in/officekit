@@ -63,6 +63,67 @@
     return rows;
   }
 
-  window.OfficeKitImages = Object.freeze({ STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
+  /* ── what a photo's copy will be, said before it is made ── */
+  const NAMED = { JPG: 'JPG', JPEG: 'JPG', HEIC: 'HEIC', HEIF: 'HEIC', TIF: 'TIFF', WEBP: 'WebP' };
+  const formatOf = name => { const e = (/\.([^.]+)$/.exec(name || '') || ['', ''])[1].toUpperCase(); return NAMED[e] || e; };
+  const step = (steps, type) => steps.find(s => s.type === type);
+  function outFormat(name, steps) {
+    const chosen = step(steps, 'format'), from = formatOf(name);
+    return chosen ? { jpeg: 'JPG', png: 'PNG', webp: 'WebP' }[chosen.format] : from === 'HEIC' ? 'JPG' : from;
+  }
+  // The converter starts on a format the photos are not in already. null: the steps can stay.
+  function startForFiles(id, steps, files) {
+    if (id !== 'image_converter' || !step(steps, 'format')) return null;
+    const jpegs = files.length > 0 && files.every(f => formatOf(f.name) === 'JPG');
+    return jpegs ? steps.map(s => (s.type === 'format' ? { ...s, format: 'png' } : s)) : null;
+  }
+  // Resize and Border start on numbers that show on this photo: a size below its own, a corner it can be seen in.
+  const EDGES = [800, 1080, 1280, 1600, 1920, 2560, 3840];
+  function startForPhoto(id, steps, photo, name) {
+    const longest = Math.max(photo.width, photo.height);
+    if (id === 'image_resize') {
+      const s = step(steps, 'resize'); if (!s || longest > s.max_edge) return null;
+      const edge = EDGES.filter(x => x < longest).pop() || Math.round(longest / 2);
+      return edge < 16 ? null : steps.map(x => (x === s ? { ...s, max_edge: edge } : x));
+    }
+    if (id === 'image_border') {
+      const s = step(steps, 'border'); if (!s || s.corner_radius) return null;
+      const next = steps.map(x => (x === s ? { ...s, width: Math.min(2000, Math.max(2, Math.round(longest * 0.03))), corner_radius: Math.max(4, Math.round(longest * 0.06)) } : x));
+      // A JPG has no see-through corners, so a rounded one would not show.
+      return outFormat(name, steps) === 'JPG' && !step(steps, 'format') ? [...next, { type: 'format', format: 'png' }] : next;
+    }
+    return null;
+  }
+  function resizeNote(steps, photo) {
+    const s = step(steps, 'resize'), longest = Math.max(photo.width, photo.height);
+    if (!s || longest > s.max_edge) return '';
+    return longest === s.max_edge ? `Already ${s.max_edge} px, nothing to resize` : `Already smaller than ${s.max_edge} px, nothing to resize`;
+  }
+  // Why a copy takes more room than its original; '' when it does not.
+  function biggerNote(name, steps, before, after) {
+    if (!(after > before * 1.05)) return '';
+    const from = formatOf(name), to = outFormat(name, steps);
+    if (from !== to) return to === 'PNG' ? `Bigger than the ${from}: PNG keeps every dot exactly. It suits drawings and screenshots; for photos JPG is much smaller.`
+      : `Bigger than the ${from}: ${to} needs more room for the same picture.`;
+    return step(steps, 'border') ? 'Bigger than before: the border adds to the picture.' : 'A little bigger than before: the changed picture had to be saved again.';
+  }
+  const printSize = (photo, dpi) => { const cm = px => (px / dpi * 2.54).toFixed(px / dpi * 2.54 < 10 ? 1 : 0).replace(/\.0$/, ''); return `${cm(photo.width)} × ${cm(photo.height)} cm`; };
+
+  // What Remove location & camera info finds in one photo: a word for each kind, its value where that is safe to show.
+  const DETAILS = { location: 'Location', date: 'Date taken', camera: 'Camera', author: 'Names and notes', edits: 'Editing history' };
+  function foundRows(details) {
+    const left = new Set((details.left || []).map(d => d.kind));
+    return (details.found || []).map(d => ({ label: DETAILS[d.kind] || d.kind, gone: !left.has(d.kind),
+      text: d.kind === 'location' ? 'Where it was taken' : d.kind === 'date' ? exifDate(d.text) : d.text || 'From a photo app' }));
+  }
+  // The whole batch after a save: how many copies lost something. '' when nothing was to be removed by these steps.
+  function removedLine(report) {
+    const files = (report && report.files || []).filter(f => Array.isArray(f.removed)); if (!files.length) return '';
+    const had = files.filter(f => f.removed.length).length, rest = files.length - had;
+    if (!had) return files.length === 1 ? '' : 'None of these photos had location or camera details.';
+    return rest ? `Details removed from ${had} of ${files.length} photos. The other ${rest === 1 ? 'one' : rest} had none.` : files.length === 1 ? '' : `Details removed from all ${files.length} photos.`;
+  }
+
+  window.OfficeKitImages = Object.freeze({ formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
     bytesText, photos, stepDefaults, acceptPhotos, saveLine, exifDate, photoRows });
 })();

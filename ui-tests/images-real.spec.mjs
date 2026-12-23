@@ -7,7 +7,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 // 1.0.190 bounds and messages hold, and Save goes through the native save panel with Show in Finder after it.
 const TOOLS = [['image_batch', 'Resize, convert & compress'], ['image_resize', 'Resize Images'], ['image_exif_strip', 'Strip EXIF & GPS Metadata'],
   ['image_collage_sheet', 'Collage & contact sheet'], ['image_text', 'Image to text'], ['qr_generator', 'QR code'], ['image_icon_pack', 'App & web icons'],
-  ['image_data_uri', 'Image ↔ Data URI'], ['image_compare', 'Compare Images'], ['image_exif_view', 'EXIF Viewer']].map(([id, n]) => rec(id, n, 'Images'));
+  ['image_data_uri', 'Image ↔ Data URI'], ['image_compare', 'Compare Images'], ['image_exif_view', 'EXIF Viewer'], ['image_palette', 'Dominant Colors'], ['image_converter', 'Convert Images']].map(([id, n]) => rec(id, n, 'Images'));
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const png = name => ({ name, mimeType: 'image/png', buffer: Buffer.from(PNG1, 'base64') });
 const photo = (i, name = `p${i}.jpg`) => ({ id: `f${i}`, name, size_bytes: 1048576 * (i + 1) });
@@ -376,8 +376,8 @@ test('the Photo card reads photo details through a file job, hides the location 
   await page.locator('#v-tool [data-fi="show"]').click();
   await expect(page.locator('#v-tool .kv')).toContainText('51.5194° N');
   expect(posts.filter(p => p.body.kind === 'photo-details').map(p => p.body.options.include_location)).toEqual([false, true]);
-  await page.locator('#v-tool [data-fi="hex"]').click();
-  expect(await calls(page, 'result_copy_text')).toEqual([{ text: '#2E4A62, #D9C7A8' }]);
+  await expect(page.locator('#v-tool .fi-pic img')).toBeVisible();
+  await expect(page.locator('#v-tool .fi-swb')).toHaveCount(0); // the colors have a page of their own
   await page.locator('#v-tool [data-fi="clean"]').click();
   await expect(page.locator('#v-tool .fi-step[data-step="strip"]')).toHaveCount(1);
   await expect(page.locator('#v-tool .fi-pi')).toHaveText(['IMG_1.HEIC']);
@@ -394,4 +394,69 @@ test('a number typed into a step is clamped, and Save clicked straight after it 
   await expect(page.locator('#status')).toContainText('Saved 2 photos');
   expect(posts.find(p => p.body.kind === 'image-batch').body.options.steps[4]).toEqual({ type: 'adjust', brightness: 100, contrast: 0, saturation: 0 });
   await expect(page.locator('#v-tool [data-fk="s:4:brightness"]')).toHaveValue('100');
+});
+
+test('Main colors shows the photo with its five colors, and a press copies one', async ({ page }) => {
+  const colors = ['#2E4A62', '#D9C7A8', '#111111', '#222222', '#333333'].map(hex => ({ hex }));
+  await start(page, { tools: ['image_palette'], files: [photo(0)], jobs: { 'photo-details': { photo: { width: 40, height: 30, dpi: null, camera: '', taken: '', location: { present: false }, colors } }, 'image-preview': PREVIEW } });
+  await open(page, 'image_palette');
+  await page.locator('#v-tool [data-fi="pick"]').click();
+  await expect(page.locator('#v-tool .fi-swb b')).toHaveText(colors.map(c => c.hex));
+  await expect(page.locator('#v-tool .fi-pic img')).toBeVisible();
+  await expect(page.locator('#v-tool .kv')).toHaveCount(0);
+  await page.locator('#v-tool .fi-swb').nth(1).click();
+  expect(await calls(page, 'result_copy_text')).toEqual([{ text: '#D9C7A8' }]);
+});
+
+test('a photo with no camera or date says so', async ({ page }) => {
+  await start(page, { tools: ['image_exif_view'], files: [photo(0)], jobs: { 'photo-details': { photo: { width: 40, height: 30, dpi: null, camera: '', taken: '', location: { present: false }, colors: [] } }, 'image-preview': PREVIEW } });
+  await open(page, 'image_exif_view');
+  await page.locator('#v-tool [data-fi="pick"]').click();
+  await expect(page.locator('#v-tool .fi-none')).toHaveText('No camera or date details in this photo');
+});
+
+test('Remove location says what is in the photo, then that it is gone, and a saved batch is not saved twice', async ({ page }) => {
+  const details = { found: [{ kind: 'location', text: '' }, { kind: 'camera', text: 'Apple iPhone 16 Pro' }], left: [] };
+  const { posts } = await start(page, { tools: ['image_exif_strip'], jobs: { 'image-preview': { ...PREVIEW, details }, 'image-estimate': { estimated_bytes: 1 },
+    'image-batch': { count: 2, total_in_bytes: 2048, size_bytes: 2000, displayName: 'Photos (edited)', folder_id: 'folder-1', skipped: [], files: [{ removed: ['location', 'camera'] }, { removed: [] }] } } });
+  await open(page, 'image_exif_strip');
+  await page.locator('#v-tool [data-fi="files"]').first().click();
+  await expect(page.locator('#fi-prevbox img')).toHaveCount(1); // one picture, not the same one twice
+  await expect(page.locator('#fi-prevbox .fi-frow')).toHaveText(['LocationWhere it was takenWill be removed', 'CameraApple iPhone 16 ProWill be removed']);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#fi-prevbox .fi-frow em')).toHaveText(['Removed', 'Removed']);
+  await expect(page.locator('#fi-prevbox')).toContainText('Details removed from 1 of 2 photos. The other one had none.');
+  await expect(page.locator('#status')).toContainText('Saved 2 photos');
+  await expect(page.locator('#b-act')).toHaveText('Show in Finder');
+  await page.locator('#b-act').click();
+  const job = (await calls(page, 'file_job_reveal'))[0];
+  expect(job.itemId).toBe('folder-1');
+  expect(posts.filter(p => p.body.kind === 'image-batch')).toHaveLength(1);
+  // Something changed: it is a new save again.
+  await page.locator('#v-tool select[data-fich="add"]').selectOption('grayscale');
+  await expect(page.locator('#b-act')).toHaveText(/Save 2 photos/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+test('Resize starts below the photo’s own size and says when there is nothing to resize; Convert starts on another format', async ({ page }) => {
+  const small = { before: { ...PREVIEW.before, width: 1440, height: 1080 }, after: { ...PREVIEW.after, width: 1280, height: 960 } };
+  await start(page, { tools: ['image_resize', 'image_converter'], jobs: { 'image-preview': small, 'image-estimate': { estimated_bytes: 1 } } });
+  await open(page, 'image_resize');
+  await page.locator('#v-tool [data-fi="files"]').first().click();
+  await expect(page.locator('#v-tool [data-fk="s:0:max_edge"]')).toHaveValue('1280');
+  await page.locator('#v-tool [data-fk="s:0:max_edge"]').selectOption('1920');
+  await expect(page.locator('#fi-prevbox .fi-say')).toHaveText('Already smaller than 1920 px, nothing to resize');
+  await open(page, 'image_converter');
+  await expect(page.locator('#v-tool [data-fk="s:0:format"]')).toHaveValue('png');
+  await expect(page.locator('#fi-prevbox h2')).toContainText('JPG → PNG');
+  await expect(page.locator('#v-tool .fi-step')).not.toContainText('HEIC');
+});
+
+test('Image to text with nothing found is read-only and says so', async ({ page }) => {
+  await start(page, { tools: ['image_text'], routes: { '/api/image-texts': { json: { text: '', lines: [], width: 1, height: 1, engine: 'vision', language: null } } } });
+  await open(page, 'image_text');
+  await pick(page, '#v-tool [data-fi="pick"]', [png('sky.png')]);
+  await expect(page.locator('#fi-ocrt')).toHaveAttribute('placeholder', 'No text found');
+  await expect(page.locator('#fi-ocrt')).not.toBeEditable();
+  await expect(page.locator('#b-act')).toBeDisabled();
 });

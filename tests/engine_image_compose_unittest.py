@@ -271,7 +271,11 @@ class IconPackTests(unittest.TestCase):
             "macos/icon.iconset/icon_128x128.png", "macos/icon.iconset/icon_128x128@2x.png",
             "macos/icon.iconset/icon_256x256.png", "macos/icon.iconset/icon_256x256@2x.png",
             "macos/icon.iconset/icon_512x512.png", "macos/icon.iconset/icon_512x512@2x.png",
+            "macos/icon.icns",
         ]))
+        with Image.open(io.BytesIO(archive.read("macos/icon.icns"))) as icns:
+            self.assertEqual(icns.format, "ICNS")
+            self.assertEqual(max(icns.info["sizes"]), (512, 512, 2))
         self.assertEqual(decode(archive.read("macos/icon.iconset/icon_512x512@2x.png")).size, (1024, 1024))
         self.assertEqual(decode(archive.read("web/android-chrome-192x192.png")).size, (192, 192))
 
