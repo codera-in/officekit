@@ -554,7 +554,11 @@ def _identifier_words(text):
 
 
 def _sentence_case(text, locale):
-    lowered = _case_lower(text, locale)
+    # A new line starts a new sentence, so a list or a set of headings keeps its capitals.
+    return "".join(_sentence_line(line, locale) for line in _case_lower(text, locale).splitlines(keepends=True))
+
+
+def _sentence_line(lowered, locale):
     match = _LETTER_PATTERN.search(lowered)
     if match is None:
         return lowered

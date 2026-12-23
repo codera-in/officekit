@@ -227,8 +227,11 @@ def line_operations(text: str, *, trim: bool, remove_empty: bool, dedupe: bool, 
     if len(lines) > MAX_LINES:
         raise TextToolInputError()
     lines_in = len(lines)
+    trimmed = 0
     if trim:
-        lines = [line.strip() for line in lines]
+        stripped = [line.strip() for line in lines]
+        trimmed = sum(after != before for after, before in zip(stripped, lines))
+        lines = stripped
     removed_empty = 0
     if remove_empty:
         kept = [line for line in lines if line.strip()]
@@ -256,6 +259,7 @@ def line_operations(text: str, *, trim: bool, remove_empty: bool, dedupe: bool, 
         "result": "\n".join(lines),
         "lines_in": lines_in,
         "lines_out": len(lines),
+        "trimmed": trimmed,
         "removed_empty": removed_empty,
         "removed_duplicates": removed_duplicates,
     }

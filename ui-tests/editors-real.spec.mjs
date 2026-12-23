@@ -6,6 +6,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 // Converter and the Clipboard & Snippets Studio send 1.0.190's requests, show its answers and messages, and Copy, Save and
 // Download hold the real result.
 const TOOLS = [rec('markdown_editor', 'Markdown editor', 'Developer & network'), rec('data_converter', 'Spreadsheet & Data Converter', 'Developer & network'),
+  rec('html_to_markdown', 'HTML to Markdown', 'Developer & network'), rec('markdown_toc', 'Table of contents', 'Developer & network'), rec('data_duplicates', 'Find duplicate rows', 'Developer & network'),
   rec('data_clean_explore', 'Clean & explore a table', 'Developer & network'), rec('clipboard_manager', 'Clipboard & Snippets Studio', 'Developer & network')];
 
 // A native shell: every invoke is logged; listeners are kept so a test can fire Quit.
@@ -153,6 +154,40 @@ test('Markdown: Paste HTML converts through the API; Insert table of contents se
   await expect(page.locator('#status')).toHaveText('Table of contents inserted.');
   expect(posts.find(p => p.path.endsWith('tocs')).body).toEqual({ markdown: '# Team\n\nRead **this**.\n', cursor: 8, levels: '2-4' });
   await expect(page.locator('#dvm-in')).toHaveValue(/\[Team\]\(#team\)/);
+});
+
+test('HTML to Markdown converts as HTML is pasted, and Copy and Save hold the Markdown beside it; the draft is untouched', async ({ page }) => {
+  await start(page, { tool: 'html_to_markdown', routes: { '/api/developer/markdown-conversions': b => ({ markdown: `md of ${b.html}\n`, removed: { scripts: 1, styles: 0 } }) } });
+  await open(page, 'html_to_markdown');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await page.locator('#dvm-html').fill('<b>x</b>');
+  await expect(page.locator('#dvm-md-out')).toHaveText('md of <b>x</b>');
+  await expect(page.locator('#status')).toHaveText('Converted. Removed 1 script.');
+  await page.getByRole('button', { name: 'Copy Markdown' }).click();
+  await expect.poll(() => calls(page, 'result_copy_text')).toEqual([{ text: 'md of <b>x</b>\n' }]);
+  await page.locator('#b-act').click();
+  await expect.poll(() => saved(page)).toEqual([{ name: 'converted.md', text: 'md of <b>x</b>\n' }]);
+  await page.locator('[data-dvm-mode="Write Markdown"]').click();
+  await expect(page.locator('#dvm-in')).toHaveValue('');
+});
+
+test('Table of contents: the list is shown first, its button waits for headings, and it goes under the title', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'markdown_toc', routes: {
+    '/api/developer/markdown-renderings': b => ({ ...RENDER(b.markdown), outline: b.markdown.includes('#') ? RENDER('').outline : [] }),
+    '/api/developer/markdown-tocs': { markdown: '# Notes\n<!-- toc -->\n- [Next](#next)\n<!-- /toc -->\n## Next', action: 'inserted' } } });
+  await open(page, 'markdown_toc');
+  const act = page.locator('#b-act');
+  await expect(act).toHaveText(/Insert table of contents/); await expect(act).toBeDisabled();
+  await page.locator('#dvm-in').fill('plain');
+  await expect(act).toBeDisabled();
+  await page.locator('#dvm-in').fill('# Notes\n\n## Next');
+  await expect(page.locator('.dv-toc li')).toHaveText(['Next']);
+  await expect(act).toBeEnabled();
+  await act.click();
+  await expect(page.locator('#dvm-in')).toHaveValue(/\[Next\]\(#next\)/);
+  expect(posts.find(p => p.path.endsWith('tocs')).body).toEqual({ markdown: '# Notes\n\n## Next', cursor: 8, levels: '2-3' });
+  await expect(act).toHaveText(/Save \.md/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
 
 test('Markdown: Download saves the API\'s full HTML page or the Documents to PDF answer', async ({ page }) => {
@@ -319,8 +354,8 @@ test('Clean & explore: the table is uploaded once; the filter, sort, steps and t
   await expect.poll(() => posts.filter(p => p.path === '/api/data-tables').length).toBe(2);
   await expect(page.locator('.dc-steps li')).toHaveCount(1);
   await page.locator('#b-act').click();
-  await expect.poll(async () => (await saved(page)).map(s => s.name)).toEqual(['pasted.json']);
-  expect(posts.find(p => p.path.endsWith('/exports')).body).toEqual({ steps: [{ op: 'trim', columns: ['city'] }], target_format: 'json', filter: [{ column: 'city', op: 'eq', value: 'London' }], sort: { column: 'amount', direction: 'asc' } });
+  await expect.poll(async () => (await saved(page)).map(s => s.name)).toEqual(['pasted.csv']);
+  expect(posts.find(p => p.path.endsWith('/exports')).body).toEqual({ steps: [{ op: 'trim', columns: ['city'] }], target_format: 'csv', filter: [{ column: 'city', op: 'eq', value: 'London' }], sort: { column: 'amount', direction: 'asc' } });
   await page.locator('[data-dc-tab="profile"]').click();
   await expect(page.locator('.dc-wb table tbody tr')).toHaveText([/amount\s*number\s*1\s*1\s*10\s*10\s*average 10; every value is different/]);
   await page.locator('#b-dl').click();
@@ -342,6 +377,29 @@ test('Clean & explore: the table is uploaded once; the filter, sort, steps and t
   expect((await saved(page)).at(-1).text).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
+});
+
+test('Duplicate rows: both rows of a pair show, the one that goes is marked, and the filled button removes it; then the file downloads as itself', async ({ page }) => {
+  const pair = { ...VIEW, rows: [['Ada', 'London', '10'], ['Ada', 'London', '10']], row_numbers: [1, 4], duplicate_rows: [4], total_rows: 4, matching_rows: 2, marks: { duplicates: 1, blanks: 0, rule_failures: null } };
+  const { posts } = await start(page, { tool: 'data_duplicates', routes: { '/api/data-tables': TABLE,
+    '/api/data-tables/t1/views': b => b.steps.length ? { ...VIEW, duplicate_rows: [], step_counts: [1], step_failures: [0] } : pair,
+    '/api/data-tables/t1/exports': { status: 200, body: 'x' } } });
+  await open(page, 'data_duplicates');
+  const fc = page.waitForEvent('filechooser');
+  await page.locator('.drop button').click();
+  await (await fc).setFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
+  await expect(page.locator('#dc-grid tbody tr')).toHaveCount(2);
+  await expect(page.locator('#dc-grid tbody tr').nth(0)).toContainText('Stays');
+  await expect(page.locator('#dc-grid tbody tr').nth(1)).toContainText('Goes');
+  await expect(page.locator('[data-dcsel="to"]')).toHaveCount(0);
+  await expect(page.locator('#b-act')).toHaveText('Remove 1 duplicate row'); await expect(page.locator('#b-act')).toHaveClass(/primary/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await page.locator('#b-act').click();
+  await expect.poll(() => posts.filter(p => p.path.endsWith('/views')).at(-1).body.steps).toEqual([{ op: 'dedupe' }]);
+  await expect(page.locator('#status')).toHaveText('Removed 1 duplicate row. The original file is unchanged.');
+  await expect(page.locator('#b-act')).toHaveText('Download .csv');
+  await page.locator('#b-act').click();
+  await expect.poll(async () => (await saved(page)).map(s => s.name)).toEqual(['pasted.csv']);
 });
 
 /* ── Clipboard & Snippets Studio ── */

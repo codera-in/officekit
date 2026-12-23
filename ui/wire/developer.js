@@ -139,36 +139,40 @@ if(OfficeKitData.source==='real'){
   dvTextView=function(v){
     const S=DVS.text, locale={Standard:'root',Turkish:'tr',Azeri:'az'};
     const cut=s=>{ s=String(s).replace(/\s*\n\s*/g,' ↵ '); return s.length>120?s.slice(0,120)+'…':s; };
-    const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
+    const row=(k,val)=>`<tr><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
     const rowsOf=()=>[...DVW.caseRows(TXX.cases).map(([,l,x])=>[l,x,'case']),...TX_ROWS.map(([k,l])=>[l,String(TXX.transforms[k]??''),'tr'])];
+    const filler=()=>DVW.PLACEHOLDER_PARAGRAPHS.slice(0,parseInt(S.paras,10)||3).join('\n\n');
+    const jobText=()=>S.job==='placeholder'?filler():TXX.counts?(rowsOf().find(r=>r[0]===dvJobRow(S))||[])[1]:'';
     const draw=err=>{ const out=$('#dvx-out'); if(!out) return;
-      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p>No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
-      if(err){ out.innerHTML=errLine(err); ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
+      if(S.job==='placeholder'){ out.innerHTML=dvJobCard(S,filler()); dvJobBar(S,filler()); return; }
+      if(!S.text&&S.job){ out.innerHTML=dvJobCard(S,null); dvJobBar(S,''); return; }
+      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><div class="dv-tocrow">No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvParas(S)}</div></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
+      if(err){ out.innerHTML=errLine(err); ownBar('',[{l:S.job?'Copy result':'Copy counts',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
       if(!TXX.counts) return;
       const rs=rowsOf();
-      out.innerHTML=`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${DVW.countRows(TXX.counts).map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
-        <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2><label class="dv-inl faint">Language for casing ${dvSel('locale',['Standard','Turkish','Azeri'],S.locale,'Language for casing')}</label></div><table class="tb"><tbody>${rs.filter(x=>x[2]==='case').map(x=>row(x[0],x[1],false)).join('')}</tbody></table></div>
-        <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${rs.filter(x=>x[2]==='tr').map(x=>row(x[0],x[1],S.hl===x[0])).join('')}</tbody></table></div>`;
-      ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok'); };
-    const paint=()=>{ const text=S.text; TXX.counts=null; if(!text){ draw(); return; }
+      out.innerHTML=(S.job?dvJobCard(S,jobText()):'')+dvJobMore(S,`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${DVW.countRows(TXX.counts).map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
+        <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2>${S.job==='case'?'':dvLocale(S)}</div><table class="tb"><tbody>${rs.filter(x=>x[2]==='case').map(x=>row(x[0],x[1])).join('')}</tbody></table></div>
+        <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${rs.filter(x=>x[2]==='tr').map(x=>row(x[0],x[1])).join('')}</tbody></table></div>`);
+      if(S.job) dvJobBar(S,jobText()); else ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok'); };
+    const paint=()=>{ const text=S.text; TXX.counts=null; if(!text||S.job==='placeholder'){ draw(); return; }
       TXX.ask(async()=>{ const lc=locale[S.locale]||'root', a=DSL.textAnalysisRequest(text);
         const cases=DVW.caseRows({}).map(([style])=>{ const r=DSL.textCaseRequest({text,style,locale:lc}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput).then(d=>[style,String(DSL.expectObject(d).result??'')]); });
         const trs=TX_ROWS.map(([k])=>{ const r=DSL.textTransformRequest({text,transform:k}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput).then(d=>[k,DSL.expectTextTransform(d).result]); });
         const [an,...pairs]=await Promise.all([DSL.postJson(a.path,a.body,DSL.MESSAGES.textInput),...cases,...trs]);
         return {counts:DSL.expectObject(an),cases:Object.fromEntries(pairs.slice(0,cases.length)),transforms:Object.fromEntries(pairs.slice(cases.length))}; })
       .then(({ok,v,e})=>{ if(!ok) return; if(v) Object.assign(TXX,v); draw(e&&(e.message||DSL.MESSAGES.textInput)); }); };
-    v.innerHTML=`<div class="tool">${dvStrip('Text')}<div class="fld"><label for="dvx-in">Text</label><textarea class="ta" id="dvx-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div><div id="dvx-out" style="margin-top:12px"></div></div>`;
+    v.innerHTML=`<div class="tool">${dvStrip('Text')}${dvTextInput(S)}<div id="dvx-out" style="margin-top:12px"></div></div>`;
     hydrate(v);
-    let tm; $('#dvx-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
+    let tm; const inp=$('#dvx-in'); if(inp) inp.oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if(q('[data-dvx="ph"]')){ S.text=DVW.PLACEHOLDER_PARAGRAPHS.slice(0,parseInt(S.paras,10)||3).join('\n\n'); $('#dvx-in').value=S.text; paint(); return; }
+      if(q('[data-dvx="ph"]')){ S.text=filler(); $('#dvx-in').value=S.text; paint(); return; }
+      if((el=q('[data-dvx-q]'))){ S.quotes=el.dataset.dvxQ; draw(); return; }
       if((el=q('[data-dvx-copy]'))){ const x=rowsOf().find(r=>r[0]===el.dataset.dvxCopy); if(x) copyNow(x[1],`${x[0]} copied.`); return; }
       dvClick(e); };
-    v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras') S.paras=e.target.value; if(k==='locale'){ S.locale=e.target.value; paint(); } };
+    v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras'){ S.paras=e.target.value; if(S.job) draw(); } if(k==='style'){ S.style=e.target.value; draw(); } if(k==='locale'){ S.locale=e.target.value; paint(); } };
     dvTip('Counts and every case style update as you type, on this Mac. Text is never saved. Characters are Unicode grapheme clusters; words are runs with a letter or number; a final line break adds no line. Turkish and Azeri change how i and I are cased.');
-    DEVX.copy=()=>TXX.counts&&DSL.analysisLines(TXX.counts); DV.copy=()=>dvCopied('Counts copied.');
+    DEVX.copy=()=>S.job?jobText():TXX.counts&&DSL.analysisLines(TXX.counts); DV.copy=()=>dvCopied(S.job==='placeholder'?'Text copied.':S.job?'Result copied.':'Counts copied.');
     paint();
-    if(S.focusPh){ S.focusPh=false; const l=$('#dvx-ph'); if(l){ l.setAttribute('tabindex','0'); l.focus(); } }
   };
 
   /* ── Lines: /api/developer/line-operations ── */
@@ -180,14 +184,16 @@ if(OfficeKitData.source==='real'){
     const paint=()=>{ const out=$('#dvl-out'); if(!out) return;
       const ig=$('[data-dvck="ignoreCase"]',v); if(ig) ig.setAttribute('aria-disabled',String(!(S.dedupe||S.sort!=='Off')));
       $('#dvl-applied').textContent=DVW.appliedSteps(opts()); LNX.data=null;
-      const bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],cls||'');
+      const bar=(msg,ok,cls)=>ownBar(msg,[...(S.then==='Shuffle'?[{l:'Shuffle again',dis:!ok,fn:paint}]:[]),{l:'Download .txt',dis:!ok,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],cls||'');
       if(!S.text){ out.value=''; $('#dvl-err').innerHTML=''; bar('',false); return; }
       LNX.ask(async()=>{ const r=DSL.lineOperationsRequest({text:S.text,...opts()}); return DSL.expectLineOperations(await DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput)); })
       .then(({ok,v:d,e})=>{ if(!ok||!$('#dvl-out')) return;
         if(e){ out.value=''; $('#dvl-err').innerHTML=errLine(e.message||DSL.MESSAGES.textInput); bar('',false,'bad'); return; }
         LNX.data=d; out.value=d.result; $('#dvl-err').innerHTML='';
+        // What each option chosen here did, or that it found nothing to do.
+        const nothing=[S.trim&&!d.trimmed?'nothing to trim':'',S.removeEmpty&&!d.removed_empty?'no empty lines':'',S.dedupe&&!d.removed_duplicates?'no duplicates':''].filter(Boolean);
         const removed=[d.removed_empty?`${n0(d.removed_empty)} empty`:'',d.removed_duplicates?`${n0(d.removed_duplicates)} duplicate${d.removed_duplicates===1?'':'s'}`:''].filter(Boolean);
-        bar(`${n0(d.lines_in)} lines in, ${n0(d.lines_out)} out${removed.length?` · removed ${removed.join(' and ')}`:''}`,true); }); };
+        bar(`${n0(d.lines_in)} lines in, ${n0(d.lines_out)} out${d.trimmed?` · trimmed ${n0(d.trimmed)}`:''}${removed.length?` · removed ${removed.join(' and ')}`:''}${nothing.length?` · ${nothing.join(', ')}`:''}`,true); }); };
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
       <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','Ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
         <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'Then').replace('<option selected>Keep<','<option selected value="Keep">Leave in that order<').replace('<option >Keep<','<option value="Keep">Leave in that order<')}</label>
@@ -206,11 +212,12 @@ if(OfficeKitData.source==='real'){
   /* ── Find: /api/developer/text-replacements and text-extractions ── */
   const FDX={ask:ask(),data:null};
   const FD_KIND={Emails:'emails',Links:'links','Phone numbers':'phones',Numbers:'numbers','Hashtags & mentions':'tags','My pattern':'pattern'};
+  const FD_NONE={Emails:'No email addresses in this text',Links:'No links in this text','Phone numbers':'No phone numbers in this text',Numbers:'No numbers in this text','Hashtags & mentions':'No hashtags or mentions in this text','My pattern':'Nothing in this text fits the pattern'};
   dvFindView=function(v){
     const S=DVS.find;
     const paint=()=>{ const m=$('#dvf-m'), out=$('#dvf-out'); if(!out) return; FDX.data=null;
       const rep=S.mode==='Replace', bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(rep?'replaced.txt':'extracted.txt')},{l:rep?'Copy result':'Copy list',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(rep?'Result copied.':'List copied.')}],cls||'');
-      const reset=msg=>{ out.value=''; if(m) m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
+      out.placeholder=''; const reset=msg=>{ out.value=''; if(m) m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
       if(!S.text) return reset();
       if(rep&&!S.find) return reset(DSL.MESSAGES.findEmpty);
       if(!rep&&S.kind==='My pattern'&&!S.userPattern) return reset(DSL.MESSAGES.patternEmpty);
@@ -222,6 +229,7 @@ if(OfficeKitData.source==='real'){
         if(rep){ out.value=d.result;
           if(m){ const t=S.text; if(t.length<=200000){ let last=0; const parts=[]; for(const sp of d.spans){ parts.push(esc(t.slice(last,sp.start)),`<mark>${esc(t.slice(sp.start,sp.end))}</mark>`); last=sp.end; } parts.push(esc(t.slice(last))); m.innerHTML=parts.join(''); } else m.innerHTML=''; }
           bar(`${esc(`${n0(d.matches)} match${d.matches===1?'':'es'} on ${n0(d.lines_with_matches)} line${d.lines_with_matches===1?'':'s'}${d.spans_truncated?' · the first 10,000 are highlighted':''}`)} · Done on this Mac`,true); }
+        else if(!d.items.length){ out.value=''; const none=FD_NONE[S.kind]; out.placeholder=none; bar(none,false); }
         else { out.value=d.items.join('\n'); bar(`${esc(`${n0(d.total)} found, ${n0(d.unique_count)} unique`)} · Done on this Mac`,true); } }); };
     const draw=()=>{
       v.innerHTML=`<div class="tool dv-wide">${dvStrip('Find')}

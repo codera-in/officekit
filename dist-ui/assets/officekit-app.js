@@ -1679,10 +1679,11 @@
       title: request => UTILITY[request.operation].title,
       inputs: request => ({ ...request.body, operation: request.operation }),
       view(d, inputs, _v, request) {
-        if (request.operation === 'percent_of') return kv([[`${inputs.percent}% of ${inputs.value}`, d.result.toFixed(2)]], {
+        const short = n => String(Number(n.toFixed(2))); // 36, not 36.00
+        if (request.operation === 'percent_of') return kv([[`${inputs.percent}% of ${inputs.value}`, short(d.result)]], {
           formula: `${loc(inputs.value)} × ${loc(inputs.percent)}%`,
-          note: 'Rounded to two decimal places.' });
-        if (request.operation === 'percentage_change') return kv([['Percentage change', `${d.change_percent > 0 ? '+' : ''}${d.change_percent.toFixed(2)}%`], ['Change', d.change_value.toFixed(2)], ['Direction', d.direction.replace('_', ' ')]], {
+          note: Math.abs(inputs.value * inputs.percent / 100 - Number(short(d.result))) > 1e-9 * Math.max(1, d.result) ? 'Rounded to two decimal places.' : '' });
+        if (request.operation === 'percentage_change') return kv([['Percentage change', `${d.change_percent > 0 ? '+' : ''}${short(d.change_percent)}%`], ['Change', short(d.change_value)], ['Direction', d.direction.replace('_', ' ')]], {
           formula: `(${loc(inputs.new_value)} − ${loc(inputs.original_value)}) ÷ ${loc(inputs.original_value)}`,
           note: 'Compared with the original value.' });
         return kv([['Price after discount', d.discounted_price.toFixed(2)], ['Savings', d.savings.toFixed(2)]], {
@@ -1836,7 +1837,7 @@
         return body;
       },
       shape: { net_gain: 'number', roi_percent: 'number', total_cost: 'number' },
-      view: d => kv([['Net gain', formatValue(d.net_gain)], ['Return on investment', formatPercent(d.roi_percent)], ['Total cost including fees', formatValue(d.total_cost)]],
+      view: d => kv([['Return on investment', formatPercent(d.roi_percent)], ['Net gain', formatValue(d.net_gain)], ['Total cost including fees', formatValue(d.total_cost)]],
         { note: 'This is the total, not a yearly rate. For growth per year, use Growth rate.' }),
     },
     cagr: {
@@ -4454,7 +4455,8 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
 
   const formatAll = color => FORMATS.map(format => ({ ...format, value: formatColor(color, format.id) }));
 
-  // ── WCAG 2 contrast (solid color; opacity ignored) ──
+  // ── WCAG 2 contrast. A see-through color is scored as it looks: blended over white. ──
+  const onWhite = ({ r, g, b, a = 1 }) => Object.fromEntries(Object.entries({ r, g, b }).map(([key, value]) => [key, Math.round(value * a + 255 * (1 - a))]));
   function relativeLuminance({ r, g, b }) {
     const [red, green, blue] = [r, g, b].map(value => {
       const channel = value / 255;
@@ -4473,7 +4475,7 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
 
   function contrastChecks(color) {
     const white = { r: 255, g: 255, b: 255 };
-    const ratio = contrastRatio({ ...color, a: 1 }, white);
+    const ratio = contrastRatio(onWhite(color), white);
     const verdict = { ratio, text: ratioText(ratio), pass: ratio >= AA_RATIO };
     return [
       { id: 'text', label: 'Text on this color', ...verdict },
@@ -4506,7 +4508,7 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
   const model = {
     RECENT_LIMIT, DEBOUNCE_MS, AA_RATIO, RECENT_KEY, FORMATS,
     parseColor, describe, formatColor, formatAll, rgbToHsl, rgbToHsv, hslToRgb, hsvToRgb,
-    relativeLuminance, contrastRatio, contrastChecks, ratioText, addRecent, loadRecent, saveRecent,
+    relativeLuminance, contrastRatio, contrastChecks, onWhite, ratioText, addRecent, loadRecent, saveRecent,
   };
   global.OfficeKitColor = model;
   if (typeof module === 'object' && module.exports) module.exports = model;
@@ -4569,7 +4571,7 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
   }
 
   function renderContrast() {
-    const solid = `rgb(${state.color.r} ${state.color.g} ${state.color.b})`;
+    const shown = onWhite(state.color), solid = `rgb(${shown.r} ${shown.g} ${shown.b})`;
     for (const check of contrastChecks(state.color)) {
       const box = el(`color-contrast-${check.id}`);
       if (!box) continue;
@@ -24379,9 +24381,18 @@ window.officekitCsvFormulaGuard=csvFormulaGuard;
     const plotW = width - pad.left - pad.right;
     const plotH = height - pad.top - pad.bottom;
     const values = series.map(point => Number(point.value) || 0);
-    const top = Math.max(0, ...values);
-    const bottom = Math.min(0, ...values);
-    const span = top - bottom || 1;
+    // The axis ends on round numbers: steps of 1, 2, 2.5 or 5 times a power of ten, and whole ones for whole values.
+    const high = Math.max(0, ...values);
+    const low = Math.min(0, ...values);
+    const rough = (high - low || 1) / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    let step = [1, 2, 2.5, 5, 10].find(n => n * power >= rough * 0.999) * power;
+    if (step < 1 && values.every(Number.isInteger)) step = 1;
+    const first = Math.floor(low / step + 1e-9);
+    const last = Math.max(first + 1, Math.ceil(high / step - 1e-9));
+    const top = last * step;
+    const bottom = first * step;
+    const span = top - bottom;
     const y = value => pad.top + plotH - ((value - bottom) / span) * plotH;
     const slot = series.length ? plotW / series.length : plotW;
     const items = series.map((point, index) => {
@@ -24390,7 +24401,7 @@ window.officekitCsvFormulaGuard=csvFormulaGuard;
       const barW = Math.max(2, slot * 0.7);
       return { label: String(point.label), value, cx, x: cx - barW / 2, w: barW, y: Math.min(y(value), y(0)), h: Math.abs(y(value) - y(0)) };
     });
-    const ticks = [0, 0.5, 1].map(f => bottom + span * f).map(value => ({ value, y: y(value) }));
+    const ticks = Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12))).map(value => ({ value, y: y(value) }));
     const line = kind === 'line' ? items.map(item => `${item.cx.toFixed(1)},${y(item.value).toFixed(1)}`).join(' ') : '';
     return { width, height, pad, baseline: y(0), items, ticks, line };
   }
@@ -29377,7 +29388,7 @@ SPEC({
     if (mode === 'Percent of a value') {
       const p = req(v.percent), x = req(v.value);
       if (p < 0 || p > 1e6 || x < 0 || x > 1e12) bad();
-      return { kind: "kv", items: [[`${p}% of ${x}`, r2(p * x / 100).toFixed(2)]], formula: `${x.toLocaleString()} × ${p.toLocaleString()}%`, note: "Rounded to two decimal places.", copy: true, download: false };
+      const exact = p * x / 100, shown = r2(exact); return { kind: "kv", items: [[`${p}% of ${x}`, String(shown)]], formula: `${x.toLocaleString()} × ${p.toLocaleString()}%`, note: Math.abs(exact - shown) > 1e-9 ? "Rounded to two decimal places." : "", copy: true, download: false };
     }
     if (mode === 'Percentage change') {
       const o = req(v.original), n = req(v.newValue);
@@ -29549,17 +29560,17 @@ SPEC({
     const [R, G, B] = [c.r, c.g, c.b].map(x => x / 255), mx = Math.max(R, G, B), mn = Math.min(R, G, B), dl = mx - mn;
     let hue = dl === 0 ? 0 : mx === R ? ((G - B) / dl) % 6 : mx === G ? (B - R) / dl + 2 : (R - G) / dl + 4; hue *= 60; if (hue < 0) hue += 360;
     const L = (mx + mn) / 2, Sl = dl === 0 ? 0 : dl / (1 - Math.abs(2 * L - 1)), Sv = mx === 0 ? 0 : dl / mx, rd = x => Math.round(x);
-    const lum = [R, G, B].map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4), Y = 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
+    const solid = [c.r, c.g, c.b].map(x => Math.round(x * c.a + 255 * (1 - c.a))), lum = solid.map(x => x / 255).map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4), Y = 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
     const ratio = 1.05 / (Y + 0.05), badge = `${(Math.floor(ratio * 10) / 10).toFixed(1)} · ${ratio >= 4.5 ? 'AA' : 'Fail'}`, tr = (x, p) => String(Number(x.toFixed(p)));
     return { kind: "kv", title: `✓ ${fmt}${alpha ? ' with alpha' : ''}`,
       items: [["HEX", `#${h2(c.r)}${h2(c.g)}${h2(c.b)}${c.a < 1 ? h2(c.a * 255) : ''}`], ["RGB", `rgb(${c.r} ${c.g} ${c.b}${tail})`],
         ["HSL", `hsl(${rd(hue) % 360} ${rd(Sl * 100)}% ${rd(L * 100)}%${tail})`], ["HSV", `hsv(${rd(hue) % 360} ${rd(Sv * 100)}% ${rd(mx * 100)}%${tail})`],
         ["Swift", `Color(red: ${tr(R, 3)}, green: ${tr(G, 3)}, blue: ${tr(B, 3)}, opacity: ${tr(c.a, 2)})`],
         ["Text on this color", badge], ["This color on white", badge]],
-      swatch: `rgb(${c.r} ${c.g} ${c.b} / ${c.a})`, opacity: Math.round(c.a * 100),
-      note: "Contrast is for the solid color (opacity ignored).", copy: true, download: false };
+      swatch: `rgb(${c.r} ${c.g} ${c.b} / ${c.a})`, opacity: Math.round(c.a * 100), shown: `#${solid.map(h2).join('')}`,
+      note: "Contrast is for the color as it looks on white.", copy: true, download: false };
   },
-  result: { kind: "kv", title: "✓ HEX with alpha", items: [["HEX", "#1F6FEB80"], ["RGB", "rgb(31 111 235 / 50%)"], ["HSL", "hsl(216 84% 52% / 50%)"], ["HSV", "hsv(216 87% 92% / 50%)"], ["Swift", "Color(red: 0.122, green: 0.435, blue: 0.922, opacity: 0.5)"], ["Text on this color", "4.6 · AA"], ["This color on white", "4.6 · AA"]], note: "Contrast is for the solid color (opacity ignored).", copy: true, download: false },
+  result: { kind: "kv", title: "✓ HEX with alpha", items: [["HEX", "#1F6FEB80"], ["RGB", "rgb(31 111 235 / 50%)"], ["HSL", "hsl(216 84% 52% / 50%)"], ["HSV", "hsv(216 87% 92% / 50%)"], ["Swift", "Color(red: 0.122, green: 0.435, blue: 0.922, opacity: 0.5)"], ["Text on this color", "2.1 · Fail"], ["This color on white", "2.1 · Fail"]], shown: "#8FB7F5", note: "Contrast is for the color as it looks on white.", copy: true, download: false },
   errors: ["#12: HEX needs 3, 4, 6 or 8 digits, not 2", "cmyk(0 0 0 0): cmyk() isn't supported. Use HEX, rgb(), hsl() or hsv().", "#12g: g isn't a hex digit", "rgb(): red must be 0–255, not 300", "hsl(): hue must be 0–360, not 400", "rgb(): opacity must be 0–1 or 0–100%, not 2", "That's longer than 128 characters.", "Could not copy. Try again."],
   custom: "color-picker",
   customNotes: [
@@ -29679,10 +29690,10 @@ SPEC({
     if (R < 0 || R > 1e12) throw new Error('Returned amount must be between 0 and 1,000,000,000,000');
     if (F < 0 || F > 1e12) throw new Error('Fees must be between 0 and 1,000,000,000,000');
     const r2 = x => Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7) / 100, cost = I + F, gain = R - cost;
-    return { kind: "kv", items: [["Net gain", String(r2(gain))], ["Return on investment", `${r2(gain / cost * 100)}%`], ["Total cost including fees", String(r2(cost))]],
+    return { kind: "kv", items: [["Return on investment", `${r2(gain / cost * 100)}%`], ["Net gain", String(r2(gain))], ["Total cost including fees", String(r2(cost))]],
       note: "For growth per year, use Growth rate.", copy: true, download: true };
   },
-  result: { kind: "kv", items: [["Net gain", "225"], ["Return on investment", "21.95%"], ["Total cost including fees", "1025"]], copy: true, download: true },
+  result: { kind: "kv", items: [["Return on investment", "21.95%"], ["Net gain", "225"], ["Total cost including fees", "1025"]], copy: true, download: true },
   errors: ["Initial investment must be greater than $0.", "ROI compares gain with the initial investment. Enter a positive starting amount to continue.", "Fill in every field to see the result.", "This calculation could not be completed."],
   custom: null
 });
@@ -30797,9 +30808,9 @@ SPEC({
     const head = c => (tr && c === 'i' ? 'İ' : c.toUpperCase());
     const tw = w => { const cs = Array.from(w); return head(cs[0] || '') + lower(cs.slice(1).join('')); };
     const ids = s.replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
-    const low = lower(s), at = low.search(/\p{L}/u);
+    const low = lower(s);
     const cases = [['lowercase', low], ['UPPERCASE', upper(s)], ['Title Case', s.replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu, tw)],
-      ['Sentence case', at < 0 ? low : low.slice(0, at) + head(low[at]) + low.slice(at + 1)],
+      ['Sentence case', low.replace(/^([^\p{L}\r\n]*)(\p{L})/gmu, (m, before, first) => before + head(first))],
       ['camelCase', ids.length ? lower(ids[0]) + ids.slice(1).map(tw).join('') : ''], ['PascalCase', ids.map(tw).join('')],
       ['snake_case', ids.map(lower).join('_')], ['kebab-case', ids.map(lower).join('-')], ['CONSTANT_CASE', ids.map(upper).join('_')]];
     return { kind: 'report', sections: [{ h: 'Counts', items: counts }, { h: 'Case', items: cases }], note: 'Counted on this Mac', copy: true };
@@ -30821,7 +30832,7 @@ SPEC({
 SPEC({
   id: "text_case",
   src: "assets/officekit-dev-views.js:16-17,329-420, officekit/engines/engine_developer.py:492-600",
-  lede: "Every case style at once, with a language setting for Turkish and Azeri.",
+  lede: "Change a text to capitals, small letters, Sentence case and more.",
   layout: "form",
   tabs: ["JSON & YAML", "Base64", "URL", "JWT", "Hash", "Timestamp", "Text", "Lines", "Find", "Markdown", "UUID"],
   input: { kind: "text", placeholder: "Type or paste text", hint: "Counts sit above the case rows on the same view" },
@@ -30839,9 +30850,9 @@ SPEC({
     const head = c => (tr && c === 'i' ? 'İ' : c.toUpperCase());
     const tw = w => { const cs = Array.from(w); return head(cs[0] || '') + lower(cs.slice(1).join('')); };
     const ids = s.replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
-    const low = lower(s), at = low.search(/\p{L}/u);
+    const low = lower(s);
     const rows = [['lowercase', low], ['UPPERCASE', upper(s)], ['Title Case', s.replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu, tw)],
-      ['Sentence case', at < 0 ? low : low.slice(0, at) + head(low[at]) + low.slice(at + 1)],
+      ['Sentence case', low.replace(/^([^\p{L}\r\n]*)(\p{L})/gmu, (m, before, first) => before + head(first))],
       ['camelCase', ids.length ? lower(ids[0]) + ids.slice(1).map(tw).join('') : ''], ['PascalCase', ids.map(tw).join('')],
       ['snake_case', ids.map(lower).join('_')], ['kebab-case', ids.map(lower).join('-')], ['CONSTANT_CASE', ids.map(upper).join('_')]];
     return { kind: 'table', columns: ['Style', 'Result'], rows, note: 'Each row has its own Copy action.', copy: true };
@@ -31331,7 +31342,7 @@ SPEC({
 
 SPEC({
   id: 'text_placeholder', src: 'assets/officekit-dev-views.js:36-47,357-376',
-  lede: 'Insert 1, 3, 5 or 10 paragraphs of placeholder text into the Text view.',
+  lede: 'One, three, five or ten paragraphs of filler text, ready to copy.',
   layout: 'form', tabs: null,
   input: { kind: 'none', hint: 'Shown only while the Text box is empty: an "Insert placeholder text" link and a paragraph count. Nothing is requested; the text is fixed.' },
   fields: [{ id: 'paragraphs', label: 'How many paragraphs', type: 'select', options: ['1 paragraph', '3 paragraphs', '5 paragraphs', '10 paragraphs'], default: '3 paragraphs' }],
@@ -35756,22 +35767,45 @@ pdf_split: pg(24, 17, 5) + pg(30, 13, 5) + mv(7, 0, 5, pg(68, 17, 5, 'a')) + d('
   folder_compare: mv(3, 0, 0, folder(12, 24)) + mv(-3, 0, 0, folder(72, 24)) + d('M54 34h12m-12 8h12', 'l2'),
   data_converter: mv(-2, 0, 0, table(10, 21, 42, 34)) + arrow(56, 38, 10) + mv(2, 0, 0, t(91, 45, '{ }', 24, 'k')),
   data_clean_explore: table(14, 18, 48, 40, 's') + mv(0, -2, 0, bars(72, 58, [14, 26, 38], 1)),
-  text_metrics: rows(20, 24, 34, 5) + mv(0, -2, 0, t(84, 47, '128', 28)),
+  text_metrics: rows(18, 24, 40, 5) + mv(0, -2, 0, [0, 1, 2, 3].map(i => d(`M${74 + i * 8} 24v28`, 'l2')).join('') + d('M68 48 104 28', 'l2')),
   text_lines: [52, 40, 28, 16].map((w, i) => mv(i % 2 ? 4 : -4, 0, 0, r(34, 18 + i * 11, w, 5, i ? 'g' : 'a', 2.5))).join(''),
   text_find: rows(22, 20, 60, 5, 'g', 9) + r(38, 26, 24, 9, 's', 2) + mv(-10, -6, 0, lens(74, 44)),
   markdown_editor: mv(-2, 0, 0, t(38, 47, '#', 30, 'k2')) + mv(2, 0, 0, t(76, 48, 'Aa', 32)),
+  // Tools that open a shared page: each is drawn as its own job, not as the page.
+  text_case: t(30, 47, 'aa', 28, 'k') + arrow(52, 38, 12) + mv(2, 0, 0, t(92, 47, 'Aa', 28)),
+  text_slug: t(60, 30, 'My page', 15, 'k') + mv(0, 2, 0, t(60, 56, 'my-page', 18)),
+  text_strip_html: `<g class="x">${t(28, 45, '&lt;b&gt;', 21, 'k')}</g>` + d('M12 38h32', 'l2') + arrow(52, 38, 12) + mv(2, 0, 0, t(92, 48, 'Aa', 28)),
+  text_smart_quotes: t(30, 62, '"', 46, 'k') + arrow(48, 38, 13) + mv(2, 0, 0, t(91, 64, '“”', 46)),
+  text_placeholder: r(34, 8, 52, 60, 'w', 3) + mv(0, -1, 0, t(60, 26, 'Lorem', 13)) + rows(42, 34, 36, 5),
+  text_dedupe_lines: r(28, 16, 50, 5, 'a', 2.5) + r(28, 29, 34, 5, 'g', 2.5) + mv(5, 0, 0, d('M29 42h48v7H29z', 'dash') + d('M88 41l9 9m0-9-9 9', 'l2')) + r(28, 56, 42, 5, 'g', 2.5),
+  text_sort_lines: [16, 28, 40, 52].map((w, i) => mv(0, i % 2 ? 2 : -2, 0, r(52, 18 + i * 11, w, 5, i ? 'g' : 'a', 2.5))).join('') + t(30, 27, 'A', 15, 'k') + t(30, 59, 'Z', 15, 'k') + d('M30 32v11m-3-3 3 3 3-3'),
+  text_reverse_lines: [52, 40, 28, 16].map((w, i) => r(20, 18 + i * 11, w, 5, i < 3 ? 'g' : 'a', 2.5)).join('') + mv(0, -3, 0, d('M86 56V22m-6 6 6-6 6 6', 'l2')) + mv(0, 3, 0, d('M102 20v34m-6-6 6 6 6-6', 'l2')),
+  text_shuffle_lines: [16, 34, 52].map((y, i) => r(12, y, 26, 5, i ? 'g' : 'a', 2.5)).join('') + d('M44 18c16 0 16 36 32 36M44 36c16 0 16-18 32-18M44 54c16 0 16-18 32-18', 'l') + mv(3, 0, 0, [16, 34, 52].map((y, i) => r(82, y, 26, 5, i < 2 ? 'g' : 'a', 2.5)).join('')),
+  text_trim_lines: [20, 35, 50].map((y, i) => d(`M22 ${y}h${76}v7H22z`, 'dash') + mv(0, 0, 0, r([36, 30, 40][i], y + 1, [44, 56, 38][i], 5, i ? 'g' : 'a', 2.5))).join(''),
+  text_remove_empty_lines: r(30, 14, 56, 5, 'g', 2.5) + mv(6, 0, 0, d('M31 25h54v7H31z', 'dash') + d('M31 48h54v7H31z', 'dash')) + r(30, 38, 44, 5, 'a', 2.5) + r(30, 61, 50, 5, 'g', 2.5),
+  text_find_replace: `<g class="x">${t(28, 44, 'old', 19, 'k')}</g>` + d('M12 38h32', 'l2') + arrow(51, 38, 12) + mv(2, 0, 0, t(90, 44, 'new', 20)),
+  text_extract_emails: rows(14, 22, 42, 6) + arrow(62, 38, 9) + mv(3, 0, 0, t(94, 49, '@', 30)),
+  text_extract_links: rows(14, 22, 42, 6) + arrow(62, 38, 9) + mv(3, 0, 0, `<g transform="rotate(-35 95 38)">${r(79, 32, 19, 12, 'n', 6) + r(92, 32, 19, 12, 'n', 6)}</g>`),
+  text_extract_phones: rows(14, 22, 42, 6) + arrow(62, 38, 9) + mv(3, 0, 0, r(82, 16, 26, 44, 'w', 5) + [0, 1, 2].map(y => [0, 1, 2].map(x => o(89 + x * 6, 28 + y * 8, 1.8, 'a')).join('')).join('')),
+  markdown_to_html: mv(-2, 0, 0, t(24, 48, '#', 28, 'k')) + arrow(42, 38, 11) + mv(2, 0, 0, t(88, 46, '&lt;h1&gt;', 21)), html_to_markdown: mv(-2, 0, 0, t(34, 46, '&lt;h1&gt;', 21, 'k')) + arrow(66, 38, 11) + mv(2, 0, 0, t(98, 48, '#', 28)),
+  markdown_toc: r(34, 8, 52, 60, 'w', 3) + mv(2, 0, 0, [[16, 0, 30], [25, 7, 23], [34, 7, 18], [43, 0, 28], [52, 7, 21]].map(([y, x, w]) => r(42 + x, y, w, 3.5, x ? 'g' : 'a', 1.7)).join('')),
+  data_profile: table(20, 10, 80, 32, 's') + mv(0, -2, 0, [30, 57, 84].map((x, i) => [6, 14, 9].map((h, j) => r(x - 3 + j * 5, 66 - (i === 1 ? h * .7 : h), 3.6, i === 1 ? h * .7 : h, 'a')).join('')).join('')),
+  data_duplicates: [14, 27, 40, 53].map((y, i) => mv(i === 3 ? 6 : 0, 0, 0, r(26, y, 68, 10, i === 3 ? 's' : 'w', 2) + r(32, y + 4, 18, 2.6, i % 2 ? 'a' : 'g') + r(58, y + 4, 26, 2.6, i % 2 ? 'a' : 'g'))).join(''),
+  data_validate: table(14, 14, 66, 48, 's') + mv(0, -2, 0, o(90, 50, 14, 'n') + d('M83 50l5 5 9-10', 'l2')),
+  data_chart: d('M26 12v50h74', 'o2') + mv(0, -2, 0, bars(36, 61, [18, 30, 24, 40, 34], 5)),
+  crypto_hashes: t(24, 44, 'abc', 17, 'k') + arrow(44, 38, 11) + mv(2, 0, 0, t(90, 44, 'a3f9c2', 16)),
   bank_statement: r(12, 11, 40, 54, 'w', 3) + rows(18, 19, 28, 6, 'g', 7) + arrow(56, 38, 9) + mv(3, 0, 0, table(70, 20, 42, 36)),
-  invoice_manager: r(36, 7, 48, 62, 'w', 3) + r(42, 14, 18, 5, 'a') + rows(42, 27, 36, 3) + d('M42 48h36', 'o') + mv(0, -1, 0, t(65, 61, '₹480', 11)),
+  invoice_manager: r(36, 7, 48, 62, 'w', 3) + r(42, 14, 18, 5, 'a') + rows(42, 27, 36, 3) + d('M42 48h36', 'o') + mv(0, -1, 0, r(58, 54, 20, 6, 'a')),
   loan_emi: bars(22, 62, [48, 42, 36, 29, 21, 13, 7], 0) + mv(0, -2, 0, bars(22, 62, [14, 19, 24, 24, 19, 12, 7], 7)),
   compound_interest: d('M20 62h80', 'o') + mv(0, -3, 0, d('M20 58c34-2 58-14 78-46', 'l2')) + o(98, 12, 4, 'a'),
   simple_interest: d('M20 62h80', 'o') + mv(0, -3, 0, d('M20 58 98 20', 'l2') + o(98, 20, 4, 'a')),
-  roi: mv(0, -4, 0, d('M24 52V30m-8 8 8-8 8 8', 'l2')) + t(74, 48, '+24%', 24),
-  cagr: bars(28, 62, [14, 22, 32, 44], 1) + mv(3, -3, 0, d('M26 38 72 10m-10 0h10v9')), vat_salestax: t(46, 48, '100', 25, 'k') + mv(-4, 0, 0, t(88, 47, '+18', 19)),
-  margin_markup: r(12, 25, 62, 26, 'g x', 4) + t(43, 42, 'Cost', 13, 'k') + mv(4, 0, 0, r(77, 25, 30, 26, 'a', 4) + t(92, 42, '+30', 12, 'c')),
+  roi: mv(0, -4, 0, d('M24 52V30m-8 8 8-8 8 8', 'l2')) + t(74, 50, '%', 32),
+  cagr: bars(28, 62, [14, 22, 32, 44], 1) + mv(3, -3, 0, d('M26 38 72 10m-10 0h10v9')), vat_salestax: r(12, 25, 50, 26, 'g x', 4) + t(37, 42, 'Price', 13, 'k') + mv(-3, 0, 0, t(88, 43, '+ tax', 17)),
+  margin_markup: r(8, 25, 65, 26, 'g x', 4) + t(40.5, 42, 'Cost', 13, 'k') + mv(2, 0, 0, r(76, 25, 38, 26, 'a', 4) + t(95, 42, 'Profit', 12, 'c')),
   break_even: d('M22 60 98 14', 'l2') + d('M22 42 98 34', 'o2') + mv(0, 0, 0, o(60, 38, 6, 'n')), freelance_rate: clock(38, 38, 20, '38 25', '48 42') + mv(3, 0, 0, t(84, 45, '/ hr', 20)),
-  depreciation: mv(0, 0, 0, bars(28, 62, [48, 37, 28, 20, 13, 8], 6)), date_difference: mv(-3, 0, 0, cal(10, 22, '4')) + mv(3, 0, 0, cal(76, 22, '19')) + d('M50 38h20', 'dash2'),
+  depreciation: mv(0, 0, 0, bars(28, 62, [48, 37, 28, 20, 13, 8], 6)), date_difference: mv(-3, 0, 0, cal(10, 22, '') + r(17, 37, 6, 6, 'a')) + mv(3, 0, 0, cal(76, 22, '') + r(95, 43, 6, 6, 'a')) + d('M50 38h20', 'dash2'),
   business_days: r(28, 12, 64, 52, 'w', 4) + [0, 1, 2].map(y => [0, 1, 2, 3, 4, 5, 6].map(x => r(33 + x * 8, 24 + y * 12, 5.500, 7, x > 4 ? 'g x' : 'a')).join('')).join(''),
-  work_hours: clock(60, 38, 27, '60 22', '71 45') + mv(0, 0, 0, d('M60 11a27 27 0 0 1 23 41', 'l3')), age_calculator: cal(16, 22, '12') + mv(3, 0, 0, t(82, 50, '34', 32)),
+  work_hours: clock(60, 38, 27, '60 22', '71 45') + mv(0, 0, 0, d('M60 11a27 27 0 0 1 23 41', 'l3')), age_calculator: cal(16, 22, '') + r(30, 39, 6, 6, 'a') + mv(0, -2, 0, d('M84 32v-9', 'l2') + o(84, 19, 2.5, 'a')) + r(66, 32, 36, 22, 'w', 4) + d('M66 42c6 5 12-5 18 0s12-5 18 0', 'l'),
   time_zone_converter: mv(-2, 0, 0, clock(36, 38, 20, '28 34', '36 24', 'o2')) + mv(2, 0, 0, clock(84, 38, 20, '94 38', '84 24')),
   math_eval: mv(0, -2, 0, t(60, 50, '√x²+1', 28)), everyday_percentages: o(42, 38, 22, 'g x') + mv(2, -2, 0, d('M42 38V16a22 22 0 0 1 20.500 30z', 'a')) + t(90, 46, '%', 24, 'k'),
   weighted_average: [30, 48, 72, 90].map((x, i) => mv(0, [8, -9, 7, -8][i] * .5, 0, o(x, [22, 54, 26, 52][i], 5))).join('') + d('M18 38h84', 'l2'),
@@ -35801,7 +35835,7 @@ pdf_split: pg(24, 17, 5) + pg(30, 13, 5) + mv(7, 0, 5, pg(68, 17, 5, 'a')) + d('
   uuid_generator: [28, 14, 14, 14, 34].reduce(([x, h], w, i) => [x + w * .7 + 5, h + mv(0, i % 2 ? -4 : 4, 0, r(x, 32, w * .7, 12, i % 2 ? 's' : 'a', 3))], [14, ''])[1],
   timestamp_converter: clock(26, 38, 16, '26 28', '34 41') + mv(2, 0, 0, t(80, 43, '17664…', 16)),
   network_diagnostics: d('M60 20 28 54M60 20l32 34M60 20v36', 'o2') + mv(0, -3, 0, o(60, 20, 9, 'a')) + o(28, 54, 6) + o(60, 57, 6) + o(92, 54, 6),
-  color_converter: r(4, 20, 36, 36, 'a', 8) + arrow(46, 38, 9) + mv(2, 0, 0, t(90, 34, '#4F46E5', 12, 'k') + t(90, 51, '79 70 229', 12, 'k2')),
+  color_converter: r(4, 20, 36, 36, 'a', 8) + arrow(46, 38, 9) + mv(2, 0, 0, t(88, 34, 'HEX', 14, 'k') + t(88, 52, 'RGB', 14, 'k2')),
   color_reader: [0, 1, 2, 3, 4].map(x => [0, 1, 2].map(y => r(26 + x * 14, 16 + y * 15, 12, 13, ['p1', 'p4', 'p2', 's'][(x + y * 2) % 4], 2)).join('')).join('') + mv(0, 0, 0, r(53, 30, 14, 15, 'ap', 3))
 };
 
@@ -38415,7 +38449,7 @@ const DVS={
   url:{mode:'Component',plain:'name=Ada Lovelace&city=London, UK',enc:'',last:'plain'},
   jwt:{token:'',key:'',check:false,sig:''},
   ts:{text:'',zones:['Asia/Tokyo'],adding:false,zerr:''},
-  text:{text:'',locale:'Standard',paras:'3 paragraphs',hl:null},
+  text:{text:'',locale:'Standard',paras:'3 paragraphs',job:'',style:'Sentence case',quotes:'Curly',more:false},
   lines:{text:'  banana\napple\nCherry\n\nbanana\nitem 10\nitem 2\n   \napple\nitem 1  ',trim:false,removeEmpty:false,dedupe:false,ignoreCase:false,sort:'Off',then:'Keep'},
   find:{text:'Hi team, the Q3 review moved to 14 Oct. Send notes to dana.reyes@example.com or ops@example.org.\nAgenda: https://intranet.example.com/q3-review, and the deck at www.example.net/decks/q3.\nCall +44 20 7946 0958 or (415) 555-0132 if you cannot join. Budget is 12,500 for #q3review; cc @sam.\nReminder: dana.reyes@example.com owns the follow-ups.',mode:'Replace',find:'',replace:'',pattern:false,matchCase:false,wholeWords:false,kind:'Emails',userPattern:'',unique:true,sort:false},
   uuid:{version:'v4 random',count:'5',letters:'lowercase',namespace:'DNS name',name:'',list:null}
@@ -38767,35 +38801,53 @@ function dvTsView(v){
 }
 
 /* ── Text: counts, every case and five transformations ── */
+/* A tool opened by its own name (S.job) shows its own result first, under the text, and the main button copies that;
+   the rest of the page waits behind a line that opens. Shared with ui/wire/developer.js. */
+const DV_CASES=['lowercase','UPPERCASE','Title Case','Sentence case','camelCase','PascalCase','snake_case','kebab-case','CONSTANT_CASE'];
+const dvJobRow=S=>({case:S.style,slug:'Slug',html:'Without HTML tags',quotes:S.quotes==='Straight'?'Straight quotes':'Smart quotes'})[S.job];
+const dvLocale=S=>`<label class="dv-inl faint">Language for casing ${dvSel('locale',['Standard','Turkish','Azeri'],S.locale,'Language for casing')}</label>`;
+const dvParas=S=>dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs');
+const dvJobCtl=S=>({case:()=>`<label class="dv-inl">Change to ${dvSel('style',DV_CASES,S.style,'Change to')}</label>${dvLocale(S)}`,
+  quotes:()=>`<div class="seg" role="group" aria-label="Quotes">${['Curly','Straight'].map(x=>`<button aria-pressed="${x===S.quotes}" data-dvx-q="${x}">${x==='Curly'?'“Curly”':'"Straight"'}</button>`).join('')}</div>`,
+  placeholder:()=>`<label class="dv-inl">How much ${dvParas(S)}</label>`}[S.job]||(()=>''))();
+const dvJobCard=(S,text)=>`<div class="card dv-jobcard"><div class="dv-ph"><h2>${S.job==='placeholder'?'Placeholder text':'Result'}</h2>${dvJobCtl(S)}</div>${text===null?'<p class="faint">The result appears here as you type.</p>':`<pre class="out dv-job" id="dvx-job" tabindex="0" aria-label="Result">${esc(text)}</pre>`}</div>`;
+const dvJobBar=(S,text)=>{ const P=S.job==='placeholder', ok=!!text;
+  ownBar(!ok?'':P?'Made on this Mac':text===S.text?({html:'No HTML tags in this text',case:'The capitals are already like this',quotes:'The quotes are already like this'}[S.job]||'Nothing to change'):'Changed on this Mac',[{l:P?'Copy text':'Copy result',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(P?'Text copied.':'Result copied.')}],ok?'ok':''); };
+const dvJobMore=(S,html)=>S.job?`<details class="dv-more"${S.more?' open':''}><summary>Counts and other changes</summary>${html}</details>`:html;
+document.addEventListener('toggle',e=>{ if(e.target.classList&&e.target.classList.contains('dv-more')) DVS.text.more=e.target.open; },true);
+const dvTextInput=S=>S.job==='placeholder'?'':`<div class="fld"><label for="dvx-in">${S.job==='html'?'Text with HTML tags':'Text'}</label><textarea class="ta" id="dvx-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div>`;
 function dvTextView(v){
   const S=DVS.text;
   const cut=s=>{ s=String(s).replace(/\r?\n/g,'↵'); return s.length>120?s.slice(0,120)+'…':s; };
-  const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
+  const row=(k,val)=>`<tr><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
   const paint=()=>{
     const out=$('#dvx-out'); if(!out) return;
-    if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p>No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`;
+    if(S.job==='placeholder'){ const t=SPECS.text_placeholder.compute({paragraphs:S.paras}).text; out.innerHTML=dvJobCard(S,t); dvJobBar(S,t); return; }
+    if(!S.text&&S.job){ out.innerHTML=dvJobCard(S,null); dvJobBar(S,''); return; }
+    if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><div class="dv-tocrow">No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvParas(S)}</div></div>`;
       ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
     if(dvBytes(S.text)>1048576){ out.innerHTML=`<div class="errline">${ico('info')}<span>Text input is invalid or exceeds supported limits.</span></div>`; return; }
     const m=SPECS.text_metrics.compute({locale:S.locale},S.text), counts=m.sections[0].items, cases=m.sections[1].items;
     const slug=SPECS.text_slug.compute({},S.text).items[0][1], plain=SPECS.text_strip_html.compute({},S.text).text, q=SPECS.text_smart_quotes.compute({},S.text).items;
     const tr=[['Slug',slug],['Without HTML tags',plain],['Straight quotes',q[1][1]],['Smart quotes',q[0][1]],['Single spaces',q[2][1]]];
-    out.innerHTML=`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${counts.map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
-      <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2><label class="dv-inl faint">Language for casing ${dvSel('locale',['Standard','Turkish','Azeri'],S.locale,'Language for casing')}</label></div><table class="tb"><tbody>${cases.map(x=>row(x[0],x[1],false)).join('')}</tbody></table></div>
-      <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${tr.map(x=>row(x[0],x[1],S.hl===x[0])).join('')}</tbody></table></div>`;
-    ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok');
+    const t=S.job?String((cases.concat(tr).find(x=>x[0]===dvJobRow(S))||[])[1]??''):'';
+    out.innerHTML=(S.job?dvJobCard(S,t):'')+dvJobMore(S,`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${counts.map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
+      <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2>${S.job==='case'?'':dvLocale(S)}</div><table class="tb"><tbody>${cases.map(x=>row(x[0],x[1])).join('')}</tbody></table></div>
+      <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${tr.map(x=>row(x[0],x[1])).join('')}</tbody></table></div>`);
+    if(S.job) dvJobBar(S,t); else ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok');
   };
-  v.innerHTML=`<div class="tool">${dvStrip('Text')}<div class="fld"><label for="dvx-in">Text</label><textarea class="ta" id="dvx-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div><div id="dvx-out" style="margin-top:12px"></div></div>`;
+  v.innerHTML=`<div class="tool">${dvStrip('Text')}${dvTextInput(S)}<div id="dvx-out" style="margin-top:12px"></div></div>`;
   hydrate(v);
-  let tm; $('#dvx-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
+  let tm; const inp=$('#dvx-in'); if(inp) inp.oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if(q('[data-dvx="ph"]')){ S.text=SPECS.text_placeholder.compute({paragraphs:S.paras}).text; $('#dvx-in').value=S.text; paint(); return; }
+    if((el=q('[data-dvx-q]'))){ S.quotes=el.dataset.dvxQ; paint(); return; }
     if((el=q('[data-dvx-copy]'))){ dvCopied(`${el.dataset.dvxCopy} copied.`); return; }
     dvClick(e); };
-  v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras') S.paras=e.target.value; if(k==='locale'){ S.locale=e.target.value; paint(); } };
+  v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras') S.paras=e.target.value; if(k==='locale'||k==='style') S[k]=e.target.value; if(k!=='paras'||S.job) paint(); };
   dvTip('Counts and every case style update as you type, on this Mac. Text is never saved. Characters are Unicode grapheme clusters; words are runs with a letter or number; a final line break adds no line. Turkish and Azeri change how i and I are cased.');
-  DV.copy=()=>S.text&&dvCopied('Counts copied.');
+  DV.copy=()=>{ if(!$('#b-act').disabled) dvCopied(S.job==='placeholder'?'Text copied.':S.job?'Result copied.':'Counts copied.'); };
   paint();
-  if(S.focusPh){ S.focusPh=false; const l=$('#dvx-ph'); if(l){ l.setAttribute('tabindex','0'); l.focus(); } }
 }
 
 /* ── Lines ── */
@@ -38807,7 +38859,7 @@ function dvLinesView(v){
     const ig=$('[data-dvck="ignoreCase"]',v); if(ig) ig.setAttribute('aria-disabled',String(!ignOk));
     out.value=r.text; $('#dvl-applied').textContent=r.note; const n=S.text.split(/\r\n|\r|\n/).length;
     const big=dvBytes(S.text)>1048576||n>200000;
-    ownBar(big?'Up to 200,000 lines and 1 MB.':S.text?r.meta:'',[{l:'Download .txt',dis:!S.text||big,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!S.text||big,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],big?'bad':'');
+    ownBar(big?'Up to 200,000 lines and 1 MB.':S.text?r.meta:'',[...(S.then==='Shuffle'?[{l:'Shuffle again',dis:!S.text||big,fn:paint}]:[]),{l:'Download .txt',dis:!S.text||big,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!S.text||big,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],big?'bad':'');
   };
   v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
     <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','Ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
@@ -38846,8 +38898,8 @@ function dvFindView(v){
     out.value=r&&!err?r.text:'';
     $('#dvf-msg').innerHTML=err?`<div class="errline">${ico('info')}<span>${esc(err)}</span></div>`:'';
     const cnt=r&&!err?(S.mode==='Replace'?r.meta+(parseInt(r.meta,10)>10000?' · the first 10,000 are highlighted':''):r.meta):msg;
-    const lbl=S.mode==='Replace'?'Copy result':'Copy list', ok=!!(r&&!err);
-    ownBar(ok?`${esc(cnt)} · Done on this Mac`:esc(cnt||''),[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(S.mode==='Replace'?'replaced.txt':'extracted.txt')},{l:lbl,p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(S.mode==='Replace'?'Result copied.':'List copied.')}],err?'bad':'');
+    const lbl=S.mode==='Replace'?'Copy result':'Copy list', none=S.mode==='Extract'&&r&&!err&&!r.text, ok=!!(r&&!err&&!none);
+    ownBar(ok?`${esc(cnt)} · Done on this Mac`:none?'Nothing like this in the text':esc(cnt||''),[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(S.mode==='Replace'?'replaced.txt':'extracted.txt')},{l:lbl,p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(S.mode==='Replace'?'Result copied.':'List copied.')}],err?'bad':'');
   };
   const draw=()=>{
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Find')}
@@ -38908,7 +38960,7 @@ function dvUuidView(v){
 const DV_PRESET={
   text_lines:{}, text_dedupe_lines:{dedupe:true}, text_sort_lines:{sort:'A to Z'}, text_reverse_lines:{then:'Reverse'}, text_shuffle_lines:{then:'Shuffle'}, text_trim_lines:{trim:true}, text_remove_empty_lines:{removeEmpty:true},
   text_find:{mode:'Replace'}, text_find_replace:{mode:'Replace',focusFind:true}, text_extract_emails:{mode:'Extract',kind:'Emails'}, text_extract_links:{mode:'Extract',kind:'Links'}, text_extract_phones:{mode:'Extract',kind:'Phone numbers'},
-  text_metrics:{hl:null}, text_case:{hl:null}, text_slug:{hl:'Slug'}, text_strip_html:{hl:'Without HTML tags'}, text_smart_quotes:{hl:'Smart quotes'}, text_placeholder:{hl:null,text:'',focusPh:true}
+  text_metrics:{job:''}, text_case:{job:'case'}, text_slug:{job:'slug'}, text_strip_html:{job:'html'}, text_smart_quotes:{job:'quotes'}, text_placeholder:{job:'placeholder'}
 };
 BESPOKE.devutil=(spec,v,t)=>{
   const view=dvViewOf(spec);
@@ -38957,6 +39009,18 @@ function dvmFromHtml(h){
   return {md,msg:removed.length?`Converted. Removed ${removed.join(', ')}.`:'Converted.'};
 }
 function dvmAsk(what,action,then){ if(DVM.text&&DVM.text!==DVM.saved){ sheet(`<h2>Replace the draft?</h2><p class="sub">The Markdown draft has changes that are not saved. ${esc(what)} anyway?</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="dvm-yes">${esc(action)}</button></div>`); $('#dvm-yes').onclick=()=>{ closeSheet(); then(); }; } else then(); }
+/* The contents list as it will read, the converted Markdown, and each Markdown tool's own buttons. Shared with ui/wire/editors.js. */
+const dvTocFit=(hs,levels)=>{ const [,a,b]=/(\d)(?: to (\d))?/.exec(levels); return hs.filter(h=>h.lv>=+a&&h.lv<=+(b||a)); };
+const dvTocPane=(hs,S)=>{ const fit=dvTocFit(hs,S.levels), top=Math.min(...fit.map(h=>h.lv));
+  return `<div class="dv-tocrow dv-toctop"><b>Contents list</b>${dvSel('levels',['Level 2','Levels 2 to 3','Levels 2 to 4'],S.levels,'Table of contents levels')}</div>
+    ${fit.length?`<ul class="dv-toc">${fit.map(h=>`<li class="dv-hl-row" data-dvm-line="${h.line}" style="margin-left:${(h.lv-top)*18}px">${esc(h.t)}</li>`).join('')}</ul><p class="faint dv-hint">Goes where the cursor is, or under the title.</p>`
+    :`<p class="faint">${hs.length?'No headings at these levels yet.':'Write headings, such as “## Getting started”, and the list appears here.'}</p>`}`; };
+const dvmConvPane='<div class="card dv-pane"><div class="dv-ph"><b>Markdown</b></div><div id="dvm-md"></div></div>';
+const dvmConvOut=c=>c?`<pre class="out dv-code dv-out" id="dvm-md-out">${esc(c.md)}</pre>`:'<p class="faint">The Markdown appears here as you paste.</p>';
+const dvmButtons=(spec,S,hs,tocIn,on)=>{ const no=!S.text, copy={l:S.pane==='HTML'?'Copy HTML':'Copy',dis:no,fn:on.copy}, down={l:'Download…',dis:no,fn:on.download}, save={l:'Save .md',dis:no,fn:on.save};
+  if(spec.id==='markdown_to_html') return [save,copy,{...down,p:1}];
+  if(spec.id==='markdown_toc'&&!tocIn) return [copy,save,{l:/<!-- toc -->/.test(S.text)?'Update table of contents':'Insert table of contents',p:1,dis:!dvTocFit(hs,S.levels).length,fn:on.toc}];
+  return [copy,down,{...save,p:1}]; };
 BESPOKE.markdown=(spec,v,t)=>{
   const S=DVM;
   if(DV.lastId!==spec.id){ if(spec.id==='html_to_markdown') S.mode='Paste HTML'; else S.mode='Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
@@ -38968,21 +39032,25 @@ BESPOKE.markdown=(spec,v,t)=>{
     if(dvBytes(S.text)>1048576){ o.innerHTML='<p class="faint">The preview stops at 1 MB of text. Shorten the document to see it.</p>'; return; }
     if(S.pane==='Preview') o.innerHTML=S.text?`<div class="dv-md">${dvmHtml(S.text).replace(/<a href="([^"]*)">/g,'<a class="link" title="⌘-click to open $1">')}</div>`:'<p class="faint">The preview appears here.</p>';
     else if(S.pane==='HTML'){ const f=dvmHtml(S.text); o.innerHTML=`<p>${dvCk('full','Full page',S.full)}</p><pre class="out dv-code">${esc(S.full?dvmPage(f):f)}</pre>`; }
+    else if(spec.id==='markdown_toc') o.innerHTML=dvTocPane(heads(),S);
     else { const hs=heads(); o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.lv-1)*14}px"><b>${esc(h.t)}</b><span>H${h.lv}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
       <p class="dv-tocrow">${dvSel('levels',['Level 2','Levels 2 to 3','Levels 2 to 4'],S.levels,'Table of contents levels')}<a class="link acc" data-dvm="toc" id="dvm-toc" tabindex="0">Insert table of contents</a></p>`; }
-    fileBar(); };
-  const bar=()=>ownBar(S.status||'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:()=>{ if(!S.text) return toast('Write or open some Markdown first.'); dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }},{l:'Download…',dis:!S.text,fn:dvmDownload},{l:'Save .md',p:1,dis:!S.text,fn:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }}]);
+    fileBar(); bar(); };
+  const toc=()=>{ const r=SPECS.markdown_toc.compute({levels:S.levels},S.text); S.text=r.text; S.status=r.meta; S.toc=S.text+S.levels; draw(); };
+  const conv=()=>S.html.trim()?dvmFromHtml(S.html):null, convPaint=()=>{ const c=conv(); $('#dvm-md').innerHTML=dvmConvOut(c); bar(); };
+  const bar=()=>{ if(S.mode==='Paste HTML'){ const c=conv(); ownBar(c?`${ico('check')}${esc(c.msg)}`:'',[{l:'Copy Markdown',dis:!c,fn:()=>dvCopied('Markdown copied.')},{l:'Save .md',p:1,dis:!c,fn:()=>dvSaved('converted.md')}],c?'ok':''); return; }
+    ownBar(S.status||'Draft lives in memory only',dvmButtons(spec,S,heads(),S.toc===S.text+S.levels,{toc,download:dvmDownload,copy:()=>dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'),save:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }})); };
   const draw=()=>{
     const empty=!S.text&&S.mode==='Write Markdown';
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
-      <div class="card dv-pane"><div class="dv-ph" id="dvm-fbar"></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
+      <div class="card dv-pane"><div class="dv-ph" ${S.mode==='Paste HTML'?'hidden':'id="dvm-fbar"'}></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
         ${S.mode==='Paste HTML'?`<textarea class="ta dv-code dv-tall" id="dvm-html" placeholder="Paste HTML here" spellcheck="false">${esc(S.html)}</textarea><p class="dv-foot"><a class="link acc" data-dvm="use">Use in editor</a><span class="faint">Scripts, styles, forms, comments and other active content are removed.</span></p>`
         :`<div class="dv-edwrap"><textarea class="ta dv-tall dv-mded" id="dvm-in" spellcheck="true">${esc(S.text)}</textarea>${empty?`<div class="dv-mdempty"><b>Start typing, or drop a .md or .txt file</b><span><a class="link" data-dvm="open">Open file…</a> · <a class="link" data-dvm="paste">Paste HTML to convert</a></span></div>`:''}</div>`}</div>
-      <div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div></div>
-      <p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p></div>`;
-    hydrate(v); paintOut(); bar();
+      ${S.mode==='Paste HTML'?dvmConvPane:`<div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div>`}</div>
+      ${S.mode==='Paste HTML'?'':'<p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p>'}</div>`;
+    hydrate(v); if(S.mode==='Paste HTML') convPaint(); else paintOut();
     const i=$('#dvm-in'); if(i){ let tm; i.oninput=()=>{ const was=!S.text; S.text=i.value; S.status=''; if(was!==!S.text){ draw(); const n=$('#dvm-in'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); return; } fileBar(); clearTimeout(tm); tm=setTimeout(paintOut,200); }; i.onkeydown=dvmKeys; }
-    const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; };
+    const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; convPaint(); };
   };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if((el=q('[data-dvm-mode]'))){ S.mode=el.dataset.dvmMode; draw(); return; }
@@ -38993,15 +39061,14 @@ BESPOKE.markdown=(spec,v,t)=>{
       if(k==='open') dvmAsk('Open release-notes.md','Open file',()=>{ S.name='release-notes.md'; S.text=DVM_SAMPLE; S.saved=DVM_SAMPLE; S.mode='Write Markdown'; S.status='Opened release-notes.md.'; draw(); });
       else if(k==='paste'){ S.mode='Paste HTML'; draw(); }
       else if(k==='use'){ if(!S.html.trim()) return; dvmAsk('Use the converted HTML','Replace',()=>{ const r=dvmFromHtml(S.html); S.text=r.md; S.mode='Write Markdown'; S.status=r.msg; S.pane='Preview'; draw(); }); }
-      else if(k==='toc'){ if(!S.text.trim()){ toast('Write or open some Markdown first.'); return; } const r=SPECS.markdown_toc.compute({levels:S.levels},S.text); S.text=r.text; S.status=r.meta; draw(); }
+      else if(k==='toc'){ if(!S.text.trim()){ toast('Write or open some Markdown first.'); return; } toc(); }
       return; }
     dvClick(e); };
-  v.onchange=e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; };
+  v.onchange=e=>{ if(e.target.dataset.dvsel==='levels'){ S.levels=e.target.value; paintOut(); } };
   dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
   DV.copy=null;
   if(spec.id==='html_to_markdown'&&!S.html) S.html='<h1>Team handbook</h1>\n<p>Read this <strong>before</strong> your first day. See <a href="https://intranet.example.com/it">IT setup</a>.</p>\n<ul><li>Laptop</li><li>Badge</li></ul>\n<script>analytics()<\/script><style>p{color:red}</style>';
   draw();
-  if(spec.id==='markdown_toc'){ const l=$('#dvm-toc'); l&&l.focus(); }
 };
 function dvmKeys(e){
   if(!e.metaKey&&!e.ctrlKey) return; const a=e.target, s=a.selectionStart, en=a.selectionEnd, sel=a.value.slice(s,en);
@@ -41303,8 +41370,8 @@ BESPOKE['color-picker']=(spec,v,t)=>{
         <div class="fld" style="margin-top:12px"><span class="lbl">Recent</span>${ts.recent.length?`<div style="display:flex;gap:6px;flex-wrap:wrap">${ts.recent.map(c=>`<button data-cp="recent" data-c="${c}" title="${c}" aria-label="Use ${c}" style="width:24px;height:24px;border-radius:6px;background:${c};box-shadow:inset 0 0 0 1px var(--line-2)"></button>`).join('')}</div>`:'<p class="faint" style="font-size:12.5px">Colors you copy or pick appear here.</p>'}</div></div>
       <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
-        <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
-        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`);
+        <div class="pair" style="margin-top:12px"><div class="card" style="background:${r.shown||hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${r.shown||hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
+        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out${op<100?', with the color as it looks on a white page':''}. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`);
     hydrate(v);
     const copy=k=>{ addRecent(it.HEX||hex); const row=lastPress&&lastPress.el.dataset.cp==='copyrow'; draw(); if(row) lastPress.el=$(`[data-cp=copyrow][data-k="${k}"]`,v); toast(`Copied ${k}: ${it[k]}`); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);
@@ -47337,7 +47404,7 @@ function colorCompute(v){
   if(!p.ok) throw new Error(p.message);
   const c=p.color, f=k=>C.formatColor(c,k), checks=C.contrastChecks(c), badge=x=>`${x.text} · ${x.pass?'AA':'Fail'}`;
   return {kind:'kv',title:`✓ ${C.describe(p)}`,items:[['HEX',f('hex')],['RGB',f('rgb')],['HSL',f('hsl')],['HSV',f('hsv')],['Swift',f('swift')],[checks[0].label,badge(checks[0])],[checks[1].label,badge(checks[1])]],
-    swatch:`rgb(${c.r} ${c.g} ${c.b} / ${c.a})`,opacity:Math.round(c.a*100),note:'Contrast is for the solid color (opacity ignored).',copy:true,download:false};
+    swatch:`rgb(${c.r} ${c.g} ${c.b} / ${c.a})`,opacity:Math.round(c.a*100),shown:C.formatColor({...C.onWhite(c),a:1},'hex'),note:'Contrast is for the color as it looks on white.',copy:true,download:false};
 }
 const COLOR_FMT={HEX:'hex',RGB:'rgb',HSL:'hsl',HSV:'hsv',Swift:'swift'};
 const colorStore=()=>{ try{ return window.localStorage; }catch(_){ return null; } };
@@ -47384,6 +47451,7 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec);
     if(spec.id==='age_calculator'&&!String(ts.values.asOf||'').trim()&&!ts.asOfSet){ ts.asOfSet=true; ts.values.asOf=calcToday(); const i=$('#f-asOf'); if(i) i.value=ts.values.asOf; }
     if(now) return calcRun(spec);
+    try{ OfficeKitCalculators.request(spec.id,ts.values); }catch(_){ return calcRun(spec); } // an input that cannot be used takes the old answer away at once
     ts.calcPending=true; if(calcHere(spec)) bar(spec);
     CALC.timer=setTimeout(()=>calcRun(spec),300); // slice LIVE_DELAY_MS
   };
@@ -47394,6 +47462,9 @@ if(OfficeKitData.source==='real'){
     if(!spec||!OfficeKitCalculators.has(spec.id)||!calcHere(spec)) return;
     const ts=tstate(spec), off=!!ts.calcPending||!ts.snap&&spec.id!=='units_convert';
     ['#b-copy','#b-dl'].forEach(s=>{ const b=$(s); if(b&&!b.hidden) b.disabled=off; });
+    // Until the new answer is here, the old one steps back and nothing says it is up to date.
+    const out=$('#tresult'), s=$('#status'); if(out) out.classList.toggle('calc-wait',!!ts.calcPending);
+    if(ts.calcPending&&s&&ts.result){ s.className='status'; s.textContent='Working it out…'; }
     if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
   };
   const barClick_calc=barClick;
@@ -47585,36 +47656,40 @@ if(OfficeKitData.source==='real'){
   dvTextView=function(v){
     const S=DVS.text, locale={Standard:'root',Turkish:'tr',Azeri:'az'};
     const cut=s=>{ s=String(s).replace(/\s*\n\s*/g,' ↵ '); return s.length>120?s.slice(0,120)+'…':s; };
-    const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
+    const row=(k,val)=>`<tr><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
     const rowsOf=()=>[...DVW.caseRows(TXX.cases).map(([,l,x])=>[l,x,'case']),...TX_ROWS.map(([k,l])=>[l,String(TXX.transforms[k]??''),'tr'])];
+    const filler=()=>DVW.PLACEHOLDER_PARAGRAPHS.slice(0,parseInt(S.paras,10)||3).join('\n\n');
+    const jobText=()=>S.job==='placeholder'?filler():TXX.counts?(rowsOf().find(r=>r[0]===dvJobRow(S))||[])[1]:'';
     const draw=err=>{ const out=$('#dvx-out'); if(!out) return;
-      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p>No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
-      if(err){ out.innerHTML=errLine(err); ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
+      if(S.job==='placeholder'){ out.innerHTML=dvJobCard(S,filler()); dvJobBar(S,filler()); return; }
+      if(!S.text&&S.job){ out.innerHTML=dvJobCard(S,null); dvJobBar(S,''); return; }
+      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><div class="dv-tocrow">No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvParas(S)}</div></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
+      if(err){ out.innerHTML=errLine(err); ownBar('',[{l:S.job?'Copy result':'Copy counts',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
       if(!TXX.counts) return;
       const rs=rowsOf();
-      out.innerHTML=`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${DVW.countRows(TXX.counts).map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
-        <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2><label class="dv-inl faint">Language for casing ${dvSel('locale',['Standard','Turkish','Azeri'],S.locale,'Language for casing')}</label></div><table class="tb"><tbody>${rs.filter(x=>x[2]==='case').map(x=>row(x[0],x[1],false)).join('')}</tbody></table></div>
-        <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${rs.filter(x=>x[2]==='tr').map(x=>row(x[0],x[1],S.hl===x[0])).join('')}</tbody></table></div>`;
-      ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok'); };
-    const paint=()=>{ const text=S.text; TXX.counts=null; if(!text){ draw(); return; }
+      out.innerHTML=(S.job?dvJobCard(S,jobText()):'')+dvJobMore(S,`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${DVW.countRows(TXX.counts).map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
+        <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2>${S.job==='case'?'':dvLocale(S)}</div><table class="tb"><tbody>${rs.filter(x=>x[2]==='case').map(x=>row(x[0],x[1])).join('')}</tbody></table></div>
+        <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${rs.filter(x=>x[2]==='tr').map(x=>row(x[0],x[1])).join('')}</tbody></table></div>`);
+      if(S.job) dvJobBar(S,jobText()); else ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok'); };
+    const paint=()=>{ const text=S.text; TXX.counts=null; if(!text||S.job==='placeholder'){ draw(); return; }
       TXX.ask(async()=>{ const lc=locale[S.locale]||'root', a=DSL.textAnalysisRequest(text);
         const cases=DVW.caseRows({}).map(([style])=>{ const r=DSL.textCaseRequest({text,style,locale:lc}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput).then(d=>[style,String(DSL.expectObject(d).result??'')]); });
         const trs=TX_ROWS.map(([k])=>{ const r=DSL.textTransformRequest({text,transform:k}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput).then(d=>[k,DSL.expectTextTransform(d).result]); });
         const [an,...pairs]=await Promise.all([DSL.postJson(a.path,a.body,DSL.MESSAGES.textInput),...cases,...trs]);
         return {counts:DSL.expectObject(an),cases:Object.fromEntries(pairs.slice(0,cases.length)),transforms:Object.fromEntries(pairs.slice(cases.length))}; })
       .then(({ok,v,e})=>{ if(!ok) return; if(v) Object.assign(TXX,v); draw(e&&(e.message||DSL.MESSAGES.textInput)); }); };
-    v.innerHTML=`<div class="tool">${dvStrip('Text')}<div class="fld"><label for="dvx-in">Text</label><textarea class="ta" id="dvx-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div><div id="dvx-out" style="margin-top:12px"></div></div>`;
+    v.innerHTML=`<div class="tool">${dvStrip('Text')}${dvTextInput(S)}<div id="dvx-out" style="margin-top:12px"></div></div>`;
     hydrate(v);
-    let tm; $('#dvx-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
+    let tm; const inp=$('#dvx-in'); if(inp) inp.oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if(q('[data-dvx="ph"]')){ S.text=DVW.PLACEHOLDER_PARAGRAPHS.slice(0,parseInt(S.paras,10)||3).join('\n\n'); $('#dvx-in').value=S.text; paint(); return; }
+      if(q('[data-dvx="ph"]')){ S.text=filler(); $('#dvx-in').value=S.text; paint(); return; }
+      if((el=q('[data-dvx-q]'))){ S.quotes=el.dataset.dvxQ; draw(); return; }
       if((el=q('[data-dvx-copy]'))){ const x=rowsOf().find(r=>r[0]===el.dataset.dvxCopy); if(x) copyNow(x[1],`${x[0]} copied.`); return; }
       dvClick(e); };
-    v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras') S.paras=e.target.value; if(k==='locale'){ S.locale=e.target.value; paint(); } };
+    v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras'){ S.paras=e.target.value; if(S.job) draw(); } if(k==='style'){ S.style=e.target.value; draw(); } if(k==='locale'){ S.locale=e.target.value; paint(); } };
     dvTip('Counts and every case style update as you type, on this Mac. Text is never saved. Characters are Unicode grapheme clusters; words are runs with a letter or number; a final line break adds no line. Turkish and Azeri change how i and I are cased.');
-    DEVX.copy=()=>TXX.counts&&DSL.analysisLines(TXX.counts); DV.copy=()=>dvCopied('Counts copied.');
+    DEVX.copy=()=>S.job?jobText():TXX.counts&&DSL.analysisLines(TXX.counts); DV.copy=()=>dvCopied(S.job==='placeholder'?'Text copied.':S.job?'Result copied.':'Counts copied.');
     paint();
-    if(S.focusPh){ S.focusPh=false; const l=$('#dvx-ph'); if(l){ l.setAttribute('tabindex','0'); l.focus(); } }
   };
 
   /* ── Lines: /api/developer/line-operations ── */
@@ -47626,14 +47701,16 @@ if(OfficeKitData.source==='real'){
     const paint=()=>{ const out=$('#dvl-out'); if(!out) return;
       const ig=$('[data-dvck="ignoreCase"]',v); if(ig) ig.setAttribute('aria-disabled',String(!(S.dedupe||S.sort!=='Off')));
       $('#dvl-applied').textContent=DVW.appliedSteps(opts()); LNX.data=null;
-      const bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],cls||'');
+      const bar=(msg,ok,cls)=>ownBar(msg,[...(S.then==='Shuffle'?[{l:'Shuffle again',dis:!ok,fn:paint}]:[]),{l:'Download .txt',dis:!ok,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],cls||'');
       if(!S.text){ out.value=''; $('#dvl-err').innerHTML=''; bar('',false); return; }
       LNX.ask(async()=>{ const r=DSL.lineOperationsRequest({text:S.text,...opts()}); return DSL.expectLineOperations(await DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput)); })
       .then(({ok,v:d,e})=>{ if(!ok||!$('#dvl-out')) return;
         if(e){ out.value=''; $('#dvl-err').innerHTML=errLine(e.message||DSL.MESSAGES.textInput); bar('',false,'bad'); return; }
         LNX.data=d; out.value=d.result; $('#dvl-err').innerHTML='';
+        // What each option chosen here did, or that it found nothing to do.
+        const nothing=[S.trim&&!d.trimmed?'nothing to trim':'',S.removeEmpty&&!d.removed_empty?'no empty lines':'',S.dedupe&&!d.removed_duplicates?'no duplicates':''].filter(Boolean);
         const removed=[d.removed_empty?`${n0(d.removed_empty)} empty`:'',d.removed_duplicates?`${n0(d.removed_duplicates)} duplicate${d.removed_duplicates===1?'':'s'}`:''].filter(Boolean);
-        bar(`${n0(d.lines_in)} lines in, ${n0(d.lines_out)} out${removed.length?` · removed ${removed.join(' and ')}`:''}`,true); }); };
+        bar(`${n0(d.lines_in)} lines in, ${n0(d.lines_out)} out${d.trimmed?` · trimmed ${n0(d.trimmed)}`:''}${removed.length?` · removed ${removed.join(' and ')}`:''}${nothing.length?` · ${nothing.join(', ')}`:''}`,true); }); };
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
       <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','Ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
         <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'Then').replace('<option selected>Keep<','<option selected value="Keep">Leave in that order<').replace('<option >Keep<','<option value="Keep">Leave in that order<')}</label>
@@ -47652,11 +47729,12 @@ if(OfficeKitData.source==='real'){
   /* ── Find: /api/developer/text-replacements and text-extractions ── */
   const FDX={ask:ask(),data:null};
   const FD_KIND={Emails:'emails',Links:'links','Phone numbers':'phones',Numbers:'numbers','Hashtags & mentions':'tags','My pattern':'pattern'};
+  const FD_NONE={Emails:'No email addresses in this text',Links:'No links in this text','Phone numbers':'No phone numbers in this text',Numbers:'No numbers in this text','Hashtags & mentions':'No hashtags or mentions in this text','My pattern':'Nothing in this text fits the pattern'};
   dvFindView=function(v){
     const S=DVS.find;
     const paint=()=>{ const m=$('#dvf-m'), out=$('#dvf-out'); if(!out) return; FDX.data=null;
       const rep=S.mode==='Replace', bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(rep?'replaced.txt':'extracted.txt')},{l:rep?'Copy result':'Copy list',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(rep?'Result copied.':'List copied.')}],cls||'');
-      const reset=msg=>{ out.value=''; if(m) m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
+      out.placeholder=''; const reset=msg=>{ out.value=''; if(m) m.innerHTML='<span class="faint">Type what to find and it lights up here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
       if(!S.text) return reset();
       if(rep&&!S.find) return reset(DSL.MESSAGES.findEmpty);
       if(!rep&&S.kind==='My pattern'&&!S.userPattern) return reset(DSL.MESSAGES.patternEmpty);
@@ -47668,6 +47746,7 @@ if(OfficeKitData.source==='real'){
         if(rep){ out.value=d.result;
           if(m){ const t=S.text; if(t.length<=200000){ let last=0; const parts=[]; for(const sp of d.spans){ parts.push(esc(t.slice(last,sp.start)),`<mark>${esc(t.slice(sp.start,sp.end))}</mark>`); last=sp.end; } parts.push(esc(t.slice(last))); m.innerHTML=parts.join(''); } else m.innerHTML=''; }
           bar(`${esc(`${n0(d.matches)} match${d.matches===1?'':'es'} on ${n0(d.lines_with_matches)} line${d.lines_with_matches===1?'':'s'}${d.spans_truncated?' · the first 10,000 are highlighted':''}`)} · Done on this Mac`,true); }
+        else if(!d.items.length){ out.value=''; const none=FD_NONE[S.kind]; out.placeholder=none; bar(none,false); }
         else { out.value=d.items.join('\n'); bar(`${esc(`${n0(d.total)} found, ${n0(d.unique_count)} unique`)} · Done on this Mac`,true); } }); };
     const draw=()=>{
       v.innerHTML=`<div class="tool dv-wide">${dvStrip('Find')}
@@ -47909,7 +47988,7 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── Markdown editor: /api/developer/markdown-renderings, -conversions and -tocs; Documents to PDF ── */
-  const MX={data:null,err:'',token:0,timer:0};
+  const MX={data:null,err:'',token:0,timer:0,conv:null,convErr:'',convSeq:0,bar:()=>{},toc:null};
   const S=DVM;
   const LEVELS={'Level 2':'2','Levels 2 to 3':'2-3','Levels 2 to 4':'2-4'};
   const MARGIN={'Narrow · 15 mm':15,'Normal · 20 mm':20,'Wide · 30 mm':30};
@@ -47934,7 +48013,7 @@ if(OfficeKitData.source==='real'){
   const mdSchedule=()=>{ mdFileBar(); clearTimeout(MX.timer); MX.timer=setTimeout(mdRender,200); };
   function mdFileBar(){ const b=$('#dvm-fbar'); if(!b) return; const d=MX.data&&S.text.trim()?MX.data:null;
     b.innerHTML=`<b>${esc(S.name)}</b>${dirty()?'<span class="dv-dot warn" title="Unsaved changes" aria-label="Unsaved changes"></span>':''}<span class="faint">${d?esc(MV.readingTime(d.words,d.reading_minutes)):''}</span><a class="link" data-dvm="open">Open file…</a>`; }
-  function mdPaint(){ const o=$('#dvm-out'); if(!o) return; mdFileBar();
+  function mdPaint(){ MX.bar(); const o=$('#dvm-out'); if(!o) return; mdFileBar();
     if(MX.err){ o.innerHTML=MX.err===MV.MESSAGES.tooLong?`<p class="faint">${esc(MX.err)}</p>`:errLine(MX.err); return; }
     const d=S.text.trim()?MX.data:null;
     if(S.pane==='Preview'){ if(!d){ o.innerHTML='<p class="faint">The preview appears here.</p>'; return; }
@@ -47942,6 +48021,7 @@ if(OfficeKitData.source==='real'){
       box.querySelectorAll('.ok-md-link').forEach(a=>{ a.classList.add('link'); a.title=`⌘-click to open ${a.dataset.href}`; });
       o.replaceChildren(box); }
     else if(S.pane==='HTML'){ o.innerHTML=`<p>${dvCk('full','Full page',S.full)}</p><pre class="out dv-code" id="dvm-html-out"></pre>`; $('#dvm-html-out').textContent=d?d.html:''; hydrate(o); }
+    else if(st.spec&&st.spec.id==='markdown_toc'){ o.innerHTML=dvTocPane(mdHeads(),S); hydrate(o); }
     else { const hs=d?d.outline:[];
       o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.level-1)*14}px"><b>${esc(h.text||'(untitled)')}</b><span>H${h.level}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
         <p class="dv-tocrow">${dvSel('levels',Object.keys(LEVELS),S.levels,'Table of contents levels')}<a class="link acc" data-dvm="toc" id="dvm-toc" tabindex="0">Insert table of contents</a></p>`; hydrate(o); }
@@ -47957,23 +48037,40 @@ if(OfficeKitData.source==='real'){
   }
   // A new draft redraws the page (the editor and its empty state) and renders once.
   const mdRedraw=()=>{ MX.data=null; MX.err=''; if(st.view==='tool'&&st.spec&&st.spec.custom==='markdown') BESPOKE.markdown(st.spec,$('#v-tool'),st.tool); else mdRender(); };
+  const mdHeads=()=>(MX.data&&S.text.trim()?MX.data.outline:[]).map(h=>({lv:h.level,t:h.text||'(untitled)',line:h.line}));
+  async function mdFromHtml(){
+    const r=MV.convertRequest(S.html), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
+    if(typeof(d&&d.markdown)!=='string'||!d.removed) throw Error(MV.MESSAGES.invalid);
+    const removed=Object.entries(d.removed).filter(([,n])=>n>0).map(([k,n])=>`${n} ${n===1?k.replace(/s$/,''):k}`);
+    return {md:d.markdown,m:removed.length?`Converted. Removed ${removed.join(', ')}.`:'Converted.'};
+  }
+  // Pasted HTML is Markdown at once, beside it; the draft stays as it is until "Use in editor".
+  async function mdConvert(){
+    const seq=++MX.convSeq; MX.convErr='';
+    if(!S.html.trim()){ MX.conv=null; mdConvPaint(); return; }
+    try{ const c=await mdFromHtml(); if(seq!==MX.convSeq) return; MX.conv=c; }
+    catch(e){ if(seq!==MX.convSeq) return; MX.conv=null; MX.convErr=e&&e.message||MV.MESSAGES.invalid; }
+    mdConvPaint();
+  }
+  function mdConvPaint(){ const o=$('#dvm-md'); if(o) o.innerHTML=MX.convErr?errLine(MX.convErr):dvmConvOut(MX.conv); if(S.mode==='Paste HTML') MX.bar(); }
   async function mdUseHtml(){
     if(!S.html.trim()) return;
     if(!(await mdAsk('Use the converted HTML','Replace'))) return;
-    try{ const r=MV.convertRequest(S.html), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
-      if(typeof(d&&d.markdown)!=='string'||!d.removed) throw Error(MV.MESSAGES.invalid);
-      const removed=Object.entries(d.removed).filter(([,n])=>n>0).map(([k,n])=>`${n} ${n===1?k.replace(/s$/,''):k}`);
-      S.text=d.markdown; S.mode='Write Markdown'; S.pane='Preview'; S.status={m:removed.length?`Converted. Removed ${removed.join(', ')}.`:'Converted.'};
+    try{ const c=await mdFromHtml();
+      S.text=c.md; S.mode='Write Markdown'; S.pane='Preview'; S.status={m:c.m};
       mdRedraw(); }
     catch(e){ mdStatus(e&&e.message||MV.MESSAGES.invalid,true); }
   }
   async function mdToc(){
     const a=$('#dvm-in'); if(!S.text.trim()){ mdStatus(MV.MESSAGES.nothing,true); return; }
-    try{ const r=MV.tocRequest(S.text,MV.codePointOffset(S.text,a?a.selectionStart||0:0),LEVELS[S.levels]||'2-3'), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
+    // On its own page the list goes where the cursor was put; left at the very end, as after a paste, it goes under the title.
+    const title=mdHeads().find(h=>h.lv===1), at=a?a.selectionStart||0:0, end=st.spec&&st.spec.id==='markdown_toc'&&(!a||at>=S.text.length||!at);
+    try{ const r=MV.tocRequest(S.text,MV.codePointOffset(S.text,end?title?MV.lineOffset(S.text,title.line+1):0:at),LEVELS[S.levels]||'2-3'), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
       if(typeof(d&&d.markdown)!=='string') throw Error(MV.MESSAGES.invalid);
-      S.text=d.markdown; const i=$('#dvm-in'); if(i) i.value=S.text; mdStatus(d.action==='updated'?'Table of contents updated.':'Table of contents inserted.'); mdRender(); }
+      S.text=d.markdown; const i=$('#dvm-in'); if(i) i.value=S.text; mdStatus(d.action==='updated'?'Table of contents updated.':'Table of contents inserted.'); MX.toc=[S.text,S.levels].join('\u0000'); mdRender(); }
     catch(e){ mdStatus(e&&e.message||MV.MESSAGES.invalid,true); }
   }
+  const mdSaveConv=()=>MX.conv&&edSave(new Blob([MX.conv.md],{type:'text/markdown;charset=utf-8'}),'converted.md');
   async function mdSave(){
     if(!S.text){ mdStatus(MV.MESSAGES.nothing,true); return; }
     const text=S.text, name=`${MV.baseName(S.name)}.md`, o=await edSave(new Blob([text],{type:'text/markdown;charset=utf-8'}),name);
@@ -48021,21 +48118,25 @@ if(OfficeKitData.source==='real'){
   BESPOKE.markdown=(spec,v,t)=>{
     if(DV.lastId!==spec.id){ S.mode=spec.id==='html_to_markdown'?'Paste HTML':'Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
     DV.lastId=spec.id; DV.lastView='Markdown'; DV.regen=null; DV.paint=null;
-    const bar=()=>ownBar(S.status?esc(S.status.m):'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:mdCopy},{l:'Download…',dis:!S.text,fn:mdDownload},{l:'Save .md',p:1,dis:!S.text,fn:mdSave}],S.status?(S.status.bad?'bad':'ok'):'');
+    const bar=()=>{ if(!(st.view==='tool'&&st.spec===spec)) return;
+      if(S.mode==='Paste HTML'){ const c=MX.conv; ownBar(MX.convErr?esc(MX.convErr):c?`${ico('check')}${esc(c.m)}`:'',[{l:'Copy Markdown',dis:!c,fn:mdCopy},{l:'Save .md',p:1,dis:!c,fn:mdSaveConv}],MX.convErr?'bad':c?'ok':''); return; }
+      const b=dvmButtons(spec,S,mdHeads(),MX.toc===[S.text,S.levels].join('\u0000'),{copy:mdCopy,download:mdDownload,save:mdSave,toc:mdToc});
+      ownBar(S.status?esc(S.status.m):'Draft lives in memory only',b,S.status?(S.status.bad?'bad':'ok'):''); };
+    MX.bar=bar;
     const draw=()=>{
       const empty=!S.text&&S.mode==='Write Markdown';
       v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
-        <div class="card dv-pane"><div class="dv-ph" id="dvm-fbar"></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
+        <div class="card dv-pane"><div class="dv-ph" ${S.mode==='Paste HTML'?'hidden':'id="dvm-fbar"'}></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
           ${S.mode==='Paste HTML'?`<textarea class="ta dv-code dv-tall" id="dvm-html" placeholder="Paste HTML here" aria-label="HTML to convert" spellcheck="false">${esc(S.html)}</textarea><p class="dv-foot"><a class="link acc" data-dvm="use">Use in editor</a><span class="faint">Scripts, styles, forms, comments and other active content are removed.</span></p>`
           :`<div class="dv-edwrap"><textarea class="ta dv-tall dv-mded" id="dvm-in" aria-label="Markdown" spellcheck="true">${esc(S.text)}</textarea>${empty?`<div class="dv-mdempty"><b>Start typing, or drop a .md or .txt file</b><span><a class="link" data-dvm="open">Open file…</a> · <a class="link" data-dvm="paste">Paste HTML to convert</a></span></div>`:''}</div>`}</div>
-        <div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div></div>
-        <p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p></div>`;
-      hydrate(v); mdPaint(); bar();
+        ${S.mode==='Paste HTML'?dvmConvPane:`<div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div>`}</div>
+        ${S.mode==='Paste HTML'?'':'<p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p>'}</div>`;
+      hydrate(v); if(S.mode==='Paste HTML') mdConvPaint(); else mdPaint(); bar();
       const i=$('#dvm-in'); if(i){ i.oninput=()=>{ const was=!S.text; S.text=i.value; S.status=null; if(was!==!S.text){ draw(); const n=$('#dvm-in'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); } mdSchedule(); }; i.onkeydown=mdKeys; }
       const w=$('.dv-edwrap',v); if(w){ w.ondragover=e=>e.preventDefault(); w.ondrop=e=>{ e.preventDefault(); e.stopPropagation(); mdOpen(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]); }; }
-      const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; };
+      const h=$('#dvm-html'); if(h){ h.oninput=()=>{ S.html=h.value; clearTimeout(MX.convTimer); MX.convTimer=setTimeout(mdConvert,250); }; if(S.html.trim()&&!MX.conv) mdConvert(); }
     };
-    function mdCopy(){ const text=S.pane==='HTML'?(MX.data&&S.text.trim()?MX.data.html:''):S.text; if(!text){ mdStatus(MV.MESSAGES.nothing,true); return; } edCopy(text,S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }
+    function mdCopy(){ if(S.mode==='Paste HTML'){ if(MX.conv) edCopy(MX.conv.md,'Markdown copied.'); return; } const text=S.pane==='HTML'?(MX.data&&S.text.trim()?MX.data.html:''):S.text; if(!text){ mdStatus(MV.MESSAGES.nothing,true); return; } edCopy(text,S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }
     v.onclick=mine(spec,e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('.ok-md-link'))){ if(!(e.metaKey||e.ctrlKey)) return; const url=MV.safeLink(el.dataset.href); if(!url) return; e.preventDefault(); invoke('external_link_open',{url}).catch(()=>mdStatus('The link could not be opened.',true)); return; }
       if((el=q('[data-dvm-mode]'))){ S.mode=el.dataset.dvmMode; draw(); if(S.mode==='Paste HTML') $('#dvm-html').focus(); return; }
@@ -48049,11 +48150,10 @@ if(OfficeKitData.source==='real'){
         else if(k==='toc') mdToc();
         return; }
       dvClick(e); });
-    v.onchange=mine(spec,e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; });
+    v.onchange=mine(spec,e=>{ if(e.target.dataset.dvsel==='levels'){ S.levels=e.target.value; mdPaint(); } });
     dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
     DV.copy=mdCopy;
     draw(); if(S.text.trim()&&!MX.data) mdRender();
-    if(spec.id==='markdown_toc'){ const l=$('#dvm-toc'); l&&l.focus(); }
     intakeFile(spec).then(f=>f&&mdOpen(f));
   };
 
@@ -48063,7 +48163,7 @@ if(OfficeKitData.source==='real'){
   const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
   const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
   const EX={source:null,srcKey:null,table:null,steps:[],filter:[],sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
-    chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:''};
+    chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:'',to:'csv'};
   const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
   const extOf=name=>{ const e=String(name).split('.').pop().toLowerCase(); return e==='yml'?'yaml':e==='tab'?'tsv':e==='txt'?'csv':e; };
   function dataSource(){
@@ -48133,9 +48233,9 @@ if(OfficeKitData.source==='real'){
   function dcCopy(){ if(DX.mode==='Clean & explore') return exCopy(); if(DX.out&&DX.to!=='xlsx') edCopy(DX.out,'Copied.'); }
   function dcTop(){
     const src=dataSource(), CE=DX.mode==='Clean & explore';
-    return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>
+    return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>${CE?'':`
       <label class="dv-inl">From <div class="input sel dv-sel"><select data-dcsel="from" aria-label="From">${FROM.map(([k,l])=>`<option ${k===DX.from?'selected':''} ${(k==='xlsx'||k==='xls')&&!DX.file?'disabled':''}>${l}</option>`).join('')}</select></div></label>
-      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${!CE&&src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label></div>`;
+      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>`}</div>`;
   }
   let dcView=null;
   function dcDraw(){
@@ -48179,6 +48279,7 @@ if(OfficeKitData.source==='real'){
     const k=src?[src.key,DX.sheet]:null;
     if(EX.table&&src&&EX.srcKey&&EX.srcKey[0]===k[0]&&EX.srcKey[1]===k[1]){ exRefresh(); return; }
     exForget(); Object.assign(EX,{source:src,srcKey:k,steps:[],filter:[],sort:null,duplicateKeys:null,view:null,profile:null,ruleResult:null,chartResult:null,form:null,menu:null,error:''});
+    if(src) EX.to=src.ext==='xls'?'xlsx':TO.some(x=>x[0]===src.ext)?src.ext:'csv'; // a cleaned table goes back into the kind of file it came from
     if(!src){ EX.status='Choose or drop a file to clean and explore it.'; exRedraw(); return; }
     EX.status='Opening the table…'; exRedraw();
     const ok=await exUpload(); if(!ok||EX.source!==src){ exRedraw(); return; }
@@ -48209,34 +48310,37 @@ if(OfficeKitData.source==='real'){
     if(EX.steps.length>=WB.LIMITS.maxSteps){ exError(WB.MESSAGES.tooManySteps); exRedraw(); return; }
     EX.steps=[...EX.steps,step]; EX.form=null; EX.menu=null; EX.view=null; exRefresh();
   }
+  function exDedupe(n){ const keys=EX.duplicateKeys; EX.highlight='none'; EX.status=`Removed ${dvFmt(n)} duplicate row${n===1?'':'s'}. The original file is unchanged.`; exAddStep(Array.isArray(keys)?{op:'dedupe',keys:[...keys]}:{op:'dedupe'}); }
   const exBase=()=>((EX.table&&EX.table.name)||'table').replace(/\.[^.]+$/,'')||'table';
-  async function exExport(){ const r=await exCall('/exports',WB.exportRequest(EX,DX.to),true); if(!r.ok){ exError(r.detail||WB.MESSAGES.invalidResponse); exRedraw(); return null; } return r.blob; }
+  async function exExport(){ const r=await exCall('/exports',WB.exportRequest(EX,EX.to),true); if(!r.ok){ exError(r.detail||WB.MESSAGES.invalidResponse); exRedraw(); return null; } return r.blob; }
   const totalRows=()=>EX.view?EX.view.total_rows:EX.table?EX.table.row_count:0;
   async function exCopy(){
-    if(EX.tab==='table'){ if(!WB.TEXT_TARGETS.includes(DX.to)) return; const b=await exExport(); if(b) edCopy(await b.text(),'Table copied.'); }
+    if(EX.tab==='table'){ if(!WB.TEXT_TARGETS.includes(EX.to)) return; const b=await exExport(); if(b) edCopy(await b.text(),'Table copied.'); }
     else if(EX.tab==='profile'&&EX.profile) edCopy(WB.toDelimited(WB.profileRows(EX.profile,totalRows()),'\t'),'Profile copied.');
     else if(EX.tab==='rules'&&EX.ruleResult) edCopy(WB.toDelimited(WB.rulesReportRows(EX.rules,EX.ruleResult),'\t'),'Report copied.');
     else if(EX.tab==='chart'&&EX.chartResult){ try{ if(!window.ClipboardItem||!navigator.clipboard||!navigator.clipboard.write) throw Error('Copying images is not available here. Use Download chart.');
       await navigator.clipboard.write([new ClipboardItem({'image/png':chartPng()})]); toast('Copied'); say('Chart copied as an image.','ok'); }catch(e){ say(e&&e.message||'Copy failed.','bad'); } }
   }
   async function exDownload(){
-    if(EX.tab==='table'){ const b=await exExport(); if(b) edSave(b,`${exBase()}.${DX.to}`); }
+    if(EX.tab==='table'){ const b=await exExport(); if(b) edSave(b,`${exBase()}.${EX.to}`); }
     else if(EX.tab==='profile'&&EX.profile) edSave(new Blob([WB.toDelimited(WB.profileRows(EX.profile,totalRows()))],{type:'text/csv'}),`${exBase()}-profile.csv`);
     else if(EX.tab==='rules'&&EX.ruleResult) edSave(new Blob([WB.toDelimited(WB.rulesReportRows(EX.rules,EX.ruleResult))],{type:'text/csv'}),`${exBase()}-rules.csv`);
     else if(EX.tab==='chart'&&EX.chartResult){ try{ edSave(EX.chart.format==='svg'?new Blob([chartSvg(true)],{type:'image/svg+xml'}):await chartPng(),`${exBase()}-chart.${EX.chart.format}`); }catch(e){ say(e&&e.message||'The chart could not be saved.','bad'); } }
   }
   // The chart (1.0.190 geometry); the saved file uses its fixed colors on a white background.
+  const chartNum=n=>n.toLocaleString('en-US',Math.abs(n)>=1e6?{notation:'compact',maximumFractionDigits:2}:{maximumFractionDigits:Math.abs(n)<1?6:2});
   const CHART_COLORS={bar:'#2563eb',text:'#475569',axis:'#cbd5e1',background:'#ffffff'};
   function chartSvg(forFile){
     const r=EX.chartResult, g=WB.chartGeometry(r.series,EX.chart.kind), c=forFile?CHART_COLORS:{bar:'var(--chart)',text:'var(--ink-3)',axis:'var(--line)'}, f=n=>n.toFixed(1);
     const text=(x,y,s,anchor,extra='')=>`<text x="${f(x)}" y="${f(y)}" text-anchor="${anchor}" fill="${c.text}" font-size="12" font-family="sans-serif"${extra}>${esc(s)}</text>`;
-    const tip=it=>`<title>${esc(`${it.label}: ${WB.formatNumber(it.value)}`)}</title>`;
+    const tip=it=>`<title>${esc(`${it.label}: ${chartNum(it.value)}`)}</title>`;
     const marks=EX.chart.kind==='bar'?g.items.map(it=>`<rect x="${f(it.x)}" y="${f(it.y)}" width="${f(it.w)}" height="${f(Math.max(.5,it.h))}" fill="${c.bar}" rx="${forFile?0:3}">${tip(it)}</rect>`).join('')
       :`<polyline points="${g.line}" fill="none" stroke="${c.bar}" stroke-width="2"/>${g.items.map(it=>`<circle cx="${f(it.cx)}" cy="${f(it.value>=0?it.y:it.y+it.h)}" r="3" fill="${c.bar}">${tip(it)}</circle>`).join('')}`;
-    const y0=g.height-g.pad.bottom+16;
+    const y0=g.height-g.pad.bottom+16, name=it=>it.label.length>14?`${it.label.slice(0,13)}…`:it.label;
+    const flat=Math.max(0,...g.items.map(it=>name(it).length))*7+8<=(g.width-g.pad.left-g.pad.right)/(g.items.length||1); // names slant only when they would touch
     return `<svg ${forFile?`xmlns="http://www.w3.org/2000/svg" width="${g.width}" height="${g.height}"`:'class="dv-chart" id="dc-chart"'} viewBox="0 0 ${g.width} ${g.height}" role="img" aria-label="${EX.chart.kind==='bar'?'Bar':'Line'} chart of ${r.series.length} groups">${forFile?`<rect width="${g.width}" height="${g.height}" fill="${c.background}"/>`:''}
-      ${g.ticks.map(t=>`<line x1="${g.pad.left}" x2="${g.width-g.pad.right}" y1="${f(t.y)}" y2="${f(t.y)}" stroke="${c.axis}"/>${text(g.pad.left-6,t.y+4,WB.formatNumber(t.value),'end')}`).join('')}${marks}
-      ${g.items.map(it=>text(it.cx,y0,it.label.length>14?`${it.label.slice(0,13)}…`:it.label,'end',` transform="rotate(-30 ${f(it.cx)} ${f(y0)})"`)).join('')}</svg>`;
+      ${g.ticks.map(t=>`<line x1="${g.pad.left}" x2="${g.width-g.pad.right}" y1="${f(t.y)}" y2="${f(t.y)}" stroke="${c.axis}"/>${text(g.pad.left-6,t.y+4,chartNum(t.value),'end')}`).join('')}${marks}
+      ${g.items.map(it=>flat?text(it.cx,y0+4,name(it),'middle'):text(it.cx,y0,name(it),'end',` transform="rotate(-30 ${f(it.cx)} ${f(y0)})"`)).join('')}</svg>`;
   }
   function chartPng(){
     const url=URL.createObjectURL(new Blob([chartSvg(true)],{type:'image/svg+xml'}));
@@ -48286,24 +48390,25 @@ if(OfficeKitData.source==='real'){
     if(!EX.table){
       v.innerHTML=`<div class="tool dv-wide">${top}<div class="drop" data-dc="choose"><span class="di">${ico('drop')}</span><div><b>Choose or drop a file to clean and explore it.</b><span>CSV, TSV, Excel, JSON or YAML · the original file is never changed</span></div><button class="btn" data-dc="choose">${ico('plus')}Choose file…</button></div>${errLine(EX.error)}</div>`;
       hydrate(v); ownBar(esc(EX.error||EX.status||'Choose or drop a file to clean and explore it.'),[],EX.error?'bad':''); return; }
-    const V=EX.view, cols=exColumns(), total=totalRows(), shown=V?V.matching_rows:total, ext=DX.to;
+    const V=EX.view, cols=exColumns(), total=totalRows(), shown=V?V.matching_rows:total, ext=EX.to;
     const head=`<div class="dv-ph dc-wbhead"><b>${esc(EX.table.name||'Pasted table')}</b><span class="faint">${dvFmt(total)} rows · ${cols.length} columns${V&&shown!==total?` · ${dvFmt(shown)} shown`:''}</span><a class="link" data-dc="choose">Choose another file…</a></div>
       <div class="ttabs dv-sub" role="tablist">${WB.TABS.map(x=>`<button role="tab" aria-selected="${x===EX.tab}" data-dc-tab="${x}">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}</div>${errLine(EX.error)}`;
     let body='', btns=[];
     if(EX.tab==='table'){
       const counts=V?V.step_counts:[], fails=V?V.step_failures:[], marks=V?V.marks:{}, chosen=Array.isArray(EX.duplicateKeys);
       const chip=(k,l,n)=>`<button class="dc-chip" aria-pressed="${EX.highlight===k}" data-dc-show="${k}">${l}${n===undefined||n===null?'':` <span class="chip-n">${dvFmt(n)}</span>`}</button>`;
-      const dupN=marks.duplicates||0, rowsHtml=V?V.rows.map((r,i)=>`<tr><td class="r faint">${V.row_numbers[i]}</td>${r.map(c=>c===null||String(c).trim()===''?'<td class="dc-blank">blank</td>':`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):'';
-      const spacer=n=>n>0?`<tr class="dc-spacer" aria-hidden="true"><td colspan="${cols.length+1}" style="height:${n*WB.LIMITS.rowHeight}px;padding:0"></td></tr>`:'';
-      body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${EX.steps.length?`<ol class="dc-steps">${EX.steps.map((s,i)=>`<li><span>${i+1}. ${esc(WB.describeStep(s))}${counts[i]!==undefined?` · ${dvFmt(counts[i])} rows`:''}${fails[i]?` · ${dvFmt(fails[i])} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step ${i+1}">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
+      const dupes=EX.highlight==='duplicates', goes=new Set(V&&V.duplicate_rows||[]), wide=cols.length+(dupes?2:1);
+      const dupN=marks.duplicates||0, canDrop=dupes&&dupN>0&&(!chosen||EX.duplicateKeys.length>0), rowsHtml=V?V.rows.map((r,i)=>`<tr${dupes&&goes.has(V.row_numbers[i])?' class="dc-goes"':''}><td class="r faint">${V.row_numbers[i]}</td>${dupes?`<td>${goes.has(V.row_numbers[i])?'<span class="chip-warn">Goes</span>':'<span class="chip-n">Stays</span>'}</td>`:''}${r.map(c=>c===null||String(c).trim()===''?'<td class="dc-blank">blank</td>':`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):'';
+      const spacer=n=>n>0?`<tr class="dc-spacer" aria-hidden="true"><td colspan="${wide}" style="height:${n*WB.LIMITS.rowHeight}px;padding:0"></td></tr>`:'';
+      body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${EX.steps.length?`<ol class="dc-steps">${EX.steps.map((s,i)=>`<li><span>${i+1}. ${esc(WB.describeStep(s))}${counts[i]!==undefined?` · ${dvFmt(counts[i])} row${counts[i]===1?'':'s'}`:''}${fails[i]?` · ${dvFmt(fails[i])} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step ${i+1}">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
         <div class="dc-main">${EX.form?exForm():''}${filterHTML(cols.map(c=>c.name),c=>V?V.rows.map(r=>r[cols.findIndex(x=>x.name===c)]):[],EX.filter)}<div class="dv-ph dc-tools">
-          <span class="faint">Show only</span>${chip('duplicates','Duplicates',marks.duplicates)}${chip('blanks','Blanks',marks.blanks)}${EX.rules.length?chip('rule_failures','Rule failures',marks.rule_failures):''}</div>
-          ${EX.highlight==='duplicates'?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}<p class="faint dv-hint">The first row of each group is kept.${dupN>0&&(!chosen||EX.duplicateKeys.length)?` <a class="link acc" data-dc="dedupe">Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}</a>`:''}</p></div>`:''}
-          <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
+          <span class="faint">Show only</span>${chip('duplicates','Duplicates',marks.duplicates)}${chip('blanks','Blanks',marks.blanks)}${EX.rules.length?chip('rule_failures','Rule failures',marks.rule_failures):''}${dvSel('file',TO.filter(x=>x[0]!=='html'&&x[0]!=='sql').map(x=>`Save as ${x[1]}`),`Save as ${label(TO,ext)}`,'File type to save','data-dcsave')}</div>
+          ${dupes?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}${canDrop?'<p class="faint dv-hint">Rows that are the same are shown together. The first one stays.</p>':chosen&&!EX.duplicateKeys.length?'<p class="faint dv-hint">Tick the columns that must match.</p>':''}</div>`:''}
+          <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${dupes?'<th></th>':''}${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
             return `<th aria-sort="${so==='asc'?'ascending':so==='desc'?'descending':'none'}"><div class="dc-colh"><a class="dc-sort" data-dc-sort="${esc(c.name)}" title="Sort this view">${esc(c.name)}${so==='asc'?' ↑':so==='desc'?' ↓':''}</a><button class="row-act dc-menu" data-dc-menu="${esc(c.name)}" aria-haspopup="menu" aria-label="Column options for ${esc(c.name)}">▾</button></div><span class="dc-meta">${esc(`${c.type} · ${dvFmt(c.blank)} blank · ${dvFmt(c.distinct)} different`)}</span>${EX.menu===c.name?`<div class="dc-pop" role="menu">${MENU.map(([k,l])=>`<button role="menuitem" data-dc-op="${k}">${l}</button>`).join('')}</div>`:''}</th>`; }).join('')}</tr></thead>
           <tbody>${V?spacer(V.offset)+rowsHtml+spacer(V.matching_rows-V.offset-V.rows.length):''}</tbody></table>
-          ${V&&!V.rows.length?`<p class="faint dv-hint">${V.total_rows?'No rows match.':'This table has no rows.'}</p>`:''}</div></div>`;
-      btns=[{l:'Copy',dis:!V||!WB.TEXT_TARGETS.includes(ext),kc:['⌘','↩'],fn:exCopy},{l:`Download .${ext}`,p:1,dis:!V,fn:exDownload}];
+          ${V&&!V.rows.length?`<p class="faint dv-hint">${!V.total_rows?'This table has no rows.':dupes&&!dupN?'No duplicate rows. Every row is different.':'No rows match.'}</p>`:''}</div></div>`;
+      btns=[{l:'Copy',dis:!V||!WB.TEXT_TARGETS.includes(ext),kc:['⌘','↩'],fn:exCopy},{l:`Download .${ext}`,p:!canDrop,dis:!V,fn:exDownload},...(canDrop?[{l:`Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}`,p:1,fn:()=>exDedupe(dupN)}]:[])];
     } else if(EX.tab==='profile'){
       const rows=EX.profile?WB.profileRows(EX.profile,totalRows()):null;
       body=`<div class="card">${rows?`<div class="dv-tablewrap"><table class="tb"><thead><tr>${rows[0].map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="faint dv-hint">Uses the rows after steps.</p>`:'<p class="faint dv-hint">Reading the columns…</p>'}</div>`;
@@ -48336,7 +48441,7 @@ if(OfficeKitData.source==='real'){
     const grid=$('#dc-grid'); if(grid&&V) grid.onscroll=()=>{ const first=Math.floor(grid.scrollTop/WB.LIMITS.rowHeight), vis=Math.ceil((grid.clientHeight||420)/WB.LIMITS.rowHeight), o=WB.windowOffset(first,vis,V.offset,V.rows.length,V.matching_rows); if(o!==null&&!EX.paging){ EX.paging=true; exLoadView(o).finally(()=>{ EX.paging=false; }); } };
   }
   BESPOKE.dataconv=(spec,v,t)=>{
-    if(DV.lastId!==spec.id){ if(spec.id==='data_converter') DX.mode='Convert'; else { DX.mode='Clean & explore'; EX.tab={data_profile:'profile',data_validate:'rules',data_chart:'chart'}[spec.id]||'table'; if(spec.id==='data_duplicates') EX.highlight='duplicates'; } }
+    if(DV.lastId!==spec.id){ EX.status=''; if(spec.id==='data_converter') DX.mode='Convert'; else { DX.mode='Clean & explore'; EX.tab={data_profile:'profile',data_validate:'rules',data_chart:'chart'}[spec.id]||'table'; if(spec.id==='data_duplicates') EX.highlight='duplicates'; } }
     DV.lastId=spec.id; DV.lastView=null; DV.regen=null; dcView=v;
     v.onclick=mine(spec,e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-dc-mode]'))){ if(DX.mode!==el.dataset.dcMode){ DX.mode=el.dataset.dcMode; dcChanged(); } return; }
@@ -48362,7 +48467,6 @@ if(OfficeKitData.source==='real'){
         else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
         else if(k==='cancel'){ EX.form=null; exRedraw(); }
         else if(k==='addstep'){ const s=exFormStep(); if(typeof s==='string'){ EX.form.err=s; exRedraw(); } else exAddStep(s); }
-        else if(k==='dedupe'){ const chosen=Array.isArray(EX.duplicateKeys); EX.highlight='none'; exAddStep(chosen?{op:'dedupe',keys:[...EX.duplicateKeys]}:{op:'dedupe'}); }
         else if(k==='newrule'){ EX.ruleForm={column:(exColumns()[0]||{}).name||'',kind:'required',min:'',max:'',values:'',pattern:''}; EX.rerr=''; exRedraw(); }
         else if(k==='cancelrule'){ EX.ruleForm=null; EX.rerr=''; exRedraw(); }
         else if(k==='addrule'){ if(EX.rules.length>=WB.LIMITS.maxRules){ EX.rerr=WB.MESSAGES.tooManyRules; exRedraw(); return; }
@@ -48377,8 +48481,9 @@ if(OfficeKitData.source==='real'){
     });
     v.onchange=mine(spec,e=>{ const T=e.target, d=T.dataset;
       if(d.dcsel==='from'){ DX.from=key(FROM,T.value); dcChanged(); }
-      else if(d.dcsel==='to'){ DX.to=key(TO,T.value); if(DX.mode==='Convert') runConvert(); else exRedraw(); }
+      else if(d.dcsel==='to'){ DX.to=key(TO,T.value); runConvert(); }
       else if(d.dcsel==='sheet'){ DX.sheet=T.value; dcChanged(); }
+      else if('dcsave' in d){ EX.to=key(TO,T.value.slice(8)); exRedraw(); }
       else if(d.dcs&&EX.form){ const lists={at:AT,style:CASES,with:FILL,to:TYPES,date_format:ORDER}; EX.form[d.dcs]=key(lists[d.dcs],T.value); exRedraw(); }
       else if(d.dcr&&EX.ruleForm){ EX.ruleForm[d.dcr]=d.dcr==='kind'?key(RULES,T.value):T.value; exRedraw(); }
       else if(d.dcc){ const val=d.dcc==='agg'?key(AGG,T.value):d.dcc==='format'?(T.value==='Save as SVG'?'svg':'png'):T.value;

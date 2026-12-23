@@ -911,3 +911,5 @@ a.link:active{display:inline-block}
 .mt-done .rlist{margin-top:12px}
 /* The filled button already offers it (ui/wire/results.js savedBar). Its place stays, so nothing moves under a press. */
 .is-saved :is([data-tact="reveal"],[data-fi="reveal"]){visibility:hidden}
+/* While a new answer is on its way, the old one steps back. */
+#tresult{transition:opacity .12s}#tresult.calc-wait{opacity:.4}

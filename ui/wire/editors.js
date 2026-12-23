@@ -24,7 +24,7 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── Markdown editor: /api/developer/markdown-renderings, -conversions and -tocs; Documents to PDF ── */
-  const MX={data:null,err:'',token:0,timer:0};
+  const MX={data:null,err:'',token:0,timer:0,conv:null,convErr:'',convSeq:0,bar:()=>{},toc:null};
   const S=DVM;
   const LEVELS={'Level 2':'2','Levels 2 to 3':'2-3','Levels 2 to 4':'2-4'};
   const MARGIN={'Narrow · 15 mm':15,'Normal · 20 mm':20,'Wide · 30 mm':30};
@@ -49,7 +49,7 @@ if(OfficeKitData.source==='real'){
   const mdSchedule=()=>{ mdFileBar(); clearTimeout(MX.timer); MX.timer=setTimeout(mdRender,200); };
   function mdFileBar(){ const b=$('#dvm-fbar'); if(!b) return; const d=MX.data&&S.text.trim()?MX.data:null;
     b.innerHTML=`<b>${esc(S.name)}</b>${dirty()?'<span class="dv-dot warn" title="Unsaved changes" aria-label="Unsaved changes"></span>':''}<span class="faint">${d?esc(MV.readingTime(d.words,d.reading_minutes)):''}</span><a class="link" data-dvm="open">Open file…</a>`; }
-  function mdPaint(){ const o=$('#dvm-out'); if(!o) return; mdFileBar();
+  function mdPaint(){ MX.bar(); const o=$('#dvm-out'); if(!o) return; mdFileBar();
     if(MX.err){ o.innerHTML=MX.err===MV.MESSAGES.tooLong?`<p class="faint">${esc(MX.err)}</p>`:errLine(MX.err); return; }
     const d=S.text.trim()?MX.data:null;
     if(S.pane==='Preview'){ if(!d){ o.innerHTML='<p class="faint">The preview appears here.</p>'; return; }
@@ -57,6 +57,7 @@ if(OfficeKitData.source==='real'){
       box.querySelectorAll('.ok-md-link').forEach(a=>{ a.classList.add('link'); a.title=`⌘-click to open ${a.dataset.href}`; });
       o.replaceChildren(box); }
     else if(S.pane==='HTML'){ o.innerHTML=`<p>${dvCk('full','Full page',S.full)}</p><pre class="out dv-code" id="dvm-html-out"></pre>`; $('#dvm-html-out').textContent=d?d.html:''; hydrate(o); }
+    else if(st.spec&&st.spec.id==='markdown_toc'){ o.innerHTML=dvTocPane(mdHeads(),S); hydrate(o); }
     else { const hs=d?d.outline:[];
       o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.level-1)*14}px"><b>${esc(h.text||'(untitled)')}</b><span>H${h.level}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
         <p class="dv-tocrow">${dvSel('levels',Object.keys(LEVELS),S.levels,'Table of contents levels')}<a class="link acc" data-dvm="toc" id="dvm-toc" tabindex="0">Insert table of contents</a></p>`; hydrate(o); }
@@ -72,23 +73,40 @@ if(OfficeKitData.source==='real'){
   }
   // A new draft redraws the page (the editor and its empty state) and renders once.
   const mdRedraw=()=>{ MX.data=null; MX.err=''; if(st.view==='tool'&&st.spec&&st.spec.custom==='markdown') BESPOKE.markdown(st.spec,$('#v-tool'),st.tool); else mdRender(); };
+  const mdHeads=()=>(MX.data&&S.text.trim()?MX.data.outline:[]).map(h=>({lv:h.level,t:h.text||'(untitled)',line:h.line}));
+  async function mdFromHtml(){
+    const r=MV.convertRequest(S.html), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
+    if(typeof(d&&d.markdown)!=='string'||!d.removed) throw Error(MV.MESSAGES.invalid);
+    const removed=Object.entries(d.removed).filter(([,n])=>n>0).map(([k,n])=>`${n} ${n===1?k.replace(/s$/,''):k}`);
+    return {md:d.markdown,m:removed.length?`Converted. Removed ${removed.join(', ')}.`:'Converted.'};
+  }
+  // Pasted HTML is Markdown at once, beside it; the draft stays as it is until "Use in editor".
+  async function mdConvert(){
+    const seq=++MX.convSeq; MX.convErr='';
+    if(!S.html.trim()){ MX.conv=null; mdConvPaint(); return; }
+    try{ const c=await mdFromHtml(); if(seq!==MX.convSeq) return; MX.conv=c; }
+    catch(e){ if(seq!==MX.convSeq) return; MX.conv=null; MX.convErr=e&&e.message||MV.MESSAGES.invalid; }
+    mdConvPaint();
+  }
+  function mdConvPaint(){ const o=$('#dvm-md'); if(o) o.innerHTML=MX.convErr?errLine(MX.convErr):dvmConvOut(MX.conv); if(S.mode==='Paste HTML') MX.bar(); }
   async function mdUseHtml(){
     if(!S.html.trim()) return;
     if(!(await mdAsk('Use the converted HTML','Replace'))) return;
-    try{ const r=MV.convertRequest(S.html), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
-      if(typeof(d&&d.markdown)!=='string'||!d.removed) throw Error(MV.MESSAGES.invalid);
-      const removed=Object.entries(d.removed).filter(([,n])=>n>0).map(([k,n])=>`${n} ${n===1?k.replace(/s$/,''):k}`);
-      S.text=d.markdown; S.mode='Write Markdown'; S.pane='Preview'; S.status={m:removed.length?`Converted. Removed ${removed.join(', ')}.`:'Converted.'};
+    try{ const c=await mdFromHtml();
+      S.text=c.md; S.mode='Write Markdown'; S.pane='Preview'; S.status={m:c.m};
       mdRedraw(); }
     catch(e){ mdStatus(e&&e.message||MV.MESSAGES.invalid,true); }
   }
   async function mdToc(){
     const a=$('#dvm-in'); if(!S.text.trim()){ mdStatus(MV.MESSAGES.nothing,true); return; }
-    try{ const r=MV.tocRequest(S.text,MV.codePointOffset(S.text,a?a.selectionStart||0:0),LEVELS[S.levels]||'2-3'), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
+    // On its own page the list goes where the cursor was put; left at the very end, as after a paste, it goes under the title.
+    const title=mdHeads().find(h=>h.lv===1), at=a?a.selectionStart||0:0, end=st.spec&&st.spec.id==='markdown_toc'&&(!a||at>=S.text.length||!at);
+    try{ const r=MV.tocRequest(S.text,MV.codePointOffset(S.text,end?title?MV.lineOffset(S.text,title.line+1):0:at),LEVELS[S.levels]||'2-3'), d=await DSL.postJson(r.path,r.body,MV.MESSAGES.invalid);
       if(typeof(d&&d.markdown)!=='string') throw Error(MV.MESSAGES.invalid);
-      S.text=d.markdown; const i=$('#dvm-in'); if(i) i.value=S.text; mdStatus(d.action==='updated'?'Table of contents updated.':'Table of contents inserted.'); mdRender(); }
+      S.text=d.markdown; const i=$('#dvm-in'); if(i) i.value=S.text; mdStatus(d.action==='updated'?'Table of contents updated.':'Table of contents inserted.'); MX.toc=[S.text,S.levels].join('\u0000'); mdRender(); }
     catch(e){ mdStatus(e&&e.message||MV.MESSAGES.invalid,true); }
   }
+  const mdSaveConv=()=>MX.conv&&edSave(new Blob([MX.conv.md],{type:'text/markdown;charset=utf-8'}),'converted.md');
   async function mdSave(){
     if(!S.text){ mdStatus(MV.MESSAGES.nothing,true); return; }
     const text=S.text, name=`${MV.baseName(S.name)}.md`, o=await edSave(new Blob([text],{type:'text/markdown;charset=utf-8'}),name);
@@ -136,21 +154,25 @@ if(OfficeKitData.source==='real'){
   BESPOKE.markdown=(spec,v,t)=>{
     if(DV.lastId!==spec.id){ S.mode=spec.id==='html_to_markdown'?'Paste HTML':'Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
     DV.lastId=spec.id; DV.lastView='Markdown'; DV.regen=null; DV.paint=null;
-    const bar=()=>ownBar(S.status?esc(S.status.m):'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:mdCopy},{l:'Download…',dis:!S.text,fn:mdDownload},{l:'Save .md',p:1,dis:!S.text,fn:mdSave}],S.status?(S.status.bad?'bad':'ok'):'');
+    const bar=()=>{ if(!(st.view==='tool'&&st.spec===spec)) return;
+      if(S.mode==='Paste HTML'){ const c=MX.conv; ownBar(MX.convErr?esc(MX.convErr):c?`${ico('check')}${esc(c.m)}`:'',[{l:'Copy Markdown',dis:!c,fn:mdCopy},{l:'Save .md',p:1,dis:!c,fn:mdSaveConv}],MX.convErr?'bad':c?'ok':''); return; }
+      const b=dvmButtons(spec,S,mdHeads(),MX.toc===[S.text,S.levels].join('\u0000'),{copy:mdCopy,download:mdDownload,save:mdSave,toc:mdToc});
+      ownBar(S.status?esc(S.status.m):'Draft lives in memory only',b,S.status?(S.status.bad?'bad':'ok'):''); };
+    MX.bar=bar;
     const draw=()=>{
       const empty=!S.text&&S.mode==='Write Markdown';
       v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
-        <div class="card dv-pane"><div class="dv-ph" id="dvm-fbar"></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
+        <div class="card dv-pane"><div class="dv-ph" ${S.mode==='Paste HTML'?'hidden':'id="dvm-fbar"'}></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
           ${S.mode==='Paste HTML'?`<textarea class="ta dv-code dv-tall" id="dvm-html" placeholder="Paste HTML here" aria-label="HTML to convert" spellcheck="false">${esc(S.html)}</textarea><p class="dv-foot"><a class="link acc" data-dvm="use">Use in editor</a><span class="faint">Scripts, styles, forms, comments and other active content are removed.</span></p>`
           :`<div class="dv-edwrap"><textarea class="ta dv-tall dv-mded" id="dvm-in" aria-label="Markdown" spellcheck="true">${esc(S.text)}</textarea>${empty?`<div class="dv-mdempty"><b>Start typing, or drop a .md or .txt file</b><span><a class="link" data-dvm="open">Open file…</a> · <a class="link" data-dvm="paste">Paste HTML to convert</a></span></div>`:''}</div>`}</div>
-        <div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div></div>
-        <p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p></div>`;
-      hydrate(v); mdPaint(); bar();
+        ${S.mode==='Paste HTML'?dvmConvPane:`<div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div>`}</div>
+        ${S.mode==='Paste HTML'?'':'<p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p>'}</div>`;
+      hydrate(v); if(S.mode==='Paste HTML') mdConvPaint(); else mdPaint(); bar();
       const i=$('#dvm-in'); if(i){ i.oninput=()=>{ const was=!S.text; S.text=i.value; S.status=null; if(was!==!S.text){ draw(); const n=$('#dvm-in'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); } mdSchedule(); }; i.onkeydown=mdKeys; }
       const w=$('.dv-edwrap',v); if(w){ w.ondragover=e=>e.preventDefault(); w.ondrop=e=>{ e.preventDefault(); e.stopPropagation(); mdOpen(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]); }; }
-      const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; };
+      const h=$('#dvm-html'); if(h){ h.oninput=()=>{ S.html=h.value; clearTimeout(MX.convTimer); MX.convTimer=setTimeout(mdConvert,250); }; if(S.html.trim()&&!MX.conv) mdConvert(); }
     };
-    function mdCopy(){ const text=S.pane==='HTML'?(MX.data&&S.text.trim()?MX.data.html:''):S.text; if(!text){ mdStatus(MV.MESSAGES.nothing,true); return; } edCopy(text,S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }
+    function mdCopy(){ if(S.mode==='Paste HTML'){ if(MX.conv) edCopy(MX.conv.md,'Markdown copied.'); return; } const text=S.pane==='HTML'?(MX.data&&S.text.trim()?MX.data.html:''):S.text; if(!text){ mdStatus(MV.MESSAGES.nothing,true); return; } edCopy(text,S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }
     v.onclick=mine(spec,e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('.ok-md-link'))){ if(!(e.metaKey||e.ctrlKey)) return; const url=MV.safeLink(el.dataset.href); if(!url) return; e.preventDefault(); invoke('external_link_open',{url}).catch(()=>mdStatus('The link could not be opened.',true)); return; }
       if((el=q('[data-dvm-mode]'))){ S.mode=el.dataset.dvmMode; draw(); if(S.mode==='Paste HTML') $('#dvm-html').focus(); return; }
@@ -164,11 +186,10 @@ if(OfficeKitData.source==='real'){
         else if(k==='toc') mdToc();
         return; }
       dvClick(e); });
-    v.onchange=mine(spec,e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; });
+    v.onchange=mine(spec,e=>{ if(e.target.dataset.dvsel==='levels'){ S.levels=e.target.value; mdPaint(); } });
     dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
     DV.copy=mdCopy;
     draw(); if(S.text.trim()&&!MX.data) mdRender();
-    if(spec.id==='markdown_toc'){ const l=$('#dvm-toc'); l&&l.focus(); }
     intakeFile(spec).then(f=>f&&mdOpen(f));
   };
 
@@ -178,7 +199,7 @@ if(OfficeKitData.source==='real'){
   const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
   const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
   const EX={source:null,srcKey:null,table:null,steps:[],filter:[],sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
-    chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:''};
+    chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:'',to:'csv'};
   const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
   const extOf=name=>{ const e=String(name).split('.').pop().toLowerCase(); return e==='yml'?'yaml':e==='tab'?'tsv':e==='txt'?'csv':e; };
   function dataSource(){
@@ -248,9 +269,9 @@ if(OfficeKitData.source==='real'){
   function dcCopy(){ if(DX.mode==='Clean & explore') return exCopy(); if(DX.out&&DX.to!=='xlsx') edCopy(DX.out,'Copied.'); }
   function dcTop(){
     const src=dataSource(), CE=DX.mode==='Clean & explore';
-    return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>
+    return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>${CE?'':`
       <label class="dv-inl">From <div class="input sel dv-sel"><select data-dcsel="from" aria-label="From">${FROM.map(([k,l])=>`<option ${k===DX.from?'selected':''} ${(k==='xlsx'||k==='xls')&&!DX.file?'disabled':''}>${l}</option>`).join('')}</select></div></label>
-      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${!CE&&src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label></div>`;
+      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>`}</div>`;
   }
   let dcView=null;
   function dcDraw(){
@@ -294,6 +315,7 @@ if(OfficeKitData.source==='real'){
     const k=src?[src.key,DX.sheet]:null;
     if(EX.table&&src&&EX.srcKey&&EX.srcKey[0]===k[0]&&EX.srcKey[1]===k[1]){ exRefresh(); return; }
     exForget(); Object.assign(EX,{source:src,srcKey:k,steps:[],filter:[],sort:null,duplicateKeys:null,view:null,profile:null,ruleResult:null,chartResult:null,form:null,menu:null,error:''});
+    if(src) EX.to=src.ext==='xls'?'xlsx':TO.some(x=>x[0]===src.ext)?src.ext:'csv'; // a cleaned table goes back into the kind of file it came from
     if(!src){ EX.status='Choose or drop a file to clean and explore it.'; exRedraw(); return; }
     EX.status='Opening the table…'; exRedraw();
     const ok=await exUpload(); if(!ok||EX.source!==src){ exRedraw(); return; }
@@ -324,34 +346,37 @@ if(OfficeKitData.source==='real'){
     if(EX.steps.length>=WB.LIMITS.maxSteps){ exError(WB.MESSAGES.tooManySteps); exRedraw(); return; }
     EX.steps=[...EX.steps,step]; EX.form=null; EX.menu=null; EX.view=null; exRefresh();
   }
+  function exDedupe(n){ const keys=EX.duplicateKeys; EX.highlight='none'; EX.status=`Removed ${dvFmt(n)} duplicate row${n===1?'':'s'}. The original file is unchanged.`; exAddStep(Array.isArray(keys)?{op:'dedupe',keys:[...keys]}:{op:'dedupe'}); }
   const exBase=()=>((EX.table&&EX.table.name)||'table').replace(/\.[^.]+$/,'')||'table';
-  async function exExport(){ const r=await exCall('/exports',WB.exportRequest(EX,DX.to),true); if(!r.ok){ exError(r.detail||WB.MESSAGES.invalidResponse); exRedraw(); return null; } return r.blob; }
+  async function exExport(){ const r=await exCall('/exports',WB.exportRequest(EX,EX.to),true); if(!r.ok){ exError(r.detail||WB.MESSAGES.invalidResponse); exRedraw(); return null; } return r.blob; }
   const totalRows=()=>EX.view?EX.view.total_rows:EX.table?EX.table.row_count:0;
   async function exCopy(){
-    if(EX.tab==='table'){ if(!WB.TEXT_TARGETS.includes(DX.to)) return; const b=await exExport(); if(b) edCopy(await b.text(),'Table copied.'); }
+    if(EX.tab==='table'){ if(!WB.TEXT_TARGETS.includes(EX.to)) return; const b=await exExport(); if(b) edCopy(await b.text(),'Table copied.'); }
     else if(EX.tab==='profile'&&EX.profile) edCopy(WB.toDelimited(WB.profileRows(EX.profile,totalRows()),'\t'),'Profile copied.');
     else if(EX.tab==='rules'&&EX.ruleResult) edCopy(WB.toDelimited(WB.rulesReportRows(EX.rules,EX.ruleResult),'\t'),'Report copied.');
     else if(EX.tab==='chart'&&EX.chartResult){ try{ if(!window.ClipboardItem||!navigator.clipboard||!navigator.clipboard.write) throw Error('Copying images is not available here. Use Download chart.');
       await navigator.clipboard.write([new ClipboardItem({'image/png':chartPng()})]); toast('Copied'); say('Chart copied as an image.','ok'); }catch(e){ say(e&&e.message||'Copy failed.','bad'); } }
   }
   async function exDownload(){
-    if(EX.tab==='table'){ const b=await exExport(); if(b) edSave(b,`${exBase()}.${DX.to}`); }
+    if(EX.tab==='table'){ const b=await exExport(); if(b) edSave(b,`${exBase()}.${EX.to}`); }
     else if(EX.tab==='profile'&&EX.profile) edSave(new Blob([WB.toDelimited(WB.profileRows(EX.profile,totalRows()))],{type:'text/csv'}),`${exBase()}-profile.csv`);
     else if(EX.tab==='rules'&&EX.ruleResult) edSave(new Blob([WB.toDelimited(WB.rulesReportRows(EX.rules,EX.ruleResult))],{type:'text/csv'}),`${exBase()}-rules.csv`);
     else if(EX.tab==='chart'&&EX.chartResult){ try{ edSave(EX.chart.format==='svg'?new Blob([chartSvg(true)],{type:'image/svg+xml'}):await chartPng(),`${exBase()}-chart.${EX.chart.format}`); }catch(e){ say(e&&e.message||'The chart could not be saved.','bad'); } }
   }
   // The chart (1.0.190 geometry); the saved file uses its fixed colors on a white background.
+  const chartNum=n=>n.toLocaleString('en-US',Math.abs(n)>=1e6?{notation:'compact',maximumFractionDigits:2}:{maximumFractionDigits:Math.abs(n)<1?6:2});
   const CHART_COLORS={bar:'#2563eb',text:'#475569',axis:'#cbd5e1',background:'#ffffff'};
   function chartSvg(forFile){
     const r=EX.chartResult, g=WB.chartGeometry(r.series,EX.chart.kind), c=forFile?CHART_COLORS:{bar:'var(--chart)',text:'var(--ink-3)',axis:'var(--line)'}, f=n=>n.toFixed(1);
     const text=(x,y,s,anchor,extra='')=>`<text x="${f(x)}" y="${f(y)}" text-anchor="${anchor}" fill="${c.text}" font-size="12" font-family="sans-serif"${extra}>${esc(s)}</text>`;
-    const tip=it=>`<title>${esc(`${it.label}: ${WB.formatNumber(it.value)}`)}</title>`;
+    const tip=it=>`<title>${esc(`${it.label}: ${chartNum(it.value)}`)}</title>`;
     const marks=EX.chart.kind==='bar'?g.items.map(it=>`<rect x="${f(it.x)}" y="${f(it.y)}" width="${f(it.w)}" height="${f(Math.max(.5,it.h))}" fill="${c.bar}" rx="${forFile?0:3}">${tip(it)}</rect>`).join('')
       :`<polyline points="${g.line}" fill="none" stroke="${c.bar}" stroke-width="2"/>${g.items.map(it=>`<circle cx="${f(it.cx)}" cy="${f(it.value>=0?it.y:it.y+it.h)}" r="3" fill="${c.bar}">${tip(it)}</circle>`).join('')}`;
-    const y0=g.height-g.pad.bottom+16;
+    const y0=g.height-g.pad.bottom+16, name=it=>it.label.length>14?`${it.label.slice(0,13)}…`:it.label;
+    const flat=Math.max(0,...g.items.map(it=>name(it).length))*7+8<=(g.width-g.pad.left-g.pad.right)/(g.items.length||1); // names slant only when they would touch
     return `<svg ${forFile?`xmlns="http://www.w3.org/2000/svg" width="${g.width}" height="${g.height}"`:'class="dv-chart" id="dc-chart"'} viewBox="0 0 ${g.width} ${g.height}" role="img" aria-label="${EX.chart.kind==='bar'?'Bar':'Line'} chart of ${r.series.length} groups">${forFile?`<rect width="${g.width}" height="${g.height}" fill="${c.background}"/>`:''}
-      ${g.ticks.map(t=>`<line x1="${g.pad.left}" x2="${g.width-g.pad.right}" y1="${f(t.y)}" y2="${f(t.y)}" stroke="${c.axis}"/>${text(g.pad.left-6,t.y+4,WB.formatNumber(t.value),'end')}`).join('')}${marks}
-      ${g.items.map(it=>text(it.cx,y0,it.label.length>14?`${it.label.slice(0,13)}…`:it.label,'end',` transform="rotate(-30 ${f(it.cx)} ${f(y0)})"`)).join('')}</svg>`;
+      ${g.ticks.map(t=>`<line x1="${g.pad.left}" x2="${g.width-g.pad.right}" y1="${f(t.y)}" y2="${f(t.y)}" stroke="${c.axis}"/>${text(g.pad.left-6,t.y+4,chartNum(t.value),'end')}`).join('')}${marks}
+      ${g.items.map(it=>flat?text(it.cx,y0+4,name(it),'middle'):text(it.cx,y0,name(it),'end',` transform="rotate(-30 ${f(it.cx)} ${f(y0)})"`)).join('')}</svg>`;
   }
   function chartPng(){
     const url=URL.createObjectURL(new Blob([chartSvg(true)],{type:'image/svg+xml'}));
@@ -401,24 +426,25 @@ if(OfficeKitData.source==='real'){
     if(!EX.table){
       v.innerHTML=`<div class="tool dv-wide">${top}<div class="drop" data-dc="choose"><span class="di">${ico('drop')}</span><div><b>Choose or drop a file to clean and explore it.</b><span>CSV, TSV, Excel, JSON or YAML · the original file is never changed</span></div><button class="btn" data-dc="choose">${ico('plus')}Choose file…</button></div>${errLine(EX.error)}</div>`;
       hydrate(v); ownBar(esc(EX.error||EX.status||'Choose or drop a file to clean and explore it.'),[],EX.error?'bad':''); return; }
-    const V=EX.view, cols=exColumns(), total=totalRows(), shown=V?V.matching_rows:total, ext=DX.to;
+    const V=EX.view, cols=exColumns(), total=totalRows(), shown=V?V.matching_rows:total, ext=EX.to;
     const head=`<div class="dv-ph dc-wbhead"><b>${esc(EX.table.name||'Pasted table')}</b><span class="faint">${dvFmt(total)} rows · ${cols.length} columns${V&&shown!==total?` · ${dvFmt(shown)} shown`:''}</span><a class="link" data-dc="choose">Choose another file…</a></div>
       <div class="ttabs dv-sub" role="tablist">${WB.TABS.map(x=>`<button role="tab" aria-selected="${x===EX.tab}" data-dc-tab="${x}">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}</div>${errLine(EX.error)}`;
     let body='', btns=[];
     if(EX.tab==='table'){
       const counts=V?V.step_counts:[], fails=V?V.step_failures:[], marks=V?V.marks:{}, chosen=Array.isArray(EX.duplicateKeys);
       const chip=(k,l,n)=>`<button class="dc-chip" aria-pressed="${EX.highlight===k}" data-dc-show="${k}">${l}${n===undefined||n===null?'':` <span class="chip-n">${dvFmt(n)}</span>`}</button>`;
-      const dupN=marks.duplicates||0, rowsHtml=V?V.rows.map((r,i)=>`<tr><td class="r faint">${V.row_numbers[i]}</td>${r.map(c=>c===null||String(c).trim()===''?'<td class="dc-blank">blank</td>':`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):'';
-      const spacer=n=>n>0?`<tr class="dc-spacer" aria-hidden="true"><td colspan="${cols.length+1}" style="height:${n*WB.LIMITS.rowHeight}px;padding:0"></td></tr>`:'';
-      body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${EX.steps.length?`<ol class="dc-steps">${EX.steps.map((s,i)=>`<li><span>${i+1}. ${esc(WB.describeStep(s))}${counts[i]!==undefined?` · ${dvFmt(counts[i])} rows`:''}${fails[i]?` · ${dvFmt(fails[i])} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step ${i+1}">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
+      const dupes=EX.highlight==='duplicates', goes=new Set(V&&V.duplicate_rows||[]), wide=cols.length+(dupes?2:1);
+      const dupN=marks.duplicates||0, canDrop=dupes&&dupN>0&&(!chosen||EX.duplicateKeys.length>0), rowsHtml=V?V.rows.map((r,i)=>`<tr${dupes&&goes.has(V.row_numbers[i])?' class="dc-goes"':''}><td class="r faint">${V.row_numbers[i]}</td>${dupes?`<td>${goes.has(V.row_numbers[i])?'<span class="chip-warn">Goes</span>':'<span class="chip-n">Stays</span>'}</td>`:''}${r.map(c=>c===null||String(c).trim()===''?'<td class="dc-blank">blank</td>':`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):'';
+      const spacer=n=>n>0?`<tr class="dc-spacer" aria-hidden="true"><td colspan="${wide}" style="height:${n*WB.LIMITS.rowHeight}px;padding:0"></td></tr>`:'';
+      body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${EX.steps.length?`<ol class="dc-steps">${EX.steps.map((s,i)=>`<li><span>${i+1}. ${esc(WB.describeStep(s))}${counts[i]!==undefined?` · ${dvFmt(counts[i])} row${counts[i]===1?'':'s'}`:''}${fails[i]?` · ${dvFmt(fails[i])} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step ${i+1}">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
         <div class="dc-main">${EX.form?exForm():''}${filterHTML(cols.map(c=>c.name),c=>V?V.rows.map(r=>r[cols.findIndex(x=>x.name===c)]):[],EX.filter)}<div class="dv-ph dc-tools">
-          <span class="faint">Show only</span>${chip('duplicates','Duplicates',marks.duplicates)}${chip('blanks','Blanks',marks.blanks)}${EX.rules.length?chip('rule_failures','Rule failures',marks.rule_failures):''}</div>
-          ${EX.highlight==='duplicates'?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}<p class="faint dv-hint">The first row of each group is kept.${dupN>0&&(!chosen||EX.duplicateKeys.length)?` <a class="link acc" data-dc="dedupe">Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}</a>`:''}</p></div>`:''}
-          <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
+          <span class="faint">Show only</span>${chip('duplicates','Duplicates',marks.duplicates)}${chip('blanks','Blanks',marks.blanks)}${EX.rules.length?chip('rule_failures','Rule failures',marks.rule_failures):''}${dvSel('file',TO.filter(x=>x[0]!=='html'&&x[0]!=='sql').map(x=>`Save as ${x[1]}`),`Save as ${label(TO,ext)}`,'File type to save','data-dcsave')}</div>
+          ${dupes?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}${canDrop?'<p class="faint dv-hint">Rows that are the same are shown together. The first one stays.</p>':chosen&&!EX.duplicateKeys.length?'<p class="faint dv-hint">Tick the columns that must match.</p>':''}</div>`:''}
+          <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${dupes?'<th></th>':''}${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
             return `<th aria-sort="${so==='asc'?'ascending':so==='desc'?'descending':'none'}"><div class="dc-colh"><a class="dc-sort" data-dc-sort="${esc(c.name)}" title="Sort this view">${esc(c.name)}${so==='asc'?' ↑':so==='desc'?' ↓':''}</a><button class="row-act dc-menu" data-dc-menu="${esc(c.name)}" aria-haspopup="menu" aria-label="Column options for ${esc(c.name)}">▾</button></div><span class="dc-meta">${esc(`${c.type} · ${dvFmt(c.blank)} blank · ${dvFmt(c.distinct)} different`)}</span>${EX.menu===c.name?`<div class="dc-pop" role="menu">${MENU.map(([k,l])=>`<button role="menuitem" data-dc-op="${k}">${l}</button>`).join('')}</div>`:''}</th>`; }).join('')}</tr></thead>
           <tbody>${V?spacer(V.offset)+rowsHtml+spacer(V.matching_rows-V.offset-V.rows.length):''}</tbody></table>
-          ${V&&!V.rows.length?`<p class="faint dv-hint">${V.total_rows?'No rows match.':'This table has no rows.'}</p>`:''}</div></div>`;
-      btns=[{l:'Copy',dis:!V||!WB.TEXT_TARGETS.includes(ext),kc:['⌘','↩'],fn:exCopy},{l:`Download .${ext}`,p:1,dis:!V,fn:exDownload}];
+          ${V&&!V.rows.length?`<p class="faint dv-hint">${!V.total_rows?'This table has no rows.':dupes&&!dupN?'No duplicate rows. Every row is different.':'No rows match.'}</p>`:''}</div></div>`;
+      btns=[{l:'Copy',dis:!V||!WB.TEXT_TARGETS.includes(ext),kc:['⌘','↩'],fn:exCopy},{l:`Download .${ext}`,p:!canDrop,dis:!V,fn:exDownload},...(canDrop?[{l:`Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}`,p:1,fn:()=>exDedupe(dupN)}]:[])];
     } else if(EX.tab==='profile'){
       const rows=EX.profile?WB.profileRows(EX.profile,totalRows()):null;
       body=`<div class="card">${rows?`<div class="dv-tablewrap"><table class="tb"><thead><tr>${rows[0].map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="faint dv-hint">Uses the rows after steps.</p>`:'<p class="faint dv-hint">Reading the columns…</p>'}</div>`;
@@ -451,7 +477,7 @@ if(OfficeKitData.source==='real'){
     const grid=$('#dc-grid'); if(grid&&V) grid.onscroll=()=>{ const first=Math.floor(grid.scrollTop/WB.LIMITS.rowHeight), vis=Math.ceil((grid.clientHeight||420)/WB.LIMITS.rowHeight), o=WB.windowOffset(first,vis,V.offset,V.rows.length,V.matching_rows); if(o!==null&&!EX.paging){ EX.paging=true; exLoadView(o).finally(()=>{ EX.paging=false; }); } };
   }
   BESPOKE.dataconv=(spec,v,t)=>{
-    if(DV.lastId!==spec.id){ if(spec.id==='data_converter') DX.mode='Convert'; else { DX.mode='Clean & explore'; EX.tab={data_profile:'profile',data_validate:'rules',data_chart:'chart'}[spec.id]||'table'; if(spec.id==='data_duplicates') EX.highlight='duplicates'; } }
+    if(DV.lastId!==spec.id){ EX.status=''; if(spec.id==='data_converter') DX.mode='Convert'; else { DX.mode='Clean & explore'; EX.tab={data_profile:'profile',data_validate:'rules',data_chart:'chart'}[spec.id]||'table'; if(spec.id==='data_duplicates') EX.highlight='duplicates'; } }
     DV.lastId=spec.id; DV.lastView=null; DV.regen=null; dcView=v;
     v.onclick=mine(spec,e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-dc-mode]'))){ if(DX.mode!==el.dataset.dcMode){ DX.mode=el.dataset.dcMode; dcChanged(); } return; }
@@ -477,7 +503,6 @@ if(OfficeKitData.source==='real'){
         else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
         else if(k==='cancel'){ EX.form=null; exRedraw(); }
         else if(k==='addstep'){ const s=exFormStep(); if(typeof s==='string'){ EX.form.err=s; exRedraw(); } else exAddStep(s); }
-        else if(k==='dedupe'){ const chosen=Array.isArray(EX.duplicateKeys); EX.highlight='none'; exAddStep(chosen?{op:'dedupe',keys:[...EX.duplicateKeys]}:{op:'dedupe'}); }
         else if(k==='newrule'){ EX.ruleForm={column:(exColumns()[0]||{}).name||'',kind:'required',min:'',max:'',values:'',pattern:''}; EX.rerr=''; exRedraw(); }
         else if(k==='cancelrule'){ EX.ruleForm=null; EX.rerr=''; exRedraw(); }
         else if(k==='addrule'){ if(EX.rules.length>=WB.LIMITS.maxRules){ EX.rerr=WB.MESSAGES.tooManyRules; exRedraw(); return; }
@@ -492,8 +517,9 @@ if(OfficeKitData.source==='real'){
     });
     v.onchange=mine(spec,e=>{ const T=e.target, d=T.dataset;
       if(d.dcsel==='from'){ DX.from=key(FROM,T.value); dcChanged(); }
-      else if(d.dcsel==='to'){ DX.to=key(TO,T.value); if(DX.mode==='Convert') runConvert(); else exRedraw(); }
+      else if(d.dcsel==='to'){ DX.to=key(TO,T.value); runConvert(); }
       else if(d.dcsel==='sheet'){ DX.sheet=T.value; dcChanged(); }
+      else if('dcsave' in d){ EX.to=key(TO,T.value.slice(8)); exRedraw(); }
       else if(d.dcs&&EX.form){ const lists={at:AT,style:CASES,with:FILL,to:TYPES,date_format:ORDER}; EX.form[d.dcs]=key(lists[d.dcs],T.value); exRedraw(); }
       else if(d.dcr&&EX.ruleForm){ EX.ruleForm[d.dcr]=d.dcr==='kind'?key(RULES,T.value):T.value; exRedraw(); }
       else if(d.dcc){ const val=d.dcc==='agg'?key(AGG,T.value):d.dcc==='format'?(T.value==='Save as SVG'?'svg':'png'):T.value;

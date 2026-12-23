@@ -739,9 +739,9 @@ SPEC({
     const head = c => (tr && c === 'i' ? 'İ' : c.toUpperCase());
     const tw = w => { const cs = Array.from(w); return head(cs[0] || '') + lower(cs.slice(1).join('')); };
     const ids = s.replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
-    const low = lower(s), at = low.search(/\p{L}/u);
+    const low = lower(s);
     const cases = [['lowercase', low], ['UPPERCASE', upper(s)], ['Title Case', s.replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu, tw)],
-      ['Sentence case', at < 0 ? low : low.slice(0, at) + head(low[at]) + low.slice(at + 1)],
+      ['Sentence case', low.replace(/^([^\p{L}\r\n]*)(\p{L})/gmu, (m, before, first) => before + head(first))],
       ['camelCase', ids.length ? lower(ids[0]) + ids.slice(1).map(tw).join('') : ''], ['PascalCase', ids.map(tw).join('')],
       ['snake_case', ids.map(lower).join('_')], ['kebab-case', ids.map(lower).join('-')], ['CONSTANT_CASE', ids.map(upper).join('_')]];
     return { kind: 'report', sections: [{ h: 'Counts', items: counts }, { h: 'Case', items: cases }], note: 'Counted on this Mac', copy: true };
@@ -763,7 +763,7 @@ SPEC({
 SPEC({
   id: "text_case",
   src: "assets/officekit-dev-views.js:16-17,329-420, officekit/engines/engine_developer.py:492-600",
-  lede: "Every case style at once, with a language setting for Turkish and Azeri.",
+  lede: "Change a text to capitals, small letters, Sentence case and more.",
   layout: "form",
   tabs: ["JSON & YAML", "Base64", "URL", "JWT", "Hash", "Timestamp", "Text", "Lines", "Find", "Markdown", "UUID"],
   input: { kind: "text", placeholder: "Type or paste text", hint: "Counts sit above the case rows on the same view" },
@@ -781,9 +781,9 @@ SPEC({
     const head = c => (tr && c === 'i' ? 'İ' : c.toUpperCase());
     const tw = w => { const cs = Array.from(w); return head(cs[0] || '') + lower(cs.slice(1).join('')); };
     const ids = s.replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
-    const low = lower(s), at = low.search(/\p{L}/u);
+    const low = lower(s);
     const rows = [['lowercase', low], ['UPPERCASE', upper(s)], ['Title Case', s.replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu, tw)],
-      ['Sentence case', at < 0 ? low : low.slice(0, at) + head(low[at]) + low.slice(at + 1)],
+      ['Sentence case', low.replace(/^([^\p{L}\r\n]*)(\p{L})/gmu, (m, before, first) => before + head(first))],
       ['camelCase', ids.length ? lower(ids[0]) + ids.slice(1).map(tw).join('') : ''], ['PascalCase', ids.map(tw).join('')],
       ['snake_case', ids.map(lower).join('_')], ['kebab-case', ids.map(lower).join('-')], ['CONSTANT_CASE', ids.map(upper).join('_')]];
     return { kind: 'table', columns: ['Style', 'Result'], rows, note: 'Each row has its own Copy action.', copy: true };

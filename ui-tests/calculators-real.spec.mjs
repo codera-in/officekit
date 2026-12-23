@@ -60,6 +60,35 @@ test('Loan EMI posts the 1.0.190 body and draws the answer with its whole schedu
   expect(problems).toEqual([]);
 });
 
+test('while a new answer is awaited the old one steps back without a tick, and an unusable input takes it away at once', async ({ page }) => {
+  let hold = null;
+  await start(page, { routes: { '/api/calculator/loan-emi': async () => { if (hold) await hold; return LOAN; } } });
+  await open(page, 'loan_emi');
+  await expect(page.locator('#tresult')).toContainText(EMI);
+  await expect(page.locator('#status')).toHaveClass(/ok/);
+  let release; hold = new Promise(r => { release = r; });
+  await page.locator('#f-principal').fill('50001');
+  await expect(page.locator('#tresult')).toHaveClass(/calc-wait/);
+  await expect(page.locator('#status')).toHaveText('Working it out…');
+  await expect(page.locator('#status')).not.toHaveClass(/ok/);
+  release(); hold = null;
+  await expect(page.locator('#tresult')).not.toHaveClass(/calc-wait/);
+  await expect(page.locator('#status')).toHaveClass(/ok/);
+  // No waiting here: the page is read in the same moment the field is emptied.
+  const seen = await page.evaluate(() => { const i = document.querySelector('#f-principal'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return { answer: document.querySelector('#tresult').textContent, status: document.querySelector('#status').className }; });
+  expect(seen.answer).not.toContain('$'); expect(seen.status).not.toContain('ok');
+});
+
+test('a see-through color is scored as it looks on white', async ({ page }) => {
+  await start(page);
+  await open(page, 'color_converter');
+  await page.locator('#cpin').fill('#1F6FEB');
+  await expect(page.locator('#v-tool')).toContainText('Easy to read · 4.6');
+  await page.locator('#cpin').fill('#1F6FEB80');
+  await expect(page.locator('#v-tool')).toContainText('Hard to read · 2.0');
+  await expect(page.locator('#v-tool')).toContainText('as it looks on a white page');
+});
+
 test('a client check shows its message and sends nothing; an API refusal shows the API\'s words', async ({ page }) => {
   const { posts } = await start(page, { routes: { '/api/calculator/loan-emi': b => b.tenure_years === 7 ? { status: 422, json: { detail: 'Loan tenure must resolve to a whole number of months' } } : LOAN } });
   await open(page, 'loan_emi');

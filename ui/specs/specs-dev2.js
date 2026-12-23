@@ -337,7 +337,7 @@ SPEC({
 
 SPEC({
   id: 'text_placeholder', src: 'assets/officekit-dev-views.js:36-47,357-376',
-  lede: 'Insert 1, 3, 5 or 10 paragraphs of placeholder text into the Text view.',
+  lede: 'One, three, five or ten paragraphs of filler text, ready to copy.',
   layout: 'form', tabs: null,
   input: { kind: 'none', hint: 'Shown only while the Text box is empty: an "Insert placeholder text" link and a paragraph count. Nothing is requested; the text is fixed.' },
   fields: [{ id: 'paragraphs', label: 'How many paragraphs', type: 'select', options: ['1 paragraph', '3 paragraphs', '5 paragraphs', '10 paragraphs'], default: '3 paragraphs' }],

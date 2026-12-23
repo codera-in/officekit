@@ -219,9 +219,18 @@
     const plotW = width - pad.left - pad.right;
     const plotH = height - pad.top - pad.bottom;
     const values = series.map(point => Number(point.value) || 0);
-    const top = Math.max(0, ...values);
-    const bottom = Math.min(0, ...values);
-    const span = top - bottom || 1;
+    // The axis ends on round numbers: steps of 1, 2, 2.5 or 5 times a power of ten, and whole ones for whole values.
+    const high = Math.max(0, ...values);
+    const low = Math.min(0, ...values);
+    const rough = (high - low || 1) / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    let step = [1, 2, 2.5, 5, 10].find(n => n * power >= rough * 0.999) * power;
+    if (step < 1 && values.every(Number.isInteger)) step = 1;
+    const first = Math.floor(low / step + 1e-9);
+    const last = Math.max(first + 1, Math.ceil(high / step - 1e-9));
+    const top = last * step;
+    const bottom = first * step;
+    const span = top - bottom;
     const y = value => pad.top + plotH - ((value - bottom) / span) * plotH;
     const slot = series.length ? plotW / series.length : plotW;
     const items = series.map((point, index) => {
@@ -230,7 +239,7 @@
       const barW = Math.max(2, slot * 0.7);
       return { label: String(point.label), value, cx, x: cx - barW / 2, w: barW, y: Math.min(y(value), y(0)), h: Math.abs(y(value) - y(0)) };
     });
-    const ticks = [0, 0.5, 1].map(f => bottom + span * f).map(value => ({ value, y: y(value) }));
+    const ticks = Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12))).map(value => ({ value, y: y(value) }));
     const line = kind === 'line' ? items.map(item => `${item.cx.toFixed(1)},${y(item.value).toFixed(1)}`).join(' ') : '';
     return { width, height, pad, baseline: y(0), items, ticks, line };
   }

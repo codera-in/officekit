@@ -271,6 +271,8 @@ class TableView(BaseModel):
     columns: list[ColumnStats]
     rows: list[list[str | None]] = Field(max_length=engine.MAX_VIEW_LIMIT)
     row_numbers: list[int] = Field(max_length=engine.MAX_VIEW_LIMIT)
+    # With highlight "duplicates": the row numbers on this page that a dedupe step removes; the first of each group stays.
+    duplicate_rows: list[int] = Field(max_length=engine.MAX_VIEW_LIMIT)
     total_rows: int
     matching_rows: int
     offset: int

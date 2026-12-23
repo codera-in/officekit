@@ -95,9 +95,15 @@ test('percentages, VAT and units draw the API\'s numbers in the old formats', ()
   const pct = K.request('everyday_percentages', { mode: 'Percentage change', original: 80, newValue: 100 });
   const assumptions = { rounding: 'half_up', precision: '0.01', currency: 'not_inferred', taxes: 'excluded' };
   const r = K.answer('everyday_percentages', pct, { original_value: 80, new_value: 100, change_value: 20, change_percent: 25, direction: 'increase', assumptions }, {});
-  assert.deepEqual(plain(r.items), [['Percentage change', '+25.00%'], ['Change', '20.00'], ['Direction', 'increase']]);
+  assert.deepEqual(plain(r.items), [['Percentage change', '+25%'], ['Change', '20'], ['Direction', 'increase']]);
   assert.equal(K.snapshot('everyday_percentages', pct, {}, '2026-12-20T10:00:00.000Z').inputs.operation, 'percentage_change');
   assert.throws(() => K.answer('everyday_percentages', pct, { original_value: 80, new_value: 100, change_value: 21, change_percent: 25, direction: 'increase', assumptions }, {}), /inconsistent percentage/);
+  // A whole answer stays whole, and only a rounded one says so.
+  const of = (percent, value, result) => { const q = K.request('everyday_percentages', { mode: 'Percent of a value', percent, value }); return K.answer('everyday_percentages', q, { percent, value, result, assumptions }, {}); };
+  assert.deepEqual(plain(of(15, 240, 36).items), [['15% of 240', '36']]); assert.equal(of(15, 240, 36).note, '');
+  assert.deepEqual(plain(of(12.5, 1.1, 0.14).items), [['12.5% of 1.1', '0.14']]); assert.match(of(12.5, 1.1, 0.14).note, /Rounded/);
+  const gain = K.answer('roi', K.request('roi', { invested: 1000, returned: 1250, fees: 25 }), { net_gain: 225, roi_percent: 21.95, total_cost: 1025 }, {});
+  assert.equal(gain.items[0][0], 'Return on investment'); assert.match(gain.items[0][1], /21\.95/);
   const vat = K.request('vat_salestax', { amount: 1000, rate: 20, inclusive: false });
   const v = K.answer('vat_salestax', vat, { net_amount: 1000, tax_amount: 200, gross_amount: 1200, tax_rate_percent: 20, is_inclusive: false,
     assumptions: { rate_source: 'user_supplied', jurisdiction: 'not_specified', currency_precision: '0.01', rounding: 'half_up' } }, {});
