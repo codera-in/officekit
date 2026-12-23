@@ -55,14 +55,14 @@ SPEC({
       kind: "kv",
       items: [["Monthly EMI", usd(pay)], ["Total interest", usd(ti)], ["Total payment", usd(tp)]],
       table: { caption: `Monthly repayment schedule · ${n} payments`, columns: ["Month", "Payment", "Principal", "Interest", "Remaining balance"], rows },
-      note: `Nominal annual rate, monthly payments. Fees and extra payments are excluded, and the final payment adjusts for cent rounding. Saving keeps all ${n} months.`,
+      note: `Fees and extra payments are not included. The last payment may differ by a few cents. Saving keeps all ${n} months.`,
       copy: true, download: true
     };
   },
   result: {
     kind: "kv",
     items: [["Monthly EMI", "$1,001.90"], ["Total interest", "$10,113.82"], ["Total payment", "$60,113.82"]],
-    note: "Nominal annual rate, monthly payments. Fees and extra payments are excluded, and the final payment adjusts for cent rounding.",
+    note: "Fees and extra payments are not included. The last payment may differ by a few cents.",
     copy: true, download: true
   },
   errors: ["Loan tenure must resolve to a whole number of months", "principal must be between 0 and 1,000,000,000,000", "annual_interest_rate must be between 0% and 1,000%", "tenure_years must be between one month and 100 years", "This calculation could not be completed.", "Your inputs are kept. Check that OfficeKit is running and try again.", "OfficeKit returned an invalid calculator result.", "Could not save this result. Your calculation is unchanged.", "Fill in every field to see the result."],
@@ -77,11 +77,11 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "principal", label: "Initial principal", type: "money", unit: "$", default: 10000, min: 0, max: 1e12 },
-    { id: "rate", label: "Nominal annual rate", type: "number", unit: "%", default: 10, min: -100, max: 1000, help: "Greater than −100%; up to 1,000%." },
-    { id: "years", label: "Time period", type: "number", unit: "years", default: 10, min: 0, max: 100, help: "From 0 to 100 years; fractional periods are supported." },
+    { id: "principal", label: "Starting amount", type: "money", unit: "$", default: 10000, min: 0, max: 1e12 },
+    { id: "rate", label: "Yearly interest rate", type: "number", unit: "%", default: 10, min: -100, max: 1000 },
+    { id: "years", label: "How long", type: "number", unit: "years", default: 10, min: 0, max: 100 },
     { id: "monthly", label: "Monthly deposit", type: "money", unit: "$", default: 200, min: 0, max: 1e12 },
-    { id: "freq", label: "Compounding frequency", type: "select", options: ["Annually", "Semiannually", "Quarterly", "Monthly", "Daily"], default: "Monthly" }
+    { id: "freq", label: "Interest is added", type: "select", options: ["Annually", "Semiannually", "Quarterly", "Monthly", "Daily"], default: "Monthly" }
   ],
   action: null, hiddenAction: "Calculate Wealth Growth",
   live: true,
@@ -108,9 +108,9 @@ SPEC({
       kind: "kv",
       items: [["Future balance", usd(fv)], ["Total invested", usd(r2(inv))], ["Total interest", usd(ti)]],
       formula: `${usd(r2(inv))} invested + ${usd(ti)} interest`,
-      table: { caption: `Growth history (${hist.length} periods)`, columns: ["Period", "Invested", "Interest", "Balance"],
-        rows: hist.slice(-8).map(([p, i, b]) => [p, usd(r2(i)), usd(r2(b - i)), usd(r2(b))]) },
-      note: `${v.freq || 'Monthly'} (${k === 1 ? 'once a year' : k + ' times per year'}) · nominal annual rate · equivalent monthly accrual · ${M > 0 ? 'deposits at month-end' : 'no monthly deposits'} · ${part > 1e-8 ? `final ${+part.toFixed(4)} month earns interest only` : 'no partial final month'}`,
+      table: { caption: "Year by year", columns: ["Period", "Invested", "Interest", "Balance"],
+        rows: hist.map(([p, i, b]) => [p, usd(r2(i)), usd(r2(b - i)), usd(r2(b))]) },
+      note: `${v.freq || 'Monthly'} (${k === 1 ? 'once a year' : k + ' times per year'}) · yearly rate · ${M > 0 ? 'deposits at the end of each month' : 'no monthly deposits'}${part > 1e-8 ? ` · final ${+part.toFixed(4)} month earns interest only` : ''}`,
       copy: true, download: false
     };
   },
@@ -122,14 +122,14 @@ SPEC({
 SPEC({
   id: "vat_salestax",
   src: "index.html:2825 (calc-form-vat), index.html:13943 runVatCalc, app.py:1246 VatRequest, engine_calculators.py:262",
-  lede: "Enter the tax rate that applies to your case. OfficeKit does not look up local rates or determine jurisdiction-specific tax rules.",
+  lede: "Add tax to a price, or find the tax already inside one.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "amount", label: "Amount (currency units)", type: "number", default: 1000, min: 0, max: 1e12 },
-    { id: "rate", label: "Tax rate · supplied by you", type: "number", unit: "%", default: 20, min: 0, max: 1000 },
-    { id: "inclusive", label: "Amount is already tax-inclusive (Calculate reverse tax)", type: "toggle", default: false }
+    { id: "amount", label: "Amount", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "rate", label: "Tax rate", type: "number", unit: "%", default: 20, min: 0, max: 1000 },
+    { id: "inclusive", label: "The amount already includes tax", type: "toggle", default: false }
   ],
   action: null, hiddenAction: "Calculate Tax",
   live: true,
@@ -146,7 +146,7 @@ SPEC({
       kind: "kv",
       items: [[`Tax (${T}%)`, fmt(tax)], ["Net amount", fmt(net)], ["Gross amount", fmt(gross)]],
       formula: `${fmt(net)} × ${T}%`,
-      note: "Rate supplied by you · Jurisdiction not specified · Amounts rounded half-up to 2 decimal places. This is an arithmetic estimate, not jurisdiction-specific tax guidance.",
+      note: "Uses the rate you entered and rounds to the nearest cent. Check your local tax rules.",
       copy: true, download: false
     };
   },
@@ -182,7 +182,7 @@ SPEC({
       kind: "kv",
       items: [["Recommended hourly rate", `${usd(hourly)} / hr`], ["Recommended day rate", `${usd(day)} / day`], ["Gross annual revenue needed", usd(gross)]],
       formula: `${usd(gross)} a year ÷ ${Math.round(hours * 10) / 10} billable hours`,
-      note: `Estimate assumptions · Grosses up your take-home target using your tax estimate, then adds ${usd(E)} annual business expenses. Uses ${52 - W} working weeks of billable time. Day rate assumes 5 workdays/week.`,
+      note: `Works back from your take-home pay and tax estimate, then adds ${usd(E)} a year of expenses. Counts ${52 - W} working weeks and 5 days a week.`,
       copy: true, download: false
     };
   },
@@ -194,7 +194,7 @@ SPEC({
 SPEC({
   id: "margin_markup",
   src: "index.html:2899 (calc-form-margin), index.html:13613 runFinancialUtility, app.py:1312, engine_calculators.py:361",
-  lede: "Enter cost and revenue in the same currency. Money rounds half-up to cents; percentages use entered values. Margin uses revenue as its denominator; markup uses cost.",
+  lede: "Enter what it costs you and what you sell it for.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
@@ -216,7 +216,7 @@ SPEC({
       kind: "kv",
       items: [["Profit", n2(r2(profit))], ["Gross margin (profit ÷ revenue)", pct(R > 0 ? r2(profit / R * 100) : null)], ["Markup (profit ÷ cost)", pct(C > 0 ? r2(profit / C * 100) : null)]],
       formula: `${R.toLocaleString()} − ${C.toLocaleString()} (revenue − cost)`,
-      note: "Negative profit is allowed when revenue is below cost. A zero denominator produces “undefined”, not a fabricated percentage. Taxes, fees and currency conversion are excluded.",
+      note: "If you sell for less than it costs, the profit is negative. Taxes and fees are not included.",
       copy: true, download: false
     };
   },
@@ -228,14 +228,14 @@ SPEC({
 SPEC({
   id: "break_even",
   src: "index.html:2911 (calc-form-break-even), index.html:13565 officekitBreakEvenInputError, app.py:1153, engine_calculators.py:411",
-  lede: "Required units are rounded up to the next whole unit so revenue covers fixed costs.",
+  lede: "How many you need to sell before you start making a profit.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
     { id: "fixed", label: "Fixed costs", type: "number", default: 1000, min: 0, max: 1e12 },
-    { id: "price", label: "Price / unit", type: "number", default: 50, min: 0, max: 1e12 },
-    { id: "cost", label: "Variable cost / unit", type: "number", default: 20, min: 0, max: 1e12 }
+    { id: "price", label: "Price for each", type: "number", default: 50, min: 0, max: 1e12 },
+    { id: "cost", label: "Cost to make each", type: "number", default: 20, min: 0, max: 1e12 }
   ],
   action: null, hiddenAction: "Calculate break-even",
   live: true,
@@ -252,7 +252,7 @@ SPEC({
       kind: "kv",
       items: [["Whole units required", units.toLocaleString()], ["Contribution per unit", n2(cm)], ["Revenue required", n2(Math.round(rev * 100) / 100)]],
       formula: `${F.toLocaleString()} ÷ (${P.toLocaleString()} − ${C.toLocaleString()}), rounded up`,
-      note: "Price must exceed variable cost. This simplified model excludes tax, fees, discounts, multiple products and other variable costs.",
+      note: "The price must be higher than the cost of each unit. Tax, fees and discounts are not included.",
       copy: true, download: false
     };
   },
@@ -269,7 +269,7 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "principal", label: "Principal", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "principal", label: "Starting amount", type: "number", default: 1000, min: 0, max: 1e12 },
     { id: "rate", label: "Annual rate", type: "number", unit: "%", default: 10, min: 0, max: 1000 },
     { id: "time", label: "Duration", type: "number", default: 2, min: 0.000001, max: 1200 },
     { id: "unit", label: "Duration unit", type: "select", options: ["Years", "Months"], default: "Years" }
@@ -290,7 +290,7 @@ SPEC({
       kind: "kv",
       items: [["Simple interest", n2(interest)], ["Total amount", n2(p + interest)]],
       formula: `${P.toLocaleString()} × ${R.toLocaleString()}% × ${D.toLocaleString()} ${unit}`,
-      note: `Duration in years: ${yrs.toLocaleString(undefined, { maximumFractionDigits: 4 })}. Method: No compounding · half-up cent rounding. No fees, tax, day-count convention or irregular-period handling.`,
+      note: `Duration in years: ${yrs.toLocaleString(undefined, { maximumFractionDigits: 4 })}. Interest is not added to the balance. Fees and tax are not included.`,
       copy: true, download: false
     };
   },
@@ -308,7 +308,7 @@ SPEC({
   input: { kind: "form" },
   fields: [
     { id: "cost", label: "Asset cost", type: "number", default: 10000, min: 0, max: 1e12 },
-    { id: "salvage", label: "Salvage value", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "salvage", label: "Value at the end", type: "number", default: 1000, min: 0, max: 1e12 },
     { id: "life", label: "Useful life (years)", type: "number", default: 3, min: 1, max: 100, step: 1 }
   ],
   action: null, hiddenAction: "Calculate schedule",
@@ -331,7 +331,7 @@ SPEC({
       items: [["Annual depreciation", n2(annual)], ["Total depreciable", n2(base)], ["Final book value", n2(book)]],
       formula: `(${C.toLocaleString()} − ${S.toLocaleString()}) ÷ ${L} years`,
       table: { caption: "Annual schedule · amounts in the entered currency", columns: ["Year", "Depreciation", "Book value"], rows: rows.slice(0, 8) },
-      note: "Straight-line only. The final period adjusts for cent rounding. Dates, partial years, declining-balance methods, tax treatment and currency conversion are excluded.",
+      note: "The same amount is lost every year. Tax rules may use another method.",
       copy: true, download: false
     };
   },
@@ -366,7 +366,7 @@ SPEC({
     if (mode === 'Percent of a value') {
       const p = req(v.percent), x = req(v.value);
       if (p < 0 || p > 1e6 || x < 0 || x > 1e12) bad();
-      return { kind: "kv", items: [[`${p}% of ${x}`, r2(p * x / 100).toFixed(2)]], formula: `${x.toLocaleString()} × ${p.toLocaleString()}%`, note: "Results round half-up to two decimal places. Percentage change requires a non-zero original value. Taxes, currency and jurisdiction are not inferred.", copy: true, download: false };
+      return { kind: "kv", items: [[`${p}% of ${x}`, r2(p * x / 100).toFixed(2)]], formula: `${x.toLocaleString()} × ${p.toLocaleString()}%`, note: "Rounded to two decimal places.", copy: true, download: false };
     }
     if (mode === 'Percentage change') {
       const o = req(v.original), n = req(v.newValue);
@@ -374,13 +374,13 @@ SPEC({
       if (o < 0 || o > 1e12 || n < 0 || n > 1e12) bad();
       const pc = r2((n - o) * 100 / o);
       return { kind: "kv", items: [["Percentage change", `${pc > 0 ? '+' : ''}${pc.toFixed(2)}%`], ["Change", r2(n - o).toFixed(2)], ["Direction", n > o ? 'increase' : n < o ? 'decrease' : 'no change']],
-        formula: `(${n.toLocaleString()} − ${o.toLocaleString()}) ÷ ${o.toLocaleString()}`, note: "Original value must be non-zero; currency and units are not inferred.", copy: true, download: false };
+        formula: `(${n.toLocaleString()} − ${o.toLocaleString()}) ÷ ${o.toLocaleString()}`, note: "Compared with the original value.", copy: true, download: false };
     }
     const price = req(v.price), d = req(v.discount);
     if (price < 0 || price > 1e12 || d < 0 || d > 100) bad();
     const save = r2(price * d / 100);
     return { kind: "kv", items: [["Price after discount", r2(price - save).toFixed(2)], ["Savings", save.toFixed(2)]],
-      formula: `${price.toLocaleString()} − ${d.toLocaleString()}% of ${price.toLocaleString()}`, note: `Discount: ${d.toFixed(2)}%. Taxes and currency are not inferred.`, copy: true, download: false };
+      formula: `${price.toLocaleString()} − ${d.toLocaleString()}% of ${price.toLocaleString()}`, note: `Discount: ${d.toFixed(2)}%. Taxes are not included.`, copy: true, download: false };
   },
   result: { kind: "kv", items: [["15% of 240", "36.00"]], copy: true, download: false },
   errors: ["Enter an original value greater than zero to calculate percentage change.", "Update the original value to continue.", "Fill in every field to see the result.", "This calculation could not be completed."],
@@ -390,19 +390,19 @@ SPEC({
 SPEC({
   id: "math_eval",
   src: "index.html:2878 (calc-form-scientific), index.html:13473 runScientificCalculator, app.py:2768 MathEvalRequest, engine_math.py",
-  lede: "Evaluate an expression with approved functions and constants, in radians or degrees.",
+  lede: "Work out anything you would type into a scientific calculator.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "expr", label: "Expression", type: "text", placeholder: "sqrt(2) * 20", default: "", maxLength: 512,
-      help: "Supports bounded arithmetic, constants and approved functions. Calculations run on this device; unsupported expressions show an input error." },
-    { id: "angle", label: "Angle mode", type: "select", options: ["Radians", "Degrees"], default: "Radians" }
+    { id: "expr", label: "Calculation", type: "text", keys: true, tryit: ["2^10", "√2 × 20", "sin(30)"], placeholder: "(12 + 8) × 3", default: "", maxLength: 512,
+      help: "Type + − × ÷ and brackets, or press a key. ^ is a power." },
+    { id: "angle", label: "Angles in", type: "select", options: ["Degrees", "Radians"], default: "Degrees" }
   ],
   action: null, hiddenAction: "Calculate",
   live: true,
   compute(v) {
-    const src = String(v.expr ?? '');
+    const src = String(v.expr ?? '').replace(/√\s*(\d+(?:\.\d+)?|π)/g,'sqrt($1)').replace(/√/g,'sqrt').replace(/π/g,'pi').replace(/×/g,'*').replace(/÷/g,'/').replace(/[−–]/g,'-').replace(/²/g,'^2').replace(/³/g,'^3');
     if (!src.trim()) throw new Error('Enter an expression to calculate.');
     const deg = v.angle === 'Degrees', BAD = 'Check the expression syntax, for example: sqrt(256) * 4 + 1.';
     const ok = x => { if (typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > 1e100) throw new Error(BAD); return x; };
@@ -445,7 +445,7 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "query", label: "Value and unit", type: "text", default: "5 km", maxLength: 64, help: "Type a number and a unit: 5 km, 72°F, 3.5 GB, 60 mph." }
+    { id: "query", label: "Amount and unit", type: "text", default: "5 km", maxLength: 64, tryit: ["72°F", "3.5 GB", "60 mph", "2 cups"] }
   ],
   // 15 categories, detected in this order: Temperature, Length, Mass, Volume, Area, Speed, Time, Digital storage,
   // Energy, Power, Pressure, Force, Frequency, Angle, Typography.
@@ -496,18 +496,18 @@ SPEC({
 SPEC({
   id: "color_converter",
   src: "index.html:1831 (tab-color), assets/officekit-color.js (pure model + page binding)",
-  lede: "Paste any HEX, RGB, HSL or HSV colour and see every format at once, with a WCAG contrast check.",
+  lede: "Paste any HEX, RGB, HSL or HSV color and see every format at once, with a WCAG contrast check.",
   layout: "form", // real page uses the 'wide' tool layout: swatch column on the left, formats on the right
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "color", label: "Colour value", type: "text", default: "#1f6feb80", maxLength: 128, help: "Paste or type any format: HEX, rgb(), hsl() or hsv()." }
+    { id: "color", label: "Color value", type: "text", default: "#1f6feb80", maxLength: 128, help: "Paste or type any format: HEX, rgb(), hsl() or hsv()." }
   ],
   action: null,
   live: true,
   compute(v) {
     const raw = String(v.color ?? '').trim(), sh = s => s.length > 32 ? s.slice(0, 31) + '…' : s;
-    if (!raw) throw new Error('Type or paste a colour: HEX, rgb(), hsl() or hsv().');
+    if (!raw) throw new Error('Type or paste a color: HEX, rgb(), hsl() or hsv().');
     if (raw.length > 128) throw new Error("That's longer than 128 characters.");
     const hsl2 = (h, s, l) => { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return [0, 8, 4].map(n => Math.round((l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))) * 255)); };
     const hsv2 = (h, s, x) => { s /= 100; x /= 100; return [5, 3, 1].map(n => { const k = (n + h / 60) % 6; return Math.round((x - x * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255); }); };
@@ -521,7 +521,7 @@ SPEC({
       c = { r: parseInt(f.slice(0, 2), 16), g: parseInt(f.slice(2, 4), 16), b: parseInt(f.slice(4, 6), 16), a: f.length === 8 ? parseInt(f.slice(6), 16) / 255 : 1 }; fmt = 'HEX'; alpha = f.length === 8;
     } else {
       const call = /^([a-z]+)\s*\(([\s\S]*)\)\s*$/i.exec(raw);
-      if (!call) throw new Error(`${sh(raw)} isn't a colour this reads. Use HEX, rgb(), hsl() or hsv().`);
+      if (!call) throw new Error(`${sh(raw)} isn't a color this reads. Use HEX, rgb(), hsl() or hsv().`);
       const name = call[1].toLowerCase(), fam = name.replace(/a$/, '').replace(/^hsb$/, 'hsv');
       if (!['rgb', 'hsl', 'hsv'].includes(fam)) throw new Error(`${sh(raw)}: ${name}() isn't supported. Use HEX, rgb(), hsl() or hsv().`);
       let [main, at = null] = call[2].split('/');
@@ -544,21 +544,21 @@ SPEC({
       items: [["HEX", `#${h2(c.r)}${h2(c.g)}${h2(c.b)}${c.a < 1 ? h2(c.a * 255) : ''}`], ["RGB", `rgb(${c.r} ${c.g} ${c.b}${tail})`],
         ["HSL", `hsl(${rd(hue) % 360} ${rd(Sl * 100)}% ${rd(L * 100)}%${tail})`], ["HSV", `hsv(${rd(hue) % 360} ${rd(Sv * 100)}% ${rd(mx * 100)}%${tail})`],
         ["Swift", `Color(red: ${tr(R, 3)}, green: ${tr(G, 3)}, blue: ${tr(B, 3)}, opacity: ${tr(c.a, 2)})`],
-        ["Text on this colour", badge], ["This colour on white", badge]],
+        ["Text on this color", badge], ["This color on white", badge]],
       swatch: `rgb(${c.r} ${c.g} ${c.b} / ${c.a})`, opacity: Math.round(c.a * 100),
-      note: "Contrast is for the solid colour (opacity ignored).", copy: true, download: false };
+      note: "Contrast is for the solid color (opacity ignored).", copy: true, download: false };
   },
-  result: { kind: "kv", title: "✓ HEX with alpha", items: [["HEX", "#1F6FEB80"], ["RGB", "rgb(31 111 235 / 50%)"], ["HSL", "hsl(216 84% 52% / 50%)"], ["HSV", "hsv(216 87% 92% / 50%)"], ["Swift", "Color(red: 0.122, green: 0.435, blue: 0.922, opacity: 0.5)"], ["Text on this colour", "4.6 · AA"], ["This colour on white", "4.6 · AA"]], note: "Contrast is for the solid colour (opacity ignored).", copy: true, download: false },
+  result: { kind: "kv", title: "✓ HEX with alpha", items: [["HEX", "#1F6FEB80"], ["RGB", "rgb(31 111 235 / 50%)"], ["HSL", "hsl(216 84% 52% / 50%)"], ["HSV", "hsv(216 87% 92% / 50%)"], ["Swift", "Color(red: 0.122, green: 0.435, blue: 0.922, opacity: 0.5)"], ["Text on this color", "4.6 · AA"], ["This color on white", "4.6 · AA"]], note: "Contrast is for the solid color (opacity ignored).", copy: true, download: false },
   errors: ["#12: HEX needs 3, 4, 6 or 8 digits, not 2", "cmyk(0 0 0 0): cmyk() isn't supported. Use HEX, rgb(), hsl() or hsv().", "#12g: g isn't a hex digit", "rgb(): red must be 0–255, not 300", "hsl(): hue must be 0–360, not 400", "rgb(): opacity must be 0–1 or 0–100%, not 2", "That's longer than 128 characters.", "Could not copy. Try again."],
   custom: "color-picker",
   customNotes: [
-    "Left column: a large swatch on a checkerboard showing the colour at its opacity, labelled '50% opaque' or 'Opaque'.",
-    "Under the swatch: '◉ Pick from screen' (only in the desktop app; click anywhere on screen, Esc cancels) and 'Colours…', which opens the macOS colour panel.",
-    "Opacity slider 0–100% (default 50%) rewrites the colour's alpha; Recent shows up to 12 colour chips you copied or picked (kept on this Mac), with 'Colours you copy or pick appear here.' when empty.",
-    "Right column: one text field with a live format badge (e.g. '✓ HEX with alpha'); errors keep the last valid colour on screen and say so.",
+    "Left column: a large swatch on a checkerboard showing the color at its opacity, labelled '50% opaque' or 'Opaque'.",
+    "Under the swatch: '◉ Pick from screen' (only in the desktop app; click anywhere on screen, Esc cancels) and 'Colors…', which opens the macOS color panel.",
+    "Opacity slider 0–100% (default 50%) rewrites the color's alpha; Recent shows up to 12 color chips you copied or picked (kept on this Mac), with 'Colors you copy or pick appear here.' when empty.",
+    "Right column: one text field with a live format badge (e.g. '✓ HEX with alpha'); errors keep the last valid color on screen and say so.",
     "Format rows HEX, RGB, HSL, HSV, Swift, each with a Copy link; clicking a row makes it the format the bottom 'Copy HEX' / 'Copy RGB'… button uses (remembered).",
-    "Two contrast boxes: white text on the colour and the colour on white, each with a ratio badge like '4.6 · AA' or '3.1 · Fail' (AA = 4.5:1, rounded down).",
-    "Info popover: accepts #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), hsl(), hsv(); sRGB only, no named colours or CMYK; 'Clear recent' link.",
+    "Two contrast boxes: white text on the color and the color on white, each with a ratio badge like '4.6 · AA' or '3.1 · Fail' (AA = 4.5:1, rounded down).",
+    "Info popover: accepts #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), hsl(), hsv(); sRGB only, no named colors or CMYK; 'Clear recent' link.",
     "Bottom action bar: status 'Click a format to make it the one Copy uses' and one primary button, Copy HEX."
   ]
 });
@@ -566,7 +566,7 @@ SPEC({
 SPEC({
   id: "weighted_average",
   src: "index.html:2989 (calc-form-average), officekit-slice-calculators.js:231, routes/calculators.py:112, engine_calculators_extra.py:372",
-  lede: "Mean of a pasted list, with optional weights and a rule for blank values.",
+  lede: "The average of a list of numbers. Add weights if some count more than others.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
@@ -608,16 +608,16 @@ SPEC({
 SPEC({
   id: "fractions_ratios",
   src: "index.html:3010 (calc-form-fractions), officekit-slice-calculators.js:264, routes/calculators.py:156, engine_calculators_extra.py:423",
-  lede: "Simplify, add, subtract, multiply or divide exact fractions, with mixed-number and decimal forms.",
+  lede: "Add, subtract, multiply, divide or simplify fractions.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
     { id: "op", label: "Operation", type: "select", options: ["Simplify", "Add", "Subtract", "Multiply", "Divide"], default: "Add" },
-    { id: "ln", label: "First numerator", type: "number", default: 1, step: 1 },
-    { id: "ld", label: "First denominator", type: "number", default: 2, step: 1 },
-    { id: "rn", label: "Second numerator", type: "number", default: 1, step: 1, showIf: { field: "op", is: ["Add", "Subtract", "Multiply", "Divide"] } },
-    { id: "rd", label: "Second denominator", type: "number", default: 3, step: 1, showIf: { field: "op", is: ["Add", "Subtract", "Multiply", "Divide"] } }
+    { id: "ln", label: "First fraction", over: "ld", type: "number", default: 1, step: 1 },
+    { id: "ld", look: "over", label: "First denominator", type: "number", default: 2, step: 1 },
+    { id: "rn", over: "rd", label: "Second fraction", type: "number", default: 1, step: 1, showIf: { field: "op", is: ["Add", "Subtract", "Multiply", "Divide"] } },
+    { id: "rd", look: "over", label: "Second denominator", type: "number", default: 3, step: 1, showIf: { field: "op", is: ["Add", "Subtract", "Multiply", "Divide"] } }
   ],
   action: null, hiddenAction: "Calculate fraction",
   live: true,
@@ -649,7 +649,7 @@ SPEC({
 SPEC({
   id: "roi",
   src: "index.html:2977 (calc-form-roi), officekit-slice-calculators.js:192, routes/calculators.py:190, engine_calculators_extra.py:452",
-  lede: "Net gain and return on investment for one purchase or project. Fees are added to the cost. This is not annualised; use Growth rate (CAGR) for a yearly rate.",
+  lede: "Net gain and return on investment for one purchase or project. Fees are added to the cost. For growth per year, use Growth rate.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
@@ -669,7 +669,7 @@ SPEC({
     if (F < 0 || F > 1e12) throw new Error('Fees must be between 0 and 1,000,000,000,000');
     const r2 = x => Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7) / 100, cost = I + F, gain = R - cost;
     return { kind: "kv", items: [["Net gain", String(r2(gain))], ["Return on investment", `${r2(gain / cost * 100)}%`], ["Total cost including fees", String(r2(cost))]],
-      note: "This is not annualised; use Growth rate (CAGR) for a yearly rate.", copy: true, download: true };
+      note: "For growth per year, use Growth rate.", copy: true, download: true };
   },
   result: { kind: "kv", items: [["Net gain", "225"], ["Return on investment", "21.95%"], ["Total cost including fees", "1025"]], copy: true, download: true },
   errors: ["Initial investment must be greater than $0.", "ROI compares gain with the initial investment. Enter a positive starting amount to continue.", "Fill in every field to see the result.", "This calculation could not be completed."],
@@ -679,7 +679,7 @@ SPEC({
 SPEC({
   id: "cagr",
   src: "index.html:2983 (calc-form-cagr), officekit-slice-calculators.js:212, routes/calculators.py:219, engine_calculators_extra.py:482",
-  lede: "Compound annual growth rate from a start value, an end value and the number of years (decimals allowed).",
+  lede: "The steady yearly growth that takes one value to another.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
@@ -763,7 +763,7 @@ SPEC({
     let next = ann(o[0]); if (day(next) < day(o)) next = ann(o[0] + 1);
     const iso = p => `${p[0]}-${String(p[1]).padStart(2, '0')}-${String(p[2]).padStart(2, '0')}`;
     return { kind: "kv", items: [["Age", `${Math.floor(tm / 12)} years, ${tm % 12} months, ${day(o) - day(add(b, tm))} days`], ["Total days lived", String(day(o) - day(b))], ["Next birthday", iso(next)], ["Days until next birthday", String(day(next) - day(o))]],
-      note: "A 29 February birthday falls on 28 February in common years.", copy: true, download: true };
+      note: "A birthday on 29 February counts as 28 February in other years.", copy: true, download: true };
   },
   result: { kind: "kv", items: [["Age", "36 years, 6 months, 3 days"], ["Total days lived", "13335"], ["Next birthday", "2027-06-15"], ["Days until next birthday", "179"]], copy: true, download: true },
   errors: ["Choose a date on or after the date of birth.", "Result appears here after you correct the date. Your dates are kept.", "Fill in every field to see the result.", "This calculation could not be completed."],
@@ -782,7 +782,7 @@ SPEC({
     { id: "end", label: "End date", type: "date", default: "2026-03-31" },
     { id: "inclusive", label: "Count the start and end dates", type: "toggle", default: true },
     { id: "weekend", label: "Weekend", type: "select", options: ["Saturday and Sunday", "Friday and Saturday", "Sunday only", "No weekend days"], default: "Saturday and Sunday", group: "Weekend and holidays" },
-    { id: "holidays", label: "Holidays you observe (one date per line)", type: "textarea", default: "", placeholder: "2026-03-17", group: "Weekend and holidays" }
+    { id: "holidays", label: "Holidays to leave out", look: "dates", type: "textarea", default: "", placeholder: "2026-03-17", group: "Weekend and holidays" }
   ],
   action: null, hiddenAction: "Calculate business days",
   live: true,
@@ -813,14 +813,14 @@ SPEC({
 SPEC({
   id: "work_hours",
   src: "index.html:3051 (calc-form-work-hours), officekit-slice-calculators.js:128 readWorkRows, 371, engine_calculators_extra.py:613",
-  lede: "Hours worked across shifts, minus breaks, with overnight shifts, weekly totals and optional daylight-saving rules.",
+  lede: "Add your shifts and see the hours you worked, each week. Breaks are taken off.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "rows", label: "Shifts", type: "textarea", default: "2026-03-02 09:00 17:30 30\n2026-03-03 22:00 06:00 0",
-      help: "One shift per line: date start end break-minutes, for example 2026-03-02 09:00 17:30 30. Times use 24-hour HH:MM. An end time before the start time is an overnight shift." },
-    { id: "zone", label: "Time zone for daylight-saving rules (optional)", type: "text", default: "", placeholder: "For example Europe/London" }
+    { id: "rows", label: "Shifts", look: "shifts", type: "textarea", default: "2026-03-02 09:00 17:30 30\n2026-03-03 22:00 06:00 0",
+      help: "An end time earlier than the start is a night shift." },
+    { id: "zone", label: "Adjust for clock changes in", look: "zone", type: "text", default: "", placeholder: "For example Europe/London" }
   ],
   action: null, hiddenAction: "Calculate work hours",
   live: true,
@@ -907,7 +907,7 @@ SPEC({
 SPEC({
   id: "quadratic_solver",
   src: "index.html:3065 (calc-form-quadratic), officekit-slice-calculators.js:460, routes/calculators.py:473, engine_calculators_extra.py:739",
-  lede: "Solves a x² + b x + c = 0 with real or complex roots and checks each root by substitution.",
+  lede: "Finds x in a x² + b x + c = 0. Enter the three numbers.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
@@ -943,12 +943,12 @@ SPEC({
 SPEC({
   id: "gcd_lcm",
   src: "index.html:3016 (calc-form-gcd-lcm), officekit-slice-calculators.js:286, routes/calculators.py:499, engine_calculators_extra.py:793",
-  lede: "Greatest common divisor and least common multiple of two to one hundred whole numbers.",
+  lede: "The largest number that divides a list of whole numbers, and the smallest they all divide into.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "ints", label: "Whole numbers", type: "textarea", default: "48\n180\n36", help: "Two to one hundred whole numbers, separated by commas or new lines. Zero is allowed; a list containing zero has an LCM of zero." }
+    { id: "ints", label: "Whole numbers", type: "textarea", default: "48\n180\n36", help: "Separate them with commas or new lines. Up to 100 numbers." }
   ],
   action: null, hiddenAction: "Calculate GCD and LCM",
   live: true,
@@ -971,13 +971,13 @@ SPEC({
 SPEC({
   id: "descriptive_statistics",
   src: "index.html:3024 (calc-form-statistics), officekit-slice-calculators.js:293, routes/calculators.py:541, engine_calculators_extra.py:811",
-  lede: "Mean, median, modes, range, variance and standard deviation for a sample or a whole population.",
+  lede: "Average, middle value, spread and more for a list of numbers.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
     { id: "values", label: "Values (up to 10,000)", type: "textarea", default: "2, 4, 4, 4, 5, 5, 7, 9" },
-    { id: "kind", label: "Data is", type: "seg", options: ["Sample", "Whole population"], default: "Sample", help: "Choose sample for a subset of a larger group, population for the whole group." }
+    { id: "kind", label: "These numbers are", type: "seg", options: ["Sample", "Whole population"], default: "Sample", help: "Sample: some of a larger group. Whole population: everyone in it." }
   ],
   action: null, hiddenAction: "Calculate statistics",
   live: true,
@@ -1008,7 +1008,7 @@ SPEC({
 SPEC({
   id: "geometry",
   src: "index.html:3071 (calc-form-geometry), officekit-slice-calculators.js:32 GEOMETRY_SHAPES, 472, routes/calculators.py:634, engine_calculators_extra.py:309 _geometry_measures",
-  lede: "Area, perimeter, volume or surface area for common shapes, with every dimension in one unit.",
+  lede: "Area, edge, volume or surface of common shapes.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },

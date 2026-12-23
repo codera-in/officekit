@@ -252,5 +252,5 @@ function toolHead(){
     $$('#v-tool .drop:not(.mf-chosen)>.di').forEach(d=>{ if(d._art||d.closest('.pair,.card')) return; d._art=1; const k=KIND[groupOf(t)]; if(!k) return; d.classList.add('nl-in3'); d.innerHTML=fan(...k); }); };
   new MutationObserver(dress).observe($('#v-tool'),{childList:true,subtree:true});
 }
-/* A finished file is shown as itself, not as a coloured tag. */
+/* A finished file is shown as itself, not as a colored tag. */
 const filePic=name=>/\.(png|jpe?g|webp|heic|gif|tiff?|bmp)$/i.test(name)?'photo':/\.(xlsx?|csv|tsv|numbers)$/i.test(name)?'table':/\.(m4a|mp3|wav|mp4|mov|aac)$/i.test(name)?'sound':/\.(json|ya?ml|xml|sql|html?)$/i.test(name)?'code':/\.pdf$/i.test(name)?'chart':'text';

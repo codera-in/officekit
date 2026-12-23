@@ -1,5 +1,5 @@
 /* ── Settings › Menu bar on this Mac: each item's switch is the shell's own (menu_stats.rs, shared with Quick controls),
-   its style, label, icon, colour and order are saved here and go out with the drawers (ui/data/menubar.js), and the
+   its style, label, icon, color and order are saved here and go out with the drawers (ui/data/menubar.js), and the
    preview shows the same readings the menu bar does. Fixture mode keeps the prototype's samples. ── */
 if(OfficeKitData.source==='real'){
   const B=OfficeKitMenuBar, F=OfficeKitMenuFeed, KEY='officekit.menu-bar.looks.v1';

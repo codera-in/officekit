@@ -18,7 +18,7 @@ async function resultCopy(text){
   catch(_){ throw Error('Clipboard access failed. Download the result instead.'); }
 }
 async function resultSave(blob,fileName){
-  if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MiB save limit.');
+  if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MB save limit.');
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
   if(typeof invoke==='function'){
     try{

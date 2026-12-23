@@ -142,7 +142,7 @@ test('a tool chosen in the launcher for Finder files opens straight away when it
   await serveSelections(page);
   await openApp(page);
   await expect(page.locator('#v-tool')).toBeVisible();
-  await expect(page.locator('#crumbs')).toContainText('Take pages out');
+  await expect(page.locator('#crumbs')).toContainText('Split');
 });
 
 test('a launcher choice that does not fit the files leaves the tool choice on screen', async ({ page }) => {

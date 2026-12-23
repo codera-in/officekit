@@ -291,7 +291,7 @@ test('QR code opens empty, draws the engine’s code as you type, saves qr-code.
   await page.locator('#b-act').click();
   expect((await calls(page, 'result_save'))[0].suggestedName).toBe('qr-code.png');
   await page.locator('#v-tool select[data-fk="save"]').selectOption('svg');
-  await page.locator('#v-tool select[data-fk="colour"]').selectOption('navy');
+  await page.locator('#v-tool select[data-fk="color"]').selectOption('navy');
   await expect.poll(() => posts.filter(p => p.path === '/api/developer/qr-codes').length).toBeGreaterThan(1);
   await page.locator('#b-act').click();
   await expect.poll(async () => (await calls(page, 'result_save')).length).toBe(2);

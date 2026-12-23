@@ -175,7 +175,7 @@
     const combined = merge ? [...Array.from(current || []), ...list] : list;
     if (combined.length > (merge ? 20 : 1)) return { error: 'Merge accepts no more than 20 PDF files.' };
     const total = combined.reduce((sum, file) => sum + file.size, 0);
-    if (!Number.isSafeInteger(total) || total > 64 * MiB) return { error: 'Selected PDF files exceed the 64 MiB processing limit.' };
+    if (!Number.isSafeInteger(total) || total > 64 * MiB) return { error: 'Selected PDF files exceed the 64 MB processing limit.' };
     return { files: combined };
   }
 

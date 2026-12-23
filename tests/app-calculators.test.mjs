@@ -23,6 +23,7 @@ test('each 1.0.190 calculator posts the body its old form sent', () => {
   assert.deepEqual(body('everyday_percentages', { mode: 'Percent of a value', percent: 15, value: 240 }), { path: '/api/calculator/percent-of', body: { percent: 15, value: 240 }, operation: 'percent_of' });
   assert.deepEqual(body('everyday_percentages', { mode: 'Percentage change', original: 80, newValue: 100 }).path, '/api/calculator/percentage-change');
   assert.deepEqual(body('everyday_percentages', { mode: 'Discount and sale price', price: 100, discount: 20 }).body, { price: 100, discount_percent: 20 });
+  assert.equal(body('math_eval', { expr: '√2 × 20 − 6 ÷ π + √(4)²', angle: 'Degrees' }).body.expression, 'sqrt(2) * 20 - 6 / pi + sqrt(4)^2');
   assert.deepEqual(body('math_eval', { expr: ' sqrt(2) * 20', angle: 'Degrees' }).body, { expression: ' sqrt(2) * 20', angle_mode: 'degrees' });
   assert.deepEqual(body('units_convert', { query: '5 km' }), { path: '/api/units/conversions', body: { query: '5 km' } });
 });

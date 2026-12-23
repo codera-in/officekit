@@ -3783,6 +3783,26 @@ a.link:active{display:inline-block}
 .tzf{scroll-margin:16px 0 110px}#tresult:has(.tz){container-type:inline-size}@container (max-width:620px){.tz{--c:126px minmax(0,1fr) 88px 26px}.tzw li,.tzl{gap:8px}.tzc b{gap:2px}.tzs s:not(.six){display:none}.tzt b{font-size:18px}.tzc b{font-size:15px}}
 .tzm{color:var(--bad,var(--ink));padding-top:12px}
 
+/* ── Plain tools: controls in place of typed formats ── */
+.pl-in{min-width:0;font:14px var(--font);font-variant-numeric:tabular-nums;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:5px 8px;height:32px;box-sizing:border-box}
+.pl-in:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pl-shift{padding:10px 0;border-top:1px solid var(--line)}.pl-shifts .lbl+input+.pl-shift{border-top:0;padding-top:4px}
+.pl-shift>div{display:flex;gap:8px;align-items:flex-end}.pl-shift>div+div{margin-top:8px}.pl-shift>div:first-child{justify-content:space-between;align-items:center}
+.nl-in .pl-shift label{flex:1 1 0;min-width:0;margin:0;font-size:12px;color:var(--ink-3);display:grid;gap:3px}
+.pl-row{display:flex;gap:12px;align-items:center}.pl-row .pl-in{flex:1}
+.pl-dates ul{list-style:none;margin:8px 0 0;padding:0}.pl-dates li{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;padding:4px 0;border-top:1px solid var(--line)}
+.pl-frac>div{display:flex;align-items:center;gap:8px}.pl-frac .pl-in{flex:1;text-align:center;font-size:16px;height:36px}.pl-frac div>span{color:var(--ink-3);font-size:20px}
+.pl-keys{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;margin-top:8px;border-radius:9px;overflow:hidden;background:var(--line);border:1px solid var(--line)}
+.pl-keys button{display:grid;place-items:center;padding:0;appearance:none;border:0;background:var(--card);color:var(--ink);font:500 14px var(--font);height:34px;cursor:pointer;transition:background .15s}
+.pl-keys button:hover{background:var(--raised)}.pl-keys button:active{background:var(--line)}.pl-keys button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pl-try{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:13px}.pl-try span{color:var(--ink-3)}
+.fx-sw{position:relative}.fx-sw input{position:absolute;inset:-6px;width:28px;height:28px;opacity:0;cursor:pointer;padding:0;border:0}
+.kv span>small{display:block;font-size:12px;color:var(--ink-3);font-weight:400}
+.nl-sum .kv .hero b{padding-bottom:.12em}
+.mf-photos :is(.chip-ok,.chip-n){background:var(--card);padding:0 8px;color:var(--ink)}.mf-photos .chip-ok{color:var(--ok)}
+.v-tool .card+.dv-panes{margin-top:14px}
+.mf-photos button.on{opacity:1}.mf-photos button.on img{opacity:.55}
+
 /* ── Settings, small actions, states and pop-up menus in the new look. Loaded after look.css. ── */
 .win[data-view=settings] .scroll{padding:0}
 .v-settings .settings{display:grid;grid-template-columns:232px minmax(0,1fr);gap:0;align-items:start}

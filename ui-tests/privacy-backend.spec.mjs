@@ -59,7 +59,7 @@ test('the generator’s length and character-set bounds hold on the real API', a
   await page.locator('#b-act').click();
   await expect(page.locator('#abar')).toContainText('Generated on this device. It has not been saved.');
   expect((await page.locator('#v-tool .pw').innerText()).split(' ')).toHaveLength(12);
-  await expect(page.locator('#v-tool')).toContainText('155.1 bits');
+  await expect(page.locator('#v-tool')).toContainText('About 155 bits');
   expect(problems).toEqual([]);
 });
 

@@ -163,7 +163,7 @@
   }
 
   function setLogo(file) {
-    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type) || file.size > LOGO_BYTES) { setStatus('Choose a PNG, JPEG, SVG or WebP logo up to 1 MiB.', true); return; }
+    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type) || file.size > LOGO_BYTES) { setStatus('Choose a PNG, JPEG, SVG or WebP logo up to 1 MB.', true); return; }
     const reader = new FileReader();
     reader.onload = () => { state.logo = file.name; state.logoUrl = String(reader.result); byId('qr-logo').textContent = 'Remove logo'; update(); };
     reader.onerror = () => setStatus('The logo could not be read.', true);

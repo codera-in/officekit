@@ -256,7 +256,7 @@ async function officekitProcessDeveloperText(operation, content, fetchImpl = fet
     if (typeof content !== 'string') throw new Error('Enter text to process.');
     if (!officekitHasValidUnicode(content)) throw new Error('Text must contain valid Unicode.');
     const inputBytes = new TextEncoder().encode(content).length;
-    if (inputBytes > 1_048_576) throw new Error('Input must not exceed 1 MiB UTF-8.');
+    if (inputBytes > 1_048_576) throw new Error('Input must not exceed 1 MB UTF-8.');
     if (operation === 'format_json' || operation === 'json_to_yaml') {
         try { JSON.parse(content); }
         catch {
@@ -305,7 +305,7 @@ async function officekitProcessDeveloperText(operation, content, fetchImpl = fet
 async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     if (typeof text !== 'string' || (secret !== undefined && typeof secret !== 'string')) throw new Error('Enter valid text and an optional HMAC key.');
     if (!officekitHasValidUnicode(text) || (secret !== undefined && !officekitHasValidUnicode(secret))) throw new Error('Text and HMAC key must contain valid Unicode.');
-    if (new TextEncoder().encode(text).length > 1_048_576) throw new Error('Text must not exceed 1 MiB UTF-8.');
+    if (new TextEncoder().encode(text).length > 1_048_576) throw new Error('Text must not exceed 1 MB UTF-8.');
     if (secret !== undefined && new TextEncoder().encode(secret).length > 4_096) {
         const error = new Error(`Shorten the HMAC key to 4,096 UTF-8 bytes or fewer, then try again. Current key: ${new TextEncoder().encode(secret).length.toLocaleString()} bytes.`);
         error.validationField = 'developer-tools-secret';

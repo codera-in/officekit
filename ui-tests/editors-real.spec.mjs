@@ -88,7 +88,7 @@ test('Markdown: the draft renders through the API, textContent only, the latest 
   expect(problems).toEqual([]);
 });
 
-test('Markdown: a refused or unreachable render shows the 1.0.190 message; over 1 MiB is not sent', async ({ page }) => {
+test('Markdown: a refused or unreachable render shows the 1.0.190 message; over 1 MB is not sent', async ({ page }) => {
   const { posts } = await start(page, { tool: 'markdown_editor', routes: { '/api/developer/markdown-renderings': (b, n) => (n === 1 ? { status: 422, json: { detail: 'x' } } : 'down') } });
   await open(page, 'markdown_editor');
   await page.locator('#dvm-in').fill('# A');
@@ -96,7 +96,7 @@ test('Markdown: a refused or unreachable render shows the 1.0.190 message; over 
   await page.locator('#dvm-in').fill('# B');
   await expect(page.locator('#dvm-out .errline')).toContainText('OfficeKit could not reach');
   await page.locator('#dvm-in').evaluate(a => { a.value = 'x'.repeat(1048577); a.dispatchEvent(new Event('input')); });
-  await expect(page.locator('#dvm-out')).toContainText('The preview stops at 1 MiB of text.');
+  await expect(page.locator('#dvm-out')).toContainText('The preview stops at 1 MB of text.');
   expect(posts.length).toBe(2);
 });
 
@@ -107,7 +107,7 @@ test('Markdown: Open file checks type, size and UTF-8, asks before replacing a d
   await choose('notes.pdf', Buffer.from('x'));
   await expect(page.locator('#status')).toHaveText('Choose a .md, .markdown or .txt file.');
   await choose('big.md', Buffer.alloc(4 * 1024 * 1024 + 1, 97));
-  await expect(page.locator('#status')).toHaveText('Choose a file up to 4 MiB.');
+  await expect(page.locator('#status')).toHaveText('Choose a file up to 4 MB.');
   await choose('bad.md', Buffer.from([0xff, 0xfe, 0x41]));
   await expect(page.locator('#status')).toHaveText('The file could not be read as UTF-8 text.');
   await choose('notes.md', Buffer.from('\uFEFF# Notes\n'));

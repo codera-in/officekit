@@ -513,26 +513,26 @@ if(OfficeKitData.source==='real'){
     const wsum=recent.reduce((a,x)=>a+(Number(x.recognizedWords)||0),0), fsum=recent.reduce((a,x)=>a+(Number(x.fillerWords)||0),0);
     const med=l=>l.length?l[Math.floor(l.length/2)]:null;
     const pace=med(eligible.slice(-5).map(x=>Number(x.paceWpm)).filter(Number.isFinite).sort((a,b)=>a-b)), pitch=med(sessions.map(x=>x.pitchMedianHz).filter(Number.isFinite).sort((a,b)=>a-b));
-    const paceModel=state==='waiting_for_model'?'Live pace cues need a prepared local speech model. Download one in Settings › Dictation; microphone audio stays on this Mac.':'';
+    const paceModel=state==='waiting_for_model'?'Live cues need a speech model. Download one in Settings › Dictation; microphone audio stays on this Mac.':'';
     const langModel=['grammar','vocabulary'].includes(focus)&&!(C.status&&C.status.languageModelAvailable)?'Grammar and vocabulary suggestions need Apple’s on-device language model (macOS 26 and supported Apple Intelligence settings). Pace and pitch monitoring remain available.':'';
     const notice=[paceModel,langModel].filter(Boolean).join(' ');
     let status='', retro='';
     if(state==='unavailable'){ status='Speech Coach is enabled, but microphone monitoring is unavailable. Check microphone permission and input device in System Settings.'; retro='Your saved session notes remain available. Re-enable the coach after microphone access is restored.'; }
     else if(sessions.length<4){ status=notice||(sessions.length?`Baseline building: ${sessions.length} of 4 comparable ${context} sessions. Short samples do not count toward pace.`:'No completed sessions yet. Enable Speech Coach, then dictate naturally to build a private baseline.');
-      if(notice&&sessions.length) status+=` Baseline building: ${sessions.length} of 4 comparable sessions.`;
-      retro=`Progress will appear after four comparable sessions. Until then, no improvement is inferred. Next-session focus: ${focus}.`; }
+      if(notice&&sessions.length) status+=` Baseline building: ${sessions.length} of 4 sessions.`;
+      retro=`Progress will appear after four sessions. Next-session focus: ${focus}.`; }
     else { const split=Math.floor(sessions.length/2), first=sessions.slice(0,split), second=sessions.slice(split);
       const rate=g=>{ const vis=g.filter(x=>!(x.dismissedPatterns||[]).includes('filler_words')), d=vis.reduce((a,x)=>a+(Number(x.recognizedWords)||0),0); return d?vis.reduce((a,x)=>a+(Number(x.fillerWords)||0),0)*100/d:null; };
       const gp=g=>med(g.map(x=>x.paceWpm).filter(Number.isFinite).sort((a,b)=>a-b));
       const bf=rate(first), af=rate(second), bp=gp(first), ap=gp(second), notes=[];
       if(bf!==null&&af!==null){ const c=af-bf; notes.push(c<-0.1?`Filler words decreased from ${bf.toFixed(1)} to ${af.toFixed(1)} per 100 words.`:c>0.1?`Filler words increased from ${bf.toFixed(1)} to ${af.toFixed(1)} per 100 words.`:`Filler words stayed about the same at ${af.toFixed(1)} per 100 words.`); }
       if(bp!==null&&ap!==null) notes.push(`Median pace changed from ${bp} to ${ap} words per minute. Compare this with your chosen target; faster is not automatically better.`);
-      status=notice?`${notice} ${sessions.length} comparable sessions retained.`:`${sessions.length} comparable sessions · ${eligible.length} had enough speech for a pace estimate.`;
+      status=notice?`${notice} ${sessions.length} practice sessions kept.`:`${sessions.length} sessions · ${eligible.length} had enough speech for a pace estimate.`;
       retro=notes.length?`${notes.join(' ')} Practice goal: ${GOALS[focus]||'Try one more precise word when it makes your point clearer.'}`:'There is not enough comparable data for a progress claim yet. Keep recording sessions in this context.'; }
     const pats=[];
     if(state!=='unavailable'&&sessions.reduce((a,x)=>a+(Number(x.fillerWords)||0),0)>=3){ const part=sessions.filter(x=>(Number(x.fillerWords)||0)>0);
       pats.push({id:'filler_words',label:'filler',dismissed:part.length>0&&part.every(x=>(x.dismissedPatterns||[]).includes('filler_words')),useful:part.some(x=>(x.usefulPatterns||[]).includes('filler_words')),
-        text:(n=>n?`Filler words (um, uh, erm) appeared ${n} times in this context. Try a short pause when you notice one.`:'You hid this filler pattern. Turn it back on to include it in your notes and trend.')(sessions.filter(x=>!(x.dismissedPatterns||[]).includes('filler_words')).reduce((a,x)=>a+(Number(x.fillerWords)||0),0))}); }
+        text:(n=>n?`Filler words (um, uh, erm) appeared ${n} times. Try a short pause when you notice one.`:'You hid this filler pattern. Turn it back on to include it in your notes and trend.')(sessions.filter(x=>!(x.dismissedPatterns||[]).includes('filler_words')).reduce((a,x)=>a+(Number(x.fillerWords)||0),0))}); }
     if(state!=='unavailable') for(const [id,label] of Object.entries(LANG_PATTERNS)){ const part=sessions.filter(x=>(x.languagePatterns||[]).includes(id)); if(!part.length) continue;
       const count=part.filter(x=>!(x.dismissedPatterns||[]).includes(id)).reduce((a,x)=>a+x.languagePatterns.filter(p=>p===id).length,0), dismissed=part.every(x=>(x.dismissedPatterns||[]).includes(id));
       pats.push({id,label,dismissed,useful:part.some(x=>(x.usefulPatterns||[]).includes(id)),rule:dismissed?null:C.rules.find(r=>r&&r.id===id),
@@ -553,7 +553,7 @@ if(OfficeKitData.source==='real'){
           ${pts?`<div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px"><polyline points="${pts}" fill="none" stroke="var(--chart)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>`:''}`:'';
         const status=!C.loaded?(paid?'Loading local coaching history…':'Speech Coach history appears here once OfficeKit is activated.'):C.err||M.status;
         body=`${tiles}<div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.loaded&&M.state==='paused'?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${C.loaded&&!C.err&&M.retro?`<p class="pg-retro">${esc(M.retro)}</p>`:''}
-          ${M.pats.length?`<ul class="pg-pats" aria-label="Common speaking patterns">${M.pats.map(p=>`<li class="pg-pat"><p>${esc(p.text)}</p>${p.rule?`<p class="pg-rule"><span>Rule: ${esc(p.rule.rule)}</span><span>Not: ${esc(p.rule.wrong)}</span><b>Say: ${esc(p.rule.right)}</b></p>`:''}<div class="pg-patacts"><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="dismissed" ${p.dismissed?'checked':''} aria-label="${esc(p.label)} pattern Dismiss pattern"> Dismiss pattern</label><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="useful" ${p.useful?'checked':''} aria-label="${esc(p.label)} pattern Useful insight"> Useful insight</label></div></li>`).join('')}</ul>`:''}</div>
+          ${M.pats.length?`<ul class="pg-pats" aria-label="Common speaking patterns">${M.pats.map(p=>`<li class="pg-pat"><p>${esc(p.text)}</p>${p.rule?`<p class="pg-rule"><span>Rule: ${esc(p.rule.rule)}</span><span>Not: ${esc(p.rule.wrong)}</span><b>Say: ${esc(p.rule.right)}</b></p>`:''}<div class="pg-patacts"><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="dismissed" ${p.dismissed?'checked':''} aria-label="${esc(p.label)} pattern Hide this tip"> Hide this tip</label><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="useful" ${p.useful?'checked':''} aria-label="${esc(p.label)} pattern This helped"> This helped</label></div></li>`).join('')}</ul>`:''}</div>
           ${C.msg?`<p class="pg-msg ${C.tone||''}" role="status">${esc(C.msg)}</p>`:''}`;
       } else {
         const S=M.sessions.slice().reverse();

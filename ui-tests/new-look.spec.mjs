@@ -36,7 +36,7 @@ for (const [lic, theme] of [['active', 'dark'], ['locked', 'light']]) {
   });
 }
 
-test('every tool has a drawing or an icon, and a photo is drawn in colour', async ({ page }) => {
+test('every tool has a drawing or an icon, and a photo is drawn in color', async ({ page }) => {
   await open(page);
   await page.locator('.tbar [data-nav="tools"]').click();
   for (const group of await page.locator('#nav [data-cat]').all()) {

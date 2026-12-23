@@ -8,8 +8,8 @@
 
 (function () {
 const PDF_ZONE = "Drop PDF files here";
-const PAGES_HELP = "For example: 1-3, 5. Ranges must be ascending and not overlap.";
-const RANGE_ERROR = "Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.";
+const PAGES_HELP = "For example: 1-3, 5. Lowest page first.";
+const RANGE_ERROR = "Enter pages such as 1-3, 5. Lowest page first.";
 const INVALID_PDF = "The PDF file is invalid or the requested operation is unsupported.";
 
 SPEC({
@@ -40,7 +40,7 @@ SPEC({
   errors: [
     "Incorrect password. Please enter the valid password provided by your bank or institution.",
     "That password is too long for a PDF (127 bytes at most)."
-  , "That password didn’t open this PDF. Check caps lock and try again.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  , "That password didn’t open this PDF. Check caps lock and try again.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -59,7 +59,7 @@ SPEC({
   fields: [
     { id: "mode", label: "Protection", type: "seg", options: ["Password to open", "Restrict only", "Both"], default: "Password to open" },
     { id: "password", label: "New PDF password", type: "password", showIf: { field: "mode", is: "Password to open" },
-      help: "Use a strong, unique password. Maximum 127 NFKC-normalized UTF-8 bytes. OfficeKit cannot recover it if lost." },
+      help: "Use a strong password you use nowhere else. OfficeKit cannot recover it if you lose it." },
     { id: "confirm", label: "Confirm new PDF password", type: "password", showIf: { field: "mode", is: "Password to open" } },
     { id: "passwordBoth", label: "Password to open", type: "password", showIf: { field: "mode", is: "Both" } },
     { id: "confirmBoth", label: "Confirm password to open", type: "password", showIf: { field: "mode", is: "Both" } },
@@ -83,7 +83,7 @@ SPEC({
     note: "Remember the password: it can’t be recovered. The password fields are cleared once the copy exists.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Passwords do not match.", "Use a different owner password from the password to open.", "Enter the password again to confirm.", "Enter a new password above to match this confirmation.", "Enter an owner password.", "Owner passwords do not match.", "Check the passwords: password to open needs a password, restrict only needs an owner password, and both needs two different passwords.", "Password must be non-empty and within the supported size limit.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Passwords do not match.", "Use a different owner password from the password to open.", "Enter the password again to confirm.", "Enter a new password above to match this confirmation.", "Enter an owner password.", "Owner passwords do not match.", "Check the passwords: password to open needs a password, restrict only needs an owner password, and both needs two different passwords.", "Password must be non-empty and within the supported size limit.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -96,7 +96,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: true, min: 2, max: 20,
     zone: PDF_ZONE,
-    hint: "Merge accepts 2–20 files (64 MiB total). Original files are never changed.",
+    hint: "Merge accepts 2–20 files (64 MB total). Original files are never changed.",
     sample: [
       { name: "Lease-agreement.pdf", meta: "12 pages · 2.4 MB" },
       { name: "Inventory-schedule.pdf", meta: "5 pages · 810 KB" },
@@ -115,29 +115,29 @@ SPEC({
     note: "In the order shown. Your originals are unchanged.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Merge accepts no more than 20 PDF files.", "Selected PDF files exceed the 64 MiB processing limit.", "Select between 2 and 20 PDF files to merge.", "Combined PDF inputs exceed the 64 MiB processing limit.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Merge accepts no more than 20 PDF files.", "Selected PDF files exceed the 64 MB processing limit.", "Select between 2 and 20 PDF files to merge.", "Combined PDF inputs exceed the 64 MB processing limit.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
 SPEC({
   id: "pdf_split",
   src: "index.html:4674, index.html:5112-5115, index.html:5365-5398 (renderPdfSplitGroups), assets/officekit-slice-pdf-tools.js:2000, app.py:1852, app.py:1923",
-  lede: "Create named PDFs from non-overlapping page groups in one ZIP, or save only the odd or even pages.",
+  lede: "Cut one PDF into several, or save only the odd or even pages.",
   layout: "form",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · 2–50 named groups · up to 2,000 selected pages · 64 MiB output cap.",
+    hint: "Select one PDF · 2 to 50 parts · up to 2,000 pages.",
     sample: [{ name: "Annual-report-2026.pdf", meta: "48 pages · 6.2 MB" }]
   },
   fields: [
     { id: "parity", label: "Split by", type: "seg", options: ["Page ranges", "Odd pages", "Even pages"], default: "Page ranges" },
-    { id: "g1name", label: "Output filename", type: "text", default: "cover.pdf", showIf: { field: "parity", is: "Page ranges" } },
+    { id: "g1name", label: "Name of the new PDF", type: "text", default: "cover.pdf", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g1pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" } },
-    { id: "g2name", label: "Output filename", type: "text", default: "appendix.pdf", showIf: { field: "parity", is: "Page ranges" } },
+    { id: "g2name", label: "Name of the new PDF", type: "text", default: "appendix.pdf", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g2pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" },
-      help: "Split output will be downloaded together in one ZIP. Use 1-based page numbers and ascending ranges. Pages cannot appear in more than one group. Select up to 2,000 pages total; the ZIP output is capped at 64 MiB. Duplicate or unsafe filenames are rejected." }
+      help: "For example 1-3, 5. A page can go into one part only. The new PDFs are saved together in one ZIP." }
   ],
   action: "Create 2 PDFs",
   live: false,
@@ -149,24 +149,24 @@ SPEC({
     note: "They are saved together in one ZIP file. With Odd or Even pages the button reads “Save odd pages” and the result is one PDF.",
     copy: false, download: true, reveal: false
   },
-  errors: [INVALID_PDF, "Page group filenames must be unique, ignoring letter case.", "A source page cannot appear in more than one output group.", "No selected page matches the chosen odd or even pages.", "Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.", "A selected page is outside this PDF.", "Page ranges must be in ascending order.", "Correct the page selection to continue.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: [INVALID_PDF, "Page group filenames must be unique, ignoring letter case.", "A source page cannot appear in more than one output group.", "No selected page matches the chosen odd or even pages.", "Enter pages such as 1-3, 5. Lowest page first.", "A selected page is outside this PDF.", "Page ranges must be in ascending order.", "Correct the page selection to continue.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
 SPEC({
   id: "pdf_compress",
   src: "index.html:4675, index.html:5132, index.html:4869-4872, app.py:1948, officekit/engines/engine_pdf_advanced.py:300",
-  lede: "Lossless stream recompression. Image resolution and visual quality are unchanged.",
+  lede: "Make the file smaller. Pictures and pages look exactly the same.",
   layout: "form",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB.",
+    hint: "Select one PDF · up to 64 MB.",
     sample: [{ name: "Site-survey-photos.pdf", meta: "22 pages · 18.4 MB" }]
   },
   fields: [
-    { id: "preset", label: "Lossless preset", type: "select", options: ["Fast", "Balanced", "Maximum"], default: "Fast" }
+    { id: "preset", label: "How hard to try", say: { Fast: "Quick", Maximum: "Smallest file" }, type: "select", options: ["Fast", "Balanced", "Maximum"], default: "Fast" }
   ],
   action: "Compress PDF",
   live: false,
@@ -178,14 +178,14 @@ SPEC({
     note: "Lossless output may be smaller or larger than the original. When it is not smaller the card says “This PDF was already well compressed.”",
     copy: false, download: true, reveal: false
   },
-  errors: [INVALID_PDF, "The processed PDF exceeds the supported 64 MiB output limit."],
+  errors: [INVALID_PDF, "The processed PDF exceeds the supported 64 MB output limit."],
   custom: null
 });
 
 SPEC({
   id: "pdf_to_images",
   src: "index.html:4676, index.html:5133-5136, index.html:4876-4880, app.py:2132, officekit/engines/engine_pdf_images.py:187",
-  lede: "Render every page locally. Choose resolution and format before exporting.",
+  lede: "Save every page as a picture.",
   layout: "form",
   tabs: null,
   input: {
@@ -196,10 +196,10 @@ SPEC({
   },
   fields: [
     { id: "format", label: "Image format", type: "select", options: ["PNG", "JPEG"], default: "PNG" },
-    { id: "dpi", label: "Resolution", type: "select", options: ["72 DPI", "150 DPI", "300 DPI"], default: "72 DPI" },
+    { id: "dpi", label: "Quality", type: "select", options: ["72 DPI", "150 DPI", "300 DPI"], default: "150 DPI", say: { "72 DPI": "Screen (72 DPI)", "150 DPI": "Good (150 DPI)", "300 DPI": "Print (300 DPI)" } },
     { id: "quality", label: "JPEG quality (1–100)", type: "number", default: 90, min: 1, max: 100, showIf: { field: "format", is: "JPEG" } }
   ],
-  action: "Render pages",
+  action: "Save pages as images",
   live: false,
   compute: null,
   result: {
@@ -214,7 +214,7 @@ SPEC({
     ],
     copy: false, download: true, reveal: false
   },
-  errors: [INVALID_PDF, "DPI must be a whole number from 36 to 300", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: [INVALID_PDF, "DPI must be a whole number from 36 to 300", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -234,7 +234,7 @@ SPEC({
     { id: "mode", label: "Delete", type: "seg", options: ["By number", "Blank pages"], default: "By number" },
     { id: "blank", label: "Counts as blank", type: "select", options: ["Almost white (specks and scan noise allowed)", "Completely white"], default: "Almost white (specks and scan noise allowed)", showIf: { field: "mode", is: "Blank pages" } }
   ],
-  action: "Create PDF without selected pages",
+  action: "Delete pages",
   live: false,
   compute: null,
   result: {
@@ -244,7 +244,7 @@ SPEC({
     note: "Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.",
     copy: false, download: true, reveal: false
   },
-  errors: ["This task accepts one PDF. Choose a single file.", "Page previews could not be rendered.", "At least one page must remain in the PDF.", "Select non-empty PDF files only.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["This task accepts one PDF. Choose a single file.", "Page previews could not be rendered.", "At least one page must remain in the PDF.", "Select non-empty PDF files only.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null,
   customNotes: [
     "By number: a thumbnail grid of 24 pages at a time (“Showing 1–24 of 24 pages”, Previous pages / Next pages), each card shows the page image, “Page N” and its size in pt.",
@@ -276,7 +276,7 @@ SPEC({
     meta: "Pages reordered · 9 pages in the new order. · 5.3 MB",
     copy: false, download: true, reveal: false
   },
-  errors: ["The PDF page count changed while it was being previewed. Select it again.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["The PDF page count changed while it was being previewed. Select it again.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null,
   customNotes: [
     "Above the grid: text links “Reverse order” and “Reset”.",
@@ -309,13 +309,13 @@ SPEC({
     note: "Changes applied. The original PDF is unchanged.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Choose a PDF smaller than 64 MiB.", "Eraser removes annotations only. Original content is unchanged."],
+  errors: ["Choose a PDF smaller than 64 MB.", "Eraser removes annotations only. Original content is unchanged."],
   custom: "pdf-editor",
   customNotes: [
     "Head row (in the 42 px tool bar): file name and “14 pages”, links Replace… and Close; at the right an Object picker (“Select annotation or content”, select tools only), Page number field “of 14”, and Zoom (Fit width, Fit page, 50%–400%).",
     "Toolbar: mode toggle Annotate / Edit / Sign, then that mode’s tools, then Undo (⌘Z) and Redo (⇧⌘Z). Annotate: Select, Pen, Highlight, Text, Shapes, Eraser, Pan. Edit: Edit text, Edit images, Add text, Add image, Recognise scanned text. Sign: Signature appearance, Sign with certificate.",
     "Work area: page thumbnails rail on the left, the page in the middle (drag on the page to place), settings panel on the right only for tools that have settings.",
-    "Settings panel: Shapes picks Rectangle, Circle, Line, Arrow or Text callout; text tools have Text and Text size (6–120); style has Colour (#185c89), Outline colour, Line width (1–24), Outline width (0–24); “Place by coordinates” (X, Y, Width, Height in PDF points).",
+    "Settings panel: Shapes picks Rectangle, Circle, Line, Arrow or Text callout; text tools have Text and Text size (6–120); style has Color (#185c89), Outline color, Line width (1–24), Outline width (0–24); “Place by coordinates” (X, Y, Width, Height in PDF points).",
     "Selecting existing text shows a text box, Replacement font (12 built-in fonts, matched to the original) and Text size; an image shows Replacement image, Rotate image, Crop image and Delete selected. Any change turns the primary into “Apply edit”.",
     "Recognise scanned text: Installed OCR language (eng) and Output (Editable reconstruction / Searchable text layer); primary “Recognise this page”, then each region shows the scan crop and editable text, a review tick, and primary “Apply reviewed text”.",
     "Sign with certificate: Certificate source (Certificate file .p12 / .pfx or USB DSC token), certificate password, Visible signature (drag on the page), Reason (optional), link “Check existing signatures”; primary goes Read certificates → Sign PDF → Download PDF, with a Signature verification panel (integrity, trust, revocation, timestamp).",
@@ -326,13 +326,13 @@ SPEC({
 SPEC({
   id: "pdf_table_extractor",
   src: "index.html:4677, index.html:4760-4826 (renderPdfTableOptions), index.html:5617-5629, app.py:2032, app.py:2047",
-  lede: "Preview selectable text tables, then export one table to CSV, legacy XLS or XLSX.",
+  lede: "See the tables in a PDF, then save one for Excel or as CSV.",
   layout: "form",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 50 pages, 40 tables and 64 MiB. Scanned pages and unruled layouts are not reconstructed.",
+    hint: "Select one PDF · up to 50 pages, 40 tables and 64 MB. Scanned pages and tables without lines are not found.",
     sample: [{ name: "Price-list-2026.pdf", meta: "6 pages · 420 KB" }]
   },
   fields: [],
@@ -353,7 +353,7 @@ SPEC({
     note: "Showing 6 of 42 rows · 4 columns · source cell text is preserved. Values stay text; inspect the preview before export.",
     copy: true, download: true, reveal: false
   },
-  errors: ["No selectable PDF tables were found. Scanned-page OCR is not included in this export.", "No selectable tables were found. Scanned-page OCR and unruled-layout reconstruction are not supported in this export.", "Choose a PDF file.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["No selectable PDF tables were found. Scanned-page OCR is not included in this export.", "No selectable tables were found. Scanned-page OCR and unruled-layout reconstruction are not supported in this export.", "Choose a PDF file.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null,
   customNotes: [
     "After Find tables a radio list “3 tables found · choose one” shows “Page 2 · Table 1 · 42 rows · 4 columns” per table; the first is selected.",
@@ -370,11 +370,11 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 50 pages, 64 MiB and 8 MiB of output. Scanned image pages are reported; OCR is not included.",
+    hint: "Select one PDF · up to 50 pages, 64 MB and 8 MB of output. Scanned pages are listed, not read.",
     sample: [{ name: "Tenancy-guide.pdf", meta: "5 pages · 760 KB" }]
   },
   fields: [
-    { id: "pages", label: "Pages (optional)", type: "text", placeholder: "For example: 1-3, 5", help: "Use page numbers or ascending ranges such as 1-3, 5. A scanned image page has no selectable text; this tool does not run OCR." },
+    { id: "pages", label: "Pages (optional)", type: "text", placeholder: "For example: 1-3, 5", help: "For example 1-3, 5. Scanned pages have no text to copy." },
     { id: "format", label: "Download format", type: "select", options: ["Plain text (.txt)", "Markdown (.md)"], default: "Plain text (.txt)" }
   ],
   action: "Extract text",
@@ -387,20 +387,20 @@ SPEC({
     text: "--- Page 1 ---\nA guide for tenants\nThis guide explains your rights and responsibilities while you rent a home.\n\n--- Page 2 ---\nBefore you move in\nCheck the inventory carefully and note any damage in writing.",
     copy: true, download: true, reveal: false
   },
-  errors: [RANGE_ERROR, "A selected page is outside this PDF.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: [RANGE_ERROR, "A selected page is outside this PDF.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
 SPEC({
   id: "pdf_rotate_pages",
   src: "assets/officekit-slice-pdf-tools.js:43, 162-164, 1173-1178, officekit/routes/pdf_tools.py:376",
-  lede: "Turn selected pages. Page content is not redrawn; the turn is stored as the page rotation.",
+  lede: "Turn all pages or only the ones you choose.",
   layout: "form",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
+    hint: "Select one PDF · up to 2,000 pages · 64 MB.",
     sample: [{ name: "Site-plans-scan.pdf", meta: "10 pages · 7.8 MB" }]
   },
   fields: [
@@ -416,7 +416,7 @@ SPEC({
     meta: "Pages rotated · 4 pages turned · 7.8 MB",
     copy: false, download: true, reveal: false
   },
-  errors: ["Choose a turn of 90°, 180° or 270°.", RANGE_ERROR, "A selected page is outside this PDF.", "Correct the page selection to continue.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Choose a turn of 90°, 180° or 270°.", RANGE_ERROR, "A selected page is outside this PDF.", "Correct the page selection to continue.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -429,7 +429,7 @@ SPEC({
   input: {
     kind: "files", accept: [".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".gif", ".bmp"], multiple: true, min: 1, max: 200,
     zone: "Drop images here",
-    hint: "Choose 1–200 images (PNG, JPEG, WebP, TIFF, GIF, BMP) · 64 MiB total · up to 40 MP each.",
+    hint: "Choose 1–200 images (PNG, JPEG, WebP, TIFF, GIF, BMP) · 64 MB total · up to 40 MP each.",
     sample: [
       { name: "Receipt-01.jpg", meta: "3024×4032 · 2.1 MB" },
       { name: "Receipt-02.jpg", meta: "3024×4032 · 1.9 MB" },
@@ -453,7 +453,7 @@ SPEC({
     note: "One page per image, in the order shown. Focus a row and press Alt+↑ or Alt+↓ to reorder.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Select non-empty PNG, JPEG, WebP, TIFF, GIF or BMP images only.", "Images to PDF accepts no more than 200 images.", "Margin must be a whole number from 0 to 50 mm.", "The images exceed the 64 MiB processing limit.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Select non-empty PNG, JPEG, WebP, TIFF, GIF or BMP images only.", "Images to PDF accepts no more than 200 images.", "Margin must be a whole number from 0 to 50 mm.", "The images exceed the 64 MB processing limit.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -466,19 +466,19 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB · text up to 200 characters (Latin, Greek and Cyrillic).",
+    hint: "Select one PDF · up to 64 MB · text up to 200 characters (Latin, Greek and Cyrillic).",
     sample: [{ name: "Draft-proposal.pdf", meta: "11 pages · 1.6 MB" }]
   },
   fields: [
     { id: "kind", label: "Stamp", type: "seg", options: ["Text", "Image"], default: "Text" },
     { id: "text", label: "Text (up to 200 characters)", type: "text", default: "CONFIDENTIAL", showIf: { field: "kind", is: "Text" } },
-    { id: "image", label: "Choose image…", type: "text", placeholder: "PNG or JPEG, up to 8 MiB. No image chosen.", showIf: { field: "kind", is: "Image" } },
+    { id: "image", label: "Choose image…", type: "text", placeholder: "PNG or JPEG, up to 8 MB. No image chosen.", showIf: { field: "kind", is: "Image" } },
     { id: "position", label: "Position", type: "select", options: ["Center", "Tile", "Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"], default: "Center" },
     { id: "opacity", label: "Opacity (5–100%)", type: "number", default: 30, min: 5, max: 100, unit: "%" },
     { id: "fontSize", label: "Font size (8–144 pt)", type: "number", default: 48, min: 8, max: 144, unit: "pt", group: "Details" },
     { id: "angle", label: "Angle (−90 to 90°)", type: "number", default: 35, min: -90, max: 90, unit: "°" },
-    { id: "color", label: "Color (#RRGGBB)", type: "text", default: "#B91C1C" },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "The watermark is page content, not a security control; it can be edited out." }
+    { id: "color", label: "Color", type: "text", default: "#B91C1C" },
+    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "A watermark can be removed by someone with a PDF editor." }
   ],
   action: "Add watermark",
   live: false,
@@ -490,7 +490,7 @@ SPEC({
     note: "Preview · page 1 and first landscape page, rendered by the engine as you change settings.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Enter 1–200 characters for the watermark text. Control characters are not allowed.", "The watermark image must be 8 MiB or smaller.", "Color must be a #RRGGBB value.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "The preview could not be created. Check the file and settings.", "Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Enter 1–200 characters for the watermark text. Control characters are not allowed.", "The watermark image must be 8 MB or smaller.", "Color must be a #RRGGBB value.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "The preview could not be created. Check the file and settings.", "Enter pages such as 1-3, 5. Lowest page first.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -503,12 +503,12 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB · roman numerals stop at 3,999.",
+    hint: "Select one PDF · up to 64 MB · roman numerals stop at 3,999.",
     sample: [{ name: "Policy-handbook.pdf", meta: "36 pages · 2.9 MB" }]
   },
   fields: [
     { id: "format", label: "Format", type: "select", options: ["1, 2, 3", "Page 1", "Page 1 of N", "i, ii, iii", "I, II, III", "Custom…"], default: "1, 2, 3" },
-    { id: "template", label: "Template ({n} and {total} only)", type: "text", default: "Page {n} of {total}", showIf: { field: "format", is: "Custom…" } },
+    { id: "template", label: "Your own text", parts: 2, type: "text", default: "Page {n} of {total}", showIf: { field: "format", is: "Custom…" } },
     { id: "start", label: "Start at", type: "number", default: 1, min: 0, max: 9999 },
     { id: "position", label: "Position", type: "select", options: ["Bottom center", "Bottom right", "Bottom left", "Top center", "Top right", "Top left"], default: "Bottom center" },
     { id: "pages", label: "Number these pages (blank = all)", type: "text", placeholder: "1-3, 5" },
@@ -526,31 +526,31 @@ SPEC({
     note: "Preview · pages 1, 2 and the first selected page, rendered by the engine.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Use a template with {n} and {total} only, up to 64 characters.", "Roman numbers start at 1 and stop at 3,999.", "Content may sit under the number on pages 1, 2. Move the number or create anyway.", "The preview could not be created. Check the file and settings.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Use a template with {n} and {total} only, up to 64 characters.", "Roman numbers start at 1 and stop at 3,999.", "Content may sit under the number on pages 1, 2. Move the number or create anyway.", "The preview could not be created. Check the file and settings.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
 SPEC({
   id: "pdf_resize_pages",
   src: "assets/officekit-slice-pdf-tools.js:48, 196-210, 1247-1266, officekit/routes/pdf_tools.py:483",
-  lede: "Change page dimensions of a new copy, either scaling content or changing only the canvas.",
+  lede: "Change the paper size. The content can grow or shrink with it.",
   layout: "form",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB · custom sizes from 72 to 14,400 pt.",
+    hint: "Select one PDF · up to 64 MB · custom sizes from 72 to 14,400 pt.",
     sample: [{ name: "US-invoice-letter.pdf", meta: "3 pages · 280 KB" }]
   },
   fields: [
     { id: "preset", label: "New size", type: "select", options: ["A4 (210 × 297 mm)", "A5", "Letter", "Legal", "Tabloid", "Custom"], default: "A4 (210 × 297 mm)" },
     { id: "orientation", label: "Orientation", type: "select", options: ["Keep each page’s", "Portrait", "Landscape"], default: "Keep each page’s" },
-    { id: "mode", label: "Content", type: "seg", options: ["Scale to fit", "Change canvas only"], default: "Scale to fit" },
+    { id: "mode", label: "Content", type: "seg", options: ["Scale to fit", "Change canvas only"], say: { "Scale to fit": "Fit to the page", "Change canvas only": "Keep its size" }, default: "Scale to fit" },
     { id: "width", label: "Width", type: "text", showIf: { field: "preset", is: "Custom" } },
     { id: "height", label: "Height", type: "text", showIf: { field: "preset", is: "Custom" } },
     { id: "unit", label: "Unit", type: "select", options: ["mm", "in", "pt"], default: "mm", showIf: { field: "preset", is: "Custom" } },
-    { id: "anchor", label: "Anchor", type: "select", options: ["top left", "top center", "top right", "center left", "center", "center right", "bottom left", "bottom center", "bottom right"], default: "center", showIf: { field: "mode", is: "Change canvas only" } },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "Scale to fit shrinks or enlarges content proportionally and centers it. Change canvas keeps content at 100%; trimmed content stays in the file." }
+    { id: "anchor", label: "Keep content at", type: "select", options: ["top left", "top center", "top right", "center left", "center", "center right", "bottom left", "bottom center", "bottom right"], default: "center", showIf: { field: "mode", is: "Change canvas only" } },
+    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "If the content keeps its size, anything outside the new page is hidden, not removed." }
   ],
   action: "Resize pages",
   live: false,
@@ -561,26 +561,26 @@ SPEC({
     meta: "Pages resized · Resized copy · 3 pages · 284 KB",
     copy: false, download: true, reveal: false
   },
-  errors: ["Custom sizes must be between 72 and 14,400 pt.", "Enter width and height with at most two decimal places.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Custom sizes must be between 72 and 14,400 pt.", "Enter width and height with at most two decimal places.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
 SPEC({
   id: "pdf_grayscale",
   src: "assets/officekit-slice-pdf-tools.js:49, 211-214, 1267-1273, officekit/engines/engine_pdf_grayscale.py:28",
-  lede: "Convert colors to gray in a new copy. Keeping text and vectors is the default.",
+  lede: "Turn colors to gray in a new copy.",
   layout: "form",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB · rasterizing is limited to 100 pages.",
+    hint: "Select one PDF · up to 64 MB · turning pages into images works up to 100 pages.",
     sample: [{ name: "Quarterly-slides.pdf", meta: "18 pages · 5.4 MB" }]
   },
   fields: [
-    { id: "method", label: "Method", type: "select", options: ["Keep text and vectors (recommended)", "Rasterize pages"], default: "Keep text and vectors (recommended)" },
-    { id: "dpi", label: "Rasterize resolution", type: "select", options: ["150 DPI", "300 DPI"], default: "150 DPI", showIf: { field: "method", is: "Rasterize pages" },
-      help: "Keep text and vectors converts colors and images in place, and text stays selectable. Rasterize turns each page into a gray image: text is no longer selectable and the file may grow." }
+    { id: "method", label: "Method", type: "select", options: ["Keep text and vectors (recommended)", "Rasterize pages"], say: { "Keep text and vectors (recommended)": "Keep the text (recommended)", "Rasterize pages": "Turn pages into images" }, default: "Keep text and vectors (recommended)" },
+    { id: "dpi", label: "Image quality", type: "select", options: ["150 DPI", "300 DPI"], default: "150 DPI", showIf: { field: "method", is: "Rasterize pages" },
+      help: "Pages turned into images have no text to select, and the file may get bigger." }
   ],
   action: "Convert to grayscale",
   live: false,
@@ -591,7 +591,7 @@ SPEC({
     meta: "Converted to grayscale · 18 pages · 5.1 MB",
     copy: false, download: true, reveal: false
   },
-  errors: ["This PDF uses colour features that vector grayscale cannot convert exactly. Use the rasterized option instead; its text will no longer be selectable.", "Rasterized grayscale supports up to 100 pages.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["This PDF uses color features that vector grayscale cannot convert exactly. Use the rasterized option instead; its text will no longer be selectable.", "Rasterized grayscale supports up to 100 pages.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -604,7 +604,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB · signed fields need confirmation.",
+    hint: "Select one PDF · up to 64 MB · signed fields need confirmation.",
     sample: [{ name: "Application-form-filled.pdf", meta: "4 pages · 520 KB · 23 fields · 5 annotations" }]
   },
   fields: [
@@ -621,7 +621,7 @@ SPEC({
     note: "If the PDF has a signed signature field, a red warning asks you to tick “I understand the signature will no longer be valid” before it runs.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Confirm the signature warning to flatten this PDF.", "XFA forms cannot be flattened by this tool.", "A form field or annotation has no appearance that can be drawn.", "A signed field will lose its signature. Confirm before flattening.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Confirm the signature warning to flatten this PDF.", "XFA forms cannot be flattened by this tool.", "A form field or annotation has no appearance that can be drawn.", "A signed field will lose its signature. Confirm before flattening.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -634,7 +634,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
+    hint: "Select one PDF · up to 2,000 pages · 64 MB.",
     sample: [{ name: "Training-slides.pdf", meta: "32 pages · 4.8 MB" }]
   },
   fields: [
@@ -646,7 +646,7 @@ SPEC({
     { id: "borders", label: "Draw a border round each page", type: "toggle", default: false },
     { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5" }
   ],
-  action: "Create N-up PDF",
+  action: "Combine pages",
   live: false,
   compute: null,
   result: {
@@ -656,7 +656,7 @@ SPEC({
     note: "Preview · the first two sheets, drawn as numbered grids (1 2 / 3 4, 5 6 / 7 8).",
     copy: false, download: true, reveal: false
   },
-  errors: ["Gap must be from 0 to 20 mm.", RANGE_ERROR, "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Gap must be from 0 to 20 mm.", RANGE_ERROR, "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -669,7 +669,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 1,000 pages · 64 MiB.",
+    hint: "Select one PDF · up to 1,000 pages · 64 MB.",
     sample: [{ name: "Event-programme.pdf", meta: "14 pages · 2.3 MB" }]
   },
   fields: [
@@ -688,20 +688,20 @@ SPEC({
     note: "Sheet 1 front shows pages 16 | 1 (16 is blank), back shows 2 | 15. Fronts, then backs gives fronts.pdf and backs.pdf in one ZIP.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Booklets support up to 1,000 pages.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Booklets support up to 1,000 pages.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
 SPEC({
   id: "pdf_crop_margins",
   src: "assets/officekit-slice-pdf-tools.js:53, 233-240, 1367-1397, officekit/routes/pdf_layout.py:83, 358",
-  lede: "Trim white space or fixed margins from the visible page area.",
+  lede: "Cut the white edges off every page.",
   layout: "form",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
+    hint: "Select one PDF · up to 2,000 pages · 64 MB.",
     sample: [{ name: "Research-paper-scan.pdf", meta: "16 pages · 3.2 MB" }]
   },
   fields: [
@@ -725,7 +725,7 @@ SPEC({
     note: "Content found: 168 × 241 mm across the pages read.",
     copy: false, download: true, reveal: false
   },
-  errors: ["The crop would leave less than half an inch of the page. Use smaller margins.", "Each fixed margin must be from 0 to 200 mm.", "These pages look blank, so there is nothing to crop to.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["The crop would leave less than half an inch of the page. Use smaller margins.", "Each fixed margin must be from 0 to 200 mm.", "These pages look blank, so there is nothing to crop to.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -738,7 +738,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: true, min: 2, max: 2,
     zone: PDF_ZONE,
-    hint: "Choose two PDFs: A, then B · 64 MiB total.",
+    hint: "Choose two PDFs: A, then B · 64 MB total.",
     sample: [
       { name: "Scan-fronts.pdf", meta: "6 pages · 2.8 MB" },
       { name: "Scan-backs.pdf", meta: "6 pages · 2.6 MB" }
@@ -759,7 +759,7 @@ SPEC({
     meta: "PDFs interleaved · 12 pages · 5.4 MB",
     copy: false, download: true, reveal: false
   },
-  errors: ["Choose two PDFs: A, then B.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Choose two PDFs: A, then B.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -772,23 +772,22 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB · Latin, Greek and Cyrillic text.",
+    hint: "Select one PDF · up to 64 MB · Latin, Greek and Cyrillic text.",
     sample: [{ name: "Project-report.pdf", meta: "20 pages · 2.7 MB" }]
   },
   fields: [
-    { id: "band", label: "Band", type: "seg", options: ["Header", "Footer"], default: "Footer" },
+    { id: "band", label: "Put it in the", type: "seg", options: ["Header", "Footer"], default: "Footer" },
     { id: "hLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hCentre", label: "Centre", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Header" } },
+    { id: "hCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Header" } },
+    { id: "hRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Header" } },
     { id: "fLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
-    { id: "fCentre", label: "Centre", type: "text", default: "Page {n} of {total}", showIf: { field: "band", is: "Footer" } },
-    { id: "fRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Footer" },
-      help: "Tokens: {n} page number · {total} page count · {date} today’s date · {file} file name." },
+    { id: "fCentre", label: "Center", type: "text", default: "Page {n} of {total}", showIf: { field: "band", is: "Footer" } },
+    { id: "fRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Footer" } },
     { id: "dateFormat", label: "Date format", type: "select", options: ["8 Dec 2026", "2026-12-08", "08/12/2026", "12/08/2026"], default: "8 Dec 2026" },
     { id: "range", label: "Pages", type: "select", options: ["All pages", "All pages, skip page 1", "Custom…"], default: "All pages" },
     { id: "pages", label: "Pages to stamp", type: "text", placeholder: "1-3, 5", showIf: { field: "range", is: "Custom…" } },
     { id: "fontSize", label: "Font size (6–36 pt)", type: "number", default: 10, min: 6, max: 36, unit: "pt", group: "Details" },
-    { id: "color", label: "Colour (#RRGGBB)", type: "text", default: "#000000" },
+    { id: "color", label: "Color", type: "text", default: "#000000" },
     { id: "margin", label: "Margin (0–50 mm)", type: "number", default: 10, min: 0, max: 50, unit: "mm" }
   ],
   action: "Add header & footer",
@@ -801,7 +800,7 @@ SPEC({
     note: "Preview · the first page in the range, rendered by the engine. If text may cover content the line names the pages to check.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Fill at least one header or footer field.", "Each field holds up to 128 characters, with the tokens {n}, {total}, {date} and {file} only.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "This PDF has one page, so there is nothing left after skipping page 1.", "The preview could not be created. Check the file and settings.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Fill at least one header or footer field.", "Each field holds up to 128 characters, with the tokens {n}, {total}, {date} and {file} only.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "This PDF has one page, so there is nothing left after skipping page 1.", "The preview could not be created. Check the file and settings.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -814,7 +813,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: true, min: 1, max: 50,
     zone: PDF_ZONE,
-    hint: "Choose 1–50 PDFs in order · 128 MiB total.",
+    hint: "Choose 1–50 PDFs in order · 128 MB total.",
     sample: [
       { name: "Exhibit-A-correspondence.pdf", meta: "18 pages · 1.9 MB" },
       { name: "Exhibit-B-invoices.pdf", meta: "27 pages · 3.4 MB" },
@@ -841,7 +840,7 @@ SPEC({
     note: "You get a ZIP: each PDF numbered with -bates added to its name, and bates-index.csv listing each file’s first and last number.",
     copy: false, download: true, reveal: false
   },
-  errors: ["The last number needs more digits than chosen. Increase the digits.", "Bates numbering accepts no more than 50 PDFs.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["The last number needs more digits than chosen. Increase the digits.", "Bates numbering accepts no more than 50 PDFs.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -854,7 +853,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: true, min: 2, max: 2,
     zone: PDF_ZONE,
-    hint: "Choose two PDFs: the old version, then the new one · 64 MiB each.",
+    hint: "Choose two PDFs: the old version, then the new one · 64 MB each.",
     sample: [
       { name: "Contract-v3.pdf", meta: "9 pages · 410 KB" },
       { name: "Contract-v4.pdf", meta: "9 pages · 418 KB" }
@@ -883,7 +882,7 @@ SPEC({
     note: "Changed pages: Page 3, Page 6. Visual shows old and new pages side by side with changed areas tinted. Download report saves comparison-report.pdf with changed areas highlighted.",
     copy: true, download: true, reveal: false
   },
-  errors: ["These PDFs have no selectable text to compare. Use the Visual tab instead.", "The PDFs differ too much to compare line by line. Use the Visual tab instead.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MiB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["These PDFs have no selectable text to compare. Use the Visual tab instead.", "The PDFs differ too much to compare line by line. Use the Visual tab instead.", "Select non-empty PDF files only.", "This task accepts one PDF. Choose a single file.", "Selected PDF files exceed the 64 MB processing limit.", "The PDF file is invalid or the requested operation is unsupported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -896,11 +895,11 @@ SPEC({
   input: {
     kind: "files", accept: [".md", ".markdown", ".txt", ".html", ".htm"], multiple: false, min: 0, max: 1,
     zone: "Drop a document here",
-    hint: "Drop a .md, .markdown, .txt, .html or .htm file (4 MiB), or paste text.",
+    hint: "Drop a .md, .markdown, .txt, .html or .htm file (4 MB), or paste text.",
     sample: [{ name: "Onboarding-notes.md", meta: "14 KB" }]
   },
   fields: [
-    { id: "text", label: "Or paste text", type: "textarea", placeholder: "# Title\n\nWrite or paste Markdown, plain text or HTML.", help: "Shown only while no file is chosen" },
+    { id: "text", label: "Or paste text", type: "textarea", placeholder: "# Title\n\nWrite or paste Markdown, plain text or HTML.", help: "Used when you have not chosen a file." },
     { id: "sourceFormat", label: "Pasted text is", type: "select", options: ["Markdown", "Plain text", "HTML"], default: "Markdown" },
     { id: "page", label: "Page", type: "select", options: ["A4", "Letter"], default: "A4" },
     { id: "margin", label: "Margin (10–40 mm)", type: "number", default: 20, min: 10, max: 40, unit: "mm", group: "Details" },
@@ -918,7 +917,7 @@ SPEC({
     note: "Preview · page 1, rendered by the engine.",
     copy: false, download: true, reveal: false
   },
-  errors: ["Choose a non-empty .md, .markdown, .txt, .html or .htm file.", "Pasted text must be 1 MiB or smaller.", "Choose a .md, .txt or .html file, or paste text.", "Choose a Markdown, text or HTML file.", "The document is over the size limit: 4 MiB for a file or 1 MiB of text.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "The processed PDF exceeds the supported 64 MiB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
+  errors: ["Choose a non-empty .md, .markdown, .txt, .html or .htm file.", "Pasted text must be 1 MB or smaller.", "Choose a .md, .txt or .html file, or paste text.", "Choose a Markdown, text or HTML file.", "The document is over the size limit: 4 MB for a file or 1 MB of text.", "The text uses characters the bundled font can't draw. Latin, Greek and Cyrillic are supported.", "The processed PDF exceeds the supported 64 MB output limit.", "The PDF task could not be completed. Check the file and settings, then try again."],
   custom: null
 });
 
@@ -931,7 +930,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
+    hint: "Select one PDF · up to 2,000 pages · 64 MB.",
     sample: [{ name: "Duplex-scan.pdf", meta: "30 pages · 9.6 MB" }]
   },
   fields: [
@@ -960,7 +959,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 2,000 pages · 64 MiB.",
+    hint: "Select one PDF · up to 2,000 pages · 64 MB.",
     sample: [{ name: "Duplex-scan.pdf", meta: "30 pages · 9.6 MB" }]
   },
   fields: [
@@ -1054,23 +1053,22 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB · Latin, Greek and Cyrillic text.",
+    hint: "Select one PDF · up to 64 MB · Latin, Greek and Cyrillic text.",
     sample: [{ name: "Signed-quote.pdf", meta: "3 pages · 350 KB" }]
   },
   fields: [
-    { id: "band", label: "Band", type: "seg", options: ["Header", "Footer"], default: "Header" },
+    { id: "band", label: "Put it in the", type: "seg", options: ["Header", "Footer"], default: "Header" },
     { id: "hLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hCentre", label: "Centre", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hRight", label: "Right", type: "text", default: "{date}", showIf: { field: "band", is: "Header" },
-      help: "Tokens: {n} page number · {total} page count · {date} today’s date · {file} file name." },
+    { id: "hCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Header" } },
+    { id: "hRight", label: "Right", type: "text", parts: 4, default: "{date}", showIf: { field: "band", is: "Header" } },
     { id: "fLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
-    { id: "fCentre", label: "Centre", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
-    { id: "fRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
+    { id: "fCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
+    { id: "fRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Footer" } },
     { id: "dateFormat", label: "Date format", type: "select", options: ["8 Dec 2026", "2026-12-08", "08/12/2026", "12/08/2026"], default: "8 Dec 2026" },
     { id: "range", label: "Pages", type: "select", options: ["All pages", "All pages, skip page 1", "Custom…"], default: "All pages" },
     { id: "pages", label: "Pages to stamp", type: "text", placeholder: "1-3, 5", showIf: { field: "range", is: "Custom…" } },
     { id: "fontSize", label: "Font size (6–36 pt)", type: "number", default: 10, min: 6, max: 36, unit: "pt", group: "Details" },
-    { id: "color", label: "Colour (#RRGGBB)", type: "text", default: "#000000" },
+    { id: "color", label: "Color", type: "text", default: "#000000" },
     { id: "margin", label: "Margin (0–50 mm)", type: "number", default: 10, min: 0, max: 50, unit: "mm" }
   ],
   action: "Add header & footer",

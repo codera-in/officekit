@@ -5,7 +5,7 @@ import { stubNativeLicense } from './license-state.mjs';
 
 // Developer & network on a stubbed API (plan 2026-12-20-redesign-phase-d2-developer): each view posts the 1.0.190 body,
 // shows the answer or the 1.0.190 message, the latest answer wins, and Copy and Download hold the real result.
-const TOOLS = [rec('developer_utilities', 'Developer utilities', 'Developer & network'), rec('text_lines', 'Sort & clean lines', 'Developer & network'),
+const TOOLS = [rec('devtools_format', 'JSON & YAML', 'Developer & network'), rec('developer_utilities', 'Developer utilities', 'Developer & network'), rec('text_lines', 'Sort & clean lines', 'Developer & network'),
   rec('text_find', 'Find, replace & extract', 'Developer & network'), rec('text_metrics', 'Text Metrics', 'Developer & network'),
   rec('uuid_generator', 'UUID Generator', 'Developer & network'), rec('timestamp_converter', 'Timestamp Converter', 'Developer & network'),
   rec('jwt_inspector', 'Offline JWT Inspector', 'Developer & network'), rec('json_compare', 'JSON Compare', 'Developer & network'),
@@ -258,7 +258,7 @@ test('This Mac on a Mac that is not activated reads nothing', async ({ page }) =
   expect(posts.filter(p => p.path.endsWith('/interfaces'))).toEqual([]);
 });
 
-for (const [tool, input] of [['developer_utilities', '#dvj-in'], ['url_codec', '#dvu-plain'], ['text_lines', '#dvl-in'], ['text_find', '#dvf-in']]) {
+for (const [tool, input] of [['devtools_format', '#dvj-in'], ['url_codec', '#dvu-plain'], ['text_lines', '#dvl-in'], ['text_find', '#dvf-in']]) {
   test(`${tool} opens empty, not on the prototype's sample text (1.0.190)`, async ({ page }) => {
     const { posts } = await start(page, { tool });
     await open(page, tool);

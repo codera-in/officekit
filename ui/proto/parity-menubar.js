@@ -246,14 +246,14 @@ function mbDeskHTML(){
   const users=MB.desks.filter(d=>!d.fs), cur=MB.desks.find(d=>d.cur), ui=users.indexOf(cur), ax=MB.access.accessibility;
   const rows=MB.desks.map((d,i)=>{
     const num=d.fs?0:users.indexOf(d)+1, numbered=num>0&&num<=9;
-    if(MB.editing===i) return `<div class="mb-desk editing"><div class="mb-dedit"><input data-mdname value="${esc(d.n)}" maxlength="32" placeholder="Name" aria-label="Name for ${esc(d.n)}"><div class="mb-cols" role="radiogroup" aria-label="Colour">${MB_COLOURS.map(c=>`<button role="radio" aria-checked="${d.c===c}" aria-label="${c[0].toUpperCase()+c.slice(1)}" data-mdcol="${c}" style="background:${MB_TONE[c]}"></button>`).join('')}</div><p class="faint">${MB.deskErr?`<span class="err">${MB.deskErr}</span>`:'Return saves · Esc cancels'}</p></div></div>`;
+    if(MB.editing===i) return `<div class="mb-desk editing"><div class="mb-dedit"><input data-mdname value="${esc(d.n)}" maxlength="32" placeholder="Name" aria-label="Name for ${esc(d.n)}"><div class="mb-cols" role="radiogroup" aria-label="Color">${MB_COLOURS.map(c=>`<button role="radio" aria-checked="${d.c===c}" aria-label="${c[0].toUpperCase()+c.slice(1)}" data-mdcol="${c}" style="background:${MB_TONE[c]}"></button>`).join('')}</div><p class="faint">${MB.deskErr?`<span class="err">${MB.deskErr}</span>`:'Return saves · Esc cancels'}</p></div></div>`;
     const sub=d.fs?(MB.deskFail==='fsmove'?MB_FS_HINT:'Full-screen app'):MB.newDesk===i&&!d.cur?'New · double-click to name it':d.cur?'Current desktop':'';
     const can=d.fs||(numbered&&!d.off&&!d.chg);
     const trail=d.cur?'<span class="here">✓ Here</span>':can?`<a class="row-act${ax?'':' mb-dim'}" data-mdgo="${i}" aria-label="Go to ${esc(d.n)}"${ax?'':' title="Needs Accessibility access"'}>Go to</a>`:numbered?`<span class="faint">${d.chg?'Shortcut changed':'Shortcut off'}</span>`:'';
     return `<div class="mb-desk${d.cur?' cur':''}${MB.newDesk===i?' new':''}"><span class="ddot${d.fs?' fs':''}" style="${d.fs?'':'background:'+MB_TONE[d.c]}"></span><span class="nm"><button class="dn" data-mdn="${i}" title="${d.fs?'':'Double-click to rename'}">${esc(d.n)}</button>${sub?`<small>${sub}</small>`:''}</span>${numbered&&!d.chg&&!d.off?`<span class="faint mono">⌃${num}</span>`:''}${trail}</div>`; }).join('');
   const off=users.map((d,i)=>d.off?i+1:0).filter(n=>n&&n<=9), chg=users.map((d,i)=>d.chg?i+1:0).filter(n=>n&&n<=9);
   const list=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
-  const notice=!ax?`<div class="mb-dcard"><b>Allow Accessibility to use Go to</b><p>OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS allows that only with Accessibility access.</p><p class="faint">Naming, colours and the banner work without it. OfficeKit checks again when you come back.</p><a class="link" data-msys="Accessibility">Open Accessibility settings</a></div>`
+  const notice=!ax?`<div class="mb-dcard"><b>Allow Accessibility to use Go to</b><p>OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS allows that only with Accessibility access.</p><p class="faint">Naming, colors and the banner work without it. OfficeKit checks again when you come back.</p><a class="link" data-msys="Accessibility">Open Accessibility settings</a></div>`
     :off.length||chg.length?`<div class="mb-dcard">${off.length?`<b>Turn on the Switch to Desktop shortcuts</b><p>1. Open Keyboard settings, then Keyboard Shortcuts…<br>2. Choose Mission Control.<br>3. Tick ${list(off.map(n=>'Switch to Desktop '+n))}.</p>`:''}${chg.length?`<p class="faint">Set ${list(chg.map(n=>`Desktop ${n} to ⌃${n}`))} back in Keyboard settings. Go to cannot use a changed shortcut.</p>`:''}<a class="link" data-msys="Keyboard">Open Keyboard settings</a></div>`:'';
   return `<header class="mb-dhead"><b>Desktops</b><span class="aside">Desktop ${ui+1} of ${users.length}</span></header>
   ${notice}
@@ -261,7 +261,7 @@ function mbDeskHTML(){
   ${MB.deskErr&&MB.editing==null?`<p class="mb-err" role="alert">${MB.deskErr}</p>`:''}
   <a class="link mb-newdesk" data-mdnew title="Adds a desktop through Mission Control">${ico('plus')}${MB.adding?'Adding a desktop…':'New desktop'}</a>
   <div class="qrow mb-banner" role="switch" aria-checked="${MB.banner}" tabindex="0" data-mdbanner><span class="t">Name banner when switching<small>Shows the name for half a second</small></span><span class="sw"></span></div>
-  <p class="mb-dfoot">Names and colours stay on this Mac. Double-click a name to rename it.</p>
+  <p class="mb-dfoot">Names and colors stay on this Mac. Double-click a name to rename it.</p>
   <p class="mb-vh" role="status" aria-live="polite" id="mb-deskann"></p>`;
 }
 function mbDrawerReview(kind){
@@ -269,7 +269,7 @@ function mbDrawerReview(kind){
     {l:'Accessibility',v:MB.access.accessibility?'y':'n',o:[['y','Allowed'],['n','Not allowed']],f:v=>{ MB.access.accessibility=v==='y'; drawer('desk',true); }},
     {l:'Switch shortcuts',v:MB.desks.some(d=>d.chg)?'chg':MB.desks.some(d=>d.off)?'off':'on',o:[['on','All on'],['off','Desktop 4 off'],['chg','Desktop 3 changed']],f:v=>{ const u=MB.desks.filter(d=>!d.fs); u.forEach(d=>{ d.off=false; d.chg=false; }); if(v==='off'&&u[3]) u[3].off=true; if(v==='chg'&&u[2]) u[2].chg=true; drawer('desk',true); }},
     {l:'macOS',v:MB.deskOS?'y':'n',o:[['y','Shares its desktops'],['n','Not available']],f:v=>{ MB.deskOS=v==='y'; drawer('desk',true); }},
-    {l:'Fails',v:MB.deskFail,o:[['none','Nothing'],['goto','Go to'],['fsmove','Full-screen app'],['colour','Saving a colour'],['new','New desktop']],f:v=>{ MB.deskFail=v; MB.deskErr=''; drawer('desk',true); }}
+    {l:'Fails',v:MB.deskFail,o:[['none','Nothing'],['goto','Go to'],['fsmove','Full-screen app'],['color','Saving a color'],['new','New desktop']],f:v=>{ MB.deskFail=v; MB.deskErr=''; drawer('desk',true); }}
   ],SCENE_DESC.drawer[0]);
   poReview([
     {l:'Quit an app',v:MB.quitFail?'fail':'ok',o:[['ok','Quits'],['fail','Can’t quit']],f:v=>{ MB.quitFail=v==='fail'; }},
@@ -490,7 +490,7 @@ document.addEventListener('click',e=>{
     if((el=q('[data-mrow]'))&&!q('.row-act')){ stop(); MB.sel=+el.dataset.mrow; drawer(drawerKind,true); return; }
     if(q('[data-mnet]')){ stop(); mbNetCheck(); return; }
     if((el=q('[data-msys]'))){ stop(); $('#drawer').classList.remove('on'); toast(el.dataset.msys==='Activity Monitor'?'Opened Activity Monitor':`Opened ${el.dataset.msys} settings`); return; }
-    if((el=q('[data-mdcol]'))){ stop(); if(MB.deskFail==='colour'){ const v=$('[data-mdname]').value; MB.deskErr='Could not save that colour. Try again.'; drawer('desk',true); const inp=$('[data-mdname]'); inp.value=v; inp.focus(); return; } MB.deskErr=''; MB.desks[MB.editing].c=el.dataset.mdcol; const v=$('[data-mdname]').value; drawer('desk',true); const inp=$('[data-mdname]'); inp.value=v; inp.focus(); return; }
+    if((el=q('[data-mdcol]'))){ stop(); if(MB.deskFail==='color'){ const v=$('[data-mdname]').value; MB.deskErr='Could not save that color. Try again.'; drawer('desk',true); const inp=$('[data-mdname]'); inp.value=v; inp.focus(); return; } MB.deskErr=''; MB.desks[MB.editing].c=el.dataset.mdcol; const v=$('[data-mdname]').value; drawer('desk',true); const inp=$('[data-mdname]'); inp.value=v; inp.focus(); return; }
     if(q('.mb-dedit')){ e.stopPropagation(); return; }
     if((el=q('[data-mdgo]'))){ stop(); const i=+el.dataset.mdgo; if(!canRun(BYID.clipboard_manager)) return; mbGoDesk(i); return; }
     if((el=q('[data-mdn]'))){ stop(); const i=+el.dataset.mdn; clearTimeout(mbDeskClick); mbDeskClick=setTimeout(()=>{ const d=MB.desks[i]; if(!d.off) mbGoDesk(i); },260); return; }

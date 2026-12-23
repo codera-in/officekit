@@ -75,6 +75,7 @@ async function useTool(page, id) {
   if (id === 'data_validate') { await page.locator('[data-dc="newrule"]').click(); await page.locator('[data-dc="addrule"]').click(); }
   if (id === 'markdown_to_html') await expect(page.locator('#v-tool')).toContainText('<p>');
   if (id === 'math_eval') { await page.locator('#v-tool input').first().fill('2+3'); await page.keyboard.press('Enter'); }
+  if (id === 'developer_utilities') { await page.locator('#b-act').click(); await expect(page.locator('#b-copy')).toBeVisible(); } // opens on Base64
   if (id === 'units_convert') await page.locator('#tresult [data-pccopy]').first().click();
 }
 
@@ -93,7 +94,7 @@ for (let part = 0; part < 3; part++) test(`free tools ${part + 1} of 3 open, run
       await useTool(page, id);
       if (!['math_eval', 'units_convert'].includes(id)) await expect(page.locator('#b-copy:enabled, #b-dl:enabled, #b-act:enabled').filter({ visible: true }).first()).toBeVisible();
       const names = [];
-      for (const b of ['#b-copy', '#b-dl', '#b-act']) {
+      for (const b of ['#b-copy', '#b-dl', ...(id === 'developer_utilities' ? [] : ['#b-act'])]) {
         const el = page.locator(b); if (!(await el.isVisible())) continue;
         await expect(el, `${b} turns on`).toBeEnabled();
         const before = (await done(page)).length; names.push(await el.textContent());

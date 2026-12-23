@@ -73,7 +73,7 @@
     return 'Checked on this Mac. The original stays unchanged.';
   }
   function warningFor(opId) {
-    if (['pdf-visual-optimize', 'pdf-fit-size'].includes(opId)) return { strong: true, text: 'Visual PDF preparation rasterizes each page. Searchable text, links, forms, accessibility structure, and digital signatures are not preserved; annotation appearances may become part of the page image. Review the saved copy before sharing. Your original is unchanged.' };
+    if (['pdf-visual-optimize', 'pdf-fit-size'].includes(opId)) return { strong: true, text: 'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.' };
     if (opId === 'pdf-crop') return { strong: false, text: 'This changes each page boundary to the selected size and hides content outside it. Check every page before sharing. Your original is unchanged.' };
     return null;
   }
@@ -121,7 +121,7 @@
     return '';
   }
   const linkKind = type => (/^image\//.test(type) ? 'image' : type === 'application/pdf' ? 'pdf' : /^audio\//.test(type) ? 'audio' : /^video\//.test(type) ? 'video' : null);
-  const logoProblem = file => (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size < 1 || file.size > LOGO_BYTES ? 'Choose a PNG, JPEG or WebP logo up to 5 MiB.' : '');
+  const logoProblem = file => (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size < 1 || file.size > LOGO_BYTES ? 'Choose a PNG, JPEG or WebP logo up to 5 MB.' : '');
 
   window.OfficeKitMedia = Object.freeze({
     MAX_FILES, KIND_LABEL, KIND_ICON, NO_DESKTOP, kindOf, operations, operation, firstAvailable, intakeRows, runLabel, resultVerb, resultNoun,

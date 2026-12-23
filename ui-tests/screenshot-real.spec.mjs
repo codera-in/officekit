@@ -11,7 +11,7 @@ const TOOL = rec('screenshot_editor', 'Image editor', 'Images');
 const MEDIA = rec('media_toolkit', 'Media Toolkit', 'Images');
 const PRIVACY = rec('pii_redaction', 'Find & mask personal info', 'Privacy & Security');
 
-// A real 200 × 120 PNG, one colour (zlib, CRC-32 from node:zlib).
+// A real 200 × 120 PNG, one color (zlib, CRC-32 from node:zlib).
 function png(width = 200, height = 120) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4);

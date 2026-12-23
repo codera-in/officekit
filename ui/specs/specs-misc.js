@@ -8,7 +8,7 @@
 SPEC({
   id: "bank_statement",
   src: "index.html:2308-2458 (tab-statement), index.html:11240-11380 (renderStatementResults), app.py:410 (/api/extract/statement)",
-  lede: "Extract rows from supported bank statement layouts, check the balance movements, then copy or download CSV, XLS or XLSX.",
+  lede: "Turn a bank statement into a table you can open in Excel. The balances are checked for you.",
   layout: "wide",
   tabs: null,
   input: {
@@ -16,12 +16,12 @@ SPEC({
     accept: [".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".tsv"],
     multiple: false, max: 1,
     zone: "Choose or drop a supported statement file",
-    hint: "PDF (including scans), PNG, JPG, WebP, CSV, TSV · Layout coverage varies · up to 64 MiB",
+    hint: "PDF (including scans), PNG, JPG, WebP, CSV, TSV · Some banks’ layouts may not work · up to 64 MB",
     sample: [{ name: "Statement-Nov-2026.pdf", meta: "3 pages · 412 KB" }]
   },
   fields: [
     { id: "number_locale", label: "Number format", type: "select", options: ["Automatic", "United States · 1,234.56", "India · 12,34,567.89", "Germany · 1.234,56", "France · 1 234,56"], default: "Automatic" },
-    { id: "date_order", label: "Date order", type: "select", options: ["Automatic", "Day / Month / Year", "Month / Day / Year", "Year / Month / Day"], default: "Automatic", help: "Automatic keeps ambiguous amounts unverified and leaves ambiguous dates as written. Choose a format only when you know the statement’s conventions." }
+    { id: "date_order", label: "Date order", type: "select", options: ["Automatic", "Day / Month / Year", "Month / Day / Year", "Year / Month / Day"], default: "Automatic", help: "Leave this on Automatic unless the dates come out wrong." }
   ],
   action: null,
   live: false,
@@ -361,13 +361,13 @@ SPEC({
 SPEC({
   id: "pdf_metadata_strip",
   src: "index.html:4684 (PDF_TOOL_COPY.metadata), index.html:4886 (done card), app.py:1975 (/api/pdf/metadata)",
-  lede: "Remove standard document information and root XMP metadata from a new copy of a PDF.",
+  lede: "Remove the author, title, dates and other hidden details from a copy of a PDF.",
   layout: "wide",
   tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB.",
+    hint: "Select one PDF · up to 64 MB.",
     sample: [{ name: "Lease-agreement.pdf", meta: "12 pages · 2.4 MB" }]
   },
   fields: [],
@@ -404,7 +404,7 @@ SPEC({
     ]
   },
   fields: [],
-  action: "Save 3 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -433,7 +433,7 @@ SPEC({
     accept: [".txt", ".md", ".csv", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".docx", ".xlsx", ".pptx"],
     multiple: false, max: 1,
     zone: "Choose a file",
-    hint: "TXT, MD, CSV, PDF, PNG, JPG/JPEG, WebP, TIFF/TIF, BMP, GIF, DOCX, XLSX and PPTX · up to 64 MiB. English only for now.",
+    hint: "TXT, MD, CSV, PDF, PNG, JPG/JPEG, WebP, TIFF/TIF, BMP, GIF, DOCX, XLSX and PPTX · up to 64 MB. English only for now.",
     sample: [{ name: "customer-notes.txt", meta: "7 lines · 246 B" }],
     sampleText: "Customer: Jordan Ellis\nEmail: jordan.ellis@northwind.example\nPhone: +44 20 7946 0958\nCard: 4539 1488 0323 4821\nDate of birth: 14/03/1988\nAddress: 42 Harbour Lane, Bristol BS1 4QA\nNotes: Call back after 3 PM about order 7781."
   },
@@ -499,7 +499,7 @@ SPEC({
   },
   errors: [
     "Select at least one detected item before creating the redacted copy.",
-    "The selected file is empty or exceeds the 64 MiB limit."
+    "The selected file is empty or exceeds the 64 MB limit."
   ],
   custom: "pii",
   customNotes: [
@@ -522,7 +522,7 @@ SPEC({
   input: {
     kind: "text",
     placeholder: "Paste text or structured data",
-    hint: "Maximum input: 1 MiB UTF-8. Content is not saved or sent to a remote service.",
+    hint: "Up to 1 MB of text. Nothing is saved or sent.",
     sample: "Invoice INV-0042 approved for payment on 12 Dec 2026."
   },
   fields: [
@@ -540,7 +540,7 @@ SPEC({
     copy: true, download: true, reveal: false
   },
   errors: [
-    "Text must not exceed 1 MiB UTF-8.",
+    "Text must not exceed 1 MB UTF-8.",
     "Shorten the HMAC key to 4,096 UTF-8 bytes or fewer, then try again."
   ],
   custom: null
@@ -614,7 +614,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB. Values longer than 2,000 characters are shortened. Attachments are listed, never opened.",
+    hint: "Select one PDF · up to 64 MB. Attachments are listed, never opened.",
     sample: [{ name: "Quarterly-report-Q3.pdf", meta: "24 pages · 5.8 MB" }]
   },
   fields: [],
@@ -683,7 +683,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 64 MiB. Attachments are listed, never opened.",
+    hint: "Select one PDF · up to 64 MB. Attachments are listed, never opened.",
     sample: [{ name: "Supplier-contract-signed.pdf", meta: "9 pages · 1.6 MB" }]
   },
   fields: [],
@@ -798,7 +798,7 @@ SPEC({
   customNotes: [
     "Loads on open (\"Reading startup items…\"); header count \"{n} items · {m} on\". No Load/Refresh and no counted buttons.",
     "Two sections: \"Your login\" (~/Library/LaunchAgents) and \"All users · asks for your password\" (/Library/LaunchAgents). Up to 500 items.",
-    "Each row: coloured letter icon, name, sub-line \"label · publisher\" (or \"Its program is missing · Broken\" tag; \" · can’t be switched here\" when not switchable), and a switch \"{name} starts at login\".",
+    "Each row: colored letter icon, name, sub-line \"label · publisher\" (or \"Its program is missing · Broken\" tag; \" · can’t be switched here\" when not switchable), and a switch \"{name} starts at login\".",
     "The switch moves at once and goes back if macOS refuses; status \"{name} is on/off.\" or \"{name} could not be switched off.\" Nothing is deleted.",
     "Footer hint: \"Apps that add themselves to Login Items are managed by macOS.\" + in-text link \"Open Login Items in System Settings\". Status line default: \"Switch changes apply at once.\"",
     "Empty state: \"No startup items were found. Nothing starts in the background when you log in, apart from macOS itself.\""
@@ -1093,11 +1093,11 @@ SPEC({
     note: "Kept on this Mac: the numbers and a coached meeting's corrections, never the audio.",
     copy: false, download: false, reveal: false
   },
-  errors: ["Live pace cues need a prepared local speech model. Download one in Settings › Dictation; microphone audio stays on this Mac."],
+  errors: ["Live cues need a speech model. Download one in Settings › Dictation; microphone audio stays on this Mac."],
   custom: "speech-coach",
   customNotes: [
     "Overview tab: three tiles — Pace (median of last 5 sessions, words/min, note \"In range (110–160)\" / \"Outside your range\" / \"Your range: 110–160\"), Filler words (per 100 words, last 5 sessions; \"Lower is better\" or \"↓ 0.8 since the sessions before\"), Sessions (count, \"Pitch median 168 Hz\").",
-    "Trend line \"Filler words per 100 words, last 10 sessions\". Below: status and a retrospective (\"Progress will appear after four comparable sessions…\") and pattern cards, e.g. \"Filler words (um, uh, erm) appeared 14 times in this context. Try a short pause when you notice one.\" with feedback checkboxes.",
+    "Trend line \"Filler words per 100 words, last 10 sessions\". Below: status and a retrospective (\"Progress will appear after four sessions…\") and pattern cards, e.g. \"Filler words (um, uh, erm) appeared 14 times. Try a short pause when you notice one.\" with feedback checkboxes.",
     "One button: \"Start a practice session\" ↔ \"Stop practice session\"; status \"Practice session started. The coach window shows your cues; it is not saved as a transcript.\"",
     "Sessions tab: rows with a badge (PRACTICE, MEETING, DICTATION, PRESENTATION, INTERVIEW, CASUAL), title, \"18 Dec, 10:42 · 6 min · 138 wpm · 2.4 fillers per 100 words\"; coached meetings fold \"N corrections\" (said → better). Footer \"Kept on this Mac… never the audio · Clear coach history\".",
     "Live Workspace window (practice): \"Listening · speak naturally\", \"Pace 142 WPM\", Corrections / Transcript, filler row \"um, uh ×N · Filler words · 3.1 per 100 words\", \"Not a mistake\", auto-clear menu (Clear now / After 2, 5, 10 min / Off), Done, Copy corrected.",

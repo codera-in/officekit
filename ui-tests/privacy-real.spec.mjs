@@ -54,7 +54,7 @@ test('the generator opens empty, generates through /api/crypto/password, copies 
     '/api/crypto/passphrase': req => { const b = JSON.parse(req.postData()); return { json: { passphrase: Array(b.word_count).fill('tingling').join(b.separator), separator: b.separator, word_count: b.word_count, theoretical_search_space_bits: 77.5 } }; } } });
   await open(page, 'password_generator');
   await expect(page.locator('#v-tool .pw')).toContainText('Generate to show your password here.');
-  await expect(page.locator('#v-tool')).toContainText('127.4 bits');
+  await expect(page.locator('#v-tool')).toContainText('About 127 bits');
   expect(posts).toEqual([]);
   await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .pw')).toHaveText(PW);
@@ -125,11 +125,11 @@ test('Find & mask scans a chosen file, selects detected items, masks by default 
   let fc = page.waitForEvent('filechooser');
   await page.locator('#v-tool [data-mfpick]').first().click();
   await (await fc).setFiles({ name: 'notes.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
-  await expect(bar(page)).toContainText('Choose a supported file no larger than 64 MiB.');
+  await expect(bar(page)).toContainText('Choose a supported file no larger than 64 MB.');
   fc = page.waitForEvent('filechooser');
   await page.locator('#v-tool [data-mfpick]').first().click();
   await (await fc).setFiles({ name: 'notes.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
-  await expect(page.locator('#v-tool .mf-chosen')).toContainText('notes.csv · CSV · 0.00 MiB');
+  await expect(page.locator('#v-tool .mf-chosen')).toContainText('notes.csv · CSV · 0.00 MB');
   expect(posts).toEqual([]);
   await page.locator('#b-act').click();
   await expect(page.locator('#v-tool')).toContainText('Review detected information · 2 matches');

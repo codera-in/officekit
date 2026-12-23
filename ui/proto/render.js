@@ -82,11 +82,12 @@ function fieldsHTML(spec,ts){
   return (spec.fields||[]).filter(f=>shown(f,vals)).map(f=>{
     const id='f-'+f.id, val=vals[f.id], lbl=esc(flabel(f,vals)), help=f.help&&f.help!=='In the ⓘ note'?`<div class="help">${esc(f.help)}</div>`:'';
     let head=''; if(f.group&&f.group!==lastGroup){ head=`<div class="fgroup">${esc(f.group)}</div>`; lastGroup=f.group; }
-    let c='';
+    let c=plainField(f,val,vals,id,lbl,help);
+    if(c!==null) return c&&head+c;
     const popup=f.type==='seg'&&(f.options.length>4||f.options.join('').length>30);
-    if(popup) c=`<div class="fld"><label for="${id}">${lbl}</label><div class="input sel"><select id="${id}" data-f="${f.id}">${f.options.map(o=>`<option ${o===val?'selected':''}>${esc(o)}</option>`).join('')}</select></div>${help}</div>`;
-    else if(f.type==='seg') c=`<div class="fld"><span class="lbl">${lbl}</span><div class="seg" role="group" aria-label="${lbl}">${f.options.map(o=>`<button aria-pressed="${o===val}" data-seg="${f.id}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>${help}</div>`;
-    else if(f.type==='select') c=`<div class="fld"><label for="${id}">${lbl}</label><div class="input sel"><select id="${id}" data-f="${f.id}">${f.options.map(o=>`<option ${o===val?'selected':''}>${esc(o)}</option>`).join('')}</select></div>${help}</div>`;
+    if(popup) c=`<div class="fld"><label for="${id}">${lbl}</label><div class="input sel"><select id="${id}" data-f="${f.id}">${f.options.map(o=>`<option value="${esc(o)}" ${o===val?'selected':''}>${esc(f.say&&f.say[o]||o)}</option>`).join('')}</select></div>${help}</div>`;
+    else if(f.type==='seg') c=`<div class="fld"><span class="lbl">${lbl}</span><div class="seg" role="group" aria-label="${lbl}">${f.options.map(o=>`<button aria-pressed="${o===val}" data-seg="${f.id}" data-v="${esc(o)}">${esc(f.say&&f.say[o]||o)}</button>`).join('')}</div>${help}</div>`;
+    else if(f.type==='select') c=`<div class="fld"><label for="${id}">${lbl}</label><div class="input sel"><select id="${id}" data-f="${f.id}">${f.options.map(o=>`<option value="${esc(o)}" ${o===val?'selected':''}>${esc(f.say&&f.say[o]||o)}</option>`).join('')}</select></div>${help}</div>`;
     else if(f.type==='toggle') c=`<div class="fld"><div class="swrow" role="switch" aria-checked="${!!val}" tabindex="0" data-tog="${f.id}"><span>${lbl}</span><span class="sw"></span></div>${help}</div>`;
     else if(f.type==='textarea') c=`<div class="fld" style="grid-column:1/-1"><label for="${id}">${lbl}</label><textarea class="ta" style="min-height:90px" id="${id}" data-f="${f.id}" placeholder="${esc(f.placeholder||'')}">${esc(val)}</textarea>${help}</div>`;
     else if(f.type==='range') c=`<div class="fld"><label for="${id}">${lbl}</label><div class="rng"><input type="range" id="${id}" data-f="${f.id}" min="${f.min??0}" max="${f.max??100}" step="${f.step??1}" value="${esc(val)}"><output id="${id}-v" for="${id}">${esc(val)}</output></div>${help}</div>`;
@@ -94,7 +95,8 @@ function fieldsHTML(spec,ts){
     else { const type=f.type==='number'||f.type==='money'?'number':f.type==='date'||f.type==='time'?f.type:f.type==='password'?'password':'text';
       const pre=f.type==='money'&&f.unit?`<span class="pre">${esc(f.unit)}</span>`:'', unit=f.type!=='money'&&f.unit?`<span class="unit">${esc(f.unit)}</span>`:'';
       c=fxField(f,spec,val,id,lbl,help,type,pre,unit)||`<div class="fld"><label for="${id}">${lbl}</label><div class="input">${pre}<input id="${id}" data-f="${f.id}" type="${type}" value="${esc(val)}" ${f.min!==undefined?`min="${f.min}"`:''} ${f.max!==undefined?`max="${f.max}"`:''} ${f.step!==undefined?`step="${f.step}"`:type==='number'?'step="any"':''} ${f.maxLength?`maxlength="${f.maxLength}"`:''} placeholder="${esc(f.placeholder||'')}" spellcheck="false" autocomplete="off">${unit}</div>${help}</div>`; }
-    return head+c;
+    const more=plainExtra(f,id);
+    return head+(more?c.replace(/(<div class="help">[^]*?<\/div>)?<\/div>$/,(m,h)=>`${more}${h||''}</div>`):c);
   }).join('');
 }
 
@@ -128,10 +130,11 @@ function paintResult(spec){
 }
 const fmtCell=v=>v===null||v===undefined?'—':typeof v==='object'?JSON.stringify(v):String(v);
 function resultHTML(r,spec,ts){
+  r=plainResult(r,spec);
   const k=r.kind||'text', live=spec.live||(spec.input||{}).kind==='none';
   const head=(r.title||r.meta)&&k!=='kv'?`<div class="rhead">${live?'':`<span class="ok">${ico('check')}</span>`}<div><b>${esc(r.title||'')}</b>${r.meta?`<div class="m">${esc(r.meta)}</div>`:''}</div>${r.reveal?'<a class="link" data-tact="reveal">Show in Finder</a>':''}${!live&&spec.action?'<a class="link" data-tact="again" style="margin-left:'+(r.reveal?'0':'auto')+'">Do another</a>':''}</div>`:'';
   let b='';
-  if(k==='kv'){ const it=r.items||[]; b=`<div class="kv">${r.title?`<div class="faint" style="font-size:12.5px;margin-bottom:6px">${esc(r.title)}</div>`:''}${it.length?`<div class="hero"><span>${esc(it[0][0])}</span><b class="${String(fmtCell(it[0][1])).length>22?'long':''}">${esc(fmtCell(it[0][1]))}</b></div>`:''}${it.slice(1).map(x=>`<div class="row"><span>${esc(x[0])}</span><b>${esc(fmtCell(x[1]))}</b></div>`).join('')}</div>${r.formula?`<p class="mono faint" style="font-size:12px;margin-top:10px">${esc(r.formula)}</p>`:''}${r.table?tableHTML(r.table.columns||r.table.cols,r.table.rows):''}`; }
+  if(k==='kv'){ const it=r.items||[]; b=`<div class="kv">${r.title?`<div class="faint" style="font-size:12.5px;margin-bottom:6px">${esc(r.title)}</div>`:''}${it.length?`<div class="hero"><span>${plLabel(it[0])}</span><b class="${String(fmtCell(it[0][1])).length>22?'long':''}"${plFull(it[0])}>${esc(fmtCell(it[0][1]))}</b></div>`:''}${it.slice(1).map(x=>`<div class="row"><span>${plLabel(x)}</span><b${plFull(x)}>${esc(fmtCell(x[1]))}</b></div>`).join('')}</div>${r.formula?`<p class="mono faint" style="font-size:12px;margin-top:10px">${esc(r.formula)}</p>`:''}${r.table?tableHTML(r.table.columns||r.table.cols,r.table.rows):''}`; }
   else if(k==='text') b=`<pre class="out">${esc(r.text||'')}</pre>`;
   else if(k==='table') b=tableHTML(r.columns,r.rows);
   else if(k==='stats') b=`<div class="stats">${(r.items||[]).map(x=>`<div><span>${esc(x[0])}</span><b>${esc(fmtCell(x[1]))}</b></div>`).join('')}</div>`;
@@ -153,7 +156,7 @@ function imageHTML(r,spec,ts){
     const n=25, cells=[];
     const finder=(x,y)=>{ for(const [ox,oy] of [[0,0],[n-7,0],[0,n-7]]){ const dx=x-ox, dy=y-oy; if(dx>=0&&dx<7&&dy>=0&&dy<7) return (dx===0||dx===6||dy===0||dy===6||(dx>=2&&dx<=4&&dy>=2&&dy<=4))?1:0; } return -1; };
     for(let y=0;y<n;y++) for(let x=0;x<n;x++){ h=(h*1103515245+12345)>>>0; const f=finder(x,y); const on=f>=0?f:((h>>>16)&1); if(on) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`); }
-    const col=(ts.values.color||ts.values.colour||'#111');
+    const col=(ts.values.color||'#111');
     return `<div style="display:flex;gap:20px;align-items:center"><svg viewBox="-2 -2 29 29" width="180" height="180" style="background:#fff;border-radius:10px;box-shadow:0 0 0 .5px var(--line-2)" fill="${/^#/.test(col)?col:'#111'}" shape-rendering="crispEdges">${cells.join('')}</svg><div class="muted" style="font-size:13px">${esc(r.text||'')}</div></div>`;
   }
   return `<div style="height:220px;border-radius:10px;background:repeating-conic-gradient(var(--raised) 0 25%,var(--card) 0 50%) 0 0/16px 16px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:10px">${Array.from({length:8},(_,i)=>`<span style="border-radius:6px;background:oklch(${68+i%3*6}% .09 ${200+i*20})"></span>`).join('')}</div>`;

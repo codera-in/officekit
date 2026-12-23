@@ -37,7 +37,7 @@ test('the switches are what the shell has on, and the preview shows this Mac', a
   expect(problems).toEqual([]);
 });
 
-test('style, label, colour and order reach the menu bar and are kept after a restart', async ({ page }) => {
+test('style, label, color and order reach the menu bar and are kept after a restart', async ({ page }) => {
   await start(page);
   await expect(page.locator('#mbw-prev')).toContainText('37%');
   await row(page, 'cpu').click();

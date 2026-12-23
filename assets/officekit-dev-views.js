@@ -550,7 +550,7 @@
     const extractOut = el('div', 'ok-devlive-body'); extractOut.id = 'devlive-find-extract-out'; extractOut.hidden = true; extractOut.append(list);
     const out = el('div', 'ok-devlive-field'); out.append(count, replaceOut, extractOut);
     const split = el('div', 'ok-dev-text-split'); split.append(field, out);
-    const hint = el('p', 'ok-devlive-hint', 'Patterns stop after 1 second; text up to 1 MiB.');
+    const hint = el('p', 'ok-devlive-hint', 'Patterns stop after 1 second; text up to 1 MB.');
     const body = el('div', 'ok-devlive-body'); body.append(tabs, replaceRow, extractRow, fieldError, split, hint);
     const download = Object.assign(button('Download .txt', 'devlive-find-download', 'btn btn-secondary'), { disabled: true, onclick: () => { const text = findOutput(); if (text !== null) saveFile(new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' }), fd.mode === 'replace' ? 'replaced.txt' : 'extracted.txt', 'devlive-find-status'); } });
     const copyButton = Object.assign(button('Copy result', 'devlive-find-copy'), { disabled: true, onclick: () => { const text = findOutput(); if (text !== null) copy(text, 'devlive-find-status', fd.mode === 'replace' ? 'Result copied.' : 'List copied.'); } });

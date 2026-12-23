@@ -58,7 +58,7 @@ if(OfficeKitData.source==='real'){
   dvJsonOpen=function(){
     const i=document.createElement('input'); i.type='file'; i.accept='.json,.yaml,.yml,application/json,text/yaml';
     i.onchange=async()=>{ const f=i.files&&i.files[0]; if(!f) return;
-      if(f.size>DCORE.MAX_TEXT_BYTES){ const s=$('#status'); if(s){ s.className='status bad'; s.textContent='That file is larger than 1 MiB.'; } return; }
+      if(f.size>DCORE.MAX_TEXT_BYTES){ const s=$('#status'); if(s){ s.className='status bad'; s.textContent='That file is larger than 1 MB.'; } return; }
       DVS.json.text=await f.text(); DVS.json.file=f.name; JX.file=f.name.replace(/\.[^.]+$/,'')||'formatted';
       const inp=$('#dvj-in'); if(inp){ inp.value=DVS.json.text; DV.paint&&DV.paint(); } };
     i.click();
@@ -99,12 +99,12 @@ if(OfficeKitData.source==='real'){
       return out; };
     const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err;
       out.innerHTML=err?errLine(err):!ok?'':`<div class="card"><table class="tb dv-rows"><tbody>${rows().map(x=>`<tr><td class="faint">${esc(x[0])}</td><td class="mono dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[2]?`<button class="row-act" data-dvt-copy="${esc(x[0])}" data-val="${esc(x[1])}">Copy</button>`:''}${x[3]?`<button class="row-act" data-dvt-rm="${esc(x[3])}">Remove</button>`:''}</td></tr>`).join('')}</tbody></table>
-        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="For example Asia/Tokyo" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${TSX.known.map(z=>`<option value="${esc(z)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${[...new Set(TSX.known.filter(z=>TZ_WORDS[z]).map(tzCity))].sort().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
       const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; draw(); } if(e.key==='Enter') commit(z.value); }; }
       ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':''); };
     const commit=raw=>{ const zone=raw.trim(); if(!zone){ S.adding=false; draw(); return; }
-      const canon=TSX.known.find(n=>n.toLowerCase()===zone.toLowerCase())||zone;
-      if(!/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(canon)||(TSX.known.length&&!TSX.known.includes(canon))){ S.zerr=`"${zone}" is not a time zone name. Try a city such as Asia/Tokyo.`; draw(); return; }
+      const canon=TSX.known.find(n=>n.toLowerCase()===zone.toLowerCase())||(tzFind(zone).find(p=>!TSX.known.length||TSX.known.includes(p.zone))||{}).zone||zone;
+      if(!/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(canon)||(TSX.known.length&&!TSX.known.includes(canon))){ S.zerr=`No place called “${zone}”. Try the nearest large city.`; draw(); return; }
       if(canon===tsLocal()||canon==='UTC'||S.zones.includes(canon)){ S.adding=false; S.zerr=''; draw(); const s=$('#status'); if(s) s.textContent='That time zone is already shown.'; return; }
       if(S.zones.length>=DVW.MAX_ZONES){ S.zerr=`Up to ${DVW.MAX_ZONES} time zones.`; draw(); return; }
       S.zones.push(canon); DVW.saveZones(S.zones); S.adding=false; S.zerr=''; paint(); };
@@ -194,7 +194,7 @@ if(OfficeKitData.source==='real'){
     let tm; $('#dvl-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
     v.onclick=e=>{ const el=e.target.closest('[data-dvck]'); if(el){ if(el.getAttribute('aria-disabled')==='true') return; const k=el.dataset.dvck; S[k]=!S[k]; el.setAttribute('aria-checked',S[k]); paint(); return; } dvClick(e); };
     v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k){ S[k]=e.target.value; paint(); } };
-    dvTip('Trim, remove empty lines and duplicates, sort, then reverse or shuffle, always in that order. Runs on this Mac; nothing is saved. Up to 200,000 lines and 1 MiB.');
+    dvTip('Trim, remove empty lines and duplicates, sort, then reverse or shuffle, always in that order. Runs on this Mac; nothing is saved. Up to 200,000 lines and 1 MB.');
     DEVX.copy=()=>LNX.data&&LNX.data.result; DEVX.file=()=>LNX.data&&{name:'lines.txt',text:`${LNX.data.result}\n`}; DV.copy=()=>dvCopied('Result copied.');
     paint();
   };
@@ -223,13 +223,13 @@ if(OfficeKitData.source==='real'){
       v.innerHTML=`<div class="tool dv-wide">${dvStrip('Find')}
         <div class="card"><div class="ttabs dv-sub" role="tablist">${['Replace','Extract'].map(x=>`<button role="tab" aria-selected="${x===S.mode}" data-dvf-mode="${x}">${x}</button>`).join('')}</div>
         ${S.mode==='Replace'?`<div class="fields two"><div class="fld"><label for="dvf-find">Find</label><div class="input"><input id="dvf-find" data-dvf="find" maxlength="4096" value="${esc(S.find)}" spellcheck="false" autocomplete="off"></div></div>
-          <div class="fld"><label for="dvf-rep">Replace with</label><div class="input"><input id="dvf-rep" data-dvf="replace" maxlength="4096" value="${esc(S.replace)}" placeholder="Replace with ($1 for a group)" spellcheck="false" autocomplete="off"></div></div></div>
+          <div class="fld"><label for="dvf-rep">Replace with</label><div class="input"><input id="dvf-rep" data-dvf="replace" maxlength="4096" value="${esc(S.replace)}" placeholder="${S.pattern?'Replace with ($1 for a group)':'Replace with (empty deletes it)'}" spellcheck="false" autocomplete="off"></div></div></div>
           <div class="dv-opts dv-flat">${dvCk('pattern','Pattern',S.pattern)}${dvCk('matchCase','Match case',S.matchCase)}${dvCk('wholeWords','Whole words',S.wholeWords)}</div>`
         :`<div class="dv-opts dv-flat"><label class="dv-inl">What to extract ${dvSel('kind',Object.keys(FD_KIND),S.kind,'What to extract')}</label>
           ${S.kind==='My pattern'?`<div class="input dv-pat"><input data-dvf="userPattern" value="${esc(S.userPattern)}" placeholder="Pattern, for example \\d{4}" aria-label="Pattern" spellcheck="false" autocomplete="off"></div>`:''}${dvCk('unique','Remove duplicates',S.unique)}${dvCk('sort','Sort',S.sort)}</div>`}
-        <p class="faint dv-hint">Patterns stop after 1 second; text up to 1 MiB.</p><div id="dvf-msg"></div></div>
+        <div id="dvf-msg"></div></div>
         <div class="dv-panes"><div class="fld"><label for="dvf-in">Text</label><textarea class="ta dv-tall" id="dvf-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div>
-        <div class="fld">${S.mode==='Replace'?`<label>Matches</label><div class="dv-matches" id="dvf-m"></div><label for="dvf-out" style="margin-top:10px">Result</label><textarea class="ta dv-short" id="dvf-out" readonly></textarea>`:`<label for="dvf-out">Found</label><textarea class="ta dv-code dv-tall" id="dvf-out" readonly></textarea>`}</div></div></div>`;
+        <div class="fld">${S.mode==='Replace'?`<label>What will change</label><div class="dv-matches" id="dvf-m"></div><label for="dvf-out" style="margin-top:10px">Result</label><textarea class="ta dv-short" id="dvf-out" readonly></textarea>`:`<label for="dvf-out">Found</label><textarea class="ta dv-code dv-tall" id="dvf-out" readonly></textarea>`}</div></div></div>`;
       hydrate(v);
       let tm; $('#dvf-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
       $$('[data-dvf]',v).forEach(i=>i.oninput=()=>{ S[i.dataset.dvf]=i.value; clearTimeout(tm); tm=setTimeout(paint,150); });
@@ -239,7 +239,7 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-dvck]'))){ const k=el.dataset.dvck; S[k]=!S[k]; el.setAttribute('aria-checked',S[k]); paint(); return; }
       dvClick(e); };
     v.onchange=e=>{ if(e.target.dataset.dvsel==='kind'){ S.kind=e.target.value; draw(); } };
-    dvTip('Replace text or a pattern with groups, or list every email, link, phone number, number or tag. Done on this Mac; nothing is saved. Patterns stop after 1 second.');
+    dvTip('Replace text or a pattern with groups, or list every email, link, phone number, number or tag. Done on this Mac; nothing is saved.');
     const txt=()=>FDX.data&&(S.mode==='Replace'?FDX.data.result:FDX.data.items&&FDX.data.items.join('\n'));
     DV.copy=()=>dvCopied(S.mode==='Replace'?'Result copied.':'List copied.'); DEVX.copy=txt; DEVX.file=name=>{ const t=txt(); return t!=null&&t!==''&&{name,text:`${t}\n`}; };
     draw();
@@ -305,7 +305,7 @@ if(OfficeKitData.source==='real'){
   function ctRender(){
     const out=$('#ct-out'); if(!out) return; const a=CT.a, b=CT.b, none=[{l:'Copy changes',p:1,dis:1}];
     $('#ct-view').hidden=!(a||b);
-    if(CTX.big){ out.innerHTML=errLine('Each side can be up to 1 MiB of text. Shorten it, or compare the files instead.'); ownBar('Too large to compare here',none,'bad'); return; }
+    if(CTX.big){ out.innerHTML=errLine('Each side can be up to 1 MB of text. Shorten it, or compare the files instead.'); ownBar('Too large to compare here',none,'bad'); return; }
     if(!a&&!b){ out.innerHTML='<p class="faint">Paste two texts to see what changed. JSON is noticed and compared by structure.</p>'; ownBar('Updates as you type',none); return; }
     if(CTX.err&&!CTX.json){ out.innerHTML=errLine(CTX.err); ownBar(esc(CTX.err),none,'bad'); return; }
     if(!CTX.json&&!CTX.text) return;

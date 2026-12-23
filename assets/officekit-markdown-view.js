@@ -27,12 +27,12 @@
   const MESSAGES = Object.freeze({
     invalid: 'Markdown input is invalid or exceeds supported limits.',
     fileType: 'Choose a .md, .markdown or .txt file.',
-    fileSize: 'Choose a file up to 4 MiB.',
+    fileSize: 'Choose a file up to 4 MB.',
     fileRead: 'The file could not be read as UTF-8 text.',
     pdf: 'The PDF could not be made. Try again.',
     unsaved: 'The Markdown draft has changes that are not saved.',
     nothing: 'Write or open some Markdown first.',
-    tooLong: 'The preview stops at 1 MiB of text. Shorten the document to see it.',
+    tooLong: 'The preview stops at 1 MB of text. Shorten the document to see it.',
   });
 
   // ---------------------------------------------------------------- pure helpers
@@ -475,7 +475,7 @@
     const saveButton = Object.assign(parts.button('Save .md', 'devlive-md-save'), { onclick: saveMarkdown });
     const about = [
       'Write Markdown with a live preview. Runs on this Mac; the draft is kept only while OfficeKit is open.',
-      '⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list. Files up to 4 MiB.',
+      '⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list. Files up to 4 MB.',
       '⌘-click a link to open it in your browser. Images are not loaded.',
     ].map(text => parts.note(text));
     panel.append(parts.head('Developer utilities', 'devlive-md-title', about),

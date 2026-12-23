@@ -172,7 +172,7 @@ test('units: every row copies, and an unknown unit keeps the last list faded', a
   const { posts } = await start(page, { routes: { '/api/units/conversions': b => b.query === '5 km' ? KM : { status: 422, json: { detail: '"xyz" isn\'t a unit this converter knows.' } } } });
   await open(page, 'units_convert');
   await expect(page.locator('#tresult .rlist .li')).toHaveCount(2);
-  await expect(page.locator('#tresult')).toContainText('3.106855961 mi');
+  await expect(page.locator('#tresult')).toContainText('3.107 mi');
   await page.locator('#tresult [data-pccopy="5000 m"]').click();
   await expect(page.locator('#status')).toHaveText('Copied 5000 m');
   expect((await calls(page)).find(c => c.command === 'result_copy_text').args.text).toBe('5000 m');
@@ -228,7 +228,7 @@ test('time zones: places are found by city or country, changed, removed and copi
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
 
-test('Color converter: copying a format keeps it and the colour in Recent on this Mac', async ({ page }) => {
+test('Color converter: copying a format keeps it and the color in Recent on this Mac', async ({ page }) => {
   const { problems } = await start(page);
   await open(page, 'color_converter');
   await page.locator('#cpin').fill('#ff8800');

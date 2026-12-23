@@ -2,10 +2,10 @@
 // Names that only open another page (the app's MERGED_TOOL_IDS and slice maps) are in FOLD: search still finds them.
 export const LIST = {
   PDF: {
-    'Combine and split': { pdf_merge: 'Merge', pdf_split: 'Take pages out', pdf_interleave: 'Interleave two scans', pdf_n_up: 'Several pages per sheet', pdf_booklet: 'Booklet' },
+    'Combine and split': { pdf_merge: 'Merge', pdf_split: 'Split', pdf_interleave: 'Interleave two scans', pdf_n_up: 'Several pages per sheet', pdf_booklet: 'Booklet' },
     'Change pages': { pdf_delete_pages: 'Delete pages', pdf_reorder_pages: 'Reorder pages', pdf_rotate_pages: 'Rotate pages', pdf_resize_pages: 'Resize pages', pdf_crop_margins: 'Crop margins' },
     'Mark up and sign': { pdf_editor: 'Edit, annotate and sign', pdf_watermark: 'Watermark', pdf_page_numbers: 'Page numbers', pdf_header_footer: 'Header, footer and date', pdf_bates: 'Bates numbers' },
-    'Shrink and convert': { pdf_compress: 'Compress', pdf_to_images: 'Pages to images', pdf_from_images: 'Images to PDF', pdf_from_documents: 'Documents to PDF', pdf_table_extractor: 'Tables to Excel or CSV', pdf_text_extract: 'Text from a PDF', pdf_grayscale: 'Make it gray' },
+    'Shrink and convert': { pdf_compress: 'Compress', pdf_to_images: 'Pages to images', pdf_from_images: 'Images to PDF', pdf_from_documents: 'Text or web page to PDF', pdf_table_extractor: 'Tables to Excel or CSV', pdf_text_extract: 'Text from a PDF', pdf_grayscale: 'Make it gray' },
     'Protect and check': { pdf_protect: 'Add a password', pdf_unlock: 'Remove a password', pdf_compare: 'Compare two PDFs', pdf_metadata_view: 'Inspect a PDF', pdf_flatten: 'Flatten forms and notes' }
   },
   Images: {
@@ -44,7 +44,7 @@ export const LIST = {
   },
   Developer: {
     'Data': { devtools_format: 'JSON and YAML', jwt_inspector: 'JWT', url_codec: 'URL encode and decode', developer_utilities: 'Base64 and hashes', uuid_generator: 'UUID', timestamp_converter: 'Timestamp' },
-    'Network and colour': { network_diagnostics: 'Network check', color_converter: 'Convert a colour', color_reader: 'Pick a colour' }
+    'Network and color': { network_diagnostics: 'Network check', color_converter: 'Convert a color', color_reader: 'Pick a color' }
   }
 };
 const to = (page, ids) => Object.fromEntries(ids.split(' ').map(id => [id, page]));

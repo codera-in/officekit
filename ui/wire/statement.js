@@ -51,7 +51,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   }
 
   /* ── the page ── */
-  const guidance=`<p class="faint mf-hint">Automatic keeps ambiguous amounts unverified and leaves ambiguous dates as written. Choose a format only when you know the statement’s conventions. These choices apply to this extraction; review each row and the reconciliation result before exporting.</p>`;
+  const guidance=`<p class="faint mf-hint">Leave these on Automatic unless amounts or dates come out wrong. Check the rows before you save.</p>`;
   const top=ts=>`<div class="fields two" style="margin-bottom:4px">${mfFields({...SPEC,fields:SPEC.fields.map(f=>({...f,help:''}))},ts)}</div>${guidance}`;
   const TONE={ok:'chip-ok',warn:'chip-warn',bad:'chip-bad',n:'chip-n'};
   // 1.0.190 statementCellMarkup: long dates (24+) and descriptions (80+) show a preview that expands.

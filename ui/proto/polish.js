@@ -254,7 +254,7 @@ function fxField(f,spec,val,id,lbl,help,type,pre,unit){
   const k=fieldKind(f,spec); if(!k) return null;
   const attrs=`id="${id}" data-f="${f.id}" data-fk="${k}" type="${type}" value="${esc(val)}" ${f.min!==undefined?`min="${f.min}"`:''} ${f.max!==undefined?`max="${f.max}"`:''} ${f.step!==undefined?`step="${f.step}"`:type==='number'?'step="any"':''} placeholder="${esc(f.placeholder||'')}" spellcheck="false" autocomplete="${k==='newpass'||k==='confirm'?'new-password':'off'}"`;
   if(k==='num') return `<div class="fld fx" data-fk="num"><label for="${id}" class="fx-scrub" title="Drag sideways to change">${lbl}</label><div class="input">${pre}<input ${attrs}>${unit}</div>${help}<div class="fx-note" aria-live="polite"></div></div>`;
-  const lead=k==='hex'?`<span class="fx-sw" style="--sw:${esc(val||'transparent')}"></span>`:`<span class="fx-lead">${ico(FX_ICON[k])}</span>`;
+  const lead=k==='hex'?`<span class="fx-sw" style="--sw:${esc(val||'transparent')}"><input type="color" data-plwell aria-label="Choose ${lbl.toLowerCase()}" value="${/^#[0-9a-f]{6}$/i.test(val)?esc(val):'#000000'}"></span>`:`<span class="fx-lead">${ico(FX_ICON[k])}</span>`;
   const pw=k==='newpass'||k==='pass'||k==='confirm';
   const tail=pw?`<span class="fx-caps" hidden>⇪ Caps Lock</span><button type="button" class="fx-eye" data-eye aria-label="Show password" aria-pressed="false">${ico('eye')}</button>`:`<span class="fx-ok" hidden>${ico('check')}</span>`;
   return `<div class="fld fx" data-fk="${k}"><label for="${id}">${lbl}</label><div class="input fxi">${lead}<input ${attrs}>${tail}</div>${k==='newpass'?'<div class="fx-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>':''}${k==='confirm'?'<div class="fx-match" aria-hidden="true"><i></i></div>':''}<div class="fx-note" aria-live="polite"></div>${help}</div>`;
@@ -568,7 +568,7 @@ document.addEventListener('click',e=>{ const t=e.target.closest&&e.target.closes
 document.addEventListener('change',e=>{ if(e.target.matches&&e.target.matches('select,input[type=checkbox],input[type=radio]')) dzWatch(e.target); },true);
 
 /* ── Menu bar: every stat is customisable, like the Stats app ──
-   Style per item (Text, Compact, Graph, Bars, Ring, Battery), label and icon on or off, colour
+   Style per item (Text, Compact, Graph, Bars, Ring, Battery), label and icon on or off, color
    (Monochrome, Accent, By load) and order (drag, or ⌥↑ ⌥↓). Settings › Menu bar shows a live preview. */
 const MBW_STYLES={text:'Text',mini:'Compact',graph:'Graph',bars:'Bars',ring:'Ring',batt:'Battery'};
 const MBW_FOR={cpu:['text','mini','graph','bars','ring'],gpu:['text','mini','graph','ring'],sensors:['text','mini'],ram:['text','mini','graph','ring'],
@@ -642,7 +642,7 @@ function mbwRow(k){
     <div class="mbw-body"><div><div class="mbw-in">
       <div class="mbw-opt"><span class="lbl">Style</span><div class="mbw-picks">${styles}</div></div>
       <div class="mbw-opt"><span class="lbl">Show</span>${seg('label',[[true,'Label'],[false,'No label']],w.label,'Label')}${seg('icon',[[true,'Icon'],[false,'No icon']],w.icon,'Icon')}</div>
-      <div class="mbw-opt"><span class="lbl">Colour</span>${seg('color',[['mono','Monochrome'],['accent','Accent'],['load','By load']],w.color,'Colour')}<span class="faint mbw-hint">${w.color==='load'?'Green, then amber past 60%, red past 85%':''}</span></div>
+      <div class="mbw-opt"><span class="lbl">Color</span>${seg('color',[['mono','Monochrome'],['accent','Accent'],['load','By load']],w.color,'Color')}<span class="faint mbw-hint">${w.color==='load'?'Green, then amber past 60%, red past 85%':''}</span></div>
     </div></div></div>
   </div>`;
 }

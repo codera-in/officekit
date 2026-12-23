@@ -27,9 +27,9 @@ SPEC({
     { id: "format", label: "Format · Save as", type: "select", options: ["JPEG", "PNG", "WebP"], default: "JPEG", help: "HEIC isn’t opened by every email app" },
     { id: "quality", label: "Compress · Quality", type: "select", options: ["60", "70", "80", "85", "90", "95"], default: "80", help: "looks the same, much smaller (JPEG and WebP)" },
     { id: "strip", label: "Remove location & camera info", type: "toggle", default: true, help: "GPS location, camera and phone details are left out of the copies" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Rotate & flip", "Black & white", "Brightness & colour", "Border & corners", "DPI"], help: "Steps run in the order shown; each step can be used once." }
+    { id: "add", label: "+ Add a step", type: "select", options: ["Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"], help: "Steps run in the order shown; each step can be used once." }
   ],
-  action: "Save 3 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -69,9 +69,9 @@ SPEC({
   fields: [
     { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Format step; a preset replaces the steps." },
     { id: "format", label: "Format · Save as", type: "select", options: ["JPEG", "PNG", "WebP"], default: "JPEG", help: "HEIC isn’t opened by every email app" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & colour", "Border & corners", "DPI"], help: "Steps run in the order shown; each step can be used once." }
+    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"], help: "Steps run in the order shown; each step can be used once." }
   ],
-  action: "Save 3 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -111,9 +111,9 @@ SPEC({
   fields: [
     { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Resize step." },
     { id: "max_edge", label: "Resize · Fit within", type: "select", options: ["800 px", "1080 px", "1280 px", "1600 px", "1920 px", "2560 px", "3840 px"], default: "1600 px", help: "never enlarge" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & colour", "Border & corners", "DPI"] }
+    { id: "add", label: "+ Add a step", type: "select", options: ["Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
   ],
-  action: "Save 3 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -153,9 +153,9 @@ SPEC({
   fields: [
     { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Compress step." },
     { id: "quality", label: "Compress · Quality", type: "select", options: ["60", "70", "80", "85", "90", "95"], default: "80", help: "looks the same, much smaller (JPEG and WebP)" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & colour", "Border & corners", "DPI"] }
+    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
   ],
-  action: "Save 3 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -195,9 +195,9 @@ SPEC({
     { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Rotate & flip step." },
     { id: "turn", label: "Rotate & flip · Turn", type: "select", options: ["None", "90° right", "180°", "90° left"], default: "90° right" },
     { id: "flip", label: "Flip", type: "select", options: ["None", "Left–right", "Top–bottom"], default: "None" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Black & white", "Brightness & colour", "Border & corners", "DPI"] }
+    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Black & white", "Brightness & color", "Border & corners", "DPI"] }
   ],
-  action: "Save 2 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -235,9 +235,9 @@ SPEC({
   fields: [
     { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Black & white step." },
     { id: "bw", label: "Black & white", type: "toggle", default: true, help: "keeps transparency" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Brightness & colour", "Border & corners", "DPI"] }
+    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Brightness & color", "Border & corners", "DPI"] }
   ],
-  action: "Save 2 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -258,7 +258,7 @@ SPEC({
 SPEC({
   id: "image_adjust",
   src: "assets/officekit-slice-image.js:14 (image-batch batch:adjust); assets/officekit-image-batch.js:43,278-279; engine_image_batch.py:170-173",
-  lede: "Change brightness, contrast and colour from -100 to 100; the After preview is made by the same engine as the saved copy.",
+  lede: "Change brightness, contrast and color from -100 to 100; the preview shows exactly what is saved.",
   layout: "wide",
   tabs: null,
   input: {
@@ -273,13 +273,13 @@ SPEC({
     ]
   },
   fields: [
-    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Brightness & colour step." },
+    { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Brightness & color step." },
     { id: "brightness", label: "Brightness", type: "number", default: 10, min: -100, max: 100 },
     { id: "contrast", label: "Contrast", type: "number", default: 0, min: -100, max: 100 },
-    { id: "saturation", label: "Colour", type: "number", default: 0, min: -100, max: 100 },
+    { id: "saturation", label: "Color", type: "number", default: 0, min: -100, max: 100 },
     { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Border & corners", "DPI"] }
   ],
-  action: "Save 2 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -300,7 +300,7 @@ SPEC({
 SPEC({
   id: "image_border",
   src: "assets/officekit-slice-image.js:15 (image-batch batch:border); assets/officekit-image-batch.js:44,280-283; engine_image_batch.py:174-178",
-  lede: "Add a coloured border and rounded corners to one photo or a batch; copies go into a new folder.",
+  lede: "Add a colored border and rounded corners to one photo or a batch; copies go into a new folder.",
   layout: "wide",
   tabs: null,
   input: {
@@ -318,10 +318,10 @@ SPEC({
     { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI", "My settings"], default: "My settings", help: "Opens with only the Border & corners step." },
     { id: "width", label: "Width px", type: "number", default: 20, min: 0, max: 2000, unit: "px" },
     { id: "corner_radius", label: "Corner px", type: "number", default: 0, min: 0, max: 5000, unit: "px" },
-    { id: "fill", label: "Colour", type: "color", default: "#FFFFFF" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & colour", "DPI"] }
+    { id: "fill", label: "Color", type: "color", default: "#FFFFFF" },
+    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "DPI"] }
   ],
-  action: "Save 2 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -342,7 +342,7 @@ SPEC({
 SPEC({
   id: "image_dpi",
   src: "assets/officekit-slice-image.js:12 (image-batch batch:dpi); assets/officekit-image-batch.js:30,45,284-285; engine_image_batch.py:179-182",
-  lede: "Set the print density tag of photos without resampling a single pixel.",
+  lede: "Set how large photos print. The photo itself does not change.",
   layout: "wide",
   tabs: null,
   input: {
@@ -359,9 +359,9 @@ SPEC({
   fields: [
     { id: "preset", label: "Presets", type: "seg", options: ["Smaller for email", "For the web (WebP)", "Instagram 1080", "Print 300 DPI"], default: "Print 300 DPI", help: "Opens with only the DPI step, which is the Print 300 DPI preset." },
     { id: "dpi", label: "DPI · Print density", type: "select", options: ["72 DPI", "96 DPI", "150 DPI", "300 DPI", "600 DPI"], default: "300 DPI", help: "sets the tag, keeps every pixel" },
-    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & colour", "Border & corners"] }
+    { id: "add", label: "+ Add a step", type: "select", options: ["Resize", "Format", "Compress", "Remove location & camera info", "Rotate & flip", "Black & white", "Brightness & color", "Border & corners"] }
   ],
-  action: "Save 2 photos",
+  action: "Save copies",
   live: false,
   compute: null,
   result: {
@@ -405,7 +405,7 @@ SPEC({
     kind: "report",
     title: "IMG_3307.HEIC · 2.9 MB · 2 files",
     sections: [
-      { h: "Photo", items: [["Taken", "14 Sept 2026, 18:42"], ["Camera", "iPhone 15 Pro · 24 mm · f/1.8 · 1/120 s · ISO 80"], ["Size", "4032 × 3024 · 72 DPI"], ["Location", "Hidden · Show"], ["Colours", "#2E4A62 #D9C7A8 #8FA3B5 #F2EEE6 #4B3A2C · Copy HEX"]] },
+      { h: "Photo", items: [["Taken", "14 Sept 2026, 18:42"], ["Camera", "iPhone 15 Pro · 24 mm · f/1.8 · 1/120 s · ISO 80"], ["Size", "4032 × 3024 · 72 DPI"], ["Location", "Hidden · Show"], ["Colors", "#2E4A62 #D9C7A8 #8FA3B5 #F2EEE6 #4B3A2C · Copy HEX"]] },
       { h: "What it is", items: [["Real type", "HEIC · image/heic"], ["Size", "3,040,512 bytes · 2.9 MB"], ["Modified", "14 Sept 2026, 18:42"], ["Permissions", "You can read and write · rw-r--r--"]] },
       { h: "Checksums", items: [["SHA-256", "9f2c…41ab"], ["MD5", "c0d1…7e20 · not for security"]] }
     ],
@@ -420,7 +420,7 @@ SPEC({
 SPEC({
   id: "image_palette",
   src: "assets/officekit-slice-image.js:16 (workspace photo); assets/officekit-file-tools.js:233-237; engine_image_batch.py:330 (palette count=5)",
-  lede: "The File inspector’s Photo section shows the five dominant colours of a photo as swatches you can copy as HEX.",
+  lede: "The File inspector’s Photo section shows the five dominant colors of a photo as swatches you can copy as HEX.",
   layout: "wide",
   tabs: null,
   input: {
@@ -441,7 +441,7 @@ SPEC({
     kind: "report",
     title: "brand-moodboard.png · 1.8 MB",
     sections: [
-      { h: "Photo", items: [["Size", "2400 × 1600"], ["Location", "None"], ["Colours", "#1F3B57 #E8DCC4 #C2553D #7A9E7E #F5F1EA · Copy HEX"]] },
+      { h: "Photo", items: [["Size", "2400 × 1600"], ["Location", "None"], ["Colors", "#1F3B57 #E8DCC4 #C2553D #7A9E7E #F5F1EA · Copy HEX"]] },
       { h: "What it is", items: [["Real type", "PNG · image/png"], ["Size", "1,887,436 bytes · 1.8 MB"]] },
       { h: "Checksums", items: [["SHA-256", "41d0…8c3e"]] }
     ],
@@ -664,7 +664,7 @@ SPEC({
     accept: [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"],
     multiple: false, max: 1,
     zone: "Encode an image as base64 text. SVG is never previewed.",
-    hint: "Up to 8 MiB of image data.",
+    hint: "Up to 8 MB of image data.",
     sample: [{ name: "logo-mark.png", meta: "256 × 256 · 18 KB" }]
   },
   fields: [
@@ -681,7 +681,7 @@ SPEC({
     note: "Encodes as soon as an image is chosen: Copy URI (primary) and Save .txt. URI → Image checks the text as you paste and offers Save image.",
     copy: true, download: true, reveal: false
   },
-  errors: ["The image exceeds the supported 8 MiB binary limit.", "The file contents do not match its image type."],
+  errors: ["The image exceeds the supported 8 MB binary limit.", "The file contents do not match its image type."],
   custom: "img-datauri",
   customNotes: ["Bespoke screen in proto/parity-fix-img.js; fields above stay as the fallback and reference."]
 });
@@ -738,7 +738,7 @@ SPEC({
     accept: [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic", ".heif"],
     multiple: false, max: 1,
     zone: "Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).",
-    hint: "Up to 64 MiB.",
+    hint: "Up to 64 MB.",
     sample: [{ name: "meeting-slide.png", meta: "2560 × 1440 · 1.2 MB" }]
   },
   fields: [],
@@ -760,7 +760,7 @@ SPEC({
 SPEC({
   id: "image_compare",
   src: "assets/officekit-slice-image.js:245-252,318-345,758-860,1050-1110",
-  lede: "Compare two images side by side, as an overlay or as a difference map with pixel counts at a stated threshold.",
+  lede: "Compare two images side by side, as an overlay or with the differences marked.",
   layout: "wide",
   tabs: null,
   input: {
@@ -776,7 +776,7 @@ SPEC({
   fields: [
     { id: "mode", label: "Compare view", type: "seg", options: ["Side by side", "Overlay", "Difference"], default: "Side by side" },
     { id: "opacity", label: "B opacity", type: "range", min: 0, max: 100, default: 50, unit: "%", showIf: { field: "mode", is: "Overlay" } },
-    { id: "threshold", label: "Threshold (per channel, 0–255)", type: "range", min: 0, max: 255, default: 8, showIf: { field: "mode", is: "Difference" } }
+    { id: "threshold", label: "Ignore differences smaller than", type: "range", min: 0, max: 255, default: 8, showIf: { field: "mode", is: "Difference" } }
   ],
   action: null,
   live: true,
@@ -816,8 +816,8 @@ SPEC({
     { id: "subject", label: "Subject", type: "text", showIf: { field: "kind", is: "Email" } },
     { id: "body", label: "Message", type: "textarea", showIf: { field: "kind", is: "Email" } },
     { id: "size", label: "Size", type: "select", options: ["Small", "Medium", "Large"], default: "Medium" },
-    { id: "colour", label: "Colour", type: "select", options: ["Black", "Navy", "Green", "Maroon"], default: "Black" },
-    { id: "save", label: "Save as", type: "select", options: ["PNG", "SVG"], default: "PNG", help: "Add a logo… (PNG, JPEG, SVG or WebP up to 1 MiB) is a link beside these; a logo switches the code to error correction H." }
+    { id: "color", label: "Color", type: "select", options: ["Black", "Navy", "Green", "Maroon"], default: "Black" },
+    { id: "save", label: "Save as", type: "select", options: ["PNG", "SVG"], default: "PNG", help: "Add a logo… (PNG, JPEG, SVG or WebP up to 1 MB) is a link beside these; a logo switches the code to error correction H." }
   ],
   action: null,
   live: true,
@@ -853,7 +853,7 @@ SPEC({
     if (!text) return { kind: "text", text: "Fill in the fields to see the code." };
     const px = { Small: 256, Medium: 512, Large: 1024 }[v.size] || 512;
     const ext = v.save === "SVG" ? "svg" : "png";
-    return { kind: "image", title: `qr-code.${ext}`, meta: `${px} × ${px} px · ${v.colour || "Black"} · error correction M`, text, note: "Updates as you type", copy: true, download: true };
+    return { kind: "image", title: `qr-code.${ext}`, meta: `${px} × ${px} px · ${v.color || "Black"} · error correction M`, text, note: "Updates as you type", copy: true, download: true };
   },
   result: {
     kind: "image",
@@ -863,7 +863,7 @@ SPEC({
     note: "Copy image and Save PNG or SVG… are the two buttons. Every visit starts blank.",
     copy: true, download: true, reveal: false
   },
-  errors: ["Choose a PNG, JPEG, SVG or WebP logo up to 1 MiB.", "Could not copy the image. Use Save instead."],
+  errors: ["Choose a PNG, JPEG, SVG or WebP logo up to 1 MB.", "Could not copy the image. Use Save instead."],
   custom: "qr",
   customNotes: ["Bespoke screen in proto/parity-fix-img.js; fields above stay as the fallback and reference."]
 });
@@ -950,10 +950,10 @@ SPEC({
     "Empty state is only the drop zone: Choose image… (the one button), with Capture area and Paste from clipboard ⌘V as text links and a Capture bar settings link. No rail, strip or dock until an image is open.",
     "Head row (in the 42 px tool bar): file name and “W × H”, an Image menu (Replace image…, Rotate 90° right, Rotate 90° left, Capture bar settings, Clear image), Undo ⌘Z, Redo ⇧⌘Z, zoom % and Fit ⌘0. History is capped at 20 steps.",
     "Left rail, in order: Select V, Pen P, Shapes R (Rectangle, Rounded, Circle, Line; R again cycles), Arrow A, Highlight H, Text T, Stamps N (check, question, X, alert, heart), Eraser E | Crop C, Blur B, Mask M, Pixelate X, Remove background ⇧R, Frame F, Copy text G (scan-frame icon, last).",
-    "Options strip above the canvas changes per tool: Colour swatches + custom; Outline (colour, width 1–32); Width S/M/L/XL + slider 1–32 (default 3 px); Text Size S–XL; Highlight Fill + Border; Mask colour only (black default); Blur none (“Strong blur”); Pixelate Block size S/M/L; Stamp size S/M/L. A selected mark shows Position… (X, Y, W, H) · Delete links.",
+    "Options strip above the canvas changes per tool: Color swatches + custom; Outline (color, width 1–32); Width S/M/L/XL + slider 1–32 (default 3 px); Text Size S–XL; Highlight Fill + Border; Mask color only (black default); Blur none (“Strong blur”); Pixelate Block size S/M/L; Stamp size S/M/L. A selected mark shows Position… (X, Y, W, H) · Delete links.",
     "Crop strip: Auto (⇧C) proposes the content box as the pending crop; Panel (⇧P) — a click proposes the card, dialog or window under the pointer; Ratio Free, Original, 1:1, 16:9, 4:3…; live Size. While a crop is pending the dock swaps to Cancel and Apply crop (Enter applies).",
     "Frame strip: nine backdrops (None, Sunset, Ocean default, Mint, Amber, Sky, Peach, Graphite, Dusk), Padding S/M/L (6/10/16 %), Corners 0/12/24, Shadow switch on. Not an undo step; file bar reads “W × H · framed W × H”; Copy and Save include it.",
-    "Remove background: click subjects to keep or drop, Background None / White / Colour, dock swaps to Cancel and Remove background. On a UI screenshot (one subject ≥ 90 %) it turns Crop › Panel on instead.",
+    "Remove background: click subjects to keep or drop, Background None / White / Color, dock swaps to Cancel and Remove background. On a UI screenshot (one subject ≥ 90 %) it turns Crop › Panel on instead.",
     "Copy text (G) reads the image on this Mac (Apple Vision first) and outlines each line; strip chip “5 lines · English”; click lines or drag a box to choose, ⌘C copies; a Copy text button joins the dock and Save steps down to outline. Normal dock: Copy and Save with a format caret (PNG · lossless, PNG · optimized, JPEG, WebP)."
   ]
 });

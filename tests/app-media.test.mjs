@@ -90,7 +90,7 @@ test('help, warnings, result lines and failure reasons are 1.0.190\'s words', ()
   assert.equal(M.linkProblem(' '), 'Enter a public HTTPS media link.');
   assert.equal(M.linkProblem(`https://a.example/${'x'.repeat(2048)}`), 'Enter an HTTPS media URL up to 2048 characters.');
   assert.equal(M.linkKind('video/mp4'), 'video');
-  assert.equal(M.logoProblem({ type: 'image/gif', size: 10 }), 'Choose a PNG, JPEG or WebP logo up to 5 MiB.');
-  assert.equal(M.logoProblem({ type: 'image/png', size: 5 * 1048576 + 1 }), 'Choose a PNG, JPEG or WebP logo up to 5 MiB.');
+  assert.equal(M.logoProblem({ type: 'image/gif', size: 10 }), 'Choose a PNG, JPEG or WebP logo up to 5 MB.');
+  assert.equal(M.logoProblem({ type: 'image/png', size: 5 * 1048576 + 1 }), 'Choose a PNG, JPEG or WebP logo up to 5 MB.');
   assert.equal(M.logoProblem({ type: 'image/png', size: 2048 }), '');
 });

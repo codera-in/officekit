@@ -217,7 +217,7 @@ test('Find similar photos opens a set: the sharpest is kept, the rest are sugges
   await expect(g).toContainText('Set 1 of 2 · 2 photos');
   await expect(g.locator(`[data-stoph="${best.id}"]`)).toHaveAttribute('aria-label', /best, kept/);
   await expect(g.locator(`[data-stoph="${other.id}"]`)).toHaveAttribute('aria-pressed', 'true');
-  await expect(g).toContainText('Suggested: keep the sharpest one and remove 1.');
+  await expect(g).toContainText('We suggest keeping the sharpest one and removing 1.');
   await expect(g).toContainText('1 more set · not reviewed yet');
   await expect(page.locator('#b-act')).toHaveText('Move 2 MB to Trash');
   await g.locator(`[data-stoph="${other.id}"]`).click();

@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.77 → 1.9.78 | Plain tools: controls instead of typed formats, answers as people say them, separate tabs, plain words. |
+| 2026-12-22 | docs/TESTING.md | 1.12.466 → 1.12.467 | `plain-tools.spec.mjs`. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.76 → 1.9.77 | Time zones: places on one line of time, found by city or country. |
 | 2026-12-22 | docs/TESTING.md | 1.12.465 → 1.12.466 | Time zones by place. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.75 → 1.9.76 | The opening grows out of black; a chosen file goes to every tool picked for it. |

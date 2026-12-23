@@ -1350,7 +1350,7 @@
         const extension = file.name.split('.').pop()?.toLowerCase();
         const mediaType = supported.get(extension);
         if (!mediaType) throw Error('Choose supported audio files only (WAV, MP3, M4A, AIFF, FLAC, or CAF).');
-        if (!Number.isSafeInteger(file.size_bytes) || file.size_bytes < 1 || file.size_bytes > 64 * 1024 * 1024) throw Error('Each audio file must be between 1 byte and 64 MiB.');
+        if (!Number.isSafeInteger(file.size_bytes) || file.size_bytes < 1 || file.size_bytes > 64 * 1024 * 1024) throw Error('Each audio file must be between 1 byte and 64 MB.');
         return { ...file, media_type: mediaType, selectionId: selection.id };
       });
       await clearSelections();
@@ -1434,7 +1434,7 @@
     if (!file || state.running) return;
     const input = $('watermark-file'); input.disabled = true;
     try {
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw Error('Choose a PNG, JPEG or WebP logo up to 5 MiB.');
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw Error('Choose a PNG, JPEG or WebP logo up to 5 MB.');
       await clearWatermark();
       const body = new FormData(); body.append('file', file);
       const response = await apiFetch('/api/media-watermark-stagings', { method: 'POST', body });

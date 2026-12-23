@@ -1332,7 +1332,7 @@ window.OfficeKitExtensions.register({
 
   function urlLimit(text) {
     if (typeof text !== 'string') throw new Error('Enter text.');
-    if (text.length > MAX_TEXT_BYTES || utf8Bytes(text) > MAX_TEXT_BYTES) throw new Error('Text must not exceed 1 MiB.');
+    if (text.length > MAX_TEXT_BYTES || utf8Bytes(text) > MAX_TEXT_BYTES) throw new Error('Text must not exceed 1 MB.');
   }
 
   /** Encodes like the API did (Python quote with safe=""), or keeps URL structure in "url" mode. */
@@ -1408,7 +1408,7 @@ window.OfficeKitExtensions.register({
   /** Decodes header and payload locally. Accepts a leading "Bearer ". Never checks the signature. */
   function decodeJwt(input) {
     if (typeof input !== 'string') throw new Error('Paste a token.');
-    if (utf8Bytes(input) > MAX_TEXT_BYTES) throw new Error('The token must not exceed 1 MiB.');
+    if (utf8Bytes(input) > MAX_TEXT_BYTES) throw new Error('The token must not exceed 1 MB.');
     const token = input.trim().replace(/^Bearer\s+/i, '');
     const parts = token.split('.');
     if (parts.length !== 3) throw new Error(`A JWT has three parts separated by dots (header.payload.signature); this has ${parts.length}.`);
@@ -1822,7 +1822,7 @@ window.OfficeKitExtensions.register({
       return;
     }
     if (bytes > core.MAX_TEXT_BYTES) {
-      showJsonError({ title: 'Input is larger than 1 MiB', explain: 'Paste or open a smaller document.' }, source);
+      showJsonError({ title: 'Input is larger than 1 MB', explain: 'Paste or open a smaller document.' }, source);
       setStatus(status, '✕ Too large', 'bad');
       setJsonActions(false);
       return;
@@ -1904,7 +1904,7 @@ window.OfficeKitExtensions.register({
       download(new Blob([json.output], { type: yaml ? 'text/yaml;charset=utf-8' : 'application/json' }), `${json.fileName}.${yaml ? 'yaml' : 'json'}`, byId('devlive-json-status'));
     });
     bindFile('devlive-json-open', 'devlive-json-file', async file => {
-      if (file.size > core.MAX_TEXT_BYTES) { setStatus(byId('devlive-json-status'), 'That file is larger than 1 MiB.', 'bad'); return; }
+      if (file.size > core.MAX_TEXT_BYTES) { setStatus(byId('devlive-json-status'), 'That file is larger than 1 MB.', 'bad'); return; }
       input.value = await file.text();
       json.fileName = file.name.replace(/\.[^.]+$/, '') || 'formatted';
       runJson();
@@ -2163,7 +2163,7 @@ window.OfficeKitExtensions.register({
     syncDataMenus(source.ext);
     const finalTarget = byId('devlive-data-to').value;
     byId('devlive-data-detected').textContent = data.file ? `${source.ext.toUpperCase()} file` : `${source.ext.toUpperCase()}${byId('devlive-data-from').value === 'auto' ? ' detected' : ''}`;
-    if (source.blob.size > core.MAX_TEXT_BYTES * 64) { setStatus(status, 'That file is larger than 64 MiB.', 'bad'); return; }
+    if (source.blob.size > core.MAX_TEXT_BYTES * 64) { setStatus(status, 'That file is larger than 64 MB.', 'bad'); return; }
     valid.textContent = 'Converting…';
     valid.className = '';
     try {

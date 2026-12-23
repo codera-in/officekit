@@ -642,7 +642,7 @@
     }
     table.append(thead, tbody); page.body.append(table);
     if (report.mode === 'text' && report.hunks.length) page.body.append(sideBySide(report));
-    if (report.mode === 'text-too-large') page.body.append(el('p', 'ok-devlive-hint', 'The text view is limited to 2 MiB per file. The byte comparison above is complete.'));
+    if (report.mode === 'text-too-large') page.body.append(el('p', 'ok-devlive-hint', 'The text view is limited to 2 MB per file. The byte comparison above is complete.'));
     if (report.mode === 'binary' && report.bytes_a !== null) {
       const spaced = hex => hex ? hex.match(/../g).join(' ') : '—';
       const bytes = el('table', 'ok-devlive-table'); const row = el('tr'); row.append(el('td', 'key', 'Bytes from the first difference'), el('td', 'mono', spaced(report.bytes_a)), el('td', 'mono', spaced(report.bytes_b)));

@@ -47,7 +47,7 @@ test('a full macOS sample maps to the prototype\'s units', () => {
   assert.deepEqual([r.model, r.chip, r.memGB, r.os], ['MacBook Pro', 'Apple M3 Pro', 18, '26.2']);
 });
 
-test('apps come largest first, in GB, with their pid and the prototype\'s colours', () => {
+test('apps come largest first, in GB, with their pid and the prototype\'s colors', () => {
   const r = toReadings(METRICS, INFO, PROCESSES);
   assert.deepEqual(r.procs.map(p => [p[0], p[1], p[3]]), [['Safari', 2.41, 502], ['Xcode', 1.88, 501], ['Slack', 0.92, 503], ['Figma', 0.81, 504], ['Mail', 0.38, 505]]);
   const PALETTE = ['oklch(62% .15 240)', 'oklch(60% .15 250)', 'oklch(52% .18 320)', 'oklch(58% .2 20)'];
@@ -117,15 +117,15 @@ test('thermal state and fans read as the old window showed them; nothing known g
 
 // Owner ruling 2: the API ranks apps by energy but gives no energy number, so the panel lists names only.
 const toEnergy = (...args) => JSON.parse(JSON.stringify(window.OfficeKitSystem.toEnergy(...args)));
-test('the apps using the most energy keep the API\'s order, three at most, with their colour', () => {
+test('the apps using the most energy keep the API\'s order, three at most, with their color', () => {
   const e = toEnergy(PROCESSES);
   assert.deepEqual(e.map(x => x[0]), ['Xcode', 'Safari', 'Slack']);
   assert.equal(new Set(e.map(x => x[1])).size, 3);
   assert.deepEqual(toEnergy(null), []);
 });
 
-test('the four apps shown never share a colour', () => {
-  // These four names collided on three colours with the first, name-hash rule (seen on this Mac, 2026-12-19).
+test('the four apps shown never share a color', () => {
+  // These four names collided on three colors with the first, name-hash rule (seen on this Mac, 2026-12-19).
   const apps = { applications: ['Dia', 'T3 Code (Beta)', 'Playwright', 'Raycast', 'Mail', 'Notes'].map((name, i) => ({ name, pid: 900 + i, memory_bytes: (6 - i) * GIB })) };
   assert.equal(new Set(toReadings(METRICS, INFO, apps).procs.slice(0, 4).map(p => p[2])).size, 4);
 });

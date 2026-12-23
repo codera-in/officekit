@@ -1,7 +1,7 @@
 /* ═══ Parity pass, slice img: the image tools and Media Toolkit ═══
    Resize, convert & compress (and the eight search entries that open it on one step), Image tools
    (Collage & contact sheet, App & web icons, Image ↔ data URI, Compare images, Image to text), the File
-   inspector's Photo card (EXIF viewer, Dominant colours), QR code and Media Toolkit (Prepare and Automations).
+   inspector's Photo card (EXIF viewer, Dominant colors), QR code and Media Toolkit (Prepare and Automations).
    Copy, options, defaults and limits are read from today's code (officekit-image-batch.js, officekit-slice-image.js,
    officekit-qr.js, officekit-media*.js, index.html, engine_*.py). Lines marked "Prototype:" are review helpers
    that show a state the sample data would not reach on its own. */
@@ -43,7 +43,7 @@ document.addEventListener('click',e=>{ const a=e.target.closest('#abar [data-fi]
 const fiRun=(ms,step,done)=>{ let i=0; const tk=()=>{ if(step(i++)===false) return; if(i>12) return done(); setTimeout(tk,ms); }; tk(); };
 
 /* ══ Resize, convert & compress ══ */
-const FI_ST=[['resize','Resize','sliders'],['format','Format','img'],['compress','Compress','zip'],['strip','Remove location & camera info','shield'],['rotate','Rotate & flip','rename'],['gray','Black & white','eye'],['adjust','Brightness & colour','palette'],['border','Border & corners','window'],['dpi','DPI','ruler']];
+const FI_ST=[['resize','Resize','sliders'],['format','Format','img'],['compress','Compress','zip'],['strip','Remove location & camera info','shield'],['rotate','Rotate & flip','rename'],['gray','Black & white','eye'],['adjust','Brightness & color','palette'],['border','Border & corners','window'],['dpi','DPI','ruler']];
 const FI_DEF={resize:{edge:1600},format:{fmt:'JPEG'},compress:{q:80},strip:{},rotate:{turn:'90° right',flip:'None'},gray:{},adjust:{b:10,c:0,s:0},border:{w:20,r:0,col:'#ffffff'},dpi:{dpi:300}};
 const FI_PRE={'Smaller for email':[['resize',{edge:1600}],['format',{fmt:'JPEG'}],['compress',{q:80}],['strip']],'For the web (WebP)':[['resize',{edge:1920}],['format',{fmt:'WebP'}],['compress',{q:80}],['strip']],'Instagram 1080':[['resize',{edge:1080}],['format',{fmt:'JPEG'}],['compress',{q:85}]],'Print 300 DPI':[['dpi',{dpi:300}]]};
 const fiMk=list=>list.map(([k,o])=>({k,...FI_DEF[k],...(o||{})}));
@@ -82,8 +82,8 @@ BESPOKE['img-batch']=(spec,v,t)=>{
       case 'strip': return `<p class="fi-note">GPS location, camera and phone details are left out of the copies</p>`;
       case 'rotate': return fiF.sel(k+'turn','Turn',['None','90° right','180°','90° left'],s.turn)+fiF.sel(k+'flip','Flip',['None','Left–right','Top–bottom'],s.flip);
       case 'gray': return `<p class="fi-note">keeps transparency</p>`;
-      case 'adjust': return fiF.num(k+'b','Brightness',s.b,{min:-100,max:100})+fiF.num(k+'c','Contrast',s.c,{min:-100,max:100})+fiF.num(k+'s','Colour',s.s,{min:-100,max:100});
-      case 'border': return fiF.num(k+'w','Width',s.w,{min:0,max:2000,unit:'px'})+fiF.num(k+'r','Corner',s.r,{min:0,max:5000,unit:'px'})+fiF.color(k+'col','Colour',s.col);
+      case 'adjust': return fiF.num(k+'b','Brightness',s.b,{min:-100,max:100})+fiF.num(k+'c','Contrast',s.c,{min:-100,max:100})+fiF.num(k+'s','Color',s.s,{min:-100,max:100});
+      case 'border': return fiF.num(k+'w','Width',s.w,{min:0,max:2000,unit:'px'})+fiF.num(k+'r','Corner',s.r,{min:0,max:5000,unit:'px'})+fiF.color(k+'col','Color',s.col);
       case 'dpi': return fiF.sel(k+'dpi','Print density',opt([72,96,150,300,600],s.dpi,' DPI'),s.dpi,'sets the tag, keeps every pixel');
     } return ''; };
   const stepsCard=()=>{ const used=S.steps.map(s=>s.k), un=FI_ST.filter(x=>!used.includes(x[0]));
@@ -101,7 +101,7 @@ BESPOKE['img-batch']=(spec,v,t)=>{
     const noDesk=S.demo.nodesk?`<div class="errline" role="alert">${ico('info')}<span>Choosing photos requires the OfficeKit desktop app. No files have been copied.</span></div>`:'';
     let body;
     if(!S.files.length){
-      body=`<div class="fi-two"><div><div class="drop fi-tall" data-drop title="JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP · up to 500 photos · 64 MiB each (HEIC 128 MiB)"><span class="di">${ico('img')}</span><div><b>Drop photos or a folder here, or choose them</b><span>Pick a preset, or build your own list of steps. HEIC photos are opened on a Mac.</span></div><span class="dz-alt"><a class="link acc" data-fi="folder">Choose folder…</a></span><button class="btn" data-fi="files">${ico('plus')}Choose files…</button></div>${S.msg?`<div class="errline" role="alert">${ico('info')}<span>${esc(S.msg)}</span></div>`:''}${noDesk}</div>${stepsCard()}</div>`;
+      body=`<div class="fi-two"><div><div class="drop fi-tall" data-drop title="JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP · up to 500 photos · 64 MB each (HEIC 128 MB)"><span class="di">${ico('img')}</span><div><b>Drop photos or a folder here, or choose them</b><span>Pick a preset, or build your own list of steps. HEIC photos are opened on a Mac.</span></div><span class="dz-alt"><a class="link acc" data-fi="folder">Choose folder…</a></span><button class="btn" data-fi="files">${ico('plus')}Choose files…</button></div>${S.msg?`<div class="errline" role="alert">${ico('info')}<span>${esc(S.msg)}</span></div>`:''}${noDesk}</div>${stepsCard()}</div>`;
     } else {
       const f=S.files[Math.min(S.sel,S.files.length-1)];
       body=`<div class="fi-three"><div class="card fi-plist"><h2>Photos</h2>${S.files.map((x,i)=>`<a class="fi-pi${i===S.sel?' on':''}" data-fi="pick" data-ix="${i}">${fiPhoto(x.name,'width:28px;height:28px;border-radius:5px;flex:none')}<span>${esc(x.name)}</span></a>`).join('')}<p class="faint fi-sum">${S.files.length} photo${S.files.length>1?'s':''} · ${fiB(tot())}</p><p class="fi-more"><a class="link" data-fi="files">Choose files…</a> or drop more</p></div>
@@ -214,7 +214,7 @@ BESPOKE['img-icons']=(spec,v,t)=>{
   const ts=tstate(spec); if(!ts.fi) ts.fi={file:null,web:true,win:false,mac:false,fit:'Pad transparent',msg:'',bad:false};
   const S=ts.fi, SZ={web:['favicon.ico 16, 32, 48','favicon-16x16.png','favicon-32x32.png','android-chrome-192x192.png','android-chrome-512x512.png','apple-touch-icon.png 180'],win:['app.ico 16, 24, 32, 48, 64, 128, 256'],mac:['icon_16x16 … icon_512x512@2x (16–1024 px)']};
   const draw=()=>{ const f=S.file, none=!S.web&&!S.win&&!S.mac;
-    const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.</b><span>${FI_TYPES} · up to 64 MiB · a square image of 1024 px or more looks sharpest</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>`
+    const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.</b><span>${FI_TYPES} · up to 64 MB · a square image of 1024 px or more looks sharpest</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>`
       :`<div class="fi-fbar">${fiPhoto(f.name,'width:40px;height:40px;border-radius:9px;flex:none')}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(f.meta)}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>
        <div class="card" style="margin-top:12px"><h2>Platforms</h2>${fiF.ck('web','Web (favicon 16–48, PNG 16–512, apple-touch 180)',S.web,'web/favicon.ico, favicon PNGs, android-chrome 192 and 512, apple-touch-icon')}${fiF.ck('win','Windows (app.ico 16–256)',S.win)}${fiF.ck('mac','macOS (.iconset folder 16–1024)',S.mac,'.icns is not built. Run iconutil on a Mac to convert the .iconset folder.')}
        <div class="fields" style="margin-top:8px">${fiF.sel('fit','Fit',['Pad transparent','Crop centre'],S.fit)}</div></div>
@@ -234,10 +234,10 @@ BESPOKE['img-datauri']=(spec,v,t)=>{
   const check=s=>{ s=s.trim(); if(!s) return ['','']; if(s.length>11184900) return ['bad','This data URI is too large for this tool.']; if(!s.startsWith('data:image/')) return ['bad','Paste a data URI that starts with data:image/.']; if(!/^data:image\/(png|jpeg|webp|gif|bmp|tiff|svg\+xml);base64,/.test(s)) return ['bad','Only base64 image data URIs (PNG, JPEG, WebP, GIF, BMP, TIFF or SVG) are supported.']; return ['ok','Looks like an image data URI.']; };
   const draw=()=>{ const enc=S.dir==='Image → URI', f=S.file, [tone,line]=check(S.uri);
     const head=`<div class="fields" style="margin-bottom:14px">${fiF.sel('dir','Direction',['Image → URI','URI → Image'],S.dir)}</div>`;
-    const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Encode an image as base64 text. SVG is never previewed.</b><span>${FI_TYPES} or SVG · up to 8 MiB</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>${fiErr(S.bad?S.msg:'')}`
+    const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Encode an image as base64 text. SVG is never previewed.</b><span>${FI_TYPES} or SVG · up to 8 MB</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>${fiErr(S.bad?S.msg:'')}`
         :`<div class="fi-fbar">${fiPhoto(f.name,'width:40px;height:40px;border-radius:9px;flex:none')}<div><b>${esc(f.name)}</b><span class="mono faint">${S.busy?'Encoding image as text…':`image/png · ${f.bytes.toLocaleString('en-GB')} bytes → ${Math.ceil(f.bytes/3)*4+22} characters of text.`}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>${S.busy?'':`<textarea class="ta mono fi-uri" readonly aria-label="Data URI">${esc(URI)}</textarea>`}`)
       :`<div class="fld"><label for="fi-uri">Data URI</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false">${esc(S.uri)}</textarea><div class="help fi-chk" data-tone="${tone}" aria-live="polite">${esc(line||'Paste a data URI that starts with data:image/.')}</div></div>${tone==='ok'&&!/svg/.test(S.uri.slice(0,30))?`<div class="fi-fbar">${fiPhoto('decoded','width:64px;height:64px;border-radius:9px;flex:none')}<span class="faint">decoded-image.png · preview</span></div>`:''}`;
-    v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,head+inner+fiDemo([['big','A 9 MiB image']]))}</div>`; hydrate(v); bar();
+    v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,head+inner+fiDemo([['big','A 9 MB image']]))}</div>`; hydrate(v); bar();
   };
   const bar=()=>{ const enc=S.dir==='Image → URI', ok=check(S.uri)[0]==='ok';
     if(enc) ownBar(S.msg&&!S.bad?esc(S.msg):'Read on this Mac · nothing uploaded',[{l:'Save .txt',dis:!S.file||S.busy,fn:paidOr(t,t.n,()=>{ S.msg='Text saved.'; toast(`Saved ${S.file.name.replace(/\.[^.]+$/,'')}-data-uri.txt`); bar(); })},{l:'Copy URI',p:1,dis:!S.file||S.busy,fn:paidOr(t,t.n,()=>{ S.msg='Data URI copied.'; toast('Data URI copied.'); bar(); })}],S.msg&&!S.bad?'ok':'');
@@ -245,7 +245,7 @@ BESPOKE['img-datauri']=(spec,v,t)=>{
   fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.msg=''; S.bad=false; },
     act:(k,el)=>{ if(k==='pick'){ S.file=fiParse(spec.input.sample[0]); S.file.bytes=Math.min(S.file.bytes,48213); S.busy=true; S.msg=''; S.bad=false; draw(); setTimeout(()=>{ S.busy=false; if(st.spec===spec) draw(); },500); }
       if(k==='input:uri'){ S.uri=el.value; S.msg=''; const [tone,line]=check(S.uri), h=$('.fi-chk',v); if(h){ h.dataset.tone=tone; h.textContent=line||'Paste a data URI that starts with data:image/.'; } bar(); } },
-    demo:k=>{ S.dir='Image → URI'; S.file=null; S.msg='The image exceeds the supported 8 MiB binary limit.'; S.bad=true; }});
+    demo:k=>{ S.dir='Image → URI'; S.file=null; S.msg='The image exceeds the supported 8 MB binary limit.'; S.bad=true; }});
   draw();
 };
 
@@ -257,7 +257,7 @@ BESPOKE['img-compare']=(spec,v,t)=>{
   const draw=()=>{ const A=S.a,B=S.b, both=A&&B, mm=both&&S.mis&&!S.scaled, s=stats();
     const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${fiPhoto(f.name,'width:34px;height:34px;border-radius:7px;flex:none')}<div><b>${k.toUpperCase()} · ${esc(f.name)}</b><span class="mono faint">${esc(f.meta)}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto">Change ${k.toUpperCase()}</a></div>`:`<div class="drop" data-drop style="min-height:84px"><span class="di">${ico('img')}</span><div><b>${l}</b><span><a class="link acc" data-fi="pick" data-k="${k}">${l}</a></span></div></div>`; };
     let view='';
-    if(!both) view=`<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MiB combined.</p>`;
+    if(!both) view=`<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MB combined.</p>`;
     else if(mm) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> A is 1440 × 900 and B is 1280 × 800. No pixel difference was computed. <a class="link" data-fi="scale">Scale B to A</a></span></div>`;
     else { const img=(n,st2)=>fiPhoto(n,st2);
       view=`<div class="ttabs" role="tablist" style="margin-top:14px">${['Side by side','Overlay','Difference'].map(m=>`<button role="tab" aria-selected="${m===S.mode}" data-fk="mode" data-v="${m}">${m}</button>`).join('')}</div>
@@ -282,14 +282,14 @@ BESPOKE['img-text']=(spec,v,t)=>{
   const ts=tstate(spec); if(!ts.fi) ts.fi={file:null,phase:'',text:'',err:'',fail:''};
   const S=ts.fi;
   const read=f=>{ S.file=f; S.phase='reading'; S.err=''; S.text=''; draw(); setTimeout(()=>{ if(!S.file) return; const F=S.fail;
-      if(F==='na'){ S.phase='err'; S.err='Text reading isn’t available on this Mac.'; } else if(F==='blur'){ S.phase='err'; S.err='The text could not be read. Try a clearer image.'; } else if(F==='none'){ S.phase='none'; } else if(F==='big'){ S.phase='err'; S.err='Choose an image up to 64 MiB.'; S.file=null; }
+      if(F==='na'){ S.phase='err'; S.err='Text reading isn’t available on this Mac.'; } else if(F==='blur'){ S.phase='err'; S.err='The text could not be read. Try a clearer image.'; } else if(F==='none'){ S.phase='none'; } else if(F==='big'){ S.phase='err'; S.err='Choose an image up to 64 MB.'; S.file=null; }
       else { S.phase='ready'; S.text=FI_OCR.join('\n'); } if(st.spec===spec) draw(); },900); };
   FI.ocrPaste=()=>read({name:'Pasted image',meta:'1440 × 900'});
   const draw=()=>{ const f=S.file;
-    const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('scan')}</span><div><b>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</b><span>JPEG, PNG, WebP, BMP, TIFF, GIF or HEIC · up to 64 MiB</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>${fiErr(S.err)}`
+    const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('scan')}</span><div><b>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</b><span>JPEG, PNG, WebP, BMP, TIFF, GIF or HEIC · up to 64 MB</span></div><button class="btn" data-fi="pick">${ico('plus')}Choose image</button></div>${fiErr(S.err)}`
       :`<div class="fi-two fi-ocr"><div class="card"><h2>${esc(f.name)} <a class="link" data-fi="pick" style="float:right;font-weight:400">Change image</a></h2><div class="fi-figbox" style="aspect-ratio:16/10">${fiPhoto(f.name)}</div></div>
         <div class="fld"><label for="fi-ocrt">Recognised text</label><textarea class="ta" id="fi-ocrt" rows="12" data-fiin="text" ${S.phase==='ready'?'':'disabled'} placeholder="${S.phase==='reading'?'Reading text…':''}" spellcheck="false">${esc(S.text)}</textarea>${fiErr(S.err)}</div></div>`;
-    v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner+fiDemo([['na','Text reading unavailable',S.fail==='na'],['blur','Unreadable image',S.fail==='blur'],['none','No text in the image',S.fail==='none'],['big','A 70 MiB image',S.fail==='big']]))}</div>`; hydrate(v); bar();
+    v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner+fiDemo([['na','Text reading unavailable',S.fail==='na'],['blur','Unreadable image',S.fail==='blur'],['none','No text in the image',S.fail==='none'],['big','A 70 MB image',S.fail==='big']]))}</div>`; hydrate(v); bar();
   };
   const bar=()=>{ const n=S.text.split('\n').filter(x=>x.trim()).length, ok=S.phase==='ready'&&n;
     const s=S.phase==='reading'?'<span class="spin"></span>Reading text…':S.phase==='none'?'No text found in this image.':ok?`${n} line${n>1?'s':''} · English · read on this Mac with Apple Vision`:'Read on this Mac · nothing is uploaded';
@@ -305,7 +305,7 @@ document.addEventListener('keydown',e=>{
   else if(st.spec.custom==='screenshot-editor'){ const p=$('#v-tool [data-se="paste"]'); if(p){ e.preventDefault(); p.click(); } }
 },true);
 
-/* ══ File inspector › Photo (EXIF viewer, Dominant colours) ══ */
+/* ══ File inspector › Photo (EXIF viewer, Dominant colors) ══ */
 BESPOKE['img-photo']=(spec,v,t)=>{
   const ts=tstate(spec); if(!ts.fi) ts.fi={file:null,loc:false};
   const S=ts.fi, pal=spec.id==='image_palette'?['#1F3B57','#E8DCC4','#C2553D','#7A9E7E','#F5F1EA']:['#2E4A62','#D9C7A8','#8FA3B5','#F2EEE6','#4B3A2C'];
@@ -315,7 +315,7 @@ BESPOKE['img-photo']=(spec,v,t)=>{
       <div class="card" style="margin-top:12px"><h2>Photo</h2><div class="kv">${cam?`<div class="row"><span>Taken</span><b>14 Sept 2026, 18:42</b></div><div class="row"><span>Camera</span><b>Apple iPhone 15 Pro · 24 mm · f/1.8 · 1/120 s · ISO 80</b></div>`:''}
         <div class="row"><span>Size</span><b>${cam?'4032 × 3024 · 72 DPI':'2400 × 1600'}</b></div>
         <div class="row"><span>Location</span><b>${!cam?'None':S.loc?`51.5194° N, 0.1270° W <a class="link" data-fi="loc">Hide</a>`:`Hidden <a class="link" data-fi="loc">Show</a>`}</b></div>
-        <div class="row"><span>Colours</span><b class="fi-pal">${pal.map(c=>`<i style="background:${c}" title="${c}"></i>`).join('')}<a class="link" data-fi="hex">Copy HEX</a></b></div></div>
+        <div class="row"><span>Colors</span><b class="fi-pal">${pal.map(c=>`<i style="background:${c}" title="${c}"></i>`).join('')}<a class="link" data-fi="hex">Copy HEX</a></b></div></div>
         <p class="faint" style="font-size:12.5px;margin-top:10px">Remove location and camera info: <a class="link" data-fi="clean">Make a clean copy…</a></p></div>
       <div class="card"><h2>What it is</h2><div class="kv"><div class="row"><span>Real type</span><b>${cam?'HEIC · image/heic':'PNG · image/png'}</b></div><div class="row"><span>Modified</span><b>14 Sept 2026, 18:42</b></div><div class="row"><span>Permissions</span><b>You can read and write · rw-r--r--</b></div></div></div>`;
     v.innerHTML=`<div class="tool wide" style="max-width:820px">${lockLine(t)}<p class="lede">${esc(spec.lede)}</p>${inner}</div>`; hydrate(v);
@@ -324,7 +324,7 @@ BESPOKE['img-photo']=(spec,v,t)=>{
   fiWire(v,spec,{draw,set:()=>{},act:k=>{
     if(k==='pick'){ S.file={...spec.input.sample[0]}; S.loc=false; }
     if(k==='loc') S.loc=!S.loc;
-    if(k==='hex'){ toast('Colours copied to clipboard.'); return; }
+    if(k==='hex'){ toast('Colors copied to clipboard.'); return; }
     if(k==='clean'){ FI.handoff={to:'image_batch',files:[{name:S.file.name,meta:spec.id==='image_palette'?'2400 × 1600 · 1.8 MB':'4032 × 3024 · 2.9 MB'}]}; delete tstate(SPECS.image_batch).fi; return openTool('image_batch'); }
     draw(); }});
   draw();
@@ -344,21 +344,21 @@ BESPOKE.qr=(spec,v,t)=>{
     if(kind==='Contact') f=txt('name','Name','Ada Lovelace')+txt('phone','Phone','+44 20 7946 0000')+txt('email','Email','ada@example.com')+txt('company','Company','');
     if(kind==='Email') f=txt('to','To','name@example.com')+txt('subject','Subject','')+`<div class="fld fi-wide"><label>Message</label><textarea class="ta" data-fk="body" maxlength="2953" style="min-height:80px">${esc(V.body||'')}</textarea></div>`;
     v.innerHTML=`<div class="tool wide" style="max-width:900px"><p class="lede">${esc(spec.lede)}</p><div class="fi-two fi-qr"><div><div class="card">${fiF.seg('kind','What the code holds',['Link','Wi-Fi','Text','Contact','Email'],kind)}<div class="fields" style="margin-top:10px">${f}</div><p class="help" style="font-size:12px;color:var(--ink-3);margin-top:6px">${esc(H[kind])}</p></div>
-      <div class="card"><div class="fields">${fiF.sel('size','Size',[['Small','Small 256 px'],['Medium','Medium 512 px'],['Large','Large 1024 px']],V.size)}${fiF.sel('colour','Colour',['Black','Navy','Green','Maroon'],V.colour)}${fiF.sel('save','Save as',['PNG','SVG'],V.save)}</div>
-      <p style="margin-top:10px;font-size:13px">${S.logo?`${esc(S.logo)} in the centre · error correction H · <a class="link" data-fi="logo">Remove logo</a>`:`<a class="link" data-fi="logo">Add a logo…</a> <span class="faint">PNG, JPEG, SVG or WebP up to 1 MiB</span>`}</p></div>${fiErr(S.bad?S.msg:'')}</div>
-      <div class="card fi-qrv" id="fi-qrv"></div></div>${fiDemo([['badlogo','A logo over 1 MiB'],['nonet','Wi-Fi name not readable',!S.net]])}<p class="faint" style="font-size:12px;margin-top:10px">A logo covers the middle of the code, so the code uses the strongest error correction (H).</p></div>`;
+      <div class="card"><div class="fields">${fiF.sel('size','Size',[['Small','Small 256 px'],['Medium','Medium 512 px'],['Large','Large 1024 px']],V.size)}${fiF.sel('color','Color',['Black','Navy','Green','Maroon'],V.color)}${fiF.sel('save','Save as',['PNG','SVG'],V.save)}</div>
+      <p style="margin-top:10px;font-size:13px">${S.logo?`${esc(S.logo)} in the centre · error correction H · <a class="link" data-fi="logo">Remove logo</a>`:`<a class="link" data-fi="logo">Add a logo…</a> <span class="faint">PNG, JPEG, SVG or WebP up to 1 MB</span>`}</p></div>${fiErr(S.bad?S.msg:'')}</div>
+      <div class="card fi-qrv" id="fi-qrv"></div></div>${fiDemo([['badlogo','A logo over 1 MB'],['nonet','Wi-Fi name not readable',!S.net]])}<p class="faint" style="font-size:12px;margin-top:10px">A logo covers the middle of the code, so the code uses the strongest error correction (H).</p></div>`;
     hydrate(v); paint();
   };
   const payload=()=>{ try{ const r=spec.compute?spec.compute(V):null; return r&&r.kind==='image'?r:null; }catch(_){ return null; } };
   const paint=()=>{ const el=$('#fi-qrv',v); if(!el) return; const r=payload();
-    el.innerHTML=r?`${imageHTML({title:'qr'},spec,{values:{colour:COL[V.colour]||'#111111'},text:r.text+(S.logo||'')}).replace('</svg>',S.logo?'<rect x="9.5" y="9.5" width="6" height="6" fill="#fff"/><rect x="10.5" y="10.5" width="4" height="4" rx="1" fill="'+(COL[V.colour]||'#111')+'"/></svg>':'</svg>')}<p class="mono faint" style="font-size:12px;margin-top:10px">${{Small:256,Medium:512,Large:1024}[V.size]} × ${{Small:256,Medium:512,Large:1024}[V.size]} px · error correction ${S.logo?'H':'M'}</p>`:`<div class="fi-empty">${ico('qr')}<span>Fill in the fields to see the code.</span></div>`;
+    el.innerHTML=r?`${imageHTML({title:'qr'},spec,{values:{color:COL[V.color]||'#111111'},text:r.text+(S.logo||'')}).replace('</svg>',S.logo?'<rect x="9.5" y="9.5" width="6" height="6" fill="#fff"/><rect x="10.5" y="10.5" width="4" height="4" rx="1" fill="'+(COL[V.color]||'#111')+'"/></svg>':'</svg>')}<p class="mono faint" style="font-size:12px;margin-top:10px">${{Small:256,Medium:512,Large:1024}[V.size]} × ${{Small:256,Medium:512,Large:1024}[V.size]} px · error correction ${S.logo?'H':'M'}</p>`:`<div class="fi-empty">${ico('qr')}<span>Fill in the fields to see the code.</span></div>`;
     hydrate(el);
     ownBar(S.msg&&!S.bad?esc(S.msg):r?'Updates as you type':'Fill in the fields to see the code.',[{l:'Copy image',dis:!r,fn:()=>{ S.msg='Image copied. Paste it into a document.'; toast(S.msg); paint(); }},{l:'Save PNG or SVG…',p:1,dis:!r,fn:()=>{ S.msg=`Saved qr-code.${V.save==='SVG'?'svg':'png'}.`; toast(S.msg); paint(); }}],S.msg&&!S.bad?'ok':'');
   };
   fiWire(v,spec,{draw,
     set:(k,val,big)=>{ V[k]=val; S.msg=''; if(big||k==='kind') return; clearTimeout(S.qt); S.qt=setTimeout(paint,150); },
     act:k=>{ if(k==='net'){ V.ssid='Studio-5G'; draw(); const p=$('[data-fk="password"]',v); if(p) p.focus(); return; } if(k==='logo'){ S.logo=S.logo?null:'logo.png'; S.msg=''; S.bad=false; draw(); } },
-    demo:k=>{ if(k==='badlogo'){ S.logo=null; S.msg='Choose a PNG, JPEG, SVG or WebP logo up to 1 MiB.'; S.bad=true; } if(k==='nonet') S.net=!S.net; }});
+    demo:k=>{ if(k==='badlogo'){ S.logo=null; S.msg='Choose a PNG, JPEG, SVG or WebP logo up to 1 MB.'; S.bad=true; } if(k==='nonet') S.net=!S.net; }});
   draw();
 };
 
@@ -388,8 +388,8 @@ const MT_OPS={
     {id:'watermark',t:'Watermark',h:'Logo',op:'Add video watermark',v:'Watermark',x:1.02,wm:2,f:[]}],
   pdf:[
     {id:'lossless',t:'Lossless compression',h:'Keeps text and links',op:'Lossless PDF compression',v:'Compress',x:.78,f:[{k:'profile',l:'Compression profile',t:'sel',d:'balanced',o:[['fast','Fast'],['balanced','Balanced'],['maximum','Maximum']]}]},
-    {id:'visual',t:'Visual compression',h:'Smaller, pages become images',op:'Visual PDF compression',v:'Compress',x:.35,warn:'Visual PDF preparation rasterizes each page. Searchable text, links, forms, accessibility structure, and digital signatures are not preserved. Review the result before sharing.',f:[{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
-    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit PDF to size',v:'Fit',x:.5,warn:'Visual PDF preparation rasterizes each page. Searchable text, links, forms, accessibility structure, and digital signatures are not preserved. Review the result before sharing.',f:[{k:'target',l:'Target size (MiB)',d:10,min:0.000001,max:32768,step:'any'},{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
+    {id:'visual',t:'Visual compression',h:'Smaller, pages become images',op:'Visual PDF compression',v:'Compress',x:.35,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
+    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit PDF to size',v:'Fit',x:.5,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'target',l:'Target size (MiB)',d:10,min:0.000001,max:32768,step:'any'},{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
     {id:'fitpages',t:'Fit pages',h:'A4, Letter, mobile',op:'Fit PDF pages',v:'Fit',x:1,warn:'This changes each page boundary to the selected size and hides content outside it. Check every page before sharing. Your original is unchanged.',f:[{k:'size',l:'Page size',t:'sel',d:'a4',o:[['a4','A4'],['letter','Letter'],['mobile','Mobile'],['tablet','Tablet']]}]},
     {id:'uncrop',t:'Restore crop',h:'Undo Fit pages',op:'Restore PDF crop',v:'Restore',x:1,f:[]}],
   audio:[
@@ -443,7 +443,7 @@ BESPOKE['media-toolkit']=(spec,v,t)=>{
     const tiles=`<div class="card"><h2>What to do with these files${ks.length===1?` · ${MT_L[m]}`:''}</h2><div class="mt-tiles">${MT_OPS[m].map(x=>`<button class="mt-tile" aria-pressed="${x.id===o.id}" data-fi="task" data-t="${x.id}"${why?' aria-disabled="true"':''}><b>${esc(x.t)}</b><span>${esc(why?'Not available on this Mac':x.h)}</span></button>`).join('')}</div>
       ${S.caps==='loading'?`<p class="faint" style="font-size:12.5px;margin-top:10px">Loading operation availability…</p>`:why?`<p class="fi-chk" data-tone="bad" style="margin-top:10px">${esc(why)}</p>`:''}</div>`;
     const vals=S.set[m][o.id], wmg=o.wm===2?'Logo':o.wm?S.wm.variant:null;
-    const wmF=wmg?`${o.wm===1?fiF.seg('wmv','Watermark type',['Text','Logo'],S.wm.variant):''}${MT_WM[wmg].map(f=>field(f,'wm:'+wmg+'.'+f.k,S.wm[wmg+'.'+f.k])).join('')}${wmg==='Logo'?`<div class="fld fi-wide"><span class="lbl">Logo</span>${S.logo?`<span style="font-size:13px">${esc(S.logo)} · ready for one job · expires in five minutes · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MiB</span>`}${!S.logo?`<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>`:''}</div>`:''}`:'';
+    const wmF=wmg?`${o.wm===1?fiF.seg('wmv','Watermark type',['Text','Logo'],S.wm.variant):''}${MT_WM[wmg].map(f=>field(f,'wm:'+wmg+'.'+f.k,S.wm[wmg+'.'+f.k])).join('')}${wmg==='Logo'?`<div class="fld fi-wide"><span class="lbl">Logo</span>${S.logo?`<span style="font-size:13px">${esc(S.logo)} · ready for one job · expires in five minutes · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MB</span>`}${!S.logo?`<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>`:''}</div>`:''}`:'';
     const help=o.help||(m==='image'&&o.id==='optimize'?'Metadata is removed by default.':'Checked on this Mac. The original stays unchanged.');
     const settings=`<div class="card"><h2>Settings · ${esc(wmg==='Logo'&&m==='image'?'Add image watermark':o.op)}</h2>${o.f.length||wmg?`<div class="fields">${o.f.map(f=>field(f,`o:${m}:${o.id}:${f.k}`,vals[f.k])).join('')}${wmF}</div>`:`<p class="faint" style="font-size:13px">No settings for this task.</p>`}
       ${o.id==='convert'&&m==='image'&&['JPEG','BMP'].includes(vals.fmt)?`<div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>JPEG and BMP cannot preserve transparency. If the source has transparent pixels, OfficeKit composites them onto white. Choose PNG or WebP to retain transparency.</span></div>`:''}
@@ -605,7 +605,7 @@ document.addEventListener('keydown',e=>{ const sh=$('#sheet.on'); if(!sh||!$('.m
 BESPOKE_ACTION['media-toolkit']=()=>st.barFns&&st.barFns['b-act']&&st.barFns['b-act']();
 ['img-collage','img-icons','img-datauri','img-compare','img-text','qr'].forEach(k=>BESPOKE_ACTION[k]=()=>st.barFns&&st.barFns['b-act']&&!$('#b-act').disabled&&st.barFns['b-act']());
 
-/* ══ Image editor (owned by the overlays slice): today's colour palettes and defaults ══ */
+/* ══ Image editor (owned by the overlays slice): today's color palettes and defaults ══ */
 setTimeout(()=>{ try{
   if(typeof SE_COL!=='undefined') SE_COL.splice(0,SE_COL.length,'#e5484d','#f5a623','#f1bc26','#30a46c','#287bdd','#1c2024');
   if(typeof SE_HL!=='undefined') SE_HL.splice(0,SE_HL.length,'#f1bc26','#30a46c','#e0458b','#287bdd');

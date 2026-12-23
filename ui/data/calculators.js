@@ -244,7 +244,7 @@
         return kv([['Monthly EMI', usd(d.monthly_emi)], ['Total interest', usd(d.total_interest)], ['Total payment', usd(d.total_payment)]], {
           table: { caption: `Monthly repayment schedule · ${n} payments`, columns: ['Month', 'Payment', 'Principal', 'Interest', 'Remaining balance'],
             rows: d.schedule.map(row => [String(row.month), usd(row.payment), usd(row.principal_paid), usd(row.interest_paid), usd(row.remaining_balance)]) },
-          note: `Nominal annual rate, monthly payments. Fees and extra payments are excluded, and the final payment adjusts for cent rounding. Saving keeps all ${n} months.`,
+          note: `Fees and extra payments are not included. The last payment may differ by a few cents. Saving keeps all ${n} months.`,
           download: true,
         });
       },
@@ -261,12 +261,12 @@
       view(d, inputs, v) {
         const label = FREQ[v.freq] ? v.freq : 'Monthly';
         const elapsed = inputs.years * 12, fractional = elapsed - Math.floor(elapsed + 1e-10);
-        const note = [`${label} (${inputs.compound_freq === 1 ? 'once a year' : `${inputs.compound_freq} times per year`})`, 'nominal annual rate', 'equivalent monthly accrual',
-          inputs.monthly_contribution > 0 ? 'deposits at month-end' : 'no monthly deposits',
-          fractional > 1e-8 ? `final ${fmt4(fractional)} month earns interest only` : 'no partial final month'].join(' · ');
+        const note = [`${label} (${inputs.compound_freq === 1 ? 'once a year' : `${inputs.compound_freq} times per year`})`, 'yearly rate', 
+          inputs.monthly_contribution > 0 ? 'deposits at the end of each month' : 'no monthly deposits',
+          fractional > 1e-8 ? `final ${fmt4(fractional)} month earns interest only` : ''].filter(Boolean).join(' · ');
         return kv([['Future balance', usd(d.future_value)], ['Total invested', usd(d.total_invested)], ['Total interest', usd(d.total_interest_earned)]], {
           formula: `${usd(d.total_invested)} invested + ${usd(d.total_interest_earned)} interest`,
-          table: { caption: `Growth history (${d.growth_history.length} periods)`, columns: ['Period', 'Invested', 'Interest', 'Balance'],
+          table: { caption: 'Year by year', columns: ['Period', 'Invested', 'Interest', 'Balance'],
             rows: d.growth_history.map(item => [item.year % 1 === 0 ? `Year ${item.year}` : `Final · ${fmt4(item.year)} years`, usd(item.total_invested), usd(item.total_interest), usd(item.total_balance)]) },
           note,
         });
@@ -284,7 +284,7 @@
       check: checkVat,
       view: d => kv([[`Tax (${d.tax_rate_percent}%)`, n2(d.tax_amount)], ['Net amount', n2(d.net_amount)], ['Gross amount', n2(d.gross_amount)]], {
         formula: `${n2(d.net_amount)} × ${d.tax_rate_percent}%`,
-        note: 'Rate supplied by you · Jurisdiction not specified · Amounts rounded half-up to 2 decimal places. This is an arithmetic estimate, not jurisdiction-specific tax guidance.',
+        note: 'Uses the rate you entered and rounds to the nearest cent. Check your local tax rules.',
       }),
     },
     freelance_rate: {
@@ -298,7 +298,7 @@
       check: checkFreelance,
       view: (d, inputs) => kv([['Recommended hourly rate', `${usd(d.recommended_hourly_rate)} / hr`], ['Recommended day rate', `${usd(d.recommended_day_rate)} / day`], ['Gross annual revenue needed', usd(d.gross_annual_revenue_needed)]], {
         formula: `${usd(d.gross_annual_revenue_needed)} a year ÷ ${d.total_annual_billable_hours} billable hours`,
-        note: `Estimate assumptions · Grosses up your take-home target using your tax estimate, then adds ${usd(inputs.business_expenses_annual)} annual business expenses. Uses ${52 - inputs.vacation_weeks} working weeks of billable time. Day rate assumes 5 workdays/week. Jurisdiction-specific taxes, benefits and fees are not included.`,
+        note: `Works back from your take-home pay and tax estimate, then adds ${usd(inputs.business_expenses_annual)} a year of expenses. Counts ${52 - inputs.vacation_weeks} working weeks and 5 days a week. Local taxes, benefits and fees are not included.`,
       }),
     },
     margin_markup: {
@@ -308,7 +308,7 @@
         const show = value => value === null ? 'Undefined (zero denominator)' : `${n2(value)}%`;
         return kv([['Profit', n2(d.profit)], ['Gross margin (profit ÷ revenue)', show(d.gross_margin_percent)], ['Markup (profit ÷ cost)', show(d.markup_percent)]], {
           formula: `${loc(inputs.revenue)} − ${loc(inputs.cost)} (revenue − cost)`,
-          note: 'Negative profit is allowed when revenue is below cost. A zero denominator produces “undefined”, not a fabricated percentage. Taxes, fees and currency conversion are excluded.',
+          note: 'If you sell for less than it costs, the profit is negative. Taxes and fees are not included.',
         });
       },
     },
@@ -326,7 +326,7 @@
       },
       view: (d, inputs) => kv([['Whole units required', loc(d.break_even_units)], ['Contribution per unit', n2(d.contribution_margin)], ['Revenue required', n2(d.break_even_revenue)]], {
         formula: `${loc(inputs.fixed_costs)} ÷ (${loc(inputs.price_per_unit)} − ${loc(inputs.cost_per_unit)}), rounded up`,
-        note: 'Price must exceed variable cost. This simplified model excludes tax, fees, discounts, multiple products and other variable costs.',
+        note: 'The price must be higher than the cost of each unit. Tax, fees and discounts are not included.',
       }),
     },
     simple_interest: {
@@ -339,7 +339,7 @@
       },
       view: (d, inputs) => kv([['Simple interest', n2(d.interest_amount)], ['Total amount', n2(d.total_amount)]], {
         formula: `${loc(inputs.principal)} × ${loc(inputs.annual_rate_percent)}% × ${loc(inputs.time_value)} ${inputs.time_unit}`,
-        note: `Duration in years: ${d.time_in_years.toLocaleString(undefined, { maximumFractionDigits: 4 })}. Method: No compounding · half-up cent rounding. No fees, tax, day-count convention or irregular-period handling.`,
+        note: `Duration in years: ${d.time_in_years.toLocaleString(undefined, { maximumFractionDigits: 4 })}. Interest is not added to the balance. Fees and tax are not included.`,
       }),
     },
     depreciation: {
@@ -353,7 +353,7 @@
       view: (d, inputs) => kv([['Annual depreciation', n2(d.annual_depreciation)], ['Total depreciable', n2(d.total_depreciable)], ['Final book value', n2(d.schedule.at(-1).book_value)]], {
         formula: `(${loc(inputs.asset_cost)} − ${loc(inputs.salvage_value)}) ÷ ${inputs.useful_life_years} years`,
         table: { caption: 'Annual schedule · amounts in the entered currency', columns: ['Year', 'Depreciation', 'Book value'], rows: d.schedule.map(row => [String(row.year), n2(row.depreciation), n2(row.book_value)]) },
-        note: 'Straight-line only. The final period adjusts for cent rounding. Dates, partial years, declining-balance methods, tax treatment and currency conversion are excluded.',
+        note: 'The same amount is lost every year. Tax rules may use another method.',
       }),
     },
     everyday_percentages: {
@@ -374,19 +374,19 @@
       view(d, inputs, _v, request) {
         if (request.operation === 'percent_of') return kv([[`${inputs.percent}% of ${inputs.value}`, d.result.toFixed(2)]], {
           formula: `${loc(inputs.value)} × ${loc(inputs.percent)}%`,
-          note: 'Results round half-up to two decimal places. Percentage change requires a non-zero original value. Taxes, currency and jurisdiction are not inferred.' });
+          note: 'Rounded to two decimal places.' });
         if (request.operation === 'percentage_change') return kv([['Percentage change', `${d.change_percent > 0 ? '+' : ''}${d.change_percent.toFixed(2)}%`], ['Change', d.change_value.toFixed(2)], ['Direction', d.direction.replace('_', ' ')]], {
           formula: `(${loc(inputs.new_value)} − ${loc(inputs.original_value)}) ÷ ${loc(inputs.original_value)}`,
-          note: 'Original value must be non-zero; currency and units are not inferred.' });
+          note: 'Compared with the original value.' });
         return kv([['Price after discount', d.discounted_price.toFixed(2)], ['Savings', d.savings.toFixed(2)]], {
           formula: `${loc(inputs.price)} − ${loc(inputs.discount_percent)}% of ${loc(inputs.price)}`,
-          note: `Discount: ${inputs.discount_percent.toFixed(2)}%. Taxes and currency are not inferred.` });
+          note: `Discount: ${inputs.discount_percent.toFixed(2)}%. Taxes are not included.` });
       },
     },
     math_eval: {
       toolId: 'math_eval', title: 'Scientific calculation',
       request(v) {
-        const expression = String(v.expr ?? '');
+        const expression = mathText(v.expr);
         if (!expression.trim()) throw fail('Enter an expression to calculate.');
         if (expression.length > 512) throw fail('Expressions must be 512 characters or fewer.');
         return { path: '/api/math/eval', body: { expression, angle_mode: v.angle === 'Degrees' ? 'degrees' : 'radians' } };
@@ -460,6 +460,8 @@
       return value;
     });
   }
+  // √2 × 20 and 6 ÷ π, as people write them, in the engine's own notation.
+  const mathText = raw => String(raw ?? '').replace(/√\s*(\d+(?:\.\d+)?|π)/g, 'sqrt($1)').replace(/√/g, 'sqrt').replace(/π/g, 'pi').replace(/×/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/²/g, '^2').replace(/³/g, '^3');
   const lines = raw => text(raw).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   function readHolidays(raw) {
     return lines(raw).map(line => {
@@ -528,7 +530,7 @@
       },
       shape: { net_gain: 'number', roi_percent: 'number', total_cost: 'number' },
       view: d => kv([['Net gain', formatValue(d.net_gain)], ['Return on investment', formatPercent(d.roi_percent)], ['Total cost including fees', formatValue(d.total_cost)]],
-        { note: 'This is not annualised; use Growth rate (CAGR) for a yearly rate.' }),
+        { note: 'This is the total, not a yearly rate. For growth per year, use Growth rate.' }),
     },
     cagr: {
       title: 'Compound annual growth rate', path: '/api/calculator/cagr',
@@ -604,7 +606,7 @@
       },
       shape: { years: 'number', months: 'number', days: 'number', total_days: 'number', next_birthday: 'string', days_to_next_birthday: 'number' },
       view: d => kv([['Age', `${d.years} years, ${d.months} months, ${d.days} days`], ['Total days lived', formatValue(d.total_days)], ['Next birthday', d.next_birthday], ['Days until next birthday', formatValue(d.days_to_next_birthday)]],
-        { note: 'A 29 February birthday falls on 28 February in common years.' }),
+        { note: 'A birthday on 29 February counts as 28 February in other years.' }),
     },
     business_days: {
       title: 'Business days', path: '/api/calculator/business-days',

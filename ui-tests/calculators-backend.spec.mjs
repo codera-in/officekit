@@ -47,7 +47,7 @@ test('a date difference is the API\'s days, months and weeks', async ({ page, re
   const d = await ask(request, '/api/calculator/date-differences', { start_date: '2024-01-15', end_date: '2026-10-22', inclusive: false });
   await open(page, 'date_difference');
   const out = page.locator('#tresult');
-  await expect(out).toContainText(`Days between${d.days}`);
+  await expect(out).toContainText(`Days between${d.days.toLocaleString('en-US')}`);
   await expect(out).toContainText(`${d.years} years, ${d.months} months, ${d.rem_days} days`);
   await expect(out).toContainText(`${d.weeks} weeks, ${d.week_days} days`);
 });

@@ -63,7 +63,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     ui={}; v.innerHTML='';
     if(!S.document){
       const t=BYID.pdf_editor, pad=node('div'); pad.style.padding='28px';
-      pad.innerHTML=`<div class="tool"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MiB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div></div>`;
+      pad.innerHTML=`<div class="tool"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div></div>`;
       v.append(pad); hydrate(v); paintBar(); return; }
     const root=node('div',undefined,'pcx-ed'); root.tabIndex=-1; ui.root=root; v.append(root);
     // Head: file name, pages, Replace… and Close; object list, page number and zoom at the right.
@@ -103,7 +103,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     ui.side.addEventListener('input',markDirty); ui.side.addEventListener('change',markDirty);
     // The style controls are re-attached for every tool that draws.
     ui.style=node('div',undefined,'pcx-g4');
-    ui.main=input('Colour','color','#185c89',ui.style); ui.outer=input('Outline colour','color','#ffffff',ui.style);
+    ui.main=input('Color','color','#185c89',ui.style); ui.outer=input('Outline color','color','#ffffff',ui.style);
     ui.stroke=input('Line width','number',2,ui.style); ui.stroke.min=1; ui.stroke.max=24;
     ui.outerWidth=input('Outline width','number',0,ui.style); ui.outerWidth.min=0; ui.outerWidth.max=24;
     pointer();
@@ -156,7 +156,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     if(inv){ const sel=await inv('file_selection_open',{mode:'files',access:'read'}); if(!sel) return; const body=new FormData(); body.append('selection_id',sel.id); await load(body,(sel.displayNames&&sel.displayNames[0])||'Selected PDF'); return; }
     const f=await pickPdf(); if(f) await openFile(f);
   }
-  async function openFile(f){ if(f.size>64*1024*1024) throw Error('Choose a PDF smaller than 64 MiB.'); const body=new FormData(); body.append('file',f); await load(body,f.name); }
+  async function openFile(f){ if(f.size>64*1024*1024) throw Error('Choose a PDF smaller than 64 MB.'); const body=new FormData(); body.append('file',f); await load(body,f.name); }
   async function load(body,name){
     status('Opening PDF…'); const doc=await json('/api/pdf-documents',body); await release();
     Object.assign(S,{document:doc,name,revision:doc.revision,history:[doc.revision],cursor:0,page:1,fit:'width',scale:1,previewScale:0,mode:'annotate',tool:'select',saved:''}); S.epoch++;
@@ -267,7 +267,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     const coords=disclosure(ui.side,'Place by coordinates'); coords.append(muted('X, Y, Width and Height in PDF points.')); const get=precise(coords); link('Place on page',()=>place(get()),coords,'acc');
     if(tool==='signature'){ ui.side.append(muted('This is a visual signature only. Use Sign with certificate for a cryptographic signature.')); verifyLink(ui.side); }
   }
-  function imageData(file){ if(!file) throw Error('Choose an image file first.'); if(file.size>8*1024*1024) throw Error('Choose an image smaller than 8 MiB.');
+  function imageData(file){ if(!file) throw Error('Choose an image file first.'); if(file.size>8*1024*1024) throw Error('Choose an image smaller than 8 MB.');
     return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(Error('The image could not be read.')); r.readAsDataURL(file); }); }
   async function place(rect,points){
     const tool=S.tool; let op;
@@ -315,7 +315,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     }else if(obj.kind==='annotation'){
       const text=input('Annotation text','text',obj.text||'',ui.side); text.maxLength=10000;
       const style=node('div',undefined,'pcx-g4'); ui.side.append(style);
-      const color=input('Colour','color',obj.color||ui.main.value,style), outer=input('Outline colour','color',obj.outer_color||ui.outer.value,style), stroke=input('Line width','number',obj.stroke_width||2,style), ow=input('Outline width','number',obj.outer_width||0,style);
+      const color=input('Color','color',obj.color||ui.main.value,style), outer=input('Outline color','color',obj.outer_color||ui.outer.value,style), stroke=input('Line width','number',obj.stroke_width||2,style), ow=input('Outline width','number',obj.outer_width||0,style);
       position();
       S.pendingEdit=()=>mutate([H.annotationChange(obj,rectOf(get()),{text:text.value,color:color.value,outer_color:outer.value,stroke_width:Number(stroke.value),outer_width:Number(ow.value)})]);
     }
@@ -390,7 +390,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
       S.provider=null; let provider;
       if(kind.value==='pkcs11'){ secret.value=''; if(!inv) throw Error('USB token signing requires the desktop app and compatible installed middleware.'); provider=await inv('pdf_signing_provider_open'); if(!provider) return; }
       else{ if(!certSel&&!certFile.files[0]){ secret.value=''; throw Error('Choose a .p12 or .pfx certificate.'); } const body=new FormData(); body.append('kind','pkcs12');
-        if(certSel) body.append('selection_id',certSel.selection_id); else{ if(certFile.files[0].size>2*1024*1024){ secret.value=''; throw Error('Choose a certificate smaller than 2 MiB.'); } body.append('file',certFile.files[0]); }
+        if(certSel) body.append('selection_id',certSel.selection_id); else{ if(certFile.files[0].size>2*1024*1024){ secret.value=''; throw Error('Choose a certificate smaller than 2 MB.'); } body.append('file',certFile.files[0]); }
         body.append('password',secret.value); secret.value=''; provider=await json('/api/pdf-signing-providers',body); }
       S.provider=provider; certs.replaceChildren(); for(const c of provider.certificates||[]){ const o=node('option',c.subject||c.id); o.value=c.id; certs.append(o); }
       detail.textContent=(provider.certificates||[]).map(c=>`${c.subject||''} · Issuer: ${c.issuer||'Unavailable'} · Valid: ${c.valid_from||'Unavailable'} — ${c.valid_until||'Unavailable'}`).join('\n');

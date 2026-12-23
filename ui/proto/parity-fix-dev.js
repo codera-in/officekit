@@ -4,6 +4,8 @@
    Lines marked "Prototype:" are review helpers that fill a sample the real app would leave empty. */
 
 const DVT=['JSON & YAML','Base64','URL','JWT','Hash','Timestamp','Text','Lines','Find','Markdown','UUID'];
+/* Text tools and code tools are two sets: Count words does not offer JWT, and Hash does not offer Markdown. */
+const DV_TEXT=['Text','Lines','Find','Markdown'], dvSet=view=>DV_TEXT.includes(view)?DV_TEXT:DVT.filter(x=>!DV_TEXT.includes(x));
 const DV_HOME={'JSON & YAML':'devtools_format',Base64:'developer_utilities',URL:'url_codec',JWT:'jwt_inspector',Hash:'developer_utilities',Timestamp:'timestamp_converter',Text:'text_metrics',Lines:'text_lines',Find:'text_find',Markdown:'markdown_editor',UUID:'uuid_generator'};
 const DV_OF={devtools_format:'JSON & YAML',url_codec:'URL',jwt_inspector:'JWT',timestamp_converter:'Timestamp',uuid_generator:'UUID',
   text_metrics:'Text',text_case:'Text',text_slug:'Text',text_strip_html:'Text',text_smart_quotes:'Text',text_placeholder:'Text',
@@ -28,12 +30,12 @@ const dvSize=b=>b<10240?`${dvFmt(b)} B`:`${(b/1024).toFixed(1)} KB`;
 function dvTip(text){ const tip=$('#crumbs .tip'); if(tip) tip.textContent=text; }
 function dvCopied(msg){ toast('Copied'); const s=$('#status'); if(s){ s.className='status ok'; s.innerHTML=ico('check')+esc(msg); } }
 function dvSaved(name){ toast(`Saved ${name}.`); }
-function dvStrip(view){ return `<div class="ttabs dv-strip" role="tablist" aria-label="Developer utilities views">${DVT.map(x=>`<button role="tab" aria-selected="${x===view}" tabindex="${x===view?0:-1}" data-dvtab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`; }
+function dvStrip(view){ return `<div class="ttabs dv-strip" role="tablist" aria-label="${DV_TEXT.includes(view)?'Text tools':'Developer tools'}">${dvSet(view).map(x=>`<button role="tab" aria-selected="${x===view}" tabindex="${x===view?0:-1}" data-dvtab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`; }
 function dvGo(view){
   if(view==='Base64'||view==='Hash'){ const ts=tstate(SPECS.developer_utilities); ts.view=view; DVS.b64.op=view==='Hash'?'Calculate hashes':'Encode Base64'; DVS.b64.out=''; DVS.b64.err=''; }
   openTool(DV_HOME[view],true);
 }
-function dvViewOf(spec){ if(spec.id==='developer_utilities') return tstate(spec).view||'JSON & YAML'; return DV_OF[spec.id]; }
+function dvViewOf(spec){ if(spec.id==='developer_utilities') return tstate(spec).view||'Base64'; return DV_OF[spec.id]; }
 const dvCk=(id,label,on,dis)=>`<span class="checkrow dv-ck" role="checkbox" aria-checked="${!!on}" ${dis?'aria-disabled="true"':''} tabindex="0" data-dvck="${id}"><span class="ck">${ico('check')}</span>${esc(label)}</span>`;
 const dvSel=(id,opts,val,lbl,extra)=>`<div class="input sel dv-sel"><select data-dvsel="${id}" aria-label="${esc(lbl||id)}" ${extra||''}>${opts.map(o=>Array.isArray(o)?`<optgroup label="${esc(o[0])}">${o[1].map(x=>`<option ${x===val?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>`:`<option ${o===val?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
 
@@ -103,7 +105,7 @@ function dvToYaml(v,n=0){
 }
 const dvSortKeys=v=>Array.isArray(v)?v.map(dvSortKeys):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,dvSortKeys(v[k])])):v;
 const dvPy=v=>JSON.stringify(dvSortKeys(v),null,2).replace(/[\u007f-￿]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-/* Colour the output like the app: keys, strings, numbers and literals. */
+/* Color the output like the app: keys, strings, numbers and literals. */
 const dvPaint=s=>esc(s).replace(/(&quot;(?:[^&\\]|\\.|&(?!quot;))*?&quot;)(\s*:)?|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b(true|false|null)\b/g,(m,str,colon,n,lit)=>str?`<span class="${colon?'dv-k':'dv-s'}">${str}</span>${colon||''}`:n?`<span class="dv-n">${n}</span>`:`<span class="dv-l">${lit}</span>`);
 
 /* ── JSON & YAML Formatter ── */
@@ -138,7 +140,7 @@ function dvJsonView(v,spec){
     const ok=!!r.out&&!r.err&&!r.yerr;
     $('#dvj-badge').innerHTML=r.empty?'':r.big?`<span class="dv-bad">✕ Too large</span>`:ok?`<span class="chip-ok">✓ Valid ${r.kind}</span>`:`<span class="dv-bad">✕ Not valid${r.kind==='JSON'?' JSON':''}</span>`;
     $('#dvj-out').innerHTML=ok?dvPaint(r.out):`<span class="faint">${r.empty?'Formatted JSON or YAML appears here.':''}</span>`;
-    $('#dvj-err').innerHTML=r.big?`<div class="dv-ecard"><b>Input is larger than 1 MiB</b><span>Paste or open a smaller document.</span></div>`
+    $('#dvj-err').innerHTML=r.big?`<div class="dv-ecard"><b>Input is larger than 1 MB</b><span>Paste or open a smaller document.</span></div>`
       :r.err?`<div class="dv-ecard"><b>Line ${r.err.line}, column ${r.err.column}: ${esc(r.err.title)}</b><span>${esc(r.err.explain)}</span><span class="dv-elinks">${r.err.fix?`<a class="link acc" data-dvj="fix" data-k="${r.err.kind}">${esc(r.err.fix)}</a>`:''}<a class="link" data-dvj="goto" data-l="${r.err.line}">Go to line ${r.err.line}</a></span></div>`
       :r.yerr?`<div class="dv-ecard"><b>Not valid JSON or YAML. Check the indentation and punctuation.</b><span>JSON starts with { or [. Anything else is read as YAML.</span></div>`:'';
     $('#dvj-indent').disabled=S.view!=='Pretty';
@@ -170,7 +172,7 @@ function dvJsonView(v,spec){
   DV.paint=paint;
 }
 function dvJsonOpen(){
-  // Prototype: the picker accepts .json, .yaml and .yml up to 1 MiB; a sample file stands in for yours.
+  // Prototype: the picker accepts .json, .yaml and .yml up to 1 MB; a sample file stands in for yours.
   const S=DVS.json; S.file='order-1042.json'; S.text='{\n  "order": 1042,\n  "customer": {"name": "Sam Rivera", "city": "Leeds"},\n  "items": [\n    {"sku": "DESK-02", "qty": 1, "price": 420.00},\n    {"sku": "LAMP-07", "qty": 2, "price": 48.50},\n  ],\n  "paid": true\n}';
   const inp=$('#dvj-in'); if(inp){ inp.value=S.text; DV.paint&&DV.paint(); }
   toast('Opened order-1042.json');
@@ -190,7 +192,7 @@ const dvHex=buf=>[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0'))
 function dvB64url(s){ if(!s||s.length%4===1||/[^A-Za-z0-9_-]/.test(s)) return null; try{ const bin=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)); return Uint8Array.from(bin,c=>c.charCodeAt(0)); }catch(_){ return null; } }
 async function dvB64Run(){
   const S=DVS.b64, src=S.text, op=S.op;
-  if(dvBytes(src)>1048576) throw Error('Input must not exceed 1 MiB UTF-8.');
+  if(dvBytes(src)>1048576) throw Error('Input must not exceed 1 MB UTF-8.');
   if(op==='Encode Base64'){ let bin=''; for(const b of new TextEncoder().encode(src)) bin+=String.fromCharCode(b); return btoa(bin); }
   if(op==='Decode Base64'){ const t=src.trim(); if(!/^[A-Za-z0-9+/]*={0,2}$/.test(t)||t.length%4) throw Error('Use valid Base64 that decodes to UTF-8 text. Check the characters and padding, then try again.');
     try{ return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(t),c=>c.charCodeAt(0))); }catch(_){ throw Error('Use valid Base64 that decodes to UTF-8 text. Check the characters and padding, then try again.'); } }
@@ -210,9 +212,9 @@ async function dvB64Run(){
 function dvB64View(v,spec,view){
   const S=DVS.b64, hash=S.op==='Calculate hashes';
   const ph=S.op==='Inspect JWT (unverified)'?'Paste a three-part JWT':hash?'Text to hash (UTF-8)':S.op==='YAML to JSON'?'Paste YAML here':S.op==='Decode Base64'?'Paste Base64 text here':'Paste text or structured data';
-  const hint=S.op==='Inspect JWT (unverified)'?'Decoding only: signatures are not verified and claims are not trusted.':hash?'Hashes are computed over UTF-8 text. MD5 and SHA-1 are legacy checksums, not collision-resistant security. The optional HMAC key is used once and cleared with the input.':'Maximum input: 1 MiB UTF-8. Content is not saved or sent to a remote service.';
+  const hint=S.op==='Inspect JWT (unverified)'?'Decoding only: signatures are not verified and claims are not trusted.':hash?'Hashes are computed over UTF-8 text. MD5 and SHA-1 are legacy checksums, not collision-resistant security. The optional HMAC key is used once and cleared with the input.':'Up to 1 MB of text. Nothing is saved or sent.';
   const bar=()=>{ const has=!!S.out, ext=['Format JSON','YAML to JSON'].includes(S.op)?'json':S.op==='JSON to YAML'?'yaml':'txt';
-    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':'Run locally',p:1,dis:S.busy,fn:run}],S.err?'bad':has?'ok':''); };
+    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':hash?'Make hashes':'Convert',p:1,dis:S.busy,fn:run}],S.err?'bad':has?'ok':''); };
   const run=async()=>{ S.err=''; S.busy=true; bar(); await sleep(250);
     try{ S.out=await dvB64Run(); S.status=`${ico('check')}Done on this Mac. Input is not retained.`; }catch(e){ S.out=''; S.err=e.message; S.keyErr=!!e.key; S.status=''; }
     S.busy=false; draw(); };
@@ -220,7 +222,7 @@ function dvB64View(v,spec,view){
     v.innerHTML=`<div class="tool">${dvStrip(view)}
       <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of History, Favorites, bookmarks and telemetry.</p>
       <div class="card"><div class="fields">
-        <div class="fld"><label for="dvb-op">Tool and operation</label>${dvSel('op',DV_OPS,S.op,'Tool and operation','id="dvb-op"')}</div>
+        <div class="fld"><label for="dvb-op">What to do</label>${dvSel('op',DV_OPS,S.op,'What to do','id="dvb-op"')}</div>
         <div class="fld"><div class="dv-lrow"><label for="dvb-in">Input</label><a class="link" data-dvb="clear">Clear</a></div><textarea class="ta dv-code" id="dvb-in" maxlength="1048576" spellcheck="false" placeholder="${esc(ph)}">${esc(S.text)}</textarea>${S.err&&!S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>
         ${hash?`<div class="fld"><label for="dvb-key">HMAC key (optional)</label><div class="input"><input id="dvb-key" type="password" maxlength="4096" autocomplete="off" placeholder="Used transiently; never saved" value="${esc(S.key)}"></div>${S.err&&S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>`:''}
         <p class="faint dv-hint">${esc(hint)}</p>
@@ -251,7 +253,7 @@ function dvUrlParts(plain){
 }
 function dvUrlView(v){
   const S=DVS.url;
-  const sync=()=>{ S.err=''; try{ if(dvBytes(S.last==='plain'?S.plain:S.enc)>1048576) throw Error('Text must not exceed 1 MiB.'); if(S.last==='plain') S.enc=dvUrlEnc(S.plain,S.mode==='Whole URL'); else S.plain=dvUrlDec(S.enc); }catch(e){ S.err=e.message.includes('URI malformed')?'Text must contain valid Unicode.':e.message; } };
+  const sync=()=>{ S.err=''; try{ if(dvBytes(S.last==='plain'?S.plain:S.enc)>1048576) throw Error('Text must not exceed 1 MB.'); if(S.last==='plain') S.enc=dvUrlEnc(S.plain,S.mode==='Whole URL'); else S.plain=dvUrlDec(S.enc); }catch(e){ S.err=e.message.includes('URI malformed')?'Text must contain valid Unicode.':e.message; } };
   const paint=()=>{ sync(); const other=S.last==='plain'?$('#dvu-enc'):$('#dvu-plain'); if(other&&!S.err) other.value=S.last==='plain'?S.enc:S.plain;
     $('#dvu-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:'';
     const p=S.err?null:dvUrlParts(S.plain);
@@ -278,7 +280,7 @@ const DV_JWT_SAMPLE=(()=>{ const e=o=>btoa(JSON.stringify(o)).replace(/=+$/,'').
   return `${e({alg:'HS256',typ:'JWT'})}.${e({sub:'user-2841',name:'Sam Rivera',iat:now-4*3600,exp:now+6*3600})}.c2lnbmF0dXJlLW5vdC1jaGVja2Vk`; })();
 function dvJwtDecode(raw){
   const t=raw.trim().replace(/^Bearer\s+/i,''); if(!t) return null;
-  if(dvBytes(t)>1048576) return {err:'The token must not exceed 1 MiB.'};
+  if(dvBytes(t)>1048576) return {err:'The token must not exceed 1 MB.'};
   const p=t.split('.'); if(p.length!==3) return {err:`A JWT has three parts separated by dots (header.payload.signature); this has ${p.length}.`};
   const part=(s,l)=>{ const b=dvB64url(s); if(!b) throw Error(`The ${l} is not valid Base64URL.`); let x; try{ x=new TextDecoder('utf-8',{fatal:true}).decode(b); }catch(_){ throw Error(`The ${l} is not UTF-8 text.`); }
     let o; try{ o=JSON.parse(x); }catch(_){ throw Error(`The ${l} is not JSON.`); } if(!o||typeof o!=='object'||Array.isArray(o)) throw Error(`The ${l} must be a JSON object.`); return o; };
@@ -343,7 +345,7 @@ function dvTsView(v){
     out.innerHTML=!r?'':!ok?`<div class="errline">${ico('info')}<span>This is not a time OfficeKit can read. Try seconds like 1733307200, or a date like 2026-12-04 15:00.</span></div>`
       :`<div class="card"><table class="tb dv-rows"><tbody>${r.items.map((x,i)=>{ const zi=i-2, zone=zi>=0&&zi<S.zones.length?S.zones[zi]:null;
         return `<tr><td class="faint">${esc(x[0])}</td><td class="mono dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[0]==='Relative'?'':`<button class="row-act" data-dvt-copy="${esc(x[0].replace(/ \(.*\)$/,''))}">Copy</button>`}${zone?`<button class="row-act" data-dvt-rm="${esc(zone)}">Remove</button>`:''}</td></tr>`; }).join('')}</tbody></table>
-        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="For example Asia/Tokyo" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[]).map(z=>`<option value="${z}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[]).map(z=>`<option value="${z}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
     const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; paint(); } if(e.key==='Enter'){ const n=z.value.trim(); const er=zoneErr(n); if(er){ S.zerr=er; paint(); return; } S.zones.push(n); S.adding=false; S.zerr=''; paint(); } }; }
     ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':'');
   };
@@ -401,7 +403,7 @@ function dvLinesView(v){
     const ig=$('[data-dvck="ignoreCase"]',v); if(ig) ig.setAttribute('aria-disabled',String(!ignOk));
     out.value=r.text; $('#dvl-applied').textContent=r.note; const n=S.text.split(/\r\n|\r|\n/).length;
     const big=dvBytes(S.text)>1048576||n>200000;
-    ownBar(big?'Up to 200,000 lines and 1 MiB.':S.text?r.meta:'',[{l:'Download .txt',dis:!S.text||big,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!S.text||big,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],big?'bad':'');
+    ownBar(big?'Up to 200,000 lines and 1 MB.':S.text?r.meta:'',[{l:'Download .txt',dis:!S.text||big,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!S.text||big,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],big?'bad':'');
   };
   v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
     <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
@@ -413,7 +415,7 @@ function dvLinesView(v){
   let tm; $('#dvl-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
   v.onclick=e=>{ const el=e.target.closest('[data-dvck]'); if(el){ if(el.getAttribute('aria-disabled')==='true') return; const k=el.dataset.dvck; S[k]=!S[k]; el.setAttribute('aria-checked',S[k]); paint(); return; } dvClick(e); };
   v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k){ S[k]=e.target.value; paint(); } };
-  dvTip('Trim, remove empty lines and duplicates, sort, then reverse or shuffle, always in that order. Runs on this Mac; nothing is saved. Up to 200,000 lines and 1 MiB.');
+  dvTip('Trim, remove empty lines and duplicates, sort, then reverse or shuffle, always in that order. Runs on this Mac; nothing is saved. Up to 200,000 lines and 1 MB.');
   DV.copy=()=>S.text&&dvCopied('Result copied.');
   paint();
 }
@@ -446,13 +448,13 @@ function dvFindView(v){
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Find')}
       <div class="card"><div class="ttabs dv-sub" role="tablist">${['Replace','Extract'].map(x=>`<button role="tab" aria-selected="${x===S.mode}" data-dvf-mode="${x}">${x}</button>`).join('')}</div>
       ${S.mode==='Replace'?`<div class="fields two"><div class="fld"><label for="dvf-find">Find</label><div class="input"><input id="dvf-find" data-dvf="find" maxlength="4096" value="${esc(S.find)}" spellcheck="false" autocomplete="off"></div></div>
-        <div class="fld"><label for="dvf-rep">Replace with</label><div class="input"><input id="dvf-rep" data-dvf="replace" maxlength="4096" value="${esc(S.replace)}" placeholder="Replace with ($1 for a group)" spellcheck="false" autocomplete="off"></div></div></div>
+        <div class="fld"><label for="dvf-rep">Replace with</label><div class="input"><input id="dvf-rep" data-dvf="replace" maxlength="4096" value="${esc(S.replace)}" placeholder="${S.pattern?'Replace with ($1 for a group)':'Replace with (empty deletes it)'}" spellcheck="false" autocomplete="off"></div></div></div>
         <div class="dv-opts dv-flat">${dvCk('pattern','Pattern',S.pattern)}${dvCk('matchCase','Match case',S.matchCase)}${dvCk('wholeWords','Whole words',S.wholeWords)}</div>`
       :`<div class="dv-opts dv-flat"><label class="dv-inl">What to extract ${dvSel('kind',['Emails','Links','Phone numbers','Numbers','Hashtags & mentions','My pattern'],S.kind,'What to extract')}</label>
         ${S.kind==='My pattern'?`<div class="input dv-pat"><input data-dvf="userPattern" value="${esc(S.userPattern)}" placeholder="Pattern, for example \\d{4}" aria-label="Pattern" spellcheck="false" autocomplete="off"></div>`:''}${dvCk('unique','Remove duplicates',S.unique)}${dvCk('sort','Sort',S.sort)}</div>`}
-      <p class="faint dv-hint">Patterns stop after 1 second; text up to 1 MiB.</p><div id="dvf-msg"></div></div>
+      <div id="dvf-msg"></div></div>
       <div class="dv-panes"><div class="fld"><label for="dvf-in">Text</label><textarea class="ta dv-tall" id="dvf-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div>
-      <div class="fld">${S.mode==='Replace'?`<label>Matches</label><div class="dv-matches" id="dvf-m"></div><label for="dvf-out" style="margin-top:10px">Result</label><textarea class="ta dv-short" id="dvf-out" readonly></textarea>`:`<label for="dvf-out">Found</label><textarea class="ta dv-code dv-tall" id="dvf-out" readonly></textarea>`}</div></div></div>`;
+      <div class="fld">${S.mode==='Replace'?`<label>What will change</label><div class="dv-matches" id="dvf-m"></div><label for="dvf-out" style="margin-top:10px">Result</label><textarea class="ta dv-short" id="dvf-out" readonly></textarea>`:`<label for="dvf-out">Found</label><textarea class="ta dv-code dv-tall" id="dvf-out" readonly></textarea>`}</div></div></div>`;
     hydrate(v);
     let tm; $('#dvf-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
     $$('[data-dvf]',v).forEach(i=>i.oninput=()=>{ S[i.dataset.dvf]=i.value; clearTimeout(tm); tm=setTimeout(paint,150); });
@@ -463,7 +465,7 @@ function dvFindView(v){
     if((el=q('[data-dvck]'))){ const k=el.dataset.dvck; S[k]=!S[k]; el.setAttribute('aria-checked',S[k]); paint(); return; }
     dvClick(e); };
   v.onchange=e=>{ if(e.target.dataset.dvsel==='kind'){ S.kind=e.target.value; draw(); } };
-  dvTip('Replace text or a pattern with groups, or list every email, link, phone number, number or tag. Done on this Mac; nothing is saved. Patterns stop after 1 second.');
+  dvTip('Replace text or a pattern with groups, or list every email, link, phone number, number or tag. Done on this Mac; nothing is saved.');
   DV.copy=()=>{ const r=SPECS.text_find.compute(S,S.text); if(r&&r.text) dvCopied(S.mode==='Replace'?'Result copied.':'List copied.'); };
   draw();
   if(S.focusFind){ S.focusFind=false; const f=$('#dvf-find'); if(f) f.focus(); }
@@ -524,7 +526,7 @@ document.addEventListener('click',dvLeave,true); document.addEventListener('keyd
 document.addEventListener('keydown',e=>{
   if(st.view!=='tool'||!st.spec||$('#sheet').classList.contains('on')||$('#pal').classList.contains('on')||$('#win').classList.contains('away')) return;
   const c=st.spec.custom, mod=e.metaKey||e.ctrlKey;
-  if(e.target.closest&&e.target.closest('[data-dvtab]')&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); e.stopImmediatePropagation(); const i=DVT.indexOf(e.target.dataset.dvtab), n=DVT[(i+(e.key==='ArrowLeft'?-1:1)+DVT.length)%DVT.length]; dvGo(n); setTimeout(()=>{ const b=$(`[data-dvtab="${n}"]`); b&&b.focus(); },60); return; }
+  if(e.target.closest&&e.target.closest('[data-dvtab]')&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); e.stopImmediatePropagation(); const set=dvSet(e.target.dataset.dvtab), i=set.indexOf(e.target.dataset.dvtab), n=set[(i+(e.key==='ArrowLeft'?-1:1)+set.length)%set.length]; dvGo(n); setTimeout(()=>{ const b=$(`[data-dvtab="${n}"]`); b&&b.focus(); },60); return; }
   if(c!=='devutil'&&c!=='markdown'&&c!=='dataconv') return;
   if(mod&&e.key==='Enter'&&DV.copy){ e.preventDefault(); e.stopImmediatePropagation(); DV.copy(); return; }
   if(mod&&(e.key==='l'||e.key==='L')){ e.preventDefault(); e.stopImmediatePropagation(); const f=$('#v-tool textarea:not([readonly]),#v-tool input:not([type=checkbox])'); f&&f.focus(); return; }
@@ -558,7 +560,7 @@ BESPOKE.markdown=(spec,v,t)=>{
   const heads=()=>S.text.split('\n').map((l,i)=>[l.match(/^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/),i]).filter(x=>x[0]).map(([m,i])=>({lv:m[1].length,t:m[2].replace(/[*`_]/g,''),line:i}));
   const fileBar=()=>{ const w=words(); $('#dvm-fbar').innerHTML=`<b>${esc(S.name)}</b>${S.text!==S.saved?'<span class="dv-dot warn" title="Unsaved changes"></span>':''}<span class="faint">${dvFmt(w)} words · ${Math.max(w?1:0,Math.ceil(w/200))} min read</span><a class="link" data-dvm="open">Open file…</a>`; };
   const paintOut=()=>{ const o=$('#dvm-out'); if(!o) return;
-    if(dvBytes(S.text)>1048576){ o.innerHTML='<p class="faint">The preview stops at 1 MiB of text. Shorten the document to see it.</p>'; return; }
+    if(dvBytes(S.text)>1048576){ o.innerHTML='<p class="faint">The preview stops at 1 MB of text. Shorten the document to see it.</p>'; return; }
     if(S.pane==='Preview') o.innerHTML=S.text?`<div class="dv-md">${dvmHtml(S.text).replace(/<a href="([^"]*)">/g,'<a class="link" title="⌘-click to open $1">')}</div>`:'<p class="faint">The preview appears here.</p>';
     else if(S.pane==='HTML'){ const f=dvmHtml(S.text); o.innerHTML=`<p>${dvCk('full','Full page',S.full)}</p><pre class="out dv-code">${esc(S.full?dvmPage(f):f)}</pre>`; }
     else { const hs=heads(); o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.lv-1)*14}px"><b>${esc(h.t)}</b><span>H${h.lv}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
@@ -590,7 +592,7 @@ BESPOKE.markdown=(spec,v,t)=>{
       return; }
     dvClick(e); };
   v.onchange=e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; };
-  dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MiB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
+  dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
   DV.copy=null;
   if(spec.id==='html_to_markdown'&&!S.html) S.html='<h1>Team handbook</h1>\n<p>Read this <strong>before</strong> your first day. See <a href="https://intranet.example.com/it">IT setup</a>.</p>\n<ul><li>Laptop</li><li>Badge</li></ul>\n<script>analytics()<\/script><style>p{color:red}</style>';
   draw();
@@ -750,7 +752,7 @@ BESPOKE.dataconv=(spec,v,t)=>{
       ownBar(!T&&!err?'Paste a table or choose a file':ok?`${ico('check')}Converted as you type`:'✕ Check the input and the From menu',[{l:'Copy',dis:!ok||DC.to==='Excel',kc:['⌘','↩'],fn:()=>dvCopied('Copied.')},{l:`Download .${DC_EXT[DC.to]}`,p:1,dis:!ok,fn:()=>dvSaved(name)}],ok?'ok':err?'bad':'');
       DV.copy=()=>{ if(ok&&DC.to!=='Excel') dvCopied('Copied.'); };
       const i=$('#dc-in'); if(i){ let tm; i.oninput=()=>{ DC.text=i.value; clearTimeout(tm); tm=setTimeout(()=>{ draw(); const n=$('#dc-in'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },250); }; }
-      dvTip('Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MiB, pasted text up to 1 MiB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.');
+      dvTip('Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MB, pasted text up to 1 MB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.');
       return;
     }
     /* Clean & explore */
@@ -765,7 +767,7 @@ BESPOKE.dataconv=(spec,v,t)=>{
       <div class="ttabs dv-sub" role="tablist">${['Table','Profile','Rules','Chart'].map(x=>`<button role="tab" aria-selected="${x===DC.tab}" data-dc-tab="${x}">${x}</button>`).join('')}</div>`;
     let body='', btns=[], status=DC.status||'Opened. The original file is never changed.';
     if(DC.tab==='Table'){
-      const colMeta=A.cols.map((c,i)=>{ const vals=A.rows.map(r=>r[i]); return `${dcType(vals)} · ${vals.filter(x=>String(x).trim()==='').length} blank · ${new Set(vals).size} distinct`; });
+      const colMeta=A.cols.map((c,i)=>{ const vals=A.rows.map(r=>r[i]); return `${dcType(vals)} · ${vals.filter(x=>String(x).trim()==='').length} blank · ${new Set(vals).size} different`; });
       body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${DC.steps.length?`<ol class="dc-steps">${DC.steps.map((s,i)=>`<li><span>${i+1}. ${esc(DC_STEPNAME[s.op](s))} · ${dvFmt(A.counts[i][0])} rows${A.counts[i][1]?` · ${A.counts[i][1]} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
         <div class="dc-main">${DC.form?dcForm(A,DC.form):''}<div class="dv-ph dc-tools"><div class="input dc-filter"><input id="dc-filter" value="${esc(DC.filter)}" placeholder="Filter: city = London and amount > 10" spellcheck="false" autocomplete="off"></div>
           <span class="faint">Show only</span><button class="dc-chip" aria-pressed="${DC.show==='dup'}" data-dc-show="dup">Duplicates <span class="chip-n">${dup.size}</span></button><button class="dc-chip" aria-pressed="${DC.show==='blank'}" data-dc-show="blank">Blanks <span class="chip-n">${blanks.size}</span></button>${DC.rules.length?`<button class="dc-chip" aria-pressed="${DC.show==='fail'}" data-dc-show="fail">Rule failures <span class="chip-n">${fails.size}</span></button>`:''}</div>
@@ -790,7 +792,7 @@ BESPOKE.dataconv=(spec,v,t)=>{
         <p class="dv-foot"><span>${any.size} row${any.size===1?'':'s'} fail at least one rule.</span>${any.size?'<a class="link acc" data-dc="failing">Show failing rows</a>':''}</p>`:'<p class="faint dv-hint">No rules yet. Add a rule to check every row.</p>'}
         ${R?`<div class="dv-rform"><div class="fields two"><div class="fld"><label>Column</label>${dvSel('col',['',...A.cols],R.col,'Column','data-dcr="col"')}</div><div class="fld"><label>Rule</label>${dvSel('rule',['','Required','Unique','Number range','Date range','Length','One of a list','Looks like an email','Looks like a URL','Looks like a phone number','Matches a pattern'],R.rule,'Rule','data-dcr="rule"')}</div>
           ${['Number range','Length'].includes(R.rule)?`<div class="fld"><label>Minimum</label><div class="input"><input data-dcri="min" value="${esc(R.min)}" inputmode="decimal"></div></div><div class="fld"><label>Maximum</label><div class="input"><input data-dcri="max" value="${esc(R.max)}" inputmode="decimal"></div></div>`:''}
-          ${R.rule==='Date range'?`<div class="fld"><label>From YYYY-MM-DD</label><div class="input"><input data-dcri="min" value="${esc(R.min)}"></div></div><div class="fld"><label>To YYYY-MM-DD</label><div class="input"><input data-dcri="max" value="${esc(R.max)}"></div></div>`:''}
+          ${R.rule==='Date range'?`<div class="fld"><label>From</label><div class="input"><input type="date" data-dcri="min" value="${esc(R.min)}"></div></div><div class="fld"><label>To</label><div class="input"><input type="date" data-dcri="max" value="${esc(R.max)}"></div></div>`:''}
           ${R.rule==='One of a list'?`<div class="fld" style="grid-column:1/-1"><label>Allowed values, comma-separated</label><div class="input"><input data-dcri="vals" maxlength="20000" value="${esc(R.vals)}"></div></div>`:''}
           ${R.rule==='Matches a pattern'?`<div class="fld" style="grid-column:1/-1"><label>Pattern</label><div class="input"><input data-dcri="pattern" maxlength="4096" value="${esc(R.pattern)}"></div></div>`:''}</div>
           ${DC.rerr?`<div class="errline">${ico('info')}<span>${esc(DC.rerr)}</span></div>`:''}<p class="dv-foot"><a class="link acc" data-dc="addrule">Add rule</a><a class="link" data-dc="cancelrule">Cancel</a></p></div>`:`<p class="dv-foot"><a class="link acc" data-dc="newrule">Add rule…</a>${DC.rules.length?(DC.saved?'<a class="link" data-dc="forget">Forget saved rules</a>':'<a class="link" data-dc="saverules">Save rules for next time</a>'):''}</p>`}</div>`;
@@ -973,7 +975,7 @@ BESPOKE.cmptext=(spec,v,t)=>{
   const paint=()=>{
     const out=$('#ct-out'); if(!out) return; const a=CT.a, b=CT.b; let html='', copy=false, note='';
     $('#ct-view').hidden=!(a||b);
-    if(dvBytes(a)>1048576||dvBytes(b)>1048576){ out.innerHTML=`<div class="errline">${ico('info')}<span>Each side can be up to 1 MiB of text. Shorten it, or compare the files instead.</span></div>`; ownBar('Too large to compare here',[{l:'Copy changes',p:1,dis:1}],'bad'); return; }
+    if(dvBytes(a)>1048576||dvBytes(b)>1048576){ out.innerHTML=`<div class="errline">${ico('info')}<span>Each side can be up to 1 MB of text. Shorten it, or compare the files instead.</span></div>`; ownBar('Too large to compare here',[{l:'Copy changes',p:1,dis:1}],'bad'); return; }
     if(!a&&!b){ out.innerHTML=''; ownBar('',[{l:'Copy changes',p:1,dis:1}]); return; }
     if(!a||!b){ note='Paste the other text to compare'; }
     else { const isJ=s=>{ try{ JSON.parse(s); return /^\s*[{[]/.test(s); }catch(_){ return false; } };

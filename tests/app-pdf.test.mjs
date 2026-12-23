@@ -100,13 +100,13 @@ test('protect: modes, passwords and permissions from either spec, and 1.0.190\'s
   assert.equal(P.protectProblem({ mode: 'Both', passwordBoth: 'a', confirmBoth: 'a', ownerBoth: 'b', ownerConfirmBoth: 'b' }), '');
 });
 
-test('core selection: 1.0.190\'s rules and copy (2–20 for merge, one otherwise, PDFs only, 64 MiB)', () => {
+test('core selection: 1.0.190\'s rules and copy (2–20 for merge, one otherwise, PDFs only, 64 MB)', () => {
   const f = (name, size = 10) => ({ name, size });
   assert.equal(P.acceptCore('pdf_merge', [], [f('a.txt')]).error, 'Select non-empty PDF files only.');
   assert.equal(P.acceptCore('pdf_merge', [], [f('a.pdf', 0)]).error, 'Select non-empty PDF files only.');
   assert.equal(P.acceptCore('pdf_compress', [], [f('a.pdf'), f('b.pdf')]).error, 'This task accepts one PDF. Choose a single file.');
   assert.equal(P.acceptCore('pdf_merge', Array.from({ length: 19 }, (_, i) => f(`${i}.pdf`)), [f('x.pdf'), f('y.pdf')]).error, 'Merge accepts no more than 20 PDF files.');
-  assert.equal(P.acceptCore('pdf_merge', [f('a.pdf', 40 * 1024 * 1024)], [f('b.pdf', 30 * 1024 * 1024)]).error, 'Selected PDF files exceed the 64 MiB processing limit.');
+  assert.equal(P.acceptCore('pdf_merge', [f('a.pdf', 40 * 1024 * 1024)], [f('b.pdf', 30 * 1024 * 1024)]).error, 'Selected PDF files exceed the 64 MB processing limit.');
   assert.deepEqual(plain(P.acceptCore('pdf_merge', [f('a.pdf')], [f('b.PDF')]).files.map(x => x.name)), ['a.pdf', 'b.PDF']);
   assert.deepEqual(plain(P.acceptCore('pdf_compress', [f('a.pdf')], [f('b.pdf')]).files.map(x => x.name)), ['b.pdf']);
 });

@@ -59,7 +59,7 @@
     } catch { throw Error('Clipboard access failed. Download the result instead.'); }
   }
   async function downloadBlob(blob, fileName) {
-    if (!(blob instanceof Blob) || blob.size > SAVE_LIMIT) throw Error('Result exceeds the 64 MiB save limit.');
+    if (!(blob instanceof Blob) || blob.size > SAVE_LIMIT) throw Error('Result exceeds the 64 MB save limit.');
     if (typeof fileName !== 'string' || !fileName.length || fileName.length > 200 || /[\/\\\x00-\x1f]/.test(fileName) || /^\.+$/.test(fileName)) throw Error('Choose a valid filename.');
     if (typeof invoke() === 'function') {
       try {

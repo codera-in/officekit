@@ -9,7 +9,7 @@
   const GROUP_ICONS = { PDF: 'fa-file-pdf', Images: 'fa-image', Data: 'fa-table', 'File utilities': 'fa-toolbox', Archives: 'fa-file-zipper', Privacy: 'fa-user-shield', Statements: 'fa-file-invoice' };
   // File utilities (checksum, file type, ZIP, rename, compare…) work on any file, including one with no or an unknown extension.
   const ANY_FILE = '*';
-  // Upload tools read the whole file into the page, so one file and the batch are capped at 64 MiB.
+  // Upload tools read the whole file into the page, so one file and the batch are capped at 64 MB.
   const UPLOAD_LIMIT_BYTES = 64 * 1024 * 1024;
   // The tools and what they take come from file-intake-catalogue.js, which the launcher panel reads too.
   const catalogue = window.OfficeKitFileIntakeCatalogue?.groups || [];
@@ -190,7 +190,7 @@
   async function contentFiles(selection, files) {
     const result = [];
     for (const file of files) {
-      if (file.size_bytes > 64 * 1024 * 1024) throw new Error(`${file.name} exceeds the 64 MiB tool input limit.`);
+      if (file.size_bytes > 64 * 1024 * 1024) throw new Error(`${file.name} exceeds the 64 MB tool input limit.`);
       const response = await fetch(`/api/file-selections/${encodeURIComponent(selection.id)}/files/${encodeURIComponent(file.id)}/content`);
       if (!response.ok) throw new Error(`${file.name} could not be read. Choose the file again.`);
       const blob = await response.blob();

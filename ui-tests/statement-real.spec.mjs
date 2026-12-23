@@ -137,7 +137,7 @@ test('1.0.190\'s input errors, a server error and the API down show on the page;
   await choose(page, statement('locked.pdf'));
   await expect(err).toHaveText('Couldn’t read locked.pdf. Choose a readable PDF. If it is password-protected, unlock it first.');
   await choose(page, statement('huge.pdf'));
-  await expect(err).toHaveText('huge.pdf is larger than OfficeKit’s 64 MiB limit. Choose a smaller file.');
+  await expect(err).toHaveText('huge.pdf is larger than OfficeKit’s 64 MB limit. Choose a smaller file.');
   await choose(page, statement('blank.pdf'));
   await expect(err).toHaveText('Couldn’t find transaction rows in blank.pdf. Choose a statement with readable rows.');
   await expect(err.locator('.ok-rb')).toHaveCount(0);

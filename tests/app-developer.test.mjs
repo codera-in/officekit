@@ -29,7 +29,7 @@ test('devtools/process: client checks send nothing; a refusal reads as 1.0.190 w
   assert.equal(bad.message, 'This JSON is not valid. Check commas, brackets and quoted property names, then format again.');
   assert.equal(bad.inputError, true);
   assert.equal((await fails(D.process('base64_encode', '\ud800', f))).message, 'Text must contain valid Unicode.');
-  assert.equal((await fails(D.process('base64_encode', 'x'.repeat(1_048_577), f))).message, 'Input must not exceed 1 MiB UTF-8.');
+  assert.equal((await fails(D.process('base64_encode', 'x'.repeat(1_048_577), f))).message, 'Input must not exceed 1 MB UTF-8.');
   assert.equal(f.calls.length, 0);
   assert.equal((await fails(D.process('base64_decode', '%%', reply(422, { detail: 'x' })))).message, 'Use valid Base64 that decodes to UTF-8 text. Check the characters and padding, then try again.');
   assert.equal((await fails(D.process('yaml_to_json', ':', reply(422, {})))).message, 'This YAML is not valid. Check indentation and punctuation, then try again.');

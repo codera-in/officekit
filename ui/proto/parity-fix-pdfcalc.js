@@ -1,7 +1,7 @@
 /* ── Parity fix, slice pdfcalc: PDF tools and calculators ──
    Brings the PDF pages and the calculators in line with today's app: the output preview and scope note,
    split groups, engine previews, Bates ranges, the page grid's blank-page mode, the PDF editor's panels,
-   calculator Save result, error prompts, per-row unit copy, the time-zone fold choice and the colour
+   calculator Save result, error prompts, per-row unit copy, the time-zone fold choice and the color
    converter's info and Recent list. Copy and limits come from index.html (PDF_TOOL_COPY ~4672, calculators
    ~2767-3090, #tab-color 1831), officekit-slice-pdf-tools.js, officekit-pdf-editor.js,
    officekit-slice-calculators.js and officekit-color.js. Lines marked "Prototype:" are review helpers. */
@@ -75,7 +75,7 @@ function splitSync(spec){
 function splitAdd(spec){
   const ts=tstate(spec), g=groups(spec); if(g.length>=50) return;
   const k=PCX.split++, show={field:'parity',is:'Page ranges'}, at=spec.fields.findIndex(f=>f.id===g[g.length-1]+'pages')+1;
-  spec.fields.splice(at,0,{id:`g${k}name`,label:'Output filename',type:'text',default:`pages-${g.length+1}.pdf`,maxLength:120,showIf:show},{id:`g${k}pages`,label:'Pages',type:'text',placeholder:'For example: 1-3, 5',showIf:show});
+  spec.fields.splice(at,0,{id:`g${k}name`,label:'Name of the new PDF',type:'text',default:`pages-${g.length+1}.pdf`,maxLength:120,showIf:show},{id:`g${k}pages`,label:'Pages',type:'text',placeholder:'For example: 1-3, 5',showIf:show});
   ts.values[`g${k}name`]=`pages-${g.length+1}.pdf`; ts.values[`g${k}pages`]='';
   redrawFields(spec); setTimeout(()=>{ const i=$(`#f-g${k}name`); if(i) i.focus(); },0);
 }
@@ -130,7 +130,7 @@ function pdfAfter(spec){
       h+=`<p class="faint pcx-cap proto-only">Prototype: try a PDF that is <a class="link" data-pcun="locked">password protected</a> · <a class="link" data-pcun="open">not protected</a> · <a class="link" data-pcun="restricted">restricted</a></p>`; }
     if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; h+=`<p class="pcx-line mono">${[...String(raw||'')].length} entered · ${bytes(raw)} normalized / 127 bytes</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
-      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 groups</span></div><div class="rlist">${g.map(k=>`<div class="li"><b>${esc(v[k+'name']||'Name an output')}</b><span>— pages ${esc(v[k+'pages']||'choose pages')}</span><a class="row-act link ${g.length<=2?'dis':''}" data-pcsplit="${k}" aria-label="Remove group" title="${g.length<=2?'Two groups at least':'Remove group'}">×</a></div>`).join('')}</div><p class="faint pcx-cap">Download preview · split-pages.zip</p></div>`;
+      if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div><div class="rlist">${g.map(k=>`<div class="li"><b>${esc(v[k+'name']||'Name an output')}</b><span>${v[k+'pages']?`pages ${esc(v[k+'pages'])}`:'No pages chosen yet'}</span><a class="row-act link ${g.length<=2?'dis':''}" data-pcsplit="${k}" aria-label="Remove part" title="${g.length<=2?'Two parts at least':'Remove part'}">×</a></div>`).join('')}</div><p class="faint pcx-cap">Download preview · split-pages.zip</p></div>`;
       else h+=`<p class="pcx-line">Every ${v.parity==='Odd pages'?'odd':'even'} page of the file goes into one new PDF, in page order.</p>`; }
     if(files.length||spec.id==='pdf_merge'){
       let line='';
@@ -142,7 +142,7 @@ function pdfAfter(spec){
       h+=previewHTML(spec,ts);
     }
     if(spec.id==='pdf_compare'&&ts.tab==='Visual') h+=visualHTML(ts);
-    if(!/inspect|metadata_view/.test(spec.id)) h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'A new output file will be created. Your selected original stays unchanged.':'A new PDF will be created. Nothing overwrites your selected originals.'}</p>`;
+    if(!/inspect|metadata_view/.test(spec.id)) h+=`<p class="faint pcx-cap">${/table|text_extract|compare/.test(spec.id)?'A new output file will be created. Your selected original stays unchanged.':spec.id==='pdf_to_images'?'The pictures are saved together in one ZIP. Your original stays unchanged.':'A new PDF will be created. Nothing overwrites your selected originals.'}</p>`;
   } else {
     if(spec.id==='pdf_table_extractor'){ const T=[['Page 2 · Table 1 · 42 rows · 4 columns'],['Page 3 · Table 1 · 18 rows · 3 columns'],['Page 5 · Table 2 · 7 rows · 5 columns']], sel=ts.pcTable||0;
       h+=`<div class="pcx-sec"><span class="lbl">3 tables found · choose one</span>${T.map((x,i)=>`<div class="checkrow" role="radio" aria-checked="${i===sel}" data-pctable="${i}"><span class="ck pcx-radio">${ico('dot')}</span><span class="t">${esc(x[0])}</span></div>`).join('')}<div class="fld pcx-fmt"><span class="lbl">Export as</span><div class="seg" role="group" aria-label="Export as">${['CSV','XLS','XLSX'].map(f=>`<button aria-pressed="${(ts.pcFmt||'CSV')===f}" data-pcfmt="${f}">${f}</button>`).join('')}</div></div><p class="faint pcx-cap">Saved as ${esc(stem(files[0]))}_page_0${[2,3,5][sel]}_table_0${[1,1,2][sel]}.${(ts.pcFmt||'CSV').toLowerCase()} · formula-safe export.</p></div>`; }
@@ -168,13 +168,13 @@ function calcAfter(spec){
   const col=$('#v-tool .nl-in'); if(col&&!$('.pcx-msgs',col)) col.insertAdjacentHTML('beforeend',msgs(spec));
 }
 // Shown with thousands separators; Copy keeps the plain number.
-const unitCommas=el=>$$('.rlist .li b',el).forEach(b=>{ b.textContent=b.textContent.replace(/^-?\d{4,}(?=\D)/,n=>Number(n).toLocaleString('en-US')); });
+const unitCommas=el=>$$('.rlist .li b',el).forEach(b=>{ b.textContent=b.textContent.replace(/^-?\d+(\.\d+)?(?= )/,n=>plNum(n)??n); });
 function calcPaint(spec){
   const ts=tstate(spec), el=$('#tresult'); if(!el||!canRun(BYID[spec.id])) return;
   if(spec.id==='time_zone_converter') foldSync(spec,ts);
   if(ts.error){
-    const m=ts.error;
-    if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m)}</b></div></div>`; return; }
+    const m=plainError(ts.error);
+    if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m==='Enter an expression to calculate.'?'Type a calculation, or press an example.':m)}</b></div></div>`; return; }
     if(spec.id==='units_convert'){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>${ts.pcLast?`<div class="pcx-stale" data-stale>${resultHTML(ts.pcLast,spec,ts)}</div>`:''}`; unitCommas(el); hydrate(el); return; }
     const p=PROMPT.find(x=>x[0].test(m));
     el.innerHTML=`<div class="errline pcx-err">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
@@ -291,9 +291,9 @@ BESPOKE['pdf-editor']=(spec,v,t)=>{
   const FONTS=['Helvetica','Helvetica Bold','Helvetica Oblique','Helvetica Bold Oblique','Times Roman','Times Bold','Times Italic','Times Bold Italic','Courier','Courier Bold','Courier Oblique','Courier Bold Oblique'];
   const OBJ=['Text: Residential Lease Agreement',...PARAS.map(p=>'Text: '+p.slice(0,38)+'…'),'Image: Company logo','Text: Initials box (form field)','Annotation: Highlight','Annotation: Note','Image: Floor plan','Text: Page footer'];
   const fld=(l,c,id)=>`<div class="fld"><label ${id?`for="${id}"`:''}>${l}</label>${c}</div>`, inp=(v2,a='')=>`<div class="input"><input value="${esc(v2)}" ${a}></div>`, sel=(o,d,a='')=>`<div class="input sel"><select ${a}>${o.map(x=>`<option ${x===d?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`;
-  const colour=(l,c)=>fld(l,`<div class="input"><input type="color" value="${c}" style="flex:none;width:28px;height:24px"><span class="mono" style="margin-left:8px">${c}</span></div>`);
+  const color=(l,c)=>fld(l,`<div class="input"><input type="color" value="${c}" style="flex:none;width:28px;height:24px"><span class="mono" style="margin-left:8px">${c}</span></div>`);
   const coords=`<details class="pcx-coords"><summary>Place by coordinates</summary><div class="pcx-g4">${['X','Y','Width','Height'].map((k,i)=>fld(k,inp([72,540,180,48][i],'type="number"'))).join('')}</div><a class="link acc" data-pe="place">Place on page</a><p class="faint pcx-cap">PDF points. A keyboard alternative to dragging.</p></details>`;
-  const style=(textOnly)=>textOnly?colour('Colour','#185c89'):`${colour('Colour','#185c89')}${colour('Outline colour','#ffffff')}${fld('Line width',inp(2,'type="number" min="1" max="24"'))}${fld('Outline width',inp(0,'type="number" min="0" max="24"'))}`;
+  const style=(textOnly)=>textOnly?color('Color','#185c89'):`${color('Color','#185c89')}${color('Outline color','#ffffff')}${fld('Line width',inp(2,'type="number" min="1" max="24"'))}${fld('Outline width',inp(0,'type="number" min="0" max="24"'))}`;
   const pos=`<div class="pcx-g4">${['X','Y','Width','Height'].map((k,i)=>fld(k,inp([96,300,404,60][i],'type="number"'))).join('')}</div>`;
   function panel(){
     const T=ts.tool;
@@ -306,13 +306,13 @@ BESPOKE['pdf-editor']=(spec,v,t)=>{
       if(ts.selText==='footer') return `<h2>Edit text</h2><div class="pcx-note warn">This object cannot be edited safely. Its text uses a font that cannot be re-encoded.</div>`;
       return `<h2>Edit text</h2><div class="fields">${fld('Text content',`<textarea class="ta" style="min-height:90px" maxlength="10000" data-pe-edit>${esc(PARAS[ts.selText])}</textarea>`)}${fld('Replacement font',sel(FONTS,'Times Roman'))}${fld('Text size',inp(12.5,'type="number" min="6" max="120" data-pe-edit'))}</div><p class="faint pcx-cap">Matched to the original font (Times-Roman). Built-in fonts cover Western European letters and common punctuation. Review the layout after applying.</p>`; }
     if(T==='Edit images'){ if(!ts.selImg) return `<h2>Edit images</h2><p class="muted">Click an image on the page, or choose it in the Object list.</p>`;
-      return `<h2>Edit images</h2><div class="fields">${fld('Replacement image','<a class="link acc" data-pe="img">Choose image…</a><span class="faint pcx-cap">PNG or JPEG, up to 8 MiB</span>')}${fld('Rotate image',sel(['No rotation','90° clockwise','180°','270° clockwise'],'No rotation','data-pe-edit'))}<div class="fgroup">Crop image · intrinsic pixels</div><div class="pcx-g4">${['Left','Top','Right','Bottom'].map(k=>fld(k,inp(0,'type="number" min="0" data-pe-edit'))).join('')}</div><div class="fgroup">Position and size</div>${pos}</div><a class="link red" data-pe="delsel">Delete selected</a>`; }
-    if(T==='Add image') return `<h2>Add image</h2><div class="fields">${fld('Image file','<a class="link acc" data-pe="img">Choose image…</a><span class="faint pcx-cap">PNG or JPEG, up to 8 MiB</span>')}</div><p class="faint pcx-cap">Drag on the page to place it.</p>${coords}`;
+      return `<h2>Edit images</h2><div class="fields">${fld('Replacement image','<a class="link acc" data-pe="img">Choose image…</a><span class="faint pcx-cap">PNG or JPEG, up to 8 MB</span>')}${fld('Rotate image',sel(['No rotation','90° clockwise','180°','270° clockwise'],'No rotation','data-pe-edit'))}<div class="fgroup">Crop image · intrinsic pixels</div><div class="pcx-g4">${['Left','Top','Right','Bottom'].map(k=>fld(k,inp(0,'type="number" min="0" data-pe-edit'))).join('')}</div><div class="fgroup">Position and size</div>${pos}</div><a class="link red" data-pe="delsel">Delete selected</a>`; }
+    if(T==='Add image') return `<h2>Add image</h2><div class="fields">${fld('Image file','<a class="link acc" data-pe="img">Choose image…</a><span class="faint pcx-cap">PNG or JPEG, up to 8 MB</span>')}</div><p class="faint pcx-cap">Drag on the page to place it.</p>${coords}`;
     if(T==='Recognise scanned text'){ if(ts.ocr==='review') return `<h2>Review recognised text</h2><div class="pcx-ocr"><div class="pcx-scan"></div><textarea class="ta" style="min-height:52px">Inventory schedule · Appendix B</textarea></div><div class="pcx-ocr"><div class="pcx-scan"></div><textarea class="ta" style="min-height:52px">Living room: sofa, two armchairs, oak table</textarea></div><div class="checkrow" role="checkbox" aria-checked="${!!ts.ocrOk}" data-pe="ocrok"><span class="ck">${ico('check')}</span><span class="t">I reviewed the recognised text</span></div>`;
       return `<h2>Recognise scanned text</h2><div class="fields">${fld('Installed OCR language',inp('eng','maxlength="40"'))}${fld('Output',sel(['Editable reconstruction','Searchable text layer'],ts.ocrOut||'Editable reconstruction','data-pe-ocrout'))}</div><p class="faint pcx-cap">Recognition runs on this Mac. Each region is shown for review before it is applied.</p>`; }
-    if(T==='Signature appearance') return `<h2>Signature appearance</h2><div class="fields">${fld('Appearance source',sel(['Draw signature on page','Use signature image'],ts.sigSrc||'Draw signature on page','data-pe-sigsrc'))}${ts.sigSrc==='Use signature image'?fld('Image file','<a class="link acc" data-pe="img">Choose image…</a><span class="faint pcx-cap">PNG or JPEG, up to 8 MiB</span>'):''}</div><p class="faint pcx-cap">This is a visual signature only. Use Sign with certificate for a cryptographic signature.</p>${coords}`;
+    if(T==='Signature appearance') return `<h2>Signature appearance</h2><div class="fields">${fld('Appearance source',sel(['Draw signature on page','Use signature image'],ts.sigSrc||'Draw signature on page','data-pe-sigsrc'))}${ts.sigSrc==='Use signature image'?fld('Image file','<a class="link acc" data-pe="img">Choose image…</a><span class="faint pcx-cap">PNG or JPEG, up to 8 MB</span>'):''}</div><p class="faint pcx-cap">This is a visual signature only. Use Sign with certificate for a cryptographic signature.</p>${coords}`;
     if(T==='Sign with certificate'){ const src=ts.certSrc||'Certificate file (.p12 / .pfx)';
-      return `<h2>Sign with certificate</h2><div class="fields">${fld('Certificate source',sel(['Certificate file (.p12 / .pfx)','USB DSC token'],src,'data-pe-certsrc'))}${src==='USB DSC token'?'<p class="faint pcx-cap">Uses the token’s installed middleware on this Mac.</p>':fld('Certificate file',`<a class="link acc" data-pe="cert">${ts.certFile?'Choose another…':'Choose certificate…'}</a><span class="faint pcx-cap">${ts.certFile?'Sam-Patel.p12 · 3 KB':'.p12 or .pfx, up to 2 MiB'}</span>`)}${fld('Certificate password / token PIN',inp('','type="password" maxlength="1024" autocomplete="off"'))}${ts.certs?fld('Certificate',sel(['Sam Patel · issued by Example CA · valid to 2027-11-30'],'')):''}<div class="swrow" role="switch" aria-checked="${ts.vis!==false}" tabindex="0" data-pe="vis"><span>Visible signature (drag on the page)</span><span class="sw"></span></div>${fld('Reason (optional)',inp('','maxlength="200"'))}</div>${ts.vis!==false?coords:''}<p class="faint pcx-cap">Integrity is checked on this Mac. No online trust or revocation checks are made. Passwords and PINs are never stored.</p><a class="link" data-pe="verify">Check existing signatures</a>${ts.verify?'<div class="card pcx-verify"><b>Signature verification</b><p class="muted">No digital signatures found.</p></div>':''}`; }
+      return `<h2>Sign with certificate</h2><div class="fields">${fld('Certificate source',sel(['Certificate file (.p12 / .pfx)','USB DSC token'],src,'data-pe-certsrc'))}${src==='USB DSC token'?'<p class="faint pcx-cap">Uses the token’s installed middleware on this Mac.</p>':fld('Certificate file',`<a class="link acc" data-pe="cert">${ts.certFile?'Choose another…':'Choose certificate…'}</a><span class="faint pcx-cap">${ts.certFile?'Sam-Patel.p12 · 3 KB':'.p12 or .pfx, up to 2 MB'}</span>`)}${fld('Certificate password / token PIN',inp('','type="password" maxlength="1024" autocomplete="off"'))}${ts.certs?fld('Certificate',sel(['Sam Patel · issued by Example CA · valid to 2027-11-30'],'')):''}<div class="swrow" role="switch" aria-checked="${ts.vis!==false}" tabindex="0" data-pe="vis"><span>Visible signature (drag on the page)</span><span class="sw"></span></div>${fld('Reason (optional)',inp('','maxlength="200"'))}</div>${ts.vis!==false?coords:''}<p class="faint pcx-cap">Integrity is checked on this Mac. No online trust or revocation checks are made. Passwords and PINs are never stored.</p><a class="link" data-pe="verify">Check existing signatures</a>${ts.verify?'<div class="card pcx-verify"><b>Signature verification</b><p class="muted">No digital signatures found.</p></div>':''}`; }
     return '';
   }
   function primary(){
@@ -327,7 +327,7 @@ BESPOKE['pdf-editor']=(spec,v,t)=>{
   const src0=()=>(ts.certSrc||'Certificate file (.p12 / .pfx)')!=='USB DSC token';
   async function job(label,then){ ts.busy=label; draw(); await sleep(1400); if(!ts.busy) return; ts.busy=0; then(); if(here(spec)) draw(); }
   const draw=()=>{
-    if(!ts.file){ v.innerHTML=`<div style="padding:28px"><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MiB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
+    if(!ts.file){ v.innerHTML=`<div style="padding:28px"><div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Edit, annotate or sign a PDF</b><span>Drop a PDF here. The original file is never changed. · up to 64 MB</span></div><button class="btn" data-pe="open">${ico('plus')}Choose PDF…</button></div>${msgs(spec)}</div></div>`; hydrate(v); ownBar('Choose a PDF to begin.',[]); return; }
     const p=panel(), selTool=['Select','Edit text','Edit images'].includes(ts.tool);
     const marks=ts.marks.filter(m=>/^t,/.test(m)).map((m,i)=>{ const [,x,y]=m.split(','); return `<div class="pcx-ann${ts.selAnn===i?' on':''}" data-pann="${i}" style="left:${x}px;top:${y}px">Initialled · SP</div>`; }).join('');
     v.innerHTML=`<div class="pcx-ed">
@@ -353,7 +353,7 @@ BESPOKE['pdf-editor']=(spec,v,t)=>{
       else if(k==='redo'){ const r=ts.redo.pop(); if(r==='sig') ts.sig=1; else if(r) ts.marks.push(r); }
       else if(k==='more') ts.objs=Math.min(OBJ.length,ts.objs+100); else if(k==='place'){ ts.marks.push('t,120,520'); toast('Placed on page '+ts.page); }
       else if(k==='delsel'){ if(ts.selAnn!=null){ ts.marks.splice(tIdx(ts.selAnn),1); ts.selAnn=null; } else { ts.selImg=0; toast('Image deleted'); } }
-      else if(k==='img'){ toast('Choose a PNG or JPEG up to 8 MiB'); ts.edited=1; } else if(k==='cert'){ ts.certFile=1; } else if(k==='vis'){ ts.vis=ts.vis===false; } else if(k==='verify'){ ts.verify=!ts.verify; }
+      else if(k==='img'){ toast('Choose a PNG or JPEG up to 8 MB'); ts.edited=1; } else if(k==='cert'){ ts.certFile=1; } else if(k==='vis'){ ts.vis=ts.vis===false; } else if(k==='verify'){ ts.verify=!ts.verify; }
       else if(k==='ocrok'){ ts.ocrOk=!ts.ocrOk; } else if(k==='cancel'){ ts.busy=0; toast('Cancellation requested.'); }
       draw(); return; }
     if(m){ ts.mode=m.dataset.pm2; pick(DEF[ts.mode]); return; }
@@ -388,7 +388,7 @@ document.addEventListener('keydown',e=>{
   if(ts.selAnn!=null&&/^Arrow/.test(e.key)){ e.preventDefault(); const d=e.shiftKey?10:1, m=ts.marks.filter(x=>/^t,/.test(x))[ts.selAnn]; if(!m) return; let [,x,y]=m.split(',').map(Number); if(e.key==='ArrowLeft') x-=d; if(e.key==='ArrowRight') x+=d; if(e.key==='ArrowUp') y-=d; if(e.key==='ArrowDown') y+=d; ts.marks[ts.marks.indexOf(m)]=`t,${x},${y}`; E.draw(); }
 });
 
-/* ── Colour converter: info popover with Clear recent, per-row copy, Recent up to 12, picking ── */
+/* ── Color converter: info popover with Clear recent, per-row copy, Recent up to 12, picking ── */
 BESPOKE['color-picker']=(spec,v,t)=>{
   const ts=tstate(spec); ts.fmt=ts.fmt||'HEX'; ts.alpha=ts.alpha??50; ts.recent=ts.recent||['#4F46E5','#F59E0B','#10B981','#0EA5E9'];
   const addRecent=h=>{ h=h.slice(0,7).toUpperCase(); ts.recent=[h,...ts.recent.filter(x=>x!==h)].slice(0,12); };
@@ -396,16 +396,16 @@ BESPOKE['color-picker']=(spec,v,t)=>{
     let r; try{ r=spec.compute({color:ts.values.color}); ts.last=r; ts.err=null }catch(e){ ts.err=e.message; r=ts.last||spec.result; }
     const it=Object.fromEntries(r.items), hex=(it.HEX||'#1F6FEB').slice(0,7), a=Math.round((r.opacity??100)*2.55).toString(16).padStart(2,'0'), op=r.opacity??100;
     v.innerHTML=`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)} <a class="link" data-cp="info" aria-expanded="${!!ts.info}" title="About the Color converter">ⓘ</a></p>
-      ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colours, CMYK and colour profiles aren't converted.</p><a class="link red" data-cp="clear">Clear recent</a></div>`:''}
+      ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colors, CMYK and color profiles aren't converted.</p><a class="link red" data-cp="clear">Clear recent</a></div>`:''}
       <div class="split r"><div><div class="swatch" style="background:linear-gradient(${hex}${a},${hex}${a}),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/14px 14px"></div>
         <p class="faint" style="font-size:12.5px;margin-top:6px">${op>=100?'Opaque':op+'% opaque'}</p>
-        <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap"><a class="link acc" data-cp="pick">◉ Pick from screen</a><a class="link" data-cp="panel">Colours…</a><a class="link" data-tool="color_reader">Read an object’s color</a></div>
+        <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap"><a class="link acc" data-cp="pick">◉ Pick from screen</a><a class="link" data-cp="panel">Colors…</a><a class="link" data-tool="color_reader">Read an object’s color</a></div>
         <div class="fld" style="margin-top:14px"><label for="cp-alpha">Opacity <span class="mono">${op}%</span></label><input id="cp-alpha" type="range" min="0" max="100" step="1" value="${op}" data-cp="alpha"></div>
-        <div class="fld" style="margin-top:12px"><span class="lbl">Recent</span>${ts.recent.length?`<div style="display:flex;gap:6px;flex-wrap:wrap">${ts.recent.map(c=>`<button data-cp="recent" data-c="${c}" title="${c}" aria-label="Use ${c}" style="width:24px;height:24px;border-radius:6px;background:${c};box-shadow:inset 0 0 0 1px var(--line-2)"></button>`).join('')}</div>`:'<p class="faint" style="font-size:12.5px">Colours you copy or pick appear here.</p>'}</div></div>
-      <div><div class="card"><div class="fld"><label for="cpin">Colour value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last colour':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid colour stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
+        <div class="fld" style="margin-top:12px"><span class="lbl">Recent</span>${ts.recent.length?`<div style="display:flex;gap:6px;flex-wrap:wrap">${ts.recent.map(c=>`<button data-cp="recent" data-c="${c}" title="${c}" aria-label="Use ${c}" style="width:24px;height:24px;border-radius:6px;background:${c};box-shadow:inset 0 0 0 1px var(--line-2)"></button>`).join('')}</div>`:'<p class="faint" style="font-size:12.5px">Colors you copy or pick appear here.</p>'}</div></div>
+      <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
-        <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this colour</b><div class="mono" style="margin-top:4px">${esc(it['Text on this colour']||'')}</div></div><div class="card"><b style="color:${hex}">This colour on white</b><div class="mono" style="margin-top:4px">${esc(it['This colour on white']||'')}</div></div></div>
-        <p class="faint" style="font-size:12.5px;margin-top:6px">Contrast is for the solid colour (opacity ignored). AA needs 4.5:1.</p></div></div>${msgs(spec)}</div>`;
+        <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(it['Text on this color']||'')}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(it['This color on white']||'')}</div></div></div>
+        <p class="faint" style="font-size:12.5px;margin-top:6px">Contrast is for the solid color (opacity ignored). AA needs 4.5:1.</p></div></div>${msgs(spec)}</div>`;
     hydrate(v);
     const copy=k=>{ addRecent(it.HEX||hex); const s=$('#status'); toast(`Copied ${k}: ${it[k]}`); draw(); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);
@@ -416,9 +416,9 @@ BESPOKE['color-picker']=(spec,v,t)=>{
   v.onclick=e=>{ const c=e.target.closest('[data-cp]'); if(!c) return; const k=c.dataset.cp;
     if(k==='copyrow'){ e.stopPropagation(); v._copy(c.dataset.k); return; }
     if(k==='fmt'){ ts.fmt=c.dataset.k; draw(); } else if(k==='recent'){ ts.values.color=c.dataset.c; draw(); }
-    else if(k==='info'){ ts.info=!ts.info; draw(); } else if(k==='clear'){ ts.recent=[]; draw(); $('#status').textContent='Recent colours cleared.'; }
-    else if(k==='pick'){ $('#status').textContent='Click anywhere on screen to pick a colour. Esc cancels.'; setTimeout(()=>{ if(!here(spec)) return; ts.values.color='#E5484D'; addRecent('#E5484D'); draw(); $('#status').textContent='Picked #E5484D from the screen.'; },1400); }
-    else if(k==='panel'){ toast('Opens the macOS Colours panel'); ts.values.color='#10B981'+Math.round(ts.alpha*2.55).toString(16).padStart(2,'0').toUpperCase(); addRecent('#10B981'); draw(); } };
+    else if(k==='info'){ ts.info=!ts.info; draw(); } else if(k==='clear'){ ts.recent=[]; draw(); $('#status').textContent='Recent colors cleared.'; }
+    else if(k==='pick'){ $('#status').textContent='Click anywhere on screen to pick a color. Esc cancels.'; setTimeout(()=>{ if(!here(spec)) return; ts.values.color='#E5484D'; addRecent('#E5484D'); draw(); $('#status').textContent='Picked #E5484D from the screen.'; },1400); }
+    else if(k==='panel'){ toast('Opens the macOS Colors panel'); ts.values.color='#10B981'+Math.round(ts.alpha*2.55).toString(16).padStart(2,'0').toUpperCase(); addRecent('#10B981'); draw(); } };
   v.oninput=e=>{ if(e.target.dataset.cp==='alpha'){ ts.alpha=+e.target.value; const h=(ts.values.color.match(/^#?([0-9a-f]{6})/i)||[])[1]; if(h) ts.values.color='#'+h+Math.round(ts.alpha*2.55).toString(16).padStart(2,'0'); draw(); } };
   draw();
 };

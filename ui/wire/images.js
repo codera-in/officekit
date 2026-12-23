@@ -140,8 +140,8 @@ if(OfficeKitData.source==='real'){
       case 'strip': return '<p class="fi-note">GPS location, camera and phone details are left out of the copies</p>';
       case 'rotate_flip': return fiF.sel(k+'degrees_cw','Turn',[[0,'None'],[90,'90° right'],[180,'180°'],[270,'90° left']],s.degrees_cw)+fiF.sel(k+'flip','Flip',[['none','None'],['horizontal','Left–right'],['vertical','Top–bottom']],s.flip);
       case 'grayscale': return '<p class="fi-note">keeps transparency</p>';
-      case 'adjust': return fiF.num(k+'brightness','Brightness',s.brightness,{min:-100,max:100})+fiF.num(k+'contrast','Contrast',s.contrast,{min:-100,max:100})+fiF.num(k+'saturation','Colour',s.saturation,{min:-100,max:100});
-      case 'border': return fiF.num(k+'width','Width',s.width,{min:0,max:2000,unit:'px'})+fiF.num(k+'corner_radius','Corner',s.corner_radius,{min:0,max:5000,unit:'px'})+fiF.color(k+'fill','Colour',String(s.fill).toLowerCase());
+      case 'adjust': return fiF.num(k+'brightness','Brightness',s.brightness,{min:-100,max:100})+fiF.num(k+'contrast','Contrast',s.contrast,{min:-100,max:100})+fiF.num(k+'saturation','Color',s.saturation,{min:-100,max:100});
+      case 'border': return fiF.num(k+'width','Width',s.width,{min:0,max:2000,unit:'px'})+fiF.num(k+'corner_radius','Corner',s.corner_radius,{min:0,max:5000,unit:'px'})+fiF.color(k+'fill','Color',String(s.fill).toLowerCase());
       case 'density': return fiF.sel(k+'dpi','Print density',OPT([72,96,150,300,600],s.dpi,' DPI'),s.dpi,'sets the tag, keeps every pixel');
     } return ''; }
   function stepsCard(){ const add=B.addableSteps(RB.steps);
@@ -166,7 +166,7 @@ if(OfficeKitData.source==='real'){
   BESPOKE['img-batch']=(spec,v,t)=>{
     const draw=()=>{ if(!here(spec)) return;
       const n=RB.files.length;
-      const zone=`<div class="drop fi-tall" data-drop title="JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP · up to 500 photos · 64 MiB each (HEIC 128 MiB)"><span class="di">${ico('img')}</span><div><b>Drop photos or a folder here, or choose them</b><span>Pick a preset, or build your own list of steps. HEIC photos are opened on a Mac.</span><span style="margin-top:8px"><a class="link acc" data-fi="files">Choose files…</a> · <a class="link acc" data-fi="folder">Choose folder…</a></span></div></div>`;
+      const zone=`<div class="drop fi-tall" data-drop title="JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP · up to 500 photos · 64 MB each (HEIC 128 MB)"><span class="di">${ico('img')}</span><div><b>Drop photos or a folder here, or choose them</b><span>Pick a preset, or build your own list of steps. HEIC photos are opened on a Mac.</span><span style="margin-top:8px"><a class="link acc" data-fi="files">Choose files…</a> · <a class="link acc" data-fi="folder">Choose folder…</a></span></div></div>`;
       const body=!n?`<div class="fi-two"><div>${zone}</div>${stepsCard()}</div>`
         :`<div class="fi-three"><div class="card fi-plist"><h2>Photos</h2>${RB.files.map((x,i)=>`<a class="fi-pi${i===RB.index?' on':''}" data-fi="pick" data-ix="${i}" aria-pressed="${i===RB.index}" title="${esc(x.name)}"><span>${esc(x.name)}</span></a>`).join('')}<p class="faint fi-sum">${IM.photos(n)} · ${IM.bytesText(RB.files.reduce((a,f)=>a+f.size_bytes,0))}</p><p class="fi-more"><a class="link" data-fi="files">Choose files…</a> <a class="link" data-fi="folder">Choose folder…</a> or drop more</p></div>
           <div class="card fi-prev" id="fi-prevbox">${previewHTML()}</div>${stepsCard()}</div>`;
@@ -192,7 +192,7 @@ if(OfficeKitData.source==='real'){
   };
   BESPOKE_ACTION['img-batch']=()=>st.barFns&&st.barFns['b-act']&&!$('#b-act').disabled&&st.barFns['b-act']();
 
-  /* ══ File inspector › Photo card (EXIF viewer, Dominant colours): assets/officekit-file-tools.js photoCard ══ */
+  /* ══ File inspector › Photo card (EXIF viewer, Dominant colors): assets/officekit-file-tools.js photoCard ══ */
   const RP={selection:null,file:null,photo:null,loading:false,err:''};
   async function photoLoad(loc){
     const f=RP.file; if(!RP.selection||!f) return; RP.loading=true; RP.err=''; if(RP.draw) RP.draw();
@@ -212,7 +212,7 @@ if(OfficeKitData.source==='real'){
       const kv=(l,val)=>`<div class="row"><span>${esc(l)}</span><b>${val}</b></div>`;
       const card=p?`<div class="card" style="margin-top:12px"><h2>Photo</h2><div class="kv">${IM.photoRows(p).map(([l,x])=>kv(l,esc(x))).join('')}
           ${kv('Location',!p.location.present?'None':p.location.text?`${esc(p.location.text)} <a class="link" data-fi="hide">Hide</a>`:'Hidden <a class="link" data-fi="show">Show</a>')}
-          ${p.colors.length?kv('Colours',`<span class="fi-pal">${p.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span><a class="link" data-fi="hex">Copy HEX</a>`):''}</div>
+          ${p.colors.length?kv('Colors',`<span class="fi-pal">${p.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span><a class="link" data-fi="hex">Copy HEX</a>`):''}</div>
           <p class="faint" style="font-size:12.5px;margin-top:10px">Remove location and camera info: <a class="link" data-fi="clean">Make a clean copy…</a></p></div>`:'';
       const inner=!f?`<div class="drop" data-drop><span class="di">${ico('file')}</span><div><b>Drop a file here, or choose one</b><span>Photos get a Photo card: JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC or HEIF</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose files…</a></span></div></div>`
         :`<div class="fi-fbar"><div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size_bytes))}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Choose another</a></div>${RP.loading?'<div class="fi-loading"><span class="spin"></span>Reading the photo…</div>':''}${card}`;
@@ -223,7 +223,7 @@ if(OfficeKitData.source==='real'){
       if(k==='pick'){ if(gate(t.n,toolIcon(t),photoChoose)) photoChoose(); return; }
       if(k==='show') return photoLoad(true);
       if(k==='hide'){ RP.photo.location={present:true}; return draw(); }
-      if(k==='hex') return resultCopy(RP.photo.colors.map(c=>c.hex).join(', ')).then(()=>toast('Colours copied to clipboard.'),e=>toast(e.message));
+      if(k==='hex') return resultCopy(RP.photo.colors.map(c=>c.hex).join(', ')).then(()=>toast('Colors copied to clipboard.'),e=>toast(e.message));
       if(k==='clean'){ const sel=RP.selection; RB.from='inspector'; openTool('image_exif_strip'); batchAccept(sel,false); } }});
     draw();
   };
@@ -325,7 +325,7 @@ if(OfficeKitData.source==='real'){
       try{ const r=await postForm('/api/icon-packs',body); S.up=r.headers.get('X-OfficeKit-Upscaled-Sizes')||''; const b=await r.blob(), o=await saveBlob(b,outName(r,b,`${base(S.file)}-icons`)); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'ZIP saved.'; S.bad=false; }
       catch(e){ S.line=e.message; S.bad=true; } finally{ S.busy=false; if(here(spec)) draw(); } };
     const draw=()=>{ if(!here(spec)) return; const f=S.file;
-      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.</b><span>${FI_TYPES} · up to 64 MiB · a square image of 1024 px or more looks sharpest</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.</b><span>${FI_TYPES} · up to 64 MB · a square image of 1024 px or more looks sharpest</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
         :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>
          <div class="card" style="margin-top:12px"><h2>Platforms</h2>${fiF.ck('web','Web (favicon 16–48, PNG 16–512, apple-touch 180)',S.web)}${fiF.ck('windows','Windows (app.ico 16–256)',S.windows)}${fiF.ck('macos','macOS (.iconset folder 16–1024)',S.macos,'.icns is not built. Run iconutil on a Mac to convert the .iconset folder.')}
          <div class="fields" style="margin-top:8px">${fiF.sel('fit','Fit',[['pad','Pad transparent'],['crop','Crop centre']],S.fit)}</div></div>
@@ -351,7 +351,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ S.line=e.message; S.bad=true; } if(here(spec)) draw(); };
     const draw=()=>{ if(!here(spec)) return; const enc=S.dir==='encode', f=S.file, c=T.validateDataUriText(S.text);
       const head=`<div class="fields" style="margin-bottom:14px">${fiF.sel('dir','Direction',[['encode','Image → URI'],['decode','URI → Image']],S.dir)}</div>`;
-      const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Encode an image as base64 text. SVG is never previewed.</b><span>${FI_TYPES} · up to 8 MiB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
+      const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Encode an image as base64 text. SVG is never previewed.</b><span>${FI_TYPES} · up to 8 MB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
           :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${S.busy?'Encoding image as text…':S.uri?`${esc(S.uri.mime)} · ${S.uri.byte_length} bytes → ${S.uri.data_uri_length} characters of text.`:''}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>${S.uri?`<textarea class="ta mono fi-uri" readonly aria-label="Data URI">${esc(S.uri.data_uri)}</textarea>`:''}`)
         :`<div class="fld"><label for="fi-uri">Data URI</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&!c.ok?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(c.ok?'ok':'bad'):''}" aria-live="polite">${esc(c.ok?'Looks like an image data URI.':c.reason)}</div></div>`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,head+inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); bar(); };
@@ -379,7 +379,7 @@ if(OfficeKitData.source==='real'){
     const draw=()=>{ if(!here(spec)) return; const A=S.a, B2=S.b, R=S.res;
       const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${thumb(f,34)}<div><b>${k.toUpperCase()} · ${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto">Change ${k.toUpperCase()}</a></div>`:`<div class="drop" data-drop style="min-height:84px"><span class="di">${ico('img')}</span><div><b>${l}</b><span><a class="link acc" data-fi="pick" data-k="${k}">${l}</a></span></div></div>`; };
       let view='';
-      if(!A||!B2) view='<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MiB combined.</p>';
+      if(!A||!B2) view='<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MB combined.</p>';
       else if(S.busy&&!R) view='<div class="fi-loading"><span class="spin"></span>Comparing…</div>';
       else if(R&&!R.comparable) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> A is ${R.a.w} × ${R.a.h} and B is ${R.b.w} × ${R.b.h}. No pixel difference was computed. <a class="link" data-fi="scale">Scale B to A</a></span></div>`;
       else if(R){ const tot=R.a.w*R.a.h, pct=((R.changed_ratio||0)*100).toFixed(2), img=(src,alt,extra='')=>`<img src="${esc(src)}" alt="${alt}" style="width:100%;height:100%;object-fit:contain;${extra}">`;
@@ -422,7 +422,7 @@ if(OfficeKitData.source==='real'){
   BESPOKE['img-text']=(spec,v,t)=>{
     DROPS['img-text']=(s,list)=>{ if(s!==spec) return; const f=imageFrom({files:list}); if(f) readText(s,f); else { RT.err='Choose a supported image file.'; if(RT.draw) RT.draw(); } };
     const draw=()=>{ if(!here(spec)) return; const f=RT.file, r=RT.res;
-      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('scan')}</span><div><b>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</b><span>JPEG, PNG, WebP, BMP, TIFF, GIF or HEIC · up to 64 MiB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>${fiErr(RT.err)}`
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('scan')}</span><div><b>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</b><span>JPEG, PNG, WebP, BMP, TIFF, GIF or HEIC · up to 64 MB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>${fiErr(RT.err)}`
         :`<div class="fi-two fi-ocr"><div class="card"><h2>${esc(f.name)} <a class="link" data-fi="pick" style="float:right;font-weight:400">Change image</a></h2><div class="fi-figbox" style="aspect-ratio:${r?`${r.width}/${r.height}`:'16/10'}"><img src="${urlOf(f)}" alt="The image being read" style="width:100%;height:100%;object-fit:contain"></div></div>
           <div class="fld"><label for="fi-ocrt">Recognised text</label><textarea class="ta" id="fi-ocrt" rows="12" data-fiin="text" ${r?'':'disabled'} placeholder="${RT.busy?'Reading text…':''}" spellcheck="false">${esc(RT.text)}</textarea>${fiErr(RT.err)}</div></div>`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar(); };
@@ -435,15 +435,15 @@ if(OfficeKitData.source==='real'){
     draw();
   };
 
-  /* ══ QR code (assets/officekit-qr.js): the developer route draws black on white; colour and logo are applied here ══ */
+  /* ══ QR code (assets/officekit-qr.js): the developer route draws black on white; color and logo are applied here ══ */
   const RQ={};
-  const qrReset=()=>Object.assign(RQ,{kind:'link',values:{},security:'WPA',size:'medium',colour:'black',save:'png',logo:null,logoUrl:'',png:null,token:(RQ.token||0)+1,err:'',line:'',bad:false,saved:null,wifi:'',has:false});
+  const qrReset=()=>Object.assign(RQ,{kind:'link',values:{},security:'WPA',size:'medium',color:'black',save:'png',logo:null,logoUrl:'',png:null,token:(RQ.token||0)+1,err:'',line:'',bad:false,saved:null,wifi:'',has:false});
   qrReset();
   const label=(list,key)=>(list.find(x=>x[0]===key)||list[0])[1];
   const keyOf=(list,l)=>(list.find(x=>x[1]===l)||list[0])[0];
   const HELP={link:'Point a phone camera at it to open the link.',wifi:'Point a phone camera at it to join. The password is not saved anywhere.',text:'Point a phone camera at it to read the text.',contact:'Needs a name, phone or email.',email:'Point a phone camera at it to write the email.'};
   const loadImage=src=>new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>rej(Error('The image could not be drawn.')); i.src=src; });
-  // 1.0.190 paint: modules darker than middle grey take the colour; a logo sits on a white square in the middle.
+  // 1.0.190 paint: modules darker than middle grey take the color; a logo sits on a white square in the middle.
   async function qrPaint(b64,hex,logoUrl){
     const img=await loadImage(`data:image/png;base64,${b64}`), c=document.createElement('canvas'); c.width=img.width; c.height=img.height; const x=c.getContext('2d'); x.drawImage(img,0,0);
     if(hex!=='#000000'){ const d=x.getImageData(0,0,c.width,c.height), r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
@@ -457,7 +457,7 @@ if(OfficeKitData.source==='real'){
     const token=++RQ.token, text=qrText(); RQ.png=null; RQ.url='';
     if(!text){ RQ.err=''; qrPaintBox(); return; }
     try{ const req=DS.qrRequest({payload:text,errorCorrection:QR.errorCorrection(!!RQ.logoUrl),sizePx:QR.sizePx(RQ.size),format:'png'});
-      const data=DS.parseQrResponse(await DS.postJson(req.path,req.body,DS.MESSAGES.qr)), c=await qrPaint(data.data,QR.colourHex(RQ.colour),RQ.logoUrl);
+      const data=DS.parseQrResponse(await DS.postJson(req.path,req.body,DS.MESSAGES.qr)), c=await qrPaint(data.data,QR.colourHex(RQ.color),RQ.logoUrl);
       if(token!==RQ.token) return; RQ.png=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(Error('The image could not be made.')),'image/png')); RQ.url=c.toDataURL('image/png'); RQ.err=''; }
     catch(e){ if(token!==RQ.token) return; RQ.err=(e&&e.message)||DS.MESSAGES.qr; }
     qrPaintBox();
@@ -474,8 +474,8 @@ if(OfficeKitData.source==='real'){
       if(kind==='contact') f=txt('name','Name','Ada Lovelace')+txt('phone','Phone','+44 20 7946 0000')+txt('email','Email','ada@example.com')+txt('company','Company','');
       if(kind==='email') f=txt('to','To','name@example.com')+txt('subject','Subject','')+`<div class="fld fi-wide"><label>Message</label><textarea class="ta" data-fk="body" maxlength="2953" aria-label="Message" style="min-height:80px">${esc(V.body||'')}</textarea></div>`;
       v.innerHTML=`<div class="tool wide" style="max-width:900px"><p class="lede">${esc(spec.lede)}</p><div class="fi-two fi-qr"><div><div class="card">${fiF.seg('kind','What the code holds',QR.KINDS.map(x=>x[1]),label(QR.KINDS,kind))}<div class="fields" style="margin-top:10px">${f}</div><p class="help" style="font-size:12px;color:var(--ink-3);margin-top:6px">${esc(HELP[kind])}</p></div>
-        <div class="card"><div class="fields">${fiF.sel('size','Size',QR.SIZES.map(([k,l,px])=>[k,`${l} ${px} px`]),RQ.size)}${fiF.sel('colour','Colour',QR.COLOURS.map(x=>[x[0],x[1]]),RQ.colour)}${fiF.sel('save','Save as',[['png','PNG'],['svg','SVG']],RQ.save)}</div>
-        <p style="margin-top:10px;font-size:13px">${RQ.logo?`${esc(RQ.logo)} in the centre · error correction H · <a class="link" data-fi="logo">Remove logo</a>`:`<a class="link" data-fi="logo">Add a logo…</a> <span class="faint">PNG, JPEG, SVG or WebP up to 1 MiB</span>`}</p></div>${RQ.bad?fiErr(RQ.line):''}</div>
+        <div class="card"><div class="fields">${fiF.sel('size','Size',QR.SIZES.map(([k,l,px])=>[k,`${l} ${px} px`]),RQ.size)}${fiF.sel('color','Color',QR.COLOURS.map(x=>[x[0],x[1]]),RQ.color)}${fiF.sel('save','Save as',[['png','PNG'],['svg','SVG']],RQ.save)}</div>
+        <p style="margin-top:10px;font-size:13px">${RQ.logo?`${esc(RQ.logo)} in the centre · error correction H · <a class="link" data-fi="logo">Remove logo</a>`:`<a class="link" data-fi="logo">Add a logo…</a> <span class="faint">PNG, JPEG, SVG or WebP up to 1 MB</span>`}</p></div>${RQ.bad?fiErr(RQ.line):''}</div>
         <div class="card fi-qrv" id="fi-qrv"></div></div><p class="faint" style="font-size:12px;margin-top:10px">A logo covers the middle of the code, so the code uses the strongest error correction (H).</p></div>`;
       hydrate(v); qrPaintBox(); };
     qrPaintBox=()=>{ if(!here(spec)) return; const el=$('#fi-qrv',v); if(!el) return; const px=QR.sizePx(RQ.size), ready=!!RQ.png;
@@ -487,19 +487,19 @@ if(OfficeKitData.source==='real'){
         {l:'Save PNG or SVG…',p:1,dis:!ready,fn:async()=>{ const text=qrText(); if(!text) return;
           try{ let blob, name;
             if(RQ.save==='svg'){ const req=DS.qrRequest({payload:text,errorCorrection:QR.errorCorrection(!!RQ.logoUrl),sizePx:QR.sizePx(RQ.size),format:'svg'}), d=DS.parseQrResponse(await DS.postJson(req.path,req.body,DS.MESSAGES.qr));
-              blob=new Blob([QR.styleSvg(d.data,QR.colourHex(RQ.colour),RQ.logoUrl)],{type:'image/svg+xml'}); name='qr-code.svg'; }
+              blob=new Blob([QR.styleSvg(d.data,QR.colourHex(RQ.color),RQ.logoUrl)],{type:'image/svg+xml'}); name='qr-code.svg'; }
             else { blob=RQ.png; name='qr-code.png'; }
             const o=await saveBlob(blob,name); RQ.saved=o.state==='cancelled'?null:o; RQ.line=o.state==='cancelled'?'Save cancelled.':o.state==='saved'?'':`Saved ${name}.`; RQ.bad=false; }
           catch(e){ RQ.line=(e&&e.message)||'The file could not be saved.'; RQ.bad=true; } draw(); }}],RQ.saved||(RQ.line&&!RQ.bad)?'ok':RQ.err||RQ.bad?'bad':''); };
     const schedule=()=>{ RQ.saved=null; RQ.line=''; RQ.bad=false; clearTimeout(RQ.qt); RQ.qt=setTimeout(qrUpdate,150); };
     fiWire(v,spec,{draw,
       set:(k,val,big)=>{ if(k==='kind'){ RQ.kind=keyOf(QR.KINDS,val); schedule(); return; }
-        if(['size','colour','security','save'].includes(k)){ RQ[k]=val; if(k!=='save') schedule(); return; }
+        if(['size','color','security','save'].includes(k)){ RQ[k]=val; if(k!=='save') schedule(); return; }
         V[k]=val; schedule(); },
       act:k=>{ if(k==='net'){ V.ssid=RQ.wifi; draw(); schedule(); const p=$('[data-fk="password"]',v); if(p) p.focus(); return; }
         if(k==='logo'){ if(RQ.logo){ RQ.logo=null; RQ.logoUrl=''; draw(); schedule(); return; }
           pickFiles(['.png','.jpg','.jpeg','.svg','.webp'],false).then(([file])=>{ if(!file||!here(spec)) return;
-            if(!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type)||file.size>1048576){ RQ.line='Choose a PNG, JPEG, SVG or WebP logo up to 1 MiB.'; RQ.bad=true; return draw(); }
+            if(!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type)||file.size>1048576){ RQ.line='Choose a PNG, JPEG, SVG or WebP logo up to 1 MB.'; RQ.bad=true; return draw(); }
             const rd=new FileReader(); rd.onload=()=>{ RQ.logo=file.name; RQ.logoUrl=String(rd.result); RQ.line=''; RQ.bad=false; draw(); schedule(); }; rd.onerror=()=>{ RQ.line='The logo could not be read.'; RQ.bad=true; draw(); }; rd.readAsDataURL(file); }); } }});
     draw(); if(qrText()&&!RQ.png) schedule();
   };

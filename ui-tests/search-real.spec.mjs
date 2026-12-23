@@ -13,20 +13,20 @@ test('⌘K lists the API\'s tools in the API\'s order', async ({ page }) => {
   const calls = await serveCatalogue(page, { search: q => (q === 'merge' ? [rec('pdf_split', 'Split PDF', 'PDF & Documents'), rec('pdf_merge', 'Merge PDFs', 'PDF & Documents')] : []) });
   const problems = await openApp(page);
   await palette(page, 'merge');
-  await expect(results(page).locator('.res b')).toHaveText(['Take pages out', 'Merge PDFs']);
+  await expect(results(page).locator('.res b')).toHaveText(['Split', 'Merge PDFs']);
   expect(calls).toContain('merge');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.keyboard.press('Enter');
   await expect(page.locator('#v-tool')).toBeVisible();
-  await expect(page.locator('#crumbs')).toContainText('Take pages out');
+  await expect(page.locator('#crumbs')).toContainText('Split');
   expect(problems).toEqual([]);
 });
 
 test('a tool is found by the plain name the window shows, even when the API knows only its full name', async ({ page }) => {
   await serveCatalogue(page, { search: () => [] });
   await openApp(page);
-  await palette(page, 'take pages');
-  await expect(results(page).locator('.res b').first()).toHaveText('Take pages out');
+  await palette(page, 'split');
+  await expect(results(page).locator('.res b').first()).toHaveText('Split');
 });
 
 test('tool search down: the unavailable line with Retry, settings still listed; Retry finds the tools', async ({ page }) => {

@@ -13,7 +13,7 @@ SPEC({
     kind: "text",
     accept: [".csv", ".tsv", ".tab", ".txt", ".xlsx", ".xls", ".json", ".yaml", ".yml"],
     placeholder: "Paste CSV, TSV, JSON or YAML, or drop a file here",
-    hint: "Choose file… or ⌘O · pasted text up to 1 MiB, files up to 64 MiB · Excel files show a Worksheet menu",
+    hint: "Choose file… or ⌘O · pasted text up to 1 MB, files up to 64 MB · Excel files show a Worksheet menu",
     sample: [{ name: "team-budget.xlsx", meta: "2 worksheets · 48 KB" }, { name: "contacts.csv", meta: "312 rows · 21 KB" }]
   },
   fields: [
@@ -68,7 +68,7 @@ SPEC({
     note: "Converted on this Mac. Excel output shows the table it holds as a preview.",
     copy: true, download: true, reveal: false
   },
-  errors: ["That file is larger than 64 MiB.", "✕ Check the input and the From menu"]
+  errors: ["That file is larger than 64 MB.", "✕ Check the input and the From menu"]
 });
 
 // ---------------------------------------------------------------- JSON & YAML Formatter
@@ -82,7 +82,7 @@ SPEC({
     kind: "text",
     accept: [".json", ".yaml", ".yml"],
     placeholder: "Paste JSON or YAML",
-    hint: "Open file… (⌘O) · up to 1 MiB · JSON or YAML is detected for you"
+    hint: "Open file… (⌘O) · up to 1 MB · JSON or YAML is detected for you"
   },
   fields: [
     { id: "view", label: "Output", type: "seg", options: ["Pretty", "Minify", "To YAML"], default: "Pretty" },
@@ -146,7 +146,7 @@ SPEC({
   input: {
     kind: "text",
     placeholder: "For example: name=Ada Lovelace&city=London, UK",
-    hint: "Plain text ⇅ Encoded: edit either side · up to 1 MiB"
+    hint: "Plain text ⇅ Encoded: edit either side · up to 1 MB"
   },
   fields: [
     { id: "mode", label: "What you are encoding", type: "seg", options: ["Component", "Whole URL"], default: "Component", help: "Component escapes every reserved character; Whole URL keeps : / ? & =" }
@@ -402,10 +402,10 @@ SPEC({
 SPEC({
   id: "developer_utilities",
   src: "index.html:2722-2748,12260-12290, assets/officekit-dev-views.js:19-31, officekit/engines/engine_devtools.py:145-310,476-512",
-  lede: "JSON, Base64, URL, JWT, hash, time, text and UUID tools that answer on this Mac; nothing is saved or sent.",
+  lede: "Turn text into Base64 and back, or make its hash, on this Mac.",
   layout: "form",
   tabs: ["JSON & YAML", "Base64", "URL", "JWT", "Hash", "Timestamp", "Text", "Lines", "Find", "Markdown", "UUID"],
-  input: { kind: "text", placeholder: "Paste text or structured data", hint: "Maximum input: 1 MiB UTF-8. Content is not saved or sent to a remote service." },
+  input: { kind: "text", placeholder: "Paste text or structured data", hint: "Up to 1 MB of text. Nothing is saved or sent." },
   fields: [
     { id: "op", label: "Tool and operation", type: "select", options: ["Format JSON", "JSON to YAML", "YAML to JSON", "Encode Base64", "Decode Base64", "Inspect JWT (unverified)", "Calculate hashes"], default: "Encode Base64" },
     { id: "hmac", label: "HMAC key (optional)", type: "password", placeholder: "Used transiently; never saved", showIf: { field: "op", is: "Calculate hashes" } }
@@ -494,7 +494,7 @@ SPEC({
     kind: "two-texts",
     labels: ["Original", "Changed"],
     placeholders: ["Paste the original text", "Paste the changed text"],
-    hint: "Each side up to 1 MiB · updates as you type"
+    hint: "Each side up to 1 MB · updates as you type"
   },
   fields: [
     { id: "copyAs", label: "Copy changes as", type: "select", options: ["Patch", "Markdown"], default: "Patch", help: "In the ⓘ note" }
@@ -542,7 +542,7 @@ SPEC({
     note: "Key order can differ without counting as a change.",
     copy: true, download: false, reveal: false
   },
-  errors: ["Each side can be up to 1 MiB of text. Shorten it, or compare the files instead.", "JSON comparison input is invalid or exceeds supported limits."]
+  errors: ["Each side can be up to 1 MB of text. Shorten it, or compare the files instead.", "JSON comparison input is invalid or exceeds supported limits."]
 });
 
 // ---------------------------------------------------------------- Text Diff (Compare › Text)
@@ -556,7 +556,7 @@ SPEC({
     kind: "two-texts",
     labels: ["Original", "Changed"],
     placeholders: ["Paste the original text", "Paste the changed text"],
-    hint: "Each side up to 1 MiB · updates as you type · views: Changes, Side by side, As plain text"
+    hint: "Each side up to 1 MB · updates as you type · views: Changes, Side by side, As plain text"
   },
   fields: [
     { id: "copyAs", label: "Copy changes as", type: "select", options: ["Patch", "Markdown"], default: "Patch", help: "In the ⓘ note" }
@@ -591,7 +591,7 @@ SPEC({
     note: "When both sides are JSON, they are compared by structure instead.",
     copy: true, download: false, reveal: false
   },
-  errors: ["Each side can be up to 1 MiB of text. Shorten it, or compare the files instead.", "Text comparison input is invalid, too different, or exceeds supported limits."]
+  errors: ["Each side can be up to 1 MB of text. Shorten it, or compare the files instead.", "Text comparison input is invalid, too different, or exceeds supported limits."]
 });
 
 // ---------------------------------------------------------------- Timestamp Converter

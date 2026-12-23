@@ -165,7 +165,7 @@ if(OfficeKitData.source==='real'){
         return; }
       dvClick(e); });
     v.onchange=mine(spec,e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; });
-    dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MiB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
+    dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
     DV.copy=mdCopy;
     draw(); if(S.text.trim()&&!MX.data) mdRender();
     if(spec.id==='markdown_toc'){ const l=$('#dvm-toc'); l&&l.focus(); }
@@ -213,7 +213,7 @@ if(OfficeKitData.source==='real'){
     if(!src){ DX.detected=''; DX.busy=false; dcPaint(); return; }
     const target=targetFor(src);
     DX.detected=DX.file?`${src.ext.toUpperCase()} file`:`${src.ext.toUpperCase()}${DX.from==='auto'?' detected':''}`;
-    if(src.blob.size>DCORE.MAX_TEXT_BYTES*64){ DX.err='That file is larger than 64 MiB.'; DX.busy=false; dcPaint(); return; }
+    if(src.blob.size>DCORE.MAX_TEXT_BYTES*64){ DX.err='That file is larger than 64 MB.'; DX.busy=false; dcPaint(); return; }
     DX.busy=true; dcPaint();
     try{
       const blob=await convertBlob(src,target); if(seq!==DX.seq) return;
@@ -266,7 +266,7 @@ if(OfficeKitData.source==='real'){
     const i=$('#dc-in'); if(i){ let tm; i.oninput=()=>{ DX.text=i.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
     dcTipFor();
   }
-  const dcTipFor=()=>dvTip(DX.mode==='Convert'?'Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MiB, pasted text up to 1 MiB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.'
+  const dcTipFor=()=>dvTip(DX.mode==='Convert'?'Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MB, pasted text up to 1 MB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.'
     :'Clean & explore: see every row, fix columns with steps you can undo, then export. The original file never changes. At most 3 open tables are kept in memory, each dropped after 30 minutes idle; nothing is written to disk.');
 
   /* Clean & explore: the file is uploaded once; every view, profile, rule check, chart and export sends the steps. */
@@ -339,7 +339,7 @@ if(OfficeKitData.source==='real'){
     else if(EX.tab==='rules'&&EX.ruleResult) edSave(new Blob([WB.toDelimited(WB.rulesReportRows(EX.rules,EX.ruleResult))],{type:'text/csv'}),`${exBase()}-rules.csv`);
     else if(EX.tab==='chart'&&EX.chartResult){ try{ edSave(EX.chart.format==='svg'?new Blob([chartSvg(true)],{type:'image/svg+xml'}):await chartPng(),`${exBase()}-chart.${EX.chart.format}`); }catch(e){ say(e&&e.message||'The chart could not be saved.','bad'); } }
   }
-  // The chart (1.0.190 geometry); the saved file uses its fixed colours on a white background.
+  // The chart (1.0.190 geometry); the saved file uses its fixed colors on a white background.
   const CHART_COLORS={bar:'#2563eb',text:'#475569',axis:'#cbd5e1',background:'#ffffff'};
   function chartSvg(forFile){
     const r=EX.chartResult, g=WB.chartGeometry(r.series,EX.chart.kind), c=forFile?CHART_COLORS:{bar:'var(--chart)',text:'var(--ink-3)',axis:'var(--line)'}, f=n=>n.toFixed(1);
@@ -361,7 +361,7 @@ if(OfficeKitData.source==='real'){
   }
   const MENU=[['sortA','Sort A→Z'],['sortZ','Sort Z→A'],['split','Split…'],['merge','Merge with…'],['trim','Trim spaces'],['case','Change case…'],['fill_blanks','Fill blanks…'],['replace','Find & replace…'],['change_type','Change type…'],['rename','Rename…'],['delete','Delete column']];
   const AT=[['first_space','At the first space'],['every_space','At every space'],['comma','At commas'],['text','At this text…']], CASES=[['upper','UPPER CASE'],['lower','lower case'],['title','Title Case']];
-  const FILL=[['value','With a value'],['previous','From the row above'],['next','From the row below']], TYPES=[['number','Number'],['date','Date (YYYY-MM-DD)'],['text','Text']], ORDER=[['auto','Dates read as day/month'],['mdy','Dates read as month/day'],['ymd','Only year-month-day dates']];
+  const FILL=[['value','With a value'],['previous','From the row above'],['next','From the row below']], TYPES=[['number','Number'],['date','Date'],['text','Text']], ORDER=[['auto','Dates read as day/month'],['mdy','Dates read as month/day'],['ymd','Only year-month-day dates']];
   const RULES=Object.entries(WB.RULE_KINDS), AGG=[['count','Count of rows'],['sum','Sum of'],['mean','Average of']];
   function exForm(){
     const F=EX.form, c=F.column, inp=(id,ph,max)=>`<div class="input"><input data-dcf="${id}" value="${esc(F[id]??'')}" ${max?`maxlength="${max}"`:''} placeholder="${esc(ph||'')}" spellcheck="false" autocomplete="off"></div>`;
@@ -415,7 +415,7 @@ if(OfficeKitData.source==='real'){
           ${errLine(EX.filterErr)}
           ${EX.highlight==='duplicates'?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}<p class="faint dv-hint">The first row of each group is kept.${dupN>0&&(!chosen||EX.duplicateKeys.length)?` <a class="link acc" data-dc="dedupe">Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}</a>`:''}</p></div>`:''}
           <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
-            return `<th aria-sort="${so==='asc'?'ascending':so==='desc'?'descending':'none'}"><div class="dc-colh"><a class="dc-sort" data-dc-sort="${esc(c.name)}" title="Sort this view">${esc(c.name)}${so==='asc'?' ↑':so==='desc'?' ↓':''}</a><button class="row-act dc-menu" data-dc-menu="${esc(c.name)}" aria-haspopup="menu" aria-label="Column options for ${esc(c.name)}">▾</button></div><span class="dc-meta">${esc(`${c.type} · ${dvFmt(c.blank)} blank · ${dvFmt(c.distinct)} distinct`)}</span>${EX.menu===c.name?`<div class="dc-pop" role="menu">${MENU.map(([k,l])=>`<button role="menuitem" data-dc-op="${k}">${l}</button>`).join('')}</div>`:''}</th>`; }).join('')}</tr></thead>
+            return `<th aria-sort="${so==='asc'?'ascending':so==='desc'?'descending':'none'}"><div class="dc-colh"><a class="dc-sort" data-dc-sort="${esc(c.name)}" title="Sort this view">${esc(c.name)}${so==='asc'?' ↑':so==='desc'?' ↓':''}</a><button class="row-act dc-menu" data-dc-menu="${esc(c.name)}" aria-haspopup="menu" aria-label="Column options for ${esc(c.name)}">▾</button></div><span class="dc-meta">${esc(`${c.type} · ${dvFmt(c.blank)} blank · ${dvFmt(c.distinct)} different`)}</span>${EX.menu===c.name?`<div class="dc-pop" role="menu">${MENU.map(([k,l])=>`<button role="menuitem" data-dc-op="${k}">${l}</button>`).join('')}</div>`:''}</th>`; }).join('')}</tr></thead>
           <tbody>${V?spacer(V.offset)+rowsHtml+spacer(V.matching_rows-V.offset-V.rows.length):''}</tbody></table>
           ${V&&!V.rows.length?`<p class="faint dv-hint">${V.total_rows?'No rows match.':'This table has no rows.'}</p>`:''}</div></div>`;
       btns=[{l:'Copy',dis:!V||!WB.TEXT_TARGETS.includes(ext),kc:['⌘','↩'],fn:exCopy},{l:`Download .${ext}`,p:1,dis:!V,fn:exDownload}];
@@ -428,7 +428,7 @@ if(OfficeKitData.source==='real'){
       body=`<div class="card"><h2>Rules</h2>${EX.rules.length?`<table class="tb"><thead><tr><th>Rule</th><th class="r">Failing rows</th><th></th></tr></thead><tbody>${EX.rules.map((r,i)=>{ const n=RR&&RR.rules&&RR.rules[i]?RR.rules[i].failing:undefined; return `<tr><td>${esc(WB.describeRule(r))}</td><td class="r">${n===undefined?'…':dvFmt(n)}</td><td class="dv-acts"><button class="row-act" data-dc-rmrule="${i}" aria-label="Remove rule ${i+1}">×</button></td></tr>`; }).join('')}</tbody></table>
         ${RR?`<p class="dv-foot"><span>${dvFmt(RR.total_failing)} row${RR.total_failing===1?'':'s'} fail at least one rule.</span>${RR.total_failing?'<a class="link acc" data-dc="failing">Show failing rows</a>':''}</p>`:''}`:'<p class="faint dv-hint">No rules yet. Add a rule to check every row.</p>'}
         ${R?`<div class="dv-rform"><div class="fields two"><div class="fld"><label>Column</label>${dvSel('col',cols.map(c=>c.name),R.column,'Column','data-dcr="column"')}</div><div class="fld"><label>Rule</label>${dvSel('rule',RULES.map(x=>x[1]),label(RULES,R.kind),'Rule','data-dcr="kind"')}</div>
-          ${['number_range','length','date_range'].includes(R.kind)?`<div class="fld"><label>${R.kind==='date_range'?'From YYYY-MM-DD':'Minimum'}</label><div class="input"><input data-dcri="min" value="${esc(R.min)}"></div></div><div class="fld"><label>${R.kind==='date_range'?'To YYYY-MM-DD':'Maximum'}</label><div class="input"><input data-dcri="max" value="${esc(R.max)}"></div></div>`:''}
+          ${['number_range','length','date_range'].includes(R.kind)?`<div class="fld"><label>${R.kind==='date_range'?'From':'Minimum'}</label><div class="input"><input ${R.kind==='date_range'?'type="date"':''} data-dcri="min" value="${esc(R.min)}"></div></div><div class="fld"><label>${R.kind==='date_range'?'To':'Maximum'}</label><div class="input"><input ${R.kind==='date_range'?'type="date"':''} data-dcri="max" value="${esc(R.max)}"></div></div>`:''}
           ${R.kind==='one_of'?`<div class="fld" style="grid-column:1/-1"><label>Allowed values, comma-separated</label><div class="input"><input data-dcri="values" maxlength="20000" value="${esc(R.values)}"></div></div>`:''}
           ${R.kind==='pattern'?`<div class="fld" style="grid-column:1/-1"><label>Pattern</label><div class="input"><input data-dcri="pattern" maxlength="4096" value="${esc(R.pattern)}"></div></div>`:''}</div>
           ${errLine(EX.rerr)}<p class="dv-foot"><a class="link acc" data-dc="addrule">Add rule</a><a class="link" data-dc="cancelrule">Cancel</a></p></div>`

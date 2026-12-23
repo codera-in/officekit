@@ -19,7 +19,7 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   <div id="screenshot-source-actions" class="se-empty">
     <div class="drop" data-drop>
       <span class="di">${ico('img')}</span>
-      <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MiB and 40 MP · <a href="#" id="screenshot-capture-button" class="link">Capture area</a><span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
+      <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP · <a href="#" id="screenshot-capture-button" class="link">Capture area</a><span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
       <button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button>
       <a href="#" id="screenshot-capture-bar-link" class="link se-cbset">Capture bar settings</a>
       <p id="screenshot-status" role="status" aria-live="polite" class="seerr"></p>
@@ -79,28 +79,28 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
       <div class="se-main">
         <div id="screenshot-options-bar" class="optstrip sestrip">
           <b id="screenshot-tool-description">Select</b>
-          <span id="screenshot-strip-colour" class="ok-control-group" role="group" aria-label="Colour" hidden>
-            <span class="ok-control-label faint">Colour</span>
+          <span id="screenshot-strip-colour" class="ok-control-group" role="group" aria-label="Color" hidden>
+            <span class="ok-control-label faint">Color</span>
             <span id="screenshot-swatches-draw" class="ok-swatches sesw" data-palette="draw"></span>
             <span id="screenshot-swatches-mask" class="ok-swatches sesw" data-palette="mask" hidden></span>
-            ${swatch('screenshot-colour','Custom colour','#287bdd')}
+            ${swatch('screenshot-colour','Custom color','#287bdd')}
           </span>
           <span id="screenshot-strip-fill" class="ok-control-group" role="group" aria-label="Fill" hidden>
             <span class="ok-control-label faint">Fill</span>
             <span id="screenshot-swatches-fill" class="ok-swatches sesw" data-palette="fill"></span>
-            ${swatch('screenshot-fill','Custom fill colour','#f1bc26')}
+            ${swatch('screenshot-fill','Custom fill color','#f1bc26')}
           </span>
           <details id="screenshot-strip-outline" class="se-menu" hidden>
-            <summary class="ok-control-group link" title="Outline colour and width">Outline <span id="screenshot-outline-swatch" class="sedot" aria-hidden="true"></span></summary>
+            <summary class="ok-control-group link" title="Outline color and width">Outline <span id="screenshot-outline-swatch" class="sedot" aria-hidden="true"></span></summary>
             <div class="sepop">
-              <div class="ok-control-group sepr"><span class="ok-control-label">Outline colour</span><span id="screenshot-swatches-outline" class="ok-swatches sesw" data-palette="outline"></span>${swatch('screenshot-outline-colour','Custom outline colour','#ffffff')}</div>
+              <div class="ok-control-group sepr"><span class="ok-control-label">Outline color</span><span id="screenshot-swatches-outline" class="ok-swatches sesw" data-palette="outline"></span>${swatch('screenshot-outline-colour','Custom outline color','#ffffff')}</div>
               <label class="sepr">Outline width<input id="screenshot-outline-width" type="range" min="1" max="32" value="2" title="Outline width"></label>
             </div>
           </details>
           <details id="screenshot-strip-border" class="se-menu" hidden>
-            <summary class="ok-control-group link" title="Border colour and width">Border <span id="screenshot-border-swatch" class="sedot" aria-hidden="true"></span></summary>
+            <summary class="ok-control-group link" title="Border color and width">Border <span id="screenshot-border-swatch" class="sedot" aria-hidden="true"></span></summary>
             <div class="sepop">
-              <div class="ok-control-group sepr"><span class="ok-control-label">Border colour</span><span id="screenshot-swatches-border" class="ok-swatches sesw" data-palette="outline"></span>${swatch('screenshot-border-colour','Custom border colour','#ffffff')}</div>
+              <div class="ok-control-group sepr"><span class="ok-control-label">Border color</span><span id="screenshot-swatches-border" class="ok-swatches sesw" data-palette="outline"></span>${swatch('screenshot-border-colour','Custom border color','#ffffff')}</div>
               <label class="sepr">Border width<input id="screenshot-border-width" type="range" min="1" max="32" value="2" title="Border width"></label>
             </div>
           </details>
@@ -119,8 +119,8 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
             <span id="screenshot-crop-panel-hint" class="faint" hidden>Click a card or window to crop to it</span>
           </span>
           <span id="screenshot-strip-background" class="se-group" hidden>
-            <span class="faint">Background</span>${seg('data-rbg-fill','Background after removal',[['none','None','Transparent background'],['#FFFFFF','White','White background'],['custom','Colour','Choose a background colour']],'none')}
-            ${swatch('screenshot-rbg-colour','Background colour','#287bdd')}
+            <span class="faint">Background</span>${seg('data-rbg-fill','Background after removal',[['none','None','Transparent background'],['#FFFFFF','White','White background'],['custom','Color','Choose a background color']],'none')}
+            ${swatch('screenshot-rbg-colour','Background color','#287bdd')}
           </span>
           <span id="screenshot-strip-text" class="se-group" hidden><span id="screenshot-text-summary" class="chip-n" role="status">Reading text…</span><span id="screenshot-text-hint" class="faint se-trunc"></span></span>
           <span id="screenshot-strip-frame" class="se-group" hidden>

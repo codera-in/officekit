@@ -5,7 +5,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 // Developer & network against the real local API (plan 2026-12-20-redesign-phase-d2-developer, Task D2-4): the page shows
 // what the Python API answers for the same input.
 const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
-const TOOLS = [rec('developer_utilities', 'Developer utilities', 'Developer & network'), rec('text_diff', 'Text Diff', 'Developer & network'),
+const TOOLS = [rec('devtools_format', 'JSON & YAML', 'Developer & network'), rec('developer_utilities', 'Developer utilities', 'Developer & network'), rec('text_diff', 'Text Diff', 'Developer & network'),
   rec('network_diagnostics', 'Network diagnostics', 'Developer & network')];
 const ask = async (request, path, data) => {
   const r = await request.post(`${API}${path}`, { data, headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` } });
@@ -51,7 +51,7 @@ test('Base64: encode and decode through the API', async ({ page, request }) => {
 test('JSON & YAML: formats as 1.0.190 did and turns JSON into the API\'s YAML', async ({ page, request }) => {
   const src = '{"b": 1, "a": [1, 2.50], "c": {"x": null}}';
   const yaml = await ask(request, '/api/devtools/process', { operation: 'json_to_yaml', content: src });
-  const problems = await open(page, 'developer_utilities');
+  const problems = await open(page, 'devtools_format');
   await page.locator('#dvj-in').fill(src);
   await expect(page.locator('#dvj-out')).toHaveText('{\n  "b": 1,\n  "a": [\n    1,\n    2.50\n  ],\n  "c": {\n    "x": null\n  }\n}');
   await page.locator('[data-dvj-view="To YAML"]').click();

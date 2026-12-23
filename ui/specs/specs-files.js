@@ -135,7 +135,7 @@ SPEC({
     "While checking: “Checking this Mac — 0 min 42 s so far · usually about 2 min” with a progress bar. As soon as cache folders are measured, the big number “N of caches can be freed right now” and the SAFE groups appear (pre-ticked) and can be freed early; YOUR FILES reads “Appear when the check finishes”.",
     "Results: disk card (volume name, “X of Y used”, “Z free” turning red when under 10% or 20 GB), a stacked bar with legend Apps · Documents · Photos & media · Developer · Caches · System · Other (developer/cache segments hatched = freeable), then the big freeable total and “…and N more in your files once you’ve checked them.”",
     "Sections in order: SAFE (Xcode, Browser caches, App caches, Package caches, Logs, AI assistant caches, Project build files) pre-ticked except tool caches like Docker (cleared by the tool, “Not measured”, never ticked) and anything used in the last 7 days; DEVELOPER DEVICES (Android emulators/system images, iOS simulator runtimes, Unavailable simulators) never pre-ticked; YOUR FILES (Claude session history, Old downloads, Duplicate files, Similar photos) never pre-ticked; OTHER SYSTEM DATA read-only with Show/Hide; LEFTOVERS (Old macOS installers) never pre-ticked. Section labels follow the ticks: “Off by default · …” or “2 of 4 selected · 7.0 GB · go to the Trash, so you can put them back”.",
-    "Each group row: checkbox, colour dot, label + one-line detail, size, and a Review/Hide row link that lists units (top 3 + “N more items · Show all”) with Show in Finder per row. Ticking Claude history or an iOS runtime shows a warning line under the row at once (e.g. “iOS 17.5 is 7.9 GB to download again to get back (Xcode › Settings › Components).”).",
+    "Each group row: checkbox, color dot, label + one-line detail, size, and a Review/Hide row link that lists units (top 3 + “N more items · Show all”) with Show in Finder per row. Ticking Claude history or an iOS runtime shows a warning line under the row at once (e.g. “iOS 17.5 is 7.9 GB to download again to get back (Xcode › Settings › Components).”).",
     "The one bar button follows the selection: “Free 20.0 GB” (only deleted caches), “Move 8.6 GB to Trash” (only your files), “Clean up 28.6 GB” (both); status reads “7 groups selected” or “20.0 GB deleted at once · 8.6 GB goes to the Trash”. Your-files-only runs without a dialog.",
     "Anything deleted for good opens one confirm dialog: title “Delete 20.0 GB of caches?”, text “Xcode data, browser caches, app caches, package caches, logs, AI assistant caches and project build files are deleted now, so the space comes back at once. Apps rebuild what they need; the first launch or build may be slower.” (+ “8.6 GB of your files move to the Trash, where you can put them back.” when mixed), warning “Deleted caches can’t be put back.”, buttons Cancel / Delete (or “Delete and clean up”).",
     "Done view: ✓ “20.0 GB freed” · “Free space 63.2 GB → 83.2 GB.”, a row per cleaned group; if anything went to the Trash the bar button becomes “Empty Trash…” (dialog “Empty the Trash?” · “This can’t be undone.”) and a “Put items back (Restore from Trash)” link plus the 30-day restore disclosure. Space map: squarified treemap of folders (≤12 per level, rest as “N more”), click to open, path to go back, hatched blocks are freeable; under the results “Want to check one folder only, such as an external drive? Choose a folder…”."
@@ -185,7 +185,7 @@ SPEC({
 SPEC({
   id: "similar_images",
   src: "assets/officekit-files.js:58-63 (storageGroup similar), assets/officekit-storage.js:773-806 (officekitStorageSimilarRows), officekit/engines/engine_storage_cleaner.py:53-55, :99, :252",
-  lede: "Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results; never selected for you.",
+  lede: "Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results. Nothing moves until you press the button.",
   layout: "form",
   tabs: ["Clean up", "Space map"],
   openOn: "Similar photos",
@@ -201,7 +201,7 @@ SPEC({
       { h: "Set 1 of 9 · 4 photos · Next ›", items: [["BEST  IMG_5120.HEIC — Sharpest · keep", "kept"], ["☑ IMG_5121.HEIC", "1.4 MB"], ["☑ IMG_5122.HEIC", "1.3 MB"], ["☑ IMG_5123.HEIC", "1.4 MB"]] },
       { h: "8 more sets · not reviewed yet · Next set", items: [["", "636 MB"]] }
     ],
-    note: "Suggested: keep the sharpest one and remove 3. Nothing is chosen until you open a set; click a photo to change it.",
+    note: "We suggest keeping the sharpest one and removing 3. Click a photo to keep it or remove it.",
     copy: false, download: false, reveal: false
   },
   errors: ["No similar photos were found in the last check."],
@@ -209,7 +209,7 @@ SPEC({
   customNotes: [
     "No separate page: opens Storage analyser & cleaner on its last result with YOUR FILES › Similar photos expanded. The group is never pre-ticked.",
     "Expanded view shows one set at a time: “Set 1 of 9 · 4 photos” with ‹ Previous / Next › row links, and a grid of thumbnails. The sharpest photo carries a BEST tag and the caption “Sharpest · keep”; it can’t be ticked.",
-    "Opening a set for the first time ticks the others in it (the suggestion); click a thumbnail to toggle it. Hint: “Suggested: keep the sharpest one and remove 3. Nothing is chosen until you open a set; click a photo to change it.”",
+    "Opening a set for the first time ticks the others in it (the suggestion); click a thumbnail to toggle it. Hint: “We suggest keeping the sharpest one and removing 3. Click a photo to keep it or remove it.”",
     "Below the grid: “8 more sets · not reviewed yet” with its size and a Next set link. Ticking the group checkbox ticks every non-best photo in all sets.",
     "Bar button for photos only: “Move 4.1 MB to Trash” (no dialog). Photos go to the Trash and can be put back from Restore from Trash for 30 days."
   ]
@@ -305,7 +305,7 @@ SPEC({
     kind: "two-texts",
     labels: ["Original", "Changed"],
     placeholders: ["Paste the original text", "Paste the changed text"],
-    hint: "Up to 1 MiB each. JSON is noticed and compared by structure."
+    hint: "Up to 1 MB each. JSON is noticed and compared by structure."
   },
   fields: [
     { id: "view", label: "View", type: "seg", options: ["Changes", "Side by side", "As plain text"], default: "Changes" }
@@ -397,7 +397,7 @@ SPEC({
       { h: "Differ from byte 1,204", items: [["", "File A · File B"], ["Size", "18.4 KB · 18.6 KB"], ["SHA-256", "Differ · Differ"], ["Text encoding", "utf-8 · utf-8"], ["Line endings", "lf · crlf"]] },
       { h: "Differences (side by side)", items: [["- Payment is due within 30 days.", "+ Payment is due within 14 days."], ["- Signed: ____________", "+ Signed: A. Morgan, 12 Dec 2026"]] }
     ],
-    note: "Compared by content · nothing is changed. The text view is limited to 2 MiB per file; binary files show the bytes from the first difference in hex instead.",
+    note: "Compared by content · nothing is changed. The text view is limited to 2 MB per file; binary files show the bytes from the first difference in hex instead.",
     copy: true, download: false, reveal: false
   },
   errors: ["Choose one file for each side."],
@@ -440,7 +440,7 @@ SPEC({
   result: {
     kind: "report",
     sections: [
-      { h: "Photo", items: [["Taken", "14 Nov 2026, 10:32"], ["Camera", "Apple iPhone 15"], ["Size", "4032 × 3024 · 72 DPI"], ["Location", "Hidden · Show"], ["Colours", "#3b5b7a #c9b79c #e8e2d6 #6f7f52 #2c2a26 · Copy HEX"]] },
+      { h: "Photo", items: [["Taken", "14 Nov 2026, 10:32"], ["Camera", "Apple iPhone 15"], ["Size", "4032 × 3024 · 72 DPI"], ["Location", "Hidden · Show"], ["Colors", "#3b5b7a #c9b79c #e8e2d6 #6f7f52 #2c2a26 · Copy HEX"]] },
       { h: "What it is", items: [["Real type", "HEIC image · image/heic"], ["Size", "2,936,012 bytes · 2.8 MB"], ["Created", "14 Nov 2026, 10:32"], ["Modified", "14 Nov 2026, 10:32"], ["Permissions", "You can read and write · 0644"], ["Location", "In the folder you chose · Show in Finder"]] },
       { h: "Checksums", items: [["SHA-256", "55c64d0fcd6f9d5f7c828093857e3fdfda68478bb4e9bd24d481ef391c7804e8 · Copy"], ["SHA-512", "da55032a95da2c04…a073b723f4 · Copy"], ["MD5 · not for security", "5ae0c1c8a5260bc7b6648f6fbd115c35 · Copy"]] }
     ],

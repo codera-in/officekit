@@ -445,7 +445,7 @@ const CATALOGUE=[
   ['PDF',1,1,['pdf'],[['pdf_editor','Edit, annotate & sign PDF','Edit supported text and images, annotate, or sign.'],['pdf_protect','Protect PDF','Add password protection to a PDF.'],['pdf_unlock','Unlock PDF','Create an unlocked copy of a password protected PDF.'],['pdf_split','Split PDF','Export selected pages or split into separate PDFs.'],['pdf_compress','Compress PDF','Reduce PDF size and compare the result.'],['pdf_metadata_strip','Remove PDF metadata','Create a copy without document metadata.'],['pdf_to_images','Convert PDF to images','Export PDF pages as image files.'],['pdf_table_extractor','Extract tables','Find tables and export them to a spreadsheet.'],['pdf_text_extract','Extract text','Read selectable text from the PDF.'],['pdf_delete_pages','Delete PDF pages','Create a copy with selected pages removed.'],['pdf_reorder_pages','Reorder PDF pages','Create a copy with pages in a new order.'],['pdf_rotate_pages','Rotate pages','Rotate selected pages and save a separate PDF.'],['pdf_metadata_view','View PDF details','Inspect metadata and page information.'],['pdf_watermark','Add watermark','Add a text or image watermark.'],['pdf_page_numbers','Add page numbers','Number pages with a chosen format.'],['pdf_resize_pages','Resize pages','Change page dimensions while preserving content.'],['pdf_grayscale','Convert to grayscale','Create a grayscale PDF copy.'],['pdf_flatten','Flatten PDF','Flatten supported annotations and form elements.'],['pdf_n_up','Pages per sheet (N-up)','Print 2, 4, 6 or 9 pages on each sheet.'],['pdf_booklet','Make a booklet','Reorder pages to fold and staple into a booklet.'],['pdf_crop_margins','Crop margins','Trim empty margins from every page.'],['pdf_header_footer','Header & footer','Add page numbers, a date or text to the top and bottom.']]],
   ['PDF',1,50,['pdf'],[['pdf_bates','Bates numbering','Number every page across the selected PDFs.']]],
   ['PDF',2,2,['pdf'],[['pdf_compare','Compare PDFs','See what changed between two versions of a PDF.'],['pdf_interleave','Interleave PDFs','Merge front and back scans page by page.']]],
-  ['PDF',1,1,['md','markdown','txt','html','htm'],[['pdf_from_documents','Documents to PDF','Turn Markdown, text or HTML into a PDF.']]],
+  ['PDF',1,1,['md','markdown','txt','html','htm'],[['pdf_from_documents','Text or web page to PDF','Turn Markdown, text or HTML into a PDF.']]],
   ['Statements',1,1,['pdf','png','jpg','jpeg','webp','csv','tsv'],[['bank_statement','Extract statement data','Extract transactions to a spreadsheet with balance checks.']]],
   ['PDF',2,30,['pdf'],[['pdf_merge','Merge PDFs','Combine the selected PDFs in the chosen order.']],'lead'],
   ['Images',1,1,['svg'],[['image_converter','Convert SVG image','Convert SVG to a supported image format or PDF.']]],
@@ -478,8 +478,8 @@ function unmet(g,files){
   if(fit.length<files.length) return null;
   if(files.length<min) return `Needs ${min} compatible files`;
   if(files.length>max) return `Choose at most ${max} file${max>1?'s':''}`;
-  if(mode!=='native'&&files.some(x=>x.bytes>LIMIT)) return 'A file exceeds this tool’s 64 MiB limit';
-  if(mode!=='native'&&files.reduce((s,x)=>s+x.bytes,0)>LIMIT) return 'Selected files exceed this tool’s 64 MiB total limit';
+  if(mode!=='native'&&files.some(x=>x.bytes>LIMIT)) return 'A file exceeds this tool’s 64 MB limit';
+  if(mode!=='native'&&files.reduce((s,x)=>s+x.bytes,0)>LIMIT) return 'Selected files exceed this tool’s 64 MB total limit';
   return '';
 }
 const countHint=(min,max)=>min===max?`${min} file${min>1?'s':''}`:`${min}–${max} files`;

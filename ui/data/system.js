@@ -3,9 +3,9 @@
 // missing, not finite or out of range is null, so the screen can hide it instead of showing a made-up number.
 (() => {
   const GIB = 1024 ** 3, GB = 1000 ** 3;
-  // The prototype's app colours, given by place in the list, so the rows on screen never share one.
+  // The prototype's app colors, given by place in the list, so the rows on screen never share one.
   const PALETTE = ['oklch(62% .15 240)', 'oklch(52% .18 320)', 'oklch(58% .2 20)', 'oklch(60% .15 250)'];
-  const colourAt = k => PALETTE[k % PALETTE.length];
+  const colorAt = k => PALETTE[k % PALETTE.length];
   const num = (v, lo = 0, hi = Infinity) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
   const text = v => (typeof v === 'string' && v.trim() ? v : null);
   const round = (v, places) => (v == null ? null : Math.round(v * 10 ** places) / 10 ** places);
@@ -45,7 +45,7 @@
       uptime: Number.isInteger(m.uptime_seconds) && m.uptime_seconds >= 0 ? m.uptime_seconds : null,
       bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name) && Number.isInteger(x.percent) && x.percent >= 0 && x.percent <= 100).map(x => [x.name, x.percent]),
       procs: apps.filter(a => a && text(a.name) && Number.isInteger(a.pid) && num(a.memory_bytes) != null)
-        .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colourAt(k), a.pid, a.is_killable === true]),
+        .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colorAt(k), a.pid, a.is_killable === true]),
       model: text(i.model_name),
       chip: text(m.cpu_topology && m.cpu_topology.model) || text(m.gpu && m.gpu.model),
       memGB: num(i.memory_total_gb, 0.001),
@@ -79,7 +79,7 @@
   // /api/system/processes?sort_by=energy: the order is the ranking; the API gives no energy number (owner ruling 2).
   function toEnergy(processes) {
     const apps = processes && Array.isArray(processes.applications) ? processes.applications : [];
-    return apps.filter(a => a && text(a.name)).slice(0, 3).map((a, k) => [a.name, colourAt(k)]);
+    return apps.filter(a => a && text(a.name)).slice(0, 3).map((a, k) => [a.name, colorAt(k)]);
   }
 
   window.OfficeKitSystem = { toReadings, toStorage, toHardware, toEnergy };

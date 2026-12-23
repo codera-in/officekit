@@ -60,7 +60,7 @@ function toolSearch(q,then){
   });
 }
 const searchAnswered=q=>SR.q===q;
-// The API knows the tools by their full names; the window shows plain ones ("Take pages out"). Tools whose plain name has
+// The API knows the tools by their full names; the window shows plain ones ("Split"). Tools whose plain name has
 // every word typed follow the API's own answer.
 function plainMatches(q){
   const words=norm(q).split(/\s+/).filter(Boolean);

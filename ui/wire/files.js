@@ -151,7 +151,7 @@ if(OfficeKitData.source==='real'){
       const photo=PHOTO_NAME.test(row.name)?INS.photos[row.id]:null;
       if(PHOTO_NAME.test(row.name)&&!Object.prototype.hasOwnProperty.call(INS.photos,row.id)) photoLoad(row);
       const loc=photo&&(!photo.location.present?'None':photo.location.text?`${esc(photo.location.text)} · <a class="link" data-mfloc="hide">Hide</a>`:'Hidden · <a class="link" data-mfloc="show">Show</a>');
-      const photoCard=photo?`<div class="card" id="ft-photo"><h2>Photo</h2><div class="kv">${photo.taken?kv('Taken',esc(exifDate(photo.taken))):''}${photo.camera?kv('Camera',esc(photo.camera)):''}${kv('Size',`${photo.width} × ${photo.height}${photo.dpi?` · ${photo.dpi} DPI`:''}`)}${kv('Location',loc)}${photo.colors.length?kv('Colours',`<span class="mf-sw">${photo.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span> <a class="link" data-mfhex>Copy HEX</a>`):''}</div><p class="faint mf-hint">Remove location and camera info: <a class="link" data-mfclean>Make a clean copy…</a></p></div>`:'';
+      const photoCard=photo?`<div class="card" id="ft-photo"><h2>Photo</h2><div class="kv">${photo.taken?kv('Taken',esc(exifDate(photo.taken))):''}${photo.camera?kv('Camera',esc(photo.camera)):''}${kv('Size',`${photo.width} × ${photo.height}${photo.dpi?` · ${photo.dpi} DPI`:''}`)}${kv('Location',loc)}${photo.colors.length?kv('Colors',`<span class="mf-sw">${photo.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span> <a class="link" data-mfhex>Copy HEX</a>`):''}</div><p class="faint mf-hint">Remove location and camera info: <a class="link" data-mfclean>Make a clean copy…</a></p></div>`:'';
       const mime=row.mime_type&&row.mime_type!=='application/octet-stream'?` · ${row.mime_type}`:'';
       const where=nativeInvoke()?'In the folder you chose · <a class="link" data-mfreveal>Show in Finder</a>':'Not available outside the desktop app';
       const sum=(key,label,note)=>kv(label+note,`<span class="mono mf-hash" title="${esc(row[key])}">${esc(row[key])}</span>`,`<button class="row-act" data-mfcopy="${key}" aria-label="Copy ${label} checksum">Copy</button>`);
@@ -173,7 +173,7 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-mfsel]'))){ INS.index=+el.dataset.mfsel; INS.check=''; repaint(); return; }
       const r=INS.rows[INS.index]; if(!r) return;
       if((el=q('[data-mfloc]'))){ const p=INS.photos[r.id]; if(el.dataset.mfloc==='hide'){ p.location={present:true}; repaint(); } else { INS.loading.delete(r.id); delete INS.photos[r.id]; photoLoad(r,true); } return; }
-      if(q('[data-mfhex]')){ copyText(INS.photos[r.id].colors.map(c=>c.hex).join(', '),'Colours copied to clipboard.'); return; }
+      if(q('[data-mfhex]')){ copyText(INS.photos[r.id].colors.map(c=>c.hex).join(', '),'Colors copied to clipboard.'); return; }
       if(q('[data-mfclean]')){ if(window.OfficeKitImageBatchUse&&INS.selection) window.OfficeKitImageBatchUse(INS.selection); return; }
       if((el=q('[data-mfcopy]'))){ const label={sha256:'SHA-256',sha512:'SHA-512',md5:'MD5'}[el.dataset.mfcopy]; copyText(r[el.dataset.mfcopy],`${label} copied to clipboard.`); return; }
       if(q('[data-mfreveal]')){ reveal(INS.jobId,r.id); return; }
@@ -260,7 +260,7 @@ if(OfficeKitData.source==='real'){
       const verdict=rep.same_file?'Same file chosen twice.':rep.equal?'Identical':`Differ from byte ${rep.first_difference_offset.toLocaleString('en-US')}`, same=rep.sha256_a===rep.sha256_b;
       const spaced=h=>h?h.match(/../g).join(' '):'—';
       res=`<div class="card"><h2 id="ft-compare-verdict" style="font:600 17px var(--display);color:var(--ink)">${esc(verdict)}</h2><table class="tb"><thead><tr><th></th><th>File A</th><th>File B</th></tr></thead><tbody>${[['Size',FC.bytesText(rep.size_a),FC.bytesText(rep.size_b)],['SHA-256',same?'Match':'Differ',same?'Match':'Differ'],['Text encoding',rep.encoding_a,rep.encoding_b],['Line endings',rep.line_endings_a,rep.line_endings_b]].map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1]??'—')}</td><td>${esc(r[2]??'—')}</td></tr>`).join('')}</tbody></table>
-        ${rep.mode==='text'&&rep.hunks.length?sideBySide(rep):''}${rep.mode==='text-too-large'?'<p class="faint mf-hint">The text view is limited to 2 MiB per file. The byte comparison above is complete.</p>':''}
+        ${rep.mode==='text'&&rep.hunks.length?sideBySide(rep):''}${rep.mode==='text-too-large'?'<p class="faint mf-hint">The text view is limited to 2 MB per file. The byte comparison above is complete.</p>':''}
         ${rep.mode==='binary'&&rep.bytes_a!==null?`<h2 style="margin-top:12px">Bytes from the first difference</h2><div class="mono mf-hex">A  ${esc(spaced(rep.bytes_a))}<br>B  ${esc(spaced(rep.bytes_b))}</div>`:''}${rep.truncated?'<p class="faint mf-hint">Some differences are not shown.</p>':''}</div>`;
       fallback='Compared by content · nothing is changed';
       btn={l:'Copy result',p:1,fn:paidOr(t,t.n,()=>copyText(`${verdict}\nSize: ${FC.bytesText(rep.size_a)} / ${FC.bytesText(rep.size_b)}\nSHA-256: ${same?'match':'differ'}`,'Result copied to clipboard.'))};

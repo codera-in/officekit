@@ -4,7 +4,7 @@ import test from 'node:test';
 import { sideWindowCssSource } from '../scripts/build-app-ui.mjs';
 
 // Side windows (plan 2026-12-20-redesign-phase-h-side-windows, H1): Quick controls, the Live Workspace, the meeting card
-// and the reminder share one stylesheet, officekit-side.css: the prototype's colour tokens, fonts and primitives cut
+// and the reminder share one stylesheet, officekit-side.css: the prototype's color tokens, fonts and primitives cut
 // from ui/proto/base.css, then ui/side-windows.css. A moved block stops the build by name.
 const read = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const base = read('ui/proto/base.css');
