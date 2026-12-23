@@ -72,7 +72,8 @@ impl Host for Arc<Fake> {
     fn ended_within(&self, _child: &mut (), wait: Duration) -> bool {
         let (alive, _) = self
             .ended
-            .wait_timeout_while(self.alive.lock().unwrap(), wait.min(SOON), |alive| *alive)
+            // The real waits between two looks are shorter than the idle time, so they are here too.
+            .wait_timeout_while(self.alive.lock().unwrap(), wait.min(TICK), |alive| *alive)
             .unwrap();
         !*alive
     }
