@@ -264,7 +264,8 @@ pub struct CrashNoticeView {
     pub restart_enabled: bool,
 }
 
-#[tauri::command]
+/// Waits for `sw_vers`, so it stays off the main thread.
+#[tauri::command(async)]
 pub fn crash_notice_pending() -> Option<CrashNoticeView> {
     let notice = pending().clone()?;
     let macos = std::process::Command::new("/usr/bin/sw_vers")

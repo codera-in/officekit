@@ -117,8 +117,9 @@ unsafe extern "C" {
     fn officekit_macos_hardware_read(buffer: *mut std::ffi::c_char, capacity: i32) -> i32;
 }
 
-/// One reading, or `None` on a Mac that cannot provide it and on every other system.
-#[tauri::command]
+/// One reading, or `None` on a Mac that cannot provide it and on every other system. A first reading waits for
+/// 0.15 seconds, so this never runs on the main thread.
+#[tauri::command(async)]
 pub fn system_hardware_metrics() -> Option<HardwareMetrics> {
     #[cfg(target_os = "macos")]
     {
