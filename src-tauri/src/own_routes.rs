@@ -108,6 +108,11 @@ pub fn owns(method: &str, path: &str) -> bool {
     is_listed(method, path) && (!is_private_beta() || PRIVATE_BETA.routes.iter().any(shipped))
 }
 
+/// Whether this build has the clipboard. A private beta does not.
+pub fn has_clipboard() -> bool {
+    owns("GET", "/api/clipboard/global-settings")
+}
+
 fn refusal(status: u16, detail: impl Into<String>) -> (u16, Value) {
     (status, json!({ "detail": detail.into() }))
 }
@@ -258,15 +263,21 @@ mod tests {
             ("GET", "/api/health"),
             ("GET", "/api/release"),
             ("GET", "/api/tools/search"),
+        ] {
+            assert!(owns(method, path), "{method} {path}");
+        }
+        // Left out of a private beta.
+        for (method, path) in [
             ("GET", "/api/system/check-update"),
-            ("GET", "/api/clipboard/items"),
-            ("DELETE", "/api/clipboard/items/x"),
+            ("GET", "/api/clipboard/history"),
+            ("DELETE", "/api/clipboard/clips/x"),
             ("GET", "/api/media-folder-watches"),
             ("PATCH", "/api/media-folder-watches/x"),
             ("DELETE", "/api/media-folder-watches/x"),
         ] {
-            assert!(owns(method, path), "{method} {path}");
+            assert_eq!(owns(method, path), !is_private_beta(), "{method} {path}");
         }
+        assert_eq!(has_clipboard(), !is_private_beta());
         for (method, path) in [
             ("POST", "/api/release"),
             ("PUT", "/api/license/entitlement"),
@@ -283,8 +294,14 @@ mod tests {
             assert!(!owns(method, path), "{method} {path}");
         }
         let is_mac = cfg!(target_os = "macos");
-        assert_eq!(owns("GET", "/api/system/metrics"), is_mac);
-        assert_eq!(owns("POST", "/api/system/processes/terminate"), is_mac);
+        for (method, path) in [
+            ("GET", "/api/system/metrics"),
+            ("POST", "/api/system/processes/terminate"),
+        ] {
+            let shipped =
+                !is_private_beta() || PRIVATE_BETA.routes.contains(&(method.into(), path.into()));
+            assert_eq!(owns(method, path), is_mac && shipped, "{method} {path}");
+        }
     }
 
     #[test]
@@ -358,10 +375,10 @@ mod tests {
 
     #[test]
     fn a_search_is_decoded_and_bounded() {
-        let (status, found) = search("/api/tools/search?q=pdf%20editor&x=1");
+        let (status, found) = search("/api/tools/search?q=pdf%20merge&x=1");
         assert_eq!(
             (status, &found["tools"][0]["id"]),
-            (200, &json!("pdf_editor"))
+            (200, &json!("pdf_merge"))
         );
         let all = search("/api/tools/search").1["tools"]
             .as_array()

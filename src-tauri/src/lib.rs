@@ -4497,7 +4497,7 @@ pub(crate) fn toggle_meeting_recording(_app: &tauri::AppHandle) -> Result<bool, 
 }
 
 #[tauri::command]
-fn quick_controls_status(app: tauri::AppHandle) -> Result<QuickControlsSnapshot, String> {
+async fn quick_controls_status(app: tauri::AppHandle) -> Result<QuickControlsSnapshot, String> {
     quick_controls_snapshot(&app)
 }
 

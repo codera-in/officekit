@@ -273,16 +273,62 @@ fn only_the_user_can_read_the_database() {
 fn unknown_routes_and_an_unusable_file_are_refused() {
     let fixture = Fixture::new();
     let store = fixture.store();
-    for (method, target) in [
-        ("PUT", "/api/clipboard/global-settings"),
-        ("GET", "/api/clipboard/nothing"),
-        ("GET", "/api/other"),
+    for (method, target, status) in [
+        ("PUT", "/api/clipboard/global-settings", 405),
+        ("PATCH", "/api/clipboard/global-settings", 405),
+        ("DELETE", "/api/clipboard/history", 405),
+        ("PUT", "/api/clipboard/clips/abc", 405),
+        ("GET", "/api/clipboard/clips/abc/pin", 405),
+        ("GET", "/api/clipboard/snippets/render", 405),
+        ("GET", "/api/clipboard/nothing", 404),
+        ("GET", "/api/clipboard/clips/abc/other", 404),
+        ("GET", "/api/other", 404),
     ] {
         assert_eq!(
             store.handle(method, target, None).0,
-            404,
+            status,
             "{method} {target}"
         );
     }
     assert!(ClipboardStore::open(&fixture.directory).is_err());
+}
+
+#[test]
+fn words_and_sentences_get_the_capitals_python_gives_them() {
+    let as_name =
+        |text: &str, name: &str| clipboard_text::transform(text, name).unwrap()["result"].clone();
+    for (text, title, sentence) in [
+        ("ΟΣ ΟΔΟΣ", "Ος Οδος", "Ος οδος"),
+        ("ǳUNGLE ǇUBAV", "ǲungle ǈubav", "ǲungle ǉubav"),
+        ("ßA they're ﬁNE", "Ssa They'Re Fine", "Ssa they're ﬁne"),
+        ("ᾳΣ ᾀΑ", "ᾼς ᾈα", "ᾼς ᾀα"),
+        ("ქართული ენა", "ქართული ენა", "ქართული ენა"),
+        ("ONE. two! 3x", "One. Two! 3X", "One. Two! 3x"),
+        ("", "", ""),
+    ] {
+        assert_eq!(as_name(text, "titlecase"), title);
+        assert_eq!(as_name(text, "sentencecase"), sentence);
+    }
+}
+
+#[test]
+fn an_old_database_opened_from_several_places_at_once_gets_its_new_column_once() {
+    for _ in 0..20 {
+        let fixture = Fixture::new();
+        drop(fixture.store());
+        Connection::open(fixture.path())
+            .unwrap()
+            .execute_batch("ALTER TABLE clips DROP COLUMN source_bundle_id")
+            .unwrap();
+        let path = fixture.path();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| ClipboardStore::open(&path).unwrap());
+            }
+        });
+        assert_eq!(
+            add(&fixture.store(), "kept")["source_bundle_id"],
+            Value::Null
+        );
+    }
 }

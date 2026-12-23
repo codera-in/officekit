@@ -1086,5 +1086,86 @@
     }
    ]
   }
+ },
+ {
+  "transcript": "ᾳcomma",
+  "answer": {
+   "text": "ᾳ,.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "Ⅳcomma and a²comma",
+  "answer": {
+   "text": "Ⅳcomma and a²comma.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "a masse of work",
+  "words": [
+   "Maße"
+  ],
+  "answer": {
+   "text": "A Maße of work.",
+   "after_smart": null,
+   "dictionary_changes": [
+    {
+     "from": "masse",
+     "to": "Maße"
+    }
+   ]
+  }
+ },
+ {
+  "transcript": "the ﬁnance team",
+  "words": [
+   "ﬁnance",
+   "Finance"
+  ],
+  "answer": {
+   "text": "The ﬁnance team.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "Ⅳ:Ⅴ and ½:½",
+  "answer": {
+   "text": "Ⅳ: Ⅴ and ½: ½.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "²:³ and ①.② and ٤:١٥",
+  "answer": {
+   "text": "²:³ and ①.② and ٤:١٥.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
+ },
+ {
+  "transcript": "masse",
+  "dictionary": {
+   "Maße": "x",
+   "MASSE": "y"
+  },
+  "answer": {
+   "error": true
+  }
+ },
+ {
+  "transcript": "masse",
+  "dictionary": {
+   "Maße": "x"
+  },
+  "answer": {
+   "text": "Masse.",
+   "after_smart": null,
+   "dictionary_changes": []
+  }
  }
 ]

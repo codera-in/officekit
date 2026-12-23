@@ -48,10 +48,15 @@ static INDEX: LazyLock<Index> = LazyLock::new(|| {
     Index { data, entries }
 });
 
+/// Python's `casefold`, as far as the words found afterwards can tell: `ß` is the only letter whose words differ
+/// from plain lower case.
+fn folded(value: &str) -> String {
+    value.to_lowercase().replace('ß', "ss")
+}
+
 /// Letters and digits only, lower case, without accents.
 fn words(value: &str) -> Vec<String> {
-    let plain: String = value
-        .to_lowercase()
+    let plain: String = folded(value)
         .nfkd()
         .filter(|character| !is_combining_mark(*character))
         .collect();
@@ -203,7 +208,7 @@ pub fn search(query: &str) -> Vec<Value> {
     if tokens.is_empty() {
         return Vec::new();
     }
-    let raw: Vec<String> = ascii_words(&query.to_lowercase().nfkd().collect::<String>())
+    let raw: Vec<String> = ascii_words(&folded(query).nfkd().collect::<String>())
         .into_iter()
         .map(|word| data.normal(word))
         .collect();

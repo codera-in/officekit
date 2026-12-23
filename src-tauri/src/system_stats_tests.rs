@@ -186,17 +186,24 @@ fn the_support_summary_reads_as_before() {
     assert!(valid_model("MacBook Pro (16-inch, 2021)") && !valid_model("Mac/13"));
 }
 
+#[test]
+fn a_reading_is_reused_for_one_second() {
+    let taken = |ago: Duration| Sample {
+        at: Instant::now().checked_sub(ago).unwrap(),
+        value: json!({"cpu_percent": 5}),
+    };
+    let (value, age) = taken(CACHE / 4).fresh().unwrap();
+    assert_eq!(value["cpu_percent"], 5);
+    assert!(age >= 250);
+    assert!(taken(CACHE).fresh().is_none());
+}
+
 /// The names in Python's response models, so the page sees the same fields from either side.
 #[test]
 fn this_mac_answers_with_every_field_the_page_reads() {
     let first = metrics();
     assert!(first["memory"]["used_bytes"].as_u64().unwrap() > 0);
     assert!(first["cpu_percent"].is_number());
-    assert_eq!(
-        metrics()["captured_at"],
-        first["captured_at"],
-        "cached for a second"
-    );
     std::thread::sleep(CACHE);
     let second = metrics();
     assert!(second["cpu_breakdown"]["idle_percent"].is_number());

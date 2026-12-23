@@ -33,6 +33,8 @@
 "sha-256": ["crypto_hashes", "file_inspector", "file_split_join", "file_hash"],
 "20 20 20": ["ergonomics_eyes", "pdf_merge", "pdf_from_images"],
 "naïve café": [],
+"paßword": ["pdf_unlock", "password_generator", "pdf_protect", "pdf_restrict_permissions"],
+"PAẞWORD": ["pdf_unlock", "password_generator", "pdf_protect", "pdf_restrict_permissions"],
 "compress": ["pdf_compress", "image_compress", "image_batch", "media_toolkit", "image_converter", "image_resize", "archive_manager"],
 "shrink photos": ["image_compress", "image_batch", "image_converter", "image_resize", "media_toolkit"],
 "convert": ["image_batch", "image_converter", "data_converter", "time_zone_converter", "units_convert", "color_converter", "timestamp_converter", "bank_statement", "media_toolkit", "devtools_format", "pdf_grayscale", "markdown_to_html", "html_to_markdown", "invoice_proforma", "data_clean_explore", "data_profile", "data_duplicates", "data_validate", "data_chart", "developer_utilities"],

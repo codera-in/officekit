@@ -55,11 +55,11 @@ pub fn fetch_feed_from(url: &str) -> Result<String, FeedError> {
         .max_redirects_will_error(false)
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_global(Some(Duration::from_secs(30)))
         .build()
         .into();
-    let response = open_following_redirects(&agent, url, &is_allowed_https_url)
-        .map_err(|_| FeedError::Network)?;
+    let response =
+        open_following_redirects(&agent, url, &is_allowed_https_url, Duration::from_secs(30))
+            .map_err(|_| FeedError::Network)?;
     if response.status().as_u16() != 200 {
         return Err(FeedError::Network);
     }
