@@ -124,7 +124,9 @@ test('output names and done copy are 1.0.190\'s', () => {
   assert.equal(P.done('pdf_compress', { files, blob: { size: 2000 } }).headline, 'Compressed copy created');
   assert.equal(P.done('pdf_merge', { files: [files[0], files[0]] }).headline, '2 PDFs merged into 1');
   assert.equal(P.done('pdf_to_images', { files, result: { pageCount: 3 }, options: { targetFormat: 'png', dpi: 150 } }).detail, 'PNG · 150 DPI · in one ZIP file.');
-  assert.equal(P.done('pdf_protect', { protectMode: 'restrict' }).detail, 'It opens without a password; the restrictions need the owner password to change.');
+  assert.equal(P.done('pdf_protect', { protectMode: 'restrict' }).detail, 'It opens without a password; changing the limits needs the owner password.');
   assert.deepEqual(plain(P.done('pdf_rotate_pages', { line: 'Done · 2 pages turned' })), { headline: 'Pages rotated', detail: '2 pages turned.' });
+  assert.deepEqual(plain(P.done('pdf_watermark', { line: 'Done · Report-watermarked.pdf · 24 pages' })), { headline: 'Watermark added', detail: 'On 24 pages.' });
+  assert.deepEqual(plain(P.done('pdf_resize_pages', { line: 'Done · resized copy' })), { headline: 'Pages resized', detail: '' });
   assert.equal(P.working('pdf_unlock'), 'Unlocking…');
 });

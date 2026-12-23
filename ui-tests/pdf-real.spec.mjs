@@ -172,9 +172,10 @@ test('Protect: the confirm checks block the run; the password goes in the form o
   await page.locator('#f-confirm').fill(secret);
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('payroll_protected.pdf', { timeout: 10_000 });
-  await expect(page.locator('#tresult .rhead .m')).toContainText('PDF protected · AES-256 encryption');
+  await expect(page.locator('#tresult .rhead .m')).toContainText('PDF protected · Keep the password safe');
   expect(posts[0].body).toContain(`name="password"\r\n\r\n${secret}`);
   for (const id of ['#f-password', '#f-confirm']) await expect(page.locator(id)).toHaveValue('');
+  await expect(page.locator('#tfields')).not.toContainText('Matches'); // nothing is said about a password that is gone
   const visible = await page.evaluate(() => [document.querySelector('#status').textContent, document.querySelector('#toastt').textContent, JSON.stringify(window.OfficeKitPdfRuns.list()), document.querySelector('#v-tool').innerHTML]);
   for (const text of visible) expect(text).not.toContain(secret);
   expect(problems).toEqual([]);
@@ -256,7 +257,7 @@ test('Extract text: Copy copies the whole text and Download saves the .txt', asy
   await choose(page, [pdfFile('bill.pdf')]);
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult pre.out')).toHaveText(text.trimEnd(), { timeout: 10_000 });
-  await expect(page.locator('#tresult .rhead .m')).toContainText('no selectable text on page 2');
+  await expect(page.locator('#tresult .rhead .m')).toContainText('no text to copy on page 2');
   await page.locator('#b-copy').click();
   await expect.poll(() => calls(page, 'result_copy_text')).toEqual([{ text }]);
   await page.locator('#b-dl').click();
@@ -266,7 +267,8 @@ test('Extract text: Copy copies the whole text and Download saves the .txt', asy
 });
 
 test('Inspect shows the real report on each tab, and an API error is the API\'s', async ({ page }) => {
-  const report = { pdf_version: '1.7', page_count: 3, encrypted: false, docinfo: [{ label: 'Title', standard: true, present: true, value: 'Real title', truncated: false }],
+  const report = { pdf_version: '1.7', page_count: 3, encrypted: false, docinfo: [{ label: 'Title', standard: true, present: true, value: 'Real title', truncated: false }, { label: 'CreationDate', standard: true, present: true, value: "D:20260317093000+00'00'", truncated: false }, { label: 'Trapped', standard: true, present: true, value: '/False', truncated: false }, { label: 'Author', standard: true, present: false, value: null, truncated: false }],
+    dates: { CreationDate: '2026-03-17T09:30:00+00:00', ModDate: null },
     page_sizes: [{ count: 3, width_pt: 595, height_pt: 842, rotate: 0 }], other_count: 0, xmp: { present: false, entries: [] },
     forms: { fields: 0, signed: false, signature_fields: 0, xfa: false }, annotations: 1, fonts: [{ name: 'Inter', subtype: 'TrueType', embedded: true, subset: true, pages: '1-3' }],
     attachments: [], javascript: false, permissions: null, truncated: false };
@@ -279,6 +281,9 @@ test('Inspect shows the real report on each tab, and an API error is the API\'s'
   fail = false;
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rbody')).toContainText('Real title', { timeout: 10_000 });
+  await expect(page.locator('#tresult .rbody')).toContainText('Created17 March 2026');
+  for (const code of ['D:2026', 'CreationDate', 'Trapped', 'XMP']) await expect(page.locator('#tresult')).not.toContainText(code);
+  await expect(page.locator('#b-copy')).not.toHaveClass(/primary/);
   await expect(page.locator('#tresult')).not.toContainText('Quarterly report Q3 2026');
   await expect(page.locator('#tresult')).not.toContainText('JavaScript'); // this report has none
   await page.locator('[data-ttab="Fonts"]').click();

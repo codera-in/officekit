@@ -703,3 +703,17 @@ a.link:active{display:inline-block}
 /* what a file or a result is, said in plain type */
 .rhead .m,.rfoot,.frow .fn span,.mt-frow .fn span,.fi-fig figcaption{font-family:var(--font);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){.pb-c,.pb-c.near,.pb-p,.pb-p img,.pb-x,.pb-t{transition:none!important;animation:none!important}}
+#tresult .rbody>.dk-g{margin-top:2px}#tresult .rbody>.dk-g+p{margin-top:12px;font-size:13px}
+.pdf-read :is(pre.out,.diff){font:14px/22px var(--font)}
+/* Media: the files, large, above what to do with them */
+.mt-looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;padding:20px;border-radius:14px;background:var(--raised);margin:12px 0}
+.mt-looks.n1{grid-template-columns:minmax(0,400px);justify-content:center}.mt-looks.n2{grid-template-columns:repeat(2,minmax(0,340px));justify-content:center}
+.mt-looks figure{margin:0;min-width:0}.mt-look{display:grid;place-items:center;overflow:hidden;border-radius:8px;background:var(--card)}
+.mt-looks .mt-look{aspect-ratio:16/10;max-height:21vh;width:100%}.mt-looks .mt-look:has(.ftype){aspect-ratio:auto;height:96px}.mt .li .mt-look .ftype{transform:scale(.8)}.mt-look img{width:100%;height:100%;object-fit:contain;min-height:0}
+.mt-looks figcaption{display:flex;gap:10px;justify-content:space-between;margin-top:8px;font-size:12.5px;color:var(--ink-3)}
+.mt-looks figcaption b{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mt-looks figcaption span{flex:none}
+.mt-peaks{display:flex;align-items:center;gap:2px;width:100%;height:100%;padding:12% 6%;box-sizing:border-box}.mt-peaks i{flex:1;min-width:0;border-radius:2px;background:var(--accent)}
+.mt-off,.mt-more{font-size:12.5px;margin-top:10px}
+.mt .rlist .li{align-items:center}.mt .rlist .li>span:not(.mt-look){font-family:var(--font);font-variant-numeric:tabular-nums}
+.mt .li .mt-look{width:52px;height:38px;border-radius:6px;background:var(--raised);flex:none}.mt .li .mt-peaks{gap:1px;padding:6px}.mt .li .mt-peaks i:nth-child(n+25){display:none}
+.mt-done .rlist{margin-top:12px}

@@ -798,5 +798,5 @@ openTool=function(id,re){ if(!re&&mfBusySwitch()&&st.spec&&id!==st.spec.id){ toa
   document.addEventListener('click',e=>{ const tb=e.target.closest('[data-ttab]'); if(!tb||!st.spec||!['pdf_metadata_view','pdf_inspect'].includes(st.spec.id)) return; const s=st.spec;
     setTimeout(()=>{ const ts=tstate(s); ts.tab=tb.dataset.ttab; if(ts.done){ ts.result=s.compute(); paintResult(s); } },0); },true);
   const paint0=paintResult;
-  paintResult=function(spec){ const r=paint0.apply(this,arguments); if(spec&&['pdf_metadata_view','pdf_inspect'].includes(spec.id)&&tstate(spec).done){ const n=$('#tresult .rnote span'); if(n&&!n.querySelector('[data-tool]')) n.insertAdjacentHTML('beforeend',' <a class="link" data-tool="pdf_metadata_strip">Remove metadata…</a>'); const c=$('#b-copy'); if(c&&!c.hidden) c.title='Copy report'; } return r; };
+  paintResult=function(spec){ const r=paint0.apply(this,arguments); if(spec&&['pdf_metadata_view','pdf_inspect'].includes(spec.id)&&tstate(spec).done){ const n=$('#tresult .rnote span'); if(n&&!n.querySelector('[data-tool]')) n.insertAdjacentHTML('beforeend',' <a class="link" data-tool="pdf_metadata_strip">Remove these details…</a>'); const c=$('#b-copy'); if(c&&!c.hidden) c.title='Copy report'; } return r; };
 })();

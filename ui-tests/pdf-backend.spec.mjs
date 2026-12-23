@@ -74,6 +74,31 @@ test('Merge: two PDFs (2 and 3 pages) become one 5-page PDF', async ({ page, req
   expect(problems).toEqual([]);
 });
 
+test('A finished PDF shows its own new pages under the name it was promised, not a drawing', async ({ page }) => {
+  const problems = await open(page, 'pdf_rotate_pages');
+  await choose(page, pdf('plan.pdf', 10));
+  await expect(page.locator('#pcx .wyg b')).toHaveText('plan-rotated.pdf');
+  await expect(page.locator('#dk img')).toHaveCount(8);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('plan-rotated.pdf', { timeout: 30_000 });
+  const shown = page.locator('#tresult .dk-g img');
+  await expect(shown).toHaveCount(8);
+  await expect(page.locator('#tresult .nl-file')).toHaveCount(0);
+  await expect(page.locator('#tresult .rbody')).toContainText('The first 8 of 10 pages');
+  await expect.poll(() => shown.first().evaluate(i => i.naturalWidth > i.naturalHeight)).toBe(true); // the page is on its side now
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('In a narrow window the result comes into view, not left under a long list of options', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await open(page, 'pdf_header_footer');
+  await choose(page, pdf('plan.pdf', 3));
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .dk-g img')).toHaveCount(3, { timeout: 30_000 });
+  await expect.poll(() => page.locator('#tresult .rcard').evaluate(c => Math.round(c.getBoundingClientRect().top))).toBeLessThan(350);
+});
+
 test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pages keeps the rest', async ({ page, request }) => {
   let problems = await open(page, 'pdf_split');
   await choose(page, [pdf('report.pdf', 4)]);

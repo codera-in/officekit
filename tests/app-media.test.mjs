@@ -74,16 +74,16 @@ test('settings are checked against 1.0.190\'s bounds, and the target size is sho
   assert.equal(M.problem(MC, 'image-resize', { maxWidth: NaN, maxHeight: 1 }), 'Maximum width (px) must be between 1 and 10000.');
 });
 
-test('help, warnings, result lines and failure reasons are 1.0.190\'s words', () => {
-  assert.match(M.helpFor('image-optimize'), /^Metadata is removed by default/);
+test('help, warnings, result lines and failure reasons say it plainly', () => {
+  assert.match(M.helpFor('image-optimize'), /^Hidden details such as the camera/);
   assert.equal(M.helpFor('video-crop'), 'Crop coordinates are in pixels; the rectangle must fit inside each selected file.');
-  assert.equal(M.helpFor('audio-convert'), 'Checked on this Mac. The original stays unchanged.');
+  assert.equal(M.helpFor('audio-convert'), '');
   assert.equal(M.warningFor('pdf-fit-size').strong, true);
   assert.equal(M.warningFor('image-resize'), null);
-  assert.equal(M.detailLine({ inputBytes: 2097152, outputBytes: 1048576 }), '1.0 MB from 2.0 MB · 50% smaller than original · original preserved');
-  assert.equal(M.detailLine({ inputBytes: 100, outputBytes: 100, attributes: { target_met: true } }), '100 bytes from 100 bytes · same size as original · size target met · original preserved');
-  assert.equal(M.detailLine({ outputBytes: 2048, attributes: { output_lufs: -14.04, target_met: true, true_peak_dbfs: -1 } }), '2.0 KB · -14.0 LUFS · loudness target met · -1.00 dBTP · original preserved');
-  assert.equal(M.detailLine({ inputBytes: 10, outputBytes: 20, attributes: { codec: 'hevc' } }), '20 bytes from 10 bytes · 100% larger than original · HEVC video · MOV · original preserved');
+  assert.equal(M.detailLine({ inputBytes: 2097152, outputBytes: 1048576 }), '2.0 MB → 1.0 MB · 50% smaller');
+  assert.equal(M.detailLine({ inputBytes: 100, outputBytes: 100, attributes: { target_met: true } }), '100 bytes → 100 bytes · same size · size target met');
+  assert.equal(M.detailLine({ outputBytes: 2048, attributes: { output_lufs: -14.04, target_met: true, true_peak_dbfs: -1 } }), '2.0 KB · -14.0 LUFS · loudness target met · -1.00 dBTP');
+  assert.equal(M.detailLine({ inputBytes: 10, outputBytes: 20, attributes: { codec: 'hevc' } }), '10 bytes → 20 bytes · 100% larger · HEVC video · MOV');
   assert.equal(M.failure(MC, { errorCode: 'input_limit', state: 'failed' }), 'Too large to process here.');
   assert.equal(M.failure(MC, { state: 'cancelled' }), 'Cancelled before it finished.');
   assert.equal(M.failure(MC, { errorCode: 'nope', state: 'failed' }), 'This file couldn’t be processed.');

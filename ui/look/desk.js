@@ -4,17 +4,18 @@
 const DESK_MIN=1120, DESK_PAGES=8, DK={key:'',got:null};
 const deskFiles=ts=>(ts.files||[]).filter(Boolean);
 /* The pages themselves: one PDF shows its first pages, several show the first page of each. Pictures show as they are. */
+const deskRead1=f=>OfficeKitPdfCode.thumbnails(f,[1],deskSharp).catch(()=>OfficeKitPdfCode.thumbnails(f,[1],deskSharp)); // asked again once: WebKit can send a just-picked file empty
 const deskSharp=(u,i)=>{ i.body.append('max_edge','640'); return window.fetch(u,i); }; // these pictures are shown large
 async function deskRead(files){
   if(OfficeKitData.source!=='real'){ const f=files[0], n=files.length>1?files.length:+(/(\d+)\s*pages?/.exec(f.meta||'')||[0,1])[1], art=['cover','chart','text','table','sign','chart','text','table'];
     return {total:n,each:files.length>1,html:Array.from({length:Math.min(n,DESK_PAGES)},(_,i)=>[OfficeKitLook.page(/\.pdf$/i.test((files[i]||f).name)?art[i%art.length]:'photo'),files.length>1?files[i].name:`Page ${i+1}`])}; }
   const real=files.map(f=>f.file).filter(Boolean); if(!real.length||!unlocked()) return null;
   const pdf=f=>/\.pdf$/i.test(f.name), pic=f=>/\.(png|jpe?g|webp|gif)$/i.test(f.name), img=(src,alt)=>`<img src="${esc(src)}" alt="${esc(alt)}">`;
-  if(real.length===1&&pdf(real[0])){ const f=real[0], one=await OfficeKitPdfCode.thumbnails(f,[1],deskSharp), n=Math.min(one.page_count,DESK_PAGES);
+  if(real.length===1&&pdf(real[0])){ const f=real[0], one=await deskRead1(f), n=Math.min(one.page_count,DESK_PAGES);
     const r=n>1?await OfficeKitPdfCode.thumbnails(f,Array.from({length:n},(_,i)=>i+1),deskSharp):one;
     return {total:one.page_count,html:r.pages.map(p=>[img(p.data_uri,`Page ${p.page_number}`),`Page ${p.page_number}`])}; }
   const some=real.filter(f=>pdf(f)||pic(f)).slice(0,DESK_PAGES), urls=[];
-  const html=(await Promise.all(some.map(async f=>{ try{ if(pic(f)){ const u=URL.createObjectURL(f); urls.push(u); return [img(u,f.name),f.name]; } return [img((await OfficeKitPdfCode.thumbnails(f,[1],deskSharp)).pages[0].data_uri,`Page 1 of ${f.name}`),f.name]; }catch(_){ return null; } }))).filter(Boolean);
+  const html=(await Promise.all(some.map(async f=>{ try{ if(pic(f)){ const u=URL.createObjectURL(f); urls.push(u); return [img(u,f.name),f.name]; } return [img((await deskRead1(f)).pages[0].data_uri,`Page 1 of ${f.name}`),f.name]; }catch(_){ return null; } }))).filter(Boolean);
   return html.length?{total:real.length,each:true,html,urls}:null;
 }
 /* Compare › Visual shows both pages itself: that is the work, so it goes on the left. */

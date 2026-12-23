@@ -67,10 +67,10 @@
 
   // renderOperations' help line and fidelity warning, word for word.
   function helpFor(opId) {
-    if (opId === 'image-optimize') return 'Metadata is removed by default. Turning this on preserves EXIF and color profile data, which may include camera or location details.';
+    if (opId === 'image-optimize') return 'Hidden details such as the camera and the place are removed unless you keep them.';
     if (opId === 'pdf-crop') return 'Pages are centered to the selected aspect and content outside the new page boundary is hidden. The original remains unchanged.';
     if (/-crop$/.test(opId || '')) return 'Crop coordinates are in pixels; the rectangle must fit inside each selected file.';
-    return 'Checked on this Mac. The original stays unchanged.';
+    return '';
   }
   function warningFor(opId) {
     if (['pdf-visual-optimize', 'pdf-fit-size'].includes(opId)) return { strong: true, text: 'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.' };
@@ -102,14 +102,14 @@
   // renderResults' detail for a ready file: sizes, the change, a size or loudness target, and the PDF/codec notes.
   function detailLine(item) {
     const a = item.attributes || {}, has = Number.isSafeInteger(item.inputBytes);
-    const delta = has && item.inputBytes > 0 ? item.outputBytes === item.inputBytes ? ' · same size as original' : ` · ${Math.round(Math.abs(1 - item.outputBytes / item.inputBytes) * 100)}% ${item.outputBytes < item.inputBytes ? 'smaller' : 'larger'} than original` : '';
-    const comparison = has ? `${size(item.outputBytes)} from ${size(item.inputBytes)}${delta}` : size(item.outputBytes);
+    const delta = has && item.inputBytes > 0 ? item.outputBytes === item.inputBytes ? ' · same size' : ` · ${Math.round(Math.abs(1 - item.outputBytes / item.inputBytes) * 100)}% ${item.outputBytes < item.inputBytes ? 'smaller' : 'larger'}` : '';
+    const comparison = has ? `${size(item.inputBytes)} → ${size(item.outputBytes)}${delta}` : size(item.outputBytes);
     const target = Number.isFinite(a.output_lufs)
       ? ` · ${a.output_lufs.toFixed(1)} LUFS · ${a.target_met ? 'loudness target met' : 'loudness target not met'}${Number.isFinite(a.true_peak_dbfs) ? ` · ${a.true_peak_dbfs.toFixed(2)} dBTP` : Number.isFinite(a.sample_peak_dbfs) ? ` · ${a.sample_peak_dbfs.toFixed(2)} dBFS sample peak` : ''}`
       : a.target_met === false ? ` · target not met (${size(item.outputBytes)} / ${size(a.target_bytes)})` : a.target_met === true ? ' · size target met' : '';
-    const fidelity = a.visual_only ? ' · visual-only PDF; searchable text and interactive content removed' : '';
+    const fidelity = a.visual_only ? ' · pages are pictures now; text can’t be selected' : '';
     const codec = a.codec === 'hevc' ? ' · HEVC video · MOV' : a.codec === 'av1' ? ' · AV1 video · MP4' : '';
-    return `${comparison}${target}${fidelity}${codec} · original preserved`;
+    return `${comparison}${target}${fidelity}${codec}`;
   }
   const failure = (MC, item) => MC.FAILURE_REASONS[item.errorCode] || MC.FAILURE_REASONS[item.state] || MC.FAILURE_REASONS.operation_failed;
 
