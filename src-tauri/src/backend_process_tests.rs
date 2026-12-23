@@ -341,7 +341,10 @@ fn a_real_python_starts_for_a_request_and_stops_when_idle() {
     assert_eq!(*host.pid.lock().unwrap(), third);
 
     backend.quit();
-    assert!(request_stop(port, &tokens(), "quit", true));
+    assert_eq!(
+        request_stop(port, &tokens(), "quit", true),
+        StopAnswer::Stopping
+    );
     assert!(backend.stopped_within(QUIT_WAIT));
     supervisor.join().unwrap();
     let left: Vec<_> = std::fs::read_dir(home.join(".officekit"))
