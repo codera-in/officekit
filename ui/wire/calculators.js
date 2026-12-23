@@ -140,7 +140,8 @@ if(OfficeKitData.source==='real'){
     if(spec&&spec.id==='color_converter'&&id==='b-act'&&!(tstate(spec).generic)){ colorCopy(spec,tstate(spec).fmt||'HEX'); return; }
     if(spec&&OfficeKitCalculators.has(spec.id)&&id==='b-copy'){
       const ts=tstate(spec); if(!ts.snap||ts.calcPending) return;
-      resultCopy(OfficeKitResults.snapshotText(ts.snap)).then(()=>toast('Result copied with inputs and units.'),e=>toast(e.message));
+      const zones=spec.id===TZ;
+      resultCopy(zones?tzText(ts):OfficeKitResults.snapshotText(ts.snap)).then(()=>toast(zones?'Times copied.':'Result copied with inputs and units.'),e=>toast(e.message));
       return;
     }
     return barClick_calc.apply(this,arguments);

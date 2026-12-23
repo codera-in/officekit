@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.76 → 1.9.77 | Time zones: places on one line of time, found by city or country. |
+| 2026-12-22 | docs/TESTING.md | 1.12.465 → 1.12.466 | Time zones by place. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.75 → 1.9.76 | The opening grows out of black; a chosen file goes to every tool picked for it. |
 | 2026-12-22 | docs/TESTING.md | 1.12.464 → 1.12.465 | Picking a second tool for the same file. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.74 → 1.9.75 | Wide windows, a local filter on Tools, and music instead of sound effects in the opening. |

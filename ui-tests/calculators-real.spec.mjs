@@ -191,11 +191,41 @@ test('time zones: a repeated time asks which one, and the choice is sent as the 
   await open(page, 'time_zone_converter');
   await page.locator('#f-date').fill('2026-11-01');
   await page.locator('#f-time').fill('01:30');
-  await page.locator('#f-from').fill('America/New_York');
+  await page.locator('#tresult [data-tzedit="0"]').click();
+  await page.locator('#tzq').fill('new york');
+  await page.keyboard.press('Enter');
   await expect(page.locator('#tresult')).toContainText('happens twice');
   await page.locator('#f-fold').selectOption('Later');
   await expect.poll(() => posts.filter(p => p.body && p.body.fold).map(p => p.body.fold).pop()).toBe('later');
-  await expect(page.locator('#ok-tz option')).toHaveCount(2);
+});
+
+test('time zones: places are found by city or country, changed, removed and copied in plain words', async ({ page }) => {
+  const zones = ['America/New_York', 'Europe/London', 'Asia/Kolkata', 'Asia/Tokyo'], off = { 'America/New_York': -5, 'Europe/London': 0, 'Asia/Kolkata': 5.5, 'Asia/Tokyo': 9 };
+  const { posts } = await start(page, { routes: { '/api/calculator/time-zones': { zones }, '/api/calculator/time-zone-conversions': b => {
+    const h = z => off[z] ?? 0, at = z => { const d = new Date(Date.parse(`${b.date}T${b.time}Z`) + (h(z) - h(b.from_zone)) * 36e5), o = Math.abs(h(z)); return { zone: z, local: d.toISOString().slice(0, 16), offset: `${h(z) < 0 ? '-' : '+'}${String(Math.floor(o)).padStart(2, '0')}:${o % 1 ? '30' : '00'}`, abbreviation: 'X', day_shift: 0 }; };
+    return { utc: `${b.date}T00:00:00Z`, source: at(b.from_zone), targets: b.to_zones.map(at) }; } } });
+  await open(page, 'time_zone_converter');
+  const sent = () => posts.filter(p => p.body && p.body.to_zones).pop().body, find = async (i, q) => { await page.locator(`#tresult [data-tzedit="${i}"]`).click(); await page.locator('#tzq').fill(q); await page.keyboard.press('Enter'); };
+  await find(0, 'new york');
+  while (await page.locator('#tresult [data-tzx]').count()) await page.locator('#tresult [data-tzx]').last().click();
+  await find(1, 'japan'); await find('add', 'mumbai');
+  await page.locator('#f-date').fill('2026-12-01');
+  await page.locator('#tzr').fill('600');
+  await expect(page.locator('#f-time')).toHaveValue('10:00');
+  await expect.poll(sent).toEqual({ date: '2026-12-01', time: '10:00', from_zone: 'America/New_York', to_zones: ['Asia/Tokyo', 'Asia/Kolkata'] });
+  const rows = page.locator('#tresult .tzw li');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toContainText('14 h ahead'); await expect(rows.nth(1).locator('.tzt')).toContainText(/12:00|00:00/);
+  await expect(rows.nth(2)).toContainText('Mumbai'); await expect(rows.nth(2)).toContainText('10 h 30 min ahead');
+  await expect(page.locator('#tresult')).not.toContainText('UTC');
+  await expect(page.locator('#b-copy')).toBeEnabled(); await page.locator('#b-copy').click();
+  await expect.poll(async () => (await calls(page)).find(c => c.command === 'result_copy_text')?.args.text).toMatch(/^New York: 10:00.*\nTokyo: .*\nMumbai: 8:30|20:30/);
+  await page.locator('#tresult [data-tzedit="add"]').click(); await page.locator('#tzq').fill('a');
+  await expect(page.locator('#tzhits [role="option"]').first()).toHaveAttribute('aria-selected', 'true'); // the list opened under the pointer
+  await page.locator('#tzq').fill('zzzz');
+  await expect(page.locator('#tzhits')).toContainText('No place called');
+  await page.keyboard.press('Escape'); await expect(page.locator('#tzq')).toHaveCount(0); await expect(rows).toHaveCount(3);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
 
 test('Color converter: copying a format keeps it and the colour in Recent on this Mac', async ({ page }) => {

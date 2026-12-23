@@ -5,6 +5,7 @@
    converter's info and Recent list. Copy and limits come from index.html (PDF_TOOL_COPY ~4672, calculators
    ~2767-3090, #tab-color 1831), officekit-slice-pdf-tools.js, officekit-pdf-editor.js,
    officekit-slice-calculators.js and officekit-color.js. Lines marked "Prototype:" are review helpers. */
+let foldSync; // the repeated-hour question; look/zones.js asks it too
 (()=>{
 const PCX={split:3,saved:new Set()};
 const isPdf=s=>!!s&&/^pdf_/.test(s.id)&&!s.custom;
@@ -184,13 +185,13 @@ function calcPaint(spec){
   if(spec.id==='units_convert'){ ts.pcLast=r; $$('.rlist .li',el).forEach((li,i)=>{ const it=(r.items||[])[i]; if(it&&!$('[data-pccopy]',li)) li.insertAdjacentHTML('beforeend',`<a class="link pcx-rc" data-pccopy="${esc(it.t)}">Copy</a>`); }); unitCommas(el); }
   if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results live in History</span></div>`); }
 }
-function foldSync(spec,ts){
+foldSync=function(spec,ts){
   const f=spec.fields.find(x=>x.id==='fold'); if(!f) return;
   let twice=false; try{ spec.compute({...coerce(spec,ts.values),fold:null}); }catch(e){ twice=/happens twice/.test(e.message); }
   if(!twice&&f.hidden) return; if(twice&&!f.hidden&&f.label===`Which ${ts.values.time}`) return;
   f.hidden=!twice; f.label=`Which ${ts.values.time}`; if(!twice) ts.values.fold=null;
   setTimeout(()=>{ if(here(spec)) redrawFields(spec); },0);
-}
+};
 
 /* ── wrap the shared painters ── */
 const bar0=bar, paint0=paintResult, click0=barClick;
