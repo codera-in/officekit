@@ -196,7 +196,7 @@ const TOPS={pdf:['pdf_merge','pdf_compress','pdf_editor','pdf_split','pdf_table_
 function intakeRender(){
   const set=st.intake, on=set.files.filter(x=>x.on), q=norm(st.iq||'').trim(), kind=intakeKind(on);
   const groups={}, flat=[]; CATALOGUE.forEach(g=>{ const why=on.length?unmet(g,on):null; if(why===null) return;
-    g[4].forEach(([id,label,desc])=>{ if(q&&!q.split(/\s+/).every(w=>norm(`${label} ${desc} ${g[0]} ${ALIAS[id]||''} ${OfficeKitLook.SAY[id]||''}`).includes(w))) return;
+    g[4].forEach(([id,said,desc])=>{ const label=id==='media_toolkit'||!BYID[id]?said:callOf(BYID[id]); if(q&&!q.split(/\s+/).every(w=>norm(`${label} ${said} ${desc} ${g[0]} ${ALIAS[id]||''} ${OfficeKitLook.SAY[id]||''}`).includes(w))) return;
       const x={id,label,desc,why,hint:countHint(g[1],g[2]),g:g[0]}; (groups[g[0]]=groups[g[0]]||[]).push(x); flat.push(x); }); });
   const tops=q?[]:TOPS[kind].map(id=>flat.find(x=>x.id===id&&!x.why)).filter(Boolean).slice(0,6);
   const row=(t,big)=>`<button class="tl ok-itile${big?' big':''}" role="radio" aria-checked="false" data-ok-pick="${t.id}" data-g="${esc(t.g)}" ${t.why?`aria-disabled="true" title="${esc(t.why)}"`:''}>${nlArt(nlPic(t.id))}<span><b>${esc(t.label)}${BYID[t.id]?nlLock(BYID[t.id]):''}</b>${esc(t.why||t.desc)}</span></button>`;

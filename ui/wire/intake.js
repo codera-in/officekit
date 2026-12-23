@@ -53,7 +53,12 @@ if(OfficeKitData.source==='real'){
   // A tool picked in the launcher's drop list opens straight away while it fits these files; otherwise the choice stays.
   function showSet(set){
     intakeShow(set);
-    const t=typeof set.tool==='string'&&$(`#v-intake [data-ok-pick="${CSS.escape(set.tool)}"]`);
+    const op=/^media_toolkit:(.+)$/.exec(set.tool||''), mine=st.intake;
+    if(op&&NB.mediaRows) NB.mediaRows().then(()=>{ if(st.intake===mine&&st.view==='intake') openPick(set,`[data-ok-op="${CSS.escape(op[1])}"]`); });
+    else if(typeof set.tool==='string') openPick(set,`[data-ok-pick="${CSS.escape(set.tool)}"]`);
+  }
+  function openPick(set,at){
+    const t=$(`#v-intake ${at}`);
     if(!t||t.getAttribute('aria-disabled')==='true') return;
     t.click();
     // Dropped on this very tool: the choice was never seen, so Back does not lead to it.

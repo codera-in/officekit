@@ -26,7 +26,9 @@ const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 Europe
 const pgP=id=>PG_PERMS.find(p=>p.id===id);
 // What to press in System Settings; the app fills in the words its version of macOS uses (ui/wire/settings.js).
 PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line.'}; PG.asked={};
-const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||'';
+// macOS asks for the screen once, and an entry left by an earlier copy looks on but no longer counts.
+const PG_SCREEN='In Screen & System Audio Recording, switch OfficeKit on. Already on? Remove it with −, press + and pick OfficeKit again.';
+const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||(id==='screen'&&PG.asked.screen?PG_SCREEN:'');
 const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
 const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);

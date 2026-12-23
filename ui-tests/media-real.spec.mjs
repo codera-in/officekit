@@ -13,7 +13,7 @@ const CAPS = { version: 1, maxInputBytes: 67108864, maxBatchItems: 30, media: [
     { id: 'image-crop', label: 'Crop image', available: false, formats: ['png'], reason: 'Cropping isn’t available in this build.' },
     { id: 'image-watermark', label: 'Add text watermark', available: true, formats: ['png'] },
     { id: 'image-watermark-overlay', label: 'Add image watermark', available: true, formats: ['png'] }] },
-  { id: 'video', label: 'Video', operations: [{ id: 'video-mute', label: 'Remove video audio', available: true, formats: ['mov'] }, { id: 'video-optimize', label: 'Optimize / convert video', available: true, formats: ['m4v', 'mov'] }] },
+  { id: 'video', label: 'Video', operations: [{ id: 'video-mute', label: 'Remove video audio', task: 'Remove the sound from a video', summary: 'Save a silent copy.', inputs: ['mov', 'mp4'], available: true, formats: ['mov'] }, { id: 'video-optimize', label: 'Optimize / convert video', task: 'Make a video smaller', summary: 'Fewer MB.', inputs: ['mov', 'mp4'], available: true, formats: ['m4v', 'mov'] }] },
   { id: 'audio', label: 'Audio', operations: [{ id: 'audio-normalize', label: 'Normalize loudness', available: true, formats: ['m4a'] }] },
   { id: 'pdf', label: 'PDF', operations: [{ id: 'pdf-lossless-compress', label: 'Lossless PDF compression', available: false, formats: ['pdf'], reason: 'No local adapter is available.' }] },
 ] };
@@ -172,13 +172,19 @@ test('the tool choice lists only this Mac’s media operations and opens the too
   await expect(page.locator('#v-intake')).not.toContainText('Audio / Video operations');
   await expect(page.locator('#v-intake [data-ok-pick="media_toolkit"]')).toHaveCount(0);
   await page.locator('#v-intake [data-ok-ifile="1"]').uncheck();
-  await expect(page.locator('#v-intake [data-ok-pick="media_toolkit"] b')).toHaveText(['Remove video audio', 'Optimize / convert video']);
+  await expect(page.locator('#v-intake [data-ok-pick="media_toolkit"] b')).toHaveText(['Remove the sound from a video', 'Make a video smaller']);
   if (!await page.locator('#v-intake [aria-label="Video"]').isVisible()) await page.locator('#v-intake .nl-more summary').click();
   await expect(page.locator('#v-intake [aria-label="Video"]')).toBeVisible();
   await page.locator('#v-intake [data-ok-op="video-mute"]').click();
   await expect(page.locator('#v-tool .mt-tile[aria-pressed="true"] b')).toHaveText('Remove audio');
   await expect(page.locator('#b-act')).toHaveText(/Mute 1 video/);
   expect(posts.find(p => p.path.endsWith('/subsets')).body).toEqual({ fileIds: ['f1'] });
+});
+
+test('a media operation chosen in the launcher opens straight on it, although the list of operations is still being read', async ({ page }) => {
+  await start(page, { intake: { id: 'sel1', intakeSource: 'launcher', intakeTool: 'media_toolkit:video-mute' }, files: [file('f1', 'clip.mp4', 100)] });
+  await expect(page.locator('#v-tool .mt-tile[aria-pressed="true"] b')).toHaveText('Remove audio');
+  await expect(page.locator('#b-act')).toHaveText(/Mute 1 video/);
 });
 
 test('a file it cannot work on is left out and said, never a reason to refuse the rest', async ({ page }) => {

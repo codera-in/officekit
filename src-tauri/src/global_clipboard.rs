@@ -386,7 +386,7 @@ fn drop_panel(
                 "badge": choice.tool.group,
                 "kind": if choice.unmet.is_none() { "tool" } else { "tool-unavailable" },
                 "icon": tool_icon(Some(icon), category),
-                "art": tool_art(&choice.tool.key),
+                "art": tool_art(choice.tool.key.split(':').next().unwrap_or_default()),
             })
         })
         .collect();

@@ -13,8 +13,8 @@ vm.runInNewContext(fs.readFileSync(new URL('../ui/data/media.js', import.meta.ur
 const M = window.OfficeKitMedia;
 const plain = x => JSON.parse(JSON.stringify(x));
 const CAPS = { maxInputBytes: 67108864, maxBatchItems: 30, media: [
-  { id: 'image', label: 'Images', operations: [{ id: 'image-optimize', label: 'Optimize image', available: true, formats: ['jpg', 'png'] }, { id: 'image-crop', label: 'Crop image', available: false, formats: ['png'], reason: 'Not here' }] },
-  { id: 'video', label: 'Video', operations: [{ id: 'video-mute', label: 'Remove video audio', available: true, formats: ['mov'] }, { id: 'video-speed', label: 'Change video speed', available: true, formats: [] }] },
+  { id: 'image', label: 'Images', operations: [{ id: 'image-optimize', label: 'Optimize image', available: true, formats: ['jpg', 'png'], inputs: ['jpg', 'png'], task: 'Make a photo smaller', summary: 'Fewer MB.' }, { id: 'image-crop', label: 'Crop image', available: false, formats: ['png'], reason: 'Not here' }] },
+  { id: 'video', label: 'Video', operations: [{ id: 'video-mute', label: 'Remove video audio', available: true, formats: ['mov'], inputs: ['mov', 'mp4'], task: 'Remove the sound', summary: 'A silent copy.' }, { id: 'video-speed', label: 'Change video speed', available: true, formats: [] }] },
 ] };
 
 test('the Media Toolkit rules are cut from 1.0.190 and the build stops by name when they move or change', () => {
@@ -26,13 +26,13 @@ test('the Media Toolkit rules are cut from 1.0.190 and the build stops by name w
   assert.throws(() => mediaCodeSource(source.replace("input_limit: 'Too large to process here.'", "input_limit: 'Too big.'")), named);
 });
 
-test('the tool choice lists only the operations this Mac can run, with their formats, as 1.0.190 did', () => {
+test('the tool choice lists only the operations this Mac can run, for the files they take, in plain words', () => {
   const { rows, ops } = M.intakeRows(CAPS);
   assert.deepEqual(plain(rows), [
-    ['Images', 1, 30, ['jpg', 'png'], [['media_toolkit', 'Optimize image', 'Open images settings for this operation.']]],
-    ['Video', 1, 30, ['mov'], [['media_toolkit', 'Remove video audio', 'Open video settings for this operation.']]],
+    ['Images', 1, 30, ['jpg', 'png'], [['media_toolkit', 'Make a photo smaller', 'Fewer MB.']]],
+    ['Video', 1, 30, ['mov', 'mp4'], [['media_toolkit', 'Remove the sound', 'A silent copy.']]],
   ]);
-  assert.deepEqual(plain(ops), { 'Images|Optimize image': 'image-optimize', 'Video|Remove video audio': 'video-mute' });
+  assert.deepEqual(plain(ops), { 'Images|Make a photo smaller': 'image-optimize', 'Video|Remove the sound': 'video-mute' });
   assert.deepEqual(plain(M.intakeRows(null)), { rows: [], ops: {} });
   assert.deepEqual(plain(M.intakeRows({ media: 'x' })), { rows: [], ops: {} });
 });

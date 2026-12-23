@@ -31,11 +31,14 @@ private func launcherWords(_ query: String) -> [String] {
     query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
 }
 
-/// Every typed word is in the name, group or search words. An app's folder is not something people look for, and a name
-/// that opens part of another tool's page is listed only for its own name.
+/// Every typed word is in the name, or starts a word of the group or search words: "cal" is not looking for "local". An
+/// app's folder is not something people look for, and a name that opens part of another tool's page is listed only for
+/// its own name.
 func launcherMatches(_ item: GlobalPickerItem, words: [String]) -> Bool {
-    let hay = (item.part ? item.title : item.kind == "app" ? "\(item.title) \(item.badge)" : "\(item.title) \(item.subtitle) \(item.badge)").lowercased()
-    return words.allSatisfy { hay.contains($0) }
+    let title = item.title.lowercased()
+    let more = item.part ? "" : (item.kind == "app" ? item.badge : "\(item.subtitle) \(item.badge)").lowercased()
+    let starts = more.split { !$0.isLetter && !$0.isNumber }
+    return words.allSatisfy { word in title.contains(word) || starts.contains { $0.hasPrefix(word) } || (word.contains { !$0.isLetter && !$0.isNumber } && more.contains(word)) }
 }
 
 /// Lower is better, and a name that opens part of a page never beats a whole tool with the words in its name.

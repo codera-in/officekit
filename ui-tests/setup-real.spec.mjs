@@ -9,7 +9,7 @@ const DESK = { enabled: false, windowsEnabled: false, openAtLogin: false, shortc
 async function shell(page, { lic = 'active', path = '/?setup=auto', crash = null, saved = { setupDone: false, setupVersion: 1 } } = {}) {
   await page.addInitScript(([lic, crash, saved, desk]) => {
     Object.assign(window, { __lic: lic, __calls: [], __saved: saved, __desk: desk, __clash: null });
-    const perm = { dictation_microphone_permission: 'granted', dictation_accessibility_permission: 'undetermined', dictation_screen_recording_permission: 'granted', calendar_permission_status: 'undetermined' };
+    const perm = { dictation_microphone_permission: 'granted', dictation_accessibility_permission: 'undetermined', dictation_screen_recording_permission: 'denied', calendar_permission_status: 'undetermined' };
     const answers = {
       crash_notice_pending: () => crash,
       license_state: () => window.__lic,
@@ -52,6 +52,10 @@ test('setup reads access, starts from what is on, applies the tools on leaving t
   await expect(row('accessibility')).toContainText('App control');
   await expect(row('accessibility').locator('.pg-how')).toHaveText('In System & App Protection Override, press +, pick OfficeKit.');
   await expect(row('calendar').locator('.pg-how')).toHaveCount(0);
+  // Screen Recording explains itself only once it was asked for and is still off.
+  await expect(row('screen').locator('.pg-how')).toHaveCount(0);
+  await row('screen').locator('[data-pgallow]').click();
+  await expect(row('screen').locator('.pg-how')).toContainText('Already on? Remove it with −');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await dialog(page).locator('button[data-pgs="2"]').click();
 

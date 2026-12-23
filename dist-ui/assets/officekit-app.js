@@ -3071,14 +3071,14 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   const operation = (caps, id) => operations(caps).find(o => o.id === id) || null;
   const firstAvailable = (caps, kind) => ((caps && caps.media || []).find(m => m.id === kind) || { operations: [] }).operations.find(o => o.available) || null;
 
-  // file-intake-capabilities.js loadMediaCatalog: one tool-choice row per available operation, by its group, with the
-  // operation's formats as the extensions it takes (1.0.190's rule) and the service's input bound.
+  // One tool-choice row per available operation, by its group: the job in plain words and the files it takes. (1.0.190
+  // read the formats an operation writes here, so "Convert video to GIF" was offered for a GIF and never for a video.)
   function intakeRows(caps) {
     const rows = [], ops = {};
     for (const group of (caps && caps.media) || []) for (const op of group.operations || []) {
-      if (op.available !== true || !Array.isArray(op.formats) || !op.formats.length) continue;
-      rows.push([group.label, 1, MAX_FILES, op.formats.map(f => String(f).toLowerCase()), [['media_toolkit', op.label, `Open ${String(group.label).toLowerCase()} settings for this operation.`]]]);
-      ops[`${group.label}|${op.label}`] = op.id;
+      if (op.available !== true || !Array.isArray(op.inputs) || !op.inputs.length) continue;
+      rows.push([group.label, 1, MAX_FILES, op.inputs, [['media_toolkit', op.task, op.summary]]]);
+      ops[`${group.label}|${op.task}`] = op.id;
     }
     return { rows, ops };
   }
@@ -42935,7 +42935,9 @@ const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 Europe
 const pgP=id=>PG_PERMS.find(p=>p.id===id);
 // What to press in System Settings; the app fills in the words its version of macOS uses (ui/wire/settings.js).
 PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line.'}; PG.asked={};
-const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||'';
+// macOS asks for the screen once, and an entry left by an earlier copy looks on but no longer counts.
+const PG_SCREEN='In Screen & System Audio Recording, switch OfficeKit on. Already on? Remove it with −, press + and pick OfficeKit again.';
+const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||(id==='screen'&&PG.asked.screen?PG_SCREEN:'');
 const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
 const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);
@@ -44285,7 +44287,7 @@ const TOPS={pdf:['pdf_merge','pdf_compress','pdf_editor','pdf_split','pdf_table_
 function intakeRender(){
   const set=st.intake, on=set.files.filter(x=>x.on), q=norm(st.iq||'').trim(), kind=intakeKind(on);
   const groups={}, flat=[]; CATALOGUE.forEach(g=>{ const why=on.length?unmet(g,on):null; if(why===null) return;
-    g[4].forEach(([id,label,desc])=>{ if(q&&!q.split(/\s+/).every(w=>norm(`${label} ${desc} ${g[0]} ${ALIAS[id]||''} ${OfficeKitLook.SAY[id]||''}`).includes(w))) return;
+    g[4].forEach(([id,said,desc])=>{ const label=id==='media_toolkit'||!BYID[id]?said:callOf(BYID[id]); if(q&&!q.split(/\s+/).every(w=>norm(`${label} ${said} ${desc} ${g[0]} ${ALIAS[id]||''} ${OfficeKitLook.SAY[id]||''}`).includes(w))) return;
       const x={id,label,desc,why,hint:countHint(g[1],g[2]),g:g[0]}; (groups[g[0]]=groups[g[0]]||[]).push(x); flat.push(x); }); });
   const tops=q?[]:TOPS[kind].map(id=>flat.find(x=>x.id===id&&!x.why)).filter(Boolean).slice(0,6);
   const row=(t,big)=>`<button class="tl ok-itile${big?' big':''}" role="radio" aria-checked="false" data-ok-pick="${t.id}" data-g="${esc(t.g)}" ${t.why?`aria-disabled="true" title="${esc(t.why)}"`:''}>${nlArt(nlPic(t.id))}<span><b>${esc(t.label)}${BYID[t.id]?nlLock(BYID[t.id]):''}</b>${esc(t.why||t.desc)}</span></button>`;
@@ -47259,7 +47261,12 @@ if(OfficeKitData.source==='real'){
   // A tool picked in the launcher's drop list opens straight away while it fits these files; otherwise the choice stays.
   function showSet(set){
     intakeShow(set);
-    const t=typeof set.tool==='string'&&$(`#v-intake [data-ok-pick="${CSS.escape(set.tool)}"]`);
+    const op=/^media_toolkit:(.+)$/.exec(set.tool||''), mine=st.intake;
+    if(op&&NB.mediaRows) NB.mediaRows().then(()=>{ if(st.intake===mine&&st.view==='intake') openPick(set,`[data-ok-op="${CSS.escape(op[1])}"]`); });
+    else if(typeof set.tool==='string') openPick(set,`[data-ok-pick="${CSS.escape(set.tool)}"]`);
+  }
+  function openPick(set,at){
+    const t=$(`#v-intake ${at}`);
     if(!t||t.getAttribute('aria-disabled')==='true') return;
     t.click();
     // Dropped on this very tool: the choice was never seen, so Back does not lead to it.
@@ -51629,6 +51636,7 @@ if(OfficeKitData.source==='real'){
   Object.assign(GROUP_IC,{Video:'video',Audio:'mic'});
   let intakeOps={}, rowsAdded=false;
   function addIntakeRows(){ if(rowsAdded||!R.caps) return; rowsAdded=true; const {rows,ops:o}=M.intakeRows(R.caps); intakeOps=o; CATALOGUE.splice(avAt<0?CATALOGUE.length:avAt,0,...rows); if(st.view==='intake'&&st.intake) intakeRender(); }
+  NB.mediaRows=()=>loadCaps().then(addIntakeRows); // the launcher may hand over an operation before the list was read
   const intakeShow_media=intakeShow;
   intakeShow=function(){ loadCaps(); return intakeShow_media.apply(this,arguments); };
   const intakeRender_media=intakeRender;

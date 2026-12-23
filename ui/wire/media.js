@@ -533,6 +533,7 @@ if(OfficeKitData.source==='real'){
   Object.assign(GROUP_IC,{Video:'video',Audio:'mic'});
   let intakeOps={}, rowsAdded=false;
   function addIntakeRows(){ if(rowsAdded||!R.caps) return; rowsAdded=true; const {rows,ops:o}=M.intakeRows(R.caps); intakeOps=o; CATALOGUE.splice(avAt<0?CATALOGUE.length:avAt,0,...rows); if(st.view==='intake'&&st.intake) intakeRender(); }
+  NB.mediaRows=()=>loadCaps().then(addIntakeRows); // the launcher may hand over an operation before the list was read
   const intakeShow_media=intakeShow;
   intakeShow=function(){ loadCaps(); return intakeShow_media.apply(this,arguments); };
   const intakeRender_media=intakeRender;

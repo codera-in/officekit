@@ -46,6 +46,9 @@ func launcherLogicTests(_ require: (Bool, String) -> Void) {
     require(sections(all, "trash").map(\.title) == ["On this Mac"], "Mac commands have their own heading")
     require(sections(all, "theme").map(\.title) == ["Settings"], "Settings have their own heading")
     require(sections(all, "zzz").isEmpty, "Nothing found")
+    let local = [item("tool-sign", "Edit and sign a PDF", subtitle: "PDF", badge: "annotate local scale sign-here"), item("tool-loan", "Work out a loan", subtitle: "Money", badge: "emi calculator")]
+    require(sections(local, "cal").flatMap(\.items).map(\.id) == ["tool-loan"], "A search word is matched from its start, not inside local or scale")
+    require(sections(local, "sign-here").count == 1 && sections(local, "oan").count == 1, "Typed punctuation and the middle of a name still match")
     let sum = item("quick:calc", "40", "quick")
     require(sections(all, "12+28", quick: [sum]).map { $0.items.map(\.id) } == [["quick:calc"]], "The answer stands alone")
     // Tabs.

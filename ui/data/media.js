@@ -12,14 +12,14 @@
   const operation = (caps, id) => operations(caps).find(o => o.id === id) || null;
   const firstAvailable = (caps, kind) => ((caps && caps.media || []).find(m => m.id === kind) || { operations: [] }).operations.find(o => o.available) || null;
 
-  // file-intake-capabilities.js loadMediaCatalog: one tool-choice row per available operation, by its group, with the
-  // operation's formats as the extensions it takes (1.0.190's rule) and the service's input bound.
+  // One tool-choice row per available operation, by its group: the job in plain words and the files it takes. (1.0.190
+  // read the formats an operation writes here, so "Convert video to GIF" was offered for a GIF and never for a video.)
   function intakeRows(caps) {
     const rows = [], ops = {};
     for (const group of (caps && caps.media) || []) for (const op of group.operations || []) {
-      if (op.available !== true || !Array.isArray(op.formats) || !op.formats.length) continue;
-      rows.push([group.label, 1, MAX_FILES, op.formats.map(f => String(f).toLowerCase()), [['media_toolkit', op.label, `Open ${String(group.label).toLowerCase()} settings for this operation.`]]]);
-      ops[`${group.label}|${op.label}`] = op.id;
+      if (op.available !== true || !Array.isArray(op.inputs) || !op.inputs.length) continue;
+      rows.push([group.label, 1, MAX_FILES, op.inputs, [['media_toolkit', op.task, op.summary]]]);
+      ops[`${group.label}|${op.task}`] = op.id;
     }
     return { rows, ops };
   }

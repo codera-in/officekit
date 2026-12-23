@@ -18,6 +18,9 @@ class MediaCapabilityOperation(MediaCapabilityModel):
     label: StrictStr
     available: StrictBool
     formats: list[StrictStr]
+    task: StrictStr
+    summary: StrictStr
+    inputs: list[StrictStr]
     reason: StrictStr | None
 
 
@@ -63,6 +66,47 @@ MEDIA_OPERATIONS = (
     ("audio-normalize", "Normalize loudness", "audio", False, []),
     ("audio-artwork", "Resize embedded artwork", "audio", False, []),
 )
+
+
+# What a list of tools for a file says about each operation: the job in plain words, then one line about it.
+MEDIA_TASKS = {
+    "image-optimize": ("Make a photo smaller", "Fewer MB, the same picture size."),
+    "image-fit-size": ("Fit a photo to a file size", "Stay under a limit, like 2 MB for an upload."),
+    "image-convert": ("Convert a photo", "Save it as JPG, PNG, WebP or another format."),
+    "image-resize": ("Resize a photo", "Set the largest width and height."),
+    "image-crop": ("Crop a photo", "Keep one part of the picture."),
+    "image-strip-metadata": ("Remove location and camera details", "Save a copy without GPS, dates and camera data."),
+    "image-watermark": ("Put text on a photo", "A name or note over the picture."),
+    "image-watermark-overlay": ("Put a logo on a photo", "Your own picture over the photo."),
+    "video-optimize": ("Make a video smaller", "Fewer MB, or another format."),
+    "video-hevc-convert": ("Convert a video to HEVC", "A smaller, modern format for recent devices."),
+    "video-fit-size": ("Fit a video to a file size", "Stay under a limit, like 20 MB for a message."),
+    "video-crop": ("Crop a video", "Keep one part of the frame."),
+    "video-resize": ("Resize a video", "Set the largest width and height."),
+    "video-speed": ("Speed up or slow down a video", "From a quarter to four times the speed."),
+    "video-mute": ("Remove the sound from a video", "Save a silent copy."),
+    "video-strip-metadata": ("Remove location and device details", "Save a copy without place and camera data."),
+    "video-to-gif": ("Turn a video into a GIF", "A short clip that plays anywhere."),
+    "video-watermark-overlay": ("Put a logo on a video", "Your own picture over the video."),
+    "pdf-lossless-compress": ("Make a PDF smaller, keep everything", "Text, links and forms stay as they are."),
+    "pdf-visual-optimize": ("Make a PDF much smaller", "Pages become pictures, so text can no longer be selected."),
+    "pdf-fit-size": ("Fit a PDF to a file size", "Stay under a limit. Pages become pictures."),
+    "pdf-crop": ("Fit pages to a paper size", "A4, Letter or a phone screen."),
+    "pdf-uncrop": ("Undo a page fit", "Show the full pages again."),
+    "audio-optimize": ("Make a recording smaller", "Fewer MB, or another format."),
+    "audio-convert": ("Convert a recording", "Save it as M4A, WAV, FLAC or another format."),
+    "audio-fit-size": ("Fit a recording to a file size", "Stay under a limit."),
+    "audio-normalize": ("Even out the loudness", "Quiet and loud recordings end up alike."),
+    "audio-artwork": ("Resize the cover picture", "The artwork inside the audio file."),
+}
+# The files each kind of operation is offered for (`formats` are the ones it can write). Video is what macOS itself
+# reads: MKV, WebM and AVI need an FFmpeg that is not bundled, so they are not offered.
+MEDIA_INPUTS = {
+    "image": ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif", "jxl", "ico"],
+    "video": ["mov", "mp4", "m4v"],
+    "pdf": ["pdf"],
+    "audio": ["wav", "mp3", "m4a", "aif", "aiff", "flac", "caf"],
+}
 
 
 def media_capabilities():
@@ -120,6 +164,9 @@ def media_capabilities():
                         "label": operation_label,
                         "available": operation_state(operation_id, available, formats)[0],
                         "formats": operation_state(operation_id, available, formats)[1],
+                        "task": MEDIA_TASKS[operation_id][0],
+                        "summary": MEDIA_TASKS[operation_id][1],
+                        "inputs": MEDIA_INPUTS[group_id],
                         "reason": (
                             None if operation_state(operation_id, available, formats)[0]
                             else "A local engine for this operation is not packaged in this build yet."
