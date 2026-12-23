@@ -9,6 +9,7 @@ from pdfminer.pdfparser import PDFSyntaxError
 from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
 
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_ranges import parse_page_ranges
 
 
@@ -49,7 +50,7 @@ def extract_pdf_text(pdf_bytes: bytes, page_ranges: str = "", output_format: str
             sections: list[str] = []
             missing_pages: list[int] = []
             character_count = 0
-            for page_index in selected:
+            for page_index in engine_work.track(selected, "Reading text"):
                 text = pdf.pages[page_index].extract_text() or ""
                 text = text.replace("\x00", "").strip()
                 if len(text) > MAX_PAGE_CHARACTERS:

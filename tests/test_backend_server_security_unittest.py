@@ -118,7 +118,7 @@ class BackendServerSecurityTests(unittest.TestCase):
         self.assertIn("is_api_authorization_valid", middleware_source)
         self.assertIn("request.method != 'OPTIONS'", middleware_source)
         self.assertIn("status_code=401", middleware_source)
-        self.assertIn('allow_headers=["Content-Type", "Authorization", "X-OfficeKit-Native-Grant"]', source)
+        self.assertIn('allow_headers=["Content-Type", "Authorization", "X-OfficeKit-Native-Grant", WORK_HEADER]', source)
 
     def test_tauri_provides_the_ephemeral_token_only_to_its_webview_and_sidecar(self):
         rust = (REPO_ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")

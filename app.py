@@ -69,6 +69,7 @@ from officekit.engines.engine_license_gate import (
     load_native_grant_token,
     native_grant_required_payload,
 )
+from officekit.engines.engine_work import WORK_HEADER, WorkMiddleware, run_pdf
 from officekit.engines.engine_workspaces import FileWorkspaceStore, WorkspaceLimitError
 from officekit.engines.engine_file_selections import FileSelectionStore, identity
 from officekit.engines.engine_pdf_workspace import PdfWorkspace
@@ -106,7 +107,7 @@ from officekit.engines.engine_runtime import (
 )
 from officekit.engines.engine_applications import (
     applications_engine, ApplicationScanRequest, ApplicationScanStatus, ApplicationRemovalPlanRequest,
-    ApplicationRemovalPlan, ApplicationRemovalExecution, ApplicationRemovalProgress, ApplicationRevealRequest, ApplicationUninstallerRequest,
+    ApplicationRemovalPlan, ApplicationRemovalExecution, ApplicationRemovalProgress, ApplicationRemovalStop, ApplicationRevealRequest, ApplicationUninstallerRequest,
     ApplicationPath, CheckRunningError, ItemUnavailableError,
 )
 from officekit.engines.engine_startup_items import startup_items, StartupItem, StartupItemList, StartupItemChangeRequest
@@ -187,6 +188,7 @@ app = FastAPI(
     openapi_url=None if RELEASE_PROFILE.name == "private-beta" else "/openapi.json",
 )
 runtime_state = RuntimeState()
+app.add_middleware(WorkMiddleware)
 app.add_middleware(ReleaseScopeMiddleware, profile=lambda: RELEASE_PROFILE)
 app.add_middleware(
     RequestBodyLimitMiddleware,
@@ -354,7 +356,7 @@ app.add_middleware(
     allow_origins=sorted(trusted_api_origins(os.environ)),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization", "X-OfficeKit-Native-Grant"],
+    allow_headers=["Content-Type", "Authorization", "X-OfficeKit-Native-Grant", WORK_HEADER],
     expose_headers=[
         "X-OfficeKit-Output-Input-Ratio",
         "X-OfficeKit-Page-Count",
@@ -457,8 +459,8 @@ async def extract_statement(
     opening_balance = None
     if filename.endswith(".pdf"):
         try:
-            page_tables = extract_pdf_page_tables(content)
-            opening_balance = extract_pdf_opening_balance(content, number_locale)
+            page_tables = await run_pdf(extract_pdf_page_tables, content)
+            opening_balance = await run_pdf(extract_pdf_opening_balance, content, number_locale)
         except StatementPdfReadError as error:
             raise HTTPException(status_code=422, detail=StatementPdfReadError.public_message) from error
         recovery_page_indexes = []
@@ -472,7 +474,7 @@ async def extract_statement(
         if recovery_page_indexes:
             missing_vector_pages = any(not page_tables[index] for index in recovery_page_indexes)
             try:
-                recovered_page_rows = extract_scanned_pdf_page_rows(content, recovery_page_indexes)
+                recovered_page_rows = await run_pdf(extract_scanned_pdf_page_rows, content, recovery_page_indexes)
             except (ScannedPdfOcrError, ScannedPdfOcrUnavailable) as error:
                 if missing_vector_pages and not any(page_tables):
                     raise HTTPException(status_code=error.status_code, detail=error.public_message) from error
@@ -488,7 +490,7 @@ async def extract_statement(
         )
     elif filename.endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff")):
         try:
-            rows = extract_text_from_image(content)
+            rows = await run_pdf(extract_text_from_image, content)
         except (ImageTextRecognitionUnavailable, ImageTextRecognitionError) as error:
             raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     elif filename.endswith((".csv", ".tsv")):
@@ -1723,7 +1725,7 @@ async def api_unlock_pdf(file: UploadFile = File(...), password: str = Form("", 
     if not is_valid_pdf_password(password, require_non_empty=False):
         raise HTTPException(status_code=422, detail=PDF_PASSWORD_ERROR)
     content = await read_api_upload(file)
-    unlocked_bytes, success, msg = PdfSecurityEngine.remove_password(content, password)
+    unlocked_bytes, success, msg = await run_pdf(PdfSecurityEngine.remove_password, content, password)
     if not success:
         raise HTTPException(status_code=413 if msg == PDF_OUTPUT_LIMIT_ERROR else 400, detail=msg)
     base_name = os.path.splitext(file.filename or "unlocked")[0]
@@ -1740,7 +1742,7 @@ async def api_pdf_password_check(file: UploadFile = File(...)):
     """Tells Unlock PDF whether the chosen file needs a password, so no one types one that is not needed."""
     content = await read_api_upload(file)
     try:
-        return PdfSecurityEngine.password_state(content)
+        return await run_pdf(PdfSecurityEngine.password_state, content)
     except ValueError:
         raise HTTPException(status_code=422, detail="The PDF could not be read. Choose another PDF.")
 
@@ -1783,7 +1785,7 @@ async def api_protect_pdf(
     """
     user, owner, allow = _protect_credentials(mode, password, owner_password, permissions)
     content = await read_api_upload(file)
-    encrypted_bytes, success, msg = PdfSecurityEngine.protect_pdf(content, user, owner, allow=allow)
+    encrypted_bytes, success, msg = await run_pdf(PdfSecurityEngine.protect_pdf, content, user, owner, allow=allow)
     if not success:
         raise HTTPException(status_code=413 if msg == PDF_OUTPUT_LIMIT_ERROR else 400, detail=msg)
     base_name = os.path.splitext(file.filename or "protected")[0]
@@ -1869,7 +1871,7 @@ async def api_merge_pdfs(files: List[UploadFile] = File(...)):
         contents.append(content)
         source_labels.append((file.filename or "").replace("\\", "/").rsplit("/", 1)[-1])
     try:
-        merged = AdvancedPdfEngine.merge_multiple(contents, source_labels=source_labels)
+        merged = await run_pdf(AdvancedPdfEngine.merge_multiple, contents, source_labels=source_labels)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError, pikepdf.OutlineStructureError):
@@ -1896,7 +1898,7 @@ async def api_split_pdf(
     if not content:
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
     try:
-        split = AdvancedPdfEngine.split_by_ranges(content, page_ranges, parity)
+        split = await run_pdf(AdvancedPdfEngine.split_by_ranges, content, page_ranges, parity)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError):
@@ -1918,7 +1920,7 @@ async def api_delete_pdf_pages(
     if not content:
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
     try:
-        output = AdvancedPdfEngine.delete_pages(content, page_ranges)
+        output = await run_pdf(AdvancedPdfEngine.delete_pages, content, page_ranges)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError):
@@ -1933,14 +1935,21 @@ async def api_delete_pdf_pages(
 @app.post("/api/pdf/pages/reorder")
 async def api_reorder_pdf_pages(
     file: UploadFile = File(...),
-    page_order: str = Form(..., max_length=4096),
+    page_order: str = Form(..., max_length=AdvancedPdfEngine.MAX_PAGE_ORDER_CHARS),
+    removed: str = Form("", max_length=4096),
+    rotations: str = Form("", max_length=AdvancedPdfEngine.MAX_PAGE_ORDER_CHARS * 2),
 ):
-    """Reorder every page using an exact 1-based sequence; preserve source links."""
+    """Reorder pages by an exact 1-based sequence; preserve source links.
+
+    ``removed`` (page ranges) are left out; ``rotations`` is a JSON object of source page number to 90, 180 or 270.
+    """
     content = await read_api_upload(file)
     if not content:
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
     try:
-        output = AdvancedPdfEngine.reorder_pages(content, page_order)
+        output = await run_pdf(
+            AdvancedPdfEngine.reorder_pages, content, page_order, removed,
+            DevToolsEngine._parse_json(rotations) if rotations else None)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError):
@@ -1963,7 +1972,7 @@ async def api_split_pdf_groups(
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
     try:
         parsed_groups = DevToolsEngine._parse_json(groups)
-        archive_bytes = AdvancedPdfEngine.split_by_groups(content, parsed_groups)
+        archive_bytes = await run_pdf(AdvancedPdfEngine.split_by_groups, content, parsed_groups)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except ValueError as error:
@@ -1987,7 +1996,7 @@ async def api_compress_pdf(
     if not content:
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
     try:
-        compressed, ratio = AdvancedPdfEngine.compress_pdf(content, preset)
+        compressed, ratio = await run_pdf(AdvancedPdfEngine.compress_pdf, content, preset)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except (ValueError, OSError, RuntimeError, pikepdf.PdfError, pikepdf.PasswordError):
@@ -2010,7 +2019,7 @@ async def api_strip_pdf_metadata(file: UploadFile = File(...)):
     if not content:
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
     try:
-        cleaned = AdvancedPdfEngine.strip_metadata(content)
+        cleaned = await run_pdf(AdvancedPdfEngine.strip_metadata, content)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError):
@@ -2070,7 +2079,7 @@ async def api_pdf_table_preview(file: UploadFile = File(...)):
         raise HTTPException(status_code=415, detail="Choose a PDF file.")
     content = await read_api_upload(file)
     try:
-        result = extract_pdf_tables(content)
+        result = await run_pdf(extract_pdf_tables, content)
     except PdfTableInputError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     return result
@@ -2094,7 +2103,7 @@ async def api_pdf_table_export(
         raise HTTPException(status_code=415, detail="Choose a PDF file.")
     content = await read_api_upload(file)
     try:
-        output, media_type = export_pdf_table(content, page_number, table_number, export_format)
+        output, media_type = await run_pdf(export_pdf_table, content, page_number, table_number, export_format)
     except PdfTableInputError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except PdfTableExportError as error:
@@ -2121,7 +2130,7 @@ async def api_pdf_text_extract(
         raise HTTPException(status_code=415, detail="Choose a PDF file.")
     content = await read_api_upload(file)
     try:
-        result = extract_pdf_text(content, page_ranges, output_format)
+        result = await run_pdf(extract_pdf_text, content, page_ranges, output_format)
     except PdfTextError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     filename = "extracted-text.md" if output_format == "md" else "extracted-text.txt"
@@ -2153,8 +2162,8 @@ async def api_render_pdf_page_thumbnails(
         ):
             raise ValueError("Invalid thumbnail page list")
         requested_pages = [int(part) for part in parts]
-        result = PdfImageExportEngine.render_page_thumbnails(
-            content, requested_pages,
+        result = await run_pdf(
+            PdfImageExportEngine.render_page_thumbnails, content, requested_pages,
         )
     except (ValueError, OSError, RuntimeError):
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE) from None
@@ -2171,7 +2180,7 @@ async def api_render_pdf_images(
     """Render every selected PDF page to a bounded, ordered PNG/JPEG ZIP."""
     content = await read_api_upload(file)
     try:
-        archive, page_count = PdfImageExportEngine.render_pdf(content, target_format, dpi=dpi, quality=quality)
+        archive, page_count = await run_pdf(PdfImageExportEngine.render_pdf, content, target_format, dpi=dpi, quality=quality)
     except (ValueError, OSError, RuntimeError):
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE) from None
     source_name = os.path.splitext(file.filename or "document")[0]
@@ -3381,6 +3390,14 @@ def execute_application_removal(plan_id: str, body: EmptyRequest, request: Reque
 def get_application_removal_progress(plan_id: str):
     try:
         return applications_engine.execution_status(plan_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error) from None
+
+
+@app.delete('/api/application-removal-plans/{plan_id}/execution', response_model=ApplicationRemovalStop)
+def stop_application_removal(plan_id: str):
+    try:
+        return applications_engine.stop_execution(plan_id)
     except (OSError, ValueError, RuntimeError) as error:
         raise _system_tool_error(error) from None
 

@@ -202,7 +202,7 @@ if(OfficeKitData.source==='real'){
     const rows=[...d.groups].map(([g,e])=>`<div class="li"><b>${esc(S.copy[g].label)}</b><span>${esc(`${S.doneRowText(e,g)} · ${e.tool&&!e.bytes?'Cleared':S.bytes(e.bytes)}`)}</span></div>`).join('');
     const warn=x=>`<div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(x)}</span></div>`;
     return `<div class="rcard rise" id="storage-done" role="status"><div class="rhead">${ok?`<span class="ok">${ico('check')}</span>`:`<span class="warn">${ico('info')}</span>`}<div><b>${esc(title)}</b><div class="m">${esc(text)}</div></div></div><div class="rbody">${note}${rows?`<div class="rlist">${rows}</div>`:''}
-      ${d.skipped?warn(`${S.count(d.skipped,'item was','items were')} left where they were${d.kept?` (${d.kept} kept because no other copy was left)`:''}: they changed, were in use or could not be removed.`):''}${d.stopped?`<p class="muted" style="font-size:13px;margin-top:10px">${esc(`${S.count(d.stopped,'item was','items were')} not reached because you stopped.`)}</p>`:''}${d.error?warn(d.error):''}
+      ${d.skipped?warn(`${S.count(d.skipped,'item was','items were')} left where they were${d.kept?` (${d.kept} kept because no other copy was left)`:''}: they changed, were in use or could not be removed.`):''}${d.stopped?`<p class="muted wk-kept">${esc(`Kept, because you stopped before ${d.stopped===1?'it':'them'}`)}</p><div class="rlist" id="storage-kept">${[...d.keptGroups].map(([g,e])=>`<div class="li"><b>${esc(S.copy[g].label)}</b><span>${esc(`${S.count(e.count,'item')} · ${S.bytes(e.bytes)}`)}</span></div>`).join('')}</div>`:''}${d.error?warn(d.error):''}
       ${!d.emptied&&d.moved?`<p class="muted" style="margin-top:10px;font-size:13px" id="storage-restore">${restoreLink()}</p>${disclosure()}`:''}</div></div>`;
   }
   const mapDetail=(node,index)=>`<div class="mf-detail" id="storage-map-detail"><b>${esc(node.name)}</b><span class="faint">${esc(S.mapLabel(node))}</span>${node.path&&desk()?`<button class="row-act" data-stomapreveal="${esc(index===null?'':String(index))}" id="storage-map-reveal">Show in Finder</button>`:''}${index!==null&&node.children&&node.children.length?`<button class="row-act" data-stomapopen="${index}" id="storage-map-open">Open</button>`:''}</div>`;
@@ -335,7 +335,7 @@ if(OfficeKitData.source==='real'){
       const state=kept?'kept':x.id===w.currentId?'run':own.length===ids.length?'done':first?'run':'wait';
       return {id:x.id,label,state,sub:kept?'Stayed where it is':state==='done'?'In the Trash':state==='run'?'Moving…':'Waiting',value:kept?'':A.bytes(state==='wait'?x.sizeBytes:own.reduce((a,o)=>a+o.sizeBytes,0))}; };
     return {key:st.spec.id,since:w.startedAt,pct:w.total?w.done/w.total*100:null,count:w.total>1?`${w.done} of ${w.total}`:'',
-      title:w.phase==='checking'?'Checking that nothing is open…':now?`Moving ${now.name||A.orphanName(now.bundleId)} to the Trash`:'Moving to the Trash…',step:'',
+      title:w.stopping?'Stopping…':w.phase==='checking'?'Checking that nothing is open…':now?`Moving ${now.name||A.orphanName(now.bundleId)} to the Trash`:'Moving to the Trash…',step:w.stopping?'Finishing the one being moved. The rest stay where they are.':'',
       rows:[...apps.map(a=>row(a,a.name,[a.id,...a.leftovers.map(l=>l.id)])),...orphans.map(o=>row(o,`${A.orphanName(o.bundleId)} leftovers`,o.items.map(i=>i.id)))]};
   }
   A.hooks.progress=()=>{ if(!AS.busy||!onPage('apps')) return; const n=$('#apps-working .wkv'); if(n) workViewSet(n,appsWork()); };
@@ -344,7 +344,7 @@ if(OfficeKitData.source==='real'){
     const {tone,title}=A.doneTitle(d), any=d.movedBytes>0||d.orphansMoved>0||d.apps.some(a=>a.moved);
     // What helps with an app that stayed. macOS keeps installed apps from being moved by another app until it is allowed.
     const help=a=>{ const next=A.nextStep(a.reason), link=(act,l)=>`<a class="link acc" data-appnext="${act}" data-id="${esc(a.id)}">${l}</a>`; return !next||!desk()?'':`<span class="wk-next">${next==='settings'?`${link('settings','Open App Management')} · `:''}${link('finder','Show in Finder')}</span>`; };
-    const rows=d.apps.map(a=>`<div class="li"><b>${esc(a.name)}</b><span>${esc(a.moved?`${a.text} · ${A.bytes(a.movedBytes)}`:a.text)}${a.moved?'':help(a)}</span></div>`).join('')+(d.orphanCount?`<div class="li"><b>Leftovers from removed apps</b><span>${esc(`${d.orphansMoved} of ${d.orphanCount} moved to the Trash`)}</span></div>`:'');
+    const rows=d.apps.map(a=>`<div class="li"><b>${esc(a.name)}</b><span>${esc(a.moved?`${a.text} · ${A.bytes(a.movedBytes)}`:a.text)}${a.moved?'':help(a)}</span></div>`).join('')+(d.orphanCount?`<div class="li"><b>Leftovers from removed apps</b><span>${esc(`${d.orphansMoved} of ${d.orphanCount} moved to the Trash${d.orphansStopped?` · ${d.orphansStopped} kept because you stopped`:''}`)}</span></div>`:'');
     return `<div class="rcard rise" id="apps-done" role="status"><div class="rhead">${tone==='ok'?`<span class="ok">${ico('check')}</span>`:`<span class="warn">${ico('info')}</span>`}<div><b>${esc(title)}</b><div class="m">${any?'Nothing was deleted, so you can still put it back.':`${d.apps.length===1?'The app and its settings are':'Everything is'} still where ${d.apps.length===1?'they were':'it was'}.`}</div></div></div><div class="rbody">${rows?`<div class="rlist wk-why">${rows}</div>`:''}
       ${d.skipped?warn(`${A.count(d.skipped,'item was','items were')} left where they were: they changed, were in use or could not be moved.`):''}
       ${d.unrecorded?warn(`${A.count(d.unrecorded,'item has','items have')} no restore record, so Restore from Trash can’t put ${d.unrecorded===1?'it':'them'} back. ${d.unrecorded===1?'It is':'They are'} in the Trash: drag ${d.unrecorded===1?'it':'them'} out in Finder.`):''}
@@ -363,7 +363,8 @@ if(OfficeKitData.source==='real'){
     else if(view==='checking'||view==='idle'){ meta=''; body=workCard({key:st.spec.id,title:'Checking apps…',step:'Reading each app’s size, last use and leftovers. Nothing is changed.'}); line=''; tone=''; }
     else if(view==='message'){ meta=again; body=`<div class="card"><b>${esc(AS.message)}</b></div>`; line='Nothing was changed.'; tone=''; }
     else if(view==='done'){ meta=again; body=appsDone(); line=AL.tone==='bad'?AL.text:''; tone='bad'; }
-    else if(AS.busy&&AS.work){ meta=''; body=`<div id="apps-working">${workView(appsWork())}</div>`; line=''; }
+    else if(AS.busy&&AS.work){ meta=''; body=`<div id="apps-working">${workView(appsWork())}</div>`; line='What has moved can be put back from the Trash.'; tone='';
+      btns=[AS.work.stopping?{l:'Stopping…',dis:true}:{l:'Cancel',fn:()=>A.stopMove()}]; }
     else { const r=AS.report;
       meta=`<span>${esc(`${A.count(r.apps.length,'app')} · ${A.bytes(r.totalBytes)}${r.orphans.length?` · leftovers from removed apps: ${A.bytes(r.orphanBytes)}`:''}`)}</span>${again?` · ${again}`:''}`;
       body=!r.apps.length&&!r.orphans.length?'<div class="card"><b>No apps were found in /Applications or ~/Applications.</b></div>'

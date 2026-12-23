@@ -872,7 +872,7 @@ ${storageCodeSource('officekit-applications.js', await asset('officekit-applicat
 officekitAppsRender=()=>hooks.render();
 officekitAppsProgress=()=>hooks.progress();
 officekitSysStatus=(node,text,error=false)=>hooks.status(text,error);
-return Object.freeze({hooks,state:officekitApps,filesState:officekitDirectFilesState,check:officekitAppsCheck,move:officekitAppsMove,doneTitle:officekitAppsDoneTitle,nextStep:officekitAppsNextStep,reveal:officekitAppsReveal,uninstaller:officekitAppsUninstaller,
+return Object.freeze({hooks,state:officekitApps,filesState:officekitDirectFilesState,check:officekitAppsCheck,move:officekitAppsMove,stopMove:officekitAppsStopMove,doneTitle:officekitAppsDoneTitle,nextStep:officekitAppsNextStep,reveal:officekitAppsReveal,uninstaller:officekitAppsUninstaller,
   selectable:officekitAppsSelectable,sorted:officekitAppsSorted,selection:officekitAppsSelection,primaryLabel:officekitAppsPrimaryLabel,statusText:officekitAppsStatusText,confirmCopy:officekitAppsConfirmCopy,
   toggle:officekitAppsToggle,orphanName:officekitAppsOrphanName,kinds:officekitAppsKinds,home:officekitAppsHome,initials:officekitAppsInitials,sub:officekitAppsSub,
   bytes:officekitSysBytes,count:officekitSysCount,ago:officekitSysAgo,hue:officekitSysHue,hasNative:officekitSysHasNative,

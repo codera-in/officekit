@@ -5,6 +5,7 @@ import math
 import base64
 import zipfile
 
+from . import engine_work
 from .engine_media_pdf import MediaPdfCancelledError
 
 
@@ -55,7 +56,7 @@ class PdfImageExportEngine:
 
             rendered_pages = []
             response_bytes = 0
-            for page_number in page_numbers:
+            for page_number in engine_work.track(page_numbers, "Drawing page pictures"):
                 page = document[page_number - 1]
                 bitmap = None
                 image = None
@@ -138,7 +139,7 @@ class PdfImageExportEngine:
             scale = dpi / 72
             planned_pixels = []
             total_pixels = 0
-            for index in range(page_count):
+            for index in engine_work.track(range(page_count), "Checking page sizes"):
                 cls._check_cancel(cancel_event)
                 page = document[index]
                 try:
@@ -160,7 +161,7 @@ class PdfImageExportEngine:
             archive_stream = io.BytesIO()
             output_bytes = 0
             with zipfile.ZipFile(archive_stream, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-                for index, (width_pixels, height_pixels) in enumerate(planned_pixels):
+                for index in engine_work.track(range(page_count), "Making page images"):
                     cls._check_cancel(cancel_event)
                     page = document[index]
                     bitmap = None

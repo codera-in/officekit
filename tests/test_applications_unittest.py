@@ -667,12 +667,34 @@ def test_removal_progress_names_the_app_and_lists_what_is_done(tree, monkeypatch
     monkeypatch.setattr(module, 'move_to_trash', move)
     result = engine.execute(plan['id'], TOKEN)
     assert seen[0] == {'id': plan['id'], 'state': 'running', 'phase': 'checking', 'done': 0, 'total': 3,
-                       'movedBytes': 0, 'currentId': None, 'items': []}
+                       'movedBytes': 0, 'currentId': None, 'stopRequested': False, 'items': []}
     assert seen[1]['phase'] == 'working' and seen[1]['currentId'] == app_id
     assert [entry['done'] for entry in seen[1:]] == [0, 1, 2]
     status = engine.execution_status(plan['id'])
     assert status['state'] == 'finished' and status['done'] == 3 and status['movedBytes'] == result['movedBytes'] > 0
     assert [item['status'] for item in status['items']] == ['moved'] * 3 and 'path' not in status['items'][0]
+
+
+def test_stop_keeps_the_items_after_the_one_being_moved_and_says_so(tree, no_open_files, monkeypatch):
+    bundle, support, preferences = notes_tree(tree)
+    engine = engine_for(tree)
+    scan_id, report = scan(engine)
+    plan = engine.plan(ApplicationRemovalPlanRequest(scanId=scan_id, appIds=[report['apps'][0]['id']]))
+    with pytest.raises(FileNotFoundError):
+        engine.stop_execution(plan['id'])
+    real = module.move_to_trash
+
+    def move(*arguments, **options):
+        assert engine.stop_execution(plan['id']) == {'id': plan['id'], 'stopRequested': True}
+        return real(*arguments, **options)
+
+    monkeypatch.setattr(module, 'move_to_trash', move)
+    result = engine.execute(plan['id'], TOKEN)
+    assert [(item['status'], item['reason']) for item in result['items']] == [
+        ('moved', ''), ('skipped', 'stopped'), ('skipped', 'stopped')]
+    assert result['movedBytes'] == result['items'][0]['sizeBytes'] > 0
+    assert not bundle.exists() and support.exists() and preferences.exists()
+    assert ApplicationRemovalExecution(**result) and engine.execution_status(plan['id'])['stopRequested'] is True
 
 
 @pytest.mark.parametrize('ps_fails', [False, True])

@@ -397,7 +397,7 @@ fn preflight() -> Response<Body> {
         ),
         (
             header::ACCESS_CONTROL_ALLOW_HEADERS,
-            "Accept, Accept-Language, Authorization, Content-Language, Content-Type",
+            "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-OfficeKit-Work",
         ),
         (header::ACCESS_CONTROL_MAX_AGE, "600"),
     ] {
