@@ -185,3 +185,24 @@ test('Run setup on a locked Mac asks to activate and sends no paid command', asy
   const sent = await page.evaluate(() => window.__calls.map(c => c[0]));
   expect(sent.filter(c => /^(global_desktop|dictation_|app_settings)/.test(c))).toEqual([]);
 });
+
+test('every tour step outlines what it speaks of and keeps its card on top, also when the window changes size', async ({ page }) => {
+  await shell(page, { path: '/?tour=auto', saved: { setupDone: true, setupVersion: 1 } });
+  const tip = page.locator('#tourtip.on');
+  const targets = ['[data-nav="start"]', '#search', '#toolhead h1', '#toolhead h1', '#v-settings h1', '#toolhead h1', '[data-nav="activity"]'];
+  const seen = target => page.evaluate(sel => {
+    const el = document.querySelector(sel), card = document.querySelector('#tourtip').getBoundingClientRect(), mark = document.querySelector('#tourmark').getBoundingClientRect();
+    if (!el) return 'no target';
+    const words = document.createRange(); words.selectNodeContents(el); const r = (el.tagName === 'H1' ? words : el).getBoundingClientRect();
+    const top = document.elementFromPoint(card.left + card.width / 2, card.top + card.height / 2);
+    return { onTop: !!top && !!top.closest('#tourtip'), inWindow: card.top >= 0 && card.left >= 0 && card.bottom <= innerHeight && card.right <= innerWidth,
+      outlined: r.width > 20 && Math.abs(mark.left - r.left + 6) <= 1 && Math.abs(mark.top - r.top + 6) <= 1 && Math.abs(mark.width - r.width - 12) <= 1, clear: card.top >= r.bottom };
+  }, target);
+  const good = { onTop: true, inWindow: true, outlined: true, clear: true };
+  for (const [i, target] of targets.entries()) {
+    await expect(tip).toContainText(`Step ${i + 1} of 7`);
+    await expect.poll(() => seen(target), `step ${i + 1}`).toEqual(good);
+    if (i === 2) { await page.setViewportSize({ width: 960, height: 640 }); await expect.poll(() => seen(target), 'smaller window').toEqual(good); }
+    if (i < 6) await tip.locator('[data-ok-tour="next"]').click();
+  }
+});

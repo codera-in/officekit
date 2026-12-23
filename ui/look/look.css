@@ -679,3 +679,7 @@ a.link:active{display:inline-block}
 .rc-rest{padding:0 4px;font-size:13px;color:var(--ink-3)}.rc-rest>*+*{margin-top:6px}
 .rc-rest summary{cursor:default;color:var(--ink-2)}.rc-rest ul{max-height:220px;margin:6px 0 0;padding:0 0 0 18px;overflow:auto;list-style:none}
 @media(max-width:1000px){.rc-t th:last-child{width:120px}}
+
+/* ── The app tour's outline: over everything but the tour's own card ── */
+#tourmark{position:absolute;z-index:64;border-radius:12px;box-shadow:0 0 0 3px var(--accent),0 0 0 9999px oklch(0% 0 0/.35);pointer-events:none}
+#tourmark[hidden]{display:none}

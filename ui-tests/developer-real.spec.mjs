@@ -277,3 +277,21 @@ test('Compare › Text opens empty and sends nothing until both sides are typed 
   await expect(page.locator('#v-tool')).not.toContainText('Meeting moved');
   expect(posts).toEqual([]);
 });
+
+test('Timestamp rows that update during a click do not swallow it, and Copy copies the new value', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('officekit.timestamp.zones.v1', '["America/New_York"]'));
+  await start(page, { tool: 'timestamp_converter', routes: { '/api/developer/time-zones': { zones: ['UTC', 'America/New_York'], local_zone: 'UTC' },
+    '/api/developer/timestamp-conversions': b => { const ms = Number(b.value) * 1000; return { unix_milliseconds: ms, instant_utc: new Date(ms).toISOString(), conversions: [] }; } } });
+  await open(page, 'timestamp_converter');
+  const rows = page.locator('.dv-rows'), box = page.locator('#dvt-in');
+  await box.fill('1733307200');
+  await expect(rows).toContainText('1733307200000');
+  await page.locator('[data-dvt-rm]').hover();
+  await page.mouse.down();
+  await box.fill('1733307260');
+  await expect(rows).toContainText('1733307260000');
+  await page.mouse.up();
+  await expect(page.locator('[data-dvt-rm]')).toHaveCount(0);
+  await page.locator('[data-dvt-copy="Milliseconds"]').click();
+  await expect.poll(() => copied(page)).toEqual(['1733307260000']);
+});
