@@ -200,7 +200,7 @@ class FileSelectionStore:
         with self.lock:
             self._prune()
             if len(self.selections) >= MAX_SESSIONS:
-                raise ValueError('Too many active selections')
+                raise RuntimeError('Too many active selections')
             key = str(uuid.uuid4())
             self.selections[key] = Selection(tuple(roots), access, self.clock() + SELECTION_TTL)
             return self.metadata(key)

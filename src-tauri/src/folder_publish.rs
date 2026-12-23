@@ -54,36 +54,77 @@ impl Folder {
     }
 }
 
-#[cfg(not(unix))]
-pub struct Folder(std::path::PathBuf);
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+}
 
-#[cfg(not(unix))]
+/// The folder and every folder above it, held open without sharing deletion. Windows then refuses to rename or
+/// replace any of them, so the checked path keeps leading to the same place.
+#[cfg(windows)]
+pub struct Folder {
+    path: std::path::PathBuf,
+    _held: Vec<File>,
+}
+
+#[cfg(windows)]
 impl Folder {
+    /// `path` must be absolute, with no links or junctions in it.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let is_absolute =
-            path.is_absolute() && path.components().all(|part| part != Component::ParentDir);
-        if !is_absolute || !std::fs::symlink_metadata(path)?.is_dir() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ_AND_WRITE: u32 = 0x1 | 0x2;
+        /// Needed to open a folder, and to open a link itself instead of its target.
+        const BACKUP_SEMANTICS_AND_OPEN_REPARSE_POINT: u32 = 0x0200_0000 | 0x0020_0000;
+        if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        Ok(Self(path.to_path_buf()))
+        let mut folders: Vec<&Path> = path.ancestors().collect();
+        folders.reverse();
+        let mut held = Vec::with_capacity(folders.len());
+        for folder in folders {
+            let opened = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(SHARE_READ_AND_WRITE)
+                .custom_flags(BACKUP_SEMANTICS_AND_OPEN_REPARSE_POINT)
+                .open(folder)?;
+            // A link or a junction is not a folder here.
+            if !opened.metadata()?.file_type().is_dir() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            held.push(opened);
+        }
+        Ok(Self {
+            path: path.to_path_buf(),
+            _held: held,
+        })
     }
 
     pub fn create(&self, name: &str) -> io::Result<File> {
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(self.0.join(name))
+            .open(self.path.join(name))
     }
 
-    /// Windows replaces on a plain rename, so the new name is made as a second link, which never does.
+    /// Fails with `AlreadyExists` when `to` is taken. The standard rename replaces it, and a hard link does not
+    /// work on exFAT or FAT32.
     pub fn rename_new(&self, from: &str, to: &str) -> io::Result<()> {
-        std::fs::hard_link(self.0.join(from), self.0.join(to))?;
-        let _ = self.remove(from);
-        Ok(())
+        use std::os::windows::ffi::OsStrExt;
+        let wide = |name: &str| -> Vec<u16> {
+            let path = self.path.join(name);
+            path.as_os_str().encode_wide().chain([0]).collect()
+        };
+        let (from, to) = (wide(from), wide(to));
+        // SAFETY: both paths end with a zero and outlive the call.
+        match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } {
+            0 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        }
     }
 
     pub fn remove(&self, name: &str) -> io::Result<()> {
-        std::fs::remove_file(self.0.join(name))
+        std::fs::remove_file(self.path.join(name))
     }
 }
 

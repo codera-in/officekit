@@ -75,7 +75,8 @@ impl Identity {
     }
 }
 
-type Marker = (PathBuf, Identity);
+/// One version of one file.
+pub type Marker = (PathBuf, Identity);
 
 /// A file Python is preparing: its job and the grant for that one file.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +90,8 @@ pub enum SubmitError {
     QueueFull,
     /// Python is not there right now. The file waits, and nothing is reported.
     Unavailable,
+    /// The file is no longer the one that settled. It is looked at again from the start.
+    Changed,
     Refused,
 }
 
@@ -108,7 +111,12 @@ pub enum Progress {
 
 /// Prepares one file. `media_worker::MediaWorker` asks Python; tests use a stand-in.
 pub trait Prepare: Send + Sync {
-    fn submit(&self, path: &Path, pipeline: &Pipeline, sequence: u32) -> Result<Job, SubmitError>;
+    fn submit(
+        &self,
+        source: &Marker,
+        pipeline: &Pipeline,
+        sequence: u32,
+    ) -> Result<Job, SubmitError>;
     fn progress(&self, job: &Job) -> Progress;
     /// Writes the prepared file to `out` and fails unless exactly `bytes` arrived.
     fn copy(&self, artifact: &str, bytes: u64, out: &mut File) -> io::Result<()>;
@@ -243,9 +251,15 @@ fn scan(root: &Path, root_file: (u64, u64), media: &str) -> Result<Vec<Marker>, 
     Ok(found)
 }
 
-fn is_unchanged(source: &Marker) -> bool {
+pub fn is_unchanged(source: &Marker) -> bool {
     fs::symlink_metadata(&source.0)
         .is_ok_and(|info| info.is_file() && Identity::of(&info) == source.1)
+}
+
+#[cfg(test)]
+pub fn marker(path: &Path) -> Marker {
+    let info = fs::symlink_metadata(path).unwrap();
+    (path.to_path_buf(), Identity::of(&info))
 }
 
 fn file_name(path: &Path) -> String {
@@ -396,7 +410,7 @@ impl FolderWatches {
                 ..Files::default()
             })),
         };
-        let payload = watch.payload(&pipelines);
+        let (id, payload) = (watch.id, watch.payload(&pipelines));
         let mut watches = lock(&self.0.watches);
         if watches.all.len() >= MAX_WATCHES {
             return Err("The watched-folder limit has been reached".into());
@@ -412,6 +426,15 @@ impl FolderWatches {
                     "Folder automation is unavailable"
                 })?;
             watches.is_thread_running = true;
+        }
+        drop(watches);
+        // Reading the folder can take a while, and until now nothing said the pipeline was in use.
+        let is_still_saved = self
+            .pipelines()
+            .is_ok_and(|saved| saved.iter().any(|saved| saved.id == pipeline));
+        if !is_still_saved {
+            let _ = self.remove(id);
+            return Err("Saved pipeline is unavailable".into());
         }
         Ok(payload)
     }
@@ -535,7 +558,11 @@ impl FolderWatches {
                 files.candidates.insert(file.0, (file.1, looks));
                 continue;
             }
-            if files.done.len() >= MAX_FILES {
+            // Python numbers at most as many outputs, and a file prepared again takes a second number.
+            let are_numbers_used_up = lock(&self.0.watches)
+                .find(id)
+                .is_some_and(|watch| watch.sequence as usize > MAX_FILES);
+            if files.done.len() >= MAX_FILES || are_numbers_used_up {
                 return self.pause(id, "paused", TRACKING_FULL);
             }
             // Counted before the request, so the watch is not removed while it is on its way.
@@ -549,7 +576,7 @@ impl FolderWatches {
                     _ => return,
                 }
             };
-            match self.0.prepare.submit(&file.0, pipeline, sequence) {
+            match self.0.prepare.submit(&file, pipeline, sequence) {
                 Ok(job) => {
                     if let Some(watch) = lock(&self.0.watches).find(id) {
                         watch.sequence += 1;
@@ -565,6 +592,7 @@ impl FolderWatches {
                     is_available = false;
                     files.candidates.insert(file.0, (file.1, looks));
                 }
+                Err(SubmitError::Changed) => {}
                 Err(SubmitError::Refused) => {
                     self.report(id, outcome("error", NOT_PREPARED, Some(&file)));
                     files.done.insert(file);
@@ -577,22 +605,23 @@ impl FolderWatches {
     fn finish_jobs(&self, id: Uuid, root: &Path, root_file: (u64, u64), files: &mut Files) {
         for running in std::mem::take(&mut files.running) {
             let source = &running.source;
+            let mut again_or_failed = || {
+                let times = files.lost.entry(source.clone()).or_default();
+                *times += 1;
+                if *times <= MAX_LOST_JOBS {
+                    // Prepared again as if it had just arrived.
+                    files.done.remove(source);
+                    None
+                } else {
+                    Some(outcome("error", NOT_PREPARED, Some(source)))
+                }
+            };
             let ended = match self.0.prepare.progress(&running.job) {
                 Progress::Working => {
                     files.running.push(running);
                     continue;
                 }
-                Progress::Lost => {
-                    let times = files.lost.entry(source.clone()).or_default();
-                    *times += 1;
-                    if *times <= MAX_LOST_JOBS {
-                        // Prepared again as if it had just arrived.
-                        files.done.remove(source);
-                        None
-                    } else {
-                        Some(outcome("error", NOT_PREPARED, Some(source)))
-                    }
-                }
+                Progress::Lost => again_or_failed(),
                 Progress::Failed => Some(outcome("error", NOT_PREPARED, Some(source))),
                 Progress::Ready { .. } if !is_unchanged(source) => {
                     Some(outcome("error", SOURCE_CHANGED, Some(source)))
@@ -617,7 +646,11 @@ impl FolderWatches {
                         }
                         Some(saved)
                     }
-                    Err(_) => Some(outcome("error", NOT_SAVED, Some(source))),
+                    // Python may have ended after it said the copy was ready. Then the copy went with it.
+                    Err(_) => match self.0.prepare.progress(&running.job) {
+                        Progress::Lost | Progress::Working => again_or_failed(),
+                        _ => Some(outcome("error", NOT_SAVED, Some(source))),
+                    },
                 },
             };
             self.0.prepare.finished(&running.job);

@@ -24,6 +24,14 @@ def owned_prefix(kind: str) -> str:
     return f"{kind}-pid{os.getpid()}-"
 
 
+def _is_mine(path: str, info: os.stat_result) -> bool:
+    if hasattr(os, "getuid"):
+        return info.st_uid == os.getuid()
+    # Windows gives no owner here. Its default temp folder is inside the user's profile; a shared one is left alone.
+    home = os.path.normcase(os.path.realpath(os.path.expanduser("~")))
+    return os.path.normcase(os.path.realpath(path)).startswith(home + os.sep)
+
+
 def sweep_abandoned(directory: str | None = None, pid_exists=psutil.pid_exists) -> int:
     """Remove this user's folders whose process has ended. Returns how many went; never raises."""
     directory = directory or tempfile.gettempdir()
@@ -40,13 +48,13 @@ def sweep_abandoned(directory: str | None = None, pid_exists=psutil.pid_exists) 
         try:
             info = os.lstat(path)
             # A link or another user's folder is never followed or removed.
-            if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()):
+            if not stat.S_ISDIR(info.st_mode) or not _is_mine(path, info):
                 continue
             if pid_exists(int(match.group(1))):
                 continue
             shutil.rmtree(path)
             removed += 1
-        except (OSError, OverflowError):
+        except (OSError, OverflowError, RecursionError):  # RecursionError: rmtree on very deep folders, Python 3.11
             continue
     return removed
 

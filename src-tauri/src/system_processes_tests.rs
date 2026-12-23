@@ -180,6 +180,13 @@ fn a_program_that_ignores_the_request_is_ended_anyway() {
 }
 
 #[test]
+fn a_process_with_an_unreadable_start_time_has_not_ended() {
+    let (first, other) = (Some((10, 5)), Some((11, 0)));
+    assert!(is_same(first, first) && !is_same(first, other));
+    assert!(is_same(first, None) && is_same(None, first) && is_same(None, None));
+}
+
+#[test]
 fn protected_and_system_processes_are_refused() {
     assert_eq!(quit(1, false, &HashSet::new()).unwrap_err().0, 403);
     assert_eq!(quit(-1, true, &HashSet::new()).unwrap_err().0, 403);

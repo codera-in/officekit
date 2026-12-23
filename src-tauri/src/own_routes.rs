@@ -8,6 +8,7 @@ use crate::{
 use crate::{system_processes, system_stats};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::sync::LazyLock;
 use tauri::Manager;
 
@@ -21,6 +22,11 @@ fn item_id<'a>(path: &'a str, collection: &str) -> Option<&'a str> {
         .strip_prefix(collection.trim_end_matches('/'))?
         .strip_prefix('/')?;
     (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+/// The path as Python reads it: `%34` is `4`.
+fn decoded(path: &str) -> Cow<'_, str> {
+    percent_encoding::percent_decode_str(path).decode_utf8_lossy()
 }
 
 /// What a private beta build ships (`release-profile.json`).
@@ -61,7 +67,7 @@ fn is_listed(method: &str, path: &str) -> bool {
 /// Whether a request deletes a pipeline a watched folder uses. The app refuses those; Python handles the rest.
 pub fn deletes_watched_pipeline(watches: &FolderWatches, method: &str, path: &str) -> bool {
     method == "DELETE"
-        && item_id(path, PIPELINES)
+        && item_id(&decoded(path), PIPELINES)
             .and_then(|id| id.parse().ok())
             .is_some_and(|id| watches.uses_pipeline(id))
 }
@@ -106,6 +112,16 @@ fn folder_watches(
 pub fn owns(method: &str, path: &str) -> bool {
     let shipped = |route: &(String, String)| route.0 == method && route.1 == path;
     is_listed(method, path) && (!is_private_beta() || PRIVATE_BETA.routes.iter().any(shipped))
+}
+
+/// Whether this build has the clipboard. A private beta does not.
+pub fn has_clipboard() -> bool {
+    owns("GET", "/api/clipboard/global-settings")
+}
+
+/// Whether this build has watched folders. A private beta has no page to manage them.
+pub fn has_folder_watches() -> bool {
+    owns("GET", FOLDER_WATCHES)
 }
 
 fn refusal(status: u16, detail: impl Into<String>) -> (u16, Value) {
@@ -231,7 +247,7 @@ pub fn answer(
         }
         "/api/tools/search" => search(target),
         _ if !paid_features_unlocked(app) => (403, global_clipboard::license_required()),
-        _ if path.starts_with(PIPELINES) => refusal(
+        _ if decoded(path).starts_with(PIPELINES) => refusal(
             409,
             "Remove or reconfigure watched folders before deleting this pipeline.",
         ),
@@ -258,15 +274,22 @@ mod tests {
             ("GET", "/api/health"),
             ("GET", "/api/release"),
             ("GET", "/api/tools/search"),
+        ] {
+            assert!(owns(method, path), "{method} {path}");
+        }
+        // Left out of a private beta.
+        for (method, path) in [
             ("GET", "/api/system/check-update"),
-            ("GET", "/api/clipboard/items"),
-            ("DELETE", "/api/clipboard/items/x"),
+            ("GET", "/api/clipboard/history"),
+            ("DELETE", "/api/clipboard/clips/x"),
             ("GET", "/api/media-folder-watches"),
             ("PATCH", "/api/media-folder-watches/x"),
             ("DELETE", "/api/media-folder-watches/x"),
         ] {
-            assert!(owns(method, path), "{method} {path}");
+            assert_eq!(owns(method, path), !is_private_beta(), "{method} {path}");
         }
+        assert_eq!(has_clipboard(), !is_private_beta());
+        assert_eq!(has_folder_watches(), !is_private_beta());
         for (method, path) in [
             ("POST", "/api/release"),
             ("PUT", "/api/license/entitlement"),
@@ -283,8 +306,14 @@ mod tests {
             assert!(!owns(method, path), "{method} {path}");
         }
         let is_mac = cfg!(target_os = "macos");
-        assert_eq!(owns("GET", "/api/system/metrics"), is_mac);
-        assert_eq!(owns("POST", "/api/system/processes/terminate"), is_mac);
+        for (method, path) in [
+            ("GET", "/api/system/metrics"),
+            ("POST", "/api/system/processes/terminate"),
+        ] {
+            let shipped =
+                !is_private_beta() || PRIVATE_BETA.routes.contains(&(method.into(), path.into()));
+            assert_eq!(owns(method, path), is_mac && shipped, "{method} {path}");
+        }
     }
 
     #[test]
@@ -294,7 +323,7 @@ mod tests {
         impl Prepare for Idle {
             fn submit(
                 &self,
-                _: &std::path::Path,
+                _: &crate::folder_watches::Marker,
                 _: &crate::media_pipelines::Pipeline,
                 _: u32,
             ) -> Result<Job, SubmitError> {
@@ -349,6 +378,13 @@ mod tests {
             deletes_watched_pipeline(&watches, method, &format!("{PIPELINES}{id}"))
         };
         assert!(deletes("DELETE", pipeline));
+        let encoded = pipeline.replacen('4', "%34", 1);
+        assert!(deletes("DELETE", &encoded));
+        assert!(deletes_watched_pipeline(
+            &watches,
+            "DELETE",
+            &format!("/api/media%2Dpipelines%2F{encoded}")
+        ));
         assert!(!deletes("PUT", pipeline));
         assert!(!deletes("DELETE", "x"));
         assert_eq!(call("DELETE", &path, None), (204, Value::Null));
@@ -358,10 +394,10 @@ mod tests {
 
     #[test]
     fn a_search_is_decoded_and_bounded() {
-        let (status, found) = search("/api/tools/search?q=pdf%20editor&x=1");
+        let (status, found) = search("/api/tools/search?q=pdf%20merge&x=1");
         assert_eq!(
             (status, &found["tools"][0]["id"]),
-            (200, &json!("pdf_editor"))
+            (200, &json!("pdf_merge"))
         );
         let all = search("/api/tools/search").1["tools"]
             .as_array()

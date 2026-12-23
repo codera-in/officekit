@@ -9,6 +9,8 @@ use crate::update_download::{open_following_redirects, MAX_INSTALLER_BYTES};
 pub const MANIFEST_URL: &str = "https://officekit.app/releases/latest.json";
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MAX_NOTES_CHARS: usize = 4000;
+/// For the whole check, redirects included.
+const LIMIT: Duration = Duration::from_secs(6);
 
 fn is_officekit_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
@@ -88,10 +90,9 @@ fn fetch() -> Option<Vec<u8>> {
         .http_status_as_error(false)
         .user_agent("OfficeKit-Update-Check")
         .timeout_connect(Some(Duration::from_secs(3)))
-        .timeout_global(Some(Duration::from_secs(6)))
         .build()
         .into();
-    let response = open_following_redirects(&agent, MANIFEST_URL, &is_officekit_url).ok()?;
+    let response = open_following_redirects(&agent, MANIFEST_URL, &is_officekit_url, LIMIT).ok()?;
     let mut body = Vec::new();
     response
         .into_body()

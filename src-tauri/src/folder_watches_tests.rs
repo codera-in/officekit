@@ -14,7 +14,8 @@ struct FakePrepare {
 }
 
 impl Prepare for FakePrepare {
-    fn submit(&self, path: &Path, _: &Pipeline, sequence: u32) -> Result<Job, SubmitError> {
+    fn submit(&self, source: &Marker, _: &Pipeline, sequence: u32) -> Result<Job, SubmitError> {
+        let path = &source.0;
         if let Some(refusal) = lock(&self.refusals).pop() {
             return Err(refusal);
         }
@@ -310,6 +311,59 @@ fn files_wait_quietly_while_python_is_away_and_a_forgotten_job_is_done_again() {
     test.poll(id, 3);
     assert_eq!(test.submissions(), 4);
     assert_eq!(test.watch()["processedCount"], 2);
+}
+
+#[test]
+fn a_copy_lost_with_python_is_prepared_again() {
+    let ready = || Progress::Ready {
+        artifact: "a".into(),
+        name: "a_prepared.png".into(),
+        bytes: 8,
+    };
+    // Python ended after "ready": it has forgotten the job, or does not answer yet.
+    for after in [Progress::Lost, Progress::Working] {
+        let test = fixture("image");
+        let id = test.add();
+        test.write("a.png", "source");
+        test.poll(id, 2);
+        *lock(&test.prepare.fails_copy) = true;
+        *lock(&test.prepare.progress) = vec![after, ready()];
+        test.poll(id, 1);
+        assert!(test.watch()["lastOutcome"].is_null());
+        *lock(&test.prepare.fails_copy) = false;
+        test.poll(id, 3);
+        assert_eq!(test.submissions(), 2);
+        assert_eq!(test.names(), ["a.png", "a_prepared.png"]);
+        assert_eq!(test.watches.remove(id), Ok(()));
+    }
+}
+
+#[test]
+fn a_file_that_changed_before_its_job_settles_again_and_nothing_is_reported() {
+    let test = fixture("image");
+    let id = test.add();
+    lock(&test.prepare.refusals).push(SubmitError::Changed);
+    test.write("a.png", "source");
+    test.poll(id, 2);
+    assert_eq!(test.submissions(), 0);
+    assert!(test.watch()["lastOutcome"].is_null());
+    test.poll(id, 2);
+    assert_eq!(test.submissions(), 1);
+}
+
+#[test]
+fn a_watch_that_used_every_number_stops_before_the_next_file() {
+    let test = fixture("image");
+    let id = test.add();
+    lock(&test.watches.0.watches).find(id).unwrap().sequence = MAX_FILES as u32;
+    test.write("a.png", "source");
+    test.poll(id, 3);
+    assert_eq!(test.submissions(), 1, "the last number is used");
+    test.write("b.png", "source");
+    test.poll(id, 3);
+    assert_eq!(test.submissions(), 1);
+    assert_eq!(test.watch()["state"], "paused");
+    assert_eq!(test.message(), TRACKING_FULL);
 }
 
 #[test]
