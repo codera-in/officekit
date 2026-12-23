@@ -2798,18 +2798,16 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
       ? recon.status : recon.valid === true ? 'verified' : recon.valid === false ? 'discrepancy' : 'unverified';
     const checked = count(recon.checked_rows), unchecked = count(recon.unverified_rows), mismatches = count(recon.discrepancies_count);
     const n = Array.isArray(data && data.transactions) ? data.transactions.length : 0;
-    const check = { verified: 'balance check passed', partial: 'balance partly checked', discrepancy: 'balance check found differences', unverified: 'balance not checked' }[state];
+    const check = { verified: 'the balances add up', partial: 'some balances checked', discrepancy: 'some balances do not add up', unverified: 'balances not checked' }[state];
     const banner = {
-      verified: ['ok', 'All balance movements matched', `${checked} balance movement${checked === 1 ? '' : 's'} checked; no rows were left unchecked.`],
-      partial: ['warn', 'Some balance rows could not be checked', `${checked} balance movement${checked === 1 ? '' : 's'} checked; ${unchecked} row${unchecked === 1 ? '' : 's'} could not be checked. No mismatch was found in checked movements. Review unchecked rows before relying on this result.`],
-      discrepancy: ['bad', 'A balance mismatch needs review', `${mismatches} checked movement${mismatches === 1 ? '' : 's'} ${mismatches === 1 ? 'does' : 'do'} not match the reported running balance. Other unchecked rows are still shown below.`],
-      unverified: ['n', 'Balance math could not be verified', 'No complete balance movement was available. OfficeKit extracted rows, but it cannot report a pass or a mismatch.'],
+      verified: ['ok', 'Every balance adds up', `Each amount was checked against the balance next to it (${checked} row${checked === 1 ? '' : 's'}).`],
+      partial: ['warn', 'Some rows could not be checked', `The amounts add up in ${checked} row${checked === 1 ? '' : 's'}. ${unchecked} other${unchecked === 1 ? '' : 's'} had too little to check, so read ${unchecked === 1 ? 'it' : 'them'} against your statement.`],
+      discrepancy: ['bad', `${mismatches} row${mismatches === 1 ? ' does' : 's do'} not add up`, `The amount does not match the balance next to it. ${mismatches === 1 ? 'It is' : 'They are'} marked below; compare ${mismatches === 1 ? 'it' : 'them'} with your statement${unchecked ? `. ${unchecked} more could not be checked` : ''}.`],
+      unverified: ['n', 'Read these rows against your statement', 'It shows no running balance to check the amounts with.'],
     }[state];
     return {
       state, checked, unchecked, mismatches, count: n, tone: banner[0], title: banner[1], message: banner[2],
       headline: `${n.toLocaleString('en-US')} ${n === 1 ? 'transaction' : 'transactions'} · ${check}`,
-      detail: 'Review the table, then copy it or download CSV, XLS or XLSX.',
-      counts: `${checked} movements checked · ${unchecked} rows unchecked · ${mismatches} mismatches`,
     };
   }
 
@@ -2882,16 +2880,19 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     const status = (data && data.reconciliation && data.reconciliation.status) || 'unverified';
     return ['Bank statement extraction', '', 'Inputs', `${humanLabel('reconciliation_status')}: ${valueText(status)}`, '', 'Results', humanLabel('transactions'), tableText(rowsOf(data))].join('\n');
   }
-  // Download: 1.0.190's CSV, XLSX and XLS routes, and the result row's text and JSON. Saved as statement_export.<ext>.
+  // Download: 1.0.190's CSV, XLSX and XLS routes, and the result row's text and JSON. The saved file is named after the statement.
   const FORMATS = Object.freeze([
-    { id: 'csv', label: 'Export CSV', ext: 'csv', path: '/api/export/csv' },
-    { id: 'xlsx', label: 'Export Excel (XLSX)', ext: 'xlsx', path: '/api/export/excel' },
-    { id: 'xls', label: 'Legacy Excel (XLS)', ext: 'xls', path: '/api/export/xls' },
-    { id: 'txt', label: 'Text (tab-separated)', ext: 'txt', mime: 'text/plain;charset=utf-8', text: data => tableText(rowsOf(data)) },
-    { id: 'json', label: 'JSON data', ext: 'json', mime: 'application/json', text: data => JSON.stringify(rowsOf(data), null, 2) },
+    { id: 'xlsx', label: 'Excel', ext: 'xlsx', path: '/api/export/excel' },
+    { id: 'csv', label: 'CSV', note: 'Opens in Numbers, Excel and most accounting apps', ext: 'csv', path: '/api/export/csv' },
+    { id: 'xls', label: 'Excel 97–2004', more: true, ext: 'xls', path: '/api/export/xls' },
+    { id: 'txt', label: 'Text with tabs', more: true, ext: 'txt', mime: 'text/plain;charset=utf-8', text: data => tableText(rowsOf(data)) },
+    { id: 'json', label: 'JSON', more: true, ext: 'json', mime: 'application/json', text: data => JSON.stringify(rowsOf(data), null, 2) },
   ]);
 
-  window.OfficeKitStatement = Object.freeze({ LOCALE, DATE_ORDER, locale, dateOrder, reconciliation, rowState, amount, excluded, excludedCards, draft, MAP_FIELDS, headersOk, copyText, tableText, FORMATS, plural });
+  // "Statement-Nov.pdf" saved as Excel is "Statement-Nov transactions.xlsx".
+  const fileName = (source, ext) => `${String(source || '').replace(/\.[^.]+$/, '').trim() || 'Statement'} transactions.${ext}`;
+
+  window.OfficeKitStatement = Object.freeze({ fileName, LOCALE, DATE_ORDER, locale, dateOrder, reconciliation, rowState, amount, excluded, excludedCards, draft, MAP_FIELDS, headersOk, copyText, tableText, FORMATS, plural });
 })(typeof window === 'undefined' ? globalThis : window);
 
 // Images (Phase D4): what the prototype's image screens need to show 1.0.190's own flows. Pure and Node-testable; the
@@ -3105,6 +3106,11 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     const preset = destinations && Object.hasOwn(destinations, id) && destinations[id].preset;
     return preset ? JSON.parse(JSON.stringify(preset)) : null;
   }
+  // "Create a packing slip" for the packing slip tool; the start card says what the person came for.
+  function startTitle(id, destinations) {
+    const kind = (presetFor(id, destinations) || {}).newKind, name = kind === 'proforma' ? 'proforma invoice' : String(kind || '').replaceAll('_', ' ');
+    return name ? `Create ${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}` : 'Start invoicing';
+  }
   function deps(o = {}) {
     const invoke = o.invoke;
     return {
@@ -3128,7 +3134,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
       goToTools: () => o.goToTools(),
     };
   }
-  window.OfficeKitInvoiceData = Object.freeze({ presetFor, deps });
+  window.OfficeKitInvoiceData = Object.freeze({ presetFor, startTitle, deps });
 })(window);
 
 // The first-open intro (Phase J): whether it plays. The intro plays once on this Mac (the
@@ -12457,7 +12463,7 @@ const global={officekitCsvFormulaGuard:csvFormulaGuard};
   const NOTICE_MS = 3000;
   function contentNotice(text) { content.noticeUntil = Date.now() + NOTICE_MS; setStatus(text, 'bad', { fixable: true }); }
   const BASIS_TEXT = Object.freeze({ ai: 'Text, local AI', title: 'Title', heading: 'First line', table: 'Sheet and column names', image: 'Text in image', scan: 'Text in image', date: 'Date taken', archive: 'Files inside' });
-  const GROUPS = Object.freeze([['random', 'Random names', ''], ['mismatch', 'Name doesn’t match the contents', ', tick the ones you agree with']]);
+  const GROUPS = Object.freeze([['random', 'Names that say nothing', ''], ['mismatch', 'Name doesn’t match the contents', ', tick the ones you agree with']]);
   const SKIP_TEXT = Object.freeze({ media: 'audio and video', password: 'password-protected', cloud: 'only in iCloud', unfinished: 'unfinished downloads', unreadable: 'couldn’t be read', other: 'other types' });
   const MODEL_TEXT = Object.freeze({ off: 'Apple Intelligence is turned off', preparing: 'Apple Intelligence is still getting ready', unsupported: 'Apple Intelligence isn’t available' });
   // `edits` outlives a new reading of the same files.
@@ -19970,7 +19976,7 @@ window.OfficeKitExtensions.register({
       if (!Array.isArray(result.items)) throw new Error('OfficeKit returned an invalid folder list.');
       state.bindings = result.items;
     }
-    async function entered() { state.view = 'documents'; state.editor = null; state.settings = null; state.restore = null; await refresh(); restoreDraft(); await catchUp(); }
+    async function entered() { state.view = 'documents'; state.editor = null; state.settings = null; state.restore = null; await refresh(); restoreDraft(); await catchUp(); if (!state.opening) await consumePreset(); }
     async function chooseFolder() {
       const selection = await invoke('file_selection_open', { mode: 'folder', access: 'read-write' });
       if (selection === null) return;
@@ -19986,7 +19992,7 @@ window.OfficeKitExtensions.register({
     async function open(view = 'documents') {
       screen.className = 'ok-invoices';
       await run(async () => {
-        state.opening = true;
+        state.opening = true; state.pendingPreset = null;
         try {
           if (state.library) {
             try { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
@@ -20010,8 +20016,9 @@ window.OfficeKitExtensions.register({
       return state.opening ? undefined : run(consumePreset);
     }
     async function consumePreset() {
-      const preset = state.pendingPreset; state.pendingPreset = null;
-      if (!preset || !business()) return;
+      const preset = state.pendingPreset;
+      if (!preset || !business()) return; // no business yet: kept, so the new folder opens on the document asked for
+      state.pendingPreset = null;
       if (Object.hasOwn(KINDS, preset.newKind)) { newDocument(preset.newKind); return; }
       if (preset.setting !== 'amount_in_words') return;
       state.section = 'design'; await navigate('settings'); state.focusKey = 'field:Amount in words';
@@ -20123,12 +20130,12 @@ window.OfficeKitExtensions.register({
       const card = node('div', 'ok-inv-card', '', wrap);
       banner(card);
       if (state.restore) { renderRestore(card); return; }
-      const known = state.bindings;
-      node('h1', 'ok-inv-card-title', known.length ? 'Open an invoice workspace' : 'Start invoicing', card).id = 'invoice-heading';
+      const known = state.bindings, kind = state.pendingPreset?.newKind, asked = kind === 'proforma' ? 'proforma invoice' : String(kind || '').replaceAll('_', ' ');
+      node('h1', 'ok-inv-card-title', known.length ? 'Open an invoice workspace' : asked ? `Create ${/^[aeiou]/.test(asked) ? 'an' : 'a'} ${asked}` : 'Start invoicing', card).id = 'invoice-heading';
       if (!known.length) {
         node('p', 'ok-inv-muted', 'Invoices, clients and PDFs are kept in one folder on this Mac. Put it in iCloud Drive or Dropbox if you want a copy elsewhere.', card);
         const steps = node('ol', 'ok-inv-steps', '', card);
-        ['Pick a folder', 'Add your business name, currency and tax (1 minute)', 'Create your first invoice'].forEach((text, index) => { const item = node('li', '', '', steps); node('em', '', String(index + 1), item); node('span', '', text, item); });
+        ['Pick a folder', 'Add your business name, currency and tax (1 minute)', `Create your first ${asked || 'invoice'}`].forEach((text, index) => { const item = node('li', '', '', steps); node('em', '', String(index + 1), item); node('span', '', text, item); });
       } else {
         const list = node('ul', 'ok-inv-workspaces', '', card);
         known.forEach(binding => {
@@ -21383,7 +21390,8 @@ window.OfficeKitExtensions.register({
       const saved = await mutate('businesses', record);
       state.businessId = saved.id; state.wizard = null; state.view = 'documents'; state.settings = null;
       await refresh();
-      state.message = 'Business profile saved. Create your first invoice with New document.';
+      state.message = state.pendingPreset ? 'Business profile saved.' : 'Business profile saved. Create your first invoice with New document.';
+      await consumePreset();
     }
 
     const VIEWS = { documents: renderDocuments, clients: renderCatalogue, items: renderCatalogue, recurring: renderRecurring, reports: renderReports, settings: renderSettings, editor: renderEditor, issued: renderIssued };
@@ -30308,7 +30316,7 @@ SPEC({
 SPEC({
   id: "network_dns",
   src: "index.html:1703-1724, assets/officekit-slice-developer.js:1558-1620,2356-2500",
-  lede: "Check a host's DNS records with plain-language explanations; a ping runs alongside. Only the host you type leaves this Mac.",
+  lede: "See where a web address points and what its records mean. Only the address you type leaves this Mac.",
   layout: "form",
   tabs: ["Check a host", "This Mac"],
   input: {
@@ -30344,7 +30352,7 @@ SPEC({
 SPEC({
   id: "network_ping",
   src: "index.html:1703-1724, assets/officekit-slice-developer.js:1584-1600,2370-2395,2460-2500",
-  lede: "Check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records.",
+  lede: "See whether a server answers, and how fast.",
   layout: "form",
   tabs: ["Check a host", "This Mac"],
   input: {
@@ -30505,7 +30513,7 @@ SPEC({
 SPEC({
   id: "network_diagnostics",
   src: "index.html:1703-1724, assets/officekit-slice-developer.js:1558-1660,2300-2600",
-  lede: "Check whether a host is reachable and what its DNS says, and see this Mac's connection.",
+  lede: "See whether a web address answers and where it points, and how this Mac is connected.",
   layout: "form",
   tabs: ["Check a host", "This Mac"],
   input: { kind: "text", placeholder: "Host name or IP address, then press Enter" },
@@ -31529,7 +31537,7 @@ SPEC({
 SPEC({
   id: "batch_rename",
   src: "assets/officekit-file-tools.js:795-927, officekit/engines/engine_file_jobs.py:87 (RenameOptions), :957 (rename-preview), officekit/engines/engine_file_ops.py:20, officekit/engines/engine_file_tools.py:175",
-  lede: "Renames the originals in their own folder. Names that would clash are flagged before anything runs, and the last rename can be undone this session.",
+  lede: "Every new name is shown before anything changes, and the last rename can be undone.",
   layout: "form",
   tabs: null,
   input: {
@@ -31893,7 +31901,7 @@ SPEC({
 SPEC({
   id: "file_compare",
   src: "assets/officekit-file-tools.js:15 (file_compare -> compare/files), :526-546, :635-654 (compareFilesRender), officekit/engines/engine_file_inspect.py (compare_files)",
-  lede: "Check whether two files are identical and see where they first differ, with a bounded text view.",
+  lede: "See whether two files are the same, and where they differ.",
   layout: "form",
   tabs: ["Text", "Files & folders", "Images"],
   openOn: "Files & folders",
@@ -31974,7 +31982,7 @@ SPEC({
 SPEC({
   id: "file_hash",
   src: "index.html:46 (file_hash -> file_inspector), assets/officekit-file-tools.js:11, :273-281 (checksumMatch), :312-386",
-  lede: "Reads the file on this Mac and shows what it really is: SHA-256, SHA-512 and MD5 at once, with a Check against field.",
+  lede: "See whether a download or a copy is exactly the file it should be. Paste the code you were given to compare.",
   layout: "form",
   tabs: null,
   openOn: "File inspector",
@@ -32016,7 +32024,7 @@ SPEC({
 SPEC({
   id: "file_type",
   src: "index.html:46 (file_type -> file_inspector), assets/officekit-file-tools.js:11, :282-311 (inspectFixExtension), :340-345, officekit/engines/engine_file_tools.py:32 (_suggested_extension)",
-  lede: "Reads the file on this Mac and shows what it really is, and says when the name’s extension doesn’t match.",
+  lede: "Find out what a file really is, whatever its name says.",
   layout: "form",
   tabs: null,
   openOn: "File inspector",
@@ -32083,7 +32091,7 @@ SPEC({
 SPEC({
   id: "find_files",
   src: "assets/officekit-file-tools.js:388-498 (FIND_CHIPS 390, AGE_CHOICES 45), officekit/engines/engine_file_tools.py:20-30, :96-160",
-  lede: "Searches one folder in a single pass. It only lists what it finds: nothing is moved or deleted. App packages are skipped and links are not followed.",
+  lede: "Find old files, empty files and folders, and broken links in one folder.",
   layout: "form",
   tabs: ["Not opened in", "Empty files", "Empty folders", "Broken links", "Wrong extension", "Modified between…"],
   openOn: "Not opened in",
@@ -32117,7 +32125,7 @@ SPEC({
 SPEC({
   id: "file_age_finder",
   src: "index.html:47 (file_age_finder -> find_files), assets/officekit-file-tools.js:12 (opens chip 'old'), :388-498",
-  lede: "Searches one folder in a single pass and lists files by when they were last opened, or modified between two dates. Nothing is moved or deleted.",
+  lede: "Find files nobody has opened for a while, or files changed between two dates.",
   layout: "form",
   tabs: ["Not opened in", "Empty files", "Empty folders", "Broken links", "Wrong extension", "Modified between…"],
   openOn: "Not opened in",
@@ -32151,7 +32159,7 @@ SPEC({
 SPEC({
   id: "empty_file_finder",
   src: "index.html:47 (empty_file_finder -> find_files), assets/officekit-file-tools.js:12 (opens chip 'empty-files'), :413",
-  lede: "Searches one folder in a single pass and lists zero-byte files for review. Nothing is moved or deleted.",
+  lede: "Lists the files in a folder that have nothing inside. Nothing is moved or deleted.",
   layout: "form",
   tabs: ["Not opened in", "Empty files", "Empty folders", "Broken links", "Wrong extension", "Modified between…"],
   openOn: "Empty files",
@@ -33472,7 +33480,7 @@ SPEC({
 SPEC({
   id: "invoice_proforma",
   src: "assets/officekit-slice-invoices.js:6, :47 (proforma rule), :59 (PRO- prefix), :1151 (Convert to invoice)",
-  lede: "Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice once issued.",
+  lede: "A preview of an invoice, sent before the work is agreed. Turn it into the real invoice later.",
   layout: "wide",
   tabs: null,
   input: { kind: "form" },
@@ -33539,7 +33547,7 @@ SPEC({
 SPEC({
   id: "invoice_credit_note",
   src: "assets/officekit-slice-invoices.js:8, :49 (credit_note rule), :830-846 (creditSource, creditFields), officekit/invoices/domain.py:368-371",
-  lede: "Credit part or all of an issued invoice, capped at its balance, with a printed reason.",
+  lede: "Take back part or all of an invoice you already sent, with the reason printed on it.",
   layout: "wide",
   tabs: null,
   input: { kind: "form" },
@@ -33572,7 +33580,7 @@ SPEC({
 SPEC({
   id: "invoice_purchase_order",
   src: "assets/officekit-slice-invoices.js:9, :50 (purchase_order rule), :1152 (Create packing slip)",
-  lede: "Start a purchase order to a supplier in Invoices, numbered PO-.",
+  lede: "Order goods or work from a supplier, with a document they can sign off.",
   layout: "wide",
   tabs: null,
   input: { kind: "form" },
@@ -33673,14 +33681,14 @@ SPEC({
 SPEC({
   id: "invoice_amount_in_words",
   src: "assets/officekit-slice-invoices.js:12, :57 (WORDINGS), :1597-1601 (Settings › Invoice design), officekit/invoices/words.py",
-  lede: "Print the invoice total in words under the totals, in million and billion or lakh and crore.",
-  layout: "wide",
+  lede: "Writes any amount out in words, for a cheque, a receipt or an invoice.",
+  layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "wording", label: "Amount in words", type: "select", options: ["Off", "Follow the currency", "Million and billion", "Lakh and crore"], default: "Off", help: "Prints after the totals; English only" },
+    { id: "total", label: "Amount", type: "number", default: "12540000.50" },
     { id: "currency", label: "Currency", type: "select", options: ["USD", "EUR", "GBP", "JPY", "INR", "CAD", "AUD", "CHF", "AED", "SGD", "CNY", "KWD"], default: "INR" },
-    { id: "total", label: "Invoice total", type: "text", default: "12540000.50", help: "Sample total from the open draft" }
+    { id: "wording", label: "Large numbers", type: "select", options: ["Follow the currency", "Million and billion", "Lakh and crore"], default: "Follow the currency" }
   ],
   action: null,
   live: true,
@@ -33692,15 +33700,15 @@ SPEC({
     const MAJOR = {USD:["Dollar","Dollars"],CAD:["Dollar","Dollars"],AUD:["Dollar","Dollars"],SGD:["Dollar","Dollars"],EUR:["Euro","Euros"],GBP:["Pound","Pounds"],JPY:["Yen","Yen"],INR:["Rupee","Rupees"],CHF:["Franc","Francs"],AED:["Dirham","Dirhams"],CNY:["Yuan","Yuan"],KWD:["Dinar","Dinars"]};
     const MINOR = {USD:["Cent","Cents"],CAD:["Cent","Cents"],AUD:["Cent","Cents"],SGD:["Cent","Cents"],EUR:["Cent","Cents"],GBP:["Penny","Pence"],INR:["Paisa","Paise"],CHF:["Centime","Centimes"],AED:["Fils","Fils"],CNY:["Fen","Fen"],KWD:["Fils","Fils"]};
     const PREC = {JPY:0,KWD:3}, SYM = {USD:"$",EUR:"€",GBP:"£",JPY:"¥",INR:"₹",CAD:"CA$",AUD:"A$",CHF:"CHF",AED:"AED",SGD:"S$",CNY:"CN¥",KWD:"KWD"};
-    const code = values.currency || "INR", p = PREC[code] ?? 2, wording = values.wording || "Off";
+    const code = values.currency || "INR", p = PREC[code] ?? 2, wording = values.wording || "Follow the currency";
     const below = n => { const w = []; if (n >= 100) { w.push(ONES[Math.floor(n / 100)], "Hundred"); n %= 100; } if (n >= 20) { w.push(TENS[Math.floor(n / 10)]); n %= 10; } if (n || !w.length) w.push(ONES[n]); return w; };
     const words = (n, scales) => { let w = []; for (const [size, name] of scales) if (n >= size) { w = w.concat(words(Math.floor(n / size), scales), [name]); n %= size; } if (n || !w.length) w = w.concat(below(n)); return w; };
     const raw = String(values.total ?? "").trim();
-    if (!/^\d{1,16}(\.\d+)?$/.test(raw)) return { kind: "kv", items: [["Amount in words", "Enter an amount such as 1250.00"]] };
+    if (!/^\d{1,16}(\.\d+)?$/.test(raw)) throw Error("Enter an amount such as 1250.00.");
     const [ip, fp = ""] = raw.split(".");
     let whole = Number(ip), minor = Number((fp + "0".repeat(p + 1)).slice(0, p) || "0");
     if (Number(fp[p] || "0") >= 5) { minor += 1; if (minor >= 10 ** p) { minor = 0; whole += 1; } } // ROUND_HALF_UP
-    if (whole > 1e15 || (whole === 1e15 && minor)) return { kind: "kv", items: [["Amount in words", "The amount is outside the supported range."]] };
+    if (whole > 1e15 || (whole === 1e15 && minor)) throw Error("This amount is too large to write out.");
     const indian = wording === "Follow the currency" ? code === "INR" : wording === "Lakh and crore";
     const scales = indian ? IND : WEST, unit = (names, c) => (c === 1 ? names[0] : names[1]);
     let text = words(whole, scales).concat([unit(MAJOR[code] || [code, code], whole)]).join(" ");
@@ -33708,18 +33716,17 @@ SPEC({
     text += " Only";
     const group = s => indian && s.length > 3 ? s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + s.slice(-3) : s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
     const shown = SYM[code] + group(String(whole)) + (p ? "." + String(minor).padStart(p, "0") : "");
-    return { kind: "kv", items: [["Printed under the total", wording === "Off" ? "Not printed (Amount in words is off)" : text], ["Invoice total", shown]] };
+    return { kind: "kv", items: [["In words", text], ["Amount", shown]], copy: true };
   },
   result: {
     kind: "kv",
-    items: [["Printed under the total", "One Crore Twenty Five Lakh Forty Thousand Rupees and Fifty Paise Only"], ["Invoice total", "₹1,25,40,000.50"]],
-    note: "Off by default. Follow the currency uses lakh and crore for currencies grouped the Indian way (INR), million and billion otherwise.",
-    copy: false, download: false, reveal: false
+    items: [["In words", "One Crore Twenty Five Lakh Forty Thousand Rupees and Fifty Paise Only"], ["Amount", "₹1,25,40,000.50"]],
+    copy: true, download: false, reveal: false
   },
-  errors: ["The amount is outside the supported range."],
+  errors: ["This amount is too large to write out."],
   custom: "invoices",
   customNotes: [
-    "Not a separate page: opens Invoices › Settings › Invoice design with focus on the \"Amount in words\" select (Off, Follow the currency, Million and billion, Lakh and crore). Saved per design; off by default.",
+    "Works on its own, without an invoice folder. \"Print it on my invoices\" opens Invoices › Settings › Invoice design with focus on the \"Amount in words\" select (Off, Follow the currency, Million and billion, Lakh and crore). Saved per design; off by default.",
     "When on, the PDF prints the total in words after the totals, e.g. \"One Thousand Two Hundred Fifty Dollars Only\"; English only.",
     "Unit names per currency: Dollar/Cent, Euro/Cent, Pound/Penny–Pence, Yen, Rupee/Paisa–Paise, Franc/Centime, Dirham/Fils, Yuan/Fen, Dinar/Fils; other codes print the code and Cents.",
     "Rounds half-up to the currency precision (JPY 0, KWD 3, others 2) before spelling; limit 10^15."
@@ -39323,8 +39330,8 @@ BESPOKE.network=(spec,v,t)=>{
           ${r.ping.stats?`<div class="nw-range"><span class="band"></span><span class="avg"></span></div><div class="kv">${r.ping.stats.map(x=>`<div class="row"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>`:`<p class="muted" style="margin-top:10px">${esc(r.ping.note)}</p>`}</div>
           <div class="card"><h2>${r.ip?'DNS · an IP address needs no lookup':`DNS · ${esc(resolver)} · ${r.ms} ms`}</h2>${r.dns?`<table class="tb"><thead><tr><th>Type</th><th>Value</th><th></th></tr></thead><tbody>${r.dns.flatMap(([ty,vals])=>vals.length?vals.map(x=>`<tr><td>${ty}</td><td class="mono dv-wrap">${esc(x)}</td><td class="dv-acts"><button class="row-act" data-nw-copy="${ty}">Copy</button></td></tr>`):[`<tr><td>${ty}</td><td class="faint">—</td><td></td></tr>`]).join('')}</tbody></table>
             ${ex.length?`<a class="link" data-nw="explain">What these records mean ${NW.explain?'▴':'▾'}</a>${NW.explain?`<div class="kv nw-ex">${ex.map(x=>`<div class="row"><span class="mono">${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div>`:''}`:''}`:''}</div></div>`; }
-      else res=`<p class="faint nw-empty">Type a host name or IP address and press Enter. DNS and a ping run together.</p>`;
-      body=`<div class="card"><div class="fld"><label for="nw-host">Host name or IP address</label><div class="input"><input id="nw-host" maxlength="253" value="${esc(NW.host)}" placeholder="Host name or IP address, then press Enter" spellcheck="false" autocomplete="off"></div>${NW.err?`<div class="errline">${ico('info')}<span>${esc(NW.err)}</span></div>`:''}</div>
+      else res=`<p class="faint nw-empty">You’ll see whether it answers, how fast, and what its DNS records say.</p>`;
+      body=`<div class="card"><div class="fld"><label for="nw-host">Host name or IP address</label><div class="input"><input id="nw-host" maxlength="253" value="${esc(NW.host)}" placeholder="For example example.com or 1.1.1.1" spellcheck="false" autocomplete="off"></div>${NW.err?`<div class="errline">${ico('info')}<span>${esc(NW.err)}</span></div>`:''}</div>
         <div class="nw-recent faint">${NW.recent.length?`Recent: ${NW.recent.map(h=>`<a class="link" data-nw-h="${esc(h)}">${esc(h)}</a>`).join('')}`:`<span class="proto-only">Prototype: try <a class="link" data-nw-h="example.com">example.com</a><a class="link" data-nw-h="1.1.1.1">1.1.1.1</a><a class="link" data-nw-h="mail.example.org">mail.example.org</a><a class="link" data-nw-h="typo.invalid">typo.invalid</a></span>`}<a class="link nw-optl" data-nw="opt">Options ${NW.opt?'▴':'▾'}</a></div>${opts}
         ${NW.showFirst?'<p class="dv-notice">DNS and ping send only the host you enter to your resolver and that host. Nothing else leaves this Mac.</p>':''}</div>${res}`;
     } else {
@@ -39334,7 +39341,7 @@ BESPOKE.network=(spec,v,t)=>{
     }
     v.innerHTML=`<div class="tool">${tabs}${lockLine(t)}${body}</div>`; hydrate(v);
     const status=NW.tab==='This Mac'?(NW.busy?'':`Read from this Mac at ${nwClock()} · nothing sent`):NW.busy?'':r?(r.stop?`✕ Checked ${r.at} · ping skipped`:`${ico('check')}Checked ${r.at} · DNS and ping`):'';
-    ownBar(status,NW.tab==='This Mac'?[{l:'Copy all',p:1,dis:!!NW.busy,fn:paidOr(t,'Network diagnostics',()=>dvCopied('Network details copied.'))}]:[{l:'Copy report',p:1,dis:!r||!!NW.busy,fn:paidOr(t,'Network diagnostics',()=>dvCopied('Report copied.'))}],r&&r.stop&&NW.tab!=='This Mac'?'bad':'ok');
+    ownBar(status,NW.tab==='This Mac'?[{l:'Copy all',dis:!!NW.busy||!!NW.macErr,fn:paidOr(t,'Network diagnostics',()=>dvCopied('Network details copied.'))}]:[r&&!NW.busy&&{l:'Copy report',fn:paidOr(t,'Network diagnostics',()=>dvCopied('Report copied.'))},{l:r?'Check again':'Check',p:1,dis:!!NW.busy,fn:()=>nwRun(t,draw)}].filter(Boolean),r&&r.stop&&NW.tab!=='This Mac'?'bad':'ok');
     const h=$('#nw-host'); if(h){ h.oninput=()=>{ NW.host=h.value; }; h.onkeydown=e=>{ if(e.key==='Enter') nwRun(t,draw); }; }
     $$('[data-nwi]',v).forEach(i=>i.oninput=()=>{ o[i.dataset.nwi]=i.value; if(i.dataset.nwi==='server'&&NW_RES[o.resolver]!==i.value){ o.resolver=i.value?'Other · enter an IP below':'System resolver'; } });
   };
@@ -40505,7 +40512,7 @@ BESPOKE.apps=(spec,v,t)=>{
 /* ── Bank statement extractor ── */
 BESPOKE['bank-statement']=(spec,v,t)=>{
   const ts=tstate(spec); ts.rec=ts.rec||'ok';
-  const REC={ok:['chip-ok','All balance movements matched','7 movements checked · 0 rows unchecked · 0 mismatches','balance check passed'],partial:['chip-warn','Some balance rows could not be checked','5 movements checked · 2 rows unchecked · 0 mismatches','balance partly checked'],bad:['chip-bad','A balance mismatch needs review','6 movements checked · 0 rows unchecked · 1 mismatch','balance check found differences'],none:['chip-n','Balance math could not be verified','0 movements checked · 8 rows unchecked · 0 mismatches','balance not checked']};
+  const REC={ok:['chip-ok','Every balance adds up','Each amount was checked against the balance next to it (7 rows).','the balances add up'],partial:['chip-warn','Some rows could not be checked','The amounts add up in 5 rows. 2 others had too little to check, so read them against your statement.','some balances checked'],bad:['chip-bad','1 row does not add up','The amount does not match the balance next to it. It is marked below; compare it with your statement.','some balances do not add up'],none:['chip-n','Read these rows against your statement','It shows no running balance to check the amounts with.','balances not checked']};
   const guidance=`<p class="faint mf-hint">Leave these on Automatic unless amounts or dates come out wrong. Check the rows before you save.</p>`;
   const top=()=>`<div class="fields two" style="margin-bottom:4px">${mfFields({...spec,fields:spec.fields.map(f=>({...f,help:''}))},ts)}</div>${guidance}`;
   const draw=()=>{
@@ -40514,14 +40521,14 @@ BESPOKE['bank-statement']=(spec,v,t)=>{
     if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${workCard({key:spec.id,title:'Reading Statement-Nov-2026.pdf',step:'Finding the rows and checking the balances'})}</div>`; hydrate(v); noBar(); return; }
     const R=REC[ts.rec], rows=r.rows.map((row,i)=>{ const x=[...row]; if(ts.rec==='bad'&&i===5) x[6]='Mismatch'; if(ts.rec==='partial'&&(i===3||i===6)) x[6]=i===3?'Not checked':'Amount not detected'; if(ts.rec==='none'&&i) x[6]='Not checked'; return x; });
     const pill=s=>s==='Balance matched'?'chip-ok':s==='Starting balance'?'chip-n':s==='Mismatch'?'chip-bad':'chip-warn';
-    v.innerHTML=`<div class="tool" style="max-width:none">${top()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${rows.length} transactions · ${R[3]}</b><div class="m">Review the table, then copy it or download CSV, XLS or XLSX.</div></div><a class="link" data-mfpick="again">Choose another statement</a></div>
+    v.innerHTML=`<div class="tool" style="max-width:none">${top()}<div class="rcard rise"><div class="rhead"><span class="ok${ts.rec==='ok'?'':' n'}">${ico(ts.rec==='ok'?'check':'info')}</span><div><b>${rows.length} transactions · ${R[3]}</b></div><a class="link" data-mfpick="again">Choose another statement</a></div>
       <div class="rnote"><span class="${R[0]}">${R[1]}</span><span>${R[2]}</span></div>
       ${ts.excl?`<div class="rnote" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>2 source rows were left out because their Date cell holds more than one date. These source rows were not counted as transactions. <details class="mf-disc" style="margin-top:6px"><summary>Review excluded rows</summary><p>Dates: 12/11/2026 13/11/2026 · Description: Card payment CAFE NERO / Refund CAFE NERO<br>Dates: 20/11/2026 21/11/2026 · Description: Transfer in / Transfer out<br>Showing 2 of 2 excluded rows.</p></details></span></div>`:''}
       <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${r.columns.map(c=>`<th class="${/Debit|Credit|Balance/.test(c)?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map((row,ri)=>`<tr class="${row[6]==='Mismatch'?'mf-badrow':/Not checked|not detected/.test(row[6])?'mf-warnrow':''}" style="${!unlocked()&&ri>3?'filter:blur(5px);opacity:.6;user-select:none':''}">${row.map((c,i)=>i===6?`<td><span class="${pill(c)}">${esc(c)}</span></td>`:`<td class="${i>=3&&i<=5?'r':''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${unlocked()?'':`<div class="freeline" style="margin-top:10px">${ico('lock')}<span>Read on this Mac: ${rows.length} transactions. Activate to see every row and export to Excel.</span><a class="link acc" data-act="activate">Activate</a></div>`}</div>
-      <div class="rfoot">${ico('mac')}Amounts have no currency symbol because the source currency is not inferred or converted. A balance check confirms arithmetic only. It does not verify the statement’s authenticity. Missing amounts stay unverified. Long values show two lines and expand; exports keep full values.</div></div>
+      <div class="rfoot">${ico('mac')}Amounts are as printed, without a currency. The balance check is only a sum; it can’t tell whether the statement is genuine.</div></div>
       ${mfDemo([['ok','All matched'],['partial','Some rows unchecked'],['bad','A mismatch'],['none','Not verified'],['excl','Rows left out']])}</div>`;
     hydrate(v);
-    ownBar(`${rows.length} transactions`,[{l:'Review & correct',fn:paidOr(t,t.n,review)},{l:'Copy',fn:paidOr(t,t.n,()=>toast('Copied the table'))},{l:'Download',p:1,ic:'download',fn:paidOr(t,t.n,()=>sheet(`<h2>Download the table</h2><p class="sub">The file is named statement_export.</p><div class="fields" style="margin-top:12px">${['Export CSV','Export Excel (XLSX)','Legacy Excel (XLS)'].map((f,i)=>`<div class="model" role="radio" aria-checked="${!i}"><span class="rd"></span><span class="t"><b>${f}</b></span></div>`).join('')}</div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="savedl">Download</button></div>`))}],'ok');
+    ownBar(`${rows.length} transactions`,[{l:'Review & correct',fn:paidOr(t,t.n,review)},{l:'Copy',fn:paidOr(t,t.n,()=>toast('Copied the table'))},{l:'Download',p:1,ic:'download',fn:paidOr(t,t.n,()=>sheet(`<h2>Download the table</h2><p class="sub">Saved as <b>Statement-Nov-2026 transactions.xlsx</b></p><div class="fields" style="margin-top:12px">${['Excel','CSV'].map((f,i)=>`<div class="model" role="radio" aria-checked="${!i}"><span class="rd"></span><span class="t"><b>${f}</b></span></div>`).join('')}</div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="savedl">Download</button></div>`))}],'ok');
   };
   const review=()=>{ const r=spec.result, cols=['Not mapped','1. Date','2. Details','3. Paid out','4. Paid in','5. Balance'];
     sheet(`<h2>Correct extracted transactions</h2><p class="sub">Edit values and recheck them locally before export. The source file stays unchanged. ${ts.excl?'<span class="chip-warn">2 source rows still unresolved</span>':''}</p>
@@ -43436,6 +43443,11 @@ function pgErgSummary(){
   const lead=E.mode==='quiet'&&timed.length?'waiting for quiet hours to end or for you to be back · ':E.mode==='natural'&&timed.length?'Break taken while you were away · ':'';
   return {tone:'ok',text:`On · ${lead}${parts.join(' · ')}`.replace(/ · $/,'')+(timed.length&&E.mode!=='quiet'?' · active time only':'')};
 }
+/* The reminder that was opened comes first, on its own; the rest follow. Shared by the sample and the app. */
+const pgReminders=(rows,hi)=>{ const own=rows.filter(r=>r[0]===hi), rest=rows.filter(r=>r[0]!==hi), sec=(id,h,l)=>`<section class="pg-esec" aria-labelledby="${id}"><h3 id="${id}">${h}</h3><div class="pg-egroup">${l.map(r=>r[1]).join('')}</div></section>`;
+  return (own.length?sec('pg-eh0','This reminder',own)+sec('pg-eh1','Other reminders',rest):sec('pg-eh1','Reminders',rest))+'<p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p>'; };
+/* Turning the opened reminder on is the page's main action, in the bar like every other tool. */
+const pgReminderBar=(hi,on,v)=>hi?ownBar(on?'On. Changes save on their own':'This reminder is off',on?[]:[{l:'Turn it on',p:1,fn:()=>$(`#pg-er-${hi} [role="switch"]`,v).click()}],on?'ok':''):ownBar('Changes save on their own',[]);
 BESPOKE['ergonomics-timer']=(spec,v,t)=>{
   const E=PG.erg, hi=PG_EROW[spec.id];
   if(!E.checked) setTimeout(()=>{ E.checked=true; if(st.spec===spec) draw(); },400);
@@ -43453,13 +43465,11 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
     v.innerHTML=`<div class="tool" style="max-width:780px">${lockLine(t)}
       <div class="card pg-enow"><span class="pg-dot" data-tone="${s.tone}" aria-hidden="true"></span><span class="pg-entext" role="status" aria-live="polite">${esc(s.text)}</span><span class="pg-saved" role="status">${E.savedAt&&Date.now()-E.savedAt<2500?'Saved':''}</span>
         <span class="pg-elinks"><span class="pg-mwrap">${paused?'<a class="link acc" data-pge="resume">Resume</a>':`<a class="link" data-pge="pause" aria-haspopup="menu" aria-expanded="${!!E.menu}">Pause ▾</a>${E.menu?'<div class="pg-menu" role="menu" aria-label="Pause reminders"><a role="menuitem" class="link" data-pgpause="hour">For 1 hour</a><a role="menuitem" class="link" data-pgpause="tomorrow">Until tomorrow</a><a role="menuitem" class="link" data-pgpause="off">Until I turn it back on</a></div>':''}`}</span><a class="link acc" data-pge="try">Try one now</a></span></div>
-      <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
-        ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes',PG_STEPS.eyes,pgMin,'Eye rest interval')}, look away for ${sel('eyesDur',PG_STEPS.eyesDur,pgSec,'Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',E.on.eyes))}
-        ${row('break','user','Move &amp; stretch',`Every ${sel('brk',PG_STEPS.brk,pgMin,'Break interval')}, a ${sel('brkDur',PG_STEPS.brkDur,pgSec,'Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',E.on.break))}
-        ${row('water','water','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))}
-        ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell',PG_STEPS.dwell,pgSec,'Head tilt dwell')}.`,sw('posture','Head-angle nudges',E.on.posture),`<small class="pg-estate" role="status">${PG_MOTION[E.on.posture?E.motion:(E.motion==='denied'||E.motion==='unavailable'?E.motion:'disabled')]} ${E.on.posture&&E.motion==='ready'?'<a class="link" data-pge="recal">Recalibrate</a>':''}</small>`)}
-        ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-pgscope aria-label="Which calendars"><option value="all" ${E.scope==='all'?'selected':''}>All calendars</option><option value="chosen" ${E.scope==='chosen'?'selected':''}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-pgoffer ${E.offerRec?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',E.on.meeting),calLine())}
-      </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
+      ${pgReminders([['eyes',row('eyes','eye','Rest your eyes',`Every ${sel('eyes',PG_STEPS.eyes,pgMin,'Eye rest interval')} look away for ${sel('eyesDur',PG_STEPS.eyesDur,pgSec,'Eye rest duration')}`,sw('eyes','Rest your eyes reminders',E.on.eyes))],
+        ['break',row('break','user','Move &amp; stretch',`Every ${sel('brk',PG_STEPS.brk,pgMin,'Break interval')} take ${sel('brkDur',PG_STEPS.brkDur,pgSec,'Break duration')} to stretch`,sw('break','Move & stretch reminders',E.on.break))],
+        ['water',row('water','water','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))],
+        ['posture',row('posture','heart','Head angle (AirPods Pro)',`When your head stays tilted down for ${sel('dwell',PG_STEPS.dwell,pgSec,'Head tilt dwell')}`,sw('posture','Head-angle nudges',E.on.posture),`<small class="pg-estate" role="status">${PG_MOTION[E.on.posture?E.motion:(E.motion==='denied'||E.motion==='unavailable'?E.motion:'disabled')]} ${E.on.posture&&E.motion==='ready'?'<a class="link" data-pge="recal">Recalibrate</a>':''}</small>`)],
+        ['meeting',row('meeting','cal','Meeting countdown',`30 minutes before meetings in <select class="pg-sel" data-pgscope aria-label="Which calendars"><option value="all" ${E.scope==='all'?'selected':''}>All calendars</option><option value="chosen" ${E.scope==='chosen'?'selected':''}>Chosen calendars</option></select> <label class="pg-icheck"><input type="checkbox" data-pgoffer ${E.offerRec?'checked':''} aria-label="Offer to record calls"> Offer to record calls</label>`,sw('meeting','Meeting countdowns',E.on.meeting),calLine())]],hi)}
       <section class="pg-esec" aria-labelledby="pg-eh2"><h3 id="pg-eh2">When not to remind me</h3><div class="pg-egroup">
         ${row('quiet','','Quiet hours',`From ${qsel('start','Quiet hours start')} to ${qsel('end','Quiet hours end')}`,sw('quiet','Quiet hours',E.quiet.on))}
         ${row('away','','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','<span class="pg-fixed">Always</span>')}
@@ -43469,7 +43479,7 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
         ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',E.reduce))}
       </div></section>
       ${pgDemo([['away','away from the Mac'],['quiet','in quiet hours'],['natural','after a natural break'],['airoff','AirPods disconnected'],['airna','no AirPods Pro'],['caldeny','calendar access off'],['calnone','no calendars']])}</div>`;
-    hydrate(v); ownBar('Changes save on their own',[]); showReminder(v,hi);
+    hydrate(v); pgReminderBar(hi,!!E.on[hi],v); showReminder(v,hi);
   };
   const saved=()=>{ E.savedAt=Date.now(); draw(); setTimeout(()=>{ if(st.spec===spec) draw(); },2600); };
   const paid=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };
@@ -43716,10 +43726,10 @@ Object.assign(SET,{
   ergonomics:{t:'Ergonomics',g:'Mac features',cards:[
     ['Now',[['status']]],
     ['Reminders',[
-      ['tg','Rest your eyes',`Every ${isel('Eye rest interval',[10,15,20,30,45,60,90,120],fmtMin,20)}, look away for ${isel('Eye rest duration',[10,20,30,45,60,90,120],fmtSec,20)} · the 20-20-20 rule`,false],
-      ['tg','Move &amp; stretch',`Every ${isel('Break interval',[25,30,45,50,60,90,120,180],fmtMin,50)}, a ${isel('Break duration',[30,60,120,180,300,600,900],fmtSec,120)} break with a stretch to follow`,false],
+      ['tg','Rest your eyes',`Every ${isel('Eye rest interval',[10,15,20,30,45,60,90,120],fmtMin,20)} look away for ${isel('Eye rest duration',[10,20,30,45,60,90,120],fmtSec,20)}`,false],
+      ['tg','Move &amp; stretch',`Every ${isel('Break interval',[25,30,45,50,60,90,120,180],fmtMin,50)} take ${isel('Break duration',[30,60,120,180,300,600,900],fmtSec,120)} to stretch`,false],
       ['tg','Have some water',`Every ${isel('Water interval',[30,45,60,90,120,180,240],fmtMin,60)}`,false],
-      ['tg','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${isel('Head tilt dwell',[10,20,30,45,60,90,120],fmtSec,20)}`,false],
+      ['tg','Head angle (AirPods Pro)',`When your head stays tilted down for ${isel('Head tilt dwell',[10,20,30,45,60,90,120],fmtSec,20)}`,false],
       ['motion'],
       ['tg','Meeting countdown',`A countdown 30 min before meetings in <select class="isel" aria-label="Which calendars"><option>All calendars</option><option>Chosen calendars</option></select>`,false],
       ['calstat'],
@@ -44156,7 +44166,7 @@ $('#presults').addEventListener('pointermove',e=>{ const b=e.target.closest('.re
 /* ── every tool's heading: its drawing, its plain name and what it does. The two full editors keep their own bar. ── */
 const EDITORS=['pdf-editor','screenshot-editor'];
 function toolHead(){
-  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&(!EDITORS.includes(spec.custom)||spec.custom==='pdf-editor'&&!$('#v-tool .pcx-ed')), sum=on&&spec.layout==='calc'&&!spec.custom;
+  const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&(!EDITORS.includes(spec.custom)||spec.custom==='pdf-editor'&&!$('#v-tool .pcx-ed')), sum=on&&spec.layout==='calc'&&(!spec.custom||tstate(spec).generic);
   h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); w.toggle('hug',!!on&&!sum&&(spec.layout!=='work'||spec.custom==='pdf-editor')); if(!on||sum) return;
   const html=`${nlArt(nlPic(t.id))}<div><h1>${esc(callOf(t))}</h1><p>${esc(spec.lede||t.d)}</p></div>${nlStar(t.id)}`; if(h._html!==html){ h.innerHTML=html; h._html=html; }
 }
@@ -44923,11 +44933,11 @@ function hdSide(){
   if(HIDE.stage==='scan'||HIDE.busy) return top+'<div class="fi-loading"></div>';
   const rows=HIDE.items, sure=rows.filter(r=>!r.maybe), maybe=rows.filter(r=>r.maybe);
   return `${top}<div class="hd-sum" aria-live="polite"><b></b><button type="button" class="link" data-hdo="look"></button></div>
-    <div class="seg" role="group" aria-label="How to hide">${[['mask','Keep a hint'],['redact','Black out']].map(([k,l])=>`<button type="button" aria-pressed="${HIDE.how===k}" data-hhow="${k}">${l}</button>`).join('')}</div><p class="hd-how"></p>
+    <div class="hd-ways"><div class="seg" role="group" aria-label="How to hide">${[['mask','Keep a hint'],['redact','Black out']].map(([k,l])=>`<button type="button" aria-pressed="${HIDE.how===k}" data-hhow="${k}">${l}</button>`).join('')}</div><p class="hd-how"></p></div>
     <div class="hd-own">${hdOwnHTML()}</div>
     ${HD_KINDS.map(([name,types])=>[name,sure.filter(r=>types.includes(r.type))]).filter(([,l])=>l.length).map(([n,l])=>hdGroup(n,l)).join('')}
     ${maybe.length?hdGroup('Have a look at these',maybe,'They could be private, or not. Click the ones to hide.').replace('hd-g','hd-g look'):''}
-    <p class="hd-tail">${rows.length?'':'<b>Nothing personal was found.</b> '}The search can miss things, so read the page once. ${HIDE.rep.pages?'Drag over':'Select'} anything else you want to hide.${HIDE.rep.more?' Only the start of this long file is shown here; all of it was searched.':''}</p>`;
+    <p class="hd-tail">The search can miss things, so read the page once. ${HIDE.rep.pages?`Drag over anything ${rows.length?'else ':''}you want to hide.`:`Select any ${rows.length?'other ':''}words to hide them.`}${HIDE.rep.more?' Only the start of this long file is shown here; all of it was searched.':''}</p>`;
 }
 /* Everything that follows from what is hidden, in place: nothing is drawn again, so focus and scroll stay. */
 function hdSync(){
@@ -44938,7 +44948,7 @@ function hdSync(){
   $$('.hd-row[data-hr]',v).forEach(n=>hdRowSync(n,HIDE.items[+n.dataset.hr]));
   $$('[data-hgall]',v).forEach(b=>{ const all=b.closest('.hd-g').dataset.hg.split(',').every(i=>HIDE.items[+i].hits.every(hdOn)); b.textContent=all?'Show all':'Hide all'; });
   const n=hdCount(), left=HIDE.items.filter(r=>r.maybe&&!r.hits.some(hdOn)).length, sum=$('.hd-sum',v), eg=[...HIDE.rep.matches].find(x=>hdOn(x)&&['card','phone','email'].includes(x.type))||HIDE.rep.matches.find(hdOn);
-  $('b',sum).textContent=n?`${hdPlural(n,'detail')} hidden`:'Nothing hidden yet'; $('.link',sum).textContent=left?`${left} more to look at`:'';
+  $('b',sum).textContent=n?`${hdPlural(n,'detail')} hidden`:HIDE.items.length?'Nothing hidden yet':'Nothing personal was found'; $('.hd-ways',v).hidden=!n&&!HIDE.items.length; $('.link',sum).textContent=left?`${left} more to look at`:'';
   $('.hd-how',v).textContent=HIDE.how==='redact'?'Nothing of it can be read in the copy.':eg?`A little stays, so people can tell which one it is: ${eg.hidden}`:'A little stays, so people can tell which one it is.';
   $$('[data-hhow]',v).forEach(b=>b.setAttribute('aria-pressed',b.dataset.hhow===HIDE.how));
   hdBar();
@@ -44950,7 +44960,7 @@ function hdBar(){
   if(HIDE.busy) return ownBar(`<span class="spin"></span>${esc(HIDE.busy)}`,[]);
   const kind=HD_PIC.test(HIDE.file.name)?'Copy picture':HD_WORDS.test(HIDE.file.name)?'Copy text':'';
   if(HIDE.stage==='saved') return ownBar(esc(HIDE.note||'Your original stays as it is.'),[kind&&{l:kind,fn:hdCopy},HIDE.saved&&HIDE.saved.state==='saved'&&HIDE.source.reveal?{l:'Show in Finder',p:1,fn:()=>HIDE.source.reveal()}:{l:'Save the copy',p:1,fn:hdSave}].filter(Boolean),'ok');
-  const n=hdCount(); ownBar(HIDE.err?esc(HIDE.err):HIDE.note?esc(HIDE.note):n?'Your original stays as it is.':'Hide at least one detail to make a copy.',[kind&&{l:kind,dis:!n,fn:paidOr(t,t.n,hdCopy)},{l:'Save the copy',p:1,dis:!n,fn:paidOr(t,t.n,hdSave)}].filter(Boolean),HIDE.err?'bad':'');
+  const n=hdCount(); ownBar(HIDE.err?esc(HIDE.err):HIDE.note?esc(HIDE.note):n?'Your original stays as it is.':HIDE.items.length?'Hide at least one detail to make a copy.':HIDE.rep.pages?'Drag over anything you want to hide.':'Select any words to hide them.',[kind&&{l:kind,dis:!n,fn:paidOr(t,t.n,hdCopy)},{l:'Save the copy',p:1,dis:!n,fn:paidOr(t,t.n,hdSave)}].filter(Boolean),HIDE.err?'bad':'');
 }
 
 /* ── doing ── */
@@ -46608,6 +46618,7 @@ document.addEventListener('drop',e=>{
   const files=[...e.dataTransfer.files].slice(0,50).map(f=>({name:f.name,meta:(f.size>1048576?(f.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(f.size/1024))+' KB')+' · stays on this Mac'}));
   if(!files.length) return;
   if(z.id==='tray'){ const e2=ftype(files[0].name), m={pdf:'pdf',img:'img',aud:'aud'}[e2]; st.intake={label:files.length+' file'+(files.length>1?'s':''),files:files.map(f=>({...f,ext:e2}))}; sampleIx=0; const set=st.intake; crumbs([['Files','files'],['Choose a tool']]); const ids=(INTAKE[m]||['pdf_merge','image_batch','file_inspector']).filter(id=>BYID[id]); $('#v-intake').innerHTML=`<div class="tool"><div class="pagehead"><div><h1>Choose a tool for your files</h1><p>${esc(set.label)} · nothing has been changed yet</p></div></div><div class="flist">${set.files.map(f=>`<div class="frow"><span class="ftype ${ftype(f.name)}">${ext(f.name)}</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div>`).join('')}</div><div class="sechead"><h2>What do you want to do?</h2></div><div class="tools" style="grid-template-columns:1fr 1fr">${ids.map(id=>tl(BYID[id])).join('')}</div></div>`; show('intake'); return; }
+  if(OfficeKitData.source==='real'){ e.unused=true; return; } // the page's own handler takes real files; this one only fills the sample
   if(st.view==='tool'&&st.spec){ const ts=tstate(st.spec); ts.files=files; ts.done=false; ts.result=null; redrawInput(st.spec); }
 });
 
@@ -47004,12 +47015,45 @@ if(OfficeKitData.source==='real'){
   // One selection on screen at a time; a new one asks first, as the prototype does (Keep current releases the new one).
   async function intakeOpen(sel,source){
     if(!sel||typeof sel.id!=='string') return;
+    if(sel.intakeKind==='folder') return folderOpen(sel);
     // One image dropped on the empty Image editor opens in it (ui/wire/screenshot.js; 1.0.190 openDroppedImageInEditor).
     if(source==='drop'&&typeof NB.dropImage==='function'&&await NB.dropImage(sel.id)) return;
     let set;
     try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,tool:sel.intakeTool,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
     catch(e){ release(sel.id); toast(e&&/at most 30/.test(e.message)?e.message:'OfficeKit could not read the selected file list.'); return; }
+    if(source==='drop'){ if(await dropHere(set,sel)) return; if(st.view==='tool'&&st.spec&&suits(st.spec.id,set.files)){ set.tool=st.spec.id; set.here=true; } }
     present(set);
+  }
+  /* ── A drop belongs to the page it lands on ──
+     The shell takes every drop on the window, so the page's own drop area never hears of it. The files are handed to
+     that page here: pages that work on selections take the selection; the rest get the files as an ordinary drop.
+     Files the open tool can't use still go to the tool choice. */
+  const suits=(id,files)=>{ const g=CATALOGUE.filter(x=>x[4].some(([t])=>t===id)); return g.length?g.some(x=>unmet(x,files)!==null):undefined; };
+  let dropAt=null;
+  const dropZone=()=>{ if(st.view!=='tool') return $('#v-start.on #tray'); const at=dropAt&&document.elementFromPoint(dropAt.x,dropAt.y);
+    return at&&at.closest('#v-tool [data-drop],#v-tool .drop')||$('#v-tool [data-drop]')||$('#v-tool .drop')||$('#v-tool #tinput')||$('#v-tool .tool'); };
+  async function dropHere(set,sel){
+    const spec=st.view==='tool'&&st.spec, t=spec&&BYID[spec.id]; if(!t||!canRun(t)||suits(spec.id,set.files)===false) return false;
+    const own=NB.drops[spec.custom]; if(own){ await own.take(spec,{...sel,displayNames:sel.displayNames&&sel.displayNames.length?sel.displayNames:set.files.map(f=>f.name),mode:'files'}); return true; }
+    const zone=dropZone(); if(!zone||set.files.reduce((n,f)=>n+f.bytes,0)>LIMIT) return false;
+    const data=new DataTransfer();
+    try{ for(const f of set.files){ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'}); if(!r.ok) throw Error(); data.items.add(new File([await r.blob()],f.name,{type:MIME[extOf(f.name)]||''})); } }
+    catch(_){ return false; }
+    if(st.view!=='tool'||st.spec!==spec||!zone.isConnected) return false;
+    const e=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}); zone.dispatchEvent(e); zone.classList.remove('hot');
+    if(!e.defaultPrevented||e.unused) return false;
+    release(set.selection); return true;
+  }
+  const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',bmp:'image/bmp',tif:'image/tiff',tiff:'image/tiff',heic:'image/heic',heif:'image/heif',svg:'image/svg+xml',csv:'text/csv',txt:'text/plain',md:'text/markdown',json:'application/json'};
+  // A folder goes to the open page when it works on folders; otherwise the person picks what to do with it.
+  const FOLDER_TOOLS=[['find_files','Old and empty files, broken links and wrong endings in it'],['batch_rename','Give the files better names'],['folder_compare','Compare it with another folder'],['zip_create','Pack it into one ZIP file'],['image_batch','Resize, convert or compress the photos in it']];
+  let folder=null;
+  async function folderOpen(sel){
+    const s={...sel,mode:'folder',displayNames:sel.displayNames&&sel.displayNames.length?sel.displayNames:['Folder']}, spec=st.view==='tool'&&st.spec, own=spec&&canRun(BYID[spec.id]||{})&&NB.drops[spec.custom];
+    if(own&&own.folder) return own.take(spec,s);
+    if(folder) release(folder.id); folder=null;
+    sheet(`<h2>What would you like to do with “${esc(s.displayNames[0])}”?</h2><div class="in-folder">${FOLDER_TOOLS.filter(([id])=>BYID[id]&&SPECS[id]).map(([id,d])=>`<button type="button" class="hp-row" data-in-folder="${id}">${nlArt(nlPic(id))}<span class="hp-tx"><b>${esc(callOf(BYID[id]))}</b><span>${esc(d)}</span></span></button>`).join('')}</div><div class="acts"><button class="btn" data-act="close">Cancel</button></div>`);
+    folder=s; $('.in-folder').onclick=e=>{ const b=e.target.closest('[data-in-folder]'); if(!b||!folder) return; const f=folder, id=b.dataset.inFolder; folder=null; closeSheet(); openToolNav(id); NB.drops[SPECS[id].custom].take(SPECS[id],f); };
   }
   // A batch that arrives while another is being asked about waits its turn, so every batch is asked about once.
   const waiting=[]; let asking=null;
@@ -47018,7 +47062,10 @@ if(OfficeKitData.source==='real'){
   function showSet(set){
     intakeShow(set);
     const t=typeof set.tool==='string'&&$(`#v-intake [data-ok-pick="${CSS.escape(set.tool)}"]`);
-    if(t&&t.getAttribute('aria-disabled')!=='true') t.click();
+    if(!t||t.getAttribute('aria-disabled')==='true') return;
+    t.click();
+    // Dropped on this very tool: the choice was never seen, so Back does not lead to it.
+    if(set.here&&hist.length>1&&hist[hist.length-1].view==='intake') hist.splice(-2);
   }
   function present(set){
     if(asking){ waiting.push(set); return; }
@@ -47033,6 +47080,7 @@ if(OfficeKitData.source==='real'){
   const closeSheet_intake=closeSheet;
   closeSheet=function(){
     const r=closeSheet_intake.apply(this,arguments);
+    if(folder){ release(folder.id); folder=null; }
     if(asking&&!(PG.confirmFn===null&&$('#sheet [data-ok-keep]'))){ const a=asking; asking=null; if(PG.confirmFn===a.fn) PG.confirmFn=null; release(a.set.selection); next(); }
     return r;
   };
@@ -47062,6 +47110,10 @@ if(OfficeKitData.source==='real'){
     finally{ draining=false; if(again){ again=false; drain(); } }
   }
   if(typeof listen==='function'){
+    // The page answers a drag over it, as it does for a drag inside a browser.
+    let hot=null; const heat=z=>{ if(z===hot) return; if(hot) hot.classList.remove('hot'); hot=z; if(hot) hot.classList.add('hot'); };
+    const over=ev=>{ const p=ev&&ev.payload&&ev.payload.position; if(p) dropAt={x:p.x,y:p.y}; heat(dropZone()); };
+    for(const [name,fn] of [['tauri://drag-enter',over],['tauri://drag-over',over],['tauri://drag-leave',()=>heat(null)],['tauri://drag-drop',ev=>{ over(ev); heat(null); }]]) Promise.resolve().then(()=>listen(name,fn)).catch(()=>{});
     Promise.resolve().then(()=>listen('officekit-file-intake',()=>{ if(gate('Work on files','drop',()=>drain())) drain(); })).catch(()=>{});
     Promise.resolve().then(()=>listen('officekit-file-intake-error',ev=>toast((ev&&ev.payload&&ev.payload.message)||'OfficeKit could not open these files.'))).catch(()=>{});
   }
@@ -47074,7 +47126,9 @@ if(OfficeKitData.source==='real'){
    Fixture mode and a browser without the shell are untouched. ── */
 // Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
 // Toolkit takes dropped selections when its page opens (ui/wire/media.js).
-const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null};
+const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null,
+  // Pages that take a dropped selection themselves, by the page's own name: {folder: true when it takes folders, take(spec, selection)}.
+  drops:{}};
 const MBF={timer:null,busy:false,again:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;
@@ -47850,11 +47904,11 @@ if(OfficeKitData.source==='real'){
   nwReadMac=async function(draw,quiet){
     NWX.draw=draw;
     // Network diagnostics is part of the full version: a Mac that isn't activated looks around without reading anything.
-    if(st.spec&&BYID[st.spec.id]&&!canRun(BYID[st.spec.id])){ NWX.mac=null; NWX.macErr=''; NW.busy=''; if(!quiet) draw(); return; }
+    if(st.spec&&BYID[st.spec.id]&&!canRun(BYID[st.spec.id])){ NWX.mac=null; NWX.macErr=NW.macErr=''; NW.busy=''; if(!quiet) draw(); return; }
     if(!quiet){ NW.busy='read'; draw(); }
     try{ const r=await DD.request('interfaces',{include_addresses:true}), sig=JSON.stringify([r.active,r.interfaces]);
-      NWX.macErr=''; if(quiet&&sig===NWX.sig){ NW.busy=''; return; } NWX.sig=sig; NWX.mac=r; NWX.macText=DCORE.macText(DCORE.macSummary(r),r.interfaces); }
-    catch(e){ if(quiet){ NW.busy=''; return; } NWX.mac=null; NWX.macErr=e&&e.message||"This Mac's network details could not be read."; }
+      NWX.macErr=NW.macErr=''; if(quiet&&sig===NWX.sig){ NW.busy=''; return; } NWX.sig=sig; NWX.mac=r; NWX.macText=DCORE.macText(DCORE.macSummary(r),r.interfaces); }
+    catch(e){ if(quiet){ NW.busy=''; return; } NWX.mac=null; NW.macErr='1'; NWX.macErr=e&&e.message||"This Mac's network details could not be read."; }
     NW.busy=''; if(st.spec&&st.spec.custom==='network'&&NW.tab==='This Mac') draw();
   };
   const network_proto=BESPOKE.network;
@@ -49199,7 +49253,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   const SC=OfficeKitStatementCode, SD=OfficeKitStatement, SPEC=SPECS.bank_statement;
   const here=()=>st.view==='tool'&&st.spec===SPEC;
   // The page's statement: file, the locale choices it was read with, the answer, and the correction draft.
-  const X={file:null,locale:'auto',order:'auto',data:null,busy:false,err:'',again:false,resultMsg:'',draft:[],resolved:new Set(),fmt:'csv'};
+  const X={file:null,locale:'auto',order:'auto',data:null,busy:false,err:'',again:false,resultMsg:'',draft:[],resolved:new Set(),fmt:'xlsx'};
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
   const readJson=async r=>{ try{ return await r.json(); }catch(_){ return {}; } };
   const post=(path,init)=>window.fetch(OfficeKitApi.url(path),{method:'POST',cache:'no-store',...init});
@@ -49257,13 +49311,13 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
       v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
       hydrate(v); noBar(); countButtons(); return; }
     const d=X.data, R=SD.reconciliation(d), ex=SD.excluded(d), rows=d.transactions||[], said=rows.some(tx=>SD.rowState(tx).label!=='Not checked'); // with no balances at all, the line above says it once
-    v.innerHTML=`<div class="tool" style="max-width:none">${top(ts)}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(R.headline)}</b><div class="m">${esc(R.detail)}</div></div><a class="link" data-mfpick="again">Choose another statement</a></div>
+    v.innerHTML=`<div class="tool" style="max-width:none">${top(ts)}<div class="rcard rise"><div class="rhead"><span class="ok${R.tone==='ok'?'':' n'}">${ico(R.tone==='ok'?'check':'info')}</span><div><b>${esc(R.headline)}</b></div><a class="link" data-mfpick="again">Choose another statement</a></div>
       ${X.resultMsg?`<div class="rnote" role="status" style="color:var(--ok)">${ico('check')}<span>${esc(X.resultMsg)}</span></div>`:''}
-      <div class="rnote" role="status" aria-live="polite"><span class="${TONE[R.tone]}">${esc(R.title)}</span><span>${esc(R.message)}<br><span class="faint" aria-label="Reconciliation counts">${esc(R.counts)}</span></span></div>
+      <div class="rnote" role="status" aria-live="polite"><span class="${TONE[R.tone]}">${esc(R.title)}</span><span>${esc(R.message)}</span></div>
       ${ex?`<div class="rnote" role="status" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(ex.title)} These source rows were not counted as transactions. <details class="mf-disc" style="margin-top:6px"><summary>Review excluded rows</summary><p>${ex.items.map(esc).join('<br>')}${ex.overflow?`<br>${esc(ex.overflow)}`:''}</p></details></span></div>`:''}
       <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${['#','Date','Description','Debit (Out)','Credit (In)','Balance',...(said?['Status']:[])].map((c,i)=>`<th class="${i>=3&&i<=5?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(tx=>{ const s=SD.rowState(tx);
         return `<tr class="${s.tone==='bad'?'mf-badrow':s.tone==='warn'?'mf-warnrow':''}"><td class="faint">${esc(tx.id)}</td><td>${cell(tx.date||'-','Date')}</td><td>${cell(tx.description||'-','Description')}</td><td class="r">${tx.debit!=null?SD.amount(tx.debit):'-'}</td><td class="r">${tx.credit!=null?SD.amount(tx.credit):'-'}</td><td class="r">${tx.balance!=null?SD.amount(tx.balance):'-'}</td>${said?`<td><span class="${TONE[s.tone]}">${esc(s.label)}</span></td>`:''}</tr>`; }).join('')}</tbody></table></div></div>
-      <div class="rfoot">${ico('mac')}Amounts have no currency symbol because the source currency is not inferred or converted. A balance check confirms arithmetic only. It does not verify the statement’s authenticity. Missing amounts stay unverified. Long values show two lines and expand; exports keep full values.</div></div></div>`;
+      <div class="rfoot">${ico('mac')}Amounts are as printed, without a currency. The balance check is only a sum; it can’t tell whether the statement is genuine.</div></div></div>`;
     hydrate(v);
     ownBar(`${SD.plural(rows.length,'transaction')}`,[{l:'Review & correct',fn:paidOr(t,t.n,review)},{l:'Copy',fn:paidOr(t,t.n,copy)},{l:'Download',p:1,ic:'download',fn:paidOr(t,t.n,downloadSheet)}],'ok');
   }
@@ -49271,9 +49325,11 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   /* ── Copy and Download (1.0.190's result row: snapshot text; CSV/XLSX/XLS from the export routes, text and JSON) ── */
   async function copy(){ try{ await resultCopy(SD.copyText(X.data)); toast('Copied'); say('Copied to clipboard.','ok'); }catch(e){ say(e.message,'bad'); } }
   function downloadSheet(){
-    const paint=()=>sheet(`<h2>Download the table</h2><p class="sub">The file is named statement_export.</p><div class="fields" style="margin-top:12px" role="radiogroup" aria-label="File format">${SD.FORMATS.map(f=>`<div class="model" role="radio" tabindex="0" aria-checked="${f.id===X.fmt}" data-stfmt="${f.id}"><span class="rd"></span><span class="t"><b>${esc(f.label)}</b></span></div>`).join('')}</div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="stx-dl">Download</button></div>`);
+    const row=f=>`<div class="model" role="radio" tabindex="0" aria-checked="${f.id===X.fmt}" data-stfmt="${f.id}"><span class="rd"></span><span class="t"><b>${esc(f.label)}</b>${f.note?`<span>${esc(f.note)}</span>`:''}</span></div>`, more=SD.FORMATS.filter(f=>f.more);
+    const named=()=>SD.fileName(X.file&&X.file.name,SD.FORMATS.find(f=>f.id===X.fmt).ext);
+    const paint=()=>sheet(`<h2>Download the table</h2><p class="sub">Saved as <b id="stx-name">${esc(named())}</b></p><div style="margin-top:12px" role="radiogroup" aria-label="File format"><div class="fields">${SD.FORMATS.filter(f=>!f.more).map(row).join('')}</div><details class="mf-disc" style="margin-top:12px" ${more.some(f=>f.id===X.fmt)?'open':''}><summary>Other formats</summary><div class="fields" style="margin-top:8px">${more.map(row).join('')}</div></details></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="stx-dl">Download</button></div>`);
     paint();
-    const s=$('#sheet'); s.onclick=e=>{ const r=e.target.closest('[data-stfmt]'); if(r){ X.fmt=r.dataset.stfmt; $$('[data-stfmt]',s).forEach(x=>x.setAttribute('aria-checked',x===r)); } if(e.target.closest('#stx-dl')){ s.onclick=null; closeSheet(); exportAs(X.fmt); } };
+    const s=$('#sheet'); s.onclick=e=>{ const r=e.target.closest('[data-stfmt]'); if(r){ X.fmt=r.dataset.stfmt; $$('[data-stfmt]',s).forEach(x=>x.setAttribute('aria-checked',x===r)); $('#stx-name').textContent=named(); } if(e.target.closest('#stx-dl')){ s.onclick=null; closeSheet(); exportAs(X.fmt); } };
   }
   async function exportAs(id){
     const f=SD.FORMATS.find(x=>x.id===id), data=X.data; if(!f||!data) return;
@@ -49286,7 +49342,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
         if(!r.ok){ const b=await readJson(r); throw Object.assign(Error(typeof b.detail==='string'?b.detail:'Export Failed'),{op:r.status!==403}); }
         blob=await r.blob(); }
       else blob=new Blob([f.text(data)],{type:f.mime});
-      const o=await resultSave(blob,`statement_export.${f.ext}`);
+      const o=await resultSave(blob,SD.fileName(X.file&&X.file.name,f.ext));
       if(o.state==='cancelled') return;
       const m=o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`; toast(m); say(m,'ok');
     }catch(e){ const m=e.message||'The statement could not be downloaded.'; say(m,'bad'); if(e.op&&here()&&window.OfficeKitOpError) window.OfficeKitOpError(m,e.trace); }
@@ -50450,6 +50506,7 @@ if(OfficeKitData.source==='real'){
   // intake. A drop that reaches the page itself is outside the desktop app (1.0.190's message).
   // The File inspector's Photo card offers the same clean copy (1.0.190 officekitImageBatch.useSelection); the inspector keeps the selection.
   window.OfficeKitImageBatchUse=sel=>{ RB.from='inspector'; openTool('image_exif_strip'); return batchAccept(sel,false); };
+  NB.drops['img-batch']={folder:true,take:(s,sel)=>batchAccept(sel,true)};
   DROPS['img-batch']=()=>batchSay(IM.NO_DESKTOP,'bad');
   DROPS['img-photo']=()=>{ RP.err=IM.NO_DESKTOP; if(RP.draw) RP.draw(); };
 
@@ -51702,13 +51759,15 @@ if(OfficeKitData.source==='real'){
       if(rep.skipped_links) extras.push(`${FC.count(rep.skipped_links,'link')} not followed.`);
       if(rep.denied_folders) extras.push(`${FC.count(rep.denied_folders,'folder')} could not be opened (permission denied).`);
       for(const n of rep.platform_limits||[]) extras.push(n);
+      const sums=`<h2>${spec.id==='file_hash'?`Fingerprints of ${esc(FC.baseName(row.name))}`:'Checksums'}</h2><div class="kv">${sum('sha256','SHA-256','')}${sum('sha512','SHA-512','')}${sum('md5','MD5',' · not for security')}</div>
+        <div class="fld" style="margin-top:12px"><label for="mf-check">Check against</label><div class="input"><input id="mf-check" data-mfin="check" value="${esc(INS.check)}" placeholder="Paste the expected checksum" spellcheck="false" autocomplete="off"></div><div class="help" id="ft-check-result" role="status">${verdict?`<span class="${verdict.ok?'mf-good':'mf-bad'}">${esc(verdict.text)}</span>`:'Spaces and colons are ignored; upper or lower case both work.'}</div></div>`;
+      const what=spec.id==='file_type'?`<div class="card mf-what" data-mfwhat><h2>${esc(row.detected_type)}</h2><p>${row.extension_matches===false?'The name says something else.':row.extension?`The name fits: ${esc(row.extension)}.`:'The name has no ending that says so.'}</p></div>`:'';
       const details=`<div class="card"><h2>${esc(FC.baseName(row.name))}</h2><div class="kv">${kv('Real type',esc(row.detected_type+mime))}${row.extension_matches===false?`<div class="row mf-warnrow" data-mismatch="true"><span></span><b class="mf-v"><span class="chip-warn">Name says ${esc(row.extension||'no extension')} · doesn’t match</span>${row.suggested_extension?` <a class="link" data-mfren>Rename to ${esc(row.suggested_extension)}…</a>`:''}</b></div>`:''}${kv('Size',row.size_bytes<1024?`${row.size_bytes} bytes`:`${FC.bytesText(row.size_bytes)} · ${row.size_bytes.toLocaleString('en-US')} bytes`)}${kv('Created',row.created_at?esc(FC.whenText(row.created_at)):'Unavailable on this system')}${kv('Modified',esc(FC.whenText(row.modified_at)))}${kv('Permissions',esc(`${FC.permissionText(row)} · ${row.mode}`))}${kv('Location',where)}</div>
-        <h2 style="margin-top:14px">Checksums</h2><div class="kv">${sum('sha256','SHA-256','')}${sum('sha512','SHA-512','')}${sum('md5','MD5',' · not for security')}</div>
-        <div class="fld" style="margin-top:12px"><label for="mf-check">Check against</label><div class="input"><input id="mf-check" data-mfin="check" value="${esc(INS.check)}" placeholder="Paste the expected checksum" spellcheck="false" autocomplete="off"></div><div class="help" id="ft-check-result" role="status">${verdict?`<span class="${verdict.ok?'mf-good':'mf-bad'}">${esc(verdict.text)}</span>`:'Spaces and colons are ignored; upper or lower case both work.'}</div></div>
+        ${spec.id==='file_hash'||spec.id==='file_inspector'?'':`<details class="mf-sums" ${INS.sums||INS.check?'open':''}><summary>Fingerprints (checksums)</summary>${sums}</details>`}
         ${extras.length?`<p class="faint mf-hint">${esc(extras.join(' '))}</p>`:''}</div>`;
       const list=multi?`<div class="card mf-list" aria-label="Inspected files">${INS.rows.map((r,i)=>`<button class="mf-li" aria-pressed="${i===INS.index}" data-mfsel="${i}" title="${esc(r.name)}"><b>${esc(FC.baseName(r.name))}</b><span>${esc(FC.bytesText(r.size_bytes))}${r.extension_matches===false?' · doesn’t match':''}</span></button>`).join('')}</div>`:'';
-      v.innerHTML=`<div class="tool" style="max-width:${multi?'1040px':'820px'}">${lockLine(t)}${mfChosen('file',`${FC.baseName(row.name)} · ${FC.bytesText(row.size_bytes)}${multi?` · ${FC.count(INS.rows.length,'file')}`:''}`,'Read on this Mac · the file isn’t changed',links)}
-        <div class="${multi?'mf-two':''}" style="margin-top:12px">${list}<div>${photoCard}${details}</div></div></div>`;
+      v.innerHTML=`<div class="tool" style="max-width:${multi?'1040px':'820px'}">${lockLine(t)}${mfChosen('file',multi?`${FC.count(INS.rows.length,'file')} · ${FC.bytesText(INS.rows.reduce((n,x)=>n+x.size_bytes,0))}`:`${FC.baseName(row.name)} · ${FC.bytesText(row.size_bytes)}`,'',links)}
+        <div class="${multi?'mf-two':''}" style="margin-top:12px">${list}<div>${what}${spec.id==='file_hash'?`<div class="card">${sums}</div>`:''}${photoCard}${details}${spec.id==='file_inspector'?`<div class="card">${sums}</div>`:''}</div></div></div>`;
       hydrate(v); ownBar(statusHtml('Read on this Mac · the file isn’t changed'),[{l:'Copy details',p:1,fn:paidOr(t,t.n,()=>copyText(FC.inspectDetails(row),'Details copied to clipboard.'))}],barCls()||'ok');
     });
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
@@ -51724,6 +51783,7 @@ if(OfficeKitData.source==='real'){
         sheet(`<h2>Rename to ${esc(r.suggested_extension)}?</h2><p class="sub">Choose ${esc(name)} again to rename it. OfficeKit asks for write access to this one file only.</p><div class="kv" style="margin-top:12px"><div class="row"><span>Now</span><b>${esc(name)}</b></div><div class="row"><span>After</span><b>${esc(to)}</b></div></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="mf-doren">Choose and rename</button></div>`);
         $('#mf-doren').onclick=()=>{ closeSheet(); inspectFixExtension(r); }; }
     };
+    const sums=$('.mf-sums',v); if(sums) sums.ontoggle=()=>{ INS.sums=sums.open; };
     v.oninput=e=>{ if(e.target.dataset.mfin==='check'){ INS.check=e.target.value; const r=FC.checksumMatch(INS.rows[INS.index],INS.check), h=$('#ft-check-result',v); if(h) h.innerHTML=r?`<span class="${r.ok?'mf-good':'mf-bad'}">${esc(r.text)}</span>`:'Spaces and colons are ignored; upper or lower case both work.'; } };
   };
 
@@ -51737,13 +51797,13 @@ if(OfficeKitData.source==='real'){
     if(from!==undefined&&to!==undefined&&from>to){ say('The start date is after the end date.','bad'); repaint('mf-find'); return; }
     const token=stale(); F.report=null; say('Searching this folder…'); repaint('mf-find');
     try{ const {id,report}=await runJob('find-files',[F.selection.id],options); if(!current(token)) return; F.jobId=id; F.report=report; say('');
-      if(F.chip==='old'&&!FC.findCount('old')) F.chip=(FC.FIND_CHIPS.find(([k])=>FC.findCount(k)>0)||[F.chip])[0]; } // open on something that was found
+      if(F.chip==='old'&&st.spec&&st.spec.id!=='file_age_finder'&&!FC.findCount('old')) F.chip=(FC.FIND_CHIPS.find(([k])=>FC.findCount(k)>0)||[F.chip])[0]; } // open on something that was found
     catch(e){ if(!current(token)) return; say(e.message,'bad'); }
     repaint('mf-find');
   }
   BESPOKE['mf-find']=(spec,v,t)=>{
     const name=F.selection&&F.selection.displayNames&&F.selection.displayNames[0];
-    const head=name?mfChosen('folder',`${name}${F.report?` · ${FC.count(F.report.scanned,'file')}`:''}`,'Review only · nothing is moved or deleted',[['folder','Change folder…']]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']]);
+    const head=name?mfChosen('folder',`${name}${F.report?` · ${FC.count(F.report.scanned,'file')}`:''}`,'',[['folder','Change folder…']]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']]);
     if(!F.selection||!F.report){
       v.innerHTML=`<div class="tool">${lockLine(t)}${head}${F.selection?'':'<p class="faint mf-hint">Choose a folder once. OfficeKit looks for every kind of file here at the same time.</p>'}</div>`;
       hydrate(v); ownBar(statusHtml(),[{l:'Copy list',p:1,dis:1}],barCls());
@@ -51754,10 +51814,10 @@ if(OfficeKitData.source==='real'){
         :F.chip==='range'?`<div class="mf-range"><label>From <span class="input"><input type="date" id="ft-from" data-mfin="from" value="${esc(F.from)}"></span></label><label>To <span class="input"><input type="date" id="ft-to" data-mfin="to" value="${esc(F.to)}"></span></label><span class="faint">Uses this Mac’s time zone, both days included.</span></div>`:'';
       const can=!!nativeInvoke();
       const table=rows.length?`<table class="tb"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows.slice(0,FC.ROW_PREVIEW_LIMIT).map(x=>`<tr>${x.cells.map((c,i)=>`<td${i===0?` title="${esc(x.name)}"`:''}${i===columns.length-1&&F.chip==='links'?' class="mono"':''}>${esc(c)}</td>`).join('')}<td class="r">${x.id&&can?`<button class="row-act" data-mfreveal="${esc(x.id)}" aria-label="Show ${esc(FC.baseName(x.name))} in Finder">Show in Finder</button>`:''}</td></tr>`).join('')}</tbody></table>${rows.length>FC.ROW_PREVIEW_LIMIT?`<p class="faint mf-hint">Showing ${FC.ROW_PREVIEW_LIMIT} of ${rows.length.toLocaleString('en-US')}. Copy list includes all of them.</p>`:''}`
-        :`<p class="faint mf-empty">${F.chip==='range'&&!(F.from||F.to)?'Choose a start or end date.':'Nothing found.'}</p>`;
+        :`<p class="faint mf-empty">${F.chip==='range'&&!(F.from||F.to)?'Choose a start or end date.':F.chip==='old'?'Every file here was opened within that time.':'Nothing found.'}</p>`;
       const notes=['App packages are skipped and links are not followed.']; if(r.lists_capped) notes.push('Each list is limited to 2,000 rows; the counts are complete.'); if(r.denied_folders) notes.push(`${FC.count(r.denied_folders,'folder')} could not be opened (permission denied).`);
       v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}<div class="mf-chips" role="group" aria-label="What to look for">${chips}</div>${extra}<div class="card" style="margin-top:10px;padding:6px 8px">${table}</div><p class="faint mf-hint">${esc(notes.join(' '))}</p></div>`;
-      hydrate(v); ownBar(statusHtml('Review only · nothing is moved or deleted'),[{l:'Copy list',p:1,dis:!rows.length,fn:paidOr(t,t.n,()=>copyText(rows.map(x=>x.name).join('\n'),`${FC.count(rows.length,'name')} copied to clipboard.`))}],barCls());
+      hydrate(v); ownBar(statusHtml('Only a list. Nothing is moved or deleted.'),[{l:'Copy list',p:1,dis:!rows.length,fn:paidOr(t,t.n,()=>copyText(rows.map(x=>x.name).join('\n'),`${FC.count(rows.length,'name')} copied to clipboard.`))}],barCls());
     }
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if(q('[data-mfpick]')){ if(!askPaid(spec)) return; choose('folder').then(sel=>{ if(!sel) return; const prev=F.selection; F.selection=sel; F.report=null; if(prev) dropSelection(prev.id); findRun(); }); return; }
@@ -51809,7 +51869,7 @@ if(OfficeKitData.source==='real'){
       fallback='Compared by content · nothing is changed';
       btn={l:'Copy result',p:1,fn:paidOr(t,t.n,()=>copyText(`${verdict}\nSize: ${FC.bytesText(rep.size_a)} / ${FC.bytesText(rep.size_b)}\nSHA-256: ${same?'match':'differ'}`,'Result copied to clipboard.'))};
     }
-    v.innerHTML=`<div class="tool" style="max-width:980px">${tabs}${lockLine(t)}<div class="pair">${side(0)}${side(1)}</div>${rep?'':`<p class="faint mf-hint">${files?'Drop two files to see if they are identical, or where they first differ.':'Drop two folders to see what differs, what is only on one side and what is the same.'}</p>`}<div style="margin-top:12px">${res}</div></div>`;
+    v.innerHTML=`<div class="tool" style="max-width:980px">${tabs}${lockLine(t)}<div class="pair">${side(0)}${side(1)}</div>${rep?'':`<p class="faint mf-hint">${files?'Choose two files to see if they are the same, or where they start to differ.':'Choose two folders to see what differs, what is only on one side and what is the same.'}</p>`}<div style="margin-top:12px">${res}</div></div>`;
     hydrate(v); ownBar(statusHtml(fallback),btn?[btn]:[],barCls());
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool(BYID.text_diff?'text_diff':'json_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
@@ -51837,7 +51897,7 @@ if(OfficeKitData.source==='real'){
   }
   async function zipAccept(selection,forced){
     const token=stale(), prev=Z.selection;
-    Object.assign(Z,{selection,entries:[],notice:'',picked:new Set(),items:selection.displayNames.length});
+    Object.assign(Z,{selection,entries:[],notice:'',holds:'',picked:new Set(),items:selection.displayNames.length});
     if(prev&&prev.id!==selection.id) dropSelection(prev.id);
     const caps=await zipCaps(); let archive=false, hint=null;
     if(selection.mode!=='folder'&&selection.displayNames.length===1){
@@ -51846,9 +51906,12 @@ if(OfficeKitData.source==='real'){
     if(!current(token)) return;
     if(forced==='make') Z.mode='make'; else if(archive||(hint&&hint.read==='unsupported')) Z.mode='open'; else if(forced==='open') Z.mode='open'; else Z.mode='make';
     if(hint&&hint.read==='unsupported'){ Z.format=hint.id; Z.notice=`${hint.id.toUpperCase()} files aren’t supported yet. OfficeKit can’t open or extract this format. Choose a supported archive such as ZIP, 7z, or TAR.`; }
-    else if(Z.mode==='open'&&!archive) Z.notice='This file couldn’t be opened as an archive.';
+    else if(Z.mode==='open'&&!archive) Z.notice=selection.mode==='folder'?'This is a folder. Choose a ZIP file to open.':selection.displayNames.length>1?'Open one archive at a time. Choose a single ZIP file.':'This file isn’t an archive OfficeKit can open, or it is damaged. Choose another file.';
     else if(archive){ const c=caps.find(f=>f.id===Z.format); if(c&&c.extract!=='supported') Z.notice=`Browsing ${Z.format.toUpperCase()} is available, but extraction is not currently supported for this format.`; }
     Z.makeName=FC.defaultZipName(selection); say(''); repaint('mf-zip');
+    // What goes in, counted by the engine: a folder's name alone does not say.
+    if(Z.mode==='make') try{ const m=await (await api(`/api/file-selections/${encodeURIComponent(selection.id)}?limit=200`)).json(); if(!current(token)) return;
+      Z.holds=m.hasMore?`More than ${m.files.length} files`:`${FC.count(m.files.length,'file')} · ${FC.bytesText(m.files.reduce((n,x)=>n+x.size_bytes,0))}`; repaint('mf-zip'); }catch(_){ /* the ZIP can still be made */ }
   }
   async function zipRun(){
     const f=nativeInvoke(); if(!f||!Z.selection||FT.busy) return;
@@ -51867,7 +51930,7 @@ if(OfficeKitData.source==='real'){
     const open=Z.mode==='open', name=Z.selection?Z.selection.displayNames.join(', '):'';
     const head=`<div class="mf-headrow"><div class="seg" role="group" aria-label="Mode">${[['make','Make a ZIP'],['open','Open an archive']].map(([k,l])=>`<button aria-pressed="${k===Z.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
     const links=[['files',Z.selection?'Change files…':'Choose files…'],['folder','Choose folder…']];
-    const zone=Z.selection?mfChosen('zip',open&&Z.entries.length?`${name} · ${FC.count(Z.total,'entry','entries')}${Z.format?` · ${Z.format.toUpperCase()}`:''}`:name,'',links)
+    const zone=Z.selection?mfChosen('zip',open&&Z.entries.length?`${name} · ${FC.count(Z.total,'entry','entries')}${Z.format?` · ${Z.format.toUpperCase()}`:''}`:name,open?'':Z.holds,links)
       :mfZone('zip',open?'Drop an archive here, or choose one':'Drop files or folders here, or choose them','',links);
     const notice=Z.notice?`<div class="errline" role="alert" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(Z.notice)}</span></div>`:'';
     const ext=Z.entries.filter(e=>e.extractable);
@@ -51877,15 +51940,15 @@ if(OfficeKitData.source==='real'){
       body=`<div class="card" style="margin-top:12px;padding:6px 8px"><table class="tb"><thead><tr><th style="width:28px"><span class="mf-cb" role="checkbox" tabindex="0" id="ft-select-all" aria-checked="${all?'true':Z.picked.size?'mixed':'false'}" data-mfall aria-label="Select all entries"></span></th><th>Name</th><th class="r">Size</th></tr></thead><tbody>${Z.entries.map(e=>`<tr${e.extractable?'':' class="mf-dim"'}><td><span class="mf-cb ft-entry" role="checkbox" tabindex="0" aria-checked="${Z.picked.has(e.id)}" ${e.extractable?'':'aria-disabled="true"'} data-mfent="${esc(e.id)}" aria-label="Select ${esc(e.name)}"></span></td><td>${e.kind==='directory'?'📁 ':''}${esc(e.name)}</td><td class="r">${e.kind==='directory'?'—':esc(FC.bytesText(e.size_bytes))}</td></tr>`).join('')}</tbody></table></div>${Z.total>Z.entries.length?`<p class="faint mf-hint">Archives with more than ${FC.ARCHIVE_PICK_LIMIT} entries list the first ${Z.entries.length} and extract everything.</p>`:''}`;
       ready=true;
     } else if(!open&&Z.selection){
-      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Make ZIP of ${FC.count(Z.items,'item')}</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>${Z.selection.displayNames.length>1?`<div class="card mf-zin"><h2>What goes in</h2><ul>${Z.selection.displayNames.slice(0,200).map(n=>`<li>${ico('file')}<span>${esc(n)}</span></li>`).join('')}</ul>${Z.selection.displayNames.length>200?`<p class="faint mf-hint">and ${(Z.selection.displayNames.length-200).toLocaleString('en-US')} more</p>`:''}</div>`:''}`;
+      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Name of the ZIP</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>${Z.selection.displayNames.length>1?`<div class="card mf-zin"><h2>What goes in</h2><ul>${Z.selection.displayNames.slice(0,200).map(n=>`<li>${ico('file')}<span>${esc(n)}</span></li>`).join('')}</ul>${Z.selection.displayNames.length>200?`<p class="faint mf-hint">and ${(Z.selection.displayNames.length-200).toLocaleString('en-US')} more</p>`:''}</div>`:''}`;
       ready=true;
     }
     mfKeepFocus(v,()=>{
       v.innerHTML=`<div class="tool" style="max-width:900px">${head}${lockLine(t)}${zone}${notice}${body}${Z.selection?'':'<p class="faint mf-hint">What you drop picks the mode: an archive opens so you can browse, pick and extract; files or folders make a ZIP. The toggle switches by hand.</p>'}</div>`;
       hydrate(v);
       const blocked=open&&(Z.picked.size===0||/extraction is not currently supported|aren’t supported yet/.test(Z.notice));
-      const label=open?`Extract ${Z.picked.size===ext.length?ext.length:Z.picked.size} ${Z.picked.size===1?'file':'files'}`:'Make ZIP';
-      const fallback=ready&&open?`${Z.picked.size.toLocaleString('en-US')} of ${ext.length.toLocaleString('en-US')} selected · extracts into a new folder you choose`:!open&&Z.selection?`Make ZIP of ${FC.count(Z.items,'item')}`:'';
+      const label=open?!ext.length?'Extract':`Extract ${Z.picked.size===ext.length?ext.length:Z.picked.size} ${Z.picked.size===1?'file':'files'}`:'Make ZIP';
+      const fallback=ready&&open?`${Z.picked.size.toLocaleString('en-US')} of ${ext.length.toLocaleString('en-US')} selected · extracts into a new folder you choose`:'';
       ownBar(statusHtml(fallback),[{l:label,p:1,dis:!ready||FT.busy||!nativeInvoke()||blocked,fn:paidOr(t,t.n,zipRun)}],barCls());
     });
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
@@ -52119,7 +52182,7 @@ if(OfficeKitData.source==='real'){
   async function splitTake(sel){
     const token=stale();
     try{ const m=await (await api(`/api/file-selections/${encodeURIComponent(sel.id)}`)).json(); if(!current(token)) return;
-      if(m.files.length!==1){ dropSelection(sel.id); say(S.mode==='split'?'Choose one file to split.':'Choose one split archive to join.','bad'); repaint('mf-split'); return; }
+      if(m.files.length!==1){ dropSelection(sel.id); say(S.mode==='split'?'Choose one file to split.':'Choose one split archive to join.'); repaint('mf-split'); return; }
       const prev=S.selection; Object.assign(S,{selection:sel,size:m.files[0].size_bytes,name:m.files[0].name}); if(prev) dropSelection(prev.id); say(''); }
     catch(e){ say(e.message,'bad'); }
     repaint('mf-split');
@@ -52140,14 +52203,14 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec), joining=S.mode==='join';
     S.choice=SIZE_KEY[ts.values.partSize]||'4gb'; S.customMb=String(ts.values.customMb??'100');
     const head=`<div class="mf-headrow"><div class="seg" role="group" aria-label="Mode">${[['split','Split'],['join','Join']].map(([k,l])=>`<button aria-pressed="${k===S.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
-    const links=[['file',S.selection?'Change file…':'Choose files…']];
-    const zone=S.selection?mfChosen('split',`${S.name} · ${FC.bytesText(S.size)}`,'',links):mfZone('split',joining?'Drop a split archive here, or choose it':'Drop a file here, or choose one','',links);
+    const links=[['file',S.selection?'Change file…':'Choose file…']];
+    const zone=S.selection?mfChosen('split',`${S.name} · ${FC.bytesText(S.size)}`,'',links):mfZone('split',joining?'Drop a split archive here':'Drop a file here','',links);
     let label=joining?'Join':'Split', dis=!S.selection||!nativeInvoke(), outcome='';
     if(!joining){ const chunk=FC.splitChunk();
       if(chunk===null){ outcome='<span class="mf-bad" id="ft-part-summary">Choose a size between 1 KB and 4 GB.</span>'; dis=true; }
       else if(S.selection){ const parts=Math.max(1,Math.ceil(S.size/chunk)); outcome=`<span id="ft-part-summary">→ ${FC.count(parts,'part')} + a checksum for each</span>`; label=`Split into ${FC.count(parts,'part')}`; } }
     const opts=joining?'<p class="faint mf-hint">Choose the split archive. OfficeKit checks every part against its SHA-256 and rebuilds the file only if all of them match.</p>'
-      :`<div class="card" style="margin-top:12px"><div class="fields two">${mfFields({...spec,fields:spec.fields.slice(1)},ts)}</div><p class="faint mf-hint">${outcome}</p><p class="faint mf-hint">Part sizes say what they are for. The parts and their checksums are saved together in one split archive (.zip), so they travel as one file.</p></div>`;
+      :`<div class="card" style="margin-top:12px"><div class="fields two">${mfFields({...spec,fields:spec.fields.slice(1)},ts)}</div><p class="faint mf-hint">${outcome}</p><p class="faint mf-hint">The parts are saved together in one .zip, so they travel as one file and can be checked when you join them.</p></div>`;
     mfKeepFocus(v,()=>{
       v.innerHTML=`<div class="tool" style="max-width:820px">${head}${lockLine(t)}${zone}${opts}</div>`;
       hydrate(v); ownBar(statusHtml(S.selection?'Saved wherever you choose next. The original is not changed.':''),[{l:label,p:1,dis:dis||FT.busy,fn:paidOr(t,t.n,splitRun)}],barCls());
@@ -52172,8 +52235,24 @@ if(OfficeKitData.source==='real'){
     if(c==='mf-zip') return zipAccept(sel,'');
     if(c==='mf-rename') return renameTake(sel);
     if(c==='mf-split') return splitTake(sel);
-    if(c==='mf-compare'){ if(C.slots.some(s=>s&&s.id===sel.id)) return; const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun(); }
+    if(c==='mf-compare') return compareTake(sel);
   }
+  // Two files dropped together fill both sides; a folder turns the page to Folders.
+  async function compareTake(sel){
+      const mode=sel.mode==='folder'?'folders':'files';
+      if(C.mode!==mode){ stale(); compareDrop(); C.mode=mode; }
+      if(mode==='files'&&sel.displayNames.length>2){ dropSelection(sel.id); say('Drop two files to compare them.','bad'); return repaint('mf-compare'); }
+      if(mode==='files'&&sel.displayNames.length===2){
+        const at=`/api/file-selections/${encodeURIComponent(sel.id)}`, files=(await (await api(`${at}?limit=2`)).json()).files;
+        const each=[]; for(const f of files) each.push({...await (await api(`${at}/subsets`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileIds:[f.id]})})).json(),displayNames:[f.name],mode:'files'});
+        compareDrop(); C.slots=each; return compareRun(); }
+      if(C.slots.some(s=>s&&s.id===sel.id)) return; const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun();
+  }
+  for(const custom of MINE) NB.drops[custom]={folder:['mf-find','mf-compare','mf-zip','mf-rename'].includes(custom),
+    take:(spec,sel)=>{ if(FT.busy){ dropSelection(sel.id); toast('Wait for this to finish, or cancel it first.'); return; }
+      // Find files looks inside a folder; single files are not its input.
+      if(custom==='mf-find'&&sel.mode!=='folder'){ dropSelection(sel.id); say('Drop a folder here, not single files.','bad'); return repaint(); }
+      return Promise.resolve(accept(spec,custom==='mf-rename'?{...sel,filesOnly:sel.mode!=='folder'}:sel)).catch(e=>{ say(e.message,'bad'); repaint(); }); }};
   const openTool_ft=openTool;
   openTool=function(id,rerender){
     const spec=SPECS[id], fresh=spec&&st.spec!==spec, mine=spec&&MINE.has(spec.custom);
@@ -52726,7 +52805,7 @@ if(OfficeKitData.source==='real'){
   BESPOKE['ergonomics-timer']=(spec,v,t)=>{
     const hi=PG_EROW[spec.id], paid=canRun(t);
     if(paid) load();
-    const S=settings(), N=ER.next, meetings=S.meetings||C.defaults().meetings, info=C.summary(N,readResumeAt());
+    const S=settings(), N=ER.next, meetings=S.meetings||C.defaults().meetings, info=paid?C.summary(N,readResumeAt()):{on:false,text:'Off'};
     const sel=(k,label)=>`<select class="pg-sel" data-erv="${k}" aria-label="${label}">${C.stepOptions(PATH[k],get(S,PATH[k])).map(o=>`<option value="${o.value}" ${o.value===get(S,PATH[k])?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
     const qsel=(k,label)=>`<select class="pg-sel" data-erq="${k}" aria-label="${label}">${C.stepOptions('quiet',S.quietHours[k]).map(o=>`<option value="${o.value}" ${o.value===S.quietHours[k]?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
     const sw=(k,label,on)=>`<span class="pg-swc" role="switch" tabindex="0" data-eo="1" data-ers="${k}" aria-label="${label}" aria-checked="${!!on}"><span class="sw"></span></span>`;
@@ -52736,13 +52815,11 @@ if(OfficeKitData.source==='real'){
       <div class="card pg-enow"><span class="pg-dot" data-tone="${info.on&&!info.away?'ok':'off'}" aria-hidden="true"></span><span class="pg-entext" role="status" aria-live="polite">${esc(info.text)}</span><span class="pg-saved${ER.tone==='bad'?' err':''}" role="status">${esc(ER.msg)}</span>
         <span class="pg-elinks"><span class="pg-mwrap">${info.paused?'<a class="link acc" data-ere="resume">Resume</a>':info.on?`<a class="link" data-ere="pause" aria-haspopup="menu" aria-expanded="${ER.menu}">Pause ▾</a>${ER.menu?'<div class="pg-menu" role="menu" aria-label="Pause reminders"><a role="menuitem" tabindex="0" class="link" data-erpause="hour">For 1 hour</a><a role="menuitem" tabindex="0" class="link" data-erpause="tomorrow">Until tomorrow</a><a role="menuitem" tabindex="0" class="link" data-erpause="off">Until I turn it back on</a></div>':''}`:''}</span><a class="link acc" data-ere="try">Try one now</a></span></div>
       ${ER.bg?`<p class="faint pg-fine" role="status">${esc(ER.bg)}</p>`:''}
-      <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
-        ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes','Eye rest interval')}, look away for ${sel('eyesDur','Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',S.eyes.enabled))}
-        ${row('break','user','Move &amp; stretch',`Every ${sel('brk','Break interval')}, a ${sel('brkDur','Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',S.breaks.enabled))}
-        ${row('water','water','Have some water',`Every ${sel('water','Water interval')}`,sw('water','Have some water reminders',S.water.enabled))}
-        ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell','Head tilt dwell')}.`,sw('posture','Head-angle nudges',S.posture.enabled),`<small class="pg-estate${motion==='error'?' err':''}" role="status">${esc(C.motionText[motion]||(N?C.motionText.error:''))} ${S.posture.enabled&&motion==='ready'?'<a class="link" data-ere="recal">Recalibrate</a>':''}</small>`)}
-        ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-erscope aria-label="Which calendars"><option value="all" ${meetings.allCalendars?'selected':''}>All calendars</option><option value="chosen" ${meetings.allCalendars?'':'selected'}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-eroffer ${meetings.offerRecording?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',meetings.enabled),calLine())}
-      </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
+      ${pgReminders([['eyes',row('eyes','eye','Rest your eyes',`Every ${sel('eyes','Eye rest interval')} look away for ${sel('eyesDur','Eye rest duration')}`,sw('eyes','Rest your eyes reminders',S.eyes.enabled))],
+        ['break',row('break','user','Move &amp; stretch',`Every ${sel('brk','Break interval')} take ${sel('brkDur','Break duration')} to stretch`,sw('break','Move & stretch reminders',S.breaks.enabled))],
+        ['water',row('water','water','Have some water',`Every ${sel('water','Water interval')}`,sw('water','Have some water reminders',S.water.enabled))],
+        ['posture',row('posture','heart','Head angle (AirPods Pro)',`When your head stays tilted down for ${sel('dwell','Head tilt dwell')}`,sw('posture','Head-angle nudges',S.posture.enabled),`<small class="pg-estate${motion==='error'?' err':''}" role="status">${esc(C.motionText[motion]||(N?C.motionText.error:''))} ${S.posture.enabled&&motion==='ready'?'<a class="link" data-ere="recal">Recalibrate</a>':''}</small>`)],
+        ['meeting',row('meeting','cal','Meeting countdown',`30 minutes before meetings in <select class="pg-sel" data-erscope aria-label="Which calendars"><option value="all" ${meetings.allCalendars?'selected':''}>All calendars</option><option value="chosen" ${meetings.allCalendars?'':'selected'}>Chosen calendars</option></select> <label class="pg-icheck"><input type="checkbox" data-eroffer ${meetings.offerRecording?'checked':''} aria-label="Offer to record calls"> Offer to record calls</label>`,sw('meeting','Meeting countdowns',meetings.enabled),calLine())]],hi)}
       <section class="pg-esec" aria-labelledby="pg-eh2"><h3 id="pg-eh2">When not to remind me</h3><div class="pg-egroup">
         ${row('quiet','','Quiet hours',`From ${qsel('startMinutes','Quiet hours start')} to ${qsel('endMinutes','Quiet hours end')}`,sw('quiet','Quiet hours',S.quietHours.enabled))}
         ${row('away','','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','<span class="pg-fixed">Always</span>')}
@@ -52751,7 +52828,7 @@ if(OfficeKitData.source==='real'){
         ${row('corner','','Where it appears',`${{'top-left':'Top-left','top-right':'Top-right','bottom-left':'Bottom-left','bottom-right':'Bottom-right'}[S.corner]} corner of the screen`,`<span class="pg-corners" role="radiogroup" aria-label="Companion corner">${['top-left','top-right','bottom-left','bottom-right'].map(c=>`<span role="radio" tabindex="0" class="pg-corner c-${c}" data-ercorner="${c}" aria-checked="${S.corner===c}" aria-label="${c.replace('-',' ')}"><i></i></span>`).join('')}</span>`)}
         ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',S.reducedMotion))}
       </div></section></div>`; showReminder(v,hi);
-    hydrate(v); ownBar('Changes save on their own',[]);
+    hydrate(v); pgReminderBar(hi,{eyes:S.eyes,break:S.breaks,water:S.water,posture:S.posture,meeting:meetings}[hi]?.enabled,v);
     const ask=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };
     v.onclick=e=>{
       const q=s=>e.target.closest(s); let el;
@@ -52873,7 +52950,7 @@ if(OfficeKitData.source==='real'){
         view==='meeting'?safe('dictation_screen_recording_permission'):null,safe('dictation_hotkey_status'),view==='coach'?safe('speech_coach_status'):null,view==='coach'?safe('quick_controls_status'):null,view==='coach'?null:safe('dictation_meeting_interrupted')]);
       // While one is being finished the recorder lists none; keep showing it.
       if(Array.isArray(left)&&!(A.work&&A.work.kind==='finish')) A.interrupted=left.filter(x=>x&&typeof x.id==='string'&&Number.isFinite(x.startedAt)&&Number.isFinite(x.seconds));
-      A.native={desktop:true,model:model&&typeof model==='object'?{state:model.state,model:model.model,message:model.message,progress:model.progress}:null,
+      A.native={desktop:true,model:model&&typeof model==='object'?{id:model.model_id,state:model.state,model:model.model,message:model.message,progress:model.progress}:null,
         microphone:(mic&&mic.permission)||'unknown',inputMissing:!!mic&&mic.permission==='granted'&&mic.input_available===false,accessibility:(acc&&acc.permission)||'unknown',
         screen:(screen&&screen.permission)||(A.native&&A.native.screen)||'unknown',source:A.meeting.source,
         hotkey:{on:!!hotkey&&!!hotkey.state&&hotkey.state!=='disabled',label:AC.hotkeyLabel(hotkey&&hotkey.key,hotkey&&hotkey.custom_binding)},
@@ -53134,14 +53211,15 @@ if(OfficeKitData.source==='real'){
     const info=AU.readyLine(view,panel,A.native||{desktop:!!native()},{recording,language:lang,source:recording?A.rec.source:'microphone'});
     return pgReadyLine(info.tone,info.parts,info.link&&info.link.label);
   };
+  const modelSize=m=>{ const said=/([\d.]+ [MG]B)/.exec((SM[m.id]||[])[2]||''); return said?` · ${said[1]}`:''; };
   // The setup steps (1.0.190 renderSetup): the model, the microphone, this Mac's audio for a call, Accessibility to type.
   function stepsHTML(view,panel){
     if(A.rec&&!A.rec.stopping) return '';
     const N=A.native, steps=AU.setupSteps(view,panel,N), miss=steps.filter(s=>s.required&&!s.done).length; if(!miss) return '';
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
-    const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'·';
-      const [title,sub,act]=s.id==='model'?['Download a speech model',m.message||(s.done?'Model ready. Speech to text works offline.':'Checking local model…'),s.done||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+    const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'';
+      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
         :['Accessibility (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
@@ -53307,7 +53385,7 @@ if(OfficeKitData.source==='real'){
         ownBar(`${ico('check')}Transcribed on this Mac`,[{l:V.copied?'Copied ✓':'Copy',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>copyText('voice',r.tab==='translation'?r.translation:r.text))},
           {l:'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>r.tab==='translation'?saveText('voice',r.translation,`officekit-translation-${day()}.txt`,'text/plain;charset=utf-8','English translation downloaded as a text file.','English translation saved.')
             :saveText('voice',r.text,`transcript-${day()}.txt`,'text/plain;charset=utf-8','Transcript downloaded as a text file.','Transcript saved.'))}],'ok'); }
-      else if(panel==='record') ownBar(steps?'Set up what is listed above to record':other?`Recording in ${esc(recName())}`:'',[]);
+      else if(panel==='record') ownBar(steps?'Finish the steps on this page to record':other?`Recording in ${esc(recName())}`:'',[]);
       else ownBar('',[]);
     };
     const histById=id=>histList().find(x=>x.id===id);
@@ -54319,10 +54397,10 @@ if(OfficeKitData.source==='real'){
       if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?'Checking reminders…':'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner'].includes(k)?'':undefined;
       if(k==='status'){ const info=EG.C.summary(N,EG.readResumeAt());
         return `<div class="srow pnow"><span class="pdot" data-tone="${info.on&&!info.away?'ok':'off'}"></span><span class="t"><b role="status" aria-live="polite">${esc(info.text)}</b></span>${info.paused?'<a class="link acc" data-sk="erg.resume">Resume</a>':info.on?'<select aria-label="Pause reminders" data-sk="erg.pause"><option value="">Pause ▾</option><option value="hour">For 1 hour</option><option value="tomorrow">Until tomorrow</option><option value="off">Until I turn it back on</option></select>':''}<a class="link acc" data-sk="erg.try">Try one now</a></div>`; }
-      if(k==='tg'&&l==='Rest your eyes') return R.tg(r,S.eyes.enabled,'erg.sw.eyes',`Every ${egSel('eyes','Eye rest interval')}, look away for ${egSel('eyesDur','Eye rest duration')} · the 20-20-20 rule`);
-      if(k==='tg'&&l==='Move &amp; stretch') return R.tg(r,S.breaks.enabled,'erg.sw.break',`Every ${egSel('brk','Break interval')}, a ${egSel('brkDur','Break duration')} break with a stretch to follow`);
+      if(k==='tg'&&l==='Rest your eyes') return R.tg(r,S.eyes.enabled,'erg.sw.eyes',`Every ${egSel('eyes','Eye rest interval')} look away for ${egSel('eyesDur','Eye rest duration')}`);
+      if(k==='tg'&&l==='Move &amp; stretch') return R.tg(r,S.breaks.enabled,'erg.sw.break',`Every ${egSel('brk','Break interval')} take ${egSel('brkDur','Break duration')} to stretch`);
       if(k==='tg'&&l==='Have some water') return R.tg(r,S.water.enabled,'erg.sw.water',`Every ${egSel('water','Water interval')}`);
-      if(k==='tg'&&l==='Head angle (AirPods Pro)') return R.tg(r,S.posture.enabled,'erg.posture',`A nudge when your head stays tilted down for ${egSel('dwell','Head tilt dwell')}`);
+      if(k==='tg'&&l==='Head angle (AirPods Pro)') return R.tg(r,S.posture.enabled,'erg.posture',`When your head stays tilted down for ${egSel('dwell','Head tilt dwell')}`);
       if(k==='motion'){ const ms=N.motion&&N.motion.status; return `<p class="snote">${esc(EG.C.motionText[ms]||EG.C.motionText.error)}${S.posture.enabled&&ms==='ready'?' <a class="link" data-sk="erg.recal">Recalibrate</a>':''}</p>`; }
       if(k==='tg'&&l==='Meeting countdown') return R.tg(r,m.enabled,'erg.sw.meeting',`A countdown 30 min before meetings in <select class="isel" data-sk="erg.scope" aria-label="Which calendars"><option value="all" ${m.allCalendars?'selected':''}>All calendars</option><option value="chosen" ${m.allCalendars?'':'selected'}>Chosen calendars</option></select>`);
       if(k==='calstat'){ const html=EG.calLine(); return html?`<div class="snote">${html}</div>`:''; }
@@ -54674,20 +54752,29 @@ if(OfficeKitData.source==='real'){
     return IV.bench;
   }
   function enter(spec){
-    const b=IV.bench, preset=D.presetFor(spec.id,C.destinations), opened=b.open('documents');
+    const b=IV.bench, preset=D.presetFor(IV.words?'invoice_amount_in_words':spec.id,C.destinations), opened=b.open('documents');
+    IV.words=false;
     // As the 1.0.190 shell did: the preset arrives while the opening load runs and is applied when it ends.
     if(preset) b.applyPreset(preset);
     return opened;
   }
+  /* Amount in words stands on its own: type an amount, copy the words. The invoice setting is one link away. */
+  const WORDS='invoice_amount_in_words', barClick_inv=barClick;
+  barClick=function(id){ const s=st.spec;
+    if(id!=='b-copy'||!s||s.id!==WORDS||!canRun(st.tool)) return barClick_inv.apply(this,arguments);
+    const r=tstate(s).result; if(r) resultCopy(r.items[0][1]).then(()=>toast('Copied'),e=>toast(e.message)); };
   const START='Invoices, clients and PDFs are kept in one folder on this Mac. Put it in iCloud Drive or Dropbox if you want a copy elsewhere.';
   function locked(spec,v,t){
-    v.innerHTML=`<div class="tool" style="max-width:720px">${lockLine(t)}<div class="card"><h2 style="font:600 19px var(--display);color:var(--ink)">Start invoicing</h2><p class="muted" style="font-size:13.5px;margin-top:6px">${esc(START)}</p>
+    v.innerHTML=`<div class="tool" style="max-width:720px">${lockLine(t)}<div class="card"><h2 style="font:600 19px var(--display);color:var(--ink)">${esc(D.startTitle(spec.id,C.destinations))}</h2><p class="muted" style="font-size:13.5px;margin-top:6px">${esc(START)}</p>
       <div style="margin-top:16px"><button class="btn primary" type="button" data-ivlock>Choose a folder…</button></div></div></div>`;
     noBar();
     v.onclick=e=>{ if(e.target.closest('[data-ivlock]')) gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
   }
   BESPOKE.invoices=(spec,v,t)=>{
     ['onclick','onchange','oninput','onkeydown','ondrop','ondragover','ondragstart','ondblclick','onpointerdown','onfocusin','onmouseover'].forEach(k=>{ v[k]=null; });
+    if(spec.id===WORDS){ tstate(spec).generic=true; drawTool(spec,v,t);
+      $('.nl-in',v).insertAdjacentHTML('beforeend','<p class="faint" style="margin-top:16px"><a class="link" data-ivwords tabindex="0" role="button">Print it on my invoices…</a></p>');
+      $('[data-ivwords]',v).onclick=()=>{ IV.words=true; openTool('invoice_manager'); }; return; }
     if(!canRun(t)){ locked(spec,v,t); return; }
     const b=bench(); noBar();
     v.append(IV.wrap);

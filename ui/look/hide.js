@@ -105,11 +105,11 @@ function hdSide(){
   if(HIDE.stage==='scan'||HIDE.busy) return top+'<div class="fi-loading"></div>';
   const rows=HIDE.items, sure=rows.filter(r=>!r.maybe), maybe=rows.filter(r=>r.maybe);
   return `${top}<div class="hd-sum" aria-live="polite"><b></b><button type="button" class="link" data-hdo="look"></button></div>
-    <div class="seg" role="group" aria-label="How to hide">${[['mask','Keep a hint'],['redact','Black out']].map(([k,l])=>`<button type="button" aria-pressed="${HIDE.how===k}" data-hhow="${k}">${l}</button>`).join('')}</div><p class="hd-how"></p>
+    <div class="hd-ways"><div class="seg" role="group" aria-label="How to hide">${[['mask','Keep a hint'],['redact','Black out']].map(([k,l])=>`<button type="button" aria-pressed="${HIDE.how===k}" data-hhow="${k}">${l}</button>`).join('')}</div><p class="hd-how"></p></div>
     <div class="hd-own">${hdOwnHTML()}</div>
     ${HD_KINDS.map(([name,types])=>[name,sure.filter(r=>types.includes(r.type))]).filter(([,l])=>l.length).map(([n,l])=>hdGroup(n,l)).join('')}
     ${maybe.length?hdGroup('Have a look at these',maybe,'They could be private, or not. Click the ones to hide.').replace('hd-g','hd-g look'):''}
-    <p class="hd-tail">${rows.length?'':'<b>Nothing personal was found.</b> '}The search can miss things, so read the page once. ${HIDE.rep.pages?'Drag over':'Select'} anything else you want to hide.${HIDE.rep.more?' Only the start of this long file is shown here; all of it was searched.':''}</p>`;
+    <p class="hd-tail">The search can miss things, so read the page once. ${HIDE.rep.pages?`Drag over anything ${rows.length?'else ':''}you want to hide.`:`Select any ${rows.length?'other ':''}words to hide them.`}${HIDE.rep.more?' Only the start of this long file is shown here; all of it was searched.':''}</p>`;
 }
 /* Everything that follows from what is hidden, in place: nothing is drawn again, so focus and scroll stay. */
 function hdSync(){
@@ -120,7 +120,7 @@ function hdSync(){
   $$('.hd-row[data-hr]',v).forEach(n=>hdRowSync(n,HIDE.items[+n.dataset.hr]));
   $$('[data-hgall]',v).forEach(b=>{ const all=b.closest('.hd-g').dataset.hg.split(',').every(i=>HIDE.items[+i].hits.every(hdOn)); b.textContent=all?'Show all':'Hide all'; });
   const n=hdCount(), left=HIDE.items.filter(r=>r.maybe&&!r.hits.some(hdOn)).length, sum=$('.hd-sum',v), eg=[...HIDE.rep.matches].find(x=>hdOn(x)&&['card','phone','email'].includes(x.type))||HIDE.rep.matches.find(hdOn);
-  $('b',sum).textContent=n?`${hdPlural(n,'detail')} hidden`:'Nothing hidden yet'; $('.link',sum).textContent=left?`${left} more to look at`:'';
+  $('b',sum).textContent=n?`${hdPlural(n,'detail')} hidden`:HIDE.items.length?'Nothing hidden yet':'Nothing personal was found'; $('.hd-ways',v).hidden=!n&&!HIDE.items.length; $('.link',sum).textContent=left?`${left} more to look at`:'';
   $('.hd-how',v).textContent=HIDE.how==='redact'?'Nothing of it can be read in the copy.':eg?`A little stays, so people can tell which one it is: ${eg.hidden}`:'A little stays, so people can tell which one it is.';
   $$('[data-hhow]',v).forEach(b=>b.setAttribute('aria-pressed',b.dataset.hhow===HIDE.how));
   hdBar();
@@ -132,7 +132,7 @@ function hdBar(){
   if(HIDE.busy) return ownBar(`<span class="spin"></span>${esc(HIDE.busy)}`,[]);
   const kind=HD_PIC.test(HIDE.file.name)?'Copy picture':HD_WORDS.test(HIDE.file.name)?'Copy text':'';
   if(HIDE.stage==='saved') return ownBar(esc(HIDE.note||'Your original stays as it is.'),[kind&&{l:kind,fn:hdCopy},HIDE.saved&&HIDE.saved.state==='saved'&&HIDE.source.reveal?{l:'Show in Finder',p:1,fn:()=>HIDE.source.reveal()}:{l:'Save the copy',p:1,fn:hdSave}].filter(Boolean),'ok');
-  const n=hdCount(); ownBar(HIDE.err?esc(HIDE.err):HIDE.note?esc(HIDE.note):n?'Your original stays as it is.':'Hide at least one detail to make a copy.',[kind&&{l:kind,dis:!n,fn:paidOr(t,t.n,hdCopy)},{l:'Save the copy',p:1,dis:!n,fn:paidOr(t,t.n,hdSave)}].filter(Boolean),HIDE.err?'bad':'');
+  const n=hdCount(); ownBar(HIDE.err?esc(HIDE.err):HIDE.note?esc(HIDE.note):n?'Your original stays as it is.':HIDE.items.length?'Hide at least one detail to make a copy.':HIDE.rep.pages?'Drag over anything you want to hide.':'Select any words to hide them.',[kind&&{l:kind,dis:!n,fn:paidOr(t,t.n,hdCopy)},{l:'Save the copy',p:1,dis:!n,fn:paidOr(t,t.n,hdSave)}].filter(Boolean),HIDE.err?'bad':'');
 }
 
 /* ── doing ── */

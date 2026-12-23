@@ -102,7 +102,7 @@ SPEC({
 SPEC({
   id: "invoice_proforma",
   src: "assets/officekit-slice-invoices.js:6, :47 (proforma rule), :59 (PRO- prefix), :1151 (Convert to invoice)",
-  lede: "Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice once issued.",
+  lede: "A preview of an invoice, sent before the work is agreed. Turn it into the real invoice later.",
   layout: "wide",
   tabs: null,
   input: { kind: "form" },
@@ -169,7 +169,7 @@ SPEC({
 SPEC({
   id: "invoice_credit_note",
   src: "assets/officekit-slice-invoices.js:8, :49 (credit_note rule), :830-846 (creditSource, creditFields), officekit/invoices/domain.py:368-371",
-  lede: "Credit part or all of an issued invoice, capped at its balance, with a printed reason.",
+  lede: "Take back part or all of an invoice you already sent, with the reason printed on it.",
   layout: "wide",
   tabs: null,
   input: { kind: "form" },
@@ -202,7 +202,7 @@ SPEC({
 SPEC({
   id: "invoice_purchase_order",
   src: "assets/officekit-slice-invoices.js:9, :50 (purchase_order rule), :1152 (Create packing slip)",
-  lede: "Start a purchase order to a supplier in Invoices, numbered PO-.",
+  lede: "Order goods or work from a supplier, with a document they can sign off.",
   layout: "wide",
   tabs: null,
   input: { kind: "form" },
@@ -303,14 +303,14 @@ SPEC({
 SPEC({
   id: "invoice_amount_in_words",
   src: "assets/officekit-slice-invoices.js:12, :57 (WORDINGS), :1597-1601 (Settings › Invoice design), officekit/invoices/words.py",
-  lede: "Print the invoice total in words under the totals, in million and billion or lakh and crore.",
-  layout: "wide",
+  lede: "Writes any amount out in words, for a cheque, a receipt or an invoice.",
+  layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "wording", label: "Amount in words", type: "select", options: ["Off", "Follow the currency", "Million and billion", "Lakh and crore"], default: "Off", help: "Prints after the totals; English only" },
+    { id: "total", label: "Amount", type: "number", default: "12540000.50" },
     { id: "currency", label: "Currency", type: "select", options: ["USD", "EUR", "GBP", "JPY", "INR", "CAD", "AUD", "CHF", "AED", "SGD", "CNY", "KWD"], default: "INR" },
-    { id: "total", label: "Invoice total", type: "text", default: "12540000.50", help: "Sample total from the open draft" }
+    { id: "wording", label: "Large numbers", type: "select", options: ["Follow the currency", "Million and billion", "Lakh and crore"], default: "Follow the currency" }
   ],
   action: null,
   live: true,
@@ -322,15 +322,15 @@ SPEC({
     const MAJOR = {USD:["Dollar","Dollars"],CAD:["Dollar","Dollars"],AUD:["Dollar","Dollars"],SGD:["Dollar","Dollars"],EUR:["Euro","Euros"],GBP:["Pound","Pounds"],JPY:["Yen","Yen"],INR:["Rupee","Rupees"],CHF:["Franc","Francs"],AED:["Dirham","Dirhams"],CNY:["Yuan","Yuan"],KWD:["Dinar","Dinars"]};
     const MINOR = {USD:["Cent","Cents"],CAD:["Cent","Cents"],AUD:["Cent","Cents"],SGD:["Cent","Cents"],EUR:["Cent","Cents"],GBP:["Penny","Pence"],INR:["Paisa","Paise"],CHF:["Centime","Centimes"],AED:["Fils","Fils"],CNY:["Fen","Fen"],KWD:["Fils","Fils"]};
     const PREC = {JPY:0,KWD:3}, SYM = {USD:"$",EUR:"€",GBP:"£",JPY:"¥",INR:"₹",CAD:"CA$",AUD:"A$",CHF:"CHF",AED:"AED",SGD:"S$",CNY:"CN¥",KWD:"KWD"};
-    const code = values.currency || "INR", p = PREC[code] ?? 2, wording = values.wording || "Off";
+    const code = values.currency || "INR", p = PREC[code] ?? 2, wording = values.wording || "Follow the currency";
     const below = n => { const w = []; if (n >= 100) { w.push(ONES[Math.floor(n / 100)], "Hundred"); n %= 100; } if (n >= 20) { w.push(TENS[Math.floor(n / 10)]); n %= 10; } if (n || !w.length) w.push(ONES[n]); return w; };
     const words = (n, scales) => { let w = []; for (const [size, name] of scales) if (n >= size) { w = w.concat(words(Math.floor(n / size), scales), [name]); n %= size; } if (n || !w.length) w = w.concat(below(n)); return w; };
     const raw = String(values.total ?? "").trim();
-    if (!/^\d{1,16}(\.\d+)?$/.test(raw)) return { kind: "kv", items: [["Amount in words", "Enter an amount such as 1250.00"]] };
+    if (!/^\d{1,16}(\.\d+)?$/.test(raw)) throw Error("Enter an amount such as 1250.00.");
     const [ip, fp = ""] = raw.split(".");
     let whole = Number(ip), minor = Number((fp + "0".repeat(p + 1)).slice(0, p) || "0");
     if (Number(fp[p] || "0") >= 5) { minor += 1; if (minor >= 10 ** p) { minor = 0; whole += 1; } } // ROUND_HALF_UP
-    if (whole > 1e15 || (whole === 1e15 && minor)) return { kind: "kv", items: [["Amount in words", "The amount is outside the supported range."]] };
+    if (whole > 1e15 || (whole === 1e15 && minor)) throw Error("This amount is too large to write out.");
     const indian = wording === "Follow the currency" ? code === "INR" : wording === "Lakh and crore";
     const scales = indian ? IND : WEST, unit = (names, c) => (c === 1 ? names[0] : names[1]);
     let text = words(whole, scales).concat([unit(MAJOR[code] || [code, code], whole)]).join(" ");
@@ -338,18 +338,17 @@ SPEC({
     text += " Only";
     const group = s => indian && s.length > 3 ? s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + s.slice(-3) : s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
     const shown = SYM[code] + group(String(whole)) + (p ? "." + String(minor).padStart(p, "0") : "");
-    return { kind: "kv", items: [["Printed under the total", wording === "Off" ? "Not printed (Amount in words is off)" : text], ["Invoice total", shown]] };
+    return { kind: "kv", items: [["In words", text], ["Amount", shown]], copy: true };
   },
   result: {
     kind: "kv",
-    items: [["Printed under the total", "One Crore Twenty Five Lakh Forty Thousand Rupees and Fifty Paise Only"], ["Invoice total", "₹1,25,40,000.50"]],
-    note: "Off by default. Follow the currency uses lakh and crore for currencies grouped the Indian way (INR), million and billion otherwise.",
-    copy: false, download: false, reveal: false
+    items: [["In words", "One Crore Twenty Five Lakh Forty Thousand Rupees and Fifty Paise Only"], ["Amount", "₹1,25,40,000.50"]],
+    copy: true, download: false, reveal: false
   },
-  errors: ["The amount is outside the supported range."],
+  errors: ["This amount is too large to write out."],
   custom: "invoices",
   customNotes: [
-    "Not a separate page: opens Invoices › Settings › Invoice design with focus on the \"Amount in words\" select (Off, Follow the currency, Million and billion, Lakh and crore). Saved per design; off by default.",
+    "Works on its own, without an invoice folder. \"Print it on my invoices\" opens Invoices › Settings › Invoice design with focus on the \"Amount in words\" select (Off, Follow the currency, Million and billion, Lakh and crore). Saved per design; off by default.",
     "When on, the PDF prints the total in words after the totals, e.g. \"One Thousand Two Hundred Fifty Dollars Only\"; English only.",
     "Unit names per currency: Dollar/Cent, Euro/Cent, Pound/Penny–Pence, Yen, Rupee/Paisa–Paise, Franc/Centime, Dirham/Fils, Yuan/Fen, Dinar/Fils; other codes print the code and Cents.",
     "Rounds half-up to the currency precision (JPY 0, KWD 3, others 2) before spelling; limit 10^15."

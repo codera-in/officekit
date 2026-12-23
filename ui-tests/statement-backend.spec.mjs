@@ -32,7 +32,7 @@ test('a generated statement PDF is extracted, balance-checked and saved as CSV',
   const fc = page.waitForEvent('filechooser');
   await page.locator('#v-tool [data-mfpick="file"]').click();
   await (await fc).setFiles({ name: 'September.pdf', mimeType: 'application/pdf', buffer: statementPdf() });
-  await expect(page.locator('#v-tool .rhead b')).toHaveText('4 transactions · balance check passed', { timeout: 60_000 });
+  await expect(page.locator('#v-tool .rhead b')).toHaveText('4 transactions · the balances add up', { timeout: 60_000 });
   const rows = page.locator('#v-tool table tbody tr');
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(1)).toContainText('SALARY ACME LTD');
@@ -44,7 +44,7 @@ test('a generated statement PDF is extracted, balance-checked and saved as CSV',
   const dl = page.waitForEvent('download');
   await page.locator('#stx-dl').click();
   const got = await dl;
-  expect(got.suggestedFilename()).toBe('statement_export.csv');
+  expect(got.suggestedFilename()).toMatch(/ transactions\.csv$/);
   const csv = (await readFile(await got.path(), 'utf8')).replace(/^\uFEFF/, '');
   const lines = csv.trim().split(/\r?\n/);
   expect(lines).toHaveLength(5);

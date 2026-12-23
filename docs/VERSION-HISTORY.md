@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.12.0 → 1.13.0 | A drop goes to the open tool; the answer first, proof folded under it. |
+| 2026-12-23 | docs/TESTING.md | 1.15.0 → 1.16.0 | Drops on the open tool. |
+| 2026-12-23 | docs/hld/file-intake.md | 1.0.8 → 1.1.0 | Drops go to the open tool; one folder is accepted; the grant allows Rename. |
+| 2026-12-23 | docs/hld/rename-by-content.md | 1.0.3 → 1.0.4 | The group is called “Names that say nothing”. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.11.0 → 1.12.0 | PDF tools show the real new pages; a file picked on the tool choice goes to every tool offered. |
 | 2026-12-23 | docs/TESTING.md | 1.14.0 → 1.15.0 | Live PDF results, and files handed to speech, meeting notes and the image editor. |
 | 2026-12-23 | API-CONTRACT.md | 1.134.0 → 1.135.0 | Progress and Cancel for a request, a stop for app removal, `max_edge` on page thumbnails. |

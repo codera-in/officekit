@@ -205,18 +205,19 @@ test('JSON Compare lists the API\'s changes by path and copies them as a patch',
 const DNS = t => ({ hostname: 'example.com', record_type: t.record_type, status: t.record_type === 'A' ? 'success' : 'no_records', records: t.record_type === 'A' ? ['93.184.215.14'] : [], truncated: false, nameserver: null, duration_ms: 12 });
 const PING = { target: 'example.com', status: 'reachable', packets_sent: 4, packets_received: 4, packet_loss_percent: 0, latency_ms: { min: 10, avg: 12, max: 15, stddev: 1.5 } };
 
-test('Network: DNS and a ping, one bar button after both, and Copy report is the 1.0.190 report', async ({ page }) => {
+test('Network: Check runs DNS and a ping, then offers Copy report (the 1.0.190 report) and Check again', async ({ page }) => {
   const { posts, problems } = await start(page, { tool: 'network_diagnostics', routes: { '/api/network/dns': DNS, '/api/network/ping': PING, '/api/network/interfaces': { include_addresses: true, privacy_notice: 'x', interfaces: [], truncated: false } } });
   await open(page, 'network_diagnostics');
   await page.locator('#nw-host').fill('https://Example.com/path');
-  await page.locator('#nw-host').press('Enter');
+  await expect(page.locator('#abar button:not([hidden])')).toHaveText(['Check']);
+  await page.locator('#b-act').click();
   await expect(page.locator('#v-tool')).toContainText('Reachable');
   await expect(page.locator('#v-tool')).toContainText('93.184.215.14');
   expect(posts.filter(p => p.path.endsWith('/dns')).map(p => p.body.record_type)).toEqual(['A', 'AAAA', 'CNAME', 'NS', 'MX', 'TXT']);
   expect(posts.find(p => p.path.endsWith('/ping')).body).toEqual({ target: 'example.com', count: 4, timeout_seconds: 7 });
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
-  await expect(page.locator('#abar button:not([hidden])')).toHaveCount(1);
-  await page.locator('#b-act').click();
+  await expect(page.locator('#abar button:not([hidden])')).toHaveText(['Copy report', 'Check again']);
+  await page.locator('#abar button', { hasText: 'Copy report' }).click();
   await expect.poll(async () => (await copied(page))[0] || '').toMatch(/^Network check · example\.com\nChecked \d\d:\d\d\n\nPing: Reachable · 4 of 4 replies · 0% loss\nMin 10\.0 ms · Average 12\.0 ms · Max 15\.0 ms · Jitter 1\.50 ms\n\nDNS · system resolver\nA: 93\.184\.215\.14/);
   await page.locator('[data-nw-copy="A"]').click();
   await expect.poll(async () => (await copied(page)).at(-1)).toBe('93.184.215.14');

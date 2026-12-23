@@ -707,6 +707,11 @@ function pgErgSummary(){
   const lead=E.mode==='quiet'&&timed.length?'waiting for quiet hours to end or for you to be back · ':E.mode==='natural'&&timed.length?'Break taken while you were away · ':'';
   return {tone:'ok',text:`On · ${lead}${parts.join(' · ')}`.replace(/ · $/,'')+(timed.length&&E.mode!=='quiet'?' · active time only':'')};
 }
+/* The reminder that was opened comes first, on its own; the rest follow. Shared by the sample and the app. */
+const pgReminders=(rows,hi)=>{ const own=rows.filter(r=>r[0]===hi), rest=rows.filter(r=>r[0]!==hi), sec=(id,h,l)=>`<section class="pg-esec" aria-labelledby="${id}"><h3 id="${id}">${h}</h3><div class="pg-egroup">${l.map(r=>r[1]).join('')}</div></section>`;
+  return (own.length?sec('pg-eh0','This reminder',own)+sec('pg-eh1','Other reminders',rest):sec('pg-eh1','Reminders',rest))+'<p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p>'; };
+/* Turning the opened reminder on is the page's main action, in the bar like every other tool. */
+const pgReminderBar=(hi,on,v)=>hi?ownBar(on?'On. Changes save on their own':'This reminder is off',on?[]:[{l:'Turn it on',p:1,fn:()=>$(`#pg-er-${hi} [role="switch"]`,v).click()}],on?'ok':''):ownBar('Changes save on their own',[]);
 BESPOKE['ergonomics-timer']=(spec,v,t)=>{
   const E=PG.erg, hi=PG_EROW[spec.id];
   if(!E.checked) setTimeout(()=>{ E.checked=true; if(st.spec===spec) draw(); },400);
@@ -724,13 +729,11 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
     v.innerHTML=`<div class="tool" style="max-width:780px">${lockLine(t)}
       <div class="card pg-enow"><span class="pg-dot" data-tone="${s.tone}" aria-hidden="true"></span><span class="pg-entext" role="status" aria-live="polite">${esc(s.text)}</span><span class="pg-saved" role="status">${E.savedAt&&Date.now()-E.savedAt<2500?'Saved':''}</span>
         <span class="pg-elinks"><span class="pg-mwrap">${paused?'<a class="link acc" data-pge="resume">Resume</a>':`<a class="link" data-pge="pause" aria-haspopup="menu" aria-expanded="${!!E.menu}">Pause ▾</a>${E.menu?'<div class="pg-menu" role="menu" aria-label="Pause reminders"><a role="menuitem" class="link" data-pgpause="hour">For 1 hour</a><a role="menuitem" class="link" data-pgpause="tomorrow">Until tomorrow</a><a role="menuitem" class="link" data-pgpause="off">Until I turn it back on</a></div>':''}`}</span><a class="link acc" data-pge="try">Try one now</a></span></div>
-      <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
-        ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes',PG_STEPS.eyes,pgMin,'Eye rest interval')}, look away for ${sel('eyesDur',PG_STEPS.eyesDur,pgSec,'Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',E.on.eyes))}
-        ${row('break','user','Move &amp; stretch',`Every ${sel('brk',PG_STEPS.brk,pgMin,'Break interval')}, a ${sel('brkDur',PG_STEPS.brkDur,pgSec,'Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',E.on.break))}
-        ${row('water','water','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))}
-        ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell',PG_STEPS.dwell,pgSec,'Head tilt dwell')}.`,sw('posture','Head-angle nudges',E.on.posture),`<small class="pg-estate" role="status">${PG_MOTION[E.on.posture?E.motion:(E.motion==='denied'||E.motion==='unavailable'?E.motion:'disabled')]} ${E.on.posture&&E.motion==='ready'?'<a class="link" data-pge="recal">Recalibrate</a>':''}</small>`)}
-        ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-pgscope aria-label="Which calendars"><option value="all" ${E.scope==='all'?'selected':''}>All calendars</option><option value="chosen" ${E.scope==='chosen'?'selected':''}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-pgoffer ${E.offerRec?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',E.on.meeting),calLine())}
-      </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
+      ${pgReminders([['eyes',row('eyes','eye','Rest your eyes',`Every ${sel('eyes',PG_STEPS.eyes,pgMin,'Eye rest interval')} look away for ${sel('eyesDur',PG_STEPS.eyesDur,pgSec,'Eye rest duration')}`,sw('eyes','Rest your eyes reminders',E.on.eyes))],
+        ['break',row('break','user','Move &amp; stretch',`Every ${sel('brk',PG_STEPS.brk,pgMin,'Break interval')} take ${sel('brkDur',PG_STEPS.brkDur,pgSec,'Break duration')} to stretch`,sw('break','Move & stretch reminders',E.on.break))],
+        ['water',row('water','water','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))],
+        ['posture',row('posture','heart','Head angle (AirPods Pro)',`When your head stays tilted down for ${sel('dwell',PG_STEPS.dwell,pgSec,'Head tilt dwell')}`,sw('posture','Head-angle nudges',E.on.posture),`<small class="pg-estate" role="status">${PG_MOTION[E.on.posture?E.motion:(E.motion==='denied'||E.motion==='unavailable'?E.motion:'disabled')]} ${E.on.posture&&E.motion==='ready'?'<a class="link" data-pge="recal">Recalibrate</a>':''}</small>`)],
+        ['meeting',row('meeting','cal','Meeting countdown',`30 minutes before meetings in <select class="pg-sel" data-pgscope aria-label="Which calendars"><option value="all" ${E.scope==='all'?'selected':''}>All calendars</option><option value="chosen" ${E.scope==='chosen'?'selected':''}>Chosen calendars</option></select> <label class="pg-icheck"><input type="checkbox" data-pgoffer ${E.offerRec?'checked':''} aria-label="Offer to record calls"> Offer to record calls</label>`,sw('meeting','Meeting countdowns',E.on.meeting),calLine())]],hi)}
       <section class="pg-esec" aria-labelledby="pg-eh2"><h3 id="pg-eh2">When not to remind me</h3><div class="pg-egroup">
         ${row('quiet','','Quiet hours',`From ${qsel('start','Quiet hours start')} to ${qsel('end','Quiet hours end')}`,sw('quiet','Quiet hours',E.quiet.on))}
         ${row('away','','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','<span class="pg-fixed">Always</span>')}
@@ -740,7 +743,7 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
         ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',E.reduce))}
       </div></section>
       ${pgDemo([['away','away from the Mac'],['quiet','in quiet hours'],['natural','after a natural break'],['airoff','AirPods disconnected'],['airna','no AirPods Pro'],['caldeny','calendar access off'],['calnone','no calendars']])}</div>`;
-    hydrate(v); ownBar('Changes save on their own',[]); showReminder(v,hi);
+    hydrate(v); pgReminderBar(hi,!!E.on[hi],v); showReminder(v,hi);
   };
   const saved=()=>{ E.savedAt=Date.now(); draw(); setTimeout(()=>{ if(st.spec===spec) draw(); },2600); };
   const paid=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };

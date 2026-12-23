@@ -250,7 +250,7 @@ SPEC({
 SPEC({
   id: "network_dns",
   src: "index.html:1703-1724, assets/officekit-slice-developer.js:1558-1620,2356-2500",
-  lede: "Check a host's DNS records with plain-language explanations; a ping runs alongside. Only the host you type leaves this Mac.",
+  lede: "See where a web address points and what its records mean. Only the address you type leaves this Mac.",
   layout: "form",
   tabs: ["Check a host", "This Mac"],
   input: {
@@ -286,7 +286,7 @@ SPEC({
 SPEC({
   id: "network_ping",
   src: "index.html:1703-1724, assets/officekit-slice-developer.js:1584-1600,2370-2395,2460-2500",
-  lede: "Check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records.",
+  lede: "See whether a server answers, and how fast.",
   layout: "form",
   tabs: ["Check a host", "This Mac"],
   input: {
@@ -447,7 +447,7 @@ SPEC({
 SPEC({
   id: "network_diagnostics",
   src: "index.html:1703-1724, assets/officekit-slice-developer.js:1558-1660,2300-2600",
-  lede: "Check whether a host is reachable and what its DNS says, and see this Mac's connection.",
+  lede: "See whether a web address answers and where it points, and how this Mac is connected.",
   layout: "form",
   tabs: ["Check a host", "This Mac"],
   input: { kind: "text", placeholder: "Host name or IP address, then press Enter" },

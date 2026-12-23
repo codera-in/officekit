@@ -725,7 +725,51 @@ pub fn register_media_drop(
     )
 }
 
-/// Register files for the shared OfficeKit intake chooser.
+/// The one folder a drop on the window carries, or None for files. A folder never comes with anything else.
+fn dropped_folder(paths: &[std::path::PathBuf]) -> Result<Option<&std::path::Path>, String> {
+    let is_folder = |path: &std::path::PathBuf| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+    };
+    if !paths.iter().any(is_folder) {
+        return Ok(None);
+    }
+    match paths {
+        [folder] => Ok(Some(folder)),
+        _ => Err("Drop one folder at a time, or only files".into()),
+    }
+}
+
+/// Register a drop on the main window: files as always, or one whole folder (marked, so the page can tell).
+pub fn register_window_drop(
+    paths: Vec<std::path::PathBuf>,
+    address: std::net::SocketAddr,
+    token: &str,
+    api_token: &str,
+) -> Result<Value, String> {
+    let Some(folder) = dropped_folder(&paths)? else {
+        return register_file_intake(paths, address, token, api_token);
+    };
+    let folder = folder
+        .canonicalize()
+        .map_err(|_| "The dropped folder is no longer available".to_string())?;
+    #[cfg(target_os = "macos")]
+    let _ = std::fs::read_dir(&folder);
+    let mut selection = register_with(
+        Some(FILE_INTAKE_TIMEOUT),
+        MAX_REGISTER_RESPONSE_BYTES,
+        address,
+        token,
+        api_token,
+        "file-selections",
+        json!({"paths":[folder],"access":"read-write"}),
+        selection_error,
+    )?;
+    selection["intakeKind"] = Value::String("folder".into());
+    Ok(selection)
+}
+
+/// Register files for the shared OfficeKit intake chooser. The person handed these files over, so the grant is the one
+/// their own choice in the open panel gives: Rename needs to write, and it still asks before it changes a name.
 pub fn register_file_intake(
     paths: Vec<std::path::PathBuf>,
     address: std::net::SocketAddr,
@@ -739,7 +783,7 @@ pub fn register_file_intake(
             let _ = std::fs::read_dir(parent);
         }
     }
-    // A read grant changes nothing on disk, so a deadline is safe here: the capture bar's
+    // A grant changes nothing on disk, so a deadline is safe here: the capture bar's
     // job thread must not hang on a sidecar that never answers.
     register_with(
         Some(FILE_INTAKE_TIMEOUT),
@@ -748,12 +792,12 @@ pub fn register_file_intake(
         token,
         api_token,
         "file-selections",
-        json!({"paths":paths,"access":"read"}),
+        json!({"paths":paths,"access":"read-write"}),
         selection_error,
     )
 }
 
-/// Deadline for a file-intake read grant (state-changing routes such as storage cleanup
+/// Deadline for a file-intake grant (state-changing routes such as storage cleanup
 /// keep no native deadline; their outcome is only known when the service answers).
 const FILE_INTAKE_TIMEOUT: std::time::Duration = crate::backend::with_start(20);
 
@@ -3837,6 +3881,30 @@ mod tests {
             assert!(validate_reveal_ids(invalid, id).is_err());
             assert!(validate_reveal_ids(id, invalid).is_err());
         }
+    }
+
+    #[test]
+    fn a_window_drop_is_files_or_exactly_one_folder() {
+        let folder =
+            std::env::temp_dir().join(format!("officekit-drop-folder-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("a.txt");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(dropped_folder(&[file.clone()]).unwrap(), None);
+        assert_eq!(dropped_folder(&[]).unwrap(), None);
+        assert_eq!(
+            dropped_folder(&[folder.clone()]).unwrap(),
+            Some(folder.as_path())
+        );
+        assert!(dropped_folder(&[folder.clone(), file.clone()]).is_err());
+        assert!(dropped_folder(&[folder.clone(), folder.clone()]).is_err());
+        #[cfg(unix)]
+        {
+            let link = folder.join("link");
+            std::os::unix::fs::symlink(&folder, &link).unwrap();
+            assert_eq!(dropped_folder(&[link]).unwrap(), None);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -20,18 +20,16 @@
       ? recon.status : recon.valid === true ? 'verified' : recon.valid === false ? 'discrepancy' : 'unverified';
     const checked = count(recon.checked_rows), unchecked = count(recon.unverified_rows), mismatches = count(recon.discrepancies_count);
     const n = Array.isArray(data && data.transactions) ? data.transactions.length : 0;
-    const check = { verified: 'balance check passed', partial: 'balance partly checked', discrepancy: 'balance check found differences', unverified: 'balance not checked' }[state];
+    const check = { verified: 'the balances add up', partial: 'some balances checked', discrepancy: 'some balances do not add up', unverified: 'balances not checked' }[state];
     const banner = {
-      verified: ['ok', 'All balance movements matched', `${checked} balance movement${checked === 1 ? '' : 's'} checked; no rows were left unchecked.`],
-      partial: ['warn', 'Some balance rows could not be checked', `${checked} balance movement${checked === 1 ? '' : 's'} checked; ${unchecked} row${unchecked === 1 ? '' : 's'} could not be checked. No mismatch was found in checked movements. Review unchecked rows before relying on this result.`],
-      discrepancy: ['bad', 'A balance mismatch needs review', `${mismatches} checked movement${mismatches === 1 ? '' : 's'} ${mismatches === 1 ? 'does' : 'do'} not match the reported running balance. Other unchecked rows are still shown below.`],
-      unverified: ['n', 'Balance math could not be verified', 'No complete balance movement was available. OfficeKit extracted rows, but it cannot report a pass or a mismatch.'],
+      verified: ['ok', 'Every balance adds up', `Each amount was checked against the balance next to it (${checked} row${checked === 1 ? '' : 's'}).`],
+      partial: ['warn', 'Some rows could not be checked', `The amounts add up in ${checked} row${checked === 1 ? '' : 's'}. ${unchecked} other${unchecked === 1 ? '' : 's'} had too little to check, so read ${unchecked === 1 ? 'it' : 'them'} against your statement.`],
+      discrepancy: ['bad', `${mismatches} row${mismatches === 1 ? ' does' : 's do'} not add up`, `The amount does not match the balance next to it. ${mismatches === 1 ? 'It is' : 'They are'} marked below; compare ${mismatches === 1 ? 'it' : 'them'} with your statement${unchecked ? `. ${unchecked} more could not be checked` : ''}.`],
+      unverified: ['n', 'Read these rows against your statement', 'It shows no running balance to check the amounts with.'],
     }[state];
     return {
       state, checked, unchecked, mismatches, count: n, tone: banner[0], title: banner[1], message: banner[2],
       headline: `${n.toLocaleString('en-US')} ${n === 1 ? 'transaction' : 'transactions'} · ${check}`,
-      detail: 'Review the table, then copy it or download CSV, XLS or XLSX.',
-      counts: `${checked} movements checked · ${unchecked} rows unchecked · ${mismatches} mismatches`,
     };
   }
 
@@ -104,14 +102,17 @@
     const status = (data && data.reconciliation && data.reconciliation.status) || 'unverified';
     return ['Bank statement extraction', '', 'Inputs', `${humanLabel('reconciliation_status')}: ${valueText(status)}`, '', 'Results', humanLabel('transactions'), tableText(rowsOf(data))].join('\n');
   }
-  // Download: 1.0.190's CSV, XLSX and XLS routes, and the result row's text and JSON. Saved as statement_export.<ext>.
+  // Download: 1.0.190's CSV, XLSX and XLS routes, and the result row's text and JSON. The saved file is named after the statement.
   const FORMATS = Object.freeze([
-    { id: 'csv', label: 'Export CSV', ext: 'csv', path: '/api/export/csv' },
-    { id: 'xlsx', label: 'Export Excel (XLSX)', ext: 'xlsx', path: '/api/export/excel' },
-    { id: 'xls', label: 'Legacy Excel (XLS)', ext: 'xls', path: '/api/export/xls' },
-    { id: 'txt', label: 'Text (tab-separated)', ext: 'txt', mime: 'text/plain;charset=utf-8', text: data => tableText(rowsOf(data)) },
-    { id: 'json', label: 'JSON data', ext: 'json', mime: 'application/json', text: data => JSON.stringify(rowsOf(data), null, 2) },
+    { id: 'xlsx', label: 'Excel', ext: 'xlsx', path: '/api/export/excel' },
+    { id: 'csv', label: 'CSV', note: 'Opens in Numbers, Excel and most accounting apps', ext: 'csv', path: '/api/export/csv' },
+    { id: 'xls', label: 'Excel 97–2004', more: true, ext: 'xls', path: '/api/export/xls' },
+    { id: 'txt', label: 'Text with tabs', more: true, ext: 'txt', mime: 'text/plain;charset=utf-8', text: data => tableText(rowsOf(data)) },
+    { id: 'json', label: 'JSON', more: true, ext: 'json', mime: 'application/json', text: data => JSON.stringify(rowsOf(data), null, 2) },
   ]);
 
-  window.OfficeKitStatement = Object.freeze({ LOCALE, DATE_ORDER, locale, dateOrder, reconciliation, rowState, amount, excluded, excludedCards, draft, MAP_FIELDS, headersOk, copyText, tableText, FORMATS, plural });
+  // "Statement-Nov.pdf" saved as Excel is "Statement-Nov transactions.xlsx".
+  const fileName = (source, ext) => `${String(source || '').replace(/\.[^.]+$/, '').trim() || 'Statement'} transactions.${ext}`;
+
+  window.OfficeKitStatement = Object.freeze({ fileName, LOCALE, DATE_ORDER, locale, dateOrder, reconciliation, rowState, amount, excluded, excludedCards, draft, MAP_FIELDS, headersOk, copyText, tableText, FORMATS, plural });
 })(typeof window === 'undefined' ? globalThis : window);

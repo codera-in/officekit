@@ -75,7 +75,7 @@ if(OfficeKitData.source==='real'){
         view==='meeting'?safe('dictation_screen_recording_permission'):null,safe('dictation_hotkey_status'),view==='coach'?safe('speech_coach_status'):null,view==='coach'?safe('quick_controls_status'):null,view==='coach'?null:safe('dictation_meeting_interrupted')]);
       // While one is being finished the recorder lists none; keep showing it.
       if(Array.isArray(left)&&!(A.work&&A.work.kind==='finish')) A.interrupted=left.filter(x=>x&&typeof x.id==='string'&&Number.isFinite(x.startedAt)&&Number.isFinite(x.seconds));
-      A.native={desktop:true,model:model&&typeof model==='object'?{state:model.state,model:model.model,message:model.message,progress:model.progress}:null,
+      A.native={desktop:true,model:model&&typeof model==='object'?{id:model.model_id,state:model.state,model:model.model,message:model.message,progress:model.progress}:null,
         microphone:(mic&&mic.permission)||'unknown',inputMissing:!!mic&&mic.permission==='granted'&&mic.input_available===false,accessibility:(acc&&acc.permission)||'unknown',
         screen:(screen&&screen.permission)||(A.native&&A.native.screen)||'unknown',source:A.meeting.source,
         hotkey:{on:!!hotkey&&!!hotkey.state&&hotkey.state!=='disabled',label:AC.hotkeyLabel(hotkey&&hotkey.key,hotkey&&hotkey.custom_binding)},
@@ -336,14 +336,15 @@ if(OfficeKitData.source==='real'){
     const info=AU.readyLine(view,panel,A.native||{desktop:!!native()},{recording,language:lang,source:recording?A.rec.source:'microphone'});
     return pgReadyLine(info.tone,info.parts,info.link&&info.link.label);
   };
+  const modelSize=m=>{ const said=/([\d.]+ [MG]B)/.exec((SM[m.id]||[])[2]||''); return said?` · ${said[1]}`:''; };
   // The setup steps (1.0.190 renderSetup): the model, the microphone, this Mac's audio for a call, Accessibility to type.
   function stepsHTML(view,panel){
     if(A.rec&&!A.rec.stopping) return '';
     const N=A.native, steps=AU.setupSteps(view,panel,N), miss=steps.filter(s=>s.required&&!s.done).length; if(!miss) return '';
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
-    const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'·';
-      const [title,sub,act]=s.id==='model'?['Download a speech model',m.message||(s.done?'Model ready. Speech to text works offline.':'Checking local model…'),s.done||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+    const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'';
+      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
         :['Accessibility (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
@@ -509,7 +510,7 @@ if(OfficeKitData.source==='real'){
         ownBar(`${ico('check')}Transcribed on this Mac`,[{l:V.copied?'Copied ✓':'Copy',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>copyText('voice',r.tab==='translation'?r.translation:r.text))},
           {l:'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>r.tab==='translation'?saveText('voice',r.translation,`officekit-translation-${day()}.txt`,'text/plain;charset=utf-8','English translation downloaded as a text file.','English translation saved.')
             :saveText('voice',r.text,`transcript-${day()}.txt`,'text/plain;charset=utf-8','Transcript downloaded as a text file.','Transcript saved.'))}],'ok'); }
-      else if(panel==='record') ownBar(steps?'Set up what is listed above to record':other?`Recording in ${esc(recName())}`:'',[]);
+      else if(panel==='record') ownBar(steps?'Finish the steps on this page to record':other?`Recording in ${esc(recName())}`:'',[]);
       else ownBar('',[]);
     };
     const histById=id=>histList().find(x=>x.id===id);

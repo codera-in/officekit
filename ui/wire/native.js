@@ -3,7 +3,9 @@
    Fixture mode and a browser without the shell are untouched. ── */
 // Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
 // Toolkit takes dropped selections when its page opens (ui/wire/media.js).
-const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null};
+const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null,
+  // Pages that take a dropped selection themselves, by the page's own name: {folder: true when it takes folders, take(spec, selection)}.
+  drops:{}};
 const MBF={timer:null,busy:false,again:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;

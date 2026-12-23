@@ -137,9 +137,17 @@ test('Purchase order opens a new purchase order once the workspace has loaded; a
   expect(seen.slice(loads).filter(x => x.startsWith('GET /api/invoice-libraries/lib/'))).toEqual([]);
 });
 
-test('Amount in words opens Settings › Invoice design', async ({ page }) => {
+test('Amount in words writes the amount out as it is typed, and opens the invoice setting from a link', async ({ page }) => {
   await start(page, { bindings: [{ id: 'lib', label: 'Invoices' }], remembered: 'lib' });
   await palette(page, 'Amount in words');
+  await v(page).getByLabel('Amount', { exact: true }).fill('1250.5');
+  await v(page).getByLabel('Currency').selectOption('USD');
+  await expect(v(page).locator('#tresult')).toContainText('One Thousand Two Hundred Fifty Dollars and Fifty Cents Only');
+  await page.locator('#b-copy').click();
+  await expect.poll(async () => (await calls(page, 'result_copy_text')).at(-1)?.text).toBe('One Thousand Two Hundred Fifty Dollars and Fifty Cents Only');
+  await v(page).getByLabel('Amount', { exact: true }).fill('');
+  await expect(v(page).locator('#tresult')).toContainText('Enter an amount such as 1250.00.');
+  await v(page).getByText('Print it on my invoices…').click();
   await expect(v(page).getByLabel('Amount in words')).toBeVisible();
   await expect(v(page).getByLabel('Amount in words')).toBeFocused();
 });

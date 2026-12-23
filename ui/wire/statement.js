@@ -7,7 +7,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   const SC=OfficeKitStatementCode, SD=OfficeKitStatement, SPEC=SPECS.bank_statement;
   const here=()=>st.view==='tool'&&st.spec===SPEC;
   // The page's statement: file, the locale choices it was read with, the answer, and the correction draft.
-  const X={file:null,locale:'auto',order:'auto',data:null,busy:false,err:'',again:false,resultMsg:'',draft:[],resolved:new Set(),fmt:'csv'};
+  const X={file:null,locale:'auto',order:'auto',data:null,busy:false,err:'',again:false,resultMsg:'',draft:[],resolved:new Set(),fmt:'xlsx'};
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
   const readJson=async r=>{ try{ return await r.json(); }catch(_){ return {}; } };
   const post=(path,init)=>window.fetch(OfficeKitApi.url(path),{method:'POST',cache:'no-store',...init});
@@ -65,13 +65,13 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
       v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
       hydrate(v); noBar(); countButtons(); return; }
     const d=X.data, R=SD.reconciliation(d), ex=SD.excluded(d), rows=d.transactions||[], said=rows.some(tx=>SD.rowState(tx).label!=='Not checked'); // with no balances at all, the line above says it once
-    v.innerHTML=`<div class="tool" style="max-width:none">${top(ts)}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(R.headline)}</b><div class="m">${esc(R.detail)}</div></div><a class="link" data-mfpick="again">Choose another statement</a></div>
+    v.innerHTML=`<div class="tool" style="max-width:none">${top(ts)}<div class="rcard rise"><div class="rhead"><span class="ok${R.tone==='ok'?'':' n'}">${ico(R.tone==='ok'?'check':'info')}</span><div><b>${esc(R.headline)}</b></div><a class="link" data-mfpick="again">Choose another statement</a></div>
       ${X.resultMsg?`<div class="rnote" role="status" style="color:var(--ok)">${ico('check')}<span>${esc(X.resultMsg)}</span></div>`:''}
-      <div class="rnote" role="status" aria-live="polite"><span class="${TONE[R.tone]}">${esc(R.title)}</span><span>${esc(R.message)}<br><span class="faint" aria-label="Reconciliation counts">${esc(R.counts)}</span></span></div>
+      <div class="rnote" role="status" aria-live="polite"><span class="${TONE[R.tone]}">${esc(R.title)}</span><span>${esc(R.message)}</span></div>
       ${ex?`<div class="rnote" role="status" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(ex.title)} These source rows were not counted as transactions. <details class="mf-disc" style="margin-top:6px"><summary>Review excluded rows</summary><p>${ex.items.map(esc).join('<br>')}${ex.overflow?`<br>${esc(ex.overflow)}`:''}</p></details></span></div>`:''}
       <div class="rbody"><div style="overflow:auto"><table class="tb"><thead><tr>${['#','Date','Description','Debit (Out)','Credit (In)','Balance',...(said?['Status']:[])].map((c,i)=>`<th class="${i>=3&&i<=5?'r':''}">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(tx=>{ const s=SD.rowState(tx);
         return `<tr class="${s.tone==='bad'?'mf-badrow':s.tone==='warn'?'mf-warnrow':''}"><td class="faint">${esc(tx.id)}</td><td>${cell(tx.date||'-','Date')}</td><td>${cell(tx.description||'-','Description')}</td><td class="r">${tx.debit!=null?SD.amount(tx.debit):'-'}</td><td class="r">${tx.credit!=null?SD.amount(tx.credit):'-'}</td><td class="r">${tx.balance!=null?SD.amount(tx.balance):'-'}</td>${said?`<td><span class="${TONE[s.tone]}">${esc(s.label)}</span></td>`:''}</tr>`; }).join('')}</tbody></table></div></div>
-      <div class="rfoot">${ico('mac')}Amounts have no currency symbol because the source currency is not inferred or converted. A balance check confirms arithmetic only. It does not verify the statement’s authenticity. Missing amounts stay unverified. Long values show two lines and expand; exports keep full values.</div></div></div>`;
+      <div class="rfoot">${ico('mac')}Amounts are as printed, without a currency. The balance check is only a sum; it can’t tell whether the statement is genuine.</div></div></div>`;
     hydrate(v);
     ownBar(`${SD.plural(rows.length,'transaction')}`,[{l:'Review & correct',fn:paidOr(t,t.n,review)},{l:'Copy',fn:paidOr(t,t.n,copy)},{l:'Download',p:1,ic:'download',fn:paidOr(t,t.n,downloadSheet)}],'ok');
   }
@@ -79,9 +79,11 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   /* ── Copy and Download (1.0.190's result row: snapshot text; CSV/XLSX/XLS from the export routes, text and JSON) ── */
   async function copy(){ try{ await resultCopy(SD.copyText(X.data)); toast('Copied'); say('Copied to clipboard.','ok'); }catch(e){ say(e.message,'bad'); } }
   function downloadSheet(){
-    const paint=()=>sheet(`<h2>Download the table</h2><p class="sub">The file is named statement_export.</p><div class="fields" style="margin-top:12px" role="radiogroup" aria-label="File format">${SD.FORMATS.map(f=>`<div class="model" role="radio" tabindex="0" aria-checked="${f.id===X.fmt}" data-stfmt="${f.id}"><span class="rd"></span><span class="t"><b>${esc(f.label)}</b></span></div>`).join('')}</div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="stx-dl">Download</button></div>`);
+    const row=f=>`<div class="model" role="radio" tabindex="0" aria-checked="${f.id===X.fmt}" data-stfmt="${f.id}"><span class="rd"></span><span class="t"><b>${esc(f.label)}</b>${f.note?`<span>${esc(f.note)}</span>`:''}</span></div>`, more=SD.FORMATS.filter(f=>f.more);
+    const named=()=>SD.fileName(X.file&&X.file.name,SD.FORMATS.find(f=>f.id===X.fmt).ext);
+    const paint=()=>sheet(`<h2>Download the table</h2><p class="sub">Saved as <b id="stx-name">${esc(named())}</b></p><div style="margin-top:12px" role="radiogroup" aria-label="File format"><div class="fields">${SD.FORMATS.filter(f=>!f.more).map(row).join('')}</div><details class="mf-disc" style="margin-top:12px" ${more.some(f=>f.id===X.fmt)?'open':''}><summary>Other formats</summary><div class="fields" style="margin-top:8px">${more.map(row).join('')}</div></details></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="stx-dl">Download</button></div>`);
     paint();
-    const s=$('#sheet'); s.onclick=e=>{ const r=e.target.closest('[data-stfmt]'); if(r){ X.fmt=r.dataset.stfmt; $$('[data-stfmt]',s).forEach(x=>x.setAttribute('aria-checked',x===r)); } if(e.target.closest('#stx-dl')){ s.onclick=null; closeSheet(); exportAs(X.fmt); } };
+    const s=$('#sheet'); s.onclick=e=>{ const r=e.target.closest('[data-stfmt]'); if(r){ X.fmt=r.dataset.stfmt; $$('[data-stfmt]',s).forEach(x=>x.setAttribute('aria-checked',x===r)); $('#stx-name').textContent=named(); } if(e.target.closest('#stx-dl')){ s.onclick=null; closeSheet(); exportAs(X.fmt); } };
   }
   async function exportAs(id){
     const f=SD.FORMATS.find(x=>x.id===id), data=X.data; if(!f||!data) return;
@@ -94,7 +96,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
         if(!r.ok){ const b=await readJson(r); throw Object.assign(Error(typeof b.detail==='string'?b.detail:'Export Failed'),{op:r.status!==403}); }
         blob=await r.blob(); }
       else blob=new Blob([f.text(data)],{type:f.mime});
-      const o=await resultSave(blob,`statement_export.${f.ext}`);
+      const o=await resultSave(blob,SD.fileName(X.file&&X.file.name,f.ext));
       if(o.state==='cancelled') return;
       const m=o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`; toast(m); say(m,'ok');
     }catch(e){ const m=e.message||'The statement could not be downloaded.'; say(m,'bad'); if(e.op&&here()&&window.OfficeKitOpError) window.OfficeKitOpError(m,e.trace); }

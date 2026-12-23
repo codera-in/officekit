@@ -24,20 +24,29 @@ if(OfficeKitData.source==='real'){
     return IV.bench;
   }
   function enter(spec){
-    const b=IV.bench, preset=D.presetFor(spec.id,C.destinations), opened=b.open('documents');
+    const b=IV.bench, preset=D.presetFor(IV.words?'invoice_amount_in_words':spec.id,C.destinations), opened=b.open('documents');
+    IV.words=false;
     // As the 1.0.190 shell did: the preset arrives while the opening load runs and is applied when it ends.
     if(preset) b.applyPreset(preset);
     return opened;
   }
+  /* Amount in words stands on its own: type an amount, copy the words. The invoice setting is one link away. */
+  const WORDS='invoice_amount_in_words', barClick_inv=barClick;
+  barClick=function(id){ const s=st.spec;
+    if(id!=='b-copy'||!s||s.id!==WORDS||!canRun(st.tool)) return barClick_inv.apply(this,arguments);
+    const r=tstate(s).result; if(r) resultCopy(r.items[0][1]).then(()=>toast('Copied'),e=>toast(e.message)); };
   const START='Invoices, clients and PDFs are kept in one folder on this Mac. Put it in iCloud Drive or Dropbox if you want a copy elsewhere.';
   function locked(spec,v,t){
-    v.innerHTML=`<div class="tool" style="max-width:720px">${lockLine(t)}<div class="card"><h2 style="font:600 19px var(--display);color:var(--ink)">Start invoicing</h2><p class="muted" style="font-size:13.5px;margin-top:6px">${esc(START)}</p>
+    v.innerHTML=`<div class="tool" style="max-width:720px">${lockLine(t)}<div class="card"><h2 style="font:600 19px var(--display);color:var(--ink)">${esc(D.startTitle(spec.id,C.destinations))}</h2><p class="muted" style="font-size:13.5px;margin-top:6px">${esc(START)}</p>
       <div style="margin-top:16px"><button class="btn primary" type="button" data-ivlock>Choose a folder…</button></div></div></div>`;
     noBar();
     v.onclick=e=>{ if(e.target.closest('[data-ivlock]')) gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
   }
   BESPOKE.invoices=(spec,v,t)=>{
     ['onclick','onchange','oninput','onkeydown','ondrop','ondragover','ondragstart','ondblclick','onpointerdown','onfocusin','onmouseover'].forEach(k=>{ v[k]=null; });
+    if(spec.id===WORDS){ tstate(spec).generic=true; drawTool(spec,v,t);
+      $('.nl-in',v).insertAdjacentHTML('beforeend','<p class="faint" style="margin-top:16px"><a class="link" data-ivwords tabindex="0" role="button">Print it on my invoices…</a></p>');
+      $('[data-ivwords]',v).onclick=()=>{ IV.words=true; openTool('invoice_manager'); }; return; }
     if(!canRun(t)){ locked(spec,v,t); return; }
     const b=bench(); noBar();
     v.append(IV.wrap);

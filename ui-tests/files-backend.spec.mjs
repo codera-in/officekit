@@ -87,7 +87,7 @@ test('ZIP & archives makes a ZIP of two temp files, then extracts it into a new 
     const v = page.locator('#v-tool');
     await v.locator('[data-mfpick="files"]').click();
     await expect(v.locator('#ft-zip-name')).toHaveValue('archive');
-    await expect(page.locator('#status')).toContainText('Make ZIP of 2 items');
+    await expect(v).toContainText('2 files');
     await page.locator('#b-act').click();
     await expect(page.locator('#status')).toContainText(/Saved bundle\.zip · .*Originals unchanged\./);
     expect((await readdir(dir)).sort()).toEqual(['bundle.zip', 'in']);
@@ -120,7 +120,7 @@ test('Find files searches only the temp folder it is given and lists its empty f
     await expect(v.locator('[data-count="empty-files"]')).toHaveText('1');
     await expect(v.locator('tbody')).toContainText('empty.log');
     await expect(v.locator('[data-count="empty-folders"]')).toHaveText('1');
-    await expect(page.locator('#status')).toContainText('Review only · nothing is moved or deleted');
+    await expect(page.locator('#status')).toContainText('Only a list. Nothing is moved or deleted.');
     expect((await readdir(join(dir, 'root'))).sort()).toEqual(['empty-folder', 'empty.log', 'full.txt']);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
@@ -179,7 +179,7 @@ test('Rename by content: a group ticks together, and another mode or leaving out
     await start(page);
     await queue(page, '__sel', await select(request, [root], 'read-write'));
     await open(page, 'batch_rename');
-    const v = page.locator('#v-tool'), act = page.locator('#b-act'), all = page.getByRole('checkbox', { name: 'All in Random names' }), typed = field(page, 'a8f3e2c1.txt');
+    const v = page.locator('#v-tool'), act = page.locator('#b-act'), all = page.getByRole('checkbox', { name: 'All in Names that say nothing' }), typed = field(page, 'a8f3e2c1.txt');
     await v.locator('[data-mfpick="folder"]').click();
     await expect(act).toHaveText('Rename 2 files');
     await box(page, 'a8f3e2c1.txt').uncheck();

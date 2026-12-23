@@ -3216,7 +3216,7 @@ def resolve_file_reveal(job_id: str, body: FileRevealRequest, request: Request):
 
 def direct_file_error(error):
     if isinstance(error, PermissionError):
-        return HTTPException(status_code=403, detail="Access to this selection or destination was not granted.")
+        return HTTPException(status_code=403, detail="OfficeKit isn’t allowed to use this file or folder. Choose it again.")
     if isinstance(error, FileExistsError):
         return HTTPException(status_code=409, detail="Files or destination changed. Review the selection again.")
     if isinstance(error, FileNotFoundError):

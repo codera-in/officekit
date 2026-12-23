@@ -162,13 +162,15 @@ if(OfficeKitData.source==='real'){
       if(rep.skipped_links) extras.push(`${FC.count(rep.skipped_links,'link')} not followed.`);
       if(rep.denied_folders) extras.push(`${FC.count(rep.denied_folders,'folder')} could not be opened (permission denied).`);
       for(const n of rep.platform_limits||[]) extras.push(n);
+      const sums=`<h2>${spec.id==='file_hash'?`Fingerprints of ${esc(FC.baseName(row.name))}`:'Checksums'}</h2><div class="kv">${sum('sha256','SHA-256','')}${sum('sha512','SHA-512','')}${sum('md5','MD5',' · not for security')}</div>
+        <div class="fld" style="margin-top:12px"><label for="mf-check">Check against</label><div class="input"><input id="mf-check" data-mfin="check" value="${esc(INS.check)}" placeholder="Paste the expected checksum" spellcheck="false" autocomplete="off"></div><div class="help" id="ft-check-result" role="status">${verdict?`<span class="${verdict.ok?'mf-good':'mf-bad'}">${esc(verdict.text)}</span>`:'Spaces and colons are ignored; upper or lower case both work.'}</div></div>`;
+      const what=spec.id==='file_type'?`<div class="card mf-what" data-mfwhat><h2>${esc(row.detected_type)}</h2><p>${row.extension_matches===false?'The name says something else.':row.extension?`The name fits: ${esc(row.extension)}.`:'The name has no ending that says so.'}</p></div>`:'';
       const details=`<div class="card"><h2>${esc(FC.baseName(row.name))}</h2><div class="kv">${kv('Real type',esc(row.detected_type+mime))}${row.extension_matches===false?`<div class="row mf-warnrow" data-mismatch="true"><span></span><b class="mf-v"><span class="chip-warn">Name says ${esc(row.extension||'no extension')} · doesn’t match</span>${row.suggested_extension?` <a class="link" data-mfren>Rename to ${esc(row.suggested_extension)}…</a>`:''}</b></div>`:''}${kv('Size',row.size_bytes<1024?`${row.size_bytes} bytes`:`${FC.bytesText(row.size_bytes)} · ${row.size_bytes.toLocaleString('en-US')} bytes`)}${kv('Created',row.created_at?esc(FC.whenText(row.created_at)):'Unavailable on this system')}${kv('Modified',esc(FC.whenText(row.modified_at)))}${kv('Permissions',esc(`${FC.permissionText(row)} · ${row.mode}`))}${kv('Location',where)}</div>
-        <h2 style="margin-top:14px">Checksums</h2><div class="kv">${sum('sha256','SHA-256','')}${sum('sha512','SHA-512','')}${sum('md5','MD5',' · not for security')}</div>
-        <div class="fld" style="margin-top:12px"><label for="mf-check">Check against</label><div class="input"><input id="mf-check" data-mfin="check" value="${esc(INS.check)}" placeholder="Paste the expected checksum" spellcheck="false" autocomplete="off"></div><div class="help" id="ft-check-result" role="status">${verdict?`<span class="${verdict.ok?'mf-good':'mf-bad'}">${esc(verdict.text)}</span>`:'Spaces and colons are ignored; upper or lower case both work.'}</div></div>
+        ${spec.id==='file_hash'||spec.id==='file_inspector'?'':`<details class="mf-sums" ${INS.sums||INS.check?'open':''}><summary>Fingerprints (checksums)</summary>${sums}</details>`}
         ${extras.length?`<p class="faint mf-hint">${esc(extras.join(' '))}</p>`:''}</div>`;
       const list=multi?`<div class="card mf-list" aria-label="Inspected files">${INS.rows.map((r,i)=>`<button class="mf-li" aria-pressed="${i===INS.index}" data-mfsel="${i}" title="${esc(r.name)}"><b>${esc(FC.baseName(r.name))}</b><span>${esc(FC.bytesText(r.size_bytes))}${r.extension_matches===false?' · doesn’t match':''}</span></button>`).join('')}</div>`:'';
-      v.innerHTML=`<div class="tool" style="max-width:${multi?'1040px':'820px'}">${lockLine(t)}${mfChosen('file',`${FC.baseName(row.name)} · ${FC.bytesText(row.size_bytes)}${multi?` · ${FC.count(INS.rows.length,'file')}`:''}`,'Read on this Mac · the file isn’t changed',links)}
-        <div class="${multi?'mf-two':''}" style="margin-top:12px">${list}<div>${photoCard}${details}</div></div></div>`;
+      v.innerHTML=`<div class="tool" style="max-width:${multi?'1040px':'820px'}">${lockLine(t)}${mfChosen('file',multi?`${FC.count(INS.rows.length,'file')} · ${FC.bytesText(INS.rows.reduce((n,x)=>n+x.size_bytes,0))}`:`${FC.baseName(row.name)} · ${FC.bytesText(row.size_bytes)}`,'',links)}
+        <div class="${multi?'mf-two':''}" style="margin-top:12px">${list}<div>${what}${spec.id==='file_hash'?`<div class="card">${sums}</div>`:''}${photoCard}${details}${spec.id==='file_inspector'?`<div class="card">${sums}</div>`:''}</div></div></div>`;
       hydrate(v); ownBar(statusHtml('Read on this Mac · the file isn’t changed'),[{l:'Copy details',p:1,fn:paidOr(t,t.n,()=>copyText(FC.inspectDetails(row),'Details copied to clipboard.'))}],barCls()||'ok');
     });
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
@@ -184,6 +186,7 @@ if(OfficeKitData.source==='real'){
         sheet(`<h2>Rename to ${esc(r.suggested_extension)}?</h2><p class="sub">Choose ${esc(name)} again to rename it. OfficeKit asks for write access to this one file only.</p><div class="kv" style="margin-top:12px"><div class="row"><span>Now</span><b>${esc(name)}</b></div><div class="row"><span>After</span><b>${esc(to)}</b></div></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="mf-doren">Choose and rename</button></div>`);
         $('#mf-doren').onclick=()=>{ closeSheet(); inspectFixExtension(r); }; }
     };
+    const sums=$('.mf-sums',v); if(sums) sums.ontoggle=()=>{ INS.sums=sums.open; };
     v.oninput=e=>{ if(e.target.dataset.mfin==='check'){ INS.check=e.target.value; const r=FC.checksumMatch(INS.rows[INS.index],INS.check), h=$('#ft-check-result',v); if(h) h.innerHTML=r?`<span class="${r.ok?'mf-good':'mf-bad'}">${esc(r.text)}</span>`:'Spaces and colons are ignored; upper or lower case both work.'; } };
   };
 
@@ -197,13 +200,13 @@ if(OfficeKitData.source==='real'){
     if(from!==undefined&&to!==undefined&&from>to){ say('The start date is after the end date.','bad'); repaint('mf-find'); return; }
     const token=stale(); F.report=null; say('Searching this folder…'); repaint('mf-find');
     try{ const {id,report}=await runJob('find-files',[F.selection.id],options); if(!current(token)) return; F.jobId=id; F.report=report; say('');
-      if(F.chip==='old'&&!FC.findCount('old')) F.chip=(FC.FIND_CHIPS.find(([k])=>FC.findCount(k)>0)||[F.chip])[0]; } // open on something that was found
+      if(F.chip==='old'&&st.spec&&st.spec.id!=='file_age_finder'&&!FC.findCount('old')) F.chip=(FC.FIND_CHIPS.find(([k])=>FC.findCount(k)>0)||[F.chip])[0]; } // open on something that was found
     catch(e){ if(!current(token)) return; say(e.message,'bad'); }
     repaint('mf-find');
   }
   BESPOKE['mf-find']=(spec,v,t)=>{
     const name=F.selection&&F.selection.displayNames&&F.selection.displayNames[0];
-    const head=name?mfChosen('folder',`${name}${F.report?` · ${FC.count(F.report.scanned,'file')}`:''}`,'Review only · nothing is moved or deleted',[['folder','Change folder…']]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']]);
+    const head=name?mfChosen('folder',`${name}${F.report?` · ${FC.count(F.report.scanned,'file')}`:''}`,'',[['folder','Change folder…']]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']]);
     if(!F.selection||!F.report){
       v.innerHTML=`<div class="tool">${lockLine(t)}${head}${F.selection?'':'<p class="faint mf-hint">Choose a folder once. OfficeKit looks for every kind of file here at the same time.</p>'}</div>`;
       hydrate(v); ownBar(statusHtml(),[{l:'Copy list',p:1,dis:1}],barCls());
@@ -214,10 +217,10 @@ if(OfficeKitData.source==='real'){
         :F.chip==='range'?`<div class="mf-range"><label>From <span class="input"><input type="date" id="ft-from" data-mfin="from" value="${esc(F.from)}"></span></label><label>To <span class="input"><input type="date" id="ft-to" data-mfin="to" value="${esc(F.to)}"></span></label><span class="faint">Uses this Mac’s time zone, both days included.</span></div>`:'';
       const can=!!nativeInvoke();
       const table=rows.length?`<table class="tb"><thead><tr>${columns.map(c=>`<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows.slice(0,FC.ROW_PREVIEW_LIMIT).map(x=>`<tr>${x.cells.map((c,i)=>`<td${i===0?` title="${esc(x.name)}"`:''}${i===columns.length-1&&F.chip==='links'?' class="mono"':''}>${esc(c)}</td>`).join('')}<td class="r">${x.id&&can?`<button class="row-act" data-mfreveal="${esc(x.id)}" aria-label="Show ${esc(FC.baseName(x.name))} in Finder">Show in Finder</button>`:''}</td></tr>`).join('')}</tbody></table>${rows.length>FC.ROW_PREVIEW_LIMIT?`<p class="faint mf-hint">Showing ${FC.ROW_PREVIEW_LIMIT} of ${rows.length.toLocaleString('en-US')}. Copy list includes all of them.</p>`:''}`
-        :`<p class="faint mf-empty">${F.chip==='range'&&!(F.from||F.to)?'Choose a start or end date.':'Nothing found.'}</p>`;
+        :`<p class="faint mf-empty">${F.chip==='range'&&!(F.from||F.to)?'Choose a start or end date.':F.chip==='old'?'Every file here was opened within that time.':'Nothing found.'}</p>`;
       const notes=['App packages are skipped and links are not followed.']; if(r.lists_capped) notes.push('Each list is limited to 2,000 rows; the counts are complete.'); if(r.denied_folders) notes.push(`${FC.count(r.denied_folders,'folder')} could not be opened (permission denied).`);
       v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}<div class="mf-chips" role="group" aria-label="What to look for">${chips}</div>${extra}<div class="card" style="margin-top:10px;padding:6px 8px">${table}</div><p class="faint mf-hint">${esc(notes.join(' '))}</p></div>`;
-      hydrate(v); ownBar(statusHtml('Review only · nothing is moved or deleted'),[{l:'Copy list',p:1,dis:!rows.length,fn:paidOr(t,t.n,()=>copyText(rows.map(x=>x.name).join('\n'),`${FC.count(rows.length,'name')} copied to clipboard.`))}],barCls());
+      hydrate(v); ownBar(statusHtml('Only a list. Nothing is moved or deleted.'),[{l:'Copy list',p:1,dis:!rows.length,fn:paidOr(t,t.n,()=>copyText(rows.map(x=>x.name).join('\n'),`${FC.count(rows.length,'name')} copied to clipboard.`))}],barCls());
     }
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if(q('[data-mfpick]')){ if(!askPaid(spec)) return; choose('folder').then(sel=>{ if(!sel) return; const prev=F.selection; F.selection=sel; F.report=null; if(prev) dropSelection(prev.id); findRun(); }); return; }
@@ -269,7 +272,7 @@ if(OfficeKitData.source==='real'){
       fallback='Compared by content · nothing is changed';
       btn={l:'Copy result',p:1,fn:paidOr(t,t.n,()=>copyText(`${verdict}\nSize: ${FC.bytesText(rep.size_a)} / ${FC.bytesText(rep.size_b)}\nSHA-256: ${same?'match':'differ'}`,'Result copied to clipboard.'))};
     }
-    v.innerHTML=`<div class="tool" style="max-width:980px">${tabs}${lockLine(t)}<div class="pair">${side(0)}${side(1)}</div>${rep?'':`<p class="faint mf-hint">${files?'Drop two files to see if they are identical, or where they first differ.':'Drop two folders to see what differs, what is only on one side and what is the same.'}</p>`}<div style="margin-top:12px">${res}</div></div>`;
+    v.innerHTML=`<div class="tool" style="max-width:980px">${tabs}${lockLine(t)}<div class="pair">${side(0)}${side(1)}</div>${rep?'':`<p class="faint mf-hint">${files?'Choose two files to see if they are the same, or where they start to differ.':'Choose two folders to see what differs, what is only on one side and what is the same.'}</p>`}<div style="margin-top:12px">${res}</div></div>`;
     hydrate(v); ownBar(statusHtml(fallback),btn?[btn]:[],barCls());
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool(BYID.text_diff?'text_diff':'json_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
@@ -297,7 +300,7 @@ if(OfficeKitData.source==='real'){
   }
   async function zipAccept(selection,forced){
     const token=stale(), prev=Z.selection;
-    Object.assign(Z,{selection,entries:[],notice:'',picked:new Set(),items:selection.displayNames.length});
+    Object.assign(Z,{selection,entries:[],notice:'',holds:'',picked:new Set(),items:selection.displayNames.length});
     if(prev&&prev.id!==selection.id) dropSelection(prev.id);
     const caps=await zipCaps(); let archive=false, hint=null;
     if(selection.mode!=='folder'&&selection.displayNames.length===1){
@@ -306,9 +309,12 @@ if(OfficeKitData.source==='real'){
     if(!current(token)) return;
     if(forced==='make') Z.mode='make'; else if(archive||(hint&&hint.read==='unsupported')) Z.mode='open'; else if(forced==='open') Z.mode='open'; else Z.mode='make';
     if(hint&&hint.read==='unsupported'){ Z.format=hint.id; Z.notice=`${hint.id.toUpperCase()} files aren’t supported yet. OfficeKit can’t open or extract this format. Choose a supported archive such as ZIP, 7z, or TAR.`; }
-    else if(Z.mode==='open'&&!archive) Z.notice='This file couldn’t be opened as an archive.';
+    else if(Z.mode==='open'&&!archive) Z.notice=selection.mode==='folder'?'This is a folder. Choose a ZIP file to open.':selection.displayNames.length>1?'Open one archive at a time. Choose a single ZIP file.':'This file isn’t an archive OfficeKit can open, or it is damaged. Choose another file.';
     else if(archive){ const c=caps.find(f=>f.id===Z.format); if(c&&c.extract!=='supported') Z.notice=`Browsing ${Z.format.toUpperCase()} is available, but extraction is not currently supported for this format.`; }
     Z.makeName=FC.defaultZipName(selection); say(''); repaint('mf-zip');
+    // What goes in, counted by the engine: a folder's name alone does not say.
+    if(Z.mode==='make') try{ const m=await (await api(`/api/file-selections/${encodeURIComponent(selection.id)}?limit=200`)).json(); if(!current(token)) return;
+      Z.holds=m.hasMore?`More than ${m.files.length} files`:`${FC.count(m.files.length,'file')} · ${FC.bytesText(m.files.reduce((n,x)=>n+x.size_bytes,0))}`; repaint('mf-zip'); }catch(_){ /* the ZIP can still be made */ }
   }
   async function zipRun(){
     const f=nativeInvoke(); if(!f||!Z.selection||FT.busy) return;
@@ -327,7 +333,7 @@ if(OfficeKitData.source==='real'){
     const open=Z.mode==='open', name=Z.selection?Z.selection.displayNames.join(', '):'';
     const head=`<div class="mf-headrow"><div class="seg" role="group" aria-label="Mode">${[['make','Make a ZIP'],['open','Open an archive']].map(([k,l])=>`<button aria-pressed="${k===Z.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
     const links=[['files',Z.selection?'Change files…':'Choose files…'],['folder','Choose folder…']];
-    const zone=Z.selection?mfChosen('zip',open&&Z.entries.length?`${name} · ${FC.count(Z.total,'entry','entries')}${Z.format?` · ${Z.format.toUpperCase()}`:''}`:name,'',links)
+    const zone=Z.selection?mfChosen('zip',open&&Z.entries.length?`${name} · ${FC.count(Z.total,'entry','entries')}${Z.format?` · ${Z.format.toUpperCase()}`:''}`:name,open?'':Z.holds,links)
       :mfZone('zip',open?'Drop an archive here, or choose one':'Drop files or folders here, or choose them','',links);
     const notice=Z.notice?`<div class="errline" role="alert" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(Z.notice)}</span></div>`:'';
     const ext=Z.entries.filter(e=>e.extractable);
@@ -337,15 +343,15 @@ if(OfficeKitData.source==='real'){
       body=`<div class="card" style="margin-top:12px;padding:6px 8px"><table class="tb"><thead><tr><th style="width:28px"><span class="mf-cb" role="checkbox" tabindex="0" id="ft-select-all" aria-checked="${all?'true':Z.picked.size?'mixed':'false'}" data-mfall aria-label="Select all entries"></span></th><th>Name</th><th class="r">Size</th></tr></thead><tbody>${Z.entries.map(e=>`<tr${e.extractable?'':' class="mf-dim"'}><td><span class="mf-cb ft-entry" role="checkbox" tabindex="0" aria-checked="${Z.picked.has(e.id)}" ${e.extractable?'':'aria-disabled="true"'} data-mfent="${esc(e.id)}" aria-label="Select ${esc(e.name)}"></span></td><td>${e.kind==='directory'?'📁 ':''}${esc(e.name)}</td><td class="r">${e.kind==='directory'?'—':esc(FC.bytesText(e.size_bytes))}</td></tr>`).join('')}</tbody></table></div>${Z.total>Z.entries.length?`<p class="faint mf-hint">Archives with more than ${FC.ARCHIVE_PICK_LIMIT} entries list the first ${Z.entries.length} and extract everything.</p>`:''}`;
       ready=true;
     } else if(!open&&Z.selection){
-      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Make ZIP of ${FC.count(Z.items,'item')}</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>${Z.selection.displayNames.length>1?`<div class="card mf-zin"><h2>What goes in</h2><ul>${Z.selection.displayNames.slice(0,200).map(n=>`<li>${ico('file')}<span>${esc(n)}</span></li>`).join('')}</ul>${Z.selection.displayNames.length>200?`<p class="faint mf-hint">and ${(Z.selection.displayNames.length-200).toLocaleString('en-US')} more</p>`:''}</div>`:''}`;
+      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Name of the ZIP</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>${Z.selection.displayNames.length>1?`<div class="card mf-zin"><h2>What goes in</h2><ul>${Z.selection.displayNames.slice(0,200).map(n=>`<li>${ico('file')}<span>${esc(n)}</span></li>`).join('')}</ul>${Z.selection.displayNames.length>200?`<p class="faint mf-hint">and ${(Z.selection.displayNames.length-200).toLocaleString('en-US')} more</p>`:''}</div>`:''}`;
       ready=true;
     }
     mfKeepFocus(v,()=>{
       v.innerHTML=`<div class="tool" style="max-width:900px">${head}${lockLine(t)}${zone}${notice}${body}${Z.selection?'':'<p class="faint mf-hint">What you drop picks the mode: an archive opens so you can browse, pick and extract; files or folders make a ZIP. The toggle switches by hand.</p>'}</div>`;
       hydrate(v);
       const blocked=open&&(Z.picked.size===0||/extraction is not currently supported|aren’t supported yet/.test(Z.notice));
-      const label=open?`Extract ${Z.picked.size===ext.length?ext.length:Z.picked.size} ${Z.picked.size===1?'file':'files'}`:'Make ZIP';
-      const fallback=ready&&open?`${Z.picked.size.toLocaleString('en-US')} of ${ext.length.toLocaleString('en-US')} selected · extracts into a new folder you choose`:!open&&Z.selection?`Make ZIP of ${FC.count(Z.items,'item')}`:'';
+      const label=open?!ext.length?'Extract':`Extract ${Z.picked.size===ext.length?ext.length:Z.picked.size} ${Z.picked.size===1?'file':'files'}`:'Make ZIP';
+      const fallback=ready&&open?`${Z.picked.size.toLocaleString('en-US')} of ${ext.length.toLocaleString('en-US')} selected · extracts into a new folder you choose`:'';
       ownBar(statusHtml(fallback),[{l:label,p:1,dis:!ready||FT.busy||!nativeInvoke()||blocked,fn:paidOr(t,t.n,zipRun)}],barCls());
     });
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
@@ -579,7 +585,7 @@ if(OfficeKitData.source==='real'){
   async function splitTake(sel){
     const token=stale();
     try{ const m=await (await api(`/api/file-selections/${encodeURIComponent(sel.id)}`)).json(); if(!current(token)) return;
-      if(m.files.length!==1){ dropSelection(sel.id); say(S.mode==='split'?'Choose one file to split.':'Choose one split archive to join.','bad'); repaint('mf-split'); return; }
+      if(m.files.length!==1){ dropSelection(sel.id); say(S.mode==='split'?'Choose one file to split.':'Choose one split archive to join.'); repaint('mf-split'); return; }
       const prev=S.selection; Object.assign(S,{selection:sel,size:m.files[0].size_bytes,name:m.files[0].name}); if(prev) dropSelection(prev.id); say(''); }
     catch(e){ say(e.message,'bad'); }
     repaint('mf-split');
@@ -600,14 +606,14 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec), joining=S.mode==='join';
     S.choice=SIZE_KEY[ts.values.partSize]||'4gb'; S.customMb=String(ts.values.customMb??'100');
     const head=`<div class="mf-headrow"><div class="seg" role="group" aria-label="Mode">${[['split','Split'],['join','Join']].map(([k,l])=>`<button aria-pressed="${k===S.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
-    const links=[['file',S.selection?'Change file…':'Choose files…']];
-    const zone=S.selection?mfChosen('split',`${S.name} · ${FC.bytesText(S.size)}`,'',links):mfZone('split',joining?'Drop a split archive here, or choose it':'Drop a file here, or choose one','',links);
+    const links=[['file',S.selection?'Change file…':'Choose file…']];
+    const zone=S.selection?mfChosen('split',`${S.name} · ${FC.bytesText(S.size)}`,'',links):mfZone('split',joining?'Drop a split archive here':'Drop a file here','',links);
     let label=joining?'Join':'Split', dis=!S.selection||!nativeInvoke(), outcome='';
     if(!joining){ const chunk=FC.splitChunk();
       if(chunk===null){ outcome='<span class="mf-bad" id="ft-part-summary">Choose a size between 1 KB and 4 GB.</span>'; dis=true; }
       else if(S.selection){ const parts=Math.max(1,Math.ceil(S.size/chunk)); outcome=`<span id="ft-part-summary">→ ${FC.count(parts,'part')} + a checksum for each</span>`; label=`Split into ${FC.count(parts,'part')}`; } }
     const opts=joining?'<p class="faint mf-hint">Choose the split archive. OfficeKit checks every part against its SHA-256 and rebuilds the file only if all of them match.</p>'
-      :`<div class="card" style="margin-top:12px"><div class="fields two">${mfFields({...spec,fields:spec.fields.slice(1)},ts)}</div><p class="faint mf-hint">${outcome}</p><p class="faint mf-hint">Part sizes say what they are for. The parts and their checksums are saved together in one split archive (.zip), so they travel as one file.</p></div>`;
+      :`<div class="card" style="margin-top:12px"><div class="fields two">${mfFields({...spec,fields:spec.fields.slice(1)},ts)}</div><p class="faint mf-hint">${outcome}</p><p class="faint mf-hint">The parts are saved together in one .zip, so they travel as one file and can be checked when you join them.</p></div>`;
     mfKeepFocus(v,()=>{
       v.innerHTML=`<div class="tool" style="max-width:820px">${head}${lockLine(t)}${zone}${opts}</div>`;
       hydrate(v); ownBar(statusHtml(S.selection?'Saved wherever you choose next. The original is not changed.':''),[{l:label,p:1,dis:dis||FT.busy,fn:paidOr(t,t.n,splitRun)}],barCls());
@@ -632,8 +638,24 @@ if(OfficeKitData.source==='real'){
     if(c==='mf-zip') return zipAccept(sel,'');
     if(c==='mf-rename') return renameTake(sel);
     if(c==='mf-split') return splitTake(sel);
-    if(c==='mf-compare'){ if(C.slots.some(s=>s&&s.id===sel.id)) return; const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun(); }
+    if(c==='mf-compare') return compareTake(sel);
   }
+  // Two files dropped together fill both sides; a folder turns the page to Folders.
+  async function compareTake(sel){
+      const mode=sel.mode==='folder'?'folders':'files';
+      if(C.mode!==mode){ stale(); compareDrop(); C.mode=mode; }
+      if(mode==='files'&&sel.displayNames.length>2){ dropSelection(sel.id); say('Drop two files to compare them.','bad'); return repaint('mf-compare'); }
+      if(mode==='files'&&sel.displayNames.length===2){
+        const at=`/api/file-selections/${encodeURIComponent(sel.id)}`, files=(await (await api(`${at}?limit=2`)).json()).files;
+        const each=[]; for(const f of files) each.push({...await (await api(`${at}/subsets`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileIds:[f.id]})})).json(),displayNames:[f.name],mode:'files'});
+        compareDrop(); C.slots=each; return compareRun(); }
+      if(C.slots.some(s=>s&&s.id===sel.id)) return; const i=C.slots[0]?1:0, prev=C.slots[i]; C.slots[i]=sel; if(prev) dropSelection(prev.id); return compareRun();
+  }
+  for(const custom of MINE) NB.drops[custom]={folder:['mf-find','mf-compare','mf-zip','mf-rename'].includes(custom),
+    take:(spec,sel)=>{ if(FT.busy){ dropSelection(sel.id); toast('Wait for this to finish, or cancel it first.'); return; }
+      // Find files looks inside a folder; single files are not its input.
+      if(custom==='mf-find'&&sel.mode!=='folder'){ dropSelection(sel.id); say('Drop a folder here, not single files.','bad'); return repaint(); }
+      return Promise.resolve(accept(spec,custom==='mf-rename'?{...sel,filesOnly:sel.mode!=='folder'}:sel)).catch(e=>{ say(e.message,'bad'); repaint(); }); }};
   const openTool_ft=openTool;
   openTool=function(id,rerender){
     const spec=SPECS[id], fresh=spec&&st.spec!==spec, mine=spec&&MINE.has(spec.custom);

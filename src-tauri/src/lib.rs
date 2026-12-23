@@ -6855,7 +6855,7 @@ pub fn run() {
                 let result = if media_target.is_some() {
                     workspace_native::register_media_drop(paths, address, &native_token, &api_token)
                 } else {
-                    workspace_native::register_file_intake(
+                    workspace_native::register_window_drop(
                         paths,
                         address,
                         &native_token,

@@ -128,7 +128,7 @@ test('a locked Mac reads nothing and every control asks to activate first', asyn
   await start(page, { lic: 'locked' });
   await open(page, 'Water reminders');
   await expect(v(page).locator('.freeline')).toContainText('is part of the full version');
-  await expect(v(page).locator('.pg-entext')).toHaveText('Checking reminders…');
+  await expect(v(page).locator('.pg-entext')).toHaveText('Off');
   await v(page).locator('[data-ers="water"]').click();
   await expect(page.locator('#v-activate')).toBeVisible();
   await page.keyboard.press('Escape');

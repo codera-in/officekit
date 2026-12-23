@@ -1026,7 +1026,7 @@
   const NOTICE_MS = 3000;
   function contentNotice(text) { content.noticeUntil = Date.now() + NOTICE_MS; setStatus(text, 'bad', { fixable: true }); }
   const BASIS_TEXT = Object.freeze({ ai: 'Text, local AI', title: 'Title', heading: 'First line', table: 'Sheet and column names', image: 'Text in image', scan: 'Text in image', date: 'Date taken', archive: 'Files inside' });
-  const GROUPS = Object.freeze([['random', 'Random names', ''], ['mismatch', 'Name doesn’t match the contents', ', tick the ones you agree with']]);
+  const GROUPS = Object.freeze([['random', 'Names that say nothing', ''], ['mismatch', 'Name doesn’t match the contents', ', tick the ones you agree with']]);
   const SKIP_TEXT = Object.freeze({ media: 'audio and video', password: 'password-protected', cloud: 'only in iCloud', unfinished: 'unfinished downloads', unreadable: 'couldn’t be read', other: 'other types' });
   const MODEL_TEXT = Object.freeze({ off: 'Apple Intelligence is turned off', preparing: 'Apple Intelligence is still getting ready', unsupported: 'Apple Intelligence isn’t available' });
   // `edits` outlives a new reading of the same files.

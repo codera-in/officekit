@@ -1,6 +1,6 @@
 # Rename files: By content — high-level design
 
-**Version:** 1.0.3 · Settled names are not suggested again; old Office files skipped, 2026-12-22. Earlier: 1.0.2 · Second scan of the same folder measured; picture decisions, 2026-12-22. Earlier: 1.0.1 · Review round 1: decisions quoted, limits for hostile files, 2026-12-22. Earlier: 1.0.0 · First version, 2026-12-22.
+**Version:** 1.0.4 · Group name, 2026-12-23. Earlier: 1.0.3 · Settled names are not suggested again; old Office files skipped, 2026-12-22. Earlier: 1.0.2 · Second scan of the same folder measured; picture decisions, 2026-12-22. Earlier: 1.0.1 · Review round 1: decisions quoted, limits for hostile files, 2026-12-22. Earlier: 1.0.0 · First version, 2026-12-22.
 
 ## Problem and scope
 
@@ -23,7 +23,7 @@ Two new kinds on the existing `POST /api/file-jobs` (see `API-CONTRACT.md`): `re
 5. **Own title.** A usable title or heading that agrees with the text becomes the name without AI.
 6. **Text recognition** for scans and pictures with random names, in its own lane so documents never wait for it.
 7. **On-device model** for what is left, one file at a time in its own lane, in one helper process per scan.
-8. **Choose.** Random names start ticked. Readable names that do not fit, and photos named by date, start unticked. Every edit is checked for clashes. Rename applies only ticked rows; one Undo restores the batch.
+8. **Choose.** “Names that say nothing” start ticked. Readable names that do not fit, and photos named by date, start unticked. Every edit is checked for clashes. Rename applies only ticked rows; one Undo restores the batch.
 
 Suggestions show while the scan runs. Stop keeps what was found.
 

@@ -404,11 +404,11 @@ if(OfficeKitData.source==='real'){
   nwReadMac=async function(draw,quiet){
     NWX.draw=draw;
     // Network diagnostics is part of the full version: a Mac that isn't activated looks around without reading anything.
-    if(st.spec&&BYID[st.spec.id]&&!canRun(BYID[st.spec.id])){ NWX.mac=null; NWX.macErr=''; NW.busy=''; if(!quiet) draw(); return; }
+    if(st.spec&&BYID[st.spec.id]&&!canRun(BYID[st.spec.id])){ NWX.mac=null; NWX.macErr=NW.macErr=''; NW.busy=''; if(!quiet) draw(); return; }
     if(!quiet){ NW.busy='read'; draw(); }
     try{ const r=await DD.request('interfaces',{include_addresses:true}), sig=JSON.stringify([r.active,r.interfaces]);
-      NWX.macErr=''; if(quiet&&sig===NWX.sig){ NW.busy=''; return; } NWX.sig=sig; NWX.mac=r; NWX.macText=DCORE.macText(DCORE.macSummary(r),r.interfaces); }
-    catch(e){ if(quiet){ NW.busy=''; return; } NWX.mac=null; NWX.macErr=e&&e.message||"This Mac's network details could not be read."; }
+      NWX.macErr=NW.macErr=''; if(quiet&&sig===NWX.sig){ NW.busy=''; return; } NWX.sig=sig; NWX.mac=r; NWX.macText=DCORE.macText(DCORE.macSummary(r),r.interfaces); }
+    catch(e){ if(quiet){ NW.busy=''; return; } NWX.mac=null; NW.macErr='1'; NWX.macErr=e&&e.message||"This Mac's network details could not be read."; }
     NW.busy=''; if(st.spec&&st.spec.custom==='network'&&NW.tab==='This Mac') draw();
   };
   const network_proto=BESPOKE.network;

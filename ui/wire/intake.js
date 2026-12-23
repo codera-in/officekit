@@ -7,12 +7,45 @@ if(OfficeKitData.source==='real'){
   // One selection on screen at a time; a new one asks first, as the prototype does (Keep current releases the new one).
   async function intakeOpen(sel,source){
     if(!sel||typeof sel.id!=='string') return;
+    if(sel.intakeKind==='folder') return folderOpen(sel);
     // One image dropped on the empty Image editor opens in it (ui/wire/screenshot.js; 1.0.190 openDroppedImageInEditor).
     if(source==='drop'&&typeof NB.dropImage==='function'&&await NB.dropImage(sel.id)) return;
     let set;
     try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,tool:sel.intakeTool,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
     catch(e){ release(sel.id); toast(e&&/at most 30/.test(e.message)?e.message:'OfficeKit could not read the selected file list.'); return; }
+    if(source==='drop'){ if(await dropHere(set,sel)) return; if(st.view==='tool'&&st.spec&&suits(st.spec.id,set.files)){ set.tool=st.spec.id; set.here=true; } }
     present(set);
+  }
+  /* ── A drop belongs to the page it lands on ──
+     The shell takes every drop on the window, so the page's own drop area never hears of it. The files are handed to
+     that page here: pages that work on selections take the selection; the rest get the files as an ordinary drop.
+     Files the open tool can't use still go to the tool choice. */
+  const suits=(id,files)=>{ const g=CATALOGUE.filter(x=>x[4].some(([t])=>t===id)); return g.length?g.some(x=>unmet(x,files)!==null):undefined; };
+  let dropAt=null;
+  const dropZone=()=>{ if(st.view!=='tool') return $('#v-start.on #tray'); const at=dropAt&&document.elementFromPoint(dropAt.x,dropAt.y);
+    return at&&at.closest('#v-tool [data-drop],#v-tool .drop')||$('#v-tool [data-drop]')||$('#v-tool .drop')||$('#v-tool #tinput')||$('#v-tool .tool'); };
+  async function dropHere(set,sel){
+    const spec=st.view==='tool'&&st.spec, t=spec&&BYID[spec.id]; if(!t||!canRun(t)||suits(spec.id,set.files)===false) return false;
+    const own=NB.drops[spec.custom]; if(own){ await own.take(spec,{...sel,displayNames:sel.displayNames&&sel.displayNames.length?sel.displayNames:set.files.map(f=>f.name),mode:'files'}); return true; }
+    const zone=dropZone(); if(!zone||set.files.reduce((n,f)=>n+f.bytes,0)>LIMIT) return false;
+    const data=new DataTransfer();
+    try{ for(const f of set.files){ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'}); if(!r.ok) throw Error(); data.items.add(new File([await r.blob()],f.name,{type:MIME[extOf(f.name)]||''})); } }
+    catch(_){ return false; }
+    if(st.view!=='tool'||st.spec!==spec||!zone.isConnected) return false;
+    const e=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}); zone.dispatchEvent(e); zone.classList.remove('hot');
+    if(!e.defaultPrevented||e.unused) return false;
+    release(set.selection); return true;
+  }
+  const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',bmp:'image/bmp',tif:'image/tiff',tiff:'image/tiff',heic:'image/heic',heif:'image/heif',svg:'image/svg+xml',csv:'text/csv',txt:'text/plain',md:'text/markdown',json:'application/json'};
+  // A folder goes to the open page when it works on folders; otherwise the person picks what to do with it.
+  const FOLDER_TOOLS=[['find_files','Old and empty files, broken links and wrong endings in it'],['batch_rename','Give the files better names'],['folder_compare','Compare it with another folder'],['zip_create','Pack it into one ZIP file'],['image_batch','Resize, convert or compress the photos in it']];
+  let folder=null;
+  async function folderOpen(sel){
+    const s={...sel,mode:'folder',displayNames:sel.displayNames&&sel.displayNames.length?sel.displayNames:['Folder']}, spec=st.view==='tool'&&st.spec, own=spec&&canRun(BYID[spec.id]||{})&&NB.drops[spec.custom];
+    if(own&&own.folder) return own.take(spec,s);
+    if(folder) release(folder.id); folder=null;
+    sheet(`<h2>What would you like to do with “${esc(s.displayNames[0])}”?</h2><div class="in-folder">${FOLDER_TOOLS.filter(([id])=>BYID[id]&&SPECS[id]).map(([id,d])=>`<button type="button" class="hp-row" data-in-folder="${id}">${nlArt(nlPic(id))}<span class="hp-tx"><b>${esc(callOf(BYID[id]))}</b><span>${esc(d)}</span></span></button>`).join('')}</div><div class="acts"><button class="btn" data-act="close">Cancel</button></div>`);
+    folder=s; $('.in-folder').onclick=e=>{ const b=e.target.closest('[data-in-folder]'); if(!b||!folder) return; const f=folder, id=b.dataset.inFolder; folder=null; closeSheet(); openToolNav(id); NB.drops[SPECS[id].custom].take(SPECS[id],f); };
   }
   // A batch that arrives while another is being asked about waits its turn, so every batch is asked about once.
   const waiting=[]; let asking=null;
@@ -21,7 +54,10 @@ if(OfficeKitData.source==='real'){
   function showSet(set){
     intakeShow(set);
     const t=typeof set.tool==='string'&&$(`#v-intake [data-ok-pick="${CSS.escape(set.tool)}"]`);
-    if(t&&t.getAttribute('aria-disabled')!=='true') t.click();
+    if(!t||t.getAttribute('aria-disabled')==='true') return;
+    t.click();
+    // Dropped on this very tool: the choice was never seen, so Back does not lead to it.
+    if(set.here&&hist.length>1&&hist[hist.length-1].view==='intake') hist.splice(-2);
   }
   function present(set){
     if(asking){ waiting.push(set); return; }
@@ -36,6 +72,7 @@ if(OfficeKitData.source==='real'){
   const closeSheet_intake=closeSheet;
   closeSheet=function(){
     const r=closeSheet_intake.apply(this,arguments);
+    if(folder){ release(folder.id); folder=null; }
     if(asking&&!(PG.confirmFn===null&&$('#sheet [data-ok-keep]'))){ const a=asking; asking=null; if(PG.confirmFn===a.fn) PG.confirmFn=null; release(a.set.selection); next(); }
     return r;
   };
@@ -65,6 +102,10 @@ if(OfficeKitData.source==='real'){
     finally{ draining=false; if(again){ again=false; drain(); } }
   }
   if(typeof listen==='function'){
+    // The page answers a drag over it, as it does for a drag inside a browser.
+    let hot=null; const heat=z=>{ if(z===hot) return; if(hot) hot.classList.remove('hot'); hot=z; if(hot) hot.classList.add('hot'); };
+    const over=ev=>{ const p=ev&&ev.payload&&ev.payload.position; if(p) dropAt={x:p.x,y:p.y}; heat(dropZone()); };
+    for(const [name,fn] of [['tauri://drag-enter',over],['tauri://drag-over',over],['tauri://drag-leave',()=>heat(null)],['tauri://drag-drop',ev=>{ over(ev); heat(null); }]]) Promise.resolve().then(()=>listen(name,fn)).catch(()=>{});
     Promise.resolve().then(()=>listen('officekit-file-intake',()=>{ if(gate('Work on files','drop',()=>drain())) drain(); })).catch(()=>{});
     Promise.resolve().then(()=>listen('officekit-file-intake-error',ev=>toast((ev&&ev.payload&&ev.payload.message)||'OfficeKit could not open these files.'))).catch(()=>{});
   }

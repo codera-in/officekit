@@ -395,7 +395,7 @@ window.OfficeKitExtensions.register({
       if (!Array.isArray(result.items)) throw new Error('OfficeKit returned an invalid folder list.');
       state.bindings = result.items;
     }
-    async function entered() { state.view = 'documents'; state.editor = null; state.settings = null; state.restore = null; await refresh(); restoreDraft(); await catchUp(); }
+    async function entered() { state.view = 'documents'; state.editor = null; state.settings = null; state.restore = null; await refresh(); restoreDraft(); await catchUp(); if (!state.opening) await consumePreset(); }
     async function chooseFolder() {
       const selection = await invoke('file_selection_open', { mode: 'folder', access: 'read-write' });
       if (selection === null) return;
@@ -411,7 +411,7 @@ window.OfficeKitExtensions.register({
     async function open(view = 'documents') {
       screen.className = 'ok-invoices';
       await run(async () => {
-        state.opening = true;
+        state.opening = true; state.pendingPreset = null;
         try {
           if (state.library) {
             try { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
@@ -435,8 +435,9 @@ window.OfficeKitExtensions.register({
       return state.opening ? undefined : run(consumePreset);
     }
     async function consumePreset() {
-      const preset = state.pendingPreset; state.pendingPreset = null;
-      if (!preset || !business()) return;
+      const preset = state.pendingPreset;
+      if (!preset || !business()) return; // no business yet: kept, so the new folder opens on the document asked for
+      state.pendingPreset = null;
       if (Object.hasOwn(KINDS, preset.newKind)) { newDocument(preset.newKind); return; }
       if (preset.setting !== 'amount_in_words') return;
       state.section = 'design'; await navigate('settings'); state.focusKey = 'field:Amount in words';
@@ -548,12 +549,12 @@ window.OfficeKitExtensions.register({
       const card = node('div', 'ok-inv-card', '', wrap);
       banner(card);
       if (state.restore) { renderRestore(card); return; }
-      const known = state.bindings;
-      node('h1', 'ok-inv-card-title', known.length ? 'Open an invoice workspace' : 'Start invoicing', card).id = 'invoice-heading';
+      const known = state.bindings, kind = state.pendingPreset?.newKind, asked = kind === 'proforma' ? 'proforma invoice' : String(kind || '').replaceAll('_', ' ');
+      node('h1', 'ok-inv-card-title', known.length ? 'Open an invoice workspace' : asked ? `Create ${/^[aeiou]/.test(asked) ? 'an' : 'a'} ${asked}` : 'Start invoicing', card).id = 'invoice-heading';
       if (!known.length) {
         node('p', 'ok-inv-muted', 'Invoices, clients and PDFs are kept in one folder on this Mac. Put it in iCloud Drive or Dropbox if you want a copy elsewhere.', card);
         const steps = node('ol', 'ok-inv-steps', '', card);
-        ['Pick a folder', 'Add your business name, currency and tax (1 minute)', 'Create your first invoice'].forEach((text, index) => { const item = node('li', '', '', steps); node('em', '', String(index + 1), item); node('span', '', text, item); });
+        ['Pick a folder', 'Add your business name, currency and tax (1 minute)', `Create your first ${asked || 'invoice'}`].forEach((text, index) => { const item = node('li', '', '', steps); node('em', '', String(index + 1), item); node('span', '', text, item); });
       } else {
         const list = node('ul', 'ok-inv-workspaces', '', card);
         known.forEach(binding => {
@@ -1808,7 +1809,8 @@ window.OfficeKitExtensions.register({
       const saved = await mutate('businesses', record);
       state.businessId = saved.id; state.wizard = null; state.view = 'documents'; state.settings = null;
       await refresh();
-      state.message = 'Business profile saved. Create your first invoice with New document.';
+      state.message = state.pendingPreset ? 'Business profile saved.' : 'Business profile saved. Create your first invoice with New document.';
+      await consumePreset();
     }
 
     const VIEWS = { documents: renderDocuments, clients: renderCatalogue, items: renderCatalogue, recurring: renderRecurring, reports: renderReports, settings: renderSettings, editor: renderEditor, issued: renderIssued };

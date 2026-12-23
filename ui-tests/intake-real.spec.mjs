@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
+import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 
 // Files reach "Choose a tool for your file" from the picker, ⌘O, a drop and Finder (plan 2026-12-19-redesign-phase-c-catalogue, Task C4).
 const MiB = 1024 * 1024;
@@ -213,4 +213,85 @@ test('checking: the pick waits, then runs once the licence is active', async ({ 
   await expect(page.locator('#v-activate')).toBeHidden();
   await page.evaluate(() => { window.__lic = 'active'; window.dispatchEvent(new Event('focus')); });
   await expect(intakeNames(page)).toHaveCount(2);
+});
+
+// The shell takes every drop on the window. One that lands on an open tool is that tool's: it is not asked about again.
+const dropFiles = (page, sel) => page.evaluate(s => { window.__queue = [{ intakeSource: 'drop', displayNames: [], access: 'read-write', ...s }]; window.__listeners['officekit-file-intake']({}); }, sel);
+const TOOLS = [rec('pdf_compress', 'Compress PDF', 'PDF & Document Tools'), rec('pdf_merge', 'Merge PDFs', 'PDF & Document Tools'), rec('find_files', 'Find files', 'File Utilities'), rec('file_compare', 'Compare files', 'File Utilities'),
+  rec('zip_create', 'Create ZIP', 'File Utilities'), rec('pii_redaction', 'Hide personal details', 'Privacy & Security'), rec('voice_transcription', 'Speech to text', 'Audio & Speech')];
+async function dropApp(page, tool) {
+  await native(page);
+  await serveCatalogue(page, { tools: TOOLS });
+  const deleted = await serveSelections(page);
+  await page.route('**/api/file-selections/*/files/*/content', r => r.fulfill({ contentType: 'application/octet-stream', body: '%PDF-1.4 test' }));
+  const jobs = [], subsets = [];
+  await page.route('**/api/file-jobs', r => { jobs.push(r.request().postDataJSON()); return r.fulfill({ status: 500, json: { detail: 'stopped here' } }); });
+  await page.route('**/api/file-selections/*/subsets', r => { subsets.push(r.request().postDataJSON().fileIds); return r.fulfill({ status: 201, json: { id: `sub-${subsets.length}`, displayNames: [], access: 'read-write', expiresAt: 0 } }); });
+  await openApp(page);
+  if (tool) {
+    await page.keyboard.press('Meta+k');
+    await page.locator('#pin').fill(TOOLS.find(t => t.id === tool).name);
+    const found = page.locator('#pal .res').filter({ has: page.locator('.g') });
+    await found.last().click();
+    await expect(page.locator('#v-tool')).toBeVisible();
+  }
+  return { deleted, jobs, subsets };
+}
+
+test('a PDF dropped on an open PDF tool goes into that tool', async ({ page }) => {
+  const { deleted } = await dropApp(page, 'pdf_compress');
+  await page.evaluate(() => window.__listeners['tauri://drag-over']({ payload: { position: { x: 5, y: 5 } } }));
+  await expect(page.locator('#v-tool [data-drop]')).toHaveClass(/\bhot\b/);
+  await page.evaluate(() => window.__listeners['tauri://drag-leave']({}));
+  await expect(page.locator('#v-tool .hot')).toHaveCount(0);
+  await dropFiles(page, { id: 'sel-finder' });
+  await expect(page.locator('#v-tool')).toContainText('Lease.pdf');
+  await expect(page.locator('#v-intake')).toBeHidden();
+  expect(deleted).toEqual(['sel-finder']);
+});
+
+test('a file the open tool cannot use still gets the tool choice', async ({ page }) => {
+  await dropApp(page, 'pdf_compress');
+  await dropFiles(page, { id: 'sel-drop' });
+  await expect(intakeNames(page)).toHaveText(['Interview.m4a']);
+});
+
+test('a recording dropped on Speech to text opens there, without the choice page', async ({ page }) => {
+  await dropApp(page, 'voice_transcription');
+  await dropFiles(page, { id: 'sel-drop' });
+  await expect(page.locator('#v-tool [role="tab"][aria-selected="true"]')).toHaveText('Transcribe a file');
+  await expect(page.locator('#v-tool')).not.toContainText('Back to tool choice');
+  await expect(page.locator('#v-intake')).toBeHidden();
+});
+
+test('two files dropped on Compare fill both sides; a folder turns it to Folders', async ({ page }) => {
+  const { jobs, subsets } = await dropApp(page, 'file_compare');
+  await dropFiles(page, { id: 'sel-pick' });
+  await expect(page.locator('#v-tool .pair')).toContainText('Quarterly report.pdf');
+  await expect(page.locator('#v-tool .pair')).toContainText('Photo 1.HEIC');
+  expect(subsets).toEqual([['f1'], ['f2']]);
+  await expect.poll(() => jobs.length).toBe(1);
+  await dropFiles(page, { id: 'dir-1', intakeKind: 'folder', displayNames: ['Invoices'] });
+  await expect(page.locator('#v-tool [data-mfmode="folders"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#v-tool .pair')).toContainText('Invoices');
+});
+
+test('a folder dropped on Find files is searched there', async ({ page }) => {
+  const { jobs } = await dropApp(page, 'find_files');
+  await dropFiles(page, { id: 'dir-1', intakeKind: 'folder', displayNames: ['Invoices'] });
+  await expect.poll(() => jobs.length).toBe(1);
+  await expect(page.locator('#v-tool')).toContainText('Invoices');
+});
+
+test('a folder dropped anywhere else asks what to do with it; Cancel lets it go', async ({ page }) => {
+  const { deleted } = await dropApp(page);
+  await dropFiles(page, { id: 'dir-1', intakeKind: 'folder', displayNames: ['Invoices'] });
+  await expect(page.locator('#sheet h2')).toHaveText('What would you like to do with “Invoices”?');
+  await expect(page.locator('#sheet [data-in-folder]')).toHaveCount(2);
+  await page.locator('#sheet [data-act="close"]').click();
+  await expect.poll(() => deleted).toEqual(['dir-1']);
+  await dropFiles(page, { id: 'dir-2', intakeKind: 'folder', displayNames: ['Photos'] });
+  await page.locator('#sheet [data-in-folder="zip_create"]').click();
+  await expect(page.locator('#v-tool')).toContainText('Photos');
+  expect(deleted).toEqual(['dir-1']);
 });

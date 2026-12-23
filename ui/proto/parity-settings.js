@@ -150,10 +150,10 @@ Object.assign(SET,{
   ergonomics:{t:'Ergonomics',g:'Mac features',cards:[
     ['Now',[['status']]],
     ['Reminders',[
-      ['tg','Rest your eyes',`Every ${isel('Eye rest interval',[10,15,20,30,45,60,90,120],fmtMin,20)}, look away for ${isel('Eye rest duration',[10,20,30,45,60,90,120],fmtSec,20)} · the 20-20-20 rule`,false],
-      ['tg','Move &amp; stretch',`Every ${isel('Break interval',[25,30,45,50,60,90,120,180],fmtMin,50)}, a ${isel('Break duration',[30,60,120,180,300,600,900],fmtSec,120)} break with a stretch to follow`,false],
+      ['tg','Rest your eyes',`Every ${isel('Eye rest interval',[10,15,20,30,45,60,90,120],fmtMin,20)} look away for ${isel('Eye rest duration',[10,20,30,45,60,90,120],fmtSec,20)}`,false],
+      ['tg','Move &amp; stretch',`Every ${isel('Break interval',[25,30,45,50,60,90,120,180],fmtMin,50)} take ${isel('Break duration',[30,60,120,180,300,600,900],fmtSec,120)} to stretch`,false],
       ['tg','Have some water',`Every ${isel('Water interval',[30,45,60,90,120,180,240],fmtMin,60)}`,false],
-      ['tg','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${isel('Head tilt dwell',[10,20,30,45,60,90,120],fmtSec,20)}`,false],
+      ['tg','Head angle (AirPods Pro)',`When your head stays tilted down for ${isel('Head tilt dwell',[10,20,30,45,60,90,120],fmtSec,20)}`,false],
       ['motion'],
       ['tg','Meeting countdown',`A countdown 30 min before meetings in <select class="isel" aria-label="Which calendars"><option>All calendars</option><option>Chosen calendars</option></select>`,false],
       ['calstat'],

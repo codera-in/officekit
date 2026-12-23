@@ -4039,7 +4039,7 @@ a.link:active{display:inline-block}
 .hd-side{position:sticky;top:0;max-height:var(--hd-h,80vh);overflow:auto;overscroll-behavior:contain;padding:2px 4px 16px 2px;min-width:0}
 .hd-side header{display:flex;align-items:baseline;gap:12px}.hd-side header h2{flex:1;min-width:0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hd-side header .link{flex:none}
 .hd-sum{margin:16px 0 14px}.hd-sum b{display:block;font:700 26px/30px var(--display);letter-spacing:-.022em}.hd-sum .link{display:inline-block;margin-top:2px}.hd-sum .link:empty{display:none}
-.hd-side>.seg{display:flex}.hd-side>.seg button{flex:1}.hd-how{margin-top:8px;font-size:12.5px;line-height:18px;color:var(--ink-3);min-height:36px;overflow-wrap:anywhere}
+.hd-ways>.seg{display:flex}.hd-ways>.seg button{flex:1}.hd-how{margin-top:8px;font-size:12.5px;line-height:18px;color:var(--ink-3);min-height:36px;overflow-wrap:anywhere}
 .hd-g{margin-top:18px}.hd-g h3{display:flex;justify-content:space-between;align-items:baseline;padding:0 0 4px;font-size:13px;font-weight:600}.hd-g h3 .link{font-size:12.5px;font-weight:400}.hd-g>p{margin:-2px 0 4px;font-size:12.5px;line-height:18px;color:var(--ink-3)}
 .hd-row{display:flex;align-items:center;margin:0 -8px;padding-right:8px;border-radius:9px;transition:background-color .12s}.hd-row:is(:hover,.lit){background:var(--hover)}
 .hd-i{flex:1;min-width:0;display:flex;gap:10px;align-items:flex-start;padding:7px 8px}.hd-i .t{min-width:0}.hd-i b{display:block;font-weight:500;overflow-wrap:anywhere}.hd-i .t span{display:block;margin-top:2px;font-size:12.5px;line-height:18px;color:var(--ink-3)}
@@ -4261,6 +4261,19 @@ a.link:active{display:inline-block}
 .mt-done .rlist{margin-top:12px}
 /* The filled button already offers it (ui/wire/results.js savedBar). Its place stays, so nothing moves under a press. */
 .is-saved :is([data-tact="reveal"],[data-fi="reveal"]){visibility:hidden}
+.mf-v>.mf-hash{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.mf-what{margin-bottom:12px}.mf-what h2{font:600 22px var(--display);color:var(--ink);letter-spacing:-.01em}.mf-what p{margin:4px 0 0;color:var(--ink-2)}
+.mf-sums{margin-top:14px}.mf-sums summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--ink-2)}.mf-sums[open] summary{margin-bottom:6px}
+
+/* A result that is not a pass wears a quiet "i", not a tick. */
+.rhead .ok.n{background:var(--raised);color:var(--ink-2)}.rcard>.rhead .ok.n svg path{stroke-dasharray:none;stroke-dashoffset:0;animation:none}
+/* The opened reminder has its own group, so it needs no wash. */
+.pg-erow.hi{background:none}
+.pg-n:empty{background:none}
+
+/* A dropped folder: what to do with it. */
+.in-folder{display:grid;margin-top:8px}.in-folder .hp-row{width:100%;text-align:left;border-radius:10px;padding:8px 10px}.in-folder .hp-row:is(:hover,:focus-visible){background:var(--raised)}
+.ok-inv-start{min-height:0;place-items:start center;padding-top:8px}
 
 /* ── Settings, small actions, states and pop-up menus in the new look. Loaded after look.css. ── */
 .win[data-view=settings] .scroll{padding:0}

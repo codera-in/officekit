@@ -9,6 +9,11 @@
     const preset = destinations && Object.hasOwn(destinations, id) && destinations[id].preset;
     return preset ? JSON.parse(JSON.stringify(preset)) : null;
   }
+  // "Create a packing slip" for the packing slip tool; the start card says what the person came for.
+  function startTitle(id, destinations) {
+    const kind = (presetFor(id, destinations) || {}).newKind, name = kind === 'proforma' ? 'proforma invoice' : String(kind || '').replaceAll('_', ' ');
+    return name ? `Create ${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}` : 'Start invoicing';
+  }
   function deps(o = {}) {
     const invoke = o.invoke;
     return {
@@ -32,5 +37,5 @@
       goToTools: () => o.goToTools(),
     };
   }
-  window.OfficeKitInvoiceData = Object.freeze({ presetFor, deps });
+  window.OfficeKitInvoiceData = Object.freeze({ presetFor, startTitle, deps });
 })(window);

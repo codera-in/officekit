@@ -48,18 +48,17 @@ test('labels map to 1.0.190 values; unknown labels pass through for 1.0.190 to r
 test('the reconciliation banner and done headline follow renderStatementResults', () => {
   const tx = n => Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
   let r = S.reconciliation({ transactions: tx(8), reconciliation: { status: 'verified', checked_rows: 7, unverified_rows: 0, discrepancies_count: 0 } });
-  assert.equal(r.headline, '8 transactions · balance check passed');
-  assert.equal(r.title, 'All balance movements matched');
-  assert.equal(r.message, '7 balance movements checked; no rows were left unchecked.');
-  assert.equal(r.counts, '7 movements checked · 0 rows unchecked · 0 mismatches');
+  assert.equal(r.headline, '8 transactions · the balances add up');
+  assert.equal(r.title, 'Every balance adds up');
+  assert.equal(r.message, 'Each amount was checked against the balance next to it (7 rows).');
   r = S.reconciliation({ transactions: tx(1), reconciliation: { valid: false, discrepancies_count: 1, checked_rows: -3 } });
   assert.equal(r.state, 'discrepancy');
-  assert.equal(r.headline, '1 transaction · balance check found differences');
-  assert.equal(r.message, '1 checked movement does not match the reported running balance. Other unchecked rows are still shown below.');
+  assert.equal(r.headline, '1 transaction · some balances do not add up');
+  assert.equal(r.message, 'The amount does not match the balance next to it. It is marked below; compare it with your statement.');
   assert.equal(r.checked, 0);
   r = S.reconciliation({ transactions: tx(1200), reconciliation: { status: 'partial', checked_rows: 1, unverified_rows: 2 } });
-  assert.equal(r.headline, '1,200 transactions · balance partly checked');
-  assert.match(r.message, /^1 balance movement checked; 2 rows could not be checked\./);
+  assert.equal(r.headline, '1,200 transactions · some balances checked');
+  assert.match(r.message, /^The amounts add up in 1 row\. 2 others had too little to check/);
   assert.equal(S.reconciliation(null).state, 'unverified');
 });
 
@@ -101,5 +100,5 @@ test('Copy\'s text is officekit-results.js snapshotText for the statement snapsh
   const rows = JSON.parse(JSON.stringify(data.transactions));
   assert.equal(S.copyText(data), page.officekitResultSnapshotText({ title: 'Bank statement extraction', inputs: { reconciliation_status: 'partial' }, result: { transactions: rows } }));
   assert.equal(S.FORMATS.find(f => f.id === 'json').text(data), JSON.stringify(rows, null, 2));
-  assert.deepEqual(plain(S.FORMATS.map(f => f.ext)), ['csv', 'xlsx', 'xls', 'txt', 'json']);
+  assert.deepEqual(plain(S.FORMATS.map(f => f.ext)), ['xlsx', 'csv', 'xls', 'txt', 'json']);
 });

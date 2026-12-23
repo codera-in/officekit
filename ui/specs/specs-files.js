@@ -9,7 +9,7 @@
 SPEC({
   id: "batch_rename",
   src: "assets/officekit-file-tools.js:795-927, officekit/engines/engine_file_jobs.py:87 (RenameOptions), :957 (rename-preview), officekit/engines/engine_file_ops.py:20, officekit/engines/engine_file_tools.py:175",
-  lede: "Renames the originals in their own folder. Names that would clash are flagged before anything runs, and the last rename can be undone this session.",
+  lede: "Every new name is shown before anything changes, and the last rename can be undone.",
   layout: "form",
   tabs: null,
   input: {
@@ -373,7 +373,7 @@ SPEC({
 SPEC({
   id: "file_compare",
   src: "assets/officekit-file-tools.js:15 (file_compare -> compare/files), :526-546, :635-654 (compareFilesRender), officekit/engines/engine_file_inspect.py (compare_files)",
-  lede: "Check whether two files are identical and see where they first differ, with a bounded text view.",
+  lede: "See whether two files are the same, and where they differ.",
   layout: "form",
   tabs: ["Text", "Files & folders", "Images"],
   openOn: "Files & folders",
@@ -454,7 +454,7 @@ SPEC({
 SPEC({
   id: "file_hash",
   src: "index.html:46 (file_hash -> file_inspector), assets/officekit-file-tools.js:11, :273-281 (checksumMatch), :312-386",
-  lede: "Reads the file on this Mac and shows what it really is: SHA-256, SHA-512 and MD5 at once, with a Check against field.",
+  lede: "See whether a download or a copy is exactly the file it should be. Paste the code you were given to compare.",
   layout: "form",
   tabs: null,
   openOn: "File inspector",
@@ -496,7 +496,7 @@ SPEC({
 SPEC({
   id: "file_type",
   src: "index.html:46 (file_type -> file_inspector), assets/officekit-file-tools.js:11, :282-311 (inspectFixExtension), :340-345, officekit/engines/engine_file_tools.py:32 (_suggested_extension)",
-  lede: "Reads the file on this Mac and shows what it really is, and says when the name’s extension doesn’t match.",
+  lede: "Find out what a file really is, whatever its name says.",
   layout: "form",
   tabs: null,
   openOn: "File inspector",
@@ -563,7 +563,7 @@ SPEC({
 SPEC({
   id: "find_files",
   src: "assets/officekit-file-tools.js:388-498 (FIND_CHIPS 390, AGE_CHOICES 45), officekit/engines/engine_file_tools.py:20-30, :96-160",
-  lede: "Searches one folder in a single pass. It only lists what it finds: nothing is moved or deleted. App packages are skipped and links are not followed.",
+  lede: "Find old files, empty files and folders, and broken links in one folder.",
   layout: "form",
   tabs: ["Not opened in", "Empty files", "Empty folders", "Broken links", "Wrong extension", "Modified between…"],
   openOn: "Not opened in",
@@ -597,7 +597,7 @@ SPEC({
 SPEC({
   id: "file_age_finder",
   src: "index.html:47 (file_age_finder -> find_files), assets/officekit-file-tools.js:12 (opens chip 'old'), :388-498",
-  lede: "Searches one folder in a single pass and lists files by when they were last opened, or modified between two dates. Nothing is moved or deleted.",
+  lede: "Find files nobody has opened for a while, or files changed between two dates.",
   layout: "form",
   tabs: ["Not opened in", "Empty files", "Empty folders", "Broken links", "Wrong extension", "Modified between…"],
   openOn: "Not opened in",
@@ -631,7 +631,7 @@ SPEC({
 SPEC({
   id: "empty_file_finder",
   src: "index.html:47 (empty_file_finder -> find_files), assets/officekit-file-tools.js:12 (opens chip 'empty-files'), :413",
-  lede: "Searches one folder in a single pass and lists zero-byte files for review. Nothing is moved or deleted.",
+  lede: "Lists the files in a folder that have nothing inside. Nothing is moved or deleted.",
   layout: "form",
   tabs: ["Not opened in", "Empty files", "Empty folders", "Broken links", "Wrong extension", "Modified between…"],
   openOn: "Empty files",
