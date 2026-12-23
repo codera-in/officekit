@@ -306,6 +306,8 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     // 1.0.190's Screen Recording banner, once macOS has said it is off (never claimed while unknown or locked).
     const banner=section.querySelector('[data-access-banner]'), off=Boolean(native())&&['not-asked','denied'].includes(PG.perm.screen);
     banner.hidden=!off; banner.innerHTML=off?pgBanner('screen',banner.dataset.accessText):'';
+    // The filled button is the one that works now.
+    byId('screenshot-capture-button').classList.toggle('primary',!off); byId('screenshot-select-button').classList.toggle('primary',off);
     take();
     requestAnimationFrame(()=>{ if(here()&&C.state.bitmap) window.officekitRepositionScreenshotLayers&&window.officekitRepositionScreenshotLayers(); });
   };

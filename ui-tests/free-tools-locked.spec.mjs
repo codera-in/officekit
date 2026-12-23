@@ -103,7 +103,7 @@ for (let part = 0; part < 3; part++) test(`free tools ${part + 1} of 3 open, run
         const before = (await done(page)).length; names.push(await el.textContent());
         await el.click();
         const go = page.locator('[data-ok-xgo], #dvdl-go');
-        if (/^Download…/.test(names.at(-1).trim())) { await expect(go.first()).toBeVisible(); await go.first().click(); }
+        if (/^(Download…|Export )/.test(names.at(-1).trim())) { await expect(go.first()).toBeVisible(); await go.first().click(); }
         await expect.poll(async () => (await done(page)).length, { message: `${b} (${names.at(-1)}) copies or saves` }).toBeGreaterThan(before);
       }
       await expect.poll(async () => (await done(page)).length + (id === 'math_eval' ? 1 : 0), { message: 'nothing was copied or saved' }).toBeGreaterThan(0);

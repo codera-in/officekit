@@ -332,10 +332,10 @@ if(OfficeKitData.source==='real'){
   BESPOKE['mf-zip']=(spec,v,t)=>{
     const open=Z.mode==='open', name=Z.selection?Z.selection.displayNames.join(', '):'';
     const head=`<div class="mf-headrow"><div class="seg" role="group" aria-label="Mode">${[['make','Make a ZIP'],['open','Open an archive']].map(([k,l])=>`<button aria-pressed="${k===Z.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
-    const links=[['files',Z.selection?'Change files…':'Choose files…'],['folder','Choose folder…']];
+    const links=open?[['files',Z.selection?'Change file…':'Choose file…']]:[['files',Z.selection?'Change files…':'Choose files…'],['folder','Choose folder…']];
     const zone=Z.selection?mfChosen('zip',open&&Z.entries.length?`${name} · ${FC.count(Z.total,'entry','entries')}${Z.format?` · ${Z.format.toUpperCase()}`:''}`:name,open?'':Z.holds,links)
       :mfZone('zip',open?'Drop an archive here, or choose one':'Drop files or folders here, or choose them','',links);
-    const notice=Z.notice?`<div class="errline" role="alert" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(Z.notice)}</span></div>`:'';
+    const notice=Z.notice?`<div class="errline" role="status" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(Z.notice)}</span></div>`:'';
     const ext=Z.entries.filter(e=>e.extractable);
     let body='', ready=false;
     if(open&&Z.entries.length){

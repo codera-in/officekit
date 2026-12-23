@@ -351,7 +351,7 @@ a.link:active{display:inline-block}
 [data-theme=dark] .nl-bars s,[data-theme=dark] .nl-leg .a,[data-theme=dark] .nl-split .a{background:var(--art-acc)}
 .nl-bars:has(.at)>i:not(.at){opacity:.45}
 .nl-trend{margin:14px 0 0}.nl-trend .nl-bars{height:150px;gap:10px;padding-top:24px}.nl-trend s{border-radius:4px 4px 0 0;min-height:2px}.nl-trend em{font-style:normal;font-size:13px;line-height:20px;text-align:center;color:var(--ink-2);font-variant-numeric:tabular-nums}.nl-trend i.at em{color:var(--ink);font-weight:600}
-.nl-axis{display:flex;justify-content:space-between;padding-top:7px;font-size:12.5px;color:var(--ink-2)}
+.nl-axis{position:relative;display:flex;justify-content:space-between;padding-top:7px;font-size:12.5px;color:var(--ink-2)}
 .nl-leg{display:flex;flex-wrap:wrap;gap:6px 20px;padding-top:12px;font-size:13.5px;color:var(--ink-2)}.nl-leg span{display:flex;align-items:center;gap:8px}.nl-leg i{width:11px;height:11px;border-radius:3px}
 .nl-leg .a,.nl-split .a{background:var(--accent)}.nl-leg .b,.nl-split .b{background:var(--int)}.nl-leg .c,.nl-split .c{background:var(--ink-3)}
 .nl-split{display:flex;gap:3px;height:56px;border-radius:10px;overflow:hidden}.nl-split i{min-width:3px;transition:opacity .15s}.nl-split:has(.at) i:not(.at){opacity:.45}
@@ -489,7 +489,7 @@ a.link:active{display:inline-block}
 .pl-try{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:13px}.pl-try span{color:var(--ink-3)}
 .fx-sw{position:relative}.fx-sw input{position:absolute;inset:-6px;width:28px;height:28px;opacity:0;cursor:pointer;padding:0;border:0}
 .kv span>small{display:block;font-size:12px;color:var(--ink-3);font-weight:400}
-.nl-sum .kv .hero b{padding-bottom:.12em}
+.nl-sum .kv .hero b{padding-bottom:.12em}.nl-sum .kv .hero b.long{padding-bottom:24px}
 .mf-photos :is(.chip-ok,.chip-n){background:var(--card);padding:0 8px;color:var(--ink)}.mf-photos .chip-ok{color:var(--ok)}
 .v-tool .card+.dv-panes{margin-top:14px}
 .mf-photos button.on{opacity:1}.mf-photos button.on img{opacity:.55}
@@ -531,6 +531,10 @@ a.link:active{display:inline-block}
 .ch-units #un-err{flex:1 0 100%;margin:0;color:var(--bad)}.ch-units .fld:has(#un-err:not([hidden])) .input{box-shadow:0 0 0 1px var(--bad)}
 /* Side by side panes are one height, and a wide table gets a wide window's room. */
 .dv-panes{align-items:stretch}.dv-panes>.dv-pane{display:flex;flex-direction:column}.dv-panes>.dv-pane>:is(textarea,.dv-ed,pre){flex:1 1 auto}
+/* the white card is the panel: no second one inside it */
+.dc-wb>div:not(.dc-tablelayout)>.card{padding:0;background:none;box-shadow:none;border-radius:0}
+/* the table has the whole width until there is a step to list */
+.dc-tablelayout:not(:has(>.dc-side)){grid-template-columns:minmax(0,1fr)}
 @media(min-width:1500px){.tool.dv-wide:has(.dc-tablelayout){max-width:1500px}}
 /* Copies sit under the name of the file they are copies of. */
 .mf-xp>.checkrow{padding-left:0;padding-right:0}.mf-xp>.mf-unit{padding-left:26px}.mf-unit .v,.mf-xp>.checkrow .v{min-width:72px;text-align:right}
@@ -654,7 +658,7 @@ a.link:active{display:inline-block}
 .tzhits:not(:empty){margin-top:6px;padding:5px;border-radius:12px;background:var(--card);box-shadow:var(--shadow)}
 .dk-r .fields .input{min-width:176px}
 /* In a narrow column a sentence takes the whole width: under its label, never squeezed beside a control. */
-.dk-r .fld>.help{grid-column:1/-1!important;grid-row:auto!important}
+.dk-r .fld>.help{grid-column:1/-1!important;grid-row:2!important}.dk-r .fld:has(>.help)>:is(.input,.seg,.rng){grid-row:1!important}
 .rlist.so-tips .li{display:block}.rlist.so-tips .li>*{display:block}.rlist.so-tips .li span{font-family:var(--font);margin-top:2px}
 .fi-chead .link,.rhead .link{white-space:nowrap}.fi-chead .link:has(>svg){display:inline-flex;align-items:center;gap:5px}
 .toast.plain svg{display:none}
@@ -901,9 +905,10 @@ a.link:active{display:inline-block}
 .dk-g figcaption small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .pd-lock{display:flex;flex-wrap:wrap;align-items:center;gap:28px;padding:24px;border-radius:14px;background:var(--raised)}.pd-lock>div{flex:1 1 260px}.pd-lock>div>b{font-size:17px;font-weight:600}.pd-lock p{margin-top:6px;color:var(--ink-2)}.pd-lock .kv{margin-top:10px}
 .pd-lock figure{position:relative;flex:0 1 300px;margin:0}.pd-lock img{display:block;width:100%;border-radius:4px;background:#fff;box-shadow:0 1px 2px #0002,0 8px 22px -10px #0005}
-.pd-lock figure span,.pd-key{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--accent);color:#fff}.pd-lock figure span{position:absolute;inset:0;margin:auto}.pd-lock :is(figure span,.pd-key) svg{width:28px;height:28px}
+.pd-lock .kv .row{justify-content:flex-start;gap:14px}.pd-lock .kv .row span{flex:0 0 64px}.pd-lock .kv .row b{text-align:left}
+.pd-key{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--accent);color:#fff}.pd-lock figure .pd-key{position:absolute;inset:0;margin:auto}.pd-key svg{width:28px;height:28px}
 .pd-info .row{gap:14px}.pd-info .row b{min-width:0;overflow-wrap:anywhere;text-align:right}.pd-info del{color:var(--ink-3)}
-.rcard:has(.pd-vs){overflow:clip}.pd-vs{position:sticky;top:56px;z-index:2;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0 10px;background:var(--card);font-size:13px;font-weight:600}.pd-vs span{min-width:0;padding:7px 12px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pd-vs .d{background:var(--bad-soft)}.pd-vs .a{background:var(--ok-soft)}
+.rcard:has(.pd-vs){overflow:clip}.pd-vs{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0 10px;background:var(--card);font-size:13px;font-weight:600}.pd-vs span{min-width:0;padding:7px 12px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pd-vs .d{background:var(--bad-soft)}.pd-vs .a{background:var(--ok-soft)}
 #tresult .rbody>.dk-g{margin-top:2px}#tresult .rbody>.dk-g+p{margin-top:12px;font-size:13px}
 .pdf-read :is(pre.out,.diff){font:14px/22px var(--font)}
 /* Media: the files, large, above what to do with them */
@@ -948,8 +953,10 @@ a.link:active{display:inline-block}
 .fi-pic{display:grid;place-items:center;min-height:180px;border-radius:10px;overflow:hidden;background:var(--raised)}.fi-pic img{display:block;max-width:100%;max-height:min(440px,46vh);object-fit:contain}
 .fi-facts,.fi-cols{margin-top:12px}.fi-facts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}.fi-none{margin:4px 0 10px;font-size:15px}
 .fi-sws{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:16px 0 12px}.fi-swb{display:block;text-align:center}.fi-swb i{display:block;height:84px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}.fi-swb:hover i{box-shadow:inset 0 0 0 1px var(--line),0 0 0 2px var(--accent)}.fi-swb b{display:block;margin-top:8px;font:500 13px var(--mono)}
+/* a white picture on the white card keeps its edge */
+.fi-big .fi-pv:not(.page) img{box-shadow:0 0 0 1px var(--line-2)}
 /* A page to print is paper: an edge on gray, whole in the window */
 .fi-big .fi-pv.page{background:color-mix(in oklab,var(--ink) 14%,var(--card))}.fi-big .fi-pv.page img{max-height:calc(100vh - 400px);border-radius:0;box-shadow:0 0 0 1px var(--line-2),0 2px 10px oklch(0% 0 0/.18)}
-.fi-icons{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-end;padding:16px;border-radius:10px;background:var(--raised)}.fi-icons figure{margin:0;text-align:center}.fi-icons img{display:block;margin:auto}.fi-icons figcaption{margin-top:8px;font-size:12px;color:var(--ink-3)}
+.fi-icons{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-end;padding:16px;border-radius:10px;background:var(--raised)}.fi-icons figure{margin:0;text-align:center}.fi-icons img{display:block;margin:auto;background:var(--card);outline:1px solid var(--line-2)}.fi-icons figcaption{margin-top:8px;font-size:12px;color:var(--ink-3)}
 /* While a new answer is on its way, the old one steps back. */
 #tresult{transition:opacity .12s}#tresult.calc-wait{opacity:.4}

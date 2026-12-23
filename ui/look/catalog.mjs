@@ -60,6 +60,8 @@ export const FOLD = {
   ...to('text_find', 'text_find_replace text_extract_emails text_extract_links text_extract_phones'), ...to('markdown_editor', 'markdown_to_html html_to_markdown markdown_toc'),
   ...to('invoice_manager', 'invoice_proforma invoice_receipt invoice_credit_note invoice_purchase_order invoice_packing_slip invoice_expense_report invoice_amount_in_words'), ...to('system_resources', 'system_info')
 };
+// These open part of another group's page, but are looked for in their own.
+export const GROUP = { image_exif_view: 'Images', image_palette: 'Images', text_diff: 'Text & tables', json_compare: 'Developer' };
 // Plain names for the ones above whose catalogue name is a term; the catalogue's own name still finds them.
 export const CALLED = {
   pdf_odd_even_pages: 'Keep odd pages', pdf_even_pages: 'Keep even pages', pdf_delete_blank_pages: 'Delete blank pages', pdf_reverse_pages: 'Reverse the page order', pdf_date_stamp: 'Stamp the date on a PDF',

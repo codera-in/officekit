@@ -99,4 +99,9 @@ test('Remove location says what was found and what is gone, never a coordinate',
   assert.equal(I.removedLine(report(['date'], ['date'])), 'Details removed from all 2 photos.');
   assert.equal(I.removedLine(report([], [])), 'None of these photos had location or camera details.');
   assert.equal(I.removedLine({ files: [{ name: 'a' }] }), '');
+  const held = (n, k) => I.heldLine({ photo_count: n, with_details: k });
+  assert.equal(held(2, 0), 'None of these 2 photos holds location or camera details, so there is nothing to remove.');
+  assert.equal(held(3, 1), '1 of 3 photos holds location or camera details.');
+  assert.equal(held(3, 3), 'All 3 photos hold location or camera details.');
+  assert.deepEqual([held(1, 0), held(3), I.heldLine(null)], ['', '', '']);
 });

@@ -118,12 +118,12 @@ const hydrate=root=>{ $$('[data-i]',root).forEach(e=>{ if(isNaN(e.dataset.i)) e.
 /* The nine groups people see (approved 2026-12-21) and every tool's plain name come from ui/look/catalog.mjs. Registry
    ids, names and categories stay as they are; a tool that list doesn't know yet falls into a group by its category, so
    nothing the catalogue has can go missing. */
-const {LIST,FOLD,CALLED,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
+const {LIST,FOLD,GROUP,CALLED,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
 const PAGE=Object.fromEntries(PAGES.map(x=>[x.id,x]));
 const CAT_ICON={PDF:'pdf',Images:'img','Audio & video':'mic','Files & storage':'folder','Text & tables':'text','Money & numbers':'calc',Privacy:'shield','This Mac':'mac',Developer:'code'};
 const CAT_OF={'PDF & Documents':'PDF','Audio & Dictation':'Audio & video','Video & audio':'Audio & video','File Utilities':'Files & storage','Storage & Cleanup':'Files & storage','Privacy & Security':'Privacy','Finance & Documents':'Money & numbers',Calculators:'Money & numbers','Unit Converters':'Money & numbers','Developer & network':'Developer',Ergonomics:'This Mac',System:'This Mac'};
 const pageOf=id=>PAGE[id]||PAGE[FOLD[id]];
-const groupOf=t=>(pageOf(t.id)||{}).group||CAT_OF[t.c]||t.c;
+const groupOf=t=>GROUP[t.id]||(pageOf(t.id)||{}).group||CAT_OF[t.c]||t.c;
 /* A name that opens part of another tool's page and is a term gets a plain one everywhere; search keeps the term (full). */
 const plainly=t=>{ if(CALLED[t.id]&&!t.full){ t.full=t.n; t.n=CALLED[t.id]; } return t; };
 TOOLS.forEach(plainly);

@@ -18,16 +18,12 @@ if(OfficeKitData.source==='real'){
   const pagesTool=s=>!!s&&s.custom==='pdf-pages';
   const batch=id=>coreTask(id)==='merge'||(sliceKey(id)&&SL.acceptsBatch(sliceKey(id)));
 
-  // Restrict permissions is 1.0.190's Protect opened on Restrict only (preset protectMode 'restrict'): its tabs and its
-  // Protection choice switch the mode with Protect's fields. The prototype's own fields had no password to open, so
+  // Restrict permissions is 1.0.190's Protect opened on Restrict only (preset protectMode 'restrict'): its
+  // Protection choice switches the mode with Protect's fields. The prototype's own fields had no password to open, so
   // "Password to open" and "Both" could never run.
   const RESTRICT=SPECS.pdf_restrict_permissions;
   if(RESTRICT&&SPECS.pdf_protect){
     RESTRICT.fields=SPECS.pdf_protect.fields.map(f=>f.id==='mode'?{...f,default:'Restrict only'}:f.id==='allowPrint'?{...f,default:false}:f); RESTRICT.openOn='Restrict only';
-    const tabs=m=>$$('#v-tool [data-ttab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.ttab===m));
-    document.addEventListener('click',e=>{ const b=st.spec===RESTRICT&&e.target.closest&&e.target.closest('#v-tool [data-ttab]'); if(!b) return;
-      const ts=tstate(RESTRICT); ts.values.mode=b.dataset.ttab; setTimeout(()=>{ if(here(RESTRICT)){ redrawFields(RESTRICT); tabs(ts.tab); } },0); },true);
-    document.addEventListener('input',e=>{ if(st.spec!==RESTRICT||!(e.target&&e.target.id==='f-mode')) return; const ts=tstate(RESTRICT); ts.tab=e.target.value; setTimeout(()=>tabs(ts.tab),0); },true);
   }
 
   // Runs for Activity (Phase E): tool, output name, state and times only. Never a password, a path or file contents.
@@ -263,7 +259,7 @@ if(OfficeKitData.source==='real'){
         done=PD.done(id,{files,result:r,text:r.text});
       } else if(req&&req.task==='tables'){
         const r=await CL.tablePreview(files[0],w.fetch); ts.tables=r; ts.tableSel=0;
-        if(!r.tables.length) stop={bad:'No tables found in this PDF.',more:'Scanned pages and tables without lines can’t be read.',tool:'pdf_text_extract'};
+        if(!r.tables.length) stop={bad:'No tables found in this PDF.',more:'Only tables with lines around every cell can be read, and not scanned pages.',tool:'pdf_text_extract'};
         out={tables:true}; done=PD.done(id,{tables:r.tables.length});
       } else {
         const m=await make(spec,ts,files,req,w.fetch); out=m.out; done=m.done(); if(id==='pdf_compress') stop=PD.noSmaller(ts.values.preset,files[0].size,out.blob.size);
@@ -412,13 +408,24 @@ if(OfficeKitData.source==='real'){
   /* What changed is the pages, so a finished PDF shows its own first pages where the originals were. A file that can't be
      read back (it now has a password) and a ZIP keep the file picture. Pages to images shows the pages it took the pictures of. */
   // A finished result is on screen: never above the window, nor under a long list of options in a narrow one.
+  let landing=null; const landed=()=>{ if(landing) landing.disconnect(); landing=null; };
+  ['wheel','keydown','pointerdown'].forEach(k=>document.addEventListener(k,landed,{capture:true,passive:true})); // from here on the person decides what is on screen
   function resultInView(){
     desk(); // the pages that were over it go first, or it would move up under the path
-    const c=$('#v-tool .rcard'), sc=$('#scroll'); if(!c||!sc) return; const s=sc.getBoundingClientRect(), r=c.getBoundingClientRect(), y=r.top-s.top;
-    if(y<64||y>s.height*.45||r.bottom>s.bottom&&y>72) sc.scrollTop+=y-72; // the path covers the first 56
+    const v=$('#v-tool'), sc=$('#scroll'); if(!$('.rcard',v)||!sc) return;
+    const top=n=>{ let y=0; for(;n;n=n.offsetParent) y+=n.offsetTop; return y; }; // where it comes to rest: a new card is still sliding in
+    const max=()=>sc.scrollHeight-sc.clientHeight, GAP=12; let moving=false; // cards are 14 apart, so the one above is just gone
+    const land=()=>{ const c=landing&&$('.rcard',v); if(!c) return landed(); // the card may have been drawn again
+      const y=top(c)-top(sc)-sc.scrollTop, h=sc.clientHeight; moving=moving||y<GAP||y>h*.45||y+c.offsetHeight>h; if(!moving||y===GAP) return;
+      const to=sc.scrollTop+y-GAP, short=to-max();
+      const gliding=v.getAnimations(); if(short>0&&gliding.length) Promise.allSettled(gliding.map(a=>a.finished)).then(land);
+      else if(short>0) c.style.marginBottom=`${(parseFloat(getComputedStyle(c).marginBottom)||0)+short}px`; // room to reach the edge on a short page
+      sc.scrollTop=to; };
+    // The page glides to its new height and the files above close their progress lines: land again as they settle.
+    landed(); landing=new ResizeObserver(land); land(); [v,$('#tinput')].forEach(x=>x&&landing.observe(x));
   }
-  const lockHTML=o=>{ const p=o.pages&&o.pages.list[0], row=(l,x)=>x.length?`<div class="row"><span>${l}</span><b>${esc(x.join(', '))}</b></div>`:'';
-    return `<div class="pd-lock">${p?`<figure><img src="${esc(p.data_uri)}" alt="Page 1 of your PDF"><span>${ico('lock')}</span></figure>`:`<span class="pd-key">${ico('lock')}</span>`}<div><b>${esc(o.lock.title)}</b>${o.lock.blocked.length+o.lock.allowed.length?`<div class="kv">${row('Blocked',o.lock.blocked)}${row('Allowed',o.lock.allowed)}</div>`:'<p>Anyone without it can’t see the pages. OfficeKit can’t recover it, so keep it safe.</p>'}</div></div>`; };
+  const lockHTML=o=>{ const p=o.pages&&o.pages.list[0], key=o.lock.title==='Opens without a password'?'':`<span class="pd-key">${ico('lock')}</span>`, row=(l,x)=>x.length?`<div class="row"><span>${l}</span><b>${esc(x.join(', '))}</b></div>`:'';
+    return `<div class="pd-lock">${p?`<figure><img src="${esc(p.data_uri)}" alt="Page 1 of your PDF">${key}</figure>`:key}<div><b>${esc(o.lock.title)}</b>${o.lock.blocked.length+o.lock.allowed.length?`<div class="kv">${row('Blocked',o.lock.blocked)}${row('Allowed',o.lock.allowed)}</div>`:'<p>Anyone without it can’t see the pages. OfficeKit can’t recover it, so keep it safe.</p>'}</div></div>`; };
   function resultPages(out,el){
     const b=$('.nl-file',el)&&$('.rbody',el); if(!b||out.pages===null&&!out.lock||!out.blob||!(out.from||/\.(pdf|zip)$/i.test(out.name||''))) return;
     if(out.pages===undefined){ b.style.visibility='hidden';

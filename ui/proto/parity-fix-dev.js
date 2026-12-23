@@ -587,7 +587,7 @@ const dvTocPane=(hs,S)=>{ const fit=dvTocFit(hs,S.levels), top=Math.min(...fit.m
     :`<p class="faint">${hs.length?'No headings at these levels yet.':'Write headings, such as “## Getting started”, and the list appears here.'}</p>`}`; };
 const dvmConvPane='<div class="card dv-pane"><div class="dv-ph"><b>Markdown</b></div><div id="dvm-md"></div></div>';
 const dvmConvOut=c=>c?`<pre class="out dv-code dv-out" id="dvm-md-out">${esc(c.md)}</pre>`:'<p class="faint">The Markdown appears here as you paste.</p>';
-const dvmButtons=(spec,S,hs,tocIn,on)=>{ const no=!S.text, copy={l:S.pane==='HTML'?'Copy HTML':'Copy',dis:no,fn:on.copy}, down={l:'Download…',dis:no,fn:on.download}, save={l:'Save .md',dis:no,fn:on.save};
+const dvmButtons=(spec,S,hs,tocIn,on)=>{ const no=!S.text, copy={l:S.pane==='HTML'?'Copy HTML':'Copy',dis:no,fn:on.copy}, down={l:'Export HTML or PDF…',dis:no,fn:on.download}, save={l:'Save .md',dis:no,fn:on.save};
   if(spec.id==='markdown_to_html') return [save,copy,{...down,p:1}];
   if(spec.id==='markdown_toc'&&!tocIn) return [copy,save,{l:/<!-- toc -->/.test(S.text)?'Update table of contents':'Insert table of contents',p:1,dis:!dvTocFit(hs,S.levels).length,fn:on.toc}];
   return [copy,down,{...save,p:1}]; };
@@ -595,7 +595,7 @@ BESPOKE.markdown=(spec,v,t)=>{
   const S=DVM;
   if(DV.lastId!==spec.id){ if(spec.id==='html_to_markdown') S.mode='Paste HTML'; else S.mode='Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
   DV.lastId=spec.id; DV.lastView='Markdown'; DV.regen=null; DV.paint=null; v.onchange=null;
-  const words=()=>(S.text.match(/[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*/gu)||[]).length;
+  const words=()=>S.text.split(/\s+/).filter(x=>/[\p{L}\p{N}]/u.test(x)).length;
   const heads=()=>S.text.split('\n').map((l,i)=>[l.match(/^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/),i]).filter(x=>x[0]).map(([m,i])=>({lv:m[1].length,t:m[2].replace(/[*`_]/g,''),line:i}));
   const fileBar=()=>{ const w=words(); $('#dvm-fbar').innerHTML=`<b>${esc(S.name)}</b>${S.text!==S.saved?'<span class="dv-dot warn" title="Unsaved changes"></span>':''}<span class="faint">${dvFmt(w)} words · ${Math.max(w?1:0,Math.ceil(w/200))} min read</span><a class="link" data-dvm="open">Open file…</a>`; };
   const paintOut=()=>{ const o=$('#dvm-out'); if(!o) return;
@@ -649,7 +649,7 @@ function dvmKeys(e){
 }
 function dvmDownload(){
   const D=DVM.dl; if(!D.name) D.name=DVM.name.replace(/\.[^.]+$/,'');
-  const draw=()=>{ sheet(`<h2>Download</h2><div class="seg" role="group" aria-label="Format" style="margin:12px 0">${['HTML page','PDF'].map(x=>`<button aria-pressed="${x===D.fmt}" data-dvdl="${x}">${x}</button>`).join('')}</div>
+  const draw=()=>{ sheet(`<h2>Export</h2><div class="seg" role="group" aria-label="Format" style="margin:12px 0">${['HTML page','PDF'].map(x=>`<button aria-pressed="${x===D.fmt}" data-dvdl="${x}">${x}</button>`).join('')}</div>
     ${D.fmt==='PDF'?`<div class="fields two"><div class="fld"><label>Page size</label>${dvSel('page',['A4','US Letter'],D.page,'Page size')}</div><div class="fld"><label>Margins</label>${dvSel('margin',['Narrow · 15 mm','Normal · 20 mm','Wide · 30 mm'],D.margin,'Margins')}</div></div><p style="margin:10px 0">${dvCk('nums','Page numbers',D.nums)} ${dvCk('toc','Table of contents',D.toc)}</p>`:''}
     <div class="fld"><label for="dvdl-name">File name</label><div class="input"><input id="dvdl-name" maxlength="200" value="${esc(D.name)}"><span class="unit">.${D.fmt==='PDF'?'pdf':'html'}</span></div></div>
     <div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="dvdl-go">Download</button></div>`);

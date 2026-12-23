@@ -73,9 +73,10 @@ function nlKeys(c,d){ const all=$$('[data-tip]',c), i=Math.max(0,Math.min(all.le
 const nlLegend=xs=>`<div class="nl-leg">${xs.map(([n,c])=>`<span><i class="${c}"></i>${esc(n)}</span>`).join('')}</div>`;
 /* Columns of one or two stacked parts: [{t, a, b, rows}] */
 function nlBars(cols,names,label){
-  const top=Math.max(...cols.map(c=>c.a+c.b),1e-9), pc=n=>(Math.max(0,n)/top*100).toFixed(2), mid=cols[Math.floor((cols.length-1)/2)];
+  const top=Math.max(...cols.map(c=>c.a+c.b),1e-9), pc=n=>(Math.max(0,n)/top*100).toFixed(2), at=Math.floor((cols.length-1)/2);
+  const end=c=>`<span style="min-width:${(100/cols.length).toFixed(2)}%;text-align:center">${esc(c.t)}</span>`; // each name under its own column
   return `<div class="nl-chart"><div class="nl-bars nl-keys${cols.length>40?' thin':''}" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each one.">${cols.map(c=>`<i data-tip="${esc([c.t,...c.rows.map(r=>r.join('\t'))].join('\n'))}"><u style="height:${pc(c.b)}%"></u><s style="height:${pc(c.a)}%"></s></i>`).join('')}</div>
-    <div class="nl-axis"><span>${esc(cols[0].t)}</span>${cols.length>2?`<span>${esc(mid.t)}</span>`:''}${cols.length>1?`<span>${esc(cols.at(-1).t)}</span>`:''}</div>${nlLegend([[names[0],'a'],[names[1],'b']])}</div>`;
+    <div class="nl-axis">${end(cols[0])}${cols.length>2?`<span style="position:absolute;left:${((at+.5)/cols.length*100).toFixed(2)}%;transform:translateX(-50%)">${esc(cols[at].t)}</span>`:''}${cols.length>1?end(cols.at(-1)):''}</div>${nlLegend([[names[0],'a'],[names[1],'b']])}</div>`;
 }
 /* Speech Coach: filler words in each of the last sessions, the number on its column. */
 function nlTrend(xs){

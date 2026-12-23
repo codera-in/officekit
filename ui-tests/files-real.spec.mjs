@@ -151,6 +151,7 @@ test('ZIP & archives lists an archive’s entries and extracts into a folder cho
   // Extract ZIP opens in Open an archive (1.0.190 keeps the mode a chooser was opened in).
   await open(page, 'zip_extract');
   const v = page.locator('#v-tool');
+  await expect(v.locator('[data-mfpick="folder"]')).toHaveCount(0); // a folder is never an archive
   await v.locator('[data-mfpick="files"]').click();
   await expect(v).toContainText('handover.zip · 2 entries · ZIP');
   await expect(v.locator('[data-mfmode="open"]')).toHaveAttribute('aria-pressed', 'true');

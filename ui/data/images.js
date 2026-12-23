@@ -123,7 +123,13 @@
     if (!had) return files.length === 1 ? '' : 'None of these photos had location or camera details.';
     return rest ? `Details removed from ${had} of ${files.length} photos. The other ${rest === 1 ? 'one' : rest} had none.` : files.length === 1 ? '' : `Details removed from all ${files.length} photos.`;
   }
+  // The same before a save, from the estimate's count; '' for one photo (its own card says it) or when nothing was counted.
+  function heldLine(estimate) {
+    const { photo_count: n, with_details: held } = estimate || {}; if (typeof held !== 'number' || !(n > 1)) return '';
+    if (!held) return `None of these ${n} photos holds location or camera details, so there is nothing to remove.`;
+    return `${held === n ? 'All' : `${held} of`} ${n} photos ${held === 1 ? 'holds' : 'hold'} location or camera details.`;
+  }
 
-  window.OfficeKitImages = Object.freeze({ formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
+  window.OfficeKitImages = Object.freeze({ formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, heldLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
     bytesText, photos, stepDefaults, acceptPhotos, saveLine, exifDate, photoRows });
 })();

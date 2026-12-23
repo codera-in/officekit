@@ -262,7 +262,8 @@ test('Collage builds a live preview from the engine, saves collage.png and offer
   await expect(page.locator('#fi-read')).toHaveText('Saves at 1280 × 1700 px');
   await expect(page.locator('#fi-pvb img')).toBeVisible();
   await page.locator('#b-act').click();
-  await expect(page.locator('#status')).toContainText('Saved. Your originals are unchanged.');
+  await expect(page.locator('#status')).toContainText('Saved collage.png. Your originals are unchanged.');
+  await expect(page.locator('#toast')).not.toHaveClass(/on/); // said once
   expect((await calls(page, 'result_save'))[0].suggestedName).toBe('collage.png');
   await expect(page.locator('#b-act')).toHaveText('Show in Finder');
   await page.locator('#b-act').click();
@@ -292,6 +293,8 @@ test('QR code opens empty, draws the engine’s code as you type, saves qr-code.
   await page.locator('#b-act').click();
   expect((await calls(page, 'result_save'))[0].suggestedName).toBe('qr-code.png');
   await page.locator('#v-tool select[data-fk="save"]').selectOption('svg');
+  await expect(page.locator('#b-act')).toHaveText(/^Save SVG/);
+  await expect(page.locator('#v-tool')).not.toContainText('A logo covers'); // there is none
   await page.locator('#v-tool select[data-fk="color"]').selectOption('navy');
   await expect.poll(() => posts.filter(p => p.path === '/api/developer/qr-codes').length).toBeGreaterThan(1);
   await page.locator('#b-act').click();
@@ -436,6 +439,20 @@ test('Remove location says what is in the photo, then that it is gone, and a sav
   await page.locator('#v-tool select[data-fich="add"]').selectOption('grayscale');
   await expect(page.locator('#b-act')).toHaveText(/Save 2 photos/);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+test('Remove location counts the whole batch first, and saves nothing when no photo holds details', async ({ page }) => {
+  const estimate = { estimated_bytes: 1, photo_count: 2, with_details: 0 };
+  await start(page, { tools: ['image_exif_strip'], jobs: { 'image-preview': { ...PREVIEW, details: { found: [], left: [] } }, 'image-estimate': () => estimate } });
+  await open(page, 'image_exif_strip');
+  await page.locator('#v-tool [data-fi="files"]').first().click();
+  await expect(page.locator('#fi-prevbox')).toContainText('None of these 2 photos holds location or camera details, so there is nothing to remove.');
+  await expect(page.locator('#status')).toHaveText('Nothing to remove.');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  estimate.with_details = 1;
+  await page.locator('#v-tool [data-fi="files"]').first().click();
+  await expect(page.locator('#fi-prevbox')).toContainText('1 of 2 photos holds location or camera details.');
+  await expect(page.locator('#b-act')).toBeEnabled();
 });
 
 test('Resize starts below the photo’s own size and says when there is nothing to resize; Convert starts on another format', async ({ page }) => {

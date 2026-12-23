@@ -294,6 +294,16 @@ def test_photo_details_hide_the_location_until_asked():
     assert '12.5' not in str(hidden)
 
 
+def test_the_estimate_counts_the_photos_that_hold_details_when_only_those_are_removed(tmp_path):
+    pictures = [('a.jpg', located_photo()), ('b.jpg', photo(60, 40, 1)), ('broken.jpg', b'not an image')]
+    jobs, _s, ref, _o = make_jobs(tmp_path, pictures, folder=True)
+    key, status = run(jobs, 'image-estimate', ref, [{'type': 'strip'}])
+    assert status['state'] == 'ready' and jobs.result(key)['with_details'] == 1
+    key, _status = run(jobs, 'image-estimate', ref, EMAIL)
+    assert 'with_details' not in jobs.result(key)
+    jobs.close()
+
+
 def test_photo_details_are_empty_for_things_that_are_not_photos(tmp_path):
     assert batch.photo_details('a.jpg', b'not an image') is None
     jobs, selections, ref, _o = make_jobs(tmp_path, [('note.txt', b'hello'), ('p.jpg', located_photo())], folder=True)

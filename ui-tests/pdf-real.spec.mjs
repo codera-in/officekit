@@ -187,21 +187,21 @@ test('Protect: the confirm checks block the run; the password goes in the form o
   expect(problems).toEqual([]);
 });
 
-test('Restrict permissions opens on Restrict only; its tabs and Protection switch mode with Protect\'s fields, so Both can run', async ({ page }) => {
+test('Restrict permissions opens on Restrict only; Protection switches mode with Protect\'s fields, so Both can run', async ({ page }) => {
   const { posts, problems } = await start(page, { tool: 'pdf_restrict_permissions', routes: { '/api/pdf/protect': PDF } });
   await open(page, 'pdf_restrict_permissions');
   await choose(page, [pdfFile('terms.pdf')]);
-  await expect(page.locator('#v-tool [data-ttab="Restrict only"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#f-mode')).toHaveValue('Restrict only');
+  await expect(page.locator('#v-tool [data-ttab]')).toHaveCount(0); // one control for one setting
   await expect(page.locator('#f-password')).toHaveCount(0);
-  await page.locator('#v-tool [data-ttab="Both"]').click();
-  await expect(page.locator('#f-mode')).toHaveValue('Both');
+  await page.locator('#f-mode').selectOption('Both');
   await page.locator('#f-passwordBoth').fill('open-secret-1');
   await page.locator('#f-confirmBoth').fill('open-secret-1');
   await page.locator('#f-ownerBoth').fill('owner-secret-2');
   await page.locator('#f-ownerConfirmBoth').fill('owner-secret-2');
   await page.locator('#f-mode').selectOption('Password to open');
-  await expect(page.locator('#v-tool [data-ttab="Password to open"]')).toHaveAttribute('aria-selected', 'true');
-  await page.locator('#v-tool [data-ttab="Both"]').click();
+  await expect(page.locator('#f-passwordBoth')).toHaveCount(0);
+  await page.locator('#f-mode').selectOption('Both');
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('terms_protected.pdf', { timeout: 10_000 });
   expect(posts[0].body).toContain('name="mode"\r\n\r\nboth');
@@ -631,4 +631,14 @@ test('a wide window shows the chosen PDF’s own first pages, read once; a PDF t
   await expect(page.locator('#tinput .frow')).toHaveCount(1);
   await expect(page.locator('#b-act')).toBeEnabled();
   expect(problems).toEqual([]);
+});
+
+test('a result that needs the room lands on its own edge: nothing of the card above it shows', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await start(page, { tool: 'pdf_merge', routes: { '/api/pdf/merge': PDF } });
+  await open(page, 'pdf_merge');
+  await choose(page, ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf'].map(n => pdfFile(n)));
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-tool .rcard')).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => page.evaluate(() => { const c = document.querySelector('#v-tool .rcard').getBoundingClientRect(), s = document.querySelector('#scroll').getBoundingClientRect(); return Math.round(c.top - s.top); })).toBe(12);
 });

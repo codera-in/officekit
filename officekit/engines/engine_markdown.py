@@ -146,7 +146,6 @@ _ANCHOR_SPACE_RE = re.compile(r"[\s-]+")
 _SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
 _SAFE_ANCHOR_RE = re.compile(r"^#[\w-]*$")
 _HREF_NOISE_RE = re.compile(r"[\x00-\x20\x7f]")
-_WORD_RE = re.compile(r"\w+(?:['’-]\w+)*")
 _LANGUAGE_DROP_RE = re.compile(r"[^\w+#.-]")
 _ASCII_PUNCTUATION = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
@@ -1085,8 +1084,8 @@ def _prose(blocks, out: list) -> list:
 
 
 def word_count(blocks) -> int:
-    """Words in the prose of the document (code is not read aloud, so it is not counted)."""
-    return sum(len(_WORD_RE.findall(text)) for text in _prose(blocks, []))
+    """Words in the prose of the document (code is not read aloud, so it is not counted), counted as Count and tidy text does."""
+    return sum(any(map(str.isalnum, token)) for text in _prose(blocks, []) for token in text.split())
 
 
 def reading_minutes(words: int) -> int:
