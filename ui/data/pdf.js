@@ -213,14 +213,39 @@
     grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'What this PDF says about itself', 'n-up': 'Pages placed on sheets', booklet: 'Booklet created',
     'crop-margins': 'Margins cropped', interleave: 'PDFs interleaved', 'header-footer': 'Header & footer added', bates: 'Pages numbered', compare: 'PDFs compared', documents: 'PDF created',
   };
-  // pdfDoneSpec's headline and detail. ctx: { files, blob, task, options, result, text, line, deleted, pageCount, tables, protectMode }.
+  // What a PDF's own report (/api/pdf/inspections) holds about who made it: [label, value], each pair once.
+  const INFO_LABEL = { CreationDate: 'Created', ModDate: 'Last changed', Creator: 'Made with', Producer: 'Saved by' };
+  const XMP_LABEL = { 'dc:title': 'Title', 'dc:creator': 'Author', 'dc:description': 'Subject', 'pdf:Keywords': 'Keywords', 'xmp:CreatorTool': 'Made with', 'pdf:Producer': 'Saved by', 'xmp:CreateDate': 'Created', 'xmp:ModifyDate': 'Last changed' };
+  const infoDay = t => { const d = new Date(t); return t && !Number.isNaN(d.getTime()) ? d.toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; };
+  function hiddenDetails(report) {
+    const out = [], add = (label, value) => { if (value && !out.some(([l, v]) => l === label && v === value)) out.push([label, value]); };
+    for (const v of report.docinfo) if (v.present && v.label !== 'Trapped') add(INFO_LABEL[v.label] || v.label, infoDay((report.dates || {})[v.label]) || String(v.value ?? '').trim());
+    let more = 0;
+    for (const x of report.xmp.entries || []) { const label = XMP_LABEL[x.name], value = String(x.value ?? '').trim(); if (!label) more += 1; else add(label, /^(Created|Last changed)$/.test(label) && infoDay(value) || value); }
+    if (more || report.xmp.present && !out.length) add('More details', more ? `${plural(more, 'more note')} from the app that made it` : 'Notes from the app that made it');
+    return out;
+  }
+  // A compressed copy that is no smaller is not offered: what to say instead, or null when it is smaller.
+  function noSmaller(preset, before, after) {
+    if (after < before) return null;
+    return preset === 'Maximum' ? { bad: 'This PDF is already as small as it gets.', more: 'There is nothing to save, so keep the one you have.' }
+      : { bad: `${preset === 'Fast' ? 'Quick' : preset} can’t make this PDF any smaller.`, more: 'Try “Smallest file”, or keep the one you have.' };
+  }
+  // What a protected copy does, for its result.
+  const LIMITS = [['print', 'Printing'], ['copy', 'Copying text'], ['edit', 'Editing'], ['annotate', 'Comments and forms']];
+  function lockSays(mode, permissions = []) {
+    const list = on => (mode === 'open' ? [] : LIMITS.filter(([k]) => permissions.includes(k) === on).map(([, l]) => l));
+    return { title: mode === 'restrict' ? 'Opens without a password' : 'Opens only with your password', blocked: list(false), allowed: list(true) };
+  }
+
+  // pdfDoneSpec's headline and detail. ctx: { files, blob, task, options, result, text, line, deleted, pageCount, tables, protectMode, stamped }.
   function done(id, ctx = {}) {
     const files = ctx.files || [], sourceBytes = files.reduce((s, f) => s + (Number(f && f.size) || 0), 0), out = ctx.blob ? ctx.blob.size : 0;
     const key = SLICE[id] || CORE[id];
     switch (key) {
       case 'unlock': return { headline: 'PDF unlocked', detail: 'It now opens without a password.' };
       case 'protect': return { headline: 'PDF protected', detail: ctx.protectMode === 'restrict' ? 'It opens without a password; changing the limits needs the owner password.' : 'Keep the password safe: it can’t be recovered.' };
-      case 'compress': return out < sourceBytes ? { headline: 'PDF compressed', detail: saving(sourceBytes, out) } : { headline: 'Compressed copy created', detail: `${saving(sourceBytes, out)} This PDF was already well compressed.` };
+      case 'compress': return { headline: 'PDF compressed', detail: saving(sourceBytes, out) };
       case 'merge': return { headline: `${files.length} PDFs merged into 1`, detail: 'In the order shown.' };
       case 'split': return ctx.task === 'split' ? { headline: `${ctx.options.parity === 'odd' ? 'Odd' : 'Even'} pages saved`, detail: 'In one new PDF, in page order.' }
         : { headline: `${(ctx.options.groups || []).length} PDFs created`, detail: 'They are saved together in one ZIP file.' };
@@ -243,7 +268,7 @@
         let line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
         if (key === 'resize-pages') line = ''; // the new pages show it
         if (key === 'watermark') line = (/(\d+ pages?)$/.exec(line) || [])[1] ? `on ${/(\d+ pages?)$/.exec(line)[1]}` : ''; // the card already names the file
-        return { headline: SLICE_HEADLINE[key], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '' };
+        return { headline: ctx.stamped ? `Date added to ${plural(ctx.stamped, 'page')}` : SLICE_HEADLINE[key], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '' };
       }
     }
   }
@@ -272,6 +297,6 @@
 
   window.OfficeKitPdf = Object.freeze({
     SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, coreRequest, compactPages, acceptCore,
-    outputName, tableName, size, saving, plural, done, working, zipPdfs,
+    outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays,
   });
 })(typeof window === 'undefined' ? globalThis : window);

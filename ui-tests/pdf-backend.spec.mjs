@@ -105,7 +105,8 @@ test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pag
   await page.locator('#f-g1name').fill('cover.pdf');
   await page.locator('#f-g1pages').fill('1-2');
   await page.locator('#f-g2name').fill('end.pdf');
-  await page.locator('#pb-4').click(); // a page of the PDF itself, into the part being edited
+  await expect(page.locator('#f-g2pages')).toHaveValue('3-4'); // where it starts
+  await page.locator('#pb-3').click(); // a page of the PDF itself, out of the part being edited
   await expect(page.locator('#f-g2pages')).toHaveValue('4');
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('report_split-pages.zip', { timeout: 30_000 });

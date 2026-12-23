@@ -7,7 +7,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_to_images', 'PDF to images'], ['pdf_compress', 'Compress PDF']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 const PDF = { status: 200, headers: { 'content-type': 'application/pdf', 'x-officekit-output-input-ratio': '0.5' }, body: '%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF' };
 const STOPPED = { status: 409, json: { detail: { code: 'cancelled', message: 'Stopped. Nothing was saved.' } } };
-const small = name => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+const small = name => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample'.padEnd(200)) });
 const card = page => page.locator('#tresult .wk');
 
 function makePdf(pages) {

@@ -56,7 +56,7 @@ def source_blocks(source: str, source_format: str) -> list:
     except md.MarkdownInputError as error:
         raise DocumentPdfError("document_invalid") from error
     paragraphs = [part.strip("\n") for part in text.replace("\r\n", "\n").split("\n\n")]
-    return [md.Plain(part) for part in paragraphs if part.strip()]
+    return [md.Paragraph((md.Text(part),)) for part in paragraphs if part.strip()]
 
 
 def render_document_pdf(blocks, options: DocumentOptions) -> tuple[bytes, int]:

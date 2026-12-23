@@ -121,7 +121,11 @@ test('output names and done copy are 1.0.190\'s', () => {
   assert.equal(P.outputName('metadata', [{ name: `${'x'.repeat(200)}.pdf` }]).length, 120);
   assert.equal(P.tableName({ name: 'Bank Mar.pdf' }, 2, 1, 'xlsx'), 'Bank_Mar_page_02_table_01.xlsx');
   assert.deepEqual(plain(P.done('pdf_compress', { files, blob: { size: 1000 } })), { headline: 'PDF compressed', detail: '2.0 KB → 1,000 bytes, 50% smaller.' });
-  assert.equal(P.done('pdf_compress', { files, blob: { size: 2000 } }).headline, 'Compressed copy created');
+  assert.equal(P.noSmaller('Fast', 2000, 1999), null);
+  assert.match(P.noSmaller('Fast', 2000, 2000).more, /Smallest file/); // a harder try is still open
+  assert.equal(P.noSmaller('Maximum', 2000, 2400).bad, 'This PDF is already as small as it gets.');
+  assert.equal(P.done('pdf_date_stamp', { files, blob: { size: 9 }, stamped: 3, line: 'Done' }).headline, 'Date added to 3 pages');
+  assert.equal(P.done('pdf_header_footer', { files, blob: { size: 9 }, line: 'Done' }).headline, 'Header & footer added');
   assert.equal(P.done('pdf_merge', { files: [files[0], files[0]] }).headline, '2 PDFs merged into 1');
   assert.equal(P.done('pdf_to_images', { files, result: { pageCount: 3 }, options: { targetFormat: 'png', dpi: 150 } }).detail, 'PNG · 150 DPI · in one ZIP file.');
   assert.equal(P.done('pdf_protect', { protectMode: 'restrict' }).detail, 'It opens without a password; changing the limits needs the owner password.');
@@ -129,4 +133,22 @@ test('output names and done copy are 1.0.190\'s', () => {
   assert.deepEqual(plain(P.done('pdf_watermark', { line: 'Done · Report-watermarked.pdf · 24 pages' })), { headline: 'Watermark added', detail: 'On 24 pages.' });
   assert.deepEqual(plain(P.done('pdf_resize_pages', { line: 'Done · resized copy' })), { headline: 'Pages resized', detail: '' });
   assert.equal(P.working('pdf_unlock'), 'Unlocking…');
+});
+
+test('what a PDF holds about who made it: real values once, in plain words, and nothing when there is nothing', () => {
+  const v = (label, value, present = true) => ({ label, present, value });
+  const none = { docinfo: [v('Title', null, false), v('Trapped', '/False')], dates: {}, xmp: { present: false, entries: [] } };
+  assert.deepEqual(plain(P.hiddenDetails(none)), []);
+  const rep = { docinfo: [v('Title', 'Lease'), v('Author', ' Asha '), v('Subject', ''), v('Producer', 'Word'), v('CreationDate', "D:20260317093000+00'00'"), v('Company', 'Acme')],
+    dates: { CreationDate: '2026-03-17T09:30:00+00:00' },
+    xmp: { present: true, entries: [{ name: 'dc:title', value: 'Lease' }, { name: 'dc:creator', value: 'Ben' }, { name: 'xmpMM:DocumentID', value: 'uuid:1' }] } };
+  const got = plain(P.hiddenDetails(rep));
+  assert.deepEqual(got.filter(([l]) => l !== 'Created'), [['Title', 'Lease'], ['Author', 'Asha'], ['Saved by', 'Word'], ['Company', 'Acme'], ['Author', 'Ben'], ['More details', '1 more note from the app that made it']]);
+  assert.match(got.find(([l]) => l === 'Created')[1], /17 March 2026/);
+  assert.equal(P.hiddenDetails({ ...none, xmp: { present: true, entries: [] } }).length, 1); // there, but not readable
+});
+
+test('a protected copy says what it blocks and allows', () => {
+  assert.deepEqual(plain(P.lockSays('open')), { title: 'Opens only with your password', blocked: [], allowed: [] });
+  assert.deepEqual(plain(P.lockSays('restrict', ['edit'])), { title: 'Opens without a password', blocked: ['Printing', 'Copying text', 'Comments and forms'], allowed: ['Editing'] });
 });

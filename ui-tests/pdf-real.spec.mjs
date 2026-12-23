@@ -11,7 +11,8 @@ const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_compress', 'Compress PDF'], ['
   ['pdf_reverse_pages', 'Reverse pages'], ['pdf_delete_blank_pages', 'Delete blank pages'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 const PDF = { status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF' };
 const ZIP = { status: 200, headers: { 'content-type': 'application/zip', 'x-officekit-page-count': '3' }, body: Buffer.from('PK\u0003\u0004rest-of-zip') };
-const pdfFile = (name, text = '%PDF-1.4 sample') => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(text) });
+// Bigger than PDF above: a compressed copy that is no smaller than its original is not offered.
+const pdfFile = (name, text = '%PDF-1.4 sample'.padEnd(200)) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(text) });
 
 async function start(page, { tool, lic = 'active', routes = {}, queue = [], selections = {} } = {}) {
   await page.addInitScript(([lic, queue]) => {
@@ -45,7 +46,7 @@ async function start(page, { tool, lic = 'active', routes = {}, queue = [], sele
     await page.route(`**/api/file-selections/${id}**`, route => {
       const url = new URL(route.request().url());
       if (route.request().method() === 'DELETE') return route.fulfill({ status: 204 });
-      if (url.pathname.endsWith('/content')) return route.fulfill({ status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.4 from Finder' });
+      if (url.pathname.endsWith('/content')) return route.fulfill({ status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.4 from Finder'.padEnd(200) });
       return route.fulfill({ json: { id, displayNames: [], access: 'read', expiresAt: 0, files, offset: 0, hasMore: false } });
     });
   }
@@ -242,15 +243,16 @@ test('Rotate runs the slice: its checks first, then its options and done line', 
   await page.locator('#f-angle').selectOption('90° left');
   await page.locator('#pg-way').selectOption('pick');
   await page.locator('#f-pages').fill('5, 1-3');
+  const before = posts.length; // the new pages may have been made for the choices before this one
   await page.locator('#b-act').click();
   await expect(page.locator('#status')).toHaveText('Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.');
-  expect(posts).toHaveLength(0);
+  expect(posts).toHaveLength(before);
   await page.locator('#f-pages').fill('1-2');
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .wk-t')).toHaveText('Rotating…');
   await expect(page.locator('#tresult .rhead b')).toHaveText('scan-rotated.pdf', { timeout: 10_000 });
   await expect(page.locator('#tresult .rhead .m')).toContainText('Pages rotated · 2 pages turned');
-  expect(JSON.parse(/name="options"\r\n\r\n(.*)\r\n/.exec(posts[0].body)[1])).toEqual({ angle: 270, page_ranges: '1-2' });
+  expect(JSON.parse(/name="options"\r\n\r\n(.*)\r\n/.exec(posts.at(-1).body)[1])).toEqual({ angle: 270, page_ranges: '1-2' });
   expect(problems).toEqual([]);
 });
 
@@ -259,8 +261,7 @@ test('Extract text: Copy copies the whole text and Download saves the .txt', asy
   const { problems } = await start(page, { tool: 'pdf_text_extract', routes: { '/api/pdf/text': { status: 200, headers: { 'content-type': 'text/plain', 'x-officekit-page-count': '2', 'x-officekit-extracted-characters': String(text.length),
     'x-officekit-selected-pages': '1,2', 'x-officekit-missing-text-pages': '2' }, body: text } } });
   await open(page, 'pdf_text_extract');
-  await choose(page, [pdfFile('bill.pdf')]);
-  await page.locator('#b-act').click();
+  await choose(page, [pdfFile('bill.pdf')]); // it reads the file by itself
   await expect(page.locator('#tresult pre.out')).toHaveText(text.trimEnd(), { timeout: 10_000 });
   await expect(page.locator('#tresult .rhead .m')).toContainText('no text to copy on page 2');
   await page.locator('#b-copy').click();
@@ -280,13 +281,19 @@ test('Inspect shows the real report on each tab, and an API error is the API\'s'
   let fail = true;
   const { problems } = await start(page, { tool: 'pdf_metadata_view', routes: { '/api/pdf/inspections': () => (fail ? { status: 422, json: { detail: { code: 'pdf_invalid', message: 'The PDF file is invalid or the requested operation is unsupported.' } } } : { json: report }) } });
   await open(page, 'pdf_metadata_view');
-  await choose(page, [pdfFile('report.pdf')]);
-  await page.locator('#b-act').click();
+  await choose(page, [pdfFile('report.pdf')]); // it reads the file by itself; the button is for trying again
   await expect(page.locator('#tresult .errline')).toHaveText('The PDF file is invalid or the requested operation is unsupported.', { timeout: 10_000 });
   fail = false;
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rbody')).toContainText('Real title', { timeout: 10_000 });
   await expect(page.locator('#tresult .rbody')).toContainText('Created17 March 2026');
+  // Reading is not a job: no tick and no "Done", and the note about attached files is only where they are.
+  await expect(page.locator('#status')).toHaveText('Read on this Mac. Nothing was changed.');
+  await expect(page.locator('#tresult .rhead .ok')).toHaveCount(0);
+  await expect(page.locator('#tresult')).not.toContainText('never opens them');
+  await page.locator('[data-ttab="Attachments"]').click();
+  await expect(page.locator('#tresult')).toContainText('OfficeKit never opens them.');
+  await page.locator('[data-ttab="Document"]').click();
   for (const code of ['D:2026', 'CreationDate', 'Trapped', 'XMP']) await expect(page.locator('#tresult')).not.toContainText(code);
   await expect(page.locator('#b-copy')).not.toHaveClass(/primary/);
   await expect(page.locator('#tresult')).not.toContainText('Quarterly report Q3 2026');
@@ -316,8 +323,7 @@ test('Find tables lists the real tables; Copy table and the export use the chose
     '/api/pdf/tables/export': body => (/name="format"\r\n\r\ncsv/.test(body) ? { status: 200, headers: { 'content-type': 'text/csv' }, body: '\ufeffA,B\n1,2\n' }
       : { status: 200, headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: Buffer.from('PK\u0003\u0004xlsx') }) } });
   await open(page, 'pdf_table_extractor');
-  await choose(page, [pdfFile('prices.pdf')]);
-  await page.locator('#b-act').click();
+  await choose(page, [pdfFile('prices.pdf')]); // it looks for them by itself
   await expect(page.locator('#pcx [data-pdf-table]')).toHaveCount(2, { timeout: 10_000 });
   await expect(page.locator('#tresult table')).toContainText('Tea');
   await page.locator('#pcx [data-pdf-table="1"]').click();
@@ -579,11 +585,17 @@ test('Split: pressing pages on the board fills the chosen part, a page is in one
   const { problems } = await start(page, { tool: 'pdf_split', routes: { '/api/pdf/page-thumbnails': thumbs(6), '/api/pdf/split/groups': { status: 200, headers: { 'content-type': 'application/zip' }, body: 'PK\u0003\u0004zip' } } });
   await open(page, 'pdf_split');
   await choose(page, [pdfFile('book.pdf')]);
-  await tile(page, 1).click(); await tile(page, 4).click({ modifiers: ['Shift'] });
-  await expect(page.locator('#f-g1pages')).toHaveValue('1-4');
+  // It starts cut in two, each page saying its part, and the sentence and the button agree.
+  await expect(page.locator('#f-g1pages')).toHaveValue('1-3');
+  await expect(page.locator('#f-g2pages')).toHaveValue('4-6');
+  await expect(tile(page, 6)).toHaveAttribute('aria-label', 'Page 6, in part-2');
+  await expect(page.locator('#b-act')).toContainText('Create 2 PDFs');
+  await expect(page.locator('#pcx')).toContainText('You get 2 PDFs, together in one ZIP file.');
+  await tile(page, 4).click(); await tile(page, 5).click({ modifiers: ['Shift'] });
+  await expect(page.locator('#f-g1pages')).toHaveValue('1-5');
   await page.locator('#f-g2name').focus(); // the part being edited is the part being filled
   await expect(page.locator('#sb-to')).toHaveValue('g2');
-  await tile(page, 4).click(); await tile(page, 6).click();
+  await tile(page, 4).click(); await tile(page, 5).click(); await tile(page, 5).click();
   await expect(page.locator('#f-g1pages')).toHaveValue('1-3');
   await expect(page.locator('#f-g2pages')).toHaveValue('4, 6');
   await expect(page.locator('#sb .pb-line')).toContainText('1 page left out so far.');

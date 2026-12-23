@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.13.0 → 1.14.0 | PDF, image, media, text, table and calculator tools show what they will do and what they did; nothing to do is said plainly. |
+| 2026-12-23 | docs/TESTING.md | 1.16.0 → 1.17.0 | `pdf-before-after`, chart axis, phone photos and the named text tools. |
+| 2026-12-23 | API-CONTRACT.md | 1.135.0 → 1.136.0 | `kept_original`, `folder_id` and `removed` for images and media; `trimmed` on line operations; `duplicate_rows` on highlighting. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.12.0 → 1.13.0 | A drop goes to the open tool; the answer first, proof folded under it. |
 | 2026-12-23 | docs/TESTING.md | 1.15.0 → 1.16.0 | Drops on the open tool. |
 | 2026-12-23 | docs/hld/file-intake.md | 1.0.8 → 1.1.0 | Drops go to the open tool; one folder is accepted; the grant allows Rename. |

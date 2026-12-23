@@ -41,7 +41,6 @@ DUPLICATE_OVERLAP = 0.6
 _FORMATS = {
     "PNG": ("PNG", "png", "image/png"),
     "JPEG": ("JPEG", "jpg", "image/jpeg"),
-    "MPO": ("JPEG", "jpg", "image/jpeg"),
     "WEBP": ("WEBP", "webp", "image/webp"),
     "TIFF": ("TIFF", "tiff", "image/tiff"),
 }
@@ -138,7 +137,7 @@ def _decode(input_bytes: bytes):
             if (
                 format_name not in _FORMATS
                 or width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS
-                or (format_name != "MPO" and getattr(source, "n_frames", 1) != 1)
+                or getattr(source, "n_frames", 1) != 1
             ):
                 raise MediaOperationError()
             orientation = source.getexif().get(_EXIF_ORIENTATION)

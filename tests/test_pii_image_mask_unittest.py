@@ -432,8 +432,7 @@ def test_multi_frame_webp_and_tiff_are_refused_before_detection(make, fake_visio
 def test_an_mpo_is_accepted_and_masked_as_a_jpeg(fake_vision, no_rapidocr):
     fake_vision()
     content = encode(textured(), "MPO", save_all=True, append_images=[textured()], quality=95)
-    with Image.open(io.BytesIO(content)) as check:
-        assert check.format == "MPO" and check.n_frames == 2
+    assert content.count(b"\xff\xd8\xff") == 2  # two pictures in one file; it opens as one JPEG (officekit/engines/__init__.py)
     data, extension, media_type, attributes = mask_image(content, "box", True, True)
     assert (extension, media_type) == ("jpg", "image/jpeg")
     assert attributes["maskedText"] == 2

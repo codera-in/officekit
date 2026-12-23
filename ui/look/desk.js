@@ -33,13 +33,13 @@ const deskNow=()=>{ const t=$('#v-tool .tool'); if(t&&st.spec) deskPages(t,tstat
 /* With the new pages made ahead (ui/wire/pdf.js look) they are what is shown; Before brings the originals back. */
 function deskPaint(box){
   const ts=st.spec?tstate(st.spec):{}, l=ts.look, after=l&&l.pages&&!l.before, has=!!(DK.got&&DK.got.html.length);
-  const img=p=>[`<img src="${esc(p.data_uri)}" alt="${p.name?`Page 1 of ${esc(p.name)}`:`New page ${p.page_number}`}">`,p.name||`Page ${p.page_number}`];
+  const img=p=>[`<img src="${esc(p.data_uri)}" alt="${p.name?`Page 1 of ${esc(p.name)}`:`New page ${p.page_number}`}">`,p.name||`Page ${p.page_number}`,p.of];
   const g=after?(l.pages._g=l.pages._g||{total:l.pages.total,each:!!(l.pages.list[0]||{}).name,html:l.pages.list.map(img)}):DK.got; if(!box) return;
-  const head=l?`<header class="dk-h">${l.pages&&has?`<div class="seg" role="group" aria-label="Show">${[['before','Before'],['after','After']].map(([k,x])=>`<button data-dk="${k}" aria-pressed="${(k==='before')===!!l.before}">${x}</button>`).join('')}</div>`:''}<span role="status">${l.busy?`<span class="spin"></span>${l.note?'Updating…':'Making the new pages…'}`:l.bad?esc(l.bad):`<b>${esc(l.out.name)}</b> ${esc(l.note)}`}</span></header>`:'';
+  const head=l?`<header class="dk-h">${l.pages&&has?`<div class="seg" role="group" aria-label="Show">${[['before','Before'],['after','After']].map(([k,x])=>`<button data-dk="${k}" aria-pressed="${(k==='before')===!!l.before}">${x}</button>`).join('')}</div>`:''}<span role="status">${l.busy?`<span class="spin"></span>${l.note?'Updating…':'Making the new pages…'}`:l.stop?`<b>${esc(l.bad)}</b>${esc(l.more)}${BYID[l.tool]?` <a class="link" data-tool="${l.tool}">${esc(callOf(BYID[l.tool]))}</a>`:''}`:l.bad?esc(l.bad):`<b>${esc(l.out.name)}</b> ${esc(l.note)}`}</span></header>`:'';
   box.classList.toggle('busy',!!(after&&(l.busy||l.bad)));
   if(box._h!==head){ box._h=head; let h=$('.dk-h',box); if(h) h.remove(); box.insertAdjacentHTML('afterbegin',head); }
   if(box._dk===g&&g) return; const swap=!!box._dk&&after; box._dk=g; [...box.children].forEach(x=>{ if(!x.matches('.dk-h')) x.remove(); }); if(!g||!g.html.length) return;
-  const n=g.html.length; box.insertAdjacentHTML('beforeend',`<div class="dk-g n${Math.min(n,4)}${swap?' swap':''}">${g.html.map(([p,c])=>`<figure>${p}<figcaption title="${esc(c)}">${esc(c)}</figcaption></figure>`).join('')}</div>${g.total>n?`<p class="faint">${g.each?`The first ${n} of ${g.total} files`:`The first ${n} of ${g.total} pages`}</p>`:''}`);
+  const n=g.html.length; box.insertAdjacentHTML('beforeend',`<div class="dk-g n${Math.min(n,4)}${swap?' swap':''}">${g.html.map(([p,c,of])=>`<figure>${p}<figcaption title="${esc(of||c)}">${esc(c)}${of?`<small>${esc(of)}</small>`:''}</figcaption></figure>`).join('')}</div>${g.total>n?`<p class="faint">${g.each?`The first ${n} of ${g.total} files`:`The first ${n} of ${g.total} pages`}</p>`:''}`);
 }
 function desk(){
   const v=$('#v-tool'), tool=$('.tool',v), inp=tool&&$('#tinput',tool), res=tool&&$('#tresult',tool), spec=st.spec; if(!inp||!res||!spec) return;
