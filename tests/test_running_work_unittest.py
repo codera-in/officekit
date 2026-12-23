@@ -249,3 +249,26 @@ def test_two_thousand_pages_can_be_reversed():
     order = ",".join(str(number) for number in range(2_000, 0, -1))
     with pikepdf.open(io.BytesIO(AdvancedPdfEngine.reorder_pages(content.getvalue(), order))) as result:
         assert len(result.pages) == 2_000 and float(result.pages[0].mediabox[3]) == 149
+
+
+def test_a_request_without_an_id_never_inherits_the_last_ones_cancel():
+    """A kept-alive connection hands the next request the context its reader was resumed in."""
+    import asyncio
+
+    async def app(scope, receive, send):
+        engine_work.check()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def scenario():
+        stopped = engine_work.Work("left over")
+        stopped.stop.set()
+        engine_work._current.set(stopped)
+        sent = []
+
+        async def send(message):
+            sent.append(message["status"])
+
+        await engine_work.WorkMiddleware(app)({"type": "http", "headers": []}, None, send)
+        return sent
+
+    assert asyncio.run(scenario()) == [200]

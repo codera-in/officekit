@@ -156,17 +156,20 @@ class WorkMiddleware:
 
     async def __call__(self, scope, receive, send):
         key = dict(scope.get("headers") or ()).get(WORK_HEADER.lower().encode(), b"").decode("latin-1")
-        if scope["type"] != "http" or not _ID.fullmatch(key):
-            return await self.app(scope, receive, send)
-        work = Work(key)
+        work = Work(key) if scope["type"] == "http" and _ID.fullmatch(key) else None
         with _works_lock:
             # A repeated id, or too many at once: run without progress rather than refuse the work.
-            tracked = key not in _works and len(_works) < MAX_WORKS
-            if tracked:
+            if work is not None and (key in _works or len(_works) >= MAX_WORKS):
+                work = None
+            if work is not None:
                 _works[key] = work
-        if not tracked:
-            return await self.app(scope, receive, send)
+        # Always set, even to None: a kept-alive connection can hand this request the last one's context, Cancel and all.
         token = _current.set(work)
+        if work is None:
+            try:
+                return await self.app(scope, receive, send)
+            finally:
+                _current.reset(token)
         answered = False
 
         async def guarded(message):

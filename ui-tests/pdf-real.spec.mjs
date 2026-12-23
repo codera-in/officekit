@@ -241,7 +241,7 @@ test('Rotate runs the slice: its checks first, then its options and done line', 
   expect(posts).toHaveLength(0);
   await page.locator('#f-pages').fill('1-2');
   await page.locator('#b-act').click();
-  await expect(page.locator('#tresult .jeta')).toHaveText('Rotating…');
+  await expect(page.locator('#tresult .wk-t')).toHaveText('Rotating…');
   await expect(page.locator('#tresult .rhead b')).toHaveText('scan-rotated.pdf', { timeout: 10_000 });
   await expect(page.locator('#tresult .rhead .m')).toContainText('Pages rotated · 2 pages turned');
   expect(JSON.parse(/name="options"\r\n\r\n(.*)\r\n/.exec(posts[0].body)[1])).toEqual({ angle: 270, page_ranges: '1-2' });

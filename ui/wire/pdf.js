@@ -51,7 +51,7 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec), id=spec.id, cur=filesOf(ts), k=sliceKey(id);
     const res=k?SL.acceptFiles(k,cur,incoming):PD.acceptCore(id,cur,incoming);
     if(res.error){ ts.pdfMsg=res.error; if(here(spec)) bar(spec); return false; }
-    ts.files=res.files.map(f=>ts.files.find(r=>r.file===f)||rowOf(f)); ts.pdfMsg=''; ts.done=false; ts.result=null; ts.error=null; ts.out=null; ts.unlockWrong=false; ts.pcState=undefined;
+    ts.files=res.files.map(f=>ts.files.find(r=>r.file===f)||rowOf(f)); ts.pdfMsg=''; ts.stopNote=''; ts.done=false; ts.result=null; ts.error=null; ts.out=null; ts.unlockWrong=false; ts.pcState=undefined;
     if(here(spec)) redrawInput(spec);
     afterSelect(spec);
     return true;
@@ -66,7 +66,7 @@ if(OfficeKitData.source==='real'){
   async function takeIntake(spec){
     const set=st.intake; if(!set||st.fromIntake!==spec.id||takenIntake.has(set)||typeof set.selection!=='string') return;
     takenIntake.add(set); const want=set.files.filter(x=>x.on&&x.id); if(!want.length) return;
-    const ts=tstate(spec), paint=()=>{ if(pagesTool(spec)) redrawPages(spec); else if(here(spec)) bar(spec); }; ts.pdfMsg=''; ts.reading=true; paint();
+    const ts=tstate(spec), paint=()=>{ if(pagesTool(spec)) redrawPages(spec); else if(here(spec)) bar(spec); }; ts.pdfMsg=''; ts.stopNote=''; ts.reading=true; paint();
     try{
       const got=await Promise.all(want.map(async f=>{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
         if(!r.ok) throw Error(); const b=await r.blob(); return new File([b],f.name,{type:b.type||(/\.pdf$/i.test(f.name)?'application/pdf':'')}); }));
@@ -118,7 +118,7 @@ if(OfficeKitData.source==='real'){
   },true);
   // Typing again clears the wrong-password line and any selection message (1.0.190 clearPdfUnlockError).
   document.addEventListener('input',e=>{ const spec=st.spec; if(!isPdf(spec)||st.view!=='tool'||!(e.target.closest&&e.target.closest('#tfields'))) return;
-    const ts=tstate(spec); if(ts.unlockWrong){ ts.unlockWrong=false; const x=$('.pdf-uerr'); if(x) x.remove(); e.target.removeAttribute('aria-invalid'); } if(ts.pdfMsg){ ts.pdfMsg=''; setTimeout(()=>{ if(here(spec)) bar(spec); },0); } });
+    const ts=tstate(spec); if(ts.unlockWrong){ ts.unlockWrong=false; const x=$('.pdf-uerr'); if(x) x.remove(); e.target.removeAttribute('aria-invalid'); } if(ts.pdfMsg||ts.stopNote){ ts.pdfMsg=''; ts.stopNote=''; setTimeout(()=>{ if(here(spec)) bar(spec); },0); } });
   // Batch tools keep 1.0.190's order controls: ↑/↓ on each row and ⌥↑/⌥↓.
   function move(spec,i,d){ const ts=tstate(spec), j=i+d; if(j<0||j>=ts.files.length) return; [ts.files[i],ts.files[j]]=[ts.files[j],ts.files[i]]; ts.done=false; ts.result=null; ts.out=null; redrawInput(spec); const r=$$('#tinput .frow')[j]; if(r) r.focus(); }
   document.addEventListener('keydown',e=>{ const spec=st.spec; if(!isPdf(spec)||st.view!=='tool'||!batch(spec.id)) return; const r=e.target.closest&&e.target.closest('#tinput .frow[data-i]');
@@ -128,6 +128,19 @@ if(OfficeKitData.source==='real'){
   const extraFor=(spec,ts)=>{ if(coreTask(spec.id)!=='split') return {};
     if(ts.values.parity===SPLIT_EVERY) return {groups:splitEvery(ts)};
     return {groups:spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4)).map(g=>({name:ts.values[g+'name'],pageRanges:ts.values[g+'pages']}))}; };
+  // One run: its card, the bar's Cancel, and the Activity record that can cancel it too.
+  function startWork(spec,ts,redraw){
+    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:spec.id,title:BYID[spec.id].n,state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',cancel:()=>w.stop()};
+    const w=engineWork(PD.working(spec.id),()=>{ const n=w.now(); $('#actbadge').hidden=false;
+      Object.assign(run,n&&n.unit==='percent'?{percent:n.done,done:undefined,total:undefined}:n&&n.total>1?{done:n.done,total:n.total,unit:EW_UNITS[n.unit][1],percent:undefined}:{done:undefined,total:undefined,percent:undefined});
+      if(here(spec)) redraw(); });
+    ts.work=w; ts.stopNote=''; st.running=BYID[spec.id].n; RUNS.unshift(run); RUNS.splice(50);
+    const end=()=>{ w.end(); ts.work=null; delete run.cancel; run.finished=new Date().toISOString(); st.running=null; $('#actbadge').hidden=true;
+      if(w.stopped){ run.state='cancelled'; run.error=''; ts.stopNote='Stopped. Nothing was saved.'; }
+      return here(spec)?workRunClear($('#v-tool').firstElementChild):null; };
+    return {w,run,end};
+  }
+  const stopBtn=w=>({l:w.stopping?'Stopping…':'Cancel',dis:w.stopping,fn:()=>w.stop()});
   async function pdfRun(spec){
     const ts=tstate(spec), t=BYID[spec.id], id=spec.id, k=sliceKey(id);
     if($('#b-act').disabled||ts.busy) return;
@@ -141,52 +154,45 @@ if(OfficeKitData.source==='real'){
       if(k==='flatten') Object.assign(o,{acknowledge:!!ts.flattenAck,signed:!!ts.flattenAck});
       const bad=SL.validate(k,files); if(bad){ ts.pdfMsg=bad; bar(spec); return; } }
     else req=PD.coreRequest(id,ts.values,extraFor(spec,ts));
-    ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.unlockWrong=false; ts.out=null; ts.saved=false; st.running=t.n; $('#actbadge').hidden=false; bar(spec);
-    const job=jobStart(spec,t,ts); const js=$('#tresult .jsize'); if(js) js.remove();
-    const t0=performance.now(), tick=setInterval(()=>{ if(here(spec)) job.wait(PD.working(id)); },500); job.wait(PD.working(id));
-    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:id,title:t.n,state:'running',started:new Date().toISOString(),finished:null,output:'',error:''};
-    RUNS.unshift(run); RUNS.splice(50);
+    ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
+    const {w,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
     let out=null, done=null;
     try{
       if(k){
-        const r=await SL.run(k,files,apiFetch,apiUrl);
+        const r=await SL.run(k,files,w.fetch,apiUrl);
         if(r.kind==='json'){ ts.report=r.report; out={copy:SL.reportText(r.report)}; done={headline:'PDF inspected',detail:SL.reportStatus(r.report)}; }
         else if(r.kind==='compare'){
-          const pdf=await SL.send(SL.buildCompareReportRequest(files),apiFetch,apiUrl);
+          const pdf=await SL.send(SL.buildCompareReportRequest(files),w.fetch,apiUrl);
           ts.report=r.report; out={blob:pdf.blob,name:pdf.name,copy:SL.comparisonText(r.report,files)};
           done={headline:'PDFs compared',detail:r.report.equal?'No text changes.':`${r.report.stats.changed_pages} page${r.report.stats.changed_pages===1?'':'s'} changed · ${r.report.stats.lines_added} lines added · ${r.report.stats.lines_removed} lines removed.`};
         } else { out={blob:r.blob,name:r.name}; done=PD.done(id,{files,blob:r.blob,line:SL.doneLine(k,r,{...SL.state(k)})}); }
       } else if(req.task==='text'){
-        const r=await CL.extractText(files[0],req.options), name=PD.outputName('text',files,req.options);
+        const r=await CL.extractText(files[0],req.options,w.fetch), name=PD.outputName('text',files,req.options);
         const missing=r.missingTextPages.length?` · no selectable text on page${r.missingTextPages.length===1?'':'s'} ${r.missingTextPages.join(', ')}`:'';
         out={blob:r.blob,name,copy:r.text,preview:r.text.slice(0,20000)+(r.text.length>20000?'\n\n[Preview shortened. Download the full extracted text.]':''),line:`${r.characterCount.toLocaleString()} characters · ${r.selectedPages.length} selected pages of ${r.pageCount}${missing}`};
         done=PD.done(id,{files,result:r,text:r.text});
       } else if(req.task==='tables'){
-        const r=await CL.tablePreview(files[0]); ts.tables=r; ts.tableSel=0;
+        const r=await CL.tablePreview(files[0],w.fetch); ts.tables=r; ts.tableSel=0;
         if(!r.tables.length) throw Error('No selectable PDF tables were found. Scanned-page OCR is not included in this export.');
         out={tables:true}; done=PD.done(id,{tables:r.tables.length});
       } else {
-        const r=await CL.runTask(req.task,files,req.options), name=PD.outputName(req.task,files,req.options);
+        const r=await CL.runTask(req.task,files,req.options,w.fetch), name=PD.outputName(req.task,files,req.options);
         out={blob:r.blob,name}; done=PD.done(id,{files,blob:r.blob,task:req.task,options:req.options,result:r,protectMode:req.options.mode});
       }
       ts.out=out; ts.done=true; run.state='done'; run.output=out.name||'';
       clearSecrets();
-    }catch(e){
+    }catch(e){ if(!w.stopped){
       const m=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.';
       run.state='failed'; run.error=m;
       if(id==='pdf_unlock'&&m.startsWith('Incorrect password.')) ts.unlockWrong=true;
       else{ ts.error=m; ts.errorCode=e&&e.code||''; }
       if(k==='compare'&&['no_text','diff_budget'].includes(e&&e.code)){ ts.tab='Visual'; if(here(spec)) $$('[data-ttab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.ttab==='Visual')); }
       if(k==='flatten'&&e&&e.code==='signature_ack_required') ts.needAck=true;
-    }finally{
-      clearInterval(tick); run.finished=new Date().toISOString();
-      ts.took=((performance.now()-t0)/1000).toFixed(1);
-      // The card can be redrawn away mid-animation (its finish then rejects); the run still ends.
-      if(here(spec)) await job.finish().catch(()=>{});
-      ts.busy=false; st.running=null; $('#actbadge').hidden=true;
-    }
+    } }
+    const from=end(); ts.took=((performance.now()-t0)/1000).toFixed(1); ts.busy=false;
     ts.result=ts.done?resultFor(spec,ts,done):null;
-    if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
+    if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(from) wkSettle($('#v-tool').firstElementChild,from); if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
+    if(w.stopped) return;
     if(ts.error||ts.unlockWrong){ notify({title:`${t.n} couldn’t finish`,body:ts.error||'Nothing was saved',tool:id,bad:true,away:!here(spec)}); }
     else{ notify({title:`${t.n} finished`,body:[ts.result.title,ts.result.meta].filter(Boolean).join(' · '),tool:id,away:!here(spec)}); }
   }
@@ -262,7 +268,7 @@ if(OfficeKitData.source==='real'){
   barClick=function(id){
     const spec=st.spec;
     if(!isPdf(spec)||spec.custom||(st.barFns&&st.barFns[id])) return barClick_pdf.apply(this,arguments);
-    if(id==='b-act') return runAction();
+    if(id==='b-act'){ const w=tstate(spec).work; return w?w.shown&&w.stop():runAction(); }
     if(!canRun(st.tool)) return activate({label:st.tool.n,icon:toolIcon(st.tool)});
     if(id==='b-dl') return download(spec);
     if(id==='b-copy') return copy(spec);
@@ -308,7 +314,12 @@ if(OfficeKitData.source==='real'){
     if(spec.id==='pdf_watermark'){ const i=$('#f-image'); if(i){ i.readOnly=true; i.style.cursor='pointer'; } }
     if(ts.reading&&canRun(BYID[spec.id])){ s.className='status'; s.textContent='Reading the chosen files…'; act.disabled=true; }
     if(ts.unlockWrong){ const fld=$('#f-password'); const box=fld&&fld.closest('.fld'); if(box&&!$('.pdf-uerr',box)) box.insertAdjacentHTML('beforeend','<div class="help pdf-uerr" style="color:var(--bad)" role="alert">That password didn’t open this PDF. Check caps lock and try again.</div>'); s.className='status'; s.textContent='Nothing was saved'; }
+    if(ts.stopNote&&!ts.busy&&!ts.done){ s.className='status'; s.textContent=ts.stopNote; }
     if(ts.pdfMsg&&!ts.busy){ s.className='status bad'; s.textContent=ts.pdfMsg; }
+    // Working: nothing moves for a moment, then the card counts and the same button is Cancel.
+    if(ts.work){ const w=ts.work, b=stopBtn(w); act.classList.remove('busy'); s.className='status'; s.textContent=w.shown?'Your original stays as it is.':'';
+      act.disabled=!w.shown||b.dis; act.classList.toggle('primary',!w.shown); act.innerHTML=esc(w.shown?b.l:spec.action||'Working');
+      workRunDraw(w,spec.id,$('#v-tool').firstElementChild); }
     // The table panel after Find tables: the real tables; the compare panel: the real changed pages and page images.
     const box=$('#pcx');
     if(box&&ts.done&&coreTask(spec.id)==='tables'&&ts.tables){ const T=ts.tables.tables, sel=ts.tableSel||0, file=filesOf(ts)[0], tb=T[sel], fmt=ts.pcFmt||'CSV';

@@ -19,7 +19,7 @@ async function deskRead(files){
 /* Compare › Visual shows both pages itself: that is the work, so it goes on the left. */
 const sideBySide=()=>st.spec.id==='pdf_compare'&&tstate(st.spec).tab==='Visual';
 function deskPages(tool,ts){
-  const files=deskFiles(ts), show=files.length&&!ts.done&&!sideBySide()&&!$('#tresult',tool).firstElementChild, key=show?st.spec.id+'|'+files.map(f=>f.name+(f.file?`${f.file.size}.${f.file.lastModified}`:'')).join('|'):'';
+  const files=deskFiles(ts), show=files.length&&!ts.done&&!sideBySide()&&!$('#tresult>:not(.wk)',tool), key=show?st.spec.id+'|'+files.map(f=>f.name+(f.file?`${f.file.size}.${f.file.lastModified}`:'')).join('|'):'';
   let box=$('#dk',tool);
   if(!show){ if(box) box.remove(); return; }
   if(!box){ box=document.createElement('section'); box.id='dk'; box.setAttribute('aria-label','Preview'); $('#tresult',tool).before(box); }

@@ -4,7 +4,7 @@
    the rest is dimmed and can't be used, and the result or the reason takes the card's place.
    A percentage or count is shown only when the engine gives one; otherwise the bar moves and the time is counted. */
 const WK={at:{},auto:null,fail:null,rect:null,wait:0};
-const WK_SHOW_AFTER=90; // work shorter than this adds nothing to the page, so nothing moves
+const WK_SHOW_AFTER=300; // work shorter than this adds nothing to the page, so nothing moves
 const WK_TIME_AFTER=3000;
 const wkTime=ms=>{ const s=Math.floor(ms/1000); return s<60?`${s} s`:`${Math.floor(s/60)} min ${s%60} s`; };
 const wkRan=key=>WK.at[key]===undefined?0:performance.now()-WK.at[key];
@@ -23,7 +23,8 @@ function workCard(o){
 const wkText=(n,x)=>{ if(n&&n.textContent!==x) n.textContent=x; };
 function workSet(el,o){
   const p=wkPct(o.pct), bar=$('.wk-bar',el);
-  el.classList.toggle('ind',p===null); el.style.setProperty('--wk-p',((p||0)/100).toFixed(4));
+  el.classList.toggle('ind',p===null); el.classList.toggle('back',p!==null&&(p||0)/100<+el.style.getPropertyValue('--wk-p')); // the next step starts at its beginning, without sliding back
+  el.style.setProperty('--wk-p',((p||0)/100).toFixed(4));
   if(p===null) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow',Math.round(p));
   bar.setAttribute('aria-label',o.title); wkText($('.wk-t',el),o.title); wkText($('.wk-n',el),o.count||''); wkText($('.wk-s',el),o.step||'');
 }
@@ -57,10 +58,16 @@ function wkRead(html){
   title=title.replace(/\s*·\s*(?=…|$)/,'').replace(/\s+…/,'…').trim()||'Working…';
   return {title:count&&!title.endsWith('…')?title+'…':title,pct,count};
 }
+/* The card goes above the bar and what it works on steps back, so nothing under it can be changed meanwhile. */
+function wkPlace(a,tool,editor){
+  if(!a.isConnected||!tool.contains(a)) ($('#tresult',tool)||tool).append(a);
+  const ab=$('#abar'); if(!editor&&getComputedStyle(ab).position==='sticky') a.style.bottom=`${ab.offsetHeight-18}px`; // above the bar
+  if(!editor) for(const n of $$(':scope>:not(.dk-l),:scope>.dk-l>*',tool)) if(!n.contains(a)&&!n.dataset.wkoff&&!n.inert){ n.inert=true; n.dataset.wkoff='1'; }
+}
 const wkFree=root=>$$('[data-wkoff]',root||document).forEach(n=>{ n.inert=false; delete n.dataset.wkoff; });
 function wkSync(status,cls,due){
   clearTimeout(WK.wait);
-  const v=$('#v-tool'), tool=v&&v.firstElementChild, key=st.spec&&st.spec.id; if(!tool||!key||st.view!=='tool') return;
+  const v=$('#v-tool'), tool=v&&v.firstElementChild, key=st.spec&&st.spec.id; if(!tool||!key||st.view!=='tool'||tstate(st.spec).work) return; // engineWork draws its own card
   const EDITOR='.pcx-ed,.screenshot-editor', editor=!!$('#win.editing')||tool.matches(EDITOR)||!!$(EDITOR,tool);
   if(/class="spin/.test(status||'')){
     WK.fail=null; if($('.job,.wkv,.wk:not(.auto)',tool)) return;
@@ -70,9 +77,8 @@ function wkSync(status,cls,due){
     if(!a){ const d=document.createElement('template'); d.innerHTML=workCard(o).trim(); a=WK.auto=d.content.firstElementChild; a.classList.add('auto'); } else workSet(a,o);
     a.classList.toggle('float',editor); // choosing a file can turn the page into an editor
     const slot=$('.fi-loading',tool);
-    if(slot) slot.replaceWith(a); else if(!a.isConnected||!tool.contains(a)) ($('#tresult',tool)||tool).append(a);
-    const ab=$('#abar'); if(!editor&&getComputedStyle(ab).position==='sticky') a.style.bottom=`${ab.offsetHeight-18}px`; // above the bar
-    if(!editor) for(const n of $$(':scope>:not(.dk-l),:scope>.dk-l>*',tool)) if(!n.contains(a)&&!n.dataset.wkoff&&!n.inert){ n.inert=true; n.dataset.wkoff='1'; }
+    if(slot) slot.replaceWith(a);
+    wkPlace(a,tool,editor);
     $('#status').classList.toggle('wk-said',!editor); // the card says it; the bar keeps its Cancel
     a.getAnimations({subtree:true}).forEach(x=>{ if(x.animationName==='wk-move'||x.animationName==='wk-turn') x.startTime=0; }); // a redraw does not restart the movement
     requestAnimationFrame(()=>{ if(a.isConnected) WK.rect=a.getBoundingClientRect(); });
@@ -92,6 +98,43 @@ function wkSettle(tool,from){
   const r=$('.rcard',tool); if(!r||RM.matches) return; const to=r.getBoundingClientRect(), dy=from?Math.max(-140,Math.min(140,from.top-to.top)):8;
   r.classList.remove('rise'); r.animate([{opacity:0,transform:`translateY(${dy}px)`},{opacity:1,transform:'none'}],{duration:360,easing:EASE_OUT});
 }
+/* ── Work the engine counts and can stop (officekit/engines/engine_work.py) ──
+   w=engineWork(title,changed): send its requests with w.fetch, press Cancel with w.stop(), and always w.end().
+   `changed` runs when there is something new to show. Nothing shows for the first 300 ms, so a quick job stays still. */
+const EW_POLL=250, EW_UNITS={page:['page','pages'],sheet:['sheet','sheets'],file:['file','files'],image:['image','images']};
+function ewCount(s){
+  if(!s||!s.total) return {pct:null,count:''};
+  if(s.unit==='percent') return {pct:s.done,count:`${s.done}%`};
+  return s.total<2?{pct:null,count:''}:{pct:s.done/s.total*100,count:`${s.done.toLocaleString('en-US')} of ${s.total.toLocaleString('en-US')} ${(EW_UNITS[s.unit]||['',''])[1]}`.trim()};
+}
+function engineWork(title,changed){
+  let id='', now=null, over=false, poll=0;
+  const url=x=>OfficeKitApi.url(`/api/running-work/${id}${x}`), ask=()=>id&&window.fetch(url('/cancellations'),{method:'POST'}).catch(()=>{});
+  const read=async()=>{
+    const asked=id; try{ const r=asked&&await window.fetch(url(''),{cache:'no-store'}), s=r&&r.ok?await r.json():null;
+      if(over) return; if(s&&asked===id&&typeof s.step==='string'){ now=s; if(w.stopping&&s.state==='running') ask(); if(w.shown) changed(); } }catch(_){ /* the request itself says what went wrong */ }
+    if(!over) poll=setTimeout(read,EW_POLL);
+  };
+  const stopped=()=>{ w.stopped=true; return Object.assign(Error('Stopped. Nothing was saved.'),{stopped:true}); };
+  const w={shown:false,stopping:false,stopped:false,since:Date.now(),
+    now:()=>now,
+    view:()=>({title:w.stopping?'Stopping…':title,step:w.stopping?'Finishing the current step. Nothing will be saved.':now?now.step:'',...ewCount(now)}),
+    fetch:async(u,i={})=>{ if(w.stopping) throw stopped();
+      id=crypto.randomUUID(); now=null; let r;
+      try{ r=await window.fetch(u,{...i,headers:{...Object.fromEntries(new Headers(i.headers)),'X-OfficeKit-Work':id}}); }finally{ id=''; }
+      if(w.stopping) throw stopped(); return r; },
+    stop(){ if(w.stopping||over) return; w.stopping=true; ask(); changed(); },
+    end(){ over=true; clearTimeout(poll); clearTimeout(show); }};
+  poll=setTimeout(read,150); const show=setTimeout(()=>{ w.shown=true; changed(); },WK_SHOW_AFTER);
+  return w;
+}
+/* Its card, in the page and kept up to date; workRunClear when it is over. */
+function workRunDraw(w,key,tool){
+  if(!w.shown||!tool) return; const o={key,since:w.since,...w.view()}, res=$('#tresult',tool); let a=$('.wk.run',tool);
+  if(!a){ if(res) res.replaceChildren(); const d=document.createElement('template'); d.innerHTML=workCard(o).trim(); a=d.content.firstElementChild; a.classList.add('auto','run'); }
+  workSet(a,o); wkPlace(a,tool,false);
+}
+function workRunClear(tool){ const a=tool&&$('.wk.run',tool), box=a&&a.getBoundingClientRect(); if(a) a.remove(); if(tool) wkFree(tool); return box; }
 const ownBar_wk=ownBar, bar_wk=bar;
 ownBar=function(status,btns,cls){ const r=ownBar_wk.apply(this,arguments); wkSync(status,cls); return r; };
 bar=function(spec){ const r=bar_wk.apply(this,arguments), s=$('#status'); if(spec&&!(spec.custom&&BESPOKE[spec.custom]&&!tstate(spec).generic)) wkSync(tstate(spec).busy?`<span class="spin"></span>${esc(busyLabel(spec.action||'Working'))}`:s.innerHTML,s.classList.contains('bad')?'bad':''); return r; };

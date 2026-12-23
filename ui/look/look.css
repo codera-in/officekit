@@ -597,6 +597,7 @@ a.link:active{display:inline-block}
 .wk-n{margin-left:auto;font-size:13px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .wk-bar{position:relative;height:6px;margin:9px 0 7px;border-radius:3px;background:var(--line);overflow:hidden}
 .wk-bar i{position:absolute;inset:0;border-radius:3px;background:var(--accent);transform:scaleX(var(--wk-p));transform-origin:0 50%;transition:transform .4s var(--ease)}
+.wk.back .wk-bar i,.wk.back .r{transition:none}
 .wk.ind .wk-bar i{width:32%;transform:none;transition:none;animation:wk-move 1.5s cubic-bezier(.45,0,.55,1) infinite}
 .wk-f{display:flex;gap:12px;min-height:18px;font-size:12.5px;line-height:18px;color:var(--ink-3)}
 .wk-s{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wk-e{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -652,3 +653,6 @@ a.link:active{display:inline-block}
 .toast.plain svg{display:none}
 /* The PDF editor before a file is chosen is an ordinary page. */
 .win.hug[data-view=tool] .scroll.flush{padding:12px max(48px,calc((100% - var(--page))/2)) 28px}
+
+/* ══ PDF jobs, stopped removals and the page board (pdfjobs) ══ */
+.wk-kept{margin:14px 0 2px;font-size:13px}
