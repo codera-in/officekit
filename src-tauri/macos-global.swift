@@ -508,11 +508,14 @@ private final class GlobalPickerPanel: NSPanel {
     var onChipKey: ((Int, Int) -> Bool)?
     /// A bare Space: true when it toggled the larger image view, false to let it type into the search field.
     var onSpace: (() -> Bool)?
+    /// True while ⌘ alone is held: the launcher shows which number opens what.
+    var onCommandHeld: ((Bool) -> Void)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .flagsChanged { onCommandHeld?(event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command) }
         if event.type == .keyDown {
             let flags = event.modifierFlags
             var mask = 0
@@ -549,7 +552,7 @@ private final class PickerRowView: NSTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 }
 
-private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
+final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
     static let shared = GlobalPickerController()
 
     /// Selected item id and action: 0 paste, 1 paste plain, 2 pin or unpin, 3 delete, 5 send this image row's PNG.
@@ -562,13 +565,18 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private let titleLabel = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
     private let chipControl = NSSegmentedControl()
+    // The launcher's own look (macos-launcher.swift). Its tabs show `chipControl`, which keeps the chosen filter.
+    private let launcherBackdrop = LauncherBackdrop()
+    private let launcherField = NSTextField()
+    private let launcherScroll = NSScrollView()
+    let launcherList = LauncherList()
+    private var launcherTabs: [LauncherTab] = []
     private let appIcon = NSImageView()
     private let brand = NSTextField(labelWithString: "OfficeKit  ·")
     private let scroll = NSScrollView()
     private let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
     private var content = GlobalPickerContent(style: "", title: "", placeholder: "", chips: [], items: [])
     private var visible: [GlobalPickerItem] = []
-    private var iconCache: [String: NSImage] = [:]
 
     // MARK: Image rows (approved mock 2026-12-09)
 
@@ -591,9 +599,20 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private let largeHint = NSTextField(labelWithString: "space or esc closes   ↵ pastes")
     private var largeViewOpen: Bool { !largeView.isHidden }
 
-    private var selectedItem: GlobalPickerItem? {
-        visible.indices.contains(table.selectedRow) ? visible[table.selectedRow] : nil
+    var selectedItem: GlobalPickerItem? {
+        visible.indices.contains(selectedRow) ? visible[selectedRow] : nil
     }
+    private var selectedRow: Int { isLauncher ? launcherList.selection : table.selectedRow }
+    private func select(_ row: Int) {
+        if isLauncher {
+            launcherList.selection = row
+            launcherList.reveal()
+        } else {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+    }
+    /// The search field of the panel on screen.
+    private var field: NSTextField { isLauncher ? launcherField : search }
     /// The preview pane shows beside the list only while an image row is selected in the clipboard panel.
     private var showsPreviewPane: Bool { !isLauncher && selectedItem?.preview == true }
 
@@ -601,7 +620,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
     /// The launcher as it was before the Finder selection row was chosen: Esc and Clear go back to it.
     private var launcherBeforeDrop: GlobalPickerContent?
-    private let dropLine = NSView()
+    private let dropLine = LauncherStrip()
     private let dropNames = NSTextField(labelWithString: "")
     private let dropMeta = NSTextField(labelWithString: "")
     private let dropClear = NSButton(title: "Clear", target: nil, action: nil)
@@ -612,8 +631,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private var showsDropNotice: Bool { !dropNotice.isHidden }
 
     private var isLauncher: Bool { content.style == "launcher" }
-    /// Prototype `.panel`: the launcher, Clipboard and Snippets share one width.
-    private var panelWidth: CGFloat { CGFloat(OfficeKitPanelSpec.Picker.width) }
+    private var panelWidth: CGFloat { CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.width : OfficeKitPanelSpec.Picker.width) }
 
     private var selectedChip: String {
         let index = chipControl.selectedSegment
@@ -622,6 +640,13 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
     func show(_ newContent: GlobalPickerContent) {
         targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        prepare(newContent)
+        panel?.makeKeyAndOrderFront(nil)
+        panel?.makeFirstResponder(field)
+    }
+
+    /// Fills and places the panel without showing it.
+    func prepare(_ newContent: GlobalPickerContent) {
         buildPanelIfNeeded()
         launcherBeforeDrop = nil
         dropNotice.isHidden = true
@@ -636,8 +661,6 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             let top = frame.minY + frame.height * 0.70
             panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: top - panel.frame.height))
         }
-        panel?.makeKeyAndOrderFront(nil)
-        panel?.makeFirstResponder(search)
     }
 
     /// Replaces the rows while keeping the search text, chip and selected position.
@@ -648,6 +671,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     }
 
     func hide() {
+        launcherList.showsKeys = false
         setLargeView(open: false)
         panel?.orderOut(nil)
     }
@@ -657,7 +681,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         guard panel?.isVisible == true, launcherBeforeDrop != nil else { return }
         dropNotice.isHidden = true
         apply(newContent, keepState: false)
-        panel?.makeFirstResponder(search)
+        panel?.makeFirstResponder(field)
     }
 
     /// Rust's answer to a selection it cannot take (a folder, more than 30 files): the message above the launcher.
@@ -674,16 +698,16 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         guard let before = launcherBeforeDrop else { return }
         launcherBeforeDrop = nil
         apply(before, keepState: false)
-        panel?.makeFirstResponder(search)
+        panel?.makeFirstResponder(field)
     }
 
     private func apply(_ newContent: GlobalPickerContent, keepState: Bool) {
-        let previousRow = table.selectedRow
+        let previousRow = selectedRow, previousItem = selectedItem
         let previousChip = chipControl.selectedSegment
         content = newContent
         titleLabel.stringValue = newContent.title
         search.placeholderString = newContent.placeholder
-        if !keepState { search.stringValue = "" }
+        if !keepState { field.stringValue = "" }
         chipControl.segmentCount = newContent.chips.count
         for (index, chip) in newContent.chips.enumerated() {
             var label = chip.label
@@ -697,12 +721,20 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         // Every panel shares the launcher's large, square search field (prototype `.panel .q input`, 19 pt).
         search.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.searchFont))
         (search.cell as? NSSearchFieldCell)?.bezelStyle = .squareBezel
-        footer.stringValue = newContent.drop != nil
-            ? "↵ open in OfficeKit   ⌘1–9 pick row   type to filter   esc clear files"
-            : isLauncher
-            ? "↵ open or paste   ⌘1–9 pick row   ⇥ filter   esc close"
-            : globalPickerFooter(readOnly: false, hasImages: false)
-        chipControl.isHidden = newContent.chips.isEmpty
+        footer.stringValue = globalPickerFooter(readOnly: false, hasImages: false)
+        for view in [appIcon, brand, titleLabel, search, scroll, footer] { view.isHidden = isLauncher }
+        for view in [launcherBackdrop, launcherField, launcherScroll] { view.isHidden = !isLauncher }
+        chipControl.isHidden = isLauncher || newContent.chips.isEmpty
+        panel?.contentView?.layer?.cornerRadius = CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.radius : OfficeKitPanelSpec.Picker.radius)
+        launcherField.placeholderAttributedString = NSAttributedString(string: newContent.placeholder, attributes: [
+            .font: NSFont.systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Launcher.searchFont)), .foregroundColor: LauncherInk.faint,
+        ])
+        launcherTabs.forEach { $0.removeFromSuperview() }
+        launcherTabs = !isLauncher ? [] : newContent.chips.enumerated().map { index, chip in
+            let key = chip.keyCode.flatMap { code in chip.modifierMask.map { globalShortcutLabel(keyCode: code, modifierMask: $0) } }
+            return LauncherTab.make(chip.label, tip: key ?? "", tag: index, target: self, action: #selector(launcherTabPressed(_:)))
+        }
+        launcherTabs.forEach { panel?.contentView?.addSubview($0) }
         dropLine.isHidden = newContent.drop == nil
         dropNames.stringValue = newContent.drop?.names ?? ""
         dropMeta.stringValue = newContent.drop?.meta ?? ""
@@ -711,8 +743,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         chipControl.selectedSegment = newContent.chips.isEmpty ? -1 : (keepState && previousChip >= 0 && previousChip < newContent.chips.count ? previousChip : startChip)
         applyFilter()
         if keepState, !visible.isEmpty {
-            let row = min(max(previousRow, 0), visible.count - 1)
-            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            // A row that arrives late (the Finder selection) goes first; past the first row, the choice stays on its item.
+            let same = isLauncher && previousRow > 0 ? visible.firstIndex { $0.id == previousItem?.id } : nil
+            select(same ?? min(max(previousRow, 0), visible.count - 1))
         }
     }
 
@@ -732,6 +765,8 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         panel.onCommandKey = { [weak self] key in self?.handleCommandKey(key) ?? false }
         panel.onChipKey = { [weak self] keyCode, mask in self?.handleChipKey(keyCode: keyCode, modifierMask: mask) ?? false }
         panel.onSpace = { [weak self] in self?.handleSpace() ?? false }
+        panel.onCommandHeld = { [weak self] held in self?.launcherList.showsKeys = held && self?.isLauncher == true }
+        panel.acceptsMouseMovedEvents = true
 
         let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         effect.material = .hudWindow
@@ -740,6 +775,27 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         effect.wantsLayer = true
         effect.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.radius)
         effect.layer?.masksToBounds = true
+
+        effect.addSubview(launcherBackdrop)
+        launcherField.delegate = self
+        launcherField.isBordered = false
+        launcherField.drawsBackground = false
+        launcherField.focusRingType = .none
+        launcherField.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Launcher.searchFont), weight: .medium)
+        launcherField.textColor = LauncherInk.text
+        launcherField.cell?.isScrollable = true
+        launcherField.cell?.wraps = false
+        launcherField.setAccessibilityLabel("Search")
+        effect.addSubview(launcherField)
+        launcherScroll.documentView = launcherList
+        launcherScroll.drawsBackground = false
+        launcherScroll.hasVerticalScroller = true
+        launcherScroll.scrollerStyle = .overlay
+        launcherScroll.automaticallyAdjustsContentInsets = false
+        launcherList.onSelect = { [weak self] in self?.updateLauncherFooter() }
+        launcherList.onOpen = { [weak self] in self?.activateSelection() }
+        launcherList.onChip = { [weak self] chip in self?.selectChip(chip) }
+        effect.addSubview(launcherScroll)
 
         appIcon.image = NSApp.applicationIconImage
         appIcon.imageScaling = .scaleProportionallyUpOrDown
@@ -782,18 +838,15 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         effect.addSubview(footer)
 
         // The drop line: names on the left, type · count · size and a Clear text link on the right.
-        dropLine.wantsLayer = true
-        dropLine.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.wellRadius)
-        dropLine.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
         dropNames.font = .systemFont(ofSize: 13)
+        dropNames.textColor = LauncherInk.text
         dropNames.lineBreakMode = .byTruncatingTail
         dropMeta.font = .systemFont(ofSize: 12)
-        dropMeta.textColor = .secondaryLabelColor
+        dropMeta.textColor = LauncherInk.second
         dropMeta.alignment = .right
         dropClear.isBordered = false
-        dropClear.contentTintColor = OfficeKitGlassInk.link
         dropClear.attributedTitle = NSAttributedString(string: "Clear", attributes: [
-            .foregroundColor: OfficeKitGlassInk.link, .font: NSFont.systemFont(ofSize: 12.5),
+            .foregroundColor: LauncherInk.accent, .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
         ])
         dropClear.target = self
         dropClear.action = #selector(clearDrop)
@@ -847,7 +900,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         guard let panel else { return }
         // A drop line or a drop message sits under the search field and adds its own height.
         let extra = isDropList || showsDropNotice ? CGFloat(globalPickerDropLineHeight) : 0
-        let height = CGFloat(globalPickerPanelHeight(style: content.style, rowCount: visible.count)) + extra
+        let height = isLauncher
+            ? CGFloat(launcherPanelHeight(bodyHeight: launcherList.places.height, extra: Double(extra) + (extra > 0 ? launcherBodyPadding : 0)))
+            : CGFloat(globalStandardPanelHeight)
         let size = NSSize(width: panelWidth, height: height)
         if panel.frame.size != size {
             var frame = panel.frame
@@ -856,6 +911,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             panel.setFrame(frame, display: true)
         }
         panel.contentView?.frame = NSRect(origin: .zero, size: size)
+        if isLauncher { return layoutLauncher(size) }
         appIcon.frame = NSRect(x: 18, y: size.height - 24, width: 16, height: 16)
         brand.frame = NSRect(x: 40, y: size.height - 25, width: 76, height: 18)
         titleLabel.frame = NSRect(x: 116, y: size.height - 25, width: size.width - 134, height: 18)
@@ -864,23 +920,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         search.frame = NSRect(x: 14, y: searchTop - searchHeight - 4, width: size.width - 28, height: searchHeight)
         let chipsY = search.frame.minY - 6 - 24
         chipControl.frame = NSRect(x: 14, y: chipsY, width: size.width - 28, height: 24)
-        // The drop line replaces the chips (a drop list has none); a drop message sits under the chips.
-        var listTop = chipsY
-        if isDropList {
-            dropLine.frame = NSRect(x: 14, y: search.frame.minY - 6 - CGFloat(globalPickerDropLineHeight), width: size.width - 28, height: CGFloat(globalPickerDropLineHeight))
-            let line = dropLine.bounds
-            dropClear.sizeToFit()
-            dropClear.frame.origin = NSPoint(x: line.width - dropClear.frame.width - 8, y: (line.height - dropClear.frame.height) / 2)
-            dropMeta.sizeToFit()
-            dropMeta.frame = NSRect(x: dropClear.frame.minX - dropMeta.frame.width - 10, y: (line.height - 16) / 2, width: dropMeta.frame.width, height: 16)
-            dropNames.frame = NSRect(x: 10, y: (line.height - 17) / 2, width: max(0, dropMeta.frame.minX - 20), height: 17)
-            listTop = dropLine.frame.minY
-        } else if showsDropNotice {
-            dropNotice.frame = NSRect(x: 18, y: chipsY - CGFloat(globalPickerDropLineHeight) + 4, width: size.width - 36, height: 18)
-            listTop = chipsY - CGFloat(globalPickerDropLineHeight) + 4
-        }
-        let scrollBottom: CGFloat = isLauncher ? 26 : 30
-        let listHeight = listTop - (isLauncher ? 6 : 8) - scrollBottom
+        let listTop = chipsY
+        let scrollBottom: CGFloat = 30
+        let listHeight = listTop - 8 - scrollBottom
         // An image row selected: the list keeps 58% of the width and the preview pane takes the rest.
         let previewing = showsPreviewPane
         let listWidth = previewing ? ((size.width - 16) * 0.58).rounded() : size.width - 16
@@ -897,17 +939,77 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         largeView.frame = NSRect(x: 8, y: scrollBottom, width: size.width - 16, height: search.frame.minY - 6 - scrollBottom)
         largeHint.frame = NSRect(x: 8, y: 6, width: largeView.frame.width - 16, height: 16)
         largeImage.frame = NSRect(x: 10, y: 28, width: largeView.frame.width - 20, height: max(0, largeView.frame.height - 38))
-        footer.frame = NSRect(x: 18, y: isLauncher ? 5 : 8, width: size.width - 36, height: 16)
+        footer.frame = NSRect(x: 18, y: 8, width: size.width - 36, height: 16)
+    }
+
+    private func layoutLauncher(_ size: NSSize) {
+        launcherBackdrop.frame = NSRect(origin: .zero, size: size)
+        let rowTop = size.height - CGFloat(launcherSearchHeight), rowMid = rowTop + CGFloat(launcherSearchHeight) / 2
+        var right = size.width - 20
+        for tab in launcherTabs.reversed() {
+            tab.setFrameOrigin(NSPoint(x: right - tab.frame.width, y: rowMid - tab.frame.height / 2))
+            right = tab.frame.minX - 2
+        }
+        launcherField.frame = NSRect(x: 54, y: rowMid - 17, width: right - 54 - 12, height: 30)
+        var listTop = rowTop
+        if isDropList || showsDropNotice {
+            let line = NSRect(x: 10, y: rowTop - 10 - CGFloat(globalPickerDropLineHeight), width: size.width - 20, height: CGFloat(globalPickerDropLineHeight))
+            listTop = line.minY
+            if isDropList {
+                dropLine.frame = line
+                dropClear.sizeToFit()
+                dropClear.frame.origin = NSPoint(x: line.width - dropClear.frame.width - 8, y: (line.height - dropClear.frame.height) / 2)
+                dropMeta.sizeToFit()
+                dropMeta.frame = NSRect(x: dropClear.frame.minX - dropMeta.frame.width - 10, y: (line.height - 16) / 2, width: dropMeta.frame.width, height: 16)
+                dropNames.frame = NSRect(x: 10, y: (line.height - 17) / 2, width: max(0, dropMeta.frame.minX - 20), height: 17)
+            } else {
+                dropNotice.frame = NSRect(x: 20, y: line.midY - 9, width: size.width - 40, height: 18)
+            }
+        }
+        launcherScroll.frame = NSRect(x: 0, y: CGFloat(launcherFooterHeight), width: size.width, height: listTop - CGFloat(launcherFooterHeight))
+        panel?.invalidateShadow()
+    }
+
+    private func applyLauncherFilter() {
+        let quick = isDropList || selectedChip != "all" ? [] : globalQuickResults(query: field.stringValue, random: secureRandomBytes, switches: content.quickResults)
+        let sections = launcherSections(items: content.items, query: field.stringValue, chip: selectedChip, start: content.start, quick: quick, drop: isDropList)
+        let layout = launcherLayout(sections, width: Double(panelWidth) - launcherBodyPadding * 2)
+        visible = layout.items
+        for tab in launcherTabs { tab.chosen = tab.tag == chipControl.selectedSegment }
+        launcherList.show(layout, query: field.stringValue, chip: selectedChip, drop: isDropList, width: Double(panelWidth))
+        layoutPanel()
+        launcherList.reveal()
+        updateLauncherFooter()
+    }
+
+    /// The footer says what Return does to the chosen item, in words.
+    private func updateLauncherFooter() {
+        guard isLauncher else { return }
+        launcherBackdrop.verb = selectedItem.map(launcherVerb) ?? ""
+        launcherBackdrop.hints = (selectedItem?.kind == "quick" ? [("⇧↵", "Copy")] : [])
+            + (content.chips.count > 1 ? [("⇥", "Next tab")] : [])
+            + (visible.count > 1 ? [("⌘1–9", "Open")] : [])
+            + [("esc", isDropList ? "Clear files" : "Close")]
+        if NSWorkspace.shared.isVoiceOverEnabled, let item = selectedItem, let panel {
+            NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [.announcement: launcherList.spoken(item), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+    }
+
+    @objc private func launcherTabPressed(_ sender: LauncherTab) {
+        chipControl.selectedSegment = sender.tag
+        applyFilter()
+    }
+
+    private func selectChip(_ id: String) {
+        guard let index = content.chips.firstIndex(where: { $0.id == id }) else { return }
+        chipControl.selectedSegment = index
+        applyFilter()
     }
 
     private func applyFilter() {
-        visible = globalPickerFilter(content.items, query: search.stringValue, chip: selectedChip, ranked: isLauncher)
+        if isLauncher { return applyLauncherFilter() }
+        visible = globalPickerFilter(content.items, query: search.stringValue, chip: selectedChip)
         updateChrome()
-        if isDropList {
-            visible = globalPickerDropOrder(visible)
-        } else if isLauncher && selectedChip == "all" {
-            visible = globalQuickResults(query: search.stringValue, random: secureRandomBytes, switches: content.quickResults) + visible
-        }
         // Reload before resizing: resizing lays the table out, and a table still holding the old row count
         // would ask for rows the shorter list no longer has.
         table.reloadData()
@@ -923,7 +1025,6 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
     /// The search hint and key hints follow the selected tab: a read-only tab (Dictation) has no pin or delete.
     private func updateChrome() {
-        guard !isLauncher else { return }
         search.placeholderString = selectedChip == "dictation" ? "Search dictation" : content.placeholder
         footer.stringValue = globalPickerFooter(readOnly: readOnlySelected, hasImages: visible.contains { $0.preview })
     }
@@ -951,7 +1052,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         default:
             guard key.hasPrefix("quick:"),
                   let row = globalPickerQuickRow(forKey: String(key.dropFirst("quick:".count)), count: visible.count) else { return false }
-            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            select(row)
             deliver(action: 0, hide: true)
         }
         return true
@@ -978,7 +1079,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     }
 
     private func deliver(action: Int32, hide shouldHide: Bool) {
-        let row = table.selectedRow
+        let row = selectedRow
         guard visible.indices.contains(row) else { return }
         if visible[row].kind == "quick" {
             deliverQuickResult(visible[row], copyOnly: action == 1)
@@ -1015,6 +1116,10 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         switch selector {
         case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)):
             let delta = selector == #selector(NSResponder.moveUp(_:)) ? -1 : 1
+            if isLauncher {
+                if let next = launcherMove(launcherList.places, from: launcherList.selection, dx: 0, dy: delta) { select(next) }
+                return true
+            }
             let next = globalPickerMoveSelection(current: table.selectedRow, delta: delta, count: visible.count)
             if visible.indices.contains(next) {
                 table.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
@@ -1032,6 +1137,12 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             applyFilter()
             return true
         case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveRight(_:)):
+            if isLauncher {
+                let dx = selector == #selector(NSResponder.moveLeft(_:)) ? -1 : 1
+                guard field.stringValue.isEmpty, let next = launcherMove(launcherList.places, from: launcherList.selection, dx: dx, dy: 0) else { return false }
+                select(next)
+                return true
+            }
             // With nothing typed there is no caret to move, so the arrows step through the filter chips.
             guard search.stringValue.isEmpty, !content.chips.isEmpty else { return false }
             let backwards = selector == #selector(NSResponder.moveLeft(_:))
@@ -1053,134 +1164,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PickerRowView() }
 
-    /// Rounded colored square with a symbol, used for OfficeKit tools and snippets.
-    private func glyphIcon(_ name: String) -> NSImage {
-        if let cached = iconCache["glyph:\(name)"] { return cached }
-        let symbol: String
-        switch name {
-        case "snippet": symbol = "text.quote"
-        case "quick-calc": symbol = "equal"
-        case "quick-uuid": symbol = "number"
-        case "quick-password": symbol = "key"
-        case "command-open-trash": symbol = "trash"
-        case "command-empty-trash": symbol = "trash.slash"
-        case "command-desktop": symbol = "display"
-        case "finder-selection": symbol = "folder"
-        default: symbol = "wrench.and.screwdriver"
-        }
-        let image = wellIcon(symbol: symbol)
-        iconCache["glyph:\(name)"] = image
-        return image
-    }
-
-    /// OfficeKit tool row icon: the tool's own symbol, as an outline, in a plain well (prototype `.prow2 .well`).
-    private func toolIcon(_ icon: String) -> NSImage {
-        if let cached = iconCache["tool:\(icon)"] { return cached }
-        let glyph = globalToolGlyph(fromIcon: icon)
-        var symbol = globalOutlineSymbol(glyph.symbol)
-        if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { symbol = glyph.symbol }
-        if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { symbol = "wrench.and.screwdriver" }
-        let image = wellIcon(symbol: symbol)
-        iconCache["tool:\(icon)"] = image
-        return image
-    }
-
-    /// A 30 pt well (8 pt corners, the card colour with a hairline) holding a 16 pt outline glyph in the secondary ink.
-    /// Drawn when shown, so it follows the light or dark appearance.
-    private func wellIcon(symbol: String) -> NSImage {
-        let spec = OfficeKitPanelSpec.Picker.self
-        return NSImage(size: NSSize(width: spec.well, height: spec.well), flipped: false) { rect in
-            let dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let well = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: CGFloat(spec.wellRadius), yRadius: CGFloat(spec.wellRadius))
-            (dark ? NSColor(srgbRed: 0x1C / 255, green: 0x1D / 255, blue: 0x20 / 255, alpha: 1) : NSColor.white).setFill()
-            well.fill()
-            OfficeKitGlassInk.hairline.setStroke()
-            well.lineWidth = 0.5
-            well.stroke()
-            if let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: CGFloat(spec.wellGlyph) - 2, weight: .regular)) {
-                let tinted = glyph.copy() as! NSImage
-                tinted.lockFocus()
-                OfficeKitGlassInk.secondary.set()
-                NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop)
-                tinted.unlockFocus()
-                tinted.draw(in: NSRect(x: (rect.width - tinted.size.width) / 2, y: (rect.height - tinted.size.height) / 2,
-                                       width: tinted.size.width, height: tinted.size.height))
-            }
-            return true
-        }
-    }
-
-    private func icon(for item: GlobalPickerItem) -> NSImage {
-        if let path = globalPickerApplicationPath(fromIcon: item.icon) {
-            if let cached = iconCache[path] { return cached }
-            let image = NSWorkspace.shared.icon(forFile: path)
-            image.size = NSSize(width: 30, height: 30)
-            iconCache[path] = image
-            return image
-        }
-        if item.kind == "tool" || item.kind == globalPickerUnavailableKind { return toolIcon(item.icon) }
-        return glyphIcon(item.kind == "quick" || item.kind == "command" || item.kind == globalPickerFinderKind || item.icon == "snippet" ? item.icon : "tool")
-    }
-
-    private static let kindLabels = ["app": "Application", "command": "Command", "tool": "OfficeKit tool", "snippet": "Snippet", globalPickerFinderKind: "Finder selection"]
-
-    /// Launcher row: icon, name over a small second line, kind label and the Command-number badge.
-    private func launcherCell(for item: GlobalPickerItem, row: Int) -> NSView {
-        let cell = NSView()
-        let iconView = NSImageView()
-        iconView.image = icon(for: item)
-        iconView.imageScaling = .scaleProportionallyUpOrDown
-        let name = NSTextField(labelWithString: item.title)
-        name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.titleFont), weight: .medium)
-        name.lineBreakMode = .byTruncatingTail
-        let detail = NSTextField(labelWithString: item.subtitle)
-        detail.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.subtitleFont))
-        detail.textColor = .secondaryLabelColor
-        detail.lineBreakMode = .byTruncatingMiddle
-        let texts = NSStackView(views: [name, detail])
-        texts.orientation = .vertical
-        texts.alignment = .leading
-        texts.spacing = 1
-        // A drop-list row shows its catalogue group (PDF, File utilities) where launcher rows show their kind.
-        let kind = NSTextField(labelWithString: item.kind == "quick" || isDropList ? item.badge : (Self.kindLabels[item.kind] ?? ""))
-        kind.font = .systemFont(ofSize: 12)
-        kind.textColor = .secondaryLabelColor
-        kind.alignment = .right
-        let openable = globalPickerCanOpen(kind: item.kind)
-        let badge = NSTextField(labelWithString: row < 9 && openable ? "⌘\(row + 1)" : "")
-        if !openable {
-            // Dimmed: this tool cannot take these files; the second line says why.
-            cell.alphaValue = 0.45
-            detail.font = NSFontManager.shared.convert(.systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.subtitleFont)), toHaveTrait: .italicFontMask)
-        }
-        badge.font = .monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.shortcutFont), weight: .regular)
-        badge.textColor = .secondaryLabelColor
-        badge.alignment = .right
-        for view in [iconView, texts, kind, badge] { view.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(view) }
-        texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        kind.setContentCompressionResistancePriority(.required, for: .horizontal)
-        NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
-            iconView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 30),
-            iconView.heightAnchor.constraint(equalToConstant: 30),
-            texts.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
-            texts.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            texts.trailingAnchor.constraint(lessThanOrEqualTo: kind.leadingAnchor, constant: -10),
-            badge.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
-            badge.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            badge.widthAnchor.constraint(equalToConstant: 30),
-            kind.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -10),
-            kind.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-        ])
-        return cell
-    }
-
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard visible.indices.contains(row) else { return nil }
         let item = visible[row]
-        if isLauncher { return launcherCell(for: item, row: row) }
         var parts = [item.title]
         // An image row names its pixel size once its PNG has loaded: "Image   1226 × 818   OfficeKit   now".
         if item.preview, let meta = imageMeta[item.id] { parts.append(globalPickerPixelLabel(width: meta.width, height: meta.height)) }

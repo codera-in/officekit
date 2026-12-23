@@ -118,7 +118,7 @@ const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i
 /* The nine groups people see (approved 2026-12-21) and every tool's plain name come from ui/look/catalog.mjs. Registry
    ids, names and categories stay as they are; a tool that list doesn't know yet falls into a group by its category, so
    nothing the catalogue has can go missing. */
-const {LIST,FOLD,PAGES,TASKS,PICS}=OfficeKitLook;
+const {LIST,FOLD,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
 const PAGE=Object.fromEntries(PAGES.map(x=>[x.id,x]));
 const CAT_ICON={PDF:'pdf',Images:'img','Audio & video':'mic','Files & storage':'folder','Text & tables':'text','Money & numbers':'calc',Privacy:'shield','This Mac':'mac',Developer:'code'};
 const CAT_OF={'PDF & Documents':'PDF','Audio & Dictation':'Audio & video','Video & audio':'Audio & video','File Utilities':'Files & storage','Storage & Cleanup':'Files & storage','Privacy & Security':'Privacy','Finance & Documents':'Money & numbers',Calculators:'Money & numbers','Unit Converters':'Money & numbers','Developer & network':'Developer',Ergonomics:'This Mac',System:'This Mac'};
@@ -601,8 +601,10 @@ function searchTools(q){
     if(tokens.every(tk=>[...group(tk)].some(g=>x.name.has(g)))) s+=10; /* proposed: a tool whose name matches beats keyword-only hits ("pdf" no longer leads with the image converter) */
     out.push([s,x.t]);
   }
-  return out.sort((a,b)=>b[0]-a[0]).map(r=>r[1]);
+  return onePage(out.sort((a,b)=>b[0]-a[0]).map(r=>r[1]));
 }
+/* Two names for the same page are one result. */
+const onePage=list=>[...new Set(list.map(t=>BYID[SAME[t.id]]||t))];
 const SETTINGS_INDEX=[['Launcher shortcut','launcher'],['Clipboard history','clipboard'],['Snippets','clipboard'],['Theme and glass','general'],['Open at login','general'],['Permissions','permissions'],['Speech model','dictation'],['Screenshot shortcut','screenshots'],['Window layouts','windows'],['Eye rest reminders','ergonomics'],['Storage checks','storage'],['AI agents and MCP','agents'],['License','general']];
 /* Settings search, as today: every typed word must match; label exact 6, label prefix 4, section exact 3,
    section prefix 2, help prefix (3+ letters) 1. Switch settings show whether they are on. */

@@ -1,6 +1,6 @@
 /* ── Settings in the new look: an icon for every page in the list, a drawing at the top, the disk's live meter on Storage,
    and icons for what macOS allows. Called by the last renderSettings wrapper (ui/proto/polish.js). ── */
-const SET_LOOK={general:['system_info','gear'],storage:['storage_analyzer','disk'],permissions:['security_check','shield'],agents:['developer_utilities','code'],clipboard:['clipboard_manager','clip'],launcher:['find_files','search'],screenshots:['screenshot_editor','crop'],dictation:['voice_transcription','mic'],windows:['window_layouts','window'],ergonomics:['ergonomics_eyes','heart'],menubar:['system_resources','cpu']};
+const SET_LOOK={general:['system_resources','gear'],storage:['storage_analyzer','disk'],permissions:['security_check','shield'],agents:['developer_utilities','code'],clipboard:['clipboard_manager','clip'],launcher:['find_files','search'],screenshots:['screenshot_editor','crop'],dictation:['voice_transcription','mic'],windows:['window_layouts','window'],ergonomics:['ergonomics_eyes','heart'],menubar:['system_resources','cpu']};
 const PERM_IC={microphone:'mic',accessibility:'keyboard',screen:'mac',calendar:'cal'};
 function setDisk(){
   const d=M.disk, free='free' in d?d.free:d.tot-d.sys-d.apps-d.docs-d.other; if(free==null||!d.tot) return '';

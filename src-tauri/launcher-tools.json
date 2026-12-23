@@ -1,0 +1,1192 @@
+{
+ "start": [
+  "pdf_compress",
+  "pdf_merge",
+  "pdf_editor",
+  "image_batch",
+  "voice_transcription",
+  "pdf_table_extractor",
+  "units_convert",
+  "time_zone_converter"
+ ],
+ "same": {
+  "system_info": "system_resources"
+ },
+ "tools": {
+  "pdf_merge": {
+   "name": "Merge PDFs",
+   "short": "Merge",
+   "group": "PDF",
+   "words": "combine join together",
+   "art": "pdf_merge"
+  },
+  "pdf_split": {
+   "name": "Split a PDF",
+   "short": "Split",
+   "group": "PDF",
+   "words": "split separate extract",
+   "art": "pdf_split"
+  },
+  "pdf_interleave": {
+   "name": "Interleave two scans",
+   "short": "Interleave two scans",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_interleave"
+  },
+  "pdf_n_up": {
+   "name": "Several pages per sheet",
+   "short": "Several pages per sheet",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_n_up"
+  },
+  "pdf_booklet": {
+   "name": "Booklet",
+   "short": "Booklet",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_booklet"
+  },
+  "pdf_delete_pages": {
+   "name": "Delete PDF pages",
+   "short": "Delete pages",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_delete_pages"
+  },
+  "pdf_reorder_pages": {
+   "name": "Reorder PDF pages",
+   "short": "Reorder pages",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_reorder_pages"
+  },
+  "pdf_rotate_pages": {
+   "name": "Rotate PDF pages",
+   "short": "Rotate pages",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_rotate_pages"
+  },
+  "pdf_resize_pages": {
+   "name": "Resize PDF pages",
+   "short": "Resize pages",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_resize_pages"
+  },
+  "pdf_crop_margins": {
+   "name": "Crop PDF margins",
+   "short": "Crop margins",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_crop_margins"
+  },
+  "pdf_editor": {
+   "name": "Edit and sign a PDF",
+   "short": "Edit, annotate and sign",
+   "group": "PDF",
+   "words": "signature write fill form",
+   "art": "pdf_editor"
+  },
+  "pdf_watermark": {
+   "name": "Watermark a PDF",
+   "short": "Watermark",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_watermark"
+  },
+  "pdf_page_numbers": {
+   "name": "Add page numbers to a PDF",
+   "short": "Page numbers",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_page_numbers"
+  },
+  "pdf_header_footer": {
+   "name": "Header, footer and date",
+   "short": "Header, footer and date",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_header_footer"
+  },
+  "pdf_bates": {
+   "name": "Bates numbers",
+   "short": "Bates numbers",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_bates"
+  },
+  "pdf_compress": {
+   "name": "Compress a PDF",
+   "short": "Compress",
+   "group": "PDF",
+   "words": "make smaller reduce shrink size",
+   "art": "pdf_compress"
+  },
+  "pdf_to_images": {
+   "name": "PDF pages to images",
+   "short": "Pages to images",
+   "group": "PDF",
+   "words": "jpg png photo",
+   "art": "pdf_to_images"
+  },
+  "pdf_from_images": {
+   "name": "Images to PDF",
+   "short": "Images to PDF",
+   "group": "PDF",
+   "words": "photo jpg combine",
+   "art": "pdf_from_images"
+  },
+  "pdf_from_documents": {
+   "name": "Text or web page to PDF",
+   "short": "Text or web page to PDF",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_from_documents"
+  },
+  "pdf_table_extractor": {
+   "name": "PDF tables to Excel",
+   "short": "Tables to Excel or CSV",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_table_extractor"
+  },
+  "pdf_text_extract": {
+   "name": "Text from a PDF",
+   "short": "Text from a PDF",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_text_extract"
+  },
+  "pdf_grayscale": {
+   "name": "Make a PDF gray",
+   "short": "Make it gray",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_grayscale"
+  },
+  "pdf_protect": {
+   "name": "Add a password to a PDF",
+   "short": "Add a password",
+   "group": "PDF",
+   "words": "lock encrypt",
+   "art": "pdf_protect"
+  },
+  "pdf_unlock": {
+   "name": "Remove a PDF password",
+   "short": "Remove a password",
+   "group": "PDF",
+   "words": "unlock decrypt open locked",
+   "art": "pdf_unlock"
+  },
+  "pdf_compare": {
+   "name": "Compare two PDFs",
+   "short": "Compare two PDFs",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_compare"
+  },
+  "pdf_metadata_view": {
+   "name": "Inspect a PDF",
+   "short": "Inspect a PDF",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_metadata_view"
+  },
+  "pdf_flatten": {
+   "name": "Flatten forms and notes",
+   "short": "Flatten forms and notes",
+   "group": "PDF",
+   "words": "",
+   "art": "pdf_flatten"
+  },
+  "image_batch": {
+   "name": "Resize or convert photos",
+   "short": "Resize or convert",
+   "group": "Images",
+   "words": "smaller reduce shrink size photo picture many jpg png",
+   "art": "image_batch"
+  },
+  "screenshot_editor": {
+   "name": "Edit an image",
+   "short": "Edit an image",
+   "group": "Images",
+   "words": "",
+   "art": "screenshot_editor"
+  },
+  "image_collage_sheet": {
+   "name": "Collage or contact sheet",
+   "short": "Collage or contact sheet",
+   "group": "Images",
+   "words": "",
+   "art": "image_collage_sheet"
+  },
+  "image_icon_pack": {
+   "name": "App and web icons",
+   "short": "App and web icons",
+   "group": "Images",
+   "words": "",
+   "art": "image_icon_pack"
+  },
+  "image_text": {
+   "name": "Text from an image",
+   "short": "Text from an image",
+   "group": "Images",
+   "words": "ocr copy read",
+   "art": "image_text"
+  },
+  "image_compare": {
+   "name": "Compare two images",
+   "short": "Compare two images",
+   "group": "Images",
+   "words": "",
+   "art": "image_compare"
+  },
+  "image_data_uri": {
+   "name": "Image to data URI",
+   "short": "Image to data URI",
+   "group": "Images",
+   "words": "",
+   "art": "image_data_uri"
+  },
+  "qr_generator": {
+   "name": "QR code",
+   "short": "QR code",
+   "group": "Images",
+   "words": "",
+   "art": "qr_generator"
+  },
+  "voice_transcription": {
+   "name": "Speech to text",
+   "short": "Speech to text",
+   "group": "Audio & video",
+   "words": "dictate recording transcribe audio",
+   "art": "voice_transcription"
+  },
+  "meeting_notes": {
+   "name": "Meeting notes",
+   "short": "Meeting notes",
+   "group": "Audio & video",
+   "words": "",
+   "art": "meeting_notes"
+  },
+  "speech_coach": {
+   "name": "Speech coach",
+   "short": "Speech coach",
+   "group": "Audio & video",
+   "words": "",
+   "art": "speech_coach"
+  },
+  "media_toolkit": {
+   "name": "Media toolkit",
+   "short": "Media toolkit",
+   "group": "Audio & video",
+   "words": "",
+   "art": "media_toolkit"
+  },
+  "storage_analyzer": {
+   "name": "Clean up storage",
+   "short": "Clean up storage",
+   "group": "Files & storage",
+   "words": "free up space disk full",
+   "art": "storage_analyzer"
+  },
+  "dup_finder": {
+   "name": "Duplicate files",
+   "short": "Duplicate files",
+   "group": "Files & storage",
+   "words": "free up space same",
+   "art": "dup_finder"
+  },
+  "similar_images": {
+   "name": "Similar photos",
+   "short": "Similar photos",
+   "group": "Files & storage",
+   "words": "free up space",
+   "art": "similar_images"
+  },
+  "applications": {
+   "name": "Applications",
+   "short": "Applications",
+   "group": "Files & storage",
+   "words": "",
+   "art": "applications"
+  },
+  "trash_restore": {
+   "name": "Restore from Trash",
+   "short": "Restore from Trash",
+   "group": "Files & storage",
+   "words": "",
+   "art": "trash_restore"
+  },
+  "batch_rename": {
+   "name": "Rename files",
+   "short": "Rename files",
+   "group": "Files & storage",
+   "words": "",
+   "art": "batch_rename"
+  },
+  "find_files": {
+   "name": "Find files",
+   "short": "Find files",
+   "group": "Files & storage",
+   "words": "",
+   "art": "find_files"
+  },
+  "archive_manager": {
+   "name": "Zip and unzip",
+   "short": "Zip and unzip",
+   "group": "Files & storage",
+   "words": "extract archive",
+   "art": "archive_manager"
+  },
+  "file_split_join": {
+   "name": "Split or join a file",
+   "short": "Split or join a file",
+   "group": "Files & storage",
+   "words": "",
+   "art": "file_split_join"
+  },
+  "file_inspector": {
+   "name": "File details",
+   "short": "File details",
+   "group": "Files & storage",
+   "words": "",
+   "art": "file_inspector"
+  },
+  "folder_compare": {
+   "name": "Compare files or folders",
+   "short": "Compare files or folders",
+   "group": "Files & storage",
+   "words": "",
+   "art": "folder_compare"
+  },
+  "data_converter": {
+   "name": "Convert a spreadsheet",
+   "short": "Convert a spreadsheet",
+   "group": "Text & tables",
+   "words": "",
+   "art": "data_converter"
+  },
+  "data_clean_explore": {
+   "name": "Clean and explore a table",
+   "short": "Clean and explore a table",
+   "group": "Text & tables",
+   "words": "",
+   "art": "data_clean_explore"
+  },
+  "text_metrics": {
+   "name": "Count and tidy text",
+   "short": "Count and tidy text",
+   "group": "Text & tables",
+   "words": "",
+   "art": "text_metrics"
+  },
+  "text_lines": {
+   "name": "Sort and clean lines",
+   "short": "Sort and clean lines",
+   "group": "Text & tables",
+   "words": "",
+   "art": "text_lines"
+  },
+  "text_find": {
+   "name": "Find, replace and extract",
+   "short": "Find, replace and extract",
+   "group": "Text & tables",
+   "words": "",
+   "art": "text_find"
+  },
+  "markdown_editor": {
+   "name": "Markdown",
+   "short": "Markdown",
+   "group": "Text & tables",
+   "words": "",
+   "art": "markdown_editor"
+  },
+  "bank_statement": {
+   "name": "Bank statement to table",
+   "short": "Bank statement to table",
+   "group": "Money & numbers",
+   "words": "excel csv transactions",
+   "art": "bank_statement"
+  },
+  "invoice_manager": {
+   "name": "Invoices and receipts",
+   "short": "Invoices and receipts",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "invoice_manager"
+  },
+  "loan_emi": {
+   "name": "Loan payments",
+   "short": "Loan payments",
+   "group": "Money & numbers",
+   "words": "home mortgage interest emi",
+   "art": "loan_emi"
+  },
+  "compound_interest": {
+   "name": "Compound interest",
+   "short": "Compound interest",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "compound_interest"
+  },
+  "simple_interest": {
+   "name": "Simple interest",
+   "short": "Simple interest",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "simple_interest"
+  },
+  "roi": {
+   "name": "Return on investment",
+   "short": "Return on investment",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "roi"
+  },
+  "cagr": {
+   "name": "Growth rate",
+   "short": "Growth rate",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "cagr"
+  },
+  "vat_salestax": {
+   "name": "VAT and sales tax",
+   "short": "VAT and sales tax",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "vat_salestax"
+  },
+  "margin_markup": {
+   "name": "Margin and markup",
+   "short": "Margin and markup",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "margin_markup"
+  },
+  "break_even": {
+   "name": "Break-even",
+   "short": "Break-even",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "break_even"
+  },
+  "freelance_rate": {
+   "name": "Hourly rate",
+   "short": "Hourly rate",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "freelance_rate"
+  },
+  "depreciation": {
+   "name": "Depreciation",
+   "short": "Depreciation",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "depreciation"
+  },
+  "date_difference": {
+   "name": "Days between dates",
+   "short": "Days between dates",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "date_difference"
+  },
+  "business_days": {
+   "name": "Business days",
+   "short": "Business days",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "business_days"
+  },
+  "work_hours": {
+   "name": "Work hours",
+   "short": "Work hours",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "work_hours"
+  },
+  "age_calculator": {
+   "name": "Age",
+   "short": "Age",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "age_calculator"
+  },
+  "time_zone_converter": {
+   "name": "Time zones",
+   "short": "Time zones",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "time_zone_converter"
+  },
+  "units_convert": {
+   "name": "Convert units",
+   "short": "Convert units",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "units_convert"
+  },
+  "math_eval": {
+   "name": "Scientific calculator",
+   "short": "Scientific calculator",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "math_eval"
+  },
+  "everyday_percentages": {
+   "name": "Percentages",
+   "short": "Percentages",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "everyday_percentages"
+  },
+  "weighted_average": {
+   "name": "Average",
+   "short": "Average",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "weighted_average"
+  },
+  "fractions_ratios": {
+   "name": "Fractions and ratios",
+   "short": "Fractions and ratios",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "fractions_ratios"
+  },
+  "descriptive_statistics": {
+   "name": "Statistics",
+   "short": "Statistics",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "descriptive_statistics"
+  },
+  "geometry": {
+   "name": "Geometry",
+   "short": "Geometry",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "geometry"
+  },
+  "quadratic_solver": {
+   "name": "Quadratic equation",
+   "short": "Quadratic equation",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "quadratic_solver"
+  },
+  "gcd_lcm": {
+   "name": "GCD and LCM",
+   "short": "GCD and LCM",
+   "group": "Money & numbers",
+   "words": "",
+   "art": "gcd_lcm"
+  },
+  "pii_redaction": {
+   "name": "Hide personal details",
+   "short": "Hide personal details",
+   "group": "Privacy",
+   "words": "redact mask black out private",
+   "art": "pii_redaction"
+  },
+  "pdf_metadata_strip": {
+   "name": "Remove details stored in a PDF",
+   "short": "Remove details stored in a PDF",
+   "group": "Privacy",
+   "words": "",
+   "art": "pdf_metadata_strip"
+  },
+  "image_exif_strip": {
+   "name": "Remove location from photos",
+   "short": "Remove location from photos",
+   "group": "Privacy",
+   "words": "",
+   "art": "image_exif_strip"
+  },
+  "password_generator": {
+   "name": "Make a password",
+   "short": "Make a password",
+   "group": "Privacy",
+   "words": "",
+   "art": "password_generator"
+  },
+  "security_check": {
+   "name": "Security check",
+   "short": "Security check",
+   "group": "Privacy",
+   "words": "",
+   "art": "security_check"
+  },
+  "system_resources": {
+   "name": "About this Mac",
+   "short": "About this Mac",
+   "group": "This Mac",
+   "words": "",
+   "art": "system_resources"
+  },
+  "startup_items": {
+   "name": "Startup items",
+   "short": "Startup items",
+   "group": "This Mac",
+   "words": "",
+   "art": "startup_items"
+  },
+  "clipboard_manager": {
+   "name": "Clipboard and snippets",
+   "short": "Clipboard and snippets",
+   "group": "This Mac",
+   "words": "",
+   "art": "clipboard_manager"
+  },
+  "global_launcher": {
+   "name": "Launcher",
+   "short": "Launcher",
+   "group": "This Mac",
+   "words": "",
+   "art": "global_launcher"
+  },
+  "window_layouts": {
+   "name": "Window layouts",
+   "short": "Window layouts",
+   "group": "This Mac",
+   "words": "",
+   "art": "window_layouts"
+  },
+  "ergonomics_break": {
+   "name": "Break reminders",
+   "short": "Break reminders",
+   "group": "This Mac",
+   "words": "",
+   "art": "ergonomics_break"
+  },
+  "ergonomics_eyes": {
+   "name": "Eye rest reminders",
+   "short": "Eye rest reminders",
+   "group": "This Mac",
+   "words": "",
+   "art": "ergonomics_eyes"
+  },
+  "ergonomics_water": {
+   "name": "Water reminders",
+   "short": "Water reminders",
+   "group": "This Mac",
+   "words": "",
+   "art": "ergonomics_water"
+  },
+  "ergonomics_posture": {
+   "name": "Head angle with AirPods",
+   "short": "Head angle with AirPods",
+   "group": "This Mac",
+   "words": "",
+   "art": "ergonomics_posture"
+  },
+  "meeting_countdown": {
+   "name": "Meeting countdown",
+   "short": "Meeting countdown",
+   "group": "This Mac",
+   "words": "",
+   "art": "meeting_countdown"
+  },
+  "devtools_format": {
+   "name": "JSON and YAML",
+   "short": "JSON and YAML",
+   "group": "Developer",
+   "words": "",
+   "art": "devtools_format"
+  },
+  "jwt_inspector": {
+   "name": "JWT",
+   "short": "JWT",
+   "group": "Developer",
+   "words": "",
+   "art": "jwt_inspector"
+  },
+  "url_codec": {
+   "name": "URL encode and decode",
+   "short": "URL encode and decode",
+   "group": "Developer",
+   "words": "",
+   "art": "url_codec"
+  },
+  "developer_utilities": {
+   "name": "Base64 and hashes",
+   "short": "Base64 and hashes",
+   "group": "Developer",
+   "words": "",
+   "art": "developer_utilities"
+  },
+  "uuid_generator": {
+   "name": "UUID",
+   "short": "UUID",
+   "group": "Developer",
+   "words": "",
+   "art": "uuid_generator"
+  },
+  "timestamp_converter": {
+   "name": "Timestamp",
+   "short": "Timestamp",
+   "group": "Developer",
+   "words": "",
+   "art": "timestamp_converter"
+  },
+  "network_diagnostics": {
+   "name": "Network check",
+   "short": "Network check",
+   "group": "Developer",
+   "words": "",
+   "art": "network_diagnostics"
+  },
+  "color_converter": {
+   "name": "Convert a color",
+   "short": "Convert a color",
+   "group": "Developer",
+   "words": "",
+   "art": "color_converter"
+  },
+  "color_reader": {
+   "name": "Pick a color",
+   "short": "Pick a color",
+   "group": "Developer",
+   "words": "",
+   "art": "color_reader"
+  },
+  "pdf_odd_even_pages": {
+   "group": "PDF",
+   "art": "pdf_split",
+   "part": true
+  },
+  "pdf_even_pages": {
+   "group": "PDF",
+   "art": "pdf_split",
+   "part": true
+  },
+  "pdf_delete_blank_pages": {
+   "group": "PDF",
+   "art": "pdf_delete_pages",
+   "part": true
+  },
+  "pdf_reverse_pages": {
+   "group": "PDF",
+   "art": "pdf_reorder_pages",
+   "part": true
+  },
+  "pdf_date_stamp": {
+   "group": "PDF",
+   "art": "pdf_header_footer",
+   "part": true
+  },
+  "pdf_restrict_permissions": {
+   "group": "PDF",
+   "art": "pdf_protect",
+   "part": true
+  },
+  "pdf_inspect": {
+   "group": "PDF",
+   "art": "pdf_metadata_view",
+   "part": true
+  },
+  "image_converter": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_resize": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_compress": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_rotate_flip": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_grayscale": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_adjust": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_border": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_dpi": {
+   "group": "Images",
+   "art": "image_batch",
+   "part": true
+  },
+  "image_collage": {
+   "group": "Images",
+   "art": "image_collage_sheet",
+   "part": true
+  },
+  "image_contact_sheet": {
+   "group": "Images",
+   "art": "image_collage_sheet",
+   "part": true
+  },
+  "image_exif_view": {
+   "group": "Files & storage",
+   "art": "file_inspector",
+   "part": true
+  },
+  "image_palette": {
+   "group": "Files & storage",
+   "art": "file_inspector",
+   "part": true
+  },
+  "file_hash": {
+   "group": "Files & storage",
+   "art": "file_inspector",
+   "part": true
+  },
+  "file_type": {
+   "group": "Files & storage",
+   "art": "file_inspector",
+   "part": true
+  },
+  "file_info": {
+   "group": "Files & storage",
+   "art": "file_inspector",
+   "part": true
+  },
+  "file_age_finder": {
+   "group": "Files & storage",
+   "art": "find_files",
+   "part": true
+  },
+  "empty_file_finder": {
+   "group": "Files & storage",
+   "art": "find_files",
+   "part": true
+  },
+  "empty_folder_finder": {
+   "group": "Files & storage",
+   "art": "find_files",
+   "part": true
+  },
+  "symlink_inspector": {
+   "group": "Files & storage",
+   "art": "find_files",
+   "part": true
+  },
+  "zip_create": {
+   "group": "Files & storage",
+   "art": "archive_manager",
+   "part": true
+  },
+  "zip_extract": {
+   "group": "Files & storage",
+   "art": "archive_manager",
+   "part": true
+  },
+  "archive_inspector": {
+   "group": "Files & storage",
+   "art": "archive_manager",
+   "part": true
+  },
+  "file_compare": {
+   "group": "Files & storage",
+   "art": "folder_compare",
+   "part": true
+  },
+  "json_compare": {
+   "group": "Files & storage",
+   "art": "folder_compare",
+   "part": true
+  },
+  "text_diff": {
+   "group": "Files & storage",
+   "art": "folder_compare",
+   "part": true
+  },
+  "network_dns": {
+   "group": "Developer",
+   "art": "network_diagnostics",
+   "part": true
+  },
+  "network_ping": {
+   "group": "Developer",
+   "art": "network_diagnostics",
+   "part": true
+  },
+  "network_interfaces": {
+   "group": "Developer",
+   "art": "network_diagnostics",
+   "part": true
+  },
+  "crypto_hashes": {
+   "group": "Developer",
+   "art": "developer_utilities",
+   "part": true
+  },
+  "data_profile": {
+   "group": "Text & tables",
+   "art": "data_clean_explore",
+   "part": true
+  },
+  "data_duplicates": {
+   "group": "Text & tables",
+   "art": "data_clean_explore",
+   "part": true
+  },
+  "data_validate": {
+   "group": "Text & tables",
+   "art": "data_clean_explore",
+   "part": true
+  },
+  "data_chart": {
+   "group": "Text & tables",
+   "art": "data_clean_explore",
+   "part": true
+  },
+  "text_case": {
+   "group": "Text & tables",
+   "art": "text_metrics",
+   "part": true
+  },
+  "text_slug": {
+   "group": "Text & tables",
+   "art": "text_metrics",
+   "part": true
+  },
+  "text_strip_html": {
+   "group": "Text & tables",
+   "art": "text_metrics",
+   "part": true
+  },
+  "text_smart_quotes": {
+   "group": "Text & tables",
+   "art": "text_metrics",
+   "part": true
+  },
+  "text_placeholder": {
+   "group": "Text & tables",
+   "art": "text_metrics",
+   "part": true
+  },
+  "text_dedupe_lines": {
+   "group": "Text & tables",
+   "art": "text_lines",
+   "part": true
+  },
+  "text_sort_lines": {
+   "group": "Text & tables",
+   "art": "text_lines",
+   "part": true
+  },
+  "text_reverse_lines": {
+   "group": "Text & tables",
+   "art": "text_lines",
+   "part": true
+  },
+  "text_shuffle_lines": {
+   "group": "Text & tables",
+   "art": "text_lines",
+   "part": true
+  },
+  "text_trim_lines": {
+   "group": "Text & tables",
+   "art": "text_lines",
+   "part": true
+  },
+  "text_remove_empty_lines": {
+   "group": "Text & tables",
+   "art": "text_lines",
+   "part": true
+  },
+  "text_find_replace": {
+   "group": "Text & tables",
+   "art": "text_find",
+   "part": true
+  },
+  "text_extract_emails": {
+   "group": "Text & tables",
+   "art": "text_find",
+   "part": true
+  },
+  "text_extract_links": {
+   "group": "Text & tables",
+   "art": "text_find",
+   "part": true
+  },
+  "text_extract_phones": {
+   "group": "Text & tables",
+   "art": "text_find",
+   "part": true
+  },
+  "markdown_to_html": {
+   "group": "Text & tables",
+   "art": "markdown_editor",
+   "part": true
+  },
+  "html_to_markdown": {
+   "group": "Text & tables",
+   "art": "markdown_editor",
+   "part": true
+  },
+  "markdown_toc": {
+   "group": "Text & tables",
+   "art": "markdown_editor",
+   "part": true
+  },
+  "invoice_proforma": {
+   "group": "Money & numbers",
+   "art": "invoice_manager",
+   "part": true
+  },
+  "invoice_receipt": {
+   "group": "Money & numbers",
+   "art": "invoice_manager",
+   "part": true
+  },
+  "invoice_credit_note": {
+   "group": "Money & numbers",
+   "art": "invoice_manager",
+   "part": true
+  },
+  "invoice_purchase_order": {
+   "group": "Money & numbers",
+   "art": "invoice_manager",
+   "part": true
+  },
+  "invoice_packing_slip": {
+   "group": "Money & numbers",
+   "art": "invoice_manager",
+   "part": true
+  },
+  "invoice_expense_report": {
+   "group": "Money & numbers",
+   "art": "invoice_manager",
+   "part": true
+  },
+  "invoice_amount_in_words": {
+   "group": "Money & numbers",
+   "art": "invoice_manager",
+   "part": true
+  }
+ },
+ "art": {
+  "pdf_merge": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"6\" y=\"14\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"12\" y=\"22\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"12\" y=\"28\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"12\" y=\"34\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"12\" y=\"40\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"20\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"24\" y=\"28\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"24\" y=\"34\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"24\" y=\"40\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"24\" y=\"46\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></g><path d=\"M56 38h12m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><rect x=\"76\" y=\"13\" width=\"36\" height=\"50\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"82\" y=\"21\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"82\" y=\"27\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"82\" y=\"33\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"82\" y=\"39\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"82\" y=\"45\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"82\" y=\"51\" width=\"14.4\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/></g></svg>",
+  "pdf_split": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"24\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"30\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"30\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"30\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"30\" y=\"43\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"30\" y=\"49\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"30\" y=\"13\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"36\" y=\"21\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"36\" y=\"27\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"36\" y=\"33\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"36\" y=\"39\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"36\" y=\"45\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"68\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"74\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"74\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"74\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"74\" y=\"43\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"74\" y=\"49\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/></g><path d=\"M50 66h26m-6-5 6 5-6 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "pdf_interleave": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"6\" y=\"6\" width=\"28\" height=\"28\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"12\" y=\"14\" width=\"16\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"12\" y=\"20\" width=\"9.6\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></g><g><rect x=\"6\" y=\"42\" width=\"28\" height=\"28\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"12\" y=\"50\" width=\"16\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"12\" y=\"56\" width=\"9.6\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/></g><path d=\"M40 38h10m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"58\" y=\"14\" width=\"24\" height=\"40\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"62\" y=\"20\" width=\"4\" height=\"28\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"70\" y=\"17\" width=\"24\" height=\"40\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"74\" y=\"23\" width=\"4\" height=\"28\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"82\" y=\"20\" width=\"24\" height=\"40\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"86\" y=\"26\" width=\"4\" height=\"28\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"94\" y=\"23\" width=\"24\" height=\"40\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"98\" y=\"29\" width=\"4\" height=\"28\" rx=\"1.5\" fill=\"@accent\"/></svg>",
+  "pdf_n_up": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"36\" y=\"8\" width=\"48\" height=\"60\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><rect x=\"41\" y=\"13\" width=\"17\" height=\"23\" rx=\"2\" fill=\"@soft\"/></g><g><rect x=\"62\" y=\"13\" width=\"17\" height=\"23\" rx=\"2\" fill=\"@gray\" opacity=\"0.5\"/></g><g><rect x=\"41\" y=\"40\" width=\"17\" height=\"23\" rx=\"2\" fill=\"@gray\" opacity=\"0.5\"/></g><g><rect x=\"62\" y=\"40\" width=\"17\" height=\"23\" rx=\"2\" fill=\"@gray\" opacity=\"0.5\"/></g></svg>",
+  "pdf_booklet": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M60 18 24 11v46l36 8z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"42\" y=\"45\" font-size=\"18\" text-anchor=\"middle\" fill=\"@ink\">8</text></g><g><path d=\"M60 18l36-7v46l-36 8z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"78\" y=\"45\" font-size=\"18\" text-anchor=\"middle\" fill=\"@accent\">1</text></g><path d=\"M60 18v47\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "pdf_delete_pages": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"12\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"18\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"76\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"82\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"82\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"82\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"82\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><g opacity=\"0.5\"><rect x=\"44\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"50\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"50\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"50\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"50\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></g><path d=\"M53 32l14 14m0-14-14 14\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "pdf_reorder_pages": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"10\" y=\"20\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"16\" y=\"28\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"16\" y=\"34\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"16\" y=\"40\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"16\" y=\"46\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"44\" y=\"20\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"50\" y=\"28\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"50\" y=\"34\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"50\" y=\"40\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"50\" y=\"46\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@accent\"/></g><g><rect x=\"78\" y=\"20\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"84\" y=\"28\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"84\" y=\"34\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"84\" y=\"40\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"84\" y=\"46\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></g></svg>",
+  "pdf_rotate_pages": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"40\" y=\"11\" width=\"38\" height=\"52\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"46\" y=\"19\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"46\" y=\"25\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"46\" y=\"31\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"46\" y=\"37\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"46\" y=\"43\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"46\" y=\"49\" width=\"15.6\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></g><path d=\"M92 20a34 34 0 0 1-6 38m0-11v11h11\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "pdf_resize_pages": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M34 6h52v64H34z\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-dasharray=\"4 4\"/><rect x=\"43\" y=\"17\" width=\"34\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"49\" y=\"25\" width=\"22\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"49\" y=\"31\" width=\"22\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"49\" y=\"37\" width=\"22\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"49\" y=\"43\" width=\"22\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"49\" y=\"49\" width=\"13.2\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><path d=\"M76 58l7 8m0-7v7h-7\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "pdf_crop_margins": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g opacity=\"0.5\"><rect x=\"34\" y=\"8\" width=\"52\" height=\"60\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/></g><rect x=\"47\" y=\"26\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"47\" y=\"32\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"47\" y=\"38\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"47\" y=\"44\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"47\" y=\"50\" width=\"15.6\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><path d=\"M42 28v-9h9\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><g><path d=\"M78 48v9h-9\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "pdf_editor": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"32\" y=\"9\" width=\"56\" height=\"58\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"40\" y=\"18\" width=\"40\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"40\" y=\"24\" width=\"40\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"40\" y=\"30\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><path d=\"M41 53c4-12 8-12 7-3s5-6 8-6 1 6 4 5 5-4 10-3\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M74 49l11-13 4 4-12 12-4 1z\" fill=\"@accent\"/></g></svg>",
+  "pdf_watermark": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"35\" y=\"7\" width=\"50\" height=\"62\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"41\" y=\"15\" width=\"38\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"41\" y=\"21\" width=\"38\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"41\" y=\"27\" width=\"38\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"41\" y=\"33\" width=\"38\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"41\" y=\"39\" width=\"38\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"41\" y=\"45\" width=\"38\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"41\" y=\"51\" width=\"22.8\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><g transform=\"rotate(-32 60 38)\"><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"43\" font-size=\"14\" text-anchor=\"middle\" fill=\"@accent\">DRAFT</text></g></g></svg>",
+  "pdf_page_numbers": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"12\" y=\"12\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"18\" y=\"20\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"26\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"32\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"28\" y=\"48\" font-size=\"12\" text-anchor=\"middle\" fill=\"@accent\">1</text></g><rect x=\"46\" y=\"12\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"52\" y=\"20\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"52\" y=\"26\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"52\" y=\"32\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"62\" y=\"48\" font-size=\"12\" text-anchor=\"middle\" fill=\"@accent\">2</text></g><rect x=\"80\" y=\"12\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"86\" y=\"20\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"86\" y=\"26\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"86\" y=\"32\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"96\" y=\"48\" font-size=\"12\" text-anchor=\"middle\" fill=\"@accent\">3</text></g></svg>",
+  "pdf_header_footer": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"38\" y=\"8\" width=\"44\" height=\"60\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><rect x=\"43\" y=\"13\" width=\"34\" height=\"5\" rx=\"1.5\" fill=\"@accent\"/></g><rect x=\"43\" y=\"26\" width=\"34\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"43\" y=\"32\" width=\"34\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"43\" y=\"38\" width=\"34\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"43\" y=\"44\" width=\"20.4\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"43\" y=\"58\" width=\"20\" height=\"5\" rx=\"1.5\" fill=\"@accent\"/></g></svg>",
+  "pdf_bates": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"34\" y=\"9\" width=\"52\" height=\"58\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"40\" y=\"17\" width=\"40\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"40\" y=\"23\" width=\"40\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"40\" y=\"29\" width=\"40\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"40\" y=\"35\" width=\"40\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"40\" y=\"41\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"48\" y=\"50\" width=\"46\" height=\"13\" rx=\"3\" fill=\"@accent\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"71\" y=\"60\" font-size=\"10\" text-anchor=\"middle\" fill=\"@cut\">000142</text></g></svg>",
+  "pdf_compress": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M60 4v13m-5-5 5 5 5-5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><g><path d=\"M60 72V59m-5 5 5-5 5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"38\" y=\"22\" width=\"44\" height=\"32\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"45\" y=\"30\" width=\"30\" height=\"2.4\" rx=\"1.5\" fill=\"@soft\"/><rect x=\"45\" y=\"37\" width=\"30\" height=\"2.4\" rx=\"1.5\" fill=\"@soft\"/><rect x=\"45\" y=\"44\" width=\"18\" height=\"2.4\" rx=\"1.5\" fill=\"@soft\"/></svg>",
+  "pdf_to_images": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"16\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"22\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><path d=\"M53 38h12m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><rect x=\"72\" y=\"23\" width=\"38\" height=\"30\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"75\" y=\"26\" width=\"32\" height=\"24\" rx=\"1\" fill=\"@p1\"/><path d=\"M75.0 36.1L107.0 36.1L107.0 50.0L75.0 50.0z\" fill=\"@p2\"/><circle cx=\"98.04\" cy=\"33.2\" r=\"2.88\" fill=\"@p3\"/><path d=\"M80.8 50.0L94.8 36.1L107.0 46.2L107.0 50.0z\" fill=\"@p4\"/><path d=\"M75.0 50.0L75.0 43.3L84.0 37.5L98.7 50.0z\" fill=\"@p5\"/></g></svg>",
+  "pdf_from_images": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"10\" y=\"23\" width=\"38\" height=\"30\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"13\" y=\"26\" width=\"32\" height=\"24\" rx=\"1\" fill=\"@p1\"/><path d=\"M13.0 36.1L45.0 36.1L45.0 50.0L13.0 50.0z\" fill=\"@p2\"/><circle cx=\"36.04\" cy=\"33.2\" r=\"2.88\" fill=\"@p3\"/><path d=\"M18.8 50.0L32.8 36.1L45.0 46.2L45.0 50.0z\" fill=\"@p4\"/><path d=\"M13.0 50.0L13.0 43.3L22.0 37.5L36.7 50.0z\" fill=\"@p5\"/></g><path d=\"M53 38h12m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"72\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"78\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@soft\"/><rect x=\"78\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@soft\"/><rect x=\"78\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@soft\"/><rect x=\"78\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@soft\"/></svg>",
+  "pdf_from_documents": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"14\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"30\" y=\"42\" font-size=\"11\" text-anchor=\"middle\" fill=\"@ink\">TXT</text></g><path d=\"M52 38h12m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"72\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@accent\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"88\" y=\"42\" font-size=\"11\" text-anchor=\"middle\" fill=\"@cut\">PDF</text></svg>",
+  "pdf_table_extractor": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"16\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"22\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"42\" y=\"24\" width=\"56\" height=\"34\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"42\" y=\"24\" width=\"56\" height=\"8.5\" rx=\"3\" fill=\"@accent\"/><path d=\"M42 41h56\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M42 49.5h56\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M60.67 32.5v25.5\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M79.33 32.5v25.5\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "pdf_text_extract": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"20\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"26\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"82\" y=\"46\" font-size=\"22\" text-anchor=\"middle\" fill=\"@accent\">Abc</text></g></svg>",
+  "pdf_grayscale": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"36\" y=\"8\" width=\"48\" height=\"60\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><path d=\"M60 20a18 18 0 0 0 0 36z\" fill=\"@accent\"/></g><g><path d=\"M60 20a18 18 0 0 1 0 36z\" fill=\"@gray\"/></g></svg>",
+  "pdf_protect": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"38\" y=\"9\" width=\"44\" height=\"58\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"44\" y=\"17\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"23\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"29\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"35\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"41\" width=\"19.2\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><path d=\"M71 45V40a6 6 0 0 1 12 0v5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"66\" y=\"45\" width=\"22\" height=\"16\" rx=\"4\" fill=\"@accent\"/></svg>",
+  "pdf_unlock": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"38\" y=\"9\" width=\"44\" height=\"58\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"44\" y=\"17\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"23\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"29\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"35\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"41\" width=\"19.2\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><path d=\"M71 45V40a6 6 0 0 1 12 0\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"66\" y=\"45\" width=\"22\" height=\"16\" rx=\"4\" fill=\"@accent\"/></svg>",
+  "pdf_compare": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"20\" y=\"13\" width=\"36\" height=\"50\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"26\" y=\"21\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"27\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"33\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"39\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"45\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"51\" width=\"14.4\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"64\" y=\"13\" width=\"36\" height=\"50\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"70\" y=\"21\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"70\" y=\"27\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"70\" y=\"33\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"70\" y=\"39\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"70\" y=\"45\" width=\"24\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"70\" y=\"51\" width=\"14.4\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"69\" y=\"31\" width=\"26\" height=\"5\" rx=\"1.5\" fill=\"@accent\"/></g><rect x=\"25\" y=\"31\" width=\"20\" height=\"5\" rx=\"1.5\" fill=\"@soft\"/></svg>",
+  "pdf_metadata_view": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"38\" y=\"9\" width=\"44\" height=\"58\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"44\" y=\"17\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"23\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"29\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"35\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"41\" width=\"32\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"47\" width=\"19.2\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><circle cx=\"76\" cy=\"44\" r=\"9\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/><path d=\"M82.5 50.5l7 7\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "pdf_flatten": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M60 10 92 24 60 38 28 24z\" fill=\"@soft\"/></g><path d=\"M28 36 60 50 92 36\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M28 48 60 62 92 48\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "image_batch": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g opacity=\"0.5\"><rect x=\"12\" y=\"10\" width=\"64\" height=\"50\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"15\" y=\"13\" width=\"58\" height=\"44\" rx=\"1\" fill=\"@p1\"/><path d=\"M15.0 31.5L73.0 31.5L73.0 57.0L15.0 57.0z\" fill=\"@p2\"/><circle cx=\"56.76\" cy=\"26.2\" r=\"5.28\" fill=\"@p3\"/><path d=\"M25.4 57.0L51.0 31.5L73.0 50.0L73.0 57.0z\" fill=\"@p4\"/><path d=\"M15.0 57.0L15.0 44.7L31.2 34.1L57.9 57.0z\" fill=\"@p5\"/></g><g><rect x=\"72\" y=\"36\" width=\"38\" height=\"29\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"75\" y=\"39\" width=\"32\" height=\"23\" rx=\"1\" fill=\"@p1\"/><path d=\"M75.0 48.7L107.0 48.7L107.0 62.0L75.0 62.0z\" fill=\"@p2\"/><circle cx=\"98.04\" cy=\"45.9\" r=\"2.76\" fill=\"@p3\"/><path d=\"M80.8 62.0L94.8 48.7L107.0 58.3L107.0 62.0z\" fill=\"@p4\"/><path d=\"M75.0 62.0L75.0 55.6L84.0 50.0L98.7 62.0z\" fill=\"@p5\"/></g></svg>",
+  "screenshot_editor": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"24\" y=\"12\" width=\"72\" height=\"52\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"27\" y=\"15\" width=\"66\" height=\"46\" rx=\"1\" fill=\"@p1\"/><path d=\"M27.0 34.3L93.0 34.3L93.0 61.0L27.0 61.0z\" fill=\"@p2\"/><circle cx=\"74.52\" cy=\"28.8\" r=\"5.52\" fill=\"@p3\"/><path d=\"M38.9 61.0L67.9 34.3L93.0 53.6L93.0 61.0z\" fill=\"@p4\"/><path d=\"M27.0 61.0L27.0 48.1L45.5 37.1L75.8 61.0z\" fill=\"@p5\"/><g><rect x=\"32\" y=\"34\" width=\"26\" height=\"20\" rx=\"2\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/><g><path d=\"M88 24 66 38m2-8-2 8 8 1\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></g></svg>",
+  "image_collage_sheet": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"25\" y=\"7\" width=\"34\" height=\"29\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"28\" y=\"10\" width=\"28\" height=\"23\" rx=\"1\" fill=\"@p1\"/><path d=\"M28.0 19.7L56.0 19.7L56.0 33.0L28.0 33.0z\" fill=\"@p2\"/><circle cx=\"48.16\" cy=\"16.9\" r=\"2.76\" fill=\"@p3\"/><path d=\"M33.0 33.0L45.4 19.7L56.0 29.3L56.0 33.0z\" fill=\"@p4\"/><path d=\"M28.0 33.0L28.0 26.6L35.8 21.0L48.7 33.0z\" fill=\"@p5\"/></g><g><rect x=\"62\" y=\"7\" width=\"33\" height=\"29\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"65\" y=\"10\" width=\"27\" height=\"23\" rx=\"1\" fill=\"@p1\"/><path d=\"M65.0 19.7L92.0 19.7L92.0 33.0L65.0 33.0z\" fill=\"@p2\"/><circle cx=\"84.44\" cy=\"16.9\" r=\"2.76\" fill=\"@p3\"/><path d=\"M69.9 33.0L81.7 19.7L92.0 29.3L92.0 33.0z\" fill=\"@p4\"/><path d=\"M65.0 33.0L65.0 26.6L72.6 21.0L85.0 33.0z\" fill=\"@p5\"/></g><g><rect x=\"25\" y=\"39\" width=\"34\" height=\"29\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"28\" y=\"42\" width=\"28\" height=\"23\" rx=\"1\" fill=\"@p1\"/><path d=\"M28.0 51.7L56.0 51.7L56.0 65.0L28.0 65.0z\" fill=\"@p2\"/><circle cx=\"48.16\" cy=\"48.9\" r=\"2.76\" fill=\"@p3\"/><path d=\"M33.0 65.0L45.4 51.7L56.0 61.3L56.0 65.0z\" fill=\"@p4\"/><path d=\"M28.0 65.0L28.0 58.6L35.8 53.0L48.7 65.0z\" fill=\"@p5\"/></g><g><rect x=\"62\" y=\"39\" width=\"33\" height=\"29\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"65\" y=\"42\" width=\"27\" height=\"23\" rx=\"1\" fill=\"@p1\"/><path d=\"M65.0 51.7L92.0 51.7L92.0 65.0L65.0 65.0z\" fill=\"@p2\"/><circle cx=\"84.44\" cy=\"48.9\" r=\"2.76\" fill=\"@p3\"/><path d=\"M69.9 65.0L81.7 51.7L92.0 61.3L92.0 65.0z\" fill=\"@p4\"/><path d=\"M65.0 65.0L65.0 58.6L72.6 53.0L85.0 65.0z\" fill=\"@p5\"/></g></svg>",
+  "image_icon_pack": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"16\" y=\"18\" width=\"40\" height=\"40\" rx=\"10\" fill=\"@accent\"/></g><g><rect x=\"64\" y=\"30\" width=\"28\" height=\"28\" rx=\"7\" fill=\"@soft\"/></g><rect x=\"98\" y=\"44\" width=\"14\" height=\"14\" rx=\"4\" fill=\"@gray\"/></svg>",
+  "image_text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g opacity=\"0.5\"><rect x=\"30\" y=\"14\" width=\"60\" height=\"48\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"33\" y=\"17\" width=\"54\" height=\"42\" rx=\"1\" fill=\"@p1\"/><path d=\"M33.0 34.6L87.0 34.6L87.0 59.0L33.0 59.0z\" fill=\"@p2\"/><circle cx=\"71.88\" cy=\"29.6\" r=\"5.04\" fill=\"@p3\"/><path d=\"M42.7 59.0L66.5 34.6L87.0 52.3L87.0 59.0z\" fill=\"@p4\"/><path d=\"M33.0 59.0L33.0 47.2L48.1 37.2L73.0 59.0z\" fill=\"@p5\"/></g><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"46\" font-size=\"19\" text-anchor=\"middle\" fill=\"@accent\">Text</text></g><g><path d=\"M24 20v-10h10\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><g><path d=\"M96 56v10H86\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "image_compare": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"26\" y=\"13\" width=\"68\" height=\"50\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"29\" y=\"16\" width=\"62\" height=\"44\" rx=\"1\" fill=\"@p1\"/><path d=\"M29.0 34.5L91.0 34.5L91.0 60.0L29.0 60.0z\" fill=\"@p2\"/><circle cx=\"73.64\" cy=\"29.2\" r=\"5.28\" fill=\"@p3\"/><path d=\"M40.2 60.0L67.4 34.5L91.0 53.0L91.0 60.0z\" fill=\"@p4\"/><path d=\"M29.0 60.0L29.0 47.7L46.4 37.1L74.9 60.0z\" fill=\"@p5\"/><path d=\"M60 16h31v44H60z\" fill=\"@soft\" opacity=\"0.5\"/><g><g><path d=\"M60 9v58\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"60\" cy=\"38\" r=\"6\" fill=\"@accent\"/></g></g></svg>",
+  "image_data_uri": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"10\" y=\"23\" width=\"38\" height=\"30\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"13\" y=\"26\" width=\"32\" height=\"24\" rx=\"1\" fill=\"@p1\"/><path d=\"M13.0 36.1L45.0 36.1L45.0 50.0L13.0 50.0z\" fill=\"@p2\"/><circle cx=\"36.04\" cy=\"33.2\" r=\"2.88\" fill=\"@p3\"/><path d=\"M18.8 50.0L32.8 36.1L45.0 46.2L45.0 50.0z\" fill=\"@p4\"/><path d=\"M13.0 50.0L13.0 43.3L22.0 37.5L36.7 50.0z\" fill=\"@p5\"/></g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"82\" y=\"36\" font-size=\"13\" text-anchor=\"middle\" fill=\"@ink\">data:</text><text font-family=\"Helvetica\" font-weight=\"700\" x=\"82\" y=\"51\" font-size=\"12\" text-anchor=\"middle\" fill=\"@faint\">iVBOR…</text></svg>",
+  "qr_generator": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"36\" y=\"14\" width=\"18\" height=\"18\" rx=\"3\" fill=\"none\" stroke=\"@ink2\" stroke-width=\"2.6\"/><rect x=\"42\" y=\"20\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"66\" y=\"14\" width=\"18\" height=\"18\" rx=\"3\" fill=\"none\" stroke=\"@ink2\" stroke-width=\"2.6\"/><rect x=\"72\" y=\"20\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"36\" y=\"44\" width=\"18\" height=\"18\" rx=\"3\" fill=\"none\" stroke=\"@ink2\" stroke-width=\"2.6\"/><rect x=\"42\" y=\"50\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@accent\"/><g><rect x=\"66\" y=\"44\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"76\" y=\"50\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"66\" y=\"56\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"78\" y=\"40\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"58\" y=\"36\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"48\" y=\"37\" width=\"6\" height=\"6\" rx=\"1.5\" fill=\"@gray\"/></g></svg>",
+  "voice_transcription": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"12\" y=\"34\" width=\"2.6\" height=\"8\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"17\" y=\"29\" width=\"2.6\" height=\"18\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"22\" y=\"23\" width=\"2.6\" height=\"30\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"27\" y=\"31\" width=\"2.6\" height=\"14\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"32\" y=\"20\" width=\"2.6\" height=\"36\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"37\" y=\"26\" width=\"2.6\" height=\"24\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"42\" y=\"32\" width=\"2.6\" height=\"12\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"47\" y=\"27\" width=\"2.6\" height=\"22\" rx=\"1.3\" fill=\"@accent\"/><rect x=\"52\" y=\"34\" width=\"2.6\" height=\"8\" rx=\"1.3\" fill=\"@accent\"/></g><rect x=\"66\" y=\"26\" width=\"42\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"66\" y=\"33\" width=\"42\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"66\" y=\"40\" width=\"42\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"66\" y=\"47\" width=\"25.2\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></svg>",
+  "meeting_notes": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"32\" y=\"8\" width=\"56\" height=\"60\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"39\" y=\"15\" width=\"26\" height=\"4\" rx=\"1.5\" fill=\"@accent\"/><path d=\"M40 30l3 3 5-6\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"53\" y=\"29\" width=\"26\" height=\"2.6\" rx=\"1.5\" fill=\"@gray\"/><path d=\"M40 43l3 3 5-6\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"53\" y=\"42\" width=\"26\" height=\"2.6\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"40\" y=\"53\" width=\"7\" height=\"7\" rx=\"2\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/><rect x=\"53\" y=\"55\" width=\"26\" height=\"2.6\" rx=\"1.5\" fill=\"@gray\"/></svg>",
+  "speech_coach": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M30 54a30 30 0 0 1 60 0\" fill=\"none\" stroke=\"@gray\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M30 54a30 30 0 0 1 44-26.5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M60 54 74 32\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><circle cx=\"60\" cy=\"54\" r=\"4\" fill=\"@accent\"/></svg>",
+  "media_toolkit": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"22\" y=\"16\" width=\"76\" height=\"44\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"28\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"38\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"48\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"58\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"68\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"78\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"88\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"28\" y=\"50\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"38\" y=\"50\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"48\" y=\"50\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"58\" y=\"50\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"68\" y=\"50\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"78\" y=\"50\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"88\" y=\"50\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><g><path d=\"M54 30v16l14-8z\" fill=\"@accent\"/></g></svg>",
+  "storage_analyzer": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"16\" y=\"30\" width=\"88\" height=\"16\" rx=\"5\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"16\" y=\"30\" width=\"34\" height=\"16\" rx=\"5\" fill=\"@accent\"/><rect x=\"52\" y=\"30\" width=\"18\" height=\"16\" rx=\"2\" fill=\"@soft\"/><g><rect x=\"72\" y=\"30\" width=\"14\" height=\"16\" rx=\"2\" fill=\"@gray\"/></g></svg>",
+  "dup_finder": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"14\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"20\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></g><g><rect x=\"74\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"80\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></g><path d=\"M54 34h12m-12 8h12\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "similar_images": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"22\" y=\"14\" width=\"46\" height=\"36\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"25\" y=\"17\" width=\"40\" height=\"30\" rx=\"1\" fill=\"@p1\"/><path d=\"M25.0 29.6L65.0 29.6L65.0 47.0L25.0 47.0z\" fill=\"@p2\"/><circle cx=\"53.8\" cy=\"26\" r=\"3.6\" fill=\"@p3\"/><path d=\"M32.2 47.0L49.8 29.6L65.0 42.2L65.0 47.0z\" fill=\"@p4\"/><path d=\"M25.0 47.0L25.0 38.6L36.2 31.4L54.6 47.0z\" fill=\"@p5\"/></g><g><rect x=\"50\" y=\"28\" width=\"46\" height=\"36\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"53\" y=\"31\" width=\"40\" height=\"30\" rx=\"1\" fill=\"@p1\"/><path d=\"M53.0 43.6L93.0 43.6L93.0 61.0L53.0 61.0z\" fill=\"@p2\"/><circle cx=\"81.8\" cy=\"40\" r=\"3.6\" fill=\"@p3\"/><path d=\"M60.2 61.0L77.8 43.6L93.0 56.2L93.0 61.0z\" fill=\"@p4\"/><path d=\"M53.0 61.0L53.0 52.6L64.2 45.4L82.6 61.0z\" fill=\"@p5\"/></g></svg>",
+  "applications": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"29\" y=\"14\" width=\"18\" height=\"18\" rx=\"5\" fill=\"@gray\" opacity=\"0.5\"/></g><g><rect x=\"51\" y=\"14\" width=\"18\" height=\"18\" rx=\"5\" fill=\"@accent\"/></g><g><rect x=\"73\" y=\"14\" width=\"18\" height=\"18\" rx=\"5\" fill=\"@gray\" opacity=\"0.5\"/></g><g><rect x=\"29\" y=\"39\" width=\"18\" height=\"18\" rx=\"5\" fill=\"@gray\" opacity=\"0.5\"/></g><g><rect x=\"51\" y=\"39\" width=\"18\" height=\"18\" rx=\"5\" fill=\"@gray\" opacity=\"0.5\"/></g><g><rect x=\"73\" y=\"39\" width=\"18\" height=\"18\" rx=\"5\" fill=\"@gray\" opacity=\"0.5\"/></g></svg>",
+  "trash_restore": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M42 30h36l-3 36H45z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M38 26h44\" fill=\"none\" stroke=\"@gray\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M60 54V34m-7 7 7-7 7 7\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "batch_rename": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"28\" y=\"12\" width=\"64\" height=\"14\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"34\" y=\"18\" width=\"24\" height=\"2.6\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"78\" y=\"23\" font-size=\"10\" text-anchor=\"middle\" fill=\"@accent\">01</text></g><rect x=\"28\" y=\"31\" width=\"64\" height=\"14\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"34\" y=\"37\" width=\"24\" height=\"2.6\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"78\" y=\"42\" font-size=\"10\" text-anchor=\"middle\" fill=\"@accent\">02</text></g><rect x=\"28\" y=\"50\" width=\"64\" height=\"14\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"34\" y=\"56\" width=\"24\" height=\"2.6\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"78\" y=\"61\" font-size=\"10\" text-anchor=\"middle\" fill=\"@accent\">03</text></g></svg>",
+  "find_files": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M38 24a3 3 0 0 1 3-3h9l4 5h17a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H41a3 3 0 0 1-3-3z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><circle cx=\"74\" cy=\"44\" r=\"9\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/><path d=\"M80.5 50.5l7 7\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "archive_manager": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"40\" y=\"9\" width=\"40\" height=\"58\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"55\" y=\"10\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"60\" y=\"15\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"55\" y=\"20\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"60\" y=\"25\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"55\" y=\"30\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"60\" y=\"35\" width=\"5\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"54\" y=\"40\" width=\"12\" height=\"14\" rx=\"3\" fill=\"@accent\"/></g></svg>",
+  "file_split_join": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"11\" y=\"18\" width=\"31\" height=\"40\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"26.5\" y=\"44\" font-size=\"17\" text-anchor=\"middle\" fill=\"@ink\">1</text></g><rect x=\"44.5\" y=\"18\" width=\"31\" height=\"40\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"44\" font-size=\"17\" text-anchor=\"middle\" fill=\"@ink\">2</text><g><rect x=\"78\" y=\"18\" width=\"31\" height=\"40\" rx=\"3\" fill=\"@accent\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"93.5\" y=\"44\" font-size=\"17\" text-anchor=\"middle\" fill=\"@cut\">3</text></g></svg>",
+  "file_inspector": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"20\" y=\"17\" width=\"32\" height=\"42\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"26\" y=\"25\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"31\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"37\" width=\"20\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"26\" y=\"43\" width=\"12\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"62\" y=\"22\" width=\"14\" height=\"3\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"22\" width=\"28\" height=\"3\" rx=\"1.5\" fill=\"@accent\"/></g><g><rect x=\"62\" y=\"34\" width=\"14\" height=\"3\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"34\" width=\"22\" height=\"3\" rx=\"1.5\" fill=\"@accent\"/></g><g><rect x=\"62\" y=\"46\" width=\"14\" height=\"3\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"46\" width=\"22\" height=\"3\" rx=\"1.5\" fill=\"@accent\"/></g></svg>",
+  "folder_compare": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M12 28a3 3 0 0 1 3-3h9l4 5h17a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/></g><g><path d=\"M72 28a3 3 0 0 1 3-3h9l4 5h17a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H75a3 3 0 0 1-3-3z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/></g><path d=\"M54 34h12m-12 8h12\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "data_converter": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"10\" y=\"21\" width=\"42\" height=\"34\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"10\" y=\"21\" width=\"42\" height=\"8.5\" rx=\"3\" fill=\"@accent\"/><path d=\"M10 38h42\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M10 46.5h42\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M24 29.5v25.5\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M38 29.5v25.5\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><path d=\"M56 38h10m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"91\" y=\"45\" font-size=\"24\" text-anchor=\"middle\" fill=\"@ink\">{ }</text></g></svg>",
+  "data_clean_explore": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"14\" y=\"18\" width=\"48\" height=\"40\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"14\" y=\"18\" width=\"48\" height=\"10\" rx=\"3\" fill=\"@soft\"/><path d=\"M14 38h48\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14 48h48\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M30 28v30\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M46 28v30\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><rect x=\"72\" y=\"44\" width=\"7\" height=\"14\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"83\" y=\"32\" width=\"7\" height=\"26\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"94\" y=\"20\" width=\"7\" height=\"38\" rx=\"1.5\" fill=\"@accent\"/></g></svg>",
+  "text_metrics": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"20\" y=\"24\" width=\"34\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"30\" width=\"34\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"36\" width=\"34\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"42\" width=\"34\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"48\" width=\"20.4\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"84\" y=\"47\" font-size=\"28\" text-anchor=\"middle\" fill=\"@accent\">128</text></g></svg>",
+  "text_lines": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"34\" y=\"18\" width=\"52\" height=\"5\" rx=\"2.5\" fill=\"@accent\"/></g><g><rect x=\"34\" y=\"29\" width=\"40\" height=\"5\" rx=\"2.5\" fill=\"@gray\"/></g><g><rect x=\"34\" y=\"40\" width=\"28\" height=\"5\" rx=\"2.5\" fill=\"@gray\"/></g><g><rect x=\"34\" y=\"51\" width=\"16\" height=\"5\" rx=\"2.5\" fill=\"@gray\"/></g></svg>",
+  "text_find": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"22\" y=\"20\" width=\"60\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"29\" width=\"60\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"38\" width=\"60\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"47\" width=\"60\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"22\" y=\"56\" width=\"36\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"38\" y=\"26\" width=\"24\" height=\"9\" rx=\"2\" fill=\"@soft\"/><g><circle cx=\"74\" cy=\"44\" r=\"9\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/><path d=\"M80.5 50.5l7 7\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "markdown_editor": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"38\" y=\"47\" font-size=\"30\" text-anchor=\"middle\" fill=\"@faint\">#</text></g><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"76\" y=\"48\" font-size=\"32\" text-anchor=\"middle\" fill=\"@accent\">Aa</text></g></svg>",
+  "bank_statement": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"12\" y=\"11\" width=\"40\" height=\"54\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"18\" y=\"19\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"26\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"33\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"40\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"47\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"18\" y=\"54\" width=\"16.8\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><path d=\"M56 38h9m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><rect x=\"70\" y=\"20\" width=\"42\" height=\"36\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"70\" y=\"20\" width=\"42\" height=\"9\" rx=\"3\" fill=\"@accent\"/><path d=\"M70 38h42\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M70 47h42\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M84 29v27\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M98 29v27\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "invoice_manager": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"36\" y=\"7\" width=\"48\" height=\"62\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"42\" y=\"14\" width=\"18\" height=\"5\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"42\" y=\"27\" width=\"36\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"42\" y=\"33\" width=\"36\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"42\" y=\"39\" width=\"21.6\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><path d=\"M42 48h36\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"65\" y=\"61\" font-size=\"11\" text-anchor=\"middle\" fill=\"@accent\">₹480</text></g></svg>",
+  "loan_emi": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"22\" y=\"14\" width=\"7\" height=\"48\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"33\" y=\"20\" width=\"7\" height=\"42\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"44\" y=\"26\" width=\"7\" height=\"36\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"55\" y=\"33\" width=\"7\" height=\"29\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"66\" y=\"41\" width=\"7\" height=\"21\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"77\" y=\"49\" width=\"7\" height=\"13\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"88\" y=\"55\" width=\"7\" height=\"7\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"22\" y=\"48\" width=\"7\" height=\"14\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"33\" y=\"43\" width=\"7\" height=\"19\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"44\" y=\"38\" width=\"7\" height=\"24\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"55\" y=\"38\" width=\"7\" height=\"24\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"66\" y=\"43\" width=\"7\" height=\"19\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"77\" y=\"50\" width=\"7\" height=\"12\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"88\" y=\"55\" width=\"7\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/></g></svg>",
+  "compound_interest": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M20 62h80\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M20 58c34-2 58-14 78-46\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><circle cx=\"98\" cy=\"12\" r=\"4\" fill=\"@accent\"/></svg>",
+  "simple_interest": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M20 62h80\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M20 58 98 20\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"98\" cy=\"20\" r=\"4\" fill=\"@accent\"/></g></svg>",
+  "roi": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M24 52V30m-8 8 8-8 8 8\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"74\" y=\"48\" font-size=\"24\" text-anchor=\"middle\" fill=\"@accent\">+24%</text></svg>",
+  "cagr": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"28\" y=\"48\" width=\"7\" height=\"14\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"39\" y=\"40\" width=\"7\" height=\"22\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"50\" y=\"30\" width=\"7\" height=\"32\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"61\" y=\"18\" width=\"7\" height=\"44\" rx=\"1.5\" fill=\"@accent\"/><g><path d=\"M26 38 72 10m-10 0h10v9\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "vat_salestax": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><text font-family=\"Helvetica\" font-weight=\"700\" x=\"46\" y=\"48\" font-size=\"25\" text-anchor=\"middle\" fill=\"@ink\">100</text><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"88\" y=\"47\" font-size=\"19\" text-anchor=\"middle\" fill=\"@accent\">+18</text></g></svg>",
+  "margin_markup": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"12\" y=\"25\" width=\"62\" height=\"26\" rx=\"4\" fill=\"@gray\" opacity=\"0.5\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"43\" y=\"42\" font-size=\"13\" text-anchor=\"middle\" fill=\"@ink\">Cost</text><g><rect x=\"77\" y=\"25\" width=\"30\" height=\"26\" rx=\"4\" fill=\"@accent\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"92\" y=\"42\" font-size=\"12\" text-anchor=\"middle\" fill=\"@cut\">+30</text></g></svg>",
+  "break_even": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M22 60 98 14\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M22 42 98 34\" fill=\"none\" stroke=\"@gray\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><circle cx=\"60\" cy=\"38\" r=\"6\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/></g></svg>",
+  "freelance_rate": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><circle cx=\"38\" cy=\"38\" r=\"20\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M38 38L38 25M38 38L48 42\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"84\" y=\"45\" font-size=\"20\" text-anchor=\"middle\" fill=\"@accent\">/ hr</text></g></svg>",
+  "depreciation": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"28\" y=\"14\" width=\"7\" height=\"48\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"39\" y=\"25\" width=\"7\" height=\"37\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"50\" y=\"34\" width=\"7\" height=\"28\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"61\" y=\"42\" width=\"7\" height=\"20\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"72\" y=\"49\" width=\"7\" height=\"13\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"83\" y=\"54\" width=\"7\" height=\"8\" rx=\"1.5\" fill=\"@accent\"/></g></svg>",
+  "date_difference": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"10\" y=\"22\" width=\"34\" height=\"32\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"10\" y=\"22\" width=\"34\" height=\"9\" rx=\"3\" fill=\"@accent\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"27\" y=\"47\" font-size=\"13\" text-anchor=\"middle\" fill=\"@ink\">4</text></g><g><rect x=\"76\" y=\"22\" width=\"34\" height=\"32\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"76\" y=\"22\" width=\"34\" height=\"9\" rx=\"3\" fill=\"@accent\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"93\" y=\"47\" font-size=\"13\" text-anchor=\"middle\" fill=\"@ink\">19</text></g><path d=\"M50 38h20\" fill=\"none\" stroke=\"@accent\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-dasharray=\"4 4\"/></svg>",
+  "business_days": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"28\" y=\"12\" width=\"64\" height=\"52\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"33\" y=\"24\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"41\" y=\"24\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"49\" y=\"24\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"57\" y=\"24\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"65\" y=\"24\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"73\" y=\"24\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@gray\" opacity=\"0.5\"/><rect x=\"81\" y=\"24\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@gray\" opacity=\"0.5\"/><rect x=\"33\" y=\"36\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"41\" y=\"36\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"49\" y=\"36\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"57\" y=\"36\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"65\" y=\"36\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"73\" y=\"36\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@gray\" opacity=\"0.5\"/><rect x=\"81\" y=\"36\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@gray\" opacity=\"0.5\"/><rect x=\"33\" y=\"48\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"41\" y=\"48\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"49\" y=\"48\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"57\" y=\"48\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"65\" y=\"48\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"73\" y=\"48\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@gray\" opacity=\"0.5\"/><rect x=\"81\" y=\"48\" width=\"5.5\" height=\"7\" rx=\"1.5\" fill=\"@gray\" opacity=\"0.5\"/></svg>",
+  "work_hours": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><circle cx=\"60\" cy=\"38\" r=\"27\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M60 38L60 22M60 38L71 45\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M60 11a27 27 0 0 1 23 41\" fill=\"none\" stroke=\"@accent\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "age_calculator": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"16\" y=\"22\" width=\"34\" height=\"32\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"16\" y=\"22\" width=\"34\" height=\"9\" rx=\"3\" fill=\"@accent\"/><text font-family=\"Helvetica\" font-weight=\"700\" x=\"33\" y=\"47\" font-size=\"13\" text-anchor=\"middle\" fill=\"@ink\">12</text><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"82\" y=\"50\" font-size=\"32\" text-anchor=\"middle\" fill=\"@accent\">34</text></g></svg>",
+  "time_zone_converter": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><circle cx=\"36\" cy=\"38\" r=\"20\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M36 38L28 34M36 38L36 24\" fill=\"none\" stroke=\"@gray\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><g><circle cx=\"84\" cy=\"38\" r=\"20\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M84 38L94 38M84 38L84 24\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "units_convert": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"12\" y=\"27\" width=\"96\" height=\"22\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M20 27v11\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M28 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M36 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M44 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M52 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M60 27v11\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M68 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M76 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M84 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M92 27v6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M100 27v11\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M46 18v34\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"46\" cy=\"16\" r=\"4\" fill=\"@accent\"/></g></svg>",
+  "math_eval": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"50\" font-size=\"28\" text-anchor=\"middle\" fill=\"@accent\">√x²+1</text></g></svg>",
+  "everyday_percentages": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><circle cx=\"42\" cy=\"38\" r=\"22\" fill=\"@gray\" opacity=\"0.5\"/><g><path d=\"M42 38V16a22 22 0 0 1 20.5 30z\" fill=\"@accent\"/></g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"90\" y=\"46\" font-size=\"24\" text-anchor=\"middle\" fill=\"@ink\">%</text></svg>",
+  "weighted_average": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><circle cx=\"30\" cy=\"22\" r=\"5\" fill=\"@gray\"/></g><g><circle cx=\"48\" cy=\"54\" r=\"5\" fill=\"@gray\"/></g><g><circle cx=\"72\" cy=\"26\" r=\"5\" fill=\"@gray\"/></g><g><circle cx=\"90\" cy=\"52\" r=\"5\" fill=\"@gray\"/></g><path d=\"M18 38h84\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "fractions_ratios": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"32\" font-size=\"24\" text-anchor=\"middle\" fill=\"@accent\">3</text></g><path d=\"M44 38h32\" fill=\"none\" stroke=\"@gray\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"62\" font-size=\"24\" text-anchor=\"middle\" fill=\"@ink\">4</text></g></svg>",
+  "descriptive_statistics": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"24\" y=\"54\" width=\"7\" height=\"8\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"35\" y=\"44\" width=\"7\" height=\"18\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"46\" y=\"28\" width=\"7\" height=\"34\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"57\" y=\"16\" width=\"7\" height=\"46\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"68\" y=\"28\" width=\"7\" height=\"34\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"79\" y=\"44\" width=\"7\" height=\"18\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"90\" y=\"54\" width=\"7\" height=\"8\" rx=\"1.5\" fill=\"@gray\"/><g><path d=\"M20 60c22 0 24-48 42-48s18 48 40 48\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "geometry": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M22 58h40L42 20z\" fill=\"@soft\"/></g><g><circle cx=\"82\" cy=\"42\" r=\"17\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/></g></svg>",
+  "quadratic_solver": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M20 52h80\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M34 14c10 60 42 60 52 0\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><circle cx=\"42\" cy=\"52\" r=\"3.5\" fill=\"@accent\"/><circle cx=\"78\" cy=\"52\" r=\"3.5\" fill=\"@accent\"/></svg>",
+  "gcd_lcm": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><circle cx=\"47\" cy=\"38\" r=\"23\" fill=\"@soft\"/></g><g><circle cx=\"73\" cy=\"38\" r=\"23\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/></g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"44\" font-size=\"17\" text-anchor=\"middle\" fill=\"@ink\">6</text></svg>",
+  "pii_redaction": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"26\" y=\"16\" width=\"20\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"52\" y=\"14\" width=\"38\" height=\"8\" rx=\"2\" fill=\"@accent\"/></g><rect x=\"26\" y=\"30\" width=\"20\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"52\" y=\"28\" width=\"28\" height=\"8\" rx=\"2\" fill=\"@gray\" opacity=\"0.5\"/></g><rect x=\"26\" y=\"44\" width=\"20\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"52\" y=\"42\" width=\"42\" height=\"8\" rx=\"2\" fill=\"@accent\"/></g><rect x=\"26\" y=\"58\" width=\"20\" height=\"4\" rx=\"1.5\" fill=\"@gray\"/><g><rect x=\"52\" y=\"56\" width=\"24\" height=\"8\" rx=\"2\" fill=\"@gray\" opacity=\"0.5\"/></g></svg>",
+  "pdf_metadata_strip": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"14\" y=\"11\" width=\"40\" height=\"54\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"20\" y=\"19\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"25\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"31\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"37\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"43\" width=\"28\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"20\" y=\"49\" width=\"16.8\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><path d=\"M54 38h14l8 8-8 8H54z\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-dasharray=\"4 4\"/><g><path d=\"M72 12h22l10 9-10 9H72z\" fill=\"@accent\"/><circle cx=\"79\" cy=\"21\" r=\"2.5\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/></g></svg>",
+  "image_exif_strip": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"10\" y=\"16\" width=\"62\" height=\"48\" rx=\"3\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"13\" y=\"19\" width=\"56\" height=\"42\" rx=\"1\" fill=\"@p1\"/><path d=\"M13.0 36.6L69.0 36.6L69.0 61.0L13.0 61.0z\" fill=\"@p2\"/><circle cx=\"53.32\" cy=\"31.6\" r=\"5.04\" fill=\"@p3\"/><path d=\"M23.1 61.0L47.7 36.6L69.0 54.3L69.0 61.0z\" fill=\"@p4\"/><path d=\"M13.0 61.0L13.0 49.2L28.7 39.2L54.4 61.0z\" fill=\"@p5\"/><path d=\"M60 60c-6-7-8-10-8-14a8 8 0 0 1 16 0c0 4-2 7-8 14z\" fill=\"none\" stroke=\"@gray\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-dasharray=\"4 4\"/><g><path d=\"M94 44c-8-9-11-13-11-18a11 11 0 0 1 22 0c0 5-3 9-11 18z\" fill=\"@accent\"/><circle cx=\"94\" cy=\"26\" r=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/></g></svg>",
+  "password_generator": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"14\" y=\"25\" width=\"92\" height=\"26\" rx=\"6\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><circle cx=\"29\" cy=\"38\" r=\"3.8\" fill=\"@accent\"/><circle cx=\"41.5\" cy=\"38\" r=\"3.8\" fill=\"@accent\"/><circle cx=\"54\" cy=\"38\" r=\"3.8\" fill=\"@accent\"/><circle cx=\"66.5\" cy=\"38\" r=\"3.8\" fill=\"@accent\"/><circle cx=\"79\" cy=\"38\" r=\"3.8\" fill=\"@accent\"/><circle cx=\"91.5\" cy=\"38\" r=\"3.8\" fill=\"@accent\"/></g></svg>",
+  "security_check": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M60 8 34 18v18c0 16 11 26 26 32 15-6 26-16 26-32V18z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><path d=\"M48 38l9 9 16-18\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "system_resources": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"20\" y=\"12\" width=\"80\" height=\"52\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><path d=\"M26 48h10l7-18 9 26 9-34 8 26h16\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "startup_items": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M44 24a18 18 0 1 0 14 0\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M51 16v20\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"80\" y=\"28\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"35\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"42\" width=\"26\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"80\" y=\"49\" width=\"15.6\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></svg>",
+  "clipboard_manager": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"34\" y=\"10\" width=\"52\" height=\"16\" rx=\"4\" fill=\"@gray\" opacity=\"0.5\"/></g><g><rect x=\"30\" y=\"20\" width=\"60\" height=\"18\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/></g><rect x=\"26\" y=\"32\" width=\"68\" height=\"30\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"34\" y=\"41\" width=\"38\" height=\"3\" rx=\"1.5\" fill=\"@accent\"/><rect x=\"34\" y=\"50\" width=\"24\" height=\"3\" rx=\"1.5\" fill=\"@gray\"/></svg>",
+  "global_launcher": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"14\" y=\"20\" width=\"92\" height=\"20\" rx=\"6\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><circle cx=\"26\" cy=\"29\" r=\"4\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2.4\"/><g><rect x=\"38\" y=\"28.5\" width=\"32\" height=\"3\" rx=\"1.5\" fill=\"@accent\"/></g><rect x=\"20\" y=\"47\" width=\"80\" height=\"8\" rx=\"3\" fill=\"@soft\"/></svg>",
+  "window_layouts": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"22\" y=\"11\" width=\"76\" height=\"54\" rx=\"4\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><rect x=\"26\" y=\"15\" width=\"33\" height=\"46\" rx=\"2\" fill=\"@accent\"/></g><g><rect x=\"62\" y=\"15\" width=\"32\" height=\"21\" rx=\"2\" fill=\"@soft\"/></g><g><rect x=\"62\" y=\"39\" width=\"32\" height=\"22\" rx=\"2\" fill=\"@gray\" opacity=\"0.5\"/></g></svg>",
+  "ergonomics_break": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M36 30h38v18a14 14 0 0 1-14 14H50a14 14 0 0 1-14-14z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M74 35h5a7 7 0 0 1 0 14h-6\" fill=\"none\" stroke=\"@gray\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><path d=\"M47 22c-4-5 4-7 0-12M61 22c-4-5 4-7 0-12\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></svg>",
+  "ergonomics_eyes": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M22 38c20-28 56-28 76 0-20 28-56 28-76 0z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><circle cx=\"60\" cy=\"38\" r=\"12\" fill=\"@accent\"/><circle cx=\"60\" cy=\"38\" r=\"5\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/></g></svg>",
+  "ergonomics_water": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M42 12h36l-5 52H47z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><g><path d=\"M45 40c5-4 10 4 15 0s10 4 15 0l-2.5 24H47z\" fill=\"@soft\"/></g></svg>",
+  "ergonomics_posture": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><path d=\"M44 66V53c-9-4-13-12-12-21 1-12 11-20 23-19 11 1 18 9 18 18l5 9c1 2 0 3-2 3h-3v7c0 4-3 6-7 5l-5-1v12z\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><rect x=\"50\" y=\"30\" width=\"7\" height=\"7\" rx=\"3.5\" fill=\"@accent\"/><rect x=\"52\" y=\"33\" width=\"3.4\" height=\"11\" rx=\"1.7\" fill=\"@accent\"/></g><path d=\"M92 18a38 38 0 0 1 5 34\" fill=\"none\" stroke=\"@accent\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+  "meeting_countdown": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><circle cx=\"60\" cy=\"38\" r=\"27\" fill=\"none\" stroke=\"@gray\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M60 11a27 27 0 1 1-25 17\" fill=\"none\" stroke=\"@accent\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"44\" font-size=\"16\" text-anchor=\"middle\" fill=\"@ink\">4:32</text></g></svg>",
+  "devtools_format": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"24\" y=\"50\" font-size=\"36\" text-anchor=\"middle\" fill=\"@accent\">{</text></g><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"96\" y=\"50\" font-size=\"36\" text-anchor=\"middle\" fill=\"@accent\">}</text></g><rect x=\"38\" y=\"24\" width=\"42\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"38\" y=\"31\" width=\"42\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"38\" y=\"38\" width=\"42\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"38\" y=\"45\" width=\"42\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/><rect x=\"38\" y=\"52\" width=\"25.2\" height=\"2.4\" rx=\"1.5\" fill=\"@gray\"/></svg>",
+  "jwt_inspector": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"12\" y=\"31\" width=\"26\" height=\"14\" rx=\"4\" fill=\"@accent\"/></g><circle cx=\"43\" cy=\"43\" r=\"1.8\" fill=\"@gray\"/><rect x=\"48\" y=\"31\" width=\"30\" height=\"14\" rx=\"4\" fill=\"@soft\"/><circle cx=\"83\" cy=\"43\" r=\"1.8\" fill=\"@gray\"/><g><rect x=\"88\" y=\"31\" width=\"20\" height=\"14\" rx=\"4\" fill=\"@gray\"/></g></svg>",
+  "url_codec": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"22\" y=\"45\" font-size=\"20\" text-anchor=\"middle\" fill=\"@ink\">a b</text></g><path d=\"M43 38h11m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"89\" y=\"44\" font-size=\"17\" text-anchor=\"middle\" fill=\"@accent\">a%20b</text></g></svg>",
+  "developer_utilities": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"34\" font-size=\"17\" text-anchor=\"middle\" fill=\"@accent\">a3f9 c21e</text><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"60\" y=\"56\" font-size=\"14\" text-anchor=\"middle\" fill=\"@faint\">SGVsbG8=</text></g></svg>",
+  "uuid_generator": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><g><rect x=\"14\" y=\"32\" width=\"19.6\" height=\"12\" rx=\"3\" fill=\"@accent\"/></g><g><rect x=\"38.6\" y=\"32\" width=\"9.8\" height=\"12\" rx=\"3\" fill=\"@soft\"/></g><g><rect x=\"53.4\" y=\"32\" width=\"9.8\" height=\"12\" rx=\"3\" fill=\"@accent\"/></g><g><rect x=\"68.2\" y=\"32\" width=\"9.8\" height=\"12\" rx=\"3\" fill=\"@soft\"/></g><g><rect x=\"83\" y=\"32\" width=\"23.8\" height=\"12\" rx=\"3\" fill=\"@accent\"/></g></svg>",
+  "timestamp_converter": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><circle cx=\"26\" cy=\"38\" r=\"16\" fill=\"@paper\" stroke=\"@edge\" stroke-width=\"1.2\"/><path d=\"M26 38L26 28M26 38L34 41\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"80\" y=\"43\" font-size=\"16\" text-anchor=\"middle\" fill=\"@accent\">17664…</text></g></svg>",
+  "network_diagnostics": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><path d=\"M60 20 28 54M60 20l32 34M60 20v36\" fill=\"none\" stroke=\"@gray\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><circle cx=\"60\" cy=\"20\" r=\"9\" fill=\"@accent\"/></g><circle cx=\"28\" cy=\"54\" r=\"6\" fill=\"@gray\"/><circle cx=\"60\" cy=\"57\" r=\"6\" fill=\"@gray\"/><circle cx=\"92\" cy=\"54\" r=\"6\" fill=\"@gray\"/></svg>",
+  "color_converter": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"4\" y=\"20\" width=\"36\" height=\"36\" rx=\"8\" fill=\"@accent\"/><path d=\"M46 38h9m-5-5 5 5-5 5\" fill=\"none\" stroke=\"@accent\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><g><text font-family=\"Helvetica\" font-weight=\"700\" x=\"90\" y=\"34\" font-size=\"12\" text-anchor=\"middle\" fill=\"@ink\">#4F46E5</text><text font-family=\"Helvetica\" font-weight=\"700\" x=\"90\" y=\"51\" font-size=\"12\" text-anchor=\"middle\" fill=\"@faint\">79 70 229</text></g></svg>",
+  "color_reader": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"76\" viewBox=\"0 0 120 76\"><rect x=\"26\" y=\"16\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p1\"/><rect x=\"26\" y=\"31\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p2\"/><rect x=\"26\" y=\"46\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p1\"/><rect x=\"40\" y=\"16\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p4\"/><rect x=\"40\" y=\"31\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@soft\"/><rect x=\"40\" y=\"46\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p4\"/><rect x=\"54\" y=\"16\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p2\"/><rect x=\"54\" y=\"31\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p1\"/><rect x=\"54\" y=\"46\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p2\"/><rect x=\"68\" y=\"16\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@soft\"/><rect x=\"68\" y=\"31\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p4\"/><rect x=\"68\" y=\"46\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@soft\"/><rect x=\"82\" y=\"16\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p1\"/><rect x=\"82\" y=\"31\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p2\"/><rect x=\"82\" y=\"46\" width=\"12\" height=\"13\" rx=\"2\" fill=\"@p1\"/><g><rect x=\"53\" y=\"30\" width=\"14\" height=\"15\" rx=\"3\" fill=\"@accent\" stroke=\"@paper\" stroke-width=\"2.5\"/></g></svg>"
+ }
+}

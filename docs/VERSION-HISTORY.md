@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.80 → 1.9.81 | The launcher in the new look (approved mock recorded here; mock file removed); About this Mac and CPU and memory are one tool. |
+| 2026-12-22 | docs/TESTING.md | 1.12.469 → 1.12.470 | Launcher panel, logic and tool-list tests. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.79 → 1.9.80 | Actions beside the work, full rows with a line per tool, unit tiles, one place finder, copies and sliders that answer; no shape in the opening. |
 | 2026-12-22 | docs/TESTING.md | 1.12.468 → 1.12.469 | `reach.spec.mjs`. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.78 → 1.9.79 | Options before typing: units, currency, pages, header parts, filters, moments; wide calculator layout. |

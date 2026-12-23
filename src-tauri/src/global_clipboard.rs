@@ -311,11 +311,12 @@ fn drop_panel(
             }
             json!({
                 "id": id,
-                "title": choice.tool.label,
+                "title": launcher_tool_list()["tools"][&choice.tool.key]["name"].as_str().unwrap_or(&choice.tool.label),
                 "subtitle": choice.unmet.clone().unwrap_or_else(|| choice.tool.description.clone()),
                 "badge": choice.tool.group,
                 "kind": if choice.unmet.is_none() { "tool" } else { "tool-unavailable" },
                 "icon": tool_icon(Some(icon), category),
+                "art": tool_art(&choice.tool.key),
             })
         })
         .collect();
@@ -879,6 +880,24 @@ fn desktop_row_subtitle(row: &crate::desktops::LauncherRow) -> String {
     }
 }
 
+/// Plain names, groups, other words people type and the drawings of the tools, written by
+/// scripts/build-launcher-tools.mjs from the window's own catalogue (ui/look).
+const LAUNCHER_TOOLS_SOURCE: &str = include_str!("../launcher-tools.json");
+
+fn launcher_tool_list() -> &'static Value {
+    static TOOLS: OnceLock<Value> = OnceLock::new();
+    TOOLS.get_or_init(|| serde_json::from_str(LAUNCHER_TOOLS_SOURCE).unwrap_or(Value::Null))
+}
+
+/// A tool's drawing as SVG text, or nothing for a tool the list does not know.
+fn tool_art(id: &str) -> &'static str {
+    let list = launcher_tool_list();
+    list["tools"][id]["art"]
+        .as_str()
+        .and_then(|key| list["art"][key].as_str())
+        .unwrap_or("")
+}
+
 /// Builds the launcher panel: installed applications and Mac tools (Finder commands) first, then
 /// OfficeKit tools, then snippets. Recently opened rows come before all of them, and the panel
 /// keeps that order for ties when it ranks matches, so a Mac app wins a tie with a tool.
@@ -893,6 +912,23 @@ pub fn launcher_panel(
     let mut tool_items = Vec::new();
     let options = &sources.options;
     let tool_limit = if options.tools { 300 } else { 0 };
+    let listed = launcher_tool_list();
+    let words_of = |tool: &Value| {
+        let mut words = vec![clip_title(tool["desc"].as_str().unwrap_or(""), "text")];
+        let keywords = tool["keywords"].as_array().map(Vec::as_slice);
+        words.extend(
+            keywords
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(Value::as_str)
+                .take(24)
+                .map(str::to_string),
+        );
+        for part in [&tool["name"], &tool["category"]] {
+            words.push(clip_title(part.as_str().unwrap_or(""), "text"));
+        }
+        words.join(" ")
+    };
     for tool in tools["tools"]
         .as_array()
         .map(Vec::as_slice)
@@ -904,35 +940,37 @@ pub fn launcher_panel(
             continue;
         };
         let name = tool["name"].as_str().unwrap_or("");
-        if name.is_empty() {
+        // A second name for a page that is listed anyway only lends that page its search words.
+        if name.is_empty() || listed["same"][id].is_string() {
             continue;
         }
         // Tool, application and snippet ids share one lookup table, so tools get their own prefix.
         let key = format!("tool-{id}");
         entries.insert(key.clone(), PanelEntry::Tool { id: id.to_string() });
         let category = tool["category"].as_str().unwrap_or("");
-        let description = clip_title(tool["desc"].as_str().unwrap_or(""), "text");
-        // Search aliases ("compress image") stay hidden but make the tool findable.
-        let keywords = tool["keywords"]
-            .as_array()
-            .map(|words| {
-                words
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .take(24)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_default();
-        let searchable = format!("{description} {keywords}").trim().to_string();
+        let known = &listed["tools"][id];
+        // Everything the tool is called or is for stays findable, but none of it is shown.
+        let mut searchable = vec![words_of(tool)];
+        searchable.extend(known["words"].as_str().map(str::to_string));
+        for other in tools["tools"].as_array().into_iter().flatten() {
+            if other["id"]
+                .as_str()
+                .is_some_and(|other| listed["same"][other] == id)
+            {
+                searchable.push(words_of(other));
+            }
+        }
         tool_items.push(json!({
             "id": key,
-            "title": clip_title(name, "text"),
-            "subtitle": if category.is_empty() { description.as_str() } else { category },
-            // Not shown in the launcher, but searchable.
-            "badge": searchable,
+            "title": clip_title(known["name"].as_str().unwrap_or(name), "text"),
+            // On a tile the group is under the name, so the short name is enough.
+            "short": known["short"].as_str().unwrap_or(""),
+            "subtitle": known["group"].as_str().unwrap_or(category),
+            "badge": searchable.join(" "),
             "kind": "tool",
             "icon": tool_icon(tool["icon"].as_str(), category),
+            "art": tool_art(id),
+            "part": known["part"] == true,
             "pinned": false,
         }));
     }
@@ -1006,6 +1044,11 @@ pub fn launcher_panel(
         item["badge"] = json!("");
         item["kind"] = json!("snippet");
         item["icon"] = json!("snippet");
+        if let Some(PanelEntry::Snippet { content }) =
+            item["id"].as_str().and_then(|id| snippet_entries.get(id))
+        {
+            item["detail"] = json!(clip_title(content, "text"));
+        }
         items.push(item);
     }
     // OfficeKit settings are listed with the tools: Enter opens Settings at the row.
@@ -1127,17 +1170,19 @@ pub fn launcher_panel(
             .unwrap_or(usize::MAX)
     };
     items.sort_by_key(rank);
-    // Say why a row is up here.
     for item in items.iter_mut() {
         if rank(item) != usize::MAX {
-            let subtitle = item["subtitle"].as_str().unwrap_or("").to_string();
-            item["subtitle"] = json!(if subtitle.is_empty() {
-                "Recent".to_string()
-            } else {
-                format!("Recent · {subtitle}")
-            });
+            item["recent"] = json!(true);
         }
     }
+    let start: Vec<String> = listed["start"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|id| format!("tool-{id}"))
+        .filter(|key| entries.contains_key(key))
+        .collect();
     let chip = |id: &str, label: &str| {
         let mut chip = json!({"id": id, "label": label});
         if let Some(shortcut) = sources.filters.get(id) {
@@ -1160,8 +1205,10 @@ pub fn launcher_panel(
     let panel = json!({
         "style": "launcher",
         "title": "Launcher",
-        "placeholder": "Search apps, tools and snippets",
+        "placeholder": "What do you want to do?",
         "chips": chips,
+        // Shown while nothing was opened yet.
+        "start": start,
         // The native panel computes these rows itself, so only their switches cross the boundary.
         "quickResults": {
             "calculator": options.calculator,
@@ -2814,9 +2861,10 @@ mod tests {
                 key: "pdf_merge".into()
             })
         );
+        assert!(items[0]["art"].as_str().unwrap().starts_with("<svg "));
         let compress = items
             .iter()
-            .find(|item| item["title"] == "Compress PDF")
+            .find(|item| item["title"] == "Compress a PDF")
             .unwrap();
         assert_eq!(compress["kind"], "tool-unavailable");
         assert_eq!(
@@ -3059,11 +3107,20 @@ mod tests {
         assert_eq!(items[2]["title"], "Empty Trash");
         assert_eq!(items[3]["id"], "tool-pdf_merge");
         assert_eq!(items[3]["kind"], "tool");
-        assert_eq!(items[3]["subtitle"], "PDF & Documents");
+        assert_eq!(items[3]["title"], "Merge PDFs");
+        assert_eq!(items[3]["short"], "Merge", "a tile sits over its group");
         assert_eq!(
-            items[3]["badge"], "Combine PDFs join pdf combine pdf",
+            items[3]["subtitle"], "PDF",
+            "the window's group, not the catalogue's"
+        );
+        assert!(items[3]["art"].as_str().unwrap().starts_with("<svg "));
+        let words = items[3]["badge"].as_str().unwrap();
+        assert!(
+            words.starts_with("Combine PDFs join pdf combine pdf"),
             "description and aliases stay searchable"
         );
+        assert!(words.contains("PDF & Documents") && words.contains("together"));
+        assert_eq!(items[4]["detail"], "Best", "a snippet row shows its text");
         assert_eq!(items[3]["icon"], "tool");
         assert_eq!(
             entries["command-empty-trash"],
@@ -3189,15 +3246,52 @@ mod tests {
                 "pdf_merge"
             ]
         );
-        let subtitles: Vec<&str> = panel["items"]
-            .as_array()
-            .unwrap()
+        let recent: Vec<bool> = panel["items"].as_array().unwrap()[..3]
             .iter()
-            .map(|item| item["subtitle"].as_str().unwrap())
+            .map(|item| item["recent"] == true)
             .collect();
-        assert!(subtitles[0].starts_with("Recent"));
-        assert!(subtitles[1].starts_with("Recent · "));
-        assert!(!subtitles[2].starts_with("Recent"));
+        assert_eq!(recent, [true, true, false]);
+        // A Mac with nothing opened yet starts on the common tasks.
+        assert_eq!(
+            panel["start"],
+            json!(["tool-pdf_merge"]),
+            "only listed tools"
+        );
+    }
+
+    #[test]
+    fn the_launcher_shows_one_row_for_two_names_of_the_same_page() {
+        let filters = crate::global_desktop::default_launcher_filters();
+        let tools = json!({"tools": [
+            {"id": "system_info", "name": "System Information", "category": "System", "desc": "Model and chip", "keywords": ["computer specs"]},
+            {"id": "system_resources", "name": "CPU & Memory Overview", "category": "System", "desc": "Live CPU"},
+            {"id": "pdf_even_pages", "name": "Even Pages", "category": "PDF & Documents", "desc": ""},
+            {"id": "brand_new", "name": "Brand New", "category": "System", "desc": "Not drawn yet", "icon": "fa-key"},
+        ]});
+        let sources = LauncherSources {
+            apps: &[],
+            recent: &[],
+            filters: &filters,
+            desktops: &[],
+            options: LauncherOptions::default(),
+        };
+        let (panel, entries) = launcher_panel(&tools, &Value::Null, &sources);
+        let items = panel["items"].as_array().unwrap();
+        let find = |id: &str| items.iter().find(|item| item["id"] == id);
+        assert!(find("tool-system_info").is_none());
+        let mac = find("tool-system_resources").unwrap();
+        assert_eq!(mac["title"], "About this Mac");
+        assert!(mac["badge"].as_str().unwrap().contains("computer specs"));
+        assert!(entries.contains_key("tool-system_resources"));
+        // A name that opens part of a page says so, so the full list can leave it out.
+        assert_eq!(find("tool-pdf_even_pages").unwrap()["part"], true);
+        assert_eq!(find("tool-pdf_even_pages").unwrap()["title"], "Even Pages");
+        // A tool the drawings do not know yet still has its catalogue name, category and symbol.
+        let new = find("tool-brand_new").unwrap();
+        assert_eq!(new["title"], "Brand New");
+        assert_eq!(new["subtitle"], "System");
+        assert_eq!(new["icon"], "tool|fa-key|System");
+        assert_eq!(new["art"], "");
     }
 
     #[test]

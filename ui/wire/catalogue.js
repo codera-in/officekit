@@ -69,7 +69,7 @@ function plainMatches(q){
 function searchStart(){
   const searchTools_local=searchTools;
   // The launcher panel (Phase I) still ranks on this Mac; the window's searches read the API's answer.
-  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.down?[]:[...new Set([...SR.tools,...plainMatches(k)])]:searchTools_local(q); };
+  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.down?[]:onePage([...SR.tools,...plainMatches(k)]):searchTools_local(q); };
   const palRender_api=palRender;
   palRender=function(){
     const q=$('#pin').value.trim();

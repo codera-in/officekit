@@ -183,7 +183,14 @@ enum OfficeKitPanelSpec {
     /// Tracks, hairlines and empty bars: `--line`.
     static func line(dark: Bool) -> OfficeKitGlassRGBA { OfficeKitGlassRGBA(hex: dark ? 0xEDEEF1 : 0x16181D, alpha: 0.08) }
 
-    /// Launcher, Clipboard and Snippets (`.panel`, `.prow2`, `.calcrow`).
+    /// The launcher (approved mock 2026-12-22); its rows and tiles are placed in macos-launcher-logic.swift.
+    enum Launcher {
+        static let width = 720.0
+        static let radius = 20.0
+        static let searchFont = 22.0
+    }
+
+    /// Clipboard and Snippets (`.panel`, `.prow2`, `.calcrow`).
     enum Picker {
         static let width = 680.0
         static let radius = 18.0

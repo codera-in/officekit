@@ -92,6 +92,7 @@ struct MacOSGlassLogicTests {
             require(OfficeKitPanelSpec.accentSoft(dark: dark).alpha == (dark ? 0.2 : 0.12), "Accent soft is 12% light, 20% dark")
         }
         require(OfficeKitPanelSpec.accent(dark: false).hex == 0x4F49DF, "The light accent is the prototype's")
+        require(OfficeKitPanelSpec.Launcher.width == 720 && OfficeKitPanelSpec.Launcher.radius == 20 && OfficeKitPanelSpec.Launcher.searchFont == 22, "The launcher is 720 wide with 20 corners and 22 pt search")
         require(OfficeKitPanelSpec.Picker.width == 680 && OfficeKitPanelSpec.Picker.radius == 18, "Picker panels are 680 wide with 18 corners")
         require(OfficeKitPanelSpec.Picker.searchHeight == 58 && OfficeKitPanelSpec.Picker.searchFont == 19, "The search row is 58 tall in 19 pt")
         require(OfficeKitPanelSpec.Picker.rowHeight == 46 && OfficeKitPanelSpec.Picker.well == 30, "Picker rows are 46 tall with 30 wells")

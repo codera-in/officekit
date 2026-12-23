@@ -13,6 +13,7 @@ function tstate(spec){
 function fallbackSpec(t){ return {id:t.id,lede:t.d,layout:'form',input:{kind:'files',zone:'Drop files here',sample:[{name:'Sample file',meta:'1 file'}]},fields:[],action:'Run',result:{kind:'file',title:'Result',download:true}}; }
 
 function openTool(id,rerender){
+  if(BYID[SAME[id]]) id=SAME[id];
   const t=BYID[id]; if(!t) return;
   const spec=SPECS[id]||fallbackSpec(t);
   st.tool=t; st.spec=spec; winAway(false); closePal();
@@ -30,7 +31,7 @@ function openTool(id,rerender){
 /* ── links between places: each tool names its settings, and the tools people use next ── */
 const CAT_SET={'Audio & Dictation':['dictation','Dictation settings'],'Ergonomics':['ergonomics','Ergonomics settings']};
 const TOOL_SET={clipboard_manager:['clipboard','Clipboard settings'],screenshot_editor:['screenshots','Screenshot settings'],window_layouts:['windows','Window settings'],storage_analyzer:['storage','Storage settings'],dup_finder:['storage','Storage settings'],global_launcher:['launcher','Launcher settings'],image_text:['screenshots','Screenshot settings']};
-const RELATED=(()=>{ const groups=[['voice_transcription','meeting_notes','speech_coach'],['color_converter','color_reader','image_palette'],['storage_analyzer','dup_finder','applications'],['system_resources','startup_items','system_info'],['pdf_merge','pdf_split','pdf_compress'],['image_compress','image_resize','image_converter'],['clipboard_manager','global_launcher'],['screenshot_editor','image_text','image_compress'],['window_layouts','system_resources']], m={};
+const RELATED=(()=>{ const groups=[['voice_transcription','meeting_notes','speech_coach'],['color_converter','color_reader','image_palette'],['storage_analyzer','dup_finder','applications'],['system_resources','startup_items','security_check'],['pdf_merge','pdf_split','pdf_compress'],['image_compress','image_resize','image_converter'],['clipboard_manager','global_launcher'],['screenshot_editor','image_text','image_compress'],['window_layouts','system_resources']], m={};
   groups.forEach(g=>g.forEach(id=>{ m[id]=[...new Set([...(m[id]||[]),...g.filter(x=>x!==id)])]; })); return m; })();
 function addRelated(v,t){
   if(v._mo) v._mo.disconnect();

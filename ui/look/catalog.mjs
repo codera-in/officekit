@@ -38,7 +38,7 @@ export const LIST = {
     'Stay safe': { password_generator: 'Make a password', security_check: 'Security check' }
   },
   'This Mac': {
-    'See how it’s doing': { system_info: 'About this Mac', system_resources: 'CPU and memory', startup_items: 'Startup items' },
+    'See how it’s doing': { system_resources: 'About this Mac', startup_items: 'Startup items' },
     'Everyday': { clipboard_manager: 'Clipboard and snippets', global_launcher: 'Launcher', window_layouts: 'Window layouts' },
     'Look after yourself': { ergonomics_break: 'Break reminders', ergonomics_eyes: 'Eye rest reminders', ergonomics_water: 'Water reminders', ergonomics_posture: 'Head angle with AirPods', meeting_countdown: 'Meeting countdown' }
   },
@@ -58,8 +58,10 @@ export const FOLD = {
   ...to('data_clean_explore', 'data_profile data_duplicates data_validate data_chart'), ...to('text_metrics', 'text_case text_slug text_strip_html text_smart_quotes text_placeholder'),
   ...to('text_lines', 'text_dedupe_lines text_sort_lines text_reverse_lines text_shuffle_lines text_trim_lines text_remove_empty_lines'),
   ...to('text_find', 'text_find_replace text_extract_emails text_extract_links text_extract_phones'), ...to('markdown_editor', 'markdown_to_html html_to_markdown markdown_toc'),
-  ...to('invoice_manager', 'invoice_proforma invoice_receipt invoice_credit_note invoice_purchase_order invoice_packing_slip invoice_expense_report invoice_amount_in_words')
+  ...to('invoice_manager', 'invoice_proforma invoice_receipt invoice_credit_note invoice_purchase_order invoice_packing_slip invoice_expense_report invoice_amount_in_words'), ...to('system_resources', 'system_info')
 };
+// Two names for one and the same page: search shows it once, under the page's own name.
+export const SAME = { system_info: 'system_resources' };
 // Other words people type for a page
 export const SAY = {
   pdf_compress: 'make smaller reduce shrink size', image_batch: 'smaller reduce shrink size photo picture many jpg png', pdf_merge: 'combine join together', pdf_split: 'split separate extract', pdf_unlock: 'unlock decrypt open locked',
@@ -86,7 +88,7 @@ export const WHAT = {
   date_difference: 'Days, weeks and months between two dates', business_days: 'Working days, without weekends and holidays', work_hours: 'Hours in a shift, minus breaks', age_calculator: 'In years, months and days', time_zone_converter: 'What time it is there',
   units_convert: 'Length, weight, volume, temperature and more', math_eval: 'Type a sum, see the answer', everyday_percentages: 'A share, a discount or a change', weighted_average: 'Of a list, with weights if you like', fractions_ratios: 'Add, multiply and simplify', descriptive_statistics: 'Mean, median, spread and range', geometry: 'Area and volume of common shapes', quadratic_solver: 'Solve ax² + bx + c = 0', gcd_lcm: 'What numbers share',
   pii_redaction: 'Mask names, emails and numbers in a file', pdf_metadata_strip: 'Author, dates and app names', image_exif_strip: 'So a photo doesn’t say where it was taken', password_generator: 'Strong and random, or easy to remember', security_check: 'Is this Mac set up safely?',
-  system_info: 'Model, chip, memory and macOS', system_resources: 'What is slowing it down now', startup_items: 'What opens when you log in',
+  system_resources: 'What is slowing it down, its chip, memory and macOS', startup_items: 'What opens when you log in',
   clipboard_manager: 'Everything you copied, and text you reuse', global_launcher: 'Open apps, files and tools by typing', window_layouts: 'Snap windows into halves and corners',
   ergonomics_break: 'A nudge to get up and stretch', ergonomics_eyes: 'Look away every 20 minutes', ergonomics_water: 'A nudge to drink', ergonomics_posture: 'Know when your head drops', meeting_countdown: 'Time left until your next meeting',
   devtools_format: 'Tidy, check and convert between them', jwt_inspector: 'Read a token and check its signature', url_codec: 'Make text safe for a link, and back', developer_utilities: 'Encode text, or fingerprint it', uuid_generator: 'Unique ids, one or many', timestamp_converter: 'Computer time to a real date, and back',

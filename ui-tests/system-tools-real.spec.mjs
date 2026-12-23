@@ -158,3 +158,17 @@ test('a locked Mac reads no paid System route and asks to activate before copyin
   expect(hits.filter(h => ['/api/startup-items', '/api/security-status', '/api/system/resources', '/api/system/processes/terminate'].includes(h.path))).toEqual([]);
   expect(await calls(page, 'result_copy_text')).toEqual([]);
 });
+
+test('About this Mac is one tool: both old names find it once, and it does not send you to itself', async ({ page }) => {
+  await start(page);
+  await page.keyboard.press('Meta+k');
+  for (const words of ['about this mac', 'system information', 'cpu']) {
+    await page.locator('#pin').fill(words);
+    await expect(page.locator('#presults .res b').filter({ hasText: 'About this Mac' })).toHaveCount(1);
+    await expect(page.locator('#presults .res b').filter({ hasText: /System Information|CPU & Memory/ })).toHaveCount(0);
+  }
+  await page.keyboard.press('Escape');
+  await open(page, 'system_info');
+  await expect(page.locator('#toolhead h1')).toHaveText('About this Mac');
+  await expect(page.locator('#v-tool .related')).not.toContainText('About this Mac');
+});

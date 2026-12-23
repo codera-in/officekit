@@ -34871,7 +34871,7 @@ const LIST = {
     'Stay safe': { password_generator: 'Make a password', security_check: 'Security check' }
   },
   'This Mac': {
-    'See how it’s doing': { system_info: 'About this Mac', system_resources: 'CPU and memory', startup_items: 'Startup items' },
+    'See how it’s doing': { system_resources: 'About this Mac', startup_items: 'Startup items' },
     'Everyday': { clipboard_manager: 'Clipboard and snippets', global_launcher: 'Launcher', window_layouts: 'Window layouts' },
     'Look after yourself': { ergonomics_break: 'Break reminders', ergonomics_eyes: 'Eye rest reminders', ergonomics_water: 'Water reminders', ergonomics_posture: 'Head angle with AirPods', meeting_countdown: 'Meeting countdown' }
   },
@@ -34891,8 +34891,10 @@ const FOLD = {
   ...to('data_clean_explore', 'data_profile data_duplicates data_validate data_chart'), ...to('text_metrics', 'text_case text_slug text_strip_html text_smart_quotes text_placeholder'),
   ...to('text_lines', 'text_dedupe_lines text_sort_lines text_reverse_lines text_shuffle_lines text_trim_lines text_remove_empty_lines'),
   ...to('text_find', 'text_find_replace text_extract_emails text_extract_links text_extract_phones'), ...to('markdown_editor', 'markdown_to_html html_to_markdown markdown_toc'),
-  ...to('invoice_manager', 'invoice_proforma invoice_receipt invoice_credit_note invoice_purchase_order invoice_packing_slip invoice_expense_report invoice_amount_in_words')
+  ...to('invoice_manager', 'invoice_proforma invoice_receipt invoice_credit_note invoice_purchase_order invoice_packing_slip invoice_expense_report invoice_amount_in_words'), ...to('system_resources', 'system_info')
 };
+// Two names for one and the same page: search shows it once, under the page's own name.
+const SAME = { system_info: 'system_resources' };
 // Other words people type for a page
 const SAY = {
   pdf_compress: 'make smaller reduce shrink size', image_batch: 'smaller reduce shrink size photo picture many jpg png', pdf_merge: 'combine join together', pdf_split: 'split separate extract', pdf_unlock: 'unlock decrypt open locked',
@@ -34919,7 +34921,7 @@ const WHAT = {
   date_difference: 'Days, weeks and months between two dates', business_days: 'Working days, without weekends and holidays', work_hours: 'Hours in a shift, minus breaks', age_calculator: 'In years, months and days', time_zone_converter: 'What time it is there',
   units_convert: 'Length, weight, volume, temperature and more', math_eval: 'Type a sum, see the answer', everyday_percentages: 'A share, a discount or a change', weighted_average: 'Of a list, with weights if you like', fractions_ratios: 'Add, multiply and simplify', descriptive_statistics: 'Mean, median, spread and range', geometry: 'Area and volume of common shapes', quadratic_solver: 'Solve ax² + bx + c = 0', gcd_lcm: 'What numbers share',
   pii_redaction: 'Mask names, emails and numbers in a file', pdf_metadata_strip: 'Author, dates and app names', image_exif_strip: 'So a photo doesn’t say where it was taken', password_generator: 'Strong and random, or easy to remember', security_check: 'Is this Mac set up safely?',
-  system_info: 'Model, chip, memory and macOS', system_resources: 'What is slowing it down now', startup_items: 'What opens when you log in',
+  system_resources: 'What is slowing it down, its chip, memory and macOS', startup_items: 'What opens when you log in',
   clipboard_manager: 'Everything you copied, and text you reuse', global_launcher: 'Open apps, files and tools by typing', window_layouts: 'Snap windows into halves and corners',
   ergonomics_break: 'A nudge to get up and stretch', ergonomics_eyes: 'Look away every 20 minutes', ergonomics_water: 'A nudge to drink', ergonomics_posture: 'Know when your head drops', meeting_countdown: 'Time left until your next meeting',
   devtools_format: 'Tidy, check and convert between them', jwt_inspector: 'Read a token and check its signature', url_codec: 'Make text safe for a link, and back', developer_utilities: 'Encode text, or fingerprint it', uuid_generator: 'Unique ids, one or many', timestamp_converter: 'Computer time to a real date, and back',
@@ -35038,7 +35040,6 @@ pdf_split: pg(24, 17, 5) + pg(30, 13, 5) + mv(7, 0, 5, pg(68, 17, 5, 'a')) + d('
   image_exif_strip: img(10, 16, 62, 48) + d('M60 60c-6-7-8-10-8-14a8 8 0 0 1 16 0c0 4-2 7-8 14z', 'dash') + mv(5, -5, 0, d('M94 44c-8-9-11-13-11-18a11 11 0 0 1 22 0c0 5-3 9-11 18z', 'a') + o(94, 26, 4, 'w')),
   password_generator: r(14, 25, 92, 26, 'w', 6) + mv(0, 0, 0, [0, 1, 2, 3, 4, 5].map(i => o(29 + i * 12.500, 38, 3.8, 'a')).join('')),
   security_check: d('M60 8 34 18v18c0 16 11 26 26 32 15-6 26-16 26-32V18z', 'w') + mv(0, 0, 0, d('M48 38l9 9 16-18', 'l2')),
-  system_info: r(32, 14, 56, 38, 'w', 4) + d('M24 58h72', 'l2') + mv(0, -1, 0, rows(42, 25, 34, 3, 's', 7)),
   system_resources: r(20, 12, 80, 52, 'w', 4) + mv(-4, 0, 0, d('M26 48h10l7-18 9 26 9-34 8 26h16', 'l2')),
   startup_items: mv(0, 0, 20, d('M44 24a18 18 0 1 0 14 0', 'l2') + d('M51 16v20', 'l2')) + rows(80, 28, 26, 4, 'g', 7),
   clipboard_manager: mv(0, 4, 0, r(34, 10, 52, 16, 'g x', 4)) + mv(0, 2, 0, r(30, 20, 60, 18, 'w', 4)) + r(26, 32, 68, 30, 'w', 4) + r(34, 41, 38, 3, 'a') + r(34, 50, 24, 3),
@@ -35109,7 +35110,7 @@ const pic = {
   file: `<span class="fig stack">${page('table')}${page('chart')}${page('cover')}</span>`
 };
 
-return Object.freeze({LIST,FOLD,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});
+return Object.freeze({LIST,FOLD,SAME,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});
 })();
 /* OfficeKit prototype: shell, navigation, Start, search, licence, settings, setup and the desktop surfaces.
    TOOLS (registry export), SEARCH (search tables) and SPECS (per-tool specs) are injected above this script. */
@@ -35231,7 +35232,7 @@ const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i
 /* The nine groups people see (approved 2026-12-21) and every tool's plain name come from ui/look/catalog.mjs. Registry
    ids, names and categories stay as they are; a tool that list doesn't know yet falls into a group by its category, so
    nothing the catalogue has can go missing. */
-const {LIST,FOLD,PAGES,TASKS,PICS}=OfficeKitLook;
+const {LIST,FOLD,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
 const PAGE=Object.fromEntries(PAGES.map(x=>[x.id,x]));
 const CAT_ICON={PDF:'pdf',Images:'img','Audio & video':'mic','Files & storage':'folder','Text & tables':'text','Money & numbers':'calc',Privacy:'shield','This Mac':'mac',Developer:'code'};
 const CAT_OF={'PDF & Documents':'PDF','Audio & Dictation':'Audio & video','Video & audio':'Audio & video','File Utilities':'Files & storage','Storage & Cleanup':'Files & storage','Privacy & Security':'Privacy','Finance & Documents':'Money & numbers',Calculators:'Money & numbers','Unit Converters':'Money & numbers','Developer & network':'Developer',Ergonomics:'This Mac',System:'This Mac'};
@@ -35714,8 +35715,10 @@ function searchTools(q){
     if(tokens.every(tk=>[...group(tk)].some(g=>x.name.has(g)))) s+=10; /* proposed: a tool whose name matches beats keyword-only hits ("pdf" no longer leads with the image converter) */
     out.push([s,x.t]);
   }
-  return out.sort((a,b)=>b[0]-a[0]).map(r=>r[1]);
+  return onePage(out.sort((a,b)=>b[0]-a[0]).map(r=>r[1]));
 }
+/* Two names for the same page are one result. */
+const onePage=list=>[...new Set(list.map(t=>BYID[SAME[t.id]]||t))];
 const SETTINGS_INDEX=[['Launcher shortcut','launcher'],['Clipboard history','clipboard'],['Snippets','clipboard'],['Theme and glass','general'],['Open at login','general'],['Permissions','permissions'],['Speech model','dictation'],['Screenshot shortcut','screenshots'],['Window layouts','windows'],['Eye rest reminders','ergonomics'],['Storage checks','storage'],['AI agents and MCP','agents'],['License','general']];
 /* Settings search, as today: every typed word must match; label exact 6, label prefix 4, section exact 3,
    section prefix 2, help prefix (3+ letters) 1. Switch settings show whether they are on. */
@@ -36112,6 +36115,7 @@ function tstate(spec){
 function fallbackSpec(t){ return {id:t.id,lede:t.d,layout:'form',input:{kind:'files',zone:'Drop files here',sample:[{name:'Sample file',meta:'1 file'}]},fields:[],action:'Run',result:{kind:'file',title:'Result',download:true}}; }
 
 function openTool(id,rerender){
+  if(BYID[SAME[id]]) id=SAME[id];
   const t=BYID[id]; if(!t) return;
   const spec=SPECS[id]||fallbackSpec(t);
   st.tool=t; st.spec=spec; winAway(false); closePal();
@@ -36129,7 +36133,7 @@ function openTool(id,rerender){
 /* ── links between places: each tool names its settings, and the tools people use next ── */
 const CAT_SET={'Audio & Dictation':['dictation','Dictation settings'],'Ergonomics':['ergonomics','Ergonomics settings']};
 const TOOL_SET={clipboard_manager:['clipboard','Clipboard settings'],screenshot_editor:['screenshots','Screenshot settings'],window_layouts:['windows','Window settings'],storage_analyzer:['storage','Storage settings'],dup_finder:['storage','Storage settings'],global_launcher:['launcher','Launcher settings'],image_text:['screenshots','Screenshot settings']};
-const RELATED=(()=>{ const groups=[['voice_transcription','meeting_notes','speech_coach'],['color_converter','color_reader','image_palette'],['storage_analyzer','dup_finder','applications'],['system_resources','startup_items','system_info'],['pdf_merge','pdf_split','pdf_compress'],['image_compress','image_resize','image_converter'],['clipboard_manager','global_launcher'],['screenshot_editor','image_text','image_compress'],['window_layouts','system_resources']], m={};
+const RELATED=(()=>{ const groups=[['voice_transcription','meeting_notes','speech_coach'],['color_converter','color_reader','image_palette'],['storage_analyzer','dup_finder','applications'],['system_resources','startup_items','security_check'],['pdf_merge','pdf_split','pdf_compress'],['image_compress','image_resize','image_converter'],['clipboard_manager','global_launcher'],['screenshot_editor','image_text','image_compress'],['window_layouts','system_resources']], m={};
   groups.forEach(g=>g.forEach(id=>{ m[id]=[...new Set([...(m[id]||[]),...g.filter(x=>x!==id)])]; })); return m; })();
 function addRelated(v,t){
   if(v._mo) v._mo.disconnect();
@@ -43626,7 +43630,7 @@ async function copyAnswer(b){
 
 /* ── Settings in the new look: an icon for every page in the list, a drawing at the top, the disk's live meter on Storage,
    and icons for what macOS allows. Called by the last renderSettings wrapper (ui/proto/polish.js). ── */
-const SET_LOOK={general:['system_info','gear'],storage:['storage_analyzer','disk'],permissions:['security_check','shield'],agents:['developer_utilities','code'],clipboard:['clipboard_manager','clip'],launcher:['find_files','search'],screenshots:['screenshot_editor','crop'],dictation:['voice_transcription','mic'],windows:['window_layouts','window'],ergonomics:['ergonomics_eyes','heart'],menubar:['system_resources','cpu']};
+const SET_LOOK={general:['system_resources','gear'],storage:['storage_analyzer','disk'],permissions:['security_check','shield'],agents:['developer_utilities','code'],clipboard:['clipboard_manager','clip'],launcher:['find_files','search'],screenshots:['screenshot_editor','crop'],dictation:['voice_transcription','mic'],windows:['window_layouts','window'],ergonomics:['ergonomics_eyes','heart'],menubar:['system_resources','cpu']};
 const PERM_IC={microphone:'mic',accessibility:'keyboard',screen:'mac',calendar:'cal'};
 function setDisk(){
   const d=M.disk, free='free' in d?d.free:d.tot-d.sys-d.apps-d.docs-d.other; if(free==null||!d.tot) return '';
@@ -45535,7 +45539,7 @@ function plainMatches(q){
 function searchStart(){
   const searchTools_local=searchTools;
   // The launcher panel (Phase I) still ranks on this Mac; the window's searches read the API's answer.
-  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.down?[]:[...new Set([...SR.tools,...plainMatches(k)])]:searchTools_local(q); };
+  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.down?[]:onePage([...SR.tools,...plainMatches(k)]):searchTools_local(q); };
   const palRender_api=palRender;
   palRender=function(){
     const q=$('#pin').value.trim();

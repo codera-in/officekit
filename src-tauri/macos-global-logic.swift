@@ -64,6 +64,16 @@ struct GlobalPickerItem: Equatable {
     let icon: String
     /// An image clip: the row shows a thumbnail, and selecting it shows the preview pane (approved mock 2026-12-09).
     var preview = false
+    // Launcher rows and tiles (approved mock 2026-12-22).
+    /// The name under a tile, where its group is shown too.
+    var short = ""
+    /// A snippet's text.
+    var detail = ""
+    /// The tool's drawing as SVG text from OfficeKit's own list; `"@name"` stands for a colour.
+    var art = ""
+    var recent = false
+    /// A name that opens part of another tool's page: found by typing it, left out of the full list.
+    var part = false
 }
 
 // MARK: - Image rows (approved mock 2026-12-09)
@@ -168,6 +178,8 @@ struct GlobalPickerContent: Equatable {
     var readOnlyChips: [String] = []
     /// Set when the launcher shows the tools for files dropped on it: the line under the search field.
     var drop: GlobalPickerDrop? = nil
+    /// Launcher items shown as tiles while nothing was opened yet.
+    var start: [String] = []
 }
 
 /// The slim line over a launcher drop list: the dropped names, and "PDF · 2 files · 3.4 MB".
@@ -199,6 +211,7 @@ let globalPickerDropLineHeight = 30
 let globalPickerMaxItems = 1_000
 let globalPickerMaxChips = 12
 let globalPickerMaxFieldLength = 4_096
+let globalPickerMaxArtLength = 16_384
 
 private func clippedField(_ value: Any?) -> String {
     guard let text = value as? String else { return "" }
@@ -238,7 +251,12 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
             kind: clippedField(raw["kind"]),
             pinned: (raw["pinned"] as? Bool) ?? false,
             icon: clippedField(raw["icon"]),
-            preview: (raw["preview"] as? Bool) ?? false
+            preview: (raw["preview"] as? Bool) ?? false,
+            short: clippedField(raw["short"]),
+            detail: clippedField(raw["detail"]),
+            art: (raw["art"] as? String).flatMap { $0.count <= globalPickerMaxArtLength ? $0 : nil } ?? "",
+            recent: (raw["recent"] as? Bool) ?? false,
+            part: (raw["part"] as? Bool) ?? false
         ))
     }
     var quick = GlobalQuickSwitches.all
@@ -268,7 +286,8 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
         initialChip: clippedField(object["initialChip"]),
         quickResults: quick,
         readOnlyChips: (object["readOnlyChips"] as? [String] ?? []).prefix(globalPickerMaxChips).map { clippedField($0) },
-        drop: drop
+        drop: drop,
+        start: (object["start"] as? [String] ?? []).prefix(16).map { clippedField($0) }
     )
 }
 
@@ -334,19 +353,10 @@ func globalShortcutLabel(keyCode: Int, modifierMask: Int) -> String {
     return label + (globalKeyNames[keyCode] ?? "Key \(keyCode)")
 }
 
-let globalLauncherMaxRows = 8
 /// Rows in every picker panel (prototype `.prow2`, min-height 46).
 let globalLauncherRowHeight = 46
-private let globalLauncherChromeHeight = 144
-private let globalLauncherMinHeight = 220
-private let globalStandardPanelHeight = 464
-
-/// Panel height: the standard panel is fixed; the launcher grows with its rows up to eight.
-func globalPickerPanelHeight(style: String, rowCount: Int) -> Int {
-    guard style == "launcher" else { return globalStandardPanelHeight }
-    let rows = min(max(rowCount, 0), globalLauncherMaxRows)
-    return max(globalLauncherMinHeight, globalLauncherChromeHeight + rows * globalLauncherRowHeight)
-}
+/// Clipboard and Snippets keep one height; the launcher's follows its list (`launcherPanelHeight`).
+let globalStandardPanelHeight = 464
 
 /// The .app bundle path inside an "app:<path>" icon reference, or nil when it is not a safe absolute path.
 func globalPickerApplicationPath(fromIcon icon: String) -> String? {

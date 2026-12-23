@@ -205,13 +205,7 @@ struct MacOSGlobalLogicTests {
         ]
         require(globalPickerFilter(deskItems, query: "desk", ranked: true).map(\.id) == ["desktop-a", "app-desk"], "A desktop query puts Go to desktop rows first")
         require(globalPickerFilter(deskItems, query: "design", ranked: true).map(\.id) == ["app-design", "desktop-a"], "Other queries keep Go to desktop rows in their normal place")
-        require(globalPickerPanelHeight(style: "", rowCount: 0) == 464, "The standard panel keeps its fixed height")
-        require(globalPickerPanelHeight(style: "", rowCount: 50) == 464, "The standard panel never grows")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 0) == 220, "An empty launcher leaves room for the message")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 1) == 220, "One launcher row uses the minimum height")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 4) == 328, "The launcher grows with its rows")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 8) == 512, "Eight rows reach the maximum height")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 200) == 512, "The launcher stops growing at eight rows")
+        require(globalStandardPanelHeight == 464, "Clipboard and Snippets keep one height")
         require(globalLauncherRowHeight == 46, "Picker rows are the prototype's 46 pt")
         require(globalOutlineSymbol("doc.text.fill") == "doc.text", "Tool glyphs are drawn as outlines")
         require(globalOutlineSymbol("person.fill.questionmark") == "person.questionmark", "A fill in the middle is dropped too")
@@ -523,6 +517,7 @@ struct MacOSGlobalLogicTests {
         require(globalPickerDropOrder(unavailableFirst).map(\.id) == ["drop-0", "drop-1"], "Rows that fit stay above dimmed ones")
         require(globalPickerFilter(dropList!.items, query: "takes 1 file", ranked: true).map(\.id) == ["drop-1"], "The drop list filters on the reason too")
 
+        launcherLogicTests { require($0, $1) }
         print("macos-global-logic: all tests passed")
     }
 
