@@ -31,6 +31,7 @@ async function mockNative(page, overrides = {}) {
           if (state.modelId !== args.modelId && state.hotkey !== 'disabled') throw 'Disable the Fn shortcut, stop recording, and wait for setup before switching models';
           if (state.modelId !== args.modelId) state.model = state.cached?.includes(args.modelId) ? 'ready' : 'not_installed';
           state.modelId = args.modelId; return { model_id: state.modelId, state: state.model, message: '' };
+        case 'dictation_set_spoken_language': state.language = args.language; return args.language;
         case 'dictation_prepare_model':
           if (state.slowDownload) { state.model = 'preparing'; return new Promise(() => {}); }
           state.model = 'ready'; return { model_id: state.modelId, state: 'ready', message: 'Ready' };
@@ -291,6 +292,20 @@ test('changing the model downloads it in the background and keeps the choice', a
   expect((await page.evaluate(() => window.__calls)).some(call => call.command === 'dictation_prepare_model')).toBe(true);
   await expect(page.locator('[data-gs-model-status]')).toContainText('Whisper Small is ready.');
   await expect(pane(page, 'dictation')).toContainText('Downloaded');
+});
+
+test('after a switch to Whisper the spoken language can be chosen and the details follow', async ({ page }) => {
+  await mockNative(page);
+  await openSettings(page, 'dictation');
+  const language = page.locator('#dictation-spoken-language');
+  await expect(language).toBeDisabled();
+  await page.locator('[data-gs-model]').selectOption('whisper_medium');
+  await expect(page.locator('[data-gs-model-status]')).toContainText('Whisper Medium is ready.');
+  await expect(language).toBeEnabled();
+  await expect(page.locator('#dictation-model-support')).toContainText('Tamil included');
+  await language.selectOption('ta');
+  await expect.poll(() => page.evaluate(() => window.__state.language)).toBe('ta');
+  await expect(language).toHaveValue('ta');
 });
 
 test('a model already on this Mac switches with no download', async ({ page }) => {
