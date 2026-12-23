@@ -1311,6 +1311,9 @@ pub async fn media_folder_watch_open(
     pipeline_id: String,
     watches: State<'_, crate::folder_watches::FolderWatches>,
 ) -> Result<Option<Value>, String> {
+    if !crate::own_routes::has_folder_watches() {
+        return Err("Watched folders are not available in this version".into());
+    }
     let pipeline = uuid::Uuid::parse_str(&pipeline_id)
         .map_err(|_| "Choose a saved media pipeline".to_string())?;
     if pipeline.to_string() != pipeline_id {

@@ -3,13 +3,12 @@
 use std::fs::File;
 use std::io;
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::folder_watches::{Job, Prepare, Progress, SubmitError};
+use crate::folder_watches::{is_unchanged, Job, Marker, Prepare, Progress, SubmitError};
 use crate::media_pipelines::Pipeline;
 
 const MAX_JSON_BYTES: u64 = 1024 * 1024;
@@ -17,8 +16,14 @@ const MAX_JSON_BYTES: u64 = 1024 * 1024;
 const MAX_OUTPUT_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// A copy may be gigabytes on a slow disk. One slower than this has stopped, and would hold up every other watch.
+const SLOWEST_COPY_BYTES_PER_SECOND: u64 = 1024 * 1024;
 
-/// Small requests have a deadline. A copy may be gigabytes, so only its start has one.
+fn copy_timeout(bytes: u64) -> Duration {
+    Duration::from_secs(60 + bytes / SLOWEST_COPY_BYTES_PER_SECOND)
+}
+
+/// Small requests have one deadline for everything. A copy gets its own by size.
 fn agent(timeout: Option<Duration>) -> ureq::Agent {
     ureq::Agent::new_with_config(
         ureq::config::Config::builder()
@@ -56,9 +61,10 @@ fn read(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Answ
 
 /// Why a request was not accepted. A locked licence and a restart both pass, so the file waits for them.
 fn refusal(status: u16, value: &Value) -> SubmitError {
-    let is_full = value["detail"]
-        .as_str()
-        .is_some_and(|detail| detail.starts_with("The media queue is full"));
+    let is_full = value["detail"].as_str().is_some_and(|detail| {
+        detail.starts_with("The media queue is full")
+            || detail.starts_with("The file queue is full")
+    });
     match status {
         503 if is_full => SubmitError::QueueFull,
         // Made by the gateway: Python is busy or could not start.
@@ -106,6 +112,7 @@ impl MediaWorker {
     fn start(
         &self,
         selection: &str,
+        source: &Marker,
         pipeline: &Pipeline,
         sequence: u32,
     ) -> Result<String, SubmitError> {
@@ -115,9 +122,15 @@ impl MediaWorker {
             Err(_) => Err(SubmitError::Unavailable),
         };
         let manifest = expect(self.get(&format!("file-selections/{selection}")), 200)?;
-        let file = manifest["files"][0]["id"]
-            .as_str()
-            .ok_or(SubmitError::Refused)?;
+        let file = match manifest["files"].as_array().map(Vec::as_slice) {
+            Some([file]) => file["id"].as_str().ok_or(SubmitError::Refused)?,
+            _ => return Err(SubmitError::Changed),
+        };
+        // The grant was asked for by path. Python holds on to the file it found there, so if this is still the one
+        // that settled, that is the one Python reads.
+        if !is_unchanged(source) {
+            return Err(SubmitError::Changed);
+        }
         let request = json!({
             "items": [{
                 "source": { "kind": "selection", "selectionId": selection, "fileId": file },
@@ -135,8 +148,13 @@ impl MediaWorker {
 }
 
 impl Prepare for MediaWorker {
-    fn submit(&self, path: &Path, pipeline: &Pipeline, sequence: u32) -> Result<Job, SubmitError> {
-        let grant = json!({ "paths": [path], "access": "read" });
+    fn submit(
+        &self,
+        source: &Marker,
+        pipeline: &Pipeline,
+        sequence: u32,
+    ) -> Result<Job, SubmitError> {
+        let grant = json!({ "paths": [source.0], "access": "read" });
         let (status, value) = self
             .post("file-selections", grant)
             .map_err(|_| SubmitError::Unavailable)?;
@@ -144,7 +162,7 @@ impl Prepare for MediaWorker {
             Some(id) if status == 201 => id.to_string(),
             _ => return Err(refusal(status, &value)),
         };
-        match self.start(&selection, pipeline, sequence) {
+        match self.start(&selection, source, pipeline, sequence) {
             Ok(id) => Ok(Job { id, selection }),
             Err(error) => {
                 self.release(&selection);
@@ -182,6 +200,9 @@ impl Prepare for MediaWorker {
         let response = COPIES
             .get(self.url(&format!("media-artifacts/{artifact}")))
             .header("Authorization", self.bearer())
+            .config()
+            .timeout_recv_body(Some(copy_timeout(bytes)))
+            .build()
             .call()
             .map_err(io::Error::other)?;
         if response.status() != 200 || bytes > MAX_OUTPUT_BYTES {
@@ -250,16 +271,72 @@ mod tests {
         }
     }
 
+    /// A file on disk and what identifies it.
+    fn source() -> Marker {
+        let path =
+            std::env::temp_dir().join(format!("officekit-source-{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&path, "source").unwrap();
+        crate::folder_watches::marker(&path)
+    }
+
+    #[test]
+    fn a_grant_for_anything_but_the_settled_file_is_given_back() {
+        let changed = source();
+        let (worker, seen) = worker((202, json!({"id": "job-1"})), (200, Value::Null));
+        std::fs::remove_file(&changed.0).unwrap();
+        std::fs::write(&changed.0, "another file").unwrap();
+        assert_eq!(
+            worker.submit(&changed, &pipeline(), 1),
+            Err(SubmitError::Changed)
+        );
+        let methods: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.method.clone())
+            .collect();
+        assert_eq!(methods, ["POST", "GET", "DELETE"], "no job was made");
+        let _ = std::fs::remove_file(changed.0);
+    }
+
+    #[test]
+    fn a_folder_that_took_the_files_place_is_not_prepared() {
+        for files in [json!([]), json!([{"id": "f-1"}, {"id": "f-2"}])] {
+            let (sidecar, seen) = stub(Arc::new(move |method, path| match (method, path) {
+                ("POST", "/api/file-selections") => (201, br#"{"id":"sel-1"}"#.to_vec()),
+                ("GET", _) => json_body(json!({ "files": files })),
+                _ => (204, Vec::new()),
+            }));
+            let worker = MediaWorker {
+                address: sidecar.address,
+                api_token: sidecar.api_token,
+                native_token: sidecar.native_token,
+            };
+            let source = source();
+            assert_eq!(
+                worker.submit(&source, &pipeline(), 1),
+                Err(SubmitError::Changed)
+            );
+            assert_eq!(seen.lock().unwrap().last().unwrap().method, "DELETE");
+            let _ = std::fs::remove_file(source.0);
+        }
+    }
+
+    #[test]
+    fn a_copy_has_a_deadline_by_size() {
+        assert_eq!(copy_timeout(0), Duration::from_secs(60));
+        assert_eq!(copy_timeout(600 * 1024 * 1024), Duration::from_secs(660));
+    }
+
     #[test]
     fn a_file_is_granted_alone_and_submitted_with_the_pipeline() {
         let (worker, seen) = worker((202, json!({"id": "job-1"})), (200, Value::Null));
-        let submitted = worker.submit(Path::new("/folder/a.png"), &pipeline(), 7);
+        let source = source();
+        let submitted = worker.submit(&source, &pipeline(), 7);
+        let _ = std::fs::remove_file(&source.0);
         assert_eq!(submitted, Ok(job()));
         let seen = seen.lock().unwrap();
-        assert_eq!(
-            seen[0].body,
-            json!({"paths": ["/folder/a.png"], "access": "read"})
-        );
+        assert_eq!(seen[0].body, json!({"paths": [source.0], "access": "read"}));
         assert_eq!(seen[0].grant.as_deref(), Some("grant-token"));
         assert_eq!(seen[0].bearer.as_deref(), Some("Bearer api-token"));
         assert_eq!(
@@ -286,6 +363,11 @@ mod tests {
             ),
             (
                 503,
+                detail("The file queue is full. Wait for an operation to finish and try again."),
+                SubmitError::QueueFull,
+            ),
+            (
+                503,
                 detail("This media operation is not available in this workbench yet."),
                 SubmitError::Refused,
             ),
@@ -299,7 +381,9 @@ mod tests {
             (202, json!({}), SubmitError::Refused),
         ] {
             let (worker, seen) = worker((status, body), (200, Value::Null));
-            let submitted = worker.submit(Path::new("/folder/a.png"), &pipeline(), 1);
+            let source = source();
+            let submitted = worker.submit(&source, &pipeline(), 1);
+            let _ = std::fs::remove_file(source.0);
             assert_eq!(submitted, Err(reason));
             assert_eq!(seen.lock().unwrap().last().unwrap().method, "DELETE");
         }
@@ -366,7 +450,7 @@ mod tests {
             native_token: "n".into(),
         };
         assert_eq!(
-            worker.submit(Path::new("/folder/a.png"), &pipeline(), 1),
+            worker.submit(&source(), &pipeline(), 1),
             Err(SubmitError::Unavailable)
         );
         assert_eq!(worker.progress(&job()), Progress::Working);
