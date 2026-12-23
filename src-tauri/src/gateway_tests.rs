@@ -332,6 +332,39 @@ fn requests_beyond_the_limit_are_turned_away() {
     }
 }
 
+#[test]
+fn own_routes_have_a_limit_of_their_own() {
+    let (python, _, _received) = backend(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+    let running = start(python, true);
+    let unfinished = format!(
+        "POST /api/own/thing HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n{}\r\n{{",
+        signed("")
+    );
+    let mut held: Vec<StdStream> = (0..MAX_IN_FLIGHT)
+        .map(|_| {
+            let mut caller = StdStream::connect(running.address).unwrap();
+            caller.write_all(unfinished.as_bytes()).unwrap();
+            caller
+        })
+        .collect();
+    let ask_until = |status: &str| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let answer = ask(running.address, "GET /api/own/thing", &signed(""), "");
+            if answer.starts_with(&format!("HTTP/1.1 {status}")) {
+                return answer;
+            }
+            assert!(Instant::now() < deadline, "never {status}: {answer}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    assert!(ask_until("503").contains("backend_busy"));
+    let forwarded = ask(running.address, "GET /api/tools", &signed(""), "");
+    assert!(forwarded.starts_with("HTTP/1.1 200"), "{forwarded}");
+    held.pop().unwrap().write_all(b"}").unwrap();
+    ask_until("201");
+}
+
 /// The cost of the extra hop. Run with:
 /// `cargo test --release --lib gateway::tests::measure -- --ignored --nocapture`
 #[test]

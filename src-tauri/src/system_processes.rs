@@ -469,12 +469,19 @@ fn send(pid: i32, signal: libc::c_int) -> Result<(), i32> {
     }
 }
 
+/// Whether a running process is the one first looked at. A start time can become unreadable when a program
+/// changes user; without one it counts as the same process, because it has not been seen to end.
+fn is_same(first: Option<(u64, u64)>, now: Option<(u64, u64)>) -> bool {
+    first.is_none() || now.is_none() || first == now
+}
+
 /// Waits until the process that had this start time is gone.
 fn ends_within(pid: i32, started: Option<(u64, u64)>, limit: Duration) -> bool {
     let deadline = Instant::now() + limit;
     loop {
         let same = native::process(pid).is_some_and(|process| {
-            process.state != libc::SZOMB && process.usage.map(|usage| usage.started) == started
+            process.state != libc::SZOMB
+                && is_same(started, process.usage.map(|usage| usage.started))
         });
         if !same {
             return true;
@@ -521,7 +528,11 @@ fn quit(pid: i64, force: bool, protected: &HashSet<i32>) -> Result<Value, Refusa
     } else {
         send(pid, libc::SIGTERM).map_err(refuse)?;
         if !ends_within(pid, started, Duration::from_secs(1)) {
-            let _ = send(pid, libc::SIGKILL);
+            match send(pid, libc::SIGKILL) {
+                // It ended by itself in the meantime.
+                Ok(()) | Err(libc::ESRCH) => {}
+                Err(error) => return Err(refuse(error)),
+            }
             ends_within(pid, started, Duration::from_millis(500));
         }
     }

@@ -1824,6 +1824,8 @@ impl Worker {
         let store = self.store();
         let enabled = crate::global_desktop::desktop_enabled(&self.app);
         let settings = match read_settings(&store) {
+            // A build without the clipboard cannot show or stop it, so it never captures.
+            SettingsRead::Ready(_) if !crate::own_routes::has_clipboard() => Value::Null,
             SettingsRead::Ready(settings) => settings,
             SettingsRead::Locked => Value::Null,
             SettingsRead::Unavailable => {
