@@ -1,6 +1,6 @@
 # On-demand Python API — LLD
 
-**Version:** 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
 Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4 to 7; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
@@ -111,3 +111,34 @@ Python. `cargo test --lib print_the_answers -- --ignored --nocapture` prints the
   is skipped and the words stay.
 - **An unusable pipelines file** gives an empty menu, as a failed request did. The app never writes the file. Python
   replaces it whole, so a read needs no lock, and still checks every operation when a job is submitted.
+
+## Step 7 — watched folders
+
+| File | Change |
+|---|---|
+| `src-tauri/src/folder_watches.rs` (new) | The watches: reading folders, waiting for files to settle, following jobs, reporting outcomes |
+| `src-tauri/src/folder_publish.rs` (new) | Adds a file to a folder without replacing one or following a link |
+| `src-tauri/src/media_worker.rs` (new) | Asks Python for one file: a read grant, a media job, the prepared copy |
+| `src-tauri/src/own_routes.rs`, `gateway.rs` | The watch routes, and the refusal to delete a pipeline a watch uses |
+| `src-tauri/src/workspace_native.rs` | `media_folder_watch_open` adds the watch in the app; no folder grant is made in Python |
+| `officekit/engines/engine_media_folder_automation.py` | Removed, with its routes and tests |
+| `officekit/engines/engine_media_models.py` | `outputSequenceStart` on a media job |
+
+- **Python only sees single files.** Each file gets its own read grant, given back when its job ends, or ended by its
+  own time limit if that request fails. The app checks that the grant holds one file and that it is still the file that
+  settled before it asks for the job. Only the app can write to the folder.
+- **While Python is away** settled files wait and nothing is reported. A job Python forgot because it ended is
+  submitted again, at most twice, so a file that ends Python cannot do so forever. The same holds when Python ends after
+  the copy was ready but before the app had all of it. A copy has a time limit by size, so a stuck one cannot stop the
+  other watches.
+- **Before a copy is saved** the source must still be the same file, checked again after the copy is written. The copy
+  is written under a temporary name and dropped on any failure. On Windows the folder and those above it are held open
+  meanwhile, which stops anyone replacing them with a junction; this part is compiled for Windows but not yet run there.
+- **A pipeline being deleted while a folder is added** is checked again once the watch exists. In the short time left
+  the delete can still win; the watch then pauses and says that its pipeline was removed.
+- **A private beta** has no page to manage watches, so the picker refuses to add one.
+- **Running jobs are followed first**, so a removed pipeline or an unreadable folder no longer leaves a watch that
+  cannot be removed.
+
+`folder_watches::tests::prepares_files_with_a_running_python` is the check against a real Python API; it is ignored by
+default because it needs one running.

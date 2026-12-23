@@ -328,6 +328,8 @@ mod ergonomics_access;
 mod ergonomics_access_tests;
 mod external_link;
 mod file_intake_catalogue;
+mod folder_publish;
+mod folder_watches;
 mod gateway;
 mod global_clipboard;
 mod global_desktop;
@@ -341,6 +343,7 @@ mod license_gate;
 mod license_guard_tests;
 mod licensing;
 mod media_pipelines;
+mod media_worker;
 mod meeting_calendar;
 mod meeting_notes;
 #[cfg(target_os = "macos")]
@@ -7048,12 +7051,24 @@ pub fn run() {
         app.manage(BackendApiToken(api_token.clone()));
         app.manage(workspace_native::NativeGrantToken(native_token.clone()));
         app.manage(BackendProcess::default());
+        let watches = folder_watches::FolderWatches::new(
+            Arc::new(media_worker::MediaWorker {
+                address,
+                api_token: api_token.clone(),
+                native_token: native_token.clone(),
+            }),
+            media_pipelines::default_path(),
+        );
+        app.manage(watches.clone());
         let own_routes_app = app.handle().clone();
         let gateway = gateway::Gateway::new(
             api_token.clone(),
             address,
             ready_updates,
-            own_routes::owns,
+            move |method, path| {
+                own_routes::owns(method, path)
+                    || own_routes::deletes_watched_pipeline(&watches, method, path)
+            },
             Arc::new(move |method, target, body| {
                 own_routes::answer(&own_routes_app, method, target, body)
             }),

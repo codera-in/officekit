@@ -377,6 +377,8 @@ class MediaJobItem(StrictModel):
 class MediaJobCreate(StrictModel):
     items: list[MediaJobItem] = Field(min_length=1, max_length=MAX_MEDIA_JOB_ITEMS)
     watermark_staging_id: UUID | None = Field(default=None, alias="watermarkStagingId")
+    # The number `%i` starts at, so a watched folder can keep counting across jobs.
+    output_sequence_start: StrictInt = Field(default=1, ge=1, le=10_000, alias="outputSequenceStart")
 
     @field_validator("watermark_staging_id", mode="before")
     @classmethod

@@ -1,6 +1,6 @@
 # On-demand Python API behind a Rust gateway — HLD
 
-**Version:** 1.1.5 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.4 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
+**Version:** 1.1.6 · Folder watcher built in Rust, so a watch no longer keeps Python running, 2026-12-23. Earlier: 1.1.5 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.4 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
 
 Requirements, the current-state map and the measurements: `review/on-demand-sidecar/requirements.md`.
 Acceptance criteria ODS-1 … ODS-14: `docs/PRD.md`. Decision record: `docs/ARCHITECTURE.md`, 2026-12-22.
@@ -96,7 +96,6 @@ Python reports these through `GET /api/runtime-holds`. Nothing in this table is 
 | Picked files and save grants | `file-selection`, `output-grant`, `restore-grant` | The tool releases them, or 30 and 10 minutes |
 | Staged screenshots | `staged-media` | Used, or 5 minutes |
 | An open invoice library | `invoice-library` | The library closes |
-| An active folder watch | `folder-watch` | The watch is removed. Python stays up while any watch exists, until the watcher moves to Rust. |
 | Batch-rename undo (8 hours today) | not a hold | Moved to a journal on disk, so it survives a stop and a crash |
 
 Two changes make this workable:
@@ -164,9 +163,10 @@ behind a build flag if it misses the 3 s target.
 | Crate | Needed for | Trigger |
 |---|---|---|
 | `hyper`, `tokio` (already shipped inside Tauri) | Gateway listener and forwarder | The gateway itself |
-| `plist`, `unicode-normalization`, `form_urlencoded` (already in the lock file) | App names, tool search and queries in Rust | Python must not be needed for them. System stats use macOS calls directly instead of `sysinfo`, which does not report memory the way Activity Monitor does |
+| `plist`, `unicode-normalization`, `form_urlencoded`, `percent-encoding` (already in the lock file) | App names, tool search, queries and paths in Rust | Python must not be needed for them. System stats use macOS calls directly instead of `sysinfo`, which does not report memory the way Activity Monitor does |
 | `caseless` (already in the lock file) | Dictation cleanup in Rust | Names such as "Maße" must match as they do in Python, and Rust's own lower-casing does not fold them |
 | `fancy-regex`, new | Dictation cleanup in Rust | The cleanup rules look at the text around a match and match repeated words, which `regex` cannot do |
+| `rustix` (already in the lock file) | Saving a copy into a watched folder | It must never replace a file or follow a link, which the standard library cannot promise |
 | `rusqlite` (bundled SQLite), new | Clipboard store in Rust | Every clipboard copy keeps Python awake |
 
 ## Pitfalls check
@@ -208,7 +208,7 @@ Each pull request stays under the 50-file limit and leaves the app shippable.
 | 4 | **Built.** Backend supervisor: restart after a crash, licence push on every start and after sleep. The one client and the start and stop states come with the gateway (5) and on-demand start (9), their first users | A crash no longer needs an app restart |
 | 5 | **Built.** Gateway: listener, authentication, streaming forwarder; health and clipboard routes answered by Rust | **Decision point passed:** 0.25 ms added to a small request, 5 ms to a 50 MB upload (debug build) |
 | 6 | **Built.** Release, tool search and update check in Rust; system stats, support summary and processes in Rust on macOS. Banner and licence status stay in Python: the app never asks for them | Page load and the stats poll no longer need Python |
-| 7 | **Built:** dictation cleanup in Rust; the capture bar reads pipelines from disk. Folder watcher in Rust, in its own pull request | Nothing in the background needs Python |
+| 7 | **Built:** dictation cleanup in Rust; the capture bar reads pipelines from disk; folder watcher in Rust, with the Python one removed | Nothing in the background needs Python |
 | 8 | Runtime holds and shutdown routes; rename journal; release on close | Python can report and stop safely |
 | 9 | Start-on-demand, idle stop and prewarm; "Initialising…" and the two error messages; Windows job object and Linux input pipe; final measurements | Python runs only for PDF and converter work |
 

@@ -131,9 +131,7 @@ class MediaJobStore:
         os.makedirs(self.root, mode=0o700, exist_ok=True)
         self.executor = executor or ThreadPoolExecutor(max_workers=self.MAX_WORKERS, thread_name_prefix="officekit-media")
 
-    def submit(self, request, *, output_sequence_start=1):
-        if isinstance(output_sequence_start, bool) or not isinstance(output_sequence_start, int) or not 1 <= output_sequence_start <= 10_000:
-            raise ValueError("Output sequence must be an integer from 1 to 10000")
+    def submit(self, request):
         if not isinstance(request, MediaJobCreate):
             request = MediaJobCreate.model_validate(request)
         with self.lock:
@@ -146,7 +144,7 @@ class MediaJobStore:
             items = []
             watermark_image = None
             try:
-                for sequence, request_item in enumerate(request.items, output_sequence_start):
+                for sequence, request_item in enumerate(request.items, request.output_sequence_start):
                     item = self._resolve_item(request_item)
                     item.sequence = sequence
                     items.append(item)
