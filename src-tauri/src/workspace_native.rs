@@ -755,7 +755,7 @@ pub fn register_file_intake(
 
 /// Deadline for a file-intake read grant (state-changing routes such as storage cleanup
 /// keep no native deadline; their outcome is only known when the service answers).
-const FILE_INTAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const FILE_INTAKE_TIMEOUT: std::time::Duration = crate::backend::with_start(20);
 
 fn validate_reveal_ids(job_id: &str, item_id: &str) -> Result<(), String> {
     for value in [job_id, item_id] {

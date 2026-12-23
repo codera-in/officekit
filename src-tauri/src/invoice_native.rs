@@ -22,7 +22,7 @@ pub fn invoice_library_reconnect(
     let agent = ureq::Agent::new_with_config(
         ureq::config::Config::builder()
             .max_redirects(0)
-            .timeout_global(Some(std::time::Duration::from_secs(15)))
+            .timeout_global(Some(crate::backend::with_start(15)))
             .build(),
     );
     let response = agent

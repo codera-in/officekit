@@ -47,7 +47,7 @@ def test_watch_parent_keeps_running_while_the_app_is_alive_then_exits_once_repar
     parents = iter([700, 700, 700, 700, 1])  # who the parent is, then one look per round
     sleeps = []
     exits = []
-    engine_parent_watch.watch_parent(700, getppid=lambda: next(parents), sleep=sleeps.append, exit_now=exits.append)
+    engine_parent_watch.watch_parent(700, getppid=lambda: next(parents), sleep=sleeps.append, exit_now=exits.append, keeps_dead_parent=False)
     assert sleeps == [2.0] * 3
     assert exits == [0]
 
@@ -80,7 +80,7 @@ def test_watch_parent_follows_both_the_app_and_the_launcher_between_them(goes):
             else:
                 launcher[0] = 1
 
-    engine_parent_watch.watch_parent(700, getppid=lambda: launcher[0], find={700: app}.get, sleep=sleep, exit_now=exits.append)
+    engine_parent_watch.watch_parent(700, getppid=lambda: launcher[0], find={700: app}.get, sleep=sleep, exit_now=exits.append, keeps_dead_parent=False)
     assert (len(sleeps), exits) == (2, [0])
 
 
@@ -120,9 +120,12 @@ def test_a_pool_worker_ends_when_its_owner_is_killed(tmp_path):
         "from officekit.engines.engine_parent_watch import pool_worker_options\n"
         "if __name__ == '__main__':\n"
         "    pool = ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1, **pool_worker_options())\n"
-        "    print(pool.submit(os.getpid).result(), flush=True)\n"
+        "    first = pool.submit(os.getpid).result()\n"
+        "    print(first, flush=True)\n"
         "    pool.submit(time.sleep, 60)\n"
-        "    print(next(iter(pool._processes)), flush=True)\n"
+        "    while not (left := set(pool._processes) - {first}):\n"
+        "        time.sleep(0.01)\n"
+        "    print(left.pop(), flush=True)\n"
         "    time.sleep(60)\n")
     process = subprocess.Popen([sys.executable, str(owner)], stdout=subprocess.PIPE, text=True)
     process.stdout.readline()
@@ -163,16 +166,13 @@ def test_a_real_helper_process_exits_soon_after_its_parent_does():
         "print(child.pid, flush=True)"
     )
     done = subprocess.run([sys.executable, "-c", parent, child, root], capture_output=True, text=True, timeout=30, check=True)
-    pid = int(done.stdout.strip())
+    helper = engine_parent_watch._find(int(done.stdout.strip()))
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
+    while engine_parent_watch._is_running(helper):  # one that ended and was not collected yet does not count
+        if time.monotonic() > deadline:
+            helper.kill()
+            pytest.fail("the helper outlived its parent")
         time.sleep(0.2)
-    os.kill(pid, 9)
-    pytest.fail("the helper outlived its parent")
 
 
 def test_health_proves_the_token_without_being_given_it(monkeypatch):

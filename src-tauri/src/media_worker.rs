@@ -14,7 +14,7 @@ use crate::media_pipelines::Pipeline;
 const MAX_JSON_BYTES: u64 = 1024 * 1024;
 /// `MAX_MEDIA_OUTPUT_BYTES` in Python.
 const MAX_OUTPUT_BYTES: u64 = 32 * 1024 * 1024 * 1024;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const REQUEST_TIMEOUT: Duration = crate::backend::with_start(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// A copy may be gigabytes on a slow disk. One slower than this has stopped, and would hold up every other watch.
 const SLOWEST_COPY_BYTES_PER_SECOND: u64 = 1024 * 1024;

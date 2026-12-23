@@ -19,6 +19,11 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_secs(60);
 const STOP_WAIT: Duration = Duration::from_secs(30);
 /// How long a request waits for a start.
 const START_WAIT: Duration = Duration::from_secs(60);
+
+/// The deadline for a request to Python that may take `seconds` itself: it may have to start Python first.
+pub const fn with_start(seconds: u64) -> Duration {
+    Duration::from_secs(seconds + START_WAIT.as_secs())
+}
 const CONNECT_RETRY: Duration = Duration::from_millis(100);
 /// After failed starts in a row, requests are refused at once for this long instead of trying again.
 const RETRY_DELAYS: [Duration; 3] = [
@@ -64,6 +69,8 @@ pub trait Host {
     fn ended_within(&self, child: &mut Self::Child, wait: Duration) -> bool;
     /// Asks it to stop. False when it still holds work or did not answer.
     fn ask_to_stop(&self) -> bool;
+    /// It refused to stop and takes requests again.
+    fn goes_on(&self) {}
     fn kill(&self);
 }
 
@@ -278,9 +285,9 @@ impl Backend {
                 continue;
             }
             if host.ask_to_stop() {
-                if !host.ended_within(&mut child, STOP_WAIT) {
+                // Until it is really gone it still has the port, so no other one can start.
+                while !host.ended_within(&mut child, STOP_WAIT) {
                     host.kill();
-                    host.ended_within(&mut child, STOP_WAIT);
                 }
                 return;
             }
@@ -288,6 +295,8 @@ impl Backend {
             inner.ask_at = Instant::now() + ASK_AGAIN_AFTER;
             inner.wanted = false;
             self.set(&mut inner, State::Ready);
+            drop(inner);
+            host.goes_on();
         }
     }
 

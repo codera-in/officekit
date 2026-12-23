@@ -3,6 +3,7 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -49,6 +50,16 @@ pub struct PythonProcess {
     gate: LicenseGate,
     licence: LoopbackEntitlementClient,
     slot: Mutex<Slot>,
+    licence_state: LicenceState,
+}
+
+/// What a licence change needs to know about the process besides the state of [`Backend`].
+#[derive(Default)]
+struct LicenceState {
+    /// The process on the port proved that it is ours. Before that it gets no token.
+    verified: AtomicBool,
+    /// A change came while Python was asked to stop and may not have reached it.
+    missed: AtomicBool,
 }
 
 type Events = tauri::async_runtime::Receiver<CommandEvent>;
@@ -69,6 +80,7 @@ impl PythonProcess {
             gate,
             licence,
             slot: Mutex::default(),
+            licence_state: LicenceState::default(),
         }))
     }
 
@@ -77,8 +89,11 @@ impl PythonProcess {
     }
 
     fn end(&self) {
+        self.licence_state.verified.store(false, SeqCst);
         if let Some(child) = self.slot().child.take() {
-            let _ = child.kill();
+            if let Err(error) = child.kill() {
+                eprintln!("OfficeKit local API could not be ended: {error}");
+            }
         }
     }
 
@@ -207,6 +222,8 @@ impl Host for Arc<PythonProcess> {
                 return Err("it exited before it became healthy".into());
             }
             if crate::backend_is_ready(self.backend.address(), &self.tokens.api) {
+                // Before the licence is read: a change from here on is pushed as well.
+                self.licence_state.verified.store(true, SeqCst);
                 self.give_licence();
                 return Ok(());
             }
@@ -231,11 +248,23 @@ impl Host for Arc<PythonProcess> {
                 }
             }
         };
-        tauri::async_runtime::block_on(async { tokio::time::timeout(wait, ended).await.is_ok() })
+        let ended = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(wait, ended).await.is_ok()
+        });
+        if ended {
+            self.licence_state.verified.store(false, SeqCst);
+        }
+        ended
     }
 
     fn ask_to_stop(&self) -> bool {
         self.request_stop("idle", false)
+    }
+
+    fn goes_on(&self) {
+        if self.licence_state.missed.swap(false, SeqCst) {
+            self.give_licence();
+        }
     }
 
     fn kill(&self) {
@@ -246,29 +275,35 @@ impl Host for Arc<PythonProcess> {
 /// Licence changes while Python is stopped need no push: it gets the licence at its next start.
 impl EntitlementTransport for PythonProcess {
     fn put(&self, body: &EntitlementPush) -> Result<(), PushError> {
-        push_if_running(&self.backend, || self.licence.put(body))
+        push_if_running(&self.backend, &self.licence_state, || {
+            self.licence.put(body)
+        })
     }
 
     fn delete(&self) -> Result<(), PushError> {
-        push_if_running(&self.backend, || self.licence.delete())
+        push_if_running(&self.backend, &self.licence_state, || self.licence.delete())
     }
 }
 
 fn push_if_running(
     backend: &Backend,
-    push: impl FnOnce() -> Result<(), PushError>,
+    licence: &LicenceState,
+    push: impl Fn() -> Result<(), PushError>,
 ) -> Result<(), PushError> {
     match backend.snapshot().state {
         State::Ready => push(),
-        // Not listening yet: the start gives it the licence as it is by then.
-        State::Starting => match push() {
-            Err(PushError::Unavailable) => Ok(()),
-            result => result,
-        },
-        // It may still refuse to stop, and then needs the change. If it does stop, the next start gives it.
+        // Another program may have the port. The start gives Python the licence as it is by then.
+        State::Starting if !licence.verified.load(SeqCst) => Ok(()),
+        State::Starting => push(),
         State::Stopping => {
-            let _ = push();
-            Ok(())
+            // It may still refuse to stop, and then needs the change: `goes_on` gives it. When that has already
+            // run, Python is ready again. If it does stop, the next start gives it.
+            licence.missed.store(true, SeqCst);
+            match push() {
+                Err(_) if backend.snapshot().state != State::Ready => Ok(()),
+                Err(_) => push(),
+                done => done,
+            }
         }
         State::Stopped | State::Failed => Ok(()),
     }

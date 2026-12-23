@@ -93,26 +93,51 @@ fn a_rename_counts_only_while_it_moves_files() {
 fn a_licence_change_reaches_a_running_python_and_waits_for_the_start_otherwise() {
     let nowhere = ([127, 0, 0, 1], 9).into();
     let unavailable = || Err(PushError::Unavailable);
+    let licence = LicenceState::default();
+    let nobody = || panic!("nothing to push to");
     let stopped = Backend::new(nowhere, None);
+    assert_eq!(push_if_running(&stopped, &licence, nobody), Ok(()));
+    let running = crate::backend::tests::in_state(nowhere, State::Ready);
     assert_eq!(
-        push_if_running(&stopped, || panic!("nothing to push to")),
-        Ok(())
-    );
-    let running = crate::backend::tests::running(nowhere);
-    assert_eq!(
-        push_if_running(&running, unavailable),
+        push_if_running(&running, &licence, unavailable),
         Err(PushError::Unavailable)
     );
-    assert_eq!(push_if_running(&running, || Ok(())), Ok(()));
+    assert_eq!(push_if_running(&running, &licence, || Ok(())), Ok(()));
+
+    // Until it has proved that it is ours, whatever has the port gets no token.
+    let starting = crate::backend::tests::in_state(nowhere, State::Starting);
+    assert_eq!(push_if_running(&starting, &licence, nobody), Ok(()));
+    licence.verified.store(true, SeqCst);
+    assert_eq!(
+        push_if_running(&starting, &licence, unavailable),
+        Err(PushError::Unavailable)
+    );
+
     // Asked to stop, it may still say no and go on with the licence it has.
-    let stopping = crate::backend::tests::stopping(nowhere);
-    let pushed = std::cell::Cell::new(false);
-    let push = || {
-        pushed.set(true);
+    assert!(!licence.missed.load(SeqCst));
+    let stopping = crate::backend::tests::in_state(nowhere, State::Stopping);
+    let pushes = std::cell::Cell::new(0);
+    let failing = || {
+        pushes.set(pushes.get() + 1);
         unavailable()
     };
-    assert_eq!(push_if_running(&stopping, push), Ok(()));
-    assert!(pushed.get());
+    assert_eq!(push_if_running(&stopping, &licence, failing), Ok(()));
+    assert_eq!(pushes.get(), 1);
+    assert!(licence.missed.load(SeqCst), "given again if it goes on");
+
+    // It said no while the push was failing: pushed again, and a failure is reported.
+    let refused = crate::backend::tests::in_state(nowhere, State::Stopping);
+    let pushes = std::cell::Cell::new(0);
+    let failing = || {
+        pushes.set(pushes.get() + 1);
+        crate::backend::tests::put_in_state(&refused, State::Ready);
+        unavailable()
+    };
+    assert_eq!(
+        push_if_running(&refused, &licence, failing),
+        Err(PushError::Unavailable)
+    );
+    assert_eq!(pushes.get(), 2);
 }
 
 /// The same process as in the app, started from the source checkout instead of the bundle.

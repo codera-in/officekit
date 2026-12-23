@@ -1,5 +1,5 @@
 ---
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -17,3 +17,25 @@ version: 1.0.0
    comment file needs a sentence on what was actually checked.
 4. **Stable IDs across rounds**; verify claimed fixes against the new diff before
    re-issuing sign-off.
+5. **State that outlives a request** (a process, a job, a journal, a licence, a
+   lock file). When the diff adds or changes one, list its states and answer each
+   question in the comment file, with file:line. An unanswered one is a MAJOR.
+   - **In between**: what does another thread or process see after the first of
+     two writes and before the second? Which fields must change together?
+   - **Swallowed failure**: for every ignored error and every "done" that is
+     returned, did the thing really happen? What does the next start make of what
+     is left on disk?
+   - **Refused or late**: a request to stop, delete or push that is refused,
+     times out or arrives during a start or stop. Who tries again?
+   - **Look, then act**: can the file, port or process be another one by the time
+     it is used? Is it checked after the move, and before a secret is sent?
+   - **Back again**: after a restart, a sleep, a power cut or a drive that is
+     connected again, are saved ids, times and open pages still valid?
+   - **New wait**: something that used to be running may now have to start. Which
+     deadlines of its callers were set without that?
+6. **The author's own review does not count as the review.** Code from the session
+   that wrote it needs a reviewer that did not (CodeRabbit or a fresh se-review
+   board). If that is skipped, the pull request says so and names who decided it.
+7. **A finding is a claim.** Check it against the code and the existing tests
+   before changing anything; a fix that breaks a test of intended behaviour is the
+   wrong fix. Record what was rejected and why.

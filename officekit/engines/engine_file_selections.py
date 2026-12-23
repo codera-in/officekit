@@ -253,6 +253,8 @@ class FileSelectionStore:
                 now = self.clock()
                 selection.expires, selection.held_until = now + seconds, now
                 self.selections[key] = selection
+            elif not self.selections[key].revoked:
+                self.keep(key, seconds, saved=True)
 
     def holds(self):
         with self.lock:

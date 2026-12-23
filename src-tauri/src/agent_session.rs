@@ -20,16 +20,24 @@ pub fn is_agent_route(method: &str, path: &str) -> bool {
 }
 
 fn session_path() -> Option<PathBuf> {
-    let set = |key: &str| std::env::var_os(key).filter(|value| !value.is_empty());
-    if let Some(path) = set("OFFICEKIT_AGENT_SESSION") {
-        return Some(path.into());
+    let set = |key: &str| {
+        std::env::var_os(key)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let home = set(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    session_path_in(set("OFFICEKIT_AGENT_SESSION"), home)
+}
+
+/// `~` is the home folder, as it is for the reader (`session_path` in Python).
+fn session_path_in(configured: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match configured {
+        Some(path) => match path.strip_prefix("~") {
+            Ok(rest) => Some(home?.join(rest)),
+            Err(_) => Some(path),
+        },
+        None => Some(home?.join(".officekit").join("agent-session.json")),
     }
-    let home = set(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
-    Some(
-        PathBuf::from(home)
-            .join(".officekit")
-            .join("agent-session.json"),
-    )
 }
 
 /// Tells agents where to call. When it cannot be written they report that the app is not reachable;
@@ -82,12 +90,23 @@ fn write(path: &Path, port: u16, token: &str) -> std::io::Result<()> {
 }
 
 fn remove(path: &Path, token: &str) {
-    let is_ours = std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .is_some_and(|session| session["token"] == token);
-    if is_ours {
-        let _ = std::fs::remove_file(path);
+    let is_ours = |path: &Path| {
+        std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|session| session["token"] == token)
+    };
+    if !is_ours(path) {
+        return;
+    }
+    // Another OfficeKit may write its own right now, so the file is looked at again once it is out of the way.
+    let aside = path.with_file_name(format!(".agent-session.{}.tmp", uuid::Uuid::new_v4()));
+    if std::fs::rename(path, &aside).is_ok() {
+        if !is_ours(&aside) {
+            // Does nothing when there is a newer one by now.
+            let _ = std::fs::hard_link(&aside, path);
+        }
+        let _ = std::fs::remove_file(&aside);
     }
 }
 
@@ -131,6 +150,25 @@ mod tests {
             1
         );
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_session_path_can_start_at_the_home_folder() {
+        let path = |configured: Option<&str>, home: Option<&str>| {
+            session_path_in(configured.map(Into::into), home.map(Into::into))
+        };
+        let home = Some("/Users/me");
+        assert_eq!(
+            path(None, home),
+            Some("/Users/me/.officekit/agent-session.json".into())
+        );
+        assert_eq!(
+            path(Some("~/x/s.json"), home),
+            Some("/Users/me/x/s.json".into())
+        );
+        assert_eq!(path(Some("/tmp/s.json"), None), Some("/tmp/s.json".into()));
+        assert_eq!(path(Some("~/s.json"), None), None);
+        assert_eq!(path(None, None), None);
     }
 
     #[test]

@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.0.0 → 1.1.0 | Checklist for state that outlives a request, a reviewer other than the author, and checking findings; #102 and #103 were merged on the author's review alone and 11 major findings came later (#105). |
+| 2026-12-23 | API-CONTRACT.md | 1.132.0 → 1.132.1 | A forced shutdown waits up to 30 s for a batch rename. |
+| 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.2 → 1.7.3 | CodeRabbit review of #102 and #103. |
+| 2026-12-23 | docs/TESTING.md | 1.12.462 → 1.12.463 | Cargo commands name the manifest. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.1 → 1.7.2 | Review of #102 and #103: rename recovery after a drive is connected again; an undo waits for it. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.0 → 1.7.1 | Python proves who it is before it gets a token. |
 | 2026-12-23 | API-CONTRACT.md | 1.131.0 → 1.132.0 | Challenge and proof on `GET /api/health`. |

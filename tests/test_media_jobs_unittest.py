@@ -182,6 +182,27 @@ def test_native_media_job_stages_and_retains_file_backed_output(tmp_path, monkey
     jobs.close()
 
 
+def test_a_job_that_just_finished_is_not_out_of_date(tmp_path):
+    """The runtime asks for holds from another thread at any moment, also between two assignments."""
+    selections, _, files = create_selection(tmp_path)
+    executor = RecordingExecutor()
+    jobs = MediaJobStore(selections, executor=executor, clock=lambda: 1000.0)
+    submitted = jobs.submit(request_for([selected_job_item(files[0])]))
+    job = jobs.jobs[submitted["id"]]
+    seen = []
+
+    class Watched(type(job)):
+        def __setattr__(self, name, value):
+            super().__setattr__(name, value)
+            if name == "state" and value not in {"queued", "running"}:
+                seen.append(self.expires)
+
+    job.__class__ = Watched
+    executor.run_all()
+    assert seen == [1000.0 + jobs.JOB_TTL]
+    jobs.close()
+
+
 def test_media_job_reports_partial_per_file_failures(tmp_path, monkeypatch):
     monkeypatch.setattr(native, "native_media_transform_tool", lambda: None)
     selections, _selection, files = create_selection(tmp_path, ("photo.png", "clip.mp4"))

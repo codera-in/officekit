@@ -359,14 +359,17 @@ class MediaJobStore:
                 job.progress = index + 1
 
             completed = [item for item in job.items if item.state == "ready"]
-            if job.cancel.is_set():
-                job.state, job.phase = "cancelled", "Cancelled"
-            elif len(completed) == len(job.items):
-                job.state, job.phase = "ready", "Complete"
-            elif completed:
-                job.state, job.phase = "partial", "Completed with unavailable files"
-            else:
-                job.state, job.phase = "failed", "Could not prepare media"
+            with self.lock:
+                # Together, or a finished job counts as out of date for a moment and its copies are deleted.
+                job.expires = self.clock() + self.JOB_TTL
+                if job.cancel.is_set():
+                    job.state, job.phase = "cancelled", "Cancelled"
+                elif len(completed) == len(job.items):
+                    job.state, job.phase = "ready", "Complete"
+                elif completed:
+                    job.state, job.phase = "partial", "Completed with unavailable files"
+                else:
+                    job.state, job.phase = "failed", "Could not prepare media"
         finally:
             job.watermark_image = None
             job.expires = self.clock() + self.JOB_TTL

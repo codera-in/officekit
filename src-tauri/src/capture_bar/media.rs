@@ -232,14 +232,21 @@ pub struct JobOutput {
     pub attributes: Value,
 }
 
-/// Every sidecar request has a deadline, so a hung sidecar can never stall a job past
-/// `JOB_TIMEOUT` or keep the file grant from being released.
-const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 20_000 });
+/// Every sidecar request has a deadline, so a hung sidecar can never stall a job for good
+/// or keep the file grant from being released.
+const REQUEST_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(500)
+} else {
+    crate::backend::with_start(20)
+};
 
 /// Copy text: the server tries Vision (up to 30 s), then RapidOCR, then Tesseract (up to 30 s),
 /// so the request outlasts the whole chain on a large image rather than giving up mid-read.
-const TEXT_REQUEST_TIMEOUT: Duration =
-    Duration::from_millis(if cfg!(test) { 500 } else { 120_000 });
+const TEXT_REQUEST_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(500)
+} else {
+    crate::backend::with_start(120)
+};
 /// The image-texts route's own input limit: 64 MiB, the same as an artifact.
 pub const MAX_TEXT_IMAGE_BYTES: u64 = MAX_ARTIFACT_BYTES;
 /// The text and line boxes of a large page stay well under this.
