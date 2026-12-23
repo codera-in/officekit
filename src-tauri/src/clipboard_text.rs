@@ -107,29 +107,66 @@ pub fn transform(text: &str, name: &str) -> Result<Value, String> {
 }
 
 fn title_case(text: &str) -> String {
+    let is_cased = |c: char| {
+        c.is_uppercase()
+            || c.is_lowercase()
+            || matches!(c, 'ǅ' | 'ǈ' | 'ǋ' | 'ǲ' | 'ᾈ'..='ᾯ' | 'ᾼ' | 'ῌ' | 'ῼ')
+    };
     let mut out = String::with_capacity(text.len());
-    let mut inside_word = false;
-    for c in text.chars() {
-        if inside_word {
-            out.extend(c.to_lowercase());
-        } else {
-            out.extend(c.to_uppercase());
-        }
-        inside_word = c.is_uppercase() || c.is_lowercase();
+    let mut rest = text;
+    while let Some(start) = rest.find(is_cased) {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find(|c| !is_cased(c)).unwrap_or(rest.len());
+        capitalize(&rest[..end], &mut out);
+        rest = &rest[end..];
     }
+    out.push_str(rest);
     out
+}
+
+/// The first letter in its title form and the rest in small letters. The text is lowercased whole, because a Greek
+/// sigma at the end of a word has a form of its own.
+fn capitalize(text: &str, out: &mut String) {
+    let Some(first) = text.chars().next() else {
+        return;
+    };
+    match first {
+        // Letters whose title form is not their capital form.
+        'Ǆ'..='ǆ' => out.push('ǅ'),
+        'Ǉ'..='ǉ' => out.push('ǈ'),
+        'Ǌ'..='ǌ' => out.push('ǋ'),
+        'Ǳ'..='ǳ' => out.push('ǲ'),
+        // Georgian has no capitals at the start of a word.
+        'ა'..='ჺ' | 'ჽ'..='ჿ' => out.push(first),
+        // One letter that becomes two: only the first is a capital.
+        'ß' | 'և' | 'ﬀ'..='ﬆ' | 'ﬓ'..='ﬗ' => {
+            let mut letters = first.to_uppercase();
+            out.extend(letters.next());
+            out.extend(letters.flat_map(char::to_lowercase));
+        }
+        // Greek letters with an iota below: it stays below instead of becoming a letter of its own.
+        'ᾀ'..='ᾯ' => out.extend(char::from_u32(first as u32 | 8)),
+        'ᾳ' | 'ᾼ' => out.push('ᾼ'),
+        'ῃ' | 'ῌ' => out.push('ῌ'),
+        'ῳ' | 'ῼ' => out.push('ῼ'),
+        'ᾲ' | 'ᾴ' | 'ᾷ' | 'ῂ' | 'ῄ' | 'ῇ' | 'ῲ' | 'ῴ' | 'ῷ' => {
+            out.extend(
+                first
+                    .to_uppercase()
+                    .map(|c| if c == 'Ι' { '\u{345}' } else { c }),
+            );
+        }
+        _ => out.extend(first.to_uppercase()),
+    }
+    let first_lowered: usize = first.to_lowercase().map(char::len_utf8).sum();
+    out.push_str(&text.to_lowercase()[first_lowered..]);
 }
 
 fn sentence_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
-    let mut sentence = |part: &str| {
-        let mut chars = part.chars();
-        if let Some(first) = chars.next() {
-            out.extend(first.to_uppercase());
-            out.push_str(&chars.as_str().to_lowercase());
-        }
-    };
+    let mut sentence = |part: &str| capitalize(part, &mut out);
     for end in SENTENCE_END.find_iter(text) {
         sentence(&text[from..end.start()]);
         sentence(end.as_str());

@@ -20,7 +20,7 @@ PARITY_QUERIES = (
     "", " ", "the", "of to", "zzzz", "p", "e", "pdf", "pdf e", "pdf ed", "e pdfzz", "p e", "PDF Éditor", "pdf page",
     "delete pdf", "delete pages pdf", "image converter", "converter image", "pdf to image", "image to pdf",
     "png to pdf", "pdf to csv", "csv to pdf", "table", "ocr", "unlock unlock pdf", "PDF passwords remove",
-    "create archive", "make archive", "split & join", "what's slowing my mac", "sha-256", "20 20 20", "naïve café",
+    "create archive", "make archive", "split & join", "what's slowing my mac", "sha-256", "20 20 20", "naïve café", "paßword", "PAẞWORD",
     "compress", "shrink photos", "convert", "find duplicates", "日本語", "a", "km to miles", "photo to", "to pdf",
 )
 
