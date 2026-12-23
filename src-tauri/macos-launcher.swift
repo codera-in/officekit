@@ -152,6 +152,15 @@ final class LauncherList: NSView {
     var onSelect: (() -> Void)?
     var onOpen: (() -> Void)?
     var onChip: ((String) -> Void)?
+    /// Clipboard and Snippets rows: a name and when it was copied, or its keyword.
+    var style = "launcher"
+    /// An image clip's small picture, once it has loaded.
+    var thumbnail: ((GlobalPickerItem) -> NSImage?)?
+    /// A picture's size in pixels, once it has loaded.
+    var pixels: ((GlobalPickerItem) -> String)?
+    /// Whether this row has a pin, and what a click on it does.
+    var canPin: ((GlobalPickerItem) -> Bool)?
+    var onPin: (() -> Void)?
 
     private var drawings: [String: NSImage] = [:]
     private var appIcons: [String: NSImage] = [:]
@@ -166,11 +175,11 @@ final class LauncherList: NSView {
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ layout: LauncherLayout, query: String, chip: String, drop: Bool, width: Double) {
+    func show(_ layout: LauncherLayout, query: String, chip: String, drop: Bool, width: Double, first: Int = 0) {
         places = layout
         (self.query, self.chip, self.drop) = (query, chip, drop)
         setFrameSize(NSSize(width: width, height: layout.height + launcherBodyPadding * 2))
-        selection = 0
+        selection = first
         pointer = NSEvent.mouseLocation
         needsDisplay = true
     }
@@ -200,6 +209,8 @@ final class LauncherList: NSView {
     override func mouseDown(with event: NSEvent) { if let item = cell(at: event)?.item { selection = item } }
     override func mouseUp(with event: NSEvent) {
         guard let cell = cell(at: event) else { return }
+        if let item = cell.item, item == selection, canPin?(places.items[item]) == true,
+           convert(event.locationInWindow, from: nil).x > place(cell).maxX - pinWidth { onPin?(); return }
         if let item = cell.item { if item == selection { onOpen?() } } else if !cell.link.isEmpty { onChip?(cell.chip) }
     }
 
@@ -207,7 +218,7 @@ final class LauncherList: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if places.items.isEmpty {
-            let message = launcherEmptyMessage(query: query, chip: chip)
+            let message = style == "launcher" ? launcherEmptyMessage(query: query, chip: chip) : pickerEmptyMessage(query: query, chip: chip, snippets: style == "snippets")
             let height = enclosingScrollView?.contentSize.height ?? bounds.height
             let first = words(message.0, 17, .bold, LauncherInk.text, .byTruncatingMiddle), second = words(message.1, 14, .regular, LauncherInk.second)
             let room = bounds.width - 80
@@ -227,7 +238,7 @@ final class LauncherList: NSView {
             switch cell.kind {
             case .tile: drawTile(item, index, rect)
             case .answer: drawAnswer(item, rect)
-            default: drawRow(item, index, rect, under: cell.title)
+            default: if style == "launcher" { drawRow(item, index, rect, under: cell.title) } else { drawClip(item, index, rect) }
             }
         }
     }
@@ -275,6 +286,46 @@ final class LauncherList: NSView {
         if item.kind == "quick" { name.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 13.5, weight: .semibold), range: NSRange(location: 0, length: name.length)) }
         let used = name.line(x: left, midY: rect.midY, width: right - left)
         if !text.detail.isEmpty { words(text.detail, 13, .regular, quiet(index)).line(x: left + used + 10, midY: rect.midY, width: right - left - used - 10) }
+    }
+
+    /// A clip or snippet: what it is, its text, and when it was copied or its keyword. The pane beside the list has the rest.
+    private func drawClip(_ item: GlobalPickerItem, _ index: Int, _ rect: NSRect) {
+        let box = NSRect(x: rect.minX + 8, y: rect.midY - 15, width: 40, height: 30)
+        if let small = thumbnail?(item) {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).addClip()
+            small.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            LauncherInk.quiet.setStroke()
+            NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 5.5, yRadius: 5.5).stroke()
+        } else {
+            LauncherInk.quiet.setFill()
+            let well = centered(NSSize(width: 30, height: 30), box)
+            NSBezierPath(roundedRect: well, xRadius: 8, yRadius: 8).fill()
+            let name = item.preview ? "photo" : item.kind == "link" ? "link" : item.kind == "dictation" ? "mic" : style == "snippets" ? "text.quote" : "text.alignleft"
+            if let symbol = launcherSymbol(name, size: 13, weight: .medium, color: LauncherInk.second) {
+                symbol.draw(in: centered(symbol.size, well), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+        }
+        var right = rect.maxX - 10
+        if canPin?(item) == true, item.pinned || index == selection,
+           let pin = launcherSymbol(item.pinned ? "pin.fill" : "pin", size: 12, weight: .medium, color: item.pinned ? LauncherInk.accent : LauncherInk.faint) {
+            pin.draw(in: centered(pin.size, NSRect(x: rect.maxX - pinWidth, y: rect.minY, width: pinWidth - 4, height: rect.height)), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            right = rect.maxX - pinWidth
+        }
+        if showsKeys && index < 9 {
+            right = drawKey(index, right: right, midY: rect.midY) - 10
+        } else {
+            let note = words(style == "snippets" ? item.subtitle : item.badge, 12.5, .regular, quiet(index)), width = min(110, ceil(note.size().width))
+            note.line(x: right - width, midY: rect.midY, width: width)
+            right -= width + 12
+        }
+        let left = rect.minX + 58, name = words(item.title, 14, .medium, LauncherInk.text)
+        for range in launcherHighlights(item.title, query: query) {
+            name.addAttribute(.foregroundColor, value: index == selection ? LauncherInk.accentOnSelected : LauncherInk.accent, range: NSRange(range, in: item.title))
+        }
+        if item.preview, let size = pixels?(item), !size.isEmpty { name.append(words("  " + size, 13, .regular, quiet(index))) }
+        name.line(x: left, midY: rect.midY, width: right - left)
     }
 
     private func drawAnswer(_ item: GlobalPickerItem, _ rect: NSRect) {
@@ -395,8 +446,73 @@ final class LauncherList: NSView {
     }
 
     func spoken(_ item: GlobalPickerItem) -> String {
+        if style != "launcher" { return [item.title, item.pinned ? "pinned" : "", item.subtitle, item.badge].filter { !$0.isEmpty }.joined(separator: ", ") }
         let text = launcherRowText(item, drop: drop)
         return [item.title, text.detail, text.note].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+private let pinWidth = 34.0
+
+/// What Return will paste, shown whole beside the list: the text with its line breaks, or the picture.
+final class LauncherPreview: NSView {
+    private let scroll = NSScrollView(), text = NSTextView(), picture = NSImageView()
+    private let caption = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        text.isEditable = false
+        text.isSelectable = false
+        text.drawsBackground = false
+        text.textContainerInset = NSSize(width: 0, height: 2)
+        text.textContainer?.lineFragmentPadding = 0
+        text.textContainer?.widthTracksTextView = true
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        scroll.documentView = text
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
+        picture.imageScaling = .scaleProportionallyDown
+        picture.setAccessibilityLabel("Preview of the selected image")
+        caption.font = .systemFont(ofSize: 12.5)
+        caption.textColor = LauncherInk.faint
+        caption.lineBreakMode = .byTruncatingTail
+        for view in [scroll, picture, caption] { addSubview(view) }
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        LauncherInk.quiet.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        let body = NSRect(x: 16, y: 46, width: max(0, bounds.width - 32), height: max(0, bounds.height - 60))
+        scroll.frame = body
+        picture.frame = body
+        caption.frame = NSRect(x: 14, y: 14, width: body.width + 4, height: 17)
+        text.frame.size.width = body.width
+    }
+
+    func show(text words: String, link: Bool, query: String, note: String) {
+        scroll.isHidden = false
+        picture.isHidden = true
+        caption.stringValue = note
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 3
+        let shown = NSMutableAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: link ? LauncherInk.accent : LauncherInk.text, .paragraphStyle: style])
+        let found = launcherHighlights(words, query: query).map { NSRange($0, in: words) }
+        for range in found { shown.addAttribute(.backgroundColor, value: LauncherInk.selected, range: range) }
+        text.textStorage?.setAttributedString(shown)
+        text.scrollRangeToVisible(found.first ?? NSRange(location: 0, length: 0))
+    }
+
+    func show(image: NSImage?, note: String) {
+        scroll.isHidden = true
+        picture.isHidden = false
+        picture.image = image
+        caption.stringValue = note
     }
 }
 

@@ -16,7 +16,7 @@ const run = (command, args) => {
 // Pasting is shared with dictation, so its source and audio bridge come along.
 const tap = path.join(root, '.build', 'tests', 'launcher-audio-tap.o');
 run('clang', ['-fobjc-arc', '-c', path.join(root, 'src-tauri', 'macos-audio-tap.m'), '-o', tap]);
-const sources = ['macos-dictation.swift', 'macos-dictation-capsule.swift', 'macos-global.swift', 'macos-global-logic.swift', 'macos-launcher.swift', 'macos-launcher-logic.swift',
+const sources = ['macos-dictation.swift', 'macos-meeting-aligner.swift', 'macos-dictation-capsule.swift', 'macos-global.swift', 'macos-global-logic.swift', 'macos-launcher.swift', 'macos-launcher-logic.swift',
   'macos-drawers-logic.swift', 'macos-window.swift', 'macos-glass.swift', 'macos-glass-logic.swift'].map(file => path.join(root, 'src-tauri', file));
 run('swiftc', ['-parse-as-library', '-import-objc-header', path.join(root, 'src-tauri', 'macos-audio-tap.h'), ...sources, path.join(root, 'tests', 'macos-launcher-tests.swift'), tap,
   ...['Carbon', 'ServiceManagement', 'AVFAudio', 'AVFoundation', 'ScreenCaptureKit', 'CoreMedia', 'CoreAudio'].flatMap(name => ['-framework', name]), '-o', output]);

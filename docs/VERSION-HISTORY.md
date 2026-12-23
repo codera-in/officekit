@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.10.1 → 1.10.2 | Clipboard and Snippets are the launcher's panel with the chosen item shown whole. |
+| 2026-12-23 | docs/TESTING.md | 1.13.1 → 1.13.2 | Clipboard and Snippets in the launcher panel tests. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.10.0 → 1.10.1 | Hide personal details: the page is the control. |
 | 2026-12-23 | docs/TESTING.md | 1.13.0 → 1.13.1 | Hide personal details. |
 | 2026-12-23 | API-CONTRACT.md | 1.133.0 → 1.134.0 | `POST /api/privacy/pii/review`, `extra` on the redaction, `edge` on page thumbnails. |

@@ -643,6 +643,17 @@ pub fn clip_kind(content_type: &str) -> &'static str {
     }
 }
 
+/// Most of a text the panel's preview gets. 500 snippets of it stay well under the panel's 4 MB.
+const MAX_PANEL_TEXT_CHARS: usize = 1_500;
+
+/// The text with its line breaks for the preview; "…" says it goes on.
+fn panel_text(text: &str) -> String {
+    match text.char_indices().nth(MAX_PANEL_TEXT_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
 /// Most transcripts the panel lists, and the longest one it keeps, so the in-memory handoff stays small.
 const MAX_PANEL_DICTATIONS: usize = 50;
 const MAX_DICTATION_PANEL_CHARS: usize = 20_000;
@@ -716,6 +727,8 @@ pub fn add_dictations(
             "badge": age_label(now_seconds, dictation.created_at),
             "kind": "dictation",
             "pinned": false,
+            "full": panel_text(&dictation.text),
+            "count": dictation.text.chars().count(),
         }));
     }
     if let Some(chips) = panel["chips"].as_array_mut() {
@@ -762,9 +775,12 @@ pub fn clips_panel(history: &Value, now_seconds: f64) -> (Value, HashMap<String,
             "pinned": clip["pinned"].as_i64().unwrap_or(0) == 1,
             // The panel asks for the PNG of these rows one at a time (PANEL_ACTION_IMAGE) as they come into view.
             "preview": has_image,
+            "full": panel_text(clip["text_content"].as_str().unwrap_or("")),
+            "count": clip["text_content"].as_str().unwrap_or("").chars().count(),
         }));
     }
     let panel = json!({
+        "style": "clipboard",
         "title": "Clipboard history",
         "placeholder": "Search clipboard history",
         "chips": [
@@ -807,6 +823,8 @@ pub fn snippets_panel(snippets: &Value, folders: &Value) -> (Value, HashMap<Stri
             "badge": snippet["folder_name"].as_str().unwrap_or(""),
             "kind": snippet["folder_id"].as_str().unwrap_or("default"),
             "pinned": false,
+            "full": panel_text(snippet["content"].as_str().unwrap_or("")),
+            "count": snippet["content"].as_str().unwrap_or("").chars().count(),
         }));
     }
     let mut chips = vec![json!({"id": "all", "label": "All"})];
@@ -822,8 +840,9 @@ pub fn snippets_panel(snippets: &Value, folders: &Value) -> (Value, HashMap<Stri
         }
     }
     let panel = json!({
+        "style": "snippets",
         "title": "Snippets",
-        "placeholder": "Search snippets by name or keyword",
+        "placeholder": "Search names, keywords and text",
         "chips": chips,
         "items": items,
     });
@@ -1118,6 +1137,11 @@ pub fn launcher_panel(
             item["id"].as_str().and_then(|id| snippet_entries.get(id))
         {
             item["detail"] = json!(clip_title(content, "text"));
+        }
+        // The launcher has no preview: the first line beside the name is enough.
+        if let Some(row) = item.as_object_mut() {
+            row.remove("full");
+            row.remove("count");
         }
         items.push(item);
     }
@@ -2626,7 +2650,7 @@ mod tests {
     fn a_licence_change_tells_the_clipboard_worker() {
         let source = include_str!("lib.rs");
         let hook = source.split(".on_change(move |state| {").nth(1).unwrap();
-        let hook = hook.split("});").next().unwrap();
+        let hook = hook.split("\n        });").next().unwrap();
         assert!(hook.contains("global_clipboard::request_refresh();"));
     }
 

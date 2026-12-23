@@ -93,9 +93,7 @@ struct MacOSGlassLogicTests {
         }
         require(OfficeKitPanelSpec.accent(dark: false).hex == 0x4F49DF, "The light accent is the prototype's")
         require(OfficeKitPanelSpec.Launcher.width == 720 && OfficeKitPanelSpec.Launcher.radius == 20 && OfficeKitPanelSpec.Launcher.searchFont == 22, "The launcher is 720 wide with 20 corners and 22 pt search")
-        require(OfficeKitPanelSpec.Picker.width == 680 && OfficeKitPanelSpec.Picker.radius == 18, "Picker panels are 680 wide with 18 corners")
-        require(OfficeKitPanelSpec.Picker.searchHeight == 58 && OfficeKitPanelSpec.Picker.searchFont == 19, "The search row is 58 tall in 19 pt")
-        require(OfficeKitPanelSpec.Picker.rowHeight == 46 && OfficeKitPanelSpec.Picker.well == 30, "Picker rows are 46 tall with 30 wells")
+        require(OfficeKitPanelSpec.Picker.width == 800 && OfficeKitPanelSpec.Picker.height == 512, "Clipboard and Snippets are 800 × 512")
         require(OfficeKitPanelSpec.Drawer.radius == 14 && OfficeKitPanelSpec.Drawer.trackHeight == 4, "Drawers have 14 corners and 4 pt meter tracks")
         require(OfficeKitPanelSpec.Desktops.drawerWidth == 320 && OfficeKitPanelSpec.Desktops.bannerRadius == 16, "Desktops drawer 320, banner 16")
         require(OfficeKitPanelSpec.Capture.radius == 14 && OfficeKitPanelSpec.Capture.width == 220, "Capture cards are 220 wide with 14 corners")

@@ -480,41 +480,6 @@ public func officekitGlobalExpand(_ triggerBytes: UnsafePointer<UInt8>?, _ trigg
 
 /// Search cell with breathing room: the text starts clear of the magnifier and is centred vertically
 /// in the tall field (the stock square cell packs both against the edges).
-private final class PickerSearchFieldCell: NSSearchFieldCell {
-    override func searchButtonRect(forBounds rect: NSRect) -> NSRect {
-        var button = super.searchButtonRect(forBounds: rect)
-        button.origin.x += 6
-        return button
-    }
-
-    override func searchTextRect(forBounds rect: NSRect) -> NSRect {
-        var text = super.searchTextRect(forBounds: rect)
-        text.origin.x += 12
-        text.size.width -= 12
-        if let font {
-            let line = ceil(font.ascender - font.descender + font.leading)
-            if text.height > line {
-                text.origin.y += (text.height - line) / 2
-                text.size.height = line
-            }
-        }
-        return text
-    }
-
-    override func cancelButtonRect(forBounds rect: NSRect) -> NSRect {
-        var button = super.cancelButtonRect(forBounds: rect)
-        button.origin.x -= 6
-        return button
-    }
-}
-
-private final class PickerSearchField: NSSearchField {
-    override class var cellClass: AnyClass? {
-        get { PickerSearchFieldCell.self }
-        set {}
-    }
-}
-
 private final class GlobalPickerPanel: NSPanel {
     var onCommandKey: ((String) -> Bool)?
     /// Called with the key code and the control/option/shift/command mask of every key press.
@@ -553,19 +518,7 @@ private final class GlobalPickerPanel: NSPanel {
     }
 }
 
-/// Prototype `.prow2[aria-selected]`: the selected row is a 10 pt rounded accent wash, not the system highlight.
-private final class PickerRowView: NSTableRowView {
-    override func drawSelection(in dirtyRect: NSRect) {
-        guard selectionHighlightStyle != .none else { return }
-        let radius = CGFloat(OfficeKitPanelSpec.Picker.rowRadius)
-        OfficeKitGlassInk.accentSoft.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 0), xRadius: radius, yRadius: radius).fill()
-    }
-
-    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
-}
-
-final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
+final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     static let shared = GlobalPickerController()
 
     /// Selected item id and action: 0 paste, 1 paste plain, 2 pin or unpin, 3 delete, 5 send this image row's PNG.
@@ -573,21 +526,15 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
     private(set) var targetPID: pid_t = 0
 
     private var panel: GlobalPickerPanel?
-    private let search = PickerSearchField()
-    private let table = NSTableView()
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let footer = NSTextField(labelWithString: "")
-    private let chipControl = NSSegmentedControl()
-    // The launcher's own look (macos-launcher.swift). Its tabs show `chipControl`, which keeps the chosen filter.
-    private let launcherBackdrop = LauncherBackdrop()
-    private let launcherField = NSTextField()
-    private let launcherScroll = NSScrollView()
+    // The look of every panel (macos-launcher.swift).
+    private let backdrop = LauncherBackdrop()
+    private let field = NSTextField()
+    private let listScroll = NSScrollView()
     let launcherList = LauncherList()
-    private var launcherTabs: [LauncherTab] = []
-    private let appIcon = NSImageView()
-    private let brand = NSTextField(labelWithString: "OfficeKit  ·")
-    private let scroll = NSScrollView()
-    private let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
+    private var tabs: [LauncherTab] = []
+    /// Clipboard and Snippets have a row of tabs under the search field, as many as there are folders.
+    private let tabScroll = NSScrollView()
+    private var chosenTab = 0
     private var content = GlobalPickerContent(style: "", title: "", placeholder: "", chips: [], items: [])
     private var visible: [GlobalPickerItem] = []
 
@@ -604,30 +551,19 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
     private var pendingImages = Set<String>()
     /// Ids whose image could not be loaded: not asked again, so a broken image cannot loop on reload.
     private var failedImages = Set<String>()
-    private let previewPane = NSView()
-    private let previewImage = NSImageView()
-    private let previewCaption = NSTextField(wrappingLabelWithString: "")
+    let previewPane = LauncherPreview()
     private let largeView = NSView()
     private let largeImage = NSImageView()
     private let largeHint = NSTextField(labelWithString: "space or esc closes   ↵ pastes")
     private var largeViewOpen: Bool { !largeView.isHidden }
 
     var selectedItem: GlobalPickerItem? {
-        visible.indices.contains(selectedRow) ? visible[selectedRow] : nil
+        visible.indices.contains(launcherList.selection) ? visible[launcherList.selection] : nil
     }
-    private var selectedRow: Int { isLauncher ? launcherList.selection : table.selectedRow }
     private func select(_ row: Int) {
-        if isLauncher {
-            launcherList.selection = row
-            launcherList.reveal()
-        } else {
-            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        }
+        launcherList.selection = row
+        launcherList.reveal()
     }
-    /// The search field of the panel on screen.
-    private var field: NSTextField { isLauncher ? launcherField : search }
-    /// The preview pane shows beside the list only while an image row is selected in the clipboard panel.
-    private var showsPreviewPane: Bool { !isLauncher && selectedItem?.preview == true }
 
     // MARK: Tools for the files selected in Finder (approved mock 2026-12-07)
 
@@ -646,10 +582,8 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
     private var isLauncher: Bool { content.style == "launcher" }
     private var panelWidth: CGFloat { CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.width : OfficeKitPanelSpec.Picker.width) }
 
-    private var selectedChip: String {
-        let index = chipControl.selectedSegment
-        return content.chips.indices.contains(index) ? content.chips[index].id : "all"
-    }
+    private var isSnippets: Bool { content.style == "snippets" }
+    private var selectedChip: String { content.chips.indices.contains(chosenTab) ? content.chips[chosenTab].id : "all" }
 
     func show(_ newContent: GlobalPickerContent) {
         targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
@@ -715,49 +649,30 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
     }
 
     private func apply(_ newContent: GlobalPickerContent, keepState: Bool) {
-        let previousRow = selectedRow, previousItem = selectedItem
-        let previousChip = chipControl.selectedSegment
+        let previousRow = launcherList.selection, previousItem = selectedItem, previousTab = chosenTab
         content = newContent
-        titleLabel.stringValue = newContent.title
-        search.placeholderString = newContent.placeholder
         if !keepState { field.stringValue = "" }
-        chipControl.segmentCount = newContent.chips.count
-        for (index, chip) in newContent.chips.enumerated() {
-            var label = chip.label
-            if let keyCode = chip.keyCode, let mask = chip.modifierMask {
-                label += "  " + globalShortcutLabel(keyCode: keyCode, modifierMask: mask)
-            }
-            chipControl.setLabel(label, forSegment: index)
-            chipControl.setWidth(0, forSegment: index)
-        }
-        table.rowHeight = CGFloat(globalLauncherRowHeight)
-        // Every panel shares the launcher's large, square search field (prototype `.panel .q input`, 19 pt).
-        search.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.searchFont))
-        (search.cell as? NSSearchFieldCell)?.bezelStyle = .squareBezel
-        footer.stringValue = globalPickerFooter(readOnly: false, hasImages: false)
-        for view in [appIcon, brand, titleLabel, search, scroll, footer] { view.isHidden = isLauncher }
-        for view in [launcherBackdrop, launcherField, launcherScroll] { view.isHidden = !isLauncher }
-        chipControl.isHidden = isLauncher || newContent.chips.isEmpty
-        panel?.contentView?.layer?.cornerRadius = CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.radius : OfficeKitPanelSpec.Picker.radius)
-        launcherField.placeholderAttributedString = NSAttributedString(string: newContent.placeholder, attributes: [
+        field.placeholderAttributedString = NSAttributedString(string: newContent.placeholder, attributes: [
             .font: NSFont.systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Launcher.searchFont)), .foregroundColor: LauncherInk.faint,
         ])
-        launcherTabs.forEach { $0.removeFromSuperview() }
-        launcherTabs = !isLauncher ? [] : newContent.chips.enumerated().map { index, chip in
+        tabs.forEach { $0.removeFromSuperview() }
+        tabs = newContent.chips.enumerated().map { index, chip in
             let key = chip.keyCode.flatMap { code in chip.modifierMask.map { globalShortcutLabel(keyCode: code, modifierMask: $0) } }
-            return LauncherTab.make(chip.label, tip: key ?? "", tag: index, target: self, action: #selector(launcherTabPressed(_:)))
+            return LauncherTab.make(chip.label, tip: key ?? "", tag: index, target: self, action: #selector(tabPressed(_:)))
         }
-        launcherTabs.forEach { panel?.contentView?.addSubview($0) }
+        tabs.forEach { (isLauncher ? panel?.contentView : tabScroll.documentView)?.addSubview($0) }
+        tabScroll.isHidden = isLauncher
+        launcherList.style = isLauncher ? "launcher" : isSnippets ? "snippets" : "clipboard"
         dropLine.isHidden = newContent.drop == nil
         dropNames.stringValue = newContent.drop?.names ?? ""
         dropMeta.stringValue = newContent.drop?.meta ?? ""
         // A fresh panel opens on the chip the user chose in Settings ("Panel opens on"), when it has one.
-        let startChip = newContent.chips.firstIndex { $0.id == newContent.initialChip } ?? 0
-        chipControl.selectedSegment = newContent.chips.isEmpty ? -1 : (keepState && previousChip >= 0 && previousChip < newContent.chips.count ? previousChip : startChip)
+        let startTab = newContent.chips.firstIndex { $0.id == newContent.initialChip } ?? 0
+        chosenTab = keepState && newContent.chips.indices.contains(previousTab) ? previousTab : startTab
         applyFilter()
         if keepState, !visible.isEmpty {
             // A row that arrives late (the Finder selection) goes first; past the first row, the choice stays on its item.
-            let same = isLauncher && previousRow > 0 ? visible.firstIndex { $0.id == previousItem?.id } : nil
+            let same = !isLauncher || previousRow > 0 ? visible.firstIndex { $0.id == previousItem?.id } : nil
             select(same ?? min(max(previousRow, 0), visible.count - 1))
         }
     }
@@ -778,7 +693,7 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         panel.onCommandKey = { [weak self] key in self?.handleCommandKey(key) ?? false }
         panel.onChipKey = { [weak self] keyCode, mask in self?.handleChipKey(keyCode: keyCode, modifierMask: mask) ?? false }
         panel.onSpace = { [weak self] in self?.handleSpace() ?? false }
-        panel.onCommandHeld = { [weak self] held in self?.launcherList.showsKeys = held && self?.isLauncher == true }
+        panel.onCommandHeld = { [weak self] held in self?.launcherList.showsKeys = held }
         panel.acceptsMouseMovedEvents = true
 
         let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
@@ -786,69 +701,38 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.radius)
+        effect.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Launcher.radius)
         effect.layer?.masksToBounds = true
 
-        effect.addSubview(launcherBackdrop)
-        launcherField.delegate = self
-        launcherField.isBordered = false
-        launcherField.drawsBackground = false
-        launcherField.focusRingType = .none
-        launcherField.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Launcher.searchFont), weight: .medium)
-        launcherField.textColor = LauncherInk.text
-        launcherField.cell?.isScrollable = true
-        launcherField.cell?.wraps = false
-        launcherField.setAccessibilityLabel("Search")
-        effect.addSubview(launcherField)
-        launcherScroll.documentView = launcherList
-        launcherScroll.drawsBackground = false
-        launcherScroll.hasVerticalScroller = true
-        launcherScroll.scrollerStyle = .overlay
-        launcherScroll.automaticallyAdjustsContentInsets = false
-        launcherList.onSelect = { [weak self] in self?.updateLauncherFooter() }
+        effect.addSubview(backdrop)
+        field.delegate = self
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Launcher.searchFont), weight: .medium)
+        field.textColor = LauncherInk.text
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.setAccessibilityLabel("Search")
+        effect.addSubview(field)
+        listScroll.documentView = launcherList
+        listScroll.drawsBackground = false
+        listScroll.hasVerticalScroller = true
+        listScroll.scrollerStyle = .overlay
+        listScroll.automaticallyAdjustsContentInsets = false
+        launcherList.onSelect = { [weak self] in self?.selectionChanged() }
         launcherList.onOpen = { [weak self] in self?.activateSelection() }
         launcherList.onChip = { [weak self] chip in self?.selectChip(chip) }
-        effect.addSubview(launcherScroll)
-
-        appIcon.image = NSApp.applicationIconImage
-        appIcon.imageScaling = .scaleProportionallyUpOrDown
-        effect.addSubview(appIcon)
-        brand.font = .systemFont(ofSize: 11, weight: .semibold)
-        brand.textColor = .labelColor
-        effect.addSubview(brand)
-        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-        titleLabel.textColor = .secondaryLabelColor
-        effect.addSubview(titleLabel)
-
-        search.delegate = self
-        search.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.searchFont))
-        effect.addSubview(search)
-
-        chipControl.segmentStyle = .rounded
-        chipControl.controlSize = .small
-        chipControl.trackingMode = .selectOne
-        chipControl.target = self
-        chipControl.action = #selector(chipChanged)
-        effect.addSubview(chipControl)
-
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.rowHeight = CGFloat(globalLauncherRowHeight)
-        table.style = .plain
-        table.intercellSpacing = NSSize(width: 0, height: 2)
-        table.backgroundColor = .clear
-        table.dataSource = self
-        table.delegate = self
-        table.target = self
-        table.doubleAction = #selector(activateSelection)
-        scroll.documentView = table
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        effect.addSubview(scroll)
-
-        footer.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.footerFont))
-        footer.textColor = .secondaryLabelColor
-        effect.addSubview(footer)
+        launcherList.thumbnail = { [weak self] item in self?.rowThumbnail(item) }
+        launcherList.pixels = { [weak self] item in self?.imageMeta[item.id].map { globalPickerPixelLabel(width: $0.width, height: $0.height) } ?? "" }
+        launcherList.canPin = { [weak self] item in self?.canPin(item) ?? false }
+        launcherList.onPin = { [weak self] in self?.deliver(action: 2, hide: false) }
+        effect.addSubview(listScroll)
+        tabScroll.documentView = NSView()
+        tabScroll.drawsBackground = false
+        tabScroll.horizontalScrollElasticity = .none
+        effect.addSubview(tabScroll)
+        effect.addSubview(previewPane)
 
         // The drop line: names on the left, type · count · size and a Clear text link on the right.
         dropNames.font = .systemFont(ofSize: 13)
@@ -874,25 +758,10 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         dropNotice.isHidden = true
         effect.addSubview(dropNotice)
 
-        // Preview pane beside the list for a selected image row: the image fitted, then its size and source.
-        previewPane.wantsLayer = true
-        previewPane.layer?.borderWidth = 1
-        previewPane.layer?.borderColor = NSColor.separatorColor.cgColor
-        previewPane.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.wellRadius)
-        previewImage.imageScaling = .scaleProportionallyDown
-        previewImage.setAccessibilityLabel("Preview of the selected image")
-        previewCaption.font = .systemFont(ofSize: 11)
-        previewCaption.textColor = .secondaryLabelColor
-        previewCaption.maximumNumberOfLines = 3
-        previewPane.addSubview(previewImage)
-        previewPane.addSubview(previewCaption)
-        previewPane.isHidden = true
-        effect.addSubview(previewPane)
-
         // The larger view: Space shows the selected image over the panel; Space or Esc closes it.
         largeView.wantsLayer = true
         largeView.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor
-        largeView.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.radius)
+        largeView.layer?.cornerRadius = 14
         largeImage.imageScaling = .scaleProportionallyUpOrDown
         largeImage.setAccessibilityLabel("Larger view of the selected image")
         largeHint.font = .systemFont(ofSize: 11)
@@ -915,7 +784,7 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         let extra = isDropList || showsDropNotice ? CGFloat(globalPickerDropLineHeight) : 0
         let height = isLauncher
             ? CGFloat(launcherPanelHeight(bodyHeight: launcherList.places.height, extra: Double(extra) + (extra > 0 ? launcherBodyPadding : 0)))
-            : CGFloat(globalStandardPanelHeight)
+            : CGFloat(OfficeKitPanelSpec.Picker.height)
         let size = NSSize(width: panelWidth, height: height)
         if panel.frame.size != size {
             var frame = panel.frame
@@ -924,46 +793,39 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
             panel.setFrame(frame, display: true)
         }
         panel.contentView?.frame = NSRect(origin: .zero, size: size)
-        if isLauncher { return layoutLauncher(size) }
-        appIcon.frame = NSRect(x: 18, y: size.height - 24, width: 16, height: 16)
-        brand.frame = NSRect(x: 40, y: size.height - 25, width: 76, height: 18)
-        titleLabel.frame = NSRect(x: 116, y: size.height - 25, width: size.width - 134, height: 18)
-        let searchHeight: CGFloat = 50
-        let searchTop = size.height - 28
-        search.frame = NSRect(x: 14, y: searchTop - searchHeight - 4, width: size.width - 28, height: searchHeight)
-        let chipsY = search.frame.minY - 6 - 24
-        chipControl.frame = NSRect(x: 14, y: chipsY, width: size.width - 28, height: 24)
-        let listTop = chipsY
-        let scrollBottom: CGFloat = 30
-        let listHeight = listTop - 8 - scrollBottom
-        // An image row selected: the list keeps 58% of the width and the preview pane takes the rest.
-        let previewing = showsPreviewPane
-        let listWidth = previewing ? ((size.width - 16) * 0.58).rounded() : size.width - 16
-        scroll.frame = NSRect(x: 8, y: scrollBottom, width: listWidth, height: listHeight)
-        column.width = listWidth - 12
-        previewPane.isHidden = !previewing
-        if previewing {
-            let pane = NSRect(x: scroll.frame.maxX + 8, y: scrollBottom, width: size.width - scroll.frame.maxX - 16, height: listHeight)
-            previewPane.frame = pane
-            let captionHeight: CGFloat = 44
-            previewCaption.frame = NSRect(x: 8, y: 6, width: pane.width - 16, height: captionHeight)
-            previewImage.frame = NSRect(x: 8, y: captionHeight + 10, width: pane.width - 16, height: max(0, pane.height - captionHeight - 18))
-        }
-        largeView.frame = NSRect(x: 8, y: scrollBottom, width: size.width - 16, height: search.frame.minY - 6 - scrollBottom)
-        largeHint.frame = NSRect(x: 8, y: 6, width: largeView.frame.width - 16, height: 16)
-        largeImage.frame = NSRect(x: 10, y: 28, width: largeView.frame.width - 20, height: max(0, largeView.frame.height - 38))
-        footer.frame = NSRect(x: 18, y: 8, width: size.width - 36, height: 16)
+        backdrop.frame = NSRect(origin: .zero, size: size)
+        if isLauncher { layoutLauncher(size) } else { layoutPicker(size) }
+        panel.invalidateShadow()
+    }
+
+    /// Clipboard and Snippets: search, tabs, then the list with the chosen item shown whole beside it.
+    private func layoutPicker(_ size: NSSize) {
+        let rowTop = size.height - CGFloat(launcherSearchHeight), bottom = CGFloat(launcherFooterHeight)
+        field.frame = NSRect(x: 54, y: rowTop + CGFloat(launcherSearchHeight) / 2 - 17, width: size.width - 74, height: 30)
+        tabScroll.frame = NSRect(x: 12, y: rowTop - 10 - 28, width: size.width - 24, height: 28)
+        var x: CGFloat = 0
+        for tab in tabs { tab.setFrameOrigin(NSPoint(x: x, y: 0)); x = tab.frame.maxX + 2 }
+        tabScroll.documentView?.setFrameSize(NSSize(width: max(x, tabScroll.frame.width), height: 28))
+        if tabs.indices.contains(chosenTab) { tabs[chosenTab].scrollToVisible(tabs[chosenTab].bounds) }
+        let height = tabScroll.frame.minY - 2 - bottom, hasRows = !visible.isEmpty
+        let list = hasRows ? CGFloat(OfficeKitPanelSpec.Picker.list) : size.width
+        listScroll.frame = NSRect(x: 0, y: bottom, width: list, height: height)
+        previewPane.isHidden = !hasRows
+        previewPane.frame = NSRect(x: list, y: bottom + 12, width: size.width - list - 14, height: height - 18)
+        largeView.frame = NSRect(x: 12, y: bottom + 10, width: size.width - 24, height: height - 14)
+        largeHint.frame = NSRect(x: 8, y: 8, width: largeView.frame.width - 16, height: 16)
+        largeImage.frame = NSRect(x: 12, y: 32, width: largeView.frame.width - 24, height: max(0, largeView.frame.height - 44))
     }
 
     private func layoutLauncher(_ size: NSSize) {
-        launcherBackdrop.frame = NSRect(origin: .zero, size: size)
+        previewPane.isHidden = true
         let rowTop = size.height - CGFloat(launcherSearchHeight), rowMid = rowTop + CGFloat(launcherSearchHeight) / 2
         var right = size.width - 20
-        for tab in launcherTabs.reversed() {
+        for tab in tabs.reversed() {
             tab.setFrameOrigin(NSPoint(x: right - tab.frame.width, y: rowMid - tab.frame.height / 2))
             right = tab.frame.minX - 2
         }
-        launcherField.frame = NSRect(x: 54, y: rowMid - 17, width: right - 54 - 12, height: 30)
+        field.frame = NSRect(x: 54, y: rowMid - 17, width: right - 54 - 12, height: 30)
         var listTop = rowTop
         if isDropList || showsDropNotice {
             let line = NSRect(x: 10, y: rowTop - 10 - CGFloat(globalPickerDropLineHeight), width: size.width - 20, height: CGFloat(globalPickerDropLineHeight))
@@ -979,79 +841,79 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
                 dropNotice.frame = NSRect(x: 20, y: line.midY - 9, width: size.width - 40, height: 18)
             }
         }
-        launcherScroll.frame = NSRect(x: 0, y: CGFloat(launcherFooterHeight), width: size.width, height: listTop - CGFloat(launcherFooterHeight))
-        panel?.invalidateShadow()
+        listScroll.frame = NSRect(x: 0, y: CGFloat(launcherFooterHeight), width: size.width, height: listTop - CGFloat(launcherFooterHeight))
     }
 
-    private func applyLauncherFilter() {
-        let quick = isDropList || selectedChip != "all" ? [] : globalQuickResults(query: field.stringValue, random: secureRandomBytes, switches: content.quickResults)
-        let sections = launcherSections(items: content.items, query: field.stringValue, chip: selectedChip, start: content.start, quick: quick, drop: isDropList)
-        let layout = launcherLayout(sections, width: Double(panelWidth) - launcherBodyPadding * 2)
+    private func applyFilter() {
+        var first = 0, width = Double(OfficeKitPanelSpec.Picker.list)
+        let sections: [LauncherSection]
+        if isLauncher {
+            width = Double(panelWidth)
+            let quick = isDropList || selectedChip != "all" ? [] : globalQuickResults(query: field.stringValue, random: secureRandomBytes, switches: content.quickResults)
+            sections = launcherSections(items: content.items, query: field.stringValue, chip: selectedChip, start: content.start, quick: quick, drop: isDropList)
+        } else {
+            sections = pickerSections(items: content.items, query: field.stringValue, chip: selectedChip, snippets: isSnippets)
+            first = pickerFirst(sections)
+            if sections.isEmpty { width = Double(panelWidth) }
+        }
+        let layout = launcherLayout(sections, width: width - launcherBodyPadding * 2)
         visible = layout.items
-        for tab in launcherTabs { tab.chosen = tab.tag == chipControl.selectedSegment }
-        launcherList.show(layout, query: field.stringValue, chip: selectedChip, drop: isDropList, width: Double(panelWidth))
+        for tab in tabs { tab.chosen = tab.tag == chosenTab }
+        launcherList.show(layout, query: field.stringValue, chip: selectedChip, drop: isDropList, width: width, first: first)
         layoutPanel()
         launcherList.reveal()
-        updateLauncherFooter()
+        selectionChanged()
+    }
+
+    private func selectionChanged() {
+        if largeViewOpen, selectedItem?.preview != true { setLargeView(open: false) }
+        updatePreview()
+        updateFooter()
     }
 
     /// The footer says what Return does to the chosen item, in words.
-    private func updateLauncherFooter() {
-        guard isLauncher else { return }
-        launcherBackdrop.verb = selectedItem.map(launcherVerb) ?? ""
-        launcherBackdrop.hints = (selectedItem?.kind == "quick" ? [("⇧↵", "Copy")] : [])
-            + (content.chips.count > 1 ? [("⇥", "Next tab")] : [])
-            + (visible.count > 1 ? [("⌘1–9", "Open")] : [])
-            + [("esc", isDropList ? "Clear files" : "Close")]
+    private func updateFooter() {
+        if isLauncher {
+            backdrop.verb = selectedItem.map(launcherVerb) ?? ""
+            backdrop.hints = (selectedItem?.kind == "quick" ? [("⇧↵", "Copy")] : [])
+                + (content.chips.count > 1 ? [("⇥", "Next tab")] : [])
+                + (visible.count > 1 ? [("⌘1–9", "Open")] : [])
+                + [("esc", isDropList ? "Clear files" : "Close")]
+        } else {
+            let app = NSRunningApplication(processIdentifier: targetPID)?.localizedName ?? ""
+            backdrop.verb = selectedItem == nil ? "" : app.isEmpty ? "Paste" : "Paste into \(app)"
+            backdrop.hints = (selectedItem.map { item in
+                (item.preview ? [("space", "Larger")] : isSnippets ? [] : [("⇧↵", "Plain text")])
+                    + (canPin(item) ? [("⌘P", item.pinned ? "Unpin" : "Pin")] : [])
+                    + (readOnlySelected ? [] : [("⌘⌫", "Delete")])
+            } ?? []) + (content.chips.count > 1 ? [("⇥", "Next tab")] : []) + [("esc", "Close")]
+        }
         if NSWorkspace.shared.isVoiceOverEnabled, let item = selectedItem, let panel {
             NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [.announcement: launcherList.spoken(item), .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
     }
 
-    @objc private func launcherTabPressed(_ sender: LauncherTab) {
-        chipControl.selectedSegment = sender.tag
+    private func chooseTab(_ index: Int) {
+        chosenTab = index
         applyFilter()
     }
+
+    @objc private func tabPressed(_ sender: LauncherTab) { chooseTab(sender.tag) }
 
     private func selectChip(_ id: String) {
-        guard let index = content.chips.firstIndex(where: { $0.id == id }) else { return }
-        chipControl.selectedSegment = index
-        applyFilter()
+        if let index = content.chips.firstIndex(where: { $0.id == id }) { chooseTab(index) }
     }
 
-    private func applyFilter() {
-        if isLauncher { return applyLauncherFilter() }
-        visible = globalPickerFilter(content.items, query: search.stringValue, chip: selectedChip)
-        updateChrome()
-        // Reload before resizing: resizing lays the table out, and a table still holding the old row count
-        // would ask for rows the shorter list no longer has.
-        table.reloadData()
-        layoutPanel()
-        if !visible.isEmpty { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
-    }
-
+    /// Rows of a read-only tab (Dictation) can only be pasted.
     private var readOnlySelected: Bool { content.readOnlyChips.contains(selectedChip) }
-    /// Images cannot be pinned, so Command-P does nothing on an image row.
-    private var selectedRowCanPin: Bool {
-        visible.indices.contains(table.selectedRow) && globalPickerCanPin(kind: visible[table.selectedRow].kind)
-    }
-
-    /// The search hint and key hints follow the selected tab: a read-only tab (Dictation) has no pin or delete.
-    private func updateChrome() {
-        search.placeholderString = selectedChip == "dictation" ? "Search dictation" : content.placeholder
-        footer.stringValue = globalPickerFooter(readOnly: readOnlySelected, hasImages: visible.contains { $0.preview })
-    }
+    /// Copied text and links can be pinned; images, snippets, launcher rows and transcripts cannot.
+    private func canPin(_ item: GlobalPickerItem) -> Bool { !isLauncher && !isSnippets && !readOnlySelected && globalPickerCanPin(kind: item.kind) }
 
     /// Chip bound to this key press: switch the filter and report it handled.
     private func handleChipKey(keyCode: Int, modifierMask: Int) -> Bool {
         guard let index = globalPickerChipIndex(forKeyCode: keyCode, modifierMask: modifierMask, chips: content.chips) else { return false }
-        chipControl.selectedSegment = index
-        applyFilter()
+        chooseTab(index)
         return true
-    }
-
-    @objc private func chipChanged() {
-        applyFilter()
     }
 
     @objc private func activateSelection() {
@@ -1060,7 +922,7 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
 
     private func handleCommandKey(_ key: String) -> Bool {
         switch key {
-        case "pin": if !readOnlySelected && selectedRowCanPin { deliver(action: 2, hide: false) }
+        case "pin": if let item = selectedItem, canPin(item) { deliver(action: 2, hide: false) }
         case "delete": if !readOnlySelected { deliver(action: 3, hide: false) }
         default:
             guard key.hasPrefix("quick:"),
@@ -1092,7 +954,7 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
     }
 
     private func deliver(action: Int32, hide shouldHide: Bool) {
-        let row = selectedRow
+        let row = launcherList.selection
         guard visible.indices.contains(row) else { return }
         if visible[row].kind == "quick" {
             deliverQuickResult(visible[row], copyOnly: action == 1)
@@ -1129,15 +991,7 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         switch selector {
         case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)):
             let delta = selector == #selector(NSResponder.moveUp(_:)) ? -1 : 1
-            if isLauncher {
-                if let next = launcherMove(launcherList.places, from: launcherList.selection, dx: 0, dy: delta) { select(next) }
-                return true
-            }
-            let next = globalPickerMoveSelection(current: table.selectedRow, delta: delta, count: visible.count)
-            if visible.indices.contains(next) {
-                table.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
-                table.scrollRowToVisible(next)
-            }
+            if let next = launcherMove(launcherList.places, from: launcherList.selection, dx: 0, dy: delta) { select(next) }
             return true
         case #selector(NSResponder.insertNewline(_:)):
             let plain = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
@@ -1146,8 +1000,7 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
             guard !content.chips.isEmpty else { return true }
             let backwards = selector == #selector(NSResponder.insertBacktab(_:))
-            chipControl.selectedSegment = globalPickerNextChip(current: max(chipControl.selectedSegment, 0), count: content.chips.count, backwards: backwards)
-            applyFilter()
+            chooseTab(globalPickerNextChip(current: chosenTab, count: content.chips.count, backwards: backwards))
             return true
         case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveRight(_:)):
             if isLauncher {
@@ -1157,10 +1010,9 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
                 return true
             }
             // With nothing typed there is no caret to move, so the arrows step through the filter chips.
-            guard search.stringValue.isEmpty, !content.chips.isEmpty else { return false }
+            guard field.stringValue.isEmpty, !content.chips.isEmpty else { return false }
             let backwards = selector == #selector(NSResponder.moveLeft(_:))
-            chipControl.selectedSegment = globalPickerNextChip(current: max(chipControl.selectedSegment, 0), count: content.chips.count, backwards: backwards)
-            applyFilter()
+            chooseTab(globalPickerNextChip(current: chosenTab, count: content.chips.count, backwards: backwards))
             return true
         case #selector(NSResponder.cancelOperation(_:)):
             // Esc closes the larger image view first. In a drop list Esc goes back to the launcher first; the next Esc closes it.
@@ -1169,123 +1021,6 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         default:
             return false
         }
-    }
-
-    // MARK: Table
-
-    func numberOfRows(in tableView: NSTableView) -> Int { visible.count }
-
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PickerRowView() }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard visible.indices.contains(row) else { return nil }
-        let item = visible[row]
-        var parts = [item.title]
-        // An image row names its pixel size once its PNG has loaded: "Image   1226 × 818   OfficeKit   now".
-        if item.preview, let meta = imageMeta[item.id] { parts.append(globalPickerPixelLabel(width: meta.width, height: meta.height)) }
-        if !item.subtitle.isEmpty { parts.append(item.subtitle) }
-        if !item.badge.isEmpty { parts.append(item.badge) }
-        // Prototype `.prow2 .tx`: the clip's text on the first line (14 pt), its size, app and age under it (12.5 pt).
-        let title = NSTextField(labelWithString: parts[0])
-        title.lineBreakMode = .byTruncatingTail
-        title.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.titleFont))
-        let meta = NSTextField(labelWithString: parts.dropFirst().joined(separator: " · "))
-        meta.lineBreakMode = .byTruncatingTail
-        meta.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.subtitleFont))
-        meta.textColor = .secondaryLabelColor
-        meta.isHidden = parts.count < 2
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        meta.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let label = NSStackView(views: [title, meta])
-        label.orientation = .vertical
-        label.alignment = .leading
-        label.spacing = 1
-        label.setAccessibilityElement(true)
-        label.setAccessibilityRole(.staticText)
-        label.setAccessibilityLabel(parts.joined(separator: ", "))
-        let canPin = !readOnlySelected && globalPickerCanPin(kind: item.kind)
-        let cell = NSView()
-        var views: [NSView] = [label]
-        var constraints: [NSLayoutConstraint] = [label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)]
-        // Pin toggle at the left edge of text and link rows: faint, bright on the selected row, amber and filled when pinned.
-        if canPin {
-            let pin = NSButton()
-            pin.isBordered = false
-            pin.bezelStyle = .regularSquare
-            pin.imagePosition = .imageOnly
-            pin.setButtonType(.momentaryChange)
-            pin.image = NSImage(systemSymbolName: item.pinned ? "pin.fill" : "pin", accessibilityDescription: item.pinned ? "Unpin" : "Pin")
-            pin.contentTintColor = item.pinned ? .systemOrange : .labelColor
-            pin.alphaValue = item.pinned || row == table.selectedRow ? 1 : 0.35
-            pin.toolTip = item.pinned ? "Unpin" : "Pin"
-            pin.tag = row
-            pin.target = self
-            pin.action = #selector(pinRowClicked(_:))
-            views.append(pin)
-            constraints += [
-                pin.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
-                pin.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                pin.widthAnchor.constraint(equalToConstant: 22),
-                pin.heightAnchor.constraint(equalToConstant: 22),
-                label.leadingAnchor.constraint(equalTo: pin.trailingAnchor, constant: 6),
-            ]
-        } else if item.preview {
-            // Image rows lead with a 34 × 24 thumbnail; its PNG is asked for the first time the row is shown.
-            let thumb = NSImageView()
-            thumb.imageScaling = .scaleAxesIndependently
-            thumb.image = thumbnails[item.id]
-            thumb.wantsLayer = true
-            thumb.layer?.cornerRadius = 5
-            thumb.layer?.masksToBounds = true
-            thumb.layer?.borderWidth = 1
-            thumb.layer?.borderColor = NSColor.separatorColor.cgColor
-            thumb.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
-            thumb.setAccessibilityLabel("Image thumbnail")
-            views.append(thumb)
-            constraints += [
-                thumb.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
-                thumb.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                thumb.widthAnchor.constraint(equalToConstant: 46),
-                thumb.heightAnchor.constraint(equalToConstant: 30),
-                label.leadingAnchor.constraint(equalTo: thumb.trailingAnchor, constant: 8),
-            ]
-            if thumbnails[item.id] == nil { requestImage(item.id) }
-        } else {
-            constraints.append(label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14))
-        }
-        // The first nine rows paste with Command-1 to Command-9, shown at the right edge.
-        if row < 9 {
-            let badge = NSTextField(labelWithString: "⌘\(row + 1)")
-            badge.font = .monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.shortcutFont), weight: .regular)
-            badge.textColor = .secondaryLabelColor
-            badge.alignment = .right
-            views.append(badge)
-            constraints += [
-                badge.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -12),
-                badge.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                badge.widthAnchor.constraint(equalToConstant: 30),
-                label.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -8),
-            ]
-        } else {
-            constraints.append(label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -12))
-        }
-        for view in views { view.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(view) }
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        NSLayoutConstraint.activate(constraints)
-        return cell
-    }
-
-    /// Keep the pin brightness in step with the selection: bright on the selected row, faint elsewhere unless pinned.
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        for row in 0..<visible.count {
-            guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false),
-                  let pin = cell.subviews.compactMap({ $0 as? NSButton }).first else { continue }
-            pin.alphaValue = visible[row].pinned || row == table.selectedRow ? 1 : 0.35
-        }
-        // The preview pane comes and goes with an image row's selection, and the larger view follows the selection.
-        if previewPane.isHidden == showsPreviewPane { layoutPanel() }
-        if largeViewOpen, selectedItem?.preview != true { setLargeView(open: false) }
-        updatePreview()
     }
 
     // MARK: Image rows: thumbnail, preview pane and larger view (approved mock 2026-12-09)
@@ -1307,7 +1042,7 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
               let small = thumbnail(of: bitmap, width: bitmap.pixelsWide, height: bitmap.pixelsHigh) else {
             if failedImages.count >= globalPickerThumbnailCacheLimit { failedImages.removeAll() }
             failedImages.insert(id)
-            if selectedItem?.id == id { previewCaption.stringValue = "This image could not be shown." }
+            updatePreview()
             return
         }
         let width = bitmap.pixelsWide, height = bitmap.pixelsHigh
@@ -1324,16 +1059,14 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
             fullImages[id] = image
             for evicted in fullImageOrder.touch(id) { fullImages.removeValue(forKey: evicted) }
         }
-        if let row = visible.firstIndex(where: { $0.id == id }) {
-            table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
-        }
+        launcherList.needsDisplay = true
         updatePreview()
     }
 
-    /// A 68 × 48 pixel thumbnail (34 × 24 points at 2x), cropped to fill so every row lines up. It is drawn into
+    /// An 80 × 60 pixel thumbnail (40 × 30 points at 2x), cropped to fill so every row lines up. It is drawn into
     /// its own small bitmap, so the full image is not kept alive by the thumbnail.
     private func thumbnail(of bitmap: NSBitmapImageRep, width: Int, height: Int) -> NSImage? {
-        let pixels = (width: 68, height: 48)
+        let pixels = (width: 80, height: 60)
         guard let small = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: pixels.width, pixelsHigh: pixels.height, bitsPerSample: 8,
             samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -1347,28 +1080,32 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
         bitmap.draw(in: target, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
         context.flushGraphics()
         NSGraphicsContext.restoreGraphicsState()
-        let image = NSImage(size: NSSize(width: 34, height: 24))
+        let image = NSImage(size: NSSize(width: 40, height: 30))
         image.addRepresentation(small)
         return image
     }
 
-    /// Fills the preview pane (and the larger view, when open) for the selected image row.
+    /// A row's small picture; its PNG is asked for the first time the row is drawn.
+    private func rowThumbnail(_ item: GlobalPickerItem) -> NSImage? {
+        guard item.preview, !isLauncher else { return nil }
+        if thumbnails[item.id] == nil { requestImage(item.id) }
+        return thumbnails[item.id]
+    }
+
+    /// Fills the preview pane (and the larger view, when open) for the selected row.
     private func updatePreview() {
-        guard let item = selectedItem, item.preview, !isLauncher else {
-            previewImage.image = nil
-            largeImage.image = nil
+        guard !isLauncher, let item = selectedItem else { largeImage.image = nil; return }
+        guard item.preview else {
+            previewPane.show(text: item.full.isEmpty ? item.title : item.full, link: item.kind == "link", query: field.stringValue, note: pickerCaption(item, snippets: isSnippets))
             return
         }
         let full = fullImages[item.id]
         if full == nil { requestImage(item.id) } else { _ = fullImageOrder.touch(item.id) }
         let shown = full ?? thumbnails[item.id]
-        previewImage.image = shown
         largeImage.image = shown
-        if let meta = imageMeta[item.id] {
-            previewCaption.stringValue = globalPickerImageCaption(width: meta.width, height: meta.height, byteCount: meta.bytes, app: item.subtitle, age: item.badge)
-        } else {
-            previewCaption.stringValue = failedImages.contains(item.id) ? "This image could not be shown." : "Loading image…"
-        }
+        previewPane.show(image: shown, note: imageMeta[item.id].map {
+            globalPickerImageCaption(width: $0.width, height: $0.height, byteCount: $0.bytes, app: item.subtitle, age: item.badge)
+        } ?? (failedImages.contains(item.id) ? "This image could not be shown." : "Loading image…"))
     }
 
     private func setLargeView(open: Bool) {
@@ -1380,16 +1117,9 @@ final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableView
     /// Space opens or closes the larger view of the selected image; otherwise it types a space.
     private func handleSpace() -> Bool {
         guard !isLauncher, panel?.isVisible == true else { return false }
-        let toggles = globalPickerSpaceTogglesLargeView(isOpen: largeViewOpen, searchText: search.stringValue, selectedIsImage: selectedItem?.preview == true)
+        let toggles = globalPickerSpaceTogglesLargeView(isOpen: largeViewOpen, searchText: field.stringValue, selectedIsImage: selectedItem?.preview == true)
         if toggles { setLargeView(open: !largeViewOpen) }
         return toggles
-    }
-
-    /// Row pin button: select that row, then toggle its pin without closing the panel.
-    @objc private func pinRowClicked(_ sender: NSButton) {
-        guard visible.indices.contains(sender.tag), globalPickerCanPin(kind: visible[sender.tag].kind) else { return }
-        table.selectRowIndexes(IndexSet(integer: sender.tag), byExtendingSelection: false)
-        deliver(action: 2, hide: false)
     }
 
     func windowDidResignKey(_ notification: Notification) {

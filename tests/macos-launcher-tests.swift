@@ -131,12 +131,57 @@ struct LauncherPanelTests {
         pictures("a-files")
         press(down); press(#selector(NSResponder.insertNewline(_:))); require(delivered.count == 1, "A tool that cannot take the files does not open")
 
-        // Clipboard keeps its own panel.
-        controller.prepare(decoded(["style": "", "title": "Clipboard", "placeholder": "Search clipboard", "chips": [["id": "all", "label": "All"]],
-                                    "items": [["id": "c1", "title": "Hello", "subtitle": "Notes", "badge": "2m", "kind": "text"], ["id": "c2", "title": "Second", "subtitle": "Mail", "badge": "3m", "kind": "text"]]]))
-        require(window.frame.size == NSSize(width: 680, height: 464) && !shown.contains { $0 is LauncherBackdrop || $0 is LauncherTab }, "Clipboard is 680 × 464 without the launcher's parts")
-        press(down); require(chosen == "c2", "Its rows still move")
+        // Clipboard: the same panel, wider, with the chosen clip shown whole beside the list.
+        let long = "Hi Maya,\n\nThanks for the call this morning. The new dates work for us: we would start on 12 January and send the first draft two weeks later.\n\nCould you share the final logo and the two photos from the workshop? Then we have everything.\n\nBest,\nJordan"
+        var clips: [[String: Any]] = [
+            ["id": "p1", "title": "Maple Street 14, 80331 Munich", "subtitle": "Notes", "badge": "3d", "kind": "text", "pinned": true, "full": "Maple Street 14\n80331 Munich", "count": 29],
+            ["id": "c1", "title": "Hi Maya, Thanks for the call this morning. The new dates work for us: we would", "subtitle": "Mail", "badge": "now", "kind": "text", "full": long, "count": long.count],
+            ["id": "c2", "title": "https://www.example.com/travel/night-trains?from=munich", "subtitle": "Safari", "badge": "4m", "kind": "link", "full": "https://www.example.com/travel/night-trains?from=munich", "count": 55],
+            ["id": "c3", "title": "Image", "subtitle": "Preview", "badge": "12m", "kind": "image", "preview": true],
+        ]
+        for n in 4..<24 { clips.append(["id": "c\(n)", "title": "npm run build -- --step \(n)", "subtitle": "Terminal", "badge": "\(n)h", "kind": "text", "full": "npm run build -- --step \(n)", "count": 26]) }
+        let chips = [["id": "all", "label": "All"], ["id": "text", "label": "Text"], ["id": "image", "label": "Images"], ["id": "link", "label": "Links"], ["id": "pinned", "label": "Pinned"], ["id": "dictation", "label": "Dictation"]]
+        let clipboard: [String: Any] = ["style": "clipboard", "title": "Clipboard history", "placeholder": "Search clipboard history", "chips": chips, "items": clips, "readOnlyChips": ["dictation"]]
+        delivered = []
+        controller.prepare(decoded(clipboard))
+        let pane = controller.previewPane
+        require(window.frame.size == NSSize(width: 800, height: 512) && !pane.isHidden, "Clipboard is 800 × 512 with the preview")
+        require(chosen == "c1", "What was copied last is chosen, under the pinned clips: \(chosen)")
+        require(delivered.contains("5 c3") == false || delivered.allSatisfy { $0.hasPrefix("5 ") }, "Only pictures are asked for")
         pictures("b-clipboard")
+        press(up); require(chosen == "p1", "Up reaches the pinned clip")
+        press(down); press(down); pictures("c-link")
+        press(down); require(chosen == "c3", "And the picture")
+        let photo = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 800, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: photo)
+        NSGradient(starting: .systemTeal, ending: .systemIndigo)!.draw(in: NSRect(x: 0, y: 0, width: 1200, height: 800), angle: 60)
+        NSGraphicsContext.restoreGraphicsState()
+        controller.receiveImage(id: "c3", png: photo.representation(using: .png, properties: [:])!)
+        pictures("d-image")
+        type("two photos"); require(chosen == "c1", "Words deep in a text are found")
+        pictures("e-search")
+        type("zzqx"); require(pane.isHidden && controller.selectedItem == nil, "No preview when nothing is found")
+        pictures("f-nothing")
+        type("")
+        for _ in 0..<5 { press(#selector(NSResponder.insertTab(_:))) }
+        pictures("g-dictation")
+        press(#selector(NSResponder.insertTab(_:))); require(chosen == "c1", "Tab comes round to All")
+        controller.launcherList.onPin?(); require(delivered.last == "2 c1", "The pin on a row pins it: \(delivered)")
+        // Pinned from the panel: the choice stays on the clip where it now sits.
+        clips[1]["pinned"] = true
+        var after = clipboard; after["items"] = clips
+        controller.prepare(decoded(after)); require(controller.launcherList.places.items.prefix(2).map(\.id) == ["p1", "c1"] && chosen == "c2", "It moves up to the pinned ones")
+
+        // Snippets, by folder.
+        let snippets: [[String: Any]] = [("s1", "Signature", ";sig", "Email", "Best regards,\nJordan Lee\nMaple Studio"), ("s2", "Thanks for the invoice", ";inv", "Email", "Thank you, the invoice arrived. We will pay it by the end of the week."), ("s3", "Meeting note", ";note", "Work", "Agenda\nDecisions\nNext steps"), ("s4", "Address", "", "", "Maple Street 14")].map {
+            ["id": $0.0, "title": $0.1, "subtitle": $0.2, "badge": $0.3, "kind": $0.3.lowercased(), "full": $0.4, "count": $0.4.count]
+        }
+        controller.prepare(decoded(["style": "snippets", "title": "Snippets", "placeholder": "Search names, keywords and text", "items": snippets,
+                                    "chips": [["id": "all", "label": "All"]] + (1...11).map { ["id": "f\($0)", "label": "Folder number \($0)"] }]))
+        require(controller.launcherList.places.cells.filter { $0.kind == .heading }.map(\.title) == ["Email", "Work", "No folder"], "Snippets are under their folders")
+        pictures("h-snippets")
+        press(#selector(NSResponder.insertBacktab(_:))); pictures("i-last-folder")
         controller.prepare(decoded(full))
         require(window.frame.width == 720 && shown.contains { $0 is LauncherBackdrop } && chosen == recents[0], "And back to the launcher")
         print("macos-launcher: all tests passed")

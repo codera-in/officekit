@@ -114,6 +114,51 @@ func launcherSections(items: [GlobalPickerItem], query: String, chip: String, st
     return sections + ordered.map { $0.element.section }
 }
 
+// MARK: - Clipboard and Snippets
+
+/// The rows of the Clipboard and Snippets panels. Pinned clips keep their place on top, under their own heading;
+/// snippets are listed under their folders until something is typed.
+func pickerSections(items: [GlobalPickerItem], query: String, chip: String, snippets: Bool) -> [LauncherSection] {
+    let rows = globalPickerFilter(items, query: query, chip: chip)
+    guard !rows.isEmpty else { return [] }
+    guard chip == "all", launcherWords(query).isEmpty else { return [LauncherSection(title: "", items: rows)] }
+    if snippets {
+        var folders: [String] = []
+        for row in rows where !folders.contains(row.badge) { folders.append(row.badge) }
+        guard folders.count > 1 else { return [LauncherSection(title: "", items: rows)] }
+        return folders.map { folder in LauncherSection(title: folder.isEmpty ? "No folder" : folder, items: rows.filter { $0.badge == folder }) }
+    }
+    let pinned = rows.filter(\.pinned), rest = rows.filter { !$0.pinned }
+    guard !pinned.isEmpty, !rest.isEmpty else { return [LauncherSection(title: "", items: rows)] }
+    return [LauncherSection(title: "Pinned", items: pinned), LauncherSection(title: "Recent", items: rest)]
+}
+
+/// Return right after opening pastes what was copied last, so the choice starts below the pinned clips.
+func pickerFirst(_ sections: [LauncherSection]) -> Int {
+    sections.count == 2 && sections[0].title == "Pinned" ? sections[0].items.count : 0
+}
+
+/// The line under the preview of a text: where it came from, when, and how long it is.
+func pickerCaption(_ item: GlobalPickerItem, snippets: Bool) -> String {
+    let length = item.count == 1 ? "1 character" : "\(item.count.formatted(.number.locale(Locale(identifier: "en_US")))) characters"
+    if snippets { return [item.subtitle.isEmpty ? "" : "Keyword \(item.subtitle)", item.badge, length].filter { !$0.isEmpty }.joined(separator: " · ") }
+    let source = globalPickerSource(app: item.kind == "dictation" ? "" : item.subtitle, age: item.badge)
+    return "\(item.kind == "dictation" ? source.replacingOccurrences(of: "Copied", with: "Dictated") : source) · \(length)"
+}
+
+func pickerEmptyMessage(query: String, chip: String, snippets: Bool) -> (String, String) {
+    let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !typed.isEmpty { return ("Nothing with “\(typed)”", chip == "all" ? "Try another word from the text." : "Press ⇥ to look in the other tabs.") }
+    if snippets { return chip == "all" ? ("No snippets yet", "Save text you reuse in Clipboard and snippets.") : ("This folder is empty", "Add a snippet to it in Clipboard and snippets.") }
+    switch chip {
+    case "image": return ("No images yet", "Copy a picture or a screenshot and it shows here.")
+    case "link": return ("No links yet", "Copy a web address and it shows here.")
+    case "pinned": return ("Nothing pinned", "Press ⌘P on a clip to keep it here.")
+    case "dictation": return ("No dictation yet", "What you dictate shows here.")
+    default: return ("Nothing copied yet", "Copy something in any app and it shows here.")
+    }
+}
+
 // MARK: - Places
 
 struct LauncherCell: Equatable {

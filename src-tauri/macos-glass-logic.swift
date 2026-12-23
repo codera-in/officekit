@@ -190,26 +190,11 @@ enum OfficeKitPanelSpec {
         static let searchFont = 22.0
     }
 
-    /// Clipboard and Snippets (`.panel`, `.prow2`, `.calcrow`).
+    /// Clipboard and Snippets: the launcher's panel, wider, with the chosen item shown beside its list.
     enum Picker {
-        static let width = 680.0
-        static let radius = 18.0
-        static let searchHeight = 58.0
-        static let searchFont = 19.0
-        static let glyph = 20.0
-        static let chipHeight = 26.0
-        static let chipFont = 12.5
-        static let rowHeight = 46.0
-        static let rowRadius = 10.0
-        static let well = 30.0
-        static let wellRadius = 8.0
-        static let wellGlyph = 16.0
-        static let titleFont = 14.0
-        static let subtitleFont = 12.5
-        static let shortcutFont = 11.0
-        static let footerFont = 12.0
-        static let calcRadius = 12.0
-        static let calcAnswerFont = 24.0
+        static let width = 800.0
+        static let height = 512.0
+        static let list = 356.0
     }
 
     /// The menu-bar drawers (`.drawer`, `.mb-*`).
