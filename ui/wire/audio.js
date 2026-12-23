@@ -240,11 +240,11 @@ if(OfficeKitData.source==='real'){
     const N=A.native, steps=AU.setupSteps(view,panel,N), miss=steps.filter(s=>s.required&&!s.done).length; if(!miss) return '';
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
-    const row=s=>{ const mark=s.done?ico('check'):String(++n);
+    const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'·';
       const [title,sub,act]=s.id==='model'?['Download a speech model',m.message||(s.done?'Model ready. Speech to text works offline.':'Checking local model…'),s.done||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
-        :['Accessibility','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
+        :['Accessibility (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
       return `<li class="pg-step${s.done?' done':''}"><span class="pg-n" aria-hidden="true">${mark}</span><span class="pg-st"><b>${title}</b><small class="${s.id==='model'&&m.state==='failed'?'err':''}">${esc(sub)}</small>${s.id==='model'&&m.state==='preparing'?`<span class="prog" role="progressbar" aria-label="Speech model setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${frac??0}"><i style="width:${frac??35}%"></i></span>`:''}</span>${act}</li>`; };
     return `<div class="pg-setup" role="group" aria-labelledby="pg-stt"><p class="pg-stt" id="pg-stt">${miss} ${miss===1?'step':'steps'} before you can ${panel==='record'?'record':'transcribe'}</p><ol>${steps.map(row).join('')}</ol></div>`;
   }
@@ -372,7 +372,7 @@ if(OfficeKitData.source==='real'){
         ownBar(`${ico('check')}Transcribed on this Mac`,[{l:V.copied?'Copied ✓':'Copy',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>copyText('voice',r.tab==='translation'?r.translation:r.text))},
           {l:'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>r.tab==='translation'?saveText('voice',r.translation,`officekit-translation-${day()}.txt`,'text/plain;charset=utf-8','English translation downloaded as a text file.','English translation saved.')
             :saveText('voice',r.text,`transcript-${day()}.txt`,'text/plain;charset=utf-8','Transcript downloaded as a text file.','Transcript saved.'))}],'ok'); }
-      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'',[]);
+      else if(panel==='record') ownBar(steps?'Set up what is listed above to record':other?`Recording in ${esc(recName())}`:'',[]);
       else ownBar('',[]);
     };
     const histById=id=>histList().find(x=>x.id===id);
@@ -457,7 +457,7 @@ if(OfficeKitData.source==='real'){
       else if(r){ const rt=r.shown, text=activeMeetingText(r);
         ownBar(r.snapshotId?`${ico('check')}Notes saved`:'',[{l:V.copied?'Copied ✓':rt==='notes'?'Copy notes':'Copy',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>copyText('meeting',activeMeetingText(r)))},
           {l:rt==='notes'?'Download .md':'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>downloadMeeting(r))}],r.snapshotId?'ok':''); }
-      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[]);
+      else if(panel==='record') ownBar(steps?'Set up what is listed above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[]);
       else ownBar('',[]);
     };
     v.onclick=e=>{
@@ -503,7 +503,7 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ══ Speech Coach (1.0.190 renderSpeechCoachNoteDetails and the audio module's renderCoach) ══ */
-  const LANG_PATTERNS={'grammar.subject_verb':'subject–verb agreement','grammar.tense':'verb tense','grammar.articles':'article use','grammar.prepositions':'preposition choice','grammar.sentence_clarity':'sentence clarity',
+  const LANG_PATTERNS={'grammar.subject_verb':'mix-up between subject and verb (“the prices is”)','grammar.tense':'verb tense','grammar.articles':'article use','grammar.prepositions':'preposition choice','grammar.sentence_clarity':'sentence clarity',
     'vocabulary.vague_word':'vague word choice','vocabulary.repetition':'repeated wording','vocabulary.precision':'word precision','vocabulary.word_choice':'word choice'};
   const GOALS={pace:'Stay near your pace range and pause between key points.',fillers:'Replace a filler word with a brief pause when you notice one.',pauses:'Leave a brief pause between main points.',grammar:'Check a possible grammar suggestion, then try the corrected phrasing in your next sentence.'};
   function coachModel(){
@@ -549,7 +549,7 @@ if(OfficeKitData.source==='real'){
       if(ts.tab==='Overview'){
         const pn=AU.paceNote(M.pace,M.settings), fc=AU.fillerChange(M.sessions), pts=AU.trendPoints(M.sessions);
         const fnote=fc===null?'Lower is better':Math.abs(fc)<0.1?'About the same as before':`${fc<0?'↓':'↑'} ${Math.abs(fc).toFixed(1)} since the sessions before`;
-        const tiles=C.loaded&&M.sessions.length&&M.state!=='unavailable'?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">${M.pace===null?'—':M.pace}<small>words/min</small></div><div class="sub${pn.tone==='ok'?' pg-ok':''}">${esc(pn.text)}</div></div><div class="tile"><h3>Filler words</h3><div class="big">${M.fillers}<small>per 100 words</small></div><div class="sub">${esc(fnote)}</div></div><div class="tile"><h3>Sessions</h3><div class="big">${M.sessions.length}</div><div class="sub">${M.pitch===null?'Pitch median —':`Pitch median ${M.pitch} Hz`}</div></div></div>
+        const tiles=C.loaded&&M.sessions.length&&M.state!=='unavailable'?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">${M.pace===null?'—':M.pace}<small>words/min</small></div><div class="sub${pn.tone==='ok'?' pg-ok':''}">${esc(pn.text)}</div></div><div class="tile"><h3>Filler words</h3><div class="big">${M.fillers}<small>per 100 words</small></div><div class="sub">${esc(fnote)}</div></div><div class="tile"><h3>Sessions</h3><div class="big">${M.sessions.length}</div><div class="sub">${M.pitch===null?'':`Your usual pitch: ${M.pitch} Hz`}</div></div></div>
           ${pts?`<div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px"><polyline points="${pts}" fill="none" stroke="var(--chart)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>`:''}`:'';
         const status=!C.loaded?(paid?'Loading local coaching history…':'Speech Coach history appears here once OfficeKit is activated.'):C.err||M.status;
         body=`${tiles}<div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.loaded&&M.state==='paused'?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${C.loaded&&!C.err&&M.retro?`<p class="pg-retro">${esc(M.retro)}</p>`:''}

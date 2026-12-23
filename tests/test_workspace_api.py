@@ -747,7 +747,7 @@ class WorkspaceApiTests(unittest.TestCase):
 
         self.assertEqual(invalid.status_code, 422)
         self.assertEqual(oversized.status_code, 413)
-        self.assertIn("4 MiB", oversized.json()["detail"])
+        self.assertIn("4 MB", oversized.json()["detail"])
 
 
 

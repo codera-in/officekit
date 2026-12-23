@@ -1556,7 +1556,6 @@ tr.mf-badrow td{background:var(--bad-soft)}tr.mf-warnrow td{background:var(--war
 .pcx-tscroll thead th{position:sticky;top:0;background:var(--card)}
 .pcx-ract{display:flex;gap:10px;align-items:center;padding:10px 16px;font-size:12.5px;border-top:1px solid var(--line)}
 .pcx-rc{margin-left:auto;font-size:12.5px}
-.pcx-stale{opacity:.45;margin-top:10px;pointer-events:none}
 .pcx-info{padding:12px 14px;margin:0 0 12px;font-size:13px;display:grid;gap:6px;justify-items:start}
 :is(.pcx-side,.pcx-g4,.pcx-grow) .fld.fld.fld{display:flex;flex-direction:column;align-items:stretch;gap:6px;border:0;padding:4px 0}
 .pcx-side .fld>label,.pcx-g4 .fld>label,.pcx-grow .fld>label{width:auto;flex:none}
@@ -3390,6 +3389,8 @@ input.serange{width:96px}
 .pg{display:block;width:100%;height:auto;border-radius:3px;box-shadow:0 0 0 .5px #0003,0 6px 16px -6px #0006}
 [data-theme=dark] svg.pg{filter:brightness(.88)}
 .fan{position:relative;flex:none;width:236px;height:220px}
+/* The small previews of a finished page keep the shape of a page. */
+.pcx-pg{width:150px;height:198px}.pcx-pg.land{width:198px;height:150px}
 .fan .pg{position:absolute;width:140px;left:46px;top:14px;transform-origin:50% 120%;transition:transform .35s var(--ease)}
 .fan .pg:nth-last-child(1){transform:rotate(7deg)}.fan .pg:nth-last-child(2){transform:rotate(-3deg)}.fan .pg:nth-last-child(3){transform:rotate(-13deg)}
 :is(.nl-hub:hover,.nl-hub .hot) .fan .pg:nth-last-child(1){transform:rotate(12deg)}:is(.nl-hub:hover,.nl-hub .hot) .fan .pg:nth-last-child(3){transform:rotate(-19deg)}
@@ -3802,6 +3803,52 @@ a.link:active{display:inline-block}
 .mf-photos :is(.chip-ok,.chip-n){background:var(--card);padding:0 8px;color:var(--ink)}.mf-photos .chip-ok{color:var(--ok)}
 .v-tool .card+.dv-panes{margin-top:14px}
 .mf-photos button.on{opacity:1}.mf-photos button.on img{opacity:.55}
+
+/* ── Pick, don't type: units, money, pages, corners and filters are chosen from lists ── */
+/* A wide window keeps the answer and what makes it side by side, instead of at the two edges of the screen. */
+@media(min-width:1500px){
+  .tool.calc{grid-template-columns:minmax(0,860px) 400px;justify-content:center;gap:56px;padding:clamp(20px,5vh,64px) 40px 0;align-items:start}
+  .nl-sum{max-height:100%;padding:0 0 110px}.nl-sum>*{margin:0}.nl-sum .answer-empty{margin:0}
+  .nl-in{max-height:calc(100% - 96px);border:0;border-radius:18px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:22px 24px}
+}
+.ch-units,.ch-slot,.ch-pgs{display:contents}
+/* Those groups are display:contents, so their rows need the line and the air every other row has. */
+:is(.ch-units,.ch-slot,.ch-pgs)>.fld{padding:10px 0;border-top:1px solid var(--line)}
+.ch-units>.fld:first-of-type,.fields>:is(.ch-units,.ch-pgs):first-child>.fld:first-of-type{border-top:0;padding-top:0}
+.ch-slot>.fld:has([data-own]),.ch-pgs>.fld+.fld,.ch-pgs>.fld+input+.fld{border-top:0;padding-top:0}
+:is(.ch-slot,.ch-pgs)>.help{margin:0;padding:0 0 10px;font-size:12.5px;color:var(--ink-2)}
+.pair>.card{margin-top:0}
+.ch-units .fld:has(#un-amt){display:flex;align-items:center;justify-content:space-between;gap:16px}.ch-units .fld:has(#un-amt)>label{margin:0}.ch-units .fld:has(#un-amt)>.input{width:168px;flex:none}.ch-units #un-amt{text-align:right;font-variant-numeric:tabular-nums}
+.ch-copy{display:inline-block;margin-top:10px;font-size:14px}
+.ch-cur{position:relative;display:inline-flex;align-items:center;gap:4px;margin:0 6px 0 -4px;padding:2px 4px;border-radius:6px;color:var(--ink-2)}
+.ch-cur::after{content:"";width:8px;height:5px;background:currentColor;opacity:.6;clip-path:polygon(0 0,100% 0,50% 100%)}
+.ch-cur:hover{background:var(--hover);color:var(--ink)}.ch-cur:focus-within{outline:2px solid var(--accent)}
+.ch-cur select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:14px}
+.ch-pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px;max-height:168px;overflow:auto;margin-top:10px;padding:2px}
+.ch-pages label{position:relative;margin:0!important;cursor:pointer}
+.ch-pages input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.ch-pages span{display:grid;place-items:center;height:30px;border-radius:7px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line)}
+.ch-pages label:hover span{background:var(--hover)}.ch-pages input:checked+span{background:var(--accent-soft);color:var(--accent-ink);font-weight:600;box-shadow:none}
+.ch-pages input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
+.fb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;font-size:13px}
+.fb .input{height:30px;border-radius:8px}.fb .input.sel{width:auto;max-width:220px;padding:0 10px}.fb .fb-v{width:180px}
+.fb-on{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.fb-chip{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 4px 0 10px;border-radius:7px;background:var(--accent-soft);color:var(--accent-ink);font-size:13px;overflow-wrap:anywhere}
+
+.ch-pages input:disabled{cursor:default}.ch-pages input:disabled+span{opacity:.35;box-shadow:none;background:none}
+.ch-units .fld:has(#un-amt){flex-wrap:wrap}.ch-units .fld:has(#un-amt)>.pl-try{flex:1 0 100%;margin:0}
+.ch-units #un-err{flex:1 0 100%;margin:0;color:var(--bad)}.ch-units .fld:has(#un-err:not([hidden])) .input{box-shadow:0 0 0 1px var(--bad)}
+/* Side by side panes are one height, and a wide table gets a wide window's room. */
+.dv-panes{align-items:stretch}.dv-panes>.dv-pane{display:flex;flex-direction:column}.dv-panes>.dv-pane>:is(textarea,.dv-ed,pre){flex:1 1 auto}
+@media(min-width:1500px){.tool.dv-wide:has(.dc-tablelayout){max-width:1500px}}
+/* Copies sit under the name of the file they are copies of. */
+.mf-xp>.checkrow{padding-left:0;padding-right:0}.mf-xp>.mf-unit{padding-left:26px}.mf-unit .v,.mf-xp>.checkrow .v{min-width:72px;text-align:right}
+.pg-erow.hi{scroll-margin:110px 0}
+.dv-sel select{padding-right:16px}
+.pg-cgrid>.card{margin-top:0}
+/* A color is a swatch to press, with its code beside it, in the row's own place like every other choice. */
+.fld.fx[data-fk=hex]{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.fld.fx[data-fk=hex]>label{margin:0}.fld.fx[data-fk=hex]>.input{width:150px;flex:none}.fld.fx[data-fk=hex]>:is(.fx-note,.help){flex:1 0 100%}
 
 /* ── Settings, small actions, states and pop-up menus in the new look. Loaded after look.css. ── */
 .win[data-view=settings] .scroll{padding:0}

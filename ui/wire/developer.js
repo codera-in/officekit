@@ -91,14 +91,9 @@ if(OfficeKitData.source==='real'){
     const S=DVS.ts; if(!TSX.zonesLoaded){ TSX.zonesLoaded=true; S.zones=DVW.loadZones(); }
     if(!S.text) S.text=String(Math.floor(Date.now()/1000));
     if(!TSX.loaded){ TSX.loaded=true; DSL.getJson('/api/developer/time-zones').then(d=>{ if(Array.isArray(d.zones)) TSX.known=d.zones.filter(z=>typeof z==='string'); if(typeof d.local_zone==='string') TSX.local=d.local_zone; if(st.spec&&dvViewOf(st.spec)==='Timestamp') paint(); },()=>{ TSX.loaded=false; }); }
-    const rows=()=>{ const d=TSX.data, local=tsLocal(), by=new Map(d.conversions.map(x=>[x.zone,x])), out=[], mine=by.get(local);
-      if(mine) out.push([`Your time (${mine.abbreviation})`,DVW.zoneRowText(mine),true]);
-      out.push(['UTC',d.instant_utc,true]);
-      S.zones.forEach(z=>{ const x=by.get(z); if(x) out.push([z.split('/').pop().replaceAll('_',' '),DVW.zoneRowText(x),true,z]); });
-      out.push(['Milliseconds',String(d.unix_milliseconds),true],['Relative',DVW.relativeText(Date.parse(d.instant_utc),Date.now()),false]);
-      return out; };
-    const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err;
-      out.innerHTML=err?errLine(err):!ok?'':`<div class="card"><table class="tb dv-rows"><tbody>${rows().map(x=>`<tr><td class="faint">${esc(x[0])}</td><td class="mono dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[2]?`<button class="row-act" data-dvt-copy="${esc(x[0])}" data-val="${esc(x[1])}">Copy</button>`:''}${x[3]?`<button class="row-act" data-dvt-rm="${esc(x[3])}">Remove</button>`:''}</td></tr>`).join('')}</tbody></table>
+    const rows=()=>{ const ms=Number(TSX.data.unix_milliseconds); return tmRows(ms,tsLocal(),S.zones,DVW.relativeText(ms,Date.now())); };
+    const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err; tmSync(ok?Number(TSX.data.unix_milliseconds):null);
+      out.innerHTML=err?errLine(err):!ok?'':`<div class="card">${tmTable(rows())}
         <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${[...new Set(TSX.known.filter(z=>TZ_WORDS[z]).map(tzCity))].sort().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
       const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; draw(); } if(e.key==='Enter') commit(z.value); }; }
       ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':''); };
@@ -116,9 +111,10 @@ if(OfficeKitData.source==='real'){
       TSX.ask(async()=>{ const rs=await Promise.all(DVW.zoneChunks(targets).map(chunk=>{ const r=DSL.timestampRequest({value:p.value,inputType:p.inputType,sourceZone:tsLocal(),fold:'earlier',targetZones:chunk}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.timestamp).then(DSL.expectObject); }));
         const d=rs[0]; d.conversions=rs.flatMap(x=>x.conversions); return d; })
       .then(({ok,v,e})=>{ if(!ok) return; TSX.data=v||null; draw(e&&(e.message||DSL.MESSAGES.timestamp)); }); };
-    v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card"><div class="fld"><div class="dv-lrow"><label for="dvt-in">Time to convert <span class="faint" id="dvt-unit"></span></label><a class="link" data-dvt="now">Now</a></div><div class="input"><input id="dvt-in" maxlength="64" value="${esc(S.text)}" placeholder="Seconds, milliseconds, microseconds or a date" spellcheck="false" autocomplete="off"></div></div></div><div id="dvt-out" style="margin-top:12px"></div></div>`;
+    v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card">${tmInputs(S)}</div><div id="dvt-out" style="margin-top:12px"></div></div>`;
     hydrate(v);
     let tm; $('#dvt-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+    $('#dvt-when').oninput=e=>{ S.text=tmPicked(e.target.value); $('#dvt-in').value=S.text; clearTimeout(tm); tm=setTimeout(paint,150); };
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-dvt]'))){ if(el.dataset.dvt==='now'){ S.text=String(Math.floor(Date.now()/1000)); $('#dvt-in').value=S.text; paint(); } else { S.adding=true; S.zerr=''; draw(); } return; }
       if((el=q('[data-dvt-copy]'))){ copyNow(el.dataset.val,`${el.dataset.dvtCopy} copied.`); return; }
@@ -138,7 +134,7 @@ if(OfficeKitData.source==='real'){
     const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
     const rowsOf=()=>[...DVW.caseRows(TXX.cases).map(([,l,x])=>[l,x,'case']),...TX_ROWS.map(([k,l])=>[l,String(TXX.transforms[k]??''),'tr'])];
     const draw=err=>{ const out=$('#dvx-out'); if(!out) return;
-      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p><a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
+      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p>No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
       if(err){ out.innerHTML=errLine(err); ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
       if(!TXX.counts) return;
       const rs=rowsOf();
@@ -185,8 +181,8 @@ if(OfficeKitData.source==='real'){
         const removed=[d.removed_empty?`${n0(d.removed_empty)} empty`:'',d.removed_duplicates?`${n0(d.removed_duplicates)} duplicate${d.removed_duplicates===1?'':'s'}`:''].filter(Boolean);
         bar(`${n0(d.lines_in)} lines in, ${n0(d.lines_out)} out${removed.length?` · removed ${removed.join(' and ')}`:''}`,true); }); };
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
-      <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
-        <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'then')}</label>
+      <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','Ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
+        <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'Then').replace('<option selected>Keep<','<option selected value="Keep">Leave in that order<').replace('<option >Keep<','<option value="Keep">Leave in that order<')}</label>
         <p class="faint dv-applied" id="dvl-applied"></p></div>
       <div class="dv-panes"><div class="fld"><label for="dvl-in">Lines</label><textarea class="ta dv-code dv-tall" id="dvl-in" maxlength="1048576" spellcheck="false" placeholder="Type or paste lines">${esc(S.text)}</textarea></div>
       <div class="fld"><label for="dvl-out">Result</label><textarea class="ta dv-code dv-tall" id="dvl-out" readonly></textarea></div></div><div id="dvl-err"></div></div>`;

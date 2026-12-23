@@ -28,11 +28,11 @@ class ScreenshotWebpSizeError(ScreenshotEditError):
 class ScreenshotOutputLimitError(ScreenshotEditError):
     """The encoded image exceeded its bounded output budget."""
 
-    public_message = "Edited PNG exceeds the 64 MiB output limit."
+    public_message = "Edited PNG exceeds the 64 MB output limit."
     _messages = {
-        "png": "Edited PNG exceeds the 64 MiB output limit.",
-        "jpeg": "Edited JPEG exceeds the 64 MiB output limit.",
-        "webp": "Edited WebP exceeds the 64 MiB output limit.",
+        "png": "Edited PNG exceeds the 64 MB output limit.",
+        "jpeg": "Edited JPEG exceeds the 64 MB output limit.",
+        "webp": "Edited WebP exceeds the 64 MB output limit.",
     }
 
     def __init__(self, target_format: str = "png"):

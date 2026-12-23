@@ -105,7 +105,7 @@ class TestModule3PdfSecurityEngine(unittest.TestCase):
             with self.subTest(operation=message):
                 self.assertEqual(output, b"")
                 self.assertFalse(succeeded)
-                self.assertEqual(message, "The processed PDF exceeds the supported 64 MiB output limit.")
+                self.assertEqual(message, "The processed PDF exceeds the supported 64 MB output limit.")
 
     def test_legacy_merge_and_split_helpers_share_the_pdf_output_limit(self):
         first = self._create_sample_pdf()
@@ -121,7 +121,7 @@ class TestModule3PdfSecurityEngine(unittest.TestCase):
 
         for outcome in (merged, split):
             self.assertFalse(outcome[-2])
-            self.assertEqual(outcome[-1], "The processed PDF exceeds the supported 64 MiB output limit.")
+            self.assertEqual(outcome[-1], "The processed PDF exceeds the supported 64 MB output limit.")
 
 if __name__ == "__main__":
     unittest.main()

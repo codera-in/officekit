@@ -233,6 +233,7 @@ test('Rotate runs the slice: its checks first, then its options and done line', 
   await open(page, 'pdf_rotate_pages');
   await choose(page, [pdfFile('scan.pdf')]);
   await page.locator('#f-angle').selectOption('90° left');
+  await page.locator('#pg-way').selectOption('pick');
   await page.locator('#f-pages').fill('5, 1-3');
   await page.locator('#b-act').click();
   await expect(page.locator('#status')).toHaveText('Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.');

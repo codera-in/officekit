@@ -196,7 +196,7 @@ test('Find duplicate files opens on its group: one copy always kept, the keep ru
   await expect(g).toContainText('1 set · 300 MB');
   await expect(g.locator('.chip-ok')).toHaveCount(1);
   await expect(g.locator('.mf-unit').first()).toContainText('~/Movies/');
-  await expect(g).toContainText('Copies are byte-for-byte identical');
+  await expect(g).toContainText('Every copy is exactly the same inside');
   await g.locator('.checkrow[data-stocb]').click();
   await expect(page.locator('#b-act')).toHaveText('Move 300 MB to Trash');
   await expect(g.locator(`[data-stocb="i:${b.id}"]`)).toHaveAttribute('aria-checked', 'true');

@@ -78,9 +78,13 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec), k=sliceKey(spec.id), files=filesOf(ts);
     if(!canRun(BYID[spec.id])) return;
     if(spec.id==='pdf_unlock'&&files.length) unlockCheck(spec);
-    if(k&&COUNTS.has(k)&&files.length) SL.loadPageCounts(files,apiFetch,apiUrl).then(()=>{
-      files.forEach(f=>{ const r=ts.files.find(x=>x.file===f), n=(SL.batesRanges([f],{start:1})||[])[0]; if(r&&n) r.meta=`${n.pages} page${n.pages===1?'':'s'} · ${PD.size(f.size)}`; });
-      if(here(spec)&&!ts.busy) redrawInput(spec); }).catch(()=>{});
+    // Choosing pages from a list needs the count too: "Last page", "Even pages" and the page boxes.
+    const picks=(spec.fields||[]).some(f=>f.id==='pages'||f.id==='every'); ts.countBad=false;
+    if((k&&COUNTS.has(k)||picks)&&files.length){ const bad=()=>{ ts.countBad=ts.files.some(r=>r.file===files[0]); };
+      SL.loadPageCounts(files,apiFetch,apiUrl).then(()=>{
+      files.forEach(f=>{ const r=ts.files.find(x=>x.file===f), n=(SL.batesRanges([f],{start:1})||[])[0]; if(r&&n) r.meta=`${n.pages} page${n.pages===1?'':'s'} · ${PD.size(f.size)}`; else if(r) bad(); }); },bad).then(()=>{
+      if(!here(spec)||ts.busy||ts.done) return; redrawInput(spec);
+      if(picks&&(pageWay(ts.values)==='pick'||$('#f-every'))){ const i=document.activeElement, id=i&&i.closest&&i.closest('#tfields')?i.id:'', at=id&&i.selectionStart; redrawFields(spec); const n=id&&$('#'+id); if(n){ n.focus(); if(at!=null) n.setSelectionRange(at,at); } } }); }
   }
   // Unlock asks the engine first whether the file needs a password at all (1.0.190 checkPdfUnlockPassword).
   async function unlockCheck(spec){
@@ -122,6 +126,7 @@ if(OfficeKitData.source==='real'){
 
   /* ── the run ── */
   const extraFor=(spec,ts)=>{ if(coreTask(spec.id)!=='split') return {};
+    if(ts.values.parity===SPLIT_EVERY) return {groups:splitEvery(ts)};
     return {groups:spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4)).map(g=>({name:ts.values[g+'name'],pageRanges:ts.values[g+'pages']}))}; };
   async function pdfRun(spec){
     const ts=tstate(spec), t=BYID[spec.id], id=spec.id, k=sliceKey(id);

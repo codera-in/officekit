@@ -60,7 +60,7 @@ def test_batch_resize_enforces_one_aggregate_input_budget(monkeypatch):
     )
 
     assert response.status_code == 413
-    assert response.json()["detail"] == "The image batch exceeds the supported 64 MiB input limit."
+    assert response.json()["detail"] == "The image batch exceeds the supported 64 MB input limit."
 
 
 def test_batch_resize_enforces_cumulative_decoded_pixel_work(monkeypatch):
@@ -105,7 +105,7 @@ def test_batch_resize_bounds_the_final_zip_output(monkeypatch):
     )
 
     assert response.status_code == 413
-    assert response.json()["detail"] == "The resized image batch exceeds the supported 64 MiB output limit."
+    assert response.json()["detail"] == "The resized image batch exceeds the supported 64 MB output limit."
 
 
 def test_batch_resize_rejects_malformed_image_without_partial_zip():

@@ -14,6 +14,7 @@ const plZones=val=>{ const here=tzHere(), all=[...new Set([here,...Object.keys(T
   return `<option value="">Don’t adjust</option><option value="${esc(here)}" ${val===here?'selected':''}>${esc(name(here))} (your time)</option>${all.filter(z=>z!==here).sort((a,b)=>name(a).localeCompare(name(b))).map(z=>`<option value="${esc(z)}" ${z===val?'selected':''}>${esc(name(z))}</option>`).join('')}`; };
 /* Called from fieldsHTML with the field; null when the field is an ordinary one. */
 function plainField(f,val,vals,id,lbl,help){
+  const chosen=chooseField(f,val,vals,id,lbl,help); if(chosen!==null) return chosen;
   const keep=`<input type="hidden" id="${id}" data-f="${f.id}" value="${esc(val??'')}">`;
   if(f.look==='shifts') return `<div class="fld pl-shifts" data-pl="shifts"><span class="lbl">${lbl}</span>${keep}${plShifts(val).map((r,i)=>`<div class="pl-shift" role="group" aria-label="Shift ${i+1}"><div><input class="pl-in" type="date" data-plk="date" value="${esc(r.date)}" aria-label="Shift ${i+1} date"><button type="button" class="row-act" data-plx="${i}" aria-label="Remove shift ${i+1}">×</button></div><div><label>Start<input class="pl-in" type="time" data-plk="start" value="${esc(r.start)}"></label><label>End<input class="pl-in" type="time" data-plk="end" value="${esc(r.end)}"></label><label>Break (min)<input class="pl-in" type="number" min="0" max="1440" step="1" data-plk="rest" value="${esc(r.rest)}"></label></div></div>`).join('')}${plLink('data-pladd="shift"','Add a shift')}${help}</div>`;
   if(f.look==='dates'){ const days=String(val??'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
@@ -23,10 +24,9 @@ function plainField(f,val,vals,id,lbl,help){
   if(f.over) return `<div class="fld pl-frac" role="group" aria-label="${lbl}"><span class="lbl">${lbl}</span><div><input class="pl-in" type="number" step="1" id="${id}" data-f="${f.id}" value="${esc(val??'')}" aria-label="${lbl}, top number"><span aria-hidden="true">/</span><input class="pl-in" type="number" step="1" id="f-${f.over}" data-f="${f.over}" value="${esc(vals[f.over]??'')}" aria-label="${lbl}, bottom number"></div>${help}</div>`;
   return null;
 }
-/* Under a field: things to try, keys that write a function, or parts to add to the text. */
+/* Under a field: things to try, or keys that write a function. */
 const plainExtra=(f,id)=>(f.keys?`<div class="pl-keys" role="group" aria-label="Add to the calculation">${PL_KEYS.map(([k,t])=>`<button type="button" data-plput="${esc(t)}" data-plto="${id}">${k}</button>`).join('')}</div>`:'')
-  +(f.tryit?`<div class="pl-try"><span>Try</span>${f.tryit.map(t=>plLink(`data-plset="${esc(t)}" data-plto="${id}"`,t)).join('')}</div>`:'')
-  +(f.parts?(setTimeout(plainPreview,0),`<div class="pl-try"><span data-plwhere>${/Right$/.test(id)?'Add to center':'Add'}</span>${PL_TOKENS.slice(0,f.parts).map(([n,t])=>plLink(`data-plput="${t}" data-plto="${id.replace(/Right$/,'Centre')}"`,n)).join('')}</div><p class="help" data-plprev></p>`):'');
+  +(f.tryit?`<div class="pl-try"><span>Try</span>${f.tryit.map(t=>plLink(`data-plset="${esc(t)}" data-plto="${id}"`,t)).join('')}</div>`:'');
 {
   const tell=i=>i.dispatchEvent(new Event('input',{bubbles:true}));
   const redraw=(box,focus)=>{ const spec=st.spec, f=spec.fields.find(x=>x.look===box.dataset.pl), ts=tstate(spec); if(!f) return; const id='f-'+f.id, help=f.help?`<div class="help">${esc(f.help)}</div>`:'';
@@ -40,11 +40,9 @@ const plainExtra=(f,id)=>(f.keys?`<div class="pl-keys" role="group" aria-label="
       if(!days.includes(i.value)) write(box,[...days,i.value].sort().join('\n')); redraw(box,'#pl-day'); }
     else if((el=q('[data-plx]'))){ const box=q('[data-pl]'), n=+el.dataset.plx, h=$('[data-f]',box); write(box,box.dataset.pl==='shifts'?plShiftText(rowsOf(box).filter((_,i)=>i!==n)):h.value.split('\n').filter((_,i)=>i!==n).join('\n')); redraw(box,'[data-pladd]'); }
     else if((el=q('[data-plset]'))){ const i=$('#'+el.dataset.plto); i.value=el.dataset.plset; tell(i); i.focus(); }
-    else if((el=q('[data-plput]'))){ let i=$('#'+el.dataset.plto); const near=plLast&&plLast.isConnected&&plLast.closest('.fields')===i.closest('.fields')&&el.closest('.pl-try')&&/^f-[hf](Left|Centre|Right)$/.test(plLast.id)?plLast:i; i=near;
+    else if((el=q('[data-plput]'))){ const i=$('#'+el.dataset.plto);
       const a=i.selectionStart??i.value.length, b=i.selectionEnd??a; i.setRangeText(el.dataset.plput,a,b,'end'); tell(i); i.focus(); }
     else return; e.preventDefault(); };
-  let plLast=null;
-  document.addEventListener('focusin',e=>{ const t=e.target; if(t.matches&&t.matches('input[data-f]')){ plLast=t; const m=/^f-[hf](Left|Centre|Right)$/.exec(t.id), w=m&&$('[data-plwhere]',t.closest('.fields')); if(w) w.textContent=`Add to ${m[1].toLowerCase().replace('centre','center')}`; } });
   document.addEventListener('click',press);
   document.addEventListener('keydown',e=>{ if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('a.link[role=button][data-pladd],a.link[role=button][data-plset],a.link[role=button][data-plput]')) press(e); else if(e.key==='Enter'&&e.target.id==='pl-day') $('[data-pladd="day"]').click(); });
   document.addEventListener('input',e=>{ const t=e.target; if(t.dataset&&t.dataset.plk){ const box=t.closest('[data-pl]'); write(box,plShiftText(rowsOf(box))); } });
@@ -81,12 +79,13 @@ const plLabel=x=>esc(x[0])+(x[3]?`<small>${esc(x[3])}</small>`:''), plFull=x=>x[
 function plainResult(r,spec){
   if(spec.id==='math_eval'&&r.kind==='text'){ const i=String(r.text).lastIndexOf(' = '); if(i>0) r={...r,kind:'kv',items:[[r.text.slice(0,i),r.text.slice(i+3)]]}; }
   if(r.kind!=='kv'||!Array.isArray(r.items)) return r;
+  r=moneyResult(r,spec,tstate(spec).values);
   return {...r,title:/^(Latest result|Difference)$/.test(r.title||'')?'':r.title,items:plainItems(spec,r.items)};
 }
 const plainError=m=>m.replace(/ times use the form HH:MM\.| needs a start time, an end time and optional break minutes\./,' needs a start and an end time.').replace('A time zone needs a date on every row','Add a date to every shift.');
 /* Strength in words; the number of bits is for those who want it. */
 const plStrength=b=>!Number.isFinite(b)?'—':b<50?'Weak':b<70?'Fair':b<100?'Strong':'Very strong';
 /* Header, footer and page numbers: what the text prints as, and which box a part goes into. */
-function plainPreview(){ const box=$('#tfields [data-plprev]'); if(!box) return; const spec=st.spec, v=tstate(spec).values, say=t=>String(t||'').replaceAll('{n}','3').replaceAll('{total}','20').replaceAll('{date}',v.dateFormat||'').replaceAll('{file}','Report').trim();
-  const ids=v.band?['Left','Centre','Right'].map(x=>v.band[0].toLowerCase()+x):['template'], out=ids.map(k=>say(v[k])).filter(Boolean); const text=out.length?`Prints as: ${out.join('  ·  ')}`:'Nothing to print yet.'; if(box.textContent!==text) box.textContent=text; }
+function plainPreview(){ const box=$('#tfields [data-plprev]'); if(!box) return; const spec=st.spec, ts=tstate(spec), v=ts.values, say=t=>String(t||'').replaceAll('{n}',v.band?1:v.start||1).replaceAll('{total}',pageCount(ts)||1).replaceAll('{date}',(dateSays()[v.dateFormat]||'').replace(/ \(.*/,'')).replaceAll('{file}',(ts.files[0]||{}).name||'Report.pdf').trim();
+  const ids=v.band?['Left','Centre','Right'].map(x=>v.band[0].toLowerCase()+x):['template'], out=ids.map(k=>say(v[k])).filter(Boolean); const text=out.length?`Page 1 prints: ${out.join('  ·  ')}`:'Nothing to print yet.'; if(box.textContent!==text) box.textContent=text; }
 document.addEventListener('input',()=>setTimeout(plainPreview,0));

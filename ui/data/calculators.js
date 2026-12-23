@@ -423,7 +423,7 @@
         kind: 'list', title: `✓ ${d.category_label} · ${d.unit_label}`,
         items: d.results.map(item => {
           const value = String(Number(Number(item.value).toPrecision(10)));
-          return { t: `${value} ${item.symbol}`, s: item.label.toLowerCase() === item.symbol.toLowerCase() ? '' : item.label };
+          return { t: `${value} ${item.symbol}`, s: item.label.toLowerCase() === item.symbol.toLowerCase() ? '' : item.label, u: item.unit };
         }),
         copy: false, rowCopy: true, download: false,
       }),

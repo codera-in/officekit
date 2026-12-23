@@ -78,11 +78,11 @@
     return null;
   }
 
-  // One settings field: what the form shows (targetBytes in MiB) and what the job gets back.
-  const toField = (key, value) => (key === 'targetBytes' ? value / 1048576 : value);
+  // One settings field: what the form shows (targetBytes in MB, as Finder counts them) and what the job gets back.
+  const toField = (key, value) => (key === 'targetBytes' ? value / 1e6 : value);
   const fromField = (key, raw, template) => {
     if (typeof template === 'boolean') return !!raw;
-    if (typeof template === 'number') { const n = raw === '' || raw === null ? NaN : Number(raw); return key === 'targetBytes' ? Math.max(1, Math.round(n * 1048576)) : n; }
+    if (typeof template === 'number') { const n = raw === '' || raw === null ? NaN : Number(raw); return key === 'targetBytes' ? Math.max(1, Math.round(n * 1e6)) : n; }
     return String(raw);
   };
   // The form's checks (1.0.190 used the inputs' own min/max/step and its quality-order rule). '' when the settings are fine.

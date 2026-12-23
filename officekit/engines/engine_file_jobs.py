@@ -43,7 +43,7 @@ MAX_UNDOS = 20
 JOB_TTL = 1800
 # Find files merges only development-only scans, so it stays development-only too.
 DEV_ONLY_KINDS = DEVELOPMENT_ONLY_KINDS | {'find-files'}
-# Part sizes stop one byte short of 4 GiB so a part can sit on a FAT32 drive.
+# Part sizes stop one byte short of 4 GB so a part can sit on a FAT32 drive.
 MAX_PART_BYTES = 4 * 1024 ** 3 - 1
 
 
@@ -544,7 +544,7 @@ class FileJobStore:
                         continue
                     budget_total += len(rendition.content)
                     if budget_total > MAX_OUTPUT_BYTES:
-                        raise ValueError('Output exceeds 32 GiB limit')
+                        raise ValueError('Output exceeds 32 GB limit')
                     out_name = self._image_output_name(item.name, rendition.extension, used)
                     if stage_fd is not None:
                         descriptor = os.open(out_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644, dir_fd=stage_fd)
@@ -1118,7 +1118,7 @@ class FileJobStore:
             self._check(job)
             total += len(chunk)
             if total > budget:
-                raise ValueError('Output exceeds 32 GiB limit')
+                raise ValueError('Output exceeds 32 GB limit')
             target.write(chunk)
         return total
 
@@ -1524,7 +1524,7 @@ class FileJobStore:
                 seen_files.add(rel)
                 total += value.st_size
                 if total > MAX_OUTPUT_BYTES:
-                    raise ValueError('Archive exceeds the 32 GiB extraction limit')
+                    raise ValueError('Archive exceeds the 32 GB extraction limit')
         if seen_files != set(expected_files):
             raise ValueError('The extracted files do not match the validated archive listing.')
 

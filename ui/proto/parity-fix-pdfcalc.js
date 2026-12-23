@@ -25,6 +25,7 @@ const stem=f=>((f&&f.name)||'document.pdf').replace(/\.[^.]+$/,'');
 /* ── small page previews (engine previews in today's app) ── */
 const POS={'Top left':'top:7px;left:8px','Top center':'top:7px;left:50%;transform:translateX(-50%)','Top centre':'top:7px;left:50%;transform:translateX(-50%)','Top right':'top:7px;right:8px','Bottom left':'bottom:7px;left:8px','Bottom center':'bottom:7px;left:50%;transform:translateX(-50%)','Bottom centre':'bottom:7px;left:50%;transform:translateX(-50%)','Bottom right':'bottom:7px;right:8px','Center':'top:50%;left:50%;transform:translate(-50%,-50%)'};
 const page=(inner,land)=>`<div class="pg pcx-pg${land?' land':''}">${'<div class="ln"></div>'.repeat(land?4:7)}${inner}</div>`;
+const contrastSay=s=>{ const m=/^([\d.]+) · (\w+)/.exec(s||''); return m?`${m[2]==='AA'?'Easy to read':+m[1]>=3?'Only for large text':'Hard to read'} · ${m[1]}`:s||''; };
 const roman=(n,up)=>{ let s=''; for(const [v,r] of [[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']]) while(n>=v){ s+=r; n-=v; } return up?s.toUpperCase():s; };
 function previewHTML(spec,ts){
   const v=ts.values, id=spec.id, total=pagesOf(ts.files[0]);
@@ -68,20 +69,24 @@ function previewHTML(spec,ts){
 
 /* ── split: named page groups that can be added and removed (up to 50) ── */
 const groups=spec=>spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4));
+const splitHeads=spec=>groups(spec).forEach((g,i)=>{ const f=spec.fields.find(x=>x.id===g+'name'); f.group=`PDF ${i+1}`; f.label='Name'; });
+if(SPECS.pdf_split) splitHeads(SPECS.pdf_split);
 function splitSync(spec){
   const ts=tstate(spec), n=groups(spec).length;
-  spec.action=ts.values.parity==='Odd pages'?'Save odd pages':ts.values.parity==='Even pages'?'Save even pages':`Create ${n} PDFs`;
+  splitHeads(spec);
+  spec.action=ts.values.parity===SPLIT_EVERY?(splitEvery(ts).length?`Create ${splitEvery(ts).length} PDFs`:'Split the PDF'):ts.values.parity==='Odd pages'?'Save odd pages':ts.values.parity==='Even pages'?'Save even pages':`Create ${n} PDFs`;
 }
 function splitAdd(spec){
   const ts=tstate(spec), g=groups(spec); if(g.length>=50) return;
   const k=PCX.split++, show={field:'parity',is:'Page ranges'}, at=spec.fields.findIndex(f=>f.id===g[g.length-1]+'pages')+1;
-  spec.fields.splice(at,0,{id:`g${k}name`,label:'Name of the new PDF',type:'text',default:`pages-${g.length+1}.pdf`,maxLength:120,showIf:show},{id:`g${k}pages`,label:'Pages',type:'text',placeholder:'For example: 1-3, 5',showIf:show});
-  ts.values[`g${k}name`]=`pages-${g.length+1}.pdf`; ts.values[`g${k}pages`]='';
-  redrawFields(spec); setTimeout(()=>{ const i=$(`#f-g${k}name`); if(i) i.focus(); },0);
+  spec.fields.splice(at,0,{id:`g${k}name`,label:'Name of the new PDF',type:'text',default:`part-${g.length+1}.pdf`,maxLength:120,showIf:show},{id:`g${k}pages`,label:'Pages',type:'text',placeholder:'For example: 1-3, 5',showIf:show});
+  ts.values[`g${k}name`]=`part-${g.length+1}.pdf`; ts.values[`g${k}pages`]='';
+  splitHeads(spec); redrawFields(spec); setTimeout(()=>{ const i=$(`#f-g${k}name`); if(i) i.focus(); },0);
 }
-function splitRemove(spec,g){ if(groups(spec).length<=2) return; spec.fields=spec.fields.filter(f=>f.id!==g+'name'&&f.id!==g+'pages'); redrawFields(spec); }
+function splitRemove(spec,g){ if(groups(spec).length<=2) return; spec.fields=spec.fields.filter(f=>f.id!==g+'name'&&f.id!==g+'pages'); splitHeads(spec); redrawFields(spec); }
 if(SPECS.pdf_split){ SPECS.pdf_split.fields.forEach(f=>{ if(/name$/.test(f.id)) f.maxLength=120; if(/pages$/.test(f.id)) f.maxLength=4096; });
   SPECS.pdf_split.compute=(v,_,files)=>{ const f=(files||[])[0]||{name:'Annual-report-2026.pdf'}, s=stem(f);
+    if(v.parity===SPLIT_EVERY){ const g=splitEvery(tstate(SPECS.pdf_split)); return {kind:'file',title:`${s}_split-pages.zip`,meta:`${g.length} PDFs created · They are saved together in one ZIP file.`,copy:false,download:true,reveal:true}; }
     if(v.parity!=='Page ranges'){ const o=v.parity==='Odd pages'?'odd':'even'; return {kind:'file',title:`${s}_${o}-pages.pdf`,meta:`${o[0].toUpperCase()+o.slice(1)} pages saved · In one new PDF, in page order.`,copy:false,download:true,reveal:true}; }
     const g=groups(SPECS.pdf_split); return {kind:'file',title:`${s}_split-pages.zip`,meta:`${g.length} PDFs created · They are saved together in one ZIP file.`,text:g.map(k=>`${v[k+'name']} (pages ${v[k+'pages']})`).join(', '),copy:false,download:true,reveal:true}; }; }
 if(SPECS.pdf_protect) SPECS.pdf_protect.compute=(v,_,files)=>({kind:'file',title:`${stem((files||[])[0])}_protected.pdf`,meta:v.mode==='Restrict only'?'PDF protected · It opens without a password; the restrictions need the owner password to change.':'PDF protected · AES-256 encryption. Remember the password: it can’t be recovered.',note:'The password fields are cleared once the copy exists. Passwords are never stored.',copy:false,download:true,reveal:true});
@@ -105,8 +110,10 @@ function pdfAfter(spec){
     else if(files.length>=need) s.textContent=`${noun(files.length)} ready. Originals remain unchanged.`;
   }
   if(spec.id==='pdf_from_documents'&&!files.length&&String(v.text||'').trim()&&!ts.done){ act.disabled=false; if(canRun(t)) s.textContent='Pasted text ready.'; }
-  let block='';
-  if(spec.id==='pdf_split'&&v.parity==='Page ranges'&&!ts.done){ const empty=groups(spec).some(g=>!String(v[g+'pages']||'').trim()); if(empty&&files.length){ act.disabled=true; if(canRun(t)) s.textContent='Choose pages for every group to continue.'; } }
+  let block=''; pageGridSync(ts); plainPreview();
+  if(files.length&&!ts.done&&canRun(t)){ const pg=pagesApply(spec,ts); if(pg){ act.disabled=true; s.textContent=pg; } }
+  if(spec.id==='pdf_split'&&v.parity==='Page ranges'&&!ts.done){ const empty=groups(spec).some(g=>!String(v[g+'pages']||'').trim()); if(empty&&files.length){ act.disabled=true; if(canRun(t)) s.textContent='Choose the pages for each new PDF to continue.'; } }
+  if(spec.id==='pdf_split'&&v.parity===SPLIT_EVERY&&!ts.done&&files.length&&canRun(t)&&splitBlock(ts)){ act.disabled=true; s.textContent=splitBlock(ts); }
   if(spec.id==='pdf_protect'&&!ts.done&&files.length){ block=protectCheck(v); if(block){ act.disabled=true; if(canRun(t)&&block!==true) s.textContent=block; } }
   if(spec.id==='pdf_unlock'){ const c=$('#tfields'); if(c) c.closest('.card').hidden=!!files.length&&(ts.pcState||'locked')!=='locked'&&!ts.done; }
   if(spec.id==='pdf_unlock'&&!ts.done&&files.length&&canRun(t)){ const k=ts.pcState||'locked'; if(k==='open'){ act.hidden=true; s.textContent='Nothing to unlock'; } else s.textContent=k==='restricted'?'Ready to remove restrictions':'Press Return to unlock'; }
@@ -131,11 +138,12 @@ function pdfAfter(spec){
     if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; h+=`<p class="pcx-line mono">${[...String(raw||'')].length} entered · ${bytes(raw)} normalized / 127 bytes</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
       if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div><div class="rlist">${g.map(k=>`<div class="li"><b>${esc(v[k+'name']||'Name an output')}</b><span>${v[k+'pages']?`pages ${esc(v[k+'pages'])}`:'No pages chosen yet'}</span><a class="row-act link ${g.length<=2?'dis':''}" data-pcsplit="${k}" aria-label="Remove part" title="${g.length<=2?'Two parts at least':'Remove part'}">×</a></div>`).join('')}</div><p class="faint pcx-cap">Download preview · split-pages.zip</p></div>`;
+      else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, saved together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
       else h+=`<p class="pcx-line">Every ${v.parity==='Odd pages'?'odd':'even'} page of the file goes into one new PDF, in page order.</p>`; }
     if(files.length||spec.id==='pdf_merge'){
       let line='';
       if(spec.id==='pdf_merge') line=files.length<2?'Choose at least two PDF files to merge.':`${files.length} files · ${P[0]} · output: ${out}`;
-      else if(spec.id==='pdf_split') line=v.parity==='Page ranges'?'':`One PDF with the ${v.parity==='Odd pages'?'odd':'even'} pages, in order · output: ${stem(files[0])}_${v.parity==='Odd pages'?'odd':'even'}-pages.pdf`;
+      else if(spec.id==='pdf_split') line=v.parity==='Page ranges'||v.parity===SPLIT_EVERY?'':`One PDF with the ${v.parity==='Odd pages'?'odd':'even'} pages, in order · output: ${stem(files[0])}_${v.parity==='Odd pages'?'odd':'even'}-pages.pdf`;
       else if(spec.id==='pdf_compress') line=`${files[0].name} · ${P[0]} · output: ${out}`;
       else if(P&&!/rendered by the engine/.test(P[0])) line=`${noun(files.length)} · ${P[0]}${out?' · output: '+out:''}`;
       if(line) h+=`<div class="pcx-prev"><span class="lbl">Output preview</span><p>${esc(line)}</p></div>`;
@@ -172,17 +180,18 @@ const unitCommas=el=>$$('.rlist .li b',el).forEach(b=>{ b.textContent=b.textCont
 function calcPaint(spec){
   const ts=tstate(spec), el=$('#tresult'); if(!el||!canRun(BYID[spec.id])) return;
   if(spec.id==='time_zone_converter') foldSync(spec,ts);
+  if(spec.id==='units_convert'){ const x=$('#un-err'); if(x){ x.hidden=!/isn't a unit/.test(ts.error||''); x.textContent=x.hidden?'':'OfficeKit does not know this unit. Pick one below.'; } }
   if(ts.error){
     const m=plainError(ts.error);
     if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m==='Enter an expression to calculate.'?'Type a calculation, or press an example.':m)}</b></div></div>`; return; }
-    if(spec.id==='units_convert'){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>${ts.pcLast?`<div class="pcx-stale" data-stale>${resultHTML(ts.pcLast,spec,ts)}</div>`:''}`; unitCommas(el); hydrate(el); return; }
+    if(spec.id==='units_convert'){ el.innerHTML=/^(Type a number|Start with|Add a unit)/.test(m)?'<div class="answer-empty"><div><b>Type an amount to convert it.</b></div></div>':`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`; hydrate(el); return; }
     const p=PROMPT.find(x=>x[0].test(m));
     el.innerHTML=`<div class="errline pcx-err">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
   }
-  const r=ts.result; if(!r) return;
-  const pic=calcPicture(spec,ts), top=$('.kv .hero',el); if(pic&&top) top.insertAdjacentHTML('afterend',pic); plainAnswer(spec,el);
+  if(!ts.result) return;
+  if(spec.id==='units_convert'){ if(!unPaint(ts,el)) unitCommas(el); return; }
+  const r=moneyResult(ts.result,spec,ts.values), pic=calcPicture(spec,{...ts,result:r}), top=$('.kv .hero',el); if(pic&&top) top.insertAdjacentHTML('afterend',pic); plainAnswer(spec,el);
   if(r.table&&r.table.caption){ const tb=$('.rbody > div[style*="overflow"]',el); if(tb) tb.outerHTML=calcTable(r.table); }
-  if(spec.id==='units_convert'){ ts.pcLast=r; $$('.rlist .li',el).forEach((li,i)=>{ const it=(r.items||[])[i]; if(it&&!$('[data-pccopy]',li)) li.insertAdjacentHTML('beforeend',`<a class="link pcx-rc" data-pccopy="${esc(it.t)}">Copy</a>`); }); unitCommas(el); }
   if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results live in History</span></div>`); }
 }
 foldSync=function(spec,ts){
@@ -404,8 +413,8 @@ BESPOKE['color-picker']=(spec,v,t)=>{
         <div class="fld" style="margin-top:12px"><span class="lbl">Recent</span>${ts.recent.length?`<div style="display:flex;gap:6px;flex-wrap:wrap">${ts.recent.map(c=>`<button data-cp="recent" data-c="${c}" title="${c}" aria-label="Use ${c}" style="width:24px;height:24px;border-radius:6px;background:${c};box-shadow:inset 0 0 0 1px var(--line-2)"></button>`).join('')}</div>`:'<p class="faint" style="font-size:12.5px">Colors you copy or pick appear here.</p>'}</div></div>
       <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
-        <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(it['Text on this color']||'')}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(it['This color on white']||'')}</div></div></div>
-        <p class="faint" style="font-size:12.5px;margin-top:6px">Contrast is for the solid color (opacity ignored). AA needs 4.5:1.</p></div></div>${msgs(spec)}</div>`;
+        <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
+        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`;
     hydrate(v);
     const copy=k=>{ addRecent(it.HEX||hex); const s=$('#status'); toast(`Copied ${k}: ${it[k]}`); draw(); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);

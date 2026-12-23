@@ -6,7 +6,7 @@
 SPEC({
   id: "image_batch",
   src: "assets/officekit-image-batch.js:17-48,150-330; officekit/engines/engine_image_batch.py:39-260; engine_file_jobs.py:474-505",
-  lede: "Every step runs in order on each photo in one pass, so you get one saved copy, not three. Copies go into a new folder; the originals are never changed.",
+  lede: "Make photos smaller or change their format, all in one go. Copies go into a new folder; the originals are never changed.",
   layout: "wide",
   tabs: null,
   input: {
@@ -890,7 +890,7 @@ SPEC({
     { id: "task", label: "What to do with these files", type: "seg", options: ["Make smaller", "Fit to a size", "Convert to HEVC", "Make a GIF", "Resize", "Crop", "Change speed", "Remove audio", "Remove metadata", "Watermark"], default: "Make smaller", help: "Video tasks; images, PDF and audio each have their own tiles." },
     { id: "format", label: "Result format", type: "select", options: ["M4V", "MOV", "MP4"], default: "M4V", showIf: { field: "task", is: "Make smaller" }, help: "Formats this Mac can encode." },
     { id: "quality", label: "Quality", type: "seg", options: ["Smaller", "Balanced", "Higher"], default: "Balanced", showIf: { field: "task", is: "Make smaller" } },
-    { id: "target", label: "Target size (MiB)", type: "number", default: 20, min: 0.001, max: 32768, unit: "MiB", showIf: { field: "task", is: "Fit to a size" } },
+    { id: "target", label: "Target size (MB)", type: "number", default: 20, min: 0.001, max: 32768, unit: "MB", showIf: { field: "task", is: "Fit to a size" } },
     { id: "fps", label: "Frames per second", type: "number", default: 15, min: 1, max: 60, showIf: { field: "task", is: "Make a GIF" } },
     { id: "gif_width", label: "Maximum width (px)", type: "number", default: 720, min: 16, max: 1920, showIf: { field: "task", is: "Make a GIF" } },
     { id: "gif_seconds", label: "Maximum duration (seconds)", type: "number", default: 30, min: 1, max: 60, showIf: { field: "task", is: "Make a GIF" } },

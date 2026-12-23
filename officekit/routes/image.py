@@ -122,13 +122,13 @@ def _guarded(handler):
         except _RouteError as error:
             return _error_response(error.status_code, error.detail, error.code)
         except UploadTooLargeError:
-            return _error_response(413, "The image exceeds the supported 64 MiB input limit.", "TOO_LARGE_INPUT")
+            return _error_response(413, "The image exceeds the supported 64 MB input limit.", "TOO_LARGE_INPUT")
         except ImageWorkLimitError:
             return _error_response(
                 413, "The image requires too much processing; select fewer or smaller images.", "TOO_LARGE_WORK",
             )
         except ImageOutputLimitError:
-            return _error_response(413, "The output exceeds the supported 64 MiB limit.", "TOO_LARGE_OUTPUT")
+            return _error_response(413, "The output exceeds the supported 64 MB limit.", "TOO_LARGE_OUTPUT")
         except ImageToolInputError as error:
             return _error_response(error.status_code, error.public_message, error.code)
         except ConversionInputError:
@@ -420,7 +420,7 @@ async def api_image_rendition(
     filename = _source_name(file)
     _require_extension(filename, IMAGE_EXTENSIONS)
     request = _parse_options(operations, RenditionRequest, "rendition")
-    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
+    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MB input limit.")
     rendition = ImageToolsEngine.render_rendition(
         content,
         [_engine_operation(operation) for operation in request.operations],
@@ -455,7 +455,7 @@ async def api_image_rendition_batch(
     for file in files:
         _require_extension(_source_name(file), IMAGE_EXTENSIONS)
     request = _parse_options(operations, RenditionRequest, "rendition")
-    contents = await _read_all(files, MAX_UPLOAD_BYTES, "The image batch exceeds the supported 64 MiB input limit.")
+    contents = await _read_all(files, MAX_UPLOAD_BYTES, "The image batch exceeds the supported 64 MB input limit.")
     batch = [(_source_name(file), content) for file, content in zip(files, contents)]
     archive = ImageToolsEngine.render_rendition_batch(
         batch, [_engine_operation(operation) for operation in request.operations], output_format, quality=quality,
@@ -471,7 +471,7 @@ async def api_image_metadata_report(
 ):
     """Describe EXIF fields. Coordinates are returned only when the caller asks for them."""
     _require_extension(_source_name(file), IMAGE_EXTENSIONS)
-    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
+    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MB input limit.")
     return ImageToolsEngine.metadata_report(content, include_location=include_location)
 
 
@@ -484,7 +484,7 @@ async def api_image_palette(
 ):
     """Return deterministic dominant colours for the first frame."""
     _require_extension(_source_name(file), IMAGE_EXTENSIONS)
-    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
+    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MB input limit.")
     return ImageToolsEngine.palette(content, count=count, alpha_threshold=alpha_threshold)
 
 
@@ -494,7 +494,7 @@ async def api_image_text(file: UploadFile = File(...)):
     """Read the text in an image on this Mac: Apple Vision, else the bundled RapidOCR, else Tesseract. No text is an empty result."""
     name = _source_name(file)
     _require_extension(name, IMAGE_EXTENSIONS | HEIC_EXTENSIONS)
-    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
+    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MB input limit.")
     try:
         content = await run_in_threadpool(readable_bytes, name, content)
     except ValueError as error:  # the HEIC converter's own fixed messages
@@ -510,7 +510,7 @@ async def api_data_uri_encode(file: UploadFile = File(...)):
     _require_extension(filename, DATA_URI_EXTENSIONS)
     declared = EXTENSION_MIME[os.path.splitext(filename)[1].lower()]
     content = await _read(
-        file, MAX_DATA_URI_BINARY_BYTES, "The image exceeds the supported 8 MiB binary limit.",
+        file, MAX_DATA_URI_BINARY_BYTES, "The image exceeds the supported 8 MB binary limit.",
     )
     return ImageToolsEngine.encode_data_uri(content, declared)
 
@@ -553,7 +553,7 @@ async def api_icon_pack(
     filename = _source_name(file)
     _require_extension(filename, IMAGE_EXTENSIONS)
     selected = _platform_list(platforms)
-    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
+    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MB input limit.")
     archive, upscaled = ImageComposeEngine.build_icon_pack(content, selected, fit)
     return _attachment(
         f"{_base_name(filename)}_icons.zip",
@@ -585,7 +585,7 @@ async def api_image_collage(
         background=request.background, format=request.format,
     )
     ImageComposeEngine.collage_canvas(len(files), collage)
-    contents = await _read_all(files, MAX_UPLOAD_BYTES, "The image batch exceeds the supported 64 MiB input limit.")
+    contents = await _read_all(files, MAX_UPLOAD_BYTES, "The image batch exceeds the supported 64 MB input limit.")
     image, media_type, (width, height) = ImageComposeEngine.build_collage(
         contents, collage, preview_max_edge=preview_max_edge,
     )
@@ -615,7 +615,7 @@ async def api_contact_sheet(
         rows=request.rows, show_names=request.show_names, format=request.format,
     )
     contents = await _read_all(
-        files, MAX_CONTACT_SHEET_INPUT_BYTES, "The contact sheet inputs exceed the supported 128 MiB limit.",
+        files, MAX_CONTACT_SHEET_INPUT_BYTES, "The contact sheet inputs exceed the supported 128 MB limit.",
     )
     named = [(_source_name(file), content) for file, content in zip(files, contents)]
     if request.preview_first_page:
@@ -640,8 +640,8 @@ async def api_image_comparison(
     """Compare two images at a stated threshold. Results are counts, never a claim of identity."""
     _require_extension(_source_name(image_a), IMAGE_EXTENSIONS)
     _require_extension(_source_name(image_b), IMAGE_EXTENSIONS)
-    content_a = await _read(image_a, MAX_UPLOAD_BYTES, "The images exceed the supported 64 MiB input limit.")
+    content_a = await _read(image_a, MAX_UPLOAD_BYTES, "The images exceed the supported 64 MB input limit.")
     content_b = await _read(
-        image_b, MAX_UPLOAD_BYTES - len(content_a), "The images exceed the supported 64 MiB input limit.",
+        image_b, MAX_UPLOAD_BYTES - len(content_a), "The images exceed the supported 64 MB input limit.",
     )
     return ImageToolsEngine.compare(content_a, content_b, alignment=alignment, threshold=threshold)

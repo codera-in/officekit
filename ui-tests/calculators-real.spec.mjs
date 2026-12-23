@@ -161,24 +161,24 @@ test('VAT is answer-only: Copy, no Save result and no Download', async ({ page }
   await start(page, { routes: { '/api/calculator/vat-sales-tax': { net_amount: 1000, tax_amount: 200, gross_amount: 1200, tax_rate_percent: 20, is_inclusive: false,
     assumptions: { rate_source: 'user_supplied', jurisdiction: 'not_specified', currency_precision: '0.01', rounding: 'half_up' } } } });
   await open(page, 'vat_salestax');
-  await expect(page.locator('#tresult')).toContainText('With tax1,200.00');
+  await expect(page.locator('#tresult')).toContainText('With tax$1,200.00');
   await expect(page.locator('[data-pcsave]')).toHaveCount(0);
   await expect(page.locator('#b-dl:visible')).toHaveCount(0);
 });
 
-test('units: every row copies, and an unknown unit keeps the last list faded', async ({ page }) => {
+test('units: every row copies, and an unknown unit is said without an old answer', async ({ page }) => {
   const KM = { value: 5, category: 'length', category_label: 'Length', unit: 'kilometer', unit_label: 'kilometer', symbol: 'km',
     results: [{ unit: 'meter', label: 'meter', symbol: 'm', value: 5000 }, { unit: 'mile', label: 'mile', symbol: 'mi', value: 3.10685596118667 }] };
   const { posts } = await start(page, { routes: { '/api/units/conversions': b => b.query === '5 km' ? KM : { status: 422, json: { detail: '"xyz" isn\'t a unit this converter knows.' } } } });
   await open(page, 'units_convert');
-  await expect(page.locator('#tresult .rlist .li')).toHaveCount(2);
-  await expect(page.locator('#tresult')).toContainText('3.107 mi');
+  await expect(page.locator('#tresult .rlist .li')).toHaveCount(1);
+  await expect(page.locator('#tresult .hero b')).toHaveText('3.107 miles');
   await page.locator('#tresult [data-pccopy="5000 m"]').click();
   await expect(page.locator('#status')).toHaveText('Copied 5000 m');
   expect((await calls(page)).find(c => c.command === 'result_copy_text').args.text).toBe('5000 m');
-  await page.locator('#f-query').fill('5 xyz');
+  await page.locator('#un-amt').fill('5 xyz');
   await expect(page.locator('#tresult .errline')).toContainText('"xyz" isn\'t a unit this converter knows.');
-  await expect(page.locator('#tresult [data-stale]')).toContainText('5,000 m');
+  await expect(page.locator('#tresult')).not.toContainText('5,000');
   expect(posts[0].body).toEqual({ query: '5 km' });
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });

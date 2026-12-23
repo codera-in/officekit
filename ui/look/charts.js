@@ -74,7 +74,7 @@ const nlLegend=xs=>`<div class="nl-leg">${xs.map(([n,c])=>`<span><i class="${c}"
 /* Columns of one or two stacked parts: [{t, a, b, rows}] */
 function nlBars(cols,names,label){
   const top=Math.max(...cols.map(c=>c.a+c.b),1e-9), pc=n=>(Math.max(0,n)/top*100).toFixed(2), mid=cols[Math.floor((cols.length-1)/2)];
-  return `<div class="nl-chart" style="max-width:${cols.length*96}px"><div class="nl-bars nl-keys${cols.length>40?' thin':''}" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each one.">${cols.map(c=>`<i data-tip="${esc([c.t,...c.rows.map(r=>r.join('\t'))].join('\n'))}"><u style="height:${pc(c.b)}%"></u><s style="height:${pc(c.a)}%"></s></i>`).join('')}</div>
+  return `<div class="nl-chart"><div class="nl-bars nl-keys${cols.length>40?' thin':''}" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each one.">${cols.map(c=>`<i data-tip="${esc([c.t,...c.rows.map(r=>r.join('\t'))].join('\n'))}"><u style="height:${pc(c.b)}%"></u><s style="height:${pc(c.a)}%"></s></i>`).join('')}</div>
     <div class="nl-axis"><span>${esc(cols[0].t)}</span>${cols.length>2?`<span>${esc(mid.t)}</span>`:''}${cols.length>1?`<span>${esc(cols.at(-1).t)}</span>`:''}</div>${nlLegend([[names[0],'a'],[names[1],'b']])}</div>`;
 }
 /* One total and what it is made of. */
@@ -82,19 +82,19 @@ function nlSplit(parts,label){
   const all=parts.reduce((s,p)=>s+Math.max(0,p.n),0); if(!(all>0)||parts.some(p=>!Number.isFinite(p.n)||p.n<0)) return '';
   return `<div class="nl-chart"><div class="nl-split nl-keys" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each part.">${parts.map((p,i)=>`<i class="${'abc'[i]}" style="flex-grow:${(p.n/all*1000).toFixed(1)}" data-tip="${esc(`${p.t}\nAmount\t${p.v}\nShare\t${(p.n/all*100).toFixed(1)}%`)}"></i>`).join('')}</div>${nlLegend(parts.map((p,i)=>[p.t,'abc'[i]]))}</div>`;
 }
-const nlF=n=>n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const nlF=n=>money(n);
 function nlEven(v,units){
   const f=+v.fixed, p=+v.price, c=+v.cost, end=units*2; if(!(end>0)||![f,p,c].every(Number.isFinite)) return '';
   const top=Math.max(p*end,f+c*end), X=u=>u/end*600, Y=n=>220-n/top*212, steps=Math.min(40,end), pts=Array.from({length:steps+1},(_,i)=>Math.round(end*i/steps));
   return `<div class="nl-chart"><div class="nl-line nl-keys" tabindex="0" role="group" aria-label="Money in and money out by units sold. Use the arrow keys to read along the lines."><svg viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true"><path class="z" d="M${X(units)} ${Y(p*units)}L600 ${Y(p*end)}L600 ${Y(f+c*end)}Z"/><path class="lb" d="M0 ${Y(f)}L600 ${Y(f+c*end)}"/><path class="la" d="M0 220L600 ${Y(p*end)}"/></svg><div class="hit">${pts.map(u=>{ const g=p*u-f-c*u; return `<i data-tip="${esc(`${u.toLocaleString()} sold\nMoney in\t${nlF(p*u)}\nMoney out\t${nlF(f+c*u)}\n${g<0?'Loss':'Profit'}\t${nlF(Math.abs(g))}`)}"></i>`; }).join('')}</div><b class="pt" style="left:50%;top:${(Y(p*units)/220*100).toFixed(1)}%"></b></div>
-    <div class="nl-axis"><span>None sold</span><span>${units.toLocaleString()} sold</span><span>${end.toLocaleString()} sold</span></div>${nlLegend([['Money in','a'],['Money out','b']])}</div>`;
+    <div class="nl-axis"><span>None sold</span><span>${units.toLocaleString()} sold</span><span>${end.toLocaleString()} sold</span></div>${nlLegend([['Money in','a'],['Money out','c']])}</div>`;
 }
 function calcPicture(spec,ts){
   const r=ts.result, v=ts.values, t=r&&r.table; if(!r||r.kind!=='kv') return '';
   const item=re=>{ const x=(r.items||[]).find(i=>re.test(i[0])); return x?{v:String(x[1]),n:nlNum(x[1])}:null; }, part=(t,x)=>x&&{t,n:x.n,v:x.v}, val=(t,n)=>({t,n:+n,v:nlF(+n)});
   if(t&&t.rows&&t.rows.length){
     const col=n=>t.columns.findIndex(c=>n.test(c)), rows=t.rows;
-    if(spec.id==='loan_emi'){ const P=col(/principal/i), I=col(/interest/i), L=col(/remaining|balance/i), by=rows.length>60?12:1, cols=[], money=n=>'$'+nlF(n);
+    if(spec.id==='loan_emi'){ const P=col(/principal/i), I=col(/interest/i), L=col(/remaining|balance/i), by=rows.length>60?12:1, cols=[];
       for(let i=0;i<rows.length;i+=by){ const xs=rows.slice(i,i+by), a=xs.reduce((s,x)=>s+nlNum(x[P]),0), b=xs.reduce((s,x)=>s+nlNum(x[I]),0);
         cols.push({t:by>1?`Year ${i/12+1}`:`Month ${i+1}`,a,b,rows:[['Loan paid back',by>1?money(a):xs[0][P]],['Interest',by>1?money(b):xs[0][I]],['Still to pay',xs.at(-1)[L]]]}); }
       return nlBars(cols,['Loan paid back','Interest'],'What each payment covers'); }

@@ -242,7 +242,7 @@ function fieldKind(f,spec){
   const L=(f.label||'')+' '+f.id;
   if(f.type==='password'){ if(/confirm/i.test(L)) return 'confirm'; if(/protect|restrict|encrypt/i.test(spec.id)) return 'newpass'; return 'pass'; }
   if(f.type==='text'){
-    if(f.id==='pages') return 'pages'; if(/colou?r/i.test(L)) return 'hex'; if(f.id==='check') return 'checksum';
+    if(/^(g\d+)?pages$/.test(f.id)) return 'pages'; if(/colou?r/i.test(L)) return 'hex'; if(f.id==='check') return 'checksum';
     if(f.id==='server') return 'ip'; if(/zone/i.test(f.id)&&f.id!=='zones') return 'tz'; if(f.id==='time') return 'time';
   }
   if(f.type==='number'&&f.min!==undefined&&f.max!==undefined) return 'num';
@@ -296,7 +296,7 @@ function fxUpdate(inp,fromUser){
     if(wrong&&fromUser&&!fld._shook&&!RM.matches){ fld._shook=true; $('.input',fld).animate([{transform:'none'},{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(-2px)'},{transform:'none'}],{duration:280}); }
     if(!wrong) fld._shook=false;
   } else if(k==='pages'){
-    if(!v.trim()){ fxNote(fld,'<span class="fx-chip mute">All pages</span>'); fxState(fld,null); return; }
+    if(!v.trim()){ fxNote(fld,'No pages chosen yet'); fxState(fld,null); return; }
     let n=0, bad=null; const chips=v.split(/[,\s]+/).filter(Boolean).map(tok=>{ const m=/^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(tok);
       if(!m||+m[1]<1){ bad=bad||`‘${esc(tok)}’ isn’t a page number`; return `<span class="fx-chip bad">${esc(tok)}</span>`; }
       const a=+m[1], b=m[2]?+m[2]:a; if(b<a){ bad=bad||`‘${esc(tok)}’ runs backwards`; return `<span class="fx-chip bad">${esc(tok)}</span>`; }
@@ -524,9 +524,9 @@ function dzGrow(el,h0,h1,old,skip){
   if(h1>h0){
     const fresh=[...el.querySelectorAll('*')].filter(x=>!old.has(dzSig(x))&&x.getClientRects().length&&!(skip&&(x.contains(skip)||skip.contains(x))));
     let top=fresh.filter(x=>!fresh.includes(x.parentElement));
-    if(top.length<3) top=top.flatMap(x=>x.children.length?[...x.children]:[x]); /* one wrapper: stagger its rows */
+    if(top.length<3) top=top.flatMap(x=>x.children.length&&!x.matches('.ch-pages')?[...x.children]:[x]); /* one wrapper: stagger its rows */
     top.slice(0,40).forEach((x,i)=>
-      x.animate({opacity:[0,1],transform:['translateY(-6px)','none']},{duration:340,delay:70+i*28,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));
+      x.animate({opacity:[0,1],transform:['translateY(-6px)','none']},{duration:340,delay:70+Math.min(i,10)*28,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));
   }
   dzVis(el,old);
 }

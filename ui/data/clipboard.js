@@ -37,7 +37,8 @@
   const templateVars = text => [...new Set((String(text || '').match(VARIABLE) || []).map(m => m.slice(2, -2)))].filter(v => !BUILTIN(v));
   const renderBody = (template, values, clipboard = '') => ({ template, values, current_clipboard: clipboard || '' });
   const exportName = (now = new Date()) => `officekit-snippets-${now.toISOString().slice(0, 10)}.json`;
-  const stats = text => `${text.length} chars · ${text.split(/\s+/).filter(Boolean).length} words · ${text.split('\n').length} lines`;
+  const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const stats = text => `${many(text.length, 'char')} · ${many(text.split(/\s+/).filter(Boolean).length, 'word')} · ${many(text.split('\n').length, 'line')}`;
   function relativeTime(timestamp, now = Date.now() / 1000) {
     if (!timestamp) return '';
     const diff = Math.max(0, Math.floor(now - timestamp));

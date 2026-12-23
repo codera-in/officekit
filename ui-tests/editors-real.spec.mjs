@@ -293,9 +293,13 @@ test('Clean & explore: the table is uploaded once; the filter, sort, steps and t
   await expect(page.locator('#status')).toHaveText('Opened. The original file is never changed.');
   expect(posts.filter(p => p.path === '/api/data-tables').length).toBe(1);
   expect(posts.find(p => p.path.endsWith('/views')).body).toEqual({ steps: [], highlight: 'none', offset: 0, limit: 500 });
-  await page.locator('#dc-filter').fill('city = London and amount >');
-  await expect(page.locator('.dc-main .errline')).toContainText('Write a filter as column, operator and value');
-  await page.locator('#dc-filter').fill('city = London');
+  await page.locator('[data-fb="column"]').selectOption('city');
+  await page.locator('[data-fbadd]').click(); // no value yet: nothing is sent, the box is focused
+  await expect(page.locator('[data-fb="value"]')).toBeFocused();
+  expect(posts.filter(p => p.path.endsWith('/views')).at(-1).body.filter).toBeUndefined();
+  await page.locator('[data-fb="value"]').fill('London');
+  await page.locator('[data-fbadd]').click();
+  await expect(page.locator('.fb-chip')).toContainText('city is London');
   await expect.poll(() => posts.filter(p => p.path.endsWith('/views')).at(-1).body.filter).toEqual([{ column: 'city', op: 'eq', value: 'London' }]);
   await page.locator('[data-dc-sort="amount"]').click();
   await expect.poll(() => posts.filter(p => p.path.endsWith('/views')).at(-1).body.sort).toEqual({ column: 'amount', direction: 'asc' });
@@ -394,7 +398,7 @@ test('Clipboard: boards and search send 1.0.190\'s history queries; Copy, Paste,
   await page.locator('#pg-cq').fill('');
   await page.locator('[data-board="All Clips"]').click();
   await expect(page.locator('#pg-insp h3')).toHaveText('Clip from Notes');
-  await expect(page.locator('#pg-istats')).toHaveText('11 chars · 2 words · 1 lines');
+  await expect(page.locator('#pg-istats')).toHaveText('11 chars · 2 words · 1 line');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 
   await page.locator('#b-dl').click();

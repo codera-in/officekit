@@ -99,4 +99,4 @@ def test_image_metadata_endpoint_rejects_output_that_exceeds_response_limit(monk
     )
 
     assert response.status_code == 413
-    assert response.json() == {"detail": "The image output exceeds the supported 64 MiB limit."}
+    assert response.json() == {"detail": "The image output exceeds the supported 64 MB limit."}

@@ -11,7 +11,7 @@ const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873
 const AUTH = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` };
 const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_protect', 'Protect PDF'],
   ['pdf_unlock', 'Unlock PDF'], ['pdf_compress', 'Compress PDF'], ['pdf_to_images', 'PDF to images'], ['pdf_from_images', 'Images to PDF'],
-  ['pdf_from_documents', 'Documents to PDF'], ['pdf_odd_even_pages', 'Odd pages'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
+  ['pdf_from_documents', 'Documents to PDF'], ['pdf_odd_even_pages', 'Odd pages'], ['pdf_rotate_pages', 'Rotate pages'], ['pdf_header_footer', 'Header and footer'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 
 // A plain PDF with `pages` pages, each saying its number; the cross-reference offsets are exact.
 function makePdf(pages) {
@@ -80,7 +80,9 @@ test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pag
   await page.locator('#f-g1name').fill('cover.pdf');
   await page.locator('#f-g1pages').fill('1-2');
   await page.locator('#f-g2name').fill('end.pdf');
-  await page.locator('#f-g2pages').fill('4');
+  await expect(page.locator('[data-pgto="g2pages"][data-pgpick="1"]')).toBeDisabled(); // already in the first part
+  await page.locator('[data-pgto="g2pages"][data-pgpick="4"]').check(); // the count comes from the PDF itself
+  await expect(page.locator('#f-g2pages')).toHaveValue('4');
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('report_split-pages.zip', { timeout: 30_000 });
   const zip = unzip((await download(page, () => page.locator('#b-dl').click())).bytes);
@@ -197,4 +199,55 @@ test('Odd pages keeps pages 1 and 3 of 4; Restrict permissions makes a copy that
   expect(await check.json()).toMatchObject({ encrypted: true, password_required: false });
   expect(await pageCount(request, locked.bytes)).toBe(2);
   expect(problems).toEqual([]);
+});
+
+test('Split every few pages: the parts follow from the page count, and too few parts is said', async ({ page, request }) => {
+  const problems = await open(page, 'pdf_split');
+  await choose(page, [pdf('report.pdf', 5)]);
+  await page.locator('#f-parity').selectOption('Every few pages');
+  await page.locator('#f-every').fill('5');
+  await expect(page.locator('#status')).toHaveText('This PDF has 5 pages. Use a smaller number to get at least 2 PDFs.');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await page.locator('#f-every').fill('2');
+  await expect(page.locator('#b-act')).toContainText('Create 3 PDFs');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('report_split-pages.zip', { timeout: 30_000 });
+  const zip = unzip((await download(page, () => page.locator('#b-dl').click())).bytes);
+  expect(Object.keys(zip).sort()).toEqual(['pages-1-2.pdf', 'pages-3-4.pdf', 'pages-5.pdf']);
+  expect(await pageCount(request, zip['pages-5.pdf'])).toBe(1);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('Pages are chosen from a list: even pages go to the API as numbers, and boxes and typing follow each other', async ({ page }) => {
+  const bodies = []; page.on('request', r => { if (r.url().includes('/api/pdf/page-rotations')) bodies.push(r.postData() || ''); });
+  await open(page, 'pdf_rotate_pages');
+  await choose(page, [pdf('scan.pdf', 5)]);
+  await page.locator('#pg-way').selectOption('pick');
+  await page.locator('[data-pgpick="2"]').check(); await page.locator('[data-pgpick="3"]').check();
+  await expect(page.locator('#f-pages')).toHaveValue('2-3');
+  await page.locator('#f-pages').fill(''); await page.locator('#f-pages').pressSequentially('1, 5');
+  await expect(page.locator('[data-pgpick="5"]')).toBeChecked(); await expect(page.locator('[data-pgpick="2"]')).not.toBeChecked();
+  await page.locator('#pg-way').selectOption('even');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead .m')).toContainText('2 pages turned', { timeout: 30_000 });
+  expect(bodies.at(-1)).toMatch(/"page_ranges":"2, ?4"/);
+});
+
+test('Header and footer parts are chosen by name; own text shows words and sends the codes', async ({ page }) => {
+  const bodies = []; page.on('request', r => { if (r.method() === 'POST' && r.url().includes('header')) bodies.push(r.postData() || ''); });
+  await open(page, 'pdf_header_footer');
+  await choose(page, [pdf('report.pdf', 3)]);
+  await expect(page.locator('#tfields')).not.toContainText(/\{n\}|\{total\}/);
+  await page.locator('#sl-fRight').selectOption('*');
+  await page.locator('#own-fRight').fill('Draft ');
+  await page.locator('[data-plto="own-fRight"]', { hasText: 'File name' }).click();
+  await expect(page.locator('#own-fRight')).toHaveValue('Draft [File name]');
+  await expect(page.locator('#f-dateFormat')).toHaveCount(0); // asked only when a date is printed
+  await page.locator('[data-plto="own-fRight"]', { hasText: 'Date' }).click();
+  await expect(page.locator('#f-dateFormat')).toHaveCount(1);
+  await expect(page.locator('#own-fRight')).toBeFocused();
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead')).toBeVisible({ timeout: 30_000 });
+  expect(bodies.at(-1)).toContain('Draft {file}{date}');
 });

@@ -88,7 +88,7 @@ PUBLIC_MESSAGES = {
     "CANVAS_TOO_LARGE": "The requested layout is larger than the supported canvas.",
     "MIME_MISMATCH": "The file contents do not match its image type.",
     "INVALID_DATA_URI": "The data URI is not a valid base64 image.",
-    "TOO_LARGE_BINARY": "The image exceeds the supported 8 MiB binary limit.",
+    "TOO_LARGE_BINARY": "The image exceeds the supported 8 MB binary limit.",
 }
 
 

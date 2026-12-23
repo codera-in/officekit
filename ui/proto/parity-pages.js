@@ -295,11 +295,11 @@ function pgSteps(kind,panel,src){
   const miss=steps.filter(s=>s.req&&!s.done).length; if(!miss) return '';
   const m=PG.model, busy=m.state==='starting'||m.state==='downloading'; let n=0;
   const act=id=>`<a class="link acc" data-pgallow="${id}">${pgHow(id)==='settings'?'Open System Settings':'Allow'}</a>`;
-  const row=s=>{ const mark=s.done?ico('check'):String(++n);
+  const row=s=>{ const mark=s.done?ico('check'):s.req?String(++n):'·';
     const [t,sub,a]=s.id==='model'?['Download a speech model',busy||m.state==='failed'?pgModelText():s.done?'Model ready. Speech to text works offline.':`${pgModel()[1]}${pgModel()[2]?' · '+pgModel()[2]:''} · change it in Settings › Dictation`,s.done||busy?'':`<a class="link acc" data-pgdl>${m.state==='failed'?'Retry download':'Download'}</a>`]
       :s.id==='microphone'?['Allow the microphone','macOS asks once',s.done?'':act('microphone')]
       :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':act('screen')]
-      :['Accessibility','Only needed to type dictation into other apps',s.done?'':act('accessibility')];
+      :['Accessibility (optional)','Only needed to type dictation into other apps',s.done?'':act('accessibility')];
     return `<li class="pg-step${s.done?' done':''}"><span class="pg-n" aria-hidden="true">${mark}</span><span class="pg-st"><b>${t}</b><small ${s.id==='model'?'data-pgm="t"':''} class="${s.id==='model'&&m.state==='failed'?'err':''}">${esc(sub)}</small>${s.id==='model'&&m.state==='downloading'?`<span class="prog" role="progressbar" aria-label="Speech model setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></span>`:''}</span>${a}</li>`; };
   return `<div class="pg-setup" role="group" aria-labelledby="pg-stt"><p class="pg-stt" id="pg-stt">${miss} ${miss===1?'step':'steps'} before you can ${panel==='record'?'record':'transcribe'}</p><ol>${steps.map(row).join('')}</ol></div>`;
 }
@@ -376,7 +376,7 @@ BESPOKE.dictation=(spec,v,t)=>{
     hydrate(v); keep();
     if(mine()) ownBar('Recording on this Mac',[]);
     else if(r) ownBar(`${ico('check')}Transcribed on this Mac`,[{l:ts.copied?'Copied ✓':'Copy',fn:copy},{l:'Download .txt',p:1,ic:'download',fn:download}],'ok');
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'',[]);
+    else if(p==='record') ownBar(steps?'Set up what is listed above to record':other()?`Recording in ${esc(pgRecName())}`:'',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('voice','record')) return; PG.rec={owner:spec.id,t0:Date.now()}; ts.recErr=''; draw(); };
@@ -466,7 +466,7 @@ BESPOKE['meeting-notes']=(spec,v,t)=>{
     if(mine()) ownBar('Recording · notes are made when you stop',[]);
     else if(ts.phase) ownBar('Making the notes…',[]);
     else if(r){ const rt=ts.rt||'Notes'; ownBar(r.saved?`${ico('check')}Notes saved`:'Saving…',[{l:ts.copied?'Copied ✓':rt==='Notes'?'Copy notes':'Copy',fn:copy},{l:rt==='Notes'?'Download .md':'Download .txt',p:1,ic:'download',fn:download}],r.saved?'ok':''); }
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[]);
+    else if(p==='record') ownBar(steps?'Set up what is listed above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('meeting','record',ts.src)) return; PG.rec={owner:spec.id,t0:Date.now(),src:ts.src}; draw(); };
@@ -525,10 +525,10 @@ BESPOKE['speech-coach']=(spec,v,t)=>{
       else if(n<4){ status=modelNotice||(n?`Baseline building: ${n} of 4 comparable conversation sessions. Short samples do not count toward pace.`:'No completed sessions yet. Enable Speech Coach, then dictate naturally to build a private baseline.'); if(modelNotice&&n) status+=` Baseline building: ${n} of 4 sessions.`; retro='Progress will appear after four sessions. Next-session focus: pace.'; }
       else { status=modelNotice?`${modelNotice} ${n} practice sessions kept.`:`${n} sessions · 9 had enough speech for a pace estimate.`; retro='Filler words decreased from 3.4 to 2.4 per 100 words. Median pace changed from 151 to 142 words per minute. Compare this with your chosen target; faster is not automatically better. Practice goal: Stay near your pace range and pause between key points.'; }
       const full=PG.coachLoaded&&n>=4&&!(C.on&&micOff);
-      body=`${full?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">142<small>words/min</small></div><div class="sub pg-ok">In range (110–160)</div></div><div class="tile"><h3>Filler words</h3><div class="big">2.4<small>per 100 words</small></div><div class="sub">↓ 1.0 since the sessions before</div></div><div class="tile"><h3>Sessions</h3><div class="big">${n}</div><div class="sub">Pitch median 168 Hz</div></div></div>
+      body=`${full?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">142<small>words/min</small></div><div class="sub pg-ok">In range (110–160)</div></div><div class="tile"><h3>Filler words</h3><div class="big">2.4<small>per 100 words</small></div><div class="sub">↓ 1.0 since the sessions before</div></div><div class="tile"><h3>Sessions</h3><div class="big">${n}</div><div class="sub">Your usual pitch: 168 Hz</div></div></div>
         <div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 200 44" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px">${spark([4.1,3.8,3.9,3.2,3.4,2.9,3.1,2.6,2.5,2.4],5,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>`:''}
         <div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.paused&&C.on&&!micOff?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${retro?`<p class="pg-retro">${esc(retro)}</p>`:''}
-        ${full?`<ul class="pg-pats" aria-label="Common speaking patterns">${pat('filler_words','filler',14)}${pat('grammar.subject_verb','subject–verb agreement',3,['A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.','The prices is low.','The prices are low.'])}</ul>`:''}</div>
+        ${full?`<ul class="pg-pats" aria-label="Common speaking patterns">${pat('filler_words','filler',14)}${pat('grammar.subject_verb','mix-up between subject and verb (“the prices is”)',3,['A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.','The prices is low.','The prices are low.'])}</ul>`:''}</div>
         ${C.practice?`<div class="card" style="margin-top:12px;border:1px solid var(--accent-soft)"><h2>Live workspace · listening, speak naturally</h2><div style="display:flex;gap:20px;align-items:baseline"><span style="font:600 26px var(--display)">142</span><span class="muted">WPM</span><span class="muted" style="margin-left:auto">um, uh ×2 · 3.1 per 100 words</span></div></div>`:''}
         ${C.msg?`<p class="pg-msg ${C.msgTone||''}" role="status">${esc(C.msg)}</p>`:''}
         <p class="faint pg-fine">Grammar and vocabulary suggestions need Apple’s on-device language model (macOS 26 and supported Apple Intelligence settings). Pace and pitch monitoring remain available.</p>
@@ -583,11 +583,11 @@ BESPOKE.clipboard=(spec,v,t)=>{
     :PG.clips.filter(c=>ts.board==='All Clips'||(ts.board==='Pinned Items'&&c.pinned)||(ts.board==='Code & JSON'&&c.type==='code')||(ts.board==='Links & URLs'&&c.type==='link')||(ts.board==='Images'&&c.type==='img')).filter(match);
   const cur=()=>{ const l=list(); return l[Math.min(ts.sel,l.length-1)]||null; };
   const body=x=>x.content??x.text;
-  const stats=s=>`${s.length} chars · ${s.split(/\s+/).filter(Boolean).length} words · ${s.split('\n').length} lines`;
+  const many=(n,w)=>`${n} ${w}${n===1?'':'s'}`, stats=s=>`${many(s.length,'char')} · ${many(s.split(/\s+/).filter(Boolean).length,'word')} · ${many(s.split('\n').length,'line')}`;
   const listHTML=()=>{ const l=list(), snip=tab()==='Snippets';
     if(!l.length) return `<p class="muted pg-empty">${ts.q?'No clipboard items found':snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
     return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1);
-      return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${c.type==='img'?'<span class="thumbimg"></span>':`<span class="well">${ico(snip?'snip':c.type==='link'?'link':c.type==='code'?'code':c.type==='dict'?'mic':'text')}</span>`}<span class="tx"><b>${esc((snip?c.title:c.text).split('\n')[0])}</b><span>${snip?`${esc(c.trigger||'No keyword')} · ${esc(c.folder)} · ${c.content.length} chars`:`${esc(c.app)} · ${esc(c.ago)} ago${c.type==='img'?'':` · ${c.text.length} chars · ${pgWords(c.text)} words`}`}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${c.id}">Edit</button><button class="row-act pg-red" data-pgsrm="${c.id}">Remove</button>`:tab()==='History'?`<button class="row-act" data-pgpin="${c.id}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${c.id}">Delete</button>`:''}</span></div>`; }).join(''); };
+      return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${c.type==='img'?'<span class="thumbimg"></span>':`<span class="well">${ico(snip?'snip':c.type==='link'?'link':c.type==='code'?'code':c.type==='dict'?'mic':'text')}</span>`}<span class="tx"><b>${esc((snip?c.title:c.text).split('\n')[0])}</b><span>${snip?`${esc(c.trigger||'No keyword')} · ${esc(c.folder)} · ${c.content.length} chars`:`${esc(c.app)} · ${esc(c.ago)} ago${c.type==='img'?'':` · ${many(c.text.length,'char')} · ${many(pgWords(c.text),'word')}`}`}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${c.id}">Edit</button><button class="row-act pg-red" data-pgsrm="${c.id}">Remove</button>`:tab()==='History'?`<button class="row-act" data-pgpin="${c.id}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${c.id}">Delete</button>`:''}</span></div>`; }).join(''); };
   const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
     const s=body(c), tpl=/\{\{\w+\}\}/.test(s), snip=tab()==='Snippets';
     return `<div class="pg-ihead"><h3>${esc(snip?c.title:(c.type==='img'?c.text:'Clip from '+c.app))}</h3><p class="faint" id="pg-istats">${c.type==='img'?'Image · 1440 × 900':stats(s)}</p></div>
@@ -727,7 +727,7 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
       <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
         ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes',PG_STEPS.eyes,pgMin,'Eye rest interval')}, look away for ${sel('eyesDur',PG_STEPS.eyesDur,pgSec,'Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',E.on.eyes))}
         ${row('break','user','Move &amp; stretch',`Every ${sel('brk',PG_STEPS.brk,pgMin,'Break interval')}, a ${sel('brkDur',PG_STEPS.brkDur,pgSec,'Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',E.on.break))}
-        ${row('water','drop','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))}
+        ${row('water','water','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))}
         ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell',PG_STEPS.dwell,pgSec,'Head tilt dwell')}.`,sw('posture','Head-angle nudges',E.on.posture),`<small class="pg-estate" role="status">${PG_MOTION[E.on.posture?E.motion:(E.motion==='denied'||E.motion==='unavailable'?E.motion:'disabled')]} ${E.on.posture&&E.motion==='ready'?'<a class="link" data-pge="recal">Recalibrate</a>':''}</small>`)}
         ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-pgscope aria-label="Which calendars"><option value="all" ${E.scope==='all'?'selected':''}>All calendars</option><option value="chosen" ${E.scope==='chosen'?'selected':''}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-pgoffer ${E.offerRec?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',E.on.meeting),calLine())}
       </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
@@ -740,7 +740,7 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
         ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',E.reduce))}
       </div></section>
       ${pgDemo([['away','away from the Mac'],['quiet','in quiet hours'],['natural','after a natural break'],['airoff','AirPods disconnected'],['airna','no AirPods Pro'],['caldeny','calendar access off'],['calnone','no calendars']])}</div>`;
-    hydrate(v); ownBar('Changes save on their own',[]);
+    hydrate(v); ownBar('Changes save on their own',[]); showReminder(v,hi);
   };
   const saved=()=>{ E.savedAt=Date.now(); draw(); setTimeout(()=>{ if(st.spec===spec) draw(); },2600); };
   const paid=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };

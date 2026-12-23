@@ -503,7 +503,18 @@ class UnitConverterEngine:
         "kelvins": "kelvin",
     }
     _TEMPERATURE_SYMBOLS = {"celsius": "°C", "fahrenheit": "°F", "kelvin": "K"}
-    _IRREGULAR = {"feet": "foot", "square_feet": "square_foot", "sq_feet": "square_foot"}
+    # Everyday words that are not catalogue names. US sizes, as the plain words mean in most recipes.
+    _IRREGULAR = {
+        "feet": "foot", "square_feet": "square_foot", "sq_feet": "square_foot", "sqft": "square_foot", "sq_ft": "square_foot",
+        "cup": "cup_us", "cups": "cup_us", "gallon": "gallon_us", "gallons": "gallon_us", "gal": "gallon_us",
+        "pint": "pint_us", "pints": "pint_us", "quart": "quart_us", "quarts": "quart_us",
+        "tablespoon": "tablespoon_us", "tablespoons": "tablespoon_us", "tbsp": "tablespoon_us",
+        "teaspoon": "teaspoon_us", "teaspoons": "teaspoon_us", "tsp": "teaspoon_us",
+        "fluid_ounce": "fluid_ounce_us", "fluid_ounces": "fluid_ounce_us", "fl_oz": "fluid_ounce_us", "cc": "milliliter",
+        "lbs": "pound", "kilo": "kilogram", "kilos": "kilogram", "hr": "hour", "hrs": "hour", "mins": "minute",
+        "sec": "second", "secs": "second", "year": "year_365d", "years": "year_365d", "yr": "year_365d", "yrs": "year_365d",
+        "kmh": "kilometer_per_hour", "kph": "kilometer_per_hour",
+    }
 
     @classmethod
     def _canonical_units(cls, category: str) -> list[dict[str, Any]]:

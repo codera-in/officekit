@@ -48,7 +48,7 @@ def test_image_conversion_endpoint_rejects_output_that_exceeds_response_limit(mo
     )
 
     assert response.status_code == 413
-    assert response.json() == {"detail": "The converted image exceeds the supported 64 MiB limit."}
+    assert response.json() == {"detail": "The converted image exceeds the supported 64 MB limit."}
 
 
 def test_image_conversion_endpoint_preserves_animated_webp_timing_and_loop():

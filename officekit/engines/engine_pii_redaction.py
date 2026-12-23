@@ -121,7 +121,7 @@ class PiiRedactionEngine:
         if extension not in cls.SUPPORTED:
             raise PiiRedactionError("Choose a TXT, CSV, Markdown, PDF, image, DOCX, XLSX or PPTX file.")
         if not isinstance(content, bytes) or not content or len(content) > cls.MAX_INPUT_BYTES:
-            raise PiiRedactionError("The selected file is empty or exceeds the 64 MiB limit.")
+            raise PiiRedactionError("The selected file is empty or exceeds the 64 MB limit.")
         return extension
 
     @staticmethod
@@ -131,7 +131,7 @@ class PiiRedactionEngine:
     @classmethod
     def _decode_text(cls, content: bytes) -> str:
         if len(content) > cls.MAX_TEXT_BYTES:
-            raise PiiRedactionError("Text files must be 8 MiB or smaller.")
+            raise PiiRedactionError("Text files must be 8 MB or smaller.")
         try:
             return content.decode("utf-8-sig", errors="strict")
         except UnicodeDecodeError as error:

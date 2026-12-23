@@ -403,7 +403,7 @@ async def api_images_to_pdf(
         data = await read_api_upload(upload)
         total += len(data)
         if total > MAX_API_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="The images exceed the 64 MiB processing limit.")
+            raise HTTPException(status_code=413, detail="The images exceed the 64 MB processing limit.")
         images.append(data)
     with pdf_errors():
         output = ImagesToPdfEngine.build(images, settings.page_size, settings.orientation, settings.fit,

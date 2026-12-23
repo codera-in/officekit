@@ -95,7 +95,7 @@ test('a PDF merge and a saved Loan EMI result show on Activity, History and Home
   await page.locator('#f-principal').fill('1000');
   await goHistory(page);
   await page.locator('#v-history .ok-hrec [data-ok-h="reuse"]').click();
-  await expect(page.locator('#f-principal')).toHaveValue('250000');
+  await expect(page.locator('#f-principal')).toHaveValue('250,000');
   await expect(page.locator('#f-rate')).toHaveValue('8.5');
   await expect(page.locator('#f-years')).toHaveValue('20');
   await expect(page.locator('#tresult')).toContainText('240 payments', { timeout: 15_000 });

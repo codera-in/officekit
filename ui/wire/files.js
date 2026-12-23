@@ -201,7 +201,7 @@ if(OfficeKitData.source==='real'){
     const name=F.selection&&F.selection.displayNames&&F.selection.displayNames[0];
     const head=name?mfChosen('folder',`${name}${F.report?` · ${FC.count(F.report.scanned,'file')}`:''}`,'Review only · nothing is moved or deleted',[['folder','Change folder…']]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']]);
     if(!F.selection||!F.report){
-      v.innerHTML=`<div class="tool">${lockLine(t)}${head}${F.selection?'':'<p class="faint mf-hint">Choose a folder once. Every search runs in one pass and each chip shows its count.</p>'}</div>`;
+      v.innerHTML=`<div class="tool">${lockLine(t)}${head}${F.selection?'':'<p class="faint mf-hint">Choose a folder once. OfficeKit looks for every kind of file here at the same time.</p>'}</div>`;
       hydrate(v); ownBar(statusHtml(),[{l:'Copy list',p:1,dis:1}],barCls());
     } else {
       const {columns,rows}=FC.findRows(), r=F.report;

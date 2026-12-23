@@ -91,7 +91,7 @@ def extension_hint(name):
 def list_archive(path, timeout=30, pass_fds=()):
     try:
         if os.stat(path).st_size > MAX_ARCHIVE_BYTES:
-            raise ValueError('The archive exceeds the 32 GiB input limit.')
+            raise ValueError('The archive exceeds the 32 GB input limit.')
     except OSError:
         raise ValueError('The selected archive is unavailable.') from None
     binary = engine_path()
@@ -156,7 +156,7 @@ def list_archive(path, timeout=30, pass_fds=()):
     if len(entries) > MAX_ARCHIVE_ENTRIES:
         raise ValueError('The archive exceeds the 10,000-entry browsing limit.')
     if sum(int(entry.get('Size', '0') or 0) for entry in entries) > MAX_UNPACKED_BYTES:
-        raise ValueError('The archive exceeds the 32 GiB expanded-size limit.')
+        raise ValueError('The archive exceeds the 32 GB expanded-size limit.')
     for entry in entries:
         raw_name = entry.get('Path', '')
         name = raw_name.rstrip('/') if entry.get('Folder') == '+' else raw_name

@@ -1,7 +1,7 @@
 """Documents to PDF routes (tools batch 1, TB-9; API contract 1.111.0).
 
 ``POST /api/pdf/document-pdfs`` and ``/previews`` take multipart either ``file`` (.md, .markdown,
-.txt, .html, .htm up to 4 MiB) or ``text`` (up to 1 MiB of UTF-8) with ``source_format``, plus a JSON
+.txt, .html, .htm up to 4 MB) or ``text`` (up to 1 MB of UTF-8) with ``source_format``, plus a JSON
 ``options`` field validated strictly. Every refusal is a fixed message with a stable ``code``; the
 input, the file name and parser text are never echoed.
 """
@@ -44,7 +44,7 @@ INVALID_CODE = "document_invalid"
 UNSUPPORTED_TYPE_CODE = "unsupported_type"
 TOO_LARGE_CODE = "too_large"
 UNSUPPORTED_TYPE_MESSAGE = "Choose a Markdown, text or HTML file."
-TOO_LARGE_MESSAGE = "The document is over the size limit: 4 MiB for a file or 1 MiB of text."
+TOO_LARGE_MESSAGE = "The document is over the size limit: 4 MB for a file or 1 MB of text."
 _PART_TOO_LARGE_MARKER = "maximum size"
 
 
@@ -63,7 +63,7 @@ class _Refused(Exception):
 
 
 def _multipart_refusal(error: HTTPException) -> JSONResponse | None:
-    # Starlette refuses a multipart text field over 1 MiB before the handler runs.
+    # Starlette refuses a multipart text field over 1 MB before the handler runs.
     if error.status_code == 400 and _PART_TOO_LARGE_MARKER in str(error.detail):
         return _refusal(413, TOO_LARGE_CODE, TOO_LARGE_MESSAGE)
     return _invalid() if error.status_code == 400 else None

@@ -422,7 +422,7 @@ def test_large_encoded_preview_object_and_ocr_budgets(monkeypatch):
     from PIL import Image
     with monkeypatch.context() as patch:
         patch.setattr(Image.Image, 'save', lambda self, output, **kwargs: output.write(b'x'*(16*1024*1024+1)))
-        with pytest.raises(PdfEditorError, match='16 MiB'):
+        with pytest.raises(PdfEditorError, match='16 MB'):
             render_page(fixture_pdf(), 1)
     output = io.BytesIO()
     canvas = Canvas(output, pagesize=(300, 400))

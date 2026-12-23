@@ -145,7 +145,7 @@ def test_screenshot_edit_returns_413_when_webp_encoding_exceeds_output_limit(mon
     )
 
     assert response.status_code == 413
-    assert response.json()["detail"] == "Edited WebP exceeds the 64 MiB output limit."
+    assert response.json()["detail"] == "Edited WebP exceeds the 64 MB output limit."
 
 
 def test_screenshot_edit_rejects_unsupported_format():
@@ -179,5 +179,5 @@ def test_screenshot_edit_returns_413_when_png_encoding_exceeds_output_limit(monk
     ]))
 
     assert response.status_code == 413
-    assert response.json()["detail"] == "Edited PNG exceeds the 64 MiB output limit."
+    assert response.json()["detail"] == "Edited PNG exceeds the 64 MB output limit."
     assert response.content

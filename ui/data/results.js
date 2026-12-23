@@ -53,10 +53,32 @@
     return moneyFields.includes(name) ? '$' : null;
   }
 
+  // The currency every calculator shows: the one chosen beside a money field, kept on this Mac, else the region's own.
+  const CURRENCY_KEY = 'officekit.currency';
+  const REGION_CURRENCY = { US: 'USD', GB: 'GBP', IN: 'INR', CA: 'CAD', AU: 'AUD', NZ: 'NZD', JP: 'JPY', CN: 'CNY', KR: 'KRW', SG: 'SGD', HK: 'HKD', CH: 'CHF', SE: 'SEK', NO: 'NOK', DK: 'DKK', PL: 'PLN', AE: 'AED', SA: 'SAR', ZA: 'ZAR', BR: 'BRL', MX: 'MXN', TR: 'TRY', ID: 'IDR', PH: 'PHP', TH: 'THB', MY: 'MYR', NG: 'NGN' };
+  const EURO = new Set(['AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK']);
+  let chosen = '';
+  const store = () => { try { return window.localStorage || null; } catch (_) { return null; } };
+  function currency() {
+    if (chosen) return chosen;
+    const kept = store(), saved = kept && kept.getItem(CURRENCY_KEY);
+    if (/^[A-Z]{3}$/.test(saved || '')) return chosen = saved;
+    const region = /-([A-Z]{2})\b/.exec((kept && window.navigator && window.navigator.language) || '');
+    return chosen = region ? (EURO.has(region[1]) ? 'EUR' : REGION_CURRENCY[region[1]] || 'USD') : 'USD';
+  }
+  function setCurrency(code) {
+    if (!/^[A-Z]{3}$/.test(code)) return;
+    chosen = code;
+    try { store().setItem(CURRENCY_KEY, code); } catch (_) { /* private window: kept until the app closes */ }
+  }
+  const moneyFormat = () => new Intl.NumberFormat(undefined, { style: 'currency', currency: currency(), currencyDisplay: 'narrowSymbol' });
+  const sign = () => moneyFormat().formatToParts(0).find(part => part.type === 'currency').value;
   const usd = value => {
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('OfficeKit returned an invalid monetary result.');
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+    return moneyFormat().format(value);
   };
+  // '$' names a money field inside the app; a person reads the chosen currency's own sign.
+  const shownUnit = unit => (typeof unit === 'string' ? unit.replace(/^\$/, () => sign()) : unit);
 
   function fieldLabel(name, snapshot = null) {
     const labels = {
@@ -111,7 +133,7 @@
   function snapshotText(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') throw Error('Select a complete result first.');
     const lines = [snapshot.title || 'OfficeKit result'];
-    const unitFor = (key, section) => snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section);
+    const unitFor = (key, section) => shownUnit(snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section));
     for (const [label, data] of [['Inputs', snapshot.inputs], ['Results', snapshot.result]]) {
       if (!data || typeof data !== 'object') continue;
       lines.push('', label);
@@ -138,7 +160,7 @@
       throw new Error('The result contains a value that cannot be exported.');
     }
     if (typeof name !== 'string' || !name || name.length > 160) throw new Error('A result field name is invalid.');
-    return { name, value: safeValue, unit: fieldUnit(snapshot, name, section) };
+    return { name, value: safeValue, unit: shownUnit(fieldUnit(snapshot, name, section)) };
   }
 
   const FORMATS = ['markdown', 'html', 'json', 'csv', 'xlsx', 'pptx', 'pdf', 'png', 'jpeg'];
@@ -200,5 +222,5 @@
 
   const exportFileName = (toolId, format) => `${toolId}-result.${{ markdown: 'md', jpeg: 'jpg' }[format] || format}`;
 
-  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd });
+  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd, currency, setCurrency, sign });
 })(window);

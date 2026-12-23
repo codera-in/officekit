@@ -116,7 +116,7 @@ class ResultPdfExportTests(unittest.TestCase):
 
     def test_pdf_rejects_output_over_the_attachment_size_limit(self):
         with patch.object(ResultExportEngine, "MAX_PDF_BYTES", 1):
-            with self.assertRaisesRegex(ValueError, "PDF output exceeds the 8 MiB export limit"):
+            with self.assertRaisesRegex(ValueError, "PDF output exceeds the 8 MB export limit"):
                 ResultExportEngine.pdf(self.snapshot, self.exported_at)
 
     def test_pdf_rejects_text_without_a_supported_embedded_glyph(self):

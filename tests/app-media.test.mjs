@@ -57,9 +57,9 @@ test('kinds, labels and verbs are 1.0.190\'s', () => {
   assert.deepEqual(plain(M.resultNoun(MC, ['a', 'b'], x => (x === 'a' ? 'image' : 'video'))), ['file', 'files']);
 });
 
-test('settings are checked against 1.0.190\'s bounds, and the target size is shown in MiB', () => {
-  assert.equal(M.toField('targetBytes', 2097152), 2);
-  assert.equal(M.fromField('targetBytes', '1.5', 1), 1572864);
+test('settings are checked against 1.0.190\'s bounds, and the target size is shown in MB', () => {
+  assert.equal(M.toField('targetBytes', 2000000), 2);
+  assert.equal(M.fromField('targetBytes', '1.5', 1), 1500000);
   assert.equal(M.fromField('targetBytes', '0', 1), 1);
   assert.equal(M.fromField('quality', '', 1), NaN);
   assert.equal(M.fromField('preserveMetadata', 1, false), true);
@@ -69,7 +69,7 @@ test('settings are checked against 1.0.190\'s bounds, and the target size is sho
   assert.equal(M.problem(MC, 'image-optimize', { quality: 82.5, preserveMetadata: false }), 'Quality must be a whole number.');
   assert.equal(M.problem(MC, 'audio-normalize', { targetLufs: -14.5 }), '');
   assert.equal(M.problem(MC, 'image-fit-size', { targetBytes: 2097152, targetFormat: 'webp', minQuality: 90, maxQuality: 30 }), 'Minimum quality cannot exceed maximum quality.');
-  assert.equal(M.problem(MC, 'image-fit-size', { targetBytes: 34359738369 * 2, targetFormat: 'webp', minQuality: 1, maxQuality: 2 }), 'Target size (MiB) must be between 1 byte and 32768.');
+  assert.equal(M.problem(MC, 'image-fit-size', { targetBytes: 34359738369 * 2, targetFormat: 'webp', minQuality: 1, maxQuality: 2 }), 'Target size (MB) must be between 1 byte and 32768.');
   assert.equal(M.problem(MC, 'image-watermark', { text: '  ', opacity: 70, position: 'center' }), 'Enter watermark text of 1 to 256 characters.');
   assert.equal(M.problem(MC, 'image-resize', { maxWidth: NaN, maxHeight: 1 }), 'Maximum width (px) must be between 1 and 10000.');
 });

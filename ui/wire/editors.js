@@ -177,7 +177,7 @@ if(OfficeKitData.source==='real'){
   const TO=[['json','JSON'],['csv','CSV'],['tsv','TSV'],['xlsx','Excel'],['yaml','YAML'],['html','HTML'],['sql','SQL']];
   const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
   const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
-  const EX={source:null,srcKey:null,table:null,steps:[],filter:[],filterText:'',filterErr:'',sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
+  const EX={source:null,srcKey:null,table:null,steps:[],filter:[],sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
     chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:''};
   const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
   const extOf=name=>{ const e=String(name).split('.').pop().toLowerCase(); return e==='yml'?'yaml':e==='tab'?'tsv':e==='txt'?'csv':e; };
@@ -293,7 +293,7 @@ if(OfficeKitData.source==='real'){
   async function exSourceChanged(src){
     const k=src?[src.key,DX.sheet]:null;
     if(EX.table&&src&&EX.srcKey&&EX.srcKey[0]===k[0]&&EX.srcKey[1]===k[1]){ exRefresh(); return; }
-    exForget(); Object.assign(EX,{source:src,srcKey:k,steps:[],filter:[],filterText:'',filterErr:'',sort:null,duplicateKeys:null,view:null,profile:null,ruleResult:null,chartResult:null,form:null,menu:null,error:''});
+    exForget(); Object.assign(EX,{source:src,srcKey:k,steps:[],filter:[],sort:null,duplicateKeys:null,view:null,profile:null,ruleResult:null,chartResult:null,form:null,menu:null,error:''});
     if(!src){ EX.status='Choose or drop a file to clean and explore it.'; exRedraw(); return; }
     EX.status='Opening the table…'; exRedraw();
     const ok=await exUpload(); if(!ok||EX.source!==src){ exRedraw(); return; }
@@ -410,9 +410,8 @@ if(OfficeKitData.source==='real'){
       const dupN=marks.duplicates||0, rowsHtml=V?V.rows.map((r,i)=>`<tr><td class="r faint">${V.row_numbers[i]}</td>${r.map(c=>c===null||String(c).trim()===''?'<td class="dc-blank">blank</td>':`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):'';
       const spacer=n=>n>0?`<tr class="dc-spacer" aria-hidden="true"><td colspan="${cols.length+1}" style="height:${n*WB.LIMITS.rowHeight}px;padding:0"></td></tr>`:'';
       body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${EX.steps.length?`<ol class="dc-steps">${EX.steps.map((s,i)=>`<li><span>${i+1}. ${esc(WB.describeStep(s))}${counts[i]!==undefined?` · ${dvFmt(counts[i])} rows`:''}${fails[i]?` · ${dvFmt(fails[i])} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step ${i+1}">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
-        <div class="dc-main">${EX.form?exForm():''}<div class="dv-ph dc-tools"><div class="input dc-filter"><input id="dc-filter" value="${esc(EX.filterText)}" placeholder="Filter: city = London and amount > 10" aria-label="Filter rows" spellcheck="false" autocomplete="off" ${EX.filterErr?'aria-invalid="true"':''}></div>
+        <div class="dc-main">${EX.form?exForm():''}${filterHTML(cols.map(c=>c.name),c=>V?V.rows.map(r=>r[cols.findIndex(x=>x.name===c)]):[],EX.filter)}<div class="dv-ph dc-tools">
           <span class="faint">Show only</span>${chip('duplicates','Duplicates',marks.duplicates)}${chip('blanks','Blanks',marks.blanks)}${EX.rules.length?chip('rule_failures','Rule failures',marks.rule_failures):''}</div>
-          ${errLine(EX.filterErr)}
           ${EX.highlight==='duplicates'?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}<p class="faint dv-hint">The first row of each group is kept.${dupN>0&&(!chosen||EX.duplicateKeys.length)?` <a class="link acc" data-dc="dedupe">Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}</a>`:''}</p></div>`:''}
           <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
             return `<th aria-sort="${so==='asc'?'ascending':so==='desc'?'descending':'none'}"><div class="dc-colh"><a class="dc-sort" data-dc-sort="${esc(c.name)}" title="Sort this view">${esc(c.name)}${so==='asc'?' ↑':so==='desc'?' ↓':''}</a><button class="row-act dc-menu" data-dc-menu="${esc(c.name)}" aria-haspopup="menu" aria-label="Column options for ${esc(c.name)}">▾</button></div><span class="dc-meta">${esc(`${c.type} · ${dvFmt(c.blank)} blank · ${dvFmt(c.distinct)} different`)}</span>${EX.menu===c.name?`<div class="dc-pop" role="menu">${MENU.map(([k,l])=>`<button role="menuitem" data-dc-op="${k}">${l}</button>`).join('')}</div>`:''}</th>`; }).join('')}</tr></thead>
@@ -443,12 +442,9 @@ if(OfficeKitData.source==='real'){
       const ready=!!(R&&R.series&&R.series.length);
       btns=[{l:'Copy image',dis:!ready,kc:['⌘','↩'],fn:exCopy},{l:'Download chart',p:1,dis:!ready,fn:exDownload}];
     }
-    const focus=document.activeElement&&document.activeElement.id==='dc-filter'?document.activeElement.selectionStart:null;
     v.innerHTML=`<div class="tool dv-wide">${top}<div class="card dc-wb">${head}<div class="${EX.tab==='table'?'dc-tablelayout':''}">${body}</div></div></div>`;
     hydrate(v); ownBar(esc(EX.error||EX.status||''),btns,EX.error?'bad':'ok');
-    const f=$('#dc-filter'); if(f){ if(focus!==null){ f.focus(); f.setSelectionRange(focus,focus); } let tm;
-      const go=()=>{ EX.filterText=f.value; const p=WB.parseFilter(f.value,exColumns().map(c=>c.name)); if(p.error){ EX.filterErr=p.error; exRedraw(); return; } EX.filterErr=''; EX.filter=p.conditions; exLoadView(0); };
-      f.oninput=()=>{ clearTimeout(tm); tm=setTimeout(go,300); }; f.onkeydown=e=>{ if(e.key==='Enter'){ clearTimeout(tm); go(); } }; }
+    filterBind(v,()=>EX.filter,list=>{ EX.filter=list; exRedraw(); exLoadView(0); },exRedraw);
     $$('[data-dcf]',v).forEach(i=>i.oninput=()=>{ EX.form[i.dataset.dcf]=i.value; });
     $$('[data-dcri]',v).forEach(i=>i.oninput=()=>{ EX.ruleForm[i.dataset.dcri]=i.value; });
     const grid=$('#dc-grid'); if(grid&&V) grid.onscroll=()=>{ const first=Math.floor(grid.scrollTop/WB.LIMITS.rowHeight), vis=Math.ceil((grid.clientHeight||420)/WB.LIMITS.rowHeight), o=WB.windowOffset(first,vis,V.offset,V.rows.length,V.matching_rows); if(o!==null&&!EX.paging){ EX.paging=true; exLoadView(o).finally(()=>{ EX.paging=false; }); } };
@@ -545,7 +541,7 @@ if(OfficeKitData.source==='real'){
       if(!l.length) return `<p class="muted pg-empty">${ts.q&&tab()!=='Dictation'?(snip?'No snippets found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
       return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1), s=ckText(c), img=ckImg(c);
         const meta=snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
-          :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} chars · ${pgWords(s)} words`].filter(Boolean).join(' · ');
+          :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} char${s.length===1?'':'s'} · ${pgWords(s)} word${pgWords(s)===1?'':'s'}`].filter(Boolean).join(' · ');
         return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
     const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
       const snip=tab()==='Snippets', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);

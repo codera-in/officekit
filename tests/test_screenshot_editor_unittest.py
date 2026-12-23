@@ -444,7 +444,7 @@ class ScreenshotEditorValidationTests(unittest.TestCase):
             ScreenshotEditorEngine.edit_image(
                 payload.getvalue(), [{"type": "mask", "x": 0, "y": 0, "width": 1, "height": 1}], "jpeg"
             )
-        self.assertEqual(error.exception.public_message, "Edited JPEG exceeds the 64 MiB output limit.")
+        self.assertEqual(error.exception.public_message, "Edited JPEG exceeds the 64 MB output limit.")
 
     @unittest.skipIf(Image is None, "Pillow is required for EXIF orientation integration coverage")
     def test_editor_normalizes_exif_orientation_before_crop_coordinates(self):
@@ -501,7 +501,7 @@ class ScreenshotEditorWebpAndMultilineTests(unittest.TestCase):
         _, payload = self.png_pattern()
         with patch.object(ScreenshotEditorEngine, "MAX_OUTPUT_BYTES", 32), self.assertRaises(ScreenshotOutputLimitError) as error:
             ScreenshotEditorEngine.edit_image(payload, [{"type": "mask", "x": 0, "y": 0, "width": 1, "height": 1}], "webp")
-        self.assertEqual(error.exception.public_message, "Edited WebP exceeds the 64 MiB output limit.")
+        self.assertEqual(error.exception.public_message, "Edited WebP exceeds the 64 MB output limit.")
 
     def test_webp_rejects_a_side_over_16383_pixels_with_a_named_error(self):
         tall = Image.new("RGB", (20, 17000), "white")

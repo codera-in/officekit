@@ -110,7 +110,7 @@ if(OfficeKitData.source==='real'){
       <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
         ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes','Eye rest interval')}, look away for ${sel('eyesDur','Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',S.eyes.enabled))}
         ${row('break','user','Move &amp; stretch',`Every ${sel('brk','Break interval')}, a ${sel('brkDur','Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',S.breaks.enabled))}
-        ${row('water','drop','Have some water',`Every ${sel('water','Water interval')}`,sw('water','Have some water reminders',S.water.enabled))}
+        ${row('water','water','Have some water',`Every ${sel('water','Water interval')}`,sw('water','Have some water reminders',S.water.enabled))}
         ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell','Head tilt dwell')}.`,sw('posture','Head-angle nudges',S.posture.enabled),`<small class="pg-estate${motion==='error'?' err':''}" role="status">${esc(C.motionText[motion]||(N?C.motionText.error:''))} ${S.posture.enabled&&motion==='ready'?'<a class="link" data-ere="recal">Recalibrate</a>':''}</small>`)}
         ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-erscope aria-label="Which calendars"><option value="all" ${meetings.allCalendars?'selected':''}>All calendars</option><option value="chosen" ${meetings.allCalendars?'':'selected'}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-eroffer ${meetings.offerRecording?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',meetings.enabled),calLine())}
       </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
@@ -121,7 +121,7 @@ if(OfficeKitData.source==='real'){
       <section class="pg-esec" aria-labelledby="pg-eh3"><h3 id="pg-eh3">Companion</h3><div class="pg-egroup">
         ${row('corner','','Where it appears',`${{'top-left':'Top-left','top-right':'Top-right','bottom-left':'Bottom-left','bottom-right':'Bottom-right'}[S.corner]} corner of the screen`,`<span class="pg-corners" role="radiogroup" aria-label="Companion corner">${['top-left','top-right','bottom-left','bottom-right'].map(c=>`<span role="radio" tabindex="0" class="pg-corner c-${c}" data-ercorner="${c}" aria-checked="${S.corner===c}" aria-label="${c.replace('-',' ')}"><i></i></span>`).join('')}</span>`)}
         ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',S.reducedMotion))}
-      </div></section></div>`;
+      </div></section></div>`; showReminder(v,hi);
     hydrate(v); ownBar('Changes save on their own',[]);
     const ask=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };
     v.onclick=e=>{

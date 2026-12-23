@@ -36,7 +36,7 @@ SPEC({
     const n = Math.round(Y * 12);
     if (Math.abs(Y * 12 - n) > 1e-9) throw new Error('Loan tenure must resolve to a whole number of months');
     const half = x => Math.sign(x) * Math.round(Math.abs(x) + 1e-9); // half-up to whole cents
-    const usd = c => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(c / 100);
+    const usd = c => OfficeKitResults.usd(c / 100);
     const p = half(P * 100), r = R / 1200;
     const pay = r === 0 ? half(p / n) : half(p * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1));
     let bal = p, ti = 0, tp = 0; const rows = [];
@@ -96,7 +96,7 @@ SPEC({
     const full = Math.floor(months), part = months - full;
     let bal = P, inv = P; const hist = [];
     const r2 = x => Math.round(x * 100) / 100;
-    const usd = x => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(x);
+    const usd = x => OfficeKitResults.usd(x);
     for (let m = 1; m <= full; m++) {
       bal = bal * f + M; inv += M;
       if (m % 12 === 0) hist.push([`Year ${m / 12}`, inv, bal]);
@@ -127,7 +127,7 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "amount", label: "Amount", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "amount", label: "Amount", type: "money", default: 1000, min: 0, max: 1e12 },
     { id: "rate", label: "Tax rate", type: "number", unit: "%", default: 20, min: 0, max: 1000 },
     { id: "inclusive", label: "The amount already includes tax", type: "toggle", default: false }
   ],
@@ -163,11 +163,11 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "target", label: "Target take-home / year", type: "money", unit: "$", default: 80000 },
-    { id: "hours", label: "Billable hours / week", type: "number", default: 25 },
-    { id: "vacation", label: "Vacation / sick weeks", type: "number", default: 4 },
-    { id: "tax", label: "Tax estimate", type: "number", unit: "%", default: 25 },
-    { id: "expenses", label: "Business expenses / year", type: "money", unit: "$", default: 5000, min: 0, max: 1e12, step: 0.01 }
+    { id: "target", label: "Take-home pay you want in a year", type: "money", unit: "$", default: 80000 },
+    { id: "hours", label: "Hours you can bill a week", type: "number", unit: "hours", default: 25 },
+    { id: "vacation", label: "Time off in a year", type: "number", unit: "weeks", default: 4 },
+    { id: "tax", label: "Tax you expect to pay", type: "number", unit: "%", default: 25 },
+    { id: "expenses", label: "Business costs in a year", type: "money", unit: "$", default: 5000, min: 0, max: 1e12, step: 0.01 }
   ],
   action: null, hiddenAction: "Calculate Hourly Rate",
   live: true,
@@ -177,11 +177,11 @@ SPEC({
     if (H < 1) throw new Error('Enter at least 1 billable hour per week.');
     if (T < 0 || T > 1e12 || H > 168 || W < 0 || W >= 52 || X < 0 || X >= 100 || E < 0 || E > 1e12) throw new Error('Request contains invalid or unsupported values.');
     const hours = (52 - W) * H, gross = T / (1 - X / 100) + E, hourly = gross / hours, day = hourly * (H / 5);
-    const usd = x => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(Math.round(x * 100) / 100);
+    const usd = x => OfficeKitResults.usd(Math.round(x * 100) / 100);
     return {
       kind: "kv",
       items: [["Recommended hourly rate", `${usd(hourly)} / hr`], ["Recommended day rate", `${usd(day)} / day`], ["Gross annual revenue needed", usd(gross)]],
-      formula: `${usd(gross)} a year ÷ ${Math.round(hours * 10) / 10} billable hours`,
+      formula: `${usd(gross)} a year ÷ ${(Math.round(hours * 10) / 10).toLocaleString()} billable hours`,
       note: `Works back from your take-home pay and tax estimate, then adds ${usd(E)} a year of expenses. Counts ${52 - W} working weeks and 5 days a week.`,
       copy: true, download: false
     };
@@ -199,8 +199,8 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "cost", label: "Cost", type: "number", default: 80, min: 0, max: 1e12 },
-    { id: "revenue", label: "Revenue", type: "number", default: 100, min: 0, max: 1e12 }
+    { id: "cost", label: "Cost", type: "money", default: 80, min: 0, max: 1e12 },
+    { id: "revenue", label: "Revenue", type: "money", default: 100, min: 0, max: 1e12 }
   ],
   action: null, hiddenAction: "Calculate margin",
   live: true,
@@ -233,9 +233,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "fixed", label: "Fixed costs", type: "number", default: 1000, min: 0, max: 1e12 },
-    { id: "price", label: "Price for each", type: "number", default: 50, min: 0, max: 1e12 },
-    { id: "cost", label: "Cost to make each", type: "number", default: 20, min: 0, max: 1e12 }
+    { id: "fixed", label: "Fixed costs", type: "money", default: 1000, min: 0, max: 1e12 },
+    { id: "price", label: "Price for each", type: "money", default: 50, min: 0, max: 1e12 },
+    { id: "cost", label: "Cost to make each", type: "money", default: 20, min: 0, max: 1e12 }
   ],
   action: null, hiddenAction: "Calculate break-even",
   live: true,
@@ -269,7 +269,7 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "principal", label: "Starting amount", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "principal", label: "Starting amount", type: "money", default: 1000, min: 0, max: 1e12 },
     { id: "rate", label: "Annual rate", type: "number", unit: "%", default: 10, min: 0, max: 1000 },
     { id: "time", label: "Duration", type: "number", default: 2, min: 0.000001, max: 1200 },
     { id: "unit", label: "Duration unit", type: "select", options: ["Years", "Months"], default: "Years" }
@@ -302,13 +302,13 @@ SPEC({
 SPEC({
   id: "depreciation",
   src: "index.html:2938 (calc-form-depreciation), index.html:13661 table, app.py:1174, engine_calculators.py:448",
-  lede: "An annual straight-line schedule that ends exactly at the salvage value.",
+  lede: "How much value something loses each year, down to what it is worth at the end.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "cost", label: "Asset cost", type: "number", default: 10000, min: 0, max: 1e12 },
-    { id: "salvage", label: "Value at the end", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "cost", label: "Asset cost", type: "money", default: 10000, min: 0, max: 1e12 },
+    { id: "salvage", label: "Value at the end", type: "money", default: 1000, min: 0, max: 1e12 },
     { id: "life", label: "Useful life (years)", type: "number", default: 3, min: 1, max: 100, step: 1 }
   ],
   action: null, hiddenAction: "Calculate schedule",
@@ -353,7 +353,7 @@ SPEC({
     { id: "value", label: "Value", type: "number", default: 240, min: 0, max: 1e12, showIf: { field: "mode", is: "Percent of a value" } },
     { id: "original", label: "Original value", type: "number", default: 80, min: 0, max: 1e12, showIf: { field: "mode", is: "Percentage change" } },
     { id: "newValue", label: "New value", type: "number", default: 100, min: 0, max: 1e12, showIf: { field: "mode", is: "Percentage change" } },
-    { id: "price", label: "Price before discount", type: "number", default: 100, min: 0, max: 1e12, showIf: { field: "mode", is: "Discount and sale price" } },
+    { id: "price", label: "Price before discount", type: "money", default: 100, min: 0, max: 1e12, showIf: { field: "mode", is: "Discount and sale price" } },
     { id: "discount", label: "Discount (%)", type: "number", default: 20, min: 0, max: 100, showIf: { field: "mode", is: "Discount and sale price" } }
   ],
   action: null, hiddenAction: "Calculate",
@@ -440,12 +440,12 @@ SPEC({
 SPEC({
   id: "units_convert",
   src: "index.html:2889 (calc-form-units), index.html:13386 runUnitCalculator, engine_units.py:589 convert_all + CONVERSION_TREES",
-  lede: "Type a value with its unit, like 5 km or 72°F, and see it in every related unit at once.",
+  lede: "Pick two units and type an amount. Every other unit is listed below the answer.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "query", label: "Amount and unit", type: "text", default: "5 km", maxLength: 64, tryit: ["72°F", "3.5 GB", "60 mph", "2 cups"] }
+    { id: "query", look: "units", label: "Amount and unit", type: "text", default: "5 km", maxLength: 64, tryit: ["72°F", "3.5 GB", "60 mph", "2 cups"] }
   ],
   // 15 categories, detected in this order: Temperature, Length, Mass, Volume, Area, Speed, Time, Digital storage,
   // Energy, Power, Pressure, Force, Frequency, Angle, Typography.
@@ -572,8 +572,8 @@ SPEC({
   input: { kind: "form" },
   fields: [
     { id: "values", label: "Values", type: "textarea", default: "12\n15\n9", help: "Paste one value per line or separate them with commas. A blank line counts as a missing value." },
-    { id: "weights", label: "Weights (optional, same count)", type: "textarea", default: "" },
-    { id: "missing", label: "Blank values", type: "select", options: ["Reject the list", "Skip them"], default: "Reject the list" }
+    { id: "weights", label: "Weights, one for each value (optional)", type: "textarea", default: "" },
+    { id: "missing", label: "If a line is blank", type: "select", options: ["Reject the list", "Skip them"], say: { "Reject the list": "Tell me", "Skip them": "Skip it" }, default: "Reject the list" }
   ],
   action: null, hiddenAction: "Calculate average",
   live: true,
@@ -654,9 +654,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "invested", label: "Amount invested", type: "number", default: 1000, min: 0.000000000001, max: 1e12 },
-    { id: "returned", label: "Amount returned", type: "number", default: 1250, min: 0, max: 1e12 },
-    { id: "fees", label: "Fees (optional)", type: "number", default: 25, min: 0, max: 1e12 }
+    { id: "invested", label: "Amount invested", type: "money", default: 1000, min: 0.000000000001, max: 1e12 },
+    { id: "returned", label: "Amount returned", type: "money", default: 1250, min: 0, max: 1e12 },
+    { id: "fees", label: "Fees (optional)", type: "money", default: 25, min: 0, max: 1e12 }
   ],
   action: null, hiddenAction: "Calculate ROI",
   live: true,
@@ -684,9 +684,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "start", label: "Start value", type: "number", default: 10000, min: 0.000000000001 },
-    { id: "end", label: "End value", type: "number", default: 16000, min: 0 },
-    { id: "years", label: "Years (above 0 to 100)", type: "number", default: 5, min: 0.000001, max: 100, help: "Decimals allowed." }
+    { id: "start", label: "Value at the start", type: "money", default: 10000 },
+    { id: "end", label: "Value at the end", type: "money", default: 16000 },
+    { id: "years", label: "Time between them", type: "number", unit: "years", default: 5, min: 0.000001, max: 100 }
   ],
   action: null, hiddenAction: "Calculate growth rate",
   live: true,
@@ -912,9 +912,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "a", label: "a", type: "number", default: 1 },
-    { id: "b", label: "b", type: "number", default: -3 },
-    { id: "c", label: "c", type: "number", default: 2 }
+    { id: "a", label: "a (times x²)", type: "number", default: 1 },
+    { id: "b", label: "b (times x)", type: "number", default: -3 },
+    { id: "c", label: "c (on its own)", type: "number", default: 2 }
   ],
   action: null, hiddenAction: "Solve equation",
   live: true,
@@ -1014,7 +1014,7 @@ SPEC({
   input: { kind: "form" },
   fields: [
     { id: "shape", label: "Shape", type: "select", options: ["Circle", "Rectangle", "Triangle", "Sphere", "Cylinder", "Cone", "Cuboid"], default: "Circle" },
-    { id: "unit", label: "Unit", type: "select", options: ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"], default: "m" },
+    { id: "unit", label: "Unit", type: "select", options: ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"], say: { mm: "Millimeters", cm: "Centimeters", m: "Meters", km: "Kilometers", in: "Inches", ft: "Feet", yd: "Yards", mi: "Miles" }, default: "m" },
     // The page has three generic inputs that are relabelled (and hidden) per shape; values carry over when the shape changes.
     { id: "d1", label: "Dimension 1", type: "number", default: 2, min: 0, max: 1000000,
       labelBy: { field: "shape", map: { Circle: "Radius", Rectangle: "Width", Triangle: "Side a", Sphere: "Radius", Cylinder: "Radius", Cone: "Radius", Cuboid: "Length" } } },

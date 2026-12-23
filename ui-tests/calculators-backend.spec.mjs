@@ -52,14 +52,14 @@ test('a date difference is the API\'s days, months and weeks', async ({ page, re
   await expect(out).toContainText(`${d.weeks} weeks, ${d.week_days} days`);
 });
 
-test('a unit conversion lists the API\'s units, and an unknown unit shows its message', async ({ page, request }) => {
+test('a unit conversion shows the API\'s units, and an unknown unit shows its message', async ({ page, request }) => {
   const d = await ask(request, '/api/units/conversions', { query: '5 km' });
   const problems = await open(page, 'units_convert');
   const rows = page.locator('#tresult .rlist .li');
-  await expect(rows).toHaveCount(d.results.length);
+  await expect(rows).toHaveCount(d.results.length - 1); // the chosen one is the answer above the list
   const meter = d.results.find(r => r.unit === 'meter');
-  await expect(page.locator('#tresult')).toContainText(`${Number(meter.value.toPrecision(10)).toLocaleString('en-US')} ${meter.symbol}`);
-  await page.locator('#f-query').fill('5 xyz');
+  await expect(page.locator('#tresult')).toContainText(`${Number(meter.value.toPrecision(10)).toLocaleString('en-US')} meters`);
+  await page.locator('#un-amt').fill('5 xyz');
   await expect(page.locator('#tresult .errline')).toContainText('"xyz" isn\'t a unit this converter knows.');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);

@@ -160,7 +160,7 @@ document.addEventListener('input',e=>{
   const spec=st.spec; if(st.view!=='tool'||!spec||(spec.custom&&BESPOKE[spec.custom]&&!tstate(spec).generic)) return;
   const ts=tstate(spec);
   if(T.id==='ttext'){ ts.text=T.value; } else if(T.id==='ttext2'){ ts.text2=T.value; }
-  else if(T.dataset.f){ ts.values[T.dataset.f]=T.type==='checkbox'?T.checked:T.value; const out=$('#'+T.id+'-v'); if(out) out.textContent=T.value; if(spec.fields.some(f=>f.showIf&&f.showIf.field===T.dataset.f)||spec.fields.some(f=>f.labelBy&&f.labelBy.field===T.dataset.f)){ redrawFields(spec); return; } }
+  else if(T.dataset.f){ ts.values[T.dataset.f]=T.type==='checkbox'?T.checked:'money' in T.dataset?moneyRead(T.value):T.value; const out=$('#'+T.id+'-v'); if(out) out.textContent=T.value; if(spec.fields.some(f=>f.showIf&&f.showIf.field===T.dataset.f)||spec.fields.some(f=>f.labelBy&&f.labelBy.field===T.dataset.f)){ redrawFields(spec); return; } }
   else return;
   if(spec.live||(spec.input||{}).kind==='none'&&spec.compute) recompute(spec);
   else { if(ts.result&&ts.done){ ts.done=false; } bar(spec); }

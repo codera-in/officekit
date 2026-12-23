@@ -146,7 +146,7 @@ SPEC({
 SPEC({
   id: "dup_finder",
   src: "assets/officekit-files.js:58-63 (storageGroup duplicates), assets/officekit-storage.js:738-771 (officekitStorageDuplicateRows), :170-180 (keeper rule), officekit/engines/engine_storage_cleaner.py:48-51, :98",
-  lede: "Exact copies in your files, in the storage results; one copy of each is always kept.",
+  lede: "Finds exact copies of your files. One copy of each is always kept.",
   layout: "form",
   tabs: ["Clean up", "Space map"],
   openOn: "Duplicate files",
@@ -262,7 +262,7 @@ SPEC({
 SPEC({
   id: "file_split_join",
   src: "assets/officekit-file-tools.js:36-44 (PART_SIZES), :929-1004, officekit/engines/engine_file_jobs.py:118 (SplitOptions)",
-  lede: "Splits one file into parts with a SHA-256 checksum each, or joins them again after checking every part. The original is not changed.",
+  lede: "Splits a big file into parts, and checks every part when you join them again. The original is not changed.",
   layout: "form",
   tabs: null,
   input: {
@@ -297,7 +297,7 @@ SPEC({
 SPEC({
   id: "folder_compare",
   src: "assets/officekit-file-tools.js:500-654, assets/officekit-compare-text.js, officekit/engines/engine_developer.py:244 (compare_json), officekit/routes/developer.py:499-516",
-  lede: "Compare text, JSON, files, folders or images. Files and folders are compared by content (SHA-256). Nothing is merged or changed.",
+  lede: "Compare text, JSON, files, folders or images. Files are compared by what is inside them, not by name. Nothing is changed.",
   layout: "form",
   tabs: ["Text", "Files & folders", "Images"],
   openOn: "Text",
@@ -408,7 +408,7 @@ SPEC({
 SPEC({
   id: "file_inspector",
   src: "assets/officekit-file-tools.js:188-386 (inspectRender 312, checksumMatch 273, photoCard 214), officekit/engines/engine_file_tools.py (inspect_files), officekit/engines/engine_file_inspect.py:50",
-  lede: "Reads the file on this Mac and shows what it really is. Nothing is uploaded and the file is not changed. A link is shown as a link, never followed.",
+  lede: "Reads the file on this Mac and shows what it really is. Nothing is uploaded and the file is not changed.",
   layout: "form",
   tabs: null,
   input: {
@@ -529,7 +529,7 @@ SPEC({
 SPEC({
   id: "file_info",
   src: "index.html:46 (file_info -> file_inspector), assets/officekit-file-tools.js:11, :312-386",
-  lede: "Reads the file on this Mac and shows its real type, size, dates and permissions. A link is shown as a link, never followed.",
+  lede: "Reads the file on this Mac and shows its real type, size, dates and permissions.",
   layout: "form",
   tabs: null,
   openOn: "File inspector",
@@ -571,7 +571,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [
@@ -605,7 +605,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Documents", meta: "12,406 files" }]
   },
   fields: [
@@ -639,7 +639,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [],
@@ -669,7 +669,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [],
@@ -699,7 +699,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [],

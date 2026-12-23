@@ -16,7 +16,7 @@ from officekit.engines.engine_pdf_validation import is_valid_pdf_password
 
 PDF_PROCESSING_ERROR = "The PDF could not be processed. Verify that it is valid and try again."
 PDF_PASSWORD_ERROR = "Password must be non-empty and within the supported size limit."
-PDF_OUTPUT_LIMIT_ERROR = "The processed PDF exceeds the supported 64 MiB output limit."
+PDF_OUTPUT_LIMIT_ERROR = "The processed PDF exceeds the supported 64 MB output limit."
 PERMISSION_NAMES = ("print", "copy", "edit", "annotate")
 # A JSON list of permission names; anything else (objects, numbers, NaN, unknown names) fails validation.
 _PERMISSION_LIST = TypeAdapter(list[Literal[PERMISSION_NAMES]])

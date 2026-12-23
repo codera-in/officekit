@@ -87,7 +87,6 @@
 .pcx-tscroll thead th{position:sticky;top:0;background:var(--card)}
 .pcx-ract{display:flex;gap:10px;align-items:center;padding:10px 16px;font-size:12.5px;border-top:1px solid var(--line)}
 .pcx-rc{margin-left:auto;font-size:12.5px}
-.pcx-stale{opacity:.45;margin-top:10px;pointer-events:none}
 .pcx-info{padding:12px 14px;margin:0 0 12px;font-size:13px;display:grid;gap:6px;justify-items:start}
 :is(.pcx-side,.pcx-g4,.pcx-grow) .fld.fld.fld{display:flex;flex-direction:column;align-items:stretch;gap:6px;border:0;padding:4px 0}
 .pcx-side .fld>label,.pcx-g4 .fld>label,.pcx-grow .fld>label{width:auto;flex:none}

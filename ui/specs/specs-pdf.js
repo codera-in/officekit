@@ -8,7 +8,6 @@
 
 (function () {
 const PDF_ZONE = "Drop PDF files here";
-const PAGES_HELP = "For example: 1-3, 5. Lowest page first.";
 const RANGE_ERROR = "Enter pages such as 1-3, 5. Lowest page first.";
 const INVALID_PDF = "The PDF file is invalid or the requested operation is unsupported.";
 
@@ -132,10 +131,11 @@ SPEC({
     sample: [{ name: "Annual-report-2026.pdf", meta: "48 pages · 6.2 MB" }]
   },
   fields: [
-    { id: "parity", label: "Split by", type: "seg", options: ["Page ranges", "Odd pages", "Even pages"], default: "Page ranges" },
-    { id: "g1name", label: "Name of the new PDF", type: "text", default: "cover.pdf", showIf: { field: "parity", is: "Page ranges" } },
+    { id: "parity", label: "Split by", type: "seg", options: ["Page ranges", "Every few pages", "Odd pages", "Even pages"], say: { "Page ranges": "Pages I choose" }, default: "Page ranges" },
+    { id: "every", label: "Pages in each new PDF", type: "number", default: 1, min: 1, max: 2000, step: 1, showIf: { field: "parity", is: "Every few pages" } },
+    { id: "g1name", label: "Name of the new PDF", type: "text", default: "part-1.pdf", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g1pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" } },
-    { id: "g2name", label: "Name of the new PDF", type: "text", default: "appendix.pdf", showIf: { field: "parity", is: "Page ranges" } },
+    { id: "g2name", label: "Name of the new PDF", type: "text", default: "part-2.pdf", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g2pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" },
       help: "For example 1-3, 5. A page can go into one part only. The new PDFs are saved together in one ZIP." }
   ],
@@ -289,7 +289,7 @@ SPEC({
 SPEC({
   id: "pdf_editor",
   src: "index.html:1952 (#tab-pdf-editor), assets/officekit-pdf-editor.js:52-344",
-  lede: "Edit content, review scanned text, annotate and sign a separate PDF. Processing stays on this device.",
+  lede: "Change text, add notes and sign a copy of your PDF. It stays on this Mac.",
   layout: "work",
   tabs: ["Annotate", "Edit", "Sign"],
   input: {
@@ -374,7 +374,7 @@ SPEC({
     sample: [{ name: "Tenancy-guide.pdf", meta: "5 pages · 760 KB" }]
   },
   fields: [
-    { id: "pages", label: "Pages (optional)", type: "text", placeholder: "For example: 1-3, 5", help: "For example 1-3, 5. Scanned pages have no text to copy." },
+    { id: "pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", help: "Scanned pages have no text to copy." },
     { id: "format", label: "Download format", type: "select", options: ["Plain text (.txt)", "Markdown (.md)"], default: "Plain text (.txt)" }
   ],
   action: "Extract text",
@@ -405,7 +405,7 @@ SPEC({
   },
   fields: [
     { id: "angle", label: "Turn", type: "select", options: ["90° right", "180°", "90° left"], default: "90° right" },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: PAGES_HELP }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5" }
   ],
   action: "Rotate pages",
   live: false,
@@ -478,7 +478,7 @@ SPEC({
     { id: "fontSize", label: "Font size (8–144 pt)", type: "number", default: 48, min: 8, max: 144, unit: "pt", group: "Details" },
     { id: "angle", label: "Angle (−90 to 90°)", type: "number", default: 35, min: -90, max: 90, unit: "°" },
     { id: "color", label: "Color", type: "text", default: "#B91C1C" },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "A watermark can be removed by someone with a PDF editor." }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5", help: "A watermark can be removed by someone with a PDF editor." }
   ],
   action: "Add watermark",
   live: false,
@@ -511,10 +511,10 @@ SPEC({
     { id: "template", label: "Your own text", parts: 2, type: "text", default: "Page {n} of {total}", showIf: { field: "format", is: "Custom…" } },
     { id: "start", label: "Start at", type: "number", default: 1, min: 0, max: 9999 },
     { id: "position", label: "Position", type: "select", options: ["Bottom center", "Bottom right", "Bottom left", "Top center", "Top right", "Top left"], default: "Bottom center" },
-    { id: "pages", label: "Number these pages (blank = all)", type: "text", placeholder: "1-3, 5" },
+    { id: "pages", label: "Number these pages", type: "text", placeholder: "1-3, 5" },
     { id: "margin", label: "Margin (0–50 mm)", type: "number", default: 10, min: 0, max: 50, unit: "mm", group: "Details" },
     { id: "fontSize", label: "Font size (6–36 pt)", type: "number", default: 10, min: 6, max: 36, unit: "pt" },
-    { id: "countSkipped", label: "Count unnumbered pages", type: "toggle", default: false, help: "Example: with pages 1–2 left out and the box unchecked, page 3 shows “1”." }
+    { id: "countSkipped", label: "Count the skipped pages too", type: "toggle", default: false, help: "Off: if pages 1 and 2 are skipped, page 3 shows 1. On: page 3 shows 3." }
   ],
   action: "Add page numbers",
   live: false,
@@ -550,7 +550,7 @@ SPEC({
     { id: "height", label: "Height", type: "text", showIf: { field: "preset", is: "Custom" } },
     { id: "unit", label: "Unit", type: "select", options: ["mm", "in", "pt"], default: "mm", showIf: { field: "preset", is: "Custom" } },
     { id: "anchor", label: "Keep content at", type: "select", options: ["top left", "top center", "top right", "center left", "center", "center right", "bottom left", "bottom center", "bottom right"], default: "center", showIf: { field: "mode", is: "Change canvas only" } },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "If the content keeps its size, anything outside the new page is hidden, not removed." }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5", help: "If the content keeps its size, anything outside the new page is hidden, not removed." }
   ],
   action: "Resize pages",
   live: false,
@@ -644,7 +644,7 @@ SPEC({
     { id: "orientation", label: "Orientation", type: "select", options: ["Automatic", "Portrait", "Landscape"], default: "Automatic" },
     { id: "gap", label: "Gap between pages (0–20 mm)", type: "number", default: 5, min: 0, max: 20, unit: "mm", group: "Details" },
     { id: "borders", label: "Draw a border round each page", type: "toggle", default: false },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5" }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5" }
   ],
   action: "Combine pages",
   live: false,
@@ -712,7 +712,7 @@ SPEC({
     { id: "right", label: "Right (mm)", type: "number", default: 10, min: 0, max: 200, showIf: { field: "mode", is: "Fixed margins" } },
     { id: "bottom", label: "Bottom (mm)", type: "number", default: 10, min: 0, max: 200, showIf: { field: "mode", is: "Fixed margins" } },
     { id: "left", label: "Left (mm)", type: "number", default: 10, min: 0, max: 200, showIf: { field: "mode", is: "Fixed margins" } },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5",
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5",
       help: "Cropping hides the margins; the hidden content stays in the file. To remove content, use Redact in the PDF editor." }
   ],
   action: "Crop margins",
@@ -738,7 +738,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: true, min: 2, max: 2,
     zone: PDF_ZONE,
-    hint: "Choose two PDFs: A, then B · 64 MB total.",
+    hint: "Choose the fronts first, then the backs · 64 MB total.",
     sample: [
       { name: "Scan-fronts.pdf", meta: "6 pages · 2.8 MB" },
       { name: "Scan-backs.pdf", meta: "6 pages · 2.6 MB" }
@@ -746,9 +746,9 @@ SPEC({
     reorder: true
   },
   fields: [
-    { id: "orderB", label: "Order of B", type: "select", options: ["As is", "Reversed (scanned back to front)"], default: "As is" },
+    { id: "orderB", label: "Order of the backs", type: "select", options: ["As is", "Reversed (scanned back to front)"], say: { "As is": "First page to last", "Reversed (scanned back to front)": "Last page to first" }, default: "As is" },
     { id: "uneven", label: "When the lengths differ", type: "select", options: ["Add the rest at the end", "Stop at the shorter file"], default: "Add the rest at the end",
-      help: "Pages alternate: A1, B1, A2, B2 and so on." }
+      help: "You get front 1, back 1, front 2, back 2 and so on." }
   ],
   action: "Interleave PDFs",
   live: false,
@@ -779,10 +779,10 @@ SPEC({
     { id: "band", label: "Put it in the", type: "seg", options: ["Header", "Footer"], default: "Footer" },
     { id: "hLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Header" } },
     { id: "hCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Header" } },
+    { id: "hRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Header" } },
     { id: "fLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "fCentre", label: "Center", type: "text", default: "Page {n} of {total}", showIf: { field: "band", is: "Footer" } },
-    { id: "fRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Footer" } },
+    { id: "fRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "dateFormat", label: "Date format", type: "select", options: ["8 Dec 2026", "2026-12-08", "08/12/2026", "12/08/2026"], default: "8 Dec 2026" },
     { id: "range", label: "Pages", type: "select", options: ["All pages", "All pages, skip page 1", "Custom…"], default: "All pages" },
     { id: "pages", label: "Pages to stamp", type: "text", placeholder: "1-3, 5", showIf: { field: "range", is: "Custom…" } },
@@ -822,10 +822,10 @@ SPEC({
     reorder: true
   },
   fields: [
-    { id: "prefix", label: "Prefix", type: "text", default: "DOC-" },
+    { id: "prefix", label: "Text before the number", type: "text", default: "DOC-" },
     { id: "start", label: "Start at", type: "number", default: 1, min: 0, max: 999999999 },
-    { id: "digits", label: "Digits", type: "number", default: 6, min: 1, max: 12 },
-    { id: "suffix", label: "Suffix", type: "text", default: "" },
+    { id: "digits", label: "How many digits", type: "number", default: 6, min: 1, max: 12 },
+    { id: "suffix", label: "Text after the number", type: "text", default: "" },
     { id: "position", label: "Position", type: "select", options: ["Bottom right", "Bottom centre", "Bottom left", "Top right", "Top centre", "Top left"], default: "Bottom right" },
     { id: "fontSize", label: "Font size (6–24 pt)", type: "number", default: 9, min: 6, max: 24, unit: "pt", group: "Details" },
     { id: "margin", label: "Margin (0–50 mm)", type: "number", default: 8, min: 0, max: 50, unit: "mm" }
@@ -861,8 +861,7 @@ SPEC({
     reorder: true
   },
   fields: [
-    { id: "whitespace", label: "Spaces", type: "select", options: ["Compare spaces exactly", "Ignore spaces"], default: "Compare spaces exactly",
-      help: "The first file is the old version, the second is the new one." }
+    { id: "whitespace", label: "Spaces", type: "select", options: ["Compare spaces exactly", "Ignore spaces"], default: "Compare spaces exactly" }
   ],
   action: "Compare PDFs",
   live: false,
@@ -1060,10 +1059,10 @@ SPEC({
     { id: "band", label: "Put it in the", type: "seg", options: ["Header", "Footer"], default: "Header" },
     { id: "hLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Header" } },
     { id: "hCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hRight", label: "Right", type: "text", parts: 4, default: "{date}", showIf: { field: "band", is: "Header" } },
+    { id: "hRight", label: "Right", type: "text", default: "{date}", showIf: { field: "band", is: "Header" } },
     { id: "fLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "fCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
-    { id: "fRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Footer" } },
+    { id: "fRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "dateFormat", label: "Date format", type: "select", options: ["8 Dec 2026", "2026-12-08", "08/12/2026", "12/08/2026"], default: "8 Dec 2026" },
     { id: "range", label: "Pages", type: "select", options: ["All pages", "All pages, skip page 1", "Custom…"], default: "All pages" },
     { id: "pages", label: "Pages to stamp", type: "text", placeholder: "1-3, 5", showIf: { field: "range", is: "Custom…" } },

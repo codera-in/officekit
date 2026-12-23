@@ -88,7 +88,7 @@ class ResultImageExportTests(unittest.TestCase):
 
     def test_image_export_enforces_output_size_limit(self):
         with patch.object(ResultExportEngine, "MAX_IMAGE_BYTES", 1):
-            with self.assertRaisesRegex(ValueError, "8 MiB"):
+            with self.assertRaisesRegex(ValueError, "8 MB"):
                 ResultExportEngine.export(snapshot(), "jpeg", EXPORTED_AT)
 
     def test_result_image_http_attachments_have_decodable_pixels_and_safe_names(self):

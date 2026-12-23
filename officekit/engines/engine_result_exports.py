@@ -233,7 +233,7 @@ class ResultExportEngine:
         document.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
         content = output.getvalue()
         if len(content) > cls.MAX_PDF_BYTES:
-            raise ValueError("PDF output exceeds the 8 MiB export limit")
+            raise ValueError("PDF output exceeds the 8 MB export limit")
         from pypdf import PdfReader
         if len(PdfReader(BytesIO(content)).pages) > cls.MAX_PDF_PAGES:
             raise ValueError(f"PDF report exceeds the supported page limit of {cls.MAX_PDF_PAGES}")
@@ -293,7 +293,7 @@ class ResultExportEngine:
 
         content = output.getvalue()
         if len(content) > cls.MAX_IMAGE_BYTES:
-            raise ValueError("Result image exceeds the 8 MiB export limit")
+            raise ValueError("Result image exceeds the 8 MB export limit")
         return content
 
     @classmethod
@@ -476,7 +476,7 @@ class ResultExportEngine:
         workbook.save(output)
         content = output.getvalue()
         if len(content) > cls.MAX_XLSX_BYTES:
-            raise ValueError("XLSX output exceeds the 8 MiB export limit")
+            raise ValueError("XLSX output exceeds the 8 MB export limit")
         return content
 
     @classmethod
@@ -628,7 +628,7 @@ class ResultExportEngine:
         presentation.save(output)
         content = output.getvalue()
         if len(content) > cls.MAX_PPTX_BYTES:
-            raise ValueError("PowerPoint output exceeds the 8 MiB export limit")
+            raise ValueError("PowerPoint output exceeds the 8 MB export limit")
         return content
 
     @staticmethod
@@ -741,7 +741,7 @@ class ResultExportEngine:
         except UnicodeEncodeError as error:
             raise ValueError(f"{format_name} output contains invalid Unicode") from error
         if len(encoded_output) > cls.MAX_TEXT_BYTES * 4:
-            raise ValueError(f"{format_name} output exceeds the 4 MiB export limit")
+            raise ValueError(f"{format_name} output exceeds the 4 MB export limit")
         return output
 
     @classmethod

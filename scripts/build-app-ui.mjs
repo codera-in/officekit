@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
-const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'zones.js', 'plain.js', 'polish.js', 'main.js'];
+const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'zones.js', 'choose.js', 'plain.js', 'polish.js', 'main.js'];
 
 // JSON that is safe inside a script and has no raw "<".
 const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
@@ -175,7 +175,7 @@ export function mediaCodeSource(source) {
   let ok = false;
   try {
     api.setCapabilities({ media: [{ id: 'image', operations: [{ id: 'image-convert', formats: ['jpg', 'png', 'tif', 'gif'] }] }] });
-    ok = api.defaults['image-optimize'].quality === 82 && api.defaults['video-fit-size'].targetBytes === 20971520 && api.settingLabels.targetBytes === 'Target size (MiB)'
+    ok = api.defaults['image-optimize'].quality === 82 && api.defaults['video-fit-size'].targetBytes === 20000000 && api.settingLabels.targetBytes === 'Target size (MB)'
       && api.choicesFor('targetFormat', 'image-convert').join() === 'jpeg,png,tiff' && api.choicesFor('quality', 'video-optimize').join() === 'smaller,balanced,higher'
       && api.boundsFor('maxWidth', 'video-to-gif')[0] === 16 && api.boundsFor('targetLufs', 'audio-normalize')[2] === 0.1
       && api.taskTiles.image.length === 7 && api.taskTiles.video[6].verb === '' && api.tileForOperation('image-watermark-overlay').title === 'Watermark'
@@ -707,7 +707,7 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   // The new look (ui/look) draws over the prototype's own pages: its data goes in first, its page code before polish.js.
   const look = `const OfficeKitLook=(()=>{\n${(await Promise.all(['catalog.mjs', 'pics.mjs', 'scenes.mjs', 'pages.mjs'].map(f => read('look', f)))).join('\n').replace(/^import .*\n/gm, '').replace(/^export /gm, '')}\nreturn Object.freeze({LIST,FOLD,SAY,TASKS,PAGES,PICS,SCENES,page,pic});\n})();`;
-  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|plain)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
+  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|choose|plain)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
   const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));

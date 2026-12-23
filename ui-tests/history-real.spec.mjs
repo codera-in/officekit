@@ -88,7 +88,7 @@ test('Reuse inputs fills the calculator with the saved inputs', async ({ page })
   await start(page);
   await v(page).locator('.ok-hrec').nth(0).locator('[data-ok-h="reuse"]').click();
   await expect(page.locator('#v-tool')).toBeVisible();
-  await expect(page.locator('#f-principal')).toHaveValue('1000');
+  await expect(page.locator('#f-principal')).toHaveValue('1,000');
   await expect(page.locator('#f-rate')).toHaveValue('12');
   await expect(page.locator('#f-years')).toHaveValue('5');
 });

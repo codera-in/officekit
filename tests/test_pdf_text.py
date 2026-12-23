@@ -74,7 +74,7 @@ def test_enforces_page_character_and_encoded_output_limits(monkeypatch):
 
     monkeypatch.setattr("officekit.engines.engine_pdf_text.MAX_PAGE_CHARACTERS", 100_000)
     monkeypatch.setattr("officekit.engines.engine_pdf_text.MAX_OUTPUT_BYTES", 8)
-    with pytest.raises(PdfTextError, match="8 MiB download limit"):
+    with pytest.raises(PdfTextError, match="8 MB download limit"):
         extract_pdf_text(source, "1")
 
 

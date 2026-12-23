@@ -202,7 +202,7 @@ class MediaJobStore:
         if selected is None:
             raise FileNotFoundError("Selected media file is unavailable")
         if selected.signature[2] > self.MAX_MEDIA_INPUT_BYTES:
-            raise MediaInputTooLargeError("This media adapter currently supports files up to 64 MiB.")
+            raise MediaInputTooLargeError("This media adapter currently supports files up to 64 MB.")
         safe_name = selected.name.replace("\\", "/").rsplit("/", 1)[-1]
         return MediaItem(str(source.file_id), selected, safe_name, item.operations, item.output_name_template)
 

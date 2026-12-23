@@ -29,7 +29,7 @@ def extract_pdf_text(pdf_bytes: bytes, page_ranges: str = "", output_format: str
     if not isinstance(pdf_bytes, bytes) or not pdf_bytes:
         raise PdfTextError("Choose a non-empty PDF file.")
     if len(pdf_bytes) > MAX_PDF_BYTES:
-        raise PdfTextError("The PDF exceeds the 64 MiB processing limit.")
+        raise PdfTextError("The PDF exceeds the 64 MB processing limit.")
     if output_format not in {"txt", "md"}:
         raise PdfTextError("Choose plain text or Markdown output.")
     if not isinstance(page_ranges, str) or len(page_ranges) > 4096:
@@ -68,7 +68,7 @@ def extract_pdf_text(pdf_bytes: bytes, page_ranges: str = "", output_format: str
                 )
             output = "\n\n".join(sections) + "\n"
             if len(output.encode("utf-8")) > MAX_OUTPUT_BYTES:
-                raise PdfTextError("The extracted text exceeds the 8 MiB download limit.")
+                raise PdfTextError("The extracted text exceeds the 8 MB download limit.")
             return {
                 "text": output,
                 "page_count": page_count,

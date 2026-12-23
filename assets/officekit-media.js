@@ -14,7 +14,7 @@
     : kind === 'video' ? type?.startsWith('video/') : kind === 'audio' ? type?.startsWith('audio/') : type === 'application/pdf';
   const defaults = {
     'image-optimize': { quality: 82, preserveMetadata: false },
-    'image-fit-size': { targetBytes: 2097152, targetFormat: 'webp', minQuality: 30, maxQuality: 90 },
+    'image-fit-size': { targetBytes: 2000000, targetFormat: 'webp', minQuality: 30, maxQuality: 90 },
     'image-convert': { targetFormat: 'webp', quality: 90 },
     'image-resize': { maxWidth: 1600, maxHeight: 1600 },
     'image-crop': { x: 0, y: 0, width: 1000, height: 1000 },
@@ -24,22 +24,22 @@
     'video-watermark-overlay': { placement: 'bottom-right', marginPercent: 4, sizePercent: 18, opacityPercent: 72 },
     'video-optimize': { targetFormat: 'm4v', quality: 'balanced' },
     'video-hevc-convert': {},
-    'video-fit-size': { targetFormat: 'm4v', targetBytes: 20971520, quality: 'balanced' },
+    'video-fit-size': { targetFormat: 'm4v', targetBytes: 20000000, quality: 'balanced' },
     'video-crop': { x: 0, y: 0, width: 1280, height: 720 },
     'video-resize': { maxWidth: 1280, maxHeight: 720 },
     'video-speed': { factorPercent: 100 }, 'video-mute': {},
     'video-to-gif': { fps: 15, maxWidth: 720, maxDurationSeconds: 30 },
     'pdf-lossless-compress': { profile: 'balanced' },
     'pdf-visual-optimize': { quality: 75, dpi: 150 },
-    'pdf-fit-size': { targetBytes: 10485760, quality: 75, dpi: 150 },
+    'pdf-fit-size': { targetBytes: 10000000, quality: 75, dpi: 150 },
     'pdf-crop': { pageSize: 'a4' },
     'audio-optimize': { targetFormat: 'm4a', bitrateKbps: 192 },
     'audio-convert': { targetFormat: 'm4a', bitrateKbps: 192 },
-    'audio-fit-size': { targetBytes: 10485760, targetFormat: 'm4a', bitrateKbps: 192 },
+    'audio-fit-size': { targetBytes: 10000000, targetFormat: 'm4a', bitrateKbps: 192 },
     'audio-normalize': { targetLufs: -14 }, 'audio-artwork': { maxEdge: 1024 },
   };
   const settingLabels = {
-    quality: 'Quality', preserveMetadata: 'Keep metadata', targetBytes: 'Target size (MiB)', targetFormat: 'Output format',
+    quality: 'Quality', preserveMetadata: 'Keep metadata', targetBytes: 'Target size (MB)', targetFormat: 'Output format',
     minQuality: 'Minimum quality', maxQuality: 'Maximum quality', maxWidth: 'Maximum width (px)', maxHeight: 'Maximum height (px)',
     x: 'Left (px)', y: 'Top (px)', width: 'Width (px)', height: 'Height (px)', text: 'Watermark text', opacity: 'Opacity (%)',
     position: 'Position', bitrateKbps: 'Audio bitrate (kbps)', factorPercent: 'Speed (%)', fps: 'Frames per second',
@@ -72,7 +72,7 @@
       maxWidth: [1, 10000, 1], maxHeight: [1, 10000, 1], x: [0, 40000, 1], y: [0, 40000, 1],
       width: [1, 40000, 1], height: [1, 40000, 1], factorPercent: [25, 400, 1], fps: [1, 60, 1],
       maxDurationSeconds: [1, 60, 1], bitrateKbps: [32, 640, 1], dpi: [72, 300, 1],
-      targetLufs: [-24, -5, 0.1], maxEdge: [64, 4096, 1], targetBytes: [1 / 1048576, 32768, 'any'],
+      targetLufs: [-24, -5, 0.1], maxEdge: [64, 4096, 1], targetBytes: [1e-6, 32768, 'any'],
       marginPercent: [0, 20, 1], sizePercent: [5, 60, 1], opacityPercent: [10, 100, 1],
     };
     if (key === 'maxWidth' && operationId === 'video-to-gif') return [16, 1920, 1];
@@ -505,7 +505,7 @@
       } else {
         input = document.createElement('input'); input.className = 'input input-bordered input-sm w-full'; input.type = typeof raw === 'number' ? 'number' : 'text';
         const bounds = boundsFor(key, operationId);
-        if (key === 'targetBytes') input.value = String(raw / 1048576);
+        if (key === 'targetBytes') input.value = String(raw / 1e6);
         else input.value = String(raw);
         if (bounds) [input.min, input.max, input.step] = bounds.map(String);
         if (key === 'text') { input.required = true; input.maxLength = 256; }
@@ -519,7 +519,7 @@
     for (const input of $('settings-fields').querySelectorAll('[data-option-key]')) {
       const key = input.dataset.optionKey;
       values[key] = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
-      if (key === 'targetBytes') values[key] = Math.max(1, Math.round(Number(input.value) * 1048576));
+      if (key === 'targetBytes') values[key] = Math.max(1, Math.round(Number(input.value) * 1e6));
     }
     const minQuality = $('settings-fields').querySelector('[data-option-key="minQuality"]');
     const maxQuality = $('settings-fields').querySelector('[data-option-key="maxQuality"]');

@@ -315,7 +315,7 @@ def test_page_management_routes_return_413_without_partial_output(
 
     assert response.status_code == 413
     assert response.json() == {
-        "detail": "The processed PDF exceeds the supported 64 MiB output limit."
+        "detail": "The processed PDF exceeds the supported 64 MB output limit."
     }
 
 
@@ -547,7 +547,7 @@ def test_split_groups_route_stops_before_zip_output_cap_and_returns_no_partial_a
     assert response.status_code == 413
     assert response.headers["content-type"].startswith("application/json")
     assert not response.content.startswith(b"PK\x03\x04")
-    assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MiB output limit."
+    assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MB output limit."
 
 
 def test_compress_route_accepts_named_presets_and_reports_actual_size_ratio(client):
@@ -807,7 +807,7 @@ def test_protect_and_unlock_routes_reject_generated_pdf_over_output_limit(client
 
     for response in (protected, unlocked):
         assert response.status_code == 413
-        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MiB output limit."
+        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MB output limit."
 
 
 def test_merge_split_compress_and_metadata_routes_bound_generated_pdf_outputs(client, monkeypatch):
@@ -831,7 +831,7 @@ def test_merge_split_compress_and_metadata_routes_bound_generated_pdf_outputs(cl
 
     for response in responses:
         assert response.status_code == 413
-        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MiB output limit."
+        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MB output limit."
 
 
 def test_merge_rejects_more_than_twenty_files_before_processing(client):
@@ -905,7 +905,7 @@ def test_page_counts_route_rejects_combined_input_overflow(client, monkeypatch):
 
     assert len(source) < MAX_API_UPLOAD_BYTES
     assert response.status_code == 413
-    assert response.json()["detail"] == "Combined PDF inputs exceed the 64 MiB processing limit."
+    assert response.json()["detail"] == "Combined PDF inputs exceed the 64 MB processing limit."
 
 
 def test_page_counts_route_requires_one_to_twenty_files(client):

@@ -106,7 +106,7 @@ test('percentages, VAT and units draw the API\'s numbers in the old formats', ()
   const u = K.answer('units_convert', K.request('units_convert', { query: '5 km' }), { value: 5, category: 'length', category_label: 'Length', unit: 'kilometer', unit_label: 'kilometer', symbol: 'km',
     results: [{ unit: 'inch', label: 'inch', symbol: 'in', value: 196850.39370078742 }, { unit: 'meter', label: 'meter', symbol: 'm', value: 5000 }, { unit: 'nautical_mile', label: 'Nautical Mile', symbol: 'nautical mile', value: 2.6997840172786174 }] }, {});
   assert.equal(u.title, '✓ Length · kilometer');
-  assert.deepEqual(plain(u.items), [{ t: '196850.3937 in', s: 'inch' }, { t: '5000 m', s: 'meter' }, { t: '2.699784017 nautical mile', s: '' }]);
+  assert.deepEqual(plain(u.items), [{ t: '196850.3937 in', s: 'inch', u: 'inch' }, { t: '5000 m', s: 'meter', u: 'meter' }, { t: '2.699784017 nautical mile', s: '', u: 'nautical_mile' }]);
   assert.equal(K.snapshot('units_convert', {}, {}, ''), null);
 });
 

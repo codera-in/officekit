@@ -821,10 +821,32 @@
     return moneyFields.includes(name) ? '$' : null;
   }
 
+  // The currency every calculator shows: the one chosen beside a money field, kept on this Mac, else the region's own.
+  const CURRENCY_KEY = 'officekit.currency';
+  const REGION_CURRENCY = { US: 'USD', GB: 'GBP', IN: 'INR', CA: 'CAD', AU: 'AUD', NZ: 'NZD', JP: 'JPY', CN: 'CNY', KR: 'KRW', SG: 'SGD', HK: 'HKD', CH: 'CHF', SE: 'SEK', NO: 'NOK', DK: 'DKK', PL: 'PLN', AE: 'AED', SA: 'SAR', ZA: 'ZAR', BR: 'BRL', MX: 'MXN', TR: 'TRY', ID: 'IDR', PH: 'PHP', TH: 'THB', MY: 'MYR', NG: 'NGN' };
+  const EURO = new Set(['AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK']);
+  let chosen = '';
+  const store = () => { try { return window.localStorage || null; } catch (_) { return null; } };
+  function currency() {
+    if (chosen) return chosen;
+    const kept = store(), saved = kept && kept.getItem(CURRENCY_KEY);
+    if (/^[A-Z]{3}$/.test(saved || '')) return chosen = saved;
+    const region = /-([A-Z]{2})\b/.exec((kept && window.navigator && window.navigator.language) || '');
+    return chosen = region ? (EURO.has(region[1]) ? 'EUR' : REGION_CURRENCY[region[1]] || 'USD') : 'USD';
+  }
+  function setCurrency(code) {
+    if (!/^[A-Z]{3}$/.test(code)) return;
+    chosen = code;
+    try { store().setItem(CURRENCY_KEY, code); } catch (_) { /* private window: kept until the app closes */ }
+  }
+  const moneyFormat = () => new Intl.NumberFormat(undefined, { style: 'currency', currency: currency(), currencyDisplay: 'narrowSymbol' });
+  const sign = () => moneyFormat().formatToParts(0).find(part => part.type === 'currency').value;
   const usd = value => {
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('OfficeKit returned an invalid monetary result.');
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+    return moneyFormat().format(value);
   };
+  // '$' names a money field inside the app; a person reads the chosen currency's own sign.
+  const shownUnit = unit => (typeof unit === 'string' ? unit.replace(/^\$/, () => sign()) : unit);
 
   function fieldLabel(name, snapshot = null) {
     const labels = {
@@ -879,7 +901,7 @@
   function snapshotText(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') throw Error('Select a complete result first.');
     const lines = [snapshot.title || 'OfficeKit result'];
-    const unitFor = (key, section) => snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section);
+    const unitFor = (key, section) => shownUnit(snapshot.units?.[section]?.[key] ?? fieldUnit(snapshot, key, section));
     for (const [label, data] of [['Inputs', snapshot.inputs], ['Results', snapshot.result]]) {
       if (!data || typeof data !== 'object') continue;
       lines.push('', label);
@@ -906,7 +928,7 @@
       throw new Error('The result contains a value that cannot be exported.');
     }
     if (typeof name !== 'string' || !name || name.length > 160) throw new Error('A result field name is invalid.');
-    return { name, value: safeValue, unit: fieldUnit(snapshot, name, section) };
+    return { name, value: safeValue, unit: shownUnit(fieldUnit(snapshot, name, section)) };
   }
 
   const FORMATS = ['markdown', 'html', 'json', 'csv', 'xlsx', 'pptx', 'pdf', 'png', 'jpeg'];
@@ -968,7 +990,7 @@
 
   const exportFileName = (toolId, format) => `${toolId}-result.${{ markdown: 'md', jpeg: 'jpg' }[format] || format}`;
 
-  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd });
+  window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd, currency, setCurrency, sign });
 })(window);
 
 // Activity (Phase E): the runs every tool records this session, read the way 1.0.190's assets/officekit-activity.js kept
@@ -1482,7 +1504,7 @@
         kind: 'list', title: `✓ ${d.category_label} · ${d.unit_label}`,
         items: d.results.map(item => {
           const value = String(Number(Number(item.value).toPrecision(10)));
-          return { t: `${value} ${item.symbol}`, s: item.label.toLowerCase() === item.symbol.toLowerCase() ? '' : item.label };
+          return { t: `${value} ${item.symbol}`, s: item.label.toLowerCase() === item.symbol.toLowerCase() ? '' : item.label, u: item.unit };
         }),
         copy: false, rowCopy: true, download: false,
       }),
@@ -2213,7 +2235,8 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   const templateVars = text => [...new Set((String(text || '').match(VARIABLE) || []).map(m => m.slice(2, -2)))].filter(v => !BUILTIN(v));
   const renderBody = (template, values, clipboard = '') => ({ template, values, current_clipboard: clipboard || '' });
   const exportName = (now = new Date()) => `officekit-snippets-${now.toISOString().slice(0, 10)}.json`;
-  const stats = text => `${text.length} chars · ${text.split(/\s+/).filter(Boolean).length} words · ${text.split('\n').length} lines`;
+  const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const stats = text => `${many(text.length, 'char')} · ${many(text.split(/\s+/).filter(Boolean).length, 'word')} · ${many(text.split('\n').length, 'line')}`;
   function relativeTime(timestamp, now = Date.now() / 1000) {
     if (!timestamp) return '';
     const diff = Math.max(0, Math.floor(now - timestamp));
@@ -2780,11 +2803,11 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     return null;
   }
 
-  // One settings field: what the form shows (targetBytes in MiB) and what the job gets back.
-  const toField = (key, value) => (key === 'targetBytes' ? value / 1048576 : value);
+  // One settings field: what the form shows (targetBytes in MB, as Finder counts them) and what the job gets back.
+  const toField = (key, value) => (key === 'targetBytes' ? value / 1e6 : value);
   const fromField = (key, raw, template) => {
     if (typeof template === 'boolean') return !!raw;
-    if (typeof template === 'number') { const n = raw === '' || raw === null ? NaN : Number(raw); return key === 'targetBytes' ? Math.max(1, Math.round(n * 1048576)) : n; }
+    if (typeof template === 'number') { const n = raw === '' || raw === null ? NaN : Number(raw); return key === 'targetBytes' ? Math.max(1, Math.round(n * 1e6)) : n; }
     return String(raw);
   };
   // The form's checks (1.0.190 used the inputs' own min/max/step and its quality-order rule). '' when the settings are fine.
@@ -10926,7 +10949,7 @@ const operationById=id=>capabilities?capabilities.media.flatMap(m=>m.operations)
     : kind === 'video' ? type?.startsWith('video/') : kind === 'audio' ? type?.startsWith('audio/') : type === 'application/pdf';
   const defaults = {
     'image-optimize': { quality: 82, preserveMetadata: false },
-    'image-fit-size': { targetBytes: 2097152, targetFormat: 'webp', minQuality: 30, maxQuality: 90 },
+    'image-fit-size': { targetBytes: 2000000, targetFormat: 'webp', minQuality: 30, maxQuality: 90 },
     'image-convert': { targetFormat: 'webp', quality: 90 },
     'image-resize': { maxWidth: 1600, maxHeight: 1600 },
     'image-crop': { x: 0, y: 0, width: 1000, height: 1000 },
@@ -10936,22 +10959,22 @@ const operationById=id=>capabilities?capabilities.media.flatMap(m=>m.operations)
     'video-watermark-overlay': { placement: 'bottom-right', marginPercent: 4, sizePercent: 18, opacityPercent: 72 },
     'video-optimize': { targetFormat: 'm4v', quality: 'balanced' },
     'video-hevc-convert': {},
-    'video-fit-size': { targetFormat: 'm4v', targetBytes: 20971520, quality: 'balanced' },
+    'video-fit-size': { targetFormat: 'm4v', targetBytes: 20000000, quality: 'balanced' },
     'video-crop': { x: 0, y: 0, width: 1280, height: 720 },
     'video-resize': { maxWidth: 1280, maxHeight: 720 },
     'video-speed': { factorPercent: 100 }, 'video-mute': {},
     'video-to-gif': { fps: 15, maxWidth: 720, maxDurationSeconds: 30 },
     'pdf-lossless-compress': { profile: 'balanced' },
     'pdf-visual-optimize': { quality: 75, dpi: 150 },
-    'pdf-fit-size': { targetBytes: 10485760, quality: 75, dpi: 150 },
+    'pdf-fit-size': { targetBytes: 10000000, quality: 75, dpi: 150 },
     'pdf-crop': { pageSize: 'a4' },
     'audio-optimize': { targetFormat: 'm4a', bitrateKbps: 192 },
     'audio-convert': { targetFormat: 'm4a', bitrateKbps: 192 },
-    'audio-fit-size': { targetBytes: 10485760, targetFormat: 'm4a', bitrateKbps: 192 },
+    'audio-fit-size': { targetBytes: 10000000, targetFormat: 'm4a', bitrateKbps: 192 },
     'audio-normalize': { targetLufs: -14 }, 'audio-artwork': { maxEdge: 1024 },
   };
   const settingLabels = {
-    quality: 'Quality', preserveMetadata: 'Keep metadata', targetBytes: 'Target size (MiB)', targetFormat: 'Output format',
+    quality: 'Quality', preserveMetadata: 'Keep metadata', targetBytes: 'Target size (MB)', targetFormat: 'Output format',
     minQuality: 'Minimum quality', maxQuality: 'Maximum quality', maxWidth: 'Maximum width (px)', maxHeight: 'Maximum height (px)',
     x: 'Left (px)', y: 'Top (px)', width: 'Width (px)', height: 'Height (px)', text: 'Watermark text', opacity: 'Opacity (%)',
     position: 'Position', bitrateKbps: 'Audio bitrate (kbps)', factorPercent: 'Speed (%)', fps: 'Frames per second',
@@ -10984,7 +11007,7 @@ const operationById=id=>capabilities?capabilities.media.flatMap(m=>m.operations)
       maxWidth: [1, 10000, 1], maxHeight: [1, 10000, 1], x: [0, 40000, 1], y: [0, 40000, 1],
       width: [1, 40000, 1], height: [1, 40000, 1], factorPercent: [25, 400, 1], fps: [1, 60, 1],
       maxDurationSeconds: [1, 60, 1], bitrateKbps: [32, 640, 1], dpi: [72, 300, 1],
-      targetLufs: [-24, -5, 0.1], maxEdge: [64, 4096, 1], targetBytes: [1 / 1048576, 32768, 'any'],
+      targetLufs: [-24, -5, 0.1], maxEdge: [64, 4096, 1], targetBytes: [1e-6, 32768, 'any'],
       marginPercent: [0, 20, 1], sizePercent: [5, 60, 1], opacityPercent: [10, 100, 1],
     };
     if (key === 'maxWidth' && operationId === 'video-to-gif') return [16, 1920, 1];
@@ -26357,7 +26380,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     const state = officekitScreenshot;
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
-      if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KiB limit. Remove an annotation or shorten a path.');
+      if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
       if (state.undo.length >= 20) state.undo.shift();
       state.undo.push(state.operations);
       state.redo = [];
@@ -28278,7 +28301,7 @@ SPEC({
     const n = Math.round(Y * 12);
     if (Math.abs(Y * 12 - n) > 1e-9) throw new Error('Loan tenure must resolve to a whole number of months');
     const half = x => Math.sign(x) * Math.round(Math.abs(x) + 1e-9); // half-up to whole cents
-    const usd = c => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(c / 100);
+    const usd = c => OfficeKitResults.usd(c / 100);
     const p = half(P * 100), r = R / 1200;
     const pay = r === 0 ? half(p / n) : half(p * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1));
     let bal = p, ti = 0, tp = 0; const rows = [];
@@ -28338,7 +28361,7 @@ SPEC({
     const full = Math.floor(months), part = months - full;
     let bal = P, inv = P; const hist = [];
     const r2 = x => Math.round(x * 100) / 100;
-    const usd = x => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(x);
+    const usd = x => OfficeKitResults.usd(x);
     for (let m = 1; m <= full; m++) {
       bal = bal * f + M; inv += M;
       if (m % 12 === 0) hist.push([`Year ${m / 12}`, inv, bal]);
@@ -28369,7 +28392,7 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "amount", label: "Amount", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "amount", label: "Amount", type: "money", default: 1000, min: 0, max: 1e12 },
     { id: "rate", label: "Tax rate", type: "number", unit: "%", default: 20, min: 0, max: 1000 },
     { id: "inclusive", label: "The amount already includes tax", type: "toggle", default: false }
   ],
@@ -28405,11 +28428,11 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "target", label: "Target take-home / year", type: "money", unit: "$", default: 80000 },
-    { id: "hours", label: "Billable hours / week", type: "number", default: 25 },
-    { id: "vacation", label: "Vacation / sick weeks", type: "number", default: 4 },
-    { id: "tax", label: "Tax estimate", type: "number", unit: "%", default: 25 },
-    { id: "expenses", label: "Business expenses / year", type: "money", unit: "$", default: 5000, min: 0, max: 1e12, step: 0.01 }
+    { id: "target", label: "Take-home pay you want in a year", type: "money", unit: "$", default: 80000 },
+    { id: "hours", label: "Hours you can bill a week", type: "number", unit: "hours", default: 25 },
+    { id: "vacation", label: "Time off in a year", type: "number", unit: "weeks", default: 4 },
+    { id: "tax", label: "Tax you expect to pay", type: "number", unit: "%", default: 25 },
+    { id: "expenses", label: "Business costs in a year", type: "money", unit: "$", default: 5000, min: 0, max: 1e12, step: 0.01 }
   ],
   action: null, hiddenAction: "Calculate Hourly Rate",
   live: true,
@@ -28419,11 +28442,11 @@ SPEC({
     if (H < 1) throw new Error('Enter at least 1 billable hour per week.');
     if (T < 0 || T > 1e12 || H > 168 || W < 0 || W >= 52 || X < 0 || X >= 100 || E < 0 || E > 1e12) throw new Error('Request contains invalid or unsupported values.');
     const hours = (52 - W) * H, gross = T / (1 - X / 100) + E, hourly = gross / hours, day = hourly * (H / 5);
-    const usd = x => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(Math.round(x * 100) / 100);
+    const usd = x => OfficeKitResults.usd(Math.round(x * 100) / 100);
     return {
       kind: "kv",
       items: [["Recommended hourly rate", `${usd(hourly)} / hr`], ["Recommended day rate", `${usd(day)} / day`], ["Gross annual revenue needed", usd(gross)]],
-      formula: `${usd(gross)} a year ÷ ${Math.round(hours * 10) / 10} billable hours`,
+      formula: `${usd(gross)} a year ÷ ${(Math.round(hours * 10) / 10).toLocaleString()} billable hours`,
       note: `Works back from your take-home pay and tax estimate, then adds ${usd(E)} a year of expenses. Counts ${52 - W} working weeks and 5 days a week.`,
       copy: true, download: false
     };
@@ -28441,8 +28464,8 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "cost", label: "Cost", type: "number", default: 80, min: 0, max: 1e12 },
-    { id: "revenue", label: "Revenue", type: "number", default: 100, min: 0, max: 1e12 }
+    { id: "cost", label: "Cost", type: "money", default: 80, min: 0, max: 1e12 },
+    { id: "revenue", label: "Revenue", type: "money", default: 100, min: 0, max: 1e12 }
   ],
   action: null, hiddenAction: "Calculate margin",
   live: true,
@@ -28475,9 +28498,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "fixed", label: "Fixed costs", type: "number", default: 1000, min: 0, max: 1e12 },
-    { id: "price", label: "Price for each", type: "number", default: 50, min: 0, max: 1e12 },
-    { id: "cost", label: "Cost to make each", type: "number", default: 20, min: 0, max: 1e12 }
+    { id: "fixed", label: "Fixed costs", type: "money", default: 1000, min: 0, max: 1e12 },
+    { id: "price", label: "Price for each", type: "money", default: 50, min: 0, max: 1e12 },
+    { id: "cost", label: "Cost to make each", type: "money", default: 20, min: 0, max: 1e12 }
   ],
   action: null, hiddenAction: "Calculate break-even",
   live: true,
@@ -28511,7 +28534,7 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "principal", label: "Starting amount", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "principal", label: "Starting amount", type: "money", default: 1000, min: 0, max: 1e12 },
     { id: "rate", label: "Annual rate", type: "number", unit: "%", default: 10, min: 0, max: 1000 },
     { id: "time", label: "Duration", type: "number", default: 2, min: 0.000001, max: 1200 },
     { id: "unit", label: "Duration unit", type: "select", options: ["Years", "Months"], default: "Years" }
@@ -28544,13 +28567,13 @@ SPEC({
 SPEC({
   id: "depreciation",
   src: "index.html:2938 (calc-form-depreciation), index.html:13661 table, app.py:1174, engine_calculators.py:448",
-  lede: "An annual straight-line schedule that ends exactly at the salvage value.",
+  lede: "How much value something loses each year, down to what it is worth at the end.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "cost", label: "Asset cost", type: "number", default: 10000, min: 0, max: 1e12 },
-    { id: "salvage", label: "Value at the end", type: "number", default: 1000, min: 0, max: 1e12 },
+    { id: "cost", label: "Asset cost", type: "money", default: 10000, min: 0, max: 1e12 },
+    { id: "salvage", label: "Value at the end", type: "money", default: 1000, min: 0, max: 1e12 },
     { id: "life", label: "Useful life (years)", type: "number", default: 3, min: 1, max: 100, step: 1 }
   ],
   action: null, hiddenAction: "Calculate schedule",
@@ -28595,7 +28618,7 @@ SPEC({
     { id: "value", label: "Value", type: "number", default: 240, min: 0, max: 1e12, showIf: { field: "mode", is: "Percent of a value" } },
     { id: "original", label: "Original value", type: "number", default: 80, min: 0, max: 1e12, showIf: { field: "mode", is: "Percentage change" } },
     { id: "newValue", label: "New value", type: "number", default: 100, min: 0, max: 1e12, showIf: { field: "mode", is: "Percentage change" } },
-    { id: "price", label: "Price before discount", type: "number", default: 100, min: 0, max: 1e12, showIf: { field: "mode", is: "Discount and sale price" } },
+    { id: "price", label: "Price before discount", type: "money", default: 100, min: 0, max: 1e12, showIf: { field: "mode", is: "Discount and sale price" } },
     { id: "discount", label: "Discount (%)", type: "number", default: 20, min: 0, max: 100, showIf: { field: "mode", is: "Discount and sale price" } }
   ],
   action: null, hiddenAction: "Calculate",
@@ -28682,12 +28705,12 @@ SPEC({
 SPEC({
   id: "units_convert",
   src: "index.html:2889 (calc-form-units), index.html:13386 runUnitCalculator, engine_units.py:589 convert_all + CONVERSION_TREES",
-  lede: "Type a value with its unit, like 5 km or 72°F, and see it in every related unit at once.",
+  lede: "Pick two units and type an amount. Every other unit is listed below the answer.",
   layout: "calc",
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "query", label: "Amount and unit", type: "text", default: "5 km", maxLength: 64, tryit: ["72°F", "3.5 GB", "60 mph", "2 cups"] }
+    { id: "query", look: "units", label: "Amount and unit", type: "text", default: "5 km", maxLength: 64, tryit: ["72°F", "3.5 GB", "60 mph", "2 cups"] }
   ],
   // 15 categories, detected in this order: Temperature, Length, Mass, Volume, Area, Speed, Time, Digital storage,
   // Energy, Power, Pressure, Force, Frequency, Angle, Typography.
@@ -28814,8 +28837,8 @@ SPEC({
   input: { kind: "form" },
   fields: [
     { id: "values", label: "Values", type: "textarea", default: "12\n15\n9", help: "Paste one value per line or separate them with commas. A blank line counts as a missing value." },
-    { id: "weights", label: "Weights (optional, same count)", type: "textarea", default: "" },
-    { id: "missing", label: "Blank values", type: "select", options: ["Reject the list", "Skip them"], default: "Reject the list" }
+    { id: "weights", label: "Weights, one for each value (optional)", type: "textarea", default: "" },
+    { id: "missing", label: "If a line is blank", type: "select", options: ["Reject the list", "Skip them"], say: { "Reject the list": "Tell me", "Skip them": "Skip it" }, default: "Reject the list" }
   ],
   action: null, hiddenAction: "Calculate average",
   live: true,
@@ -28896,9 +28919,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "invested", label: "Amount invested", type: "number", default: 1000, min: 0.000000000001, max: 1e12 },
-    { id: "returned", label: "Amount returned", type: "number", default: 1250, min: 0, max: 1e12 },
-    { id: "fees", label: "Fees (optional)", type: "number", default: 25, min: 0, max: 1e12 }
+    { id: "invested", label: "Amount invested", type: "money", default: 1000, min: 0.000000000001, max: 1e12 },
+    { id: "returned", label: "Amount returned", type: "money", default: 1250, min: 0, max: 1e12 },
+    { id: "fees", label: "Fees (optional)", type: "money", default: 25, min: 0, max: 1e12 }
   ],
   action: null, hiddenAction: "Calculate ROI",
   live: true,
@@ -28926,9 +28949,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "start", label: "Start value", type: "number", default: 10000, min: 0.000000000001 },
-    { id: "end", label: "End value", type: "number", default: 16000, min: 0 },
-    { id: "years", label: "Years (above 0 to 100)", type: "number", default: 5, min: 0.000001, max: 100, help: "Decimals allowed." }
+    { id: "start", label: "Value at the start", type: "money", default: 10000 },
+    { id: "end", label: "Value at the end", type: "money", default: 16000 },
+    { id: "years", label: "Time between them", type: "number", unit: "years", default: 5, min: 0.000001, max: 100 }
   ],
   action: null, hiddenAction: "Calculate growth rate",
   live: true,
@@ -29154,9 +29177,9 @@ SPEC({
   tabs: null,
   input: { kind: "form" },
   fields: [
-    { id: "a", label: "a", type: "number", default: 1 },
-    { id: "b", label: "b", type: "number", default: -3 },
-    { id: "c", label: "c", type: "number", default: 2 }
+    { id: "a", label: "a (times x²)", type: "number", default: 1 },
+    { id: "b", label: "b (times x)", type: "number", default: -3 },
+    { id: "c", label: "c (on its own)", type: "number", default: 2 }
   ],
   action: null, hiddenAction: "Solve equation",
   live: true,
@@ -29256,7 +29279,7 @@ SPEC({
   input: { kind: "form" },
   fields: [
     { id: "shape", label: "Shape", type: "select", options: ["Circle", "Rectangle", "Triangle", "Sphere", "Cylinder", "Cone", "Cuboid"], default: "Circle" },
-    { id: "unit", label: "Unit", type: "select", options: ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"], default: "m" },
+    { id: "unit", label: "Unit", type: "select", options: ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"], say: { mm: "Millimeters", cm: "Centimeters", m: "Meters", km: "Kilometers", in: "Inches", ft: "Feet", yd: "Yards", mi: "Miles" }, default: "m" },
     // The page has three generic inputs that are relabelled (and hidden) per shape; values carry over when the shape changes.
     { id: "d1", label: "Dimension 1", type: "number", default: 2, min: 0, max: 1000000,
       labelBy: { field: "shape", map: { Circle: "Radius", Rectangle: "Width", Triangle: "Side a", Sphere: "Radius", Cylinder: "Radius", Cone: "Radius", Cuboid: "Length" } } },
@@ -30897,7 +30920,7 @@ SPEC({
 SPEC({
   id: "dup_finder",
   src: "assets/officekit-files.js:58-63 (storageGroup duplicates), assets/officekit-storage.js:738-771 (officekitStorageDuplicateRows), :170-180 (keeper rule), officekit/engines/engine_storage_cleaner.py:48-51, :98",
-  lede: "Exact copies in your files, in the storage results; one copy of each is always kept.",
+  lede: "Finds exact copies of your files. One copy of each is always kept.",
   layout: "form",
   tabs: ["Clean up", "Space map"],
   openOn: "Duplicate files",
@@ -31013,7 +31036,7 @@ SPEC({
 SPEC({
   id: "file_split_join",
   src: "assets/officekit-file-tools.js:36-44 (PART_SIZES), :929-1004, officekit/engines/engine_file_jobs.py:118 (SplitOptions)",
-  lede: "Splits one file into parts with a SHA-256 checksum each, or joins them again after checking every part. The original is not changed.",
+  lede: "Splits a big file into parts, and checks every part when you join them again. The original is not changed.",
   layout: "form",
   tabs: null,
   input: {
@@ -31048,7 +31071,7 @@ SPEC({
 SPEC({
   id: "folder_compare",
   src: "assets/officekit-file-tools.js:500-654, assets/officekit-compare-text.js, officekit/engines/engine_developer.py:244 (compare_json), officekit/routes/developer.py:499-516",
-  lede: "Compare text, JSON, files, folders or images. Files and folders are compared by content (SHA-256). Nothing is merged or changed.",
+  lede: "Compare text, JSON, files, folders or images. Files are compared by what is inside them, not by name. Nothing is changed.",
   layout: "form",
   tabs: ["Text", "Files & folders", "Images"],
   openOn: "Text",
@@ -31159,7 +31182,7 @@ SPEC({
 SPEC({
   id: "file_inspector",
   src: "assets/officekit-file-tools.js:188-386 (inspectRender 312, checksumMatch 273, photoCard 214), officekit/engines/engine_file_tools.py (inspect_files), officekit/engines/engine_file_inspect.py:50",
-  lede: "Reads the file on this Mac and shows what it really is. Nothing is uploaded and the file is not changed. A link is shown as a link, never followed.",
+  lede: "Reads the file on this Mac and shows what it really is. Nothing is uploaded and the file is not changed.",
   layout: "form",
   tabs: null,
   input: {
@@ -31280,7 +31303,7 @@ SPEC({
 SPEC({
   id: "file_info",
   src: "index.html:46 (file_info -> file_inspector), assets/officekit-file-tools.js:11, :312-386",
-  lede: "Reads the file on this Mac and shows its real type, size, dates and permissions. A link is shown as a link, never followed.",
+  lede: "Reads the file on this Mac and shows its real type, size, dates and permissions.",
   layout: "form",
   tabs: null,
   openOn: "File inspector",
@@ -31322,7 +31345,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [
@@ -31356,7 +31379,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Documents", meta: "12,406 files" }]
   },
   fields: [
@@ -31390,7 +31413,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [],
@@ -31420,7 +31443,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [],
@@ -31450,7 +31473,7 @@ SPEC({
     kind: "folder",
     zone: "Drop a folder here, or choose one",
     links: ["Choose folder…"],
-    hint: "Choose a folder once. Every search runs in one pass and each chip shows its count.",
+    hint: "Choose a folder once. OfficeKit looks for every kind of file here at the same time.",
     sample: [{ name: "Projects", meta: "4,812 files" }]
   },
   fields: [],
@@ -31647,7 +31670,7 @@ SPEC({
 SPEC({
   id: "image_batch",
   src: "assets/officekit-image-batch.js:17-48,150-330; officekit/engines/engine_image_batch.py:39-260; engine_file_jobs.py:474-505",
-  lede: "Every step runs in order on each photo in one pass, so you get one saved copy, not three. Copies go into a new folder; the originals are never changed.",
+  lede: "Make photos smaller or change their format, all in one go. Copies go into a new folder; the originals are never changed.",
   layout: "wide",
   tabs: null,
   input: {
@@ -32531,7 +32554,7 @@ SPEC({
     { id: "task", label: "What to do with these files", type: "seg", options: ["Make smaller", "Fit to a size", "Convert to HEVC", "Make a GIF", "Resize", "Crop", "Change speed", "Remove audio", "Remove metadata", "Watermark"], default: "Make smaller", help: "Video tasks; images, PDF and audio each have their own tiles." },
     { id: "format", label: "Result format", type: "select", options: ["M4V", "MOV", "MP4"], default: "M4V", showIf: { field: "task", is: "Make smaller" }, help: "Formats this Mac can encode." },
     { id: "quality", label: "Quality", type: "seg", options: ["Smaller", "Balanced", "Higher"], default: "Balanced", showIf: { field: "task", is: "Make smaller" } },
-    { id: "target", label: "Target size (MiB)", type: "number", default: 20, min: 0.001, max: 32768, unit: "MiB", showIf: { field: "task", is: "Fit to a size" } },
+    { id: "target", label: "Target size (MB)", type: "number", default: 20, min: 0.001, max: 32768, unit: "MB", showIf: { field: "task", is: "Fit to a size" } },
     { id: "fps", label: "Frames per second", type: "number", default: 15, min: 1, max: 60, showIf: { field: "task", is: "Make a GIF" } },
     { id: "gif_width", label: "Maximum width (px)", type: "number", default: 720, min: 16, max: 1920, showIf: { field: "task", is: "Make a GIF" } },
     { id: "gif_seconds", label: "Maximum duration (seconds)", type: "number", default: 30, min: 1, max: 60, showIf: { field: "task", is: "Make a GIF" } },
@@ -33716,7 +33739,6 @@ SPEC({
 
 (function () {
 const PDF_ZONE = "Drop PDF files here";
-const PAGES_HELP = "For example: 1-3, 5. Lowest page first.";
 const RANGE_ERROR = "Enter pages such as 1-3, 5. Lowest page first.";
 const INVALID_PDF = "The PDF file is invalid or the requested operation is unsupported.";
 
@@ -33840,10 +33862,11 @@ SPEC({
     sample: [{ name: "Annual-report-2026.pdf", meta: "48 pages · 6.2 MB" }]
   },
   fields: [
-    { id: "parity", label: "Split by", type: "seg", options: ["Page ranges", "Odd pages", "Even pages"], default: "Page ranges" },
-    { id: "g1name", label: "Name of the new PDF", type: "text", default: "cover.pdf", showIf: { field: "parity", is: "Page ranges" } },
+    { id: "parity", label: "Split by", type: "seg", options: ["Page ranges", "Every few pages", "Odd pages", "Even pages"], say: { "Page ranges": "Pages I choose" }, default: "Page ranges" },
+    { id: "every", label: "Pages in each new PDF", type: "number", default: 1, min: 1, max: 2000, step: 1, showIf: { field: "parity", is: "Every few pages" } },
+    { id: "g1name", label: "Name of the new PDF", type: "text", default: "part-1.pdf", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g1pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" } },
-    { id: "g2name", label: "Name of the new PDF", type: "text", default: "appendix.pdf", showIf: { field: "parity", is: "Page ranges" } },
+    { id: "g2name", label: "Name of the new PDF", type: "text", default: "part-2.pdf", showIf: { field: "parity", is: "Page ranges" } },
     { id: "g2pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", showIf: { field: "parity", is: "Page ranges" },
       help: "For example 1-3, 5. A page can go into one part only. The new PDFs are saved together in one ZIP." }
   ],
@@ -33997,7 +34020,7 @@ SPEC({
 SPEC({
   id: "pdf_editor",
   src: "index.html:1952 (#tab-pdf-editor), assets/officekit-pdf-editor.js:52-344",
-  lede: "Edit content, review scanned text, annotate and sign a separate PDF. Processing stays on this device.",
+  lede: "Change text, add notes and sign a copy of your PDF. It stays on this Mac.",
   layout: "work",
   tabs: ["Annotate", "Edit", "Sign"],
   input: {
@@ -34082,7 +34105,7 @@ SPEC({
     sample: [{ name: "Tenancy-guide.pdf", meta: "5 pages · 760 KB" }]
   },
   fields: [
-    { id: "pages", label: "Pages (optional)", type: "text", placeholder: "For example: 1-3, 5", help: "For example 1-3, 5. Scanned pages have no text to copy." },
+    { id: "pages", label: "Pages", type: "text", placeholder: "For example: 1-3, 5", help: "Scanned pages have no text to copy." },
     { id: "format", label: "Download format", type: "select", options: ["Plain text (.txt)", "Markdown (.md)"], default: "Plain text (.txt)" }
   ],
   action: "Extract text",
@@ -34113,7 +34136,7 @@ SPEC({
   },
   fields: [
     { id: "angle", label: "Turn", type: "select", options: ["90° right", "180°", "90° left"], default: "90° right" },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: PAGES_HELP }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5" }
   ],
   action: "Rotate pages",
   live: false,
@@ -34186,7 +34209,7 @@ SPEC({
     { id: "fontSize", label: "Font size (8–144 pt)", type: "number", default: 48, min: 8, max: 144, unit: "pt", group: "Details" },
     { id: "angle", label: "Angle (−90 to 90°)", type: "number", default: 35, min: -90, max: 90, unit: "°" },
     { id: "color", label: "Color", type: "text", default: "#B91C1C" },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "A watermark can be removed by someone with a PDF editor." }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5", help: "A watermark can be removed by someone with a PDF editor." }
   ],
   action: "Add watermark",
   live: false,
@@ -34219,10 +34242,10 @@ SPEC({
     { id: "template", label: "Your own text", parts: 2, type: "text", default: "Page {n} of {total}", showIf: { field: "format", is: "Custom…" } },
     { id: "start", label: "Start at", type: "number", default: 1, min: 0, max: 9999 },
     { id: "position", label: "Position", type: "select", options: ["Bottom center", "Bottom right", "Bottom left", "Top center", "Top right", "Top left"], default: "Bottom center" },
-    { id: "pages", label: "Number these pages (blank = all)", type: "text", placeholder: "1-3, 5" },
+    { id: "pages", label: "Number these pages", type: "text", placeholder: "1-3, 5" },
     { id: "margin", label: "Margin (0–50 mm)", type: "number", default: 10, min: 0, max: 50, unit: "mm", group: "Details" },
     { id: "fontSize", label: "Font size (6–36 pt)", type: "number", default: 10, min: 6, max: 36, unit: "pt" },
-    { id: "countSkipped", label: "Count unnumbered pages", type: "toggle", default: false, help: "Example: with pages 1–2 left out and the box unchecked, page 3 shows “1”." }
+    { id: "countSkipped", label: "Count the skipped pages too", type: "toggle", default: false, help: "Off: if pages 1 and 2 are skipped, page 3 shows 1. On: page 3 shows 3." }
   ],
   action: "Add page numbers",
   live: false,
@@ -34258,7 +34281,7 @@ SPEC({
     { id: "height", label: "Height", type: "text", showIf: { field: "preset", is: "Custom" } },
     { id: "unit", label: "Unit", type: "select", options: ["mm", "in", "pt"], default: "mm", showIf: { field: "preset", is: "Custom" } },
     { id: "anchor", label: "Keep content at", type: "select", options: ["top left", "top center", "top right", "center left", "center", "center right", "bottom left", "bottom center", "bottom right"], default: "center", showIf: { field: "mode", is: "Change canvas only" } },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5", help: "If the content keeps its size, anything outside the new page is hidden, not removed." }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5", help: "If the content keeps its size, anything outside the new page is hidden, not removed." }
   ],
   action: "Resize pages",
   live: false,
@@ -34352,7 +34375,7 @@ SPEC({
     { id: "orientation", label: "Orientation", type: "select", options: ["Automatic", "Portrait", "Landscape"], default: "Automatic" },
     { id: "gap", label: "Gap between pages (0–20 mm)", type: "number", default: 5, min: 0, max: 20, unit: "mm", group: "Details" },
     { id: "borders", label: "Draw a border round each page", type: "toggle", default: false },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5" }
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5" }
   ],
   action: "Combine pages",
   live: false,
@@ -34420,7 +34443,7 @@ SPEC({
     { id: "right", label: "Right (mm)", type: "number", default: 10, min: 0, max: 200, showIf: { field: "mode", is: "Fixed margins" } },
     { id: "bottom", label: "Bottom (mm)", type: "number", default: 10, min: 0, max: 200, showIf: { field: "mode", is: "Fixed margins" } },
     { id: "left", label: "Left (mm)", type: "number", default: 10, min: 0, max: 200, showIf: { field: "mode", is: "Fixed margins" } },
-    { id: "pages", label: "Pages (blank = all)", type: "text", placeholder: "1-3, 5",
+    { id: "pages", label: "Pages", type: "text", placeholder: "1-3, 5",
       help: "Cropping hides the margins; the hidden content stays in the file. To remove content, use Redact in the PDF editor." }
   ],
   action: "Crop margins",
@@ -34446,7 +34469,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: true, min: 2, max: 2,
     zone: PDF_ZONE,
-    hint: "Choose two PDFs: A, then B · 64 MB total.",
+    hint: "Choose the fronts first, then the backs · 64 MB total.",
     sample: [
       { name: "Scan-fronts.pdf", meta: "6 pages · 2.8 MB" },
       { name: "Scan-backs.pdf", meta: "6 pages · 2.6 MB" }
@@ -34454,9 +34477,9 @@ SPEC({
     reorder: true
   },
   fields: [
-    { id: "orderB", label: "Order of B", type: "select", options: ["As is", "Reversed (scanned back to front)"], default: "As is" },
+    { id: "orderB", label: "Order of the backs", type: "select", options: ["As is", "Reversed (scanned back to front)"], say: { "As is": "First page to last", "Reversed (scanned back to front)": "Last page to first" }, default: "As is" },
     { id: "uneven", label: "When the lengths differ", type: "select", options: ["Add the rest at the end", "Stop at the shorter file"], default: "Add the rest at the end",
-      help: "Pages alternate: A1, B1, A2, B2 and so on." }
+      help: "You get front 1, back 1, front 2, back 2 and so on." }
   ],
   action: "Interleave PDFs",
   live: false,
@@ -34487,10 +34510,10 @@ SPEC({
     { id: "band", label: "Put it in the", type: "seg", options: ["Header", "Footer"], default: "Footer" },
     { id: "hLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Header" } },
     { id: "hCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Header" } },
+    { id: "hRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Header" } },
     { id: "fLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "fCentre", label: "Center", type: "text", default: "Page {n} of {total}", showIf: { field: "band", is: "Footer" } },
-    { id: "fRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Footer" } },
+    { id: "fRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "dateFormat", label: "Date format", type: "select", options: ["8 Dec 2026", "2026-12-08", "08/12/2026", "12/08/2026"], default: "8 Dec 2026" },
     { id: "range", label: "Pages", type: "select", options: ["All pages", "All pages, skip page 1", "Custom…"], default: "All pages" },
     { id: "pages", label: "Pages to stamp", type: "text", placeholder: "1-3, 5", showIf: { field: "range", is: "Custom…" } },
@@ -34530,10 +34553,10 @@ SPEC({
     reorder: true
   },
   fields: [
-    { id: "prefix", label: "Prefix", type: "text", default: "DOC-" },
+    { id: "prefix", label: "Text before the number", type: "text", default: "DOC-" },
     { id: "start", label: "Start at", type: "number", default: 1, min: 0, max: 999999999 },
-    { id: "digits", label: "Digits", type: "number", default: 6, min: 1, max: 12 },
-    { id: "suffix", label: "Suffix", type: "text", default: "" },
+    { id: "digits", label: "How many digits", type: "number", default: 6, min: 1, max: 12 },
+    { id: "suffix", label: "Text after the number", type: "text", default: "" },
     { id: "position", label: "Position", type: "select", options: ["Bottom right", "Bottom centre", "Bottom left", "Top right", "Top centre", "Top left"], default: "Bottom right" },
     { id: "fontSize", label: "Font size (6–24 pt)", type: "number", default: 9, min: 6, max: 24, unit: "pt", group: "Details" },
     { id: "margin", label: "Margin (0–50 mm)", type: "number", default: 8, min: 0, max: 50, unit: "mm" }
@@ -34569,8 +34592,7 @@ SPEC({
     reorder: true
   },
   fields: [
-    { id: "whitespace", label: "Spaces", type: "select", options: ["Compare spaces exactly", "Ignore spaces"], default: "Compare spaces exactly",
-      help: "The first file is the old version, the second is the new one." }
+    { id: "whitespace", label: "Spaces", type: "select", options: ["Compare spaces exactly", "Ignore spaces"], default: "Compare spaces exactly" }
   ],
   action: "Compare PDFs",
   live: false,
@@ -34768,10 +34790,10 @@ SPEC({
     { id: "band", label: "Put it in the", type: "seg", options: ["Header", "Footer"], default: "Header" },
     { id: "hLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Header" } },
     { id: "hCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Header" } },
-    { id: "hRight", label: "Right", type: "text", parts: 4, default: "{date}", showIf: { field: "band", is: "Header" } },
+    { id: "hRight", label: "Right", type: "text", default: "{date}", showIf: { field: "band", is: "Header" } },
     { id: "fLeft", label: "Left", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "fCentre", label: "Center", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
-    { id: "fRight", label: "Right", type: "text", parts: 4, default: "", showIf: { field: "band", is: "Footer" } },
+    { id: "fRight", label: "Right", type: "text", default: "", showIf: { field: "band", is: "Footer" } },
     { id: "dateFormat", label: "Date format", type: "select", options: ["8 Dec 2026", "2026-12-08", "08/12/2026", "12/08/2026"], default: "8 Dec 2026" },
     { id: "range", label: "Pages", type: "select", options: ["All pages", "All pages, skip page 1", "Custom…"], default: "All pages" },
     { id: "pages", label: "Pages to stamp", type: "text", placeholder: "1-3, 5", showIf: { field: "range", is: "Custom…" } },
@@ -35103,6 +35125,7 @@ const I={
   check:'<path d="m5 12 5 5 9-10"/>',
   x:'<path d="M6 6l12 12M18 6 6 18"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
+  water:'<path d="M12 3.5c3.2 3.8 5.5 6.7 5.5 10a5.5 5.5 0 0 1-11 0c0-3.3 2.3-6.2 5.5-10Z"/>',
   drop:'<path d="M12 4v10M8 10l4 4 4-4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   grip:'<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
@@ -36114,9 +36137,9 @@ function fieldsHTML(spec,ts){
     else if(f.type==='textarea') c=`<div class="fld" style="grid-column:1/-1"><label for="${id}">${lbl}</label><textarea class="ta" style="min-height:90px" id="${id}" data-f="${f.id}" placeholder="${esc(f.placeholder||'')}">${esc(val)}</textarea>${help}</div>`;
     else if(f.type==='range') c=`<div class="fld"><label for="${id}">${lbl}</label><div class="rng"><input type="range" id="${id}" data-f="${f.id}" min="${f.min??0}" max="${f.max??100}" step="${f.step??1}" value="${esc(val)}"><output id="${id}-v" for="${id}">${esc(val)}</output></div>${help}</div>`;
     else if(f.type==='color') c=`<div class="fld"><label for="${id}">${lbl}</label><div class="input"><input type="color" id="${id}" data-f="${f.id}" value="${esc(val||'#4f46e5')}" style="flex:none;width:28px;height:24px"><span class="mono" style="margin-left:8px">${esc(val)}</span></div>${help}</div>`;
-    else { const type=f.type==='number'||f.type==='money'?'number':f.type==='date'||f.type==='time'?f.type:f.type==='password'?'password':'text';
-      const pre=f.type==='money'&&f.unit?`<span class="pre">${esc(f.unit)}</span>`:'', unit=f.type!=='money'&&f.unit?`<span class="unit">${esc(f.unit)}</span>`:'';
-      c=fxField(f,spec,val,id,lbl,help,type,pre,unit)||`<div class="fld"><label for="${id}">${lbl}</label><div class="input">${pre}<input id="${id}" data-f="${f.id}" type="${type}" value="${esc(val)}" ${f.min!==undefined?`min="${f.min}"`:''} ${f.max!==undefined?`max="${f.max}"`:''} ${f.step!==undefined?`step="${f.step}"`:type==='number'?'step="any"':''} ${f.maxLength?`maxlength="${f.maxLength}"`:''} placeholder="${esc(f.placeholder||'')}" spellcheck="false" autocomplete="off">${unit}</div>${help}</div>`; }
+    else { const type=f.type==='number'?'number':f.type==='date'||f.type==='time'?f.type:f.type==='password'?'password':'text';
+      const pre=f.type==='money'?curPick():'', unit=f.type!=='money'&&f.unit?`<span class="unit">${esc(f.unit)}</span>`:'';
+      c=fxField(f,spec,val,id,lbl,help,type,pre,unit)||`<div class="fld"><label for="${id}">${lbl}</label><div class="input">${pre}<input id="${id}" data-f="${f.id}" ${f.type==='money'?`type="text" inputmode="decimal" data-money value="${esc(moneyShow(val))}"`:`type="${type}" value="${esc(val)}" ${f.min!==undefined?`min="${f.min}"`:''} ${f.max!==undefined?`max="${f.max}"`:''} ${f.step!==undefined?`step="${f.step}"`:type==='number'?'step="any"':''}`} ${f.maxLength?`maxlength="${f.maxLength}"`:''} placeholder="${esc(f.placeholder||'')}" spellcheck="false" autocomplete="off">${unit}</div>${help}</div>`; }
     const more=plainExtra(f,id);
     return head+(more?c.replace(/(<div class="help">[^]*?<\/div>)?<\/div>$/,(m,h)=>`${more}${h||''}</div>`):c);
   }).join('');
@@ -37819,7 +37842,7 @@ function dvB64View(v,spec,view){
         ${hash?`<div class="fld"><label for="dvb-key">HMAC key (optional)</label><div class="input"><input id="dvb-key" type="password" maxlength="4096" autocomplete="off" placeholder="Used transiently; never saved" value="${esc(S.key)}"></div>${S.err&&S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>`:''}
         <p class="faint dv-hint">${esc(hint)}</p>
         <div class="fld"><label for="dvb-out">Result</label><textarea class="ta dv-code" id="dvb-out" readonly placeholder="Your result appears here">${esc(S.out)}</textarea></div>
-        <p class="dv-notice">JWT inspection only decodes header and claims; it does not verify signatures or trust the token. HMAC keys and pasted content are transient and are never saved.</p>
+        ${hash?'<p class="dv-notice">The key and the text you paste are never saved.</p>':/JWT/.test(S.op)?'<p class="dv-notice">This shows what is inside the token. It does not check the signature.</p>':''}
       </div></div></div>`;
     hydrate(v); bar();
     $('#dvb-in').oninput=e=>{ S.text=e.target.value; };
@@ -37929,21 +37952,21 @@ function dvJwtView(v){
 /* ── Timestamp ── */
 function dvTsView(v){
   const S=DVS.ts; if(!S.text) S.text=String(Math.floor(Date.now()/1000));
-  const zoneErr=z=>{ if(S.zones.length>=8) return 'Up to 8 time zones.'; if(S.zones.includes(z)) return 'That time zone is already shown.'; try{ new Intl.DateTimeFormat('en',{timeZone:z}); return ''; }catch(_){ return `"${z}" is not a time zone name. Try a city such as Asia/Tokyo.`; } };
+  const zoneErr=z=>{ if(S.zones.length>=8) return 'Up to 8 time zones.'; if(S.zones.includes(z)) return 'That time zone is already shown.'; try{ new Intl.DateTimeFormat('en',{timeZone:z}); return ''; }catch(_){ return `"${z}" is not a place OfficeKit knows. Try the nearest large city.`; } };
   const paint=()=>{
     const r=SPECS.timestamp_converter.compute({zones:S.zones.join(',')},S.text.slice(0,64)), out=$('#dvt-out'); if(!out) return;
     const ok=r&&r.kind==='kv';
-    $('#dvt-unit').textContent=ok?r.meta:'';
+    $('#dvt-unit').textContent=ok?r.meta:''; const ms=ok?Number((r.items.find(x=>x[0]==='Milliseconds')||[])[1]):null, ago=ok?(r.items.find(x=>x[0]==='Relative')||[])[1]:''; tmSync(ms);
     out.innerHTML=!r?'':!ok?`<div class="errline">${ico('info')}<span>This is not a time OfficeKit can read. Try seconds like 1733307200, or a date like 2026-12-04 15:00.</span></div>`
-      :`<div class="card"><table class="tb dv-rows"><tbody>${r.items.map((x,i)=>{ const zi=i-2, zone=zi>=0&&zi<S.zones.length?S.zones[zi]:null;
-        return `<tr><td class="faint">${esc(x[0])}</td><td class="mono dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[0]==='Relative'?'':`<button class="row-act" data-dvt-copy="${esc(x[0].replace(/ \(.*\)$/,''))}">Copy</button>`}${zone?`<button class="row-act" data-dvt-rm="${esc(zone)}">Remove</button>`:''}</td></tr>`; }).join('')}</tbody></table>
-        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[]).map(z=>`<option value="${z}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
-    const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; paint(); } if(e.key==='Enter'){ const n=z.value.trim(); const er=zoneErr(n); if(er){ S.zerr=er; paint(); return; } S.zones.push(n); S.adding=false; S.zerr=''; paint(); } }; }
+      :`<div class="card">${tmTable(tmRows(ms,tzHere(),S.zones,ago))}
+        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${Object.keys(TZ_WORDS).map(tzCity).sort().map(z=>`<option value="${esc(z)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+    const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; paint(); } if(e.key==='Enter'){ const t=z.value.trim(), n=(tzFind(t)[0]||{}).zone||t; const er=zoneErr(n); if(er){ S.zerr=er; paint(); return; } S.zones.push(n); S.adding=false; S.zerr=''; paint(); } }; }
     ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':'');
   };
-  v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card"><div class="fld"><div class="dv-lrow"><label for="dvt-in">Time to convert <span class="faint" id="dvt-unit"></span></label><a class="link" data-dvt="now">Now</a></div><div class="input"><input id="dvt-in" maxlength="64" value="${esc(S.text)}" placeholder="Seconds, milliseconds, microseconds or a date" spellcheck="false" autocomplete="off"></div></div></div><div id="dvt-out" style="margin-top:12px"></div></div>`;
+  v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card">${tmInputs(S)}</div><div id="dvt-out" style="margin-top:12px"></div></div>`;
   hydrate(v);
   let tm; $('#dvt-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+  $('#dvt-when').oninput=e=>{ S.text=tmPicked(e.target.value); $('#dvt-in').value=S.text; clearTimeout(tm); tm=setTimeout(paint,150); };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if((el=q('[data-dvt]'))){ if(el.dataset.dvt==='now'){ S.text=String(Math.floor(Date.now()/1000)); $('#dvt-in').value=S.text; } else { S.adding=true; S.zerr=''; } paint(); return; }
     if((el=q('[data-dvt-copy]'))){ dvCopied(`${el.dataset.dvtCopy} copied.`); return; }
@@ -37961,7 +37984,7 @@ function dvTextView(v){
   const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
   const paint=()=>{
     const out=$('#dvx-out'); if(!out) return;
-    if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p><a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`;
+    if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p>No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`;
       ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
     if(dvBytes(S.text)>1048576){ out.innerHTML=`<div class="errline">${ico('info')}<span>Text input is invalid or exceeds supported limits.</span></div>`; return; }
     const m=SPECS.text_metrics.compute({locale:S.locale},S.text), counts=m.sections[0].items, cases=m.sections[1].items;
@@ -37998,8 +38021,8 @@ function dvLinesView(v){
     ownBar(big?'Up to 200,000 lines and 1 MB.':S.text?r.meta:'',[{l:'Download .txt',dis:!S.text||big,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!S.text||big,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],big?'bad':'');
   };
   v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
-    <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
-      <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'then')}</label>
+    <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','Ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
+      <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'Then').replace('<option selected>Keep<','<option selected value="Keep">Leave in that order<').replace('<option >Keep<','<option value="Keep">Leave in that order<')}</label>
       <p class="faint dv-applied" id="dvl-applied"></p></div>
     <div class="dv-panes"><div class="fld"><label for="dvl-in">Lines</label><textarea class="ta dv-code dv-tall" id="dvl-in" maxlength="1048576" spellcheck="false" placeholder="Type or paste lines">${esc(S.text)}</textarea></div>
     <div class="fld"><label for="dvl-out">Result</label><textarea class="ta dv-code dv-tall" id="dvl-out" readonly></textarea></div></div></div>`;
@@ -38213,7 +38236,7 @@ function dvmDownload(){
 
 /* ── Spreadsheet & Data Converter, with Clean & explore ── */
 const DC={mode:'Convert',from:'Detect',to:'JSON',text:'order_id,order_date,customer,city,amount,status\nA-1001,2026-01-03,Harbour Tea Co,Leeds,182.40,paid\nA-1002,2026-01-03,Nova Prints,London,96.00,paid\nA-1003,2026-01-04,Greenfield Ltd,,412.75,pending\nA-1002,2026-01-03,Nova Prints,London,96.00,paid\nA-1005,2026-01-06,Kite & Co,Bristol,58.20,refunded\nA-1006,2026-01-07, Orchard Bakery ,London,=SUM(A1),paid\nA-1007,2026-01-09,Harbour Tea Co,Leeds,,paid\nA-1008,2026-01-11,Nova Prints,london,120.00,paid\n',
-  file:null,sheet:'Budget',wb:null,tab:'Table',steps:[],filter:'',show:null,match:'Every column matches',keys:[],sort:null,menu:null,form:null,ferr:'',rules:[],ruleForm:null,rerr:'',saved:false,
+  file:null,sheet:'Budget',wb:null,tab:'Table',steps:[],filter:[],show:null,match:'Every column matches',keys:[],sort:null,menu:null,form:null,ferr:'',rules:[],ruleForm:null,rerr:'',saved:false,
   chart:{kind:'Bar',group:null,agg:'Count of rows',col:null,file:'Save as PNG'},status:''};
 const DC_BOOK={name:'team-budget.xlsx',bytes:49152,sheets:{Budget:'team,quarter,budget,spent\nFinance,Q1,12000,11240\nDesign,Q1,8000,8420\nSales,Q1,15000,13910\nFinance,Q2,12000,9875\nDesign,Q2,8000,6310\n',Notes:'note,owner\nQ2 design spend includes the rebrand,Priya Shah\nSales travel moved to Q3,Tom Okafor\n'}};
 function dcCsv(src,d){ const rows=[]; let row=[],f='',q=false; for(let i=0;i<src.length;i++){ const c=src[i]; if(q){ if(c==='"'&&src[i+1]==='"'){ f+='"'; i++; } else if(c==='"') q=false; else f+=c; } else if(c==='"'&&f==='') q=true; else if(c===d){ row.push(f); f=''; } else if(c==='\n'||c==='\r'){ if(c==='\r'&&src[i+1]==='\n') i++; row.push(f); rows.push(row); row=[]; f=''; } else f+=c; }
@@ -38240,7 +38263,7 @@ function dcWrite(T,to){
 }
 const DC_EXT={JSON:'json',CSV:'csv',TSV:'tsv',Excel:'xlsx',YAML:'yaml',HTML:'html',SQL:'sql'};
 function dcBase(){ return DC.file?DC.file.name.replace(/\.[^.]+$/,''):'converted'; }
-function dcChoose(){ DC.file={name:DC_BOOK.name,bytes:DC_BOOK.bytes,fmt:'Excel'}; DC.from='Excel'; DC.sheet='Budget'; DC.steps=[]; DC.rules=[]; DC.show=null; DC.filter=''; DC.sort=null; DC.chart.group=null; DC.chart.col=null; if(DC.to==='Excel'&&DC.mode==='Convert') DC.to='JSON'; DC.status=DC.mode==='Clean & explore'?'Opened. The original file is never changed.':''; if(st.spec&&st.spec.custom==='dataconv') DC.redraw&&DC.redraw(); toast(`Opened ${DC_BOOK.name}`); }
+function dcChoose(){ DC.file={name:DC_BOOK.name,bytes:DC_BOOK.bytes,fmt:'Excel'}; DC.from='Excel'; DC.sheet='Budget'; DC.steps=[]; DC.rules=[]; DC.show=null; DC.filter=[]; DC.sort=null; DC.chart.group=null; DC.chart.col=null; if(DC.to==='Excel'&&DC.mode==='Convert') DC.to='JSON'; DC.status=DC.mode==='Clean & explore'?'Opened. The original file is never changed.':''; if(st.spec&&st.spec.custom==='dataconv') DC.redraw&&DC.redraw(); toast(`Opened ${DC_BOOK.name}`); }
 /* Clean & explore: steps replay from the original on every change, like the app's in-memory table. */
 function dcApply(T){ let cols=[...T.cols], rows=T.rows.map(r=>[...r]); const counts=[];
   for(const s of DC.steps){ const ci=cols.indexOf(s.col); let bad=0;
@@ -38258,12 +38281,9 @@ function dcApply(T){ let cols=[...T.cols], rows=T.rows.map(r=>[...r]); const cou
     counts.push([rows.length,bad]); }
   return {cols,rows,counts};
 }
-function dcFilter(T){ const f=DC.filter.trim(); if(!f) return {rows:T.rows.map((r,i)=>[r,i])};
-  const conds=f.split(/\s+and\s+|;/i).map(x=>x.trim()).filter(Boolean); if(conds.length>10) throw Error('Use up to 10 conditions in the filter.');
-  const tests=conds.map(c=>{ const m=/^(.+?)\s*(is not blank|not blank|is blank|is empty|contains|==|!=|>=|<=|=|>|<|~)\s*(.*)$/i.exec(c); if(!m) throw Error('Write a filter as column, operator and value, for example: city = London and amount > 10.');
-    const ci=T.cols.findIndex(x=>x.toLowerCase()===m[1].trim().toLowerCase()); if(ci<0) throw Error('A step, filter or rule names a column that is missing or already used.'); const op=m[2].toLowerCase(), want=m[3].trim();
-    return r=>{ const v=String(r[ci]); if(/blank|empty/.test(op)) return op.includes('not')?v.trim()!=='':v.trim()===''; if(op==='contains'||op==='~') return v.toLowerCase().includes(want.toLowerCase());
-      const a=dcNum(v)&&dcNum(want)?Number(v):v.toLowerCase(), b=dcNum(v)&&dcNum(want)?Number(want):want.toLowerCase(); return op==='='||op==='=='?a===b:op==='!='?a!==b:op==='>'?a>b:op==='>='?a>=b:op==='<'?a<b:a<=b; }; });
+function dcFilter(T){ const tests=DC.filter.map(c=>{ const ci=T.cols.indexOf(c.column); if(ci<0) throw Error(`The column “${c.column}” is not in the table any more. Remove its filter.`);
+    return r=>{ const v=String(r[ci]), want=String(c.value??''); if(c.op==='blank') return v.trim()===''; if(c.op==='not_blank') return v.trim()!==''; if(c.op==='contains') return v.toLowerCase().includes(want.toLowerCase());
+      const n=dcNum(v)&&dcNum(want), x=n?Number(v):v.toLowerCase(), y=n?Number(want):want.toLowerCase(); return {eq:x===y,ne:x!==y,gt:x>y,ge:x>=y,lt:x<y,le:x<=y}[c.op]; }; });
   return {rows:T.rows.map((r,i)=>[r,i]).filter(([r])=>tests.every(t=>t(r)))}; }
 function dcDupes(T){ const ks=DC.match==='Chosen columns match'&&DC.keys.length?DC.keys.map(k=>T.cols.indexOf(k)).filter(i=>i>=0):T.cols.map((_,i)=>i), seen=new Map(), dup=new Set();
   T.rows.forEach((r,i)=>{ const k=JSON.stringify(ks.map(j=>String(r[j]))); if(seen.has(k)) dup.add(i); else seen.set(k,i); }); return dup; }
@@ -38361,7 +38381,7 @@ BESPOKE.dataconv=(spec,v,t)=>{
     if(DC.tab==='Table'){
       const colMeta=A.cols.map((c,i)=>{ const vals=A.rows.map(r=>r[i]); return `${dcType(vals)} · ${vals.filter(x=>String(x).trim()==='').length} blank · ${new Set(vals).size} different`; });
       body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${DC.steps.length?`<ol class="dc-steps">${DC.steps.map((s,i)=>`<li><span>${i+1}. ${esc(DC_STEPNAME[s.op](s))} · ${dvFmt(A.counts[i][0])} rows${A.counts[i][1]?` · ${A.counts[i][1]} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
-        <div class="dc-main">${DC.form?dcForm(A,DC.form):''}<div class="dv-ph dc-tools"><div class="input dc-filter"><input id="dc-filter" value="${esc(DC.filter)}" placeholder="Filter: city = London and amount > 10" spellcheck="false" autocomplete="off"></div>
+        <div class="dc-main">${DC.form?dcForm(A,DC.form):''}${filterHTML(A.cols,c=>A.rows.map(r=>r[A.cols.indexOf(c)]),DC.filter)}<div class="dv-ph dc-tools">
           <span class="faint">Show only</span><button class="dc-chip" aria-pressed="${DC.show==='dup'}" data-dc-show="dup">Duplicates <span class="chip-n">${dup.size}</span></button><button class="dc-chip" aria-pressed="${DC.show==='blank'}" data-dc-show="blank">Blanks <span class="chip-n">${blanks.size}</span></button>${DC.rules.length?`<button class="dc-chip" aria-pressed="${DC.show==='fail'}" data-dc-show="fail">Rule failures <span class="chip-n">${fails.size}</span></button>`:''}</div>
           ${ferr?`<div class="errline">${ico('info')}<span>${esc(ferr)}</span></div>`:''}
           ${DC.show==='dup'?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map(x=>`<button aria-pressed="${x===DC.match}" data-dc-match="${x}">${x}</button>`).join('')}</div>${DC.match==='Chosen columns match'?`<div class="dv-opts dv-flat">${A.cols.map(c=>dvCk('k:'+c,c,DC.keys.includes(c))).join('')}</div>`:''}<p class="faint dv-hint">The first row of each group is kept.${dup.size?` <a class="link acc" data-dc="dedupe">Remove ${dup.size} duplicate row${dup.size===1?'':'s'}</a>`:''}</p></div>`:''}
@@ -38402,7 +38422,7 @@ BESPOKE.dataconv=(spec,v,t)=>{
     }
     v.innerHTML=`<div class="tool dv-wide">${top}<div class="card dc-wb">${head}<div class="${DC.tab==='Table'?'dc-tablelayout':''}">${body}</div></div></div>`;
     hydrate(v); ownBar(status,btns,'ok');
-    const f=$('#dc-filter'); if(f){ let tm; const go=()=>{ DC.filter=f.value; draw(); const n=$('#dc-filter'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); }; f.oninput=()=>{ clearTimeout(tm); tm=setTimeout(go,300); }; f.onkeydown=e=>{ if(e.key==='Enter'){ clearTimeout(tm); go(); } }; }
+    filterBind(v,()=>DC.filter,list=>{ DC.filter=list; draw(); },draw);
     $$('[data-dcf]',v).forEach(i=>i.oninput=()=>{ DC.form[i.dataset.dcf]=i.value; });
     $$('[data-dcri]',v).forEach(i=>i.oninput=()=>{ DC.ruleForm[i.dataset.dcri]=i.value; });
     dvTip('Clean & explore: see every row, fix columns with steps you can undo, then export. The original file never changes. At most 3 open tables are kept in memory, each dropped after 30 minutes idle; nothing is written to disk.');
@@ -38590,7 +38610,7 @@ BESPOKE.cmptext=(spec,v,t)=>{
   };
   v.innerHTML=`<div class="tool dv-wide"><div class="ttabs" role="tablist">${tabs.map(x=>`<button role="tab" aria-selected="${x==='Text'}" data-ct-tab="${esc(x)}">${esc(x)}</button>`).join('')}</div>${lockLine(t)}
     <div class="dv-panes">${[['a','Original','Paste the original text'],['b','Changed','Paste the changed text']].map(([k,l,p])=>`<div class="fld"><div class="dv-lrow"><label for="ct-${k}">${l}</label><a class="link" data-ct-clear="${k}">Clear</a></div><textarea class="ta dv-code dv-short" id="ct-${k}" spellcheck="false" placeholder="${p}">${esc(CT[k])}</textarea></div>`).join('')}</div>
-    <div class="dv-ph" id="ct-view" style="margin-top:12px"><div class="seg" role="group" aria-label="View">${['Changes','Side by side','As plain text'].map(x=>`<button aria-pressed="${x===CT.view}" data-ct-view="${x}">${x}</button>`).join('')}</div><label class="dv-inl faint">Copy changes as ${dvSel('copyAs',['Patch','Markdown'],CT.copyAs,'Copy changes as')}</label></div>
+    <div class="dv-ph" id="ct-view" style="margin-top:12px"><div class="seg" role="group" aria-label="View">${['Changes','Side by side','As plain text'].map(x=>`<button aria-pressed="${x===CT.view}" data-ct-view="${x}">${x}</button>`).join('')}</div><label class="dv-inl faint">Copy changes as a ${dvSel('copyAs',['Patch','Markdown'],CT.copyAs,'Copy changes as')}</label></div>
     <div class="card" style="margin-top:12px"><div id="ct-out"></div></div></div>`;
   hydrate(v);
   let tm; ['a','b'].forEach(k=>{ $('#ct-'+k).oninput=e=>{ CT[k]=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); }; });
@@ -38776,7 +38796,7 @@ BESPOKE['img-collage']=(spec,v,t)=>{
     return ''; };
   const rebuild=()=>{ S.prev='Building preview…'; paintPv(); clearTimeout(S.pt); S.pt=setTimeout(()=>{ S.prev='Preview updated.'; if(st.spec===spec) paintPv(); },350); };
   const readout=()=>{ const p=S.p, n=S.files.length; if(one()){ const [w,h]=canvas(); return `Canvas ${w} × ${h} px`; } const pg=Math.max(1,Math.ceil(n/(p.columns*p.rows))); return `${pg} page${pg>1?'s':''} · ${p.columns*p.rows} per page`; };
-  const pvHTML=()=>`<h2>Preview${S.prev?` · <span class="faint" style="font-weight:400">${esc(S.prev)}</span>`:''}</h2>${preview()}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'Built by the same engine at a 1024 px edge.':'Page 1 of the sheet · rendered at 150 DPI with a 4% margin.'}</p>`;
+  const pvHTML=()=>`<h2>Preview${S.prev?` · <span class="faint" style="font-weight:400">${esc(S.prev)}</span>`:''}</h2>${preview()}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'Page 1 of the sheet · rendered at 150 DPI with a 4% margin.'}</p>`;
   const paintPv=()=>{ const a=$('#fi-pvb',v), b=$('#fi-read',v), c=$('#fi-cerr',v); if(a){ a.innerHTML=pvHTML(); hydrate(a); } if(b) b.textContent=readout(); if(c){ c.innerHTML=fiErr(valid()); hydrate(c); } bar(); };
   const preview=()=>{ if(!S.files.length) return `<div class="fi-empty">${ico('grid')}<span>Add images to see the preview.</span></div>`;
     if(one()){ const c=S.c, [w,h]=canvas(), sc=Math.min(420/w,300/h);
@@ -38787,7 +38807,7 @@ BESPOKE['img-collage']=(spec,v,t)=>{
     const err=valid(), n=S.files.length, lim=one()?50:200;
     const list=n?`<div class="flist fi-clist">${S.files.map((f,i)=>`<div class="frow" draggable="true" data-ci="${i}"><span class="n">${i+1}</span><span class="grip" title="Drag to reorder">${ico('grip')}</span>${fiPhoto(f.name,'width:30px;height:30px;border-radius:6px;flex:none')}<div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div><span class="fi-racts"><a class="row-act" data-fi="up" data-ix="${i}" title="Move up" aria-label="Move up">↑</a><a class="row-act" data-fi="down" data-ix="${i}" title="Move down" aria-label="Move down">↓</a><a class="row-act" data-fi="rm" data-ix="${i}" title="Remove" aria-label="Remove">×</a></span></div>`).join('')}</div>`:'';
     const c=S.c, p=S.p;
-    const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Cell width (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Cell height (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Gap (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Padding (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',['Contain','Cover'],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',['PNG','JPEG','WebP'],c.format)
+    const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',['Contain','Cover'],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',['PNG','JPEG','WebP'],c.format)
       :fiF.sel('p:page','Page',['A4','Letter'],p.page)+fiF.sel('p:orientation','Orientation',['Portrait','Landscape'],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:names','File names under each image',p.names)+fiF.sel('p:format','Output',[['PDF','PDF'],['ZIP','PNG pages in ZIP']],p.format);
     v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="One image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="Pages (PDF)">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span>${n?`<button class="btn" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</button>`:''}</div>
       <div class="fi-two"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span></div><button class="btn" data-fi="add">${ico('plus')}Choose files…</button></div>`}
@@ -38874,7 +38894,7 @@ BESPOKE['img-compare']=(spec,v,t)=>{
          <div class="fields" style="margin-top:12px"><div class="fld"><label>Threshold (per channel, 0–255)</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Threshold"><output>${S.th}</output></div></div></div>
          ${s.ch?`<div class="stats" style="margin-top:12px"><div><span>pixels changed &gt; ${S.th}</span><b>${s.p}%</b></div><div><span>of ${s.tot.toLocaleString('en-GB')}</span><b>${s.ch.toLocaleString('en-GB')}</b></div><div><span>max channel delta</span><b>${Math.max(S.th+1,214)}</b></div></div><p class="faint" style="font-size:12.5px;margin-top:8px">Changes are in the region x 82–1268, y 104–662.</p>`:`<p class="muted" style="margin-top:12px">No pixel differed by more than ${S.th} at 1440 × 900.</p>`}
          <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>Results describe pixels at this resolution only, not visual or perceptual sameness.</span></div>`}`; }
-    v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','Choose image A')}${pick('b','Choose image B')}</div>${view}${fiDemo([['mis','B is a different size',S.mis]])}`)}</div>`; hydrate(v);
+    v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiDemo([['mis','B is a different size',S.mis]])}`)}</div>`; hydrate(v);
     ownBar(mm?'Waiting for a choice.':S.msg?esc(S.msg):'Not saved to History.',[{l:'Save difference image',p:1,dis:!both||mm,fn:paidOr(t,t.n,()=>{ if(S.mode!=='Difference'&&!S.dsaved){ S.mode='Difference'; } if(!stats().ch){ S.msg='There is no difference image yet.'; return draw(); } S.msg='Difference image saved.'; toast(`Saved ${A.name.replace(/\.[^.]+$/,'')}-vs-${B.name.replace(/\.[^.]+$/,'')}-difference.png`); draw(); })}],S.msg==='Difference image saved.'?'ok':'');
   };
   fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=k==='mode'?val:+val; S.msg=''; if(k==='op'){ const o=$('.fi-ov>div',v), out=$('output',v); if(o) o.style.opacity=val/100; if(out) out.textContent=val+'%'; } else if(k==='th'){ clearTimeout(S.tt); S.tt=setTimeout(draw,180); const out=$('output',v); if(out) out.textContent=val; } },
@@ -38977,14 +38997,14 @@ const MT_OPS={
   image:[
     {id:'optimize',t:'Make smaller',h:'Optimize',op:'Optimize image',v:'Compress',x:.42,f:[{k:'quality',l:'Quality',d:82,min:1,max:100},{k:'meta',l:'Keep metadata',t:'sw',d:false,help:'Metadata is removed by default. Turning this on preserves EXIF and color profile data, which may include camera or location details.'}]},
     {id:'convert',t:'Convert',h:'JPG, PNG, WebP…',op:'Convert image',v:'Convert',x:.8,f:[{k:'fmt',l:'Result format',t:'sel',d:'WebP',o:['PNG','JPEG','WebP','BMP','TIFF','ICO','PDF','AVIF','JPEG XL']},{k:'quality',l:'Quality',d:90,min:1,max:100}]},
-    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit image to size',v:'Fit',x:.5,f:[{k:'target',l:'Target size (MiB)',d:2,min:0.000001,max:32768,step:'any'},{k:'qmin',l:'Minimum quality',d:30,min:1,max:100},{k:'qmax',l:'Maximum quality',d:90,min:1,max:100}]},
+    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit image to size',v:'Fit',x:.5,f:[{k:'target',l:'Target size (MB)',d:2,min:0.000001,max:32768,step:'any'},{k:'qmin',l:'Minimum quality',d:30,min:1,max:100},{k:'qmax',l:'Maximum quality',d:90,min:1,max:100}]},
     {id:'resize',t:'Resize',h:'Maximum width and height',op:'Resize image',v:'Resize',x:.35,f:[{k:'w',l:'Maximum width (px)',d:1600,min:1,max:10000},{k:'h',l:'Maximum height (px)',d:1600,min:1,max:10000}]},
     {id:'crop',t:'Crop',h:'Pixel rectangle',op:'Crop image',v:'Crop',x:.3,help:'Crop coordinates are image pixels. The rectangle must fit inside each file.',f:[{k:'x',l:'Left (px)',d:0,min:0,max:40000},{k:'y',l:'Top (px)',d:0,min:0,max:40000},{k:'w',l:'Width (px)',d:1000,min:1,max:40000},{k:'h',l:'Height (px)',d:1000,min:1,max:40000}]},
     {id:'strip',t:'Remove metadata',h:'GPS, camera',op:'Remove image metadata',v:'Clean',x:.98,f:[]},
     {id:'watermark',t:'Watermark',h:'Text or logo',op:'Add text watermark',v:'Watermark',x:1.02,wm:1,f:[]}],
   video:[
     {id:'optimize',t:'Make smaller',h:'Optimize, convert',op:'Optimize / convert video',v:'Compress',x:.3,f:[{k:'fmt',l:'Result format',t:'sel',d:'MP4 (.m4v)',o:['MP4 (.m4v)','MOV','MP4','WebM','HEVC (x265)','AV1'],help:'Formats this Mac can encode.'},{k:'q',l:'Quality',t:'seg',d:'Balanced',o:['Smaller','Balanced','Higher']}]},
-    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit video to size',v:'Fit',x:.4,f:[{k:'fmt',l:'Result format',t:'sel',d:'MP4 (.m4v)',o:['MP4 (.m4v)','MOV','MP4','WebM']},{k:'q',l:'Quality',t:'seg',d:'Balanced',o:['Smaller','Balanced','Higher']},{k:'target',l:'Target size (MiB)',d:20,min:0.000001,max:32768,step:'any'}]},
+    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit video to size',v:'Fit',x:.4,f:[{k:'fmt',l:'Result format',t:'sel',d:'MP4 (.m4v)',o:['MP4 (.m4v)','MOV','MP4','WebM']},{k:'q',l:'Quality',t:'seg',d:'Balanced',o:['Smaller','Balanced','Higher']},{k:'target',l:'Target size (MB)',d:20,min:0.000001,max:32768,step:'any'}]},
     {id:'hevc',t:'Convert to HEVC',h:'Smaller, modern',op:'Convert video to HEVC',v:'Convert',x:.55,f:[]},
     {id:'gif',t:'Make a GIF',h:'Short clip',op:'Convert video to GIF',v:'Convert',x:.4,f:[{k:'w',l:'Maximum width (px)',d:720,min:16,max:1920},{k:'fps',l:'Frames per second',d:15,min:1,max:60},{k:'dur',l:'Maximum duration (seconds)',d:30,min:1,max:60}]},
     {id:'resize',t:'Resize',h:'Pixels',op:'Resize video',v:'Resize',x:.45,f:[{k:'w',l:'Maximum width (px)',d:1280,min:1,max:10000},{k:'h',l:'Maximum height (px)',d:720,min:1,max:10000}]},
@@ -38996,13 +39016,13 @@ const MT_OPS={
   pdf:[
     {id:'lossless',t:'Lossless compression',h:'Keeps text and links',op:'Lossless PDF compression',v:'Compress',x:.78,f:[{k:'profile',l:'Compression profile',t:'sel',d:'balanced',o:[['fast','Fast'],['balanced','Balanced'],['maximum','Maximum']]}]},
     {id:'visual',t:'Visual compression',h:'Smaller, pages become images',op:'Visual PDF compression',v:'Compress',x:.35,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
-    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit PDF to size',v:'Fit',x:.5,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'target',l:'Target size (MiB)',d:10,min:0.000001,max:32768,step:'any'},{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
+    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit PDF to size',v:'Fit',x:.5,warn:'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.',f:[{k:'target',l:'Target size (MB)',d:10,min:0.000001,max:32768,step:'any'},{k:'quality',l:'Quality',d:75,min:1,max:100},{k:'dpi',l:'Resolution (DPI)',d:150,min:72,max:300}]},
     {id:'fitpages',t:'Fit pages',h:'A4, Letter, mobile',op:'Fit PDF pages',v:'Fit',x:1,warn:'This changes each page boundary to the selected size and hides content outside it. Check every page before sharing. Your original is unchanged.',f:[{k:'size',l:'Page size',t:'sel',d:'a4',o:[['a4','A4'],['letter','Letter'],['mobile','Mobile'],['tablet','Tablet']]}]},
     {id:'uncrop',t:'Restore crop',h:'Undo Fit pages',op:'Restore PDF crop',v:'Restore',x:1,f:[]}],
   audio:[
     {id:'optimize',t:'Make smaller',h:'Optimize, convert',op:'Optimize / convert audio',v:'Compress',x:.55,f:[{k:'fmt',l:'Result format',t:'sel',d:'M4A',o:['M4A','WAV','AIFF','FLAC','MP3']},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
     {id:'convert',t:'Convert',h:'M4A, WAV, FLAC…',op:'Convert audio',v:'Convert',x:.9,f:[{k:'fmt',l:'Result format',t:'sel',d:'M4A',o:['M4A','WAV','AIFF','FLAC','MP3']},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
-    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit audio to size',v:'Fit',x:.5,f:[{k:'target',l:'Target size (MiB)',d:10,min:0.000001,max:32768,step:'any'},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
+    {id:'fit',t:'Fit to a size',h:'Under a size limit',op:'Fit audio to size',v:'Fit',x:.5,f:[{k:'target',l:'Target size (MB)',d:10,min:0.000001,max:32768,step:'any'},{k:'br',l:'Audio bitrate (kbps)',d:192,min:32,max:640}]},
     {id:'normalize',t:'Normalize loudness',h:'Even volume',op:'Normalize loudness',v:'Normalize',x:1,f:[{k:'lufs',l:'Loudness (LUFS)',d:-14,min:-24,max:-5,step:0.1}]},
     {id:'artwork',t:'Resize artwork',h:'Cover image',op:'Resize embedded artwork',v:'Resize artwork of',x:.97,f:[{k:'edge',l:'Maximum artwork edge (px)',d:1024,min:64,max:4096}]}]
 };
@@ -39322,7 +39342,7 @@ BESPOKE['mf-find']=(spec,v,t)=>{
   const ts=tstate(spec); ts.chip=ts.chip||spec.openOn||'Not opened in'; ts.age=ts.age||'1 year'; ts.from=ts.from??''; ts.to=ts.to??'';
   const draw=()=>{
     if(!ts.folder||ts.searching){
-      v.innerHTML=`<div class="tool">${lockLine(t)}${ts.searching?mfChosen('folder','Searching this folder…','',[]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']])}${ts.mfNoDesk?mfNoDesk:''}<p class="faint mf-hint">Choose a folder once. Every search runs in one pass and each chip shows its count.</p>${mfDemo([['nodesk','Outside the desktop app']])}</div>`;
+      v.innerHTML=`<div class="tool">${lockLine(t)}${ts.searching?mfChosen('folder','Searching this folder…','',[]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']])}${ts.mfNoDesk?mfNoDesk:''}<p class="faint mf-hint">Choose a folder once. OfficeKit looks for every kind of file here at the same time.</p>${mfDemo([['nodesk','Outside the desktop app']])}</div>`;
       hydrate(v); ownBar(ts.searching?'Searching this folder…':'',[{l:'Copy list',p:1,dis:1}]); return; }
     const D=MF_FIND[ts.chip], range=ts.chip==='Modified between…';
     let err='', rows=D.rows, n=D.n;
@@ -39545,7 +39565,7 @@ BESPOKE.storage=(spec,v,t)=>{
   const isCache=id=>ts.g.safe.some(r=>r[0]===id);
   const expand=id=>{
     if(id==='dup'){ const sets=[['Holiday-2025.mov','2 copies',[['KEEP','~/Movies/','14 Aug 2025','1.2 GB'],['','~/Downloads/','2 Sep 2025','1.2 GB']]],['Brochure-final.pptx','3 copies',[['KEEP','~/Documents/Work/','3 Feb 2026','18.6 MB'],['','~/Desktop/','11 Mar 2026','18.6 MB'],['','~/Downloads/','12 Mar 2026','18.6 MB']]],['Tax-return-2024.pdf','2 copies',[['KEEP','~/Documents/','20 Jan 2025','4.8 MB'],['new','~/Downloads/','16 Dec 2026','4.8 MB']]]];
-      return `<div class="mf-xp"><div class="mf-xph"><b>14 sets · 1.8 GB</b><span class="faint">Keep</span><div class="input sel mf-inl"><select data-mfkeep>${['Oldest copy','Newest copy','Copy in ~/Documents','Copy in ~/Downloads','Copy in ~/Desktop','Copy in ~/Movies'].map(o=>`<option ${o===ts.keep?'selected':''}>${o}</option>`).join('')}</select></div></div>${sets.map((s,si)=>{ const extra=s[2].filter(m=>!m[0]).length; return `<div class="checkrow" role="checkbox" aria-checked="${!!ts.g.yours[2][4]}" data-g="dup"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:500">${s[0]}</b><span>${s[1]} · ${ts.g.yours[2][4]?extra:0} extra selected</span></span><span class="v">${s[2][0][3]}</span></div>${s[2].map(m=>`<div class="mf-unit">${m[0]==='KEEP'?'<span class="chip-ok">KEEP</span>':`<span class="ck mf-ck" style="${m[0]==='new'?'opacity:.35':''}"></span>`}<span class="mono">${m[1]}</span><span class="faint">${m[2]}${m[0]==='new'?' · changed in the last 7 days, kept':''}</span><span class="v">${m[3]}</span>${m[0]?'':`<button class="row-act" data-mfkeepthis>Keep this</button>`}<button class="row-act" data-mfshow>Show</button></div>`).join('')}`; }).join('')}<a class="link" data-mfmore>11 more sets · Show all</a><p class="faint mf-hint">Copies are byte-for-byte identical (checked in full, not by name or size). One copy of each set is always kept; choose “Keep this” to keep another one instead.</p></div>`; }
+      return `<div class="mf-xp"><div class="mf-xph"><b>14 sets · 1.8 GB</b><span class="faint">Keep</span><div class="input sel mf-inl"><select data-mfkeep>${['Oldest copy','Newest copy','Copy in ~/Documents','Copy in ~/Downloads','Copy in ~/Desktop','Copy in ~/Movies'].map(o=>`<option ${o===ts.keep?'selected':''}>${o}</option>`).join('')}</select></div></div>${sets.map((s,si)=>{ const extra=s[2].filter(m=>!m[0]).length; return `<div class="checkrow" role="checkbox" aria-checked="${!!ts.g.yours[2][4]}" data-g="dup"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:500">${s[0]}</b><span>${s[1]} · ${ts.g.yours[2][4]?extra:0} extra selected</span></span><span class="v">${s[2][0][3]}</span></div>${s[2].map(m=>`<div class="mf-unit">${m[0]==='KEEP'?'<span class="chip-ok">KEEP</span>':`<span class="ck mf-ck" style="${m[0]==='new'?'opacity:.35':''}"></span>`}<span class="mono">${m[1]}</span><span class="faint">${m[2]}${m[0]==='new'?' · changed in the last 7 days, kept':''}</span><span class="v">${m[3]}</span>${m[0]?'':`<button class="row-act" data-mfkeepthis>Keep this</button>`}<button class="row-act" data-mfshow>Show</button></div>`).join('')}`; }).join('')}<a class="link" data-mfmore>11 more sets · Show all</a><p class="faint mf-hint">Every copy is exactly the same inside; the names may differ. One copy of each set is always kept; choose “Keep this” to keep another one instead.</p></div>`; }
     if(id==='sim2'){ if(!ts.seen[ts.set]){ ts.seen[ts.set]=1; ts.photos=[0,1,1,1]; }
       return `<div class="mf-xp"><div class="mf-xph"><b>Set ${ts.set+1} of 9 · 4 photos</b><a class="link" data-ps="-1">‹ Previous</a><a class="link" data-ps="1">Next ›</a></div><div class="mf-photos">${ts.photos.map((p,i)=>`<button data-ph="${i}" aria-label="${i?`Photo ${i+1}${p?' selected to move to Trash':''}`:'Sharpest · keep'}" class="${p?'on':''}" style="background:linear-gradient(${140+i*12+ts.set*20}deg,oklch(72% .09 ${60+ts.set*30}),oklch(55% .1 ${200+i*10}))">${i===0?'<span class="chip-ok">BEST</span>':''}${p?'<span class="chip-n">Trash</span>':''}</button>`).join('')}</div><p class="faint mf-hint">Sharpest · keep. We suggest keeping the sharpest one and removing 3. Click a photo to keep it or remove it.</p><p class="faint mf-hint">8 more sets · not reviewed yet · 636 MB · <a class="link" data-ps="1">Next set</a></p></div>`; }
     const u=unitsOf(id);
@@ -40134,6 +40154,7 @@ const stem=f=>((f&&f.name)||'document.pdf').replace(/\.[^.]+$/,'');
 /* ── small page previews (engine previews in today's app) ── */
 const POS={'Top left':'top:7px;left:8px','Top center':'top:7px;left:50%;transform:translateX(-50%)','Top centre':'top:7px;left:50%;transform:translateX(-50%)','Top right':'top:7px;right:8px','Bottom left':'bottom:7px;left:8px','Bottom center':'bottom:7px;left:50%;transform:translateX(-50%)','Bottom centre':'bottom:7px;left:50%;transform:translateX(-50%)','Bottom right':'bottom:7px;right:8px','Center':'top:50%;left:50%;transform:translate(-50%,-50%)'};
 const page=(inner,land)=>`<div class="pg pcx-pg${land?' land':''}">${'<div class="ln"></div>'.repeat(land?4:7)}${inner}</div>`;
+const contrastSay=s=>{ const m=/^([\d.]+) · (\w+)/.exec(s||''); return m?`${m[2]==='AA'?'Easy to read':+m[1]>=3?'Only for large text':'Hard to read'} · ${m[1]}`:s||''; };
 const roman=(n,up)=>{ let s=''; for(const [v,r] of [[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']]) while(n>=v){ s+=r; n-=v; } return up?s.toUpperCase():s; };
 function previewHTML(spec,ts){
   const v=ts.values, id=spec.id, total=pagesOf(ts.files[0]);
@@ -40177,20 +40198,24 @@ function previewHTML(spec,ts){
 
 /* ── split: named page groups that can be added and removed (up to 50) ── */
 const groups=spec=>spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4));
+const splitHeads=spec=>groups(spec).forEach((g,i)=>{ const f=spec.fields.find(x=>x.id===g+'name'); f.group=`PDF ${i+1}`; f.label='Name'; });
+if(SPECS.pdf_split) splitHeads(SPECS.pdf_split);
 function splitSync(spec){
   const ts=tstate(spec), n=groups(spec).length;
-  spec.action=ts.values.parity==='Odd pages'?'Save odd pages':ts.values.parity==='Even pages'?'Save even pages':`Create ${n} PDFs`;
+  splitHeads(spec);
+  spec.action=ts.values.parity===SPLIT_EVERY?(splitEvery(ts).length?`Create ${splitEvery(ts).length} PDFs`:'Split the PDF'):ts.values.parity==='Odd pages'?'Save odd pages':ts.values.parity==='Even pages'?'Save even pages':`Create ${n} PDFs`;
 }
 function splitAdd(spec){
   const ts=tstate(spec), g=groups(spec); if(g.length>=50) return;
   const k=PCX.split++, show={field:'parity',is:'Page ranges'}, at=spec.fields.findIndex(f=>f.id===g[g.length-1]+'pages')+1;
-  spec.fields.splice(at,0,{id:`g${k}name`,label:'Name of the new PDF',type:'text',default:`pages-${g.length+1}.pdf`,maxLength:120,showIf:show},{id:`g${k}pages`,label:'Pages',type:'text',placeholder:'For example: 1-3, 5',showIf:show});
-  ts.values[`g${k}name`]=`pages-${g.length+1}.pdf`; ts.values[`g${k}pages`]='';
-  redrawFields(spec); setTimeout(()=>{ const i=$(`#f-g${k}name`); if(i) i.focus(); },0);
+  spec.fields.splice(at,0,{id:`g${k}name`,label:'Name of the new PDF',type:'text',default:`part-${g.length+1}.pdf`,maxLength:120,showIf:show},{id:`g${k}pages`,label:'Pages',type:'text',placeholder:'For example: 1-3, 5',showIf:show});
+  ts.values[`g${k}name`]=`part-${g.length+1}.pdf`; ts.values[`g${k}pages`]='';
+  splitHeads(spec); redrawFields(spec); setTimeout(()=>{ const i=$(`#f-g${k}name`); if(i) i.focus(); },0);
 }
-function splitRemove(spec,g){ if(groups(spec).length<=2) return; spec.fields=spec.fields.filter(f=>f.id!==g+'name'&&f.id!==g+'pages'); redrawFields(spec); }
+function splitRemove(spec,g){ if(groups(spec).length<=2) return; spec.fields=spec.fields.filter(f=>f.id!==g+'name'&&f.id!==g+'pages'); splitHeads(spec); redrawFields(spec); }
 if(SPECS.pdf_split){ SPECS.pdf_split.fields.forEach(f=>{ if(/name$/.test(f.id)) f.maxLength=120; if(/pages$/.test(f.id)) f.maxLength=4096; });
   SPECS.pdf_split.compute=(v,_,files)=>{ const f=(files||[])[0]||{name:'Annual-report-2026.pdf'}, s=stem(f);
+    if(v.parity===SPLIT_EVERY){ const g=splitEvery(tstate(SPECS.pdf_split)); return {kind:'file',title:`${s}_split-pages.zip`,meta:`${g.length} PDFs created · They are saved together in one ZIP file.`,copy:false,download:true,reveal:true}; }
     if(v.parity!=='Page ranges'){ const o=v.parity==='Odd pages'?'odd':'even'; return {kind:'file',title:`${s}_${o}-pages.pdf`,meta:`${o[0].toUpperCase()+o.slice(1)} pages saved · In one new PDF, in page order.`,copy:false,download:true,reveal:true}; }
     const g=groups(SPECS.pdf_split); return {kind:'file',title:`${s}_split-pages.zip`,meta:`${g.length} PDFs created · They are saved together in one ZIP file.`,text:g.map(k=>`${v[k+'name']} (pages ${v[k+'pages']})`).join(', '),copy:false,download:true,reveal:true}; }; }
 if(SPECS.pdf_protect) SPECS.pdf_protect.compute=(v,_,files)=>({kind:'file',title:`${stem((files||[])[0])}_protected.pdf`,meta:v.mode==='Restrict only'?'PDF protected · It opens without a password; the restrictions need the owner password to change.':'PDF protected · AES-256 encryption. Remember the password: it can’t be recovered.',note:'The password fields are cleared once the copy exists. Passwords are never stored.',copy:false,download:true,reveal:true});
@@ -40214,8 +40239,10 @@ function pdfAfter(spec){
     else if(files.length>=need) s.textContent=`${noun(files.length)} ready. Originals remain unchanged.`;
   }
   if(spec.id==='pdf_from_documents'&&!files.length&&String(v.text||'').trim()&&!ts.done){ act.disabled=false; if(canRun(t)) s.textContent='Pasted text ready.'; }
-  let block='';
-  if(spec.id==='pdf_split'&&v.parity==='Page ranges'&&!ts.done){ const empty=groups(spec).some(g=>!String(v[g+'pages']||'').trim()); if(empty&&files.length){ act.disabled=true; if(canRun(t)) s.textContent='Choose pages for every group to continue.'; } }
+  let block=''; pageGridSync(ts); plainPreview();
+  if(files.length&&!ts.done&&canRun(t)){ const pg=pagesApply(spec,ts); if(pg){ act.disabled=true; s.textContent=pg; } }
+  if(spec.id==='pdf_split'&&v.parity==='Page ranges'&&!ts.done){ const empty=groups(spec).some(g=>!String(v[g+'pages']||'').trim()); if(empty&&files.length){ act.disabled=true; if(canRun(t)) s.textContent='Choose the pages for each new PDF to continue.'; } }
+  if(spec.id==='pdf_split'&&v.parity===SPLIT_EVERY&&!ts.done&&files.length&&canRun(t)&&splitBlock(ts)){ act.disabled=true; s.textContent=splitBlock(ts); }
   if(spec.id==='pdf_protect'&&!ts.done&&files.length){ block=protectCheck(v); if(block){ act.disabled=true; if(canRun(t)&&block!==true) s.textContent=block; } }
   if(spec.id==='pdf_unlock'){ const c=$('#tfields'); if(c) c.closest('.card').hidden=!!files.length&&(ts.pcState||'locked')!=='locked'&&!ts.done; }
   if(spec.id==='pdf_unlock'&&!ts.done&&files.length&&canRun(t)){ const k=ts.pcState||'locked'; if(k==='open'){ act.hidden=true; s.textContent='Nothing to unlock'; } else s.textContent=k==='restricted'?'Ready to remove restrictions':'Press Return to unlock'; }
@@ -40240,11 +40267,12 @@ function pdfAfter(spec){
     if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; h+=`<p class="pcx-line mono">${[...String(raw||'')].length} entered · ${bytes(raw)} normalized / 127 bytes</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
       if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">${g.length} of 50 parts</span></div><div class="rlist">${g.map(k=>`<div class="li"><b>${esc(v[k+'name']||'Name an output')}</b><span>${v[k+'pages']?`pages ${esc(v[k+'pages'])}`:'No pages chosen yet'}</span><a class="row-act link ${g.length<=2?'dis':''}" data-pcsplit="${k}" aria-label="Remove part" title="${g.length<=2?'Two parts at least':'Remove part'}">×</a></div>`).join('')}</div><p class="faint pcx-cap">Download preview · split-pages.zip</p></div>`;
+      else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, saved together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
       else h+=`<p class="pcx-line">Every ${v.parity==='Odd pages'?'odd':'even'} page of the file goes into one new PDF, in page order.</p>`; }
     if(files.length||spec.id==='pdf_merge'){
       let line='';
       if(spec.id==='pdf_merge') line=files.length<2?'Choose at least two PDF files to merge.':`${files.length} files · ${P[0]} · output: ${out}`;
-      else if(spec.id==='pdf_split') line=v.parity==='Page ranges'?'':`One PDF with the ${v.parity==='Odd pages'?'odd':'even'} pages, in order · output: ${stem(files[0])}_${v.parity==='Odd pages'?'odd':'even'}-pages.pdf`;
+      else if(spec.id==='pdf_split') line=v.parity==='Page ranges'||v.parity===SPLIT_EVERY?'':`One PDF with the ${v.parity==='Odd pages'?'odd':'even'} pages, in order · output: ${stem(files[0])}_${v.parity==='Odd pages'?'odd':'even'}-pages.pdf`;
       else if(spec.id==='pdf_compress') line=`${files[0].name} · ${P[0]} · output: ${out}`;
       else if(P&&!/rendered by the engine/.test(P[0])) line=`${noun(files.length)} · ${P[0]}${out?' · output: '+out:''}`;
       if(line) h+=`<div class="pcx-prev"><span class="lbl">Output preview</span><p>${esc(line)}</p></div>`;
@@ -40281,17 +40309,18 @@ const unitCommas=el=>$$('.rlist .li b',el).forEach(b=>{ b.textContent=b.textCont
 function calcPaint(spec){
   const ts=tstate(spec), el=$('#tresult'); if(!el||!canRun(BYID[spec.id])) return;
   if(spec.id==='time_zone_converter') foldSync(spec,ts);
+  if(spec.id==='units_convert'){ const x=$('#un-err'); if(x){ x.hidden=!/isn't a unit/.test(ts.error||''); x.textContent=x.hidden?'':'OfficeKit does not know this unit. Pick one below.'; } }
   if(ts.error){
     const m=plainError(ts.error);
     if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m==='Enter an expression to calculate.'?'Type a calculation, or press an example.':m)}</b></div></div>`; return; }
-    if(spec.id==='units_convert'){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>${ts.pcLast?`<div class="pcx-stale" data-stale>${resultHTML(ts.pcLast,spec,ts)}</div>`:''}`; unitCommas(el); hydrate(el); return; }
+    if(spec.id==='units_convert'){ el.innerHTML=/^(Type a number|Start with|Add a unit)/.test(m)?'<div class="answer-empty"><div><b>Type an amount to convert it.</b></div></div>':`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`; hydrate(el); return; }
     const p=PROMPT.find(x=>x[0].test(m));
     el.innerHTML=`<div class="errline pcx-err">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
   }
-  const r=ts.result; if(!r) return;
-  const pic=calcPicture(spec,ts), top=$('.kv .hero',el); if(pic&&top) top.insertAdjacentHTML('afterend',pic); plainAnswer(spec,el);
+  if(!ts.result) return;
+  if(spec.id==='units_convert'){ if(!unPaint(ts,el)) unitCommas(el); return; }
+  const r=moneyResult(ts.result,spec,ts.values), pic=calcPicture(spec,{...ts,result:r}), top=$('.kv .hero',el); if(pic&&top) top.insertAdjacentHTML('afterend',pic); plainAnswer(spec,el);
   if(r.table&&r.table.caption){ const tb=$('.rbody > div[style*="overflow"]',el); if(tb) tb.outerHTML=calcTable(r.table); }
-  if(spec.id==='units_convert'){ ts.pcLast=r; $$('.rlist .li',el).forEach((li,i)=>{ const it=(r.items||[])[i]; if(it&&!$('[data-pccopy]',li)) li.insertAdjacentHTML('beforeend',`<a class="link pcx-rc" data-pccopy="${esc(it.t)}">Copy</a>`); }); unitCommas(el); }
   if(!ANSWER_ONLY.has(spec.id)&&r.download&&!$('[data-pcsave]',el)){ const card=$('.rcard',el); if(card) card.insertAdjacentHTML('beforeend',`<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results live in History</span></div>`); }
 }
 foldSync=function(spec,ts){
@@ -40513,8 +40542,8 @@ BESPOKE['color-picker']=(spec,v,t)=>{
         <div class="fld" style="margin-top:12px"><span class="lbl">Recent</span>${ts.recent.length?`<div style="display:flex;gap:6px;flex-wrap:wrap">${ts.recent.map(c=>`<button data-cp="recent" data-c="${c}" title="${c}" aria-label="Use ${c}" style="width:24px;height:24px;border-radius:6px;background:${c};box-shadow:inset 0 0 0 1px var(--line-2)"></button>`).join('')}</div>`:'<p class="faint" style="font-size:12.5px">Colors you copy or pick appear here.</p>'}</div></div>
       <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
-        <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(it['Text on this color']||'')}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(it['This color on white']||'')}</div></div></div>
-        <p class="faint" style="font-size:12.5px;margin-top:6px">Contrast is for the solid color (opacity ignored). AA needs 4.5:1.</p></div></div>${msgs(spec)}</div>`;
+        <div class="pair" style="margin-top:12px"><div class="card" style="background:${hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
+        <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`;
     hydrate(v);
     const copy=k=>{ addRecent(it.HEX||hex); const s=$('#status'); toast(`Copied ${k}: ${it[k]}`); draw(); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);
@@ -42188,11 +42217,11 @@ function pgSteps(kind,panel,src){
   const miss=steps.filter(s=>s.req&&!s.done).length; if(!miss) return '';
   const m=PG.model, busy=m.state==='starting'||m.state==='downloading'; let n=0;
   const act=id=>`<a class="link acc" data-pgallow="${id}">${pgHow(id)==='settings'?'Open System Settings':'Allow'}</a>`;
-  const row=s=>{ const mark=s.done?ico('check'):String(++n);
+  const row=s=>{ const mark=s.done?ico('check'):s.req?String(++n):'·';
     const [t,sub,a]=s.id==='model'?['Download a speech model',busy||m.state==='failed'?pgModelText():s.done?'Model ready. Speech to text works offline.':`${pgModel()[1]}${pgModel()[2]?' · '+pgModel()[2]:''} · change it in Settings › Dictation`,s.done||busy?'':`<a class="link acc" data-pgdl>${m.state==='failed'?'Retry download':'Download'}</a>`]
       :s.id==='microphone'?['Allow the microphone','macOS asks once',s.done?'':act('microphone')]
       :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':act('screen')]
-      :['Accessibility','Only needed to type dictation into other apps',s.done?'':act('accessibility')];
+      :['Accessibility (optional)','Only needed to type dictation into other apps',s.done?'':act('accessibility')];
     return `<li class="pg-step${s.done?' done':''}"><span class="pg-n" aria-hidden="true">${mark}</span><span class="pg-st"><b>${t}</b><small ${s.id==='model'?'data-pgm="t"':''} class="${s.id==='model'&&m.state==='failed'?'err':''}">${esc(sub)}</small>${s.id==='model'&&m.state==='downloading'?`<span class="prog" role="progressbar" aria-label="Speech model setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></span>`:''}</span>${a}</li>`; };
   return `<div class="pg-setup" role="group" aria-labelledby="pg-stt"><p class="pg-stt" id="pg-stt">${miss} ${miss===1?'step':'steps'} before you can ${panel==='record'?'record':'transcribe'}</p><ol>${steps.map(row).join('')}</ol></div>`;
 }
@@ -42269,7 +42298,7 @@ BESPOKE.dictation=(spec,v,t)=>{
     hydrate(v); keep();
     if(mine()) ownBar('Recording on this Mac',[]);
     else if(r) ownBar(`${ico('check')}Transcribed on this Mac`,[{l:ts.copied?'Copied ✓':'Copy',fn:copy},{l:'Download .txt',p:1,ic:'download',fn:download}],'ok');
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'',[]);
+    else if(p==='record') ownBar(steps?'Set up what is listed above to record':other()?`Recording in ${esc(pgRecName())}`:'',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('voice','record')) return; PG.rec={owner:spec.id,t0:Date.now()}; ts.recErr=''; draw(); };
@@ -42359,7 +42388,7 @@ BESPOKE['meeting-notes']=(spec,v,t)=>{
     if(mine()) ownBar('Recording · notes are made when you stop',[]);
     else if(ts.phase) ownBar('Making the notes…',[]);
     else if(r){ const rt=ts.rt||'Notes'; ownBar(r.saved?`${ico('check')}Notes saved`:'Saving…',[{l:ts.copied?'Copied ✓':rt==='Notes'?'Copy notes':'Copy',fn:copy},{l:rt==='Notes'?'Download .md':'Download .txt',p:1,ic:'download',fn:download}],r.saved?'ok':''); }
-    else if(p==='record') ownBar(steps?'Finish the steps above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[]);
+    else if(p==='record') ownBar(steps?'Set up what is listed above to record':other()?`Recording in ${esc(pgRecName())}`:'Decisions and action items are picked out of the transcript',[]);
     else ownBar('',[]);
   };
   const start=()=>{ if(PG.rec||pgSteps('meeting','record',ts.src)) return; PG.rec={owner:spec.id,t0:Date.now(),src:ts.src}; draw(); };
@@ -42418,10 +42447,10 @@ BESPOKE['speech-coach']=(spec,v,t)=>{
       else if(n<4){ status=modelNotice||(n?`Baseline building: ${n} of 4 comparable conversation sessions. Short samples do not count toward pace.`:'No completed sessions yet. Enable Speech Coach, then dictate naturally to build a private baseline.'); if(modelNotice&&n) status+=` Baseline building: ${n} of 4 sessions.`; retro='Progress will appear after four sessions. Next-session focus: pace.'; }
       else { status=modelNotice?`${modelNotice} ${n} practice sessions kept.`:`${n} sessions · 9 had enough speech for a pace estimate.`; retro='Filler words decreased from 3.4 to 2.4 per 100 words. Median pace changed from 151 to 142 words per minute. Compare this with your chosen target; faster is not automatically better. Practice goal: Stay near your pace range and pause between key points.'; }
       const full=PG.coachLoaded&&n>=4&&!(C.on&&micOff);
-      body=`${full?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">142<small>words/min</small></div><div class="sub pg-ok">In range (110–160)</div></div><div class="tile"><h3>Filler words</h3><div class="big">2.4<small>per 100 words</small></div><div class="sub">↓ 1.0 since the sessions before</div></div><div class="tile"><h3>Sessions</h3><div class="big">${n}</div><div class="sub">Pitch median 168 Hz</div></div></div>
+      body=`${full?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">142<small>words/min</small></div><div class="sub pg-ok">In range (110–160)</div></div><div class="tile"><h3>Filler words</h3><div class="big">2.4<small>per 100 words</small></div><div class="sub">↓ 1.0 since the sessions before</div></div><div class="tile"><h3>Sessions</h3><div class="big">${n}</div><div class="sub">Your usual pitch: 168 Hz</div></div></div>
         <div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 200 44" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px">${spark([4.1,3.8,3.9,3.2,3.4,2.9,3.1,2.6,2.5,2.4],5,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>`:''}
         <div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.paused&&C.on&&!micOff?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${retro?`<p class="pg-retro">${esc(retro)}</p>`:''}
-        ${full?`<ul class="pg-pats" aria-label="Common speaking patterns">${pat('filler_words','filler',14)}${pat('grammar.subject_verb','subject–verb agreement',3,['A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.','The prices is low.','The prices are low.'])}</ul>`:''}</div>
+        ${full?`<ul class="pg-pats" aria-label="Common speaking patterns">${pat('filler_words','filler',14)}${pat('grammar.subject_verb','mix-up between subject and verb (“the prices is”)',3,['A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.','The prices is low.','The prices are low.'])}</ul>`:''}</div>
         ${C.practice?`<div class="card" style="margin-top:12px;border:1px solid var(--accent-soft)"><h2>Live workspace · listening, speak naturally</h2><div style="display:flex;gap:20px;align-items:baseline"><span style="font:600 26px var(--display)">142</span><span class="muted">WPM</span><span class="muted" style="margin-left:auto">um, uh ×2 · 3.1 per 100 words</span></div></div>`:''}
         ${C.msg?`<p class="pg-msg ${C.msgTone||''}" role="status">${esc(C.msg)}</p>`:''}
         <p class="faint pg-fine">Grammar and vocabulary suggestions need Apple’s on-device language model (macOS 26 and supported Apple Intelligence settings). Pace and pitch monitoring remain available.</p>
@@ -42476,11 +42505,11 @@ BESPOKE.clipboard=(spec,v,t)=>{
     :PG.clips.filter(c=>ts.board==='All Clips'||(ts.board==='Pinned Items'&&c.pinned)||(ts.board==='Code & JSON'&&c.type==='code')||(ts.board==='Links & URLs'&&c.type==='link')||(ts.board==='Images'&&c.type==='img')).filter(match);
   const cur=()=>{ const l=list(); return l[Math.min(ts.sel,l.length-1)]||null; };
   const body=x=>x.content??x.text;
-  const stats=s=>`${s.length} chars · ${s.split(/\s+/).filter(Boolean).length} words · ${s.split('\n').length} lines`;
+  const many=(n,w)=>`${n} ${w}${n===1?'':'s'}`, stats=s=>`${many(s.length,'char')} · ${many(s.split(/\s+/).filter(Boolean).length,'word')} · ${many(s.split('\n').length,'line')}`;
   const listHTML=()=>{ const l=list(), snip=tab()==='Snippets';
     if(!l.length) return `<p class="muted pg-empty">${ts.q?'No clipboard items found':snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
     return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1);
-      return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${c.type==='img'?'<span class="thumbimg"></span>':`<span class="well">${ico(snip?'snip':c.type==='link'?'link':c.type==='code'?'code':c.type==='dict'?'mic':'text')}</span>`}<span class="tx"><b>${esc((snip?c.title:c.text).split('\n')[0])}</b><span>${snip?`${esc(c.trigger||'No keyword')} · ${esc(c.folder)} · ${c.content.length} chars`:`${esc(c.app)} · ${esc(c.ago)} ago${c.type==='img'?'':` · ${c.text.length} chars · ${pgWords(c.text)} words`}`}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${c.id}">Edit</button><button class="row-act pg-red" data-pgsrm="${c.id}">Remove</button>`:tab()==='History'?`<button class="row-act" data-pgpin="${c.id}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${c.id}">Delete</button>`:''}</span></div>`; }).join(''); };
+      return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${c.type==='img'?'<span class="thumbimg"></span>':`<span class="well">${ico(snip?'snip':c.type==='link'?'link':c.type==='code'?'code':c.type==='dict'?'mic':'text')}</span>`}<span class="tx"><b>${esc((snip?c.title:c.text).split('\n')[0])}</b><span>${snip?`${esc(c.trigger||'No keyword')} · ${esc(c.folder)} · ${c.content.length} chars`:`${esc(c.app)} · ${esc(c.ago)} ago${c.type==='img'?'':` · ${many(c.text.length,'char')} · ${many(pgWords(c.text),'word')}`}`}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${c.id}">Edit</button><button class="row-act pg-red" data-pgsrm="${c.id}">Remove</button>`:tab()==='History'?`<button class="row-act" data-pgpin="${c.id}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${c.id}">Delete</button>`:''}</span></div>`; }).join(''); };
   const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
     const s=body(c), tpl=/\{\{\w+\}\}/.test(s), snip=tab()==='Snippets';
     return `<div class="pg-ihead"><h3>${esc(snip?c.title:(c.type==='img'?c.text:'Clip from '+c.app))}</h3><p class="faint" id="pg-istats">${c.type==='img'?'Image · 1440 × 900':stats(s)}</p></div>
@@ -42620,7 +42649,7 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
       <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
         ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes',PG_STEPS.eyes,pgMin,'Eye rest interval')}, look away for ${sel('eyesDur',PG_STEPS.eyesDur,pgSec,'Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',E.on.eyes))}
         ${row('break','user','Move &amp; stretch',`Every ${sel('brk',PG_STEPS.brk,pgMin,'Break interval')}, a ${sel('brkDur',PG_STEPS.brkDur,pgSec,'Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',E.on.break))}
-        ${row('water','drop','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))}
+        ${row('water','water','Have some water',`Every ${sel('water',PG_STEPS.water,pgMin,'Water interval')}`,sw('water','Have some water reminders',E.on.water))}
         ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell',PG_STEPS.dwell,pgSec,'Head tilt dwell')}.`,sw('posture','Head-angle nudges',E.on.posture),`<small class="pg-estate" role="status">${PG_MOTION[E.on.posture?E.motion:(E.motion==='denied'||E.motion==='unavailable'?E.motion:'disabled')]} ${E.on.posture&&E.motion==='ready'?'<a class="link" data-pge="recal">Recalibrate</a>':''}</small>`)}
         ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-pgscope aria-label="Which calendars"><option value="all" ${E.scope==='all'?'selected':''}>All calendars</option><option value="chosen" ${E.scope==='chosen'?'selected':''}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-pgoffer ${E.offerRec?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',E.on.meeting),calLine())}
       </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
@@ -42633,7 +42662,7 @@ BESPOKE['ergonomics-timer']=(spec,v,t)=>{
         ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',E.reduce))}
       </div></section>
       ${pgDemo([['away','away from the Mac'],['quiet','in quiet hours'],['natural','after a natural break'],['airoff','AirPods disconnected'],['airna','no AirPods Pro'],['caldeny','calendar access off'],['calnone','no calendars']])}</div>`;
-    hydrate(v); ownBar('Changes save on their own',[]);
+    hydrate(v); ownBar('Changes save on their own',[]); showReminder(v,hi);
   };
   const saved=()=>{ E.savedAt=Date.now(); draw(); setTimeout(()=>{ if(st.spec===spec) draw(); },2600); };
   const paid=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };
@@ -43427,7 +43456,7 @@ const nlLegend=xs=>`<div class="nl-leg">${xs.map(([n,c])=>`<span><i class="${c}"
 /* Columns of one or two stacked parts: [{t, a, b, rows}] */
 function nlBars(cols,names,label){
   const top=Math.max(...cols.map(c=>c.a+c.b),1e-9), pc=n=>(Math.max(0,n)/top*100).toFixed(2), mid=cols[Math.floor((cols.length-1)/2)];
-  return `<div class="nl-chart" style="max-width:${cols.length*96}px"><div class="nl-bars nl-keys${cols.length>40?' thin':''}" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each one.">${cols.map(c=>`<i data-tip="${esc([c.t,...c.rows.map(r=>r.join('\t'))].join('\n'))}"><u style="height:${pc(c.b)}%"></u><s style="height:${pc(c.a)}%"></s></i>`).join('')}</div>
+  return `<div class="nl-chart"><div class="nl-bars nl-keys${cols.length>40?' thin':''}" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each one.">${cols.map(c=>`<i data-tip="${esc([c.t,...c.rows.map(r=>r.join('\t'))].join('\n'))}"><u style="height:${pc(c.b)}%"></u><s style="height:${pc(c.a)}%"></s></i>`).join('')}</div>
     <div class="nl-axis"><span>${esc(cols[0].t)}</span>${cols.length>2?`<span>${esc(mid.t)}</span>`:''}${cols.length>1?`<span>${esc(cols.at(-1).t)}</span>`:''}</div>${nlLegend([[names[0],'a'],[names[1],'b']])}</div>`;
 }
 /* One total and what it is made of. */
@@ -43435,19 +43464,19 @@ function nlSplit(parts,label){
   const all=parts.reduce((s,p)=>s+Math.max(0,p.n),0); if(!(all>0)||parts.some(p=>!Number.isFinite(p.n)||p.n<0)) return '';
   return `<div class="nl-chart"><div class="nl-split nl-keys" tabindex="0" role="group" aria-label="${esc(label)}. Use the arrow keys to read each part.">${parts.map((p,i)=>`<i class="${'abc'[i]}" style="flex-grow:${(p.n/all*1000).toFixed(1)}" data-tip="${esc(`${p.t}\nAmount\t${p.v}\nShare\t${(p.n/all*100).toFixed(1)}%`)}"></i>`).join('')}</div>${nlLegend(parts.map((p,i)=>[p.t,'abc'[i]]))}</div>`;
 }
-const nlF=n=>n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const nlF=n=>money(n);
 function nlEven(v,units){
   const f=+v.fixed, p=+v.price, c=+v.cost, end=units*2; if(!(end>0)||![f,p,c].every(Number.isFinite)) return '';
   const top=Math.max(p*end,f+c*end), X=u=>u/end*600, Y=n=>220-n/top*212, steps=Math.min(40,end), pts=Array.from({length:steps+1},(_,i)=>Math.round(end*i/steps));
   return `<div class="nl-chart"><div class="nl-line nl-keys" tabindex="0" role="group" aria-label="Money in and money out by units sold. Use the arrow keys to read along the lines."><svg viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true"><path class="z" d="M${X(units)} ${Y(p*units)}L600 ${Y(p*end)}L600 ${Y(f+c*end)}Z"/><path class="lb" d="M0 ${Y(f)}L600 ${Y(f+c*end)}"/><path class="la" d="M0 220L600 ${Y(p*end)}"/></svg><div class="hit">${pts.map(u=>{ const g=p*u-f-c*u; return `<i data-tip="${esc(`${u.toLocaleString()} sold\nMoney in\t${nlF(p*u)}\nMoney out\t${nlF(f+c*u)}\n${g<0?'Loss':'Profit'}\t${nlF(Math.abs(g))}`)}"></i>`; }).join('')}</div><b class="pt" style="left:50%;top:${(Y(p*units)/220*100).toFixed(1)}%"></b></div>
-    <div class="nl-axis"><span>None sold</span><span>${units.toLocaleString()} sold</span><span>${end.toLocaleString()} sold</span></div>${nlLegend([['Money in','a'],['Money out','b']])}</div>`;
+    <div class="nl-axis"><span>None sold</span><span>${units.toLocaleString()} sold</span><span>${end.toLocaleString()} sold</span></div>${nlLegend([['Money in','a'],['Money out','c']])}</div>`;
 }
 function calcPicture(spec,ts){
   const r=ts.result, v=ts.values, t=r&&r.table; if(!r||r.kind!=='kv') return '';
   const item=re=>{ const x=(r.items||[]).find(i=>re.test(i[0])); return x?{v:String(x[1]),n:nlNum(x[1])}:null; }, part=(t,x)=>x&&{t,n:x.n,v:x.v}, val=(t,n)=>({t,n:+n,v:nlF(+n)});
   if(t&&t.rows&&t.rows.length){
     const col=n=>t.columns.findIndex(c=>n.test(c)), rows=t.rows;
-    if(spec.id==='loan_emi'){ const P=col(/principal/i), I=col(/interest/i), L=col(/remaining|balance/i), by=rows.length>60?12:1, cols=[], money=n=>'$'+nlF(n);
+    if(spec.id==='loan_emi'){ const P=col(/principal/i), I=col(/interest/i), L=col(/remaining|balance/i), by=rows.length>60?12:1, cols=[];
       for(let i=0;i<rows.length;i+=by){ const xs=rows.slice(i,i+by), a=xs.reduce((s,x)=>s+nlNum(x[P]),0), b=xs.reduce((s,x)=>s+nlNum(x[I]),0);
         cols.push({t:by>1?`Year ${i/12+1}`:`Month ${i+1}`,a,b,rows:[['Loan paid back',by>1?money(a):xs[0][P]],['Interest',by>1?money(b):xs[0][I]],['Still to pay',xs.at(-1)[L]]]}); }
       return nlBars(cols,['Loan paid back','Interest'],'What each payment covers'); }
@@ -43469,15 +43498,20 @@ function calcPicture(spec,ts){
 /* ── Easier everywhere (owner, 2026-12-21): the same readout the charts use also names icon buttons, shows text that is cut
    off and says what a greyed-out button waits for; an answer copies when it is clicked; answers are named in plain words. ── */
 const PLAIN={'Monthly EMI':'You pay each month','Total interest':'Interest you pay in total','Total payment':'You pay in total','Future balance':'You will have','Total invested':'You put in','Simple interest':'Interest',
-  'Whole units required':'Units to sell before you make a profit','Contribution per unit':'Each sale adds','Revenue required':'Sales needed to get there','Annual depreciation':'Value lost each year','Total depreciable':'Value lost in total','Final book value':'Worth at the end',
+  'Whole units required':'Units to sell before you make a profit','Contribution per unit':'Each sale adds','Revenue required':'Money those sales bring in','Annual depreciation':'Value lost each year','Total depreciable':'Value lost in total','Final book value':'Worth at the end',
   'Net amount':'Before tax','Gross amount':'With tax','Recommended hourly rate':'Charge per hour','Recommended day rate':'Charge per day','Gross annual revenue needed':'Bill this much a year',
   'Gross margin (profit ÷ revenue)':'Margin: profit as a share of the price','Markup (profit ÷ cost)':'Markup: profit as a share of the cost',
-  'Mean':'Average','Median':'Middle value','Mode':'Most common value','Range':'Highest minus lowest','Minimum':'Lowest','Maximum':'Highest','Count':'How many','Standard deviation':'Typical distance from the average','Greatest common divisor':'Largest number that divides them all','Least common multiple':'Smallest number they all divide into','Simplified fraction':'Answer'};
+  'Mean':'Average','Median':'Middle value','Mode':'Most common value','Range':'Highest minus lowest','Minimum':'Lowest','Maximum':'Highest','Count':'How many','Standard deviation':'Typical distance from the average','Greatest common divisor':'Largest number that divides them all','Least common multiple':'Smallest number they all divide into','Simplified fraction':'Answer',
+  'Principal':'Loan paid back','Remaining balance':'Still to pay','Depreciation':'Written off','Book value':'Still worth'};
 /* The calculator's own words stay in the title, in the copy, and in saved and downloaded results. A loan costs interest; savings earn it. */
 function plainAnswer(spec,el){
   $$('.kv .hero>span,.kv .row>span',el).forEach(x=>{ const t=x.textContent, p=spec.id==='compound_interest'&&t==='Total interest'?'Interest earned':PLAIN[t]; if(p){ x.textContent=p; x.dataset.tip=`Also called\n\t${t}`; } });
+  if(/^(loan_emi|depreciation)$/.test(spec.id)) $$('th',el).forEach(x=>{ const p=PLAIN[x.textContent.trim()]; if(p){ x.dataset.tip=`Also called\n\t${x.textContent.trim()}`; x.textContent=p; } });
   $$('.kv .hero>b,.kv .row>b',el).forEach(x=>{ if(!x.textContent.trim()||x.textContent==='—') return; x.classList.add('nl-copy'); x.tabIndex=0; x.setAttribute('role','button'); x.setAttribute('aria-label',`Copy ${x.textContent}`); });
 }
+/* Five tools share the reminders page: each opens with its own reminder in view, once. */
+let remShown='';
+function showReminder(v,id){ const at=`${st.tool} ${id}`, r=id&&$('.pg-erow.hi',v); if(!r||remShown===at) return; remShown=at; r.scrollIntoView({block:'nearest'}); }
 async function copyAnswer(b){
   if(b._t) return; const was=b.dataset.full||b.textContent;
   try{ if(typeof resultCopy==='function'&&OfficeKitData.source==='real') await resultCopy(was); else if(OfficeKitData.source==='real') await navigator.clipboard.writeText(was); }
@@ -43658,6 +43692,202 @@ if(SPECS[TZ]){
     if((e.key==='ArrowDown'||e.key==='ArrowUp')&&n){ e.preventDefault(); ts.tzPick=(ts.tzPick+(e.key==='ArrowDown'?1:n-1))%n; $('#tzhits').innerHTML=tzHits(ts); } },true);
 }
 
+/* ── Pick, don't type (owner, 2026-12-22: "why not give what we support as options"): units, money, page choices, header and
+   footer parts, table filters and moments in time are chosen from what OfficeKit supports. Each control writes the same field
+   value as the typed box it replaces, so requests, History and downloads keep their shape. ── */
+
+/* ── units: [id in the API, name, how it is written in the request, words people type] ── */
+const UNITS={
+  length:['Length',[['kilometer','kilometers','km'],['meter','meters','m'],['centimeter','centimeters','cm'],['millimeter','millimeters','mm'],['mile','miles','mi'],['yard','yards','yd'],['foot','feet','ft',"'"],['inch','inches','in','"'],['nautical_mile','nautical miles','nautical mile','nmi']]],
+  mass:['Weight',[['kilogram','kilograms','kg','kilo kilos'],['gram','grams','g'],['milligram','milligrams','mg'],['tonne','metric tons','tonne','ton tons tonnes'],['pound','pounds','lb','lbs'],['ounce','ounces','oz']]],
+  temperature:['Temperature',[['celsius','degrees Celsius','°C','c celsius'],['fahrenheit','degrees Fahrenheit','°F','f fahrenheit'],['kelvin','kelvin','K']]],
+  volume:['Volume and cooking',[['liter','liters','l','litre litres'],['milliliter','milliliters','ml','cc'],['cup_us','cups','cup US','cup'],['tablespoon_us','tablespoons','tbsp US','tbsp tbsps tablespoon'],['teaspoon_us','teaspoons','tsp US','tsp tsps teaspoon'],['fluid_ounce_us','fluid ounces','floz US','floz fl_oz fl._oz fluid_ounce'],['pint_us','pints','pt US','pint'],['quart_us','quarts','qt US','qt quart'],['gallon_us','gallons','gal US','gal gals gallon'],['cubic_meter','cubic meters','m3','m³'],['fluid_ounce_imperial','UK fluid ounces','floz imperial'],['pint_imperial','UK pints','pt imperial'],['quart_imperial','UK quarts','qt imperial'],['gallon_imperial','UK gallons','gal imperial']]],
+  area:['Area',[['square_meter','square meters','m2','m² sqm'],['square_foot','square feet','ft2','ft² sqft sq_ft sq_feet'],['acre','acres','acre'],['hectare','hectares','ha'],['square_kilometer','square kilometers','km2','km²'],['square_mile','square miles','mi2','mi²'],['square_yard','square yards','yd2','yd²'],['square_centimeter','square centimeters','cm2','cm²'],['square_millimeter','square millimeters','mm2','mm²']]],
+  speed:['Speed',[['kilometer_per_hour','kilometers per hour','km/h','kph kmh kmph'],['mile_per_hour','miles per hour','mph'],['meter_per_second','meters per second','m/s'],['foot_per_second','feet per second','foot per second','ft/s'],['knot','knots','kt']]],
+  time:['Time',[['second','seconds','s','sec secs'],['minute','minutes','min','mins'],['hour','hours','h','hr hrs'],['day','days','d'],['week','weeks','wk'],['year_365d','years (365 days)','yr365','yr yrs year years'],['millisecond','milliseconds','ms'],['microsecond','microseconds','us','µs'],['nanosecond','nanoseconds','ns']]],
+  digital_storage:['Data size',[['MB','megabytes (MB)','MB','megabyte'],['GB','gigabytes (GB)','GB','gigabyte'],['TB','terabytes (TB)','TB','terabyte'],['kB','kilobytes (KB)','kB','KB kilobyte'],['byte','bytes','B'],['bit','bits','b'],['Mb','megabits (Mb)','Mb','megabit'],['Gb','gigabits (Gb)','Gb','gigabit'],['Tb','terabits (Tb)','Tb','terabit'],['kb','kilobits (Kb)','kb','kilobit'],['MiB','mebibytes (MiB)','MiB','mebibyte'],['GiB','gibibytes (GiB)','GiB','gibibyte'],['TiB','tebibytes (TiB)','TiB','tebibyte'],['KiB','kibibytes (KiB)','KiB','kibibyte'],['Mib','mebibits (Mib)','Mib','mebibit'],['Gib','gibibits (Gib)','Gib','gibibit'],['Tib','tebibits (Tib)','Tib','tebibit'],['Kib','kibibits (Kib)','Kib','kibibit']]],
+  energy:['Energy',[['kilocalorie','kilocalories (food calories)','kcal'],['kilojoule','kilojoules','kj'],['joule','joules','j'],['calorie','calories','cal'],['kilowatt_hour','kilowatt hours','kWh'],['watt_hour','watt hours','Wh'],['megawatt_hour','megawatt hours','MWh'],['megajoule','megajoules','MJ'],['mJ','millijoules','mJ'],['btu_it','BTU','btu'],['btu_thermochemical','BTU, thermochemical','btu th'],['calorie_15c','calories at 15 °C','cal15'],['calorie_it','calories, steam table','cal it'],['electronvolt','electronvolts','ev']]],
+  power:['Power',[['kilowatt','kilowatts','kW'],['watt','watts','w'],['mechanical_horsepower','horsepower','hp'],['metric_horsepower','metric horsepower','ps'],['btu_per_hour','BTU per hour','btu/h'],['megawatt','megawatts','MW'],['gigawatt','gigawatts','GW'],['milliwatt','milliwatts','mW']]],
+  pressure:['Pressure',[['psi','pounds per square inch (psi)','psi'],['bar','bar','bar','bars'],['kilopascal','kilopascals','kPa'],['pascal','pascals','Pa'],['megapascal','megapascals','MPa'],['mPa','millipascals','mPa'],['atmosphere','atmospheres','atm'],['mmhg','millimeters of mercury','mmhg'],['inch_of_mercury','inches of mercury','inhg'],['millibar','millibars','mbar'],['torr','torr','torr']]],
+  force:['Force',[['newton','newtons','N'],['kilonewton','kilonewtons','kN'],['pound_force','pounds of force','lbf'],['kilogram_force','kilograms of force','kgf'],['MN','meganewtons','MN'],['millinewton','millinewtons','mN'],['dyne','dynes','dyn']]],
+  frequency:['Frequency',[['hertz','hertz','Hz'],['kilohertz','kilohertz','kHz'],['megahertz','megahertz','MHz'],['gigahertz','gigahertz','GHz'],['terahertz','terahertz','thz'],['millihertz','millihertz','mHz'],['revolutions_per_minute','revolutions per minute (rpm)','rpm']]],
+  angle:['Angle',[['degree','degrees','deg','°'],['radian','radians','rad'],['arcminute','arcminutes','arcmin'],['arcsecond','arcseconds','arcsec'],['gradian','gradians','gon'],['turn','full turns','turn','turns']]],
+  typography:['Type size',[['pixel','pixels','px'],['point','points','pt'],['rem','rem (16 pixels)','rem']]]
+};
+const UNIT_TO={kilometer:'mile',mile:'kilometer',meter:'foot',foot:'meter',centimeter:'inch',inch:'centimeter',yard:'meter',kilogram:'pound',pound:'kilogram',gram:'ounce',ounce:'gram',celsius:'fahrenheit',fahrenheit:'celsius',kelvin:'celsius',cup_us:'milliliter',tablespoon_us:'milliliter',teaspoon_us:'milliliter',fluid_ounce_us:'milliliter',milliliter:'cup_us',liter:'gallon_us',gallon_us:'liter',pint_us:'liter',quart_us:'liter',GB:'MB',TB:'GB',hour:'minute',day:'hour',week:'day',watt:'mechanical_horsepower',degree:'radian'};
+const unCat=id=>UNITS[id]?UNITS[id][1]:[], unOf=(cat,id)=>unCat(cat).find(u=>u[0]===id);
+const unOne=n=>n.replace(/^feet\b/,'foot').replace(/\bfeet$/,'foot').replace(/^inches\b/,'inch').replace(/^(square |UK |full |metric |nautical |fluid )?(\w+?)s\b/,(m,a,b)=>/^(cel|torr|hz)/.test(b)?m:(a||'')+b).replace('UK fluid ounces','UK fluid ounce').replace('square feet','square foot').replace('degree Celsiu$','degree Celsius');
+const unSay=(n,name)=>Math.abs(Number(n))===1?unOne(name):name;
+const UN_WORD=(()=>{ const m=new Map(), put=(k,v)=>{ if(k&&!m.has(k)) m.set(k,v); };
+  // The exact spelling first (Mb and MB differ), then the same words in any case.
+  for(const low of [0,1]) for(const [cat,[,us]] of Object.entries(UNITS)) for(const [id,name,token,words] of us) for(const w of [token,id,name.replace(/ \(.*\)$/,''),unOne(name).replace(/ \(.*\)$/,''),...(words||'').split(' ')]) put(low?w.toLowerCase().replace(/_/g,' '):w,[cat,id]);
+  return m; })();
+/* "2 cups" → {n:'2', cat:'volume', unit:'cup_us'}; the unit is missing when it is not one of ours. */
+function unRead(q){ const m=/^\s*([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(.*?)\s*$/.exec(String(q??'')); if(!m) return null;
+  const w=m[2].replace(/\.$/,'').replace(/metre/g,'meter'), hit=UN_WORD.get(w)||UN_WORD.get(w.toLowerCase().replace(/[_\s]+/g,' ')); return {n:m[1],text:m[2],cat:hit&&hit[0],unit:hit&&hit[1]}; }
+const unTo=(cat,from,to)=>to&&to!==from&&unOf(cat,to)?to:UNIT_TO[from]&&unOf(cat,UNIT_TO[from])?UNIT_TO[from]:(unCat(cat).find(u=>u[0]!==from)||[])[0];
+const unCap=s=>s.replace(/^./,c=>c.toUpperCase());
+const unOpts=(cat,on)=>unCat(cat).map(([id,n])=>`<option value="${id}" ${id===on?'selected':''}>${esc(unCap(n.replace(/^degrees /,'')))}</option>`).join('');
+const chSel=(id,opts,label,row)=>`<div class="fld${row?' ch-row':''}"><label for="${id}">${label}</label><div class="input sel"><select id="${id}">${opts}</select></div></div>`;
+function unFields(f,val,vals){
+  const r=unRead(val)||{n:'',cat:'length',unit:'kilometer'}, cat=r.cat||vals.unCat||'length', unit=r.unit||vals.unFrom||unCat(cat)[0][0], to=unTo(cat,unit,vals.unTo);
+  Object.assign(vals,{unCat:cat,unFrom:unit,unTo:to});
+  return `<div class="ch-units"><input type="hidden" id="f-query" data-f="query" value="${esc(val??'')}">
+    ${chSel('un-cat',Object.entries(UNITS).map(([id,[n]])=>`<option value="${id}" ${id===cat?'selected':''}>${esc(n)}</option>`).join(''),'What to convert')}
+    <div class="fld"><label for="un-amt">Amount</label><div class="input"><input id="un-amt" inputmode="decimal" maxlength="64" value="${esc(r.unit||!r.text?r.n:val)}" spellcheck="false" autocomplete="off" aria-describedby="un-err"></div><p class="help" id="un-err" role="alert" hidden></p><div class="pl-try ch-typed"><span>Or type</span>${f.tryit.map(t=>plLink(`data-unset="${esc(t)}"`,t)).join('')}</div></div>
+    ${chSel('un-from',unOpts(cat,unit),'From')}${chSel('un-to',unOpts(cat,to),'To')}
+    <div class="pl-try">${plLink('data-unswap','Swap them')}</div></div>`;
+}
+/* The answer first, then the same amount in every other unit. */
+function unPaint(ts,el){
+  const r=ts.result, q=unRead(ts.values.query); if(!r||!q||!q.unit) return false;
+  const rows=(r.items||[]).map(it=>{ const x=String(it.s||'').toLowerCase(), sym=String(it.t).replace(/^\S+ /,''), u=unCat(q.cat).find(u=>u[0]===it.u)||unCat(q.cat).find(u=>u[0]===it.s||u[0]===sym||u[2]===sym)||unCat(q.cat).find(u=>u[0].toLowerCase()===x.replace(/ /g,'_')||u[0].toLowerCase()===sym.toLowerCase().replace(/ /g,'_')); return u&&{id:u[0],name:u[1],n:String(it.t).split(' ')[0],copy:it.t}; }).filter(Boolean);
+  const order=unCat(q.cat).map(u=>u[0]), to=unTo(q.cat,q.unit,ts.values.unTo), top=rows.find(x=>x.id===to)||rows[0]; if(!top) return false;
+  const say=x=>`${plNum(x.n)??x.n} ${unSay(x.n,x.name)}`, rest=rows.filter(x=>x!==top).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+  el.innerHTML=`<div class="rcard rise"><div class="rbody"><div class="kv"><div class="hero"><span>${esc(`${plNum(q.n.replace(/,/g,''))??q.n} ${unSay(q.n,unOf(q.cat,q.unit)[1])} is`)}</span><b class="${say(top).length>22?'long':''}" data-full="${esc(top.copy)}">${esc(say(top))}</b><a class="link ch-copy" data-pccopy="${esc(top.copy)}">Copy</a></div></div>
+    ${rest.length?`<div class="pcx-tcap">In other units</div><div class="rlist">${rest.map(x=>`<div class="li"><b>${esc(say(x))}</b><a class="link pcx-rc" data-pccopy="${esc(x.copy)}">Copy</a></div>`).join('')}</div>`:''}</div></div>`;
+  return true;
+}
+
+/* ── money: the sign in front of an amount picks the currency for every calculator ── */
+const CURRENCIES=[['USD','US dollar'],['EUR','Euro'],['GBP','British pound'],['INR','Indian rupee'],['CAD','Canadian dollar'],['AUD','Australian dollar'],['NZD','New Zealand dollar'],['JPY','Japanese yen'],['CNY','Chinese yuan'],['KRW','South Korean won'],['SGD','Singapore dollar'],['HKD','Hong Kong dollar'],['CHF','Swiss franc'],['SEK','Swedish krona'],['NOK','Norwegian krone'],['DKK','Danish krone'],['PLN','Polish zloty'],['AED','UAE dirham'],['SAR','Saudi riyal'],['ZAR','South African rand'],['BRL','Brazilian real'],['MXN','Mexican peso'],['TRY','Turkish lira'],['IDR','Indonesian rupiah'],['PHP','Philippine peso'],['THB','Thai baht'],['MYR','Malaysian ringgit'],['NGN','Nigerian naira']];
+const money=n=>OfficeKitResults.usd(n);
+/* 80000 is shown as 80,000. Typed or pasted text may be grouped either way: 1,234.56 and 1.234,56 are the same amount. */
+const moneyShow=v=>{ const m=/^(-?)(\d+)(\.\d*)?$/.exec(String(v??'')); return m?m[1]+m[2].replace(/\B(?=(\d{3})+$)/g,',')+(m[3]||''):String(v??''); };
+const moneyRead=s=>{ const t=String(s).replace(/[\s\u00a0'’]|\p{Sc}/gu,''), c=t.lastIndexOf(','), d=t.lastIndexOf('.');
+  return c>d&&(d>=0||/^-?\d+,\d{1,2}$/.test(t)&&!/^-?\d{1,3}(,\d{3})+$/.test(t))?t.replace(/\./g,'').replace(',','.'):(t.match(/\./g)||[]).length>1&&c<0?t.replace(/\./g,''):t.replace(/,/g,''); };
+const curPick=()=>`<span class="pre ch-cur"><span aria-hidden="true">${esc(OfficeKitResults.sign())}</span><select data-cur aria-label="Currency">${CURRENCIES.map(([c,n])=>`<option value="${c}" ${c===OfficeKitResults.currency()?'selected':''}>${esc(n)} (${c})</option>`).join('')}</select></span>`;
+/* Which answers of the calculators without a sign of their own are money. */
+const MONEY={vat_salestax:/./,simple_interest:/./,margin_markup:/^Profit$/,break_even:/^(Contribution|Revenue)/,depreciation:/./,roi:/^(Net gain|Total cost)/,everyday_percentages:/sale price|after discount|sav/i};
+function moneyResult(r,spec,vals){
+  const re=MONEY[spec.id]; if(!re||r.kind!=='kv'||spec.id==='everyday_percentages'&&!/^Discount/.test(vals.mode||'')) return r;
+  const on=v=>{ const s=String(v), n=nlNum(s); return /\d/.test(s)&&!/[%$€£₹]/.test(s)&&Number.isFinite(n)?money(n):v; };
+  return {...r,items:r.items.map(x=>re.test(x[0])&&on(x[1])!==x[1]?[x[0],on(x[1]),String(x[1]),x[3]]:x),...(r.table&&spec.id==='depreciation'?{table:{...r.table,caption:'Year by year',rows:r.table.rows.map(w=>w.map((c,i)=>i?on(c):c))}}:{})};
+}
+
+/* ── pages ── */
+const PAGE_WAYS=[['all','All pages'],['first','First page'],['rest','All but the first page'],['last','Last page'],['odd','Odd pages'],['even','Even pages'],['pick','Pages I choose…']];
+const PAGE_WAY=new WeakMap(), pageWay=v=>PAGE_WAY.get(v)||(String(v.pages||'').trim()?'pick':'all');
+const pageCount=ts=>{ const m=/([\d,]+) pages?\b/.exec((ts.files[0]&&ts.files[0].meta)||''); return m?+m[1].replace(/,/g,''):0; };
+const pageList=s=>{ const out=new Set(); for(const t of String(s||'').split(',')){ const m=/^\s*(\d+)(?:\s*-\s*(\d+))?\s*$/.exec(t); if(m) for(let i=+m[1];i<=Math.min(+(m[2]||m[1]),+m[1]+2000);i++) out.add(i); } return out; };
+const pageText=set=>{ const out=[]; for(const n of [...set].sort((a,b)=>a-b)){ const l=out.at(-1); if(l&&l[1]===n-1) l[1]=n; else out.push([n,n]); } return out.map(([a,b])=>a===b?a:`${a}-${b}`).join(', '); };
+/* Writes the chosen way as page numbers. Returns what to say when it cannot be done yet, so a run never falls back to all pages. */
+function pagesApply(spec,ts){
+  const f=(spec.fields||[]).find(x=>x.id==='pages'); if(!f||f.showIf) return '';
+  const v=ts.values, way=pageWay(v), n=pageCount(ts);
+  if(way==='all'){ v.pages=''; return ''; }
+  if(way==='pick') return String(v.pages||'').trim()?'':'Choose at least one page.';
+  if(way==='first'){ v.pages='1'; return ''; }
+  if(!n){ v.pages=''; return ts.countBad?'OfficeKit could not count the pages of this PDF. Choose the pages yourself instead.':'Counting the pages…'; }
+  if((way==='rest'||way==='even')&&n<2){ v.pages=''; return 'This PDF has only one page.'; }
+  v.pages=way==='rest'?pageText(Array.from({length:n-1},(_,i)=>i+2)):way==='last'?String(n):Array.from({length:n},(_,i)=>i+1).filter(i=>i%2===(way==='odd'?1:0)).join(',');
+  return v.pages.length>4096?`${way==='odd'?'Odd':'Even'} pages work for PDFs up to about 1,700 pages. Choose a range instead.`:'';
+}
+/* The boxes write to their own field, so every part of a split has them too. */
+const pageUsed=(ts,to)=>/^g\d/.test(to)?new Set(Object.keys(ts.values).filter(k=>/^g\d+pages$/.test(k)&&k!==to&&(st.spec.fields||[]).some(f=>f.id===k)).flatMap(k=>[...pageList(ts.values[k])])):new Set();
+const pageGrid=(ts,val,to)=>{ const n=pageCount(ts), on=pageList(val), used=pageUsed(ts,to); return n>1&&n<=200?`<div class="ch-pages" role="group" aria-label="Pages">${Array.from({length:n},(_,i)=>`<label><input type="checkbox" data-pgpick="${i+1}" data-pgto="${to}" ${on.has(i+1)?'checked':used.has(i+1)?'disabled title="Already in another part"':''}><span>${i+1}</span></label>`).join('')}</div>`:''; };
+/* The count arrives with the file, after the fields are drawn. */
+const pageGridSync=ts=>$$('#tfields input[data-f$="pages"]:not([type=hidden])').forEach(i=>{ const used=pageUsed(ts,i.dataset.f); $$('[data-pgpick]',i.closest('.fld')).forEach(c=>{ c.disabled=!c.checked&&used.has(+c.dataset.pgpick); c.title=c.disabled?'Already in another part':''; }); const at=i.closest('.input'), old=$('.ch-pages',i.closest('.fld')), n=pageCount(ts), html=pageGrid(ts,i.value,i.dataset.f);
+  if((old?old.children.length:0)===(html?n:0)) return; if(old) old.outerHTML=html; else at.insertAdjacentHTML('afterend',html); });
+function pagesField(f,val,vals,id,help){
+  const own=f.id!=='pages'||!!f.showIf, way=own?'pick':pageWay(vals), name=esc(f.label.replace(/ \(.*\)$/,'')), ts=tstate(st.spec);
+  const pick=way==='pick'?fxField({...f,placeholder:'1-3, 5'},st.spec,val??'',id,own?name:'Page numbers','','text','','').replace(/<\/div>$/,()=>`${pageGrid(ts,val,f.id)}${own?help:''}</div>`):'';
+  return own?pick:`<div class="ch-pgs">${chSel('pg-way',PAGE_WAYS.map(([k,l])=>`<option value="${k}" ${k===way?'selected':''}>${l}</option>`).join(''),name,1)}${pick||`<input type="hidden" id="${id}" data-f="pages" value="${esc(val??'')}">`}${help}</div>`;
+}
+
+/* ── header and footer: what goes in each corner ── */
+const SLOTS=[['','Nothing'],['{n}','Page number'],['Page {n} of {total}','Page 3 of 20'],['{date}','Today’s date'],['{file}','File name']];
+const usesDate=v=>['Left','Centre','Right'].some(x=>String(v[(v.band==='Header'?'h':'f')+x]||'').includes('{date}'));
+/* The four ways the date can print, shown with today's own date. */
+const dateSays=()=>{ const d=new Date(), p=n=>String(n).padStart(2,'0'), y=d.getFullYear(), m=p(d.getMonth()+1), a=p(d.getDate()); return {'8 Dec 2026':`${d.getDate()} ${d.toLocaleDateString('en-US',{month:'short'})} ${y}`,'2026-12-08':`${y}-${m}-${a}`,'08/12/2026':`${a}/${m}/${y} (day first)`,'12/08/2026':`${m}/${a}/${y} (month first)`}; };
+const SLOT_OWN=new WeakMap(), slotOwn=(v,id)=>(SLOT_OWN.get(v)||new Set()).has(id)||!SLOTS.some(s=>s[0]===String(v[id]??''));
+/* In a person's own text the parts read as [Date]; what is sent keeps {date}. */
+const partsIn=s=>PL_TOKENS.reduce((t,[n,k])=>t.replaceAll(k,`[${n}]`),String(s??'')), partsOut=s=>PL_TOKENS.reduce((t,[n,k])=>t.replaceAll(`[${n}]`,k),String(s));
+const ownBox=(f,val,id,say,head='')=>`<div class="fld">${head}<input type="hidden" id="${id}" data-f="${f.id}" value="${esc(val??'')}"><div class="input"><input id="own-${f.id}" data-own="${id}" maxlength="128" value="${esc(partsIn(val))}" placeholder="Type the text" aria-label="${say}" spellcheck="false" autocomplete="off"></div><div class="pl-try"><span>Add</span>${PL_TOKENS.slice(0,f.parts||4).map(([n])=>plLink(`data-plput="[${n}]" data-plto="own-${f.id}"`,n)).join('')}</div></div>`;
+function slotField(f,val,vals,id){
+  const own=slotOwn(vals,f.id);
+  return `<div class="ch-slot">${chSel('sl-'+f.id,SLOTS.map(([t,l])=>`<option value="${esc(t)}" ${!own&&t===String(val??'')?'selected':''}>${esc(l)}</option>`).join('')+`<option value="*" ${own?'selected':''}>My own text…</option>`,esc(f.label),1)}${own
+    ?ownBox(f,val,id,`${esc(f.label)}, my own text`)
+    :`<input type="hidden" id="${id}" data-f="${f.id}" value="${esc(val??'')}">`}${/Right$/.test(f.id)?(setTimeout(plainPreview,0),'<p class="help" data-plprev></p>'):''}</div>`;
+}
+
+/* ── table filters: a column, a test and a value; each one added is a chip ── */
+const FILTER_WAYS=[['eq','is','='],['ne','is not','!='],['contains','contains','contains'],['gt','is more than','>'],['lt','is less than','<'],['ge','is at least','>='],['le','is at most','<='],['blank','is blank'],['not_blank','is not blank']];
+const FILT={column:'',op:'eq',value:''}, fbBlank=op=>/blank/.test(op);
+/* cols: names; seen(column): values in it; conds: [{column, op, value}]. */
+function filterHTML(cols,seen,conds){
+  if(!cols.includes(FILT.column)) Object.assign(FILT,{column:cols[0]||'',value:''});
+  const all=[...new Set(seen(FILT.column).map(x=>String(x??'')).filter(x=>x.trim()))], vals=[...all].sort().slice(0,50), sizes=all.length>0&&all.every(x=>/^[^\w\s]?\s*[+-]?[\d.,]+%?$|^\d{4}-\d\d-\d\d/.test(x.trim())), ways=FILTER_WAYS.filter(w=>sizes||!/^[gl][te]$/.test(w[0]));
+  if(!ways.some(w=>w[0]===FILT.op)) FILT.op='eq'; const blank=fbBlank(FILT.op);
+  return `<div class="fb"><span class="faint">Show rows where</span><div class="input sel"><select data-fb="column" aria-label="Column">${cols.map(c=>`<option ${c===FILT.column?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="input sel"><select data-fb="op" aria-label="Test">${ways.map(([k,l])=>`<option value="${k}" ${k===FILT.op?'selected':''}>${l}</option>`).join('')}</select></div>${blank?'':`<div class="input fb-v"><input data-fb="value" list="fb-vals" aria-label="Value" placeholder="Value" value="${esc(FILT.value)}" spellcheck="false" autocomplete="off"></div><datalist id="fb-vals">${vals.map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist>`}<a class="link acc" role="button" tabindex="0" data-fbadd>Add filter</a></div>
+    ${conds.length?`<div class="fb-on">${conds.map((c,i)=>`<span class="fb-chip">${esc(`${c.column} ${(FILTER_WAYS.find(w=>w[0]===c.op)||['',c.op])[1]}${fbBlank(c.op)?'':` ${c.value}`}`)}<button type="button" class="row-act" data-fbrm="${i}" aria-label="Remove this filter">×</button></span>`).join('')}</div>`:''}`;
+}
+/* conds() reads the list, set(list) keeps it and redraws; redraw() only draws. */
+function filterBind(root,conds,set,redraw){
+  const box=$('.fb',root); if(!box) return;
+  const add=()=>{ const v=FILT.value.trim(), i=$('[data-fb="value"]',box); if(!fbBlank(FILT.op)&&!v){ i.focus(); return; } if(conds().length>=10){ toast('Up to 10 filters at once.'); return; }
+    const c={column:FILT.column,op:FILT.op}; if(!fbBlank(FILT.op)) c.value=v; FILT.value=''; set([...conds(),c]); };
+  box.addEventListener('input',e=>{ const k=e.target.dataset.fb; if(!k) return; e.stopPropagation(); FILT[k]=e.target.value; if(k!=='value'){ if(k==='column') FILT.value=''; redraw(); const n=$(`[data-fb="${k}"]`); if(n) n.focus(); } });
+  box.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.closest('[data-fb="value"],[data-fbadd]')){ e.preventDefault(); add(); } });
+  $('[data-fbadd]',box).addEventListener('click',e=>{ e.stopPropagation(); add(); });
+  $$('[data-fbrm]',root).forEach(b=>b.addEventListener('click',e=>{ e.stopPropagation(); set(conds().filter((_,i)=>i!==+b.dataset.fbrm)); }));
+}
+
+/* ── a moment in time: a calendar and a clock, or the number computers use ── */
+const tmLocal=ms=>{ const d=new Date(ms), p=(n,w=2)=>String(n).padStart(w,'0'), y=d.getFullYear(); return y>=1&&y<=9999?`${p(y,4)}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`:''; };
+const tmSay=(ms,zone)=>new Intl.DateTimeFormat(undefined,{dateStyle:'full',timeStyle:'medium',timeZone:zone}).format(ms);
+const tmInputs=S=>`<div class="fields two"><div class="fld"><div class="dv-lrow"><label for="dvt-when">Date and time</label><a class="link" data-dvt="now">Now</a></div><div class="input"><input type="datetime-local" step="1" id="dvt-when"></div></div><div class="fld"><div class="dv-lrow"><label for="dvt-in">Or a timestamp <span class="faint" id="dvt-unit"></span></label></div><div class="input"><input id="dvt-in" maxlength="64" value="${esc(S.text)}" placeholder="Paste a number or a date" spellcheck="false" autocomplete="off"></div></div></div>`;
+/* [name, text, what Copy copies, zone when it can be removed] */
+const tmRows=(ms,here,zones,ago)=>[['Your time',tmSay(ms,here),tmSay(ms,here)],...zones.map(z=>[tzCity(z),tmSay(ms,z),tmSay(ms,z),z]),['UTC',tmSay(ms,'UTC'),tmSay(ms,'UTC')],['From now',ago],['For code',new Date(ms).toISOString().replace('.000Z','Z'),new Date(ms).toISOString().replace('.000Z','Z')],['Seconds',String(Math.floor(ms/1000)),String(Math.floor(ms/1000))],['Milliseconds',String(ms),String(ms)]];
+const tmTable=rows=>`<table class="tb dv-rows"><tbody>${rows.map(x=>`<tr><td class="faint">${esc(x[0])}</td><td class="dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[3]?`<button class="row-act" data-dvt-rm="${esc(x[3])}">Remove</button>`:''}${x[2]?`<button class="row-act" data-dvt-copy="${esc(x[0])}" data-val="${esc(x[2])}">Copy</button>`:''}</td></tr>`).join('')}</tbody></table>`;
+const tmSync=ms=>{ const w=$('#dvt-when'); if(w&&document.activeElement!==w) w.value=ms===null?'':tmLocal(ms); };
+const tmPicked=v=>{ const ms=new Date(v).getTime(); return Number.isFinite(ms)?String(Math.floor(ms/1000)):''; };
+
+/* ── one place for the controls above ── */
+function chooseField(f,val,vals,id,lbl,help){
+  if(f.look==='units') return unFields(f,val,vals);
+  if(/^(g\d+)?pages$/.test(f.id)&&f.type==='text') return pagesField(f,val,vals,id,help);
+  if(/^[hf](Left|Centre|Right)$/.test(f.id)) return slotField(f,val,vals,id);
+  if(f.parts){ setTimeout(plainPreview,0); return ownBox(f,val,id,lbl,`<label for="own-${f.id}">${lbl}</label>`).replace(/<\/div>$/,()=>'<p class="help" data-plprev></p></div>'); }
+  if(f.id==='dateFormat'){ if(!usesDate(vals)) return ''; f.say=dateSays(); }
+  return null;
+}
+{
+  const tell=(i,v)=>{ i.value=v; i.dispatchEvent(new Event('input',{bubbles:true})); }, vals=()=>tstate(st.spec).values;
+  const unWrite=()=>{ const v=vals(), a=$('#un-amt').value.trim(), typed=/[^\d.,+\-\s]/.test(a.replace(/^([\d.,+-]+)[eE][+-]?\d+$/,'$1'));
+    if(typed){ const r=unRead(a); if(r&&r.unit&&(r.unit!==v.unFrom||r.cat!==v.unCat)){ Object.assign(v,{unCat:r.cat,unFrom:r.unit,unTo:unTo(r.cat,r.unit,v.unTo)}); $('#un-cat').value=r.cat; $('#un-from').innerHTML=unOpts(r.cat,r.unit); $('#un-to').innerHTML=unOpts(r.cat,v.unTo); }
+      tell($('#f-query'),r&&r.unit?`${r.n} ${unOf(r.cat,r.unit)[2]}`:a); return; }
+    tell($('#f-query'),a?`${a} ${unOf(v.unCat,v.unFrom)[2]}`:''); };
+  const unDraw=(q,focus)=>{ const v=vals(), r=unRead(q); v.query=r&&r.unit?`${r.n} ${unOf(r.cat,r.unit)[2]}`:q; redrawFields(st.spec); const n=focus&&$(focus); if(n) n.focus(); };
+  const press=e=>{ const q=s=>e.target.closest&&e.target.closest(s); let el;
+    if((el=q('[data-unset]'))) unDraw(el.dataset.unset,'#un-amt');
+    else if(q('[data-unswap]')){ const v=vals(), was=v.unFrom, n=$('#un-amt').value.trim(); v.unFrom=v.unTo; v.unTo=was; unDraw(`${n||1} ${unOf(v.unCat,v.unFrom)[2]}`); }
+    else return; e.preventDefault(); };
+  document.addEventListener('click',press);
+  document.addEventListener('keydown',e=>{ if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-unset],[data-unswap]')) press(e); });
+  document.addEventListener('input',e=>{ const t=e.target; if(!t.id&&!t.dataset) return;
+    if(t.id==='un-amt') unWrite();
+    else if(t.dataset.pgpick){ const to=t.dataset.pgto, on=pageList(vals()[to]), n=+t.dataset.pgpick; t.checked?on.add(n):on.delete(n); tell($('#f-'+to),pageText(on)); }
+    else if(t.dataset.own) tell($('#'+t.dataset.own),partsOut(t.value));
+    else if(/^f-[hf](Left|Centre|Right)$/.test(t.id)){ if(usesDate({...vals(),[t.id.slice(2)]:t.value})!==!!$('#f-dateFormat')) setTimeout(()=>{ const box='#own-'+t.id.slice(2), was=$(box), at=was&&was.selectionStart; redrawFields(st.spec); const n=$(box); if(n&&at!=null){ n.focus(); n.setSelectionRange(at,at); } },0); }
+    else if(/^f-(g\d+)?pages$/.test(t.id)&&e.isTrusted){ const on=pageList(t.value); $$(`[data-pgto="${t.id.slice(2)}"]`).forEach(c=>{ c.checked=on.has(+c.dataset.pgpick); }); } });
+  document.addEventListener('change',e=>{ if(e.target.dataset&&'money' in e.target.dataset) e.target.value=moneyShow(moneyRead(e.target.value)); });
+  document.addEventListener('change',e=>{ const t=e.target, v=st.spec&&st.view==='tool'?vals():null; if(!v||!t.dataset) return;
+    if(t.id==='un-amt'){ const r=unRead(v.query); if(r&&r.unit&&t.value.trim()!==r.n) t.value=r.n; }
+    else if(t.id==='un-cat'){ const id=unCat(t.value)[0][0]; v.unTo=''; unDraw(`${(unRead(v.query)||{n:'1'}).n} ${unOf(t.value,id)[2]}`,'#un-cat'); }
+    else if(t.id==='un-from'){ if(t.value===v.unTo) v.unTo=v.unFrom; unDraw(`${(unRead(v.query)||{n:'1'}).n} ${unOf(v.unCat,t.value)[2]}`,'#un-from'); }
+    else if(t.id==='un-to'){ const was=v.unTo; v.unTo=t.value; if(t.value===v.unFrom) unDraw(`${(unRead(v.query)||{n:'1'}).n} ${unOf(v.unCat,was)[2]}`,'#un-to'); else paintResult(st.spec); }
+    else if('cur' in t.dataset){ OfficeKitResults.setCurrency(t.value); redrawFields(st.spec); recompute(st.spec,true); }
+    else if(t.id==='pg-way'){ const pick=t.value==='pick'; if(pick) pagesApply(st.spec,tstate(st.spec)); PAGE_WAY.set(v,t.value); if(!pick) pagesApply(st.spec,tstate(st.spec)); redrawFields(st.spec); const n=$(pick?'#f-pages':'#pg-way'); if(n) n.focus(); }
+    else if(/^sl-[hf]/.test(t.id)){ const id=t.id.slice(3), own=SLOT_OWN.get(v)||new Set(); SLOT_OWN.set(v,own); if(t.value==='*') own.add(id); else { own.delete(id); v[id]=t.value; } redrawFields(st.spec); const n=$(t.value==='*'?`#own-${id}`:`#sl-${id}`); if(n) n.focus(); }
+  });
+}
+
+/* ── split: the same number of pages in each new PDF, 2 to 50 of them ── */
+const SPLIT_EVERY='Every few pages';
+const splitEvery=ts=>{ const n=pageCount(ts), k=Math.floor(+ts.values.every), parts=Math.ceil(n/k); return k>0&&parts>=2&&parts<=50?Array.from({length:parts},(_,i)=>{ const a=i*k+1, b=Math.min(n,a+k-1), p=a===b?`${a}`:`${a}-${b}`; return {name:`pages-${p}.pdf`,pageRanges:p}; }):[]; };
+const splitBlock=ts=>{ const n=pageCount(ts), k=Math.floor(+ts.values.every); return ts.countBad?'OfficeKit could not count the pages of this PDF. Choose the pages yourself instead.':!n?'Counting the pages…':!(k>0)?'Type how many pages each PDF gets.':n<2?'This PDF has only one page.':Math.ceil(n/k)<2?`This PDF has ${n} pages. Use a smaller number to get at least 2 PDFs.`:Math.ceil(n/k)>50?`That makes ${Math.ceil(n/k)} PDFs. Use ${Math.ceil(n/50)} or more pages in each.`:''; };
+
 /* ── Plain tools (owner, 2026-12-22: "check every tool for such findings"): nothing asks for a code or a typed format when a
    control can ask for the thing itself, and an answer reads the way a person would say it. The controls write the same field
    values as before, so requests, saved results, copies and downloads do not change. ── */
@@ -43674,6 +43904,7 @@ const plZones=val=>{ const here=tzHere(), all=[...new Set([here,...Object.keys(T
   return `<option value="">Don’t adjust</option><option value="${esc(here)}" ${val===here?'selected':''}>${esc(name(here))} (your time)</option>${all.filter(z=>z!==here).sort((a,b)=>name(a).localeCompare(name(b))).map(z=>`<option value="${esc(z)}" ${z===val?'selected':''}>${esc(name(z))}</option>`).join('')}`; };
 /* Called from fieldsHTML with the field; null when the field is an ordinary one. */
 function plainField(f,val,vals,id,lbl,help){
+  const chosen=chooseField(f,val,vals,id,lbl,help); if(chosen!==null) return chosen;
   const keep=`<input type="hidden" id="${id}" data-f="${f.id}" value="${esc(val??'')}">`;
   if(f.look==='shifts') return `<div class="fld pl-shifts" data-pl="shifts"><span class="lbl">${lbl}</span>${keep}${plShifts(val).map((r,i)=>`<div class="pl-shift" role="group" aria-label="Shift ${i+1}"><div><input class="pl-in" type="date" data-plk="date" value="${esc(r.date)}" aria-label="Shift ${i+1} date"><button type="button" class="row-act" data-plx="${i}" aria-label="Remove shift ${i+1}">×</button></div><div><label>Start<input class="pl-in" type="time" data-plk="start" value="${esc(r.start)}"></label><label>End<input class="pl-in" type="time" data-plk="end" value="${esc(r.end)}"></label><label>Break (min)<input class="pl-in" type="number" min="0" max="1440" step="1" data-plk="rest" value="${esc(r.rest)}"></label></div></div>`).join('')}${plLink('data-pladd="shift"','Add a shift')}${help}</div>`;
   if(f.look==='dates'){ const days=String(val??'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
@@ -43683,10 +43914,9 @@ function plainField(f,val,vals,id,lbl,help){
   if(f.over) return `<div class="fld pl-frac" role="group" aria-label="${lbl}"><span class="lbl">${lbl}</span><div><input class="pl-in" type="number" step="1" id="${id}" data-f="${f.id}" value="${esc(val??'')}" aria-label="${lbl}, top number"><span aria-hidden="true">/</span><input class="pl-in" type="number" step="1" id="f-${f.over}" data-f="${f.over}" value="${esc(vals[f.over]??'')}" aria-label="${lbl}, bottom number"></div>${help}</div>`;
   return null;
 }
-/* Under a field: things to try, keys that write a function, or parts to add to the text. */
+/* Under a field: things to try, or keys that write a function. */
 const plainExtra=(f,id)=>(f.keys?`<div class="pl-keys" role="group" aria-label="Add to the calculation">${PL_KEYS.map(([k,t])=>`<button type="button" data-plput="${esc(t)}" data-plto="${id}">${k}</button>`).join('')}</div>`:'')
-  +(f.tryit?`<div class="pl-try"><span>Try</span>${f.tryit.map(t=>plLink(`data-plset="${esc(t)}" data-plto="${id}"`,t)).join('')}</div>`:'')
-  +(f.parts?(setTimeout(plainPreview,0),`<div class="pl-try"><span data-plwhere>${/Right$/.test(id)?'Add to center':'Add'}</span>${PL_TOKENS.slice(0,f.parts).map(([n,t])=>plLink(`data-plput="${t}" data-plto="${id.replace(/Right$/,'Centre')}"`,n)).join('')}</div><p class="help" data-plprev></p>`):'');
+  +(f.tryit?`<div class="pl-try"><span>Try</span>${f.tryit.map(t=>plLink(`data-plset="${esc(t)}" data-plto="${id}"`,t)).join('')}</div>`:'');
 {
   const tell=i=>i.dispatchEvent(new Event('input',{bubbles:true}));
   const redraw=(box,focus)=>{ const spec=st.spec, f=spec.fields.find(x=>x.look===box.dataset.pl), ts=tstate(spec); if(!f) return; const id='f-'+f.id, help=f.help?`<div class="help">${esc(f.help)}</div>`:'';
@@ -43700,11 +43930,9 @@ const plainExtra=(f,id)=>(f.keys?`<div class="pl-keys" role="group" aria-label="
       if(!days.includes(i.value)) write(box,[...days,i.value].sort().join('\n')); redraw(box,'#pl-day'); }
     else if((el=q('[data-plx]'))){ const box=q('[data-pl]'), n=+el.dataset.plx, h=$('[data-f]',box); write(box,box.dataset.pl==='shifts'?plShiftText(rowsOf(box).filter((_,i)=>i!==n)):h.value.split('\n').filter((_,i)=>i!==n).join('\n')); redraw(box,'[data-pladd]'); }
     else if((el=q('[data-plset]'))){ const i=$('#'+el.dataset.plto); i.value=el.dataset.plset; tell(i); i.focus(); }
-    else if((el=q('[data-plput]'))){ let i=$('#'+el.dataset.plto); const near=plLast&&plLast.isConnected&&plLast.closest('.fields')===i.closest('.fields')&&el.closest('.pl-try')&&/^f-[hf](Left|Centre|Right)$/.test(plLast.id)?plLast:i; i=near;
+    else if((el=q('[data-plput]'))){ const i=$('#'+el.dataset.plto);
       const a=i.selectionStart??i.value.length, b=i.selectionEnd??a; i.setRangeText(el.dataset.plput,a,b,'end'); tell(i); i.focus(); }
     else return; e.preventDefault(); };
-  let plLast=null;
-  document.addEventListener('focusin',e=>{ const t=e.target; if(t.matches&&t.matches('input[data-f]')){ plLast=t; const m=/^f-[hf](Left|Centre|Right)$/.exec(t.id), w=m&&$('[data-plwhere]',t.closest('.fields')); if(w) w.textContent=`Add to ${m[1].toLowerCase().replace('centre','center')}`; } });
   document.addEventListener('click',press);
   document.addEventListener('keydown',e=>{ if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('a.link[role=button][data-pladd],a.link[role=button][data-plset],a.link[role=button][data-plput]')) press(e); else if(e.key==='Enter'&&e.target.id==='pl-day') $('[data-pladd="day"]').click(); });
   document.addEventListener('input',e=>{ const t=e.target; if(t.dataset&&t.dataset.plk){ const box=t.closest('[data-pl]'); write(box,plShiftText(rowsOf(box))); } });
@@ -43741,14 +43969,15 @@ const plLabel=x=>esc(x[0])+(x[3]?`<small>${esc(x[3])}</small>`:''), plFull=x=>x[
 function plainResult(r,spec){
   if(spec.id==='math_eval'&&r.kind==='text'){ const i=String(r.text).lastIndexOf(' = '); if(i>0) r={...r,kind:'kv',items:[[r.text.slice(0,i),r.text.slice(i+3)]]}; }
   if(r.kind!=='kv'||!Array.isArray(r.items)) return r;
+  r=moneyResult(r,spec,tstate(spec).values);
   return {...r,title:/^(Latest result|Difference)$/.test(r.title||'')?'':r.title,items:plainItems(spec,r.items)};
 }
 const plainError=m=>m.replace(/ times use the form HH:MM\.| needs a start time, an end time and optional break minutes\./,' needs a start and an end time.').replace('A time zone needs a date on every row','Add a date to every shift.');
 /* Strength in words; the number of bits is for those who want it. */
 const plStrength=b=>!Number.isFinite(b)?'—':b<50?'Weak':b<70?'Fair':b<100?'Strong':'Very strong';
 /* Header, footer and page numbers: what the text prints as, and which box a part goes into. */
-function plainPreview(){ const box=$('#tfields [data-plprev]'); if(!box) return; const spec=st.spec, v=tstate(spec).values, say=t=>String(t||'').replaceAll('{n}','3').replaceAll('{total}','20').replaceAll('{date}',v.dateFormat||'').replaceAll('{file}','Report').trim();
-  const ids=v.band?['Left','Centre','Right'].map(x=>v.band[0].toLowerCase()+x):['template'], out=ids.map(k=>say(v[k])).filter(Boolean); const text=out.length?`Prints as: ${out.join('  ·  ')}`:'Nothing to print yet.'; if(box.textContent!==text) box.textContent=text; }
+function plainPreview(){ const box=$('#tfields [data-plprev]'); if(!box) return; const spec=st.spec, ts=tstate(spec), v=ts.values, say=t=>String(t||'').replaceAll('{n}',v.band?1:v.start||1).replaceAll('{total}',pageCount(ts)||1).replaceAll('{date}',(dateSays()[v.dateFormat]||'').replace(/ \(.*/,'')).replaceAll('{file}',(ts.files[0]||{}).name||'Report.pdf').trim();
+  const ids=v.band?['Left','Centre','Right'].map(x=>v.band[0].toLowerCase()+x):['template'], out=ids.map(k=>say(v[k])).filter(Boolean); const text=out.length?`Page 1 prints: ${out.join('  ·  ')}`:'Nothing to print yet.'; if(box.textContent!==text) box.textContent=text; }
 document.addEventListener('input',()=>setTimeout(plainPreview,0));
 
 /* ── Polish: fields that know their type, copy feedback, notifications,
@@ -43995,7 +44224,7 @@ function fieldKind(f,spec){
   const L=(f.label||'')+' '+f.id;
   if(f.type==='password'){ if(/confirm/i.test(L)) return 'confirm'; if(/protect|restrict|encrypt/i.test(spec.id)) return 'newpass'; return 'pass'; }
   if(f.type==='text'){
-    if(f.id==='pages') return 'pages'; if(/colou?r/i.test(L)) return 'hex'; if(f.id==='check') return 'checksum';
+    if(/^(g\d+)?pages$/.test(f.id)) return 'pages'; if(/colou?r/i.test(L)) return 'hex'; if(f.id==='check') return 'checksum';
     if(f.id==='server') return 'ip'; if(/zone/i.test(f.id)&&f.id!=='zones') return 'tz'; if(f.id==='time') return 'time';
   }
   if(f.type==='number'&&f.min!==undefined&&f.max!==undefined) return 'num';
@@ -44049,7 +44278,7 @@ function fxUpdate(inp,fromUser){
     if(wrong&&fromUser&&!fld._shook&&!RM.matches){ fld._shook=true; $('.input',fld).animate([{transform:'none'},{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(-2px)'},{transform:'none'}],{duration:280}); }
     if(!wrong) fld._shook=false;
   } else if(k==='pages'){
-    if(!v.trim()){ fxNote(fld,'<span class="fx-chip mute">All pages</span>'); fxState(fld,null); return; }
+    if(!v.trim()){ fxNote(fld,'No pages chosen yet'); fxState(fld,null); return; }
     let n=0, bad=null; const chips=v.split(/[,\s]+/).filter(Boolean).map(tok=>{ const m=/^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(tok);
       if(!m||+m[1]<1){ bad=bad||`‘${esc(tok)}’ isn’t a page number`; return `<span class="fx-chip bad">${esc(tok)}</span>`; }
       const a=+m[1], b=m[2]?+m[2]:a; if(b<a){ bad=bad||`‘${esc(tok)}’ runs backwards`; return `<span class="fx-chip bad">${esc(tok)}</span>`; }
@@ -44277,9 +44506,9 @@ function dzGrow(el,h0,h1,old,skip){
   if(h1>h0){
     const fresh=[...el.querySelectorAll('*')].filter(x=>!old.has(dzSig(x))&&x.getClientRects().length&&!(skip&&(x.contains(skip)||skip.contains(x))));
     let top=fresh.filter(x=>!fresh.includes(x.parentElement));
-    if(top.length<3) top=top.flatMap(x=>x.children.length?[...x.children]:[x]); /* one wrapper: stagger its rows */
+    if(top.length<3) top=top.flatMap(x=>x.children.length&&!x.matches('.ch-pages')?[...x.children]:[x]); /* one wrapper: stagger its rows */
     top.slice(0,40).forEach((x,i)=>
-      x.animate({opacity:[0,1],transform:['translateY(-6px)','none']},{duration:340,delay:70+i*28,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));
+      x.animate({opacity:[0,1],transform:['translateY(-6px)','none']},{duration:340,delay:70+Math.min(i,10)*28,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));
   }
   dzVis(el,old);
 }
@@ -44731,7 +44960,7 @@ document.addEventListener('input',e=>{
   const spec=st.spec; if(st.view!=='tool'||!spec||(spec.custom&&BESPOKE[spec.custom]&&!tstate(spec).generic)) return;
   const ts=tstate(spec);
   if(T.id==='ttext'){ ts.text=T.value; } else if(T.id==='ttext2'){ ts.text2=T.value; }
-  else if(T.dataset.f){ ts.values[T.dataset.f]=T.type==='checkbox'?T.checked:T.value; const out=$('#'+T.id+'-v'); if(out) out.textContent=T.value; if(spec.fields.some(f=>f.showIf&&f.showIf.field===T.dataset.f)||spec.fields.some(f=>f.labelBy&&f.labelBy.field===T.dataset.f)){ redrawFields(spec); return; } }
+  else if(T.dataset.f){ ts.values[T.dataset.f]=T.type==='checkbox'?T.checked:'money' in T.dataset?moneyRead(T.value):T.value; const out=$('#'+T.id+'-v'); if(out) out.textContent=T.value; if(spec.fields.some(f=>f.showIf&&f.showIf.field===T.dataset.f)||spec.fields.some(f=>f.labelBy&&f.labelBy.field===T.dataset.f)){ redrawFields(spec); return; } }
   else return;
   if(spec.live||(spec.input||{}).kind==='none'&&spec.compute) recompute(spec);
   else { if(ts.result&&ts.done){ ts.done=false; } bar(spec); }
@@ -45696,14 +45925,9 @@ if(OfficeKitData.source==='real'){
     const S=DVS.ts; if(!TSX.zonesLoaded){ TSX.zonesLoaded=true; S.zones=DVW.loadZones(); }
     if(!S.text) S.text=String(Math.floor(Date.now()/1000));
     if(!TSX.loaded){ TSX.loaded=true; DSL.getJson('/api/developer/time-zones').then(d=>{ if(Array.isArray(d.zones)) TSX.known=d.zones.filter(z=>typeof z==='string'); if(typeof d.local_zone==='string') TSX.local=d.local_zone; if(st.spec&&dvViewOf(st.spec)==='Timestamp') paint(); },()=>{ TSX.loaded=false; }); }
-    const rows=()=>{ const d=TSX.data, local=tsLocal(), by=new Map(d.conversions.map(x=>[x.zone,x])), out=[], mine=by.get(local);
-      if(mine) out.push([`Your time (${mine.abbreviation})`,DVW.zoneRowText(mine),true]);
-      out.push(['UTC',d.instant_utc,true]);
-      S.zones.forEach(z=>{ const x=by.get(z); if(x) out.push([z.split('/').pop().replaceAll('_',' '),DVW.zoneRowText(x),true,z]); });
-      out.push(['Milliseconds',String(d.unix_milliseconds),true],['Relative',DVW.relativeText(Date.parse(d.instant_utc),Date.now()),false]);
-      return out; };
-    const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err;
-      out.innerHTML=err?errLine(err):!ok?'':`<div class="card"><table class="tb dv-rows"><tbody>${rows().map(x=>`<tr><td class="faint">${esc(x[0])}</td><td class="mono dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[2]?`<button class="row-act" data-dvt-copy="${esc(x[0])}" data-val="${esc(x[1])}">Copy</button>`:''}${x[3]?`<button class="row-act" data-dvt-rm="${esc(x[3])}">Remove</button>`:''}</td></tr>`).join('')}</tbody></table>
+    const rows=()=>{ const ms=Number(TSX.data.unix_milliseconds); return tmRows(ms,tsLocal(),S.zones,DVW.relativeText(ms,Date.now())); };
+    const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err; tmSync(ok?Number(TSX.data.unix_milliseconds):null);
+      out.innerHTML=err?errLine(err):!ok?'':`<div class="card">${tmTable(rows())}
         <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="City or country" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${[...new Set(TSX.known.filter(z=>TZ_WORDS[z]).map(tzCity))].sort().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
       const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; draw(); } if(e.key==='Enter') commit(z.value); }; }
       ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':''); };
@@ -45721,9 +45945,10 @@ if(OfficeKitData.source==='real'){
       TSX.ask(async()=>{ const rs=await Promise.all(DVW.zoneChunks(targets).map(chunk=>{ const r=DSL.timestampRequest({value:p.value,inputType:p.inputType,sourceZone:tsLocal(),fold:'earlier',targetZones:chunk}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.timestamp).then(DSL.expectObject); }));
         const d=rs[0]; d.conversions=rs.flatMap(x=>x.conversions); return d; })
       .then(({ok,v,e})=>{ if(!ok) return; TSX.data=v||null; draw(e&&(e.message||DSL.MESSAGES.timestamp)); }); };
-    v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card"><div class="fld"><div class="dv-lrow"><label for="dvt-in">Time to convert <span class="faint" id="dvt-unit"></span></label><a class="link" data-dvt="now">Now</a></div><div class="input"><input id="dvt-in" maxlength="64" value="${esc(S.text)}" placeholder="Seconds, milliseconds, microseconds or a date" spellcheck="false" autocomplete="off"></div></div></div><div id="dvt-out" style="margin-top:12px"></div></div>`;
+    v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card">${tmInputs(S)}</div><div id="dvt-out" style="margin-top:12px"></div></div>`;
     hydrate(v);
     let tm; $('#dvt-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+    $('#dvt-when').oninput=e=>{ S.text=tmPicked(e.target.value); $('#dvt-in').value=S.text; clearTimeout(tm); tm=setTimeout(paint,150); };
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-dvt]'))){ if(el.dataset.dvt==='now'){ S.text=String(Math.floor(Date.now()/1000)); $('#dvt-in').value=S.text; paint(); } else { S.adding=true; S.zerr=''; draw(); } return; }
       if((el=q('[data-dvt-copy]'))){ copyNow(el.dataset.val,`${el.dataset.dvtCopy} copied.`); return; }
@@ -45743,7 +45968,7 @@ if(OfficeKitData.source==='real'){
     const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
     const rowsOf=()=>[...DVW.caseRows(TXX.cases).map(([,l,x])=>[l,x,'case']),...TX_ROWS.map(([k,l])=>[l,String(TXX.transforms[k]??''),'tr'])];
     const draw=err=>{ const out=$('#dvx-out'); if(!out) return;
-      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p><a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
+      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p>No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
       if(err){ out.innerHTML=errLine(err); ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
       if(!TXX.counts) return;
       const rs=rowsOf();
@@ -45790,8 +46015,8 @@ if(OfficeKitData.source==='real'){
         const removed=[d.removed_empty?`${n0(d.removed_empty)} empty`:'',d.removed_duplicates?`${n0(d.removed_duplicates)} duplicate${d.removed_duplicates===1?'':'s'}`:''].filter(Boolean);
         bar(`${n0(d.lines_in)} lines in, ${n0(d.lines_out)} out${removed.length?` · removed ${removed.join(' and ')}`:''}`,true); }); };
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
-      <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
-        <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'then')}</label>
+      <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','Ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
+        <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'Then').replace('<option selected>Keep<','<option selected value="Keep">Leave in that order<').replace('<option >Keep<','<option value="Keep">Leave in that order<')}</label>
         <p class="faint dv-applied" id="dvl-applied"></p></div>
       <div class="dv-panes"><div class="fld"><label for="dvl-in">Lines</label><textarea class="ta dv-code dv-tall" id="dvl-in" maxlength="1048576" spellcheck="false" placeholder="Type or paste lines">${esc(S.text)}</textarea></div>
       <div class="fld"><label for="dvl-out">Result</label><textarea class="ta dv-code dv-tall" id="dvl-out" readonly></textarea></div></div><div id="dvl-err"></div></div>`;
@@ -46217,7 +46442,7 @@ if(OfficeKitData.source==='real'){
   const TO=[['json','JSON'],['csv','CSV'],['tsv','TSV'],['xlsx','Excel'],['yaml','YAML'],['html','HTML'],['sql','SQL']];
   const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
   const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
-  const EX={source:null,srcKey:null,table:null,steps:[],filter:[],filterText:'',filterErr:'',sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
+  const EX={source:null,srcKey:null,table:null,steps:[],filter:[],sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
     chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:''};
   const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
   const extOf=name=>{ const e=String(name).split('.').pop().toLowerCase(); return e==='yml'?'yaml':e==='tab'?'tsv':e==='txt'?'csv':e; };
@@ -46333,7 +46558,7 @@ if(OfficeKitData.source==='real'){
   async function exSourceChanged(src){
     const k=src?[src.key,DX.sheet]:null;
     if(EX.table&&src&&EX.srcKey&&EX.srcKey[0]===k[0]&&EX.srcKey[1]===k[1]){ exRefresh(); return; }
-    exForget(); Object.assign(EX,{source:src,srcKey:k,steps:[],filter:[],filterText:'',filterErr:'',sort:null,duplicateKeys:null,view:null,profile:null,ruleResult:null,chartResult:null,form:null,menu:null,error:''});
+    exForget(); Object.assign(EX,{source:src,srcKey:k,steps:[],filter:[],sort:null,duplicateKeys:null,view:null,profile:null,ruleResult:null,chartResult:null,form:null,menu:null,error:''});
     if(!src){ EX.status='Choose or drop a file to clean and explore it.'; exRedraw(); return; }
     EX.status='Opening the table…'; exRedraw();
     const ok=await exUpload(); if(!ok||EX.source!==src){ exRedraw(); return; }
@@ -46450,9 +46675,8 @@ if(OfficeKitData.source==='real'){
       const dupN=marks.duplicates||0, rowsHtml=V?V.rows.map((r,i)=>`<tr><td class="r faint">${V.row_numbers[i]}</td>${r.map(c=>c===null||String(c).trim()===''?'<td class="dc-blank">blank</td>':`<td>${esc(c)}</td>`).join('')}</tr>`).join(''):'';
       const spacer=n=>n>0?`<tr class="dc-spacer" aria-hidden="true"><td colspan="${cols.length+1}" style="height:${n*WB.LIMITS.rowHeight}px;padding:0"></td></tr>`:'';
       body=`<div class="dc-side"><div class="card"><h2>Steps</h2>${EX.steps.length?`<ol class="dc-steps">${EX.steps.map((s,i)=>`<li><span>${i+1}. ${esc(WB.describeStep(s))}${counts[i]!==undefined?` · ${dvFmt(counts[i])} rows`:''}${fails[i]?` · ${dvFmt(fails[i])} not converted`:''}</span><button class="row-act" data-dc-rmstep="${i}" aria-label="Remove step ${i+1}">×</button></li>`).join('')}</ol>`:'<p class="faint dv-hint">None yet. Use a column’s ▾ menu.</p>'}</div></div>
-        <div class="dc-main">${EX.form?exForm():''}<div class="dv-ph dc-tools"><div class="input dc-filter"><input id="dc-filter" value="${esc(EX.filterText)}" placeholder="Filter: city = London and amount > 10" aria-label="Filter rows" spellcheck="false" autocomplete="off" ${EX.filterErr?'aria-invalid="true"':''}></div>
+        <div class="dc-main">${EX.form?exForm():''}${filterHTML(cols.map(c=>c.name),c=>V?V.rows.map(r=>r[cols.findIndex(x=>x.name===c)]):[],EX.filter)}<div class="dv-ph dc-tools">
           <span class="faint">Show only</span>${chip('duplicates','Duplicates',marks.duplicates)}${chip('blanks','Blanks',marks.blanks)}${EX.rules.length?chip('rule_failures','Rule failures',marks.rule_failures):''}</div>
-          ${errLine(EX.filterErr)}
           ${EX.highlight==='duplicates'?`<div class="card dc-dup"><div class="seg" role="group" aria-label="Which columns must match">${['Every column matches','Chosen columns match'].map((x,i)=>`<button aria-pressed="${i===(chosen?1:0)}" data-dc-match="${i}">${x}</button>`).join('')}</div>${chosen?`<div class="dv-opts dv-flat">${cols.map(c=>dvCk('k:'+c.name,c.name,EX.duplicateKeys.includes(c.name))).join('')}</div>`:''}<p class="faint dv-hint">The first row of each group is kept.${dupN>0&&(!chosen||EX.duplicateKeys.length)?` <a class="link acc" data-dc="dedupe">Remove ${dvFmt(dupN)} duplicate row${dupN===1?'':'s'}</a>`:''}</p></div>`:''}
           <div class="dv-tablewrap dc-grid" id="dc-grid"${EX.menu?' style="min-height:400px"':''}><table class="tb"><thead><tr><th class="r">#</th>${cols.map(c=>{ const so=EX.sort&&EX.sort.column===c.name?EX.sort.direction:null;
             return `<th aria-sort="${so==='asc'?'ascending':so==='desc'?'descending':'none'}"><div class="dc-colh"><a class="dc-sort" data-dc-sort="${esc(c.name)}" title="Sort this view">${esc(c.name)}${so==='asc'?' ↑':so==='desc'?' ↓':''}</a><button class="row-act dc-menu" data-dc-menu="${esc(c.name)}" aria-haspopup="menu" aria-label="Column options for ${esc(c.name)}">▾</button></div><span class="dc-meta">${esc(`${c.type} · ${dvFmt(c.blank)} blank · ${dvFmt(c.distinct)} different`)}</span>${EX.menu===c.name?`<div class="dc-pop" role="menu">${MENU.map(([k,l])=>`<button role="menuitem" data-dc-op="${k}">${l}</button>`).join('')}</div>`:''}</th>`; }).join('')}</tr></thead>
@@ -46483,12 +46707,9 @@ if(OfficeKitData.source==='real'){
       const ready=!!(R&&R.series&&R.series.length);
       btns=[{l:'Copy image',dis:!ready,kc:['⌘','↩'],fn:exCopy},{l:'Download chart',p:1,dis:!ready,fn:exDownload}];
     }
-    const focus=document.activeElement&&document.activeElement.id==='dc-filter'?document.activeElement.selectionStart:null;
     v.innerHTML=`<div class="tool dv-wide">${top}<div class="card dc-wb">${head}<div class="${EX.tab==='table'?'dc-tablelayout':''}">${body}</div></div></div>`;
     hydrate(v); ownBar(esc(EX.error||EX.status||''),btns,EX.error?'bad':'ok');
-    const f=$('#dc-filter'); if(f){ if(focus!==null){ f.focus(); f.setSelectionRange(focus,focus); } let tm;
-      const go=()=>{ EX.filterText=f.value; const p=WB.parseFilter(f.value,exColumns().map(c=>c.name)); if(p.error){ EX.filterErr=p.error; exRedraw(); return; } EX.filterErr=''; EX.filter=p.conditions; exLoadView(0); };
-      f.oninput=()=>{ clearTimeout(tm); tm=setTimeout(go,300); }; f.onkeydown=e=>{ if(e.key==='Enter'){ clearTimeout(tm); go(); } }; }
+    filterBind(v,()=>EX.filter,list=>{ EX.filter=list; exRedraw(); exLoadView(0); },exRedraw);
     $$('[data-dcf]',v).forEach(i=>i.oninput=()=>{ EX.form[i.dataset.dcf]=i.value; });
     $$('[data-dcri]',v).forEach(i=>i.oninput=()=>{ EX.ruleForm[i.dataset.dcri]=i.value; });
     const grid=$('#dc-grid'); if(grid&&V) grid.onscroll=()=>{ const first=Math.floor(grid.scrollTop/WB.LIMITS.rowHeight), vis=Math.ceil((grid.clientHeight||420)/WB.LIMITS.rowHeight), o=WB.windowOffset(first,vis,V.offset,V.rows.length,V.matching_rows); if(o!==null&&!EX.paging){ EX.paging=true; exLoadView(o).finally(()=>{ EX.paging=false; }); } };
@@ -46585,7 +46806,7 @@ if(OfficeKitData.source==='real'){
       if(!l.length) return `<p class="muted pg-empty">${ts.q&&tab()!=='Dictation'?(snip?'No snippets found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
       return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1), s=ckText(c), img=ckImg(c);
         const meta=snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
-          :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} chars · ${pgWords(s)} words`].filter(Boolean).join(' · ');
+          :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} char${s.length===1?'':'s'} · ${pgWords(s)} word${pgWords(s)===1?'':'s'}`].filter(Boolean).join(' · ');
         return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
     const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
       const snip=tab()==='Snippets', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);
@@ -46826,9 +47047,13 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec), k=sliceKey(spec.id), files=filesOf(ts);
     if(!canRun(BYID[spec.id])) return;
     if(spec.id==='pdf_unlock'&&files.length) unlockCheck(spec);
-    if(k&&COUNTS.has(k)&&files.length) SL.loadPageCounts(files,apiFetch,apiUrl).then(()=>{
-      files.forEach(f=>{ const r=ts.files.find(x=>x.file===f), n=(SL.batesRanges([f],{start:1})||[])[0]; if(r&&n) r.meta=`${n.pages} page${n.pages===1?'':'s'} · ${PD.size(f.size)}`; });
-      if(here(spec)&&!ts.busy) redrawInput(spec); }).catch(()=>{});
+    // Choosing pages from a list needs the count too: "Last page", "Even pages" and the page boxes.
+    const picks=(spec.fields||[]).some(f=>f.id==='pages'||f.id==='every'); ts.countBad=false;
+    if((k&&COUNTS.has(k)||picks)&&files.length){ const bad=()=>{ ts.countBad=ts.files.some(r=>r.file===files[0]); };
+      SL.loadPageCounts(files,apiFetch,apiUrl).then(()=>{
+      files.forEach(f=>{ const r=ts.files.find(x=>x.file===f), n=(SL.batesRanges([f],{start:1})||[])[0]; if(r&&n) r.meta=`${n.pages} page${n.pages===1?'':'s'} · ${PD.size(f.size)}`; else if(r) bad(); }); },bad).then(()=>{
+      if(!here(spec)||ts.busy||ts.done) return; redrawInput(spec);
+      if(picks&&(pageWay(ts.values)==='pick'||$('#f-every'))){ const i=document.activeElement, id=i&&i.closest&&i.closest('#tfields')?i.id:'', at=id&&i.selectionStart; redrawFields(spec); const n=id&&$('#'+id); if(n){ n.focus(); if(at!=null) n.setSelectionRange(at,at); } } }); }
   }
   // Unlock asks the engine first whether the file needs a password at all (1.0.190 checkPdfUnlockPassword).
   async function unlockCheck(spec){
@@ -46870,6 +47095,7 @@ if(OfficeKitData.source==='real'){
 
   /* ── the run ── */
   const extraFor=(spec,ts)=>{ if(coreTask(spec.id)!=='split') return {};
+    if(ts.values.parity===SPLIT_EVERY) return {groups:splitEvery(ts)};
     return {groups:spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4)).map(g=>({name:ts.values[g+'name'],pageRanges:ts.values[g+'pages']}))}; };
   async function pdfRun(spec){
     const ts=tstate(spec), t=BYID[spec.id], id=spec.id, k=sliceKey(id);
@@ -48480,11 +48706,11 @@ if(OfficeKitData.source==='real'){
     const preview=()=>{ clearTimeout(S.pt); if(!check().ok){ S.prev=null; return paintPv(); } S.prevMsg='Building preview…'; paintPv(); const gen=S.gen=(S.gen||0)+1;
       S.pt=setTimeout(async()=>{ try{ const [path,body]=form(true), r=await postForm(path,body), b=await r.blob(); if(gen!==S.gen) return; if(S.prev) URL.revokeObjectURL(S.prev); S.prev=URL.createObjectURL(b); S.prevMsg='Preview updated.'; }
         catch(e){ if(gen!==S.gen) return; S.prevMsg=e.message||'The preview could not be made.'; } if(here(spec)) paintPv(); },350); };
-    const pvHTML=()=>`<h2>Preview${S.prevMsg?` · <span class="faint" style="font-weight:400">${esc(S.prevMsg)}</span>`:''}</h2>${S.prev&&check().ok?`<img src="${S.prev}" alt="Preview" style="max-width:100%;max-height:340px;object-fit:contain;display:block;margin:auto">`:`<div class="fi-empty">${ico('grid')}<span>${S.files.length?'Fix the settings to see the preview.':'Add images to see the preview.'}</span></div>`}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'Built by the same engine at a 1024 px edge.':'Page 1 of the sheet · rendered at 150 DPI with a 4% margin.'}</p>`;
+    const pvHTML=()=>`<h2>Preview${S.prevMsg?` · <span class="faint" style="font-weight:400">${esc(S.prevMsg)}</span>`:''}</h2>${S.prev&&check().ok?`<img src="${S.prev}" alt="Preview" style="max-width:100%;max-height:340px;object-fit:contain;display:block;margin:auto">`:`<div class="fi-empty">${ico('grid')}<span>${S.files.length?'Fix the settings to see the preview.':'Add images to see the preview.'}</span></div>`}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'Page 1 of the sheet · rendered at 150 DPI with a 4% margin.'}</p>`;
     const paintPv=()=>{ if(!here(spec)) return; const a=$('#fi-pvb',v), b=$('#fi-read',v), c=$('#fi-cerr',v), k=check(); if(a){ a.innerHTML=pvHTML(); hydrate(a); } if(b) b.textContent=k.read; if(c){ c.innerHTML=fiErr(k.err); hydrate(c); } bar(); };
     const draw=()=>{ if(!here(spec)) return; const n=S.files.length, c=S.c, p=S.p, k=check();
       const list=n?`<div class="flist fi-clist">${S.files.map((f,i)=>`<div class="frow" draggable="true" data-ci="${i}"><span class="n">${i+1}</span><span class="grip" title="Drag to reorder">${ico('grip')}</span>${thumb(f,30)}<div class="fn"><b>${esc(f.name)}</b><span>${esc(IM.bytesText(f.size))}</span></div><span class="fi-racts"><a class="row-act" data-fi="up" data-ix="${i}" title="Move up" aria-label="Move up">↑</a><a class="row-act" data-fi="down" data-ix="${i}" title="Move down" aria-label="Move down">↓</a><a class="row-act" data-fi="rm" data-ix="${i}" title="Remove" aria-label="Remove">×</a></span></div>`).join('')}</div>`:'';
-      const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Cell width (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Cell height (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Gap (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Padding (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['contain','Contain'],['cover','Cover']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']],c.format)
+      const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['contain','Show the whole picture'],['cover','Fill the space']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']],c.format)
         :fiF.sel('p:page','Page',[['a4','A4'],['letter','Letter']],p.page)+fiF.sel('p:orientation','Orientation',[['portrait','Portrait'],['landscape','Landscape']],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:show_names','File names under each image',p.show_names)+fiF.sel('p:format','Output',[['pdf','PDF'],['png-zip','PNG pages in ZIP']],p.format);
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="pages">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span><a class="link acc" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</a></div>
         <div class="fi-two"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span><span style="margin-top:8px"><a class="link acc" data-fi="add">Choose files…</a></span></div></div>`}${S.pick?fiErr(S.pick):''}
@@ -48582,7 +48808,7 @@ if(OfficeKitData.source==='real'){
     const take=(slot,list)=>{ const f=list[0]; if(!f) return; if(!okExt(f,EXT)){ S.err=`Choose a supported image file.${S[slot]?' The current image is unchanged.':''}`; return draw(); } if(S[slot]) forget(S[slot]); S[slot]=f; S.align='none'; S.res=null; S.saved=null; S.line=''; compare(); };
     DROPS['img-compare']=(s,list)=>{ if(s!==spec) return; if(list.length>1){ take('a',[list[0]]); take('b',[list[1]]); } else take(S.a?'b':'a',list); };
     const draw=()=>{ if(!here(spec)) return; const A=S.a, B2=S.b, R=S.res;
-      const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${thumb(f,34)}<div><b>${k.toUpperCase()} · ${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto">Change ${k.toUpperCase()}</a></div>`:`<div class="drop" data-drop style="min-height:84px"><span class="di">${ico('img')}</span><div><b>${l}</b><span><a class="link acc" data-fi="pick" data-k="${k}">${l}</a></span></div></div>`; };
+      const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${thumb(f,34)}<div><b>${k.toUpperCase()} · ${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto">Change ${k.toUpperCase()}</a></div>`:`<div class="drop" data-drop style="min-height:84px"><span class="di">${ico('img')}</span><div><b>${l}</b><span><a class="link acc" data-fi="pick" data-k="${k}">Choose…</a> or drop it here</span></div></div>`; };
       let view='';
       if(!A||!B2) view='<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MB combined.</p>';
       else if(S.busy&&!R) view='<div class="fi-loading"><span class="spin"></span>Comparing…</div>';
@@ -48595,7 +48821,7 @@ if(OfficeKitData.source==='real'){
             <div class="fields" style="margin-top:12px"><div class="fld"><label>Threshold (per channel, 0–255)</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Threshold"><output>${S.th}</output></div></div></div>
             ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>pixels changed &gt; ${R.threshold}</span><b>${pct}%</b></div><div><span>of ${tot.toLocaleString('en-GB')}</span><b>${R.changed_pixels.toLocaleString('en-GB')}</b></div><div><span>max channel delta</span><b>${R.max_channel_delta??'—'}</b></div></div>${R.bbox?`<p class="faint" style="font-size:12.5px;margin-top:8px">Changes are in the region x ${R.bbox.x}–${R.bbox.x+R.bbox.w-1}, y ${R.bbox.y}–${R.bbox.y+R.bbox.h-1}.</p>`:''}`:`<p class="muted" style="margin-top:12px">${esc(T.comparisonSummary(R))}</p>`}
             <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>Results describe pixels at this resolution only, not visual or perceptual sameness.</span></div>`}`; }
-      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','Choose image A')}${pick('b','Choose image B')}</div>${view}${fiErr(S.err)}`)}</div>`; hydrate(v); barLinks();
+      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiErr(S.err)}`)}</div>`; hydrate(v); barLinks();
       const mm=R&&!R.comparable;
       ownBar(mm?'Waiting for a choice.':S.saved?savedLine(S.saved,'Difference image saved.'):S.line?esc(S.line):'Not saved to History.',[{l:'Save difference image',p:1,dis:!R||mm||!R.difference_png,fn:paidOr(t,t.n,async()=>{
         try{ const o=await saveBlob(T.dataUriToBlob(S.res.difference_png),`${base(S.a)}-vs-${base(S.b)}-difference.png`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ S.line=e.message||'The difference image could not be saved.'; } draw(); })}],S.saved?'ok':''); };
@@ -49738,7 +49964,7 @@ if(OfficeKitData.source==='real'){
     const name=F.selection&&F.selection.displayNames&&F.selection.displayNames[0];
     const head=name?mfChosen('folder',`${name}${F.report?` · ${FC.count(F.report.scanned,'file')}`:''}`,'Review only · nothing is moved or deleted',[['folder','Change folder…']]):mfZone('folder','Drop a folder here, or choose one','',[['folder','Choose folder…']]);
     if(!F.selection||!F.report){
-      v.innerHTML=`<div class="tool">${lockLine(t)}${head}${F.selection?'':'<p class="faint mf-hint">Choose a folder once. Every search runs in one pass and each chip shows its count.</p>'}</div>`;
+      v.innerHTML=`<div class="tool">${lockLine(t)}${head}${F.selection?'':'<p class="faint mf-hint">Choose a folder once. OfficeKit looks for every kind of file here at the same time.</p>'}</div>`;
       hydrate(v); ownBar(statusHtml(),[{l:'Copy list',p:1,dis:1}],barCls());
     } else {
       const {columns,rows}=FC.findRows(), r=F.report;
@@ -50177,7 +50403,7 @@ if(OfficeKitData.source==='real'){
       for(const i of u.items.slice().sort((a,b)=>S.created(a)-S.created(b))){ const kept=keepers.get(i.setId)===i.id, date=new Date(S.created(i)*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
         h+=`<div class="mf-unit">${kept?'<span class="chip-ok">KEEP</span>':cb(`i:${i.id}`,{checked:SS.selected.has(i.id),disabled:!i.eligible},i.path,SS.moving)}<span class="mono" title="${esc(S.folderOf(i.path))}">${esc(S.folderOf(i.path))}</span><span class="faint">${esc(kept?`Kept · ${date}`:i.eligible?date:`${date} · changed in the last 7 days, kept`)}</span><span class="v">${esc(S.bytes(i.sizeBytes))}</span>${kept?'':`<button class="row-act" data-stokeepthis="${esc(i.id)}">Keep this</button>`}${desk()?`<button class="row-act" data-storeveal="${esc(i.id)}">Show</button>`:''}</div>`; } }
     if(!all&&g.units.length>units.length) h+=`<div class="mf-unit"><span>${esc(S.count(g.units.length-units.length,'more set','more sets'))}</span><span class="faint"></span><span class="v">${esc(S.bytes(S.sum(g.units.slice(units.length).map(u=>({sizeBytes:u.size})))))}</span><a class="link" data-stoall="duplicates">Show all</a></div>`;
-    return `<div class="mf-xp">${h}<p class="faint mf-hint">Copies are byte-for-byte identical (checked in full, not by name or size). One copy of each set is always kept; choose “Keep this” to keep another one instead.</p></div>`;
+    return `<div class="mf-xp">${h}<p class="faint mf-hint">Every copy is exactly the same inside; the names may differ. One copy of each set is always kept; choose “Keep this” to keep another one instead.</p></div>`;
   }
   // Similar photos: one set at a time; opening a set ticks all but the sharpest (1.0.190 officekitStorageSimilarRows).
   function stoSimilar(g){
@@ -50567,7 +50793,7 @@ if(OfficeKitData.source==='real'){
       <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
         ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes','Eye rest interval')}, look away for ${sel('eyesDur','Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',S.eyes.enabled))}
         ${row('break','user','Move &amp; stretch',`Every ${sel('brk','Break interval')}, a ${sel('brkDur','Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',S.breaks.enabled))}
-        ${row('water','drop','Have some water',`Every ${sel('water','Water interval')}`,sw('water','Have some water reminders',S.water.enabled))}
+        ${row('water','water','Have some water',`Every ${sel('water','Water interval')}`,sw('water','Have some water reminders',S.water.enabled))}
         ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell','Head tilt dwell')}.`,sw('posture','Head-angle nudges',S.posture.enabled),`<small class="pg-estate${motion==='error'?' err':''}" role="status">${esc(C.motionText[motion]||(N?C.motionText.error:''))} ${S.posture.enabled&&motion==='ready'?'<a class="link" data-ere="recal">Recalibrate</a>':''}</small>`)}
         ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-erscope aria-label="Which calendars"><option value="all" ${meetings.allCalendars?'selected':''}>All calendars</option><option value="chosen" ${meetings.allCalendars?'':'selected'}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-eroffer ${meetings.offerRecording?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',meetings.enabled),calLine())}
       </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
@@ -50578,7 +50804,7 @@ if(OfficeKitData.source==='real'){
       <section class="pg-esec" aria-labelledby="pg-eh3"><h3 id="pg-eh3">Companion</h3><div class="pg-egroup">
         ${row('corner','','Where it appears',`${{'top-left':'Top-left','top-right':'Top-right','bottom-left':'Bottom-left','bottom-right':'Bottom-right'}[S.corner]} corner of the screen`,`<span class="pg-corners" role="radiogroup" aria-label="Companion corner">${['top-left','top-right','bottom-left','bottom-right'].map(c=>`<span role="radio" tabindex="0" class="pg-corner c-${c}" data-ercorner="${c}" aria-checked="${S.corner===c}" aria-label="${c.replace('-',' ')}"><i></i></span>`).join('')}</span>`)}
         ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',S.reducedMotion))}
-      </div></section></div>`;
+      </div></section></div>`; showReminder(v,hi);
     hydrate(v); ownBar('Changes save on their own',[]);
     const ask=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };
     v.onclick=e=>{
@@ -50866,11 +51092,11 @@ if(OfficeKitData.source==='real'){
     const N=A.native, steps=AU.setupSteps(view,panel,N), miss=steps.filter(s=>s.required&&!s.done).length; if(!miss) return '';
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
-    const row=s=>{ const mark=s.done?ico('check'):String(++n);
+    const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'·';
       const [title,sub,act]=s.id==='model'?['Download a speech model',m.message||(s.done?'Model ready. Speech to text works offline.':'Checking local model…'),s.done||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
-        :['Accessibility','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
+        :['Accessibility (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
       return `<li class="pg-step${s.done?' done':''}"><span class="pg-n" aria-hidden="true">${mark}</span><span class="pg-st"><b>${title}</b><small class="${s.id==='model'&&m.state==='failed'?'err':''}">${esc(sub)}</small>${s.id==='model'&&m.state==='preparing'?`<span class="prog" role="progressbar" aria-label="Speech model setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${frac??0}"><i style="width:${frac??35}%"></i></span>`:''}</span>${act}</li>`; };
     return `<div class="pg-setup" role="group" aria-labelledby="pg-stt"><p class="pg-stt" id="pg-stt">${miss} ${miss===1?'step':'steps'} before you can ${panel==='record'?'record':'transcribe'}</p><ol>${steps.map(row).join('')}</ol></div>`;
   }
@@ -50998,7 +51224,7 @@ if(OfficeKitData.source==='real'){
         ownBar(`${ico('check')}Transcribed on this Mac`,[{l:V.copied?'Copied ✓':'Copy',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>copyText('voice',r.tab==='translation'?r.translation:r.text))},
           {l:'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>r.tab==='translation'?saveText('voice',r.translation,`officekit-translation-${day()}.txt`,'text/plain;charset=utf-8','English translation downloaded as a text file.','English translation saved.')
             :saveText('voice',r.text,`transcript-${day()}.txt`,'text/plain;charset=utf-8','Transcript downloaded as a text file.','Transcript saved.'))}],'ok'); }
-      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'',[]);
+      else if(panel==='record') ownBar(steps?'Set up what is listed above to record':other?`Recording in ${esc(recName())}`:'',[]);
       else ownBar('',[]);
     };
     const histById=id=>histList().find(x=>x.id===id);
@@ -51083,7 +51309,7 @@ if(OfficeKitData.source==='real'){
       else if(r){ const rt=r.shown, text=activeMeetingText(r);
         ownBar(r.snapshotId?`${ico('check')}Notes saved`:'',[{l:V.copied?'Copied ✓':rt==='notes'?'Copy notes':'Copy',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>copyText('meeting',activeMeetingText(r)))},
           {l:rt==='notes'?'Download .md':'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>downloadMeeting(r))}],r.snapshotId?'ok':''); }
-      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[]);
+      else if(panel==='record') ownBar(steps?'Set up what is listed above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[]);
       else ownBar('',[]);
     };
     v.onclick=e=>{
@@ -51129,7 +51355,7 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ══ Speech Coach (1.0.190 renderSpeechCoachNoteDetails and the audio module's renderCoach) ══ */
-  const LANG_PATTERNS={'grammar.subject_verb':'subject–verb agreement','grammar.tense':'verb tense','grammar.articles':'article use','grammar.prepositions':'preposition choice','grammar.sentence_clarity':'sentence clarity',
+  const LANG_PATTERNS={'grammar.subject_verb':'mix-up between subject and verb (“the prices is”)','grammar.tense':'verb tense','grammar.articles':'article use','grammar.prepositions':'preposition choice','grammar.sentence_clarity':'sentence clarity',
     'vocabulary.vague_word':'vague word choice','vocabulary.repetition':'repeated wording','vocabulary.precision':'word precision','vocabulary.word_choice':'word choice'};
   const GOALS={pace:'Stay near your pace range and pause between key points.',fillers:'Replace a filler word with a brief pause when you notice one.',pauses:'Leave a brief pause between main points.',grammar:'Check a possible grammar suggestion, then try the corrected phrasing in your next sentence.'};
   function coachModel(){
@@ -51175,7 +51401,7 @@ if(OfficeKitData.source==='real'){
       if(ts.tab==='Overview'){
         const pn=AU.paceNote(M.pace,M.settings), fc=AU.fillerChange(M.sessions), pts=AU.trendPoints(M.sessions);
         const fnote=fc===null?'Lower is better':Math.abs(fc)<0.1?'About the same as before':`${fc<0?'↓':'↑'} ${Math.abs(fc).toFixed(1)} since the sessions before`;
-        const tiles=C.loaded&&M.sessions.length&&M.state!=='unavailable'?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">${M.pace===null?'—':M.pace}<small>words/min</small></div><div class="sub${pn.tone==='ok'?' pg-ok':''}">${esc(pn.text)}</div></div><div class="tile"><h3>Filler words</h3><div class="big">${M.fillers}<small>per 100 words</small></div><div class="sub">${esc(fnote)}</div></div><div class="tile"><h3>Sessions</h3><div class="big">${M.sessions.length}</div><div class="sub">${M.pitch===null?'Pitch median —':`Pitch median ${M.pitch} Hz`}</div></div></div>
+        const tiles=C.loaded&&M.sessions.length&&M.state!=='unavailable'?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">${M.pace===null?'—':M.pace}<small>words/min</small></div><div class="sub${pn.tone==='ok'?' pg-ok':''}">${esc(pn.text)}</div></div><div class="tile"><h3>Filler words</h3><div class="big">${M.fillers}<small>per 100 words</small></div><div class="sub">${esc(fnote)}</div></div><div class="tile"><h3>Sessions</h3><div class="big">${M.sessions.length}</div><div class="sub">${M.pitch===null?'':`Your usual pitch: ${M.pitch} Hz`}</div></div></div>
           ${pts?`<div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px"><polyline points="${pts}" fill="none" stroke="var(--chart)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>`:''}`:'';
         const status=!C.loaded?(paid?'Loading local coaching history…':'Speech Coach history appears here once OfficeKit is activated.'):C.err||M.status;
         body=`${tiles}<div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.loaded&&M.state==='paused'?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${C.loaded&&!C.err&&M.retro?`<p class="pg-retro">${esc(M.retro)}</p>`:''}

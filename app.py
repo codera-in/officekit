@@ -656,7 +656,7 @@ async def convert_image_endpoint(
     try:
         out_bytes, mime = FileConverterEngine.convert_image(content, target_format, quality)
         if len(out_bytes) > MAX_IMAGE_RESPONSE_BYTES:
-            raise HTTPException(status_code=413, detail="The converted image exceeds the supported 64 MiB limit.")
+            raise HTTPException(status_code=413, detail="The converted image exceeds the supported 64 MB limit.")
         ext = target_format.lower().replace('.', '')
         base_name = os.path.splitext(file.filename or "converted")[0]
         return Response(
@@ -665,7 +665,7 @@ async def convert_image_endpoint(
             headers={"Content-Disposition": content_disposition_attachment(f"{base_name}.{ext}")}
         )
     except ImageOutputLimitError as error:
-        raise HTTPException(status_code=413, detail="The converted image exceeds the supported 64 MiB limit.") from error
+        raise HTTPException(status_code=413, detail="The converted image exceeds the supported 64 MB limit.") from error
     except ConversionInputError as error:
         raise HTTPException(status_code=422, detail=ConversionInputError.public_message) from error
 
@@ -682,7 +682,7 @@ async def api_strip_image_metadata(file: UploadFile = File(...)):
     try:
         cleaned = FileConverterEngine.strip_exif(content)
         if len(cleaned) > MAX_IMAGE_RESPONSE_BYTES:
-            raise HTTPException(status_code=413, detail="The image output exceeds the supported 64 MiB limit.")
+            raise HTTPException(status_code=413, detail="The image output exceeds the supported 64 MB limit.")
         with Image.open(io.BytesIO(cleaned)) as result:
             output_format = result.format or "PNG"
     except HTTPException:
@@ -725,13 +725,13 @@ async def api_resize_image(
     try:
         resized, (width, height) = FileConverterEngine.resize_image(content, max_width, max_height)
         if len(resized) > MAX_IMAGE_RESPONSE_BYTES:
-            raise HTTPException(status_code=413, detail="The resized image exceeds the supported 64 MiB limit.")
+            raise HTTPException(status_code=413, detail="The resized image exceeds the supported 64 MB limit.")
         with Image.open(io.BytesIO(resized)) as output_image:
             output_format = (output_image.format or "").upper()
     except HTTPException:
         raise
     except ImageOutputLimitError as error:
-        raise HTTPException(status_code=413, detail="The resized image exceeds the supported 64 MiB limit.") from error
+        raise HTTPException(status_code=413, detail="The resized image exceeds the supported 64 MB limit.") from error
     except ConversionInputError as error:
         raise HTTPException(status_code=422, detail=ConversionInputError.public_message) from error
 
@@ -781,14 +781,14 @@ async def api_resize_images(
             remaining = MAX_IMAGE_BATCH_INPUT_BYTES - total_bytes
             if remaining == 0:
                 if await file.read(1):
-                    raise HTTPException(status_code=413, detail="The image batch exceeds the supported 64 MiB input limit.")
+                    raise HTTPException(status_code=413, detail="The image batch exceeds the supported 64 MB input limit.")
                 content = b""
             else:
                 content = await read_bounded_upload(file, remaining)
             total_bytes += len(content)
             batch.append((filename, content))
     except UploadTooLargeError as error:
-        raise HTTPException(status_code=413, detail="The image batch exceeds the supported 64 MiB input limit.") from error
+        raise HTTPException(status_code=413, detail="The image batch exceeds the supported 64 MB input limit.") from error
 
     try:
         archive = FileConverterEngine.resize_images_to_zip(batch, max_width, max_height)
@@ -798,7 +798,7 @@ async def api_resize_images(
             detail="The image batch requires too much processing; select fewer or smaller images.",
         ) from error
     except ImageOutputLimitError as error:
-        raise HTTPException(status_code=413, detail="The resized image batch exceeds the supported 64 MiB output limit.") from error
+        raise HTTPException(status_code=413, detail="The resized image batch exceeds the supported 64 MB output limit.") from error
     except ConversionInputError as error:
         raise HTTPException(status_code=422, detail=ConversionInputError.public_message) from error
 
@@ -1795,7 +1795,7 @@ async def api_pdf_page_counts(files: List[UploadFile] = File(...)):
         content = await read_api_upload(file)
         total_bytes += len(content)
         if total_bytes > MAX_API_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Combined PDF inputs exceed the 64 MiB processing limit.")
+            raise HTTPException(status_code=413, detail="Combined PDF inputs exceed the 64 MB processing limit.")
 
         try:
             if not content:
@@ -1833,7 +1833,7 @@ async def api_merge_pdfs(files: List[UploadFile] = File(...)):
             raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
         total_bytes += len(content)
         if total_bytes > MAX_API_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Combined PDF inputs exceed the 64 MiB processing limit.")
+            raise HTTPException(status_code=413, detail="Combined PDF inputs exceed the 64 MB processing limit.")
         contents.append(content)
         source_labels.append((file.filename or "").replace("\\", "/").rsplit("/", 1)[-1])
     try:
@@ -3431,7 +3431,7 @@ def get_selected_file_content(selection_id: str, file_id: str):
     try:
         item = file_selection_store.find_file(selection_id, file_id)
         if item.signature[2] > MAX_API_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="This file exceeds the 64 MiB tool input limit.")
+            raise HTTPException(status_code=413, detail="This file exceeds the 64 MB tool input limit.")
 
         file_context = file_selection_store.open_file(item)
         source = file_context.__enter__()
