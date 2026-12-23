@@ -47,6 +47,11 @@ struct MacOSHardwareTests {
         }
         require(hardwareFrequencyTable(blob) == [600, 0, 3228, 0], "Hertz and kilohertz entries become MHz and junk becomes zero")
 
+        // The menu bar reads every 5 seconds, a little late each time. That must reuse the last sample, not wait.
+        require(hardwareCanReuseSample(age: 2) && hardwareCanReuseSample(age: 5.4) && hardwareCanReuseSample(age: 15), "A sample from the last reading is reused")
+        require(!hardwareCanReuseSample(age: 15.1) && !hardwareCanReuseSample(age: 600), "After a long gap a fresh sample is taken")
+        require(!hardwareCanReuseSample(age: -1), "A clock that went backwards takes a fresh sample")
+
         // The live reader returns bounded JSON or reports it does not fit.
         var buffer = [CChar](repeating: 0, count: 2048)
         let length = officeKitMacOSHardwareRead(&buffer, Int32(buffer.count))

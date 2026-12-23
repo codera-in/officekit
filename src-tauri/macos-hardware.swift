@@ -58,6 +58,10 @@ func hardwarePowerWatts(energy: Int64, unit: String, seconds: Double) -> Double?
     return watts.isFinite && watts > 0 && watts < 500 ? watts : nil
 }
 
+/// Whether the last sample can start the next window. The menu bar reads every 5 seconds and always a little late,
+/// so the limit is well above that; otherwise nearly every reading would wait for a new first sample.
+func hardwareCanReuseSample(age: TimeInterval) -> Bool { (0...15).contains(age) }
+
 func hardwareThermalName(_ state: ProcessInfo.ThermalState) -> String {
     switch state {
     case .nominal: return "nominal"
@@ -176,7 +180,7 @@ private final class OfficeKitIOReport {
     /// short fresh window, so the first reading after a long gap is not an average over minutes.
     func window() -> (delta: CFDictionary, seconds: Double)? {
         var start = previous
-        if start == nil || Date().timeIntervalSince(start!.at) > 5 {
+        if start == nil || !hardwareCanReuseSample(age: Date().timeIntervalSince(start!.at)) {
             guard let first = sample() else { return nil }
             start = (first, Date())
             Thread.sleep(forTimeInterval: 0.15)

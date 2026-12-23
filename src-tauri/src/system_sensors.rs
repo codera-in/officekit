@@ -57,7 +57,8 @@ extern "C" fn collect_sensor(context: *mut c_void, name: *const c_char, current_
     }
 }
 
-#[tauri::command]
+/// Asks every sensor in turn, so it stays off the main thread.
+#[tauri::command(async)]
 pub fn system_sensor_metrics() -> Option<Vec<SystemSensorMetric>> {
     #[cfg(target_os = "macos")]
     {
