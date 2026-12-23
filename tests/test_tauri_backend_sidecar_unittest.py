@@ -31,21 +31,26 @@ class TauriBackendSidecarTests(unittest.TestCase):
 
     def test_tauri_starts_and_stops_the_backend_process(self):
         source = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
+        process = (ROOT / "src-tauri/src/backend_process.rs").read_text(encoding="utf-8")
 
-        self.assertIn('.sidecar("officekit-backend")', source)
-        self.assertIn('TcpStream::connect', source)
-        self.assertIn(".try_recv()", source)
-        self.assertIn("startup_event_is_failure", source)
-        self.assertIn(".kill()", source)
-        self.assertIn("RunEvent::Exit", source)
-        self.assertIn('.env("OFFICEKIT_API_PORT", address.port().to_string())', source)
+        self.assertIn('.sidecar("officekit-backend")', process)
+        self.assertIn(".try_recv()", process)
+        self.assertIn("startup_event_is_failure", process)
+        self.assertIn(".kill()", process)
+        self.assertRegex(process, r'"OFFICEKIT_API_PORT",\s+self\.backend\.address\(\)\.port\(\)')
+        self.assertIn('.env("OFFICEKIT_PARENT_PID", std::process::id().to_string())', process)
+        self.assertIn('.env("OFFICEKIT_GATEWAY", "1")', process)
+        exit_event = source.split("RunEvent::Exit", 1)[1]
+        self.assertIn("python.0.quit();", exit_event)
+        self.assertIn("agent_session::withdraw(", exit_event)
+        # Launch does not start Python on macOS.
+        self.assertIn('let on_demand = cfg!(target_os = "macos");', source)
+        self.assertRegex(source, r"if !on_demand \{\s+backend\.prewarm\(\);\s+\}")
         self.assertIn('fn officekit_api_origin(address: State<\'_, GatewayAddress>)', source)
         self.assertIn('fn bind_gateway_from(preferred: SocketAddr)', source)
-        self.assertIn('.env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))', source)
-        self.assertRegex(source, r'#\[cfg\(target_os = "macos"\)\]\s+let backend_command =\s+'
-                         r'backend_command\.env\("OFFICEKIT_PARENT_PID", std::process::id\(\)\.to_string\(\)\);')
-        self.assertIn('"OFFICEKIT_RELEASE_MANIFEST_URL"', source)
-        self.assertIn("update_check::MANIFEST_URL", source)
+        self.assertIn('.env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))', process)
+        self.assertIn('"OFFICEKIT_RELEASE_MANIFEST_URL"', process)
+        self.assertIn("update_check::MANIFEST_URL", process)
         check = (ROOT / "src-tauri/src/update_check.rs").read_text(encoding="utf-8")
         self.assertIn('"https://officekit.app/releases/latest.json"', check)
 

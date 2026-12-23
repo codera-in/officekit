@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OfficeKit - The Private All-in-One Office & Financial Toolkit</title>
     <script src="./assets/officekit-outcome.js"></script>
+    <script src="./assets/officekit-helper.js"></script>
     <script src="./assets/officekit-tools-glance.js"></script>
     <script src="./assets/officekit-release-feed.js"></script>
     <script src="./assets/officekit-formatters.js"></script>
@@ -3423,6 +3424,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (!isTauri || requestUrl.hostname !== '127.0.0.1' || !requestUrl.pathname.startsWith('/api/')) {
                     return originalFetch(input, init);
                 }
+                const followed = window.officekitHelper?.follow() ?? (answered => answered);
                 if (!window.__TAURI__ || !window.__TAURI__.core || typeof window.__TAURI__.core.invoke !== 'function') {
                     throw new Error('OfficeKit could not establish its authenticated local API connection.');
                 }
@@ -3456,7 +3458,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
                 headers.set('Authorization', `Bearer ${token}`);
                 const targetInput = input instanceof Request ? new Request(targetUrl.href, input) : targetUrl.href;
-                return originalFetch(targetInput, { ...init, headers });
+                return followed(originalFetch(targetInput, { ...init, headers }));
             };
         }
         officekitInstallApiAuth();
@@ -8419,6 +8421,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let dictationModelPendingDelete = null;
         let lastDictationModelState = null;
         let dictationModelPreferenceLoaded = false;
+        let lastDictationModelId = null;
         let dictationOutputModeInitialized = false;
         let currentDictationMode = 'transcribe';
         let currentDictationSpokenLanguage = 'auto';
@@ -8822,11 +8825,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     dictationModelPreferenceLoaded = true;
                     let preferred = null;
                     try { preferred = window.localStorage.getItem('officekit.dictation.model'); } catch (_) {}
+                    // Settings and setup save the choice in the app's own settings; local storage may hold an older one.
+                    try { preferred = (await tauriInvoke()('app_settings_status'))?.modelId || preferred; } catch (_) {}
                     if (Object.hasOwn(DICTATION_MODEL_DETAILS, preferred) && preferred !== status.model_id) {
                         status = await tauriInvoke()('dictation_model_select', { modelId: preferred });
                     }
                 }
                 choice.value = status.model_id;
+                if (status.model_id !== lastDictationModelId) {
+                    // The native side drops the language and translation on every switch, so both are applied again below.
+                    lastDictationModelId = status.model_id;
+                    dictationOutputModeInitialized = false;
+                    currentDictationMode = 'transcribe';
+                    currentDictationSpokenLanguage = 'auto';
+                    try { window.localStorage.setItem('officekit.dictation.model', status.model_id); } catch (_) {}
+                }
                 updateDictationModelDetails(status.model_id);
                 if (!dictationOutputModeInitialized) {
                     dictationOutputModeInitialized = true;
@@ -8847,7 +8860,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                             } catch (_) { currentDictationSpokenLanguage = 'auto'; }
                         }
                     }
-                    updateDictationModeControls(status.model_id);
+                    updateDictationModelDetails(status.model_id);
                 }
                 officekitOutcome.show(statusElement, { state: dictationModelOutcomeState(status.state), text: status.message });
                 renderDictationModelProgress(status.state === 'preparing' ? status.progress : null);
@@ -8871,6 +8884,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 return null;
             }
         }
+
+        // Settings › Dictation and setup change the model themselves; the language, details and model list follow here.
+        function followDictationModelChoice() {
+            if (dictationModelPreferenceLoaded && window.__TAURI__?.core?.invoke) void refreshDictationModelStatus();
+        }
+        document.addEventListener('officekit:settings-rendered', followDictationModelChoice);
+        document.addEventListener('officekit:setup-closed', followDictationModelChoice);
 
         async function selectDictationModel(modelId) {
             const choice = document.getElementById('dictation-model-choice');

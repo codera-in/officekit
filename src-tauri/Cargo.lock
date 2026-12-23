@@ -5061,6 +5061,7 @@ dependencies = [
  "fluidaudio-rs",
  "form_urlencoded",
  "harper-core",
+ "hmac",
  "html-escape",
  "http-body-util",
  "hyper",

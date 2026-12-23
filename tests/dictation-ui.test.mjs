@@ -683,6 +683,91 @@ test('selecting an installed model keeps its prepare action idle without loading
   assert.ok(!calls.includes('dictation_prepare_model'));
 });
 
+// The page's own model functions over a stand-in for the native side, which drops the language on every switch.
+function dictationModelPage({ native, saved = null, stored = {} }) {
+  const grab = pattern => source.match(pattern)?.[0] ?? assert.fail(String(pattern));
+  const nodes = new Map();
+  const element = id => {
+    if (!nodes.has(id)) nodes.set(id, { id, value: '', textContent: '', disabled: false, options: ['auto', 'ta', 'hi'].map(value => ({ value })), classList: { toggle() {} }, querySelector: () => ({}) });
+    return nodes.get(id);
+  };
+  const listeners = {};
+  const context = {
+    window: {
+      __TAURI__: { core: { invoke() {} } }, setInterval: () => 1, clearInterval() {},
+      localStorage: { getItem: key => stored[key] ?? null, setItem: (key, value) => { stored[key] = value; } },
+    },
+    document: { getElementById: element, addEventListener: (name, listener) => { listeners[name] = listener; } },
+    officekitOutcome: { show() {} }, setDictationStatus: message => assert.fail(message),
+    renderDictationModelProgress() {}, restoreDictationHotkeyIfRequested() {}, dictationStartupReady: false,
+    inventoryReads: 0, refreshDictationModelInventory() { context.inventoryReads += 1; context.dictationModelInventoryLoaded = true; },
+    tauriInvoke: () => async (command, args) => {
+      if (command === 'app_settings_status') return saved;
+      if (command === 'dictation_model_select') Object.assign(native, { model_id: args.modelId, language: null });
+      if (command === 'dictation_set_spoken_language') { native.language = args.language === 'auto' ? null : args.language; return native.language; }
+      return { model_id: native.model_id, state: native.state, message: '' };
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext([
+    "var dictationModelPoll = null, dictationModelInventoryLoaded = false, lastDictationModelState = null, dictationModelPreferenceLoaded = false,",
+    "lastDictationModelId = null, dictationOutputModeInitialized = false, currentDictationMode = 'transcribe', currentDictationSpokenLanguage = 'auto';",
+    grab(/const DICTATION_MODEL_DETAILS = [\s\S]*?\n        \}\);/),
+    ...['updateDictationModelDetails', 'updateDictationModeControls', 'selectDictationLanguage', 'dictationModelOutcomeState', 'refreshDictationModelStatus', 'followDictationModelChoice']
+      .map(name => grab(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n        \\}`))),
+    ...source.match(/document\.addEventListener\('officekit:[a-z-]+', followDictationModelChoice\);/g),
+  ].join('\n'), context);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return { context, element, native, stored, settingsRendered: async () => { listeners['officekit:settings-rendered'](); await settle(); }, listeners };
+}
+
+test('a model chosen in Settings updates the language, the details and the downloaded models', async () => {
+  const page = dictationModelPage({ native: { model_id: 'parakeet_v3', state: 'ready', language: null } });
+  await page.settingsRendered();
+  assert.equal(page.context.inventoryReads, 0, 'nothing is read before the saved choice is known');
+  await page.context.refreshDictationModelStatus();
+  assert.equal(page.element('dictation-spoken-language').disabled, true);
+
+  Object.assign(page.native, { model_id: 'whisper_medium', state: 'preparing' });
+  await page.settingsRendered();
+  page.native.state = 'ready';
+  const reads = page.context.inventoryReads;
+  await page.settingsRendered();
+  assert.equal(page.context.inventoryReads, reads + 1, 'the finished download joins the list');
+  assert.equal(page.element('dictation-spoken-language').disabled, false);
+  assert.match(page.element('dictation-model-support').textContent, /Tamil included/);
+  assert.equal(page.stored['officekit.dictation.model'], 'whisper_medium');
+
+  assert.equal(await page.context.selectDictationLanguage('ta'), true);
+  await page.settingsRendered();
+  assert.equal(page.element('dictation-spoken-language').value, 'ta', 'drawing Settings again keeps the language');
+
+  // Every switch clears the language natively, so the saved one is applied again.
+  Object.assign(page.native, { model_id: 'whisper_small', language: null });
+  await page.settingsRendered();
+  assert.equal(page.native.language, 'ta');
+  assert.equal(page.element('dictation-spoken-language').value, 'ta');
+
+  Object.assign(page.native, { model_id: 'parakeet_v3', language: null });
+  await page.settingsRendered();
+  assert.equal(page.element('dictation-spoken-language').value, 'auto');
+  assert.equal(page.element('dictation-spoken-language').disabled, true);
+  assert.equal(typeof page.listeners['officekit:setup-closed'], 'function');
+});
+
+test('the next launch uses the model chosen in Settings, not an older one from local storage', async () => {
+  const stored = { 'officekit.dictation.model': 'parakeet_v3', 'officekit.dictation.language': 'ta' };
+  const page = dictationModelPage({ native: { model_id: 'parakeet_v3', state: 'installed', language: null }, saved: { modelId: 'whisper_medium' }, stored });
+  await page.context.refreshDictationModelStatus();
+  assert.equal(page.native.model_id, 'whisper_medium');
+  assert.equal(page.native.language, 'ta');
+  assert.equal(page.element('dictation-spoken-language').value, 'ta');
+
+  const older = dictationModelPage({ native: { model_id: 'parakeet_v3', state: 'installed', language: null }, stored: { 'officekit.dictation.model': 'whisper_base' } });
+  await older.context.refreshDictationModelStatus();
+  assert.equal(older.native.model_id, 'whisper_base', 'without a saved choice local storage still counts');
+});
+
 test('startup and downloaded model selection never prepare speech weights', async () => {
   const startup = source.match(/async function initNativeDictation\(\) \{[\s\S]*?\n        \}/)?.[0];
   const selection = source.match(/async function selectDictationModel\(modelId\) \{[\s\S]*?\n        \}/)?.[0];

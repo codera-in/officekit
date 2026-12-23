@@ -525,6 +525,41 @@ impl LicenseGate {
         Self::send(action, transport)
     }
 
+    /// Give a sidecar that just started the licence as it is now. It is checked again after each push, so a change made
+    /// meanwhile is not missed. Does not take the cycle lock: a check-in may hold that while it waits for the network.
+    pub fn push_current(
+        &self,
+        clock: impl Fn() -> Option<u64>,
+        transport: &impl EntitlementTransport,
+    ) -> Result<(), PushError> {
+        loop {
+            let entitlement = self.entitlement(clock());
+            match &entitlement {
+                Some(body) => transport.put(body)?,
+                None => transport.delete()?,
+            }
+            let now = self.entitlement(clock());
+            let unchanged = match (&entitlement, &now) {
+                // The remaining time is always a little less.
+                (Some(sent), Some(now)) => {
+                    (&sent.activation_id, &sent.features) == (&now.activation_id, &now.features)
+                }
+                (sent, now) => sent.is_none() == now.is_none(),
+            };
+            if unchanged {
+                return Ok(());
+            }
+        }
+    }
+
+    fn entitlement(&self, now_epoch: Option<u64>) -> Option<EntitlementPush> {
+        if self.state(now_epoch) != LockState::Active {
+            return None;
+        }
+        let summary = locked(&self.shared.inner).summary.clone()?;
+        push_body(&summary, now_epoch?)
+    }
+
     /// Record an evaluation without contacting the sidecar (startup: the sidecar is not up yet).
     pub fn evaluate_locally(&self, now_epoch: u64, evaluate: impl FnOnce() -> Evaluation) {
         let _cycle = locked(&self.shared.cycle);
@@ -827,7 +862,8 @@ use CommandClass::{Exempt, Paid};
 /// `/api/release`); Settings is the agents panel, so `agent_*` are Paid.
 pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Backend wiring the webview needs before it can show anything.
-    ("check_backend_status", Exempt),
+    ("backend_state", Exempt),
+    ("backend_prewarm", Exempt),
     ("officekit_api_token", Exempt),
     ("officekit_api_origin", Exempt),
     // Activation and lock state.
@@ -1394,6 +1430,38 @@ mod tests {
         assert_eq!(gate.state(NOW), LockState::Active);
         assert_eq!(require_paid(&gate, NOW), Ok(()));
         assert_eq!(*transport.calls.borrow(), ["PUT 1800"]);
+    }
+
+    #[test]
+    fn a_new_sidecar_gets_the_licence_as_it_is_even_when_it_changes_meanwhile() {
+        let clock = || Some(NOW);
+        let gate = LicenseGate::new();
+        let transport = Recorder::default();
+        gate.push_current(clock, &transport).unwrap();
+        gate.evaluate_locally(NOW, || Evaluation::Active(summary(None)));
+        gate.push_current(clock, &transport).unwrap();
+        assert_eq!(*transport.calls.borrow(), ["DELETE", "PUT 1800"]);
+
+        /// Locks the gate while the first push is on its way.
+        struct Interrupted(LicenseGate, Recorder);
+        impl EntitlementTransport for Interrupted {
+            fn put(&self, body: &EntitlementPush) -> Result<(), PushError> {
+                self.0.evaluate_locally(NOW, || Evaluation::Locked);
+                self.1.put(body)
+            }
+            fn delete(&self) -> Result<(), PushError> {
+                self.1.delete()
+            }
+        }
+        let interrupted = Interrupted(gate.clone(), Recorder::default());
+        gate.push_current(clock, &interrupted).unwrap();
+        assert_eq!(*interrupted.1.calls.borrow(), ["PUT 1800", "DELETE"]);
+
+        *transport.fail.borrow_mut() = Some(PushError::Unavailable);
+        assert_eq!(
+            gate.push_current(clock, &transport),
+            Err(PushError::Unavailable)
+        );
     }
 
     #[test]
@@ -2774,7 +2842,8 @@ mod tests {
                 "support_ticket_updates",
                 "support_ticket_list",
                 "license_state",
-                "check_backend_status",
+                "backend_state",
+                "backend_prewarm",
                 "officekit_api_token",
                 "officekit_api_origin",
                 "result_copy_text",
@@ -2802,7 +2871,8 @@ mod tests {
             "result_save",
             "officekit_api_token",
             "officekit_api_origin",
-            "check_backend_status",
+            "backend_state",
+            "backend_prewarm",
             "license_activate",
             "license_deactivate",
             "support_ticket_submit",

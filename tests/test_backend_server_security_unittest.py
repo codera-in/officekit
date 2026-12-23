@@ -122,10 +122,11 @@ class BackendServerSecurityTests(unittest.TestCase):
 
     def test_tauri_provides_the_ephemeral_token_only_to_its_webview_and_sidecar(self):
         rust = (REPO_ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
+        launcher = (REPO_ROOT / "src-tauri/src/backend_process.rs").read_text(encoding="utf-8")
         config = json.loads((REPO_ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
 
         self.assertIn("Uuid::new_v4()", rust)
-        self.assertIn('.env("OFFICEKIT_API_TOKEN", &app.state::<BackendApiToken>().0)', rust)
+        self.assertIn('.env("OFFICEKIT_API_TOKEN", &self.tokens.api)', launcher)
         self.assertIn("officekit_api_token", rust)
         self.assertTrue(config["app"]["withGlobalTauri"])
 

@@ -4,7 +4,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,9 +12,9 @@ use tauri::{Emitter, Manager, RunEvent, State};
 #[cfg(target_os = "macos")]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Builder as GlobalShortcutBuilder, ShortcutState};
+use tauri_plugin_shell::process::CommandEvent;
 #[cfg(test)]
 use tauri_plugin_shell::process::TerminatedPayload;
-use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use uuid::Uuid;
 
@@ -286,7 +286,6 @@ static SPEECH_COACH_LANGUAGE_SUGGESTION_PENDING: AtomicBool = AtomicBool::new(fa
 const BACKEND_ADDRESS: &str = "127.0.0.1:8000";
 /// The first launch of a freshly installed sidecar takes about 30 s on macOS while the system
 /// scans the new binary, so this must stay well above that or the app aborts at launch.
-const BACKEND_START_TIMEOUT: Duration = Duration::from_secs(120);
 const BACKEND_CONNECT_TIMEOUT: Duration = Duration::from_millis(150);
 const MAX_HEALTH_RESPONSE_BYTES: usize = 16 * 1024;
 const BACKEND_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -304,9 +303,11 @@ fn should_show_main_window_after_reopen(
     !has_visible_windows && !companion_hid_recently
 }
 
+mod agent_session;
 mod agent_settings;
 mod app_settings;
 mod backend;
+mod backend_process;
 mod call_detect;
 mod capture_bar;
 mod clipboard_store;
@@ -385,27 +386,13 @@ mod window_runtime;
 mod workspace_native;
 pub use dictation::transcribe_qwen3_chunks;
 
-/// The running Python API. After `stop_backend` it is never started again.
-#[derive(Default)]
-struct BackendProcess(Mutex<BackendSlot>);
-
-#[derive(Default)]
-struct BackendSlot {
-    child: Option<CommandChild>,
-    stopped: bool,
-}
-
-/// Tells the licence loop to push now: a restarted API has no licence yet.
-struct LicencePushNudge(mpsc::Sender<()>);
-
 struct BackendApiToken(String);
-/// Python's private port, for calls the app itself makes.
+/// What agents use instead of the API token.
+struct AgentToken(String);
+/// Where the app's own calls to Python go. A call there starts Python when it is not running.
 struct BackendApiAddress(SocketAddr);
 /// The address the page uses.
 struct GatewayAddress(SocketAddr);
-/// True once the running Python API has the licence.
-struct BackendReady(tokio::sync::watch::Sender<bool>);
-
 const WINDOW_MIN_WIDTH: f64 = 1100.0;
 const WINDOW_MIN_HEIGHT: f64 = 760.0;
 
@@ -973,7 +960,7 @@ fn license_check_in(
     keys: &BTreeMap<String, String>,
     device_key: &MacKeychainLicenseStore,
     store: &mut MacKeychainLicenseStore,
-    client: &license_gate::LoopbackEntitlementClient,
+    client: &backend_process::PythonProcess,
 ) -> Option<CheckInRun> {
     let base_url = configured_license_api_base_url().ok()?;
     let mut api = HttpActivationApi::new(base_url).ok()?;
@@ -989,7 +976,7 @@ fn license_check_in(
 /// back; a check-in that is due runs after it and pushes or clears again itself when its answer
 /// changes anything, so a removal still lands on this same tick. Never panics; returns false
 /// when the push failed so the caller can retry on a short backoff.
-fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlementClient) -> bool {
+fn license_push_tick(gate: &LicenseGate, client: &backend_process::PythonProcess) -> bool {
     let keys = license_public_keys().unwrap_or_default();
     let device_key = MacKeychainLicenseStore::new();
     let mut store = MacKeychainLicenseStore::new();
@@ -1062,7 +1049,7 @@ fn license_startup_check(gate: &LicenseGate) {
     license_gate::check_from_store(gate, unix_now(), &keys, &store, &store);
 }
 
-struct LicensePushClient(Arc<license_gate::LoopbackEntitlementClient>);
+struct LicensePushClient(Arc<backend_process::PythonProcess>);
 
 #[tauri::command]
 async fn license_activate(
@@ -6417,16 +6404,17 @@ fn dictation_prepare_model() -> Result<DictationModelStatus, String> {
     Err(dictation_status_for(ModelState::Unsupported, DictationModel::ParakeetV3).message)
 }
 
+/// Whether Python runs, for the page. The same value is sent as the event `backend-state`.
 #[tauri::command]
-fn check_backend_status(
-    token: State<'_, BackendApiToken>,
-    address: State<'_, BackendApiAddress>,
-) -> Result<String, String> {
-    if backend_is_ready(address.0, &token.0) {
-        Ok("OfficeKit local API is ready".into())
-    } else {
-        Err("OfficeKit local API is not ready".into())
-    }
+fn backend_state(backend: State<'_, Arc<backend::Backend>>) -> backend::Snapshot {
+    backend.snapshot()
+}
+
+/// Starts Python before the page needs it. Returns at once.
+#[tauri::command]
+fn backend_prewarm(backend: State<'_, Arc<backend::Backend>>) -> backend::Snapshot {
+    backend.prewarm();
+    backend.snapshot()
 }
 
 #[tauri::command]
@@ -6454,12 +6442,15 @@ fn file_intake_ack(
     queue.acknowledge(&selection_id)
 }
 
+/// Whether Python answers at `address`. The port is free while Python is stopped, so another process may have
+/// taken it: the answer must prove it knows the token, and the token itself is not sent.
 fn backend_is_ready(address: SocketAddr, token: &str) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&address, BACKEND_CONNECT_TIMEOUT) else {
         return false;
     };
     let _ = stream.set_read_timeout(Some(BACKEND_CONNECT_TIMEOUT));
-    let request = health_request(&address.to_string(), token);
+    let challenge = Uuid::new_v4().simple().to_string();
+    let request = health_request(&address.to_string(), &challenge);
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
     }
@@ -6472,12 +6463,12 @@ fn backend_is_ready(address: SocketAddr, token: &str) -> bool {
     {
         return false;
     }
-    health_response_is_accepted(&response)
+    health_response_is_accepted(&response, token, &challenge)
 }
 
-fn health_request(address: &str, token: &str) -> String {
+fn health_request(address: &str, challenge: &str) -> String {
     format!(
-        "GET /api/health HTTP/1.0\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        "GET /api/health HTTP/1.0\r\nHost: {address}\r\nX-OfficeKit-Challenge: {challenge}\r\nConnection: close\r\n\r\n"
     )
 }
 
@@ -6485,7 +6476,23 @@ fn startup_event_is_failure(event: &CommandEvent) -> bool {
     matches!(event, CommandEvent::Terminated(_) | CommandEvent::Error(_))
 }
 
-fn health_response_is_accepted(response: &[u8]) -> bool {
+fn health_proof_is_valid(proof: &str, token: &str, challenge: &str) -> bool {
+    use hmac::{Hmac, KeyInit, Mac};
+    let Ok(mut expected) = Hmac::<sha2::Sha256>::new_from_slice(token.as_bytes()) else {
+        return false;
+    };
+    expected.update(b"officekit-health:");
+    expected.update(challenge.as_bytes());
+    let expected = expected.finalize().into_bytes();
+    // Each challenge is used once, so the time this comparison takes tells nobody anything.
+    proof
+        == expected
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+}
+
+fn health_response_is_accepted(response: &[u8], token: &str, challenge: &str) -> bool {
     if response.len() > MAX_HEALTH_RESPONSE_BYTES {
         return false;
     }
@@ -6508,6 +6515,10 @@ fn health_response_is_accepted(response: &[u8]) -> bool {
     payload.get("service").and_then(|value| value.as_str()) == Some("officekit-api")
         && payload.get("status").and_then(|value| value.as_str()) == Some("ok")
         && payload.get("version").and_then(|value| value.as_str()) == Some(BACKEND_VERSION)
+        && payload
+            .get("proof")
+            .and_then(|value| value.as_str())
+            .is_some_and(|proof| health_proof_is_valid(proof, token, challenge))
 }
 
 const POLISH_TIMEOUT_MILLISECONDS: u64 = 4_000;
@@ -6556,132 +6567,6 @@ fn cleanup_dictation_text(
             })
             .collect(),
     })
-}
-
-fn stop_backend(app: &tauri::AppHandle) {
-    if let Some(state) = app.try_state::<BackendProcess>() {
-        let mut slot = state.0.lock().unwrap_or_else(|error| error.into_inner());
-        slot.stopped = true;
-        if let Some(child) = slot.child.take() {
-            let _ = child.kill();
-        }
-    }
-}
-
-type BackendEvents = tauri::async_runtime::Receiver<CommandEvent>;
-
-/// Starts the Python API and keeps its handle. `None` once the app is quitting: the slot stays
-/// locked during the start, so a quit cannot miss a process that is just being made.
-fn start_backend(app: &tauri::AppHandle) -> Result<Option<BackendEvents>, String> {
-    let state = app.state::<BackendProcess>();
-    let mut slot = state.0.lock().unwrap_or_else(|error| error.into_inner());
-    if slot.stopped {
-        return Ok(None);
-    }
-    let address = app.state::<BackendApiAddress>().0;
-    let backend_command = app
-        .shell()
-        .sidecar("officekit-backend")
-        .map_err(|error| format!("OfficeKit backend sidecar is missing: {error}"))?
-        .env("OFFICEKIT_API_TOKEN", &app.state::<BackendApiToken>().0)
-        .env(
-            "OFFICEKIT_NATIVE_GRANT_TOKEN",
-            &app.state::<workspace_native::NativeGrantToken>().0,
-        )
-        .env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))
-        .env("OFFICEKIT_RELEASE_MANIFEST_URL", update_check::MANIFEST_URL)
-        .env(
-            "OFFICEKIT_RELEASE_PROFILE",
-            env!("OFFICEKIT_RELEASE_PROFILE"),
-        )
-        .env("OFFICEKIT_API_PORT", address.port().to_string());
-    // The sidecar exits on its own when this process is gone without a clean shutdown. macOS only:
-    // its sidecar is a PyInstaller --onedir build exec'd directly, so the app is its parent; the
-    // --onefile builds elsewhere run under a bootloader parent and would exit at once.
-    #[cfg(target_os = "macos")]
-    let backend_command =
-        backend_command.env("OFFICEKIT_PARENT_PID", std::process::id().to_string());
-    #[cfg(debug_assertions)]
-    let backend_command = {
-        let candidate = format!(
-            "{}/../.build/backend-sidecar/dist/officekit-backend/officekit-backend",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        if std::path::Path::new(&candidate).is_file() {
-            backend_command.env("OFFICEKIT_BACKEND_EXECUTABLE", candidate)
-        } else {
-            backend_command
-        }
-    };
-    let (events, child) = backend_command
-        .spawn()
-        .map_err(|error| format!("OfficeKit backend failed to start: {error}"))?;
-    slot.child = Some(child);
-    Ok(Some(events))
-}
-
-/// Waits until the Python API answers its health check, or stops it.
-fn wait_for_backend(app: &tauri::AppHandle, events: &mut BackendEvents) -> Result<(), String> {
-    let address = app.state::<BackendApiAddress>().0;
-    let token = app.state::<BackendApiToken>().0.clone();
-    let deadline = Instant::now() + BACKEND_START_TIMEOUT;
-    let mut result = Err("OfficeKit backend did not become healthy within 120 seconds".to_string());
-    while Instant::now() < deadline {
-        if events
-            .try_recv()
-            .is_ok_and(|event| startup_event_is_failure(&event))
-        {
-            result = Err("OfficeKit backend exited before it became healthy".into());
-            break;
-        }
-        if backend_is_ready(address, &token) {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-    let state = app.state::<BackendProcess>();
-    let mut slot = state.0.lock().unwrap_or_else(|error| error.into_inner());
-    if let Some(child) = slot.child.take() {
-        let _ = child.kill();
-    }
-    result
-}
-
-struct BackendHost(tauri::AppHandle);
-
-impl backend::Host for BackendHost {
-    type Child = BackendEvents;
-
-    fn start(&self) -> Result<Option<BackendEvents>, String> {
-        start_backend(&self.0)
-    }
-
-    fn wait_until_ready(&self, events: &mut BackendEvents) -> Result<(), String> {
-        wait_for_backend(&self.0, events)
-    }
-
-    fn wait_until_ended(&self, mut events: BackendEvents) -> Duration {
-        let started = Instant::now();
-        while let Some(event) = events.blocking_recv() {
-            if let CommandEvent::Terminated(end) = event {
-                eprintln!(
-                    "OfficeKit local API ended (code {:?}, signal {:?})",
-                    end.code, end.signal
-                );
-                break;
-            }
-        }
-        self.0.state::<BackendReady>().0.send_replace(false);
-        started.elapsed()
-    }
-
-    fn restarted(&self) {
-        let _ = self.0.state::<LicencePushNudge>().0.send(());
-    }
-
-    fn wait(&self, delay: Duration) {
-        thread::sleep(delay);
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -7041,16 +6926,35 @@ pub fn run() {
             .expect("valid loopback address");
         let gateway_listener = bind_gateway_from(preferred)?;
         app.manage(GatewayAddress(gateway_listener.local_addr()?));
-        let address = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+        // Only macOS ships a build that starts fast enough to be stopped when idle.
+        let on_demand = cfg!(target_os = "macos");
+        let backend = backend::Backend::new(
+            TcpListener::bind("127.0.0.1:0")?.local_addr()?,
+            on_demand.then_some(backend::IDLE_STOP_AFTER),
+        );
+        app.manage(backend.clone());
+        let app_listener = TcpListener::bind("127.0.0.1:0")?;
+        let address = app_listener.local_addr()?;
         app.manage(BackendApiAddress(address));
-        let (ready, ready_updates) = tokio::sync::watch::channel(false);
-        app.manage(BackendReady(ready.clone()));
 
         let api_token = Uuid::new_v4().to_string();
         let native_token = Uuid::new_v4().to_string();
         app.manage(BackendApiToken(api_token.clone()));
         app.manage(workspace_native::NativeGrantToken(native_token.clone()));
-        app.manage(BackendProcess::default());
+        let agent_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        app.manage(AgentToken(agent_token.clone()));
+        let python = backend_process::PythonProcess::new(
+            app.handle().clone(),
+            backend.clone(),
+            backend_process::Tokens {
+                api: api_token.clone(),
+                native: native_token.clone(),
+                agent: agent_token.clone(),
+            },
+            app.state::<LicenseGate>().inner().clone(),
+        )
+        .map_err(|_| std::io::Error::other("OfficeKit licence push could not be configured"))?;
+        app.manage(LicensePushClient(python.clone()));
         let watches = folder_watches::FolderWatches::new(
             Arc::new(media_worker::MediaWorker {
                 address,
@@ -7063,8 +6967,11 @@ pub fn run() {
         let own_routes_app = app.handle().clone();
         let gateway = gateway::Gateway::new(
             api_token.clone(),
-            address,
-            ready_updates,
+            gateway::AgentAccess {
+                token: agent_token.clone(),
+                allows: agent_session::is_agent_route,
+            },
+            backend.clone(),
             move |method, path| {
                 own_routes::owns(method, path)
                     || own_routes::deletes_watched_pipeline(&watches, method, path)
@@ -7073,17 +6980,28 @@ pub fn run() {
                 own_routes::answer(&own_routes_app, method, target, body)
             }),
         );
+        let gateway_port = gateway_listener.local_addr()?.port();
         tauri::async_runtime::spawn(gateway.serve(gateway_listener));
-        let mut events = start_backend(app.handle())
-            .and_then(|events| events.ok_or_else(|| "OfficeKit is quitting".to_string()))
-            .map_err(std::io::Error::other)?;
-        let push_client =
-            license_gate::LoopbackEntitlementClient::new(address, &api_token, &native_token)
-                .map(Arc::new)
-                .map_err(|_| {
-                    std::io::Error::other("OfficeKit licence push could not be configured")
-                })?;
-        app.manage(LicensePushClient(push_client.clone()));
+        tauri::async_runtime::spawn(
+            gateway::Gateway::for_app(api_token.clone(), backend.clone()).serve(app_listener),
+        );
+        agent_session::publish(gateway_port, &agent_token);
+        thread::Builder::new()
+            .name("officekit-backend-supervisor".into())
+            .spawn({
+                let (backend, python) = (backend.clone(), python.clone());
+                move || backend.run(&python)
+            })?;
+        if !on_demand {
+            backend.prewarm();
+        }
+        let mut changes = backend.changes();
+        let page = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            while changes.changed().await.is_ok() {
+                let _ = page.emit_to("main", "backend-state", backend.snapshot());
+            }
+        });
         if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             global_clipboard::start(app.handle());
         }
@@ -7116,37 +7034,20 @@ pub fn run() {
                 capture_dev_unlock || license_gate::require_paid(&storage_gate, unix_now()).is_ok()
             }),
         );
-        if let Err(error) = workspace_native::install_tray(app.handle()) {
-            stop_backend(app.handle());
-            return Err(error.into());
-        }
-
-        if let Err(error) = wait_for_backend(app.handle(), &mut events) {
-            stop_backend(app.handle());
-            return Err(std::io::Error::other(error).into());
-        }
-        // Startup push (the API answers /api/health), then every PUSH_INTERVAL, after a sleep that
-        // outlasted it, and after every restart of the API.
+        workspace_native::install_tray(app.handle())?;
+        // Checks the licence now and every PUSH_INTERVAL, also after a sleep that outlasted it, and
+        // passes it on to a running Python. A new one gets it as part of its start.
         let gate = app.state::<LicenseGate>().inner().clone();
-        let (nudge, nudges) = mpsc::channel();
-        app.manage(LicencePushNudge(nudge));
         thread::spawn(move || {
             license_gate::run_push_loop(
-                |delay| backend::wait_or_nudge(&nudges, delay, std::time::SystemTime::now),
-                || {
-                    let pushed = license_push_tick(&gate, &push_client);
-                    if pushed {
-                        ready.send_replace(true);
-                    }
-                    pushed
+                |delay| {
+                    backend::wait_awake_or_asleep(delay, std::time::SystemTime::now);
+                    true
                 },
+                || license_push_tick(&gate, &python),
             );
         });
-        let host = BackendHost(app.handle().clone());
-        thread::Builder::new()
-            .name("officekit-backend-supervisor".into())
-            .spawn(move || backend::supervise(&host, events))?;
-        // Files Finder sent before startup finished are opened now that the backend answers.
+        // Files Finder sent before startup finished are opened now.
         let waiting = app.state::<PendingOpenedFiles>().take();
         if !waiting.is_empty() {
             open_files_from_finder(app.handle(), waiting);
@@ -7174,7 +7075,8 @@ pub fn run() {
                 ergonomics::ergonomics_quick_controls_set_enabled,
                 window_snap,
                 window_snap_set_edge_enabled,
-                check_backend_status,
+                backend_state,
+                backend_prewarm,
                 open_network_settings,
                 open_cloudflare_speed_test,
                 open_checkout_page,
@@ -7364,7 +7266,8 @@ pub fn run() {
             tauri::generate_handler![
                 window_snap,
                 window_snap_set_edge_enabled,
-                check_backend_status,
+                backend_state,
+                backend_prewarm,
                 open_network_settings,
                 open_cloudflare_speed_test,
                 open_checkout_page,
@@ -7531,7 +7434,10 @@ pub fn run() {
                 headphone_motion::shutdown();
                 global_desktop::shutdown();
                 stop_dictation(app);
-                stop_backend(app);
+                if let Some(python) = app.try_state::<LicensePushClient>() {
+                    python.0.quit();
+                    agent_session::withdraw(&app.state::<AgentToken>().0);
+                }
                 crash_restart::shutdown();
             }
         });
@@ -8793,35 +8699,68 @@ mod tests {
     }
 
     #[test]
-    fn readiness_request_carries_the_ephemeral_sidecar_token() {
-        let request = health_request("127.0.0.1:8000", "secret-token");
+    fn readiness_request_sends_a_challenge_and_never_the_token() {
+        let request = health_request("127.0.0.1:8000", CHALLENGE);
 
-        assert!(request.contains("Authorization: Bearer secret-token\r\n"));
+        assert!(request.contains(&format!("X-OfficeKit-Challenge: {CHALLENGE}\r\n")));
+        assert!(!request.contains("Authorization"));
         assert!(request.starts_with("GET /api/health HTTP/1.0\r\n"));
+    }
+
+    // The same value is in tests/test_backend_main_unittest.py.
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    const CHALLENGE: &str = "00112233445566778899aabbccddeeff";
+    const PROOF: &str = "657c1a9f97131a5949389d810f607be51d6eb19c0e15c9409b37a96163c29b37";
+
+    #[test]
+    fn readiness_needs_a_proof_made_with_this_launchs_token() {
+        let answer = |proof: &str| {
+            format!(
+                "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{proof}\"}}",
+                env!("CARGO_PKG_VERSION")
+            )
+        };
+        let accepted = |proof: &str, token: &str, challenge: &str| {
+            health_response_is_accepted(answer(proof).as_bytes(), token, challenge)
+        };
+        assert!(accepted(PROOF, TOKEN, CHALLENGE));
+        assert!(!accepted(
+            PROOF,
+            "another-token-of-the-same-length",
+            CHALLENGE
+        ));
+        assert!(!accepted(PROOF, TOKEN, "ffeeddccbbaa99887766554433221100"));
+        assert!(!accepted(&PROOF[..62], TOKEN, CHALLENGE));
+        assert!(!accepted("", TOKEN, CHALLENGE));
+        assert!(!accepted("not hex", TOKEN, CHALLENGE));
     }
 
     #[test]
     fn readiness_accepts_only_the_officekit_health_payload() {
         let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\"}}",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{PROOF}\"}}",
             env!("CARGO_PKG_VERSION")
         );
 
-        assert!(health_response_is_accepted(response.as_bytes()));
+        assert!(health_response_is_accepted(
+            response.as_bytes(),
+            TOKEN,
+            CHALLENGE
+        ));
     }
 
     #[test]
     fn readiness_rejects_non_success_http_statuses() {
         let response = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\"}";
 
-        assert!(!health_response_is_accepted(response));
+        assert!(!health_response_is_accepted(response, TOKEN, CHALLENGE));
     }
 
     #[test]
     fn readiness_rejects_an_unrelated_service() {
         let response = b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"other\"}";
 
-        assert!(!health_response_is_accepted(response));
+        assert!(!health_response_is_accepted(response, TOKEN, CHALLENGE));
     }
 
     #[test]
@@ -8830,20 +8769,28 @@ mod tests {
             b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\"}";
         let wrong_version = b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"0.0.0\"}";
 
-        assert!(!health_response_is_accepted(missing_version));
-        assert!(!health_response_is_accepted(wrong_version));
+        assert!(!health_response_is_accepted(
+            missing_version,
+            TOKEN,
+            CHALLENGE
+        ));
+        assert!(!health_response_is_accepted(
+            wrong_version,
+            TOKEN,
+            CHALLENGE
+        ));
     }
 
     #[test]
     fn readiness_rejects_oversized_health_responses_even_if_json_is_valid() {
         let mut response = format!(
-            "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\"}}",
+            "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"ok\",\"service\":\"officekit-api\",\"version\":\"{}\",\"proof\":\"{PROOF}\"}}",
             env!("CARGO_PKG_VERSION")
         )
         .into_bytes();
         response.extend(std::iter::repeat(b' ').take(16 * 1024));
 
-        assert!(!health_response_is_accepted(&response));
+        assert!(!health_response_is_accepted(&response, TOKEN, CHALLENGE));
     }
 
     #[test]
@@ -8860,12 +8807,16 @@ mod tests {
 
     #[test]
     fn readiness_rejects_malformed_or_incomplete_payloads() {
-        assert!(!health_response_is_accepted(b"not http"));
+        assert!(!health_response_is_accepted(b"not http", TOKEN, CHALLENGE));
         assert!(!health_response_is_accepted(
-            b"HTTP/1.1 200 OK\r\n\r\nnot json"
+            b"HTTP/1.1 200 OK\r\n\r\nnot json",
+            TOKEN,
+            CHALLENGE
         ));
         assert!(!health_response_is_accepted(
-            b"HTTP/1.1 200 OK\r\n\r\n{\"service\":\"officekit-api\"}"
+            b"HTTP/1.1 200 OK\r\n\r\n{\"service\":\"officekit-api\"}",
+            TOKEN,
+            CHALLENGE
         ));
     }
 }

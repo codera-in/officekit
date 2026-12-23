@@ -1,11 +1,10 @@
 //! The local API as the page sees it: a loopback listener in the app process.
 //!
 //! It checks who is asking, answers the routes the app owns, and streams everything else to the
-//! Python API on its private port. A request that arrives while Python is starting again waits for
-//! it. Nothing here logs a body, a query, a token or a file name.
+//! Python API on its private port. A request that arrives while Python is stopped starts it and waits.
+//! Nothing here logs a body, a query, a token or a file name.
 
 use std::convert::Infallible;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,13 +16,11 @@ use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-/// How long a request waits for a Python API that is starting.
-const START_WAIT: Duration = Duration::from_secs(60);
-/// How long it waits for the licence to reach a new Python API before it is sent anyway.
-const LICENCE_WAIT: Duration = Duration::from_secs(10);
-const CONNECT_RETRY: Duration = Duration::from_millis(100);
+use crate::backend::Backend;
+
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 /// Requests handed to Python at the same time, each until its answer has been passed on.
 const MAX_IN_FLIGHT: usize = 64;
 /// The largest body read for a route the app answers itself.
@@ -57,11 +54,18 @@ pub type NativeRoutes = dyn Fn(&str, &str, Option<&Value>) -> (u16, Value) + Sen
 /// Whether the app answers a request, from method and path.
 pub type OwnsRoute = dyn Fn(&str, &str) -> bool + Send + Sync;
 
+/// What agents may do: their own token, and the routes it opens, by method and path.
+pub struct AgentAccess {
+    pub token: String,
+    pub allows: fn(&str, &str) -> bool,
+}
+
 pub struct Gateway {
     token: String,
-    backend: SocketAddr,
-    /// True once the running Python API has the licence.
-    ready: watch::Receiver<bool>,
+    agents: Option<AgentAccess>,
+    /// Whether the native grant is passed on. Only the app itself has one.
+    keeps_grant: bool,
+    backend: Arc<Backend>,
     in_flight: Arc<Semaphore>,
     /// The same limit for the routes answered here. Apart, so slow Python work never blocks these.
     own_in_flight: Arc<Semaphore>,
@@ -73,19 +77,34 @@ impl Gateway {
     /// `owns` says, from method and path, whether `native` answers a request.
     pub fn new(
         token: String,
-        backend: SocketAddr,
-        ready: watch::Receiver<bool>,
+        agents: AgentAccess,
+        backend: Arc<Backend>,
         owns: impl Fn(&str, &str) -> bool + Send + Sync + 'static,
         native: Arc<NativeRoutes>,
     ) -> Arc<Self> {
         Arc::new(Self {
             token,
+            agents: Some(agents),
+            keeps_grant: false,
             backend,
-            ready,
             in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             own_in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             owns: Box::new(owns),
             native,
+        })
+    }
+
+    /// For the app's own calls to Python, on a port of their own: they wake it like any other request.
+    pub fn for_app(token: String, backend: Arc<Backend>) -> Arc<Self> {
+        Arc::new(Self {
+            token,
+            agents: None,
+            keeps_grant: true,
+            backend,
+            in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            own_in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            owns: Box::new(|_, _| false),
+            native: Arc::new(|_, _, _| (404, Value::Null)),
         })
     }
 
@@ -98,7 +117,7 @@ impl Gateway {
                 Ok((stream, _)) => stream,
                 // Out of file handles, or the caller already left: neither ends the listener.
                 Err(_) => {
-                    tokio::time::sleep(CONNECT_RETRY).await;
+                    tokio::time::sleep(ACCEPT_RETRY).await;
                     continue;
                 }
             };
@@ -153,7 +172,13 @@ impl Gateway {
         if request.method() == Method::OPTIONS {
             return Answer::Own(preflight());
         }
-        if !token_is_valid(request.headers(), &self.token) {
+        let is_agent = || {
+            self.agents.as_ref().is_some_and(|agents| {
+                (agents.allows)(request.method().as_str(), path)
+                    && token_is_valid(request.headers(), &agents.token)
+            })
+        };
+        if !token_is_valid(request.headers(), &self.token) && !is_agent() {
             return Answer::Own(detail(
                 StatusCode::UNAUTHORIZED,
                 "OfficeKit desktop authentication is required.",
@@ -217,19 +242,8 @@ impl Gateway {
         let Ok(slot) = self.in_flight.clone().try_acquire_owned() else {
             return Answer::Own(busy());
         };
-        let mut ready = self.ready.clone();
-        let _ = tokio::time::timeout(LICENCE_WAIT, ready.wait_for(|ready| *ready)).await;
-        // Nothing has been sent yet, so trying again cannot run a request twice.
-        let connected = tokio::time::timeout(START_WAIT, async {
-            loop {
-                match TcpStream::connect(self.backend).await {
-                    Ok(stream) => return stream,
-                    Err(_) => tokio::time::sleep(CONNECT_RETRY).await,
-                }
-            }
-        })
-        .await;
-        let Ok(stream) = connected else {
+        // Python stays up until its answer begins; from then on it counts the request itself.
+        let Ok((_using, stream)) = self.backend.connect().await else {
             return Answer::Own(problem(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "backend_unavailable",
@@ -237,7 +251,7 @@ impl Gateway {
             ));
         };
         let _ = stream.set_nodelay(true);
-        match send(stream, request, slot).await {
+        match send(stream, request, self.keeps_grant, slot).await {
             Ok(response) => Answer::Python(response),
             Err(_) => Answer::Own(problem(
                 StatusCode::BAD_GATEWAY,
@@ -259,6 +273,7 @@ enum Answer {
 async fn send(
     stream: TcpStream,
     request: Request<Incoming>,
+    keeps_grant: bool,
     slot: OwnedSemaphorePermit,
 ) -> hyper::Result<Response<Body>> {
     let (mut sender, connection) =
@@ -267,8 +282,9 @@ async fn send(
         let _ = connection.await;
     });
     let (mut parts, body) = request.into_parts();
-    // Only the app itself may use the native grant, and it calls Python directly.
-    parts.headers.remove(NATIVE_GRANT);
+    if !keeps_grant {
+        parts.headers.remove(NATIVE_GRANT);
+    }
     parts.headers.remove(header::EXPECT);
     drop_connection_headers(&mut parts.headers);
     parts.uri = parts

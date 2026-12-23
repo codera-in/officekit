@@ -4,7 +4,7 @@
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn answers_match_the_python_search() {
-        let recorded: BTreeMap<String, Vec<String>> =
+        let recorded: std::collections::BTreeMap<String, Vec<String>> =
             serde_json::from_str(include_str!("../../tests/fixtures/tool-search-parity.json"))
                 .unwrap();
         assert!(recorded.len() > 150, "{} queries", recorded.len());

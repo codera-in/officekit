@@ -10,11 +10,14 @@ from pathlib import Path
 
 from officekit.engines import engine_comms
 from officekit.engines.engine_comms import TOOL_REGISTRY
+from officekit.mcp.session import AGENT_ROUTES
 from officekit.tool_catalog import SLICES
 
 ROOT = Path(__file__).resolve().parents[2]
 # The desktop app answers tool search itself (src-tauri/src/tool_search.rs) from this copy.
 SEARCH_INDEX_PATH = ROOT / "src-tauri" / "src" / "tool-search-index.json"
+# The routes the agent token opens (src-tauri/src/agent_session.rs).
+AGENT_ROUTES_PATH = ROOT / "src-tauri" / "src" / "agent-routes.json"
 PARITY_PATH = ROOT / "tests" / "fixtures" / "tool-search-parity.json"
 PARITY_QUERIES = (
     "", " ", "the", "of to", "zzzz", "p", "e", "pdf", "pdf e", "pdf ed", "e pdfzz", "p e", "PDF Éditor", "pdf page",
@@ -64,10 +67,15 @@ def rendered(payload):
     return "{\n" + ",\n".join(parts) + "\n}\n"
 
 
+def agent_routes():
+    return "[\n" + ",\n".join(json.dumps(route) for route in sorted(AGENT_ROUTES)) + "\n]\n"
+
+
 def main(argv):
     if argv == ["--write"]:
         SEARCH_INDEX_PATH.write_text(rendered(search_index()), encoding="utf-8")
         PARITY_PATH.write_text(rendered(search_parity()), encoding="utf-8")
+        AGENT_ROUTES_PATH.write_text(agent_routes(), encoding="utf-8")
         return 0
     if argv != ["--json"]:
         sys.stderr.write("usage: python3 -m officekit.tool_catalog --json | --write\n")

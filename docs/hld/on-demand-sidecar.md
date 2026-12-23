@@ -1,6 +1,6 @@
 # On-demand Python API behind a Rust gateway — HLD
 
-**Version:** 1.1.7 · Runtime holds, shutdown and rename journal as built; a tool that leaves the screen keeps its files, 2026-12-23. Earlier: 1.1.6 · Folder watcher built in Rust, so a watch no longer keeps Python running, 2026-12-23. Earlier: 1.1.5 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.4 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
+**Version:** 1.2.0 · Step 9 built: start on demand, idle stop and the "Initialising…" state on macOS; Windows and Linux keep Python running, 2026-12-23. Earlier: 1.1.7 · Runtime holds, shutdown and rename journal as built; a tool that leaves the screen keeps its files, 2026-12-23. Earlier: 1.1.6 · Folder watcher built in Rust, so a watch no longer keeps Python running, 2026-12-23. Earlier: 1.1.5 · Dictation cleanup and pipeline reads built; the folder watcher follows in its own pull request, 2026-12-23. Earlier: 1.1.4 · Step 6 built on macOS; other systems keep Python for system stats and processes, 2026-12-23. Earlier: 1.1.3 · Gateway built and measured; release and licence status move to step 6, 2026-12-23. Earlier: 1.1.2 · Restart after a crash as built: failed starts are retried with growing waits instead of a `failed` state; steps 2 to 4 marked built, 2026-12-23. Earlier: 1.1.1 · Review of step 1: how long a quit waits for a rename, how helpers end with the app on Linux, who writes clipboard changes between steps 3 and 5, 2026-12-23. Earlier: 1.1.0 · Owner decision: core features belong to the app itself (Rust or Swift) and Python is a background worker for PDF and converters; delivery reordered with the clipboard first, 2026-12-22. Earlier: 1.0.1 · Step 1 built and measured; the 41 MB lazy-loading floor corrected, numpy and the PDF and image libraries stay loaded at start, 2026-12-22. Earlier: 1.0.0 · First version, agreed by the owner ("ok go ahead"), 2026-12-22.
 
 Requirements, the current-state map and the measurements: `review/on-demand-sidecar/requirements.md`.
 Acceptance criteria ODS-1 … ODS-14: `docs/PRD.md`. Decision record: `docs/ARCHITECTURE.md`, 2026-12-22.
@@ -60,8 +60,8 @@ Three Rust parts, each in its own module:
   ships as dependencies of Tauri; no new runtime.
 - **`backend/native_routes/`** holds the Rust implementations of the always-on routes, one file per group.
 
-Rust features that call Python today (clipboard panels, capture bar, storage check, file intake, invoices) call the
-supervisor's client directly, not over HTTP to the gateway.
+Rust features that call Python (capture bar, storage check, file intake, invoices) use a second, private gateway port
+that keeps the native grant. So the same code starts Python for them, and none of the callers had to change.
 
 ## Lifecycle
 
@@ -71,8 +71,8 @@ supervisor's client directly, not over HTTP to the gateway.
 | A Python-backed tool opens | The page calls `backend_prewarm`. The supervisor starts Python and returns at once. |
 | First forwarded request | If Python is not ready the gateway holds the request, waits for the start, pushes the licence, then forwards it. |
 | While running | The licence is refreshed every 15 minutes. The gateway counts forwarded requests in flight. |
-| No forwarded request for `IDLE_STOP_AFTER` (300 s) | The gateway sends `POST /api/runtime-shutdowns {reason: "idle", force: false}`. `202`: Python cleans up and exits. `409`: the answer lists what is holding it; the gateway checks again when the shortest hold expires, or in 60 s. |
-| Python ends unexpectedly | State becomes `stopped`. Requests in flight get `502 backend_restarted`. Until start-on-demand (step 9) it is started again at once; after failures in a row the waits are 1 s, 5 s, then 60 s, and it never gives up. |
+| No forwarded request for `IDLE_STOP_AFTER` (300 s) | The gateway sends `POST /api/runtime-shutdowns {reason: "idle", force: false}`. `202`: Python cleans up and exits. `409`: the answer lists what is holding it; the gateway asks again after 60 s. |
+| Python ends unexpectedly | State becomes `stopped`. Requests in flight get `502 backend_restarted`. The next request starts it again. A start that fails is tried again after 0.5 s, 2 s and 5 s, within the 60 s a request waits. |
 | Quit or update | `POST /api/runtime-shutdowns {force: true}`, wait up to 3 s, then kill. While a batch rename is moving files the wait is up to 30 s. A process ended after that is rolled back from the rename journal at the next start. |
 
 A background start that nothing is waiting for never shows anything. A start has `BACKEND_START_TIMEOUT` (60 s),
@@ -121,7 +121,7 @@ As approved: nothing covers the page and there is no toast.
 - When the state becomes `ready` the slot is cleared and the tool's own progress takes over.
 - Background reads (polls, loads on open) never show it.
 - `503 backend_unavailable` and `502 backend_restarted` are mapped in the wrapper to the existing error popup with
-  the two approved messages. Each tool's own action is the retry.
+  the two approved messages. Without an open PDF the second one leaves out the words about the PDF. Each tool's own action is the retry.
 - A tool with no status slot shows nothing during the wait of about one second.
 
 Controls: none added, none moved, none removed.
@@ -154,13 +154,10 @@ versions before step 1 carry no process id, so they are left for the system to c
 
 ## Platforms
 
-One lifecycle on macOS, Windows and Linux. No Python process outlives OfficeKit (ODS-12), also
-when the app is killed: on Windows the child is placed in a job object. On Linux a process group would not end with
-its parent, and the one-file launcher sits between the app and Python, so the app gives the child the read end of a
-pipe as its input and Python exits when that pipe closes. PDF workers check that the process that owns them still
-exists. Both are tested with a hard kill of the app and of the launcher. Windows and Linux ship a one-file build that
-unpacks at every start; its start time is measured before on-demand is turned on there, and they stay always-on
-behind a build flag if it misses the 3 s target.
+One lifecycle on macOS, Windows and Linux. Python checks every 2 s that OfficeKit is still running and ends when it is
+not, the same way on every system, so no Python process outlives OfficeKit (ODS-12). This replaces the Windows job
+object and the Linux process group of the first design. Windows and Linux ship a one-file build that unpacks at every
+start, and that start has not been measured. There Python still starts with the app and is not stopped when idle.
 
 ## New direct dependencies and their triggers
 
@@ -214,7 +211,7 @@ Each pull request stays under the 50-file limit and leaves the app shippable.
 | 6 | **Built.** Release, tool search and update check in Rust; system stats, support summary and processes in Rust on macOS. Banner and licence status stay in Python: the app never asks for them | Page load and the stats poll no longer need Python |
 | 7 | **Built:** dictation cleanup in Rust; the capture bar reads pipelines from disk; folder watcher in Rust, with the Python one removed | Nothing in the background needs Python |
 | 8 | **Built.** Runtime holds and shutdown routes; rename journal | Python can report and stop safely |
-| 9 | Start-on-demand, idle stop and prewarm; "Initialising…" and the two error messages; Windows job object; final measurements | Python runs only for PDF and converter work |
+| 9 | **Built.** Start on demand, idle stop and prewarm on macOS; "Initialising…" and the two error messages; agents reach Python through the gateway | Python runs only for PDF and converter work |
 
 ## Risks
 

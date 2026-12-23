@@ -1,220 +1,368 @@
-//! Keeps the Python API running: starts it again when it ends on its own.
+//! Runs the Python API only while something needs it.
 //!
-//! A restart uses the same port and tokens, so the page and every Rust feature carry on without
-//! being told. The licence is pushed again after each start, because a new process has none.
+//! A request gets its connection from [`Backend::connect`], which starts Python when it is not
+//! running and waits until it is ready. After [`IDLE_STOP_AFTER`] without a request Python is asked to stop; it
+//! refuses while it still holds work. Every start uses the same port and tokens, so nobody has to
+//! be told about a restart.
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::net::SocketAddr;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
-/// Waits before the second, third and later attempts in a row. The first is immediate.
-const RESTART_DELAYS: [Duration; 3] = [
-    Duration::from_secs(1),
+use tokio::net::TcpStream;
+use tokio::sync::watch;
+
+pub const IDLE_STOP_AFTER: Duration = Duration::from_secs(300);
+/// When Python still held work, it is asked again after this.
+const ASK_AGAIN_AFTER: Duration = Duration::from_secs(60);
+/// A process that agreed to stop and has not after this long is ended.
+const STOP_WAIT: Duration = Duration::from_secs(30);
+/// How long a request waits for a start.
+const START_WAIT: Duration = Duration::from_secs(60);
+const CONNECT_RETRY: Duration = Duration::from_millis(100);
+/// After failed starts in a row, requests are refused at once for this long instead of trying again.
+const RETRY_DELAYS: [Duration; 3] = [
+    Duration::from_millis(500),
+    Duration::from_secs(2),
     Duration::from_secs(5),
-    Duration::from_secs(60),
 ];
-/// A process that ran this long was healthy, so its end does not count towards the delays.
-const STABLE_AFTER: Duration = Duration::from_secs(60);
 /// How often a wait looks at the wall clock. The timer behind it stands still while the Mac sleeps.
 const WALL_CLOCK_CHECK: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Stopped,
+    Starting,
+    Ready,
+    Stopping,
+    Failed,
+}
+
+/// `BackendState` in `API-CONTRACT.md`.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub state: State,
+    /// How long it has been in this state.
+    since_ms: u64,
+}
+
+/// Python could not be started.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unavailable;
 
 /// What the supervisor needs from the app; tests supply their own.
 pub trait Host {
     type Child;
     /// `Ok(None)` once the app is quitting.
     fn start(&self) -> Result<Option<Self::Child>, String>;
-    /// Waits until the API answers. An error means it ended or took too long; it is then stopped.
+    /// Waits until the API answers and has the licence. An error means it ended or took too long; it
+    /// is then stopped.
     fn wait_until_ready(&self, child: &mut Self::Child) -> Result<(), String>;
-    /// Blocks until the process ends and returns how long it ran.
-    fn wait_until_ended(&self, child: Self::Child) -> Duration;
-    /// Called after every successful restart.
-    fn restarted(&self);
-    fn wait(&self, delay: Duration);
+    /// Whether the process ended, waiting at most this long for it.
+    fn ended_within(&self, child: &mut Self::Child, wait: Duration) -> bool;
+    /// Asks it to stop. False when it still holds work or did not answer.
+    fn ask_to_stop(&self) -> bool;
+    fn kill(&self);
 }
 
-/// Watches a ready process and replaces it whenever it ends. Returns when the app is quitting.
-pub fn supervise<H: Host>(host: &H, mut child: H::Child) {
-    let mut failures = 0_usize;
-    loop {
-        if host.wait_until_ended(child) >= STABLE_AFTER {
-            failures = 0;
-        }
-        child = loop {
-            if let Some(last) = failures.checked_sub(1) {
-                host.wait(RESTART_DELAYS[last.min(RESTART_DELAYS.len() - 1)]);
-            }
-            failures += 1;
-            match host.start() {
-                Ok(None) => return,
-                Ok(Some(mut started)) => match host.wait_until_ready(&mut started) {
-                    Ok(()) => break started,
-                    Err(error) => eprintln!("OfficeKit local API did not restart: {error}"),
-                },
-                Err(error) => eprintln!("OfficeKit local API did not restart: {error}"),
-            }
-        };
-        host.restarted();
+struct Inner {
+    state: State,
+    since: Instant,
+    /// Requests handed over whose answer has not begun. Python itself counts the rest.
+    in_flight: usize,
+    /// When Python may next be asked to stop, if nothing uses it before then.
+    ask_at: Instant,
+    wanted: bool,
+    failures: usize,
+    retry_at: Option<Instant>,
+    quitting: bool,
+}
+
+pub struct Backend {
+    address: SocketAddr,
+    inner: Mutex<Inner>,
+    wake: Condvar,
+    changes: watch::Sender<State>,
+    idle_stop: Option<Duration>,
+}
+
+/// Python stays up while this exists.
+pub struct Use(Arc<Backend>);
+
+impl Drop for Use {
+    fn drop(&mut self) {
+        let mut inner = self.0.lock();
+        inner.in_flight -= 1;
+        self.0.used(&mut inner);
     }
 }
 
-/// Waits for `delay` or until told to go now, whichever is first. Time asleep counts, so work that
-/// fell due during sleep runs within half a minute of waking. Returns false when the sender is gone.
-pub fn wait_or_nudge(
-    nudges: &Receiver<()>,
-    delay: Duration,
-    wall_clock: impl Fn() -> SystemTime,
-) -> bool {
+enum Entry {
+    Ready(Use),
+    Wait,
+    Refused,
+}
+
+impl Backend {
+    /// Without `idle_stop`, Python stays up once started.
+    pub fn new(address: SocketAddr, idle_stop: Option<Duration>) -> Arc<Self> {
+        let now = Instant::now();
+        Arc::new(Self {
+            address,
+            inner: Mutex::new(Inner {
+                state: State::Stopped,
+                since: now,
+                in_flight: 0,
+                ask_at: now,
+                wanted: false,
+                failures: 0,
+                retry_at: None,
+                quitting: false,
+            }),
+            wake: Condvar::new(),
+            changes: watch::Sender::new(State::Stopped),
+            idle_stop,
+        })
+    }
+
+    /// Python's private port.
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn set(&self, inner: &mut Inner, state: State) {
+        inner.state = state;
+        inner.since = Instant::now();
+        self.changes.send_replace(state);
+        self.wake.notify_all();
+    }
+
+    fn used(&self, inner: &mut Inner) {
+        if let Some(after) = self.idle_stop {
+            inner.ask_at = Instant::now() + after;
+        }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let inner = self.lock();
+        Snapshot {
+            state: inner.state,
+            since_ms: u64::try_from(inner.since.elapsed().as_millis()).unwrap_or(u64::MAX),
+        }
+    }
+
+    pub fn changes(&self) -> watch::Receiver<State> {
+        self.changes.subscribe()
+    }
+
+    /// Starts Python if it is not running, without waiting for it.
+    pub fn prewarm(&self) {
+        let mut inner = self.lock();
+        self.used(&mut inner);
+        self.want(&mut inner);
+    }
+
+    /// False when a start failed a moment ago and is not tried again yet.
+    fn want(&self, inner: &mut Inner) -> bool {
+        if inner.state == State::Failed && inner.retry_at.is_some_and(|at| Instant::now() < at) {
+            return false;
+        }
+        if inner.state != State::Ready {
+            inner.wanted = true;
+            self.wake.notify_all();
+        }
+        true
+    }
+
+    fn try_enter(self: &Arc<Self>) -> Entry {
+        let mut inner = self.lock();
+        if inner.quitting {
+            Entry::Refused
+        } else if inner.state == State::Ready {
+            inner.in_flight += 1;
+            Entry::Ready(Use(self.clone()))
+        } else if self.want(&mut inner) {
+            Entry::Wait
+        } else {
+            Entry::Refused
+        }
+    }
+
+    /// Waits until Python is ready, starting it if needed, and keeps it up until the answer is dropped.
+    async fn enter(self: &Arc<Self>) -> Result<Use, Unavailable> {
+        let mut changes = self.changes.subscribe();
+        loop {
+            changes.borrow_and_update();
+            match self.try_enter() {
+                Entry::Ready(using) => return Ok(using),
+                Entry::Refused => return Err(Unavailable),
+                Entry::Wait => {}
+            }
+            changes.changed().await.map_err(|_| Unavailable)?;
+        }
+    }
+
+    /// A connection to a Python that is ready. It stays up until the `Use` is dropped.
+    pub async fn connect(self: &Arc<Self>) -> Result<(Use, TcpStream), Unavailable> {
+        let connected = async {
+            loop {
+                let using = self.enter().await?;
+                // It fails when Python ended a moment ago. Nothing was sent, so trying again cannot
+                // run a request twice.
+                if let Ok(stream) = TcpStream::connect(self.address).await {
+                    return Ok((using, stream));
+                }
+                drop(using);
+                tokio::time::sleep(CONNECT_RETRY).await;
+            }
+        };
+        tokio::time::timeout(START_WAIT, connected)
+            .await
+            .unwrap_or(Err(Unavailable))
+    }
+
+    /// No start and no request from here on.
+    pub fn quit(&self) {
+        self.lock().quitting = true;
+        self.wake.notify_all();
+    }
+
+    /// Waits until no process is running. False when that takes longer than `wait`.
+    pub fn stopped_within(&self, wait: Duration) -> bool {
+        let running = |inner: &mut Inner| !matches!(inner.state, State::Stopped | State::Failed);
+        let (inner, _) = self
+            .wake
+            .wait_timeout_while(self.lock(), wait, running)
+            .unwrap_or_else(|error| error.into_inner());
+        matches!(inner.state, State::Stopped | State::Failed)
+    }
+
+    /// Starts and stops the process as it is needed. Returns when the app is quitting.
+    pub fn run<H: Host>(&self, host: &H) {
+        while self.wait_until_wanted() {
+            let started = host.start().and_then(|child| match child {
+                Some(mut child) => host.wait_until_ready(&mut child).map(|()| Some(child)),
+                None => Ok(None),
+            });
+            match started {
+                Ok(Some(child)) => {
+                    self.ready();
+                    self.watch(host, child);
+                    self.set(&mut self.lock(), State::Stopped);
+                }
+                Ok(None) => {
+                    self.set(&mut self.lock(), State::Stopped);
+                    return;
+                }
+                Err(error) => {
+                    eprintln!("OfficeKit local API did not start: {error}");
+                    self.failed();
+                }
+            }
+        }
+    }
+
+    /// Returns when the process has ended.
+    fn watch<H: Host>(&self, host: &H, mut child: H::Child) {
+        loop {
+            if host.ended_within(&mut child, self.until_ask()) {
+                return;
+            }
+            if !self.begin_stop() {
+                continue;
+            }
+            if host.ask_to_stop() {
+                if !host.ended_within(&mut child, STOP_WAIT) {
+                    host.kill();
+                    host.ended_within(&mut child, STOP_WAIT);
+                }
+                return;
+            }
+            let mut inner = self.lock();
+            inner.ask_at = Instant::now() + ASK_AGAIN_AFTER;
+            inner.wanted = false;
+            self.set(&mut inner, State::Ready);
+        }
+    }
+
+    fn wait_until_wanted(&self) -> bool {
+        let mut inner = self
+            .wake
+            .wait_while(self.lock(), |inner| !inner.wanted && !inner.quitting)
+            .unwrap_or_else(|error| error.into_inner());
+        if inner.quitting {
+            return false;
+        }
+        self.set(&mut inner, State::Starting);
+        true
+    }
+
+    fn ready(&self) {
+        let mut inner = self.lock();
+        inner.wanted = false;
+        inner.failures = 0;
+        inner.retry_at = None;
+        self.used(&mut inner);
+        self.set(&mut inner, State::Ready);
+    }
+
+    fn failed(&self) {
+        let mut inner = self.lock();
+        inner.wanted = false;
+        let delay = RETRY_DELAYS[inner.failures.min(RETRY_DELAYS.len() - 1)];
+        inner.failures += 1;
+        inner.retry_at = Some(Instant::now() + delay);
+        self.set(&mut inner, State::Failed);
+    }
+
+    fn until_ask(&self) -> Duration {
+        if self.idle_stop.is_none() {
+            return Duration::from_secs(3600);
+        }
+        self.lock().ask_at.saturating_duration_since(Instant::now())
+    }
+
+    /// Holds new requests back while Python is asked, unless something is using it.
+    fn begin_stop(&self) -> bool {
+        let mut inner = self.lock();
+        let idle = self.idle_stop.is_some()
+            && !inner.quitting
+            && inner.in_flight == 0
+            && Instant::now() >= inner.ask_at;
+        if idle {
+            self.set(&mut inner, State::Stopping);
+        } else if inner.in_flight > 0 || inner.quitting {
+            // Looked at again when that is over, or in a minute.
+            inner.ask_at = inner.ask_at.max(Instant::now() + ASK_AGAIN_AFTER);
+        }
+        idle
+    }
+}
+
+/// Waits for `delay`. Time asleep counts, so work that fell due during sleep runs within half a
+/// minute of waking.
+pub fn wait_awake_or_asleep(delay: Duration, wall_clock: impl Fn() -> SystemTime) {
     let started = Instant::now();
     let wall_started = wall_clock();
     loop {
-        let awake = started.elapsed();
         // A clock set back reads as no time passed; the timer still ends the wait.
         let wall = wall_clock()
             .duration_since(wall_started)
             .unwrap_or_default();
-        let left = delay.saturating_sub(awake.max(wall));
+        let left = delay.saturating_sub(started.elapsed().max(wall));
         if left.is_zero() {
-            return true;
+            return;
         }
-        match nudges.recv_timeout(left.min(WALL_CLOCK_CHECK)) {
-            Ok(()) => return true,
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return false,
-        }
+        std::thread::sleep(left.min(WALL_CLOCK_CHECK));
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::RefCell;
-    use std::sync::mpsc;
-
-    use super::*;
-
-    /// Each start takes the next planned outcome: how long the process runs, or why it fails.
-    struct Fake {
-        plan: RefCell<Vec<Result<u64, &'static str>>>,
-        log: RefCell<Vec<String>>,
-    }
-
-    impl Fake {
-        fn run(first: u64, plan: &[Result<u64, &'static str>]) -> Vec<String> {
-            let fake = Self {
-                plan: RefCell::new(plan.iter().rev().copied().collect()),
-                log: RefCell::default(),
-            };
-            supervise(&fake, Ok(first));
-            fake.log.into_inner()
-        }
-
-        fn note(&self, line: impl Into<String>) {
-            self.log.borrow_mut().push(line.into());
-        }
-    }
-
-    impl Host for Fake {
-        type Child = Result<u64, &'static str>;
-
-        fn start(&self) -> Result<Option<Self::Child>, String> {
-            match self.plan.borrow_mut().pop() {
-                None => Ok(None),
-                Some(Err("spawn")) => Err("spawn".into()),
-                Some(outcome) => Ok(Some(outcome)),
-            }
-        }
-
-        fn wait_until_ready(&self, child: &mut Self::Child) -> Result<(), String> {
-            child.map(|_| ()).map_err(str::to_string)
-        }
-
-        fn wait_until_ended(&self, child: Self::Child) -> Duration {
-            Duration::from_secs(child.expect("only a ready process is watched"))
-        }
-
-        fn restarted(&self) {
-            self.note("restarted");
-        }
-
-        fn wait(&self, delay: Duration) {
-            self.note(format!("wait {}", delay.as_secs()));
-        }
-    }
-
-    #[test]
-    fn a_process_that_ends_is_started_again_at_once() {
-        assert_eq!(
-            Fake::run(3600, &[Ok(3600), Ok(90)]),
-            ["restarted", "restarted"]
-        );
-    }
-
-    #[test]
-    fn quitting_does_not_start_it_again() {
-        assert!(Fake::run(3600, &[]).is_empty());
-    }
-
-    #[test]
-    fn repeated_failures_wait_longer_and_never_give_up() {
-        let plan = [
-            Err("ended early"),
-            Err("spawn"),
-            Err("ended early"),
-            Err("ended early"),
-            Ok(3600),
-            Ok(3600),
-        ];
-        assert_eq!(
-            Fake::run(3600, &plan),
-            [
-                "wait 1",
-                "wait 5",
-                "wait 60",
-                "wait 60",
-                "restarted",
-                "restarted"
-            ],
-            "a stable run starts the count again"
-        );
-    }
-
-    #[test]
-    fn a_process_that_ends_soon_after_every_start_is_not_restarted_in_a_tight_loop() {
-        assert_eq!(
-            Fake::run(1, &[Ok(1), Ok(1), Ok(1)]),
-            [
-                "restarted",
-                "wait 1",
-                "restarted",
-                "wait 5",
-                "restarted",
-                "wait 60"
-            ]
-        );
-    }
-
-    #[test]
-    fn a_wait_ends_on_a_nudge_after_sleep_or_when_the_app_is_done_with_it() {
-        let hour = Duration::from_secs(3600);
-        let (sender, nudges) = mpsc::channel();
-        sender.send(()).unwrap();
-        assert!(wait_or_nudge(&nudges, hour, SystemTime::now));
-
-        // The wall clock moved on an hour while the timer did not: the Mac slept.
-        let reads = RefCell::new(0);
-        let woke = || {
-            *reads.borrow_mut() += 1;
-            SystemTime::UNIX_EPOCH + hour * u32::from(*reads.borrow() > 1)
-        };
-        assert!(wait_or_nudge(&nudges, hour, woke));
-
-        // The clock was set back: the timer still ends the wait.
-        let reads = RefCell::new(0);
-        let set_back = || {
-            *reads.borrow_mut() += 1;
-            SystemTime::UNIX_EPOCH + hour * u32::from(*reads.borrow() == 1)
-        };
-        assert!(wait_or_nudge(&nudges, Duration::from_millis(20), set_back));
-
-        drop(sender);
-        assert!(!wait_or_nudge(&nudges, hour, SystemTime::now));
-    }
-}
+#[path = "backend_tests.rs"]
+pub mod tests;

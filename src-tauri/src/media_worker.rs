@@ -67,6 +67,8 @@ fn refusal(status: u16, value: &Value) -> SubmitError {
     });
     match status {
         503 if is_full => SubmitError::QueueFull,
+        // Made by the gateway: Python is busy or could not start.
+        503 if value["error"]["code"].is_string() => SubmitError::Unavailable,
         401 | 403 | 502 => SubmitError::Unavailable,
         _ => SubmitError::Refused,
     }
@@ -368,6 +370,11 @@ mod tests {
                 503,
                 detail("This media operation is not available in this workbench yet."),
                 SubmitError::Refused,
+            ),
+            (
+                503,
+                json!({"error": {"code": "backend_unavailable", "message": "x"}}),
+                SubmitError::Unavailable,
             ),
             (403, detail("license_required"), SubmitError::Unavailable),
             (422, detail("invalid"), SubmitError::Refused),
