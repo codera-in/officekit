@@ -264,7 +264,8 @@ test('Collage builds a live preview from the engine, saves collage.png and offer
   await page.locator('#b-act').click();
   await expect(page.locator('#status')).toContainText('Saved. Your originals are unchanged.');
   expect((await calls(page, 'result_save'))[0].suggestedName).toBe('collage.png');
-  await page.locator('#status [data-fi="reveal"]').click();
+  await expect(page.locator('#b-act')).toHaveText('Show in Finder');
+  await page.locator('#b-act').click();
   expect(await calls(page, 'result_reveal')).toHaveLength(1);
   await page.locator('#v-tool [data-fk="mode"][data-v="pages"]').click();
   await expect(page.locator('#fi-read')).toHaveText('1 page · 24 per page');

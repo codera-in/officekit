@@ -97,7 +97,12 @@ test('Merge opens empty, takes 2–20 PDFs in the order shown, and Download save
   const [saved] = await calls(page, 'result_save');
   expect(saved.suggestedName).toBe('a_merged.pdf');
   expect(Buffer.from(saved.base64Data, 'base64').toString()).toContain('%PDF-1.7');
-  await page.locator('#tresult [data-tact="reveal"]').click();
+  // Saved once, said once: the filled button now opens Finder, and a change makes it save again.
+  const main = page.locator('#abar .btn.primary:visible');
+  await expect(main).toHaveText('Show in Finder');
+  await expect(page.locator('#toast')).not.toHaveClass(/on/);
+  await expect(page.locator('#tresult [data-tact="reveal"]')).toBeHidden();
+  await main.click();
   await expect.poll(() => calls(page, 'result_reveal')).toHaveLength(1);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   const runs = await page.evaluate(() => window.OfficeKitPdfRuns.list());
@@ -427,7 +432,8 @@ test('Delete pages: pressing marks real pages, ⇧ marks a run, the new numbers 
   await page.locator('#b-act').click();
   await expect.poll(() => calls(page, 'result_save')).toHaveLength(1);
   expect((await calls(page, 'result_save'))[0].suggestedName).toBe('report_pages-removed.pdf');
-  await page.locator('#v-tool [data-tact="reveal"]').click();
+  await expect(page.locator('#b-act')).toHaveText('Show in Finder');
+  await page.locator('#b-act').click();
   await expect.poll(() => calls(page, 'result_reveal')).toHaveLength(1);
   expect((await page.evaluate(() => window.OfficeKitPdfRuns.list()))[0]).toMatchObject({ tool: 'pdf_delete_pages', state: 'done', output: 'report_pages-removed.pdf' });
   await page.locator('#v-tool [data-pg="back"]').click(); // the pages are still marked as they were

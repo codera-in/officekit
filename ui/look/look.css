@@ -909,3 +909,5 @@ a.link:active{display:inline-block}
 .mt .rlist .li{align-items:center}.mt .rlist .li>span:not(.mt-look){font-family:var(--font);font-variant-numeric:tabular-nums}
 .mt .li .mt-look{width:52px;height:38px;border-radius:6px;background:var(--raised);flex:none}.mt .li .mt-peaks{gap:1px;padding:6px}.mt .li .mt-peaks i:nth-child(n+25){display:none}
 .mt-done .rlist{margin-top:12px}
+/* The filled button already offers it (ui/wire/results.js savedBar). Its place stays, so nothing moves under a press. */
+.is-saved :is([data-tact="reveal"],[data-fi="reveal"]){visibility:hidden}

@@ -200,7 +200,7 @@ if(OfficeKitData.source==='real'){
       const at=new Date().toISOString(); RUNS.unshift({id:crypto.randomUUID(),tool:spec.id,title:BYID[spec.id].n,state:'done',started:at,finished:at,output:l.out.name,error:''}); RUNS.splice(50);
       Object.assign(ts,{out:l.out,done:true,saved:r.state==='saved',took:0,pdfMsg:'',stopNote:''}); ts.result=resultFor(spec,ts,l.done);
       if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); resultInView(); }
-      if(r.state==='saved'){ toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your original PDF remains unchanged.`,'ok'); } else say('Download started. Your original PDF remains unchanged.','ok');
+      if(r.state==='saved'){ toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your originals are unchanged.`,'ok'); } else say('Download started. Your originals are unchanged.','ok');
     }catch(e){ say(e.message,'bad'); }
   }
   document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('#dk [data-dk]'), ts=b&&st.spec&&tstate(st.spec); if(ts&&ts.look){ ts.look.before=b.dataset.dk==='before'; deskNow(); } });
@@ -311,8 +311,8 @@ if(OfficeKitData.source==='real'){
     if(coreTask(spec.id)==='tables') return tableExport(spec);
     try{ const r=await resultSave(o.blob,o.name);
       if(r.state==='cancelled') return;
-      if(r.state==='saved'){ ts.saved=true; if(ts.result) ts.result.reveal=true; if(here(spec)){ paintResult(spec); bar(spec); } toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your original PDF remains unchanged.`,'ok'); }
-      else say('Download started. Your original PDF remains unchanged.','ok');
+      if(r.state==='saved'){ ts.saved=true; if(ts.result) ts.result.reveal=true; if(here(spec)){ paintResult(spec); bar(spec); } toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your originals are unchanged.`,'ok'); }
+      else say('Download started. Your originals are unchanged.','ok');
     }catch(e){ say(e.message,'bad'); }
   }
   async function tableExport(spec){
@@ -322,7 +322,7 @@ if(OfficeKitData.source==='real'){
     try{ const r=await CL.exportTable(file,tb,fmt), o=await resultSave(r.blob,name);
       if(o.state==='cancelled'){ say(''); return; }
       if(o.state==='saved'){ ts.saved=true; toast(`Saved ${o.name}.`); }
-      say(`${name} is ready. The original PDF is unchanged.`,'ok');
+      say(`${name} is ready. Your original is unchanged.`,'ok');
     }catch(e){ say(e.message||'The table export could not be completed. Preview the PDF again and retry.','bad'); }
   }
   async function copy(spec){
@@ -381,7 +381,7 @@ if(OfficeKitData.source==='real'){
   // A finished result is on screen: never above the window, nor under a long list of options in a narrow one.
   function resultInView(){
     const c=$('#tresult .rcard'), sc=$('#scroll'); if(!c||!sc) return; const s=sc.getBoundingClientRect(), y=c.getBoundingClientRect().top-s.top;
-    if(y<0) sc.scrollTop=0; else if(y>s.height*.45) sc.scrollTop+=y-56; // 56: the path stays above it
+    if(y<64||y>s.height*.45) sc.scrollTop+=y-72; // the path covers the first 56
   }
   function resultPages(out,el){
     const b=$('.nl-file',el)&&$('.rbody',el); if(!b||out.pages===null||!out.blob||!(out.from||/\.pdf$/i.test(out.name||''))) return;
@@ -546,8 +546,8 @@ if(OfficeKitData.source==='real'){
   async function pagesSave(spec){
     const ts=tstate(spec), o=ts.out; if(!o) return;
     try{ const r=await resultSave(o.blob,o.name); if(r.state==='cancelled') return;
-      if(r.state==='saved'){ ts.saved=true; redrawPages(spec); toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your original PDF remains unchanged.`,'ok'); }
-      else say('Download started. Your original PDF remains unchanged.','ok');
+      if(r.state==='saved'){ ts.saved=true; redrawPages(spec); toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your originals are unchanged.`,'ok'); }
+      else say('Download started. Your originals are unchanged.','ok');
     }catch(e){ say(e.message,'bad'); }
   }
   function pagesBar(spec){

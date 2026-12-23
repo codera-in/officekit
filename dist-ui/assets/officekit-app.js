@@ -47205,7 +47205,7 @@ async function resultCopy(text){
   catch(_){ throw Error('Clipboard access failed. Download the result instead.'); }
   const p=lastPress; if(p&&performance.now()-p.t<900&&p.el.isConnected&&!p.el._cm&&isCopyEl(p.el)) copyMorph(p.el);
 }
-async function resultSave(blob,fileName){
+async function resultSaveFile(blob,fileName){
   if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MB save limit.');
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
   if(typeof invoke==='function'){
@@ -47223,6 +47223,45 @@ async function resultSave(blob,fileName){
   catch(_){ throw Error('The download could not be started. Try again.'); }
   finally{ setTimeout(()=>URL.revokeObjectURL(href),1000); }
   return {state:'download-started',name:fileName};
+}
+/* A saved file is saved: the page's filled Download or Save button becomes Show in Finder until something on the page
+   changes (not after a save from a dialog or a second button: the main one still has its own work to do), and the file's name is said once (in the status line; the floating note only where there is no such line). */
+const SAVED={spec:null,html:'',btn:null,main:false}, SAVED_SAYS='Show in Finder';
+const savedShown=()=>SAVED.btn&&SAVED.btn.textContent===SAVED_SAYS;
+function savedBar(){
+  if(savedShown()&&SAVED.spec&&st.spec===SAVED.spec) return;
+  SAVED.btn=null;
+  const b=SAVED.spec&&st.view==='tool'&&st.spec===SAVED.spec&&$('#abar').classList.contains('on')
+    &&$$('#abar .btn.primary').find(x=>!x.hidden&&!x.disabled&&/^(Download|Save)\b/.test(x.textContent.trim()));
+  if(b){ SAVED.btn=b; SAVED.html=b.innerHTML; b.innerHTML=`${ico('folder')}<span>${SAVED_SAYS}</span>`; }
+  $('#win').classList.toggle('is-saved',!!b);
+}
+function savedEnd(){ if(savedShown()) SAVED.btn.innerHTML=SAVED.html; SAVED.spec=null; savedBar(); }
+async function resultSave(blob,fileName){
+  const spec=st.view==='tool'?st.spec:null, main=SAVED.main, r=await resultSaveFile(blob,fileName);
+  if(r.state==='saved'){ savedEnd(); if(main){ SAVED.spec=spec; setTimeout(savedBar,0); } }
+  return r;
+}
+{
+  const wrap=fn=>function(){ if(savedShown()) SAVED.btn.innerHTML=SAVED.html; const r=fn.apply(this,arguments); queueMicrotask(savedBar); return r; }; // after the tools' own changes to the bar
+  ownBar=wrap(ownBar); bar=wrap(bar);
+  // Whatever may change the result ends it: a press on a control or a drawing, a key, typing, a drop, another page.
+  const CHANGES='button,a,label,svg,canvas,[role],[tabindex],[draggable]', KEEPS='summary,[data-copy],[data-cp],[data-tact="copy"]';
+  const inTool=e=>SAVED.spec&&e.target.closest&&e.target.closest('#v-tool');
+  document.addEventListener('pointerdown',e=>{ const t=inTool(e)&&e.target.closest(CHANGES); if(t&&t.id!=='v-tool'&&!t.closest(KEEPS)) savedEnd(); },true);
+  document.addEventListener('keydown',e=>{ if(SAVED.spec&&!/^(Tab|Enter|Shift|Meta|Alt|Control|Escape)$/.test(e.key)&&!((e.metaKey||e.ctrlKey)&&/^[ck]$/i.test(e.key))) savedEnd(); },true);
+  ['input','change'].forEach(k=>document.addEventListener(k,e=>{ if(inTool(e)) savedEnd(); },true));
+  document.addEventListener('drop',savedEnd,true);
+  const show_rs=show; show=function(view){ if(st.view!=='tool'||view!=='tool') savedEnd(); return show_rs.apply(this,arguments); };
+  document.addEventListener('click',e=>{
+    const pressed=e.target.closest&&e.target.closest('button,a'); if(pressed) SAVED.main=!!pressed.closest('#abar')&&pressed.classList.contains('primary');
+    const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+    if(savedShown()&&SAVED.btn.contains(e.target)){ e.preventDefault(); e.stopImmediatePropagation();
+      if(typeof f==='function') Promise.resolve(f('result_reveal')).catch(()=>toast('Finder could not show the saved file.')); return; }
+  },true);
+  const toast_rs=toast;
+  toast=function(m){ if(!/^Saved .+\.$/.test(m)||st.view!=='tool') return toast_rs(m);
+    setTimeout(()=>{ if(!($('#abar').classList.contains('on')&&$('#status').textContent.includes(m.slice(0,-1)))) toast_rs(m); },0); };
 }
 
 
@@ -48751,7 +48790,7 @@ if(OfficeKitData.source==='real'){
       const at=new Date().toISOString(); RUNS.unshift({id:crypto.randomUUID(),tool:spec.id,title:BYID[spec.id].n,state:'done',started:at,finished:at,output:l.out.name,error:''}); RUNS.splice(50);
       Object.assign(ts,{out:l.out,done:true,saved:r.state==='saved',took:0,pdfMsg:'',stopNote:''}); ts.result=resultFor(spec,ts,l.done);
       if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); resultInView(); }
-      if(r.state==='saved'){ toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your original PDF remains unchanged.`,'ok'); } else say('Download started. Your original PDF remains unchanged.','ok');
+      if(r.state==='saved'){ toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your originals are unchanged.`,'ok'); } else say('Download started. Your originals are unchanged.','ok');
     }catch(e){ say(e.message,'bad'); }
   }
   document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('#dk [data-dk]'), ts=b&&st.spec&&tstate(st.spec); if(ts&&ts.look){ ts.look.before=b.dataset.dk==='before'; deskNow(); } });
@@ -48862,8 +48901,8 @@ if(OfficeKitData.source==='real'){
     if(coreTask(spec.id)==='tables') return tableExport(spec);
     try{ const r=await resultSave(o.blob,o.name);
       if(r.state==='cancelled') return;
-      if(r.state==='saved'){ ts.saved=true; if(ts.result) ts.result.reveal=true; if(here(spec)){ paintResult(spec); bar(spec); } toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your original PDF remains unchanged.`,'ok'); }
-      else say('Download started. Your original PDF remains unchanged.','ok');
+      if(r.state==='saved'){ ts.saved=true; if(ts.result) ts.result.reveal=true; if(here(spec)){ paintResult(spec); bar(spec); } toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your originals are unchanged.`,'ok'); }
+      else say('Download started. Your originals are unchanged.','ok');
     }catch(e){ say(e.message,'bad'); }
   }
   async function tableExport(spec){
@@ -48873,7 +48912,7 @@ if(OfficeKitData.source==='real'){
     try{ const r=await CL.exportTable(file,tb,fmt), o=await resultSave(r.blob,name);
       if(o.state==='cancelled'){ say(''); return; }
       if(o.state==='saved'){ ts.saved=true; toast(`Saved ${o.name}.`); }
-      say(`${name} is ready. The original PDF is unchanged.`,'ok');
+      say(`${name} is ready. Your original is unchanged.`,'ok');
     }catch(e){ say(e.message||'The table export could not be completed. Preview the PDF again and retry.','bad'); }
   }
   async function copy(spec){
@@ -48932,7 +48971,7 @@ if(OfficeKitData.source==='real'){
   // A finished result is on screen: never above the window, nor under a long list of options in a narrow one.
   function resultInView(){
     const c=$('#tresult .rcard'), sc=$('#scroll'); if(!c||!sc) return; const s=sc.getBoundingClientRect(), y=c.getBoundingClientRect().top-s.top;
-    if(y<0) sc.scrollTop=0; else if(y>s.height*.45) sc.scrollTop+=y-56; // 56: the path stays above it
+    if(y<64||y>s.height*.45) sc.scrollTop+=y-72; // the path covers the first 56
   }
   function resultPages(out,el){
     const b=$('.nl-file',el)&&$('.rbody',el); if(!b||out.pages===null||!out.blob||!(out.from||/\.pdf$/i.test(out.name||''))) return;
@@ -49097,8 +49136,8 @@ if(OfficeKitData.source==='real'){
   async function pagesSave(spec){
     const ts=tstate(spec), o=ts.out; if(!o) return;
     try{ const r=await resultSave(o.blob,o.name); if(r.state==='cancelled') return;
-      if(r.state==='saved'){ ts.saved=true; redrawPages(spec); toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your original PDF remains unchanged.`,'ok'); }
-      else say('Download started. Your original PDF remains unchanged.','ok');
+      if(r.state==='saved'){ ts.saved=true; redrawPages(spec); toast(`Saved ${r.name}.`); say(`Saved ${r.name}. Your originals are unchanged.`,'ok'); }
+      else say('Download started. Your originals are unchanged.','ok');
     }catch(e){ say(e.message,'bad'); }
   }
   function pagesBar(spec){

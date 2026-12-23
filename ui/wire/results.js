@@ -18,7 +18,7 @@ async function resultCopy(text){
   catch(_){ throw Error('Clipboard access failed. Download the result instead.'); }
   const p=lastPress; if(p&&performance.now()-p.t<900&&p.el.isConnected&&!p.el._cm&&isCopyEl(p.el)) copyMorph(p.el);
 }
-async function resultSave(blob,fileName){
+async function resultSaveFile(blob,fileName){
   if(!(blob instanceof Blob)||blob.size>64*1024*1024) throw Error('Result exceeds the 64 MB save limit.');
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
   if(typeof invoke==='function'){
@@ -36,5 +36,44 @@ async function resultSave(blob,fileName){
   catch(_){ throw Error('The download could not be started. Try again.'); }
   finally{ setTimeout(()=>URL.revokeObjectURL(href),1000); }
   return {state:'download-started',name:fileName};
+}
+/* A saved file is saved: the page's filled Download or Save button becomes Show in Finder until something on the page
+   changes (not after a save from a dialog or a second button: the main one still has its own work to do), and the file's name is said once (in the status line; the floating note only where there is no such line). */
+const SAVED={spec:null,html:'',btn:null,main:false}, SAVED_SAYS='Show in Finder';
+const savedShown=()=>SAVED.btn&&SAVED.btn.textContent===SAVED_SAYS;
+function savedBar(){
+  if(savedShown()&&SAVED.spec&&st.spec===SAVED.spec) return;
+  SAVED.btn=null;
+  const b=SAVED.spec&&st.view==='tool'&&st.spec===SAVED.spec&&$('#abar').classList.contains('on')
+    &&$$('#abar .btn.primary').find(x=>!x.hidden&&!x.disabled&&/^(Download|Save)\b/.test(x.textContent.trim()));
+  if(b){ SAVED.btn=b; SAVED.html=b.innerHTML; b.innerHTML=`${ico('folder')}<span>${SAVED_SAYS}</span>`; }
+  $('#win').classList.toggle('is-saved',!!b);
+}
+function savedEnd(){ if(savedShown()) SAVED.btn.innerHTML=SAVED.html; SAVED.spec=null; savedBar(); }
+async function resultSave(blob,fileName){
+  const spec=st.view==='tool'?st.spec:null, main=SAVED.main, r=await resultSaveFile(blob,fileName);
+  if(r.state==='saved'){ savedEnd(); if(main){ SAVED.spec=spec; setTimeout(savedBar,0); } }
+  return r;
+}
+{
+  const wrap=fn=>function(){ if(savedShown()) SAVED.btn.innerHTML=SAVED.html; const r=fn.apply(this,arguments); queueMicrotask(savedBar); return r; }; // after the tools' own changes to the bar
+  ownBar=wrap(ownBar); bar=wrap(bar);
+  // Whatever may change the result ends it: a press on a control or a drawing, a key, typing, a drop, another page.
+  const CHANGES='button,a,label,svg,canvas,[role],[tabindex],[draggable]', KEEPS='summary,[data-copy],[data-cp],[data-tact="copy"]';
+  const inTool=e=>SAVED.spec&&e.target.closest&&e.target.closest('#v-tool');
+  document.addEventListener('pointerdown',e=>{ const t=inTool(e)&&e.target.closest(CHANGES); if(t&&t.id!=='v-tool'&&!t.closest(KEEPS)) savedEnd(); },true);
+  document.addEventListener('keydown',e=>{ if(SAVED.spec&&!/^(Tab|Enter|Shift|Meta|Alt|Control|Escape)$/.test(e.key)&&!((e.metaKey||e.ctrlKey)&&/^[ck]$/i.test(e.key))) savedEnd(); },true);
+  ['input','change'].forEach(k=>document.addEventListener(k,e=>{ if(inTool(e)) savedEnd(); },true));
+  document.addEventListener('drop',savedEnd,true);
+  const show_rs=show; show=function(view){ if(st.view!=='tool'||view!=='tool') savedEnd(); return show_rs.apply(this,arguments); };
+  document.addEventListener('click',e=>{
+    const pressed=e.target.closest&&e.target.closest('button,a'); if(pressed) SAVED.main=!!pressed.closest('#abar')&&pressed.classList.contains('primary');
+    const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+    if(savedShown()&&SAVED.btn.contains(e.target)){ e.preventDefault(); e.stopImmediatePropagation();
+      if(typeof f==='function') Promise.resolve(f('result_reveal')).catch(()=>toast('Finder could not show the saved file.')); return; }
+  },true);
+  const toast_rs=toast;
+  toast=function(m){ if(!/^Saved .+\.$/.test(m)||st.view!=='tool') return toast_rs(m);
+    setTimeout(()=>{ if(!($('#abar').classList.contains('on')&&$('#status').textContent.includes(m.slice(0,-1)))) toast_rs(m); },0); };
 }
 
