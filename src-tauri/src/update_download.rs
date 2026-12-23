@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Hosts the download may start at or be redirected through: the update link on officekit.app and the
 /// GitHub release assets it redirects to.
@@ -190,12 +190,14 @@ pub fn stream_and_verify<R: Read, W: Write>(
 }
 
 /// Fetch `url`, following at most [`MAX_REDIRECTS`] redirects that stay on allowed hosts, and return the
-/// final response. `allowed` decides each hop (the app passes the host allow-list; tests pass a local one).
+/// final response. `limit` is for all of it together, the final body included. `allowed` decides each hop (the app passes the host allow-list; tests pass a local one).
 pub(crate) fn open_following_redirects(
     agent: &ureq::Agent,
     url: &str,
     allowed: &dyn Fn(&str) -> bool,
+    limit: Duration,
 ) -> Result<ureq::http::Response<ureq::Body>, UpdateError> {
+    let deadline = Instant::now() + limit;
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         if !allowed(&current) {
@@ -203,6 +205,9 @@ pub(crate) fn open_following_redirects(
         }
         let response = agent
             .get(&current)
+            .config()
+            .timeout_global(Some(deadline.saturating_duration_since(Instant::now())))
+            .build()
             .call()
             .map_err(|_| UpdateError::Network)?;
         let status = response.status().as_u16();
@@ -224,13 +229,15 @@ pub(crate) fn open_following_redirects(
     Err(UpdateError::Network)
 }
 
+/// How long a whole download may take.
+const DOWNLOAD_LIMIT: Duration = Duration::from_secs(3600);
+
 fn build_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .max_redirects(0)
         .max_redirects_will_error(false)
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_global(Some(Duration::from_secs(3600)))
         .build()
         .into()
 }
@@ -262,7 +269,7 @@ fn download_with(
 ) -> Result<PathBuf, UpdateError> {
     let final_path = directory.join(installer_file_name(&request.version));
     let partial_path = directory.join(format!("{}.part", installer_file_name(&request.version)));
-    let response = open_following_redirects(agent, &request.url, allowed)?;
+    let response = open_following_redirects(agent, &request.url, allowed, DOWNLOAD_LIMIT)?;
     let mut reader = response
         .into_body()
         .into_with_config()
@@ -886,8 +893,41 @@ mod tests {
     #[test]
     fn a_hop_to_a_host_that_is_not_allowed_is_refused_before_any_request() {
         let agent = build_agent();
-        let result =
-            open_following_redirects(&agent, "https://evil.example/x", &is_allowed_https_url);
+        let result = open_following_redirects(
+            &agent,
+            "https://evil.example/x",
+            &is_allowed_https_url,
+            DOWNLOAD_LIMIT,
+        );
         assert!(matches!(result, Err(UpdateError::Network)));
+    }
+
+    #[test]
+    fn one_time_limit_covers_the_answer_and_its_body() {
+        let limit = Duration::from_millis(300);
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n";
+        // Silent from the start, and silent after the head.
+        for sent in ["", head] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/x", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0_u8; 2048]);
+                let _ = stream.write_all(sent.as_bytes());
+                // Until the caller gives up.
+                let _ = stream.read(&mut [0_u8; 1]);
+            });
+            let started = Instant::now();
+            let read =
+                open_following_redirects(&build_agent(), &url, &|_| true, limit).map(|response| {
+                    response
+                        .into_body()
+                        .into_reader()
+                        .read_to_end(&mut Vec::new())
+                });
+            assert!(!matches!(read, Ok(Ok(_))), "nothing arrived");
+            assert!(started.elapsed() < Duration::from_secs(3));
+            server.join().unwrap();
+        }
     }
 }

@@ -60,6 +60,8 @@ pub struct Gateway {
     /// True once the running Python API has the licence.
     ready: watch::Receiver<bool>,
     in_flight: Arc<Semaphore>,
+    /// The same limit for the routes answered here. Apart, so slow Python work never blocks these.
+    own_in_flight: Arc<Semaphore>,
     owns: fn(&str, &str) -> bool,
     native: Arc<NativeRoutes>,
 }
@@ -78,6 +80,7 @@ impl Gateway {
             backend,
             ready,
             in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            own_in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             owns,
             native,
         })
@@ -160,6 +163,9 @@ impl Gateway {
     }
 
     async fn answer_natively(&self, request: Request<Incoming>) -> Response<Body> {
+        let Ok(slot) = self.own_in_flight.clone().try_acquire_owned() else {
+            return busy();
+        };
         let (parts, body) = request.into_parts();
         let too_large = || detail(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.");
         // A declared size is refused before anything is read; the limit below covers the rest.
@@ -173,6 +179,8 @@ impl Gateway {
         };
         let native = self.native.clone();
         let answer = tokio::task::spawn_blocking(move || {
+            // Held until the work ends, even when the caller has left.
+            let _slot = slot;
             let body = if bytes.is_empty() {
                 None
             } else {
@@ -204,11 +212,7 @@ impl Gateway {
 
     async fn forward(&self, request: Request<Incoming>) -> Answer {
         let Ok(slot) = self.in_flight.clone().try_acquire_owned() else {
-            return Answer::Own(problem(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "backend_busy",
-                "OfficeKit is busy. Try again in a moment.",
-            ));
+            return Answer::Own(busy());
         };
         let mut ready = self.ready.clone();
         let _ = tokio::time::timeout(LICENCE_WAIT, ready.wait_for(|ready| *ready)).await;
@@ -345,6 +349,14 @@ fn problem(status: StatusCode, code: &str, message: &str) -> Response<Body> {
     reply(
         status,
         &json!({"error": {"code": code, "message": message}}),
+    )
+}
+
+fn busy() -> Response<Body> {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "backend_busy",
+        "OfficeKit is busy. Try again in a moment.",
     )
 }
 

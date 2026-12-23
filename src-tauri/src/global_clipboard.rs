@@ -154,10 +154,7 @@ impl ClipboardClient {
         body: Option<&Value>,
     ) -> Result<(u16, Value), String> {
         if !self.licensed {
-            return Ok((
-                403,
-                json!({"error": {"code": "license_required", "message": "An active OfficeKit licence is required."}}),
-            ));
+            return Ok((403, license_required()));
         }
         let store = self
             .store
@@ -169,6 +166,11 @@ impl ClipboardClient {
     fn ok(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
         accepted(self.request(method, path, body)?)
     }
+}
+
+/// The answer to a paid request without a licence.
+pub fn license_required() -> Value {
+    json!({"error": {"code": "license_required", "message": "An active OfficeKit licence is required."}})
 }
 
 /// Answers the page's `/api/clipboard/*` requests.
@@ -1822,6 +1824,8 @@ impl Worker {
         let store = self.store();
         let enabled = crate::global_desktop::desktop_enabled(&self.app);
         let settings = match read_settings(&store) {
+            // A build without the clipboard cannot show or stop it, so it never captures.
+            SettingsRead::Ready(_) if !crate::own_routes::has_clipboard() => Value::Null,
             SettingsRead::Ready(settings) => settings,
             SettingsRead::Locked => Value::Null,
             SettingsRead::Unavailable => {
@@ -1933,27 +1937,23 @@ impl Worker {
                 })
         } else if action == ACTION_LAUNCHER {
             self.mode = PanelMode::Launcher;
-            self.sidecar()
-                .ok_or_else(|| "The app is still starting".to_string())
-                .and_then(|sidecar| sidecar.ok("GET", "/api/tools/search?q=", None))
-                .and_then(|tools| {
-                    let snippets = store
-                        .ok("GET", "/api/clipboard/snippets", None)
-                        .unwrap_or(Value::Null);
-                    let home = self.app.path().home_dir().ok();
-                    let apps = launcher_apps::installed_apps(home.as_deref());
-                    let filters = crate::global_desktop::launcher_filters(&self.app);
-                    let recent = combined_recent(&self.recent);
-                    let desktop_rows = crate::desktops::launcher_rows_for(&self.app);
-                    let sources = LauncherSources {
-                        apps: &apps,
-                        recent: &recent,
-                        filters: &filters,
-                        desktops: &desktop_rows,
-                        options: crate::global_desktop::launcher_options(&self.app),
-                    };
-                    Ok(launcher_panel(&tools, &snippets, &sources))
-                })
+            let tools = crate::own_routes::launcher_tools();
+            let snippets = store
+                .ok("GET", "/api/clipboard/snippets", None)
+                .unwrap_or(Value::Null);
+            let home = self.app.path().home_dir().ok();
+            let apps = launcher_apps::installed_apps(home.as_deref());
+            let filters = crate::global_desktop::launcher_filters(&self.app);
+            let recent = combined_recent(&self.recent);
+            let desktop_rows = crate::desktops::launcher_rows_for(&self.app);
+            let sources = LauncherSources {
+                apps: &apps,
+                recent: &recent,
+                filters: &filters,
+                desktops: &desktop_rows,
+                options: crate::global_desktop::launcher_options(&self.app),
+            };
+            Ok(launcher_panel(&tools, &snippets, &sources))
         } else {
             return;
         };

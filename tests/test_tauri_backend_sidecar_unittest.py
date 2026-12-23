@@ -45,7 +45,9 @@ class TauriBackendSidecarTests(unittest.TestCase):
         self.assertRegex(source, r'#\[cfg\(target_os = "macos"\)\]\s+let backend_command =\s+'
                          r'backend_command\.env\("OFFICEKIT_PARENT_PID", std::process::id\(\)\.to_string\(\)\);')
         self.assertIn('"OFFICEKIT_RELEASE_MANIFEST_URL"', source)
-        self.assertIn('"https://officekit.app/releases/latest.json"', source)
+        self.assertIn("update_check::MANIFEST_URL", source)
+        check = (ROOT / "src-tauri/src/update_check.rs").read_text(encoding="utf-8")
+        self.assertIn('"https://officekit.app/releases/latest.json"', check)
 
     def test_a_failed_dictation_stop_reports_on_the_overlay_without_buttons(self):
         source = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")

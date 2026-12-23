@@ -377,3 +377,50 @@ public func officeKitMacOSHardwareRead(_ buffer: UnsafeMutablePointer<CChar>?, _
     buffer[bytes.count] = 0
     return Int32(bytes.count)
 }
+
+// MARK: Registry properties
+
+/// The parts of a registry value that JSON can hold. Data is read as a C string, the way the device tree stores
+/// names; anything else is left out.
+func hardwareRegistryValue(_ value: Any, depth: Int = 0) -> Any? {
+    switch value {
+    case let text as String: return text
+    case let number as NSNumber: return number.doubleValue.isFinite ? number : nil
+    case let data as Data: return String(bytes: data.prefix { $0 != 0 }, encoding: .utf8)
+    case let dictionary as [String: Any]:
+        guard depth < 3 else { return nil }
+        return dictionary.compactMapValues { hardwareRegistryValue($0, depth: depth + 1) }
+    default: return nil
+    }
+}
+
+/// Writes a JSON array with the named properties (one name per line in `keys`) of every registry entry of
+/// `className` that has at least one of them, 32 entries at most. An empty class name matches any service that has
+/// the first property. Returns the length, or -1 when it cannot be read or does not fit.
+@_cdecl("officekit_macos_registry_read")
+public func officeKitMacOSRegistryRead(_ className: UnsafePointer<CChar>?, _ keys: UnsafePointer<CChar>?,
+                                       _ buffer: UnsafeMutablePointer<CChar>?, _ capacity: Int32) -> Int32 {
+    guard let className, let keys, let buffer, capacity > 1 else { return -1 }
+    let name = String(cString: className)
+    let names = String(cString: keys).split(separator: "\n").map(String.init)
+    guard let first = names.first else { return -1 }
+    let matching: CFDictionary? = name.isEmpty
+        ? [kIOProviderClassKey: "IOService", kIOPropertyExistsMatchKey: first] as CFDictionary
+        : IOServiceMatching(name)
+    var iterator: io_iterator_t = 0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return -1 }
+    defer { IOObjectRelease(iterator) }
+    var entries: [[String: Any]] = []
+    while entries.count < 32, case let service = IOIteratorNext(iterator), service != 0 {
+        defer { IOObjectRelease(service) }
+        var entry: [String: Any] = [:]
+        for key in names {
+            guard let value = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0) else { continue }
+            entry[key] = hardwareRegistryValue(value.takeRetainedValue())
+        }
+        if !entry.isEmpty { entries.append(entry) }
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: entries), data.count < Int(capacity) else { return -1 }
+    for (index, byte) in data.enumerated() { buffer[index] = CChar(bitPattern: byte) }
+    return Int32(data.count)
+}
