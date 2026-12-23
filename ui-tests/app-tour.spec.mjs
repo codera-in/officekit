@@ -75,7 +75,7 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await expect(modal.locator('#officekit-tour-title')).toContainText('Speech-to-Text & System Rights');
   await expect(modal.locator('#officekit-tour-desc')).toContainText('Accessibility');
   await expect(modal.locator('#officekit-tour-desc')).toContainText('Microphone');
-  await expect(page.locator('#tab-dictate h1, #tab-dictate h2').first()).toHaveClass(/ok-tour-highlight/);
+  await expect(page.locator('#ok-toolbar-title')).toHaveClass(/ok-tour-highlight/);
   await expect(page.locator('#tab-dictate')).toBeVisible();
 
   // Step 4: Clipboard History & Snippets Studio
@@ -98,7 +98,7 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await page.keyboard.press('ArrowRight');
   await expect(modal.locator('#officekit-tour-badge')).toContainText('Step 6 of 7');
   await expect(modal.locator('#officekit-tour-title')).toContainText('Storage Analyzer & Local Cleanup');
-  await expect(page.locator('#tab-workspace h1, #tab-workspace h2').first()).toHaveClass(/ok-tour-highlight/);
+  await expect(page.locator('#ok-toolbar-title')).toHaveClass(/ok-tour-highlight/);
   await expect(page.locator('#tab-workspace')).toBeVisible();
 
   // Step 7: Activity Monitor
@@ -132,6 +132,36 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await page.keyboard.press('Escape');
   await expect(modal).toBeHidden();
   await expect(page.locator('.ok-tour-highlight')).toHaveCount(0);
+});
+
+test('every tour step keeps its card on top, its outline on the target and the app visible behind it', async ({ page }) => {
+  await startTour(page);
+  for (let step = 1; step <= 7; step += 1) {
+    await expect(page.locator('#officekit-tour-badge')).toContainText(`Step ${step} of 7`);
+    await expect.poll(() => page.evaluate((index) => {
+      const card = document.getElementById('officekit-tour-card');
+      const box = card.getBoundingClientRect();
+      const target = OfficeKitTour.getSteps()[index].target();
+      const mark = target.getBoundingClientRect();
+      const outline = document.getElementById('officekit-tour-spotlight').getBoundingClientRect();
+      let covered = 0;
+      for (let x = 1; x < 6; x += 1) for (let y = 1; y < 6; y += 1) {
+        if (!card.contains(document.elementFromPoint(box.left + box.width * x / 6, box.top + box.height * y / 6))) covered += 1;
+      }
+      const paper = getComputedStyle(card).backgroundColor;
+      return {
+        covered,
+        targetShown: mark.width > 20 && mark.height > 10,
+        // 6 px of space on every side; the outline never starts outside the window.
+        outlineOnTarget: Math.abs(outline.left - Math.max(0, mark.left - 6)) <= 1 && Math.abs(outline.top - Math.max(0, mark.top - 6)) <= 1
+          && Math.abs(outline.width - mark.width - 12) <= 1 && Math.abs(outline.height - mark.height - 12) <= 1,
+        cardSolid: !/\/|rgba/.test(paper),
+        layerClear: getComputedStyle(document.getElementById('officekit-tour-modal')).backgroundColor === 'rgba(0, 0, 0, 0)',
+        buttons: [...card.querySelectorAll('button')].filter(button => button.getClientRects().length).length,
+      };
+    }, step - 1), `step ${step}`).toEqual({ covered: 0, targetShown: true, outlineOnTarget: true, cardSolid: true, layerClear: true, buttons: 3 });
+    if (step < 7) await page.locator('#officekit-tour-next').click();
+  }
 });
 
 test('Auto-start flow: triggers on fresh install, re-triggers on version update, respects user preference', async ({ page }) => {
@@ -176,21 +206,23 @@ test('Auto-start flow: triggers on fresh install, re-triggers on version update,
   expect(versionUpdateAutoStart).toBe(true);
 
   // 3b. A patch release (every merge to main) does not re-open the tour
-  const patchUpdateAutoStart = await page.evaluate(() => {
+  // Built from the running version, so raising the minor version does not break this test.
+  const sameMinor = patch => `${recordedVersion.split('.').slice(0, 2).join('.')}.${patch}`;
+  const patchUpdateAutoStart = await page.evaluate((earlierPatch) => {
     localStorage.setItem('officekit.tour.seen_v1', 'true');
     localStorage.setItem('officekit.tour.dont_show', 'false');
-    localStorage.setItem('officekit.tour.version', '1.0.99');
+    localStorage.setItem('officekit.tour.version', earlierPatch);
     return OfficeKitTour.shouldAutoStart({ allowInTests: true });
-  });
+  }, sameMinor(9999));
   expect(patchUpdateAutoStart).toBe(false);
 
   // 4. User preference: "Don't show on start" suppresses auto-start on current version
-  const dontShowAutoStart = await page.evaluate(() => {
+  const dontShowAutoStart = await page.evaluate((current) => {
     localStorage.setItem('officekit.tour.seen_v1', 'true');
-    localStorage.setItem('officekit.tour.version', '1.0.0');
+    localStorage.setItem('officekit.tour.version', current);
     localStorage.setItem('officekit.tour.dont_show', 'true');
     return OfficeKitTour.shouldAutoStart({ allowInTests: true });
-  });
+  }, recordedVersion);
   expect(dontShowAutoStart).toBe(false);
 
   // 5. Manual launch from the ? menu always opens tour regardless of preferences
