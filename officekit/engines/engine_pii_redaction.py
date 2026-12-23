@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import functools
 import hashlib
 import io
 import math
@@ -13,6 +14,18 @@ from datetime import date
 from pathlib import PurePosixPath
 from typing import Any
 from xml.etree import ElementTree
+
+from officekit.engines.engine_work import PDF_LOCK
+
+
+def _one_at_a_time(function):
+    """PDFium is not thread safe: the review draws pages while the page itself asks for its pictures. Reading text off
+    a drawn page happens outside, so the pictures do not wait for it."""
+    @functools.wraps(function)
+    def run(*args, **kwargs):
+        with PDF_LOCK:
+            return function(*args, **kwargs)
+    return run
 
 
 class PiiRedactionError(ValueError):
@@ -685,6 +698,7 @@ class PiiRedactionEngine:
         return matches
 
     @staticmethod
+    @_one_at_a_time
     def _as_people_see_it(content: bytes) -> bytes:
         """The same PDF with each sheet cut to its crop box. Word positions are measured on the whole sheet and pages are
         drawn cropped, so without this a cropped page would be blacked out in the wrong place."""
@@ -771,6 +785,7 @@ class PiiRedactionEngine:
             raise PiiRedactionError("OfficeKit could not read this PDF. It may be password-protected or damaged.") from error
 
     @classmethod
+    @_one_at_a_time
     def _render_pdf_page(cls, content: bytes, page_index: int, dpi: int):
         document = None
         try:
@@ -822,6 +837,7 @@ class PiiRedactionEngine:
         return output.getvalue()
 
     @classmethod
+    @_one_at_a_time
     def _redact_pdf(cls, content: bytes, selected: list[dict], own: dict[int, list], mode: str) -> bytes:
         try:
             import pypdfium2 as pdfium

@@ -8,7 +8,6 @@ import ctypes
 import hashlib
 import io
 import math
-import threading
 from itertools import islice
 import time
 from contextlib import closing
@@ -22,11 +21,12 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .pdf_editor_models import Operation, RevisionCreate
 from . import engine_rapidocr
+from .engine_work import PDF_LOCK
 from .engine_ocr import ImageTextRecognitionUnavailable
 
 MAX_PDF_BYTES = 64 * 1024 * 1024
 MAX_RENDER_PIXELS = 8_000_000
-_LOCK = threading.RLock()
+_LOCK = PDF_LOCK
 
 # Matching an original font to the closest built-in one (PDF font descriptor flags, PDF 32000 9.8.2).
 _FIXED_PITCH_FLAG, _SERIF_FLAG, _ITALIC_FLAG, _FORCE_BOLD_FLAG = 1, 2, 64, 1 << 18

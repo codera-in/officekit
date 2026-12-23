@@ -12,7 +12,6 @@ import pikepdf
 import pypdfium2 as pdfium
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from starlette.concurrency import run_in_threadpool
 
 from officekit.engines import engine_pdf_compare as compare_engine
 from officekit.engines import engine_pdf_layout as layout
@@ -29,6 +28,7 @@ from officekit.engines.engine_pdf_stamp import (
     format_ranges,
 )
 from officekit.engines.engine_pdf_tool_common import PdfOptionError
+from officekit.engines.engine_work import run_pdf
 from officekit.routes import common
 from officekit.routes.common import (
     MAX_API_UPLOAD_BYTES,
@@ -285,9 +285,9 @@ def pdf_errors():
 
 
 async def run_engine(function, *args):
-    """Run a CPU-heavy engine call off the event loop, mapping its refusals to stable codes."""
+    """Run a CPU-heavy engine call off the event loop, one PDF at a time, mapping its refusals to stable codes."""
     with pdf_errors():
-        return await run_in_threadpool(function, *args)
+        return await run_pdf(function, *args)
 
 
 async def read_pair(first: UploadFile, second: UploadFile, total_cap: int | None) -> tuple[bytes, bytes]:

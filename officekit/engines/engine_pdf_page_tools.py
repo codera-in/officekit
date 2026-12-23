@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 import pikepdf
 
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_tool_common import (
     PAGE_PRESETS_PT,
@@ -80,7 +81,7 @@ class PageToolsEngine:
             raise PdfOptionError("Rotation must be 90, 180 or 270 degrees.")
         with open_source_pdf(content) as pdf:
             indexes = selected_indexes(page_ranges, len(pdf.pages))
-            for index in indexes:
+            for index in engine_work.track(indexes, "Turning pages"):
                 page = pdf.pages[index]
                 if "/Rotate" not in page.obj:
                     # Pin the inherited value first so the relative turn starts from what the viewer shows.
@@ -105,7 +106,7 @@ class PageToolsEngine:
         with open_source_pdf(content) as pdf:
             indexes = selected_indexes(page_ranges, len(pdf.pages))
             scales = []
-            for index in indexes:
+            for index in engine_work.track(indexes, "Resizing pages"):
                 scales.append(cls._resize_page(pdf, pdf.pages[index], target_width, target_height,
                                                orientation, mode, anchor))
             if not scales:

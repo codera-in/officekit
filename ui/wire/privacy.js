@@ -75,7 +75,7 @@ if(OfficeKitData.source==='real'){
     async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal}))); },
     async page(file,n,edge){
       if(isPic(file)) return URL.createObjectURL(file);
-      const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];
+      const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),max_edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];
       if(!p||p.page_number!==n||typeof p.data_base64!=='string') throw Error('This page could not be shown.');
       return URL.createObjectURL(new Blob([Uint8Array.from(atob(p.data_base64),c=>c.charCodeAt(0))],{type:'image/png'})); },
     async make(file,{ids,extra,mode}){

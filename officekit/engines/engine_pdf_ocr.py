@@ -5,6 +5,7 @@ import math
 import re
 import time
 
+from officekit.engines import engine_work
 from officekit.engines.engine_ocr import ImageTextRecognitionError, ImageTextRecognitionUnavailable
 
 
@@ -149,7 +150,7 @@ class ScannedPdfOcrEngine:
             if len(pages_to_process) > cls.MAX_PAGES:
                 raise ScannedPdfOcrError()
             scale = cls.DPI / 72
-            for page_index in pages_to_process:
+            for page_index in engine_work.track(pages_to_process, "Reading scanned pages"):
                 page = None
                 bitmap = None
                 image = None

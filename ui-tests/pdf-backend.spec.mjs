@@ -9,7 +9,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 // is checked for its page count through the API's own page reader.
 const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const AUTH = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` };
-const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_protect', 'Protect PDF'],
+const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_reorder_pages', 'Reorder pages'], ['pdf_protect', 'Protect PDF'],
   ['pdf_unlock', 'Unlock PDF'], ['pdf_compress', 'Compress PDF'], ['pdf_to_images', 'PDF to images'], ['pdf_from_images', 'Images to PDF'],
   ['pdf_from_documents', 'Documents to PDF'], ['pdf_odd_even_pages', 'Odd pages'], ['pdf_rotate_pages', 'Rotate pages'], ['pdf_header_footer', 'Header and footer'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 
@@ -74,14 +74,38 @@ test('Merge: two PDFs (2 and 3 pages) become one 5-page PDF', async ({ page, req
   expect(problems).toEqual([]);
 });
 
+test('A finished PDF shows its own new pages under the name it was promised, not a drawing', async ({ page }) => {
+  const problems = await open(page, 'pdf_rotate_pages');
+  await choose(page, pdf('plan.pdf', 10));
+  await expect(page.locator('#pcx .wyg b')).toHaveText('plan-rotated.pdf');
+  await expect(page.locator('#dk img')).toHaveCount(8);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('plan-rotated.pdf', { timeout: 30_000 });
+  const shown = page.locator('#tresult .dk-g img');
+  await expect(shown).toHaveCount(8);
+  await expect(page.locator('#tresult .nl-file')).toHaveCount(0);
+  await expect(page.locator('#tresult .rbody')).toContainText('The first 8 of 10 pages');
+  await expect.poll(() => shown.first().evaluate(i => i.naturalWidth > i.naturalHeight)).toBe(true); // the page is on its side now
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('In a narrow window the result comes into view, not left under a long list of options', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await open(page, 'pdf_header_footer');
+  await choose(page, pdf('plan.pdf', 3));
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .dk-g img')).toHaveCount(3, { timeout: 30_000 });
+  await expect.poll(() => page.locator('#tresult .rcard').evaluate(c => Math.round(c.getBoundingClientRect().top))).toBeLessThan(350);
+});
+
 test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pages keeps the rest', async ({ page, request }) => {
   let problems = await open(page, 'pdf_split');
   await choose(page, [pdf('report.pdf', 4)]);
   await page.locator('#f-g1name').fill('cover.pdf');
   await page.locator('#f-g1pages').fill('1-2');
   await page.locator('#f-g2name').fill('end.pdf');
-  await expect(page.locator('[data-pgto="g2pages"][data-pgpick="1"]')).toBeDisabled(); // already in the first part
-  await page.locator('[data-pgto="g2pages"][data-pgpick="4"]').check(); // the count comes from the PDF itself
+  await page.locator('#pb-4').click(); // a page of the PDF itself, into the part being edited
   await expect(page.locator('#f-g2pages')).toHaveValue('4');
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rhead b')).toHaveText('report_split-pages.zip', { timeout: 30_000 });
@@ -93,13 +117,26 @@ test('Extract pages: split groups make a ZIP of the chosen pages, and Delete pag
 
   problems = await open(page, 'pdf_delete_pages');
   await choose(page, [pdf('deck.pdf', 4)], '#v-tool [data-pg="choose"]');
-  await expect(page.locator('#v-tool .pcx-card img')).toHaveCount(4, { timeout: 30_000 });
-  await page.locator('#v-tool [data-pd="2"]').click();
+  await expect(page.locator('#v-tool .pb-c img')).toHaveCount(4, { timeout: 30_000 });
+  await page.locator('#pb-2').click();
   await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .rhead b')).toHaveText('Page deleted', { timeout: 30_000 });
   const out = await download(page, () => page.locator('#b-act').click());
   expect(out.name).toBe('deck_pages-removed.pdf');
   expect(await pageCount(request, out.bytes)).toBe(3);
+  expect(problems).toEqual([]);
+
+  problems = await open(page, 'pdf_reorder_pages');
+  await choose(page, [pdf('deck.pdf', 4)], '#v-tool [data-pg="choose"]');
+  await page.locator('#pb-4').click();
+  await page.keyboard.press('r');
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.locator('#pb-1').click();
+  await page.keyboard.press('Backspace');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-tool .rhead .m')).toHaveText('3 pages · new order · 1 turned · 1 taken out', { timeout: 30_000 });
+  const moved = await download(page, () => page.locator('#b-act').click());
+  expect(await pageCount(request, moved.bytes)).toBe(3);
   expect(problems).toEqual([]);
 });
 

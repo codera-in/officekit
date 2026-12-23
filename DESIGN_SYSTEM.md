@@ -270,6 +270,8 @@ Category names show in sentence case wherever they appear (sidebar, All tools he
 
 A tool name that only opens part of another tool's page is in plain words too (`CALLED` in `ui/look/catalog.mjs`: "Camera and location details", not "EXIF Viewer"). Search still finds the technical name.
 
+**Long work and pages (2026-12-23).** Long work shows one card after about 300 ms, with real counts or a plain sentence when there is no number, and one Cancel that becomes "Stopping…". Page tools share one board (`ui/look/board.js`): large real pages, old and new numbers, undo, full keyboard use. A finished PDF shows its own first pages where the originals were. The media toolkit shows the files above the tasks.
+
 Default category groups: PDF & Documents, Images, Calculators, Unit & Data Converters, Files, Storage & Cleanup, Privacy & Security, Developer & network and System. Spreadsheet/data tools, developer utilities and network diagnostics share Developer & network (2026-12-04; the network tools stay paid by tool id). Existing Dictation may have its own group. Sort tools alphabetically within each group by default. A user can favorite/open a tool in either view; search has an explicit empty state and Clear search. Native app-gallery inspiration is about familiarity and discoverability, not copying another product's branding/assets. The prototype illustrates three categories; only the calculator flow runs.
 
 ## Tool and result anatomy

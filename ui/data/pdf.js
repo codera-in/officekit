@@ -210,7 +210,7 @@
   }
   const SLICE_HEADLINE = {
     rotate: 'Pages rotated', watermark: 'Watermark added', 'page-numbers': 'Page numbers added', 'resize-pages': 'Pages resized',
-    grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'PDF inspected', 'n-up': 'N-up PDF created', booklet: 'Booklet created',
+    grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'What this PDF says about itself', 'n-up': 'Pages placed on sheets', booklet: 'Booklet created',
     'crop-margins': 'Margins cropped', interleave: 'PDFs interleaved', 'header-footer': 'Header & footer added', bates: 'Pages numbered', compare: 'PDFs compared', documents: 'PDF created',
   };
   // pdfDoneSpec's headline and detail. ctx: { files, blob, task, options, result, text, line, deleted, pageCount, tables, protectMode }.
@@ -219,7 +219,7 @@
     const key = SLICE[id] || CORE[id];
     switch (key) {
       case 'unlock': return { headline: 'PDF unlocked', detail: 'It now opens without a password.' };
-      case 'protect': return { headline: 'PDF protected', detail: ctx.protectMode === 'restrict' ? 'It opens without a password; the restrictions need the owner password to change.' : 'AES-256 encryption. Remember the password: it can’t be recovered.' };
+      case 'protect': return { headline: 'PDF protected', detail: ctx.protectMode === 'restrict' ? 'It opens without a password; changing the limits needs the owner password.' : 'Keep the password safe: it can’t be recovered.' };
       case 'compress': return out < sourceBytes ? { headline: 'PDF compressed', detail: saving(sourceBytes, out) } : { headline: 'Compressed copy created', detail: `${saving(sourceBytes, out)} This PDF was already well compressed.` };
       case 'merge': return { headline: `${files.length} PDFs merged into 1`, detail: 'In the order shown.' };
       case 'split': return ctx.task === 'split' ? { headline: `${ctx.options.parity === 'odd' ? 'Odd' : 'Even'} pages saved`, detail: 'In one new PDF, in page order.' }
@@ -230,7 +230,7 @@
       }
       case 'delete-pages': { const n = ctx.deleted || 0; return { headline: n === 1 ? 'Page deleted' : 'Pages deleted', detail: `${plural(n, 'page')} removed · ${plural(Math.max(0, (ctx.pageCount || 0) - n), 'page')} left.` }; }
       case 'reorder-pages': return { headline: 'Pages reordered', detail: `${plural(ctx.pageCount || 0, 'page')} in the new order.` };
-      case 'metadata': return { headline: 'Metadata removed', detail: 'Document information and XMP metadata are gone. Some embedded identifiers may remain.' };
+      case 'metadata': return { headline: 'Hidden details removed', detail: 'Title, author, dates and app names are gone. Pictures or fonts inside may still carry their own.' };
       case 'text': {
         const words = String(ctx.text || '').split(/\s+/).filter(Boolean).length;
         return { headline: 'Text extracted', detail: `${(files[0] && files[0].name) || 'PDF'} · ${plural((ctx.result && ctx.result.selectedPages || []).length, 'page')} · ${plural(words, 'word')}.` };
@@ -240,7 +240,9 @@
       case 'metadata-view': return { headline: SLICE_HEADLINE[key], detail: ctx.line || '' };
       default: {
         if (!SLICE_HEADLINE[key]) return null;
-        const line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
+        let line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
+        if (key === 'resize-pages') line = ''; // the new pages show it
+        if (key === 'watermark') line = (/(\d+ pages?)$/.exec(line) || [])[1] ? `on ${/(\d+ pages?)$/.exec(line)[1]}` : ''; // the card already names the file
         return { headline: SLICE_HEADLINE[key], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '' };
       }
     }

@@ -15,7 +15,7 @@ import pikepdf
 import pypdfium2 as pdfium
 from PIL import Image, ImageChops
 
-from officekit.engines import _myers
+from officekit.engines import _myers, engine_work
 from officekit.engines import engine_developer as developer
 from officekit.engines.engine_pdf_images import PdfImageExportEngine
 from officekit.engines.engine_pdf_stamp import PdfStampEngine
@@ -59,9 +59,9 @@ def _documents(*contents: bytes):
         yield documents
 
 
-def _page_texts(document) -> list[str]:
+def _page_texts(document, step: str) -> list[str]:
     texts, total = [], 0
-    for index in range(len(document)):
+    for index in engine_work.track(range(len(document)), step):
         page = document[index]
         try:
             textpage = page.get_textpage()
@@ -108,7 +108,8 @@ def compare(old: bytes, new: bytes, whitespace: str) -> dict:
 
 
 def _compare(old_document, new_document, whitespace: str) -> dict:
-    old_texts, new_texts = _page_texts(old_document), _page_texts(new_document)
+    old_texts, new_texts = (_page_texts(old_document, "Reading the older PDF"),
+                            _page_texts(new_document, "Reading the newer PDF"))
     if not any(old_texts) and not any(new_texts):
         raise NoTextError("These PDFs have no selectable text.")
     search_budget = _myers.WorkBudget(_myers.MAX_SEARCH_WORK)
@@ -127,6 +128,7 @@ def _compare(old_document, new_document, whitespace: str) -> dict:
             old_index = removed[index] if index < len(removed) else None
             new_index = inserted[index] if index < len(inserted) else None
             if old_index is not None and new_index is not None:
+                engine_work.check()
                 rows = _line_rows(old_texts[old_index], new_texts[new_index], whitespace, search_budget, span_budget)
                 pages.append({"old_page": old_index + 1, "new_page": new_index + 1, "status": "changed", "rows": rows})
             elif old_index is not None:
@@ -136,7 +138,7 @@ def _compare(old_document, new_document, whitespace: str) -> dict:
         removed.clear()
         inserted.clear()
 
-    for kind, i, j in page_ops:
+    for kind, i, j in engine_work.track(page_ops, "Comparing pages"):
         if kind == _myers.DELETE:
             removed.append(i)
         elif kind == _myers.INSERT:
@@ -318,7 +320,7 @@ def _report(result: dict, old_document, new_document, new: bytes) -> tuple[bytes
     output = pikepdf.open(io.BytesIO(_summary_pages(result)))
     try:
         with open_source_pdf(new) as new_pdf:
-            for token, page in enumerate(marked):
+            for token, page in enumerate(engine_work.track(marked, "Marking changes")):
                 new_image = _render(new_document, page["new_page"], REPORT_SCAN_DPI)
                 if page["status"] == "changed":
                     old_image = _render(old_document, page["old_page"], REPORT_SCAN_DPI)

@@ -2710,7 +2710,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   }
   const SLICE_HEADLINE = {
     rotate: 'Pages rotated', watermark: 'Watermark added', 'page-numbers': 'Page numbers added', 'resize-pages': 'Pages resized',
-    grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'PDF inspected', 'n-up': 'N-up PDF created', booklet: 'Booklet created',
+    grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'What this PDF says about itself', 'n-up': 'Pages placed on sheets', booklet: 'Booklet created',
     'crop-margins': 'Margins cropped', interleave: 'PDFs interleaved', 'header-footer': 'Header & footer added', bates: 'Pages numbered', compare: 'PDFs compared', documents: 'PDF created',
   };
   // pdfDoneSpec's headline and detail. ctx: { files, blob, task, options, result, text, line, deleted, pageCount, tables, protectMode }.
@@ -2719,7 +2719,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     const key = SLICE[id] || CORE[id];
     switch (key) {
       case 'unlock': return { headline: 'PDF unlocked', detail: 'It now opens without a password.' };
-      case 'protect': return { headline: 'PDF protected', detail: ctx.protectMode === 'restrict' ? 'It opens without a password; the restrictions need the owner password to change.' : 'AES-256 encryption. Remember the password: it can’t be recovered.' };
+      case 'protect': return { headline: 'PDF protected', detail: ctx.protectMode === 'restrict' ? 'It opens without a password; changing the limits needs the owner password.' : 'Keep the password safe: it can’t be recovered.' };
       case 'compress': return out < sourceBytes ? { headline: 'PDF compressed', detail: saving(sourceBytes, out) } : { headline: 'Compressed copy created', detail: `${saving(sourceBytes, out)} This PDF was already well compressed.` };
       case 'merge': return { headline: `${files.length} PDFs merged into 1`, detail: 'In the order shown.' };
       case 'split': return ctx.task === 'split' ? { headline: `${ctx.options.parity === 'odd' ? 'Odd' : 'Even'} pages saved`, detail: 'In one new PDF, in page order.' }
@@ -2730,7 +2730,7 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
       }
       case 'delete-pages': { const n = ctx.deleted || 0; return { headline: n === 1 ? 'Page deleted' : 'Pages deleted', detail: `${plural(n, 'page')} removed · ${plural(Math.max(0, (ctx.pageCount || 0) - n), 'page')} left.` }; }
       case 'reorder-pages': return { headline: 'Pages reordered', detail: `${plural(ctx.pageCount || 0, 'page')} in the new order.` };
-      case 'metadata': return { headline: 'Metadata removed', detail: 'Document information and XMP metadata are gone. Some embedded identifiers may remain.' };
+      case 'metadata': return { headline: 'Hidden details removed', detail: 'Title, author, dates and app names are gone. Pictures or fonts inside may still carry their own.' };
       case 'text': {
         const words = String(ctx.text || '').split(/\s+/).filter(Boolean).length;
         return { headline: 'Text extracted', detail: `${(files[0] && files[0].name) || 'PDF'} · ${plural((ctx.result && ctx.result.selectedPages || []).length, 'page')} · ${plural(words, 'word')}.` };
@@ -2740,7 +2740,9 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
       case 'metadata-view': return { headline: SLICE_HEADLINE[key], detail: ctx.line || '' };
       default: {
         if (!SLICE_HEADLINE[key]) return null;
-        const line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
+        let line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
+        if (key === 'resize-pages') line = ''; // the new pages show it
+        if (key === 'watermark') line = (/(\d+ pages?)$/.exec(line) || [])[1] ? `on ${/(\d+ pages?)$/.exec(line)[1]}` : ''; // the card already names the file
         return { headline: SLICE_HEADLINE[key], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '' };
       }
     }
@@ -3018,10 +3020,10 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
 
   // renderOperations' help line and fidelity warning, word for word.
   function helpFor(opId) {
-    if (opId === 'image-optimize') return 'Metadata is removed by default. Turning this on preserves EXIF and color profile data, which may include camera or location details.';
+    if (opId === 'image-optimize') return 'Hidden details such as the camera and the place are removed unless you keep them.';
     if (opId === 'pdf-crop') return 'Pages are centered to the selected aspect and content outside the new page boundary is hidden. The original remains unchanged.';
     if (/-crop$/.test(opId || '')) return 'Crop coordinates are in pixels; the rectangle must fit inside each selected file.';
-    return 'Checked on this Mac. The original stays unchanged.';
+    return '';
   }
   function warningFor(opId) {
     if (['pdf-visual-optimize', 'pdf-fit-size'].includes(opId)) return { strong: true, text: 'This turns every page into a picture. Text can no longer be selected, and links, forms and signatures stop working. Check the new copy before you share it. Your original is unchanged.' };
@@ -3053,14 +3055,14 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   // renderResults' detail for a ready file: sizes, the change, a size or loudness target, and the PDF/codec notes.
   function detailLine(item) {
     const a = item.attributes || {}, has = Number.isSafeInteger(item.inputBytes);
-    const delta = has && item.inputBytes > 0 ? item.outputBytes === item.inputBytes ? ' · same size as original' : ` · ${Math.round(Math.abs(1 - item.outputBytes / item.inputBytes) * 100)}% ${item.outputBytes < item.inputBytes ? 'smaller' : 'larger'} than original` : '';
-    const comparison = has ? `${size(item.outputBytes)} from ${size(item.inputBytes)}${delta}` : size(item.outputBytes);
+    const delta = has && item.inputBytes > 0 ? item.outputBytes === item.inputBytes ? ' · same size' : ` · ${Math.round(Math.abs(1 - item.outputBytes / item.inputBytes) * 100)}% ${item.outputBytes < item.inputBytes ? 'smaller' : 'larger'}` : '';
+    const comparison = has ? `${size(item.inputBytes)} → ${size(item.outputBytes)}${delta}` : size(item.outputBytes);
     const target = Number.isFinite(a.output_lufs)
       ? ` · ${a.output_lufs.toFixed(1)} LUFS · ${a.target_met ? 'loudness target met' : 'loudness target not met'}${Number.isFinite(a.true_peak_dbfs) ? ` · ${a.true_peak_dbfs.toFixed(2)} dBTP` : Number.isFinite(a.sample_peak_dbfs) ? ` · ${a.sample_peak_dbfs.toFixed(2)} dBFS sample peak` : ''}`
       : a.target_met === false ? ` · target not met (${size(item.outputBytes)} / ${size(a.target_bytes)})` : a.target_met === true ? ' · size target met' : '';
-    const fidelity = a.visual_only ? ' · visual-only PDF; searchable text and interactive content removed' : '';
+    const fidelity = a.visual_only ? ' · pages are pictures now; text can’t be selected' : '';
     const codec = a.codec === 'hevc' ? ' · HEVC video · MOV' : a.codec === 'av1' ? ' · AV1 video · MP4' : '';
-    return `${comparison}${target}${fidelity}${codec} · original preserved`;
+    return `${comparison}${target}${fidelity}${codec}`;
   }
   const failure = (MC, item) => MC.FAILURE_REASONS[item.errorCode] || MC.FAILURE_REASONS[item.state] || MC.FAILURE_REASONS.operation_failed;
 
@@ -13471,7 +13473,8 @@ async function officekitStorageMove(confirmed=null) {
   }catch(caught){error=caught;}
   officekitStorage.moving=false;officekitStorage.work=null;
   if(!outcomes.length){officekitStorageRender();officekitStorageSetStatus(error?.message||(work.stopping?'Stopped. Nothing was cleaned up.':'Nothing was cleaned up. Check again.'),!work.stopping);return;}
-  const stopped=items.length-outcomes.length+outcomes.filter(item=>item.message==='Stopped before this item.').length;
+  const notReached=item=>item.message==='Stopped before this item.',reached=new Set(outcomes.filter(item=>!notReached(item)).map(item=>item.id));
+  const unreached=items.filter(item=>!reached.has(item.id)),stopped=unreached.length;
   const moved=outcomes.filter(item=>item.status==='moved'),deleted=outcomes.filter(item=>item.status==='deleted'),cleaned=outcomes.filter(item=>item.status==='cleaned'),skipped=outcomes.filter(item=>['skipped','failed'].includes(item.status)&&item.message!=='Stopped before this item.');
   // What was moved, deleted or cleared leaves the result (the engine drops it from the check too), so the totals reflect the disk.
   const gone=new Set([...moved,...deleted,...cleaned].map(item=>item.id));
@@ -13498,7 +13501,9 @@ async function officekitStorageMove(confirmed=null) {
     entry[outcome.status==='deleted'?'deleted':outcome.status==='moved'?'moved':'tool']=true;groups.set(item.group,entry);
   }
   const shownFreed=(early?.freedBytes||0)+freedBytes,volume=current&&current!==early?.previous?current.volumes?.[0]:null;
-  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,stopped:work.stopping?stopped:0,reasons:[...new Set(skipped.map(item=>item.message))].slice(0,3),
+  const keptGroups=new Map();
+  if(work.stopping)for(const item of unreached){const entry=keptGroups.get(item.group)||{count:0,bytes:0};entry.count+=1;entry.bytes+=item.sizeBytes;keptGroups.set(item.group,entry);}
+  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,stopped:work.stopping?stopped:0,keptGroups,reasons:[...new Set(skipped.map(item=>item.message))].slice(0,3),
     kept:skipped.filter(item=>/no other copy/.test(item.message)).length,freeBefore:volume?volume.availableBytes+officekitStorage.freed.bytes-shownFreed:null,error:error?.message||null,emptied:false};
   officekitStorage.view='done';officekitStorageRender();
 }
@@ -13859,7 +13864,7 @@ function officekitAppsValidatePlan(plan, appIds, orphanIds) {
   for(const id of plan.orphanIds)if(!orphans.delete(id))officekitSysInvalid();
   return plan;
 }
-const officekitAppsReasons=['','app-management','admin','locked','open','running','changed','no-check','kept','failed'];
+const officekitAppsReasons=['','app-management','admin','locked','open','running','changed','no-check','kept','stopped','failed'];
 function officekitAppsValidateOutcome(result, plan) {
   if(!officekitSysExact(result,['id','items','movedBytes'])||result.id!==plan.id||!Array.isArray(result.items)||result.items.length>(plan.apps.length+plan.orphanIds.length)*65||!officekitSysNumber(result.movedBytes))officekitSysInvalid();
   for(const item of result.items)if(!officekitSysExact(item,['id','path','status','sizeBytes','message','reason'])||!officekitAppsItemId(item.id)||!officekitSysText(item.path,4096)||!['moved','skipped','failed'].includes(item.status)||!officekitSysNumber(item.sizeBytes)||!officekitSysText(item.message,300)||!officekitAppsReasons.includes(item.reason)||(item.status==='moved')!==(item.reason===''))officekitSysInvalid();
@@ -14103,12 +14108,21 @@ function officekitAppsWatchMove(planId,work) {
   const poll=async()=>{
     if(stopped)return;
     try{const progress=await officekitSysRequest(`/api/application-removal-plans/${encodeURIComponent(planId)}/execution`);
-      if(!stopped&&Array.isArray(progress?.items)){Object.assign(work,{phase:progress.phase,currentId:progress.currentId,done:progress.done,total:progress.total,freed:progress.movedBytes});for(const item of progress.items)work.results.set(item.id,item);officekitAppsProgress();}
+      if(!stopped&&Array.isArray(progress?.items)){Object.assign(work,{phase:progress.phase,currentId:progress.currentId,done:progress.done,total:progress.total,freed:progress.movedBytes});for(const item of progress.items)work.results.set(item.id,item);officekitAppsProgress();
+      // Cancel pressed before the engine had started this plan: ask again now that it answers.
+      if(work.stopping&&progress.stopRequested===false)officekitAppsAskStop(planId);}
     }catch{/* not started yet, or already finished */}
     if(!stopped)timer=setTimeout(poll,officekitAppsProgressMs);
   };
   timer=setTimeout(poll,officekitAppsProgressMs);
   return()=>{stopped=true;clearTimeout(timer);};
+}
+function officekitAppsAskStop(planId) { return officekitSysRequest(`/api/application-removal-plans/${encodeURIComponent(planId)}/execution`,{method:'DELETE'}).catch(()=>{}); }
+/* Cancel: the item being moved finishes, the rest stay. Nothing already in the Trash is put back or left out of the report. */
+async function officekitAppsStopMove() {
+  const work=officekitApps.work;if(!officekitApps.busy||!work||work.stopping)return;
+  work.stopping=true;officekitAppsRender();
+  if(work.planId)await officekitAppsAskStop(work.planId);
 }
 async function officekitAppsMove() {
   if(officekitApps.busy)return;
@@ -14121,6 +14135,8 @@ async function officekitAppsMove() {
   try{
     const body=officekitAppsPlanBody(officekitApps.scan,selection);
     const plan=officekitAppsValidatePlan(await officekitSysRequest('/api/application-removal-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),body.appIds,body.orphanIds);
+    if(work.stopping)throw new Error('Stopped. Nothing was moved.');
+    work.planId=plan.id;
     const stopWatching=officekitAppsWatchMove(plan.id,work);let applied;
     try{applied=await officekitSysNative('application_removal_apply',{planId:plan.id});}finally{stopWatching();}
     const result=officekitAppsValidateOutcome(applied,plan);
@@ -14128,13 +14144,14 @@ async function officekitAppsMove() {
     officekitAppsFinish(plan,result,selection);
   }catch(error){
     officekitAppsMarkBusy(false);
-    officekitApps.busy=false;officekitAppsRender();officekitSysStatus(status,officekitSysMessage(error,'Nothing was moved. Check again.'),true);
+    officekitApps.busy=false;officekitAppsRender();officekitSysStatus(status,officekitSysMessage(error,'Nothing was moved. Check again.'),!work.stopping);
   }
 }
 function officekitAppsMarkBusy(on) { if(typeof officekitDirectFilesState!=='undefined')officekitDirectFilesState.busy=on; }
 // The heading of a finished removal: a success only when something moved.
 function officekitAppsDoneTitle(done) {
   const moved=done.apps.filter(app=>app.moved).length,size=officekitSysBytes(done.movedBytes);
+  if(done.stopped)return {tone:'part',title:done.movedBytes?`Stopped · ${size} moved to the Trash`:'Stopped. Nothing was moved'};
   if(!moved&&!done.orphansMoved&&!done.movedBytes)return {tone:'bad',title:done.apps.length===1?`${done.apps[0].name} was not moved`:'Nothing was moved'};
   if(moved<done.apps.length)return {tone:'part',title:`${moved} of ${officekitSysCount(done.apps.length,'app')} moved to the Trash · ${size}`};
   return {tone:'ok',title:`${size} moved to Trash`};
@@ -14148,8 +14165,9 @@ function officekitAppsDoneRows(plan, byId, selection) {
     const outcome=byId.get(planned.id),moved=outcome?.status==='moved';
     const outcomes=[planned.id,...(leftovers.get(planned.id)||[]).map(item=>item.id)].map(id=>byId.get(id)).filter(Boolean);
     const kept=outcomes.filter(item=>item.status!=='moved').length;
-    const text=!moved?outcome?.message||'Not moved':kept?`Moved to the Trash; ${officekitSysCount(kept,'leftover')} stayed where ${kept===1?'it was':'they were'}`:'Moved to the Trash with its leftovers';
-    return {id:planned.id,name:planned.name,reason:outcome?.reason||'',moved,movedBytes:officekitAppsSum(outcomes.filter(item=>item.status==='moved')),text};
+    const stopped=outcomes.filter(item=>item.reason==='stopped').length;
+    const text=!moved?outcome?.reason==='stopped'?'Kept: not reached before you stopped':outcome?.message||'Not moved':kept&&kept===stopped?`Moved to the Trash; ${officekitSysCount(kept,'leftover')} kept because you stopped`:kept?`Moved to the Trash; ${officekitSysCount(kept,'leftover')} stayed where ${kept===1?'it was':'they were'}`:'Moved to the Trash with its leftovers';
+    return {id:planned.id,name:planned.name,reason:outcome?.reason||'',moved,stopped,movedBytes:officekitAppsSum(outcomes.filter(item=>item.status==='moved')),text};
   });
 }
 // What was moved leaves the list, so the totals and the next selection match the disk.
@@ -14161,9 +14179,10 @@ function officekitAppsFinish(plan, result, selection) {
   const apps=report.apps.filter(app=>!movedApps.has(app.id)),orphans=report.orphans.filter(orphan=>!movedOrphans.has(orphan.id));
   officekitApps.report={...report,apps,orphans,totalBytes:officekitAppsSum(apps),orphanBytes:officekitAppsSum(orphans)};
   officekitApps.selected=new Set();officekitApps.orphans=new Set();
-  officekitApps.done={plan,byId,apps:officekitAppsDoneRows(plan,byId,selection),movedBytes:result.movedBytes,orphansMoved:movedOrphans.size,orphanCount:selection.orphans.length,
+  officekitApps.done={plan,byId,apps:officekitAppsDoneRows(plan,byId,selection),movedBytes:result.movedBytes,orphansMoved:movedOrphans.size,orphansStopped:selection.orphans.filter(orphan=>orphan.items.some(item=>byId.get(item.id)?.reason==='stopped')).length,orphanCount:selection.orphans.length,
     // An app that stayed keeps its leftovers: its own row says why, so they are not counted again.
-    skipped:result.items.filter(item=>item.status!=='moved'&&item.reason!=='kept'&&!plan.apps.some(app=>app.id===item.id)).length,
+    stopped:result.items.filter(item=>item.reason==='stopped').length,
+    skipped:result.items.filter(item=>item.status!=='moved'&&!['kept','stopped'].includes(item.reason)&&!plan.apps.some(app=>app.id===item.id)).length,
     // Moved, but the restore record could not be written (the engine's message says so): Restore from Trash can't put these back.
     unrecorded:result.items.filter(item=>item.status==='moved'&&item.message!=='Moved to Trash.').length};
   officekitApps.busy=false;officekitApps.view='done';officekitAppsRender();
@@ -14200,7 +14219,7 @@ function officekitAppsDone(meta, body, primary, status) {
 officekitAppsRender=()=>hooks.render();
 officekitAppsProgress=()=>hooks.progress();
 officekitSysStatus=(node,text,error=false)=>hooks.status(text,error);
-return Object.freeze({hooks,state:officekitApps,filesState:officekitDirectFilesState,check:officekitAppsCheck,move:officekitAppsMove,doneTitle:officekitAppsDoneTitle,nextStep:officekitAppsNextStep,reveal:officekitAppsReveal,uninstaller:officekitAppsUninstaller,
+return Object.freeze({hooks,state:officekitApps,filesState:officekitDirectFilesState,check:officekitAppsCheck,move:officekitAppsMove,stopMove:officekitAppsStopMove,doneTitle:officekitAppsDoneTitle,nextStep:officekitAppsNextStep,reveal:officekitAppsReveal,uninstaller:officekitAppsUninstaller,
   selectable:officekitAppsSelectable,sorted:officekitAppsSorted,selection:officekitAppsSelection,primaryLabel:officekitAppsPrimaryLabel,statusText:officekitAppsStatusText,confirmCopy:officekitAppsConfirmCopy,
   toggle:officekitAppsToggle,orphanName:officekitAppsOrphanName,kinds:officekitAppsKinds,home:officekitAppsHome,initials:officekitAppsInitials,sub:officekitAppsSub,
   bytes:officekitSysBytes,count:officekitSysCount,ago:officekitSysAgo,hue:officekitSysHue,hasNative:officekitSysHasNative,
@@ -34667,7 +34686,7 @@ SPEC({
 SPEC({
   id: "pdf_delete_pages",
   src: "index.html:4679, index.html:5120-5123, index.html:5290-5360 (renderPdfPageManagement), assets/officekit-slice-pdf-tools.js:2015, app.py:1879",
-  lede: "Select pages to remove, then review the new PDF before downloading.",
+  lede: "Press the pages you don’t want. You get a new PDF without them.",
   layout: "form",
   tabs: null,
   input: {
@@ -34703,7 +34722,7 @@ SPEC({
 SPEC({
   id: "pdf_reorder_pages",
   src: "index.html:4680, index.html:5124-5130, index.html:5290-5360, assets/officekit-slice-pdf-tools.js:2083, app.py:1901",
-  lede: "Arrange page thumbnails with controls, drag and keyboard shortcuts.",
+  lede: "Drag pages into the order you want. Turn them or take them out, too.",
   layout: "form",
   tabs: null,
   input: {
@@ -40755,7 +40774,7 @@ openTool=function(id,re){ if(!re&&mfBusySwitch()&&st.spec&&id!==st.spec.id){ toa
   document.addEventListener('click',e=>{ const tb=e.target.closest('[data-ttab]'); if(!tb||!st.spec||!['pdf_metadata_view','pdf_inspect'].includes(st.spec.id)) return; const s=st.spec;
     setTimeout(()=>{ const ts=tstate(s); ts.tab=tb.dataset.ttab; if(ts.done){ ts.result=s.compute(); paintResult(s); } },0); },true);
   const paint0=paintResult;
-  paintResult=function(spec){ const r=paint0.apply(this,arguments); if(spec&&['pdf_metadata_view','pdf_inspect'].includes(spec.id)&&tstate(spec).done){ const n=$('#tresult .rnote span'); if(n&&!n.querySelector('[data-tool]')) n.insertAdjacentHTML('beforeend',' <a class="link" data-tool="pdf_metadata_strip">Remove metadata…</a>'); const c=$('#b-copy'); if(c&&!c.hidden) c.title='Copy report'; } return r; };
+  paintResult=function(spec){ const r=paint0.apply(this,arguments); if(spec&&['pdf_metadata_view','pdf_inspect'].includes(spec.id)&&tstate(spec).done){ const n=$('#tresult .rnote span'); if(n&&!n.querySelector('[data-tool]')) n.insertAdjacentHTML('beforeend',' <a class="link" data-tool="pdf_metadata_strip">Remove these details…</a>'); const c=$('#b-copy'); if(c&&!c.hidden) c.title='Copy report'; } return r; };
 })();
 
 /* ═══ Parity fill: overlays and the menu bar ═══
@@ -40867,7 +40886,7 @@ const isPdf=s=>!!s&&/^pdf_/.test(s.id)&&!s.custom;
 const here=s=>st.view==='tool'&&st.spec===s;
 
 /* Today's output preview and output name per workbench task (index.html PDF_TOOL_COPY). */
-const PREVIEW={pdf_merge:['pages will remain in the order above','merged.pdf'],pdf_split:['Create named page groups in one ZIP','split-pages.zip'],pdf_compress:['Usually smaller. A file that is already compact may not shrink.','compressed.pdf'],pdf_to_images:['Every page is exported in order to one ZIP','pages.zip'],pdf_table_extractor:['Find selectable text tables',''],pdf_text_extract:['Extract selectable text from the selected pages',''],pdf_unlock:['Password is used locally for this operation and is not saved','unlocked.pdf'],pdf_protect:['AES-256 protection · OfficeKit cannot recover a lost password','protected.pdf'],pdf_rotate_pages:['Selected pages turn by the chosen angle','rotated.pdf'],pdf_from_images:['One page per image, in the order shown','images.pdf'],pdf_watermark:['The preview is rendered by the engine','watermarked.pdf'],pdf_page_numbers:['The preview is rendered by the engine','numbered.pdf'],pdf_resize_pages:['Pages are resized in a new copy','resized.pdf'],pdf_grayscale:['Keep text and vectors where the file allows it','grayscale.pdf'],pdf_flatten:['Fields and annotations become page content','flattened.pdf'],pdf_n_up:['Pages are placed on sheets in the order shown','n-up.pdf'],pdf_booklet:['Blank pages pad the booklet to a multiple of 4','booklet.pdf'],pdf_crop_margins:['Hidden content stays in the file','cropped.pdf'],pdf_interleave:['A1, B1, A2, B2, …','interleaved.pdf'],pdf_header_footer:['The preview is rendered by the engine','stamped.pdf'],pdf_date_stamp:['The preview is rendered by the engine','stamped.pdf'],pdf_bates:['A ZIP of numbered PDFs and an index CSV','bates-numbered.zip'],pdf_compare:['Text changes and a highlighted report','comparison-report.pdf'],pdf_from_documents:['The preview is rendered by the engine','document.pdf'],pdf_odd_even_pages:['One PDF with the odd pages, in order','odd-pages.pdf'],pdf_even_pages:['One PDF with the even pages, in order','even-pages.pdf']};
+const PREVIEW={pdf_merge:['Pages stay in the order above','merged.pdf'],pdf_split:['Your new PDFs, together in one ZIP file','split-pages.zip'],pdf_compress:['Usually smaller. A file that is already compact may not shrink.','compressed.pdf'],pdf_to_images:['One picture for each page, together in one ZIP file','pages.zip'],pdf_table_extractor:['Every table in the PDF, to save for Excel or as CSV. Scanned pages have none to read.',''],pdf_text_extract:['The words of the chosen pages, to copy or save',''],pdf_unlock:['The same PDF, opening without a password. The password you type isn’t saved.','unlocked.pdf'],pdf_protect:['A copy that asks for the password. A lost password can’t be recovered.','protected.pdf'],pdf_rotate_pages:['The same PDF with the chosen pages turned','rotated.pdf'],pdf_from_images:['One page per image, in the order shown','images.pdf'],pdf_watermark:['The preview is rendered by the engine','watermarked.pdf'],pdf_page_numbers:['The preview is rendered by the engine','numbered.pdf'],pdf_resize_pages:['Every page at the new size','resized.pdf'],pdf_grayscale:['The same pages in grays. Text stays sharp where the file allows it.','grayscale.pdf'],pdf_flatten:['Filled-in fields and comments become part of the page and can’t be edited','flattened.pdf'],pdf_n_up:['Several pages on each sheet, in order','n-up.pdf'],pdf_booklet:['Print on both sides and fold. Blank pages are added if the last sheet isn’t full.','booklet.pdf'],pdf_crop_margins:['Margins are trimmed from view. What was there stays in the file.','cropped.pdf'],pdf_interleave:['One page from each file in turn','interleaved.pdf'],pdf_header_footer:['The preview is rendered by the engine','stamped.pdf'],pdf_date_stamp:['The preview is rendered by the engine','stamped.pdf'],pdf_bates:['The numbered PDFs and a list of their numbers, in one ZIP file','bates-numbered.zip'],pdf_metadata_strip:['The same pages, without the title, author, dates and app names','metadata-removed.pdf'],pdf_compare:['The changed text, and a report with the changes marked','comparison-report.pdf'],pdf_from_documents:['The preview is rendered by the engine','document.pdf'],pdf_odd_even_pages:['One PDF with the odd pages, in order','odd-pages.pdf'],pdf_even_pages:['One PDF with the even pages, in order','even-pages.pdf']};
 const AGAIN={pdf_merge:'Merge more PDFs',pdf_split:'Split another PDF',pdf_odd_even_pages:'Split another PDF',pdf_even_pages:'Split another PDF',pdf_compress:'Compress another PDF',pdf_to_images:'Convert another PDF',pdf_table_extractor:'Find tables in another PDF',pdf_text_extract:'Extract from another PDF',pdf_unlock:'Unlock another PDF',pdf_protect:'Protect another PDF',pdf_rotate_pages:'Rotate another PDF',pdf_from_images:'Combine more images',pdf_watermark:'Watermark another PDF',pdf_page_numbers:'Number another PDF',pdf_resize_pages:'Resize another PDF',pdf_grayscale:'Convert another PDF',pdf_flatten:'Flatten another PDF',pdf_n_up:'Lay out another PDF',pdf_booklet:'Make another booklet',pdf_crop_margins:'Crop another PDF',pdf_interleave:'Interleave two more PDFs',pdf_header_footer:'Stamp another PDF',pdf_date_stamp:'Stamp another PDF',pdf_bates:'Number more PDFs',pdf_compare:'Compare two more PDFs',pdf_from_documents:'Convert another document'};
 /* States that are not errors but only show on some files. */
 const MORE={pdf_text_extract:['[Preview shortened. Download the full extracted text.]'],pdf_grayscale:['Rasterize instead (offered with the refusal above; it switches the method)'],pdf_flatten:['This PDF has a signed signature field … no longer verifies. · I understand the signature will no longer be valid'],pdf_unlock:['This PDF already opens without a password, so there’s nothing to unlock. · Protect it instead','This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.'],pdf_delete_pages:['No blank pages found. Nothing will be deleted.','Preview unavailable'],pdf_compress:['This PDF was already well compressed.']};
@@ -40982,13 +41001,13 @@ function pdfAfter(spec){
     const r=ts.result||{}, title=r.title||'', lab=spec.id==='pdf_compare'?'Download report':spec.id==='pdf_text_extract'?`Download ${/Markdown/.test(v.format)?'.md':'.txt'}`:spec.id==='pdf_table_extractor'?`Download ${ts.pcFmt||'CSV'}`:/\.zip$/i.test(title)?'Download ZIP':'Download PDF';
     if(dl&&!dl.hidden) dl.innerHTML=ico('download')+`<span>${esc(lab)}</span>`;
     { const c=$('#b-copy span'), l={pdf_table_extractor:'Copy table',pdf_compare:'Copy report',pdf_text_extract:'Copy text'}[spec.id]; if(c&&l) c.textContent=l; }
-    if(spec.id==='pdf_protect'||spec.id==='pdf_unlock'){ ['password','confirm','passwordBoth','confirmBoth','owner','ownerConfirm','ownerBoth','ownerConfirmBoth'].forEach(k=>{ if(v[k]) v[k]=''; }); $$('#tfields input[type=password]').forEach(i=>i.value=''); }
+    if(spec.id==='pdf_protect'||spec.id==='pdf_unlock'){ ['password','confirm','passwordBoth','confirmBoth','owner','ownerConfirm','ownerBoth','ownerConfirmBoth'].forEach(k=>{ if(v[k]) v[k]=''; }); $$('#tfields input[type=password]').forEach(i=>{ i.value=''; fxUpdate(i); }); }
     const a=$('#tresult [data-tact=again]'); if(a&&AGAIN[spec.id]) a.textContent=AGAIN[spec.id];
   }
   /* the extra panel */
   const tool=$('#v-tool .tool'), res=$('#tresult'); if(!tool||!res) return;
   let box=$('#pcx'); if(!box){ box=document.createElement('div'); box.id='pcx'; box.className='pcx'; res.before(box); }
-  const P=PREVIEW[spec.id], out=P&&P[1]?(spec.id==='pdf_interleave'||spec.id==='pdf_bates'||spec.id==='pdf_from_images'?P[1]:`${stem(files[0])}_${P[1]}`):'';
+  const P=PREVIEW[spec.id], out=P&&P[1]?(spec.id==='pdf_from_documents'?`${stem(files[0]||{name:'document.x'})}.pdf`:['pdf_interleave','pdf_compare'].includes(spec.id)||spec.id==='pdf_bates'||spec.id==='pdf_from_images'?P[1]:`${stem(files[0])}${OfficeKitPdf.SLICE[spec.id]?'-':'_'}${P[1]}`):'';
   let h='';
   if(!ts.done){
     if(spec.id==='pdf_unlock'&&files.length){ const k=ts.pcState||'locked';
@@ -44659,7 +44678,7 @@ function pagesApply(spec,ts){
 }
 /* The boxes write to their own field, so every part of a split has them too. */
 const pageUsed=(ts,to)=>/^g\d/.test(to)?new Set(Object.keys(ts.values).filter(k=>/^g\d+pages$/.test(k)&&k!==to&&(st.spec.fields||[]).some(f=>f.id===k)).flatMap(k=>[...pageList(ts.values[k])])):new Set();
-const pageGrid=(ts,val,to)=>{ const n=pageCount(ts), on=pageList(val), used=pageUsed(ts,to); return n>1&&n<=200?`<div class="ch-pages" role="group" aria-label="Pages">${Array.from({length:n},(_,i)=>`<label><input type="checkbox" data-pgpick="${i+1}" data-pgto="${to}" ${on.has(i+1)?'checked':used.has(i+1)?'disabled title="Already in another part"':''}><span>${i+1}</span></label>`).join('')}</div>`:''; };
+const pageGrid=(ts,val,to)=>{ const n=pageCount(ts), on=pageList(val), used=pageUsed(ts,to); return n>1&&n<=200&&!(/^g\d/.test(to)&&OfficeKitData.source==='real')?`<div class="ch-pages" role="group" aria-label="Pages">${Array.from({length:n},(_,i)=>`<label><input type="checkbox" data-pgpick="${i+1}" data-pgto="${to}" ${on.has(i+1)?'checked':used.has(i+1)?'disabled title="Already in another part"':''}><span>${i+1}</span></label>`).join('')}</div>`:''; };
 /* The count arrives with the file, after the fields are drawn. */
 const pageGridSync=ts=>$$('#tfields input[data-f$="pages"]:not([type=hidden])').forEach(i=>{ const used=pageUsed(ts,i.dataset.f); $$('[data-pgpick]',i.closest('.fld')).forEach(c=>{ c.disabled=!c.checked&&used.has(+c.dataset.pgpick); c.title=c.disabled?'Already in another part':''; }); const at=i.closest('.input'), old=$('.ch-pages',i.closest('.fld')), n=pageCount(ts), html=pageGrid(ts,i.value,i.dataset.f);
   if((old?old.children.length:0)===(html?n:0)) return; if(old) old.outerHTML=html; else at.insertAdjacentHTML('afterend',html); });
@@ -45983,7 +46002,7 @@ const renderSettings_ro=renderSettings; renderSettings=function(){
    the rest is dimmed and can't be used, and the result or the reason takes the card's place.
    A percentage or count is shown only when the engine gives one; otherwise the bar moves and the time is counted. */
 const WK={at:{},auto:null,fail:null,rect:null,wait:0};
-const WK_SHOW_AFTER=90; // work shorter than this adds nothing to the page, so nothing moves
+const WK_SHOW_AFTER=300; // work shorter than this adds nothing to the page, so nothing moves
 const WK_TIME_AFTER=3000;
 const wkTime=ms=>{ const s=Math.floor(ms/1000); return s<60?`${s} s`:`${Math.floor(s/60)} min ${s%60} s`; };
 const wkRan=key=>WK.at[key]===undefined?0:performance.now()-WK.at[key];
@@ -46002,7 +46021,8 @@ function workCard(o){
 const wkText=(n,x)=>{ if(n&&n.textContent!==x) n.textContent=x; };
 function workSet(el,o){
   const p=wkPct(o.pct), bar=$('.wk-bar',el);
-  el.classList.toggle('ind',p===null); el.style.setProperty('--wk-p',((p||0)/100).toFixed(4));
+  el.classList.toggle('ind',p===null); el.classList.toggle('back',p!==null&&(p||0)/100<+el.style.getPropertyValue('--wk-p')); // the next step starts at its beginning, without sliding back
+  el.style.setProperty('--wk-p',((p||0)/100).toFixed(4));
   if(p===null) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow',Math.round(p));
   bar.setAttribute('aria-label',o.title); wkText($('.wk-t',el),o.title); wkText($('.wk-n',el),o.count||''); wkText($('.wk-s',el),o.step||'');
 }
@@ -46036,10 +46056,15 @@ function wkRead(html){
   title=title.replace(/\s*·\s*(?=…|$)/,'').replace(/\s+…/,'…').trim()||'Working…';
   return {title:count&&!title.endsWith('…')?title+'…':title,pct,count};
 }
+/* The card goes after the work, and what it works on steps back, so nothing under it can be changed meanwhile. */
+function wkPlace(a,tool,editor){
+  if(!a.isConnected||!tool.contains(a)) ($('#tresult',tool)||tool).append(a);
+  if(!editor) for(const n of $$(':scope>:not(.dk-l),:scope>.dk-l>*',tool)) if(!n.contains(a)&&!n.dataset.wkoff&&!n.inert){ n.inert=true; n.dataset.wkoff='1'; }
+}
 const wkFree=root=>$$('[data-wkoff]',root||document).forEach(n=>{ n.inert=false; delete n.dataset.wkoff; });
 function wkSync(status,cls,due){
   clearTimeout(WK.wait);
-  const v=$('#v-tool'), tool=v&&v.firstElementChild, key=st.spec&&st.spec.id; if(!tool||!key||st.view!=='tool') return;
+  const v=$('#v-tool'), tool=v&&v.firstElementChild, key=st.spec&&st.spec.id; if(!tool||!key||st.view!=='tool'||tstate(st.spec).work) return; // engineWork draws its own card
   const EDITOR='.pcx-ed,.screenshot-editor', editor=!!$('#win.editing')||tool.matches(EDITOR)||!!$(EDITOR,tool);
   if(/class="spin/.test(status||'')){
     WK.fail=null; if($('.job,.wkv,.wk:not(.auto)',tool)) return;
@@ -46049,8 +46074,8 @@ function wkSync(status,cls,due){
     if(!a){ const d=document.createElement('template'); d.innerHTML=workCard(o).trim(); a=WK.auto=d.content.firstElementChild; a.classList.add('auto'); } else workSet(a,o);
     a.classList.toggle('float',editor); // choosing a file can turn the page into an editor
     const slot=$('.fi-loading',tool);
-    if(slot) slot.replaceWith(a); else if(!a.isConnected||!tool.contains(a)) ($('#tresult',tool)||tool).append(a);
-    if(!editor) for(const n of $$(':scope>:not(.dk-l),:scope>.dk-l>*',tool)) if(!n.contains(a)&&!n.dataset.wkoff&&!n.inert){ n.inert=true; n.dataset.wkoff='1'; }
+    if(slot) slot.replaceWith(a);
+    wkPlace(a,tool,editor);
     $('#status').classList.toggle('wk-said',!editor); // the card says it; the bar keeps its Cancel
     a.getAnimations({subtree:true}).forEach(x=>{ if(x.animationName==='wk-move'||x.animationName==='wk-turn') x.startTime=0; }); // a redraw does not restart the movement
     requestAnimationFrame(()=>{ if(a.isConnected) WK.rect=a.getBoundingClientRect(); });
@@ -46070,6 +46095,43 @@ function wkSettle(tool,from){
   const r=$('.rcard',tool); if(!r||RM.matches) return; const to=r.getBoundingClientRect(), dy=from?Math.max(-140,Math.min(140,from.top-to.top)):8;
   r.classList.remove('rise'); r.animate([{opacity:0,transform:`translateY(${dy}px)`},{opacity:1,transform:'none'}],{duration:360,easing:EASE_OUT});
 }
+/* ── Work the engine counts and can stop (officekit/engines/engine_work.py) ──
+   w=engineWork(title,changed): send its requests with w.fetch, press Cancel with w.stop(), and always w.end().
+   `changed` runs when there is something new to show. Nothing shows for the first 300 ms, so a quick job stays still. */
+const EW_POLL=250, EW_UNITS={page:['page','pages'],sheet:['sheet','sheets'],file:['file','files'],image:['image','images']};
+function ewCount(s){
+  if(!s||!s.total) return {pct:null,count:''};
+  if(s.unit==='percent') return {pct:s.done,count:`${s.done}%`};
+  return s.total<2?{pct:null,count:''}:{pct:s.done/s.total*100,count:`${s.done.toLocaleString('en-US')} of ${s.total.toLocaleString('en-US')} ${(EW_UNITS[s.unit]||['',''])[1]}`.trim()};
+}
+function engineWork(title,changed){
+  let id='', now=null, over=false, poll=0;
+  const url=x=>OfficeKitApi.url(`/api/running-work/${id}${x}`), ask=()=>id&&window.fetch(url('/cancellations'),{method:'POST'}).catch(()=>{});
+  const read=async()=>{
+    const asked=id; try{ const r=asked&&await window.fetch(url(''),{cache:'no-store'}), s=r&&r.ok?await r.json():null;
+      if(over) return; if(s&&asked===id&&typeof s.step==='string'){ now=s; if(w.stopping&&s.state==='running') ask(); if(w.shown) changed(); } }catch(_){ /* the request itself says what went wrong */ }
+    if(!over) poll=setTimeout(read,EW_POLL);
+  };
+  const stopped=()=>{ w.stopped=true; return Object.assign(Error('Stopped. Nothing was saved.'),{stopped:true}); };
+  const w={shown:false,stopping:false,stopped:false,since:Date.now(),
+    now:()=>now,
+    view:()=>({title:w.stopping?'Stopping…':title,step:w.stopping?'Finishing the current step. Nothing will be saved.':now?now.step:'',...ewCount(now)}),
+    fetch:async(u,i={})=>{ if(w.stopping) throw stopped();
+      id=crypto.randomUUID(); now=null; let r;
+      try{ r=await window.fetch(u,{...i,headers:{...Object.fromEntries(new Headers(i.headers)),'X-OfficeKit-Work':id}}); }finally{ id=''; }
+      if(w.stopping) throw stopped(); return r; },
+    stop(){ if(w.stopping||over) return; w.stopping=true; ask(); changed(); },
+    end(){ over=true; clearTimeout(poll); clearTimeout(show); }};
+  poll=setTimeout(read,150); const show=setTimeout(()=>{ w.shown=true; changed(); },WK_SHOW_AFTER);
+  return w;
+}
+/* Its card, in the page and kept up to date; workRunClear when it is over. */
+function workRunDraw(w,key,tool){
+  if(!w.shown||!tool) return; const o={key,since:w.since,...w.view()}, res=$('#tresult',tool); let a=$('.wk.run',tool);
+  if(!a){ if(res) res.replaceChildren(); const d=document.createElement('template'); d.innerHTML=workCard(o).trim(); a=d.content.firstElementChild; a.classList.add('auto','run'); }
+  workSet(a,o); wkPlace(a,tool,false);
+}
+function workRunClear(tool){ const a=tool&&$('.wk.run',tool), box=a&&a.getBoundingClientRect(); if(a) a.remove(); if(tool) wkFree(tool); return box; }
 const ownBar_wk=ownBar, bar_wk=bar;
 ownBar=function(status,btns,cls){ const r=ownBar_wk.apply(this,arguments); wkSync(status,cls); return r; };
 bar=function(spec){ const r=bar_wk.apply(this,arguments), s=$('#status'); if(spec&&!(spec.custom&&BESPOKE[spec.custom]&&!tstate(spec).generic)) wkSync(tstate(spec).busy?`<span class="spin"></span>${esc(busyLabel(spec.action||'Working'))}`:s.innerHTML,s.classList.contains('bad')?'bad':''); return r; };
@@ -46077,28 +46139,196 @@ setInterval(()=>{ for(const key in WK.at){ const n=$$('[data-wk]').find(x=>x.dat
   if(n){ if(ms>=WK_TIME_AFTER) wkText($('.wk-e',n),wkTime(ms)); if(n===WK.auto) WK.rect=n.getBoundingClientRect(); }
   else if(st.view==='tool'&&st.spec&&st.spec.id===key) delete WK.at[key]; } },500);
 
+/* ── The page board: the pages of one PDF as real pictures, on one sheet that fits the window ──
+   b=pageBoard({count,mode,read,changed,...}) and put b.el on the page; b.el keeps its state when it is taken off and put back.
+     'arrange'  drag, turn and take out pages (Reorder pages)
+     'mark'     press the pages that go (Delete pages)
+     'part'     press pages into a part; the host owns the parts: tag(n) → {i,name}|null, press(pages,page) (Split)
+   Every page has the same box, so its place is arithmetic: moving a page only changes a transform, and the others make room.
+   Pictures are read as they come near the window: read(pages) → [{page_number,width_points,height_points,data_uri}]. */
+const PB_GAP=18, PB_CAP=30, PB_READ=8, PB_KEEP=400, PB={now:null};
+const pbIcon=d=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const PB_RIGHT=pbIcon('<path d="M20 5v5h-5M20 10a8 8 0 1 0 0 5"/>'), PB_LEFT=pbIcon('<path d="M4 5v5h5M4 10a8 8 0 1 1 0 5"/>');
+function pageBoard(o){
+  const N=o.count, all=Array.from({length:N},(_,i)=>i+1), arrange=o.mode==='arrange', mark=o.mode==='mark';
+  const el=document.createElement('div'); el.className='pb '+o.mode; el.setAttribute('role','listbox'); el.setAttribute('aria-multiselectable','true'); el.setAttribute('aria-label',o.label||'Pages');
+  const s={order:o.order?[...o.order]:[...all],turn:{},gone:new Set(o.gone||[])}, past=[], next=[];
+  const cells=new Map(), pics=new Map(), near=new Set(), asked=new Set(), failed=new Set();
+  let sel=new Set(), at=s.order[0], anchor=at, drag=null, box={cols:1,w:0,h:0,x:0}, ratio=1.3, reading=false, dead=false;
+  const shown=()=>drag?drag.view:arrange?s.order.filter(n=>!s.gone.has(n)):s.order;
+  const live=document.createElement('p'); live.className='pb-live'; live.setAttribute('aria-live','polite');
+
+  for(const n of all){
+    const c=document.createElement('div'); c.className='pb-c'; c.id=`pb-${n}`; c.dataset.page=n; c.setAttribute('role','option'); c.tabIndex=-1;
+    c.innerHTML=`<div class="pb-p"><span class="pb-w"></span></div><div class="pb-n"></div>${arrange?`<div class="pb-t"><button tabindex="-1" data-pbt="left" title="Turn left">${PB_LEFT}</button><button tabindex="-1" data-pbt="right" title="Turn right">${PB_RIGHT}</button><button tabindex="-1" data-pbt="out" title="Take out">${ico('trash')}</button></div>`:mark?`<span class="pb-x">${ico('x')}</span>`:''}`;
+    cells.set(n,c);
+  }
+  el.append(...s.order.map(n=>cells.get(n)));
+
+  /* ── places ── */
+  function measure(){
+    const W=el.clientWidth; if(!W) return false;
+    const want=N<=4?300:N<=12?216:176, fit=x=>Math.max(1,Math.min(Math.floor((W+PB_GAP)/(x+PB_GAP)),N)), max=Math.max(150,($('#scroll').clientHeight-360)/ratio), cols=fit(Math.min(want,max)), w=Math.floor(Math.min(want*1.3,(W-PB_GAP*(cols-1))/cols,max));
+    box={cols,w,h:Math.round(w*ratio)+PB_CAP,x:Math.max(0,Math.floor((W-cols*w-(cols-1)*PB_GAP)/2))};
+    el.style.setProperty('--pb-w',w+'px'); el.style.setProperty('--pb-h',box.h-PB_CAP+'px'); return true;
+  }
+  const spot=i=>[box.x+(i%box.cols)*(box.w+PB_GAP),Math.floor(i/box.cols)*(box.h+PB_GAP)];
+  function place(){
+    if(!box.w&&!measure()) return;
+    const v=shown(), rows=Math.ceil(v.length/box.cols);
+    v.forEach((n,i)=>{ if(drag&&drag.set.has(n)) return; const [x,y]=spot(i), t=`translate(${x}px,${y}px)`, c=cells.get(n); if(c.style.transform!==t) c.style.transform=t; });
+    el.style.height=Math.max(0,rows*(box.h+PB_GAP)-PB_GAP)+'px';
+  }
+  /* ── what each page says ── */
+  function draw(){
+    const v=shown(), out=mark?s.gone:new Set(); let k=0;
+    v.forEach((n,i)=>{ const c=cells.get(n), goes=out.has(n), to=goes?0:++k, tag=o.tag?o.tag(n):null, on=arrange?sel.has(n):mark?goes:!!tag, cap=$('.pb-n',c);
+      const html=goes?`<span>${n}</span>`:tag?`<span>${n}</span><b class="pb-g" title="${esc(tag.name)}">${esc(tag.name)}</b>`:o.mode==='part'||to===n?`<b>${n}</b>`:`<span>${n}</span><i>→</i><b>${to}</b>`;
+      if(cap._h!==html){ cap._h=html; cap.innerHTML=html; }
+      c.classList.toggle('on',on); c.classList.toggle('goes',goes); if(tag){ c.dataset.part=tag.i; c.dataset.tint=tag.i%6; } else{ delete c.dataset.part; delete c.dataset.tint; }
+      c.setAttribute('aria-selected',on); c.setAttribute('aria-posinset',i+1); c.setAttribute('aria-setsize',v.length); c.tabIndex=n===at?0:-1;
+      const turned=s.turn[n]?`, turned ${s.turn[n]===180?'upside down':s.turn[n]===90?'right':'left'}`:'';
+      c.setAttribute('aria-label',`Page ${n}${goes?', goes':tag?`, in ${tag.name}`:to!==n&&o.mode!=='part'?`, becomes page ${to}`:''}${turned}`);
+      turnPic(n); });
+    if(arrange) for(const n of all){ const c=cells.get(n), x=s.gone.has(n); c.classList.toggle('out',x); c.inert=x; if(x) c.setAttribute('aria-hidden','true'); else c.removeAttribute('aria-hidden'); }
+    el.setAttribute('aria-owns',v.map(n=>`pb-${n}`).join(' '));
+  }
+  /* A turned page shrinks to stay inside its own box. */
+  function turnPic(n){
+    const i=$('img',cells.get(n)), p=pics.get(n), t=s.turn[n]||0; if(!i||!p) return;
+    const bw=box.w, bh=box.h-PB_CAP, f=Math.min(bw/p.width_points,bh/p.height_points), w=p.width_points*f, h=p.height_points*f, k=t%180?Math.min(bw/h,bh/w):1;
+    i.style.width=w+'px'; i.style.height=h+'px'; const was=+i.dataset.t||0, to=was+((t-was)%360+540)%360-180; i.dataset.t=to; i.style.transform=to||k!==1?`rotate(${to}deg) scale(${k.toFixed(4)})`:'';
+  }
+  const redraw=()=>{ place(); draw(); };
+
+  /* ── pictures, nearest first ── */
+  function show(n){
+    const c=cells.get(n), p=pics.get(n), b=$('.pb-p',c); if(!p||$('img',b)) return;
+    const i=new Image(); i.alt=''; i.draggable=false; i.src=p.data_uri; b.replaceChildren(i); turnPic(n);
+  }
+  async function pump(){
+    if(reading||dead||!o.read) return; const v=shown(), want=v.filter(n=>near.has(n)&&!pics.has(n)&&!asked.has(n)&&!failed.has(n)).slice(0,PB_READ); if(!want.length) return;
+    reading=true; want.forEach(n=>asked.add(n));
+    let got=[]; try{ got=await o.read(want); }catch(_){ for(const n of want){ if(dead) break; try{ got.push(...await o.read([n])); }catch(__){ failed.add(n); } } } // one bad page never hides the others
+    if(dead) return; reading=false; want.forEach(n=>asked.delete(n));
+    got.forEach(p=>{ pics.set(p.page_number,p); show(p.page_number); }); want.forEach(n=>{ if(failed.has(n)) $('.pb-p',cells.get(n)).innerHTML='<span class="pb-w none">No picture</span>'; });
+    for(const n of pics.keys()){ if(pics.size<=PB_KEEP) break; if(near.has(n)) continue; pics.delete(n); $('.pb-p',cells.get(n)).innerHTML='<span class="pb-w"></span>'; }
+    pump();
+  }
+  const seen=new IntersectionObserver(es=>{ es.forEach(e=>{ const n=+e.target.dataset.page; e.isIntersecting?near.add(n):near.delete(n); e.target.classList.toggle('near',e.isIntersecting); }); pump(); },{root:$('#scroll'),rootMargin:'500px 0px'});
+  cells.forEach(c=>seen.observe(c));
+  const sized=new ResizeObserver(()=>{ const was=box.w+'.'+box.cols+'.'+box.x; if(measure()&&was!==box.w+'.'+box.cols+'.'+box.x){ el.classList.add('still'); redraw(); el.offsetWidth; el.classList.remove('still'); } }); sized.observe(el);
+  function known(list){ // pages the host has already read
+    list.forEach(p=>pics.set(p.page_number,p)); const p=list[0]; if(p) ratio=Math.max(.62,Math.min(1.42,p.height_points/p.width_points)); list.forEach(x=>show(x.page_number)); }
+
+  /* ── changes, each one step of Undo ── */
+  const copy=()=>({order:[...s.order],turn:{...s.turn},gone:new Set(s.gone)});
+  function commit(fn,words){ past.push(copy()); if(past.length>100) past.shift(); next.length=0; fn(); sel=new Set([...sel].filter(n=>!s.gone.has(n))); keepAt(); redraw(); if(words) say(words); o.changed&&o.changed(); }
+  function step(from,to,words){ const w=from.pop(); if(!w) return; to.push(copy()); Object.assign(s,w); keepAt(); redraw(); say(words); o.changed&&o.changed(); }
+  const say=x=>{ live.textContent=x; };
+  function keepAt(){ const v=shown(); if(!v.includes(at)) at=v[0]; }
+  const words=l=>l.length===1?`Page ${l[0]}`:`${l.length} pages`;
+  const picked=n=>sel.has(n)||n===undefined?shown().filter(x=>sel.has(x)):[n];
+  const act={
+    turn(list,by){ if(list.length) commit(()=>list.forEach(n=>{ const t=((s.turn[n]||0)+by+360)%360; if(t) s.turn[n]=t; else delete s.turn[n]; }),`${words(list)} turned ${by>0?'right':'left'}.`); },
+    out(list){ const left=shown().length-list.length; if(!list.length) return; if(left<1){ say('Keep at least one page.'); o.refuse&&o.refuse('Keep at least one page.'); return; }
+      const v=shown(), i=v.indexOf(at), stay=v.filter(n=>!list.includes(n)); at=stay[Math.min(v.slice(0,i).filter(n=>!list.includes(n)).length,stay.length-1)]; commit(()=>list.forEach(n=>s.gone.add(n)),`${words(list)} taken out.`); if(document.activeElement===document.body||el.contains(document.activeElement)) focus(); },
+    mark(list,on){ const l=list.filter(n=>s.gone.has(n)!==on); if(l.length) commit(()=>l.forEach(n=>on?s.gone.add(n):s.gone.delete(n)),`${words(l)} ${on?'goes':'stays'}.`.replace('pages goes','pages go').replace('pages stays','pages stay')); },
+    move(list,to){ const rest=s.order.filter(n=>!s.gone.has(n)&&!list.includes(n)), kept=[...rest.slice(0,to),...list,...rest.slice(to)], v=shown(); if(kept.every((n,i)=>n===v[i])){ redraw(); return; }
+      commit(()=>{ s.order=[...kept,...s.order.filter(n=>s.gone.has(n))]; },`${words(list)} moved to place ${to+1}.`); },
+    reverse(){ commit(()=>{ s.order=[...shown()].reverse().concat(s.order.filter(n=>s.gone.has(n))); },'Order reversed.'); },
+    reset(){ commit(()=>{ Object.assign(s,{order:[...all],turn:{},gone:new Set()}); sel=new Set(); },'Every page is back where it was.'); },
+    undo(){ step(past,next,'Undone.'); }, redo(){ step(next,past,'Done again.'); },
+    set(gone){ s.gone=new Set(gone); redraw(); }, clear(){ sel=new Set(); draw(); o.changed&&o.changed(); }
+  };
+  function focus(){ const c=cells.get(at); if(c){ c.focus({preventScroll:true}); c.scrollIntoView({block:'nearest'}); } }
+  const range=(a,b)=>{ const v=shown(), i=v.indexOf(a), j=v.indexOf(b); return i<0?[b]:v.slice(Math.min(i,j),Math.max(i,j)+1); };
+  function press(n,e){
+    const span=e.shiftKey?range(anchor,n):[n]; at=n;
+    if(mark){ act.mark(span,e.shiftKey?s.gone.has(anchor):!s.gone.has(n)); }
+    else if(!arrange){ o.press(span,n); draw(); }
+    else{ if(e.shiftKey) sel=new Set(e.metaKey?[...sel,...span]:span); else if(e.metaKey) sel.has(n)?sel.delete(n):sel.add(n); else sel=sel.size===1&&sel.has(n)?new Set():new Set([n]); o.changed&&o.changed(); }
+    if(!e.shiftKey) anchor=n; draw(); cells.get(n).focus({preventScroll:true});
+  }
+
+  /* ── dragging: the pages in hand follow the pointer, the rest close up around the gap ── */
+  const scroller=()=>$('#scroll');
+  function lift(p){
+    const n=p.n; if(!sel.has(n)){ sel=new Set([n]); anchor=n; } at=n;
+    const v=shown(), set=new Set(sel), list=v.filter(x=>set.has(x)), rest=v.filter(x=>!set.has(x));
+    drag={n,set,list,rest,to:rest.filter(x=>v.indexOf(x)<v.indexOf(n)).length,view:v,x:p.x,y:p.y};
+    const i=v.indexOf(n), [sx,sy]=spot(i), r=el.getBoundingClientRect(); drag.dx=p.x0-r.left-sx; drag.dy=p.y0-r.top-sy; drag.from=drag.to;
+    el.classList.add('dragging'); list.forEach(x=>{ const c=cells.get(x); c.classList.add('lift'); c.classList.toggle('lead',x===n); }); if(list.length>1) cells.get(n).dataset.many=list.length;
+    draw(); follow(); drag.raf=requestAnimationFrame(edge);
+  }
+  function follow(){
+    const d=drag, r=el.getBoundingClientRect(), x=d.x-r.left, y=d.y-r.top, k=d.list.length;
+    const cw=box.w+PB_GAP, ch=box.h+PB_GAP, col=Math.max(0,Math.min(box.cols-1,Math.floor((x-box.x)/cw))), slot=Math.max(0,Math.min(d.view.length-1,Math.max(0,Math.floor(y/ch))*box.cols+col));
+    if(slot<d.to) d.to=slot; else if(slot>=d.to+k) d.to=Math.min(d.rest.length,slot-k+1);
+    d.view=[...d.rest.slice(0,d.to),...d.list,...d.rest.slice(d.to)]; place(); draw();
+    d.list.forEach((n,i)=>{ const j=n===d.n?0:Math.min(3,1+d.list.filter(q=>q!==d.n).indexOf(n)); cells.get(n).style.transform=`translate(${x-d.dx+j*7}px,${y-d.dy+j*7}px) scale(1.04)`; cells.get(n).style.zIndex=n===d.n?9:8-j; cells.get(n).classList.toggle('under',j===3); });
+  }
+  function edge(){ if(!drag) return; const c=scroller(), r=c.getBoundingClientRect(), m=70, y=drag.y, by=y<r.top+m?-(r.top+m-y)/5:y>r.bottom-m?(y-r.bottom+m)/5:0; if(by){ const was=c.scrollTop; c.scrollTop+=Math.max(-26,Math.min(26,by)); if(c.scrollTop!==was) follow(); } drag.raf=requestAnimationFrame(edge); }
+  function drop(keep){
+    const d=drag; if(!d) return; cancelAnimationFrame(d.raf); drag=null; el.classList.remove('dragging');
+    d.list.forEach(n=>{ const c=cells.get(n); c.classList.remove('lift','lead','under'); c.classList.add('land'); c.style.zIndex=''; delete c.dataset.many; setTimeout(()=>c.classList.remove('land'),320); });
+    if(keep) act.move(d.list,d.to); else redraw(); o.changed&&o.changed(); cells.get(d.n).focus({preventScroll:true});
+  }
+  let down=null, dropped=false; // the click that ends a drag lands on the board itself
+  el.addEventListener('pointerdown',e=>{ dropped=false; const c=e.target.closest('.pb-c'); if(e.button||!c||e.target.closest('[data-pbt]')) return; down={n:+c.dataset.page,x0:e.clientX,y0:e.clientY,id:e.pointerId}; });
+  el.addEventListener('pointermove',e=>{ if(drag){ drag.x=e.clientX; drag.y=e.clientY; follow(); return; }
+    if(!down||!arrange||Math.hypot(e.clientX-down.x0,e.clientY-down.y0)<5||shown().length<2) return; el.setPointerCapture(down.id); lift({...down,x:e.clientX,y:e.clientY}); });
+  el.addEventListener('pointerup',e=>{ const d=down; down=null; if(drag){ dropped=true; drop(true); return; } if(d&&e.target.closest('.pb-c')===cells.get(d.n)) press(d.n,e); });
+  el.addEventListener('pointercancel',()=>{ down=null; drop(false); });
+  el.addEventListener('click',e=>{ const b=e.target.closest('[data-pbt]'); if(b){ const n=+b.closest('.pb-c').dataset.page, l=picked(n); at=n; b.dataset.pbt==='out'?act.out(l):act.turn(l,b.dataset.pbt==='left'?-90:90); return; }
+    if(arrange&&!e.target.closest('.pb-c')&&sel.size&&e.target===el&&!dropped) act.clear(); });
+  el.addEventListener('focusin',e=>{ const c=e.target.closest('.pb-c'); if(c&&+c.dataset.page!==at){ at=+c.dataset.page; draw(); } });
+
+  el.addEventListener('keydown',e=>{
+    if(drag){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); down=null; drop(false); } return; }
+    const v=shown(), i=v.indexOf(at), by={ArrowLeft:-1,ArrowRight:1,ArrowUp:-box.cols,ArrowDown:box.cols}[e.key], stop=()=>{ e.preventDefault(); e.stopPropagation(); };
+    if(e.altKey&&by&&arrange){ stop(); const l=picked(at), rest=v.filter(n=>!l.includes(n)), first=rest.filter(n=>v.indexOf(n)<v.indexOf(l[0])).length; act.move(l,Math.max(0,Math.min(rest.length,first+by))); focus(); return; }
+    if(by||e.key==='Home'||e.key==='End'){ if(e.metaKey||e.altKey) return; stop(); const j=e.key==='Home'?0:e.key==='End'?v.length-1:i+by; if(j<0||j>=v.length) return; at=v[j]; if(arrange&&e.shiftKey){ sel=new Set(range(anchor,at)); o.changed&&o.changed(); } else anchor=at; draw(); focus(); return; }
+    if(e.key===' '||e.key==='Enter'&&!arrange&&!e.metaKey){ stop(); press(at,{shiftKey:e.shiftKey,metaKey:true}); return; }
+    if(e.metaKey&&e.key.toLowerCase()==='a'){ stop(); if(arrange){ sel=new Set(v); draw(); o.changed&&o.changed(); } return; }
+    if(e.metaKey||e.ctrlKey||e.altKey) return;
+    if(e.key==='Backspace'||e.key==='Delete'){ if(arrange){ stop(); act.out(picked(at)); } else if(mark){ stop(); act.mark([at],true); } return; }
+    if(arrange&&e.key.toLowerCase()==='r'){ stop(); act.turn(picked(at),e.shiftKey?-90:90); return; }
+    if(e.key==='Escape'&&arrange&&sel.size){ stop(); act.clear(); }
+  });
+  const b={el,live,act,known,draw,order:()=>s.order.filter(n=>!s.gone.has(n)),state:()=>s,selected:()=>shown().filter(n=>sel.has(n)),canUndo:()=>past.length>0,
+    changes(){ const v=this.order(), turned=v.filter(n=>s.turn[n]).length, gone=s.gone.size, stay=all.filter(n=>!s.gone.has(n)), moved=v.filter((n,i)=>n!==stay[i]).length; return {moved,turned,gone,any:!!(moved||turned||gone)}; },
+    /* the first pages as they will be, for the result */
+    first(k){ return this.order().slice(0,k).map(n=>({n,turn:s.turn[n]||0,pic:pics.get(n)||null})); },
+    end(){ dead=true; seen.disconnect(); sized.disconnect(); if(PB.now===b) PB.now=null; }};
+  PB.now=b; draw(); requestAnimationFrame(()=>{ if(!dead) redraw(); }); return b;
+}
+document.addEventListener('keydown',e=>{ const b=PB.now; if(!b||!b.el.isConnected||b.el.closest('[inert]')||!e.metaKey||e.key.toLowerCase()!=='z'||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)||$('#sheet').classList.contains('on')) return; e.preventDefault(); e.shiftKey?b.act.redo():b.act.undo(); });
+
 /* ── A wide window: the file and its pages on the left, the choices and what comes out on the right ──
    Every tool that takes files draws one column (render.js). From DESK_MIN up its parts sit side by side instead; under
    that they go back in their first order. The parts keep their ids and are moved, never drawn twice. */
 const DESK_MIN=1120, DESK_PAGES=8, DK={key:'',got:null};
 const deskFiles=ts=>(ts.files||[]).filter(Boolean);
 /* The pages themselves: one PDF shows its first pages, several show the first page of each. Pictures show as they are. */
+const deskRead1=f=>OfficeKitPdfCode.thumbnails(f,[1],deskSharp).catch(()=>OfficeKitPdfCode.thumbnails(f,[1],deskSharp)); // asked again once: WebKit can send a just-picked file empty
+const deskSharp=(u,i)=>{ i.body.append('max_edge','640'); return window.fetch(u,i); }; // these pictures are shown large
 async function deskRead(files){
   if(OfficeKitData.source!=='real'){ const f=files[0], n=files.length>1?files.length:+(/(\d+)\s*pages?/.exec(f.meta||'')||[0,1])[1], art=['cover','chart','text','table','sign','chart','text','table'];
     return {total:n,each:files.length>1,html:Array.from({length:Math.min(n,DESK_PAGES)},(_,i)=>[OfficeKitLook.page(/\.pdf$/i.test((files[i]||f).name)?art[i%art.length]:'photo'),files.length>1?files[i].name:`Page ${i+1}`])}; }
   const real=files.map(f=>f.file).filter(Boolean); if(!real.length||!unlocked()) return null;
   const pdf=f=>/\.pdf$/i.test(f.name), pic=f=>/\.(png|jpe?g|webp|gif)$/i.test(f.name), img=(src,alt)=>`<img src="${esc(src)}" alt="${esc(alt)}">`;
-  if(real.length===1&&pdf(real[0])){ const f=real[0], one=await OfficeKitPdfCode.thumbnails(f,[1]), n=Math.min(one.page_count,DESK_PAGES);
-    const r=n>1?await OfficeKitPdfCode.thumbnails(f,Array.from({length:n},(_,i)=>i+1)):one;
+  if(real.length===1&&pdf(real[0])){ const f=real[0], one=await deskRead1(f), n=Math.min(one.page_count,DESK_PAGES);
+    const r=n>1?await OfficeKitPdfCode.thumbnails(f,Array.from({length:n},(_,i)=>i+1),deskSharp):one;
     return {total:one.page_count,html:r.pages.map(p=>[img(p.data_uri,`Page ${p.page_number}`),`Page ${p.page_number}`])}; }
   const some=real.filter(f=>pdf(f)||pic(f)).slice(0,DESK_PAGES), urls=[];
-  const html=(await Promise.all(some.map(async f=>{ try{ if(pic(f)){ const u=URL.createObjectURL(f); urls.push(u); return [img(u,f.name),f.name]; } return [img((await OfficeKitPdfCode.thumbnails(f,[1])).pages[0].data_uri,`Page 1 of ${f.name}`),f.name]; }catch(_){ return null; } }))).filter(Boolean);
+  const html=(await Promise.all(some.map(async f=>{ try{ if(pic(f)){ const u=URL.createObjectURL(f); urls.push(u); return [img(u,f.name),f.name]; } return [img((await deskRead1(f)).pages[0].data_uri,`Page 1 of ${f.name}`),f.name]; }catch(_){ return null; } }))).filter(Boolean);
   return html.length?{total:real.length,each:true,html,urls}:null;
 }
 /* Compare › Visual shows both pages itself: that is the work, so it goes on the left. */
 const sideBySide=()=>st.spec.id==='pdf_compare'&&tstate(st.spec).tab==='Visual';
 function deskPages(tool,ts){
-  const files=deskFiles(ts), show=files.length&&!ts.done&&!sideBySide()&&!$('#tresult',tool).firstElementChild, key=show?st.spec.id+'|'+files.map(f=>f.name+(f.file?`${f.file.size}.${f.file.lastModified}`:'')).join('|'):'';
+  const files=deskFiles(ts), show=files.length&&!ts.done&&!sideBySide()&&!$('#sb',tool)&&!$('#tresult>:not(.wk)',tool), key=show?st.spec.id+'|'+files.map(f=>f.name+(f.file?`${f.file.size}.${f.file.lastModified}`:'')).join('|'):'';
   let box=$('#dk',tool);
   if(!show){ if(box) box.remove(); return; }
   if(!box){ box=document.createElement('section'); box.id='dk'; box.setAttribute('aria-label','Preview'); $('#tresult',tool).before(box); }
@@ -46115,11 +46345,11 @@ function desk(){
   const fits=v.clientWidth>=DESK_MIN&&st.view==='tool'&&['files','folder'].includes((spec.input||{}).kind), on=tool.classList.contains('desk');
   const opts=$('#tfields',tool), card=opts&&opts.closest('.card'), pcx=$('#pcx',tool), held=document.activeElement;
   if(fits){
-    if(!on){ tool.classList.add('desk'); inp.insertAdjacentHTML('beforebegin','<div class="dk-l"></div><aside class="dk-r"></aside>'); $('.dk-l',tool).append(inp,res); }
+    if(!on){ tool.classList.add('desk'); inp.insertAdjacentHTML('beforebegin','<div class="dk-l"></div><aside class="dk-r"></aside>'); $('.dk-l',tool).append(...[inp,$('#sb',tool),res].filter(Boolean)); }
     const r=$('.dk-r',tool); if(card&&card.parentElement!==r) r.prepend(card); const home=sideBySide()?$('.dk-l',tool):r; if(pcx&&pcx.parentElement!==home) home.append(pcx);
     deskPages(tool,tstate(spec));
   } else if(on){
-    const l=$('.dk-l',tool), r=$('.dk-r',tool), d=$('#dk',tool); if(d) d.remove(); l.before(inp,...[card,pcx].filter(Boolean),res); l.remove(); r.remove(); tool.classList.remove('desk');
+    const l=$('.dk-l',tool), r=$('.dk-r',tool), d=$('#dk',tool); if(d) d.remove(); l.before(inp,...[card,pcx,$('#sb',tool)].filter(Boolean),res); l.remove(); r.remove(); tool.classList.remove('desk');
   }
   if(held&&held!==document.activeElement&&tool.contains(held)) held.focus({preventScroll:true}); // moving a field drops its focus
 }
@@ -48351,7 +48581,7 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec), id=spec.id, cur=filesOf(ts), k=sliceKey(id);
     const res=k?SL.acceptFiles(k,cur,incoming):PD.acceptCore(id,cur,incoming);
     if(res.error){ ts.pdfMsg=res.error; if(here(spec)) bar(spec); return false; }
-    ts.files=res.files.map(f=>ts.files.find(r=>r.file===f)||rowOf(f)); ts.pdfMsg=''; ts.done=false; ts.result=null; ts.error=null; ts.out=null; ts.unlockWrong=false; ts.pcState=undefined;
+    ts.files=res.files.map(f=>ts.files.find(r=>r.file===f)||rowOf(f)); ts.pdfMsg=''; ts.stopNote=''; ts.done=false; ts.result=null; ts.error=null; ts.out=null; ts.unlockWrong=false; ts.pcState=undefined;
     if(here(spec)) redrawInput(spec);
     afterSelect(spec);
     return true;
@@ -48366,7 +48596,7 @@ if(OfficeKitData.source==='real'){
   async function takeIntake(spec){
     const set=st.intake; if(!set||st.fromIntake!==spec.id||takenIntake.has(set)||typeof set.selection!=='string') return;
     takenIntake.add(set); const want=set.files.filter(x=>x.on&&x.id); if(!want.length) return;
-    const ts=tstate(spec), paint=()=>{ if(pagesTool(spec)) redrawPages(spec); else if(here(spec)) bar(spec); }; ts.pdfMsg=''; ts.reading=true; paint();
+    const ts=tstate(spec), paint=()=>{ if(pagesTool(spec)) redrawPages(spec); else if(here(spec)) bar(spec); }; ts.pdfMsg=''; ts.stopNote=''; ts.reading=true; paint();
     try{
       const got=await Promise.all(want.map(async f=>{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
         if(!r.ok) throw Error(); const b=await r.blob(); return new File([b],f.name,{type:b.type||(/\.pdf$/i.test(f.name)?'application/pdf':'')}); }));
@@ -48418,16 +48648,30 @@ if(OfficeKitData.source==='real'){
   },true);
   // Typing again clears the wrong-password line and any selection message (1.0.190 clearPdfUnlockError).
   document.addEventListener('input',e=>{ const spec=st.spec; if(!isPdf(spec)||st.view!=='tool'||!(e.target.closest&&e.target.closest('#tfields'))) return;
-    const ts=tstate(spec); if(ts.unlockWrong){ ts.unlockWrong=false; const x=$('.pdf-uerr'); if(x) x.remove(); e.target.removeAttribute('aria-invalid'); } if(ts.pdfMsg){ ts.pdfMsg=''; setTimeout(()=>{ if(here(spec)) bar(spec); },0); } });
+    const ts=tstate(spec); if(ts.unlockWrong){ ts.unlockWrong=false; const x=$('.pdf-uerr'); if(x) x.remove(); e.target.removeAttribute('aria-invalid'); } if(ts.pdfMsg||ts.stopNote){ ts.pdfMsg=''; ts.stopNote=''; setTimeout(()=>{ if(here(spec)) bar(spec); },0); } });
   // Batch tools keep 1.0.190's order controls: ↑/↓ on each row and ⌥↑/⌥↓.
   function move(spec,i,d){ const ts=tstate(spec), j=i+d; if(j<0||j>=ts.files.length) return; [ts.files[i],ts.files[j]]=[ts.files[j],ts.files[i]]; ts.done=false; ts.result=null; ts.out=null; redrawInput(spec); const r=$$('#tinput .frow')[j]; if(r) r.focus(); }
   document.addEventListener('keydown',e=>{ const spec=st.spec; if(!isPdf(spec)||st.view!=='tool'||!batch(spec.id)) return; const r=e.target.closest&&e.target.closest('#tinput .frow[data-i]');
     if(!r||!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key)) return; e.preventDefault(); move(spec,+r.dataset.i,e.key==='ArrowUp'?-1:1); });
 
   /* ── the run ── */
+  const groups=spec=>spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4));
   const extraFor=(spec,ts)=>{ if(coreTask(spec.id)!=='split') return {};
     if(ts.values.parity===SPLIT_EVERY) return {groups:splitEvery(ts)};
-    return {groups:spec.fields.filter(f=>/^g\d+name$/.test(f.id)).map(f=>f.id.slice(0,-4)).map(g=>({name:ts.values[g+'name'],pageRanges:ts.values[g+'pages']}))}; };
+    return {groups:groups(spec).map(g=>({name:ts.values[g+'name'],pageRanges:ts.values[g+'pages']}))}; };
+  // One run: its card, the bar's Cancel, and the Activity record that can cancel it too.
+  function startWork(spec,ts,redraw){
+    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:spec.id,title:BYID[spec.id].n,state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',cancel:()=>w.stop()};
+    const w=engineWork(PD.working(spec.id),()=>{ const n=w.now(); $('#actbadge').hidden=false;
+      Object.assign(run,n&&n.unit==='percent'?{percent:n.done,done:undefined,total:undefined}:n&&n.total>1?{done:n.done,total:n.total,unit:EW_UNITS[n.unit][1],percent:undefined}:{done:undefined,total:undefined,percent:undefined});
+      if(here(spec)) redraw(); });
+    ts.work=w; ts.stopNote=''; st.running=BYID[spec.id].n; RUNS.unshift(run); RUNS.splice(50);
+    const end=()=>{ w.end(); ts.work=null; delete run.cancel; run.finished=new Date().toISOString(); st.running=null; $('#actbadge').hidden=true;
+      if(w.stopped){ run.state='cancelled'; run.error=''; ts.stopNote='Stopped. Nothing was saved.'; }
+      return here(spec)?workRunClear($('#v-tool').firstElementChild):null; };
+    return {w,run,end};
+  }
+  const stopBtn=w=>({l:w.stopping?'Stopping…':'Cancel',dis:w.stopping,fn:()=>w.stop()});
   async function pdfRun(spec){
     const ts=tstate(spec), t=BYID[spec.id], id=spec.id, k=sliceKey(id);
     if($('#b-act').disabled||ts.busy) return;
@@ -48441,63 +48685,62 @@ if(OfficeKitData.source==='real'){
       if(k==='flatten') Object.assign(o,{acknowledge:!!ts.flattenAck,signed:!!ts.flattenAck});
       const bad=SL.validate(k,files); if(bad){ ts.pdfMsg=bad; bar(spec); return; } }
     else req=PD.coreRequest(id,ts.values,extraFor(spec,ts));
-    ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.unlockWrong=false; ts.out=null; ts.saved=false; st.running=t.n; $('#actbadge').hidden=false; bar(spec);
-    const job=jobStart(spec,t,ts); const js=$('#tresult .jsize'); if(js) js.remove();
-    const t0=performance.now(), tick=setInterval(()=>{ if(here(spec)) job.wait(PD.working(id)); },500); job.wait(PD.working(id));
-    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:id,title:t.n,state:'running',started:new Date().toISOString(),finished:null,output:'',error:''};
-    RUNS.unshift(run); RUNS.splice(50);
+    ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
+    const {w,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
     let out=null, done=null;
     try{
       if(k){
-        const r=await SL.run(k,files,apiFetch,apiUrl);
+        const r=await SL.run(k,files,w.fetch,apiUrl);
         if(r.kind==='json'){ ts.report=r.report; out={copy:SL.reportText(r.report)}; done={headline:'PDF inspected',detail:SL.reportStatus(r.report)}; }
         else if(r.kind==='compare'){
-          const pdf=await SL.send(SL.buildCompareReportRequest(files),apiFetch,apiUrl);
+          const pdf=await SL.send(SL.buildCompareReportRequest(files),w.fetch,apiUrl);
           ts.report=r.report; out={blob:pdf.blob,name:pdf.name,copy:SL.comparisonText(r.report,files)};
-          done={headline:'PDFs compared',detail:r.report.equal?'No text changes.':`${r.report.stats.changed_pages} page${r.report.stats.changed_pages===1?'':'s'} changed · ${r.report.stats.lines_added} lines added · ${r.report.stats.lines_removed} lines removed.`};
+          done={headline:'PDFs compared',detail:compareSays(r.report)};
         } else { out={blob:r.blob,name:r.name}; done=PD.done(id,{files,blob:r.blob,line:SL.doneLine(k,r,{...SL.state(k)})}); }
       } else if(req.task==='text'){
-        const r=await CL.extractText(files[0],req.options), name=PD.outputName('text',files,req.options);
-        const missing=r.missingTextPages.length?` · no selectable text on page${r.missingTextPages.length===1?'':'s'} ${r.missingTextPages.join(', ')}`:'';
-        out={blob:r.blob,name,copy:r.text,preview:r.text.slice(0,20000)+(r.text.length>20000?'\n\n[Preview shortened. Download the full extracted text.]':''),line:`${r.characterCount.toLocaleString()} characters · ${r.selectedPages.length} selected pages of ${r.pageCount}${missing}`};
+        const r=await CL.extractText(files[0],req.options,w.fetch), name=PD.outputName('text',files,req.options);
+        const missing=r.missingTextPages.length?` · no text to copy on page${r.missingTextPages.length===1?'':'s'} ${r.missingTextPages.join(', ')}`:'';
+        out={blob:r.blob,name,copy:r.text,preview:r.text.slice(0,20000)+(r.text.length>20000?'\n\n[Preview shortened. Download the full extracted text.]':''),line:`${r.characterCount.toLocaleString()} characters${missing}`};
         done=PD.done(id,{files,result:r,text:r.text});
       } else if(req.task==='tables'){
-        const r=await CL.tablePreview(files[0]); ts.tables=r; ts.tableSel=0;
+        const r=await CL.tablePreview(files[0],w.fetch); ts.tables=r; ts.tableSel=0;
         if(!r.tables.length) throw Error('No selectable PDF tables were found. Scanned-page OCR is not included in this export.');
         out={tables:true}; done=PD.done(id,{tables:r.tables.length});
       } else {
-        const r=await CL.runTask(req.task,files,req.options), name=PD.outputName(req.task,files,req.options);
-        out={blob:r.blob,name}; done=PD.done(id,{files,blob:r.blob,task:req.task,options:req.options,result:r,protectMode:req.options.mode});
+        const r=await CL.runTask(req.task,files,req.options,w.fetch), name=PD.outputName(req.task,files,req.options);
+        out={blob:r.blob,name,from:req.task==='images'?files[0]:null}; done=PD.done(id,{files,blob:r.blob,task:req.task,options:req.options,result:r,protectMode:req.options.mode});
       }
       ts.out=out; ts.done=true; run.state='done'; run.output=out.name||'';
       clearSecrets();
-    }catch(e){
+    }catch(e){ if(!w.stopped){
       const m=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.';
       run.state='failed'; run.error=m;
       if(id==='pdf_unlock'&&m.startsWith('Incorrect password.')) ts.unlockWrong=true;
       else{ ts.error=m; ts.errorCode=e&&e.code||''; }
       if(k==='compare'&&['no_text','diff_budget'].includes(e&&e.code)){ ts.tab='Visual'; if(here(spec)) $$('[data-ttab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.ttab==='Visual')); }
       if(k==='flatten'&&e&&e.code==='signature_ack_required') ts.needAck=true;
-    }finally{
-      clearInterval(tick); run.finished=new Date().toISOString();
-      ts.took=((performance.now()-t0)/1000).toFixed(1);
-      // The card can be redrawn away mid-animation (its finish then rejects); the run still ends.
-      if(here(spec)) await job.finish().catch(()=>{});
-      ts.busy=false; st.running=null; $('#actbadge').hidden=true;
-    }
+    } }
+    const from=end(); ts.took=((performance.now()-t0)/1000).toFixed(1); ts.busy=false;
     ts.result=ts.done?resultFor(spec,ts,done):null;
-    if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
+    if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(from) wkSettle($('#v-tool').firstElementChild,from); if(ts.done) resultInView();
+       if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
+    if(w.stopped) return;
     if(ts.error||ts.unlockWrong){ notify({title:`${t.n} couldn’t finish`,body:ts.error||'Nothing was saved',tool:id,bad:true,away:!here(spec)}); }
     else{ notify({title:`${t.n} finished`,body:[ts.result.title,ts.result.meta].filter(Boolean).join(' · '),tool:id,away:!here(spec)}); }
   }
   // The prototype's result card for a real outcome.
   function resultFor(spec,ts,d){
     const o=ts.out||{}, k=sliceKey(spec.id), head=d?[d.headline,d.detail].filter(Boolean).join(' · '):'';
-    if(k==='metadata-view') return {...spec.compute(),meta:d.detail,copy:true};
+    if(k==='metadata-view') return {...spec.compute(),copy:true};
     if(k==='compare') return {kind:'diff',title:d.detail.replace(/\.$/,''),lines:compareLines(ts.report),copy:true,download:true};
     if(coreTask(spec.id)==='tables') return tableResult(spec,ts,d);
     if(coreTask(spec.id)==='text') return {kind:'text',title:d.headline,meta:`${d.detail.replace(/\.$/,'')} · ${o.line}`,text:o.preview,copy:true,download:true};
     return {kind:'file',title:o.name,meta:[head.replace(/\.$/,''),PD.size(o.blob.size)].filter(Boolean).join(' · '),copy:false,download:true,reveal:!!ts.saved};
+  }
+  // A page only one file has is "added" or "removed"; "changed" is for pages in both.
+  function compareSays(r){
+    const n=s=>r.pages.filter(p=>p.status===s).length, a=n('added'), d=n('removed'), c=r.stats.changed_pages-a-d, x=r.stats;
+    return r.equal?'No text changes.':[c&&`${PD.plural(c,'page')} changed`,a&&`${PD.plural(a,'page')} added`,d&&`${PD.plural(d,'page')} removed`,x.lines_added&&`${PD.plural(x.lines_added,'line')} added`,x.lines_removed&&`${PD.plural(x.lines_removed,'line')} removed`].filter(Boolean).join(' · ')+'.';
   }
   function compareLines(report){
     const out=[]; if(!report) return out;
@@ -48509,24 +48752,25 @@ if(OfficeKitData.source==='real'){
   function tableResult(spec,ts,d){
     const r=ts.tables, tb=r.tables[ts.tableSel||0], rows=tb.preview_rows;
     return {kind:'table',title:`${d.headline} · Page ${tb.page_number} · Table ${tb.table_number} · ${tb.row_count} rows · ${tb.column_count} columns`,columns:rows[0]||[],rows:rows.slice(1),
-      note:`Showing ${rows.length} of ${tb.row_count} rows · ${tb.column_count} columns · source cell text is preserved. Values stay text; inspect the preview before export.`,copy:true,download:true};
+      note:`Showing ${rows.length} of ${tb.row_count} rows · ${tb.column_count} columns · numbers are copied exactly as printed. Check them before you use them.`,copy:true,download:true};
   }
   // Inspect's tabs read the real report (parity-fix-miscfiles keeps the tab logic; its sections were samples).
-  const INSPECT_ORDER=['Document information','Pages and structure','Fonts','Attachments','Security','XMP metadata'];
+  const INSPECT_ORDER=['Document information','Pages and structure','Fonts','Attachments','Security','More details saved by the app that made it'];
+  const INFO_LABEL={CreationDate:'Created',ModDate:'Last changed',Creator:'Made with',Producer:'Saved by'}, infoDay=t=>{ const d=new Date(t); return t&&!isNaN(d)?d.toLocaleString('en-GB',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'}):''; };
   ['pdf_metadata_view','pdf_inspect'].forEach(id=>{ const s=SPECS[id]; if(!s) return;
     const MAP={Document:[0,5],Pages:[1],Fonts:[2],Attachments:[3],Security:[4]};
     s.compute=()=>{ const ts=tstate(s), rep=ts.report; if(!rep) return null;
       const set=v=>v.present&&v.value!==null&&v.value!==''?`${v.value}${v.truncated?' … (shortened)':''}`:'Not set';
       const mm=g=>`${g.count} × ${Math.round(g.width_pt*25.4/72)} × ${Math.round(g.height_pt*25.4/72)} mm${g.rotate?` (rotate ${g.rotate})`:''}`;
       const secs=[
-        {h:INSPECT_ORDER[0],items:rep.docinfo.map(v=>[v.label,set(v)])},
+        {h:INSPECT_ORDER[0],items:rep.docinfo.filter(v=>v.label!=='Trapped').map(v=>[INFO_LABEL[v.label]||v.label,infoDay((rep.dates||{})[v.label])||set(v)])},
         {h:INSPECT_ORDER[1],items:[['Pages',String(rep.page_count)],['PDF version',rep.pdf_version],['Page sizes',rep.page_sizes.length?rep.page_sizes.map(mm).join(' · ')+(rep.other_count?` · ${rep.other_count} more`:''):'Not available'],['Form fields',`${rep.forms.fields}${rep.forms.signed?' (signed)':''}`],['Signature fields',String(rep.forms.signature_fields??0)],['Annotations',String(rep.annotations)],['XFA forms',rep.forms.xfa?'Yes':'No'],['Encrypted',rep.encrypted?'Yes':'No']]},
         {h:INSPECT_ORDER[2],items:Array.isArray(rep.fonts)?(rep.fonts.length?rep.fonts.map(f=>[f.name,`${f.subtype} · ${f.embedded?(f.subset?'embedded subset':'embedded'):'not embedded'} · pages ${f.pages}`]):[['','No fonts are used.']]).concat(rep.fonts_truncated?[['','Only the first 500 fonts are listed.']]:[]):[['','Not available']]},
         {h:INSPECT_ORDER[3],items:Array.isArray(rep.attachments)?(rep.attachments.length?rep.attachments.map(a=>[a.name,a.size==null?'size not stated':PD.size(a.size)]):[['','No attached files.']]):[['','Not available']]},
         {h:INSPECT_ORDER[4],items:[['Encrypted',rep.encrypted?'Yes':'No'],...(rep.permissions?[['print','Printing'],['copy','Copying text'],['edit','Editing'],['annotate','Comments & forms']].map(([n,l])=>[l,rep.permissions[n]?'allowed':'not allowed']):[['Restrictions',rep.encrypted?'not readable':'none (not encrypted)']]),['JavaScript present',rep.javascript?'Yes':'No']]},
-        {h:INSPECT_ORDER[5],items:rep.xmp.present&&rep.xmp.entries.length?rep.xmp.entries.map(x=>[x.name,`${x.value}${x.truncated?' … (shortened)':''}`]):[['',rep.xmp.present?'No readable XMP entries.':'No XMP metadata packet.']]},
+        {h:INSPECT_ORDER[5],items:rep.xmp.present&&rep.xmp.entries.length?rep.xmp.entries.map(x=>[x.name,`${x.value}${x.truncated?' … (shortened)':''}`]):[['',rep.xmp.present?'They can’t be read.':'None.']]},
       ];
-      return {kind:'report',title:'PDF inspected',meta:SL.reportStatus(rep),sections:secs.filter((x,i)=>(MAP[ts.tab||'Document']||[0]).includes(i)),note:'Attached files are listed by name and size only. OfficeKit never opens them. Nothing is changed or saved.',copy:true};
+      return {kind:'report',title:'What this PDF says about itself',meta:'',sections:secs.filter((x,i)=>(MAP[ts.tab||'Document']||[0]).includes(i)),note:'Attached files are listed by name and size only. OfficeKit never opens them. Nothing is changed or saved.',copy:true};
     };
   });
 
@@ -48562,7 +48806,7 @@ if(OfficeKitData.source==='real'){
   barClick=function(id){
     const spec=st.spec;
     if(!isPdf(spec)||spec.custom||(st.barFns&&st.barFns[id])) return barClick_pdf.apply(this,arguments);
-    if(id==='b-act') return runAction();
+    if(id==='b-act'){ const w=tstate(spec).work; return w?w.shown&&w.stop():runAction(); }
     if(!canRun(st.tool)) return activate({label:st.tool.n,icon:toolIcon(st.tool)});
     if(id==='b-dl') return download(spec);
     if(id==='b-copy') return copy(spec);
@@ -48591,12 +48835,32 @@ if(OfficeKitData.source==='real'){
   paintResult=function(spec){
     const r=paint_pdf.apply(this,arguments); if(!isPdf(spec)||!here(spec)||spec.custom) return r;
     const ts=tstate(spec), el=$('#tresult'); if(!el) return r;
-    const f=$('.rfoot',el); if(f) f.innerHTML=`${ico('mac')}Made on this Mac in ${esc(ts.took||'0.0')} s · nothing uploaded · your original is unchanged`;
+    const f=$('.rfoot',el); if(f) f.innerHTML=`${ico('mac')}Made on this Mac${+ts.took>=1?` in ${esc(ts.took)} s`:''} · nothing uploaded · your original is unchanged`;
+    if(ts.done&&spec.id==='pdf_split'&&/^(Page ranges|Every few pages)$/.test(ts.values.parity)){ const parts=extraFor(spec,ts).groups, b=$('.rbody',el);
+      if(b) b.insertAdjacentHTML('beforeend',`<div class="rlist pb-parts">${parts.slice(0,50).map(g=>`<div class="li"><b>${esc(g.name)}</b><span>${/[-,]/.test(g.pageRanges)?'pages':'page'} ${esc(String(g.pageRanges).replace(/\s*,\s*/g,', '))}</span></div>`).join('')}${parts.length>50?`<div class="li"><span>and ${parts.length-50} more</span></div>`:''}</div>`); }
+    { const c=$('.rcard',el); if(c) c.classList.add('pdf-read'); } // a document's words, not code
+    if(ts.done&&ts.out) resultPages(ts.out,el);
     if(ts.error){ const line=$('.errline span',el);
       if(line&&ts.errorCode==='grayscale_needs_raster') line.insertAdjacentHTML('beforeend',' <a class="link acc" data-pdf-raster>Rasterize instead</a>');
       if(line&&ts.needAck) line.insertAdjacentHTML('beforeend',' <a class="link acc" data-pdf-ack>I understand the signature will no longer be valid</a>'); }
     return r;
   };
+  /* What changed is the pages, so a finished PDF shows its own first pages where the originals were. A file that can't be
+     read back (it now has a password) and a ZIP keep the file picture. Pages to images shows the pages it took the pictures of. */
+  // A finished result is on screen: never above the window, nor under a long list of options in a narrow one.
+  function resultInView(){
+    const c=$('#tresult .rcard'), sc=$('#scroll'); if(!c||!sc) return; const s=sc.getBoundingClientRect(), y=c.getBoundingClientRect().top-s.top;
+    if(y<0) sc.scrollTop=0; else if(y>s.height*.45) sc.scrollTop+=y-56; // 56: the path stays above it
+  }
+  function resultPages(out,el){
+    const b=$('.nl-file',el)&&$('.rbody',el); if(!b||out.pages===null||!out.blob||!(out.from||/\.pdf$/i.test(out.name||''))) return;
+    if(!out.pages){ b.style.visibility='hidden';
+      out.reading=out.reading||(async()=>{ const f=out.from||new File([out.blob],out.name,{type:'application/pdf'}), one=await pageOne(f), n=Math.min(one.page_count,8);
+        return {total:one.page_count,list:(n>1?await pagesTwice(f,Array.from({length:n},(_,i)=>i+1)):one).pages}; })().catch(()=>null).then(got=>{ out.pages=got; });
+      out.reading.then(()=>{ if(!b.isConnected) return; b.style.visibility=''; resultPages(out,el); Promise.allSettled($$('img',b).map(i=>i.decode())).then(()=>{ if(b.isConnected) resultInView(); }); }); return; } // the pictures give the page its height
+    const {total,list}=out.pages, n=list.length;
+    b.innerHTML=`<div class="dk-g n${Math.min(n,4)}">${list.map(p=>`<figure><img src="${esc(p.data_uri)}" alt="New page ${p.page_number}"><figcaption>Page ${p.page_number}</figcaption></figure>`).join('')}</div>${total>n?`<p class="faint">The first ${n} of ${total} pages</p>`:''}`;
+  }
   const bar_pdf=bar;
   bar=function(spec){
     bar_pdf.apply(this,arguments);
@@ -48605,14 +48869,21 @@ if(OfficeKitData.source==='real'){
     // Row order controls for batch tools (1.0.190 Move up / Move down), as links.
     if(batch(spec.id)&&!ts.done) $$('#tinput .frow').forEach((row,i)=>{ if(row.dataset.i) return; row.dataset.i=i; row.tabIndex=0;
       const x=$('.x',row); if(x&&ts.files.length>1) x.insertAdjacentHTML('beforebegin',`<span class="pcx-mv"><a class="link" data-pdf-mv="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move up: ${esc(ts.files[i].name)}">↑</a><a class="link" data-pdf-mv="${i}" data-d="1" ${i<ts.files.length-1?'':'aria-disabled="true"'} aria-label="Move down: ${esc(ts.files[i].name)}">↓</a></span>`); });
+    if(spec.id==='pdf_split') splitBoard(spec);
     if(spec.id==='pdf_watermark'){ const i=$('#f-image'); if(i){ i.readOnly=true; i.style.cursor='pointer'; } }
+    if(ts.done&&!ts.busy){ s.innerHTML=`${ico('check')}<b>Done</b>${+ts.took>=1?` · in ${esc(ts.took)} s`:''}`; if(sliceKey(spec.id)==='metadata-view') $('#b-copy').className='btn'; }
     if(ts.reading&&canRun(BYID[spec.id])){ s.className='status'; s.textContent='Reading the chosen files…'; act.disabled=true; }
     if(ts.unlockWrong){ const fld=$('#f-password'); const box=fld&&fld.closest('.fld'); if(box&&!$('.pdf-uerr',box)) box.insertAdjacentHTML('beforeend','<div class="help pdf-uerr" style="color:var(--bad)" role="alert">That password didn’t open this PDF. Check caps lock and try again.</div>'); s.className='status'; s.textContent='Nothing was saved'; }
+    if(ts.stopNote&&!ts.busy&&!ts.done){ s.className='status'; s.textContent=ts.stopNote; }
     if(ts.pdfMsg&&!ts.busy){ s.className='status bad'; s.textContent=ts.pdfMsg; }
+    // Working: nothing moves for a moment, then the card counts and the same button is Cancel.
+    if(ts.work){ const w=ts.work, b=stopBtn(w); act.classList.remove('busy'); s.className='status'; s.textContent=w.shown?'Your original stays as it is.':'';
+      act.disabled=!w.shown||b.dis; act.classList.toggle('primary',!w.shown); act.innerHTML=esc(w.shown?b.l:spec.action||'Working');
+      workRunDraw(w,spec.id,$('#v-tool').firstElementChild); }
     // The table panel after Find tables: the real tables; the compare panel: the real changed pages and page images.
     const box=$('#pcx');
     if(box&&ts.done&&coreTask(spec.id)==='tables'&&ts.tables){ const T=ts.tables.tables, sel=ts.tableSel||0, file=filesOf(ts)[0], tb=T[sel], fmt=ts.pcFmt||'CSV';
-      const html=`<div class="pcx-sec"><span class="lbl">${T.length} table${T.length===1?'':'s'} found · choose one</span>${T.map((x,i)=>`<div class="checkrow" role="radio" aria-checked="${i===sel}" data-pdf-table="${i}" tabindex="0"><span class="ck pcx-radio">${ico('dot')}</span><span class="t">Page ${x.page_number} · Table ${x.table_number} · ${x.row_count} rows · ${x.column_count} columns</span></div>`).join('')}<div class="fld pcx-fmt"><span class="lbl">Export as</span><div class="seg" role="group" aria-label="Export as">${['CSV','XLS','XLSX'].map(f=>`<button aria-pressed="${fmt===f}" data-pcfmt="${f}">${f}</button>`).join('')}</div></div><p class="faint pcx-cap">Saved as ${esc(PD.tableName(file,tb.page_number,tb.table_number,fmt.toLowerCase()))} · formula-safe export.</p></div>`;
+      const html=`<div class="pcx-sec"><span class="lbl">${T.length} table${T.length===1?'':'s'} found${T.length>1?' · choose one':''}</span>${T.map((x,i)=>`<div class="checkrow" role="radio" aria-checked="${i===sel}" data-pdf-table="${i}" tabindex="0"><span class="ck pcx-radio">${ico('dot')}</span><span class="t">Page ${x.page_number} · Table ${x.table_number} · ${x.row_count} rows · ${x.column_count} columns</span></div>`).join('')}<div class="fld pcx-fmt"><span class="lbl">Export as</span><div class="seg" role="group" aria-label="Export as">${['CSV','XLS','XLSX'].map(f=>`<button aria-pressed="${fmt===f}" data-pcfmt="${f}">${f}</button>`).join('')}</div></div><p class="faint pcx-cap">Saved as ${esc(PD.tableName(file,tb.page_number,tb.table_number,fmt.toLowerCase()))}.</p></div>`;
       if(box._pcx!==html){ box._pcx=html; box.innerHTML=html; hydrate(box); } }
     if(box&&sliceKey(spec.id)==='compare'){
       const pages=ts.report?ts.report.pages.filter(p=>p.status!=='same'):[];
@@ -48647,11 +48918,53 @@ if(OfficeKitData.source==='real'){
     if(q('#v-tool [data-pdf-vshow]')){ const box=$('#pcx'); if(box){ box.dataset.pdfVis=''; visual(spec,box); } return; }
   },true);
 
-  /* ── Delete, reorder and reverse pages, and blank pages: 1.0.190's page management on real page images ──
-     One PDF; its page count from /api/pdf/page-thumbnails, 24 page images at a time; blank pages from the slice's
-     /api/pdf/blank-page-reports. The prototype's markup stays; its sample file and pages are gone. */
+  // Page pictures as sharp as a card on a Retina screen shows them.
+  const sharp=(u,i)=>{ i.body.append('max_edge','560'); return window.fetch(u,i); };
+  // WebKit now and then sends a just-picked file as 0 bytes; asked again it is whole, so a PDF is unreadable only the second time.
+  const pagesTwice=(file,list)=>CL.thumbnails(file,list,sharp).catch(()=>CL.thumbnails(file,list,sharp)), pageOne=file=>pagesTwice(file,[1]);
+
+  /* ── Split: the same board shows which new PDF each page goes into ──
+     "Pages I choose" presses pages into the chosen part and writes them as the part's page numbers; the other ways only show. */
+  const partName=(ts,g,i)=>String(ts.values[g+'name']||'').trim().replace(/\.pdf$/i,'')||`Part ${i+1}`;
+  function splitTags(spec,ts){
+    const v=ts.values, m=new Map();
+    if(v.parity==='Page ranges') groups(spec).forEach((g,i)=>{ for(const n of pageList(v[g+'pages'])) if(!m.has(n)) m.set(n,{i,name:partName(ts,g,i)}); });
+    else if(v.parity===SPLIT_EVERY){ const k=Math.max(1,+v.every||1); for(let n=1;n<=ts.sbN;n++) m.set(n,{i:Math.floor((n-1)/k),name:`Part ${Math.floor((n-1)/k)+1}`}); }
+    else{ const odd=v.parity==='Odd pages'; for(let n=odd?1:2;n<=ts.sbN;n+=2) m.set(n,{i:0,name:'In the new PDF'}); }
+    return m;
+  }
+  function splitPress(spec,ts,list,n){
+    if(ts.values.parity!=='Page ranges'||ts.busy) return; const g=groups(spec), to=g.includes(ts.sbAt)?ts.sbAt:g[0], mine=pageList(ts.values[to+'pages']), off=mine.has(n);
+    for(const x of g){ const set=x===to?mine:pageList(ts.values[x+'pages']), was=set.size; let hit=x===to; list.forEach(p=>{ if(x===to&&!off) set.add(p); else if(set.delete(p)) hit=true; });
+      if(hit||set.size!==was){ ts.values[x+'pages']=pageText(set); const i=$(`#f-${x}pages`); if(i){ i.value=ts.values[x+'pages']; i.dispatchEvent(new Event('input',{bubbles:true})); } } }
+    ts.pdfMsg=''; bar(spec);
+  }
+  async function splitRead(spec,ts,file){
+    ts.sbFile=file; if(ts.sb) ts.sb.end(); ts.sb=null; ts.sbN=0;
+    try{ const r=await pageOne(file); if(ts.sbFile!==file) return; ts.sbN=r.page_count;
+      ts.sb=pageBoard({count:r.page_count,mode:'part',label:`Pages of ${file.name}`,read:async l=>(await CL.thumbnails(file,l,sharp)).pages,tag:n=>(ts.sbTags||new Map()).get(n)||null,press:(l,n)=>splitPress(spec,ts,l,n)});
+      ts.sb.known(r.pages); if(here(spec)) bar(spec); }catch(_){ /* the run says what is wrong with the file */ }
+  }
+  function splitBoard(spec){
+    const ts=tstate(spec), file=filesOf(ts)[0], tool=$('#v-tool .tool'), res=$('#tresult'); let box=$('#sb'); if(!tool||!res) return;
+    if(!file||ts.done||!canRun(BYID[spec.id])){ if(box) box.remove(); if(!file&&ts.sb){ ts.sb.end(); ts.sb=ts.sbFile=null; } return; }
+    if(ts.sbFile!==file){ splitRead(spec,ts,file); } if(!ts.sb){ if(box) box.remove(); return; }
+    if(!box){ box=document.createElement('section'); box.id='sb'; box.innerHTML='<p class="pb-line"></p>'; box.append(ts.sb.el,ts.sb.live); PB.now=null; res.before(box); }
+    else if(ts.sb.el.parentElement!==box){ box.querySelectorAll('.pb,.pb-live').forEach(n=>n.remove()); box.append(ts.sb.el,ts.sb.live); }
+    const g=groups(spec), free=ts.values.parity==='Page ranges', line=$('.pb-line',box); if(!g.includes(ts.sbAt)) ts.sbAt=g[0];
+    ts.sbTags=splitTags(spec,ts); const left=ts.sbN-ts.sbTags.size;
+    const html=free?`<label for="sb-to">Press pages to put them in</label><span class="input sel"><select id="sb-to">${g.map((x,i)=>`<option value="${x}" ${x===ts.sbAt?'selected':''}>${esc(partName(ts,x,i))}</option>`).join('')}</select></span><span>Hold ⇧ for several in a row.${left&&left<ts.sbN?` ${PD.plural(left,'page')} left out so far.`:''}</span>`:'';
+    if(line._h!==html){ line._h=html; line.innerHTML=html; }
+    ts.sb.el.classList.toggle('look',!free); ts.sb.draw();
+  }
+  document.addEventListener('focusin',e=>{ const spec=st.spec, m=/^f-(g\d+)(name|pages)$/.exec(e.target.id||''); if(!m||!spec||spec.id!=='pdf_split') return; const ts=tstate(spec), s=$('#sb-to'); ts.sbAt=m[1]; if(s) s.value=m[1]; });
+  document.addEventListener('change',e=>{ if(e.target.id==='sb-to') tstate(st.spec).sbAt=e.target.value; });
+
+  /* ── Delete, reorder and reverse pages, and blank pages: one PDF on the page board (ui/look/board.js) ──
+     The page count and pictures come from /api/pdf/page-thumbnails, blank pages from the slice's
+     /api/pdf/blank-page-reports. The board owns order, turns and what goes; this owns the file and the run. */
   const LEVELS=[['near_white','Almost white (specks and scan noise allowed)'],['white','Completely white']];
-  function pagesClear(ts){ Object.assign(ts,{files:[],pn:0,order:[],del:new Set(),thumbs:new Map(),at:0,ploading:false,tl:false,loadErr:'',pdone:null,out:null,saved:false,pbusy:false,perr:'',pdfMsg:''}); ts.gen=(ts.gen||0)+1; }
+  function pagesClear(ts){ if(ts.board) ts.board.end(); Object.assign(ts,{files:[],pn:0,board:null,ploading:false,loadErr:'',pdone:null,out:null,saved:false,perr:'',pdfMsg:'',stopNote:''}); ts.gen=(ts.gen||0)+1; }
   const delTool=spec=>coreTask(spec.id)==='delete-pages';
   const blankCore=()=>SL.coreState('delete-pages');
   const redrawPages=spec=>{ if(here(spec)) BESPOKE['pdf-pages'](spec,$('#v-tool'),BYID[spec.id]); };
@@ -48661,52 +48974,41 @@ if(OfficeKitData.source==='real'){
     pagesClear(ts); ts.files=[rowOf(res.files[0])];
     pagesInit(spec); return true;
   }
-  // 1.0.190 initializePdfPageManagement: page 1's image gives the count, then the first window loads.
+  // Page 1's picture gives the count and the shape of the boxes; the board reads the rest as it comes into view.
   async function pagesInit(spec){
-    const ts=tstate(spec), file=filesOf(ts)[0], gen=ts.gen; if(!file) return;
+    const ts=tstate(spec), file=filesOf(ts)[0], gen=ts.gen, del=delTool(spec); if(!file) return;
     ts.ploading=true; redrawPages(spec);
     try{
-      const r=await CL.thumbnails(file,[1]); if(gen!==ts.gen) return;
-      ts.pn=r.page_count; ts.order=Array.from({length:ts.pn},(_,i)=>i+1);
-      if(spec.id==='pdf_reverse_pages') ts.order.reverse();
-      ts.ploading=false; ts.files[0].meta=`${PD.plural(ts.pn,'page')} · ${PD.size(file.size)}`;
-      redrawPages(spec);
-      await pagesWindow(spec);
+      const r=await pageOne(file); if(gen!==ts.gen) return;
+      ts.pn=r.page_count; ts.ploading=false; ts.files[0].meta=`${PD.plural(ts.pn,'page')} · ${PD.size(file.size)}`;
+      ts.board=pageBoard({count:ts.pn,mode:del?'mark':'arrange',label:`Pages of ${file.name}`,
+        read:async list=>{ const x=await CL.thumbnails(file,list,sharp); if(x.page_count!==ts.pn) throw Error(); return x.pages; },
+        changed:()=>{ ts.perr=''; ts.stopNote=''; if(here(spec)) pagesTop(spec); }, refuse:m=>say(m)});
+      ts.board.known(r.pages); if(spec.id==='pdf_reverse_pages') ts.board.act.reverse();
+      redrawPages(spec); if(del&&ts.mode==='blank') pagesBlank(spec);
     }catch(e){ if(gen!==ts.gen) return; ts.ploading=false; ts.loadErr=e.message||'The PDF page preview could not be loaded.'; redrawPages(spec); }
   }
-  // 1.0.190 loadPdfPageWindow: the 24 pages on show; images off screen are let go.
-  async function pagesWindow(spec){
-    const ts=tstate(spec), file=filesOf(ts)[0]; if(!file||!ts.pn) return;
-    const gen=++ts.gen, want=ts.order.slice(ts.at*24,ts.at*24+24), keep=new Set(want);
-    for(const n of [...ts.thumbs.keys()]) if(!keep.has(n)) ts.thumbs.delete(n);
-    const missing=want.filter(n=>!ts.thumbs.has(n)); if(!missing.length){ redrawPages(spec); return; }
-    ts.tl=true; ts.loadErr=''; redrawPages(spec);
-    try{ const r=await CL.thumbnails(file,missing); if(gen!==ts.gen) return;
-      if(r.page_count!==ts.pn) throw Error('The PDF page count changed while it was being previewed. Select it again.');
-      r.pages.forEach(p=>ts.thumbs.set(p.page_number,p)); ts.tl=false; redrawPages(spec);
-    }catch(e){ if(gen!==ts.gen) return; ts.tl=false; ts.loadErr=e.message||'Page previews could not be rendered.'; redrawPages(spec); }
-  }
   async function pagesBlank(spec){
-    const ts=tstate(spec), file=filesOf(ts)[0], c=blankCore(); if(!file) return;
+    const ts=tstate(spec), file=filesOf(ts)[0], c=blankCore(), b=ts.board; if(!file||!b) return;
     c.mode='blank'; c._file=file; if(c.blank!==ts.level){ c.blank=ts.level; c.foundKey=''; }
-    const pending=SL.loadBlankPages(file,apiFetch,apiUrl); redrawPages(spec);
-    if(await pending) redrawPages(spec);
+    const pending=SL.loadBlankPages(file,apiFetch,apiUrl); pagesTop(spec);
+    if(await pending&&ts.board===b&&ts.mode==='blank'){ b.act.set(c.found||[]); pagesTop(spec); }
   }
-  const pagesSelected=(spec,ts)=>!delTool(spec)?[]:ts.mode==='blank'?SL.blankSelection():[...ts.del].sort((a,b)=>a-b);
+  const pagesGone=ts=>[...ts.board.state().gone].sort((a,b)=>a-b);
+  const pagesSay=(c,N)=>[`${PD.plural(N-c.gone,'page')}`,c.moved&&'new order',c.turned&&`${c.turned} turned`,c.gone&&`${c.gone} taken out`].filter(Boolean).join(' · ');
   async function pagesRun(spec){
-    const ts=tstate(spec), t=BYID[spec.id], file=filesOf(ts)[0], del=delTool(spec), sel=pagesSelected(spec,ts);
-    if(!file||!ts.pn||ts.pbusy) return;
-    const req=PD.coreRequest(spec.id,{},del?{pageCount:ts.pn,deleted:sel}:{pageCount:ts.pn,order:ts.order});
-    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:spec.id,title:t.n,state:'running',started:new Date().toISOString(),finished:null,output:'',error:''};
-    RUNS.unshift(run); RUNS.splice(50);
-    ts.pbusy=true; ts.perr=''; st.running=t.n; $('#actbadge').hidden=false; redrawPages(spec);
-    try{ const r=await CL.runTask(req.task,[file],req.options), name=PD.outputName(req.task,[file]);
-      ts.out={blob:r.blob,name}; ts.pdone=PD.done(spec.id,{deleted:sel.length,pageCount:ts.pn}); run.state='done'; run.output=name;
-      notify({title:`${t.n} finished`,body:`${name} · ${ts.pdone.detail}`,tool:spec.id,away:!here(spec)});
-    }catch(e){ ts.perr=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.'; run.state='failed'; run.error=ts.perr;
-      notify({title:`${t.n} couldn’t finish`,body:ts.perr,tool:spec.id,bad:true,away:!here(spec)}); }
-    finally{ run.finished=new Date().toISOString(); ts.pbusy=false; st.running=null; $('#actbadge').hidden=true; }
-    redrawPages(spec);
+    const ts=tstate(spec), t=BYID[spec.id], file=filesOf(ts)[0], del=delTool(spec), b=ts.board; if(!file||!b||ts.work) return;
+    const s=b.state(), gone=pagesGone(ts), c=b.changes(), all=Array.from({length:ts.pn},(_,i)=>i+1);
+    const req=PD.coreRequest(spec.id,{},del?{pageCount:ts.pn,deleted:gone}:{pageCount:ts.pn,order:all});
+    ts.perr=''; const {w,run,end}=startWork(spec,ts,()=>{ pagesBar(spec); workRunDraw(ts.work,spec.id,$('#v-tool').firstElementChild); }); pagesBar(spec);
+    // The client checks a whole order; the board's own order, turns and pages taken out go in its place.
+    const send=del?w.fetch:(u,i)=>{ const f=i.body, turns=Object.entries(s.turn).filter(([n])=>!s.gone.has(+n)); f.set('page_order',CL.compactPages(b.order())); if(gone.length) f.set('removed',CL.compactPages(gone)); if(turns.length) f.set('rotations',JSON.stringify(Object.fromEntries(turns))); return w.fetch(u,i); };
+    try{ const r=await CL.runTask(req.task,[file],req.options,send), name=PD.outputName(req.task,[file]);
+      ts.out={blob:r.blob,name}; ts.pdone=del?PD.done(spec.id,{deleted:gone.length,pageCount:ts.pn}):{headline:'New PDF ready',detail:pagesSay(c,ts.pn)}; run.state='done'; run.output=name;
+    }catch(e){ if(!w.stopped){ ts.perr=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.'; run.state='failed'; run.error=ts.perr; } }
+    const from=end(); redrawPages(spec); if(from&&here(spec)&&ts.pdone) wkSettle($('#v-tool').firstElementChild,from);
+    if(w.stopped) return;
+    notify(ts.perr?{title:`${t.n} couldn’t finish`,body:ts.perr,tool:spec.id,bad:true,away:!here(spec)}:{title:`${t.n} finished`,body:`${ts.out.name} · ${ts.pdone.detail}`,tool:spec.id,away:!here(spec)});
   }
   async function pagesSave(spec){
     const ts=tstate(spec), o=ts.out; if(!o) return;
@@ -48715,58 +49017,53 @@ if(OfficeKitData.source==='real'){
       else say('Download started. Your original PDF remains unchanged.','ok');
     }catch(e){ say(e.message,'bad'); }
   }
+  function pagesBar(spec){
+    const ts=tstate(spec), t=BYID[spec.id], del=delTool(spec), b=ts.board, w=ts.work;
+    if(w){ ownBar(w.shown?'Your original stays as it is.':'',[w.shown?stopBtn(w):{l:del?'Delete pages':'Create new PDF',p:1,dis:1}]); return; }
+    if(!b){ const m=ts.loadErr||ts.pdfMsg; ownBar(esc(m||(ts.ploading?'Counting the pages…':'Choose a PDF to see its pages.')),[{l:del?'Delete pages':'Create new PDF',p:1,dis:1}],m?'bad':''); return; }
+    const c=b.changes(), k=c.gone, bad=ts.perr||ts.pdfMsg, none=del&&k>=ts.pn;
+    ownBar(esc(bad||ts.stopNote||(del?none?'Keep at least one page.':k?`${PD.plural(ts.pn-k,'page')} will stay.`:ts.mode==='blank'?'':'Press the pages you don’t want.':c.any?pagesSay(c,ts.pn):'Drag a page to move it.')),
+      [{l:del?k?`Delete ${PD.plural(k,'page')}`:'Delete pages':'Create new PDF',p:1,dis:del?!k||none:!c.any,fn:paidOr(t,t.n,()=>pagesRun(spec))}],bad?'bad':'');
+  }
+  // Over the board: the file on the left, what can be done now on the right. Redrawn alone, so the board keeps its focus.
+  function pagesTop(spec){
+    const ts=tstate(spec), del=delTool(spec), b=ts.board, x=$('#v-tool .pb-do'), line=$('#v-tool .pb-line'), c=blankCore(); if(!b||!x) return;
+    const a=(k,l,ic='')=>`<a class="link" role="button" tabindex="0" data-pg="${k}">${ic}${l}</a>`, sel=b.selected().length, undo=b.canUndo()?a('undo','Undo'):'';
+    x.innerHTML=del?undo+(b.changes().gone?a('reset','Keep every page'):''):sel?`<b>${sel} selected</b>${a('left','Turn left',PB_LEFT)}${a('right','Turn right',PB_RIGHT)}${a('out','Take out',ico('trash'))}${undo}`:undo+a('rev','Reverse the order')+(b.changes().any?a('reset','Start over'):'');
+    if(line&&del){ const found=c.found||[]; line.innerHTML=ts.mode!=='blank'?'Hold ⇧ to press several in a row. This makes a new PDF; it is not secure redaction.'
+      :c.loading?'Looking for blank pages…':c.error?`<span role="alert" style="color:var(--bad)">${esc(c.error)}</span>`:!c.found?'':found.length?`${PD.plural(found.length,'blank page')} found: ${found.slice(0,30).map(n=>`<a class="link" data-pgo="${n}">${n}</a>`).join(', ')}${found.length>30?` and ${found.length-30} more`:''}. Press a page to keep it.`:'No blank pages found.'; }
+    pagesBar(spec);
+  }
   BESPOKE['pdf-pages']=(spec,v,t)=>{
     const ts=tstate(spec), del=delTool(spec), file=filesOf(ts)[0], N=ts.pn;
-    if(!ts.thumbs){ pagesClear(ts); }
+    if(ts.gen===undefined) pagesClear(ts);
     ts.mode=ts.mode||(spec.id==='pdf_delete_blank_pages'?'blank':'number'); ts.level=ts.level||'near_white';
-    const run=fn=>paidOr(t,t.n,fn);
-    v.onclick=e=>{ const q=s=>e.target.closest(s), g=q('[data-pg]'), d=q('[data-pd]'), m=q('[data-pm]'), pm=q('[data-pgm]'), pb=q('[data-pgb]');
-      if(g){ if(g.getAttribute('aria-disabled')==='true') return; const k=g.dataset.pg;
-        if(k==='again'){ pagesClear(ts); redrawPages(spec); return; }
-        if(k==='rev'){ ts.order.reverse(); ts.at=0; } if(k==='reset'){ ts.order.sort((a,b)=>a-b); ts.at=0; }
-        if(k==='prev') ts.at=Math.max(0,ts.at-1); if(k==='next') ts.at=Math.min(Math.ceil(N/24)-1,ts.at+1);
-        if(['rev','reset','prev','next'].includes(k)) pagesWindow(spec); return; }
-      if(pm){ ts.mode=pm.dataset.pgm==='Blank pages'?'blank':'number'; ts.del=new Set(); blankCore().mode=ts.mode; if(ts.mode==='blank') pagesBlank(spec); else redrawPages(spec); return; }
-      if(pb){ const n=+pb.dataset.pgb, c=blankCore(); if(c.ticked.has(n)) c.ticked.delete(n); else c.ticked.add(n); redrawPages(spec); return; }
-      if(d){ const n=+d.dataset.pd; if(ts.del.has(n)) ts.del.delete(n); else ts.del.add(n); redrawPages(spec); return; }
-      if(m&&m.getAttribute('aria-disabled')!=='true') pmove(+m.dataset.pm,+m.dataset.d); };
-    const pmove=(i,dd)=>{ const j=i+dd; if(j<0||j>=N) return; [ts.order[i],ts.order[j]]=[ts.order[j],ts.order[i]]; ts.at=Math.floor(j/24); pagesWindow(spec); const c=$(`[data-pgi="${j}"]`,v); if(c) c.focus(); };
+    v.onclick=e=>{ const q=s=>e.target.closest(s), g=q('[data-pg]'), pm=q('[data-pgm]'), go=q('[data-pgo]'), b=ts.board;
+      if(g){ const k=g.dataset.pg;
+        if(k==='again'){ pagesClear(ts); redrawPages(spec); return; } if(k==='back'){ ts.pdone=null; ts.out=null; ts.saved=false; redrawPages(spec); return; }
+        if(!b) return; const l=b.selected();
+        if(k==='undo') b.act.undo(); else if(k==='rev') b.act.reverse(); else if(k==='reset') b.act.reset(); else if(k==='left') b.act.turn(l,-90); else if(k==='right') b.act.turn(l,90); else if(k==='out') b.act.out(l); return; }
+      if(pm&&b){ const m=pm.dataset.pgm; if(m===ts.mode) return; ts.mode=m; b.act.set([]); blankCore().mode=m; redrawPages(spec); if(m==='blank') pagesBlank(spec); return; }
+      if(go&&b){ const c=$(`#pb-${go.dataset.pgo}`,v); if(c){ c.scrollIntoView({block:'center',behavior:RM.matches?'auto':'smooth'}); c.focus({preventScroll:true}); } } };
+    v.onkeydown=e=>{ if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-pg][role=button]')){ e.preventDefault(); e.target.click(); } };
     v.onchange=e=>{ if(e.target.matches('[data-pglevel]')){ ts.level=e.target.value; pagesBlank(spec); } };
-    v.onkeydown=e=>{ const c=e.target.closest&&e.target.closest('[data-pgi]'); if(c&&e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){ e.preventDefault(); pmove(+c.dataset.pgi,e.key==='ArrowUp'?-1:1); } };
-    v.ondragstart=e=>{ const c=e.target.closest('[data-pgi]'); if(c){ ts.drag=+c.dataset.pgi; e.dataTransfer.effectAllowed='move'; } };
-    v.ondragover=e=>{ if(e.target.closest('[data-pgi]')) e.preventDefault(); };
-    v.ondrop=e=>{ const c=e.target.closest('[data-pgi]'); if(!c||ts.drag==null) return; e.preventDefault(); const to=+c.dataset.pgi, [p]=ts.order.splice(ts.drag,1); ts.order.splice(to,0,p); ts.drag=null; ts.at=Math.floor(to/24); pagesWindow(spec); };
-    const outName=()=>PD.outputName(del?'delete-pages':'reorder-pages',[file]);
+    v.ondragstart=v.ondragover=v.ondrop=null;
     if(!file){
       v.innerHTML=`<div class="tool"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}<div class="drop" data-drop><span class="di">${ico('pdf')}</span><div><b>Drop a PDF here</b><span>${esc(spec.input.hint||'')}</span></div><button class="btn" data-pg="choose">${ico('plus')}Choose files…</button></div></div>`;
-      hydrate(v); ownBar(ts.pdfMsg?esc(ts.pdfMsg):'Select one PDF to load page thumbnails.',[{l:spec.action,p:1,dis:1}],ts.pdfMsg?'bad':''); return; }
-    const head=`<div class="pcx-fhead"><span class="ftype pdf">PDF</span><b>${esc(file.name)}</b><span class="faint">${N?PD.plural(N,'page'):''}</span><a class="link" data-pg="change">Change</a>${!del&&N?'<a class="link" data-pg="rev" style="margin-left:auto">Reverse order</a><a class="link" data-pg="reset">Reset</a>':''}</div>`;
-    if(ts.ploading||ts.loadErr&&!N){
-      v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}<p class="pcx-line" ${ts.loadErr?'role="alert" style="color:var(--bad)"':'role="status"'}>${esc(ts.loadErr||'Loading page count and preview…')}</p></div>`;
-      hydrate(v); ownBar(ts.loadErr?esc(ts.loadErr):'Rendering page previews locally…',[{l:spec.action,p:1,dis:1}],ts.loadErr?'bad':''); return; }
-    if(ts.pdone){ const o=ts.out;
-      v.innerHTML=`<div class="tool"><div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(ts.pdone.headline)}</b><div class="m">${esc(ts.pdone.detail)}</div></div><a class="link" data-pg="again" style="margin-left:auto">${del?'Delete pages from another PDF':'Reorder another PDF'}</a></div><div class="rbody"><div style="display:flex;gap:14px;align-items:center"><span class="ftype pdf" style="width:44px;height:56px;font-size:10px">PDF</span><div class="muted" style="font-size:13.5px"><b>${esc(o.name)}</b> · ${PD.size(o.blob.size)} · 1 original unchanged${ts.saved?' · <a class="link acc" data-tact="reveal">Show in Finder</a>':''}</div></div></div><div class="rfoot">${ico('mac')}Made on this Mac · nothing uploaded · your original is unchanged</div></div></div>`;
-      hydrate(v); ownBar(`${ico('check')}${del?'Pages deleted':'Pages reordered'}`,[{l:'Download PDF',p:1,ic:'download',fn:()=>pagesSave(spec)}],'ok'); return; }
-    const c=blankCore(); if(del){ c.mode=ts.mode; if(ts.mode==='blank'&&(c._file!==file||c.blank!==ts.level)){ pagesBlank(spec); return; } }
-    const sel=pagesSelected(spec,ts), marked=sel.length;
-    const modeSeg=del?`<div class="seg" role="group" aria-label="Delete" style="margin-bottom:12px">${['By number','Blank pages'].map(m=>`<button aria-pressed="${(m==='Blank pages')===(ts.mode==='blank')}" data-pgm="${m}">${m}</button>`).join('')}</div>`:'';
-    let body='';
-    if(del&&ts.mode==='blank'){ const found=c.found||[];
-      body=`<div class="card"><div class="fields"><div class="fld"><label for="pc-blank">Counts as blank</label><div class="input sel"><select id="pc-blank" data-pglevel>${LEVELS.map(([k,l])=>`<option value="${k}" ${k===ts.level?'selected':''}>${l}</option>`).join('')}</select></div></div></div>
-        ${c.loading?'<p class="pcx-line" role="status">Looking for blank pages…</p>':c.error?`<p class="pcx-line" role="alert" style="color:var(--bad)">${esc(c.error)}</p>`:!c.found?'<p class="pcx-line">Choose a PDF to look for blank pages.</p>':found.length?`<p class="pcx-line">${found.length} blank page${found.length>1?'s':''} found. Untick a page to keep it.</p><div class="pcx-chips">${found.map(n=>`<div class="checkrow" role="checkbox" aria-checked="${c.ticked.has(n)}" data-pgb="${n}" tabindex="0"><span class="ck">${ico('check')}</span><span class="t">Page ${n}</span></div>`).join('')}</div>`:'<p class="pcx-line">No blank pages found. Nothing will be deleted.</p>'}</div>`;
-    } else {
-      const from=ts.at*24, view=ts.order.slice(from,from+24);
-      body=`${N>24?`<div class="pcx-grow"><span class="faint">Showing ${from+1}–${Math.min(from+24,N)} of ${N} pages</span><a class="link" data-pg="prev" ${ts.at?'':'aria-disabled="true"'}>Previous pages</a><a class="link" data-pg="next" ${from+24<N?'':'aria-disabled="true"'}>Next pages</a></div>`:`<p class="faint pcx-cap">Showing 1–${N} of ${N} pages</p>`}
-      <div class="pcx-grid" role="list" aria-label="PDF page thumbnails">${view.map((n,j)=>{ const i=from+j, th=ts.thumbs.get(n), x=del&&ts.del.has(n);
-        return `<div class="pcx-card${x?' x':''}" role="listitem" data-page="${n}" ${del?'':`draggable="true" tabindex="0" data-pgi="${i}" aria-label="Page ${n}, position ${i+1} of ${N}. Use Alt plus arrow keys to reorder."`}><div class="pg" style="display:grid;place-items:center;padding:6px">${th?`<img src="${th.data_uri}" alt="Preview of page ${n}" style="max-width:100%;max-height:100%;object-fit:contain">`:`<span class="faint">${ts.tl?'Loading preview…':'Preview unavailable'}</span>`}</div><div class="pcx-cl"${th?` title="${Math.round(th.width_points)} × ${Math.round(th.height_points)} pt"`:''}>Page ${n}</div>${del?`<a class="link ${x?'':'red'}" data-pd="${n}" role="button" aria-pressed="${x}">${x?'Keep this page':'Delete this page'}</a>`:`<span class="pcx-mv"><a class="link" data-pm="${i}" data-d="-1" ${i?'':'aria-disabled="true"'} aria-label="Move page earlier: page ${n}">←</a><a class="link" data-pm="${i}" data-d="1" ${i<N-1?'':'aria-disabled="true"'} aria-label="Move page later: page ${n}">→</a></span>`}</div>`; }).join('')}</div>
-      ${ts.tl?'<p class="faint pcx-cap" role="status">Rendering page previews locally…</p>':''}${ts.loadErr?`<p class="pcx-line" role="alert" style="color:var(--bad)">${esc(ts.loadErr)}</p>`:''}
-      <p class="faint pcx-cap">${del?`${marked} page${marked===1?'':'s'} selected for removal · ${N-marked} will remain${marked>=N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order.'}</p>`;
-    }
-    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}${wyg(outName(),del?'A copy without the pages you picked':'The pages in the order above')}</div>`;
-    hydrate(v);
-    const label=ts.pbusy?(del?'Deleting pages…':'Reordering…'):del&&ts.mode==='blank'?SL.deleteRunLabel(marked):spec.id==='pdf_reverse_pages'?'Create reordered PDF':spec.action;
-    const status=ts.pbusy?`<span class="spin"></span>${label}`:ts.perr?esc(ts.perr):ts.pdfMsg?esc(ts.pdfMsg):del?`${marked} page${marked===1?'':'s'} selected`:'1 PDF ready. Originals remain unchanged.';
-    ownBar(status,[{l:label,p:1,dis:ts.pbusy||!N||(del&&(marked===0||marked>=N)),fn:run(()=>pagesRun(spec))}],ts.perr||ts.pdfMsg?'bad':'');
+      hydrate(v); pagesBar(spec); return; }
+    if(ts.pdone){ const o=ts.out, some=ts.board.first(8), rest=N-ts.board.changes().gone-some.length;
+      v.innerHTML=`<div class="tool pb-tool"><div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(ts.pdone.headline)}</b><div class="m">${esc(ts.pdone.detail)}</div></div><span class="pb-do"><a class="link" data-pg="back">Back to the pages</a><a class="link" data-pg="again">Another PDF</a></span></div><div class="rbody">
+        <div class="pb-strip">${some.map((p,i)=>`<figure><div>${p.pic?`<img src="${p.pic.data_uri}" alt="New page ${i+1}, page ${p.n} before" style="${p.turn?`transform:rotate(${p.turn}deg)${p.turn%180?` scale(${Math.min(p.pic.width_points/p.pic.height_points,p.pic.height_points/p.pic.width_points).toFixed(3)})`:''}`:''}">`:'<span class="pb-w"></span>'}</div><figcaption>${p.n===i+1?`<b>${i+1}</b>`:`<span>${p.n}</span><i>→</i><b>${i+1}</b>`}</figcaption></figure>`).join('')}${rest>0?`<p class="faint">and ${PD.plural(rest,'more page')}</p>`:''}</div>
+        <p class="pb-file"><b>${esc(o.name)}</b><span>${PD.size(o.blob.size)}</span>${ts.saved?'<a class="link acc" data-tact="reveal">Show in Finder</a>':''}</p></div><div class="rfoot">${ico('mac')}Made on this Mac · nothing uploaded · your original is unchanged</div></div></div>`;
+      hydrate(v); ownBar(`${ico('check')}${esc(ts.pdone.headline)}`,[{l:'Download PDF',p:1,ic:'download',fn:()=>pagesSave(spec)}],'ok'); return; }
+    const head=`<div class="pb-head"><span class="ftype pdf">PDF</span><b title="${esc(file.name)}">${esc(file.name)}</b><span class="faint">${N?PD.plural(N,'page'):''}</span><a class="link" data-pg="change">Change</a><span class="pb-do"></span></div>`;
+    if(!ts.board){
+      v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}<p class="pcx-line" ${ts.loadErr?'role="alert" style="color:var(--bad)"':'role="status"'}>${esc(ts.loadErr||'Counting the pages…')}</p></div>`;
+      hydrate(v); pagesBar(spec); return; }
+    v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}${del?`<div class="pb-mode"><div class="seg" role="group" aria-label="Delete">${[['number','Pages I choose'],['blank','Blank pages']].map(([m,l])=>`<button aria-pressed="${m===ts.mode}" data-pgm="${m}">${l}</button>`).join('')}</div>${ts.mode==='blank'?`<div class="input sel"><select id="pc-blank" data-pglevel aria-label="Counts as blank">${LEVELS.map(([k,l])=>`<option value="${k}" ${k===ts.level?'selected':''}>${l}</option>`).join('')}</select></div>`:''}</div><p class="pb-line"></p>`:'<p class="pb-line">⇧ or ⌘ click picks several. Press R to turn, ⌫ to take out, ⌥ and an arrow to move.</p>'}</div>`;
+    v.firstElementChild.append(ts.board.el,ts.board.live); PB.now=ts.board; hydrate(v);
+    pagesTop(spec);
+    if(ts.work) workRunDraw(ts.work,spec.id,v.firstElementChild);
   };
 }
 
@@ -50517,7 +50814,7 @@ if(OfficeKitData.source==='real'){
     R.retained=retryFileId?R.items.filter(x=>x.fileId!==retryFileId):[];
     if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
     const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
-    R.running=true; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
+    R.running=true; R.stopping=false; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
     let final=null; const run=RUNS.start('media_toolkit',label,{unit:'files',total:items.length,done:0,cancel:()=>R.jobId?cancel():false});
     try{
       R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
@@ -50526,7 +50823,7 @@ if(OfficeKitData.source==='real'){
       if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
       while(R.jobId){
         const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
-        R.progress=`${res.phase} · ${res.progress} of ${res.total} files`; run.done=res.progress; run.total=res.total; R.items=[...R.retained,...res.items]; if(here()) R.draw();
+        R.progress=R.stopping?'Stopping…':`${/^Queued/.test(res.phase)?'Waiting to start':'Preparing'} · ${res.progress} of ${res.total} files`; run.done=res.progress; run.total=res.total; R.items=[...R.retained,...res.items]; if(here()) R.draw();
         if(['ready','partial','failed','cancelled'].includes(res.state)){ final=res; break; }
         await new Promise(r=>setTimeout(r,350));
       }
@@ -50534,8 +50831,8 @@ if(OfficeKitData.source==='real'){
     finally{
       if(run.state==='running') RUNS.end(run,!final?'failed':final.state==='cancelled'?'cancelled':final.state==='ready'||final.state==='partial'?'done':'failed',{error:final&&final.state==='failed'?'Review each file result in the Media Toolkit.':''});
       R.running=false; R.finished=!!R.jobId; st.running=null; $('#actbadge').hidden=true;
-      if(final){ const all=R.items, ok=all.filter(x=>x.state==='ready').length, [noun,many]=M.resultNoun(MC,all,itemKind), head=M.batchHeadline({ok,total:all.length,noun,many,verb:M.resultVerb(MC,R.opId,R.options)});
-        if(final.state==='ready'){ R.status=`✓ ${head}. Results are ready.`; R.tone='ok'; }
+      if(final){ const all=R.items, ok=all.filter(x=>x.state==='ready').length, [noun,many]=M.resultNoun(MC,all,itemKind), head=M.batchHeadline({ok,total:all.length,noun,many,verb:doneVerb(all)});
+        if(final.state==='ready'){ R.status=/ready$/.test(head)?`✓ ${head}`:`✓ ${head}. Results are ready.`; R.tone='ok'; }
         else if(final.state==='partial'&&ok){ R.status=`✓ ${head} · ${all.length-ok} failed`; R.tone=''; }
         else { R.status=`Job ${final.state}.${final.state==='cancelled'?'':' Review each file result below.'}`; R.tone=final.state==='cancelled'?'':'bad'; }
         R.latest=`${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} · ${label} · ${final.progress} of ${final.total} files · ${final.state}. Detailed results are shown in Prepare.`;
@@ -50543,7 +50840,7 @@ if(OfficeKitData.source==='real'){
       R.progress=''; if(here()) R.draw(); syncDrop(); }
   }
   const itemKind=x=>{ const f=R.files.find(y=>y.id===x.fileId); return f?kindOfFile(f):M.kindOf(MC,x.name); };
-  async function cancel(){ if(!R.jobId) return; try{ await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}/cancellations`,json('',{})); R.progress='Cancellation requested.'; toast('Cancellation requested.'); if(here()) R.draw(); }catch(e){ toast(e.message||'Cancellation could not be requested.'); } }
+  async function cancel(){ if(!R.jobId||R.stopping) return; R.stopping=true; R.progress='Stopping…'; if(here()) R.draw(); try{ await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}/cancellations`,json('',{})); }catch(e){ R.stopping=false; if(here()) R.draw(); toast(e.message||'Cancellation could not be requested.'); } }
   const savable=()=>R.items.filter(x=>x.state==='ready'&&x.artifactId&&!['saved','download-started','missing'].includes((R.saves.get(x.artifactId)||{}).state));
   async function saveItem(x){
     let r; try{ r=await window.fetch(OfficeKitApi.url(`/api/media-artifacts/${encodeURIComponent(x.artifactId)}`)); }catch(_){ r=null; }
@@ -50582,14 +50879,33 @@ if(OfficeKitData.source==='real'){
     if(typeof value==='number'){ const b=MC.boundsFor(key,R.opId)||[]; return fiF.num(id,label,M.toField(key,value),{min:key==='targetBytes'?0:b[0],max:b[1],step:b[2]}); }
     return fiF.text(id,label,value,{max:256});
   };
+  /* The files themselves, from the service's own previews: a picture, a video frame, a first page or the sound's shape. */
+  const LOOKS=new Map(), LOOK_MAX=12; let looking=Promise.resolve();
+  function lookOf(f){
+    const key=`${f.selectionId}/${f.id}`; if(LOOKS.has(key)) return LOOKS.get(key);
+    const e={}; LOOKS.set(key,e); if(LOOKS.size>60) LOOKS.delete(LOOKS.keys().next().value);
+    looking=looking.then(async()=>{ if(!here()||!R.files.includes(f)){ LOOKS.delete(key); return; }
+      try{ const r=await window.fetch(OfficeKitApi.url(`/api/media-previews/${encodeURIComponent(f.selectionId)}/${encodeURIComponent(f.id)}?size=640`)), b=r.ok?await r.json():{};
+        if(/^image\/(png|jpeg)$/.test(b.contentType||'')&&/^[A-Za-z0-9+/=]+$/.test(b.dataBase64||'')) e.src=`data:${b.contentType};base64,${b.dataBase64}`;
+        else if(Array.isArray(b.peaks)) e.peaks=b.peaks.slice(0,256).map(n=>Math.max(3,Math.min(100,+n||0))); }catch(_){ /* the file's icon stays */ }
+      $$('#v-tool [data-look]').forEach(n=>{ if(n.dataset.look===key) n.innerHTML=lookHTML(f,e); }); });
+    return e;
+  }
+  const lookHTML=(f,e)=>e.src?`<img src="${e.src}" alt="">`:e.peaks?`<span class="mt-peaks">${e.peaks.map(n=>`<i style="height:${n}%"></i>`).join('')}</span>`:`<span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span>`;
+  const look=f=>`<span class="mt-look" data-look="${esc(`${f.selectionId}/${f.id}`)}" aria-hidden="true">${lookHTML(f,lookOf(f))}</span>`;
+  function looksHTML(){
+    const mine=checked().filter(f=>kindOfFile(f)===R.kind), some=mine.slice(0,LOOK_MAX); if(!some.length) return '';
+    return `<div class="mt-looks n${Math.min(some.length,4)}">${some.map(f=>`<figure>${look(f)}<figcaption title="${esc(f.name)}"><b>${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'')}</span></figcaption></figure>`).join('')}</div>${mine.length>some.length?`<p class="faint mt-more">and ${mine.length-some.length} more</p>`:''}`;
+  }
   function tilesHTML(){
+    const off=[];
     const tiles=(MC.taskTiles[R.kind]||[]).map(tile=>{ const os=tile.ops.map(op).filter(Boolean); if(!os.length) return '';
-      const ok=os.some(o=>o.available), why=ok?'':(os[0].reason||'Not available on this Mac');
-      return `<button class="mt-tile" aria-pressed="${tile.ops.includes(R.opId)}" data-fi="task" data-t="${esc(tile.ops.find(id=>(op(id)||{}).available)||tile.ops[0])}"${ok&&!R.running?'':' aria-disabled="true"'}${why?` title="${esc(why)}"`:''}><b>${esc(tile.title)}</b><span>${esc(ok?tile.hint:why)}</span></button>`; }).join('');
+      const ok=os.some(o=>o.available), why=ok?'':(os[0].reason||'Not available on this Mac'); if(!ok){ off.push([tile.title,why]); return ''; }
+      return `<button class="mt-tile" aria-pressed="${tile.ops.includes(R.opId)}" data-fi="task" data-t="${esc(tile.ops.find(id=>(op(id)||{}).available)||tile.ops[0])}"${R.running?' aria-disabled="true"':''}><b>${esc(tile.title)}</b><span>${esc(tile.hint)}</span></button>`; }).join('');
     const ks=batchKinds(), cur=(MC.taskTiles[R.kind]||[]).find(t=>t.ops.includes(R.opId)), variants=cur&&cur.ops.length>1?cur.ops.filter(op):[];
     const tabs=ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
       return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:'';
-    return `${tabs}<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>
+    return `${tabs}${looksHTML()}<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>${off.length?`<p class="faint mt-off" title="${esc([...new Set(off.map(x=>x[1]))].join(' '))}">Not in this version yet: ${esc(off.map(x=>x[0]).join(', '))}.</p>`:''}
       ${variants.length>1?`<div class="fields" style="margin-top:10px">${fiF.seg('variant',`${cur.title} type`,variants.map(id=>MC.variantLabels[id]||id),MC.variantLabels[R.opId]||R.opId)}</div>`:''}
       ${R.caps?'':R.capsErr?`<p class="fi-chk" data-tone="bad" style="margin-top:10px">${esc(R.capsErr)}</p>`:'<p class="faint" style="font-size:12.5px;margin-top:10px">Loading operation availability…</p>'}</div>`;
   }
@@ -50597,8 +50913,8 @@ if(OfficeKitData.source==='real'){
     const o=op(R.opId); if(!o) return '';
     const keys=Object.keys(R.options), w=M.warningFor(R.opId), err=M.problem(MC,R.opId,R.options), logo=/watermark-overlay$/.test(R.opId);
     const logoF=logo?`<div class="fld fi-wide"><span class="lbl">Logo</span>${R.watermark?`<span style="font-size:13px">${esc(R.wmMsg)} · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<span><a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MB</span></span>`}${R.wmMsg&&!R.watermark?`<div class="help"${R.wmBad?' data-tone="bad"':''}>${esc(R.wmMsg)}</div>`:!R.watermark?'<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>':''}</div>`:'';
-    return `<div class="card"><h2>Settings · ${esc(o.label)}</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
-      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${R.opId==='image-optimize'?'':`<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>`}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
+    return `<div class="card"><h2>Settings</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
+      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${M.helpFor(R.opId)&&!keys.includes('preserveMetadata')?`<p class="help" style="margin-top:8px;font-size:12.5px;color:var(--ink-3)">${esc(M.helpFor(R.opId))}</p>`:''}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
       <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
       <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Use these settings next time</a>${R.defaults[R.opId]?' <span class="chip-n">Saved</span>':''}</p></div>`;
   }
@@ -50610,13 +50926,18 @@ if(OfficeKitData.source==='real'){
       ${R.linkMsg&&!R.link?`<p class="fi-chk" data-tone="${R.linkBad?'bad':'ok'}">${esc(R.linkMsg)}</p>`:''}
       <p class="faint" style="font-size:12px;margin-top:6px">OfficeKit checks the link and file details first. The file is fetched only after you press the Prepare button. It is processed on this device and the result stays in OfficeKit until you save it.</p></details>`;
   }
+  // A mix of tasks, or a batch that didn't shrink, wasn't "compressed": it is ready.
+  function doneVerb(all){
+    const v=M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
+    return new Set(all.map(itemKind)).size>1||v==='compressed'&&ok.length&&add('outputBytes')>=add('inputBytes')?'ready':v;
+  }
   function doneHTML(){
-    const all=R.items, ready=all.filter(x=>x.state==='ready'), [noun,many]=M.resultNoun(MC,all,itemKind), verb=M.resultVerb(MC,R.opId,R.options);
+    const all=R.items, ready=all.filter(x=>x.state==='ready'), [noun,many]=M.resultNoun(MC,all,itemKind), verb=doneVerb(all);
     const measured=ready.filter(x=>Number.isSafeInteger(x.inputBytes)&&Number.isSafeInteger(x.outputBytes));
     const sv=ready.length&&measured.length===ready.length?M.saving(measured.reduce((a,x)=>a+x.inputBytes,0),measured.reduce((a,x)=>a+x.outputBytes,0)):'';
     const failed=all.length-ready.length, canRetry=x=>['failed','cancelled'].includes(x.state)&&R.files.some(f=>f.id===x.fileId);
     const rows=all.map(x=>{ const s=(R.saves.get(x.artifactId)||{}).state;
-      return `<div class="li"><b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
+      const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
         :`<span class="fi-bad">${esc(M.failure(MC,x))}</span>${canRetry(x)||s==='missing'?`<a class="link" data-fi="retry" data-f="${esc(x.fileId)}">Try this file again</a>`:''}`}</div>`; }).join('');
     return `<div class="card mt-done"><h2>${esc(M.batchHeadline({ok:ready.length,total:all.length,noun,many,verb}))}</h2>
       ${sv||failed&&ready.length?`<p class="muted" style="font-size:13px">${esc([sv,failed&&ready.length?'Download saves only the files that worked.':''].filter(Boolean).join(' '))}</p>`:''}
@@ -50634,7 +50955,7 @@ if(OfficeKitData.source==='real'){
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
-    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${esc(x.state)}</span></div>`).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
+    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
     return `${strip}${panel}<div>${work}</div>`;
   }
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
@@ -50712,7 +51033,7 @@ if(OfficeKitData.source==='real'){
     const bar=()=>{ if(!here()) return;
       FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
       if(R.tab!=='Prepare') return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
-      if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:'Cancel',fn:cancel}]);
+      if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:R.stopping?'Stopping…':'Cancel',dis:R.stopping,fn:cancel}]);
       const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
         const [noun,many]=M.resultNoun(MC,R.items,itemKind), btns=[];
@@ -50899,7 +51220,7 @@ if(OfficeKitData.source==='real'){
     async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal}))); },
     async page(file,n,edge){
       if(isPic(file)) return URL.createObjectURL(file);
-      const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];
+      const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),max_edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];
       if(!p||p.page_number!==n||typeof p.data_base64!=='string') throw Error('This page could not be shown.');
       return URL.createObjectURL(new Blob([Uint8Array.from(atob(p.data_base64),c=>c.charCodeAt(0))],{type:'image/png'})); },
     async make(file,{ids,extra,mode}){
@@ -51939,7 +52260,7 @@ if(OfficeKitData.source==='real'){
     const rows=[...d.groups].map(([g,e])=>`<div class="li"><b>${esc(S.copy[g].label)}</b><span>${esc(`${S.doneRowText(e,g)} · ${e.tool&&!e.bytes?'Cleared':S.bytes(e.bytes)}`)}</span></div>`).join('');
     const warn=x=>`<div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(x)}</span></div>`;
     return `<div class="rcard rise" id="storage-done" role="status"><div class="rhead">${ok?`<span class="ok">${ico('check')}</span>`:`<span class="warn">${ico('info')}</span>`}<div><b>${esc(title)}</b><div class="m">${esc(text)}</div></div></div><div class="rbody">${note}${rows?`<div class="rlist">${rows}</div>`:''}
-      ${d.skipped?warn(`${S.count(d.skipped,'item was','items were')} left where they were${d.kept?` (${d.kept} kept because no other copy was left)`:''}: they changed, were in use or could not be removed.`):''}${d.stopped?`<p class="muted" style="font-size:13px;margin-top:10px">${esc(`${S.count(d.stopped,'item was','items were')} not reached because you stopped.`)}</p>`:''}${d.error?warn(d.error):''}
+      ${d.skipped?warn(`${S.count(d.skipped,'item was','items were')} left where they were${d.kept?` (${d.kept} kept because no other copy was left)`:''}: they changed, were in use or could not be removed.`):''}${d.stopped?`<p class="muted wk-kept">${esc(`Kept, because you stopped before ${d.stopped===1?'it':'them'}`)}</p><div class="rlist" id="storage-kept">${[...d.keptGroups].map(([g,e])=>`<div class="li"><b>${esc(S.copy[g].label)}</b><span>${esc(`${S.count(e.count,'item')} · ${S.bytes(e.bytes)}`)}</span></div>`).join('')}</div>`:''}${d.error?warn(d.error):''}
       ${!d.emptied&&d.moved?`<p class="muted" style="margin-top:10px;font-size:13px" id="storage-restore">${restoreLink()}</p>${disclosure()}`:''}</div></div>`;
   }
   const mapDetail=(node,index)=>`<div class="mf-detail" id="storage-map-detail"><b>${esc(node.name)}</b><span class="faint">${esc(S.mapLabel(node))}</span>${node.path&&desk()?`<button class="row-act" data-stomapreveal="${esc(index===null?'':String(index))}" id="storage-map-reveal">Show in Finder</button>`:''}${index!==null&&node.children&&node.children.length?`<button class="row-act" data-stomapopen="${index}" id="storage-map-open">Open</button>`:''}</div>`;
@@ -52072,7 +52393,7 @@ if(OfficeKitData.source==='real'){
       const state=kept?'kept':x.id===w.currentId?'run':own.length===ids.length?'done':first?'run':'wait';
       return {id:x.id,label,state,sub:kept?'Stayed where it is':state==='done'?'In the Trash':state==='run'?'Moving…':'Waiting',value:kept?'':A.bytes(state==='wait'?x.sizeBytes:own.reduce((a,o)=>a+o.sizeBytes,0))}; };
     return {key:st.spec.id,since:w.startedAt,pct:w.total?w.done/w.total*100:null,count:w.total>1?`${w.done} of ${w.total}`:'',
-      title:w.phase==='checking'?'Checking that nothing is open…':now?`Moving ${now.name||A.orphanName(now.bundleId)} to the Trash`:'Moving to the Trash…',step:'',
+      title:w.stopping?'Stopping…':w.phase==='checking'?'Checking that nothing is open…':now?`Moving ${now.name||A.orphanName(now.bundleId)} to the Trash`:'Moving to the Trash…',step:w.stopping?'Finishing the one being moved. The rest stay where they are.':'',
       rows:[...apps.map(a=>row(a,a.name,[a.id,...a.leftovers.map(l=>l.id)])),...orphans.map(o=>row(o,`${A.orphanName(o.bundleId)} leftovers`,o.items.map(i=>i.id)))]};
   }
   A.hooks.progress=()=>{ if(!AS.busy||!onPage('apps')) return; const n=$('#apps-working .wkv'); if(n) workViewSet(n,appsWork()); };
@@ -52081,7 +52402,7 @@ if(OfficeKitData.source==='real'){
     const {tone,title}=A.doneTitle(d), any=d.movedBytes>0||d.orphansMoved>0||d.apps.some(a=>a.moved);
     // What helps with an app that stayed. macOS keeps installed apps from being moved by another app until it is allowed.
     const help=a=>{ const next=A.nextStep(a.reason), link=(act,l)=>`<a class="link acc" data-appnext="${act}" data-id="${esc(a.id)}">${l}</a>`; return !next||!desk()?'':`<span class="wk-next">${next==='settings'?`${link('settings','Open App Management')} · `:''}${link('finder','Show in Finder')}</span>`; };
-    const rows=d.apps.map(a=>`<div class="li"><b>${esc(a.name)}</b><span>${esc(a.moved?`${a.text} · ${A.bytes(a.movedBytes)}`:a.text)}${a.moved?'':help(a)}</span></div>`).join('')+(d.orphanCount?`<div class="li"><b>Leftovers from removed apps</b><span>${esc(`${d.orphansMoved} of ${d.orphanCount} moved to the Trash`)}</span></div>`:'');
+    const rows=d.apps.map(a=>`<div class="li"><b>${esc(a.name)}</b><span>${esc(a.moved?`${a.text} · ${A.bytes(a.movedBytes)}`:a.text)}${a.moved?'':help(a)}</span></div>`).join('')+(d.orphanCount?`<div class="li"><b>Leftovers from removed apps</b><span>${esc(`${d.orphansMoved} of ${d.orphanCount} moved to the Trash${d.orphansStopped?` · ${d.orphansStopped} kept because you stopped`:''}`)}</span></div>`:'');
     return `<div class="rcard rise" id="apps-done" role="status"><div class="rhead">${tone==='ok'?`<span class="ok">${ico('check')}</span>`:`<span class="warn">${ico('info')}</span>`}<div><b>${esc(title)}</b><div class="m">${any?'Nothing was deleted, so you can still put it back.':`${d.apps.length===1?'The app and its settings are':'Everything is'} still where ${d.apps.length===1?'they were':'it was'}.`}</div></div></div><div class="rbody">${rows?`<div class="rlist wk-why">${rows}</div>`:''}
       ${d.skipped?warn(`${A.count(d.skipped,'item was','items were')} left where they were: they changed, were in use or could not be moved.`):''}
       ${d.unrecorded?warn(`${A.count(d.unrecorded,'item has','items have')} no restore record, so Restore from Trash can’t put ${d.unrecorded===1?'it':'them'} back. ${d.unrecorded===1?'It is':'They are'} in the Trash: drag ${d.unrecorded===1?'it':'them'} out in Finder.`):''}
@@ -52100,7 +52421,8 @@ if(OfficeKitData.source==='real'){
     else if(view==='checking'||view==='idle'){ meta=''; body=workCard({key:st.spec.id,title:'Checking apps…',step:'Reading each app’s size, last use and leftovers. Nothing is changed.'}); line=''; tone=''; }
     else if(view==='message'){ meta=again; body=`<div class="card"><b>${esc(AS.message)}</b></div>`; line='Nothing was changed.'; tone=''; }
     else if(view==='done'){ meta=again; body=appsDone(); line=AL.tone==='bad'?AL.text:''; tone='bad'; }
-    else if(AS.busy&&AS.work){ meta=''; body=`<div id="apps-working">${workView(appsWork())}</div>`; line=''; }
+    else if(AS.busy&&AS.work){ meta=''; body=`<div id="apps-working">${workView(appsWork())}</div>`; line='What has moved can be put back from the Trash.'; tone='';
+      btns=[AS.work.stopping?{l:'Stopping…',dis:true}:{l:'Cancel',fn:()=>A.stopMove()}]; }
     else { const r=AS.report;
       meta=`<span>${esc(`${A.count(r.apps.length,'app')} · ${A.bytes(r.totalBytes)}${r.orphans.length?` · leftovers from removed apps: ${A.bytes(r.orphanBytes)}`:''}`)}</span>${again?` · ${again}`:''}`;
       body=!r.apps.length&&!r.orphans.length?'<div class="card"><b>No apps were found in /Applications or ~/Applications.</b></div>'

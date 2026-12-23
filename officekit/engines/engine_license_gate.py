@@ -388,6 +388,9 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("GET", "/api/storage-cleanup-plans/{plan_id}/execution"): None,
     ("GET", "/api/application-removal-plans/{plan_id}/execution"): None,
     ("DELETE", "/api/storage-cleanup-plans/{plan_id}/execution"): None,
+    ("DELETE", "/api/application-removal-plans/{plan_id}/execution"): None,
+    ("GET", "/api/running-work/{work_id}"): None,
+    ("POST", "/api/running-work/{work_id}/cancellations"): None,
     ("GET", "/api/file-selections/{selection_id}/image-summary"): None,
     ("POST", "/api/clipboard/clips/{clip_id}/use"): None,
 }

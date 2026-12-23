@@ -51,7 +51,7 @@ def test_application_removal_plan_and_execution(client):
     apps.execute.return_value = {'id': 'plan', 'items': [], 'movedBytes': 0}
     assert test_client.post('/api/application-removal-plans/plan/execution', json={}, headers=GRANT).status_code == 200
     apps.execution_status.return_value = {'id': 'plan', 'state': 'running', 'phase': 'working', 'done': 1, 'total': 2,
-                                          'movedBytes': 5, 'currentId': 'a',
+                                          'movedBytes': 5, 'stopRequested': False, 'currentId': 'a',
                                           'items': [{'id': 'a', 'status': 'moved', 'sizeBytes': 5}]}
     assert test_client.get('/api/application-removal-plans/plan/execution').json()['currentId'] == 'a'
     apps.execution_status.side_effect = FileNotFoundError

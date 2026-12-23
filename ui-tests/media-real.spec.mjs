@@ -54,6 +54,7 @@ async function start(page, { lic = 'active', caps = CAPS, files = FILES, job = n
     const list = id === 'drop1' ? [file('d1', 'extra.jpg', 4096)] : id === 'sub1' ? files.filter(f => f.id !== 'f3') : files;
     return route.fulfill({ json: { id, files: list, offset: 0, hasMore: false } });
   });
+  await page.route('**/api/media-previews/**', route => route.fulfill({ json: { kind: 'image', width: 1, height: 1, contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }));
   let polls = 0;
   await page.route('**/api/media-jobs**', route => {
     const req = route.request(), url = new URL(req.url());
@@ -90,10 +91,10 @@ test('the page opens empty, a mixed batch gets one task per kind, and the job, r
   await page.locator('#v-tool [data-fi="choose"]').click();
   await expect(page.locator('#v-tool .mt-sum')).toHaveText('3 files · 11.0 MB');
   await expect(page.locator('#v-tool .ttabs[role="tablist"] [data-fi="kind"]')).toHaveText(['Images · 1 · Make smaller', 'Video · 1 · Remove audio', 'Audio · 1 · Normalize loudness']);
-  // Only this Mac's operations: Crop is shown with its reason, tiles the service doesn't list are absent.
-  await expect(page.locator('#v-tool .mt-tile b')).toHaveText(['Make smaller', 'Convert', 'Crop', 'Watermark']);
-  await expect(page.locator('#v-tool .mt-tile[data-t="image-crop"]')).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.locator('#v-tool .mt-tile[data-t="image-crop"] span')).toHaveText('Cropping isn’t available in this build.');
+  // Only this Mac's operations: what it can't do is one line with the reason on hover, tiles the service doesn't list are absent.
+  await expect(page.locator('#v-tool .mt-tile b')).toHaveText(['Make smaller', 'Convert', 'Watermark']);
+  await expect(page.locator('#v-tool .mt-off')).toHaveText('Not in this version yet: Crop.');
+  await expect(page.locator('#v-tool .mt-looks img')).toHaveCount(1); // the picture itself, from the service
   // The saved local default (70) is used; an invalid saved default is ignored.
   await expect(page.locator('#v-tool [data-fk="o:quality"]')).toHaveValue('70');
   await page.locator('#v-tool [data-fk="o:quality"]').fill('85');
@@ -103,16 +104,16 @@ test('the page opens empty, a mixed batch gets one task per kind, and the job, r
   await expect(page.locator('#b-act')).toHaveText(/Prepare 3 files/);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.locator('#b-act').click();
-  await expect(page.locator('#status')).toHaveText('✓ 2 of 3 files compressed · 1 failed', { timeout: 10_000 });
+  await expect(page.locator('#status')).toHaveText('✓ 2 of 3 files ready · 1 failed', { timeout: 10_000 });
   const body = posts.find(p => p.path === '/api/media-jobs').body;
   expect(body).toEqual({ items: [
     { source: { kind: 'selection', selectionId: 'sel1', fileId: 'f1' }, operations: [{ operationId: 'image-optimize', options: { quality: 85, preserveMetadata: false } }] },
     { source: { kind: 'selection', selectionId: 'sel1', fileId: 'f2' }, operations: [{ operationId: 'video-optimize', options: { targetFormat: 'm4v', quality: 'higher' } }] },
     { source: { kind: 'selection', selectionId: 'sel1', fileId: 'f3' }, operations: [{ operationId: 'audio-normalize', options: { targetLufs: -14 } }] }] });
-  await expect(page.locator('#v-tool .mt-done h2')).toHaveText('2 of 3 files compressed');
+  await expect(page.locator('#v-tool .mt-done h2')).toHaveText('2 of 3 files ready');
   await expect(page.locator('#v-tool .mt-done')).toContainText('10.0 MB → 5.0 MB, 50% smaller.');
   await expect(page.locator('#v-tool .mt-done')).toContainText('Too large to process here.');
-  await expect(page.locator('#v-tool .mt-done')).toContainText('1.0 MB from 2.0 MB · 50% smaller than original · original preserved');
+  await expect(page.locator('#v-tool .mt-done')).toContainText('2.0 MB → 1.0 MB · 50% smaller');
   await expect(page.locator('#b-act')).toHaveText(/Download 2 files/);
   await page.locator('#b-act').click();
   await expect(page.locator('#status')).toContainText('Saved clip_prepared.mov.');
@@ -159,6 +160,8 @@ test('one kind names the action, a bad setting blocks it, and Cancel asks the se
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.locator('#b-act').click();
   await expect.poll(() => posts.some(p => p.path === '/api/media-jobs/job1/cancellations')).toBe(true);
+  await expect(page.locator('#b-act')).toHaveText('Stopping…');
+  await expect(page.locator('#b-act')).toBeDisabled();
   expect(posts.find(p => p.path === '/api/media-jobs').body.items).toHaveLength(1);
 });
 

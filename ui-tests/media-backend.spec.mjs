@@ -55,7 +55,7 @@ test('a tone and a clip are normalized and muted in one batch, and both copies a
     await expect(page.locator('#b-act')).toHaveText(/Prepare 2 files/);
     await page.locator('#b-act').click();
     await expect(page.locator('#status')).toContainText('2 files', { timeout: 90_000 });
-    await expect(page.locator('#status')).toContainText('Results are ready.');
+    await expect(page.locator('#status')).toHaveText('✓ 2 files ready');
     await expect(page.locator('#v-tool .mt-done')).toContainText('LUFS');
     await page.locator('#b-act').click();
     await expect.poll(async () => (await page.evaluate(() => window.__calls.filter(c => c.command === 'result_save').length)), { timeout: 15_000 }).toBe(2);

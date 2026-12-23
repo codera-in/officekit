@@ -221,7 +221,7 @@ SPEC({
 SPEC({
   id: "pdf_delete_pages",
   src: "index.html:4679, index.html:5120-5123, index.html:5290-5360 (renderPdfPageManagement), assets/officekit-slice-pdf-tools.js:2015, app.py:1879",
-  lede: "Select pages to remove, then review the new PDF before downloading.",
+  lede: "Press the pages you don’t want. You get a new PDF without them.",
   layout: "form",
   tabs: null,
   input: {
@@ -257,7 +257,7 @@ SPEC({
 SPEC({
   id: "pdf_reorder_pages",
   src: "index.html:4680, index.html:5124-5130, index.html:5290-5360, assets/officekit-slice-pdf-tools.js:2083, app.py:1901",
-  lede: "Arrange page thumbnails with controls, drag and keyboard shortcuts.",
+  lede: "Drag pages into the order you want. Turn them or take them out, too.",
   layout: "form",
   tabs: null,
   input: {

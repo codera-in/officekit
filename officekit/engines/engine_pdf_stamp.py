@@ -20,6 +20,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from PIL import Image
 
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_security import BoundedPdfBuffer
 from officekit.engines.engine_spreadsheet_safety import sanitize_spreadsheet_text
@@ -339,7 +340,7 @@ class PdfStampEngine:
         if indexes:
             overlay = io.BytesIO()
             canvas = reportlab_canvas.Canvas(overlay, pagesize=geometries[0]["display"])
-            for index, geometry in zip(indexes, geometries):
+            for index, geometry in zip(engine_work.track(indexes, "Drawing the new marks"), geometries):
                 display_w, display_h = geometry["display"]
                 canvas.setPageSize((display_w, display_h))
                 boxes_per_page.append(drawer(canvas, index, display_w, display_h) or [])
@@ -347,7 +348,8 @@ class PdfStampEngine:
             canvas.save()
             overlay_pdf = pikepdf.open(io.BytesIO(overlay.getvalue()))
             try:
-                for position, (index, geometry) in enumerate(zip(indexes, geometries)):
+                for position, (index, geometry) in enumerate(
+                        zip(engine_work.track(indexes, "Adding them to pages"), geometries)):
                     cls._place(pdf, pdf.pages[index], overlay_pdf.pages[position], geometry, position)
             finally:
                 overlay_pdf.close()
@@ -368,7 +370,8 @@ class PdfStampEngine:
         hits = []
         document = pdfium.PdfDocument(content)
         try:
-            for index, geometry, boxes in zip(indexes, geometries, boxes_per_page):
+            for index, geometry, boxes in zip(
+                    engine_work.track(indexes, "Checking for overlaps"), geometries, boxes_per_page):
                 if not boxes:
                     continue
                 page = document[index]
@@ -733,7 +736,7 @@ class PdfBandStampEngine:
             names = _unique_names([name for name, _ in files])
             number = spec.start
             with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
-                for source, name, pages in zip(sources, names, counts):
+                for source, name, pages in zip(engine_work.track(sources, "Numbering files", "file"), names, counts):
                     output, _, _ = PdfStampEngine._stamp_pdf(source, list(range(pages)),
                                                              cls._bates_drawer(spec, number))
                     bundle.writestr(name, output)

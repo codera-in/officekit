@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import pikepdf
 import pypdfium2 as pdfium
 
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_images import PdfImageExportEngine
 from officekit.engines.engine_pdf_security import BoundedPdfBuffer
 from officekit.engines.engine_pdf_tool_common import (
@@ -177,7 +178,7 @@ def n_up(content: bytes, spec: NupSpec) -> tuple[bytes, int]:
         cells = _cells(width, height, grid, spec.gap_mm * MM_TO_PT, spec.order)
         output = pikepdf.new()
         try:
-            for start in range(0, len(indexes), spec.per_sheet):
+            for start in engine_work.track(range(0, len(indexes), spec.per_sheet), "Arranging sheets", "sheet"):
                 chunk = indexes[start:start + spec.per_sheet]
                 placements = [
                     (index + 1, output.copy_foreign(source.pages[index].as_form_xobject()), cell)
@@ -231,8 +232,8 @@ def booklet(content: bytes, binding: str, sheet: str, printing: str) -> tuple[by
             output = pikepdf.new()
             try:
                 forms = {number: output.copy_foreign(source.pages[number - 1].as_form_xobject())
-                         for number in range(1, page_count + 1)}
-                for front, back in order:
+                         for number in engine_work.track(range(1, page_count + 1), "Reading pages")}
+                for front, back in engine_work.track(order, "Arranging sheets", "sheet"):
                     for pages in selector(front, back):
                         side(output, pages, forms)
                 return save_bounded(output, MAX_OUTPUT_BYTES)
@@ -272,7 +273,7 @@ def interleave(content_a: bytes, content_b: bytes, reverse_b: bool, uneven: str)
                 order.append(b_pages[index])
         output = pikepdf.new()
         try:
-            for page in order:
+            for page in engine_work.track(order, "Mixing pages"):
                 output.pages.append(page)
             data = save_bounded(output, MAX_OUTPUT_BYTES)
             pages = len(output.pages)
@@ -306,7 +307,7 @@ def _scan(content: bytes, indexes: list[int], blank: str):
             if total > MAX_SCAN_TOTAL_PIXELS:
                 raise PdfOptionError("The PDF is too large to scan for content.")
             plans.append((index, width, height, scale))
-        for index, width, height, scale in plans:
+        for index, width, height, scale in engine_work.track(plans, "Looking at pages"):
             page = document[index]
             try:
                 bitmap = page.render(scale=scale, grayscale=True, fill_color=(255, 255, 255, 255), draw_annots=True)

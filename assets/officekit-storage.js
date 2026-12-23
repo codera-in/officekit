@@ -977,7 +977,8 @@ async function officekitStorageMove(confirmed=null) {
   }catch(caught){error=caught;}
   officekitStorage.moving=false;officekitStorage.work=null;
   if(!outcomes.length){officekitStorageRender();officekitStorageSetStatus(error?.message||(work.stopping?'Stopped. Nothing was cleaned up.':'Nothing was cleaned up. Check again.'),!work.stopping);return;}
-  const stopped=items.length-outcomes.length+outcomes.filter(item=>item.message==='Stopped before this item.').length;
+  const notReached=item=>item.message==='Stopped before this item.',reached=new Set(outcomes.filter(item=>!notReached(item)).map(item=>item.id));
+  const unreached=items.filter(item=>!reached.has(item.id)),stopped=unreached.length;
   const moved=outcomes.filter(item=>item.status==='moved'),deleted=outcomes.filter(item=>item.status==='deleted'),cleaned=outcomes.filter(item=>item.status==='cleaned'),skipped=outcomes.filter(item=>['skipped','failed'].includes(item.status)&&item.message!=='Stopped before this item.');
   // What was moved, deleted or cleared leaves the result (the engine drops it from the check too), so the totals reflect the disk.
   const gone=new Set([...moved,...deleted,...cleaned].map(item=>item.id));
@@ -1004,7 +1005,9 @@ async function officekitStorageMove(confirmed=null) {
     entry[outcome.status==='deleted'?'deleted':outcome.status==='moved'?'moved':'tool']=true;groups.set(item.group,entry);
   }
   const shownFreed=(early?.freedBytes||0)+freedBytes,volume=current&&current!==early?.previous?current.volumes?.[0]:null;
-  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,stopped:work.stopping?stopped:0,reasons:[...new Set(skipped.map(item=>item.message))].slice(0,3),
+  const keptGroups=new Map();
+  if(work.stopping)for(const item of unreached){const entry=keptGroups.get(item.group)||{count:0,bytes:0};entry.count+=1;entry.bytes+=item.sizeBytes;keptGroups.set(item.group,entry);}
+  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,stopped:work.stopping?stopped:0,keptGroups,reasons:[...new Set(skipped.map(item=>item.message))].slice(0,3),
     kept:skipped.filter(item=>/no other copy/.test(item.message)).length,freeBefore:volume?volume.availableBytes+officekitStorage.freed.bytes-shownFreed:null,error:error?.message||null,emptied:false};
   officekitStorage.view='done';officekitStorageRender();
 }

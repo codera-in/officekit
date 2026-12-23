@@ -51,6 +51,7 @@ INFO_PLIST_MAX_BYTES = 4 * 1024 * 1024
 NOT_RESTORABLE_MESSAGE = ('Moved to Trash. OfficeKit could not keep a restore record for it, so it cannot be put '
                           'back from Restore from Trash.')
 MOVED_MESSAGE = 'Moved to Trash.'
+STOPPED_MESSAGE = 'Stopped before this item.'
 CHANGED_MESSAGE = 'It changed since the check. Check again.'
 OPEN_MESSAGE = 'It is open in another app. Close it, then try again.'
 IN_USE_UNAVAILABLE_MESSAGE = 'In-use check unavailable; nothing was moved.'
@@ -191,7 +192,8 @@ class ApplicationOutcome(BaseModel):
     sizeBytes: int = Field(ge=0)
     message: str
     # Why it stayed, for the page to offer the right next step. Empty when it moved.
-    reason: Literal['', 'app-management', 'admin', 'locked', 'open', 'running', 'changed', 'no-check', 'kept', 'failed']
+    reason: Literal['', 'app-management', 'admin', 'locked', 'open', 'running', 'changed', 'no-check', 'kept', 'stopped',
+                    'failed']
 
 
 class ApplicationProgressItem(BaseModel):
@@ -208,8 +210,14 @@ class ApplicationRemovalProgress(BaseModel):
     done: int = Field(ge=0)
     total: int = Field(ge=0)
     movedBytes: int = Field(ge=0)
+    stopRequested: bool
     currentId: str | None
     items: list[ApplicationProgressItem]
+
+
+class ApplicationRemovalStop(BaseModel):
+    id: str
+    stopRequested: bool
 
 
 class ApplicationRemovalExecution(BaseModel):
@@ -716,7 +724,7 @@ class ApplicationsEngine:
         outcomes = []
         progress = {'id': key, 'state': 'running', 'phase': 'checking', 'done': 0,
                     'total': sum(len(group['entries']) for group in plan['groups']), 'movedBytes': 0, 'currentId': None,
-                    'items': []}
+                    'stopRequested': False, 'items': []}
         with self.lock:
             while len(self.executions) >= MAX_PLANS:
                 self.executions.pop(next(iter(self.executions)))
@@ -749,11 +757,18 @@ class ApplicationsEngine:
         progress['phase'] = 'working'
         for group in groups:
             app = group['app']
+            if progress['stopRequested']:
+                skip(group['entries'], 'stopped', STOPPED_MESSAGE)
+                continue
             progress['currentId'] = group['id']
             if app is not None and (processes is None or self._running(app['path'], processes)):
                 skip(group['entries'], 'running', f"Quit {app['name']} first.")
                 continue
             for index, entry in enumerate(group['entries']):
+                if progress['stopRequested']:
+                    # What already moved stays moved and is reported as moved.
+                    skip(group['entries'][index:], 'stopped', STOPPED_MESSAGE)
+                    break
                 outcome = self._move(entry, open_files)
                 record(outcome)
                 if app is not None and index == 0 and outcome['status'] != 'moved':
@@ -767,6 +782,15 @@ class ApplicationsEngine:
             if progress is None:
                 raise FileNotFoundError('Removal is not running')
             return {**progress, 'items': list(progress['items'])}
+
+    def stop_execution(self, key):
+        """Cancel: the item being moved finishes, the ones after it stay where they are."""
+        with self.lock:
+            progress = self.executions.get(key)
+            if progress is None:
+                raise FileNotFoundError('Removal is not running')
+            progress['stopRequested'] = True
+            return {'id': key, 'stopRequested': True}
 
     def _move(self, entry, open_files):
         item_id, path, expected, size = entry

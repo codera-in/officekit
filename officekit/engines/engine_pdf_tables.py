@@ -9,6 +9,7 @@ import pdfplumber
 from pdfminer.pdfparser import PDFSyntaxError
 from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
 
+from officekit.engines import engine_work
 from officekit.engines.engine_spreadsheet_safety import sanitize_spreadsheet_text
 
 
@@ -164,7 +165,7 @@ def _extract_pdf_tables(pdf_bytes: bytes, *, include_export_rows: bool) -> dict[
             page_count = len(pdf.pages)
             if not 1 <= page_count <= MAX_PDF_PAGES:
                 raise PdfTableInputError("Choose a PDF with 1 to 50 pages.")
-            for page_number, page in enumerate(pdf.pages, start=1):
+            for page_number, page in enumerate(engine_work.track(pdf.pages, "Looking for tables"), start=1):
                 page_characters = len(page.chars)
                 total_characters += page_characters
                 if page_characters > MAX_PAGE_CHARACTERS or total_characters > MAX_DOCUMENT_CHARACTERS:

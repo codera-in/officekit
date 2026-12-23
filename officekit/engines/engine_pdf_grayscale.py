@@ -14,6 +14,7 @@ import pikepdf
 import pypdfium2 as pdfium
 from PIL import Image
 
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_images import PdfImageExportEngine
 from officekit.engines.engine_pdf_tool_common import (
@@ -100,7 +101,7 @@ class PdfGrayscaleEngine:
     def _vector(cls, content: bytes) -> bytes:
         with open_source_pdf(content) as pdf:
             walker = _Walker(pdf)
-            for page in pdf.pages:
+            for page in engine_work.track(pdf.pages, "Removing colour"):
                 resources = inherited_value(page.obj, "/Resources")
                 walker.convert_page(page, resources)
                 for annotation in page.obj.get("/Annots", []):
@@ -132,7 +133,7 @@ class PdfGrayscaleEngine:
         document = pdfium.PdfDocument(content)
         try:
             output = pikepdf.new()
-            for index in range(page_count):
+            for index in engine_work.track(range(page_count), "Removing colour"):
                 width_pt, height_pt, rotation = geometry[index]
                 page = document[index]
                 try:

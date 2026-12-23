@@ -230,7 +230,7 @@ if(OfficeKitData.source==='real'){
     R.retained=retryFileId?R.items.filter(x=>x.fileId!==retryFileId):[];
     if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
     const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
-    R.running=true; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
+    R.running=true; R.stopping=false; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
     let final=null; const run=RUNS.start('media_toolkit',label,{unit:'files',total:items.length,done:0,cancel:()=>R.jobId?cancel():false});
     try{
       R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
@@ -239,7 +239,7 @@ if(OfficeKitData.source==='real'){
       if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
       while(R.jobId){
         const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
-        R.progress=`${res.phase} · ${res.progress} of ${res.total} files`; run.done=res.progress; run.total=res.total; R.items=[...R.retained,...res.items]; if(here()) R.draw();
+        R.progress=R.stopping?'Stopping…':`${/^Queued/.test(res.phase)?'Waiting to start':'Preparing'} · ${res.progress} of ${res.total} files`; run.done=res.progress; run.total=res.total; R.items=[...R.retained,...res.items]; if(here()) R.draw();
         if(['ready','partial','failed','cancelled'].includes(res.state)){ final=res; break; }
         await new Promise(r=>setTimeout(r,350));
       }
@@ -247,8 +247,8 @@ if(OfficeKitData.source==='real'){
     finally{
       if(run.state==='running') RUNS.end(run,!final?'failed':final.state==='cancelled'?'cancelled':final.state==='ready'||final.state==='partial'?'done':'failed',{error:final&&final.state==='failed'?'Review each file result in the Media Toolkit.':''});
       R.running=false; R.finished=!!R.jobId; st.running=null; $('#actbadge').hidden=true;
-      if(final){ const all=R.items, ok=all.filter(x=>x.state==='ready').length, [noun,many]=M.resultNoun(MC,all,itemKind), head=M.batchHeadline({ok,total:all.length,noun,many,verb:M.resultVerb(MC,R.opId,R.options)});
-        if(final.state==='ready'){ R.status=`✓ ${head}. Results are ready.`; R.tone='ok'; }
+      if(final){ const all=R.items, ok=all.filter(x=>x.state==='ready').length, [noun,many]=M.resultNoun(MC,all,itemKind), head=M.batchHeadline({ok,total:all.length,noun,many,verb:doneVerb(all)});
+        if(final.state==='ready'){ R.status=/ready$/.test(head)?`✓ ${head}`:`✓ ${head}. Results are ready.`; R.tone='ok'; }
         else if(final.state==='partial'&&ok){ R.status=`✓ ${head} · ${all.length-ok} failed`; R.tone=''; }
         else { R.status=`Job ${final.state}.${final.state==='cancelled'?'':' Review each file result below.'}`; R.tone=final.state==='cancelled'?'':'bad'; }
         R.latest=`${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} · ${label} · ${final.progress} of ${final.total} files · ${final.state}. Detailed results are shown in Prepare.`;
@@ -256,7 +256,7 @@ if(OfficeKitData.source==='real'){
       R.progress=''; if(here()) R.draw(); syncDrop(); }
   }
   const itemKind=x=>{ const f=R.files.find(y=>y.id===x.fileId); return f?kindOfFile(f):M.kindOf(MC,x.name); };
-  async function cancel(){ if(!R.jobId) return; try{ await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}/cancellations`,json('',{})); R.progress='Cancellation requested.'; toast('Cancellation requested.'); if(here()) R.draw(); }catch(e){ toast(e.message||'Cancellation could not be requested.'); } }
+  async function cancel(){ if(!R.jobId||R.stopping) return; R.stopping=true; R.progress='Stopping…'; if(here()) R.draw(); try{ await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}/cancellations`,json('',{})); }catch(e){ R.stopping=false; if(here()) R.draw(); toast(e.message||'Cancellation could not be requested.'); } }
   const savable=()=>R.items.filter(x=>x.state==='ready'&&x.artifactId&&!['saved','download-started','missing'].includes((R.saves.get(x.artifactId)||{}).state));
   async function saveItem(x){
     let r; try{ r=await window.fetch(OfficeKitApi.url(`/api/media-artifacts/${encodeURIComponent(x.artifactId)}`)); }catch(_){ r=null; }
@@ -295,14 +295,33 @@ if(OfficeKitData.source==='real'){
     if(typeof value==='number'){ const b=MC.boundsFor(key,R.opId)||[]; return fiF.num(id,label,M.toField(key,value),{min:key==='targetBytes'?0:b[0],max:b[1],step:b[2]}); }
     return fiF.text(id,label,value,{max:256});
   };
+  /* The files themselves, from the service's own previews: a picture, a video frame, a first page or the sound's shape. */
+  const LOOKS=new Map(), LOOK_MAX=12; let looking=Promise.resolve();
+  function lookOf(f){
+    const key=`${f.selectionId}/${f.id}`; if(LOOKS.has(key)) return LOOKS.get(key);
+    const e={}; LOOKS.set(key,e); if(LOOKS.size>60) LOOKS.delete(LOOKS.keys().next().value);
+    looking=looking.then(async()=>{ if(!here()||!R.files.includes(f)){ LOOKS.delete(key); return; }
+      try{ const r=await window.fetch(OfficeKitApi.url(`/api/media-previews/${encodeURIComponent(f.selectionId)}/${encodeURIComponent(f.id)}?size=640`)), b=r.ok?await r.json():{};
+        if(/^image\/(png|jpeg)$/.test(b.contentType||'')&&/^[A-Za-z0-9+/=]+$/.test(b.dataBase64||'')) e.src=`data:${b.contentType};base64,${b.dataBase64}`;
+        else if(Array.isArray(b.peaks)) e.peaks=b.peaks.slice(0,256).map(n=>Math.max(3,Math.min(100,+n||0))); }catch(_){ /* the file's icon stays */ }
+      $$('#v-tool [data-look]').forEach(n=>{ if(n.dataset.look===key) n.innerHTML=lookHTML(f,e); }); });
+    return e;
+  }
+  const lookHTML=(f,e)=>e.src?`<img src="${e.src}" alt="">`:e.peaks?`<span class="mt-peaks">${e.peaks.map(n=>`<i style="height:${n}%"></i>`).join('')}</span>`:`<span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span>`;
+  const look=f=>`<span class="mt-look" data-look="${esc(`${f.selectionId}/${f.id}`)}" aria-hidden="true">${lookHTML(f,lookOf(f))}</span>`;
+  function looksHTML(){
+    const mine=checked().filter(f=>kindOfFile(f)===R.kind), some=mine.slice(0,LOOK_MAX); if(!some.length) return '';
+    return `<div class="mt-looks n${Math.min(some.length,4)}">${some.map(f=>`<figure>${look(f)}<figcaption title="${esc(f.name)}"><b>${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'')}</span></figcaption></figure>`).join('')}</div>${mine.length>some.length?`<p class="faint mt-more">and ${mine.length-some.length} more</p>`:''}`;
+  }
   function tilesHTML(){
+    const off=[];
     const tiles=(MC.taskTiles[R.kind]||[]).map(tile=>{ const os=tile.ops.map(op).filter(Boolean); if(!os.length) return '';
-      const ok=os.some(o=>o.available), why=ok?'':(os[0].reason||'Not available on this Mac');
-      return `<button class="mt-tile" aria-pressed="${tile.ops.includes(R.opId)}" data-fi="task" data-t="${esc(tile.ops.find(id=>(op(id)||{}).available)||tile.ops[0])}"${ok&&!R.running?'':' aria-disabled="true"'}${why?` title="${esc(why)}"`:''}><b>${esc(tile.title)}</b><span>${esc(ok?tile.hint:why)}</span></button>`; }).join('');
+      const ok=os.some(o=>o.available), why=ok?'':(os[0].reason||'Not available on this Mac'); if(!ok){ off.push([tile.title,why]); return ''; }
+      return `<button class="mt-tile" aria-pressed="${tile.ops.includes(R.opId)}" data-fi="task" data-t="${esc(tile.ops.find(id=>(op(id)||{}).available)||tile.ops[0])}"${R.running?' aria-disabled="true"':''}><b>${esc(tile.title)}</b><span>${esc(tile.hint)}</span></button>`; }).join('');
     const ks=batchKinds(), cur=(MC.taskTiles[R.kind]||[]).find(t=>t.ops.includes(R.opId)), variants=cur&&cur.ops.length>1?cur.ops.filter(op):[];
     const tabs=ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
       return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:'';
-    return `${tabs}<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>
+    return `${tabs}${looksHTML()}<div class="card"><h2>What to do with these files${ks.length<2?` · ${esc(M.KIND_LABEL[R.kind])}`:''}</h2><div class="mt-tiles">${tiles}</div>${off.length?`<p class="faint mt-off" title="${esc([...new Set(off.map(x=>x[1]))].join(' '))}">Not in this version yet: ${esc(off.map(x=>x[0]).join(', '))}.</p>`:''}
       ${variants.length>1?`<div class="fields" style="margin-top:10px">${fiF.seg('variant',`${cur.title} type`,variants.map(id=>MC.variantLabels[id]||id),MC.variantLabels[R.opId]||R.opId)}</div>`:''}
       ${R.caps?'':R.capsErr?`<p class="fi-chk" data-tone="bad" style="margin-top:10px">${esc(R.capsErr)}</p>`:'<p class="faint" style="font-size:12.5px;margin-top:10px">Loading operation availability…</p>'}</div>`;
   }
@@ -310,8 +329,8 @@ if(OfficeKitData.source==='real'){
     const o=op(R.opId); if(!o) return '';
     const keys=Object.keys(R.options), w=M.warningFor(R.opId), err=M.problem(MC,R.opId,R.options), logo=/watermark-overlay$/.test(R.opId);
     const logoF=logo?`<div class="fld fi-wide"><span class="lbl">Logo</span>${R.watermark?`<span style="font-size:13px">${esc(R.wmMsg)} · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<span><a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MB</span></span>`}${R.wmMsg&&!R.watermark?`<div class="help"${R.wmBad?' data-tone="bad"':''}>${esc(R.wmMsg)}</div>`:!R.watermark?'<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>':''}</div>`:'';
-    return `<div class="card"><h2>Settings · ${esc(o.label)}</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
-      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${R.opId==='image-optimize'?'':`<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>`}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
+    return `<div class="card"><h2>Settings</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
+      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${M.helpFor(R.opId)&&!keys.includes('preserveMetadata')?`<p class="help" style="margin-top:8px;font-size:12.5px;color:var(--ink-3)">${esc(M.helpFor(R.opId))}</p>`:''}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
       <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
       <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Use these settings next time</a>${R.defaults[R.opId]?' <span class="chip-n">Saved</span>':''}</p></div>`;
   }
@@ -323,13 +342,18 @@ if(OfficeKitData.source==='real'){
       ${R.linkMsg&&!R.link?`<p class="fi-chk" data-tone="${R.linkBad?'bad':'ok'}">${esc(R.linkMsg)}</p>`:''}
       <p class="faint" style="font-size:12px;margin-top:6px">OfficeKit checks the link and file details first. The file is fetched only after you press the Prepare button. It is processed on this device and the result stays in OfficeKit until you save it.</p></details>`;
   }
+  // A mix of tasks, or a batch that didn't shrink, wasn't "compressed": it is ready.
+  function doneVerb(all){
+    const v=M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
+    return new Set(all.map(itemKind)).size>1||v==='compressed'&&ok.length&&add('outputBytes')>=add('inputBytes')?'ready':v;
+  }
   function doneHTML(){
-    const all=R.items, ready=all.filter(x=>x.state==='ready'), [noun,many]=M.resultNoun(MC,all,itemKind), verb=M.resultVerb(MC,R.opId,R.options);
+    const all=R.items, ready=all.filter(x=>x.state==='ready'), [noun,many]=M.resultNoun(MC,all,itemKind), verb=doneVerb(all);
     const measured=ready.filter(x=>Number.isSafeInteger(x.inputBytes)&&Number.isSafeInteger(x.outputBytes));
     const sv=ready.length&&measured.length===ready.length?M.saving(measured.reduce((a,x)=>a+x.inputBytes,0),measured.reduce((a,x)=>a+x.outputBytes,0)):'';
     const failed=all.length-ready.length, canRetry=x=>['failed','cancelled'].includes(x.state)&&R.files.some(f=>f.id===x.fileId);
     const rows=all.map(x=>{ const s=(R.saves.get(x.artifactId)||{}).state;
-      return `<div class="li"><b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
+      const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
         :`<span class="fi-bad">${esc(M.failure(MC,x))}</span>${canRetry(x)||s==='missing'?`<a class="link" data-fi="retry" data-f="${esc(x.fileId)}">Try this file again</a>`:''}`}</div>`; }).join('');
     return `<div class="card mt-done"><h2>${esc(M.batchHeadline({ok:ready.length,total:all.length,noun,many,verb}))}</h2>
       ${sv||failed&&ready.length?`<p class="muted" style="font-size:13px">${esc([sv,failed&&ready.length?'Download saves only the files that worked.':''].filter(Boolean).join(' '))}</p>`:''}
@@ -347,7 +371,7 @@ if(OfficeKitData.source==='real'){
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
-    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${esc(x.state)}</span></div>`).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
+    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
     return `${strip}${panel}<div>${work}</div>`;
   }
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
@@ -425,7 +449,7 @@ if(OfficeKitData.source==='real'){
     const bar=()=>{ if(!here()) return;
       FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
       if(R.tab!=='Prepare') return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
-      if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:'Cancel',fn:cancel}]);
+      if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:R.stopping?'Stopping…':'Cancel',dis:R.stopping,fn:cancel}]);
       const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
         const [noun,many]=M.resultNoun(MC,R.items,itemKind), btns=[];

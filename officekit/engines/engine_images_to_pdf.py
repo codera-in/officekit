@@ -10,6 +10,7 @@ import math
 
 from PIL import Image, ImageOps
 
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_security import BoundedPdfBuffer
 from officekit.engines.engine_pdf_tool_common import MM_TO_PT, PAGE_PRESETS_PT
@@ -51,11 +52,12 @@ class ImagesToPdfEngine:
 
         buffer = BoundedPdfBuffer(cls.MAX_OUTPUT_BYTES)
         canvas = reportlab_canvas.Canvas(buffer, pagesize=(612, 792))
-        for record in records:
+        for record in engine_work.track(records, "Placing images", "image"):
             page_w, page_h = cls._page_size(record, page_size, orientation)
             canvas.setPageSize((page_w, page_h))
             cls._draw(canvas, record, page_w, page_h, margin, fit, page_size)
             canvas.showPage()
+        engine_work.phase("Writing the new PDF")
         canvas.save()
         return buffer.getvalue()
 
@@ -80,7 +82,7 @@ class ImagesToPdfEngine:
     def _read_headers(cls, images) -> list[dict]:
         records = []
         total_pixels = 0
-        for position, data in enumerate(images, start=1):
+        for position, data in enumerate(engine_work.track(images, "Checking images", "image"), start=1):
             if not isinstance(data, bytes) or not data:
                 raise ImageInputError(position)
             try:

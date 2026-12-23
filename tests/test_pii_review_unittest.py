@@ -142,7 +142,7 @@ def test_the_review_and_own_places_go_through_the_api():
         assert made.status_code == 200 and made.content == b"Ask [REDACTED]"
         assert client.post("/api/privacy/pii/redact", headers=headers, files={"file": ("n.txt", b"Ask Sam", "text/plain")},
                            data={"selected_ids": "[]", "extra": "{"}).status_code == 422
-        page = client.post("/api/pdf/page-thumbnails", headers=headers, files={"file": ("l.pdf", pdf(), "application/pdf")}, data={"page_numbers": "1", "edge": "800"})
+        page = client.post("/api/pdf/page-thumbnails", headers=headers, files={"file": ("l.pdf", pdf(), "application/pdf")}, data={"page_numbers": "1", "max_edge": "800"})
         assert page.status_code == 200
         import base64
         assert max(Image.open(io.BytesIO(base64.b64decode(page.json()["pages"][0]["data_base64"]))).size) == 800

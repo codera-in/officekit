@@ -174,7 +174,9 @@ test('while a cleanup runs the page is the cleanup: current group, sizes, a real
   await page.evaluate(o => window.__hold.storage_cleanup_apply(o), { id: 'plan-1', items: [{ id: xc.id, status: 'deleted', sizeBytes: 1.2 * GB, message: 'Deleted.' }, { id: xc2.id, status: 'deleted', sizeBytes: 0.8 * GB, message: 'Deleted.' },
     { id: br.id, status: 'skipped', sizeBytes: 0, message: 'Stopped before this item.' }], movedBytes: 0, measuredFreeSpaceChangeBytes: 0, trashOccupancyIncreaseBytes: 0, reclaimedBytes: 2 * GB });
   await expect(v(page).locator('#storage-done')).toContainText('Stopped. 2 GB freed');
-  await expect(v(page).locator('#storage-done')).toContainText('1 item was not reached because you stopped.');
+  await expect(v(page).locator('#storage-done')).toContainText('Kept, because you stopped before it');
+  await expect(v(page).locator('#storage-kept')).toContainText('Browser caches');
+  await expect(v(page).locator('#storage-kept')).not.toContainText('Xcode');
   await expect(v(page).locator('#storage-done')).not.toContainText('left where');
 });
 
@@ -302,6 +304,30 @@ test('Applications: Apple and running apps can’t be ticked, the sheet names th
   expect(await calls(page, 'application_removal_apply')).toEqual([{ planId: 'rp-1' }]);
   await fire(page, 'quick-access', { action: 'quit' });
   await expect.poll(() => calls(page, 'officekit_quit').then(c => c.length)).toBe(1);
+});
+
+test('Applications: Cancel stops before the next app, and the result names what went and what was kept', async ({ page }) => {
+  const apps = [APP('b1', 'Sketch Pad'), APP('b2', 'Paper Lamp')];
+  let progress = { id: 'rp-1', state: 'running', phase: 'working', done: 0, total: 2, movedBytes: 0, currentId: apps[0].id, currentBytes: 0, items: [], stopRequested: false };
+  const { hits } = await start(page, { native: { application_scan_start: appStatus({ ...APPS, apps, totalBytes: 4e9 }) }, routes: {
+    '/api/application-removal-plans/rp-1/execution': req => { if (req.method() === 'DELETE') progress = { ...progress, stopRequested: true }; return progress; },
+    '/api/application-removal-plans': { id: 'rp-1', expiresAt: NOW + 300, apps: apps.map(a => ({ id: a.id, name: a.name, sizeBytes: 2e9 })), orphanIds: [], estimatedBytes: 4e9 } } });
+  await page.evaluate(() => { window.__hold.application_removal_apply = true; });
+  await open(page, 'applications');
+  for (const a of apps) await v(page).locator(`[data-app="${a.id}"]`).click();
+  await page.locator('#b-act').click();
+  await page.locator('#apps-go').click();
+  await expect(page.locator('#b-act')).toHaveText('Cancel');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#b-act')).toHaveText('Stopping…');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await expect.poll(() => hits.filter(h => h.method === 'DELETE').length).toBeGreaterThan(0);
+  await page.evaluate(([a, b]) => window.__hold.application_removal_apply({ id: 'rp-1', movedBytes: 2e9, items: [
+    { id: a, path: '/Applications/Sketch Pad.app', status: 'moved', sizeBytes: 2e9, message: 'Moved to Trash.', reason: '' },
+    { id: b, path: '/Applications/Paper Lamp.app', status: 'skipped', sizeBytes: 0, message: 'Stopped before this item.', reason: 'stopped' }] }), apps.map(a => a.id));
+  await expect(v(page).locator('#apps-done')).toContainText('Stopped · 2 GB moved to the Trash');
+  await expect(v(page).locator('#apps-done')).toContainText('Kept: not reached before you stopped');
 });
 
 test('Applications: an app macOS would not let go is not a success; it says why and offers the way out', async ({ page }) => {
