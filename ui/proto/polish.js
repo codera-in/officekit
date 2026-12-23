@@ -397,7 +397,7 @@ document.addEventListener('pointerdown',e=>{
   addEventListener('pointermove',mv); addEventListener('pointerup',up);
 });
 /* Long text: word, character and line counts while you write. */
-document.addEventListener('input',e=>{ const x=e.target; if(!(x.tagName==='TEXTAREA'&&x.classList.contains('ta'))) return;
+document.addEventListener('input',e=>{ const x=e.target; if(!(x.tagName==='TEXTAREA'&&x.classList.contains('ta'))||x.closest('.dv-ed')) return;
   let c=x.nextElementSibling; if(!(c&&c.classList.contains('fx-count'))){ c=document.createElement('div'); c.className='fx-count mono'; x.after(c); }
   const v=x.value, w=(v.match(/\S+/g)||[]).length, ln=v?v.split('\n').length:0;
   c.textContent=v?`${w.toLocaleString()} word${w===1?'':'s'} · ${v.length.toLocaleString()} characters${ln>1?` · ${ln} lines`:''}`:''; },true);

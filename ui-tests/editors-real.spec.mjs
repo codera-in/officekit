@@ -223,7 +223,7 @@ test('Convert: pasted text posts the 1.0.190 form; the latest answer wins; Copy 
   await sleep(700);
   await expect(page.locator('#dc-prev pre')).toHaveText('[{"n":2}]');
   await expect(page.locator('#dc-det')).toHaveText('CSV detected');
-  await expect(page.locator('#dc-badge')).toHaveText('✓ JSON');
+  await expect(page.locator('#dc-badge')).toHaveText('JSON');
   const last = posts.at(-1);
   expect(field(last, 'target_format')[1]).toBe('json');
   // WebKit hides a Blob part's bytes from request interception; the real-backend spec checks the file reaches the API.
@@ -333,9 +333,9 @@ test('Clean & explore: the table is uploaded once; the filter, sort, steps and t
   expect(posts.find(p => p.path.endsWith('/rule-checks')).body.rules).toEqual([{ column: 'amount', kind: 'required' }]);
   await page.locator('[data-dc-tab="chart"]').click();
   await expect(page.locator('#dc-chart rect')).toHaveCount(2);
-  expect(posts.find(p => p.path.endsWith('/charts')).body).toEqual({ steps: [{ op: 'trim', columns: ['city'] }], kind: 'bar', group_by: 'name', value: { agg: 'count' }, filter: [{ column: 'city', op: 'eq', value: 'London' }] });
-  await page.locator('[data-dcc="agg"]').selectOption('Sum of');
-  await expect.poll(() => posts.filter(p => p.path.endsWith('/charts')).at(-1).body.value).toEqual({ agg: 'sum', column: 'amount' });
+  expect(posts.find(p => p.path.endsWith('/charts')).body).toEqual({ steps: [{ op: 'trim', columns: ['city'] }], kind: 'bar', group_by: 'name', value: { agg: 'sum', column: 'amount' }, filter: [{ column: 'city', op: 'eq', value: 'London' }] });
+  await page.locator('[data-dcc="agg"]').selectOption('Average of');
+  await expect.poll(() => posts.filter(p => p.path.endsWith('/charts')).at(-1).body.value).toEqual({ agg: 'mean', column: 'amount' });
   await page.locator('[data-dcc="format"]').selectOption('Save as SVG');
   await page.locator('#b-act').click();
   await expect.poll(async () => (await saved(page)).at(-1).name).toBe('pasted-chart.svg');

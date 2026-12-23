@@ -65,7 +65,7 @@ function tzBoxLive(id,{ok=()=>true,take,close}){
     else if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if(!inp.value.trim()&&!at) return close(); pick(hits[at]||inp.value.trim()); }
     else if((e.key==='ArrowDown'||e.key==='ArrowUp')&&hits.length){ e.preventDefault(); at=(at+(e.key==='ArrowDown'?1:hits.length-1))%hits.length; paint(); } };
   box.onclick=e=>{ const b=e.target.closest('[data-k]'); if(b){ e.stopPropagation(); pick(hits[+b.dataset.k]); } };
-  paint(); inp.focus({preventScroll:true}); setTimeout(()=>{ if(box.isConnected) $('#scroll').scrollTop+=Math.max(0,box.getBoundingClientRect().bottom+10-$('#abar').getBoundingClientRect().top); },60); // clear of the bar
+  paint(); inp.focus({preventScroll:true}); setTimeout(()=>{ if(box.isConnected) $('#scroll').scrollTop+=Math.max(0,box.getBoundingClientRect().bottom+10-$('#scroll').getBoundingClientRect().bottom); },60); // in view
 }
 
 /* ── the stage ── */

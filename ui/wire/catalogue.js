@@ -11,6 +11,7 @@ function catRepaint(){
   else if(st.view==='history') renderHistory();
 }
 function catApply(cat){
+  cat.all.forEach(plainly);
   TOOLS.splice(0,TOOLS.length,...cat.browse);
   Object.keys(BYID).forEach(k=>delete BYID[k]); cat.all.forEach(t=>{ BYID[t.id]=t; });
   IDX.splice(0,IDX.length,...cat.all.map(idxOf));
@@ -69,7 +70,7 @@ const searchAnswered=q=>SR.q===q;
 // every word typed follow the API's own answer.
 function plainMatches(q){
   const words=norm(q).split(/\s+/).filter(Boolean);
-  return words.length?Object.values(BYID).filter(t=>{ const name=norm(`${nameOf(t)} ${callOf(t)}`).split(/[^a-z0-9]+/); return words.every(w=>name.some(n=>n.startsWith(w))); }):[];
+  return words.length?Object.values(BYID).filter(t=>{ const name=norm(`${nameOf(t)} ${callOf(t)} ${t.full||t.n}`).split(/[^a-z0-9]+/); return words.every(w=>name.some(n=>n.startsWith(w))); }):[];
 }
 function searchStart(){
   const searchTools_local=searchTools;

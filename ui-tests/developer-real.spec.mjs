@@ -55,14 +55,15 @@ test('Hash posts the 1.0.190 body; Copy and Download hold the digests; the HMAC 
   const { posts, problems } = await start(page, { tool: 'developer_utilities', routes: { '/api/crypto/hashes': b => (b.secret ? { ...HASHES, hmac_sha256: 'e'.repeat(64) } : HASHES) } });
   await open(page, 'developer_utilities');
   await page.locator('[role=tab][data-dvtab="Hash"]').click();
-  await page.locator('#dvb-in').fill('hello');
   await page.locator('#dvb-key').fill('s3cret-key');
-  await page.locator('#b-act').click();
-  await expect(page.locator('#dvb-out')).toHaveValue(/hmac_sha256/);
+  await page.locator('#dvb-in').fill('hello');
+  await expect(page.locator('#dvb-res')).toContainText('e'.repeat(64)); // typed is enough: nothing to press
   expect(posts[0].body).toEqual({ text: 'hello', secret: 's3cret-key' });
-  await page.locator('#b-copy').click();
-  await expect.poll(() => copied(page)).toEqual([JSON.stringify({ ...HASHES, hmac_sha256: 'e'.repeat(64) }, null, 2)]);
-  await page.locator('#b-dl').click();
+  await page.locator('[data-dvb-hash="sha256"]').click();
+  await expect.poll(() => copied(page)).toEqual([HASHES.sha256]);
+  await page.getByRole('button', { name: 'Copy result' }).click();
+  await expect.poll(async () => (await copied(page)).at(-1)).toBe(JSON.stringify({ ...HASHES, hmac_sha256: 'e'.repeat(64) }, null, 2));
+  await page.getByRole('button', { name: 'Download result' }).click();
   await expect.poll(async () => (await calls(page)).filter(c => c.command === 'result_save').map(c => c.args.suggestedName)).toEqual(['officekit-result.txt']);
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
   expect(stored).not.toContain('s3cret-key');
@@ -77,7 +78,6 @@ test('Base64: the API down shows the 1.0.190 message and keeps the input', async
   await open(page, 'developer_utilities');
   await page.locator('[role=tab][data-dvtab="Base64"]').click();
   await page.locator('#dvb-in').fill('hello');
-  await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .errline')).toContainText('Input could not be processed locally. Check the selected operation and input.');
   await expect(page.locator('#dvb-in')).toHaveValue('hello');
 });

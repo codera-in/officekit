@@ -357,8 +357,8 @@
    "art": "file_inspector"
   },
   "folder_compare": {
-   "name": "Compare files or folders",
-   "short": "Compare files or folders",
+   "name": "Compare files, folders or text",
+   "short": "Compare files, folders or text",
    "group": "Files & storage",
    "words": "",
    "art": "folder_compare"
@@ -756,146 +756,175 @@
    "art": "color_reader"
   },
   "pdf_odd_even_pages": {
+   "name": "Keep odd pages",
    "group": "PDF",
    "art": "pdf_split",
    "part": true
   },
   "pdf_even_pages": {
+   "name": "Keep even pages",
    "group": "PDF",
    "art": "pdf_split",
    "part": true
   },
   "pdf_delete_blank_pages": {
+   "name": "Delete blank pages",
    "group": "PDF",
    "art": "pdf_delete_pages",
    "part": true
   },
   "pdf_reverse_pages": {
+   "name": "Reverse the page order",
    "group": "PDF",
    "art": "pdf_reorder_pages",
    "part": true
   },
   "pdf_date_stamp": {
+   "name": "Stamp the date on a PDF",
    "group": "PDF",
    "art": "pdf_header_footer",
    "part": true
   },
   "pdf_restrict_permissions": {
+   "name": "Stop printing or copying",
    "group": "PDF",
    "art": "pdf_protect",
    "part": true
   },
   "pdf_inspect": {
+   "name": "Fonts, attachments and security",
    "group": "PDF",
    "art": "pdf_metadata_view",
    "part": true
   },
   "image_converter": {
+   "name": "Convert a picture",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_resize": {
+   "name": "Resize a picture",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_compress": {
+   "name": "Make a picture smaller",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_rotate_flip": {
+   "name": "Rotate or flip a picture",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_grayscale": {
+   "name": "Make a picture black and white",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_adjust": {
+   "name": "Brightness and color",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_border": {
+   "name": "Border and rounded corners",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_dpi": {
+   "name": "Print size of a picture",
    "group": "Images",
    "art": "image_batch",
    "part": true
   },
   "image_collage": {
+   "name": "Collage",
    "group": "Images",
    "art": "image_collage_sheet",
    "part": true
   },
   "image_contact_sheet": {
+   "name": "Contact sheet",
    "group": "Images",
    "art": "image_collage_sheet",
    "part": true
   },
   "image_exif_view": {
+   "name": "Camera and location details",
    "group": "Files & storage",
    "art": "file_inspector",
    "part": true
   },
   "image_palette": {
+   "name": "Main colors in a picture",
    "group": "Files & storage",
    "art": "file_inspector",
    "part": true
   },
   "file_hash": {
+   "name": "Check a file’s fingerprint",
    "group": "Files & storage",
    "art": "file_inspector",
    "part": true
   },
   "file_type": {
+   "name": "What kind of file is this",
    "group": "Files & storage",
    "art": "file_inspector",
    "part": true
   },
   "file_info": {
+   "name": "Size and dates of a file",
    "group": "Files & storage",
    "art": "file_inspector",
    "part": true
   },
   "file_age_finder": {
+   "name": "Find files by date",
    "group": "Files & storage",
    "art": "find_files",
    "part": true
   },
   "empty_file_finder": {
+   "name": "Find empty files",
    "group": "Files & storage",
    "art": "find_files",
    "part": true
   },
   "empty_folder_finder": {
+   "name": "Find empty folders",
    "group": "Files & storage",
    "art": "find_files",
    "part": true
   },
   "symlink_inspector": {
+   "name": "Find broken links to files",
    "group": "Files & storage",
    "art": "find_files",
    "part": true
   },
   "zip_create": {
+   "name": "Make a ZIP",
    "group": "Files & storage",
    "art": "archive_manager",
    "part": true
   },
   "zip_extract": {
+   "name": "Open a ZIP",
    "group": "Files & storage",
    "art": "archive_manager",
    "part": true
   },
   "archive_inspector": {
+   "name": "See what is in a ZIP",
    "group": "Files & storage",
    "art": "archive_manager",
    "part": true
@@ -906,36 +935,43 @@
    "part": true
   },
   "json_compare": {
+   "name": "Compare two JSON texts",
    "group": "Files & storage",
    "art": "folder_compare",
    "part": true
   },
   "text_diff": {
+   "name": "Compare two texts",
    "group": "Files & storage",
    "art": "folder_compare",
    "part": true
   },
   "network_dns": {
+   "name": "Look up a web address",
    "group": "Developer",
    "art": "network_diagnostics",
    "part": true
   },
   "network_ping": {
+   "name": "Ping a server",
    "group": "Developer",
    "art": "network_diagnostics",
    "part": true
   },
   "network_interfaces": {
+   "name": "This Mac’s network addresses",
    "group": "Developer",
    "art": "network_diagnostics",
    "part": true
   },
   "crypto_hashes": {
+   "name": "Fingerprints of a text (hashes)",
    "group": "Developer",
    "art": "developer_utilities",
    "part": true
   },
   "data_profile": {
+   "name": "What is in each column",
    "group": "Text & tables",
    "art": "data_clean_explore",
    "part": true
@@ -946,6 +982,7 @@
    "part": true
   },
   "data_validate": {
+   "name": "Check a table against rules",
    "group": "Text & tables",
    "art": "data_clean_explore",
    "part": true
@@ -956,11 +993,13 @@
    "part": true
   },
   "text_case": {
+   "name": "Change capital letters",
    "group": "Text & tables",
    "art": "text_metrics",
    "part": true
   },
   "text_slug": {
+   "name": "Text for a web address",
    "group": "Text & tables",
    "art": "text_metrics",
    "part": true
@@ -971,6 +1010,7 @@
    "part": true
   },
   "text_smart_quotes": {
+   "name": "Curly or straight quotes",
    "group": "Text & tables",
    "art": "text_metrics",
    "part": true

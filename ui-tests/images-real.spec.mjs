@@ -260,7 +260,7 @@ test('Collage builds a live preview from the engine, saves collage.png and offer
   await page.locator('#v-tool [data-fk="c:columns"]').fill('2');
   await page.locator('#v-tool [data-fk="c:columns"]').dispatchEvent('change');
   await expect(page.locator('#fi-read')).toHaveText('Saves at 2500 × 880 px');
-  await expect(page.locator('#fi-pvb')).toContainText('Preview updated.');
+  await expect(page.locator('#fi-pvb img')).toBeVisible();
   await page.locator('#b-act').click();
   await expect(page.locator('#status')).toContainText('Saved. Your originals are unchanged.');
   expect((await calls(page, 'result_save'))[0].suggestedName).toBe('collage.png');

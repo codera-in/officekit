@@ -208,7 +208,7 @@ function hdDraw(){
   hdPictures(); if(HIDE.stage==='review') hdSync(); else { $$('.hd-t',v).forEach(n=>{ if(n.getAttribute('aria-pressed')!=='true') n.replaceWith(document.createTextNode(n.textContent)); }); $('.hd-doc',v).inert=true; hdBar(); }
 }
 /* The panel is as tall as what is in view, between the top and the bar. */
-const hdFit=()=>{ const s=$('#scroll'), h=$('#v-tool .hd'); if(h) h.style.setProperty('--hd-h',`${s.clientHeight-($('#abar').offsetHeight||60)-24}px`); };
+const hdFit=()=>{ const s=$('#scroll'), h=$('#v-tool .hd'); if(h) h.style.setProperty('--hd-h',`${s.clientHeight-24}px`); };
 new ResizeObserver(hdFit).observe($('#scroll'));
 
 BESPOKE.pii=(spec,v)=>{

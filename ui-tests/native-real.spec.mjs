@@ -184,7 +184,7 @@ test('capture bar, launcher, notices, meeting card and media hand-offs open thei
   // prepared copy); with no readable image here it says so and opens nothing.
   await fire(page, 'officekit-media-clipboard-hotkey', null);
   await expect(page.locator('#toastt')).toHaveText(/clipboard/i);
-  await expect(crumb(page)).toHaveText('Settings');
+  await expect(crumb(page)).toHaveText('Tools');
   expect(problems).toEqual([]);
 });
 

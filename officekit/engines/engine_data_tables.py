@@ -1088,8 +1088,8 @@ def chart(
 
     ranked = sorted(groups.items(), key=lambda item: total(item[1]), reverse=True)
     kept, rest = ranked[:CHART_MAX_BARS], ranked[CHART_MAX_BARS:]
-    if kind == "line":
-        label_type = column_type(Table(("label",), [(label,) for label, _ in kept], list(range(len(kept)))), 0)
+    label_type = column_type(Table(("label",), [(label,) for label, _ in kept], list(range(len(kept)))), 0)
+    if kind == "line" or label_type == "date":  # days read in order, whatever their size
         key = _typed_key(label_type)
         kept.sort(key=lambda item: (item[0] == BLANK_LABEL, key(item[0]) if item[0] != BLANK_LABEL else 0))
     other = None

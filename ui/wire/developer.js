@@ -23,7 +23,8 @@ if(OfficeKitData.source==='real'){
     resultSave(new Blob([f.text],{type:f.type||'text/plain;charset=utf-8'}),f.name||name)
       .then(o=>{ if(o.state!=='cancelled') toast(o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`); },e=>toast(e.message));
   };
-  const copyNow=(text,msg)=>{ DEVX.copy=()=>text; dvCopied(msg); };
+  const copyNow=(text,msg)=>{ const was=DEVX.copy; DEVX.copy=()=>text; dvCopied(msg); DEVX.copy=was; };
+  dvPut=copyNow;
 
   /* ── JSON & YAML: the 1.0.190 parser and formatter; YAML goes to /api/devtools/process ── */
   const JX={key:null,res:null,pending:null,ask:ask(),file:'formatted'};

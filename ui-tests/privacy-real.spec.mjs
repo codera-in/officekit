@@ -48,16 +48,13 @@ const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.com
 const bar = page => page.locator('#abar');
 const stored = page => page.evaluate(() => JSON.stringify(Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)]))) + JSON.stringify(Object.fromEntries(Object.keys(sessionStorage).map(k => [k, sessionStorage.getItem(k)]))));
 
-test('the generator opens empty, generates through /api/crypto/password, copies only on Copy and keeps nothing', async ({ page }) => {
+test('a password is there on opening, made through /api/crypto/password, copies only on Copy and keeps nothing', async ({ page }) => {
   const { posts, problems } = await start(page, { routes: {
     '/api/crypto/password': req => { const q = new URL(req.url()).searchParams; return { json: { password: q.get('include_symbols') === 'true' ? PW : 'aB3' + 'x'.repeat(Number(q.get('length')) - 3), theoretical_search_space_bits: 127.4 } }; },
     '/api/crypto/passphrase': req => { const b = JSON.parse(req.postData()); return { json: { passphrase: Array(b.word_count).fill('tingling').join(b.separator), separator: b.separator, word_count: b.word_count, theoretical_search_space_bits: 77.5 } }; } } });
   await open(page, 'password_generator');
-  await expect(page.locator('#v-tool .pw')).toContainText('Generate to show your password here.');
-  await expect(page.locator('#v-tool')).toContainText('About 127 bits');
-  expect(posts).toEqual([]);
-  await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .pw')).toHaveText(PW);
+  await expect(page.locator('#v-tool')).toContainText('About 127 bits');
   expect(new URL(posts[0].url).search).toBe('?length=20&include_symbols=true');
   await expect(bar(page)).toContainText('Generated on this device. It has not been saved.');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
@@ -65,11 +62,8 @@ test('the generator opens empty, generates through /api/crypto/password, copies 
   await page.locator('#abar .btn', { hasText: 'Copy password' }).click();
   await expect(bar(page)).toContainText('Copied to clipboard. OfficeKit did not save it.');
   expect(await calls(page, 'result_copy_text')).toEqual([{ text: PW }]);
-  // A setting change forgets the password (1.0.190 officekitInvalidatePasswordSettings).
+  // A changed setting makes a new one at once.
   await page.locator('#v-tool [data-sym]').click();
-  await expect(page.locator('#v-tool .pw')).toContainText('Generate to show your password here.');
-  await expect(bar(page)).toContainText('Settings changed. Generate again to use the selected options.');
-  await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .pw')).toHaveText('aB3' + 'x'.repeat(17));
   expect(new URL(posts[1].url).search).toBe('?length=20&include_symbols=false');
   // The secret never reached storage, a toast or a run record; leaving and coming back forgets it.
@@ -77,15 +71,13 @@ test('the generator opens empty, generates through /api/crypto/password, copies 
   expect(await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => !e.closest('#v-tool .pw') && !e.children.length && e.textContent.includes('aB3x')).length)).toBe(0);
   await page.locator('.ni[data-nav="tools"]').click();
   await open(page, 'password_generator');
-  await expect(page.locator('#v-tool .pw')).toContainText('Generate to show your password here.');
-  expect(await page.evaluate(() => document.body.innerText.includes('aB3x'))).toBe(false);
+  await expect.poll(() => posts.length).toBe(3); // a new one, not the one that was left
   // Passphrase: 1.0.190's JSON body and bounds.
   await page.locator('#v-tool [data-pt="Passphrase"]').click();
   await page.locator('#v-tool select[data-pf="words"]').selectOption('8');
   await page.locator('#v-tool select[data-pf="separator"]').selectOption('_');
-  await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .pw')).toHaveText(Array(8).fill('tingling').join('_'));
-  expect(JSON.parse(posts[2].body)).toEqual({ word_count: 8, separator: '_' });
+  expect(JSON.parse(posts.at(-1).body)).toEqual({ word_count: 8, separator: '_' });
   expect(problems).toEqual([]);
 });
 
@@ -95,10 +87,9 @@ test('a length outside 12–256 is refused before any request, with 1.0.190’s 
   for (const n of ['11', '257', '20.5']) {
     await page.locator('#v-tool input[type="number"][data-pf="length"]').fill(n);
     await page.locator('#v-tool input[type="number"][data-pf="length"]').blur();
-    await page.locator('#b-act').click();
     await expect(bar(page)).toContainText('Password length must be between 12 and 256 characters.');
   }
-  expect(posts).toEqual([]);
+  expect(posts).toHaveLength(1); // the one made on opening
   await page.locator('#v-tool input[type="number"][data-pf="length"]').fill('256');
   await page.locator('#v-tool input[type="number"][data-pf="length"]').blur();
   await expect(page.locator('#v-tool input[type="range"]')).toHaveValue('256');

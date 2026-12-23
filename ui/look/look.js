@@ -141,7 +141,7 @@ function renderAll(){
   let mode=st.tchip||'All'; if(!['All','Favorites','Recent'].includes(mode)) mode='All';
   const c=curCat(), grid=(ids,o={})=>`<div class="tcs${list?' list':''}"${o.fav?' data-ok-favs':''}>${ids.map((id,i)=>toolCard(id,{...o,i})).join('')}</div>`;
   // The filter narrows what this page shows; the search in the top bar (⌘K) is the one that looks everywhere.
-  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${whatOf(t)} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
+  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.full||t.n} ${t.d} ${whatOf(t)} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
   const title=mode==='All'?c:mode, everywhere=text=>`<a class="link acc" data-ok-pal="${esc(q)}">${text}</a>`;
   let sub='', body='', all=0, shown=0; const keep=ids=>{ const on=ids.filter(hit); all+=ids.length; shown+=on.length; return on; };
   if(mode==='Favorites'){ const on=keep(favs); sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
@@ -259,7 +259,7 @@ function toolHead(){
   const html=`${nlArt(nlPic(t.id))}<div><h1>${esc(callOf(t))}</h1><p>${esc(spec.lede||t.d)}</p></div>${nlStar(t.id)}`; if(h._html!==html){ h.innerHTML=html; h._html=html; }
 }
 /* The heading is as wide as the tool under it, so the two share their edges whatever width the tool takes. */
-{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) { h.style.maxWidth=w+'px'; $('#abar').style.setProperty('--tw',w+'px'); }; }), v=$('#v-tool'); let was=null;
+{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) { h.style.maxWidth=w+'px'; $('#win').style.setProperty('--tw',w+'px'); }; }), v=$('#v-tool'); let was=null;
   new MutationObserver(()=>{ const t=$('.tool',v); if(t===was) return; if(was) ro.unobserve(was); was=t; if(t) ro.observe(t); toolHead(); }).observe(v,{childList:true,subtree:true}); }
 
 /* ── What goes in, drawn: a tool's empty drop area shows the kind of thing it takes, fanned out like Home's papers. Every

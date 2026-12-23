@@ -608,8 +608,9 @@ class ChartTests(unittest.TestCase):
 
     def test_line_chart_orders_the_kept_groups_by_label(self):
         source = table("d,v\n2024-03-01,1\n2024-01-01,5\n2024-02-01,3\n")
-        labels = [p["label"] for p in dt.chart(dt.derive(source, []), kind="line", group_by="d", agg="sum", column="v")["series"]]
-        self.assertEqual(labels, ["2024-01-01", "2024-02-01", "2024-03-01"])
+        for kind in ("line", "bar"):  # days are read in order in both
+            labels = [p["label"] for p in dt.chart(dt.derive(source, []), kind=kind, group_by="d", agg="sum", column="v")["series"]]
+            self.assertEqual(labels, ["2024-01-01", "2024-02-01", "2024-03-01"])
 
     def test_chart_uses_rows_after_steps_and_filter_and_rejects_text_values(self):
         source = table()

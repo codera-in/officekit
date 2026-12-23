@@ -138,7 +138,7 @@ function dvJsonView(v,spec){
     $('#dvj-gut').innerHTML=Array.from({length:Math.min(lines,5000)},(_,k)=>`<span class="${k+1===bad?'bad':''}">${k+1}</span>`).join('');
     $('#dvj-det').textContent=r.empty?'':r.big?'':`${r.kind} detected · ${dvSize(dvBytes(S.text))}`;
     const ok=!!r.out&&!r.err&&!r.yerr;
-    $('#dvj-badge').innerHTML=r.empty?'':r.big?`<span class="dv-bad">✕ Too large</span>`:ok?`<span class="chip-ok">✓ Valid ${r.kind}</span>`:`<span class="dv-bad">✕ Not valid${r.kind==='JSON'?' JSON':''}</span>`;
+    $('#dvj-badge').innerHTML=r.empty?'':r.big?`<span class="dv-bad">✕ Too large</span>`:ok?`<span class="chip-ok">Valid ${r.kind}</span>`:`<span class="dv-bad">✕ Not valid${r.kind==='JSON'?' JSON':''}</span>`;
     $('#dvj-out').innerHTML=ok?dvPaint(r.out):`<span class="faint">${r.empty?'Formatted JSON or YAML appears here.':''}</span>`;
     $('#dvj-err').innerHTML=r.big?`<div class="dv-ecard"><b>Input is larger than 1 MB</b><span>Paste or open a smaller document.</span></div>`
       :r.err?`<div class="dv-ecard"><b>Line ${r.err.line}, column ${r.err.column}: ${esc(r.err.title)}</b><span>${esc(r.err.explain)}</span><span class="dv-elinks">${r.err.fix?`<a class="link acc" data-dvj="fix" data-k="${r.err.kind}">${esc(r.err.fix)}</a>`:''}<a class="link" data-dvj="goto" data-l="${r.err.line}">Go to line ${r.err.line}</a></span></div>`
@@ -209,36 +209,44 @@ async function dvB64Run(){
       return JSON.stringify(o,null,2); }catch(_){ throw Error('Hash calculation failed. Check the text and HMAC key length.'); } }
   return '';
 }
+/* The answer follows what is typed: there is nothing to press but Copy and Download. */
+const DV_HASHES=[['sha256','SHA-256',''],['sha512','SHA-512',''],['sha1','SHA-1','older, not for security'],['md5','MD5','older, not for security'],['crc32','CRC32','a checksum, not for security'],['hmac_sha256','HMAC-SHA256','made with your key']];
 function dvB64View(v,spec,view){
-  const S=DVS.b64, hash=S.op==='Calculate hashes';
-  const ph=S.op==='Inspect JWT (unverified)'?'Paste a three-part JWT':hash?'Text to hash (UTF-8)':S.op==='YAML to JSON'?'Paste YAML here':S.op==='Decode Base64'?'Paste Base64 text here':'Paste text or structured data';
-  const hint=S.op==='Inspect JWT (unverified)'?'Decoding only: signatures are not verified and claims are not trusted.':hash?'Hashes are computed over UTF-8 text. MD5 and SHA-1 are legacy checksums, not collision-resistant security. The optional HMAC key is used once and cleared with the input.':'Up to 1 MB of text. Nothing is saved or sent.';
-  const bar=()=>{ const has=!!S.out, ext=['Format JSON','YAML to JSON'].includes(S.op)?'json':S.op==='JSON to YAML'?'yaml':'txt';
-    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':hash?'Make hashes':'Convert',p:1,dis:S.busy||!S.text&&!(($('#v-tool textarea')||{}).value),fn:run}],S.err?'bad':has?'ok':''); };
-  const run=async()=>{ S.err=''; S.busy=true; bar(); await sleep(250);
-    try{ S.out=await dvB64Run(); S.status=`${ico('check')}Done on this Mac. Input is not retained.`; }catch(e){ S.out=''; S.err=e.message; S.keyErr=!!e.key; S.status=''; }
-    S.busy=false; draw(); };
-  const draw=()=>{
-    v.innerHTML=`<div class="tool">${dvStrip(view)}
+  const S=DVS.b64, hash=S.op==='Calculate hashes', jwt=/JWT/.test(S.op), open=canRun(BYID[spec.id]);
+  const ph=jwt?'Paste a three-part JWT':hash?'Text to hash (UTF-8)':S.op==='YAML to JSON'?'Paste YAML here':S.op==='Decode Base64'?'Paste Base64 text here':'Paste text or structured data';
+  const hint=jwt?'This shows what is inside the token. It does not check the signature.':hash?'The text and the key are never saved.':'Up to 1 MB of text. Nothing is saved or sent.';
+  const ext=['Format JSON','YAML to JSON'].includes(S.op)?'json':S.op==='JSON to YAML'?'yaml':'txt';
+  const result=()=>{ const n=$('#dvb-res'); if(!n) return; let o=null; if(hash&&S.out) try{ o=JSON.parse(S.out); }catch(_){ o=null; }
+    n.innerHTML=hash?`<div class="kv dv-hashes">${DV_HASHES.filter(([k])=>k!=='hmac_sha256'||S.key).map(([k,l,note])=>`<div class="row"><span>${l}${note?`<small>${note}</small>`:''}</span><b class="mono">${o&&o[k]?esc(o[k]):'<span class="faint">—</span>'}</b>${o&&o[k]?`<button class="row-act" data-dvb-hash="${k}">Copy</button>`:''}</div>`).join('')}</div>`
+      :`<div class="fld"><label for="dvb-out">Result</label><textarea class="ta dv-code" id="dvb-out" readonly placeholder="Your result appears here as you type">${esc(S.out)}</textarea></div>`;
+    $('#dvb-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''; hydrate(n); };
+  const bar=()=>ownBar(!open?`${ico('lock')}Part of the full version`:S.busy?'<span class="spin"></span>Working…':S.out?`${ico('check')}Made on this Mac. Nothing is kept.`:'',[{l:'Copy result',dis:!S.out,kc:['⌘','↩'],fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',p:1,dis:!S.out,fn:()=>dvSaved(`officekit-result.${ext}`)}],S.out?'ok':'');
+  let tm=0;
+  const run=async()=>{ clearTimeout(tm); const n=S.ask=(S.ask||0)+1; if(!open) return;
+    if(!S.text){ S.out=''; S.err=''; S.busy=false; result(); bar(); return; }
+    S.busy=true; if(!S.out) bar(); let out='', err='';
+    try{ out=await dvB64Run(); }catch(e){ err=e.message; }
+    if(n!==S.ask) return; S.busy=false; S.out=out; S.err=err; if(!v.isConnected||!$('#dvb-res')) return; result(); bar(); };
+  const later=()=>{ clearTimeout(tm); tm=setTimeout(run,220); };
+  v.innerHTML=`<div class="tool">${dvStrip(view)}
       <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.</p>
       <div class="card"><div class="fields">
         <div class="fld"><label for="dvb-op">What to do</label>${dvSel('op',DV_OPS,S.op,'What to do','id="dvb-op"')}</div>
-        <div class="fld"><div class="dv-lrow"><label for="dvb-in">Input</label><a class="link" data-dvb="clear">Clear</a></div><textarea class="ta dv-code" id="dvb-in" maxlength="1048576" spellcheck="false" placeholder="${esc(ph)}">${esc(S.text)}</textarea>${S.err&&!S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>
-        ${hash?`<div class="fld"><label for="dvb-key">HMAC key (optional)</label><div class="input"><input id="dvb-key" type="password" maxlength="4096" autocomplete="off" placeholder="Used transiently; never saved" value="${esc(S.key)}"></div>${S.err&&S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>`:''}
-        <p class="faint dv-hint">${esc(hint)}</p>
-        <div class="fld"><label for="dvb-out">Result</label><textarea class="ta dv-code" id="dvb-out" readonly placeholder="Your result appears here">${esc(S.out)}</textarea></div>
-        ${hash?'<p class="dv-notice">The key and the text you paste are never saved.</p>':/JWT/.test(S.op)?'<p class="dv-notice">This shows what is inside the token. It does not check the signature.</p>':''}
-      </div></div></div>`;
-    hydrate(v); bar();
-    $('#dvb-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; if(was!==!S.text) bar(); };
-    const k=$('#dvb-key'); if(k) k.oninput=()=>{ S.key=k.value; };
-  };
-  v.onclick=e=>{ const el=e.target.closest('[data-dvb]'); if(el&&el.dataset.dvb==='clear'){ S.text=''; S.key=''; S.out=''; S.err=''; draw(); $('#status').textContent='Cleared. Input is not retained.'; return; } dvClick(e); };
-  v.onchange=e=>{ if(e.target.dataset.dvsel==='op'){ S.op=e.target.value; S.out=''; S.err=''; S.status=''; tstate(SPECS.developer_utilities).view=S.op==='Calculate hashes'?'Hash':'Base64'; openTool('developer_utilities',true); } };
+        <div class="fld"><div class="dv-lrow"><label for="dvb-in">Input</label><a class="link" data-dvb="clear">Clear</a></div><textarea class="ta dv-code" id="dvb-in" maxlength="1048576" spellcheck="false" placeholder="${esc(ph)}">${esc(S.text)}</textarea></div>
+        ${hash?`<div class="fld"><label for="dvb-key">HMAC key (optional)</label><div class="input"><input id="dvb-key" type="password" maxlength="4096" autocomplete="off" placeholder="Used once, never saved" value="${esc(S.key)}"></div></div>`:''}
+        <p class="faint dv-hint">${esc(hint)}</p><div id="dvb-err" role="alert"></div>
+      </div></div><div class="card" style="margin-top:12px" id="dvb-res" aria-live="polite"></div></div>`;
+  hydrate(v); result(); bar(); if(S.text&&!S.out) run();
+  $('#dvb-in').oninput=e=>{ S.text=e.target.value; later(); };
+  const key=$('#dvb-key'); if(key) key.oninput=()=>{ S.key=key.value; later(); };
+  v.onclick=e=>{ const h=e.target.closest('[data-dvb-hash]'); if(h){ const l=DV_HASHES.find(x=>x[0]===h.dataset.dvbHash)[1]; dvPut(JSON.parse(S.out)[h.dataset.dvbHash],`${l} copied.`); return; }
+    if(e.target.closest('[data-dvb="clear"]')){ S.text=''; S.key=''; $('#dvb-in').value=''; if(key) key.value=''; run(); return; } dvClick(e); };
+  v.onchange=e=>{ if(e.target.dataset.dvsel==='op'){ S.op=e.target.value; S.out=''; S.err=''; tstate(SPECS.developer_utilities).view=S.op==='Calculate hashes'?'Hash':'Base64'; openTool('developer_utilities',true); } };
   dvTip('Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.');
   DV.copy=()=>S.out&&dvCopied('Copied. OfficeKit did not retain the result.');
-  draw();
 }
+/* Copies one value; the app puts the real clipboard behind it. */
+let dvPut=(text,msg)=>dvCopied(msg);
 
 /* ── URL Encoder & Decoder ── */
 function dvUrlEnc(s,whole){ return whole?encodeURI(s):encodeURIComponent(s).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()); }
@@ -744,7 +752,7 @@ BESPOKE.dataconv=(spec,v,t)=>{
           ${Object.keys(DC_BOOK.sheets).length>1?`<div class="fld" style="margin-top:10px"><label>Worksheet</label><div class="input sel dv-sel"><select data-dcsel="sheet" aria-label="Worksheet">${Object.keys(DC_BOOK.sheets).map(s=>`<option ${s===DC.sheet?'selected':''}>${s}</option>`).join('')}</select></div></div>`:''}`
         :`<textarea class="ta dv-code dv-tall" id="dc-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste CSV, TSV, JSON or YAML, or drop a file here">${esc(DC.text)}</textarea>`;
       v.innerHTML=`<div class="tool dv-wide">${top}<div class="dv-panes"><div class="card dv-pane"><div class="dv-ph"><b>Input</b><span class="faint">${DC.file?'XLSX file':DC.text.trim()?`${src.fmt} detected`:''}</span><a class="link" data-dc="choose">Choose file…</a></div>${input}</div>
-        <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge">${!T&&!err?'':ok?`<span class="chip-ok">✓ ${esc(DC.to)}</span>`:'<span class="dv-bad">✕ Not converted</span>'}</span></div>${err?`<div class="errline">${ico('info')}<span>${esc(err)}</span></div>`:out||'<p class="faint">The converted result appears here.</p>'}</div></div></div>`;
+        <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge">${!T&&!err?'':ok?`<span class="chip-ok">${esc(DC.to)}</span>`:'<span class="dv-bad">✕ Not converted</span>'}</span></div>${err?`<div class="errline">${ico('info')}<span>${esc(err)}</span></div>`:out||'<p class="faint">The converted result appears here.</p>'}</div></div></div>`;
       hydrate(v);
       const name=`${dcBase()}.${DC_EXT[DC.to]}`;
       ownBar(!T&&!err?'Paste a table or choose a file':ok?`${ico('check')}Converted as you type`:'✕ Check the input and the From menu',[{l:'Copy',dis:!ok||DC.to==='Excel',kc:['⌘','↩'],fn:()=>dvCopied('Copied.')},{l:`Download .${DC_EXT[DC.to]}`,p:1,dis:!ok,fn:()=>dvSaved(name)}],ok?'ok':err?'bad':'');
@@ -1001,7 +1009,7 @@ BESPOKE.cmptext=(spec,v,t)=>{
   hydrate(v);
   let tm; ['a','b'].forEach(k=>{ $('#ct-'+k).oninput=e=>{ CT[k]=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); }; });
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-    if((el=q('[data-ct-tab]'))){ const tab=el.dataset.ctTab; if(tab==='Text') return; const sib=Object.values(SPECS).find(s=>s.openOn===tab&&JSON.stringify(s.tabs)===JSON.stringify(spec.tabs)); if(sib) openTool(sib.id); return; }
+    if((el=q('[data-ct-tab]'))){ const tab=el.dataset.ctTab; if(tab==='Text') return; const to=tab==='Images'?'image_compare':'folder_compare'; if(BYID[to]) openTool(to); return; }
     if((el=q('[data-ct-clear]'))){ CT[el.dataset.ctClear]=''; $('#ct-'+el.dataset.ctClear).value=''; paint(); return; }
     if((el=q('[data-ct-view]'))){ CT.view=el.dataset.ctView; $$('[data-ct-view]',v).forEach(b=>b.setAttribute('aria-pressed',b===el)); paint(); return; } };
   v.onchange=e=>{ if(e.target.dataset.dvsel==='copyAs') CT.copyAs=e.target.value; };

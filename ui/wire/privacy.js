@@ -7,10 +7,10 @@ if(OfficeKitData.source==='real'){
   const here=s=>st.view==='tool'&&st.spec===s;
 
   /* ══ Password & Passphrase Generator (legacy/index.html generatePasswordSecret, copyPasswordSecret) ══ */
-  const PW={tab:'Password',length:'20',range:20,symbols:true,words:6,separator:' ',out:'',bits:NaN,msg:'',tone:'',req:0,busy:false};
+  const PW={tab:'Password',length:'20',range:20,symbols:true,words:6,separator:' ',out:'',bits:NaN,msg:'',tone:'',req:0,busy:false,old:false,wait:0};
   const SEPARATORS=[[' ','Space'],['.','Period'],['_','Underscore']];
   // Forget every secret and the line about it (1.0.190 clearPasswordSecret); a pending answer is dropped.
-  const pwForget=(msg='')=>{ PW.req+=1; PW.out=''; PW.bits=NaN; PW.msg=msg; PW.tone=''; PW.busy=false; };
+  const pwForget=(msg='')=>{ clearTimeout(PW.wait); PW.req+=1; PW.old=false; PW.out=''; PW.bits=NaN; PW.msg=msg; PW.tone=''; PW.busy=false; };
   // The estimate 1.0.190 showed before generating: exact for the password settings, words × log2(7776) for a passphrase.
   const pwEstimate=()=>{ if(PW.out) return PW.bits; if(PW.tab!=='Password') return PW.words*Math.log2(7776);
     const n=Number(PW.length); return Number.isInteger(n)&&n>=12&&n<=256?PV.bits(n,PW.symbols):PV.bits(PW.range,PW.symbols); };
@@ -18,40 +18,39 @@ if(OfficeKitData.source==='real'){
     const draw=keep=>{ if(!here(spec)) return;
       const pw=PW.tab==='Password', bits=pwEstimate(), word=pw?'password':'passphrase';
       const focus=document.activeElement&&v.contains(document.activeElement)&&document.activeElement.dataset.pf, type=focus&&document.activeElement.type;
-      setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===PW.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
+      setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===PW.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
         ${pw?`<div class="fld"><label>Length</label><div style="display:flex;gap:12px;align-items:center"><input type="range" min="12" max="256" value="${PW.range}" data-pf="range" style="flex:1" aria-label="Length"><div class="input" style="width:80px"><input type="number" min="12" max="256" step="1" value="${esc(PW.length)}" data-pf="length" aria-label="Length in characters"></div></div><div class="help">Choose 12–256 characters. Lowercase, uppercase and digits are always included.</div></div>
           <div class="checkrow" role="checkbox" aria-checked="${PW.symbols}" data-sym style="padding-left:0;margin-top:8px"><span class="ck">${ico('check')}</span><span class="t">Include symbols<span>Adds common special characters such as ! @ # and %.</span></span></div>`
         :`<div class="fields two"><div class="fld"><label>Number of words</label><div class="input sel"><select data-pf="words">${[6,7,8,9,10,11,12].map(n=>`<option value="${n}" ${n===PW.words?'selected':''}>${n} words</option>`).join('')}</select></div></div><div class="fld"><label>Word separator</label><div class="input sel"><select data-pf="separator">${SEPARATORS.map(([k,l])=>`<option value="${k}" ${k===PW.separator?'selected':''}>${l}</option>`).join('')}</select></div></div></div><p class="faint" style="font-size:12.5px;margin-top:10px">Uses the bundled EFF long wordlist (7,776 words). It works offline and never downloads a wordlist.</p>`}
-        <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${word}</span><div class="pw" aria-live="polite">${PW.out?esc(PW.out):`<span class="faint" style="font:14px var(--font)">Generate to show your ${word} here.</span>`}</div>${PW.out?`<div style="display:flex;gap:14px;margin-top:8px"><a class="link" data-pclear>Clear</a></div>`:''}</div></div>
+        <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${word}</span><div class="pw${PW.old?' old':''}" aria-live="polite">${PW.out?esc(PW.out):`<span class="faint" style="font:14px var(--font)">Your ${word} appears here.</span>`}</div></div></div>
         <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(bits)}</div><div class="bar"><i style="width:${Number.isFinite(bits)?Math.min(100,bits/1.1):0}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${Number.isFinite(bits)?`About ${bits.toFixed(0)} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`);
       hydrate(v); if(keep&&focus){ const n=$(`[data-pf="${focus}"][type="${type}"]`,v)||$(`[data-pf="${focus}"]`,v); if(n){ n.focus(); if(n.type==='number') try{ n.setSelectionRange(n.value.length,n.value.length); }catch(_){ /* number fields */ } } }
       bar(); };
     const bar=()=>{ if(!here(spec)) return; const pw=PW.tab==='Password', btns=[];
-      if(PW.out) btns.push({l:pw?'Copy password':'Copy passphrase',fn:copy});
-      btns.push({l:pw?'Generate password':'Generate passphrase',p:1,dis:PW.busy,fn:paidOr(t,t.n,gen)});
-      ownBar(PW.busy?'<span class="spin"></span>Generating locally…':esc(PW.msg||(PW.out?'Generated on this device. It has not been saved.':'')),btns,PW.tone); };
-    const gen=async()=>{ if(PW.busy) return; const tab=PW.tab; pwForget(); const req=PW.req; PW.busy=true; draw();
+      if(PW.out) btns.push({l:pw?'Copy password':'Copy passphrase',dis:PW.old,fn:copy});
+      btns.push({l:pw?'New password':'New passphrase',p:1,fn:paidOr(t,t.n,gen)});
+      ownBar(PW.busy&&!PW.out?'<span class="spin"></span>Generating locally…':esc(PW.msg||(PW.out?'Generated on this device. It has not been saved.':'')),btns,PW.tone); };
+    const gen=async()=>{ clearTimeout(PW.wait); const tab=PW.tab, req=PW.req+=1; PW.busy=true; PW.old=!!PW.out; PW.tone=''; PW.msg=''; draw(true);
       try{ const r=tab==='Password'?await PV.passwords.generatePassword({length:Number(PW.length),includeSymbols:PW.symbols})
           :await PV.passwords.generatePassphrase({wordCount:PW.words,separator:PW.separator});
-        if(req!==PW.req||tab!==PW.tab) return; PW.out=r.value; PW.bits=r.bits; PW.msg='Generated on this device. It has not been saved.'; }
-      catch(e){ if(req!==PW.req||tab!==PW.tab) return; PW.msg=(e&&e.message)||'Generation failed. Try again.'; PW.tone='bad'; }
-      finally{ if(req===PW.req){ PW.busy=false; draw(); } } };
+        if(req!==PW.req) return; PW.out=r.value; PW.bits=r.bits; PW.msg='Generated on this device. It has not been saved.'; }
+      catch(e){ if(req!==PW.req) return; PW.out=''; PW.bits=NaN; PW.msg=(e&&e.message)||'Generation failed. Try again.'; PW.tone='bad'; }
+      finally{ if(req===PW.req){ PW.busy=false; PW.old=false; draw(true); } } };
+    // A changed setting makes a new one; until it is there the old one is dimmed and cannot be copied.
+    const again=(wait=0)=>{ clearTimeout(PW.wait); if(!canRun(t)){ draw(true); return; } PW.req+=1; PW.old=!!PW.out; draw(true); PW.wait=setTimeout(()=>{ if(here(spec)) gen(); },wait); };
     const copy=async()=>{ if(!PW.out) return;
       try{ await resultCopy(PW.out); PW.msg='Copied to clipboard. OfficeKit did not save it.'; PW.tone='ok'; }
       catch(_){ PW.msg='Could not access the clipboard. Check clipboard permission and try again.'; PW.tone='bad'; }
       bar(); };
-    // 1.0.190 syncPasswordLength / officekitInvalidatePasswordSettings: a password setting change forgets the password.
-    const invalidate=()=>{ if(PW.out||PW.busy) pwForget('Settings changed. Generate again to use the selected options.'); };
     v.onclick=e=>{ const tb=e.target.closest('[data-pt]');
-      if(tb){ if(tb.dataset.pt!==PW.tab){ PW.tab=tb.dataset.pt; pwForget(); } draw(); return; }
-      if(e.target.closest('[data-sym]')){ PW.symbols=!PW.symbols; invalidate(); draw(); return; }
-      if(e.target.closest('[data-pclear]')){ pwForget('Cleared from this screen. The clipboard is unchanged.'); draw(); } };
+      if(tb){ if(tb.dataset.pt!==PW.tab){ PW.tab=tb.dataset.pt; pwForget(); again(); } return; }
+      if(e.target.closest('[data-sym]')){ PW.symbols=!PW.symbols; again(); } };
     v.oninput=v.onchange=e=>{ const f=e.target.dataset&&e.target.dataset.pf; if(!f) return; const val=e.target.value;
-      if(f==='range'){ if(e.type!=='input') return; invalidate(); PW.range=Number(val); PW.length=String(PW.range); draw(true); return; }
-      if(f==='length'){ if(e.type!=='change') return; invalidate(); PW.length=val; const n=Number(val); if(Number.isInteger(n)&&n>=12&&n<=256) PW.range=n; draw(true); return; }
+      if(f==='range'){ if(e.type!=='input') return; PW.range=Number(val); PW.length=String(PW.range); again(160); return; }
+      if(f==='length'){ if(e.type!=='change') return; PW.length=val; const n=Number(val); if(Number.isInteger(n)&&n>=12&&n<=256) PW.range=n; again(); return; }
       if(e.type!=='change') return;
-      if(f==='words') PW.words=Number(val); if(f==='separator') PW.separator=val; draw(true); };
-    draw();
+      if(f==='words') PW.words=Number(val); if(f==='separator') PW.separator=val; again(); };
+    draw(); if(!PW.out&&!PW.busy&&canRun(t)) gen();
   };
 
   /* ══ Hide personal details: ui/look/hide.js draws it; the engine reads the file and makes the copy ══ */

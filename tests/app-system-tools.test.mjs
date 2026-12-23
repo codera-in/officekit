@@ -21,3 +21,12 @@ test('the build stops by name when a system file moves or answers differently', 
   assert.throws(() => systemCodeSource('officekit-startup.js', 'function ('), named('officekit-startup.js'));
   assert.throws(() => systemCodeSource('officekit-unknown.js', ''), named('officekit-unknown.js'));
 });
+
+test('low memory is said in the advice, never "all good" beside "Running low"', async () => {
+  const { createRequire } = await import('node:module');
+  const { buildSuggestions } = createRequire(import.meta.url)('../assets/officekit-system-overview.js');
+  const GIB = 1024 ** 3, app = { name: 'Safari', memory_bytes: 2 * GIB, process_count: 1 }, memory = { total_bytes: 16 * GIB, used_bytes: 14 * GIB };
+  const low = buildSuggestions({ metrics: { memory, memory_pressure: 'warning' }, topMemoryApp: app });
+  assert.equal(low[0].title, 'Memory is running low'); assert.match(low[0].detail, /^Safari uses the most, 2(\.0)? GB\./); assert.equal(low.filter(x => x.id === 'app-memory').length, 0);
+  assert.equal(buildSuggestions({ metrics: { memory, memory_pressure: 'normal' }, topMemoryApp: app }).some(x => x.tone === 'warn'), false);
+});

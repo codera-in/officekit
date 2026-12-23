@@ -71,7 +71,6 @@ function wkSync(status,cls,due){
     a.classList.toggle('float',editor); // choosing a file can turn the page into an editor
     const slot=$('.fi-loading',tool);
     if(slot) slot.replaceWith(a); else if(!a.isConnected||!tool.contains(a)) ($('#tresult',tool)||tool).append(a);
-    const ab=$('#abar'); if(!editor&&getComputedStyle(ab).position==='sticky') a.style.bottom=`${ab.offsetHeight-18}px`; // above the bar
     if(!editor) for(const n of $$(':scope>:not(.dk-l),:scope>.dk-l>*',tool)) if(!n.contains(a)&&!n.dataset.wkoff&&!n.inert){ n.inert=true; n.dataset.wkoff='1'; }
     $('#status').classList.toggle('wk-said',!editor); // the card says it; the bar keeps its Cancel
     a.getAnimations({subtree:true}).forEach(x=>{ if(x.animationName==='wk-move'||x.animationName==='wk-turn') x.startTime=0; }); // a redraw does not restart the movement

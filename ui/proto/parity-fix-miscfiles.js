@@ -127,11 +127,11 @@ BESPOKE['mf-find']=(spec,v,t)=>{
 
 /* ── Compare › Files & folders ── */
 BESPOKE['mf-compare']=(spec,v,t)=>{
-  const ts=tstate(spec); ts.mode=ts.mode||(spec.id==='file_compare'?'Files':'Folders'); ts.sides=ts.sides||[null,null]; ts.chip=ts.chip||null;
+  const ts=tstate(spec); ts.mode=ts.mode||'Files'; ts.sides=ts.sides||[null,null]; ts.chip=ts.chip||null;
   const F={Folders:[['Client-photos','folder · 423 files'],['Client-photos (backup)','folder · 416 files']],Files:[['contract-v3.txt','18.4 KB'],['contract-v3-signed.txt','18.6 KB']]};
   const CH={Different:[['Invoices/INV-1043.pdf','98.1 KB · 3 Dec 2026','98.4 KB · 9 Dec 2026'],['Shoot/IMG_0412.jpg','4.1 MB · 2 Nov 2026','3.9 MB · 4 Nov 2026'],['notes.txt','2.1 KB · 1 Dec 2026','2.4 KB · 12 Dec 2026']],'Only left':[['Shoot/IMG_0420.jpg','4.0 MB · 2 Nov 2026','—'],['Shoot/IMG_0421.jpg','3.8 MB · 2 Nov 2026','—'],['brief-v1.docx','42 KB · 10 Oct 2026','—']],'Only right':[['Shoot/edited/cover.jpg','—','2.2 MB · 5 Nov 2026']],Same:[['Shoot/IMG_0401.jpg','3.7 MB · 2 Nov 2026','3.7 MB · 2 Nov 2026'],['Shoot/IMG_0402.jpg','3.9 MB · 2 Nov 2026','3.9 MB · 2 Nov 2026']]};
   const CN={Different:7,'Only left':3,'Only right':1,Same:412};
-  const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg">${['Folders','Files'].map(m=>`<button aria-pressed="${m===ts.mode}" data-mfmode="${m}">${m}</button>`).join('')}</div></div>`;
+  const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg">${['Files','Folders'].map(m=>`<button aria-pressed="${m===ts.mode}" data-mfmode="${m}">${m}</button>`).join('')}</div></div>`;
   const draw=()=>{
     const both=ts.sides[0]&&ts.sides[1], fold=ts.mode==='Folders', L=fold?['A','B'].map(x=>`Folder ${x}`):['File A','File B'];
     const side=i=>{ const s=ts.sides[i]; return s?mfChosen(fold?'folder':'file',s[0],`${L[i]} · ${s[1]}`,[[`side${i}`,'Change…']]):mfZone(fold?'folder':'file',L[i],'',[[`side${i}`,fold?`Choose folder ${'AB'[i]}…`:`Choose file ${'AB'[i]}…`]]); };
@@ -155,7 +155,7 @@ BESPOKE['mf-compare']=(spec,v,t)=>{
   };
   const run=async()=>{ ts.comparing=1; draw(); await mfSleep(450); ts.comparing=0; if(st.spec===spec) draw(); };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-    if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool('folder_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
+    if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool(BYID.text_diff?'text_diff':'json_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
     if((el=q('[data-mfmode]'))){ ts.mode=el.dataset.mfmode; ts.sides=[null,null]; ts.chip=null; ts.mfErr=''; ts.verdict=''; draw(); return; }
     if((el=q('[data-mfpick]'))){ const i=+el.dataset.mfpick.slice(4); ts.sides[i]=F[ts.mode][i]; ts.mfErr=''; if(ts.sides[0]&&ts.sides[1]) return run(); draw(); return; }
     if((el=q('[data-mfchip]'))){ ts.chip=el.dataset.mfchip; draw(); return; }
@@ -517,24 +517,24 @@ BESPOKE.password=(spec,v,t)=>{
   const draw=keep=>{
     ts.values.mode=ts.tab; const pw=ts.tab==='Password', bits=parseFloat(ts.bits)||0;
     const prev=document.activeElement&&document.activeElement.dataset.pf&&document.activeElement.type;
-    setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
+    setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
       ${pw?`<div class="fld"><label>Length</label><div style="display:flex;gap:12px;align-items:center"><input type="range" min="12" max="256" value="${ts.values.length}" data-pf="length" style="flex:1" aria-label="Length"><div class="input" style="width:80px"><input type="number" min="12" max="256" value="${ts.values.length}" data-pf="length" aria-label="Length in characters"></div></div><div class="help">Choose 12–256 characters. Lowercase, uppercase and digits are always included.</div></div>
         <div class="checkrow" role="checkbox" aria-checked="${!!ts.values.symbols}" data-sym style="padding-left:0;margin-top:8px"><span class="ck">${ico('check')}</span><span class="t">Include symbols<span>Adds common special characters such as ! @ # and %.</span></span></div>`
       :`<div class="fields two"><div class="fld"><label>Number of words</label><div class="input sel"><select data-pf="words">${spec.fields[3].options.map(o=>`<option ${o===ts.values.words?'selected':''}>${o}</option>`).join('')}</select></div></div><div class="fld"><label>Word separator</label><div class="input sel"><select data-pf="separator">${['Space','Period','Underscore'].map(o=>`<option ${o===ts.values.separator?'selected':''}>${o}</option>`).join('')}</select></div></div></div><p class="faint" style="font-size:12.5px;margin-top:10px">Uses the bundled EFF long wordlist (7,776 words). It works offline and never downloads a wordlist.</p>`}
-      <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${pw?'password':'passphrase'}</span><div class="pw">${ts.out?esc(ts.out):`<span class="faint" style="font:14px var(--font)">Generate to show your ${pw?'password':'passphrase'} here.</span>`}</div>${ts.out?`<div style="display:flex;gap:14px;margin-top:8px"><a class="link" data-pclear>Clear</a></div>`:''}</div></div>
+      <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${pw?'password':'passphrase'}</span><div class="pw">${ts.out?esc(ts.out):`<span class="faint" style="font:14px var(--font)">Your ${pw?'password':'passphrase'} appears here.</span>`}</div></div></div>
       <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(parseFloat(ts.bits))}</div><div class="bar"><i style="width:${Math.min(100,bits/110*100)}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${ts.bits?`About ${Math.round(parseFloat(ts.bits))} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`);
     hydrate(v); if(keep&&prev){ const n=$(`[data-pf=length][type=${prev}]`,v); n&&n.focus(); }
     const btns=[]; if(ts.out) btns.push({l:pw?'Copy password':'Copy passphrase',fn:()=>{ ts.msg='Copied to clipboard. OfficeKit did not save it.'; toast('Copied to clipboard'); draw(); }});
-    btns.push({l:pw?'Generate password':'Generate passphrase',p:1,fn:paidOr(t,t.n,gen)});
+    btns.push({l:pw?'New password':'New passphrase',p:1,fn:paidOr(t,t.n,gen)});
     ownBar(ts.msg||(ts.out?'Generated on this device. It has not been saved.':''),btns);
   };
-  const gen=async()=>{ ts.msg='Generating locally…'; draw(); await mfSleep(150); try{ const r=spec.compute(coerce(spec,ts.values)); ts.out=r.items[0][1]; ts.bits=r.items[1]?r.items[1][1]:''; ts.msg=''; }catch(e){ toast(e.message); } if(st.spec===spec) draw(); };
-  const changed=()=>{ if(ts.out){ ts.out=''; ts.bits=''; ts.msg='Settings changed. Generate again to use the selected options.'; } };
-  v.onclick=e=>{ const tb=e.target.closest('[data-pt]'); if(tb){ ts.tab=tb.dataset.pt; ts.out=''; ts.bits=''; ts.msg=''; draw(); } else if(e.target.closest('[data-sym]')){ ts.values.symbols=!ts.values.symbols; changed(); draw(); } else if(e.target.closest('[data-pclear]')){ ts.out=''; ts.bits=''; ts.msg='Cleared from this screen. The clipboard is unchanged.'; draw(); } };
+  const gen=()=>{ try{ const r=spec.compute(coerce(spec,ts.values)); ts.out=r.items[0][1]; ts.bits=r.items[1]?r.items[1][1]:''; ts.msg=''; }catch(e){ toast(e.message); } if(st.spec===spec) draw(true); };
+  const changed=()=>{ if(canRun(t)){ ts.values.mode=ts.tab; gen(); } };
+  v.onclick=e=>{ const tb=e.target.closest('[data-pt]'); if(tb){ ts.tab=tb.dataset.pt; ts.out=''; ts.bits=''; ts.msg=''; draw(); changed(); } else if(e.target.closest('[data-sym]')){ ts.values.symbols=!ts.values.symbols; changed(); draw(); } };
   v.onchange=v.oninput=e=>{ const f=e.target.dataset.pf; if(!f) return; ts.values[f]=e.target.type==='number'||e.target.type==='range'?Math.min(256,Math.max(12,+e.target.value||12)):e.target.value; if(e.type==='change'||e.target.type==='range'){ changed(); draw(true); } };
   /* Leaving the screen clears generated secrets. */
   ts.out=''; ts.bits=''; ts.msg='';
-  draw();
+  draw(); changed();
 };
 
 /* ── Invoices: workspace start, documents, contacts, items, recurring, reports, settings and the editor ── */
@@ -734,10 +734,8 @@ document.addEventListener('click',e=>{ const a=e.target.closest('#abar #status [
 
 /* ── Wiring: the file tools, Restore from Trash and Security check use the screens above ── */
 [['mf-inspect',['file_inspector','file_hash','file_type','file_info']],['mf-find',['find_files','file_age_finder','empty_file_finder','empty_folder_finder','symlink_inspector']],
- ['mf-compare',['file_compare']],['mf-zip',['archive_manager','zip_create','zip_extract','archive_inspector']],['mf-rename',['batch_rename']],['mf-split',['file_split_join']],
+ ['mf-compare',['file_compare','folder_compare']],['mf-zip',['archive_manager','zip_create','zip_extract','archive_inspector']],['mf-rename',['batch_rename']],['mf-split',['file_split_join']],
  ['mf-trash',['trash_restore']],['mf-security',['security_check']]].forEach(([c,ids])=>ids.forEach(id=>{ if(SPECS[id]) SPECS[id].custom=c; }));
-/* Compare: Text tab copies changes as Patch or Markdown (in the app this select sits inside the ⓘ note). */
-if(SPECS.folder_compare&&!SPECS.folder_compare.fields.some(f=>f.id==='copyAs')) SPECS.folder_compare.fields.push({id:'copyAs',label:'Copy changes as',type:'seg',options:['Patch','Markdown'],default:'Patch'});
 /* Switching file tools while a long job runs is refused, as in the app. */
 const mfOpen0=openTool;
 openTool=function(id,re){ if(!re&&mfBusySwitch()&&st.spec&&id!==st.spec.id){ toast('Wait for this operation or cancel it before switching file tools.'); return; } return mfOpen0.apply(this,arguments); };

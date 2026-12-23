@@ -12,12 +12,16 @@ const tool = (page, id) => page.evaluate(x => window.__okReview.tool(x), id);
 const lastCopy = page => page.evaluate(() => window.__copied.at(-1));
 
 for (const width of [1280, 2560]) {
-  test(`the action stands right under the work at ${width}`, async ({ page }) => {
-    await open(page, { width, height: 1300 });
-    for (const id of ['password_generator', 'timestamp_converter', 'uuid_generator', 'dup_finder']) {
+  test(`the action has one place, over the right edge of the work, and never scrolls away at ${width}`, async ({ page }) => {
+    await open(page, { width, height: 800 });
+    const top = new Set();
+    for (const id of ['password_generator', 'timestamp_converter', 'pdf_protect', 'dup_finder', 'loan_emi']) {
       await tool(page, id); await expect(page.locator('#abar')).toBeVisible();
-      await expect.poll(() => page.evaluate(() => { const a = document.querySelector('#abar').getBoundingClientRect(), v = document.querySelector('#v-tool').getBoundingClientRect(), t = document.querySelector('#v-tool .tool').getBoundingClientRect(); return a.top - v.bottom <= 24 && Math.abs(a.right - t.right) <= 2; }), { message: id }).toBe(true);
+      const gap = () => page.evaluate(() => { const b = [...document.querySelectorAll('#abar button')].filter(e => e.offsetWidth).at(-1), r = b.getBoundingClientRect(), t = document.querySelector('#v-tool .tool'), c = parseFloat(getComputedStyle(t).paddingRight); const cols = t.matches('.calc') ? t.lastElementChild.getBoundingClientRect().right : t.getBoundingClientRect().right - c; return { off: Math.abs(r.right - cols), top: Math.round(r.top) }; });
+      await expect.poll(async () => (await gap()).off, { message: id }).toBeLessThanOrEqual(3);
+      top.add((await gap()).top); await page.locator('#scroll').evaluate(e => { e.scrollTop = 9999; }); top.add((await gap()).top);
     }
+    expect(top.size).toBe(1);
   });
   test(`the rows of a group are full from edge to edge at ${width}`, async ({ page }) => {
     await open(page, { width, height: 1100 }); await page.evaluate(() => window.__okReview.nav('tools'));
@@ -38,7 +42,7 @@ test('the length slider can be pressed and dragged, and Copy copies the password
   for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + 14 + (box.width / 2) * i / 10, y);
   await expect(page.locator('#v-tool input[type=number]')).toHaveValue(/^1[234]\d$/); // while it is still held
   await page.mouse.up(); await expect(bar).toHaveValue(/^1[234]\d$/);
-  await page.locator('#b-act').click(); const word = page.locator('#v-tool .pw'); await expect(page.locator('#b-copy, #b-dl').filter({ visible: true })).toHaveText(/Copy password/);
+  const word = page.locator('#v-tool .pw'); await expect(word).not.toContainText('appears here');
   await page.locator('#abar button:has-text("Copy password")').click();
   await expect(page.locator('#abar .cm-on')).toContainText('Copied');
   expect(await lastCopy(page)).toBe(await word.innerText());
@@ -85,7 +89,7 @@ test('renaming asks for words and digits, and no code is on the page', async ({ 
   await expect(page.locator('#v-tool table')).toContainText('Holiday 01.HEIC'); await expect(page.locator('#v-tool')).not.toContainText('{n');
 });
 
-test('on a short window every tool of the image editor is above the bar', async ({ page }) => {
+test('on a short window every tool of the image editor is in view', async ({ page }) => {
   await open(page, { width: 1280, height: 760 }); await tool(page, 'screenshot_editor'); await page.locator('#v-tool .drop .btn').first().click();
-  await expect.poll(() => page.evaluate(() => { const l = [...document.querySelectorAll('.toolrail button')].at(-1); return l && l.getBoundingClientRect().bottom <= document.querySelector('#abar').getBoundingClientRect().top; })).toBe(true);
+  await expect.poll(() => page.evaluate(() => { const l = [...document.querySelectorAll('.toolrail button')].at(-1); return l && l.getBoundingClientRect().bottom <= innerHeight; })).toBe(true);
 });

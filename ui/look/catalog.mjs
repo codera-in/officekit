@@ -20,7 +20,7 @@ export const LIST = {
   'Files & storage': {
     'Free up space': { storage_analyzer: 'Clean up storage', dup_finder: 'Duplicate files', similar_images: 'Similar photos', applications: 'Applications', trash_restore: 'Restore from Trash' },
     'Work with files': { batch_rename: 'Rename files', find_files: 'Find files', archive_manager: 'Zip and unzip', file_split_join: 'Split or join a file' },
-    'Check': { file_inspector: 'File details', folder_compare: 'Compare files or folders' }
+    'Check': { file_inspector: 'File details', folder_compare: 'Compare files, folders or text' }
   },
   'Text & tables': {
     'Tables': { data_converter: 'Convert a spreadsheet', data_clean_explore: 'Clean and explore a table' },
@@ -59,6 +59,17 @@ export const FOLD = {
   ...to('text_lines', 'text_dedupe_lines text_sort_lines text_reverse_lines text_shuffle_lines text_trim_lines text_remove_empty_lines'),
   ...to('text_find', 'text_find_replace text_extract_emails text_extract_links text_extract_phones'), ...to('markdown_editor', 'markdown_to_html html_to_markdown markdown_toc'),
   ...to('invoice_manager', 'invoice_proforma invoice_receipt invoice_credit_note invoice_purchase_order invoice_packing_slip invoice_expense_report invoice_amount_in_words'), ...to('system_resources', 'system_info')
+};
+// Plain names for the ones above whose catalogue name is a term; the catalogue's own name still finds them.
+export const CALLED = {
+  pdf_odd_even_pages: 'Keep odd pages', pdf_even_pages: 'Keep even pages', pdf_delete_blank_pages: 'Delete blank pages', pdf_reverse_pages: 'Reverse the page order', pdf_date_stamp: 'Stamp the date on a PDF',
+  pdf_restrict_permissions: 'Stop printing or copying', pdf_inspect: 'Fonts, attachments and security', image_converter: 'Convert a picture', image_resize: 'Resize a picture', image_compress: 'Make a picture smaller',
+  image_rotate_flip: 'Rotate or flip a picture', image_grayscale: 'Make a picture black and white', image_adjust: 'Brightness and color', image_border: 'Border and rounded corners', image_dpi: 'Print size of a picture',
+  image_collage: 'Collage', image_contact_sheet: 'Contact sheet', image_exif_view: 'Camera and location details', image_palette: 'Main colors in a picture', file_hash: 'Check a file’s fingerprint', file_type: 'What kind of file is this',
+  file_info: 'Size and dates of a file', file_age_finder: 'Find files by date', empty_file_finder: 'Find empty files', empty_folder_finder: 'Find empty folders', symlink_inspector: 'Find broken links to files',
+  zip_create: 'Make a ZIP', zip_extract: 'Open a ZIP', archive_inspector: 'See what is in a ZIP', json_compare: 'Compare two JSON texts', text_diff: 'Compare two texts', network_dns: 'Look up a web address', network_ping: 'Ping a server',
+  network_interfaces: 'This Mac’s network addresses', crypto_hashes: 'Fingerprints of a text (hashes)', data_profile: 'What is in each column', data_validate: 'Check a table against rules', text_case: 'Change capital letters',
+  text_slug: 'Text for a web address', text_smart_quotes: 'Curly or straight quotes'
 };
 // Two names for one and the same page: search shows it once, under the page's own name.
 export const SAME = { system_info: 'system_resources' };

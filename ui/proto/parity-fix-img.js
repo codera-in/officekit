@@ -39,7 +39,7 @@ function fiWire(v,spec,{set,act,demo,draw}){
     const a=e.target.closest('[data-fi]'); if(a){ e.preventDefault(); return act(a.dataset.fi,a); }
     const k=e.target.closest('[data-fk][data-v]'); if(k){ set(k.dataset.fk,k.dataset.v,true); draw(); } };
   v.onkeydown=e=>{ if((e.key===' '||e.key==='Enter')&&e.target.matches('[role=switch][data-fk],[role=checkbox][data-fk]')){ e.preventDefault(); e.target.click(); } };
-  v.oninput=e=>{ if(!mine()) return; const el=e.target; if(el.dataset.fk&&!el.dataset.v){ const r=set(el.dataset.fk,val(el),false); if(r==='draw') draw(); } else if(el.dataset.fiin&&act) act('input:'+el.dataset.fiin,el); };
+  v.oninput=e=>{ if(!mine()) return; const el=e.target; if(el.dataset.fk&&!el.dataset.v&&el.tagName!=='SELECT'){ const r=set(el.dataset.fk,val(el),false); if(r==='draw') draw(); } else if(el.dataset.fiin&&act) act('input:'+el.dataset.fiin,el); };
   v.onchange=e=>{ if(!mine()) return; const el=e.target; if(el.tagName==='SELECT'&&el.dataset.fk){ set(el.dataset.fk,val(el),true); draw(); } else if(el.type==='number'&&el.dataset.fk){ draw(); } else if(el.dataset.fich&&act) act('change:'+el.dataset.fich,el); };
 }
 /* Links in the action bar's status line. */
@@ -88,7 +88,7 @@ BESPOKE['img-batch']=(spec,v,t)=>{
       case 'gray': return `<p class="fi-note">keeps transparency</p>`;
       case 'adjust': return fiF.num(k+'b','Brightness',s.b,{min:-100,max:100})+fiF.num(k+'c','Contrast',s.c,{min:-100,max:100})+fiF.num(k+'s','Color',s.s,{min:-100,max:100});
       case 'border': return fiF.num(k+'w','Width',s.w,{min:0,max:2000,unit:'px'})+fiF.num(k+'r','Corner',s.r,{min:0,max:5000,unit:'px'})+fiF.color(k+'col','Color',s.col);
-      case 'dpi': return fiF.sel(k+'dpi','Dots per inch',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
+      case 'dpi': return fiF.sel(k+'dpi','Print at',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
     } return ''; };
   const stepsCard=()=>{ const used=S.steps.map(s=>s.k), un=FI_ST.filter(x=>!used.includes(x[0]));
     return `<div class="card fi-steps"><h2>Steps, in order</h2>${S.steps.length?S.steps.map((s,i)=>{ const d=FI_ST.find(x=>x[0]===s.k); return `<div class="fi-step"><div class="fi-sh"><span class="fi-n">${i+1}</span>${ico(d[2])}<b>${esc(d[1])}</b><button class="x" data-fi="rm" data-ix="${i}" aria-label="Remove ${esc(d[1])}" title="Remove ${esc(d[1])}">${ico('x')}</button></div><div class="fields">${stepFields(s,i)}</div></div>`; }).join(''):`<p class="faint" style="font-size:13px">Add a step, or pick a preset above.</p>`}
@@ -184,7 +184,7 @@ BESPOKE['img-collage']=(spec,v,t)=>{
     const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['Contain','Show the whole picture'],['Cover','Fill the space']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',['PNG','JPEG','WebP'],c.format)
       :fiF.sel('p:page','Page',['A4','Letter'],p.page)+fiF.sel('p:orientation','Orientation',['Portrait','Landscape'],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:names','File names under each image',p.names)+fiF.sel('p:format','Output',[['PDF','PDF'],['ZIP','PNG pages in ZIP']],p.format);
     v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="One image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="Pages (PDF)">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span>${n?`<button class="btn" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</button>`:''}</div>
-      <div class="fi-two"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span></div><button class="btn" data-fi="add">${ico('plus')}Choose files…</button></div>`}
+      <div class="fi-two fi-big"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span></div><button class="btn" data-fi="add">${ico('plus')}Choose files…</button></div>`}
         <div class="card" style="margin-top:12px"><h2>${one()?'One image':'Pages'}</h2><div class="fields">${opts}</div><p class="mono faint fi-read" id="fi-read" aria-live="polite">${esc(readout())}</p><div id="fi-cerr">${fiErr(err)}</div></div></div>
         <div class="card fi-pv" id="fi-pvb">${pvHTML()}</div></div>
       ${fiErr(S.http||(S.bad?S.msg:''))}${fiDemo([['http','Server refuses (413)'],['few','Only one image']])}`)}</div>`;

@@ -237,7 +237,7 @@ if(OfficeKitData.source==='real'){
     if(!dcLive()||DX.mode!=='Convert') return;
     const p=$('#dc-prev'), d=$('#dc-det'), b=$('#dc-badge'), ok=!!DX.blob, has=DX.text.trim()||DX.file;
     if(d) d.textContent=DX.detected;
-    if(b) b.innerHTML=!has?'':DX.busy?'<span class="faint">Converting…</span>':ok?`<span class="chip-ok">✓ ${esc(label(TO,DX.to))}</span>`:DX.err?'<span class="dv-bad">✕ Not converted</span>':'';
+    if(b) b.innerHTML=!has?'':DX.busy?'<span class="faint">Converting…</span>':ok?`<span class="chip-ok">${esc(label(TO,DX.to))}</span>`:DX.err?'<span class="dv-bad">✕ Not converted</span>':'';
     if(p){ const v=DX.preview;
       p.innerHTML=DX.err?errLine(DX.err):!v?'<p class="faint">The converted result appears here.</p>':`${v.note?`<p class="muted dv-hint">${esc(v.note)}</p>`:''}${v.kind==='table'?`${v.rows.length?tableHtml(v.rows,true):''}${v.truncated?`<p class="faint dv-hint">Showing the first ${DCORE.PREVIEW_ROWS} rows. Download for the rest.</p>`:''}`:'<pre class="out dv-code dv-out"></pre>'}`;
       const pre=$('pre',p); if(pre&&v&&v.kind==='text') pre.textContent=v.text; }
@@ -300,7 +300,8 @@ if(OfficeKitData.source==='real'){
     let store=null; try{ store=window.localStorage; }catch(_){ }
     EX.rules=WB.loadSavedRules(store,EX.table.columns); EX.savedRules=EX.rules.length>0;
     const num=EX.table.columns.find(c=>c.type==='number');
-    EX.chart={...EX.chart,groupBy:(EX.table.columns[0]||{}).name||'',column:num?num.name:'',agg:EX.chart.agg!=='count'&&!num?'count':EX.chart.agg};
+    const by=['text','date'].map(k=>EX.table.columns.find(c=>c.type===k)).find(Boolean)||EX.table.columns[0]||{}; // a name to compare and a number to add up, when the table has them
+    EX.chart={...EX.chart,groupBy:by.name||'',column:num?num.name:'',agg:num?'sum':'count'};
     EX.status=EX.savedRules?'Opened. Your saved rules for these columns are applied.':'Opened. The original file is never changed.';
     exRedraw(); exRefresh();
   }

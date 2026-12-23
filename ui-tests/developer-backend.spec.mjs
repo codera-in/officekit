@@ -26,11 +26,9 @@ test('Hash: the API\'s digests of the text, and an HMAC with a key', async ({ pa
   const problems = await open(page, 'developer_utilities');
   await page.locator('[role=tab][data-dvtab="Hash"]').click();
   await page.locator('#dvb-in').fill('hello');
-  await page.locator('#b-act').click();
-  await expect(page.locator('#dvb-out')).toHaveValue(JSON.stringify(d, null, 2));
+  for (const h of [d.md5, d.sha1, d.sha256, d.sha512, d.crc32]) await expect(page.locator('#dvb-res')).toContainText(h);
   await page.locator('#dvb-key').fill('key');
-  await page.locator('#b-act').click();
-  await expect(page.locator('#dvb-out')).toHaveValue(new RegExp(k.hmac_sha256));
+  await expect(page.locator('#dvb-res')).toContainText(k.hmac_sha256);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
@@ -40,11 +38,9 @@ test('Base64: encode and decode through the API', async ({ page, request }) => {
   await open(page, 'developer_utilities');
   await page.locator('[role=tab][data-dvtab="Base64"]').click();
   await page.locator('#dvb-in').fill('héllo wörld');
-  await page.locator('#b-act').click();
   await expect(page.locator('#dvb-out')).toHaveValue(enc.result);
   await page.locator('#dvb-op').selectOption('Decode Base64');
   await page.locator('#dvb-in').fill('%%%');
-  await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .errline')).toContainText('Use valid Base64 that decodes to UTF-8 text.');
 });
 
@@ -94,7 +90,6 @@ test('Hashes opened by its own name shows the API\'s digests of the typed text, 
   const problems = await openApp(page);
   await goTool(page, 'crypto_hashes');
   await page.locator('#v-tool textarea').first().fill('hello');
-  await page.locator('#b-act').click();
-  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#v-tool textarea,#v-tool pre,#tresult')].map(e => e.value || e.textContent).join('\n'))).toContain(d.sha256);
+  await expect(page.locator('#v-tool')).toContainText(d.sha256);
   expect(problems).toEqual([]);
 });

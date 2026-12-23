@@ -120,7 +120,7 @@ test('a real file job is listed while it runs, and Cancel posts its cancellation
   await expect(page.locator('#ok-strip')).toBeHidden();
   await nav(page, 'activity');
   const card = page.locator('#v-activity .ok-task').first();
-  await expect(card).toContainText('Empty file finder · Search');
+  await expect(card).toContainText('Find empty files · Search');
   await expect(card).toContainText('1,234 of 5,000 items');
   await card.locator('[data-ok-task="cancel"]').click();
   await expect.poll(() => hits.cancelled).toBe(1);

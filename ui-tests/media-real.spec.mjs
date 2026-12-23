@@ -235,5 +235,35 @@ test('without the desktop app choosing says it needs the app, and unreadable ava
   await expect(page.locator('#status')).toHaveText('Choose media from the OfficeKit desktop app to grant direct local access.');
   await page.locator('#v-tool [data-fi="tab"][data-t="Automations"]').click();
   await expect(page.locator('#v-tool')).toContainText('Availability unavailable.');
-  await expect(page.locator('#v-tool .mt-cov span')).toHaveCount(0);
+  });
+
+test('Automatic: a folder prepares what is put in it, with steps, a pause and a remove; ⌃⇧C has its switch and its task', async ({ page }) => {
+  await start(page);
+  const sent = [], watch = { id: 'w1', folderName: 'Incoming', pipelineId: 'p1', pipelineName: 'Make smaller, then Convert', state: 'watching', processedCount: 0, lastOutcome: null };
+  let list = [], recipes = [], clip = {};
+  await page.route('**/api/media-pipelines', r => { const q = r.request(); if (q.method() === 'GET') return r.fulfill({ json: recipes }); const b = JSON.parse(q.postData()); sent.push(['recipe', b]); const made = { id: `p${recipes.length + 1}`, ...b, state: 'paused' }; recipes.push(made); return r.fulfill({ status: 201, json: made }); });
+  await page.route('**/api/media-pipeline-triggers**', r => { const q = r.request(); if (q.method() === 'PUT') { clip = { clipboard: JSON.parse(q.postData()).pipelineId }; sent.push(['clip', clip]); } return r.fulfill({ json: clip }); });
+  await page.route('**/api/media-folder-watches**', r => { const q = r.request(); if (q.method() === 'GET') return r.fulfill({ json: list }); if (q.method() === 'DELETE') { list = []; sent.push(['remove']); return r.fulfill({ status: 204 }); }
+    const p = JSON.parse(q.postData()).paused; sent.push(['paused', p]); list = [{ ...watch, state: p ? 'paused' : 'watching' }]; return r.fulfill({ json: list[0] }); });
+  await page.evaluate(w => { const was = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = async (c, a) => { if (c === 'media_folder_watch_open') { window.__watch = a; return w; } if (c === 'media_clipboard_hotkey_set_enabled') return a.enabled; return was(c, a); }; }, watch);
+  await open(page);
+  await page.getByRole('tab', { name: 'Automatic' }).click();
+  await expect(page.getByLabel('What to do', { exact: true })).toHaveValue('image-optimize');
+  await page.getByLabel('Add a step').selectOption({ label: 'Convert' });
+  list = [watch]; await page.locator('#v-tool [data-fi="watch"]').click();
+  await expect(page.locator('#v-tool .mt-watch')).toContainText('Incoming');
+  const recipe = sent.find(x => x[0] === 'recipe')[1];
+  expect(recipe.name).toBe('Make smaller, then Convert'); expect(recipe.media).toBe('image'); expect(recipe.operations.map(o => o.operationId)[0]).toBe('image-optimize'); expect(recipe.operations[0].options).toEqual({ quality: 70, preserveMetadata: false });
+  expect(await page.evaluate(() => window.__watch)).toEqual({ pipelineId: 'p1' });
+  await page.getByRole('switch', { name: 'Watch Incoming' }).click();
+  await expect(page.locator('#status')).toHaveText('Incoming is paused.');
+  await page.getByRole('button', { name: 'Stop watching Incoming' }).click();
+  await expect(page.locator('#v-tool .mt-watch')).toHaveCount(0);
+  expect(sent.filter(x => ['paused', 'remove'].includes(x[0]))).toEqual([['paused', true], ['remove']]);
+  await page.getByRole('switch', { name: '⌃⇧C prepares the copied picture' }).click();
+  await expect(page.locator('#status')).toHaveText('⌃⇧C is on. The clipboard is read only when you press it.');
+  expect(await page.evaluate(() => localStorage.getItem('officekit.media.clipboardHotkey'))).toBe('true');
+  await page.getByLabel('What ⌃⇧C does').selectOption({ label: 'Convert' });
+  await expect(page.locator('#status')).toContainText('⌃⇧C now does this: Convert.');
+  expect(clip).toEqual({ clipboard: 'p2' }); expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });

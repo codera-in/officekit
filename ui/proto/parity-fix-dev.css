@@ -135,3 +135,6 @@ table.tb tr.dv-hl td{background:var(--accent-soft)}
 table.ct-side td{white-space:pre-wrap;vertical-align:top;font-size:12px}
 .ct-d{background:var(--bad-soft)}.ct-a{background:var(--ok-soft)}
 @media (max-width:900px){.dv-panes,.dc-tablelayout{grid-template-columns:minmax(0,1fr)}}
+
+.dv-hashes .row{align-items:baseline;gap:16px}.dv-hashes .row>span{flex:0 0 132px}.dv-hashes small{display:block;font-size:12px;line-height:16px;color:var(--ink-3)}
+.dv-hashes b.mono{flex:1;min-width:0;text-align:left;font-size:13px;font-weight:400;overflow-wrap:anywhere}

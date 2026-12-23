@@ -11833,11 +11833,16 @@ const overview={};
         : { tone: 'ok', id: 'disk', title: 'Disk has room', detail: `${formatDisk(disk.free)} free · ${disk.percent}% full` });
     }
     const totalMemory = finite(metrics?.memory?.total_bytes) ? metrics.memory.total_bytes : finite(info?.memory_total_bytes) ? info.memory_total_bytes : null;
+    const pressed = { warning: 'Memory is running low', critical: 'Memory is almost full' }[metrics?.memory_pressure];
+    if (pressed) {
+      const largest = topMemoryApp && finite(topMemoryApp.memory_bytes) ? `${topMemoryApp.name} uses the most, ${formatMemory(topMemoryApp.memory_bytes)}. ` : '';
+      items.push({ tone: 'warn', id: 'memory', title: pressed, detail: `${largest}Quitting apps you don't need frees it.` });
+    }
     if (totalMemory && topMemoryApp && finite(topMemoryApp.memory_bytes)) {
       if (topMemoryApp.memory_bytes > totalMemory * APP_MEMORY_SHARE) {
         const processes = Number.isInteger(topMemoryApp.process_count) && topMemoryApp.process_count > 1 ? `${plural(topMemoryApp.process_count, 'process')}. ` : '';
         items.push({ tone: 'warn', id: 'app-memory', title: `${topMemoryApp.name} is using ${formatMemory(topMemoryApp.memory_bytes)} of memory`, detail: `${processes}Closing windows or tabs you don't need frees most of it.` });
-      } else {
+      } else if (!pressed) {
         items.push({ tone: 'ok', id: 'app-memory', title: 'No app is using more than a quarter of memory', detail: `Largest: ${topMemoryApp.name}, ${formatMemory(topMemoryApp.memory_bytes)}` });
       }
     }
@@ -35551,7 +35556,7 @@ const LIST = {
   'Files & storage': {
     'Free up space': { storage_analyzer: 'Clean up storage', dup_finder: 'Duplicate files', similar_images: 'Similar photos', applications: 'Applications', trash_restore: 'Restore from Trash' },
     'Work with files': { batch_rename: 'Rename files', find_files: 'Find files', archive_manager: 'Zip and unzip', file_split_join: 'Split or join a file' },
-    'Check': { file_inspector: 'File details', folder_compare: 'Compare files or folders' }
+    'Check': { file_inspector: 'File details', folder_compare: 'Compare files, folders or text' }
   },
   'Text & tables': {
     'Tables': { data_converter: 'Convert a spreadsheet', data_clean_explore: 'Clean and explore a table' },
@@ -35590,6 +35595,17 @@ const FOLD = {
   ...to('text_lines', 'text_dedupe_lines text_sort_lines text_reverse_lines text_shuffle_lines text_trim_lines text_remove_empty_lines'),
   ...to('text_find', 'text_find_replace text_extract_emails text_extract_links text_extract_phones'), ...to('markdown_editor', 'markdown_to_html html_to_markdown markdown_toc'),
   ...to('invoice_manager', 'invoice_proforma invoice_receipt invoice_credit_note invoice_purchase_order invoice_packing_slip invoice_expense_report invoice_amount_in_words'), ...to('system_resources', 'system_info')
+};
+// Plain names for the ones above whose catalogue name is a term; the catalogue's own name still finds them.
+const CALLED = {
+  pdf_odd_even_pages: 'Keep odd pages', pdf_even_pages: 'Keep even pages', pdf_delete_blank_pages: 'Delete blank pages', pdf_reverse_pages: 'Reverse the page order', pdf_date_stamp: 'Stamp the date on a PDF',
+  pdf_restrict_permissions: 'Stop printing or copying', pdf_inspect: 'Fonts, attachments and security', image_converter: 'Convert a picture', image_resize: 'Resize a picture', image_compress: 'Make a picture smaller',
+  image_rotate_flip: 'Rotate or flip a picture', image_grayscale: 'Make a picture black and white', image_adjust: 'Brightness and color', image_border: 'Border and rounded corners', image_dpi: 'Print size of a picture',
+  image_collage: 'Collage', image_contact_sheet: 'Contact sheet', image_exif_view: 'Camera and location details', image_palette: 'Main colors in a picture', file_hash: 'Check a file’s fingerprint', file_type: 'What kind of file is this',
+  file_info: 'Size and dates of a file', file_age_finder: 'Find files by date', empty_file_finder: 'Find empty files', empty_folder_finder: 'Find empty folders', symlink_inspector: 'Find broken links to files',
+  zip_create: 'Make a ZIP', zip_extract: 'Open a ZIP', archive_inspector: 'See what is in a ZIP', json_compare: 'Compare two JSON texts', text_diff: 'Compare two texts', network_dns: 'Look up a web address', network_ping: 'Ping a server',
+  network_interfaces: 'This Mac’s network addresses', crypto_hashes: 'Fingerprints of a text (hashes)', data_profile: 'What is in each column', data_validate: 'Check a table against rules', text_case: 'Change capital letters',
+  text_slug: 'Text for a web address', text_smart_quotes: 'Curly or straight quotes'
 };
 // Two names for one and the same page: search shows it once, under the page's own name.
 const SAME = { system_info: 'system_resources' };
@@ -35808,7 +35824,7 @@ const pic = {
   file: `<span class="fig stack">${page('table')}${page('chart')}${page('cover')}</span>`
 };
 
-return Object.freeze({LIST,FOLD,SAME,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});
+return Object.freeze({LIST,FOLD,CALLED,SAME,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});
 })();
 /* OfficeKit prototype: shell, navigation, Start, search, licence, settings, setup and the desktop surfaces.
    TOOLS (registry export), SEARCH (search tables) and SPECS (per-tool specs) are injected above this script. */
@@ -35930,13 +35946,16 @@ const hydrate=root=>{ $$('[data-i]',root).forEach(e=>{ if(isNaN(e.dataset.i)) e.
 /* The nine groups people see (approved 2026-12-21) and every tool's plain name come from ui/look/catalog.mjs. Registry
    ids, names and categories stay as they are; a tool that list doesn't know yet falls into a group by its category, so
    nothing the catalogue has can go missing. */
-const {LIST,FOLD,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
+const {LIST,FOLD,CALLED,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
 const PAGE=Object.fromEntries(PAGES.map(x=>[x.id,x]));
 const CAT_ICON={PDF:'pdf',Images:'img','Audio & video':'mic','Files & storage':'folder','Text & tables':'text','Money & numbers':'calc',Privacy:'shield','This Mac':'mac',Developer:'code'};
 const CAT_OF={'PDF & Documents':'PDF','Audio & Dictation':'Audio & video','Video & audio':'Audio & video','File Utilities':'Files & storage','Storage & Cleanup':'Files & storage','Privacy & Security':'Privacy','Finance & Documents':'Money & numbers',Calculators:'Money & numbers','Unit Converters':'Money & numbers','Developer & network':'Developer',Ergonomics:'This Mac',System:'This Mac'};
 const pageOf=id=>PAGE[id]||PAGE[FOLD[id]];
 const groupOf=t=>(pageOf(t.id)||{}).group||CAT_OF[t.c]||t.c;
-/* A tool's plain name; the names that only open another tool's page keep their own. */
+/* A name that opens part of another tool's page and is a term gets a plain one everywhere; search keeps the term (full). */
+const plainly=t=>{ if(CALLED[t.id]&&!t.full){ t.full=t.n; t.n=CALLED[t.id]; } return t; };
+TOOLS.forEach(plainly);
+/* A tool's plain name on its own page; the names that only open another tool's page keep their own. */
 const nameOf=t=>PAGE[t.id]?PAGE[t.id].name:t.n;
 /* …and the name that says what it does away from its group ("Merge PDFs", not "Merge"). */
 const callOf=t=>{ const k=TASKS.find(x=>x[0]===t.id&&x[0]!=='voice_transcription'); return k?k[2]:nameOf(t); };
@@ -36359,7 +36378,7 @@ const norm=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const toks=s=>new Set((norm(s).match(/[a-z0-9]+/g)||[]).map(t=>INFL[t]||t));
 const group=t=>SYN.find(g=>g.has(t))||new Set([t]);
 const pref=(t,set,min)=>t.length>=min&&[...set].some(x=>x.startsWith(t));
-const idxOf=t=>({t,name:toks(t.n),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks(`${(SEARCH.kw[t.id]||[]).join(' ')} ${OfficeKitLook.SAY[t.id]||''}`),id:toks(t.id)});
+const idxOf=t=>({t,name:toks(`${t.full||''} ${t.n}`),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks(`${(SEARCH.kw[t.id]||[]).join(' ')} ${OfficeKitLook.SAY[t.id]||''}`),id:toks(t.id)});
 const IDX=TOOLS.map(idxOf);
 /* Fuzzy matching, tried only when a word has no exact, synonym or prefix match, so typed words still rank first.
    Typos: Damerau (optimal string alignment) distance with a cutoff, against the whole word and against its
@@ -38484,7 +38503,7 @@ function dvJsonView(v,spec){
     $('#dvj-gut').innerHTML=Array.from({length:Math.min(lines,5000)},(_,k)=>`<span class="${k+1===bad?'bad':''}">${k+1}</span>`).join('');
     $('#dvj-det').textContent=r.empty?'':r.big?'':`${r.kind} detected · ${dvSize(dvBytes(S.text))}`;
     const ok=!!r.out&&!r.err&&!r.yerr;
-    $('#dvj-badge').innerHTML=r.empty?'':r.big?`<span class="dv-bad">✕ Too large</span>`:ok?`<span class="chip-ok">✓ Valid ${r.kind}</span>`:`<span class="dv-bad">✕ Not valid${r.kind==='JSON'?' JSON':''}</span>`;
+    $('#dvj-badge').innerHTML=r.empty?'':r.big?`<span class="dv-bad">✕ Too large</span>`:ok?`<span class="chip-ok">Valid ${r.kind}</span>`:`<span class="dv-bad">✕ Not valid${r.kind==='JSON'?' JSON':''}</span>`;
     $('#dvj-out').innerHTML=ok?dvPaint(r.out):`<span class="faint">${r.empty?'Formatted JSON or YAML appears here.':''}</span>`;
     $('#dvj-err').innerHTML=r.big?`<div class="dv-ecard"><b>Input is larger than 1 MB</b><span>Paste or open a smaller document.</span></div>`
       :r.err?`<div class="dv-ecard"><b>Line ${r.err.line}, column ${r.err.column}: ${esc(r.err.title)}</b><span>${esc(r.err.explain)}</span><span class="dv-elinks">${r.err.fix?`<a class="link acc" data-dvj="fix" data-k="${r.err.kind}">${esc(r.err.fix)}</a>`:''}<a class="link" data-dvj="goto" data-l="${r.err.line}">Go to line ${r.err.line}</a></span></div>`
@@ -38555,36 +38574,44 @@ async function dvB64Run(){
       return JSON.stringify(o,null,2); }catch(_){ throw Error('Hash calculation failed. Check the text and HMAC key length.'); } }
   return '';
 }
+/* The answer follows what is typed: there is nothing to press but Copy and Download. */
+const DV_HASHES=[['sha256','SHA-256',''],['sha512','SHA-512',''],['sha1','SHA-1','older, not for security'],['md5','MD5','older, not for security'],['crc32','CRC32','a checksum, not for security'],['hmac_sha256','HMAC-SHA256','made with your key']];
 function dvB64View(v,spec,view){
-  const S=DVS.b64, hash=S.op==='Calculate hashes';
-  const ph=S.op==='Inspect JWT (unverified)'?'Paste a three-part JWT':hash?'Text to hash (UTF-8)':S.op==='YAML to JSON'?'Paste YAML here':S.op==='Decode Base64'?'Paste Base64 text here':'Paste text or structured data';
-  const hint=S.op==='Inspect JWT (unverified)'?'Decoding only: signatures are not verified and claims are not trusted.':hash?'Hashes are computed over UTF-8 text. MD5 and SHA-1 are legacy checksums, not collision-resistant security. The optional HMAC key is used once and cleared with the input.':'Up to 1 MB of text. Nothing is saved or sent.';
-  const bar=()=>{ const has=!!S.out, ext=['Format JSON','YAML to JSON'].includes(S.op)?'json':S.op==='JSON to YAML'?'yaml':'txt';
-    ownBar(S.status||'',[...(has?[{l:'Copy result',fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',fn:()=>dvSaved(`officekit-result.${ext}`)}]:[]),{l:S.busy?'Running…':hash?'Make hashes':'Convert',p:1,dis:S.busy||!S.text&&!(($('#v-tool textarea')||{}).value),fn:run}],S.err?'bad':has?'ok':''); };
-  const run=async()=>{ S.err=''; S.busy=true; bar(); await sleep(250);
-    try{ S.out=await dvB64Run(); S.status=`${ico('check')}Done on this Mac. Input is not retained.`; }catch(e){ S.out=''; S.err=e.message; S.keyErr=!!e.key; S.status=''; }
-    S.busy=false; draw(); };
-  const draw=()=>{
-    v.innerHTML=`<div class="tool">${dvStrip(view)}
+  const S=DVS.b64, hash=S.op==='Calculate hashes', jwt=/JWT/.test(S.op), open=canRun(BYID[spec.id]);
+  const ph=jwt?'Paste a three-part JWT':hash?'Text to hash (UTF-8)':S.op==='YAML to JSON'?'Paste YAML here':S.op==='Decode Base64'?'Paste Base64 text here':'Paste text or structured data';
+  const hint=jwt?'This shows what is inside the token. It does not check the signature.':hash?'The text and the key are never saved.':'Up to 1 MB of text. Nothing is saved or sent.';
+  const ext=['Format JSON','YAML to JSON'].includes(S.op)?'json':S.op==='JSON to YAML'?'yaml':'txt';
+  const result=()=>{ const n=$('#dvb-res'); if(!n) return; let o=null; if(hash&&S.out) try{ o=JSON.parse(S.out); }catch(_){ o=null; }
+    n.innerHTML=hash?`<div class="kv dv-hashes">${DV_HASHES.filter(([k])=>k!=='hmac_sha256'||S.key).map(([k,l,note])=>`<div class="row"><span>${l}${note?`<small>${note}</small>`:''}</span><b class="mono">${o&&o[k]?esc(o[k]):'<span class="faint">—</span>'}</b>${o&&o[k]?`<button class="row-act" data-dvb-hash="${k}">Copy</button>`:''}</div>`).join('')}</div>`
+      :`<div class="fld"><label for="dvb-out">Result</label><textarea class="ta dv-code" id="dvb-out" readonly placeholder="Your result appears here as you type">${esc(S.out)}</textarea></div>`;
+    $('#dvb-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''; hydrate(n); };
+  const bar=()=>ownBar(!open?`${ico('lock')}Part of the full version`:S.busy?'<span class="spin"></span>Working…':S.out?`${ico('check')}Made on this Mac. Nothing is kept.`:'',[{l:'Copy result',dis:!S.out,kc:['⌘','↩'],fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',p:1,dis:!S.out,fn:()=>dvSaved(`officekit-result.${ext}`)}],S.out?'ok':'');
+  let tm=0;
+  const run=async()=>{ clearTimeout(tm); const n=S.ask=(S.ask||0)+1; if(!open) return;
+    if(!S.text){ S.out=''; S.err=''; S.busy=false; result(); bar(); return; }
+    S.busy=true; if(!S.out) bar(); let out='', err='';
+    try{ out=await dvB64Run(); }catch(e){ err=e.message; }
+    if(n!==S.ask) return; S.busy=false; S.out=out; S.err=err; if(!v.isConnected||!$('#dvb-res')) return; result(); bar(); };
+  const later=()=>{ clearTimeout(tm); tm=setTimeout(run,220); };
+  v.innerHTML=`<div class="tool">${dvStrip(view)}
       <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.</p>
       <div class="card"><div class="fields">
         <div class="fld"><label for="dvb-op">What to do</label>${dvSel('op',DV_OPS,S.op,'What to do','id="dvb-op"')}</div>
-        <div class="fld"><div class="dv-lrow"><label for="dvb-in">Input</label><a class="link" data-dvb="clear">Clear</a></div><textarea class="ta dv-code" id="dvb-in" maxlength="1048576" spellcheck="false" placeholder="${esc(ph)}">${esc(S.text)}</textarea>${S.err&&!S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>
-        ${hash?`<div class="fld"><label for="dvb-key">HMAC key (optional)</label><div class="input"><input id="dvb-key" type="password" maxlength="4096" autocomplete="off" placeholder="Used transiently; never saved" value="${esc(S.key)}"></div>${S.err&&S.keyErr?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''}</div>`:''}
-        <p class="faint dv-hint">${esc(hint)}</p>
-        <div class="fld"><label for="dvb-out">Result</label><textarea class="ta dv-code" id="dvb-out" readonly placeholder="Your result appears here">${esc(S.out)}</textarea></div>
-        ${hash?'<p class="dv-notice">The key and the text you paste are never saved.</p>':/JWT/.test(S.op)?'<p class="dv-notice">This shows what is inside the token. It does not check the signature.</p>':''}
-      </div></div></div>`;
-    hydrate(v); bar();
-    $('#dvb-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; if(was!==!S.text) bar(); };
-    const k=$('#dvb-key'); if(k) k.oninput=()=>{ S.key=k.value; };
-  };
-  v.onclick=e=>{ const el=e.target.closest('[data-dvb]'); if(el&&el.dataset.dvb==='clear'){ S.text=''; S.key=''; S.out=''; S.err=''; draw(); $('#status').textContent='Cleared. Input is not retained.'; return; } dvClick(e); };
-  v.onchange=e=>{ if(e.target.dataset.dvsel==='op'){ S.op=e.target.value; S.out=''; S.err=''; S.status=''; tstate(SPECS.developer_utilities).view=S.op==='Calculate hashes'?'Hash':'Base64'; openTool('developer_utilities',true); } };
+        <div class="fld"><div class="dv-lrow"><label for="dvb-in">Input</label><a class="link" data-dvb="clear">Clear</a></div><textarea class="ta dv-code" id="dvb-in" maxlength="1048576" spellcheck="false" placeholder="${esc(ph)}">${esc(S.text)}</textarea></div>
+        ${hash?`<div class="fld"><label for="dvb-key">HMAC key (optional)</label><div class="input"><input id="dvb-key" type="password" maxlength="4096" autocomplete="off" placeholder="Used once, never saved" value="${esc(S.key)}"></div></div>`:''}
+        <p class="faint dv-hint">${esc(hint)}</p><div id="dvb-err" role="alert"></div>
+      </div></div><div class="card" style="margin-top:12px" id="dvb-res" aria-live="polite"></div></div>`;
+  hydrate(v); result(); bar(); if(S.text&&!S.out) run();
+  $('#dvb-in').oninput=e=>{ S.text=e.target.value; later(); };
+  const key=$('#dvb-key'); if(key) key.oninput=()=>{ S.key=key.value; later(); };
+  v.onclick=e=>{ const h=e.target.closest('[data-dvb-hash]'); if(h){ const l=DV_HASHES.find(x=>x[0]===h.dataset.dvbHash)[1]; dvPut(JSON.parse(S.out)[h.dataset.dvbHash],`${l} copied.`); return; }
+    if(e.target.closest('[data-dvb="clear"]')){ S.text=''; S.key=''; $('#dvb-in').value=''; if(key) key.value=''; run(); return; } dvClick(e); };
+  v.onchange=e=>{ if(e.target.dataset.dvsel==='op'){ S.op=e.target.value; S.out=''; S.err=''; tstate(SPECS.developer_utilities).view=S.op==='Calculate hashes'?'Hash':'Base64'; openTool('developer_utilities',true); } };
   dvTip('Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.');
   DV.copy=()=>S.out&&dvCopied('Copied. OfficeKit did not retain the result.');
-  draw();
 }
+/* Copies one value; the app puts the real clipboard behind it. */
+let dvPut=(text,msg)=>dvCopied(msg);
 
 /* ── URL Encoder & Decoder ── */
 function dvUrlEnc(s,whole){ return whole?encodeURI(s):encodeURIComponent(s).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()); }
@@ -39090,7 +39117,7 @@ BESPOKE.dataconv=(spec,v,t)=>{
           ${Object.keys(DC_BOOK.sheets).length>1?`<div class="fld" style="margin-top:10px"><label>Worksheet</label><div class="input sel dv-sel"><select data-dcsel="sheet" aria-label="Worksheet">${Object.keys(DC_BOOK.sheets).map(s=>`<option ${s===DC.sheet?'selected':''}>${s}</option>`).join('')}</select></div></div>`:''}`
         :`<textarea class="ta dv-code dv-tall" id="dc-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste CSV, TSV, JSON or YAML, or drop a file here">${esc(DC.text)}</textarea>`;
       v.innerHTML=`<div class="tool dv-wide">${top}<div class="dv-panes"><div class="card dv-pane"><div class="dv-ph"><b>Input</b><span class="faint">${DC.file?'XLSX file':DC.text.trim()?`${src.fmt} detected`:''}</span><a class="link" data-dc="choose">Choose file…</a></div>${input}</div>
-        <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge">${!T&&!err?'':ok?`<span class="chip-ok">✓ ${esc(DC.to)}</span>`:'<span class="dv-bad">✕ Not converted</span>'}</span></div>${err?`<div class="errline">${ico('info')}<span>${esc(err)}</span></div>`:out||'<p class="faint">The converted result appears here.</p>'}</div></div></div>`;
+        <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge">${!T&&!err?'':ok?`<span class="chip-ok">${esc(DC.to)}</span>`:'<span class="dv-bad">✕ Not converted</span>'}</span></div>${err?`<div class="errline">${ico('info')}<span>${esc(err)}</span></div>`:out||'<p class="faint">The converted result appears here.</p>'}</div></div></div>`;
       hydrate(v);
       const name=`${dcBase()}.${DC_EXT[DC.to]}`;
       ownBar(!T&&!err?'Paste a table or choose a file':ok?`${ico('check')}Converted as you type`:'✕ Check the input and the From menu',[{l:'Copy',dis:!ok||DC.to==='Excel',kc:['⌘','↩'],fn:()=>dvCopied('Copied.')},{l:`Download .${DC_EXT[DC.to]}`,p:1,dis:!ok,fn:()=>dvSaved(name)}],ok?'ok':err?'bad':'');
@@ -39347,7 +39374,7 @@ BESPOKE.cmptext=(spec,v,t)=>{
   hydrate(v);
   let tm; ['a','b'].forEach(k=>{ $('#ct-'+k).oninput=e=>{ CT[k]=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); }; });
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-    if((el=q('[data-ct-tab]'))){ const tab=el.dataset.ctTab; if(tab==='Text') return; const sib=Object.values(SPECS).find(s=>s.openOn===tab&&JSON.stringify(s.tabs)===JSON.stringify(spec.tabs)); if(sib) openTool(sib.id); return; }
+    if((el=q('[data-ct-tab]'))){ const tab=el.dataset.ctTab; if(tab==='Text') return; const to=tab==='Images'?'image_compare':'folder_compare'; if(BYID[to]) openTool(to); return; }
     if((el=q('[data-ct-clear]'))){ CT[el.dataset.ctClear]=''; $('#ct-'+el.dataset.ctClear).value=''; paint(); return; }
     if((el=q('[data-ct-view]'))){ CT.view=el.dataset.ctView; $$('[data-ct-view]',v).forEach(b=>b.setAttribute('aria-pressed',b===el)); paint(); return; } };
   v.onchange=e=>{ if(e.target.dataset.dvsel==='copyAs') CT.copyAs=e.target.value; };
@@ -39400,7 +39427,7 @@ function fiWire(v,spec,{set,act,demo,draw}){
     const a=e.target.closest('[data-fi]'); if(a){ e.preventDefault(); return act(a.dataset.fi,a); }
     const k=e.target.closest('[data-fk][data-v]'); if(k){ set(k.dataset.fk,k.dataset.v,true); draw(); } };
   v.onkeydown=e=>{ if((e.key===' '||e.key==='Enter')&&e.target.matches('[role=switch][data-fk],[role=checkbox][data-fk]')){ e.preventDefault(); e.target.click(); } };
-  v.oninput=e=>{ if(!mine()) return; const el=e.target; if(el.dataset.fk&&!el.dataset.v){ const r=set(el.dataset.fk,val(el),false); if(r==='draw') draw(); } else if(el.dataset.fiin&&act) act('input:'+el.dataset.fiin,el); };
+  v.oninput=e=>{ if(!mine()) return; const el=e.target; if(el.dataset.fk&&!el.dataset.v&&el.tagName!=='SELECT'){ const r=set(el.dataset.fk,val(el),false); if(r==='draw') draw(); } else if(el.dataset.fiin&&act) act('input:'+el.dataset.fiin,el); };
   v.onchange=e=>{ if(!mine()) return; const el=e.target; if(el.tagName==='SELECT'&&el.dataset.fk){ set(el.dataset.fk,val(el),true); draw(); } else if(el.type==='number'&&el.dataset.fk){ draw(); } else if(el.dataset.fich&&act) act('change:'+el.dataset.fich,el); };
 }
 /* Links in the action bar's status line. */
@@ -39449,7 +39476,7 @@ BESPOKE['img-batch']=(spec,v,t)=>{
       case 'gray': return `<p class="fi-note">keeps transparency</p>`;
       case 'adjust': return fiF.num(k+'b','Brightness',s.b,{min:-100,max:100})+fiF.num(k+'c','Contrast',s.c,{min:-100,max:100})+fiF.num(k+'s','Color',s.s,{min:-100,max:100});
       case 'border': return fiF.num(k+'w','Width',s.w,{min:0,max:2000,unit:'px'})+fiF.num(k+'r','Corner',s.r,{min:0,max:5000,unit:'px'})+fiF.color(k+'col','Color',s.col);
-      case 'dpi': return fiF.sel(k+'dpi','Dots per inch',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
+      case 'dpi': return fiF.sel(k+'dpi','Print at',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
     } return ''; };
   const stepsCard=()=>{ const used=S.steps.map(s=>s.k), un=FI_ST.filter(x=>!used.includes(x[0]));
     return `<div class="card fi-steps"><h2>Steps, in order</h2>${S.steps.length?S.steps.map((s,i)=>{ const d=FI_ST.find(x=>x[0]===s.k); return `<div class="fi-step"><div class="fi-sh"><span class="fi-n">${i+1}</span>${ico(d[2])}<b>${esc(d[1])}</b><button class="x" data-fi="rm" data-ix="${i}" aria-label="Remove ${esc(d[1])}" title="Remove ${esc(d[1])}">${ico('x')}</button></div><div class="fields">${stepFields(s,i)}</div></div>`; }).join(''):`<p class="faint" style="font-size:13px">Add a step, or pick a preset above.</p>`}
@@ -39545,7 +39572,7 @@ BESPOKE['img-collage']=(spec,v,t)=>{
     const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['Contain','Show the whole picture'],['Cover','Fill the space']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',['PNG','JPEG','WebP'],c.format)
       :fiF.sel('p:page','Page',['A4','Letter'],p.page)+fiF.sel('p:orientation','Orientation',['Portrait','Landscape'],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:names','File names under each image',p.names)+fiF.sel('p:format','Output',[['PDF','PDF'],['ZIP','PNG pages in ZIP']],p.format);
     v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="One image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="Pages (PDF)">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span>${n?`<button class="btn" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</button>`:''}</div>
-      <div class="fi-two"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span></div><button class="btn" data-fi="add">${ico('plus')}Choose files…</button></div>`}
+      <div class="fi-two fi-big"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span></div><button class="btn" data-fi="add">${ico('plus')}Choose files…</button></div>`}
         <div class="card" style="margin-top:12px"><h2>${one()?'One image':'Pages'}</h2><div class="fields">${opts}</div><p class="mono faint fi-read" id="fi-read" aria-live="polite">${esc(readout())}</p><div id="fi-cerr">${fiErr(err)}</div></div></div>
         <div class="card fi-pv" id="fi-pvb">${pvHTML()}</div></div>
       ${fiErr(S.http||(S.bad?S.msg:''))}${fiDemo([['http','Server refuses (413)'],['few','Only one image']])}`)}</div>`;
@@ -40103,11 +40130,11 @@ BESPOKE['mf-find']=(spec,v,t)=>{
 
 /* ── Compare › Files & folders ── */
 BESPOKE['mf-compare']=(spec,v,t)=>{
-  const ts=tstate(spec); ts.mode=ts.mode||(spec.id==='file_compare'?'Files':'Folders'); ts.sides=ts.sides||[null,null]; ts.chip=ts.chip||null;
+  const ts=tstate(spec); ts.mode=ts.mode||'Files'; ts.sides=ts.sides||[null,null]; ts.chip=ts.chip||null;
   const F={Folders:[['Client-photos','folder · 423 files'],['Client-photos (backup)','folder · 416 files']],Files:[['contract-v3.txt','18.4 KB'],['contract-v3-signed.txt','18.6 KB']]};
   const CH={Different:[['Invoices/INV-1043.pdf','98.1 KB · 3 Dec 2026','98.4 KB · 9 Dec 2026'],['Shoot/IMG_0412.jpg','4.1 MB · 2 Nov 2026','3.9 MB · 4 Nov 2026'],['notes.txt','2.1 KB · 1 Dec 2026','2.4 KB · 12 Dec 2026']],'Only left':[['Shoot/IMG_0420.jpg','4.0 MB · 2 Nov 2026','—'],['Shoot/IMG_0421.jpg','3.8 MB · 2 Nov 2026','—'],['brief-v1.docx','42 KB · 10 Oct 2026','—']],'Only right':[['Shoot/edited/cover.jpg','—','2.2 MB · 5 Nov 2026']],Same:[['Shoot/IMG_0401.jpg','3.7 MB · 2 Nov 2026','3.7 MB · 2 Nov 2026'],['Shoot/IMG_0402.jpg','3.9 MB · 2 Nov 2026','3.9 MB · 2 Nov 2026']]};
   const CN={Different:7,'Only left':3,'Only right':1,Same:412};
-  const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg">${['Folders','Files'].map(m=>`<button aria-pressed="${m===ts.mode}" data-mfmode="${m}">${m}</button>`).join('')}</div></div>`;
+  const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg">${['Files','Folders'].map(m=>`<button aria-pressed="${m===ts.mode}" data-mfmode="${m}">${m}</button>`).join('')}</div></div>`;
   const draw=()=>{
     const both=ts.sides[0]&&ts.sides[1], fold=ts.mode==='Folders', L=fold?['A','B'].map(x=>`Folder ${x}`):['File A','File B'];
     const side=i=>{ const s=ts.sides[i]; return s?mfChosen(fold?'folder':'file',s[0],`${L[i]} · ${s[1]}`,[[`side${i}`,'Change…']]):mfZone(fold?'folder':'file',L[i],'',[[`side${i}`,fold?`Choose folder ${'AB'[i]}…`:`Choose file ${'AB'[i]}…`]]); };
@@ -40131,7 +40158,7 @@ BESPOKE['mf-compare']=(spec,v,t)=>{
   };
   const run=async()=>{ ts.comparing=1; draw(); await mfSleep(450); ts.comparing=0; if(st.spec===spec) draw(); };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-    if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool('folder_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
+    if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool(BYID.text_diff?'text_diff':'json_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
     if((el=q('[data-mfmode]'))){ ts.mode=el.dataset.mfmode; ts.sides=[null,null]; ts.chip=null; ts.mfErr=''; ts.verdict=''; draw(); return; }
     if((el=q('[data-mfpick]'))){ const i=+el.dataset.mfpick.slice(4); ts.sides[i]=F[ts.mode][i]; ts.mfErr=''; if(ts.sides[0]&&ts.sides[1]) return run(); draw(); return; }
     if((el=q('[data-mfchip]'))){ ts.chip=el.dataset.mfchip; draw(); return; }
@@ -40493,24 +40520,24 @@ BESPOKE.password=(spec,v,t)=>{
   const draw=keep=>{
     ts.values.mode=ts.tab; const pw=ts.tab==='Password', bits=parseFloat(ts.bits)||0;
     const prev=document.activeElement&&document.activeElement.dataset.pf&&document.activeElement.type;
-    setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
+    setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
       ${pw?`<div class="fld"><label>Length</label><div style="display:flex;gap:12px;align-items:center"><input type="range" min="12" max="256" value="${ts.values.length}" data-pf="length" style="flex:1" aria-label="Length"><div class="input" style="width:80px"><input type="number" min="12" max="256" value="${ts.values.length}" data-pf="length" aria-label="Length in characters"></div></div><div class="help">Choose 12–256 characters. Lowercase, uppercase and digits are always included.</div></div>
         <div class="checkrow" role="checkbox" aria-checked="${!!ts.values.symbols}" data-sym style="padding-left:0;margin-top:8px"><span class="ck">${ico('check')}</span><span class="t">Include symbols<span>Adds common special characters such as ! @ # and %.</span></span></div>`
       :`<div class="fields two"><div class="fld"><label>Number of words</label><div class="input sel"><select data-pf="words">${spec.fields[3].options.map(o=>`<option ${o===ts.values.words?'selected':''}>${o}</option>`).join('')}</select></div></div><div class="fld"><label>Word separator</label><div class="input sel"><select data-pf="separator">${['Space','Period','Underscore'].map(o=>`<option ${o===ts.values.separator?'selected':''}>${o}</option>`).join('')}</select></div></div></div><p class="faint" style="font-size:12.5px;margin-top:10px">Uses the bundled EFF long wordlist (7,776 words). It works offline and never downloads a wordlist.</p>`}
-      <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${pw?'password':'passphrase'}</span><div class="pw">${ts.out?esc(ts.out):`<span class="faint" style="font:14px var(--font)">Generate to show your ${pw?'password':'passphrase'} here.</span>`}</div>${ts.out?`<div style="display:flex;gap:14px;margin-top:8px"><a class="link" data-pclear>Clear</a></div>`:''}</div></div>
+      <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${pw?'password':'passphrase'}</span><div class="pw">${ts.out?esc(ts.out):`<span class="faint" style="font:14px var(--font)">Your ${pw?'password':'passphrase'} appears here.</span>`}</div></div></div>
       <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(parseFloat(ts.bits))}</div><div class="bar"><i style="width:${Math.min(100,bits/110*100)}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${ts.bits?`About ${Math.round(parseFloat(ts.bits))} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`);
     hydrate(v); if(keep&&prev){ const n=$(`[data-pf=length][type=${prev}]`,v); n&&n.focus(); }
     const btns=[]; if(ts.out) btns.push({l:pw?'Copy password':'Copy passphrase',fn:()=>{ ts.msg='Copied to clipboard. OfficeKit did not save it.'; toast('Copied to clipboard'); draw(); }});
-    btns.push({l:pw?'Generate password':'Generate passphrase',p:1,fn:paidOr(t,t.n,gen)});
+    btns.push({l:pw?'New password':'New passphrase',p:1,fn:paidOr(t,t.n,gen)});
     ownBar(ts.msg||(ts.out?'Generated on this device. It has not been saved.':''),btns);
   };
-  const gen=async()=>{ ts.msg='Generating locally…'; draw(); await mfSleep(150); try{ const r=spec.compute(coerce(spec,ts.values)); ts.out=r.items[0][1]; ts.bits=r.items[1]?r.items[1][1]:''; ts.msg=''; }catch(e){ toast(e.message); } if(st.spec===spec) draw(); };
-  const changed=()=>{ if(ts.out){ ts.out=''; ts.bits=''; ts.msg='Settings changed. Generate again to use the selected options.'; } };
-  v.onclick=e=>{ const tb=e.target.closest('[data-pt]'); if(tb){ ts.tab=tb.dataset.pt; ts.out=''; ts.bits=''; ts.msg=''; draw(); } else if(e.target.closest('[data-sym]')){ ts.values.symbols=!ts.values.symbols; changed(); draw(); } else if(e.target.closest('[data-pclear]')){ ts.out=''; ts.bits=''; ts.msg='Cleared from this screen. The clipboard is unchanged.'; draw(); } };
+  const gen=()=>{ try{ const r=spec.compute(coerce(spec,ts.values)); ts.out=r.items[0][1]; ts.bits=r.items[1]?r.items[1][1]:''; ts.msg=''; }catch(e){ toast(e.message); } if(st.spec===spec) draw(true); };
+  const changed=()=>{ if(canRun(t)){ ts.values.mode=ts.tab; gen(); } };
+  v.onclick=e=>{ const tb=e.target.closest('[data-pt]'); if(tb){ ts.tab=tb.dataset.pt; ts.out=''; ts.bits=''; ts.msg=''; draw(); changed(); } else if(e.target.closest('[data-sym]')){ ts.values.symbols=!ts.values.symbols; changed(); draw(); } };
   v.onchange=v.oninput=e=>{ const f=e.target.dataset.pf; if(!f) return; ts.values[f]=e.target.type==='number'||e.target.type==='range'?Math.min(256,Math.max(12,+e.target.value||12)):e.target.value; if(e.type==='change'||e.target.type==='range'){ changed(); draw(true); } };
   /* Leaving the screen clears generated secrets. */
   ts.out=''; ts.bits=''; ts.msg='';
-  draw();
+  draw(); changed();
 };
 
 /* ── Invoices: workspace start, documents, contacts, items, recurring, reports, settings and the editor ── */
@@ -40710,10 +40737,8 @@ document.addEventListener('click',e=>{ const a=e.target.closest('#abar #status [
 
 /* ── Wiring: the file tools, Restore from Trash and Security check use the screens above ── */
 [['mf-inspect',['file_inspector','file_hash','file_type','file_info']],['mf-find',['find_files','file_age_finder','empty_file_finder','empty_folder_finder','symlink_inspector']],
- ['mf-compare',['file_compare']],['mf-zip',['archive_manager','zip_create','zip_extract','archive_inspector']],['mf-rename',['batch_rename']],['mf-split',['file_split_join']],
+ ['mf-compare',['file_compare','folder_compare']],['mf-zip',['archive_manager','zip_create','zip_extract','archive_inspector']],['mf-rename',['batch_rename']],['mf-split',['file_split_join']],
  ['mf-trash',['trash_restore']],['mf-security',['security_check']]].forEach(([c,ids])=>ids.forEach(id=>{ if(SPECS[id]) SPECS[id].custom=c; }));
-/* Compare: Text tab copies changes as Patch or Markdown (in the app this select sits inside the ⓘ note). */
-if(SPECS.folder_compare&&!SPECS.folder_compare.fields.some(f=>f.id==='copyAs')) SPECS.folder_compare.fields.push({id:'copyAs',label:'Copy changes as',type:'seg',options:['Patch','Markdown'],default:'Patch'});
 /* Switching file tools while a long job runs is refused, as in the app. */
 const mfOpen0=openTool;
 openTool=function(id,re){ if(!re&&mfBusySwitch()&&st.spec&&id!==st.spec.id){ toast('Wait for this operation or cancel it before switching file tools.'); return; } return mfOpen0.apply(this,arguments); };
@@ -43987,7 +44012,7 @@ function renderAll(){
   let mode=st.tchip||'All'; if(!['All','Favorites','Recent'].includes(mode)) mode='All';
   const c=curCat(), grid=(ids,o={})=>`<div class="tcs${list?' list':''}"${o.fav?' data-ok-favs':''}>${ids.map((id,i)=>toolCard(id,{...o,i})).join('')}</div>`;
   // The filter narrows what this page shows; the search in the top bar (⌘K) is the one that looks everywhere.
-  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.d} ${whatOf(t)} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
+  const words=norm(q).split(/\s+/).filter(Boolean), hit=id=>{ const t=BYID[id], hay=norm(`${nameOf(t)} ${callOf(t)} ${t.full||t.n} ${t.d} ${whatOf(t)} ${OfficeKitLook.SAY[id]||''}`); return words.every(x=>hay.includes(x)); };
   const title=mode==='All'?c:mode, everywhere=text=>`<a class="link acc" data-ok-pal="${esc(q)}">${text}</a>`;
   let sub='', body='', all=0, shown=0; const keep=ids=>{ const on=ids.filter(hit); all+=ids.length; shown+=on.length; return on; };
   if(mode==='Favorites'){ const on=keep(favs); sub=favs.length?'Drag a tool, or press ⌥← ⌥→, to change the order':'';
@@ -44105,7 +44130,7 @@ function toolHead(){
   const html=`${nlArt(nlPic(t.id))}<div><h1>${esc(callOf(t))}</h1><p>${esc(spec.lede||t.d)}</p></div>${nlStar(t.id)}`; if(h._html!==html){ h.innerHTML=html; h._html=html; }
 }
 /* The heading is as wide as the tool under it, so the two share their edges whatever width the tool takes. */
-{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) { h.style.maxWidth=w+'px'; $('#abar').style.setProperty('--tw',w+'px'); }; }), v=$('#v-tool'); let was=null;
+{ const ro=new ResizeObserver(([e])=>{ const h=$('#toolhead'), w=e.target.offsetWidth; if(w) { h.style.maxWidth=w+'px'; $('#win').style.setProperty('--tw',w+'px'); }; }), v=$('#v-tool'); let was=null;
   new MutationObserver(()=>{ const t=$('.tool',v); if(t===was) return; if(was) ro.unobserve(was); was=t; if(t) ro.observe(t); toolHead(); }).observe(v,{childList:true,subtree:true}); }
 
 /* ── What goes in, drawn: a tool's empty drop area shows the kind of thing it takes, fanned out like Home's papers. Every
@@ -44477,7 +44502,7 @@ function tzBoxLive(id,{ok=()=>true,take,close}){
     else if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if(!inp.value.trim()&&!at) return close(); pick(hits[at]||inp.value.trim()); }
     else if((e.key==='ArrowDown'||e.key==='ArrowUp')&&hits.length){ e.preventDefault(); at=(at+(e.key==='ArrowDown'?1:hits.length-1))%hits.length; paint(); } };
   box.onclick=e=>{ const b=e.target.closest('[data-k]'); if(b){ e.stopPropagation(); pick(hits[+b.dataset.k]); } };
-  paint(); inp.focus({preventScroll:true}); setTimeout(()=>{ if(box.isConnected) $('#scroll').scrollTop+=Math.max(0,box.getBoundingClientRect().bottom+10-$('#abar').getBoundingClientRect().top); },60); // clear of the bar
+  paint(); inp.focus({preventScroll:true}); setTimeout(()=>{ if(box.isConnected) $('#scroll').scrollTop+=Math.max(0,box.getBoundingClientRect().bottom+10-$('#scroll').getBoundingClientRect().bottom); },60); // in view
 }
 
 /* ── the stage ── */
@@ -44970,7 +44995,7 @@ function hdDraw(){
   hdPictures(); if(HIDE.stage==='review') hdSync(); else { $$('.hd-t',v).forEach(n=>{ if(n.getAttribute('aria-pressed')!=='true') n.replaceWith(document.createTextNode(n.textContent)); }); $('.hd-doc',v).inert=true; hdBar(); }
 }
 /* The panel is as tall as what is in view, between the top and the bar. */
-const hdFit=()=>{ const s=$('#scroll'), h=$('#v-tool .hd'); if(h) h.style.setProperty('--hd-h',`${s.clientHeight-($('#abar').offsetHeight||60)-24}px`); };
+const hdFit=()=>{ const s=$('#scroll'), h=$('#v-tool .hd'); if(h) h.style.setProperty('--hd-h',`${s.clientHeight-24}px`); };
 new ResizeObserver(hdFit).observe($('#scroll'));
 
 BESPOKE.pii=(spec,v)=>{
@@ -45512,7 +45537,7 @@ document.addEventListener('pointerdown',e=>{
   addEventListener('pointermove',mv); addEventListener('pointerup',up);
 });
 /* Long text: word, character and line counts while you write. */
-document.addEventListener('input',e=>{ const x=e.target; if(!(x.tagName==='TEXTAREA'&&x.classList.contains('ta'))) return;
+document.addEventListener('input',e=>{ const x=e.target; if(!(x.tagName==='TEXTAREA'&&x.classList.contains('ta'))||x.closest('.dv-ed')) return;
   let c=x.nextElementSibling; if(!(c&&c.classList.contains('fx-count'))){ c=document.createElement('div'); c.className='fx-count mono'; x.after(c); }
   const v=x.value, w=(v.match(/\S+/g)||[]).length, ln=v?v.split('\n').length:0;
   c.textContent=v?`${w.toLocaleString()} word${w===1?'':'s'} · ${v.length.toLocaleString()} characters${ln>1?` · ${ln} lines`:''}`:''; },true);
@@ -46025,7 +46050,6 @@ function wkSync(status,cls,due){
     a.classList.toggle('float',editor); // choosing a file can turn the page into an editor
     const slot=$('.fi-loading',tool);
     if(slot) slot.replaceWith(a); else if(!a.isConnected||!tool.contains(a)) ($('#tresult',tool)||tool).append(a);
-    const ab=$('#abar'); if(!editor&&getComputedStyle(ab).position==='sticky') a.style.bottom=`${ab.offsetHeight-18}px`; // above the bar
     if(!editor) for(const n of $$(':scope>:not(.dk-l),:scope>.dk-l>*',tool)) if(!n.contains(a)&&!n.dataset.wkoff&&!n.inert){ n.inert=true; n.dataset.wkoff='1'; }
     $('#status').classList.toggle('wk-said',!editor); // the card says it; the bar keeps its Cancel
     a.getAnimations({subtree:true}).forEach(x=>{ if(x.animationName==='wk-move'||x.animationName==='wk-turn') x.startTime=0; }); // a redraw does not restart the movement
@@ -46633,6 +46657,7 @@ function catRepaint(){
   else if(st.view==='history') renderHistory();
 }
 function catApply(cat){
+  cat.all.forEach(plainly);
   TOOLS.splice(0,TOOLS.length,...cat.browse);
   Object.keys(BYID).forEach(k=>delete BYID[k]); cat.all.forEach(t=>{ BYID[t.id]=t; });
   IDX.splice(0,IDX.length,...cat.all.map(idxOf));
@@ -46691,7 +46716,7 @@ const searchAnswered=q=>SR.q===q;
 // every word typed follow the API's own answer.
 function plainMatches(q){
   const words=norm(q).split(/\s+/).filter(Boolean);
-  return words.length?Object.values(BYID).filter(t=>{ const name=norm(`${nameOf(t)} ${callOf(t)}`).split(/[^a-z0-9]+/); return words.every(w=>name.some(n=>n.startsWith(w))); }):[];
+  return words.length?Object.values(BYID).filter(t=>{ const name=norm(`${nameOf(t)} ${callOf(t)} ${t.full||t.n}`).split(/[^a-z0-9]+/); return words.every(w=>name.some(n=>n.startsWith(w))); }):[];
 }
 function searchStart(){
   const searchTools_local=searchTools;
@@ -47154,7 +47179,8 @@ if(OfficeKitData.source==='real'){
     resultSave(new Blob([f.text],{type:f.type||'text/plain;charset=utf-8'}),f.name||name)
       .then(o=>{ if(o.state!=='cancelled') toast(o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`); },e=>toast(e.message));
   };
-  const copyNow=(text,msg)=>{ DEVX.copy=()=>text; dvCopied(msg); };
+  const copyNow=(text,msg)=>{ const was=DEVX.copy; DEVX.copy=()=>text; dvCopied(msg); DEVX.copy=was; };
+  dvPut=copyNow;
 
   /* ── JSON & YAML: the 1.0.190 parser and formatter; YAML goes to /api/devtools/process ── */
   const JX={key:null,res:null,pending:null,ask:ask(),file:'formatted'};
@@ -47806,7 +47832,7 @@ if(OfficeKitData.source==='real'){
     if(!dcLive()||DX.mode!=='Convert') return;
     const p=$('#dc-prev'), d=$('#dc-det'), b=$('#dc-badge'), ok=!!DX.blob, has=DX.text.trim()||DX.file;
     if(d) d.textContent=DX.detected;
-    if(b) b.innerHTML=!has?'':DX.busy?'<span class="faint">Converting…</span>':ok?`<span class="chip-ok">✓ ${esc(label(TO,DX.to))}</span>`:DX.err?'<span class="dv-bad">✕ Not converted</span>':'';
+    if(b) b.innerHTML=!has?'':DX.busy?'<span class="faint">Converting…</span>':ok?`<span class="chip-ok">${esc(label(TO,DX.to))}</span>`:DX.err?'<span class="dv-bad">✕ Not converted</span>':'';
     if(p){ const v=DX.preview;
       p.innerHTML=DX.err?errLine(DX.err):!v?'<p class="faint">The converted result appears here.</p>':`${v.note?`<p class="muted dv-hint">${esc(v.note)}</p>`:''}${v.kind==='table'?`${v.rows.length?tableHtml(v.rows,true):''}${v.truncated?`<p class="faint dv-hint">Showing the first ${DCORE.PREVIEW_ROWS} rows. Download for the rest.</p>`:''}`:'<pre class="out dv-code dv-out"></pre>'}`;
       const pre=$('pre',p); if(pre&&v&&v.kind==='text') pre.textContent=v.text; }
@@ -47869,7 +47895,8 @@ if(OfficeKitData.source==='real'){
     let store=null; try{ store=window.localStorage; }catch(_){ }
     EX.rules=WB.loadSavedRules(store,EX.table.columns); EX.savedRules=EX.rules.length>0;
     const num=EX.table.columns.find(c=>c.type==='number');
-    EX.chart={...EX.chart,groupBy:(EX.table.columns[0]||{}).name||'',column:num?num.name:'',agg:EX.chart.agg!=='count'&&!num?'count':EX.chart.agg};
+    const by=['text','date'].map(k=>EX.table.columns.find(c=>c.type===k)).find(Boolean)||EX.table.columns[0]||{}; // a name to compare and a number to add up, when the table has them
+    EX.chart={...EX.chart,groupBy:by.name||'',column:num?num.name:'',agg:num?'sum':'count'};
     EX.status=EX.savedRules?'Opened. Your saved rules for these columns are applied.':'Opened. The original file is never changed.';
     exRedraw(); exRefresh();
   }
@@ -49878,7 +49905,7 @@ if(OfficeKitData.source==='real'){
       case 'grayscale': return '<p class="fi-note">keeps transparency</p>';
       case 'adjust': return fiF.num(k+'brightness','Brightness',s.brightness,{min:-100,max:100})+fiF.num(k+'contrast','Contrast',s.contrast,{min:-100,max:100})+fiF.num(k+'saturation','Color',s.saturation,{min:-100,max:100});
       case 'border': return fiF.num(k+'width','Width',s.width,{min:0,max:2000,unit:'px'})+fiF.num(k+'corner_radius','Corner',s.corner_radius,{min:0,max:5000,unit:'px'})+fiF.color(k+'fill','Color',String(s.fill).toLowerCase());
-      case 'density': return fiF.sel(k+'dpi','Dots per inch',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
+      case 'density': return fiF.sel(k+'dpi','Print at',fiWords(FI_DPI,s.dpi),s.dpi,'changes the size it prints at, not the picture');
     } return ''; }
   function stepsCard(){ const add=B.addableSteps(RB.steps);
     return `<div class="card fi-steps"><h2>Steps, in order</h2>${RB.steps.length?RB.steps.map((s,i)=>{ const [title,icon]=IM.STEP_UI[s.type]; return `<div class="fi-step" data-step="${s.type}"><div class="fi-sh"><span class="fi-n">${i+1}</span>${ico(icon)}<b>${esc(title)}</b><button class="x" data-fi="rm" data-ix="${i}" aria-label="Remove ${esc(title)}" title="Remove ${esc(title)}">${ico('x')}</button></div><div class="fields">${stepFields(s,i)}</div></div>`; }).join(''):'<p class="faint" style="font-size:13px">Add a step, or pick a preset above.</p>'}
@@ -50009,18 +50036,18 @@ if(OfficeKitData.source==='real'){
     const form=preview=>{ if(one()){ const f=T.buildCollageForm(S.files,S.c); if(preview) f.append('preview_max_edge',String(T.LIMITS.previewMaxEdge)); return ['/api/image-collages',f]; } return ['/api/contact-sheets',T.buildContactSheetForm(S.files,S.p,preview)]; };
     // The preview is the engine's own output: a collage at a 1024 px edge, or page 1 of the sheet (1.0.190 previewOrdered).
     const preview=()=>{ clearTimeout(S.pt); if(!check().ok){ S.prev=null; return paintPv(); } S.prevMsg='Building preview…'; paintPv(); const gen=S.gen=(S.gen||0)+1;
-      S.pt=setTimeout(async()=>{ try{ const [path,body]=form(true), r=await postForm(path,body), b=await r.blob(); if(gen!==S.gen) return; if(S.prev) URL.revokeObjectURL(S.prev); S.prev=URL.createObjectURL(b); S.prevMsg='Preview updated.'; }
+      S.pt=setTimeout(async()=>{ try{ const [path,body]=form(true), r=await postForm(path,body), b=await r.blob(); if(gen!==S.gen) return; if(S.prev) URL.revokeObjectURL(S.prev); S.prev=URL.createObjectURL(b); S.prevMsg=''; }
         catch(e){ if(gen!==S.gen) return; S.prevMsg=e.message||'The preview could not be made.'; } if(here(spec)) paintPv(); },350); };
-    const pvHTML=()=>`<h2>Preview${S.prevMsg?` · <span class="faint" style="font-weight:400">${esc(S.prevMsg)}</span>`:''}</h2>${S.prev&&check().ok?`<img src="${S.prev}" alt="Preview" style="max-width:100%;max-height:340px;object-fit:contain;display:block;margin:auto">`:`<div class="fi-empty">${ico('grid')}<span>${S.files.length?'Fix the settings to see the preview.':'Add images to see the preview.'}</span></div>`}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'The first page, as it will print.'}</p>`;
+    const pvHTML=()=>`<h2>Preview${S.prevMsg?` · <span class="faint" style="font-weight:400">${esc(S.prevMsg)}</span>`:''}</h2>${S.prev&&check().ok?`<img src="${S.prev}" alt="Preview" >`:`<div class="fi-empty">${ico('grid')}<span>${S.files.length?'Fix the settings to see the preview.':'Add images to see the preview.'}</span></div>`}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'A smaller preview. The saved picture is full size.':'The first page, as it will print.'}</p>`;
     const paintPv=()=>{ if(!here(spec)) return; const a=$('#fi-pvb',v), b=$('#fi-read',v), c=$('#fi-cerr',v), k=check(); if(a){ a.innerHTML=pvHTML(); hydrate(a); } if(b) b.textContent=k.read; if(c){ c.innerHTML=fiErr(k.err); hydrate(c); } bar(); };
     const draw=()=>{ if(!here(spec)) return; const n=S.files.length, c=S.c, p=S.p, k=check();
       const list=n?`<div class="flist fi-clist">${S.files.map((f,i)=>`<div class="frow" draggable="true" data-ci="${i}"><span class="n">${i+1}</span><span class="grip" title="Drag to reorder">${ico('grip')}</span>${thumb(f,30)}<div class="fn"><b>${esc(f.name)}</b><span>${esc(IM.bytesText(f.size))}</span></div><span class="fi-racts"><a class="row-act" data-fi="up" data-ix="${i}" title="Move up" aria-label="Move up">↑</a><a class="row-act" data-fi="down" data-ix="${i}" title="Move down" aria-label="Move down">↓</a><a class="row-act" data-fi="rm" data-ix="${i}" title="Remove" aria-label="Remove">×</a></span></div>`).join('')}</div>`:'';
       const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Width of each picture (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Height of each picture (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Space between (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Space around the edge (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['contain','Show the whole picture'],['cover','Fill the space']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']],c.format)
         :fiF.sel('p:page','Page',[['a4','A4'],['letter','Letter']],p.page)+fiF.sel('p:orientation','Orientation',[['portrait','Portrait'],['landscape','Landscape']],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:show_names','File names under each image',p.show_names)+fiF.sel('p:format','Output',[['pdf','PDF'],['png-zip','PNG pages in ZIP']],p.format);
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="pages">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span><a class="link acc" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</a></div>
-        <div class="fi-two"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span><span style="margin-top:8px"><a class="link acc" data-fi="add">Choose files…</a></span></div></div>`}${S.pick?fiErr(S.pick):''}
-          <div class="card" style="margin-top:12px"><h2>${one()?'One image':'Pages'}</h2><div class="fields">${opts}</div><p class="mono faint fi-read" id="fi-read" aria-live="polite">${esc(k.read)}</p><div id="fi-cerr">${fiErr(k.err)}</div></div></div>
-          <div class="card fi-pv" id="fi-pvb">${pvHTML()}</div></div>${S.bad?fiErr(S.line):''}`)}</div>`;
+        ${n?`<div class="fi-two fi-big"><div class="card fi-pv" id="fi-pvb">${pvHTML()}</div><div>${list}${S.pick?fiErr(S.pick):''}
+          <div class="card" style="margin-top:12px"><h2>${one()?'One image':'Pages'}</h2><div class="fields">${opts}</div><p class="mono faint fi-read" id="fi-read" aria-live="polite">${esc(k.read)}</p><div id="fi-cerr">${fiErr(k.err)}</div></div></div></div>`
+          :`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'}</span><span style="margin-top:8px"><a class="link acc" data-fi="add">Choose files…</a></span></div></div>${S.pick?fiErr(S.pick):''}`}${S.bad?fiErr(S.line):''}`)}</div>`;
       hydrate(v); bar(); };
     const add=list=>{ const lim=one()?T.LIMITS.collageFiles:T.LIMITS.contactSheetFiles, ok=list.filter(f=>okExt(f,EXT));
       S.pick=ok.length<list.length?'Choose a supported image file.':''; S.files=[...S.files,...ok].slice(0,lim); S.line=''; S.bad=false; draw(); preview(); };
@@ -50278,7 +50305,7 @@ if(OfficeKitData.source==='real'){
 
   const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
     link:null,staged:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
-    running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',q:'',tab:'Prepare',pendingOp:'',dropOn:null};
+    running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null};
   const ops=()=>M.operations(R.caps);
   const op=id=>M.operation(R.caps,id);
   const kindOfFile=f=>M.kindOf(MC,f.name);
@@ -50408,7 +50435,7 @@ if(OfficeKitData.source==='real'){
 
   /* ── ⌃⇧C (1.0.190 initClipboardHotkey / runClipboardHotkey / prepareClipboardImage): with the shortcut on (its saved
      preference), a press prepares the clipboard image with the pinned clipboard pipeline, or Optimize, and puts the copy
-     back on the clipboard. The switch itself is on the Automations panel, which is still to come (Phase H ruling). ── */
+     back on the clipboard. Its switch is on the Automatic tab (setHotkey). ── */
   const HOTKEY_KEY='officekit.media.clipboardHotkey';
   let hotkeyBusy=false;
   async function clipboardPipeline(){
@@ -50571,7 +50598,7 @@ if(OfficeKitData.source==='real'){
     const keys=Object.keys(R.options), w=M.warningFor(R.opId), err=M.problem(MC,R.opId,R.options), logo=/watermark-overlay$/.test(R.opId);
     const logoF=logo?`<div class="fld fi-wide"><span class="lbl">Logo</span>${R.watermark?`<span style="font-size:13px">${esc(R.wmMsg)} · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<span><a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MB</span></span>`}${R.wmMsg&&!R.watermark?`<div class="help"${R.wmBad?' data-tone="bad"':''}>${esc(R.wmMsg)}</div>`:!R.watermark?'<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>':''}</div>`:'';
     return `<div class="card"><h2>Settings · ${esc(o.label)}</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
-      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
+      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${R.opId==='image-optimize'?'':`<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>`}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
       <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
       <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Use these settings next time</a>${R.defaults[R.opId]?' <span class="chip-n">Saved</span>':''}</p></div>`;
   }
@@ -50610,26 +50637,81 @@ if(OfficeKitData.source==='real'){
     const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${esc(x.state)}</span></div>`).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
     return `${strip}${panel}<div>${work}</div>`;
   }
+  /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
+     saved recipe (/api/media-pipelines) of one to eight steps; the shell asks for the folder, watches it while the app is
+     open and gives the page its name only. ── */
+  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,busy:false,timer:0,clip:''};
+  const askPaid=spec=>{ const t=BYID[spec.id]; return !t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
+  const autoSay=(text,bad=false)=>{ AU.msg=text; AU.bad=bad; };
+  const autoOps=kind=>(MC.taskTiles[kind]||[]).flatMap(tile=>tile.ops.map(op).filter(o=>o&&o.available&&!/watermark-overlay$/.test(o.id)&&!M.problem(MC,o.id,startOptions(o.id))).map(o=>[o.id,tile.ops.length>1&&MC.variantLabels[o.id]?`${tile.title} · ${MC.variantLabels[o.id]}`:tile.title]));
+  const autoName=id=>{ for(const k of MC.kinds){ const hit=autoOps(k).find(x=>x[0]===id); if(hit) return hit[1]; } return (op(id)||{}).label||id; };
+  const autoSelect=(attr,label,value,kinds,first)=>`<div class="input sel"><select ${attr} aria-label="${label}">${first?`<option value="">${first}</option>`:''}${kinds.map(k=>{ const list=autoOps(k); return list.length?`<optgroup label="${esc(M.KIND_LABEL[k])}">${list.map(([id,l])=>`<option value="${id}"${id===value?' selected':''}>${esc(l)}</option>`).join('')}</optgroup>`:''; }).join('')}</select></div>`;
+  const kindOfOp=id=>MC.kinds.find(k=>autoOps(k).some(x=>x[0]===id));
+  async function autoLoad(quiet){
+    try{ const [w,r,b]=await Promise.all([api('/api/media-folder-watches',undefined,'Watched folders could not be read.'),api('/api/media-pipelines',undefined,'Saved recipes could not be read.'),api('/api/media-pipeline-triggers',undefined,'The clipboard setting could not be read.')].map(p=>p.then(x=>x.json())));
+      AU.watches=Array.isArray(w)?w:[]; AU.recipes=Array.isArray(r)?r:[]; const c=AU.recipes.find(x=>b&&x.id===b.clipboard); AU.clip=c&&c.operations.length===1?c.operations[0].operationId:'image-optimize'; if(!quiet&&AU.bad) autoSay(''); }
+    catch(e){ if(!quiet){ AU.watches=AU.watches||[]; autoSay(e.message,true); } }
+    if(here()&&R.tab!=='Prepare') R.draw();
+  }
+  function autoTick(){ clearTimeout(AU.timer); if(!here()||R.tab==='Prepare'||!(AU.watches||[]).some(w=>w.state==='watching')) return;
+    AU.timer=setTimeout(async()=>{ if(!document.hidden&&!v0busy()){ const was=JSON.stringify(AU.watches); try{ AU.watches=await (await api('/api/media-folder-watches')).json(); }catch(_){ /* the next look tries again */ } if(JSON.stringify(AU.watches)!==was&&here()&&R.tab!=='Prepare') R.draw(); } autoTick(); },2500); }
+  const v0busy=()=>{ const a=document.activeElement; return !!a&&a.tagName==='SELECT'&&!!a.closest('#v-tool'); }; // never redraw an open menu
+  // The same steps with the same settings are the same recipe, so choosing a second folder does not save it again.
+  async function autoRecipe(steps){
+    const operations=steps.map(id=>({operationId:id,options:startOptions(id)})), same=AU.recipes.find(r=>JSON.stringify(r.operations.map(x=>[x.operationId,x.options]))===JSON.stringify(operations.map(x=>[x.operationId,x.options])));
+    if(same) return same;
+    const r=await (await api('/api/media-pipelines',json('',{name:steps.map(autoName).join(', then ').slice(0,60),media:kindOfOp(steps[0]),operations,outputNameTemplate:null}),'These steps could not be saved.')).json();
+    AU.recipes.push(r); return r;
+  }
+  async function autoWatch(){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Choose a folder from the OfficeKit desktop app.',true); return R.draw(); }
+    if(AU.busy) return; AU.busy=true;
+    try{ const r=await autoRecipe(AU.steps), w=await inv('media_folder_watch_open',{pipelineId:r.id});
+      if(w){ AU.watches=[...(AU.watches||[]).filter(x=>x.id!==w.id),w]; autoSay(`Watching ${w.folderName}. New files are prepared while OfficeKit is open.`); } else autoSay(''); }
+    catch(e){ autoSay((e&&e.message)||(typeof e==='string'?e:'')||'This folder could not be watched.',true); }
+    finally{ AU.busy=false; if(here()) R.draw(); }
+  }
+  async function autoPause(id,paused){
+    try{ const w=await (await api(`/api/media-folder-watches/${encodeURIComponent(id)}`,json('',{paused},'PATCH'),'This folder could not be changed.')).json(); AU.watches=AU.watches.map(x=>x.id===id?w:x); autoSay(paused?`${w.folderName} is paused.`:`Watching ${w.folderName} again.`); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  async function autoStop(id){
+    const w=AU.watches.find(x=>x.id===id);
+    try{ await api(`/api/media-folder-watches/${encodeURIComponent(id)}`,{method:'DELETE'},'This folder could not be removed.'); AU.watches=AU.watches.filter(x=>x.id!==id); autoSay(`${w?w.folderName:'The folder'} is no longer watched. Its files stay where they are.`); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  const hotkeyOn=()=>{ try{ return localStorage.getItem(HOTKEY_KEY)==='true'; }catch(_){ return false; } };
+  async function setHotkey(on){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Turn this on in the OfficeKit desktop app.',true); return R.draw(); }
+    try{ if(await inv('media_clipboard_hotkey_set_enabled',{enabled:on})!==on) throw Error('The shortcut could not be changed.'); try{ localStorage.setItem(HOTKEY_KEY,String(on)); }catch(_){ /* it stays on until the app quits */ } autoSay(on?'⌃⇧C is on. The clipboard is read only when you press it.':'⌃⇧C is off.'); }
+    catch(e){ autoSay((e&&e.message)||(typeof e==='string'?e:'')||'The shortcut could not be changed.',true); } if(here()) R.draw(); }
+  async function setClip(id){
+    try{ const r=await autoRecipe([id]); await api('/api/media-pipeline-triggers/clipboard',json('',{pipelineId:r.id},'PUT'),'This could not be saved.'); AU.clip=id; autoSay(`⌃⇧C now does this: ${autoName(id)}.`); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
   function autoHTML(){
-    const q=R.q.trim().toLowerCase(), list=(R.caps?R.caps.media:[]).flatMap(m=>m.operations.map(o=>[m,o])).filter(([m,o])=>`${m.label} ${o.label} ${o.id}`.toLowerCase().includes(q));
-    const all=ops(), ready=all.filter(o=>o.available).length;
-    return `<div class="card mt-ac"><h2>Search local settings and defaults</h2><p class="help">Search all operations and apply their built-in or saved settings. Saved defaults stay on this device and are shared with MCP; only operation values are stored.</p>
-      <div class="fields">${fiF.text('a:q','Search operation settings',R.q,{ph:'Search video, …',max:120})}</div>
-      <div class="mt-list">${list.length?list.map(([m,o])=>`<div class="mt-frow"><div class="fn"><b>${esc(m.label)} · ${esc(o.label)}</b><span>${R.defaults[o.id]?`Saved local default · ${Object.keys(R.defaults[o.id]).length} settings`:'Built-in defaults'}</span></div><a class="row-act${o.available?'':' fi-dim'}" data-fi="usedef" data-o="${esc(o.id)}">Use settings</a></div>`).join(''):'<p class="faint" style="font-size:13px">No matching operation settings.</p>'}</div>
-      <p style="font-size:13px;margin-top:8px"><a class="link" data-fi="cleardef">Clear saved defaults</a></p></div>
-      <div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p">${R.latest?esc(R.latest):'No preparation run in this session yet. Results appear after you prepare files.'}</p>
-      <h2 style="margin-top:14px">Operation coverage</h2><p class="mt-p">${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p><div class="mt-cov">${(R.caps?R.caps.media:[]).flatMap(m=>m.operations.map(o=>`<span${o.reason?` title="${esc(o.reason)}"`:''}>${esc(m.label)}: ${esc(o.label)} <span class="${o.available?'chip-ok':'chip-n'}">${o.available?'Ready':'Planned'}</span></span>`)).join('')}</div></div>
-      <div class="card mt-ac"><h2>Command line and MCP <span class="chip-n">CLI and MCP available</span></h2><p class="mt-p">The app ships the Media Toolkit command line and an MCP stdio server at <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span> (<span class="mono">--mcp-server</span>). Same allowlisted operations, run locally.</p></div>`;
+    const all=ops(), ready=all.filter(o=>o.available).length, saved=Object.keys(R.defaults), kinds=MC.kinds.filter(k=>autoOps(k).length);
+    if(!AU.steps.length||AU.steps.some(id=>!kindOfOp(id))) AU.steps=autoOps('image').length?[(autoOps('image').find(x=>x[0]==='image-optimize')||autoOps('image')[0])[0]]:[];
+    const kind=kindOfOp(AU.steps[0]), many={image:'pictures',video:'videos',pdf:'PDFs',audio:'audio files'}[kind];
+    const rows=(AU.watches||[]).map(w=>{ const on=w.state==='watching', last=w.lastOutcome, n=Number(w.processedCount)||0;
+      return `<div class="mt-wrow"><span class="mt-wic">${ico('folder')}</span><div class="fn"><b>${esc(w.folderName)}</b><span>${esc(w.pipelineName)} · ${n?`${n} prepared`:on?'waiting for the first file':'nothing prepared yet'}</span>${last&&last.message?`<span${last.state==='error'?' class="fi-bad"':''}>${esc(last.filename?`${last.filename}: ${last.message}`:last.message)}</span>`:''}</div>
+        <span class="pg-swc" role="switch" tabindex="0" data-fk="watch:${esc(w.id)}" data-v="${on?'off':'on'}" aria-label="Watch ${esc(w.folderName)}" aria-checked="${on}"><span class="sw"></span></span><button class="row-act" data-fi="unwatch" data-w="${esc(w.id)}" aria-label="Stop watching ${esc(w.folderName)}">Remove</button></div>`; }).join('');
+    return `<div class="card mt-ac"><h2>A folder that does it for you</h2><p class="mt-p">Put a file in the folder and OfficeKit saves the prepared copy next to it. The file you put in is never changed. It works while OfficeKit is open.</p>
+      ${rows?`<div class="mt-watch" aria-live="polite">${rows}</div>`:''}
+      ${kind?`<div class="mt-new"><div class="mt-steps">${AU.steps.map((id,i)=>`<div class="mt-step"><span>${i?'then':'For each new file'}</span>${autoSelect(`data-fk="step:${i}"`,i?`Step ${i+1}`:'What to do',id,i?[kind]:kinds)}${i?`<button class="row-act" data-fi="unstep" data-ix="${i}" aria-label="Remove step ${i+1}">×</button>`:''}</div>`).join('')}
+        ${AU.steps.length<8&&autoOps(kind).length>1?`<div class="mt-step"><span></span>${autoSelect('data-fk="step:add"','Add a step','',[kind],'+ Then also…')}</div>`:''}</div>
+        <button class="btn" data-fi="watch"${AU.busy?' disabled':''}>${ico('folder')}Choose folder…</button><p class="help">Only ${many} in that folder are used. Each step uses the settings you saved for it under Prepare.</p></div>`:R.caps?'<p class="help">No task is available on this Mac.</p>':R.capsErr?'':`<p class="faint">Reading what this Mac can do…</p>`}</div>
+      <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
+        ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
+      ${saved.length?`<div class="card mt-ac"><h2>Settings you saved</h2><div class="mt-list">${saved.map(id=>`<div class="mt-wrow"><div class="fn"><b>${esc(autoName(id))}</b><span>${esc(M.KIND_LABEL[id.split('-')[0]]||'')}</span></div><button class="row-act" data-fi="usedef" data-o="${esc(id)}">Open</button></div>`).join('')}</div><p class="help" style="margin-top:8px"><a class="link" data-fi="cleardef">Forget them all</a></p></div>`:''}
+      <details class="mt-link"><summary>For AI agents and the command line</summary><p class="help">The same tasks run from <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span>, also as an MCP server with <span class="mono">--mcp-server</span>. ${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p></details>`;
   }
 
   BESPOKE['media-toolkit']=(spec,v,t)=>{
     const draw=()=>{ if(!here()) return; FI.bar=null;
-      v.innerHTML=`<div class="tool wide mt" style="max-width:1080px"><p class="fi-eyebrow">Images · Video · PDF · Audio</p><div class="ttabs" role="tablist">${['Prepare','Automations'].map(x=>`<button role="tab" aria-selected="${x===R.tab}" data-fi="tab" data-t="${x}">${x}</button>`).join('')}</div><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}
+      v.innerHTML=`<div class="tool wide mt" style="max-width:1080px"><div class="ttabs" role="tablist">${[['Prepare','Prepare'],['Automations','Automatic']].map(([x,l])=>`<button role="tab" aria-selected="${x===R.tab}" data-fi="tab" data-t="${x}">${l}</button>`).join('')}</div><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}
         ${R.tab==='Prepare'?prepareHTML():autoHTML()}</div>`;
-      hydrate(v); bar(); syncDrop(); };
+      hydrate(v); bar(); syncDrop(); autoTick(); };
     const bar=()=>{ if(!here()) return;
       FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
-      if(R.tab!=='Prepare') return ownBar(R.latest?esc(R.latest):'Nothing runs until you choose',[]);
+      if(R.tab!=='Prepare') return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
       if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:'Cancel',fn:cancel}]);
       const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
@@ -50645,7 +50727,10 @@ if(OfficeKitData.source==='real'){
     fiWire(v,spec,{draw,
       set:(k,val)=>{ const [g,key]=k.split(':');
         if(k==='variant'){ const id=Object.keys(MC.variantLabels).find(x=>MC.variantLabels[x]===val); if(id&&(op(id)||{}).available) setOp(id); return; }
-        if(g==='a'){ R.q=val; clearTimeout(R.qt); R.qt=setTimeout(draw,200); return; }
+        if(g==='step'){ if(!askPaid(spec)) return; if(key==='add'){ if(val) AU.steps.push(val); } else { const i=+key, was=kindOfOp(AU.steps[0]); AU.steps[i]=val; if(!i&&kindOfOp(val)!==was) AU.steps=[val]; } return; }
+        if(g==='watch'){ autoPause(key,val==='off'); return; }
+        if(g==='hotkey'){ if(askPaid(spec)) setHotkey(val==='on'); return; }
+        if(g==='clip'){ if(askPaid(spec)) setClip(val); return; }
         if(g!=='o'||!(key in R.options)) return;
         const tpl=MC.defaults[R.opId]&&key in MC.defaults[R.opId]?MC.defaults[R.opId][key]:R.options[key];
         if(val==='!') val=!R.options[key];
@@ -50654,7 +50739,10 @@ if(OfficeKitData.source==='real'){
         R.options[key]=val; R.finished=false; R.status=''; bar(); },
       act:(k,el)=>{ const i=+(el&&el.dataset.ix);
         const go={
-          tab:()=>{ R.tab=el.dataset.t; },
+          tab:()=>{ R.tab=el.dataset.t; if(R.tab!=='Prepare'&&canRun(t)) autoLoad(); },
+          watch:()=>{ if(gate(t.n,toolIcon(t),autoWatch)) autoWatch(); return 'async'; },
+          unwatch:()=>{ autoStop(el.dataset.w); return 'async'; },
+          unstep:()=>{ AU.steps.splice(i,1); },
           choose:()=>{ if(gate(t.n,toolIcon(t),()=>choose(false))) choose(false); return 'async'; },
           add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
           panel:()=>{ R.panel=!R.panel; },
@@ -50743,10 +50831,10 @@ if(OfficeKitData.source==='real'){
   const here=s=>st.view==='tool'&&st.spec===s;
 
   /* ══ Password & Passphrase Generator (legacy/index.html generatePasswordSecret, copyPasswordSecret) ══ */
-  const PW={tab:'Password',length:'20',range:20,symbols:true,words:6,separator:' ',out:'',bits:NaN,msg:'',tone:'',req:0,busy:false};
+  const PW={tab:'Password',length:'20',range:20,symbols:true,words:6,separator:' ',out:'',bits:NaN,msg:'',tone:'',req:0,busy:false,old:false,wait:0};
   const SEPARATORS=[[' ','Space'],['.','Period'],['_','Underscore']];
   // Forget every secret and the line about it (1.0.190 clearPasswordSecret); a pending answer is dropped.
-  const pwForget=(msg='')=>{ PW.req+=1; PW.out=''; PW.bits=NaN; PW.msg=msg; PW.tone=''; PW.busy=false; };
+  const pwForget=(msg='')=>{ clearTimeout(PW.wait); PW.req+=1; PW.old=false; PW.out=''; PW.bits=NaN; PW.msg=msg; PW.tone=''; PW.busy=false; };
   // The estimate 1.0.190 showed before generating: exact for the password settings, words × log2(7776) for a passphrase.
   const pwEstimate=()=>{ if(PW.out) return PW.bits; if(PW.tab!=='Password') return PW.words*Math.log2(7776);
     const n=Number(PW.length); return Number.isInteger(n)&&n>=12&&n<=256?PV.bits(n,PW.symbols):PV.bits(PW.range,PW.symbols); };
@@ -50754,40 +50842,39 @@ if(OfficeKitData.source==='real'){
     const draw=keep=>{ if(!here(spec)) return;
       const pw=PW.tab==='Password', bits=pwEstimate(), word=pw?'password':'passphrase';
       const focus=document.activeElement&&v.contains(document.activeElement)&&document.activeElement.dataset.pf, type=focus&&document.activeElement.type;
-      setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===PW.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
+      setHtml(v,`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===PW.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
         ${pw?`<div class="fld"><label>Length</label><div style="display:flex;gap:12px;align-items:center"><input type="range" min="12" max="256" value="${PW.range}" data-pf="range" style="flex:1" aria-label="Length"><div class="input" style="width:80px"><input type="number" min="12" max="256" step="1" value="${esc(PW.length)}" data-pf="length" aria-label="Length in characters"></div></div><div class="help">Choose 12–256 characters. Lowercase, uppercase and digits are always included.</div></div>
           <div class="checkrow" role="checkbox" aria-checked="${PW.symbols}" data-sym style="padding-left:0;margin-top:8px"><span class="ck">${ico('check')}</span><span class="t">Include symbols<span>Adds common special characters such as ! @ # and %.</span></span></div>`
         :`<div class="fields two"><div class="fld"><label>Number of words</label><div class="input sel"><select data-pf="words">${[6,7,8,9,10,11,12].map(n=>`<option value="${n}" ${n===PW.words?'selected':''}>${n} words</option>`).join('')}</select></div></div><div class="fld"><label>Word separator</label><div class="input sel"><select data-pf="separator">${SEPARATORS.map(([k,l])=>`<option value="${k}" ${k===PW.separator?'selected':''}>${l}</option>`).join('')}</select></div></div></div><p class="faint" style="font-size:12.5px;margin-top:10px">Uses the bundled EFF long wordlist (7,776 words). It works offline and never downloads a wordlist.</p>`}
-        <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${word}</span><div class="pw" aria-live="polite">${PW.out?esc(PW.out):`<span class="faint" style="font:14px var(--font)">Generate to show your ${word} here.</span>`}</div>${PW.out?`<div style="display:flex;gap:14px;margin-top:8px"><a class="link" data-pclear>Clear</a></div>`:''}</div></div>
+        <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${word}</span><div class="pw${PW.old?' old':''}" aria-live="polite">${PW.out?esc(PW.out):`<span class="faint" style="font:14px var(--font)">Your ${word} appears here.</span>`}</div></div></div>
         <div><div class="card"><h2>Strength</h2><div style="font:600 28px var(--display)">${plStrength(bits)}</div><div class="bar"><i style="width:${Number.isFinite(bits)?Math.min(100,bits/1.1):0}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">${Number.isFinite(bits)?`About ${bits.toFixed(0)} bits: how hard it is to guess.`:'How hard it is to guess.'} Use it in one place only.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`);
       hydrate(v); if(keep&&focus){ const n=$(`[data-pf="${focus}"][type="${type}"]`,v)||$(`[data-pf="${focus}"]`,v); if(n){ n.focus(); if(n.type==='number') try{ n.setSelectionRange(n.value.length,n.value.length); }catch(_){ /* number fields */ } } }
       bar(); };
     const bar=()=>{ if(!here(spec)) return; const pw=PW.tab==='Password', btns=[];
-      if(PW.out) btns.push({l:pw?'Copy password':'Copy passphrase',fn:copy});
-      btns.push({l:pw?'Generate password':'Generate passphrase',p:1,dis:PW.busy,fn:paidOr(t,t.n,gen)});
-      ownBar(PW.busy?'<span class="spin"></span>Generating locally…':esc(PW.msg||(PW.out?'Generated on this device. It has not been saved.':'')),btns,PW.tone); };
-    const gen=async()=>{ if(PW.busy) return; const tab=PW.tab; pwForget(); const req=PW.req; PW.busy=true; draw();
+      if(PW.out) btns.push({l:pw?'Copy password':'Copy passphrase',dis:PW.old,fn:copy});
+      btns.push({l:pw?'New password':'New passphrase',p:1,fn:paidOr(t,t.n,gen)});
+      ownBar(PW.busy&&!PW.out?'<span class="spin"></span>Generating locally…':esc(PW.msg||(PW.out?'Generated on this device. It has not been saved.':'')),btns,PW.tone); };
+    const gen=async()=>{ clearTimeout(PW.wait); const tab=PW.tab, req=PW.req+=1; PW.busy=true; PW.old=!!PW.out; PW.tone=''; PW.msg=''; draw(true);
       try{ const r=tab==='Password'?await PV.passwords.generatePassword({length:Number(PW.length),includeSymbols:PW.symbols})
           :await PV.passwords.generatePassphrase({wordCount:PW.words,separator:PW.separator});
-        if(req!==PW.req||tab!==PW.tab) return; PW.out=r.value; PW.bits=r.bits; PW.msg='Generated on this device. It has not been saved.'; }
-      catch(e){ if(req!==PW.req||tab!==PW.tab) return; PW.msg=(e&&e.message)||'Generation failed. Try again.'; PW.tone='bad'; }
-      finally{ if(req===PW.req){ PW.busy=false; draw(); } } };
+        if(req!==PW.req) return; PW.out=r.value; PW.bits=r.bits; PW.msg='Generated on this device. It has not been saved.'; }
+      catch(e){ if(req!==PW.req) return; PW.out=''; PW.bits=NaN; PW.msg=(e&&e.message)||'Generation failed. Try again.'; PW.tone='bad'; }
+      finally{ if(req===PW.req){ PW.busy=false; PW.old=false; draw(true); } } };
+    // A changed setting makes a new one; until it is there the old one is dimmed and cannot be copied.
+    const again=(wait=0)=>{ clearTimeout(PW.wait); if(!canRun(t)){ draw(true); return; } PW.req+=1; PW.old=!!PW.out; draw(true); PW.wait=setTimeout(()=>{ if(here(spec)) gen(); },wait); };
     const copy=async()=>{ if(!PW.out) return;
       try{ await resultCopy(PW.out); PW.msg='Copied to clipboard. OfficeKit did not save it.'; PW.tone='ok'; }
       catch(_){ PW.msg='Could not access the clipboard. Check clipboard permission and try again.'; PW.tone='bad'; }
       bar(); };
-    // 1.0.190 syncPasswordLength / officekitInvalidatePasswordSettings: a password setting change forgets the password.
-    const invalidate=()=>{ if(PW.out||PW.busy) pwForget('Settings changed. Generate again to use the selected options.'); };
     v.onclick=e=>{ const tb=e.target.closest('[data-pt]');
-      if(tb){ if(tb.dataset.pt!==PW.tab){ PW.tab=tb.dataset.pt; pwForget(); } draw(); return; }
-      if(e.target.closest('[data-sym]')){ PW.symbols=!PW.symbols; invalidate(); draw(); return; }
-      if(e.target.closest('[data-pclear]')){ pwForget('Cleared from this screen. The clipboard is unchanged.'); draw(); } };
+      if(tb){ if(tb.dataset.pt!==PW.tab){ PW.tab=tb.dataset.pt; pwForget(); again(); } return; }
+      if(e.target.closest('[data-sym]')){ PW.symbols=!PW.symbols; again(); } };
     v.oninput=v.onchange=e=>{ const f=e.target.dataset&&e.target.dataset.pf; if(!f) return; const val=e.target.value;
-      if(f==='range'){ if(e.type!=='input') return; invalidate(); PW.range=Number(val); PW.length=String(PW.range); draw(true); return; }
-      if(f==='length'){ if(e.type!=='change') return; invalidate(); PW.length=val; const n=Number(val); if(Number.isInteger(n)&&n>=12&&n<=256) PW.range=n; draw(true); return; }
+      if(f==='range'){ if(e.type!=='input') return; PW.range=Number(val); PW.length=String(PW.range); again(160); return; }
+      if(f==='length'){ if(e.type!=='change') return; PW.length=val; const n=Number(val); if(Number.isInteger(n)&&n>=12&&n<=256) PW.range=n; again(); return; }
       if(e.type!=='change') return;
-      if(f==='words') PW.words=Number(val); if(f==='separator') PW.separator=val; draw(true); };
-    draw();
+      if(f==='words') PW.words=Number(val); if(f==='separator') PW.separator=val; again(); };
+    draw(); if(!PW.out&&!PW.busy&&canRun(t)) gen();
   };
 
   /* ══ Hide personal details: ui/look/hide.js draws it; the engine reads the file and makes the copy ══ */
@@ -51110,7 +51197,8 @@ if(OfficeKitData.source==='real'){
   async function photoLoad(row,includeLocation=false){
     const key=row.id; if(!INS.selection||INS.loading.has(key)) return;
     INS.loading.add(key); const token=FT.token;
-    try{ const {report}=await runJob('photo-details',[INS.selection.id],{file_id:key,include_location:includeLocation}); if(token!==FT.token||!INS.selection) return; INS.photos[key]=report.photo||null; }
+    try{ const {report}=await runJob('photo-details',[INS.selection.id],{file_id:key,include_location:includeLocation}); if(token!==FT.token||!INS.selection) return; INS.photos[key]=report.photo||null;
+      if(report.photo) runJob('image-preview',[INS.selection.id],{steps:[],file_id:key}).then(({report:r})=>{ if(token!==FT.token||!INS.photos[key]) return; INS.photos[key].src=r.before.data_uri; repaint('mf-inspect'); },()=>{ /* the facts stand without the picture */ }); }
     catch(_){ INS.photos[key]=null; }
     finally{ INS.loading.delete(key); }
     if(token===FT.token&&INS.rows[INS.index]&&INS.rows[INS.index].id===key) repaint('mf-inspect');
@@ -51153,7 +51241,7 @@ if(OfficeKitData.source==='real'){
       const photo=PHOTO_NAME.test(row.name)?INS.photos[row.id]:null;
       if(PHOTO_NAME.test(row.name)&&!Object.prototype.hasOwnProperty.call(INS.photos,row.id)) photoLoad(row);
       const loc=photo&&(!photo.location.present?'None':photo.location.text?`${esc(photo.location.text)} · <a class="link" data-mfloc="hide">Hide</a>`:'Hidden · <a class="link" data-mfloc="show">Show</a>');
-      const photoCard=photo?`<div class="card" id="ft-photo"><h2>Photo</h2><div class="kv">${photo.taken?kv('Taken',esc(exifDate(photo.taken))):''}${photo.camera?kv('Camera',esc(photo.camera)):''}${kv('Size',`${photo.width} × ${photo.height}${photo.dpi?` · ${photo.dpi} DPI`:''}`)}${kv('Location',loc)}${photo.colors.length?kv('Colors',`<span class="mf-sw">${photo.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span> <a class="link" data-mfhex>Copy HEX</a>`):''}</div><p class="faint mf-hint">Remove location and camera info: <a class="link" data-mfclean>Make a clean copy…</a></p></div>`:'';
+      const photoCard=photo?`<div class="card" id="ft-photo"><h2>Photo</h2><div class="mf-photo">${photo.src?`<img src="${esc(photo.src)}" alt="${esc(FC.baseName(row.name))}">`:''}<div class="kv">${photo.taken?kv('Taken',esc(exifDate(photo.taken))):''}${photo.camera?kv('Camera',esc(photo.camera)):''}${kv('Size',`${photo.width} × ${photo.height}${photo.dpi?` · ${photo.dpi} DPI`:''}`)}${kv('Location',loc)}${photo.colors.length?kv('Colors',`<span class="mf-sw">${photo.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span> <a class="link" data-mfhex>Copy HEX</a>`):''}</div></div><p class="faint mf-hint">Remove location and camera info: <a class="link" data-mfclean>Make a clean copy…</a></p></div>`:'';
       const mime=row.mime_type&&row.mime_type!=='application/octet-stream'?` · ${row.mime_type}`:'';
       const where=nativeInvoke()?'In the folder you chose · <a class="link" data-mfreveal>Show in Finder</a>':'Not available outside the desktop app';
       const sum=(key,label,note)=>kv(label+note,`<span class="mono mf-hash" title="${esc(row[key])}">${esc(row[key])}</span>`,`<button class="row-act" data-mfcopy="${key}" aria-label="Copy ${label} checksum">Copy</button>`);
@@ -51195,7 +51283,8 @@ if(OfficeKitData.source==='real'){
     if(from!==undefined) options.modifiedFrom=from; if(to!==undefined) options.modifiedTo=to;
     if(from!==undefined&&to!==undefined&&from>to){ say('The start date is after the end date.','bad'); repaint('mf-find'); return; }
     const token=stale(); F.report=null; say('Searching this folder…'); repaint('mf-find');
-    try{ const {id,report}=await runJob('find-files',[F.selection.id],options); if(!current(token)) return; F.jobId=id; F.report=report; say(''); }
+    try{ const {id,report}=await runJob('find-files',[F.selection.id],options); if(!current(token)) return; F.jobId=id; F.report=report; say('');
+      if(F.chip==='old'&&!FC.findCount('old')) F.chip=(FC.FIND_CHIPS.find(([k])=>FC.findCount(k)>0)||[F.chip])[0]; } // open on something that was found
     catch(e){ if(!current(token)) return; say(e.message,'bad'); }
     repaint('mf-find');
   }
@@ -51250,7 +51339,7 @@ if(OfficeKitData.source==='real'){
   }
   BESPOKE['mf-compare']=(spec,v,t)=>{
     const files=C.mode==='files', rep=C.report, both=C.slots[0]&&C.slots[1];
-    const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg" role="group" aria-label="Compare">${[['folders','Folders'],['files','Files']].map(([k,l])=>`<button aria-pressed="${k===C.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
+    const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg" role="group" aria-label="Compare">${[['files','Files'],['folders','Folders']].map(([k,l])=>`<button aria-pressed="${k===C.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
     const side=i=>{ const s=C.slots[i], L='AB'[i]; return s?mfChosen(files?'file':'folder',s.displayNames.join(', '),`${files?'File':'Folder'} ${L}`,[[`side${i}`,`Change ${files?'file':'folder'} ${L}…`]]):mfZone(files?'file':'folder',`${files?'File':'Folder'} ${L}`,'',[[`side${i}`,`Choose ${files?'file':'folder'} ${L}…`]]); };
     let res='', btn=null, fallback='';
     if(rep&&!files){
@@ -51270,7 +51359,7 @@ if(OfficeKitData.source==='real'){
     v.innerHTML=`<div class="tool" style="max-width:980px">${tabs}${lockLine(t)}<div class="pair">${side(0)}${side(1)}</div>${rep?'':`<p class="faint mf-hint">${files?'Drop two files to see if they are identical, or where they first differ.':'Drop two folders to see what differs, what is only on one side and what is the same.'}</p>`}<div style="margin-top:12px">${res}</div></div>`;
     hydrate(v); ownBar(statusHtml(fallback),btn?[btn]:[],barCls());
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool('folder_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
+      if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool(BYID.text_diff?'text_diff':'json_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
       if((el=q('[data-mfmode]'))){ if(el.dataset.mfmode===C.mode) return; stale(); compareDrop(); C.mode=el.dataset.mfmode; say(''); repaint(); return; }
       if((el=q('[data-mfpick]'))){ if(!askPaid(spec)) return; const i=+el.dataset.mfpick.slice(4), pair=C.mode==='files';
         choose(pair?'files':'folder').then(sel=>{ if(!sel) return;
@@ -51335,7 +51424,7 @@ if(OfficeKitData.source==='real'){
       body=`<div class="card" style="margin-top:12px;padding:6px 8px"><table class="tb"><thead><tr><th style="width:28px"><span class="mf-cb" role="checkbox" tabindex="0" id="ft-select-all" aria-checked="${all?'true':Z.picked.size?'mixed':'false'}" data-mfall aria-label="Select all entries"></span></th><th>Name</th><th class="r">Size</th></tr></thead><tbody>${Z.entries.map(e=>`<tr${e.extractable?'':' class="mf-dim"'}><td><span class="mf-cb ft-entry" role="checkbox" tabindex="0" aria-checked="${Z.picked.has(e.id)}" ${e.extractable?'':'aria-disabled="true"'} data-mfent="${esc(e.id)}" aria-label="Select ${esc(e.name)}"></span></td><td>${e.kind==='directory'?'📁 ':''}${esc(e.name)}</td><td class="r">${e.kind==='directory'?'—':esc(FC.bytesText(e.size_bytes))}</td></tr>`).join('')}</tbody></table></div>${Z.total>Z.entries.length?`<p class="faint mf-hint">Archives with more than ${FC.ARCHIVE_PICK_LIMIT} entries list the first ${Z.entries.length} and extract everything.</p>`:''}`;
       ready=true;
     } else if(!open&&Z.selection){
-      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Make ZIP of ${FC.count(Z.items,'item')}</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>`;
+      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Make ZIP of ${FC.count(Z.items,'item')}</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>${Z.selection.displayNames.length>1?`<div class="card mf-zin"><h2>What goes in</h2><ul>${Z.selection.displayNames.slice(0,200).map(n=>`<li>${ico('file')}<span>${esc(n)}</span></li>`).join('')}</ul>${Z.selection.displayNames.length>200?`<p class="faint mf-hint">and ${(Z.selection.displayNames.length-200).toLocaleString('en-US')} more</p>`:''}</div>`:''}`;
       ready=true;
     }
     mfKeepFocus(v,()=>{

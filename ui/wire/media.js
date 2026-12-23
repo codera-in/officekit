@@ -18,7 +18,7 @@ if(OfficeKitData.source==='real'){
 
   const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
     link:null,staged:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
-    running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',q:'',tab:'Prepare',pendingOp:'',dropOn:null};
+    running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null};
   const ops=()=>M.operations(R.caps);
   const op=id=>M.operation(R.caps,id);
   const kindOfFile=f=>M.kindOf(MC,f.name);
@@ -148,7 +148,7 @@ if(OfficeKitData.source==='real'){
 
   /* ── ⌃⇧C (1.0.190 initClipboardHotkey / runClipboardHotkey / prepareClipboardImage): with the shortcut on (its saved
      preference), a press prepares the clipboard image with the pinned clipboard pipeline, or Optimize, and puts the copy
-     back on the clipboard. The switch itself is on the Automations panel, which is still to come (Phase H ruling). ── */
+     back on the clipboard. Its switch is on the Automatic tab (setHotkey). ── */
   const HOTKEY_KEY='officekit.media.clipboardHotkey';
   let hotkeyBusy=false;
   async function clipboardPipeline(){
@@ -311,7 +311,7 @@ if(OfficeKitData.source==='real'){
     const keys=Object.keys(R.options), w=M.warningFor(R.opId), err=M.problem(MC,R.opId,R.options), logo=/watermark-overlay$/.test(R.opId);
     const logoF=logo?`<div class="fld fi-wide"><span class="lbl">Logo</span>${R.watermark?`<span style="font-size:13px">${esc(R.wmMsg)} · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<span><a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MB</span></span>`}${R.wmMsg&&!R.watermark?`<div class="help"${R.wmBad?' data-tone="bad"':''}>${esc(R.wmMsg)}</div>`:!R.watermark?'<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>':''}</div>`:'';
     return `<div class="card"><h2>Settings · ${esc(o.label)}</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
-      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
+      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${R.opId==='image-optimize'?'':`<p class="help" style="margin-top:8px">${esc(M.helpFor(R.opId))}</p>`}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
       <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
       <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Use these settings next time</a>${R.defaults[R.opId]?' <span class="chip-n">Saved</span>':''}</p></div>`;
   }
@@ -350,26 +350,81 @@ if(OfficeKitData.source==='real'){
     const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${esc(x.state)}</span></div>`).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
     return `${strip}${panel}<div>${work}</div>`;
   }
+  /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
+     saved recipe (/api/media-pipelines) of one to eight steps; the shell asks for the folder, watches it while the app is
+     open and gives the page its name only. ── */
+  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,busy:false,timer:0,clip:''};
+  const askPaid=spec=>{ const t=BYID[spec.id]; return !t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
+  const autoSay=(text,bad=false)=>{ AU.msg=text; AU.bad=bad; };
+  const autoOps=kind=>(MC.taskTiles[kind]||[]).flatMap(tile=>tile.ops.map(op).filter(o=>o&&o.available&&!/watermark-overlay$/.test(o.id)&&!M.problem(MC,o.id,startOptions(o.id))).map(o=>[o.id,tile.ops.length>1&&MC.variantLabels[o.id]?`${tile.title} · ${MC.variantLabels[o.id]}`:tile.title]));
+  const autoName=id=>{ for(const k of MC.kinds){ const hit=autoOps(k).find(x=>x[0]===id); if(hit) return hit[1]; } return (op(id)||{}).label||id; };
+  const autoSelect=(attr,label,value,kinds,first)=>`<div class="input sel"><select ${attr} aria-label="${label}">${first?`<option value="">${first}</option>`:''}${kinds.map(k=>{ const list=autoOps(k); return list.length?`<optgroup label="${esc(M.KIND_LABEL[k])}">${list.map(([id,l])=>`<option value="${id}"${id===value?' selected':''}>${esc(l)}</option>`).join('')}</optgroup>`:''; }).join('')}</select></div>`;
+  const kindOfOp=id=>MC.kinds.find(k=>autoOps(k).some(x=>x[0]===id));
+  async function autoLoad(quiet){
+    try{ const [w,r,b]=await Promise.all([api('/api/media-folder-watches',undefined,'Watched folders could not be read.'),api('/api/media-pipelines',undefined,'Saved recipes could not be read.'),api('/api/media-pipeline-triggers',undefined,'The clipboard setting could not be read.')].map(p=>p.then(x=>x.json())));
+      AU.watches=Array.isArray(w)?w:[]; AU.recipes=Array.isArray(r)?r:[]; const c=AU.recipes.find(x=>b&&x.id===b.clipboard); AU.clip=c&&c.operations.length===1?c.operations[0].operationId:'image-optimize'; if(!quiet&&AU.bad) autoSay(''); }
+    catch(e){ if(!quiet){ AU.watches=AU.watches||[]; autoSay(e.message,true); } }
+    if(here()&&R.tab!=='Prepare') R.draw();
+  }
+  function autoTick(){ clearTimeout(AU.timer); if(!here()||R.tab==='Prepare'||!(AU.watches||[]).some(w=>w.state==='watching')) return;
+    AU.timer=setTimeout(async()=>{ if(!document.hidden&&!v0busy()){ const was=JSON.stringify(AU.watches); try{ AU.watches=await (await api('/api/media-folder-watches')).json(); }catch(_){ /* the next look tries again */ } if(JSON.stringify(AU.watches)!==was&&here()&&R.tab!=='Prepare') R.draw(); } autoTick(); },2500); }
+  const v0busy=()=>{ const a=document.activeElement; return !!a&&a.tagName==='SELECT'&&!!a.closest('#v-tool'); }; // never redraw an open menu
+  // The same steps with the same settings are the same recipe, so choosing a second folder does not save it again.
+  async function autoRecipe(steps){
+    const operations=steps.map(id=>({operationId:id,options:startOptions(id)})), same=AU.recipes.find(r=>JSON.stringify(r.operations.map(x=>[x.operationId,x.options]))===JSON.stringify(operations.map(x=>[x.operationId,x.options])));
+    if(same) return same;
+    const r=await (await api('/api/media-pipelines',json('',{name:steps.map(autoName).join(', then ').slice(0,60),media:kindOfOp(steps[0]),operations,outputNameTemplate:null}),'These steps could not be saved.')).json();
+    AU.recipes.push(r); return r;
+  }
+  async function autoWatch(){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Choose a folder from the OfficeKit desktop app.',true); return R.draw(); }
+    if(AU.busy) return; AU.busy=true;
+    try{ const r=await autoRecipe(AU.steps), w=await inv('media_folder_watch_open',{pipelineId:r.id});
+      if(w){ AU.watches=[...(AU.watches||[]).filter(x=>x.id!==w.id),w]; autoSay(`Watching ${w.folderName}. New files are prepared while OfficeKit is open.`); } else autoSay(''); }
+    catch(e){ autoSay((e&&e.message)||(typeof e==='string'?e:'')||'This folder could not be watched.',true); }
+    finally{ AU.busy=false; if(here()) R.draw(); }
+  }
+  async function autoPause(id,paused){
+    try{ const w=await (await api(`/api/media-folder-watches/${encodeURIComponent(id)}`,json('',{paused},'PATCH'),'This folder could not be changed.')).json(); AU.watches=AU.watches.map(x=>x.id===id?w:x); autoSay(paused?`${w.folderName} is paused.`:`Watching ${w.folderName} again.`); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  async function autoStop(id){
+    const w=AU.watches.find(x=>x.id===id);
+    try{ await api(`/api/media-folder-watches/${encodeURIComponent(id)}`,{method:'DELETE'},'This folder could not be removed.'); AU.watches=AU.watches.filter(x=>x.id!==id); autoSay(`${w?w.folderName:'The folder'} is no longer watched. Its files stay where they are.`); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  const hotkeyOn=()=>{ try{ return localStorage.getItem(HOTKEY_KEY)==='true'; }catch(_){ return false; } };
+  async function setHotkey(on){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Turn this on in the OfficeKit desktop app.',true); return R.draw(); }
+    try{ if(await inv('media_clipboard_hotkey_set_enabled',{enabled:on})!==on) throw Error('The shortcut could not be changed.'); try{ localStorage.setItem(HOTKEY_KEY,String(on)); }catch(_){ /* it stays on until the app quits */ } autoSay(on?'⌃⇧C is on. The clipboard is read only when you press it.':'⌃⇧C is off.'); }
+    catch(e){ autoSay((e&&e.message)||(typeof e==='string'?e:'')||'The shortcut could not be changed.',true); } if(here()) R.draw(); }
+  async function setClip(id){
+    try{ const r=await autoRecipe([id]); await api('/api/media-pipeline-triggers/clipboard',json('',{pipelineId:r.id},'PUT'),'This could not be saved.'); AU.clip=id; autoSay(`⌃⇧C now does this: ${autoName(id)}.`); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
   function autoHTML(){
-    const q=R.q.trim().toLowerCase(), list=(R.caps?R.caps.media:[]).flatMap(m=>m.operations.map(o=>[m,o])).filter(([m,o])=>`${m.label} ${o.label} ${o.id}`.toLowerCase().includes(q));
-    const all=ops(), ready=all.filter(o=>o.available).length;
-    return `<div class="card mt-ac"><h2>Search local settings and defaults</h2><p class="help">Search all operations and apply their built-in or saved settings. Saved defaults stay on this device and are shared with MCP; only operation values are stored.</p>
-      <div class="fields">${fiF.text('a:q','Search operation settings',R.q,{ph:'Search video, …',max:120})}</div>
-      <div class="mt-list">${list.length?list.map(([m,o])=>`<div class="mt-frow"><div class="fn"><b>${esc(m.label)} · ${esc(o.label)}</b><span>${R.defaults[o.id]?`Saved local default · ${Object.keys(R.defaults[o.id]).length} settings`:'Built-in defaults'}</span></div><a class="row-act${o.available?'':' fi-dim'}" data-fi="usedef" data-o="${esc(o.id)}">Use settings</a></div>`).join(''):'<p class="faint" style="font-size:13px">No matching operation settings.</p>'}</div>
-      <p style="font-size:13px;margin-top:8px"><a class="link" data-fi="cleardef">Clear saved defaults</a></p></div>
-      <div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p">${R.latest?esc(R.latest):'No preparation run in this session yet. Results appear after you prepare files.'}</p>
-      <h2 style="margin-top:14px">Operation coverage</h2><p class="mt-p">${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p><div class="mt-cov">${(R.caps?R.caps.media:[]).flatMap(m=>m.operations.map(o=>`<span${o.reason?` title="${esc(o.reason)}"`:''}>${esc(m.label)}: ${esc(o.label)} <span class="${o.available?'chip-ok':'chip-n'}">${o.available?'Ready':'Planned'}</span></span>`)).join('')}</div></div>
-      <div class="card mt-ac"><h2>Command line and MCP <span class="chip-n">CLI and MCP available</span></h2><p class="mt-p">The app ships the Media Toolkit command line and an MCP stdio server at <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span> (<span class="mono">--mcp-server</span>). Same allowlisted operations, run locally.</p></div>`;
+    const all=ops(), ready=all.filter(o=>o.available).length, saved=Object.keys(R.defaults), kinds=MC.kinds.filter(k=>autoOps(k).length);
+    if(!AU.steps.length||AU.steps.some(id=>!kindOfOp(id))) AU.steps=autoOps('image').length?[(autoOps('image').find(x=>x[0]==='image-optimize')||autoOps('image')[0])[0]]:[];
+    const kind=kindOfOp(AU.steps[0]), many={image:'pictures',video:'videos',pdf:'PDFs',audio:'audio files'}[kind];
+    const rows=(AU.watches||[]).map(w=>{ const on=w.state==='watching', last=w.lastOutcome, n=Number(w.processedCount)||0;
+      return `<div class="mt-wrow"><span class="mt-wic">${ico('folder')}</span><div class="fn"><b>${esc(w.folderName)}</b><span>${esc(w.pipelineName)} · ${n?`${n} prepared`:on?'waiting for the first file':'nothing prepared yet'}</span>${last&&last.message?`<span${last.state==='error'?' class="fi-bad"':''}>${esc(last.filename?`${last.filename}: ${last.message}`:last.message)}</span>`:''}</div>
+        <span class="pg-swc" role="switch" tabindex="0" data-fk="watch:${esc(w.id)}" data-v="${on?'off':'on'}" aria-label="Watch ${esc(w.folderName)}" aria-checked="${on}"><span class="sw"></span></span><button class="row-act" data-fi="unwatch" data-w="${esc(w.id)}" aria-label="Stop watching ${esc(w.folderName)}">Remove</button></div>`; }).join('');
+    return `<div class="card mt-ac"><h2>A folder that does it for you</h2><p class="mt-p">Put a file in the folder and OfficeKit saves the prepared copy next to it. The file you put in is never changed. It works while OfficeKit is open.</p>
+      ${rows?`<div class="mt-watch" aria-live="polite">${rows}</div>`:''}
+      ${kind?`<div class="mt-new"><div class="mt-steps">${AU.steps.map((id,i)=>`<div class="mt-step"><span>${i?'then':'For each new file'}</span>${autoSelect(`data-fk="step:${i}"`,i?`Step ${i+1}`:'What to do',id,i?[kind]:kinds)}${i?`<button class="row-act" data-fi="unstep" data-ix="${i}" aria-label="Remove step ${i+1}">×</button>`:''}</div>`).join('')}
+        ${AU.steps.length<8&&autoOps(kind).length>1?`<div class="mt-step"><span></span>${autoSelect('data-fk="step:add"','Add a step','',[kind],'+ Then also…')}</div>`:''}</div>
+        <button class="btn" data-fi="watch"${AU.busy?' disabled':''}>${ico('folder')}Choose folder…</button><p class="help">Only ${many} in that folder are used. Each step uses the settings you saved for it under Prepare.</p></div>`:R.caps?'<p class="help">No task is available on this Mac.</p>':R.capsErr?'':`<p class="faint">Reading what this Mac can do…</p>`}</div>
+      <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
+        ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
+      ${saved.length?`<div class="card mt-ac"><h2>Settings you saved</h2><div class="mt-list">${saved.map(id=>`<div class="mt-wrow"><div class="fn"><b>${esc(autoName(id))}</b><span>${esc(M.KIND_LABEL[id.split('-')[0]]||'')}</span></div><button class="row-act" data-fi="usedef" data-o="${esc(id)}">Open</button></div>`).join('')}</div><p class="help" style="margin-top:8px"><a class="link" data-fi="cleardef">Forget them all</a></p></div>`:''}
+      <details class="mt-link"><summary>For AI agents and the command line</summary><p class="help">The same tasks run from <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span>, also as an MCP server with <span class="mono">--mcp-server</span>. ${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p></details>`;
   }
 
   BESPOKE['media-toolkit']=(spec,v,t)=>{
     const draw=()=>{ if(!here()) return; FI.bar=null;
-      v.innerHTML=`<div class="tool wide mt" style="max-width:1080px"><p class="fi-eyebrow">Images · Video · PDF · Audio</p><div class="ttabs" role="tablist">${['Prepare','Automations'].map(x=>`<button role="tab" aria-selected="${x===R.tab}" data-fi="tab" data-t="${x}">${x}</button>`).join('')}</div><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}
+      v.innerHTML=`<div class="tool wide mt" style="max-width:1080px"><div class="ttabs" role="tablist">${[['Prepare','Prepare'],['Automations','Automatic']].map(([x,l])=>`<button role="tab" aria-selected="${x===R.tab}" data-fi="tab" data-t="${x}">${l}</button>`).join('')}</div><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}
         ${R.tab==='Prepare'?prepareHTML():autoHTML()}</div>`;
-      hydrate(v); bar(); syncDrop(); };
+      hydrate(v); bar(); syncDrop(); autoTick(); };
     const bar=()=>{ if(!here()) return;
       FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
-      if(R.tab!=='Prepare') return ownBar(R.latest?esc(R.latest):'Nothing runs until you choose',[]);
+      if(R.tab!=='Prepare') return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
       if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:'Cancel',fn:cancel}]);
       const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
@@ -385,7 +440,10 @@ if(OfficeKitData.source==='real'){
     fiWire(v,spec,{draw,
       set:(k,val)=>{ const [g,key]=k.split(':');
         if(k==='variant'){ const id=Object.keys(MC.variantLabels).find(x=>MC.variantLabels[x]===val); if(id&&(op(id)||{}).available) setOp(id); return; }
-        if(g==='a'){ R.q=val; clearTimeout(R.qt); R.qt=setTimeout(draw,200); return; }
+        if(g==='step'){ if(!askPaid(spec)) return; if(key==='add'){ if(val) AU.steps.push(val); } else { const i=+key, was=kindOfOp(AU.steps[0]); AU.steps[i]=val; if(!i&&kindOfOp(val)!==was) AU.steps=[val]; } return; }
+        if(g==='watch'){ autoPause(key,val==='off'); return; }
+        if(g==='hotkey'){ if(askPaid(spec)) setHotkey(val==='on'); return; }
+        if(g==='clip'){ if(askPaid(spec)) setClip(val); return; }
         if(g!=='o'||!(key in R.options)) return;
         const tpl=MC.defaults[R.opId]&&key in MC.defaults[R.opId]?MC.defaults[R.opId][key]:R.options[key];
         if(val==='!') val=!R.options[key];
@@ -394,7 +452,10 @@ if(OfficeKitData.source==='real'){
         R.options[key]=val; R.finished=false; R.status=''; bar(); },
       act:(k,el)=>{ const i=+(el&&el.dataset.ix);
         const go={
-          tab:()=>{ R.tab=el.dataset.t; },
+          tab:()=>{ R.tab=el.dataset.t; if(R.tab!=='Prepare'&&canRun(t)) autoLoad(); },
+          watch:()=>{ if(gate(t.n,toolIcon(t),autoWatch)) autoWatch(); return 'async'; },
+          unwatch:()=>{ autoStop(el.dataset.w); return 'async'; },
+          unstep:()=>{ AU.steps.splice(i,1); },
           choose:()=>{ if(gate(t.n,toolIcon(t),()=>choose(false))) choose(false); return 'async'; },
           add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
           panel:()=>{ R.panel=!R.panel; },

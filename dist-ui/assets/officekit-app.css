@@ -1220,6 +1220,9 @@ table.ct-side td{white-space:pre-wrap;vertical-align:top;font-size:12px}
 .ct-d{background:var(--bad-soft)}.ct-a{background:var(--ok-soft)}
 @media (max-width:900px){.dv-panes,.dc-tablelayout{grid-template-columns:minmax(0,1fr)}}
 
+.dv-hashes .row{align-items:baseline;gap:16px}.dv-hashes .row>span{flex:0 0 132px}.dv-hashes small{display:block;font-size:12px;line-height:16px;color:var(--ink-3)}
+.dv-hashes b.mono{flex:1;min-width:0;text-align:left;font-size:13px;font-weight:400;overflow-wrap:anywhere}
+
 /* Parity slice img: image tools and Media Toolkit (parity-fix-img.js). Existing tokens and components only. */
 .fi-ph{width:100%;height:100%;border-radius:inherit}
 .fi-demo{margin-top:16px;padding:7px 10px;border-radius:8px;border:1px dashed var(--line-2);font-size:12px;color:var(--ink-3)}
@@ -2257,7 +2260,7 @@ input.serange{width:90px;accent-color:var(--accent)}
 .pg-egroup{border-radius:14px;background:var(--card);box-shadow:var(--shadow);overflow:hidden}
 .pg-erow{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
 .pg-erow:first-child{border-top:0}
-.pg-erow.hi{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accent-soft)}
+.pg-erow.hi{background:var(--accent-soft)}
 .pg-eicon{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--raised);color:var(--accent-ink)}
 .pg-eicon svg{width:16px;height:16px}
 .pg-erow.off .pg-eicon{color:var(--ink-3)}
@@ -2267,7 +2270,7 @@ input.serange{width:90px;accent-color:var(--accent)}
 .pg-estate{font-size:12px!important;color:var(--ink-3)!important;line-height:17px!important}
 .pg-estate .link{font-size:12px;margin-left:4px}
 .pg-sel{font:inherit;font-size:12.5px;padding:1px 4px;border-radius:6px;border:0;background:var(--raised);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-.pg-icheck{display:inline-flex;align-items:center;gap:4px}
+.pg-icheck{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pg-icheck input{width:15px;height:15px;margin:0;accent-color:var(--accent)}
 .pg-fixed{font-size:12.5px;color:var(--ink-3)}
 .pg-cals{display:flex;flex-direction:column;gap:4px;margin-top:6px;font-size:12.5px}
 .pg-calh{display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:var(--ink-3)}
@@ -3385,7 +3388,16 @@ input.serange{width:96px}
 .helpmenu{top:56px;right:14px}.bellmenu{top:56px}
 .toast{top:72px}#win>#nbstack,.inote{top:72px}
 
+/* Back, where you are, and what the tool can do: one line that never scrolls. The action is always at its right end, over the
+   right edge of the work. */
 .path{flex:none;display:flex;align-items:center;gap:6px;height:44px;padding:0 24px 0 12px;background:var(--stage)}
+.win[data-view=tool] .path{height:56px;padding-right:max(24px,calc((100% - var(--tw,100%))/2))}.win.editing .path{padding-right:16px!important}
+.win.summing .path{padding-right:max(40px,calc((100% - 1316px)/2))!important}
+.path .crumbs{flex:0 0 auto;max-width:40%}
+.path .abar{position:static;flex:1;min-width:0;height:auto;padding:0;gap:8px;border:0;background:none;transform:none;transition:none;justify-content:flex-end}
+.path .abar:not(.on){display:none}
+.path .abar .btn{flex:none;height:36px}
+.path .abar .status{margin:0 8px 0 24px;font-size:13px;line-height:17px;text-align:right;overflow-wrap:anywhere}
 .path .back{border-radius:8px}
 .path .crumbs{font-size:13.5px}
 .win:is([data-view=history],[data-view=unlock],[data-view=activate]) .path{background:var(--bg)}
@@ -3393,7 +3405,7 @@ input.serange{width:96px}
 
 /* pages: work sits on the gray stage, reading sits on white */
 :root{--page:max(1400px,56vw)} /* how wide a page's content gets: a very wide window gives it more */
-.scroll{overscroll-behavior:none;padding:32px max(48px,calc((100% - var(--page))/2)) 112px}
+.scroll{overscroll-behavior:none;padding:32px max(48px,calc((100% - var(--page))/2)) 48px}
 .win:is([data-view=start],[data-view=files],[data-view=tools],[data-view=intake]) .scroll{padding:0}
 .win:is([data-view=files],[data-view=tools],[data-view=intake]) .scroll{overflow:hidden}
 .win:is([data-view=files],[data-view=tool],[data-view=intake]) .scroll{background:var(--stage)}
@@ -3727,7 +3739,7 @@ a.link:active{display:inline-block}
 .fghost .fn{min-width:0;flex:1}.fghost .fn b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fghost .fn span{display:block;font:12px/16px var(--mono);color:var(--ink-3)}
 
 /* A running job: flat sheets on a quiet panel that act out the work, in step with the real progress */
-.job{scroll-margin:24px 0 84px;grid-template-columns:240px minmax(0,1fr);gap:28px;padding:12px 28px 12px 12px;border-radius:18px;min-height:232px;box-shadow:var(--shadow)}
+.job{scroll-margin:24px 0;grid-template-columns:240px minmax(0,1fr);gap:28px;padding:12px 28px 12px 12px;border-radius:18px;min-height:232px;box-shadow:var(--shadow)}
 .jstage{align-self:stretch;height:auto;min-height:208px;border-radius:12px;background:var(--art);perspective:none;overflow:hidden}
 .jrig,.job.fin .jrig{width:92px;height:118px;transform:none;animation:none}
 .jfloor{display:none}
@@ -3757,7 +3769,7 @@ a.link:active{display:inline-block}
 /* Calculators: labels sit level with their values, a list keeps its first row clear of the edge, nothing shows through the bar */
 .nl-in .fld:has(>.input.sel,>.seg)>:is(label,.lbl){margin:0}
 .nl-sum .rhead{border:0;padding-inline:0}.nl-sum .rlist .li:first-child{padding-top:8px}.nl-sum .rlist .li span{font-family:var(--font);font-size:13px;color:var(--ink-2)}
-.abar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+.abar{-webkit-backdrop-filter:none;backdrop-filter:none}
 
 /* Drawings with some life in them (owner, 2026-12-21): paper that casts a soft shadow, photos in colour, a faint cool tint
    behind, and room to see them. The colours are the accent's own family. */
@@ -3837,7 +3849,6 @@ a.link:active{display:inline-block}
 @media(min-width:960px){
   .tool.calc{grid-template-columns:minmax(0,860px) clamp(320px,28vw,400px);justify-content:center;gap:clamp(28px,3.6vw,56px);padding:clamp(20px,4vh,56px) 40px 0;align-items:start}
   .win.summing .scroll{overflow:auto;padding-bottom:28px}.win.summing .v-tool.on{height:auto;display:block}
-  .win.summing .abar{position:sticky;bottom:-28px;box-sizing:border-box;width:min(1316px,100% - 80px);height:auto;min-height:60px;margin:28px auto 0;padding:10px 14px 10px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card);transform:none}
   .nl-sum{overflow:visible;padding:0}.nl-sum>*{margin:0}.nl-sum .answer-empty{margin:0}
   .nl-in{overflow:visible;border:0;border-radius:18px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:22px 24px}
 }
@@ -3880,11 +3891,7 @@ a.link:active{display:inline-block}
 .fld.fx[data-fk=hex]{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .fld.fx[data-fk=hex]>label{margin:0}.fld.fx[data-fk=hex]>.input{width:150px;flex:none}.fld.fx[data-fk=hex]>:is(.fx-note,.help){flex:1 0 100%}
 
-/* ── the action sits right under the work, and stays in reach while a long page scrolls ── */
-.win.hug .scroll{padding-bottom:28px;scroll-padding-bottom:92px}
-.win.hug .abar{max-width:var(--tw);position:sticky;bottom:-28px;height:auto;min-height:60px;margin:16px auto 0;padding:10px 14px 10px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card);transform:none;transition:none}
-.win.hug .abar:not(:has(button:not([hidden]))){position:static;min-height:0;padding:0 2px;border:0;background:none}
-.win:is(.hug,.summing) .abar:not(.on),.win.summing .abar:not(:has(button:not([hidden]))){display:none}
+.win.hug .scroll{padding-bottom:40px}
 
 /* ── groups of tools fill the page: full rows, one card width in a row, a line over each group ── */
 .nl-row{display:flex;gap:18px;margin-bottom:30px}.nl-row .nl-job{margin:0;border-top:1px solid var(--line);padding-top:12px}
@@ -3912,7 +3919,7 @@ a.link:active{display:inline-block}
 .v-tool .tool .drop.mf-chosen:is(*,#x){flex-direction:row;justify-content:flex-start;text-align:left;gap:12px;min-height:72px;padding:14px 18px}.v-tool .tool .drop.mf-chosen .di{width:40px;height:40px;border-radius:11px}.v-tool .tool .drop.mf-chosen .di svg{width:20px;height:20px}
 
 /* the editors use the whole window: the canvas ends at the bar */
-.win.editing .scroll:has(.seed,.pcx-ed){padding-bottom:60px}.win.editing .v-tool.on:has(>.seed,>.pcx-ed){height:100%}
+.win.editing .scroll:has(.seed,.pcx-ed){padding-bottom:0}.win.editing .v-tool.on:has(>.seed,>.pcx-ed){height:100%}
 .seed .tbtn svg,.se-head-end .tbtn svg,.pcx-ed .tbtn svg{width:17px;height:17px}.sehead>span:last-child{gap:12px!important}
 /* a chosen file can always be taken out; one file needs no number */
 .v-tool .frow .x{opacity:1}.v-tool .flist:not(:has(.frow~.frow)) .frow>.n{display:none}
@@ -3948,7 +3955,7 @@ a.link:active{display:inline-block}
 .wk-f{display:flex;gap:12px;min-height:18px;font-size:12.5px;line-height:18px;color:var(--ink-3)}
 .wk-s{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wk-e{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
 .wk.auto{position:sticky;bottom:0;z-index:3;margin-top:12px;grid-column:1/-1}
-.wk.auto.float{position:fixed;left:50%;bottom:84px;width:min(420px,60vw);margin:0;translate:-50% 0;z-index:20;animation-delay:calc(500ms + var(--wk-at,0ms))}
+.wk.auto.float{position:fixed;left:50%;bottom:28px;width:min(420px,60vw);margin:0;translate:-50% 0;z-index:20;animation-delay:calc(500ms + var(--wk-at,0ms))}
 [data-wkoff]{opacity:.45;transition:opacity .2s .12s var(--ease)}
 #status.wk-said{font-size:0}#status.wk-said .spin{display:none}#status.wk-said a{font-size:13.5px}
 .wk-big{margin:18px 4px 12px;color:var(--ink-3)}.wk-big b{font:600 30px var(--display);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
@@ -3988,7 +3995,6 @@ a.link:active{display:inline-block}
 .dk-g figcaption{margin-top:9px;text-align:center;font-size:12.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dk-r>#pcx:first-child{margin-top:0}
 #v-tool .tool:has(.pcx-grid):not(.calc,.work){max-width:var(--page)!important}
-.win.summing:has(#v-tool .tzhits) .abar{position:static} /* the places found are never under the bar */
 .fp-procs .prow button.row-act{opacity:1}
 .tzhits:not(:empty){margin-top:6px;padding:5px;border-radius:12px;background:var(--card);box-shadow:var(--shadow)}
 .dk-r .fields .input{min-width:176px}
@@ -4143,6 +4149,7 @@ a.link:active{display:inline-block}
 @media(max-width:820px){.au-two{grid-template-columns:minmax(0,1fr)}.au-two>.card{height:300px}}
 @media(prefers-reduced-motion:reduce){.au-bars i{transition:none}.recbtn.on{animation:none}}
 
+.pw{transition:opacity .15s}.pw.old{opacity:.45}
 /* ── Rename files › By content (ui/wire/files.js) ── */
 .rc-sub{display:inline-flex;align-items:center;gap:8px;margin:12px 4px 0;font-size:13.5px;color:var(--ink-2)}
 :is(.rc-sub,.rc-t) input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:var(--accent)}
@@ -4173,6 +4180,19 @@ a.link:active{display:inline-block}
 /* ── The app tour's outline: over everything but the tour's own card ── */
 #tourmark{position:absolute;z-index:64;border-radius:12px;box-shadow:0 0 0 3px var(--accent),0 0 0 9999px oklch(0% 0 0/.35);pointer-events:none}
 #tourmark[hidden]{display:none}
+
+/* the picture being made is the big thing; what makes it is beside it */
+.fi-two.fi-big{grid-template-columns:minmax(0,1fr) 380px;gap:20px}.fi-big>.fi-pv{order:-1}.fi-big .fi-pv{position:sticky;top:0}.fi-big .fi-pv img{display:block;max-width:100%;max-height:calc(100vh - 330px);min-height:0;margin:auto;object-fit:contain;border-radius:4px}
+#v-tool .tool:has(.fi-big){max-width:var(--page)!important}
+@media(max-width:1000px){.fi-two.fi-big{grid-template-columns:minmax(0,1fr) 320px}}
+.mf-photo{display:flex;gap:24px;align-items:flex-start}.mf-photo>img{flex:none;max-width:44%;max-height:300px;border-radius:10px}.mf-photo>.kv{flex:1;min-width:0}
+.mf-zin{margin-top:14px;max-width:none}.mf-zin ul{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}.mf-zin li{display:flex;align-items:center;gap:10px;min-height:36px;border-top:1px solid var(--line)}.mf-zin li:first-child{border-top:0}.mf-zin li svg{width:16px;height:16px;flex:none;color:var(--ink-3)}.mf-zin li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Media toolkit, Automatic */
+.mt-ac{padding:20px 22px}.mt-ac+.mt-ac{margin-top:12px}.mt-ac>h2{font-size:15px;color:var(--ink)}.mt-ac .mt-p{max-width:76ch;font-size:14px;line-height:21px;color:var(--ink-2);margin:4px 0 0}
+.mt-watch{margin-top:14px}.mt-wrow{display:flex;align-items:center;gap:14px;min-height:56px;padding:8px 0;border-top:1px solid var(--line)}.mt-ac>h2+.mt-wrow,.mt-list>.mt-wrow:first-child{border-top:0}
+.mt-wrow .fn{flex:1;min-width:0}.mt-wrow .fn b{display:block;font-weight:600}.mt-wrow .fn span{display:block;font-size:13px;line-height:18px;color:var(--ink-2)}.mt-wrow .fn .fi-bad{color:var(--bad)}.mt-wic svg{width:20px;height:20px;color:var(--ink-3)}
+.mt-new{margin-top:14px;padding-top:16px;border-top:1px solid var(--line)}.mt-steps{margin-bottom:14px}.mt-step{display:flex;align-items:center;gap:12px;margin-top:8px}.mt-step>span{flex:0 0 118px;color:var(--ink-2)}.mt-step>.input{width:min(300px,50%)}.mt-new .help{margin-top:10px}
 
 /* ── Settings, small actions, states and pop-up menus in the new look. Loaded after look.css. ── */
 .win[data-view=settings] .scroll{padding:0}

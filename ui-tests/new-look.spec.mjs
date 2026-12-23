@@ -156,7 +156,7 @@ test('time zone suggestions are a list: one row each, no place twice, none under
   expect(names.length).toBeGreaterThan(3);
   expect(new Set(names).size).toBe(names.length);
   await expect.poll(() => page.evaluate(() => { const b = [...document.querySelectorAll('#tzhits [role="option"]')].map(x => x.getBoundingClientRect());
-    return b.every((r, i) => !i || r.top >= b[i - 1].bottom) && b.at(-1).bottom <= document.querySelector('#abar').getBoundingClientRect().top; })).toBe(true);
+    return b.every((r, i) => !i || r.top >= b[i - 1].bottom) && b.at(-1).bottom <= innerHeight; })).toBe(true);
 });
 
 test('Glass is chosen by pressing its picture; memory use lines up whether or not an app can be quit', async ({ page }) => {

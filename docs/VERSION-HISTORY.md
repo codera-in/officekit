@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.10.2 → 1.11.0 | One place for the action; live tools; Automatic; meetings, rename by content and engine start. |
+| 2026-12-23 | docs/TESTING.md | 1.13.2 → 1.14.0 | The same, and the sweep's picture mode. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.10.1 → 1.10.2 | Clipboard and Snippets are the launcher's panel with the chosen item shown whole. |
 | 2026-12-23 | docs/TESTING.md | 1.13.1 → 1.13.2 | Clipboard and Snippets in the launcher panel tests. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.10.0 → 1.10.1 | Hide personal details: the page is the control. |

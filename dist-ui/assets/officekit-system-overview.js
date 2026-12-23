@@ -159,11 +159,16 @@
         : { tone: 'ok', id: 'disk', title: 'Disk has room', detail: `${formatDisk(disk.free)} free · ${disk.percent}% full` });
     }
     const totalMemory = finite(metrics?.memory?.total_bytes) ? metrics.memory.total_bytes : finite(info?.memory_total_bytes) ? info.memory_total_bytes : null;
+    const pressed = { warning: 'Memory is running low', critical: 'Memory is almost full' }[metrics?.memory_pressure];
+    if (pressed) {
+      const largest = topMemoryApp && finite(topMemoryApp.memory_bytes) ? `${topMemoryApp.name} uses the most, ${formatMemory(topMemoryApp.memory_bytes)}. ` : '';
+      items.push({ tone: 'warn', id: 'memory', title: pressed, detail: `${largest}Quitting apps you don't need frees it.` });
+    }
     if (totalMemory && topMemoryApp && finite(topMemoryApp.memory_bytes)) {
       if (topMemoryApp.memory_bytes > totalMemory * APP_MEMORY_SHARE) {
         const processes = Number.isInteger(topMemoryApp.process_count) && topMemoryApp.process_count > 1 ? `${plural(topMemoryApp.process_count, 'process')}. ` : '';
         items.push({ tone: 'warn', id: 'app-memory', title: `${topMemoryApp.name} is using ${formatMemory(topMemoryApp.memory_bytes)} of memory`, detail: `${processes}Closing windows or tabs you don't need frees most of it.` });
-      } else {
+      } else if (!pressed) {
         items.push({ tone: 'ok', id: 'app-memory', title: 'No app is using more than a quarter of memory', detail: `Largest: ${topMemoryApp.name}, ${formatMemory(topMemoryApp.memory_bytes)}` });
       }
     }

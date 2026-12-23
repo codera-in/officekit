@@ -43,6 +43,12 @@
         <div class="path" id="path" data-tauri-drag-region="deep" hidden>
           <button class="tbtn back" id="backbtn" aria-label="Back" title="Back (⌘[)" disabled><i data-i="chevl"></i></button>
           <div class="crumbs" id="crumbs"></div>
+          <div class="abar" id="abar">
+            <span class="status" id="status"></span>
+            <button class="btn" id="b-copy" hidden><i data-i="copy"></i>Copy</button>
+            <button class="btn" id="b-dl" hidden><i data-i="download"></i>Download</button>
+            <button class="btn primary" id="b-act"><span id="b-actl">Run</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span></button>
+          </div>
         </div>
         <div class="scroll" id="scroll">
           <section class="view v-start" id="v-start"></section>
@@ -64,12 +70,6 @@
           <section class="view v-history" id="v-history"></section>
           <section class="view v-unlock" id="v-unlock"></section>
           <section class="view v-activate" id="v-activate"></section>
-          <div class="abar" id="abar">
-            <span class="status" id="status"></span>
-            <button class="btn" id="b-copy" hidden><i data-i="copy"></i>Copy</button>
-            <button class="btn" id="b-dl" hidden><i data-i="download"></i>Download</button>
-            <button class="btn primary" id="b-act"><span id="b-actl">Run</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span></button>
-          </div>
         </div>
       </div>
       <div class="helpmenu" id="helpmenu" role="menu"></div>

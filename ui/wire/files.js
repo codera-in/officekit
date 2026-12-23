@@ -110,7 +110,8 @@ if(OfficeKitData.source==='real'){
   async function photoLoad(row,includeLocation=false){
     const key=row.id; if(!INS.selection||INS.loading.has(key)) return;
     INS.loading.add(key); const token=FT.token;
-    try{ const {report}=await runJob('photo-details',[INS.selection.id],{file_id:key,include_location:includeLocation}); if(token!==FT.token||!INS.selection) return; INS.photos[key]=report.photo||null; }
+    try{ const {report}=await runJob('photo-details',[INS.selection.id],{file_id:key,include_location:includeLocation}); if(token!==FT.token||!INS.selection) return; INS.photos[key]=report.photo||null;
+      if(report.photo) runJob('image-preview',[INS.selection.id],{steps:[],file_id:key}).then(({report:r})=>{ if(token!==FT.token||!INS.photos[key]) return; INS.photos[key].src=r.before.data_uri; repaint('mf-inspect'); },()=>{ /* the facts stand without the picture */ }); }
     catch(_){ INS.photos[key]=null; }
     finally{ INS.loading.delete(key); }
     if(token===FT.token&&INS.rows[INS.index]&&INS.rows[INS.index].id===key) repaint('mf-inspect');
@@ -153,7 +154,7 @@ if(OfficeKitData.source==='real'){
       const photo=PHOTO_NAME.test(row.name)?INS.photos[row.id]:null;
       if(PHOTO_NAME.test(row.name)&&!Object.prototype.hasOwnProperty.call(INS.photos,row.id)) photoLoad(row);
       const loc=photo&&(!photo.location.present?'None':photo.location.text?`${esc(photo.location.text)} · <a class="link" data-mfloc="hide">Hide</a>`:'Hidden · <a class="link" data-mfloc="show">Show</a>');
-      const photoCard=photo?`<div class="card" id="ft-photo"><h2>Photo</h2><div class="kv">${photo.taken?kv('Taken',esc(exifDate(photo.taken))):''}${photo.camera?kv('Camera',esc(photo.camera)):''}${kv('Size',`${photo.width} × ${photo.height}${photo.dpi?` · ${photo.dpi} DPI`:''}`)}${kv('Location',loc)}${photo.colors.length?kv('Colors',`<span class="mf-sw">${photo.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span> <a class="link" data-mfhex>Copy HEX</a>`):''}</div><p class="faint mf-hint">Remove location and camera info: <a class="link" data-mfclean>Make a clean copy…</a></p></div>`:'';
+      const photoCard=photo?`<div class="card" id="ft-photo"><h2>Photo</h2><div class="mf-photo">${photo.src?`<img src="${esc(photo.src)}" alt="${esc(FC.baseName(row.name))}">`:''}<div class="kv">${photo.taken?kv('Taken',esc(exifDate(photo.taken))):''}${photo.camera?kv('Camera',esc(photo.camera)):''}${kv('Size',`${photo.width} × ${photo.height}${photo.dpi?` · ${photo.dpi} DPI`:''}`)}${kv('Location',loc)}${photo.colors.length?kv('Colors',`<span class="mf-sw">${photo.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span> <a class="link" data-mfhex>Copy HEX</a>`):''}</div></div><p class="faint mf-hint">Remove location and camera info: <a class="link" data-mfclean>Make a clean copy…</a></p></div>`:'';
       const mime=row.mime_type&&row.mime_type!=='application/octet-stream'?` · ${row.mime_type}`:'';
       const where=nativeInvoke()?'In the folder you chose · <a class="link" data-mfreveal>Show in Finder</a>':'Not available outside the desktop app';
       const sum=(key,label,note)=>kv(label+note,`<span class="mono mf-hash" title="${esc(row[key])}">${esc(row[key])}</span>`,`<button class="row-act" data-mfcopy="${key}" aria-label="Copy ${label} checksum">Copy</button>`);
@@ -195,7 +196,8 @@ if(OfficeKitData.source==='real'){
     if(from!==undefined) options.modifiedFrom=from; if(to!==undefined) options.modifiedTo=to;
     if(from!==undefined&&to!==undefined&&from>to){ say('The start date is after the end date.','bad'); repaint('mf-find'); return; }
     const token=stale(); F.report=null; say('Searching this folder…'); repaint('mf-find');
-    try{ const {id,report}=await runJob('find-files',[F.selection.id],options); if(!current(token)) return; F.jobId=id; F.report=report; say(''); }
+    try{ const {id,report}=await runJob('find-files',[F.selection.id],options); if(!current(token)) return; F.jobId=id; F.report=report; say('');
+      if(F.chip==='old'&&!FC.findCount('old')) F.chip=(FC.FIND_CHIPS.find(([k])=>FC.findCount(k)>0)||[F.chip])[0]; } // open on something that was found
     catch(e){ if(!current(token)) return; say(e.message,'bad'); }
     repaint('mf-find');
   }
@@ -250,7 +252,7 @@ if(OfficeKitData.source==='real'){
   }
   BESPOKE['mf-compare']=(spec,v,t)=>{
     const files=C.mode==='files', rep=C.report, both=C.slots[0]&&C.slots[1];
-    const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg" role="group" aria-label="Compare">${[['folders','Folders'],['files','Files']].map(([k,l])=>`<button aria-pressed="${k===C.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
+    const tabs=`<div class="ttabs" role="tablist">${['Text','Files & folders','Images'].map(x=>`<button role="tab" aria-selected="${x==='Files & folders'}" data-mftab="${x}">${x}</button>`).join('')}<span class="pg-sp"></span><div class="seg mf-headseg" role="group" aria-label="Compare">${[['files','Files'],['folders','Folders']].map(([k,l])=>`<button aria-pressed="${k===C.mode}" data-mfmode="${k}">${l}</button>`).join('')}</div></div>`;
     const side=i=>{ const s=C.slots[i], L='AB'[i]; return s?mfChosen(files?'file':'folder',s.displayNames.join(', '),`${files?'File':'Folder'} ${L}`,[[`side${i}`,`Change ${files?'file':'folder'} ${L}…`]]):mfZone(files?'file':'folder',`${files?'File':'Folder'} ${L}`,'',[[`side${i}`,`Choose ${files?'file':'folder'} ${L}…`]]); };
     let res='', btn=null, fallback='';
     if(rep&&!files){
@@ -270,7 +272,7 @@ if(OfficeKitData.source==='real'){
     v.innerHTML=`<div class="tool" style="max-width:980px">${tabs}${lockLine(t)}<div class="pair">${side(0)}${side(1)}</div>${rep?'':`<p class="faint mf-hint">${files?'Drop two files to see if they are identical, or where they first differ.':'Drop two folders to see what differs, what is only on one side and what is the same.'}</p>`}<div style="margin-top:12px">${res}</div></div>`;
     hydrate(v); ownBar(statusHtml(fallback),btn?[btn]:[],barCls());
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
-      if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool('folder_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
+      if((el=q('[data-mftab]'))){ const x=el.dataset.mftab; if(x==='Text') openTool(BYID.text_diff?'text_diff':'json_compare'); else if(x==='Images'&&BYID.image_compare) openTool('image_compare'); return; }
       if((el=q('[data-mfmode]'))){ if(el.dataset.mfmode===C.mode) return; stale(); compareDrop(); C.mode=el.dataset.mfmode; say(''); repaint(); return; }
       if((el=q('[data-mfpick]'))){ if(!askPaid(spec)) return; const i=+el.dataset.mfpick.slice(4), pair=C.mode==='files';
         choose(pair?'files':'folder').then(sel=>{ if(!sel) return;
@@ -335,7 +337,7 @@ if(OfficeKitData.source==='real'){
       body=`<div class="card" style="margin-top:12px;padding:6px 8px"><table class="tb"><thead><tr><th style="width:28px"><span class="mf-cb" role="checkbox" tabindex="0" id="ft-select-all" aria-checked="${all?'true':Z.picked.size?'mixed':'false'}" data-mfall aria-label="Select all entries"></span></th><th>Name</th><th class="r">Size</th></tr></thead><tbody>${Z.entries.map(e=>`<tr${e.extractable?'':' class="mf-dim"'}><td><span class="mf-cb ft-entry" role="checkbox" tabindex="0" aria-checked="${Z.picked.has(e.id)}" ${e.extractable?'':'aria-disabled="true"'} data-mfent="${esc(e.id)}" aria-label="Select ${esc(e.name)}"></span></td><td>${e.kind==='directory'?'📁 ':''}${esc(e.name)}</td><td class="r">${e.kind==='directory'?'—':esc(FC.bytesText(e.size_bytes))}</td></tr>`).join('')}</tbody></table></div>${Z.total>Z.entries.length?`<p class="faint mf-hint">Archives with more than ${FC.ARCHIVE_PICK_LIMIT} entries list the first ${Z.entries.length} and extract everything.</p>`:''}`;
       ready=true;
     } else if(!open&&Z.selection){
-      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Make ZIP of ${FC.count(Z.items,'item')}</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>`;
+      body=`<div class="fld" style="margin-top:12px;max-width:420px"><label for="ft-zip-name">Make ZIP of ${FC.count(Z.items,'item')}</label><div class="input"><input id="ft-zip-name" data-mfin="zn" maxlength="100" autocomplete="off" value="${esc(Z.makeName)}"><span class="unit">.zip</span></div><div class="help">Saved wherever you choose next. The files you picked are not changed.</div></div>${Z.selection.displayNames.length>1?`<div class="card mf-zin"><h2>What goes in</h2><ul>${Z.selection.displayNames.slice(0,200).map(n=>`<li>${ico('file')}<span>${esc(n)}</span></li>`).join('')}</ul>${Z.selection.displayNames.length>200?`<p class="faint mf-hint">and ${(Z.selection.displayNames.length-200).toLocaleString('en-US')} more</p>`:''}</div>`:''}`;
       ready=true;
     }
     mfKeepFocus(v,()=>{

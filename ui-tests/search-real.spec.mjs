@@ -82,3 +82,12 @@ test('the filter on Tools narrows the open group only; ⌘K is the search that l
   await page.locator('#wall [data-ok-pal]').click();
   await expect(page.locator('#pin')).toHaveValue('mortgage');
 });
+
+test('a name that is a term is shown in plain words, and typing the term still finds it', async ({ page }) => {
+  const exif = rec('image_exif_view', 'EXIF Viewer', 'Images');
+  await serveCatalogue(page, { tools: [exif], search: () => [] });
+  await openApp(page);
+  await palette(page, 'exif');
+  await expect(results(page)).toContainText('Camera and location details');
+  await expect(results(page)).not.toContainText('EXIF Viewer');
+});
