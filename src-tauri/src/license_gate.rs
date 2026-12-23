@@ -535,29 +535,26 @@ impl LicenseGate {
         loop {
             let entitlement = self.entitlement(clock());
             match &entitlement {
-                Some(body) => transport.put(body)?,
+                Some((_, body)) => transport.put(body)?,
                 None => transport.delete()?,
             }
-            let now = self.entitlement(clock());
-            let unchanged = match (&entitlement, &now) {
-                // The remaining time is always a little less.
-                (Some(sent), Some(now)) => {
-                    (&sent.activation_id, &sent.features) == (&now.activation_id, &now.features)
-                }
-                (sent, now) => sent.is_none() == now.is_none(),
+            // Compared by when it ends: the time left is always a little less.
+            let licence = |entitlement: Option<(GateSummary, EntitlementPush)>| {
+                entitlement.map(|(summary, _)| summary)
             };
-            if unchanged {
+            if licence(entitlement) == licence(self.entitlement(clock())) {
                 return Ok(());
             }
         }
     }
 
-    fn entitlement(&self, now_epoch: Option<u64>) -> Option<EntitlementPush> {
+    fn entitlement(&self, now_epoch: Option<u64>) -> Option<(GateSummary, EntitlementPush)> {
         if self.state(now_epoch) != LockState::Active {
             return None;
         }
         let summary = locked(&self.shared.inner).summary.clone()?;
-        push_body(&summary, now_epoch?)
+        let body = push_body(&summary, now_epoch?)?;
+        Some((summary, body))
     }
 
     /// Record an evaluation without contacting the sidecar (startup: the sidecar is not up yet).
@@ -1456,6 +1453,23 @@ mod tests {
         let interrupted = Interrupted(gate.clone(), Recorder::default());
         gate.push_current(clock, &interrupted).unwrap();
         assert_eq!(*interrupted.1.calls.borrow(), ["PUT 1800", "DELETE"]);
+
+        /// Renews the licence while the first push is on its way.
+        struct Renewed(LicenseGate, Recorder);
+        impl EntitlementTransport for Renewed {
+            fn put(&self, body: &EntitlementPush) -> Result<(), PushError> {
+                self.0
+                    .evaluate_locally(NOW, || Evaluation::Active(summary(None)));
+                self.1.put(body)
+            }
+            fn delete(&self) -> Result<(), PushError> {
+                self.1.delete()
+            }
+        }
+        gate.evaluate_locally(NOW, || Evaluation::Active(summary(Some(NOW + 90))));
+        let renewed = Renewed(gate.clone(), Recorder::default());
+        gate.push_current(clock, &renewed).unwrap();
+        assert_eq!(*renewed.1.calls.borrow(), ["PUT 90", "PUT 1800"]);
 
         *transport.fail.borrow_mut() = Some(PushError::Unavailable);
         assert_eq!(
@@ -2752,11 +2766,13 @@ mod tests {
     }
 
     fn command_names(source: &str) -> BTreeSet<String> {
-        let marker = ["#[tauri", "::command]"].concat();
+        // Also with options, such as `(async)`.
+        let marker = ["#[tauri", "::command"].concat();
         let lines: Vec<&str> = source.lines().collect();
         let mut names = BTreeSet::new();
         for (index, line) in lines.iter().enumerate() {
-            if line.trim() != marker {
+            let options = line.trim().strip_prefix(marker.as_str());
+            if !options.is_some_and(|rest| rest.starts_with([']', '('])) {
                 continue;
             }
             let declaration = lines[index + 1..]
@@ -2789,6 +2805,16 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn the_command_scan_sees_commands_with_options() {
+        let marker = ["#[tauri", "::command"].concat();
+        let source = format!(
+            "{marker}]\nfn plain() {{}}\n{marker}(async)]\npub fn waits() {{}}\n{marker}s]\nfn other() {{}}\n"
+        );
+        let names: Vec<String> = command_names(&source).into_iter().collect();
+        assert_eq!(names, ["plain", "waits"]);
     }
 
     #[test]

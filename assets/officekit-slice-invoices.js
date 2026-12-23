@@ -275,15 +275,24 @@ window.OfficeKitExtensions.register({
       fields.set(id, { input, record, key, label });
       return input;
     }
-    async function request(path, method = 'GET', body = null, binary = false) {
+    // Requests that fail together share one reconnection.
+    let reattaching = null;
+    /** The helper forgets the open folder when it stops after a while without use. The page's own data stays as it is. */
+    async function reattach() {
+      reattaching ||= invoke('invoice_library_reconnect', { bindingId: state.library.id }).finally(() => { reattaching = null; });
+      try { await reattaching; return true; } catch { return false; }
+    }
+    async function request(path, method = 'GET', body = null, binary = false, again = true) {
       const options = { method, headers: { 'Content-Type': 'application/json' } };
       if (body !== null) options.body = JSON.stringify(body);
       const response = await fetchImpl(apiUrl(path), options);
       if (!response.ok) {
         let payload;
         try { payload = (await response.json()) || {}; } catch { payload = {}; }
+        // Refused before anything was done, so sending it again cannot do it twice.
+        if (again && state.library && payload.error?.code === 'LIBRARY_NOT_FOUND' && await reattach()) return request(path, method, body, binary, false);
         const error = new Error(payload.error?.message || payload.detail || `Invoice request failed (${response.status}).`);
-        error.status = response.status; error.details = payload.error?.details || []; throw error;
+        error.status = response.status; error.code = payload.error?.code; error.details = payload.error?.details || []; throw error;
       }
       if (binary) return response.blob();
       const result = await response.json();
@@ -404,7 +413,14 @@ window.OfficeKitExtensions.register({
       await run(async () => {
         state.opening = true;
         try {
-          if (state.library) { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
+          if (state.library) {
+            try { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
+            catch (error) {
+              if (error.code !== 'LIBRARY_NOT_FOUND') throw error;
+              // Its folder could not be opened again: the list offers Locate….
+              state.missing[state.library.id] = true; state.library = null;
+            }
+          }
           await loadBindings();
           const last = readJson(LAST_KEY, '');
           const binding = state.bindings.find(item => item.id === last);

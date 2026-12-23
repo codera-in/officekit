@@ -6,6 +6,7 @@
 //! be told about a restart.
 
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -19,6 +20,11 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_secs(60);
 const STOP_WAIT: Duration = Duration::from_secs(30);
 /// How long a request waits for a start.
 const START_WAIT: Duration = Duration::from_secs(60);
+
+/// The deadline for a request to Python that may take `seconds` itself: it may have to start Python first.
+pub const fn with_start(seconds: u64) -> Duration {
+    Duration::from_secs(seconds + START_WAIT.as_secs())
+}
 const CONNECT_RETRY: Duration = Duration::from_millis(100);
 /// After failed starts in a row, requests are refused at once for this long instead of trying again.
 const RETRY_DELAYS: [Duration; 3] = [
@@ -64,6 +70,8 @@ pub trait Host {
     fn ended_within(&self, child: &mut Self::Child, wait: Duration) -> bool;
     /// Asks it to stop. False when it still holds work or did not answer.
     fn ask_to_stop(&self) -> bool;
+    /// It refused to stop and takes requests again.
+    fn goes_on(&self) {}
     fn kill(&self);
 }
 
@@ -166,6 +174,28 @@ impl Backend {
         let mut inner = self.lock();
         self.used(&mut inner);
         self.want(&mut inner);
+    }
+
+    /// Starts Python once for each app version. macOS checks new files at their first start, which takes
+    /// about half a minute, so that is over before somebody needs a tool. A start that fails is tried
+    /// again at the next launch.
+    pub async fn start_once_for(&self, version: &str, marker: &Path) {
+        if std::fs::read_to_string(marker).is_ok_and(|started| started == version) {
+            return;
+        }
+        let mut changes = self.changes();
+        self.prewarm();
+        let ended = |state: &State| matches!(state, State::Ready | State::Failed);
+        let ready = matches!(changes.wait_for(ended).await.as_deref(), Ok(State::Ready));
+        if ready {
+            let written = marker
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(marker, version));
+            if let Err(error) = written {
+                eprintln!("OfficeKit could not note its first start: {}", error.kind());
+            }
+        }
     }
 
     /// False when a start failed a moment ago and is not tried again yet.
@@ -278,9 +308,9 @@ impl Backend {
                 continue;
             }
             if host.ask_to_stop() {
-                if !host.ended_within(&mut child, STOP_WAIT) {
+                // Until it is really gone it still has the port, so no other one can start.
+                while !host.ended_within(&mut child, STOP_WAIT) {
                     host.kill();
-                    host.ended_within(&mut child, STOP_WAIT);
                 }
                 return;
             }
@@ -288,6 +318,8 @@ impl Backend {
             inner.ask_at = Instant::now() + ASK_AGAIN_AFTER;
             inner.wanted = false;
             self.set(&mut inner, State::Ready);
+            drop(inner);
+            host.goes_on();
         }
     }
 

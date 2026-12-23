@@ -40,7 +40,10 @@ fn serve_once(status: &'static str) -> (SocketAddr, thread::JoinHandle<String>) 
 #[test]
 fn python_is_asked_with_the_grant_and_only_202_counts_as_stopping() {
     let (address, server) = serve_once("202 Accepted");
-    assert!(request_stop(address, &tokens(), "idle", false));
+    assert_eq!(
+        request_stop(address, &tokens(), "idle", false),
+        StopAnswer::Stopping
+    );
     let request = server.join().unwrap();
     assert!(request.starts_with("POST /api/runtime-shutdowns HTTP/1.1\r\n"));
     let lower = request.to_lowercase();
@@ -50,17 +53,24 @@ fn python_is_asked_with_the_grant_and_only_202_counts_as_stopping() {
         serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(body, json!({"reason": "idle", "force": false}));
 
-    for status in ["409 Conflict", "401 Unauthorized", "200 OK"] {
+    for (status, expected) in [
+        ("409 Conflict", StopAnswer::Refused),
+        ("401 Unauthorized", StopAnswer::Unknown),
+        ("200 OK", StopAnswer::Unknown),
+    ] {
         let (address, server) = serve_once(status);
-        assert!(!request_stop(address, &tokens(), "quit", true), "{status}");
+        assert_eq!(
+            request_stop(address, &tokens(), "quit", true),
+            expected,
+            "{status}"
+        );
         server.join().unwrap();
     }
-    assert!(!request_stop(
-        ([127, 0, 0, 1], 9).into(),
-        &tokens(),
-        "quit",
-        true
-    ));
+    let nobody = ([127, 0, 0, 1], 9).into();
+    assert_eq!(
+        request_stop(nobody, &tokens(), "quit", true),
+        StopAnswer::Unknown
+    );
 }
 
 #[test]
@@ -93,26 +103,69 @@ fn a_rename_counts_only_while_it_moves_files() {
 fn a_licence_change_reaches_a_running_python_and_waits_for_the_start_otherwise() {
     let nowhere = ([127, 0, 0, 1], 9).into();
     let unavailable = || Err(PushError::Unavailable);
+    let licence = LicenceState::default();
+    let nobody = || panic!("nothing to push to");
     let stopped = Backend::new(nowhere, None);
+    assert_eq!(push_if_running(&stopped, &licence, nobody), Ok(()));
+    let running = crate::backend::tests::in_state(nowhere, State::Ready);
     assert_eq!(
-        push_if_running(&stopped, || panic!("nothing to push to")),
-        Ok(())
-    );
-    let running = crate::backend::tests::running(nowhere);
-    assert_eq!(
-        push_if_running(&running, unavailable),
+        push_if_running(&running, &licence, unavailable),
         Err(PushError::Unavailable)
     );
-    assert_eq!(push_if_running(&running, || Ok(())), Ok(()));
+    assert_eq!(push_if_running(&running, &licence, || Ok(())), Ok(()));
+
+    // Until it has proved that it is ours, whatever has the port gets no token.
+    let starting = crate::backend::tests::in_state(nowhere, State::Starting);
+    assert_eq!(push_if_running(&starting, &licence, nobody), Ok(()));
+    licence.verified.store(true, SeqCst);
+    assert_eq!(
+        push_if_running(&starting, &licence, unavailable),
+        Err(PushError::Unavailable)
+    );
+
     // Asked to stop, it may still say no and go on with the licence it has.
-    let stopping = crate::backend::tests::stopping(nowhere);
-    let pushed = std::cell::Cell::new(false);
-    let push = || {
-        pushed.set(true);
+    assert!(!licence.missed.load(SeqCst));
+    let stopping = crate::backend::tests::in_state(nowhere, State::Stopping);
+    let pushes = std::cell::Cell::new(0);
+    let failing = || {
+        pushes.set(pushes.get() + 1);
         unavailable()
     };
-    assert_eq!(push_if_running(&stopping, push), Ok(()));
-    assert!(pushed.get());
+    assert_eq!(push_if_running(&stopping, &licence, failing), Ok(()));
+    assert_eq!(pushes.get(), 1);
+    assert!(licence.missed.load(SeqCst), "given again if it goes on");
+
+    // It said no while the push was failing: pushed again, and a failure is reported.
+    let refused = crate::backend::tests::in_state(nowhere, State::Stopping);
+    let pushes = std::cell::Cell::new(0);
+    let failing = || {
+        pushes.set(pushes.get() + 1);
+        crate::backend::tests::put_in_state(&refused, State::Ready);
+        unavailable()
+    };
+    assert_eq!(
+        push_if_running(&refused, &licence, failing),
+        Err(PushError::Unavailable)
+    );
+    assert_eq!(pushes.get(), 2);
+}
+
+#[test]
+fn a_missed_licence_change_is_given_only_to_a_python_that_proves_itself_again() {
+    let licence = LicenceState::default();
+    give_missed(
+        &licence,
+        || panic!("nothing was missed"),
+        || panic!("given"),
+    );
+    licence.missed.store(true, SeqCst);
+    give_missed(&licence, || true, || panic!("it may still stop"));
+    licence.refused.store(true, SeqCst);
+    give_missed(&licence, || false, || panic!("given to a stranger"));
+    assert!(licence.missed.load(SeqCst), "kept for the next time");
+    let given = std::cell::Cell::new(false);
+    give_missed(&licence, || true, || given.set(true));
+    assert!(given.get() && !licence.missed.load(SeqCst));
 }
 
 /// The same process as in the app, started from the source checkout instead of the bundle.
@@ -176,7 +229,7 @@ impl Host for FromSource {
     }
 
     fn ask_to_stop(&self) -> bool {
-        request_stop(self.backend.address(), &tokens(), "idle", false)
+        request_stop(self.backend.address(), &tokens(), "idle", false) == StopAnswer::Stopping
     }
 
     fn kill(&self) {
@@ -288,7 +341,10 @@ fn a_real_python_starts_for_a_request_and_stops_when_idle() {
     assert_eq!(*host.pid.lock().unwrap(), third);
 
     backend.quit();
-    assert!(request_stop(port, &tokens(), "quit", true));
+    assert_eq!(
+        request_stop(port, &tokens(), "quit", true),
+        StopAnswer::Stopping
+    );
     assert!(backend.stopped_within(QUIT_WAIT));
     supervisor.join().unwrap();
     let left: Vec<_> = std::fs::read_dir(home.join(".officekit"))

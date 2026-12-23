@@ -2147,12 +2147,20 @@ impl Worker {
             let _ = window.unminimize();
             let _ = window.set_focus();
         }
+        // On a thread of its own: Python may have to start first, and copies are recorded on this one.
+        let (app, sidecar, key) = (self.app.clone(), self.sidecar(), key.to_string());
+        std::thread::spawn(move || Self::open_in_window(&app, sidecar, paths, &key));
+    }
+
+    fn open_in_window(
+        app: &tauri::AppHandle,
+        sidecar: Option<Sidecar>,
+        paths: Vec<std::path::PathBuf>,
+        key: &str,
+    ) {
         let result = (|| {
-            let sidecar = self
-                .sidecar()
-                .ok_or("OfficeKit is still starting. Try again in a moment.")?;
-            let grant = self
-                .app
+            let sidecar = sidecar.ok_or("OfficeKit is still starting. Try again in a moment.")?;
+            let grant = app
                 .try_state::<crate::workspace_native::NativeGrantToken>()
                 .ok_or("OfficeKit is still starting. Try again in a moment.")?
                 .0
@@ -2163,19 +2171,16 @@ impl Worker {
                 &grant,
                 &sidecar.token,
             )?;
-            self.app
-                .try_state::<crate::workspace_native::FileIntakeQueue>()
+            app.try_state::<crate::workspace_native::FileIntakeQueue>()
                 .ok_or("OfficeKit is still starting. Try again in a moment.")?
                 .push_launcher_choice(selection, key)
         })();
         match result {
             Ok(()) => {
-                let _ = self.app.emit("officekit-file-intake", json!({}));
+                let _ = app.emit("officekit-file-intake", json!({}));
             }
             Err(message) => {
-                let _ = self
-                    .app
-                    .emit("officekit-file-intake-error", json!({ "message": message }));
+                let _ = app.emit("officekit-file-intake-error", json!({ "message": message }));
             }
         }
     }

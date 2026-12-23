@@ -27,7 +27,7 @@ from .engine_file_inspect import DEVELOPMENT_ONLY_KINDS, INSPECT_KINDS, FileAgeO
 from .engine_file_tools import FindFilesOptions, date_taken_name, find_files, inspect_files
 from .engine_file_type import FileTypeDetector
 from .engine_name_marks import settle
-from .engine_rename_journal import TEMPORARY_PREFIX
+from .engine_rename_journal import TEMPORARY_PREFIX, sync_folder
 from .engine_rename_suggest import MAX_SUGGESTIONS, RenameScan, skip_folder
 from .engine_similar_images import SimilarImageEngine
 from . import engine_archive_manager
@@ -448,6 +448,8 @@ class FileJobStore:
             self._check(job)
             result = self._compute(job, grant)
             self._retain_result(job, result)
+            # First, or the finished job counts as out of date for a moment.
+            job.expires = self.clock() + JOB_TTL
             job.state = 'ready'
             job.phase = 'Complete'
             if job.request.kind == 'duplicates' and job.request.options.get('match_kind') != 'folders':
@@ -1168,6 +1170,8 @@ class FileJobStore:
         preview = self.previews.get(key) if undoing else self.previews.pop(key, None)
         if not preview or preview['expires'] <= self.clock():
             raise FileExistsError('Rename preview is stale')
+        if self.journal is not None and self.journal.is_stranded({path for item, target in preview['mapping'] for path in (item.path, target)}):
+            raise FileExistsError('An earlier rename of these files was cut off and could not be put right yet. Check that the folder can be changed, then try again.')
         mapping, missing = self._present(preview['mapping'], undoing)
         sources = {item.path for item, target in mapping}
         for item, target in mapping:
@@ -1208,6 +1212,9 @@ class FileJobStore:
             for original, temporary, target, parent, expected in staged:
                 exclusive_rename(temporary, target, parent)
                 published.append((original, temporary, target, parent, expected))
+            # The new names must be on disk before the record says that all files have moved.
+            for parent in folders.values():
+                sync_folder(parent)
             undo_id = None
             if staged and not preview.get('undo'):
                 undo_id = self._remember_undo(selection_id, [(item, target) for item, target, _ in moves], journal_id if journaled else None)
@@ -1215,9 +1222,10 @@ class FileJobStore:
             if 'declined' in preview:
                 self._settle_names([(item, target) for item, target in mapping] + [(item, item.path) for item in preview['declined']])
             if journaled:
-                self.journal.remove(journal_id)
+                self.journal.remove(journal_id, needed=True)
             if undoing:
-                self._forget_undo(key)
+                with contextlib.suppress(OSError):  # its files have moved back, so it finds nothing to undo
+                    self._forget_undo(key)
             return {'renamed': len(staged), 'missing': missing, 'rollback': None, 'complete': True, 'undoId': undo_id}
         except Exception:
             rollback_complete = True
@@ -1225,7 +1233,8 @@ class FileJobStore:
                 try:
                     if identity(os.stat(target, dir_fd=parent, follow_symlinks=False))[:4] != expected[:4]:
                         raise OSError('Rename target changed during recovery')
-                    exclusive_rename(target, original, parent)
+                    # By way of the temporary name, so files that swapped names do not block each other.
+                    exclusive_rename(target, temporary, parent)
                 except OSError:
                     rollback_complete = False
             for original, temporary, target, parent, expected in reversed(staged):
@@ -1236,8 +1245,11 @@ class FileJobStore:
                     pass
                 except OSError:
                     rollback_complete = False
+            for parent in folders.values():
+                sync_folder(parent)
             if rollback_complete and self.journal is not None:
-                self.journal.remove(journal_id)
+                with contextlib.suppress(OSError):  # the files have their old names, so the record can do no harm
+                    self.journal.remove(journal_id)
             recovery = []
             for item, target_path in mapping:
                 original = os.path.basename(item.path)
@@ -1289,8 +1301,13 @@ class FileJobStore:
             if undoing:
                 # Many Mac apps save by replacing the file: a new inode, but the creation time is carried over.
                 # Files unpacked from an archive share whole-second creation times, so those prove nothing.
-                same = now[:2] == item.signature[:2] or (now[0] == item.signature[0] and bool(now[5]) and now[5] % 1_000_000_000 != 0 and now[5] == item.signature[5])
-                if not stat.S_ISREG(value.st_mode) or not same:
+                created = bool(now[5]) and now[5] % 1_000_000_000 != 0 and now[5] == item.signature[5]
+                if now[0] != item.signature[0]:
+                    # Another drive, or the same one under a new number. A backup can have the same names, sizes, times
+                    # and even file ids, so nothing here tells them apart.
+                    missing, away = missing + 1, True
+                    continue
+                if not stat.S_ISREG(value.st_mode) or not (now[1] == item.signature[1] or created):
                     missing += 1
                     continue
             elif not stat.S_ISREG(value.st_mode) or now[:4] != item.signature[:4]:
@@ -1326,9 +1343,10 @@ class FileJobStore:
             return True
 
     def _forget_undo(self, key):
+        preview = self.previews.pop(key, None)
         if self.journal is not None:
             self.journal.remove(key)
-        return self.previews.pop(key, None)
+        return preview
 
     def _remember_undo(self, selection_id, renamed, journal_id=None):
         """Keep the reverse of a finished rename so it can be undone later: on disk when the rename is written down."""
@@ -1338,15 +1356,21 @@ class FileJobStore:
                 signature = identity(os.lstat(target))
             except OSError:
                 return None
+            if signature[:2] != item.signature[:2]:
+                continue  # another program has put its own file there already: that one is not ours to rename
             folder = os.path.dirname(item.name)
             name = f'{folder}/{os.path.basename(target)}' if folder else os.path.basename(target)
             reverse.append((dataclasses.replace(item, path=target, name=name, signature=signature), item.path))
+        if not reverse:
+            return None
         key = journal_id or str(uuid.uuid4())
         saved = journal_id is not None and self.journal.finish(key, selection_id, self.selections.get(selection_id), reverse, UNDO_TTL)
         with self.lock:
             undos = sorted((k for k, preview in self.previews.items() if preview.get('undo')), key=lambda k: self.previews[k]['expires'])
             for stale in undos[:max(0, len(undos) - MAX_UNDOS + 1)]:
-                dropped = self._forget_undo(stale)['selection']
+                dropped = self.previews[stale]['selection']
+                with contextlib.suppress(OSError):
+                    self._forget_undo(stale)
                 if not any(preview.get('undo') and preview['selection'] == dropped for preview in self.previews.values()):
                     self.selections.release(dropped)
             # Undo works for the rest of the session, so the selection it needs must live as long.

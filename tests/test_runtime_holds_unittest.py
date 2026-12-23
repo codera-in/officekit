@@ -291,6 +291,14 @@ class Process:
             [sys.executable, str(ROOT / "backend_main.py")], cwd=ROOT, stderr=subprocess.PIPE,
             env={**os.environ, "HOME": str(home), "APPDATA": str(home), "XDG_STATE_HOME": str(home), "TMPDIR": str(temporary), "OFFICEKIT_API_PORT": str(self.port),
                  "OFFICEKIT_API_TOKEN": self.token, "OFFICEKIT_NATIVE_GRANT_TOKEN": GRANT})
+        try:
+            self.wait_until_ready()
+        except BaseException:
+            self.child.kill()
+            self.child.communicate()
+            raise
+
+    def wait_until_ready(self):
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             try:

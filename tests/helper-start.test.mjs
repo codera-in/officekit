@@ -218,6 +218,16 @@ test('an open PDF is reported as closed when the helper ends, but not by an idle
   idle.emit('stopping');
   idle.emit('stopped');
   assert.deepEqual(idle.popups, []);
+
+  // A PDF nobody used for half an hour no longer holds off the stop, but its page is still there.
+  const expired = await load({ id: 'tab-pdf-editor', state: 'ready', editor: { state: { document: { id: 'c' } }, forget() { this.state.document = null; } } });
+  expired.emit('stopping');
+  expired.emit('ready');
+  assert.deepEqual(expired.popups, [], 'a refused stop loses nothing');
+  expired.emit('stopping');
+  expired.emit('stopped');
+  expired.emit('starting');
+  assert.equal(expired.popups.length, 1);
 });
 
 test('opening a tool starts the helper, and the pages the app answers itself do not', async () => {

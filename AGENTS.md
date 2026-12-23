@@ -26,6 +26,10 @@ Add regression tests with bug fixes, covering invalid input, boundaries, failure
 
 Use Conventional Commit prefixes such as `feat:`, `fix:`, `docs:`, or `chore(tauri):`. Pull requests should explain user-visible behavior, link an issue, list tests/platforms checked, and include UI screenshots. Call out packaging, permission, and configuration changes.
 
+## Review
+
+Before a pull request into `main` is merged, somebody other than its author reviews it: CodeRabbit or the review board (`/se-review`). The author's own review does not count. Only the owner can decide otherwise, for one pull request, and its description says so. Use the checklist in `.claude/se-rules/personas/reviewer.md`. When an outside review finds a real problem that ours missed, the same pull request adds the regression test, the pitfall entry and, when no rule would have caught it, the rule (rule 8 there). Owner rule, 2026-12-23.
+
 ## Security & Configuration
 
 Never commit signing credentials, license secrets, private files, or installers. Keep network use explicit; validate paths and archive contents, and avoid shell-interpolated input. Review `docs/TESTING.md` before changing file-processing or licensing boundaries.

@@ -13,10 +13,14 @@ pub fn running(address: SocketAddr) -> Arc<Backend> {
     backend
 }
 
-pub fn stopping(address: SocketAddr) -> Arc<Backend> {
+pub fn in_state(address: SocketAddr, state: State) -> Arc<Backend> {
     let backend = running(address);
-    backend.set(&mut backend.lock(), State::Stopping);
+    put_in_state(&backend, state);
     backend
+}
+
+pub fn put_in_state(backend: &Backend, state: State) {
+    backend.set(&mut backend.lock(), state);
 }
 
 fn nowhere() -> SocketAddr {
@@ -31,6 +35,8 @@ struct Fake {
     broken_starts: Mutex<usize>,
     holds_work: Mutex<bool>,
     ignores_stop: Mutex<bool>,
+    /// Attempts to end it that do not work.
+    survives_kills: Mutex<usize>,
     alive: Mutex<bool>,
     ended: Condvar,
 }
@@ -89,9 +95,18 @@ impl Host for Arc<Fake> {
         true
     }
 
+    fn goes_on(&self) {
+        self.note("goes on");
+    }
+
     fn kill(&self) {
         self.note("kill");
-        self.end();
+        let mut survives = self.survives_kills.lock().unwrap();
+        if *survives > 0 {
+            *survives -= 1;
+        } else {
+            self.end();
+        }
     }
 }
 
@@ -171,6 +186,26 @@ fn a_prewarm_starts_it_without_waiting() {
 }
 
 #[test]
+fn a_new_version_is_started_once_ahead_of_time() {
+    let folder = std::env::temp_dir().join(format!("officekit-first-{}", uuid::Uuid::new_v4()));
+    let marker = folder.join("new").join("python-started");
+    let starts = |version: &str, broken: usize| {
+        let rig = Rig::new(None);
+        *rig.fake.broken_starts.lock().unwrap() = broken;
+        rig.runtime
+            .block_on(rig.backend.start_once_for(version, &marker));
+        rig.fake.log().len()
+    };
+    assert_eq!(starts("1.0.1", 1), 1);
+    assert!(!marker.exists(), "a failed start does not count");
+    assert_eq!(starts("1.0.1", 0), 1);
+    assert_eq!(starts("1.0.1", 0), 0);
+    assert_eq!(starts("1.0.2", 0), 1);
+    assert_eq!(starts("1.0.2", 0), 0);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn it_stops_when_idle_and_the_next_request_starts_it_again() {
     let rig = Rig::new(Some(TICK));
     drop(rig.enter().unwrap());
@@ -192,6 +227,16 @@ fn a_request_in_progress_keeps_it_up() {
 }
 
 #[test]
+fn it_counts_as_stopped_only_once_the_process_is_gone() {
+    let rig = Rig::new(Some(TICK));
+    *rig.fake.ignores_stop.lock().unwrap() = true;
+    *rig.fake.survives_kills.lock().unwrap() = 2;
+    drop(rig.enter().unwrap());
+    rig.until(State::Stopped);
+    assert_eq!(rig.fake.log(), ["start", "ask", "kill", "kill", "kill"]);
+}
+
+#[test]
 fn work_it_still_holds_keeps_it_up_and_requests_go_on() {
     let rig = Rig::new(Some(TICK));
     *rig.fake.holds_work.lock().unwrap() = true;
@@ -203,6 +248,11 @@ fn work_it_still_holds_keeps_it_up_and_requests_go_on() {
     }
     drop(rig.enter().unwrap());
     assert_eq!(rig.state(), State::Ready);
+    // The host hears of it once requests are taken again, and passes on what was missed.
+    while !rig.fake.log().contains(&"goes on") {
+        assert!(started.elapsed() < SOON);
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert_eq!(
         rig.fake
             .log()

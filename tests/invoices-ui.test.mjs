@@ -877,6 +877,31 @@ test('workspace section backs up, restores, switches, reloads and shows history'
   assert.match(h.text(), /Saved in the Invoices folder/);
 });
 
+test('a folder the helper forgot is connected again without losing the open draft', async () => {
+  const h = harness();
+  await h.setUp();
+  await draftInvoice(h);
+  const forgotten = { error: { code: 'LIBRARY_NOT_FOUND', message: 'Choose or reconnect the invoice folder first.', details: [] } };
+  const reconnections = () => h.invoked.filter(item => item.command === 'invoice_library_reconnect').length;
+  // Both are asked for at the same time and share one reconnection.
+  h.api.fail('GET', /\/clients/, 404, forgotten);
+  h.api.fail('GET', /\/items/, 404, forgotten);
+  const editor = h.wb.state.editor;
+  await h.wb.refresh();
+  assert.equal(reconnections(), 1);
+  assert.equal(h.wb.state.clients.length, 1);
+  assert.equal(h.wb.state.items.length, 1);
+  assert.equal(h.wb.state.editor, editor);
+
+  // Its folder is gone: the tool shows the list of folders instead of the same error each time.
+  h.api.fail('GET', /invoice-libraries\/lib$/, 404, forgotten);
+  h.failReconnect(new Error('The invoice folder is unavailable.'));
+  await h.wb.open();
+  assert.equal(h.wb.state.library, null);
+  assert.match(h.text(), /Open an invoice workspace/);
+  assert.match(h.text(), /Locate…/);
+});
+
 test('the last workspace reopens on its own; a missing one offers Locate…', async () => {
   const h = harness();
   await h.setUp();

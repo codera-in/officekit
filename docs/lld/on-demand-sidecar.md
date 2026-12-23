@@ -1,6 +1,6 @@
 # On-demand Python API — LLD
 
-**Version:** 1.7.2 · Rename recovery after a drive is connected again, and an undo that waits for it, 2026-12-23. Earlier: 1.7.1 · Python proves who it is before it gets a token, 2026-12-23. Earlier: 1.7.0 · Step 9 as built; repeated JSON keys when a clip is formatted, 2026-12-23. Earlier: 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
+**Version:** 1.7.5 · CodeRabbit reviews of #107: a repair stays in the folders of the rename that asks for it, an undo is refused on a drive with another number, a licence change missed during a stop is sent only after a refusal, 2026-12-23. Earlier: 1.7.4 · One background start for each new version, 2026-12-23. Earlier: 1.7.3 · CodeRabbit review of #102 and #103: renames that cannot be put right yet, licence changes during a start or stop, deadlines that include a start, 2026-12-23. Earlier: 1.7.2 · Rename recovery after a drive is connected again, and an undo that waits for it, 2026-12-23. Earlier: 1.7.1 · Python proves who it is before it gets a token, 2026-12-23. Earlier: 1.7.0 · Step 9 as built; repeated JSON keys when a clip is formatted, 2026-12-23. Earlier: 1.6.0 · Step 8 as built, 2026-12-23. Earlier: 1.5.0 · Step 7, folder watcher as built, 2026-12-23. Earlier: 1.4.0 · Step 7 without the folder watcher, as built, 2026-12-23. Earlier: 1.3.0 · Step 6 as built, 2026-12-23. Earlier: 1.2.0 · Step 5 as built, 2026-12-23. Earlier: 1.1.0 · Step 4 as built, 2026-12-23. Earlier: 1.0.0 · Step 1 as built, 2026-12-22.
 
 Design: `docs/hld/on-demand-sidecar.md`. This file covers steps 1 and 4 to 9; step 3 is in `docs/lld/global-desktop-tools.md`. Each later step adds its section when the
 owner has chosen to continue past the step 1 decision point.
@@ -148,7 +148,7 @@ default because it needs one running.
 | File | Change |
 |---|---|
 | `officekit/engines/engine_runtime.py` (new) | `RuntimeState` (requests in flight, the decision to stop) and `RuntimeMiddleware` |
-| `officekit/engines/engine_rename_journal.py` (new) | One private file per rename: `moving`, then `undo`; rollback at start, also when the drive has a new device number since |
+| `officekit/engines/engine_rename_journal.py` (new) | One private file per rename: `moving`, then `undo`; rollback at start, also when the drive has a new device number since. New names and entries are synced to disk in that order, where the drive can do it; not on Windows. An entry stays when its folder or all of its files are not there, and when a file still has a temporary name; a rename or undo of a file with a temporary name tries the rollback again and is refused while it fails. A folder that is not there is tried at the next start of Python. Only the folders of that rename are tried, one job at a time, and settled folders leave the entry. An entry is given up after 30 days. An undo moves nothing on a drive with another number and is kept until it expires. A used undo that cannot be deleted is emptied |
 | `officekit/engines/engine_file_jobs.py` | Writes the journal, restores an undo by its id; a rename or undo waits up to 30 s for the rollback at start, then asks to try again |
 | 13 stores | `holds()`: `(kind, seconds left)` per piece of work, None when it does not end by itself |
 | `app.py` | The two routes; `close_stores()` |
@@ -182,6 +182,10 @@ default because it needs one running.
 - **The licence comes before the first request.** Python counts as ready only when it has been offered the licence. A push
   that fails for 10 s does not hold the request any longer; the next push follows as usual.
 - **Idle means no request for 300 s.** Python is then asked, never told: a `409` keeps it, and it is asked again after 60 s.
+- **First launch of a version** starts Python once in the background (`start_once_for`), because the first start of new files takes about 30 s on a Mac. `python-started-version` in OfficeKit's own folder names the version once that start worked.
+- **Licence changes** go only to a process that proved it is ours. One that comes while Python is asked to stop is given again if Python refuses, so a deactivation is never lost.
+- **Stopped** means the process is gone. Until then it still has the port, and no other one is started.
+- **Deadlines** of the app's own requests to Python (`backend::with_start`) include the 60 s a start may take.
 - **Quit** waits 3 s, or up to 30 s while a rename journal says files are being moved, and then ends the process.
 - **The waiting text belongs to a press.** A request made within 1 s of a press on a tool's page may show it, after 0.3 s
   and only while Python is starting. Polls and loads on open never do. The line's earlier words come back afterwards.

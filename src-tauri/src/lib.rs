@@ -6994,6 +6994,14 @@ pub fn run() {
             })?;
         if !on_demand {
             backend.prewarm();
+        } else if let Some(folder) = clipboard_store::support_directory() {
+            let backend = backend.clone();
+            tauri::async_runtime::spawn(async move {
+                let marker = folder.join("python-started-version");
+                backend
+                    .start_once_for(env!("CARGO_PKG_VERSION"), &marker)
+                    .await;
+            });
         }
         let mut changes = backend.changes();
         let page = app.handle().clone();
