@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.1.0 → 1.2.0 | What an outside review finds becomes a test, a pitfall entry and, when needed, a rule (owner). |
 | 2026-12-23 | docs/PRD.md | 1.0.68 → 1.0.69 | ODS-2 exception: one background start for each new version (owner). |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.3 → 1.7.4 | How that start works. |
 | 2026-12-23 | .claude/se-rules/personas/reviewer.md | 1.0.0 → 1.1.0 | Checklist for state that outlives a request, a reviewer other than the author, and checking findings; #102 and #103 were merged on the author's review alone and 11 major findings came later (#105). |

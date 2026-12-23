@@ -1,5 +1,5 @@
 ---
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -39,3 +39,14 @@ version: 1.1.0
 7. **A finding is a claim.** Check it against the code and the existing tests
    before changing anything; a fix that breaks a test of intended behaviour is the
    wrong fix. Record what was rejected and why.
+8. **Learn from what others find.** When CodeRabbit, the owner or a user finds a
+   real problem that our own review did not raise, the pull request that fixes it
+   also contains or records, once per root cause:
+   - a regression test that fails without the fix;
+   - an Active entry in `docs/PITFALLS.md` that says why our review missed it. The
+     file is not in git: write it in the main checkout too, or new workspaces do
+     not get it;
+   - a new question in rule 5, or a new rule here, when none of the present ones
+     would have caught it.
+   The description of the pull request names the entries. Without them the review
+   is not closed.
