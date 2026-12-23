@@ -366,7 +366,7 @@ SPEC({
     if (mode === 'Percent of a value') {
       const p = req(v.percent), x = req(v.value);
       if (p < 0 || p > 1e6 || x < 0 || x > 1e12) bad();
-      return { kind: "kv", items: [[`${p}% of ${x}`, r2(p * x / 100).toFixed(2)]], formula: `${x.toLocaleString()} × ${p.toLocaleString()}%`, note: "Rounded to two decimal places.", copy: true, download: false };
+      const exact = p * x / 100, shown = r2(exact); return { kind: "kv", items: [[`${p}% of ${x}`, String(shown)]], formula: `${x.toLocaleString()} × ${p.toLocaleString()}%`, note: Math.abs(exact - shown) > 1e-9 ? "Rounded to two decimal places." : "", copy: true, download: false };
     }
     if (mode === 'Percentage change') {
       const o = req(v.original), n = req(v.newValue);
@@ -538,17 +538,17 @@ SPEC({
     const [R, G, B] = [c.r, c.g, c.b].map(x => x / 255), mx = Math.max(R, G, B), mn = Math.min(R, G, B), dl = mx - mn;
     let hue = dl === 0 ? 0 : mx === R ? ((G - B) / dl) % 6 : mx === G ? (B - R) / dl + 2 : (R - G) / dl + 4; hue *= 60; if (hue < 0) hue += 360;
     const L = (mx + mn) / 2, Sl = dl === 0 ? 0 : dl / (1 - Math.abs(2 * L - 1)), Sv = mx === 0 ? 0 : dl / mx, rd = x => Math.round(x);
-    const lum = [R, G, B].map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4), Y = 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
+    const solid = [c.r, c.g, c.b].map(x => Math.round(x * c.a + 255 * (1 - c.a))), lum = solid.map(x => x / 255).map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4), Y = 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
     const ratio = 1.05 / (Y + 0.05), badge = `${(Math.floor(ratio * 10) / 10).toFixed(1)} · ${ratio >= 4.5 ? 'AA' : 'Fail'}`, tr = (x, p) => String(Number(x.toFixed(p)));
     return { kind: "kv", title: `✓ ${fmt}${alpha ? ' with alpha' : ''}`,
       items: [["HEX", `#${h2(c.r)}${h2(c.g)}${h2(c.b)}${c.a < 1 ? h2(c.a * 255) : ''}`], ["RGB", `rgb(${c.r} ${c.g} ${c.b}${tail})`],
         ["HSL", `hsl(${rd(hue) % 360} ${rd(Sl * 100)}% ${rd(L * 100)}%${tail})`], ["HSV", `hsv(${rd(hue) % 360} ${rd(Sv * 100)}% ${rd(mx * 100)}%${tail})`],
         ["Swift", `Color(red: ${tr(R, 3)}, green: ${tr(G, 3)}, blue: ${tr(B, 3)}, opacity: ${tr(c.a, 2)})`],
         ["Text on this color", badge], ["This color on white", badge]],
-      swatch: `rgb(${c.r} ${c.g} ${c.b} / ${c.a})`, opacity: Math.round(c.a * 100),
-      note: "Contrast is for the solid color (opacity ignored).", copy: true, download: false };
+      swatch: `rgb(${c.r} ${c.g} ${c.b} / ${c.a})`, opacity: Math.round(c.a * 100), shown: `#${solid.map(h2).join('')}`,
+      note: "Contrast is for the color as it looks on white.", copy: true, download: false };
   },
-  result: { kind: "kv", title: "✓ HEX with alpha", items: [["HEX", "#1F6FEB80"], ["RGB", "rgb(31 111 235 / 50%)"], ["HSL", "hsl(216 84% 52% / 50%)"], ["HSV", "hsv(216 87% 92% / 50%)"], ["Swift", "Color(red: 0.122, green: 0.435, blue: 0.922, opacity: 0.5)"], ["Text on this color", "4.6 · AA"], ["This color on white", "4.6 · AA"]], note: "Contrast is for the solid color (opacity ignored).", copy: true, download: false },
+  result: { kind: "kv", title: "✓ HEX with alpha", items: [["HEX", "#1F6FEB80"], ["RGB", "rgb(31 111 235 / 50%)"], ["HSL", "hsl(216 84% 52% / 50%)"], ["HSV", "hsv(216 87% 92% / 50%)"], ["Swift", "Color(red: 0.122, green: 0.435, blue: 0.922, opacity: 0.5)"], ["Text on this color", "2.1 · Fail"], ["This color on white", "2.1 · Fail"]], shown: "#8FB7F5", note: "Contrast is for the color as it looks on white.", copy: true, download: false },
   errors: ["#12: HEX needs 3, 4, 6 or 8 digits, not 2", "cmyk(0 0 0 0): cmyk() isn't supported. Use HEX, rgb(), hsl() or hsv().", "#12g: g isn't a hex digit", "rgb(): red must be 0–255, not 300", "hsl(): hue must be 0–360, not 400", "rgb(): opacity must be 0–1 or 0–100%, not 2", "That's longer than 128 characters.", "Could not copy. Try again."],
   custom: "color-picker",
   customNotes: [
@@ -668,10 +668,10 @@ SPEC({
     if (R < 0 || R > 1e12) throw new Error('Returned amount must be between 0 and 1,000,000,000,000');
     if (F < 0 || F > 1e12) throw new Error('Fees must be between 0 and 1,000,000,000,000');
     const r2 = x => Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7) / 100, cost = I + F, gain = R - cost;
-    return { kind: "kv", items: [["Net gain", String(r2(gain))], ["Return on investment", `${r2(gain / cost * 100)}%`], ["Total cost including fees", String(r2(cost))]],
+    return { kind: "kv", items: [["Return on investment", `${r2(gain / cost * 100)}%`], ["Net gain", String(r2(gain))], ["Total cost including fees", String(r2(cost))]],
       note: "For growth per year, use Growth rate.", copy: true, download: true };
   },
-  result: { kind: "kv", items: [["Net gain", "225"], ["Return on investment", "21.95%"], ["Total cost including fees", "1025"]], copy: true, download: true },
+  result: { kind: "kv", items: [["Return on investment", "21.95%"], ["Net gain", "225"], ["Total cost including fees", "1025"]], copy: true, download: true },
   errors: ["Initial investment must be greater than $0.", "ROI compares gain with the initial investment. Enter a positive starting amount to continue.", "Fill in every field to see the result.", "This calculation could not be completed."],
   custom: null
 });

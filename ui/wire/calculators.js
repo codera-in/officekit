@@ -70,7 +70,7 @@ function colorCompute(v){
   if(!p.ok) throw new Error(p.message);
   const c=p.color, f=k=>C.formatColor(c,k), checks=C.contrastChecks(c), badge=x=>`${x.text} · ${x.pass?'AA':'Fail'}`;
   return {kind:'kv',title:`✓ ${C.describe(p)}`,items:[['HEX',f('hex')],['RGB',f('rgb')],['HSL',f('hsl')],['HSV',f('hsv')],['Swift',f('swift')],[checks[0].label,badge(checks[0])],[checks[1].label,badge(checks[1])]],
-    swatch:`rgb(${c.r} ${c.g} ${c.b} / ${c.a})`,opacity:Math.round(c.a*100),note:'Contrast is for the solid color (opacity ignored).',copy:true,download:false};
+    swatch:`rgb(${c.r} ${c.g} ${c.b} / ${c.a})`,opacity:Math.round(c.a*100),shown:C.formatColor({...C.onWhite(c),a:1},'hex'),note:'Contrast is for the color as it looks on white.',copy:true,download:false};
 }
 const COLOR_FMT={HEX:'hex',RGB:'rgb',HSL:'hsl',HSV:'hsv',Swift:'swift'};
 const colorStore=()=>{ try{ return window.localStorage; }catch(_){ return null; } };
@@ -117,6 +117,7 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec);
     if(spec.id==='age_calculator'&&!String(ts.values.asOf||'').trim()&&!ts.asOfSet){ ts.asOfSet=true; ts.values.asOf=calcToday(); const i=$('#f-asOf'); if(i) i.value=ts.values.asOf; }
     if(now) return calcRun(spec);
+    try{ OfficeKitCalculators.request(spec.id,ts.values); }catch(_){ return calcRun(spec); } // an input that cannot be used takes the old answer away at once
     ts.calcPending=true; if(calcHere(spec)) bar(spec);
     CALC.timer=setTimeout(()=>calcRun(spec),300); // slice LIVE_DELAY_MS
   };
@@ -127,6 +128,9 @@ if(OfficeKitData.source==='real'){
     if(!spec||!OfficeKitCalculators.has(spec.id)||!calcHere(spec)) return;
     const ts=tstate(spec), off=!!ts.calcPending||!ts.snap&&spec.id!=='units_convert';
     ['#b-copy','#b-dl'].forEach(s=>{ const b=$(s); if(b&&!b.hidden) b.disabled=off; });
+    // Until the new answer is here, the old one steps back and nothing says it is up to date.
+    const out=$('#tresult'), s=$('#status'); if(out) out.classList.toggle('calc-wait',!!ts.calcPending);
+    if(ts.calcPending&&s&&ts.result){ s.className='status'; s.textContent='Working it out…'; }
     if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
   };
   const barClick_calc=barClick;

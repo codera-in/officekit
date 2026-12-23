@@ -37,10 +37,10 @@ test('Loan EMI shows the API\'s instalment, interest and full schedule', async (
 test('a percentage is the API\'s answer, and a new input asks again', async ({ page, request }) => {
   const d = await ask(request, '/api/calculator/percent-of', { percent: 15, value: 240 });
   await open(page, 'everyday_percentages');
-  await expect(page.locator('#tresult')).toContainText(d.result.toFixed(2));
+  await expect(page.locator('#tresult')).toContainText(`15% of 240${d.result}`);
   const e = await ask(request, '/api/calculator/percent-of', { percent: 12.5, value: 240 });
   await page.locator('#f-percent').fill('12.5');
-  await expect(page.locator('#tresult')).toContainText(e.result.toFixed(2));
+  await expect(page.locator('#tresult')).toContainText(`12.5% of 240${e.result}`);
 });
 
 test('a date difference is the API\'s days, months and weeks', async ({ page, request }) => {

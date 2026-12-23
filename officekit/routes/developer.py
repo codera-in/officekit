@@ -312,6 +312,7 @@ class LineOperationsResponse(BaseModel):
     result: str
     lines_in: int
     lines_out: int
+    trimmed: int
     removed_empty: int
     removed_duplicates: int
 

@@ -21,7 +21,7 @@ const CSV = 'name,amount\nAda,10\nBo,20\nBo,20\n';
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln';
 const TEXT = { devtools_format: ['{"a":1}'], json_compare: ['{"a":1}', '{"a":2}'], text_diff: ['one', 'two'], jwt_inspector: [JWT], data_converter: [CSV],
   text_extract_emails: ['mail ada@example.com'], text_extract_links: ['see https://example.com/a'], text_extract_phones: ['call +1 415 555 2671'],
-  html_to_markdown: ['<h1>Report</h1>'], business_days: [] };
+  html_to_markdown: ['<h1>Report</h1>'], markdown_toc: ['# Report\n\n## Costs\n'], business_days: [] };
 const FILE = /^data_(clean_explore|profile|duplicates|validate|chart)$/;
 
 test.afterAll(pushEntitlement); // the server is shared with the other specs
@@ -74,6 +74,9 @@ async function useTool(page, id) {
   if (id === 'qr_generator') await page.locator('#v-tool input[type=text]:visible, #v-tool input[type=url]:visible, #v-tool input:not([type]):visible').first().fill('https://example.com');
   if (id === 'data_validate') { await page.locator('[data-dc="newrule"]').click(); await page.locator('[data-dc="addrule"]').click(); }
   if (id === 'markdown_to_html') await expect(page.locator('#v-tool')).toContainText('<p>');
+  // These do their own job first; what they made is then copied and saved like any other.
+  const job = { data_duplicates: 'Remove 1 duplicate row', markdown_toc: 'Insert table of contents', text_shuffle_lines: 'Shuffle again' }[id];
+  if (job) { await page.locator('#abar').getByRole('button', { name: job }).click(); if (id !== 'text_shuffle_lines') await expect(page.locator('#b-act')).toHaveText(/^(Download|Save) \.\w+/); }
   if (id === 'math_eval') { await page.locator('#v-tool input').first().fill('2+3'); await page.keyboard.press('Enter'); }
   if (id === 'developer_utilities') await page.locator('#abar').getByRole('button', { name: 'Copy result' }).click(); // opens on Base64 and answers as you type
   if (id === 'units_convert') await page.locator('#tresult [data-pccopy]').first().click();
@@ -95,7 +98,7 @@ for (let part = 0; part < 3; part++) test(`free tools ${part + 1} of 3 open, run
       if (!['math_eval', 'units_convert', 'developer_utilities'].includes(id)) await expect(page.locator('#b-copy:enabled, #b-dl:enabled, #b-act:enabled').filter({ visible: true }).first()).toBeVisible();
       const names = [];
       for (const b of ['#b-copy', '#b-dl', '#b-act']) {
-        const el = page.locator(b); if (!(await el.isVisible())) continue;
+        const el = page.locator(b); if (!(await el.isVisible()) || (await el.textContent()).trim() === 'Shuffle again') continue;
         await expect(el, `${b} turns on`).toBeEnabled();
         const before = (await done(page)).length; names.push(await el.textContent());
         await el.click();

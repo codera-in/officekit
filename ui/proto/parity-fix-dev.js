@@ -19,7 +19,7 @@ const DVS={
   url:{mode:'Component',plain:'name=Ada Lovelace&city=London, UK',enc:'',last:'plain'},
   jwt:{token:'',key:'',check:false,sig:''},
   ts:{text:'',zones:['Asia/Tokyo'],adding:false,zerr:''},
-  text:{text:'',locale:'Standard',paras:'3 paragraphs',hl:null},
+  text:{text:'',locale:'Standard',paras:'3 paragraphs',job:'',style:'Sentence case',quotes:'Curly',more:false},
   lines:{text:'  banana\napple\nCherry\n\nbanana\nitem 10\nitem 2\n   \napple\nitem 1  ',trim:false,removeEmpty:false,dedupe:false,ignoreCase:false,sort:'Off',then:'Keep'},
   find:{text:'Hi team, the Q3 review moved to 14 Oct. Send notes to dana.reyes@example.com or ops@example.org.\nAgenda: https://intranet.example.com/q3-review, and the deck at www.example.net/decks/q3.\nCall +44 20 7946 0958 or (415) 555-0132 if you cannot join. Budget is 12,500 for #q3review; cc @sam.\nReminder: dana.reyes@example.com owns the follow-ups.',mode:'Replace',find:'',replace:'',pattern:false,matchCase:false,wholeWords:false,kind:'Emails',userPattern:'',unique:true,sort:false},
   uuid:{version:'v4 random',count:'5',letters:'lowercase',namespace:'DNS name',name:'',list:null}
@@ -371,35 +371,53 @@ function dvTsView(v){
 }
 
 /* ── Text: counts, every case and five transformations ── */
+/* A tool opened by its own name (S.job) shows its own result first, under the text, and the main button copies that;
+   the rest of the page waits behind a line that opens. Shared with ui/wire/developer.js. */
+const DV_CASES=['lowercase','UPPERCASE','Title Case','Sentence case','camelCase','PascalCase','snake_case','kebab-case','CONSTANT_CASE'];
+const dvJobRow=S=>({case:S.style,slug:'Slug',html:'Without HTML tags',quotes:S.quotes==='Straight'?'Straight quotes':'Smart quotes'})[S.job];
+const dvLocale=S=>`<label class="dv-inl faint">Language for casing ${dvSel('locale',['Standard','Turkish','Azeri'],S.locale,'Language for casing')}</label>`;
+const dvParas=S=>dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs');
+const dvJobCtl=S=>({case:()=>`<label class="dv-inl">Change to ${dvSel('style',DV_CASES,S.style,'Change to')}</label>${dvLocale(S)}`,
+  quotes:()=>`<div class="seg" role="group" aria-label="Quotes">${['Curly','Straight'].map(x=>`<button aria-pressed="${x===S.quotes}" data-dvx-q="${x}">${x==='Curly'?'“Curly”':'"Straight"'}</button>`).join('')}</div>`,
+  placeholder:()=>`<label class="dv-inl">How much ${dvParas(S)}</label>`}[S.job]||(()=>''))();
+const dvJobCard=(S,text)=>`<div class="card dv-jobcard"><div class="dv-ph"><h2>${S.job==='placeholder'?'Placeholder text':'Result'}</h2>${dvJobCtl(S)}</div>${text===null?'<p class="faint">The result appears here as you type.</p>':`<pre class="out dv-job" id="dvx-job" tabindex="0" aria-label="Result">${esc(text)}</pre>`}</div>`;
+const dvJobBar=(S,text)=>{ const P=S.job==='placeholder', ok=!!text;
+  ownBar(!ok?'':P?'Made on this Mac':text===S.text?({html:'No HTML tags in this text',case:'The capitals are already like this',quotes:'The quotes are already like this'}[S.job]||'Nothing to change'):'Changed on this Mac',[{l:P?'Copy text':'Copy result',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(P?'Text copied.':'Result copied.')}],ok?'ok':''); };
+const dvJobMore=(S,html)=>S.job?`<details class="dv-more"${S.more?' open':''}><summary>Counts and other changes</summary>${html}</details>`:html;
+document.addEventListener('toggle',e=>{ if(e.target.classList&&e.target.classList.contains('dv-more')) DVS.text.more=e.target.open; },true);
+const dvTextInput=S=>S.job==='placeholder'?'':`<div class="fld"><label for="dvx-in">${S.job==='html'?'Text with HTML tags':'Text'}</label><textarea class="ta" id="dvx-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div>`;
 function dvTextView(v){
   const S=DVS.text;
   const cut=s=>{ s=String(s).replace(/\r?\n/g,'↵'); return s.length>120?s.slice(0,120)+'…':s; };
-  const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
+  const row=(k,val)=>`<tr><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
   const paint=()=>{
     const out=$('#dvx-out'); if(!out) return;
-    if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p>No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`;
+    if(S.job==='placeholder'){ const t=SPECS.text_placeholder.compute({paragraphs:S.paras}).text; out.innerHTML=dvJobCard(S,t); dvJobBar(S,t); return; }
+    if(!S.text&&S.job){ out.innerHTML=dvJobCard(S,null); dvJobBar(S,''); return; }
+    if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><div class="dv-tocrow">No text at hand? <a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvParas(S)}</div></div>`;
       ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
     if(dvBytes(S.text)>1048576){ out.innerHTML=`<div class="errline">${ico('info')}<span>Text input is invalid or exceeds supported limits.</span></div>`; return; }
     const m=SPECS.text_metrics.compute({locale:S.locale},S.text), counts=m.sections[0].items, cases=m.sections[1].items;
     const slug=SPECS.text_slug.compute({},S.text).items[0][1], plain=SPECS.text_strip_html.compute({},S.text).text, q=SPECS.text_smart_quotes.compute({},S.text).items;
     const tr=[['Slug',slug],['Without HTML tags',plain],['Straight quotes',q[1][1]],['Smart quotes',q[0][1]],['Single spaces',q[2][1]]];
-    out.innerHTML=`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${counts.map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
-      <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2><label class="dv-inl faint">Language for casing ${dvSel('locale',['Standard','Turkish','Azeri'],S.locale,'Language for casing')}</label></div><table class="tb"><tbody>${cases.map(x=>row(x[0],x[1],false)).join('')}</tbody></table></div>
-      <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${tr.map(x=>row(x[0],x[1],S.hl===x[0])).join('')}</tbody></table></div>`;
-    ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok');
+    const t=S.job?String((cases.concat(tr).find(x=>x[0]===dvJobRow(S))||[])[1]??''):'';
+    out.innerHTML=(S.job?dvJobCard(S,t):'')+dvJobMore(S,`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${counts.map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
+      <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2>${S.job==='case'?'':dvLocale(S)}</div><table class="tb"><tbody>${cases.map(x=>row(x[0],x[1])).join('')}</tbody></table></div>
+      <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${tr.map(x=>row(x[0],x[1])).join('')}</tbody></table></div>`);
+    if(S.job) dvJobBar(S,t); else ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok');
   };
-  v.innerHTML=`<div class="tool">${dvStrip('Text')}<div class="fld"><label for="dvx-in">Text</label><textarea class="ta" id="dvx-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div><div id="dvx-out" style="margin-top:12px"></div></div>`;
+  v.innerHTML=`<div class="tool">${dvStrip('Text')}${dvTextInput(S)}<div id="dvx-out" style="margin-top:12px"></div></div>`;
   hydrate(v);
-  let tm; $('#dvx-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
+  let tm; const inp=$('#dvx-in'); if(inp) inp.oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if(q('[data-dvx="ph"]')){ S.text=SPECS.text_placeholder.compute({paragraphs:S.paras}).text; $('#dvx-in').value=S.text; paint(); return; }
+    if((el=q('[data-dvx-q]'))){ S.quotes=el.dataset.dvxQ; paint(); return; }
     if((el=q('[data-dvx-copy]'))){ dvCopied(`${el.dataset.dvxCopy} copied.`); return; }
     dvClick(e); };
-  v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras') S.paras=e.target.value; if(k==='locale'){ S.locale=e.target.value; paint(); } };
+  v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras') S.paras=e.target.value; if(k==='locale'||k==='style') S[k]=e.target.value; if(k!=='paras'||S.job) paint(); };
   dvTip('Counts and every case style update as you type, on this Mac. Text is never saved. Characters are Unicode grapheme clusters; words are runs with a letter or number; a final line break adds no line. Turkish and Azeri change how i and I are cased.');
-  DV.copy=()=>S.text&&dvCopied('Counts copied.');
+  DV.copy=()=>{ if(!$('#b-act').disabled) dvCopied(S.job==='placeholder'?'Text copied.':S.job?'Result copied.':'Counts copied.'); };
   paint();
-  if(S.focusPh){ S.focusPh=false; const l=$('#dvx-ph'); if(l){ l.setAttribute('tabindex','0'); l.focus(); } }
 }
 
 /* ── Lines ── */
@@ -411,7 +429,7 @@ function dvLinesView(v){
     const ig=$('[data-dvck="ignoreCase"]',v); if(ig) ig.setAttribute('aria-disabled',String(!ignOk));
     out.value=r.text; $('#dvl-applied').textContent=r.note; const n=S.text.split(/\r\n|\r|\n/).length;
     const big=dvBytes(S.text)>1048576||n>200000;
-    ownBar(big?'Up to 200,000 lines and 1 MB.':S.text?r.meta:'',[{l:'Download .txt',dis:!S.text||big,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!S.text||big,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],big?'bad':'');
+    ownBar(big?'Up to 200,000 lines and 1 MB.':S.text?r.meta:'',[...(S.then==='Shuffle'?[{l:'Shuffle again',dis:!S.text||big,fn:paint}]:[]),{l:'Download .txt',dis:!S.text||big,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!S.text||big,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],big?'bad':'');
   };
   v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
     <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','Ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
@@ -450,8 +468,8 @@ function dvFindView(v){
     out.value=r&&!err?r.text:'';
     $('#dvf-msg').innerHTML=err?`<div class="errline">${ico('info')}<span>${esc(err)}</span></div>`:'';
     const cnt=r&&!err?(S.mode==='Replace'?r.meta+(parseInt(r.meta,10)>10000?' · the first 10,000 are highlighted':''):r.meta):msg;
-    const lbl=S.mode==='Replace'?'Copy result':'Copy list', ok=!!(r&&!err);
-    ownBar(ok?`${esc(cnt)} · Done on this Mac`:esc(cnt||''),[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(S.mode==='Replace'?'replaced.txt':'extracted.txt')},{l:lbl,p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(S.mode==='Replace'?'Result copied.':'List copied.')}],err?'bad':'');
+    const lbl=S.mode==='Replace'?'Copy result':'Copy list', none=S.mode==='Extract'&&r&&!err&&!r.text, ok=!!(r&&!err&&!none);
+    ownBar(ok?`${esc(cnt)} · Done on this Mac`:none?'Nothing like this in the text':esc(cnt||''),[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(S.mode==='Replace'?'replaced.txt':'extracted.txt')},{l:lbl,p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(S.mode==='Replace'?'Result copied.':'List copied.')}],err?'bad':'');
   };
   const draw=()=>{
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Find')}
@@ -512,7 +530,7 @@ function dvUuidView(v){
 const DV_PRESET={
   text_lines:{}, text_dedupe_lines:{dedupe:true}, text_sort_lines:{sort:'A to Z'}, text_reverse_lines:{then:'Reverse'}, text_shuffle_lines:{then:'Shuffle'}, text_trim_lines:{trim:true}, text_remove_empty_lines:{removeEmpty:true},
   text_find:{mode:'Replace'}, text_find_replace:{mode:'Replace',focusFind:true}, text_extract_emails:{mode:'Extract',kind:'Emails'}, text_extract_links:{mode:'Extract',kind:'Links'}, text_extract_phones:{mode:'Extract',kind:'Phone numbers'},
-  text_metrics:{hl:null}, text_case:{hl:null}, text_slug:{hl:'Slug'}, text_strip_html:{hl:'Without HTML tags'}, text_smart_quotes:{hl:'Smart quotes'}, text_placeholder:{hl:null,text:'',focusPh:true}
+  text_metrics:{job:''}, text_case:{job:'case'}, text_slug:{job:'slug'}, text_strip_html:{job:'html'}, text_smart_quotes:{job:'quotes'}, text_placeholder:{job:'placeholder'}
 };
 BESPOKE.devutil=(spec,v,t)=>{
   const view=dvViewOf(spec);
@@ -561,6 +579,18 @@ function dvmFromHtml(h){
   return {md,msg:removed.length?`Converted. Removed ${removed.join(', ')}.`:'Converted.'};
 }
 function dvmAsk(what,action,then){ if(DVM.text&&DVM.text!==DVM.saved){ sheet(`<h2>Replace the draft?</h2><p class="sub">The Markdown draft has changes that are not saved. ${esc(what)} anyway?</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="dvm-yes">${esc(action)}</button></div>`); $('#dvm-yes').onclick=()=>{ closeSheet(); then(); }; } else then(); }
+/* The contents list as it will read, the converted Markdown, and each Markdown tool's own buttons. Shared with ui/wire/editors.js. */
+const dvTocFit=(hs,levels)=>{ const [,a,b]=/(\d)(?: to (\d))?/.exec(levels); return hs.filter(h=>h.lv>=+a&&h.lv<=+(b||a)); };
+const dvTocPane=(hs,S)=>{ const fit=dvTocFit(hs,S.levels), top=Math.min(...fit.map(h=>h.lv));
+  return `<div class="dv-tocrow dv-toctop"><b>Contents list</b>${dvSel('levels',['Level 2','Levels 2 to 3','Levels 2 to 4'],S.levels,'Table of contents levels')}</div>
+    ${fit.length?`<ul class="dv-toc">${fit.map(h=>`<li class="dv-hl-row" data-dvm-line="${h.line}" style="margin-left:${(h.lv-top)*18}px">${esc(h.t)}</li>`).join('')}</ul><p class="faint dv-hint">Goes where the cursor is, or under the title.</p>`
+    :`<p class="faint">${hs.length?'No headings at these levels yet.':'Write headings, such as “## Getting started”, and the list appears here.'}</p>`}`; };
+const dvmConvPane='<div class="card dv-pane"><div class="dv-ph"><b>Markdown</b></div><div id="dvm-md"></div></div>';
+const dvmConvOut=c=>c?`<pre class="out dv-code dv-out" id="dvm-md-out">${esc(c.md)}</pre>`:'<p class="faint">The Markdown appears here as you paste.</p>';
+const dvmButtons=(spec,S,hs,tocIn,on)=>{ const no=!S.text, copy={l:S.pane==='HTML'?'Copy HTML':'Copy',dis:no,fn:on.copy}, down={l:'Download…',dis:no,fn:on.download}, save={l:'Save .md',dis:no,fn:on.save};
+  if(spec.id==='markdown_to_html') return [save,copy,{...down,p:1}];
+  if(spec.id==='markdown_toc'&&!tocIn) return [copy,save,{l:/<!-- toc -->/.test(S.text)?'Update table of contents':'Insert table of contents',p:1,dis:!dvTocFit(hs,S.levels).length,fn:on.toc}];
+  return [copy,down,{...save,p:1}]; };
 BESPOKE.markdown=(spec,v,t)=>{
   const S=DVM;
   if(DV.lastId!==spec.id){ if(spec.id==='html_to_markdown') S.mode='Paste HTML'; else S.mode='Write Markdown'; S.pane=spec.id==='markdown_to_html'?'HTML':spec.id==='markdown_toc'?'Outline':'Preview'; }
@@ -572,21 +602,25 @@ BESPOKE.markdown=(spec,v,t)=>{
     if(dvBytes(S.text)>1048576){ o.innerHTML='<p class="faint">The preview stops at 1 MB of text. Shorten the document to see it.</p>'; return; }
     if(S.pane==='Preview') o.innerHTML=S.text?`<div class="dv-md">${dvmHtml(S.text).replace(/<a href="([^"]*)">/g,'<a class="link" title="⌘-click to open $1">')}</div>`:'<p class="faint">The preview appears here.</p>';
     else if(S.pane==='HTML'){ const f=dvmHtml(S.text); o.innerHTML=`<p>${dvCk('full','Full page',S.full)}</p><pre class="out dv-code">${esc(S.full?dvmPage(f):f)}</pre>`; }
+    else if(spec.id==='markdown_toc') o.innerHTML=dvTocPane(heads(),S);
     else { const hs=heads(); o.innerHTML=`${hs.length?`<div class="rlist">${hs.map(h=>`<div class="li dv-hl-row" data-dvm-line="${h.line}" style="padding-left:${(h.lv-1)*14}px"><b>${esc(h.t)}</b><span>H${h.lv}</span></div>`).join('')}</div>`:'<p class="faint">No headings yet.</p>'}
       <p class="dv-tocrow">${dvSel('levels',['Level 2','Levels 2 to 3','Levels 2 to 4'],S.levels,'Table of contents levels')}<a class="link acc" data-dvm="toc" id="dvm-toc" tabindex="0">Insert table of contents</a></p>`; }
-    fileBar(); };
-  const bar=()=>ownBar(S.status||'Draft lives in memory only',[{l:'Copy',dis:!S.text,fn:()=>{ if(!S.text) return toast('Write or open some Markdown first.'); dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'); }},{l:'Download…',dis:!S.text,fn:dvmDownload},{l:'Save .md',p:1,dis:!S.text,fn:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }}]);
+    fileBar(); bar(); };
+  const toc=()=>{ const r=SPECS.markdown_toc.compute({levels:S.levels},S.text); S.text=r.text; S.status=r.meta; S.toc=S.text+S.levels; draw(); };
+  const conv=()=>S.html.trim()?dvmFromHtml(S.html):null, convPaint=()=>{ const c=conv(); $('#dvm-md').innerHTML=dvmConvOut(c); bar(); };
+  const bar=()=>{ if(S.mode==='Paste HTML'){ const c=conv(); ownBar(c?`${ico('check')}${esc(c.msg)}`:'',[{l:'Copy Markdown',dis:!c,fn:()=>dvCopied('Markdown copied.')},{l:'Save .md',p:1,dis:!c,fn:()=>dvSaved('converted.md')}],c?'ok':''); return; }
+    ownBar(S.status||'Not saved yet',dvmButtons(spec,S,heads(),S.toc===S.text+S.levels,{toc,download:dvmDownload,copy:()=>dvCopied(S.pane==='HTML'?'HTML copied.':'Markdown copied.'),save:()=>{ S.saved=S.text; S.status=`${ico('check')}Saved ${esc(S.name)}`; dvSaved(S.name); draw(); }})); };
   const draw=()=>{
     const empty=!S.text&&S.mode==='Write Markdown';
     v.innerHTML=`<div class="tool dv-wide">${dvStrip('Markdown')}<div class="dv-panes">
-      <div class="card dv-pane"><div class="dv-ph" id="dvm-fbar"></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
+      <div class="card dv-pane"><div class="dv-ph" ${S.mode==='Paste HTML'?'hidden':'id="dvm-fbar"'}></div><div class="dv-ph"><div class="seg" role="group" aria-label="Input">${['Write Markdown','Paste HTML'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvm-mode="${x}">${x}</button>`).join('')}</div></div>
         ${S.mode==='Paste HTML'?`<textarea class="ta dv-code dv-tall" id="dvm-html" placeholder="Paste HTML here" spellcheck="false">${esc(S.html)}</textarea><p class="dv-foot"><a class="link acc" data-dvm="use">Use in editor</a><span class="faint">Scripts, styles, forms, comments and other active content are removed.</span></p>`
         :`<div class="dv-edwrap"><textarea class="ta dv-tall dv-mded" id="dvm-in" spellcheck="true">${esc(S.text)}</textarea>${empty?`<div class="dv-mdempty"><b>Start typing, or drop a .md or .txt file</b><span><a class="link" data-dvm="open">Open file…</a> · <a class="link" data-dvm="paste">Paste HTML to convert</a></span></div>`:''}</div>`}</div>
-      <div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div></div>
-      <p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p></div>`;
-    hydrate(v); paintOut(); bar();
+      ${S.mode==='Paste HTML'?dvmConvPane:`<div class="card dv-pane"><div class="ttabs dv-sub" role="tablist">${['Preview','HTML','Outline'].map(x=>`<button role="tab" aria-selected="${x===S.pane}" data-dvm-pane="${x}">${x}</button>`).join('')}</div><div id="dvm-out" class="dv-mdout"></div></div>`}</div>
+      ${S.mode==='Paste HTML'?'':'<p class="dv-foot faint">⌘B bold · ⌘I italic · ⌘K link · ⌘⇧7 numbered list · ⌘⇧8 bulleted list · drafts stay in memory; quitting with changes asks first.</p>'}</div>`;
+    hydrate(v); if(S.mode==='Paste HTML') convPaint(); else paintOut();
     const i=$('#dvm-in'); if(i){ let tm; i.oninput=()=>{ const was=!S.text; S.text=i.value; S.status=''; if(was!==!S.text){ draw(); const n=$('#dvm-in'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); return; } fileBar(); clearTimeout(tm); tm=setTimeout(paintOut,200); }; i.onkeydown=dvmKeys; }
-    const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; };
+    const h=$('#dvm-html'); if(h) h.oninput=()=>{ S.html=h.value; convPaint(); };
   };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if((el=q('[data-dvm-mode]'))){ S.mode=el.dataset.dvmMode; draw(); return; }
@@ -597,15 +631,14 @@ BESPOKE.markdown=(spec,v,t)=>{
       if(k==='open') dvmAsk('Open release-notes.md','Open file',()=>{ S.name='release-notes.md'; S.text=DVM_SAMPLE; S.saved=DVM_SAMPLE; S.mode='Write Markdown'; S.status='Opened release-notes.md.'; draw(); });
       else if(k==='paste'){ S.mode='Paste HTML'; draw(); }
       else if(k==='use'){ if(!S.html.trim()) return; dvmAsk('Use the converted HTML','Replace',()=>{ const r=dvmFromHtml(S.html); S.text=r.md; S.mode='Write Markdown'; S.status=r.msg; S.pane='Preview'; draw(); }); }
-      else if(k==='toc'){ if(!S.text.trim()){ toast('Write or open some Markdown first.'); return; } const r=SPECS.markdown_toc.compute({levels:S.levels},S.text); S.text=r.text; S.status=r.meta; draw(); }
+      else if(k==='toc'){ if(!S.text.trim()){ toast('Write or open some Markdown first.'); return; } toc(); }
       return; }
     dvClick(e); };
-  v.onchange=e=>{ if(e.target.dataset.dvsel==='levels') S.levels=e.target.value; };
+  v.onchange=e=>{ if(e.target.dataset.dvsel==='levels'){ S.levels=e.target.value; paintOut(); } };
   dvTip('Write with a live preview, outline and table of contents. Save .md, or download a web page or a printable document. Files up to 4 MB (.md, .markdown or .txt). Links open in the browser only on ⌘-click; images are shown as labels and never loaded.');
   DV.copy=null;
   if(spec.id==='html_to_markdown'&&!S.html) S.html='<h1>Team handbook</h1>\n<p>Read this <strong>before</strong> your first day. See <a href="https://intranet.example.com/it">IT setup</a>.</p>\n<ul><li>Laptop</li><li>Badge</li></ul>\n<script>analytics()<\/script><style>p{color:red}</style>';
   draw();
-  if(spec.id==='markdown_toc'){ const l=$('#dvm-toc'); l&&l.focus(); }
 };
 function dvmKeys(e){
   if(!e.metaKey&&!e.ctrlKey) return; const a=e.target, s=a.selectionStart, en=a.selectionEnd, sel=a.value.slice(s,en);

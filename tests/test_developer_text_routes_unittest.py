@@ -52,7 +52,7 @@ def test_line_operations(client):
     body = {"text": "b\na\nb\n", "dedupe": True, "sort": "asc", "then": "keep"}
     response = client.post(developer.LINE_OPERATIONS_PATH, json=body)
     assert response.status_code == 200
-    assert response.json() == {"result": "a\nb", "lines_in": 3, "lines_out": 2, "removed_empty": 0, "removed_duplicates": 1}
+    assert response.json() == {"result": "a\nb", "lines_in": 3, "lines_out": 2, "trimmed": 0, "removed_empty": 0, "removed_duplicates": 1}
     seeded = client.post(developer.LINE_OPERATIONS_PATH, json={"text": "1\n2\n3\n4\n5", "then": "shuffle", "seed": 3})
     assert seeded.json() == client.post(developer.LINE_OPERATIONS_PATH, json={"text": "1\n2\n3\n4\n5", "then": "shuffle", "seed": 3}).json()
     assert_fixed(client.post(developer.LINE_OPERATIONS_PATH, json={"text": MARKER, "trim": "yes"}), developer.LINE_OPERATIONS_PATH)

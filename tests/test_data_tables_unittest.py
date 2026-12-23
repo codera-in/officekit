@@ -404,11 +404,13 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(result["columns"][2], {"name": "city", "type": "text", "blank": 1, "distinct": 2})
         self.assertEqual(result["marks"], {"duplicates": 1, "blanks": 2, "rule_failures": None})
 
-    def test_highlight_duplicates_shows_rows_a_dedupe_would_remove(self):
+    def test_highlight_duplicates_shows_whole_groups_and_marks_the_rows_a_dedupe_would_remove(self):
         result = dt.view(dt.derive(table(), []), highlight="duplicates", limit=500)
-        self.assertEqual(result["row_numbers"], [4])
+        self.assertEqual(result["row_numbers"], [1, 4])
+        self.assertEqual(result["duplicate_rows"], [4])
+        self.assertEqual(dt.view(dt.derive(table(), []), limit=500)["duplicate_rows"], [])
         keyed = dt.view(dt.derive(table(), []), highlight="duplicates", duplicate_keys=["city"], limit=500)
-        self.assertEqual(keyed["row_numbers"], [4])
+        self.assertEqual(keyed["row_numbers"], [1, 4])
         self.assertEqual(keyed["marks"]["duplicates"], 1)
 
     def test_highlight_blanks_and_rule_failures(self):

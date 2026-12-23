@@ -372,10 +372,11 @@
       title: request => UTILITY[request.operation].title,
       inputs: request => ({ ...request.body, operation: request.operation }),
       view(d, inputs, _v, request) {
-        if (request.operation === 'percent_of') return kv([[`${inputs.percent}% of ${inputs.value}`, d.result.toFixed(2)]], {
+        const short = n => String(Number(n.toFixed(2))); // 36, not 36.00
+        if (request.operation === 'percent_of') return kv([[`${inputs.percent}% of ${inputs.value}`, short(d.result)]], {
           formula: `${loc(inputs.value)} × ${loc(inputs.percent)}%`,
-          note: 'Rounded to two decimal places.' });
-        if (request.operation === 'percentage_change') return kv([['Percentage change', `${d.change_percent > 0 ? '+' : ''}${d.change_percent.toFixed(2)}%`], ['Change', d.change_value.toFixed(2)], ['Direction', d.direction.replace('_', ' ')]], {
+          note: Math.abs(inputs.value * inputs.percent / 100 - Number(short(d.result))) > 1e-9 * Math.max(1, d.result) ? 'Rounded to two decimal places.' : '' });
+        if (request.operation === 'percentage_change') return kv([['Percentage change', `${d.change_percent > 0 ? '+' : ''}${short(d.change_percent)}%`], ['Change', short(d.change_value)], ['Direction', d.direction.replace('_', ' ')]], {
           formula: `(${loc(inputs.new_value)} − ${loc(inputs.original_value)}) ÷ ${loc(inputs.original_value)}`,
           note: 'Compared with the original value.' });
         return kv([['Price after discount', d.discounted_price.toFixed(2)], ['Savings', d.savings.toFixed(2)]], {
@@ -529,7 +530,7 @@
         return body;
       },
       shape: { net_gain: 'number', roi_percent: 'number', total_cost: 'number' },
-      view: d => kv([['Net gain', formatValue(d.net_gain)], ['Return on investment', formatPercent(d.roi_percent)], ['Total cost including fees', formatValue(d.total_cost)]],
+      view: d => kv([['Return on investment', formatPercent(d.roi_percent)], ['Net gain', formatValue(d.net_gain)], ['Total cost including fees', formatValue(d.total_cost)]],
         { note: 'This is the total, not a yearly rate. For growth per year, use Growth rate.' }),
     },
     cagr: {

@@ -50,7 +50,10 @@ textarea.dv-short{min-height:96px}
 table.tb tr.dv-hl td{background:var(--accent-soft)}
 .dv-addz{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12.5px}
 .dv-zin{width:240px;height:30px}
-.dv-emptycard p+p{margin-top:10px;display:flex;align-items:center;gap:10px}
+.dv-jobcard .dv-ph h2{margin:0}
+pre.out.dv-job{font:14px/22px var(--font);overflow-wrap:anywhere}
+.dv-more{margin-top:14px;border-top:1px solid var(--line)}
+.dv-more>summary{padding:12px 0;font-size:13px;font-weight:500;color:var(--ink-2)}
 .dv-stats{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
 .dv-opts{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin-bottom:12px}
 .dv-opts.dv-flat{margin:10px 0 0;padding:0;box-shadow:none;background:none}
@@ -78,7 +81,10 @@ table.tb tr.dv-hl td{background:var(--accent-soft)}
 .dv-md pre{padding:10px 12px;border-radius:8px;background:var(--raised);overflow:auto}
 .dv-md pre code{background:none;padding:0}
 .dv-md blockquote{padding-left:12px;border-left:3px solid var(--line-2);color:var(--ink-2)}
+.dv-tocrow>.dv-sel{flex:none;width:auto}
 .dv-tocrow{display:flex;align-items:center;gap:10px;margin-top:12px}
+.dv-toctop{justify-content:space-between;margin:0 0 10px}
+.dv-toc{list-style:disc;margin:0;padding-left:20px;font-size:14px;line-height:26px}
 .dv-hl-row{cursor:pointer;border-radius:6px}
 .dv-hl-row:hover{background:var(--hover)}
 .dv-tablewrap{overflow:auto;max-height:420px}
@@ -92,6 +98,8 @@ table.tb tr.dv-hl td{background:var(--accent-soft)}
 .dc-wb{padding:14px}
 .dc-wbhead .link{margin-left:auto}
 .dc-tablelayout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start}
+.dc-tools .dv-sel{margin-left:auto}
+.dc-goes td{color:var(--ink-3);text-decoration:line-through}.dc-goes td:nth-child(-n+2){text-decoration:none}
 .dc-side .card{padding:12px;box-shadow:inset 0 0 0 1px var(--line)}
 .dc-steps{list-style:none;display:grid;gap:4px;font-size:12.5px}
 .dc-steps li{display:flex;align-items:flex-start;gap:6px}

@@ -497,7 +497,8 @@ _WORD_PATTERN = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _IDENTIFIER_PATTERN = re.compile(r"[^\W_]+")
 _LINE_BREAK_PATTERN = re.compile(r"\r\n|\r|\n")
 _GRAPHEME_PATTERN = regex.compile(r"\X")
-_LETTER_PATTERN = re.compile(r"[^\W\d_]")
+# The first letter of a line, and the first one after a sentence ends ("done. Next", not "1.5" or "a.com").
+_SENTENCE_HEAD_PATTERN = re.compile(r"""((?:\A|[.!?]["'”’)\]]*\s+)[\W\d_]*?)([^\W\d_])""")
 
 
 def count_graphemes(text):
@@ -554,12 +555,12 @@ def _identifier_words(text):
 
 
 def _sentence_case(text, locale):
-    lowered = _case_lower(text, locale)
-    match = _LETTER_PATTERN.search(lowered)
-    if match is None:
-        return lowered
-    start = match.start()
-    return lowered[:start] + _case_title_head(lowered[start], locale) + lowered[start + 1:]
+    # A new line starts a new sentence, so a list or a set of headings keeps its capitals.
+    return "".join(_sentence_line(line, locale) for line in _case_lower(text, locale).splitlines(keepends=True))
+
+
+def _sentence_line(lowered, locale):
+    return _SENTENCE_HEAD_PATTERN.sub(lambda match: match[1] + _case_title_head(match[2], locale), lowered)
 
 
 def _convert_case(text, style, locale):

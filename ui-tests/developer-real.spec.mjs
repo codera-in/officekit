@@ -9,6 +9,7 @@ const TOOLS = [rec('devtools_format', 'JSON & YAML', 'Developer & network'), rec
   rec('text_find', 'Find, replace & extract', 'Developer & network'), rec('text_metrics', 'Text Metrics', 'Developer & network'),
   rec('uuid_generator', 'UUID Generator', 'Developer & network'), rec('timestamp_converter', 'Timestamp Converter', 'Developer & network'),
   rec('jwt_inspector', 'Offline JWT Inspector', 'Developer & network'), rec('json_compare', 'JSON Compare', 'Developer & network'),
+  ...[['text_slug', 'Slugify'], ['text_case', 'Change case'], ['text_strip_html', 'Strip HTML'], ['text_smart_quotes', 'Smart quotes'], ['text_placeholder', 'Placeholder text'], ['text_trim_lines', 'Trim lines'], ['text_shuffle_lines', 'Shuffle lines'], ['text_extract_links', 'Extract links']].map(([id, name]) => rec(id, name, 'Developer & network')),
   rec('network_diagnostics', 'Network diagnostics', 'Developer & network'), rec('url_codec', 'URL Encoder & Decoder', 'Developer & network')];
 
 async function start(page, { lic = 'active', routes = {}, tool } = {}) {
@@ -99,6 +100,72 @@ test('Text asks for counts, nine cases and five transformations, and copies the 
   await expect.poll(() => copied(page)).toEqual([expect.stringContaining('Graphemes: 11\nCode points: 11')]);
   await page.locator('[data-dvx-copy="kebab-case"]').click();
   await expect.poll(async () => (await copied(page)).at(-1)).toBe('kebab:Hello World');
+});
+
+const TEXT = { '/api/developer/text-analyses': { graphemes: 2, code_points: 2, utf8_bytes: 2, utf16_units: 2, words: 1, lines: 1, blank_lines: 0, whitespace: 0, longest_line_graphemes: 2 },
+  '/api/developer/text-case-conversions': b => ({ result: `${b.style}:${b.text}` }), '/api/developer/text-transformations': b => ({ result: `${b.transform}:${b.text}` }) };
+const JOBS = [['text_slug', 'slug:Hi'], ['text_strip_html', 'strip_html:Hi'], ['text_smart_quotes', 'smart_quotes:Hi', '[data-dvx-q="Straight"]', 'straight_quotes:Hi'], ['text_case', 'sentence:Hi', 'UPPERCASE', 'upper:Hi']];
+for (const [id, first, pick, second] of JOBS) test(`${id} shows its own result first, under the text, and the main button copies it`, async ({ page }) => {
+  const { problems } = await start(page, { tool: id, routes: TEXT });
+  await open(page, id);
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await page.locator('#dvx-in').fill('Hi');
+  await expect(page.locator('#dvx-job')).toHaveText(first);
+  await expect(page.locator('#dvx-out > *').first()).toHaveClass(/dv-jobcard/);
+  await expect(page.locator('#dvx-out .stats')).toBeHidden(); // the counts wait behind the line below
+  await page.locator('#b-act').click();
+  await expect.poll(() => copied(page)).toEqual([first]);
+  if (pick) {
+    if (pick.startsWith('[')) await page.locator(pick).click(); else await page.locator('[data-dvsel="style"]').selectOption(pick);
+    await expect(page.locator('#dvx-job')).toHaveText(second);
+    await page.locator('#b-act').click();
+    await expect.poll(async () => (await copied(page)).at(-1)).toBe(second);
+  }
+  await page.locator('.dv-more summary').click();
+  await expect(page.locator('#dvx-out .stats')).toBeVisible();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('Placeholder text needs no text: it is there at once, in the length chosen, and is copied', async ({ page }) => {
+  await start(page, { tool: 'text_placeholder', routes: TEXT });
+  await open(page, 'text_placeholder');
+  await expect(page.locator('#dvx-in')).toHaveCount(0);
+  const three = await page.locator('#dvx-job').textContent();
+  expect(three.split('\n\n')).toHaveLength(3);
+  await page.locator('[data-dvsel="paras"]').selectOption('1 paragraph');
+  await expect(page.locator('#dvx-job')).toHaveText(three.split('\n\n')[0]);
+  await page.locator('#b-act').click();
+  await expect.poll(() => copied(page)).toEqual([three.split('\n\n')[0]]);
+});
+
+test('Trim lines says how many it trimmed, or that there was nothing to trim', async ({ page }) => {
+  await start(page, { tool: 'text_trim_lines', routes: { '/api/developer/line-operations': b => ({ result: 'a\nb', lines_in: 2, lines_out: 2, trimmed: b.text.includes(' ') ? 1 : 0, removed_empty: 0, removed_duplicates: 0 }) } });
+  await open(page, 'text_trim_lines');
+  await page.locator('#dvl-in').fill(' a\nb');
+  await expect(page.locator('#status')).toHaveText('2 lines in, 2 out · trimmed 1');
+  await page.locator('#dvl-in').fill('a\nb');
+  await expect(page.locator('#status')).toHaveText('2 lines in, 2 out · nothing to trim');
+});
+
+test('Shuffle lines can shuffle again', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'text_shuffle_lines', routes: { '/api/developer/line-operations': (b, n) => ({ result: `order ${n}`, lines_in: 2, lines_out: 2, trimmed: 0, removed_empty: 0, removed_duplicates: 0 }) } });
+  await open(page, 'text_shuffle_lines');
+  await page.locator('#dvl-in').fill('a\nb');
+  await expect(page.locator('#dvl-out')).toHaveValue('order 1');
+  await page.getByRole('button', { name: 'Shuffle again' }).click();
+  await expect(page.locator('#dvl-out')).toHaveValue('order 2');
+  expect(posts.at(-1).body.then).toBe('shuffle');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+test('Extract links with none says so and leaves nothing to copy or save', async ({ page }) => {
+  await start(page, { tool: 'text_extract_links', routes: { '/api/developer/text-extractions': { items: [], total: 0, unique_count: 0, spans: [], spans_truncated: false } } });
+  await open(page, 'text_extract_links');
+  await page.locator('#dvf-in').fill('nothing here');
+  await expect(page.locator('#status')).toHaveText('No links in this text');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await expect(page.locator('#b-dl')).toBeDisabled();
 });
 
 test('Lines: the 1.0.190 body, the answer\'s counts, and the latest edit wins over a slow answer', async ({ page }) => {

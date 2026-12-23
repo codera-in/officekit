@@ -942,3 +942,5 @@ a.link:active{display:inline-block}
 /* A page to print is paper: an edge on gray, whole in the window */
 .fi-big .fi-pv.page{background:color-mix(in oklab,var(--ink) 14%,var(--card))}.fi-big .fi-pv.page img{max-height:calc(100vh - 400px);border-radius:0;box-shadow:0 0 0 1px var(--line-2),0 2px 10px oklch(0% 0 0/.18)}
 .fi-icons{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-end;padding:16px;border-radius:10px;background:var(--raised)}.fi-icons figure{margin:0;text-align:center}.fi-icons img{display:block;margin:auto}.fi-icons figcaption{margin-top:8px;font-size:12px;color:var(--ink-3)}
+/* While a new answer is on its way, the old one steps back. */
+#tresult{transition:opacity .12s}#tresult.calc-wait{opacity:.4}

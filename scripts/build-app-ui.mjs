@@ -1019,7 +1019,7 @@ ${wire}
   const css = `${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}\n${await read('look', 'look.css')}\n${await read('look', 'settings.css')}`;
 
   const { LIST } = await import(pathToFileURL(path.join(root, 'ui', 'look', 'catalog.mjs')));
-  const names = `const NAMES = ${JSON.stringify(Object.assign({}, ...Object.values(LIST).flatMap(kinds => Object.values(kinds))))};\n`;
+  const names = `const NAMES = ${JSON.stringify(Object.assign({}, ...Object.values(LIST).flatMap(kinds => Object.values(kinds))))};\nfor (const id in PICS) if (!NAMES[id]) delete PICS[id];\n`; // the intro shows pages, not the jobs folded into them
   await mkdir(outDir, { recursive: true });
   await Promise.all([
     // People read sizes as MB: the 1.0.190 code cut in above still writes “64 MiB” in its messages. Only text matches.

@@ -181,7 +181,8 @@
 
   const formatAll = color => FORMATS.map(format => ({ ...format, value: formatColor(color, format.id) }));
 
-  // ── WCAG 2 contrast (solid color; opacity ignored) ──
+  // ── WCAG 2 contrast. A see-through color is scored as it looks: blended over white. ──
+  const onWhite = ({ r, g, b, a = 1 }) => Object.fromEntries(Object.entries({ r, g, b }).map(([key, value]) => [key, Math.round(value * a + 255 * (1 - a))]));
   function relativeLuminance({ r, g, b }) {
     const [red, green, blue] = [r, g, b].map(value => {
       const channel = value / 255;
@@ -200,7 +201,7 @@
 
   function contrastChecks(color) {
     const white = { r: 255, g: 255, b: 255 };
-    const ratio = contrastRatio({ ...color, a: 1 }, white);
+    const ratio = contrastRatio(onWhite(color), white);
     const verdict = { ratio, text: ratioText(ratio), pass: ratio >= AA_RATIO };
     return [
       { id: 'text', label: 'Text on this color', ...verdict },
@@ -233,7 +234,7 @@
   const model = {
     RECENT_LIMIT, DEBOUNCE_MS, AA_RATIO, RECENT_KEY, FORMATS,
     parseColor, describe, formatColor, formatAll, rgbToHsl, rgbToHsv, hslToRgb, hsvToRgb,
-    relativeLuminance, contrastRatio, contrastChecks, ratioText, addRecent, loadRecent, saveRecent,
+    relativeLuminance, contrastRatio, contrastChecks, onWhite, ratioText, addRecent, loadRecent, saveRecent,
   };
   global.OfficeKitColor = model;
   if (typeof module === 'object' && module.exports) module.exports = model;
@@ -296,7 +297,7 @@
   }
 
   function renderContrast() {
-    const solid = `rgb(${state.color.r} ${state.color.g} ${state.color.b})`;
+    const shown = onWhite(state.color), solid = `rgb(${shown.r} ${shown.g} ${shown.b})`;
     for (const check of contrastChecks(state.color)) {
       const box = el(`color-contrast-${check.id}`);
       if (!box) continue;

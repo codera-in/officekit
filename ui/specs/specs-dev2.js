@@ -337,7 +337,7 @@ SPEC({
 
 SPEC({
   id: 'text_placeholder', src: 'assets/officekit-dev-views.js:36-47,357-376',
-  lede: 'Insert 1, 3, 5 or 10 paragraphs of placeholder text into the Text view.',
+  lede: 'One, three, five or ten paragraphs of filler text, ready to copy.',
   layout: 'form', tabs: null,
   input: { kind: 'none', hint: 'Shown only while the Text box is empty: an "Insert placeholder text" link and a paragraph count. Nothing is requested; the text is fixed.' },
   fields: [{ id: 'paragraphs', label: 'How many paragraphs', type: 'select', options: ['1 paragraph', '3 paragraphs', '5 paragraphs', '10 paragraphs'], default: '3 paragraphs' }],
@@ -371,7 +371,7 @@ const MD_NOTES = [
   'HTML tab shows the escaped HTML; a Full page tick wraps it in a whole page with a title and simple styles.',
   'Outline tab lists the headings (click one to jump to its line) and has a levels select (Level 2, Levels 2 to 3, Levels 2 to 4) with an "Insert table of contents" link.',
   'Bar: Copy (copies the Markdown, or the HTML on the HTML tab), Download… (dialog: HTML page or PDF; PDF has page size A4/US Letter, margins Narrow 15 / Normal 20 / Wide 30 mm, Page numbers, Table of contents, File name) and Save .md (primary).',
-  'Shortcuts: ⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list. The draft lives in memory only; quitting with changes asks first.',
+  'Shortcuts: ⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list. The text is not kept until you save it; quitting with changes asks first.',
 ];
 
 // Compact port of engine_markdown.to_html: ATX headings with anchors, paragraphs, lists, fenced code, quotes, rules, inline spans.
