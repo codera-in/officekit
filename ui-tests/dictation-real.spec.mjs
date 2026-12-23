@@ -5,8 +5,8 @@ import { openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 // as 1.0.190's main window did (saved key, model, language, smart settings, dictionary, events, the shortcut back on),
 // and each finished dictation is cleaned and pasted with 1.0.190's arguments and saved to History. A locked Mac starts nothing.
 const TOOLS = [rec('voice_transcription', 'Voice Transcription', 'Audio'), rec('loan_emi', 'Loan EMI', 'Calculators')];
-async function start(page, { lic = 'active', storage = {}, model = 'ready', hotkey = 'disabled' } = {}) {
-  await page.addInitScript(([lic, storage, model, hotkey]) => {
+async function start(page, { lic = 'active', storage = {}, model = 'ready', hotkey = 'disabled', chosen = null } = {}) {
+  await page.addInitScript(([lic, storage, model, hotkey, chosen]) => {
     if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); }
     Object.assign(window, { __lic: lic, __calls: [], __listeners: {}, __hotkey: hotkey, __coach: false });
     const invoke = async (cmd, args) => {
@@ -15,6 +15,7 @@ async function start(page, { lic = 'active', storage = {}, model = 'ready', hotk
       if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
       if (cmd === 'file_intake_pending') return [];
       if (window.__lic !== 'active' && !['officekit_quit', 'app_version'].includes(cmd)) throw 'license_required';
+      if (cmd === 'app_settings_status') return { modelId: chosen };
       if (cmd === 'dictation_model_status') return { model_id: 'parakeet_v3', state: model, message: 'Model ready.' };
       if (cmd === 'dictation_model_select') return { model_id: args.modelId, state: model, message: 'Model ready.' };
       if (cmd === 'dictation_set_spoken_language') return args.language;
@@ -26,7 +27,7 @@ async function start(page, { lic = 'active', storage = {}, model = 'ready', hotk
       return null;
     };
     window.__TAURI__ = { core: { invoke }, event: { listen: async (n, fn) => { (window.__listeners[n] ||= []).push(fn); return () => {}; }, emit: async () => {} } };
-  }, [lic, storage, model, hotkey]);
+  }, [lic, storage, model, hotkey, chosen]);
   await serveCatalogue(page, { tools: TOOLS });
   return openApp(page);
 }
@@ -101,4 +102,24 @@ test('a push-to-talk failure shows the error toast with Report bug, which opens 
   await emit(page, 'dictation-error', 'license_required');
   await expect(t.locator('[data-ok-bug]')).toHaveCount(0);
   expect(problems).toEqual([]);
+});
+
+test('the model chosen in Settings or setup is the one used, and the spoken language is applied again after a switch', async ({ page }) => {
+  await start(page, { storage: { 'officekit.dictation.model': 'whisper_small', 'officekit.dictation.language': 'ta' } });
+  await listening(page);
+  expect(await calls(page, 'dictation_set_spoken_language')).toHaveLength(1);
+  // Another window switches the model: the native side forgets the language, so it is sent again.
+  await page.evaluate(async () => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (c, a) => c === 'dictation_model_status' ? { model_id: 'whisper_medium', state: 'ready' } : invoke(c, a);
+    await window.OfficeKitDictation.refreshModel();
+  });
+  expect(await calls(page, 'dictation_set_spoken_language')).toHaveLength(2);
+  expect(await page.evaluate(() => localStorage.getItem('officekit.dictation.model'))).toBe('whisper_medium');
+});
+
+test('the choice in the app\'s own settings wins over an older one in local storage', async ({ page }) => {
+  await start(page, { storage: { 'officekit.dictation.model': 'whisper_small' }, chosen: 'whisper_medium' });
+  await listening(page);
+  expect(await calls(page, 'dictation_model_select')).toEqual([{ modelId: 'whisper_medium' }]);
 });

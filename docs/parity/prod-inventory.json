@@ -3020,6 +3020,26 @@
    "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
   },
   {
+   "id": "setting.dictation.ask-when-call-ends",
+   "kind": "setting",
+   "name": "Ask to stop when a call ends",
+   "prod_source": "assets/officekit-settings-index.js:104",
+   "new_home": "settings:dictation#Ask to stop when a call ends",
+   "phase": "F",
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
+  },
+  {
+   "id": "setting.dictation.meeting-summary",
+   "kind": "setting",
+   "name": "Meeting summary",
+   "prod_source": "assets/officekit-settings-index.js:105",
+   "new_home": "settings:dictation#Meeting summary",
+   "phase": "F",
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js, Settings › Dictation)."
+  },
+  {
    "id": "setting.dictation.raw-audio",
    "kind": "setting",
    "name": "Keep raw audio for 24 hours",
