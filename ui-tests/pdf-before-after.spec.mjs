@@ -127,7 +127,7 @@ test('Stamp the date says how many pages got it, and the whole result card is in
   await run(page);
   await expect(result(page)).toContainText('Date added to 1 page', { timeout: 20_000 });
   await expect(page.locator('#tresult .dk-g img')).toHaveCount(1);
-  await expect.poll(() => result(page).evaluate(c => c.getBoundingClientRect().top - document.querySelector('#scroll').getBoundingClientRect().top)).toBeGreaterThanOrEqual(56);
+  await expect.poll(() => result(page).evaluate(c => c.getBoundingClientRect().top - document.querySelector('#path').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0); // clear of the bar over the page
 });
 
 test('Compare names both files over the list and puts the old lines of a change before the new ones', async ({ page }) => {

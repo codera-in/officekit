@@ -3,7 +3,7 @@
 // fails when that file is out of step.
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CALLED, FOLD, PAGES, SAME, SAY, TASKS } from '../ui/look/catalog.mjs';
+import { CALLED, FOLD, GROUP, PAGES, SAME, SAY, TASKS } from '../ui/look/catalog.mjs';
 import { PICS } from '../ui/look/pics.mjs';
 
 // Names that are clear only inside their group ("Split") say it all in the launcher.
@@ -36,7 +36,7 @@ export function launcherTools() {
   const tools = {};
   for (const p of PAGES) tools[p.id] = { name: CALL[p.id] || task[p.id] || p.name, short: SHORT[p.id] || p.name, group: p.group, words: SAY[p.id] || '', art: p.id };
   // A name that opens part of another tool's page has a plain name when its own is a term, and borrows the page's drawing and group.
-  for (const [id, into] of Object.entries(FOLD)) if (!SAME[id]) tools[id] = { ...(CALLED[id] && { name: CALLED[id] }), group: page[into].group, art: PICS[id] ? id : into, part: true };
+  for (const [id, into] of Object.entries(FOLD)) if (!SAME[id]) tools[id] = { ...(CALLED[id] && { name: CALLED[id] }), group: GROUP[id] || page[into].group, art: PICS[id] ? id : into, part: true };
   return { start: [...TASKS.map(([id]) => id), 'units_convert', 'time_zone_converter'].slice(0, 8), same: SAME, tools, art: Object.fromEntries([...new Set(Object.values(tools).map(t => t.art))].map(id => [id, drawing(id)])) };
 }
 export const target = fileURLToPath(new URL('../src-tauri/launcher-tools.json', import.meta.url));

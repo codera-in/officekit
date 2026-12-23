@@ -560,8 +560,8 @@ if(OfficeKitData.source==='real'){
     row(r){
       const [k,l]=r, S=EG.settings(), N=EG.state().next, m=S.meetings||EG.C.defaults().meetings;
       // Until this Mac's reminders are read nothing is claimed (and a locked Mac reads none: every command is paid).
-      if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?'Checking reminders…':'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner'].includes(k)?'':undefined;
-      if(k==='status'){ const info=EG.C.summary(N,EG.readResumeAt());
+      if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?EG.status().text:'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner'].includes(k)?'':undefined;
+      if(k==='status'){ const info=EG.status();
         return `<div class="srow pnow"><span class="pdot" data-tone="${info.on&&!info.away?'ok':'off'}"></span><span class="t"><b role="status" aria-live="polite">${esc(info.text)}</b></span>${info.paused?'<a class="link acc" data-sk="erg.resume">Resume</a>':info.on?'<select aria-label="Pause reminders" data-sk="erg.pause"><option value="">Pause ▾</option><option value="hour">For 1 hour</option><option value="tomorrow">Until tomorrow</option><option value="off">Until I turn it back on</option></select>':''}<a class="link acc" data-sk="erg.try">Try one now</a></div>`; }
       if(k==='tg'&&l==='Rest your eyes') return R.tg(r,S.eyes.enabled,'erg.sw.eyes',`Every ${egSel('eyes','Eye rest interval')} look away for ${egSel('eyesDur','Eye rest duration')}`);
       if(k==='tg'&&l==='Move &amp; stretch') return R.tg(r,S.breaks.enabled,'erg.sw.break',`Every ${egSel('brk','Break interval')} take ${egSel('brkDur','Break duration')} to stretch`);

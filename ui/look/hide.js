@@ -132,7 +132,7 @@ function hdBar(){
   if(HIDE.busy) return ownBar(`<span class="spin"></span>${esc(HIDE.busy)}`,[]);
   const kind=HD_PIC.test(HIDE.file.name)?'Copy picture':HD_WORDS.test(HIDE.file.name)?'Copy text':'';
   if(HIDE.stage==='saved') return ownBar(esc(HIDE.note||'Your original stays as it is.'),[kind&&{l:kind,fn:hdCopy},HIDE.saved&&HIDE.saved.state==='saved'&&HIDE.source.reveal?{l:'Show in Finder',p:1,fn:()=>HIDE.source.reveal()}:{l:'Save the copy',p:1,fn:hdSave}].filter(Boolean),'ok');
-  const n=hdCount(); ownBar(HIDE.err?esc(HIDE.err):HIDE.note?esc(HIDE.note):n?'Your original stays as it is.':HIDE.items.length?'Hide at least one detail to make a copy.':HIDE.rep.pages?'Drag over anything you want to hide.':'Select any words to hide them.',[kind&&{l:kind,dis:!n,fn:paidOr(t,t.n,hdCopy)},{l:'Save the copy',p:1,dis:!n,fn:paidOr(t,t.n,hdSave)}].filter(Boolean),HIDE.err?'bad':'');
+  const n=hdCount(); ownBar(HIDE.err?esc(HIDE.err):HIDE.note?esc(HIDE.note):n||!HIDE.items.length?'Your original stays as it is.':'Hide at least one detail to make a copy.',[kind&&{l:kind,dis:!n,fn:paidOr(t,t.n,hdCopy)},{l:'Save the copy',p:1,dis:!n,fn:paidOr(t,t.n,hdSave)}].filter(Boolean),HIDE.err?'bad':'');
 }
 
 /* ── doing ── */

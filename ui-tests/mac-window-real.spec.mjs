@@ -25,9 +25,23 @@ test('scroll bars that stay on screen are thin and take the colour of what is un
 });
 
 test('the search puts a tool whose shown name matches first', async ({ page }) => {
-  await serveCatalogue(page);
+  const tool = (id, name, category) => ({ id, name, category, tab: 'converter', desc: '', icon: 'fa-image' });
+  const tools = [tool('image_batch', 'Batch Photo Processor', 'Images'), tool('image_exif_strip', 'Strip EXIF & GPS Metadata', 'Privacy & Security')];
+  await serveCatalogue(page, { tools, search: () => [tools[0]] });
   await openApp(page, '/');
   await page.keyboard.press('Meta+k');
   await page.locator('#pin').fill('remove location');
+  await expect(page.locator('#presults .res')).toHaveCount(2);
   await expect(page.locator('#presults .res').first()).toContainText('Remove location from photos');
+});
+
+test('a press on the main button counts, also when the bar is drawn again before the release', async ({ page }) => {
+  await serveCatalogue(page);
+  await openApp(page, '/');
+  await page.evaluate(() => { const bar = document.querySelector('#path'), b = document.querySelector('#b-act'); bar.hidden = false; document.querySelector('#abar').classList.add('on'); b.hidden = false; b.disabled = false; window.__presses = 0; b.addEventListener('click', () => { window.__presses += 1; }); });
+  const label = await page.locator('#b-act > *').first().boundingBox();
+  await page.mouse.move(label.x + 4, label.y + 6); await page.mouse.down();
+  await page.evaluate(() => { document.querySelector('#b-act').innerHTML = '<span id="b-actl">Merge PDFs</span>'; });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.__presses)).toBe(1);
 });

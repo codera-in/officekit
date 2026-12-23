@@ -433,7 +433,7 @@ SPEC({
 
 SPEC({
   id: 'markdown_to_html', src: MD_SRC,
-  lede: 'The escaped HTML of a Markdown document, to copy, or to download as a web page.',
+  lede: 'Turn Markdown into HTML to copy or save.',
   layout: 'form',
   tabs: ['Preview', 'HTML', 'Outline'],
   input: { kind: 'text', label: 'Markdown', placeholder: 'Start typing, or drop a .md or .txt file', sample: MD_SAMPLE, accept: ['.md', '.markdown', '.txt'], hint: 'Files up to 4 MB; the preview stops at 1 MB of text' },

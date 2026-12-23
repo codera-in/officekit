@@ -3,6 +3,7 @@
 import pytest
 
 from officekit.engines import engine_markdown as md
+from officekit.engines.engine_developer import text_metrics
 from officekit.engines.engine_markdown import MarkdownInputError
 
 
@@ -268,6 +269,8 @@ def test_insert_toc_at_cursor_then_update_in_place():
 def test_render_reports_words_and_reading_time():
     result = md.render("# Title\n\nOne two three's four-five.\n\n```\ncode words here\n```", full_page=False, title=None)
     assert result["words"] == 5
+    text = "Write to ada@example.com or see https://example.com/a-b today"
+    assert md.render(text, full_page=False, title=None)["words"] == text_metrics(text)["words"] == 7
     assert result["reading_minutes"] == 1
     assert result["outline"][0]["anchor"] == "title"
     assert result["blocks"][0]["type"] == "heading"

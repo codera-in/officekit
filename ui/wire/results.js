@@ -74,6 +74,7 @@ async function resultSave(blob,fileName){
   },true);
   const toast_rs=toast;
   toast=function(m){ if(!/^Saved .+\.$/.test(m)||st.view!=='tool') return toast_rs(m);
-    setTimeout(()=>{ if(!($('#abar').classList.contains('on')&&$('#status').textContent.includes(m.slice(0,-1)))) toast_rs(m); },0); };
+    setTimeout(()=>{ if(savedShown()){ const s=$('#status'); if(!s.textContent.includes(m.slice(0,-1))){ s.className='status ok'; s.innerHTML=`${ico('check')}${esc(m)}`; } return; }
+      if(!($('#abar').classList.contains('on')&&$('#status').textContent.includes(m.slice(0,-1)))) toast_rs(m); },0); };
 }
 

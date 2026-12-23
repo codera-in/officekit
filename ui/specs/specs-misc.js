@@ -8,7 +8,7 @@
 SPEC({
   id: "bank_statement",
   src: "index.html:2308-2458 (tab-statement), index.html:11240-11380 (renderStatementResults), app.py:410 (/api/extract/statement)",
-  lede: "Turn a bank statement into a table you can open in Excel. The balances are checked for you.",
+  lede: "Turn a bank statement into a table you can open in Excel. Balances are checked when the statement shows them.",
   layout: "wide",
   tabs: null,
   input: {
@@ -643,7 +643,7 @@ SPEC({
   src: "assets/officekit-slice-pdf-tools.js:27 (preset protectMode restrict), :79 (PROTECT_PERMISSIONS), :1946 (default allow print), :2088-2142 (renderProtectMode/Restrictions, protectProblem), index.html:4458-4570, index.html:4869 (done card), app.py:1762",
   lede: "Allow or block printing, copying, editing and comments in a new copy, locked with an owner password.",
   layout: "wide",
-  tabs: ["Password to open", "Restrict only", "Both"],
+  tabs: null,
   input: {
     kind: "files", accept: [".pdf"], multiple: false, max: 1,
     zone: "Drop a PDF here",

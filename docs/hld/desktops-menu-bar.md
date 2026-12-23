@@ -84,7 +84,7 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
   - A double-click on the name, or Return on the focused name, renames it inline (1–32 Unicode scalars, trimmed, no control characters, counted the same way in Swift and Rust). A refused save shows "Could not save that name. Try again.".
   - The eight colours are a radio group under the name field. Tab from the field reaches them and keeps the rename open (the name saves on Return, a click away, when the drawer closes, or when another desktop's rename opens), Space picks one, VoiceOver reads the name and the selected state. No swatch is selected for a desktop with the "none" colour.
   - Name and Go to are real buttons, so Tab, Space, Return and VoiceOver's press all work. VoiceOver also offers "Rename" as a custom action.
-  - Without Accessibility access, Go to is greyed with the tooltip "Needs Accessibility access" and cannot be pressed.
+  - Without Accessibility access, Go to is greyed with the tooltip "Needs App control" and cannot be pressed.
   - Full-screen spaces are read-only (decision 4).
   - The footer holds the "Name banner when switching" switch, then the privacy hint.
 - **Banner.** A centred panel on the display that switched:
@@ -96,7 +96,7 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
 - **Numbering.** macOS numbers "Switch to Desktop N" across all user desktops in Mission Control order, display after display, when "Displays have separate Spaces" is on. With it off there is one display list. So the ⌃N hint, the shortcut state and Go to all use `globalIndex`: the count of user desktops across displays in order. The per-display "Desktop N" name and the banner's "Desktop N of M" keep the per-display number.
   - **To confirm on a real two-display Mac before release** (owner decision 3; not yet checked): with separate Spaces on, a display with 3 desktops and one with 2 give ⌃1 to ⌃5 across them, and Go to lands on the desktop the drawer labels with that hint.
 - **Go to.** For desktop N from 1 to 9, it posts ⌃N through `CGEvent`. This needs:
-  - Accessibility access (`AXIsProcessTrusted`). When it is missing, the drawer shows one notice with "Open Accessibility settings". Names, colours and the banner still work.
+  - Accessibility access (`officekitMayControl`). When it is missing, the drawer shows one notice with "Open System Settings". Names, colours and the banner still work.
   - The macOS "Switch to Desktop N" shortcut, read from `com.apple.symbolichotkeys` keys 118–126. When a shortcut is off, the notice is titled "Turn on the Switch to Desktop shortcuts" with three numbered steps (Keyboard settings and Keyboard Shortcuts, Mission Control, tick the named shortcuts) and an "Open Keyboard settings" button. If both are missing, only the Accessibility notice shows.
   - A ⌃N set by hand stores the digit's ASCII code in place of 65535 (49 for ⌃1). It is on, as the default is. Any other binding (another key, another modifier, another character) is reported as "changed".
   - The drawer's Go to is decided and sent by Swift (`officekit_desktops_go_to`), which checks trust and the shortcut live. The launcher's Go to goes through Rust (`plan_go_to`, then the same Swift call). Both give the same refusal codes. The launcher reads the list again before it plans, so a shortcut turned on since the last read is used. A refused drawer Go to reads the settings again and rebuilds the drawer, so its notice is current.

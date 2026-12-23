@@ -177,7 +177,7 @@ const PROMPT=[[/^Enter an amount from/,'Correct the amount to calculate a result
 function calcTable(t){ return `<div class="pcx-tcap">${esc(t.caption||'')}</div><div class="pcx-tscroll"><table class="tb"><thead><tr>${t.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${i?'r':''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; }
 function calcAfter(spec){
   const ts=tstate(spec), el=$('#tresult'); if(!el) return;
-  if(spec.id==='units_convert'){ const s=$('#status'); if(s&&canRun(BYID[spec.id])&&!ts.error){ s.textContent='Copy any row. Converts on this Mac.'; } }
+  if(spec.id==='units_convert'){ const s=$('#status'); if(s&&canRun(BYID[spec.id])&&!ts.error){ s.textContent='Click a value to copy it. Converts on this Mac.'; } }
   const dl=$('#b-dl'); if(dl&&!dl.hidden&&!ANSWER_ONLY.has(spec.id)) dl.innerHTML=ico('download')+'<span>Download…</span>';
   const col=$('#v-tool .nl-in'); if(col&&!$('.pcx-msgs',col)) col.insertAdjacentHTML('beforeend',msgs(spec));
 }

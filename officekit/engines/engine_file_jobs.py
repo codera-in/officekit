@@ -566,8 +566,26 @@ class FileJobStore:
                 continue
         if not samples:
             raise ValueError('No photo could be read to estimate the size.')
-        return {'photo_count': len(items), 'total_bytes': total, 'estimated_bytes': image_batch.estimate_total(samples, total),
-                'sampled': len(samples), 'complete': True}
+        report = {'photo_count': len(items), 'total_bytes': total, 'estimated_bytes': image_batch.estimate_total(samples, total),
+                  'sampled': len(samples), 'complete': True}
+        if [step['type'] for step in job.request.options['steps']] == ['strip']:
+            held, unread = self._count_with_details(job, items)
+            # A photo that could not be read may hold details, so "none" is never said about it.
+            if held or not unread:
+                report['with_details'] = held
+        return report
+
+    def _count_with_details(self, job, items):
+        """How many photos carry details to remove, so a copy that would change nothing is never offered."""
+        job.phase = 'Looking for location and camera details'
+        held = unread = 0
+        for item in items:
+            self._check(job)
+            try:
+                held += bool(image_batch.hidden_details(image_batch.readable_bytes(item.name, self._image_bytes(item))))
+            except Exception:
+                unread += 1
+        return held, unread
 
     def _image_target(self, job, grant, plan):
         """(parent folder, new folder name). A grant is where the person chose; otherwise next to the originals."""

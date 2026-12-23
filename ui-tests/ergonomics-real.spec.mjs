@@ -60,6 +60,16 @@ test('opens on this Mac\'s reminder settings, never the sample, with the entry\'
   expect(problems).toEqual([]);
 });
 
+for (const [how, state] of [['no answer', null], ['an answer that is not one', { settings: {} }]]) {
+  test(`reminders that cannot be read say so, never "Checking": ${how}`, async ({ page }) => {
+    await start(page, { state });
+    await open(page, 'Break reminders');
+    await expect(v(page).locator('.pg-entext')).toHaveText('Your reminders could not be read.');
+    await expect(v(page)).not.toContainText('Checking');
+    expect((await calls(page, 'ergonomics_get_state')).length).toBeLessThan(3); // drawing the page does not ask again and again
+  });
+}
+
 test('every change saves at once through the native schema; an invalid one is refused and nothing is sent', async ({ page }) => {
   await start(page);
   await open(page, 'Break reminders');

@@ -118,12 +118,12 @@ const hydrate=root=>{ $$('[data-i]',root).forEach(e=>{ if(isNaN(e.dataset.i)) e.
 /* The nine groups people see (approved 2026-12-21) and every tool's plain name come from ui/look/catalog.mjs. Registry
    ids, names and categories stay as they are; a tool that list doesn't know yet falls into a group by its category, so
    nothing the catalogue has can go missing. */
-const {LIST,FOLD,CALLED,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
+const {LIST,FOLD,GROUP,CALLED,SAME,PAGES,TASKS,PICS}=OfficeKitLook;
 const PAGE=Object.fromEntries(PAGES.map(x=>[x.id,x]));
 const CAT_ICON={PDF:'pdf',Images:'img','Audio & video':'mic','Files & storage':'folder','Text & tables':'text','Money & numbers':'calc',Privacy:'shield','This Mac':'mac',Developer:'code'};
 const CAT_OF={'PDF & Documents':'PDF','Audio & Dictation':'Audio & video','Video & audio':'Audio & video','File Utilities':'Files & storage','Storage & Cleanup':'Files & storage','Privacy & Security':'Privacy','Finance & Documents':'Money & numbers',Calculators:'Money & numbers','Unit Converters':'Money & numbers','Developer & network':'Developer',Ergonomics:'This Mac',System:'This Mac'};
 const pageOf=id=>PAGE[id]||PAGE[FOLD[id]];
-const groupOf=t=>(pageOf(t.id)||{}).group||CAT_OF[t.c]||t.c;
+const groupOf=t=>GROUP[t.id]||(pageOf(t.id)||{}).group||CAT_OF[t.c]||t.c;
 /* A name that opens part of another tool's page and is a term gets a plain one everywhere; search keeps the term (full). */
 const plainly=t=>{ if(CALLED[t.id]&&!t.full){ t.full=t.n; t.n=CALLED[t.id]; } return t; };
 TOOLS.forEach(plainly);
@@ -550,7 +550,7 @@ const norm=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const toks=s=>new Set((norm(s).match(/[a-z0-9]+/g)||[]).map(t=>INFL[t]||t));
 const group=t=>SYN.find(g=>g.has(t))||new Set([t]);
 const pref=(t,set,min)=>t.length>=min&&[...set].some(x=>x.startsWith(t));
-const idxOf=t=>({t,name:toks(`${t.full||''} ${t.n}`),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks(`${(SEARCH.kw[t.id]||[]).join(' ')} ${OfficeKitLook.SAY[t.id]||''}`),id:toks(t.id),say:toks(OfficeKitLook.SAY[t.id]||'')});
+const idxOf=t=>({t,name:toks(`${t.full||''} ${t.n}`),cat:toks(t.c),desc:toks(t.d.replace(/\b(?:without|no)\s+OCR\b/ig,'')),kw:toks(`${(SEARCH.kw[t.id]||[]).join(' ')} ${OfficeKitLook.SAY[t.id]||''}`),id:toks(t.id)});
 const IDX=TOOLS.map(idxOf);
 /* Fuzzy matching, tried only when a word has no exact, synonym or prefix match, so typed words still rank first.
    Typos: Damerau (optimal string alignment) distance with a cutoff, against the whole word and against its
@@ -601,7 +601,6 @@ function searchTools(q){
     if(acr) s+=30;
     if((SEARCH.kw[x.t.id]||[]).some(k=>norm(k)===norm(q))) s+=15;
     if(norm(x.t.n)===norm(q)) s+=40;
-    if(tokens.every(tk=>x.say.has(tk))) s+=25; /* the name the list shows, word for word */
     if(tokens.every(tk=>[...group(tk)].some(g=>x.name.has(g)))) s+=10; /* proposed: a tool whose name matches beats keyword-only hits ("pdf" no longer leads with the image converter) */
     out.push([s,x.t]);
   }

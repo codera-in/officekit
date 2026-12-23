@@ -2404,7 +2404,7 @@
    "kind": "setting",
    "name": "Accessibility permission",
    "prod_source": "assets/officekit-settings-index.js:42",
-   "new_home": "settings:permissions#Accessibility permission",
+   "new_home": "settings:permissions#App control permission",
    "phase": "F",
    "status": "real",
    "note": "Phase F: read from macOS each time Settings opens (1.0.190 setup refreshAccess); Allow is 1.0.190's requestAccess (the prompt while macOS still asks, else System Settings). PG.perm is real, so every Needs … line and banner is."

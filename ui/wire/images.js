@@ -63,7 +63,7 @@ if(OfficeKitData.source==='real'){
   /* ══ Resize, convert & compress (assets/officekit-image-batch.js): one page for image_batch and its entry names ══ */
   const BATCH=new Set(IM.BATCH_TOOLS);
   const DEF=IM.stepDefaults(B.ENTRY_STEPS);
-  const RB={selection:null,owned:true,files:[],index:0,steps:clone(B.PRESETS.email.steps),preset:'email',preview:null,previewError:'',estimate:null,grant:null,busy:false,status:'',tone:'',timer:0,run:0,jobs:new Set(),entry:false,progress:null};
+  const RB={selection:null,owned:true,files:[],index:0,steps:clone(B.PRESETS.email.steps),preset:'email',preview:null,previewError:'',estimate:null,counting:false,grant:null,busy:false,status:'',tone:'',timer:0,run:0,jobs:new Set(),entry:false,progress:null};
   const readMine=()=>{ try{ const s=JSON.parse(localStorage.getItem(IM.MINE_KEY)||'null'); return Array.isArray(s)&&s.length?s:null; }catch(_){ return null; } };
   const writeMine=steps=>{ try{ localStorage.setItem(IM.MINE_KEY,JSON.stringify(steps)); }catch(_){ /* storage unavailable */ } };
   // 1.0.190 openView: an old tool name opens on its one step; the plain tool on My settings, else Smaller for email.
@@ -100,7 +100,7 @@ if(OfficeKitData.source==='real'){
   function schedule(previewOnly=false){
     clearTimeout(RB.timer); RB.run+=1; for(const id of RB.jobs) cancelJob(id);
     if(!RB.selection||!RB.files.length||!RB.steps.length){ RB.preview=null; RB.estimate=null; return; }
-    const run=RB.run; if(!previewOnly) RB.estimate=null; RB.preview=null; RB.previewError='';
+    const run=RB.run; if(!previewOnly) RB.estimate=null; RB.preview=null; RB.previewError=''; RB.counting=!RB.estimate;
     paintPreview(); batchBar();
     RB.timer=setTimeout(()=>refresh(run,previewOnly),300);
   }
@@ -110,7 +110,7 @@ if(OfficeKitData.source==='real'){
         if(!RB.started){ RB.started=true; if(startWith(IM.startForPhoto(RB.id,RB.steps,report.before,file.name))){ if(RB.draw) RB.draw(); schedule(); } } },
         e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; } })];
     if(!previewOnly||!RB.estimate) jobs.push(runJob('image-estimate',[sel.id],{steps:RB.steps},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run) RB.estimate=report; },e=>{ if(run===RB.run&&!e.cancelled) RB.estimate=null; }));
-    await Promise.all(jobs); if(run!==RB.run) return; paintPreview(); batchBar();
+    await Promise.all(jobs); if(run!==RB.run) return; RB.counting=false; paintPreview(); batchBar();
   }
   async function batchSave(){
     if(RB.busy||!RB.selection||!RB.steps.length) return;
@@ -167,7 +167,7 @@ if(OfficeKitData.source==='real'){
   }
   // What this photo says about the person, and whether the copy still says it (read from both files by the engine).
   function foundHTML(d){
-    const rows=IM.foundRows(d), all=RB.done?IM.removedLine(RB.report):'', line=all?`<p class="fi-say">${esc(all)}</p>`:'';
+    const rows=IM.foundRows(d), all=RB.done?IM.removedLine(RB.report):IM.heldLine(RB.estimate), line=all?`<p class="fi-say">${esc(all)}</p>`:'';
     if(!rows.length) return `<div class="fi-found"><p><b>No location or camera details in this photo</b></p>${line}</div>`;
     return `<div class="fi-found"><h3>Found in this photo</h3>${rows.map(r=>`<div class="fi-frow"><span>${esc(r.label)}</span><b title="${esc(r.text)}">${esc(r.text)}</b><em class="${r.gone&&RB.done?'ok':''}">${!r.gone?'Stays in the copy':RB.done?`${ico('check')}Removed`:'Will be removed'}</em></div>`).join('')}${line}</div>`;
   }
@@ -176,12 +176,16 @@ if(OfficeKitData.source==='real'){
     const spec=st.spec; if(!spec||!BATCH.has(spec.id)||st.view!=='tool') return;
     const t=BYID[spec.id]||{id:spec.id,n:spec.id}, n=RB.files.length, total=RB.files.reduce((a,f)=>a+f.size_bytes,0);
     let s=n?`${esc(B.estimateText(total,RB.estimate&&RB.estimate.estimated_bytes))} · ${RB.grant?`saved to “${esc(RB.grant.displayName)}”`:'saved to a new folder next to the originals'} · <a class="link" data-fi="change">Change…</a>`:'Choose photos to begin';
+    // Only taking details out: there is a copy to make when a photo holds some.
+    const strip=n>0&&RB.steps.length===1&&RB.steps[0].type==='strip', none=strip&&!!RB.estimate&&RB.estimate.with_details===0;
+    const looking=strip&&RB.counting&&!(RB.preview&&RB.preview.details&&RB.preview.details.found.length);
+    if(none) s='Nothing to remove.'; else if(looking) s='<span class="spin"></span>Looking for location and camera details…';
     if(RB.busy) s=`<span class="spin"></span>${RB.progress?`Saving ${RB.progress[0]} of ${RB.progress[1]}…`:'Saving…'}`;
     else if(RB.status) s=(RB.tone==='ok'?ico('check'):'')+esc(RB.status);
     FI.bar=k=>{ if(k==='change') batchChange(); };
     // Saved: the button shows the new folder until something changes, so pressing again never makes a second copy.
     if(RB.done&&RB.folder&&!RB.busy) return ownBar(s,[{l:'Show in Finder',ic:'folder',p:1,fn:()=>invoke('file_job_reveal',RB.folder).catch(()=>toast('Finder could not show the saved folder.'))}],RB.tone==='bad'?'bad':'ok');
-    ownBar(s,[{l:n?`Save ${IM.photos(n)}`:'Save',p:1,kc:['⌘','↩'],dis:!n||!RB.steps.length||RB.busy||!nativeInvoke(),fn:paidOr(t,t.n,batchSave)}],RB.status&&!RB.busy?(RB.tone==='bad'?'bad':'ok'):'');
+    ownBar(s,[{l:n?`Save ${IM.photos(n)}`:'Save',p:1,kc:['⌘','↩'],dis:!n||!RB.steps.length||none||looking||RB.busy||!nativeInvoke(),fn:paidOr(t,t.n,batchSave)}],RB.status&&!RB.busy?(RB.tone==='bad'?'bad':'ok'):'');
   }
   BESPOKE['img-batch']=(spec,v,t)=>{
     const draw=()=>{ if(!here(spec)) return;
@@ -318,7 +322,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ S.line=e.message||'The file could not be built.'; S.bad=true; S.saved=null; }
       finally{ S.busy=false; if(here(spec)) draw(); } };
     const bar=()=>{ if(!here(spec)) return; const n=S.files.length, k=check(), lbl=one()?'Save collage':S.p.format==='png-zip'?'Save ZIP':'Save PDF'; barLinks();
-      ownBar(S.busy?'<span class="spin"></span>Building…':S.saved&&!S.bad&&S.saved.state!=='cancelled'?savedLine(S.saved,'Saved. Your originals are unchanged.'):S.line&&!S.bad?esc(S.line):n?'Originals are unchanged.':'Add images to begin.',[{l:lbl,p:1,kc:['⌘','↩'],dis:!k.ok||S.busy,fn:paidOr(t,t.n,save)}],S.saved&&!S.bad?'ok':''); };
+      ownBar(S.busy?'<span class="spin"></span>Building…':S.saved&&!S.bad&&S.saved.state!=='cancelled'?savedLine(S.saved,`Saved ${S.saved.name}. Your originals are unchanged.`):S.line&&!S.bad?esc(S.line):n?'Originals are unchanged.':'Add images to begin.',[{l:lbl,p:1,kc:['⌘','↩'],dis:!k.ok||S.busy,fn:paidOr(t,t.n,save)}],S.saved&&!S.bad?'ok':''); };
     fiWire(v,spec,{draw,
       set:(key,val)=>{ S.saved=null;
         if(key==='mode'){ S.mode=val; if(one()&&S.files.length>T.LIMITS.collageFiles) S.files=S.files.slice(0,T.LIMITS.collageFiles); preview(); return; }
@@ -355,7 +359,7 @@ if(OfficeKitData.source==='real'){
          <div class="fields" style="margin-top:8px">${fiF.sel('fit','Fit',[['pad','Show the whole picture'],['crop','Fill the square']],S.fit)}</div></div>
          ${S.up?`<div class="rnote" style="border-radius:10px;margin-top:12px">${ico('info')}<span>Enlarged sizes (edges may look soft): ${esc(S.up)}</span></div>`:''}`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); barLinks();
-      ownBar(S.busy?'<span class="spin"></span>Building…':S.saved?savedLine(S.saved,'ZIP saved.'):S.line&&!S.bad?esc(S.line):f?'Choose platforms and save the ZIP.':'Choose an image to begin.',[{l:'Save ZIP',p:1,kc:['⌘','↩'],dis:!f||S.busy,fn:paidOr(t,t.n,save)}],S.saved?'ok':''); };
+      ownBar(S.busy?'<span class="spin"></span>Building…':S.saved?savedLine(S.saved):S.line&&!S.bad?esc(S.line):f?'Choose platforms and save the ZIP.':'Choose an image to begin.',[{l:'Save ZIP',p:1,kc:['⌘','↩'],dis:!f||S.busy,fn:paidOr(t,t.n,save)}],S.saved?'ok':''); };
     fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val==='!'?!S[k]:val; S.line=''; S.bad=false; S.saved=null; },act:async k=>{ if(k==='pick'){ const l=await pickFiles(EXT,false); if(here(spec)) take(l); } }});
     draw();
   };
@@ -416,7 +420,7 @@ if(OfficeKitData.source==='real'){
             <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>This compares the pictures dot by dot. It can’t say whether they look the same to a person.</span></div>`}`; }
       setHtml(v,`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiErr(S.err)}`)}</div>`); hydrate(v); barLinks();
       const mm=R&&!R.comparable;
-      ownBar(mm?'Waiting for a choice.':S.saved?savedLine(S.saved,'Difference image saved.'):S.line?esc(S.line):'Not kept in Activity.',[{l:'Save difference image',p:1,dis:!R||mm||!R.difference_png,fn:paidOr(t,t.n,async()=>{
+      ownBar(mm?'Waiting for a choice.':S.saved?savedLine(S.saved):S.line?esc(S.line):'Not kept in Activity.',[{l:'Save difference image',p:1,dis:!R||mm||!R.difference_png,fn:paidOr(t,t.n,async()=>{
         try{ const o=await saveBlob(T.dataUriToBlob(S.res.difference_png),`${base(S.a)}-vs-${base(S.b)}-difference.png`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ S.line=e.message||'The difference image could not be saved.'; } draw(); })}],S.saved?'ok':''); };
     fiWire(v,spec,{draw,
       set:(k,val)=>{ if(k==='mode'){ S.mode=val; return; } if(k==='op'){ S.op=+val; const o=$('.fi-ov>div',v), out=$('output',v); if(o) o.style.opacity=val/100; if(out) out.textContent=val+'%'; return; }
@@ -451,7 +455,7 @@ if(OfficeKitData.source==='real'){
           <div class="fld"><label for="fi-ocrt">Recognised text</label><textarea class="ta" id="fi-ocrt" rows="12" data-fiin="text" ${r?r.lines.length?'':'readonly':'disabled'} placeholder="${RT.busy?'Reading text…':r&&!r.lines.length?'No text found':''}" spellcheck="false">${esc(RT.text)}</textarea>${fiErr(RT.err)}</div></div>`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar(); };
     const bar=()=>{ if(!here(spec)) return; const r=RT.res, ok=!!(r&&RT.text.trim()); barLinks();
-      const s=RT.busy?'<span class="spin"></span>Reading text…':RT.saved?savedLine(RT.saved,'Text saved.'):RT.line?esc(RT.line):r&&!r.lines.length?'No text found in this image.':ok?esc(`${OCR.summary(r)} · read on this Mac with ${READERS[r.engine]}`):RT.err&&RT.file?esc(RT.err):'Read on this Mac · nothing is uploaded';
+      const s=RT.busy?'<span class="spin"></span>Reading text…':RT.saved?savedLine(RT.saved):RT.line?esc(RT.line):r&&!r.lines.length?'No text found in this image.':ok?esc(`${OCR.summary(r)} · read on this Mac with ${READERS[r.engine]}`):RT.err&&RT.file?esc(RT.err):'Read on this Mac · nothing is uploaded';
       ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.line=e.message; } bar(); })},
         {l:'Copy text',p:1,dis:!ok,fn:paidOr(t,t.n,()=>resultCopy(RT.text).then(()=>{ RT.saved=null; RT.line='Text copied.'; toast('Text copied.'); bar(); },e=>{ RT.line=e.message; bar(); }))}],ok||RT.saved?'ok':RT.err&&RT.file?'bad':''); };
     RT.draw=draw;
@@ -500,7 +504,7 @@ if(OfficeKitData.source==='real'){
       v.innerHTML=`<div class="tool wide" style="max-width:900px"><p class="lede">${esc(spec.lede)}</p><div class="fi-two fi-qr"><div><div class="card">${fiF.seg('kind','What the code holds',QR.KINDS.map(x=>x[1]),label(QR.KINDS,kind))}<div class="fields" style="margin-top:10px">${f}</div><p class="help" style="font-size:12px;color:var(--ink-3);margin-top:6px">${esc(HELP[kind])}</p></div>
         <div class="card"><div class="fields">${fiF.sel('size','Size',QR.SIZES.map(([k,l,px])=>[k,`${l} ${px} px`]),RQ.size)}${fiF.sel('color','Color',QR.COLOURS.map(x=>[x[0],x[1]]),RQ.color)}${fiF.sel('save','Save as',[['png','PNG'],['svg','SVG']],RQ.save)}</div>
         <p style="margin-top:10px;font-size:13px">${RQ.logo?`${esc(RQ.logo)} in the centre · error correction H · <a class="link" data-fi="logo">Remove logo</a>`:`<a class="link" data-fi="logo">Add a logo…</a> <span class="faint">PNG, JPEG, SVG or WebP up to 1 MB</span>`}</p></div>${RQ.bad?fiErr(RQ.line):''}</div>
-        <div class="card fi-qrv" id="fi-qrv"></div></div><p class="faint" style="font-size:12px;margin-top:10px">A logo covers the middle of the code, so the code uses the strongest error correction (H).</p></div>`;
+        <div class="card fi-qrv" id="fi-qrv"></div></div>${RQ.logo?'<p class="faint" style="font-size:12px;margin-top:10px">A logo covers the middle of the code, so the code uses the strongest error correction (H).</p>':''}</div>`;
       hydrate(v); qrPaintBox(); };
     qrPaintBox=()=>{ if(!here(spec)) return; const el=$('#fi-qrv',v); if(!el) return; const px=QR.sizePx(RQ.size), ready=!!RQ.png;
       el.innerHTML=ready?`<img src="${RQ.url}" alt="QR code" style="width:100%;max-width:300px;image-rendering:pixelated;display:block;margin:auto"><p class="mono faint" style="font-size:12px;margin-top:10px">${px} × ${px} px · error correction ${QR.errorCorrection(!!RQ.logoUrl)}</p>`
@@ -508,7 +512,7 @@ if(OfficeKitData.source==='real'){
       hydrate(el); barLinks();
       ownBar(RQ.saved?savedLine(RQ.saved):RQ.line&&!RQ.bad?esc(RQ.line):RQ.err?esc(RQ.err):ready?'Updates as you type':'Fill in the fields to see the code.',[
         {l:'Copy image',dis:!ready,fn:async()=>{ try{ if(!navigator.clipboard||!navigator.clipboard.write||typeof ClipboardItem!=='function') throw Error(); await navigator.clipboard.write([new ClipboardItem({'image/png':RQ.png})]); RQ.saved=null; RQ.line='Image copied. Paste it into a document.'; RQ.bad=false; toast(RQ.line); }catch(_){ RQ.line='Could not copy the image. Use Save instead.'; RQ.bad=true; } draw(); }},
-        {l:'Save PNG or SVG…',p:1,dis:!ready,fn:async()=>{ const text=qrText(); if(!text) return;
+        {l:`Save ${RQ.save.toUpperCase()}`,p:1,dis:!ready,fn:async()=>{ const text=qrText(); if(!text) return;
           try{ let blob, name;
             if(RQ.save==='svg'){ const req=DS.qrRequest({payload:text,errorCorrection:QR.errorCorrection(!!RQ.logoUrl),sizePx:QR.sizePx(RQ.size),format:'svg'}), d=DS.parseQrResponse(await DS.postJson(req.path,req.body,DS.MESSAGES.qr));
               blob=new Blob([QR.styleSvg(d.data,QR.colourHex(RQ.color),RQ.logoUrl)],{type:'image/svg+xml'}); name='qr-code.svg'; }
@@ -518,7 +522,7 @@ if(OfficeKitData.source==='real'){
     const schedule=()=>{ RQ.saved=null; RQ.line=''; RQ.bad=false; clearTimeout(RQ.qt); RQ.qt=setTimeout(qrUpdate,150); };
     fiWire(v,spec,{draw,
       set:(k,val,big)=>{ if(k==='kind'){ RQ.kind=keyOf(QR.KINDS,val); schedule(); return; }
-        if(['size','color','security','save'].includes(k)){ RQ[k]=val; if(k!=='save') schedule(); return; }
+        if(['size','color','security','save'].includes(k)){ RQ[k]=val; if(k==='save') qrPaintBox(); else schedule(); return; }
         V[k]=val; schedule(); },
       act:k=>{ if(k==='net'){ V.ssid=RQ.wifi; draw(); schedule(); const p=$('[data-fk="password"]',v); if(p) p.focus(); return; }
         if(k==='logo'){ if(RQ.logo){ RQ.logo=null; RQ.logoUrl=''; draw(); schedule(); return; }

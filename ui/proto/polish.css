@@ -336,7 +336,7 @@ body:not(.rv-demo) :is(.pg-demo,.fi-demo,.mf-demo,.pcx-msgs,.proto-only){display
 
 /* Start › This Mac (owner, 2026-12-20): a slim strip below Work on files and Your tools. The model line sits in the
    heading, the charts are shorter, and the facts and the memory list are one row whose items open a panel. */
-.sechead .mline>*+*::before{content:" · ";font-weight:400}
+.sechead .mline>:not(:empty)~*::before{content:" · ";font-weight:400}
 .sechead .mline>:empty{display:none}
 .sechead .mline b{font-weight:500;color:var(--ink-2)}
 .dash.slim .tile .chart{min-height:30px;margin-top:8px}

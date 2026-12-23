@@ -332,7 +332,7 @@ SPEC({
   input: {
     kind: "files", accept: [".pdf"], multiple: false, min: 1, max: 1,
     zone: "Drop a PDF here",
-    hint: "Select one PDF · up to 50 pages, 40 tables and 64 MB. Scanned pages and tables without lines are not found.",
+    hint: "Select one PDF · up to 50 pages, 40 tables and 64 MB. Only tables with lines around every cell can be read, and not scanned pages.",
     sample: [{ name: "Price-list-2026.pdf", meta: "6 pages · 420 KB" }]
   },
   fields: [],

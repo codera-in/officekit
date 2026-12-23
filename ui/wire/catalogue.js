@@ -66,8 +66,10 @@ function toolSearch(q,then){
   });
 }
 const searchAnswered=q=>SR.q===q;
-// The API knows the tools by their full names; the window shows plain ones ("Split"). Tools whose plain name has
-// every word typed follow the API's own answer.
+// The API knows the tools by their full names; the window shows plain ones ("Split"). A tool whose shown name has every
+// word typed comes first, then the API's own answer, then names that start with what is typed so far.
+const shownWords=t=>norm(callOf(t)).split(/[^a-z0-9]+/);
+function shownFirst(q,list){ const words=norm(q).split(/\s+/).filter(Boolean), hit=t=>words.every(w=>shownWords(t).includes(w)); return [...list.filter(hit),...list.filter(t=>!hit(t))]; }
 function plainMatches(q){
   const words=norm(q).split(/\s+/).filter(Boolean);
   return words.length?Object.values(BYID).filter(t=>{ const name=norm(`${nameOf(t)} ${callOf(t)} ${t.full||t.n}`).split(/[^a-z0-9]+/); return words.every(w=>name.some(n=>n.startsWith(w))); }):[];
@@ -75,7 +77,7 @@ function plainMatches(q){
 function searchStart(){
   const searchTools_local=searchTools;
   // The launcher panel (Phase I) still ranks on this Mac; the window's searches read the API's answer.
-  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.down?[]:onePage([...SR.tools,...plainMatches(k)]):searchTools_local(q); };
+  searchTools=function(q){ const k=(q||'').trim(); return searchAnswered(k)?SR.down?[]:onePage(shownFirst(k,[...SR.tools,...plainMatches(k)])):searchTools_local(q); };
   const palRender_api=palRender;
   palRender=function(){
     const q=$('#pin').value.trim();
