@@ -35,7 +35,7 @@ test('General shows this Mac\'s startup, appearance, Finder and setup, and saves
   await expect(p.locator('[data-sk="desk.openAtLogin"]')).toHaveAttribute('aria-checked', 'false');
   await expect(p.locator('[data-sk="gen.crash"]')).toHaveAttribute('aria-checked', 'false');
   await expect(p.locator('[data-sk="gen.finder"]')).toHaveAttribute('aria-checked', 'true');
-  await expect(p.locator('[data-sk="gen.glass"][aria-pressed="true"]')).toHaveText('Tinted');
+  await expect(p.locator('[data-sk="gen.glass"][aria-pressed="true"] b')).toHaveText('Tinted');
   await expect(page.locator('#v-settings .ps-hchip')).toHaveText('Setup done · 3 Nov 2026');
   await expect(p).toContainText('Done · 3 Nov 2026. Your choices are kept if you run it again.');
   await expect(p).not.toContainText('23 Oct 2026');
@@ -49,7 +49,7 @@ test('General shows this Mac\'s startup, appearance, Finder and setup, and saves
   await expect(p.locator('[data-sk="gen.finder"]')).toHaveAttribute('aria-checked', 'false');
   expect((await calls(page, 'finder_open_in_set')).at(-1)).toEqual({ enabled: false });
   await p.locator('[data-sk="gen.glass"][data-sv="solid"]').click();
-  await expect(p.locator('[data-sk="gen.glass"][aria-pressed="true"]')).toHaveText('Solid');
+  await expect(p.locator('[data-sk="gen.glass"][aria-pressed="true"] b')).toHaveText('Solid');
   expect((await calls(page, 'app_settings_save')).at(-1)).toEqual({ update: { glass: 'solid' } });
   // A refused crash-restart change says why on its row and stays off.
   await p.locator('[data-sk="gen.crash"]').click();

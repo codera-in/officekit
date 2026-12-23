@@ -23,6 +23,7 @@ const compilation = spawnSync('swiftc', [
   '-parse-as-library',
   '-import-objc-header', path.join(root, 'tests/macos-audio-tap-test.h'),
   path.join(root, 'src-tauri', 'macos-dictation.swift'),
+  path.join(root, 'src-tauri', 'macos-dictation-capsule.swift'),
   path.join(root, 'src-tauri', 'macos-global.swift'),
   path.join(root, 'src-tauri', 'macos-global-logic.swift'),
   path.join(root, 'src-tauri', 'macos-launcher.swift'),
@@ -43,13 +44,16 @@ const compilation = spawnSync('swiftc', [
   '-o', output,
 ], { cwd: root, stdio: 'inherit' });
 
-function runCompiled(compilationResult, binary) {
+// With a folder, the tests also write pictures of every state of the capsule there.
+const pictures = process.argv.slice(2, 3);
+
+function runCompiled(compilationResult, binary, args = []) {
   if (compilationResult.error) {
     process.stderr.write(`Could not start Swift compiler: ${compilationResult.error.message}\n`);
     return 1;
   }
   if (compilationResult.status !== 0) return compilationResult.status ?? 1;
-  const tests = spawnSync(binary, [], { cwd: root, stdio: 'inherit' });
+  const tests = spawnSync(binary, args, { cwd: root, stdio: 'inherit' });
   if (tests.error) process.stderr.write(`Could not start native test binary: ${tests.error.message}\n`);
   return tests.error ? 1 : (tests.status ?? 1);
 }
@@ -62,4 +66,4 @@ const contextCompilation = spawnSync('swiftc', [
   '-o', contextOutput,
 ], { cwd: root, stdio: 'inherit' });
 
-process.exitCode = runCompiled(compilation, output) || runCompiled(contextCompilation, contextOutput);
+process.exitCode = runCompiled(compilation, output, pictures) || runCompiled(contextCompilation, contextOutput);

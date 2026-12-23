@@ -178,6 +178,14 @@ test('the tool choice lists only this Mac’s media operations and opens the too
   expect(posts.find(p => p.path.endsWith('/subsets')).body).toEqual({ fileIds: ['f1'] });
 });
 
+test('a file it cannot work on is left out and said, never a reason to refuse the rest', async ({ page }) => {
+  await start(page, { files: [file('f1', 'a.png', 10), file('f2', 'notes.txt', 10)] });
+  await open(page);
+  await page.locator('#v-tool [data-fi="choose"]').click();
+  await expect(page.locator('#v-tool .mt-sum')).toHaveText('1 file · 10 bytes');
+  await expect(page.locator('#status')).toHaveText('1 file ready. 1 left out: not an image, video, audio file or PDF. The originals will not be modified.');
+});
+
 test('a window drop is added to the batch, the drop target is on only while Prepare shows, and leaving turns it off', async ({ page }) => {
   await start(page, { files: [file('f1', 'a.png', 10)] });
   await open(page);

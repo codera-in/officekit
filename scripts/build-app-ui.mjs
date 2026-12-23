@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
-const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'zones.js', 'choose.js', 'suggest.js', 'plain.js', 'polish.js', 'main.js'];
+const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'zones.js', 'choose.js', 'suggest.js', 'plain.js', 'polish.js', 'work.js', 'desk.js', 'main.js'];
 
 // JSON that is safe inside a script and has no raw "<".
 const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
@@ -501,7 +501,7 @@ export function settingsCodeSource(setup, desktop, agents) {
     ok = !!D && D.shortcutLabel({ keyCode: 9, modifierMask: 10 }) === '⌥⌘V' && D.shortcutLabel({ keyCode: 49, modifierMask: 3 }) === '⌃⌥Space'
       && D.parseRetention(10, 1).error === 'Keep between 50 and 5000 clips.' && D.parseRetention(500, 400).error === 'Keep history for 1 to 365 days.'
       && D.parseSkipList('com.apple.Safari\ncom.apple.safari').ids.length === 1 && /not a valid app id/.test(D.parseSkipList('bad id!').error)
-      && D.windowLayouts.length === 27 && D.windowLayoutGroups.length > 0;
+      && D.windowLayouts.length === 41 && D.windowLayoutGroups.length > 0;
   } catch (_) { ok = false; }
   if (!ok) fail('officekit-global-desktop.js', 'it no longer answers as 1.0.190 did');
   const a = {};
@@ -707,7 +707,7 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   // The new look (ui/look) draws over the prototype's own pages: its data goes in first, its page code before polish.js.
   const look = `const OfficeKitLook=(()=>{\n${(await Promise.all(['catalog.mjs', 'pics.mjs', 'scenes.mjs', 'pages.mjs'].map(f => read('look', f)))).join('\n').replace(/^import .*\n/gm, '').replace(/^export /gm, '')}\nreturn Object.freeze({LIST,FOLD,SAME,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});\n})();`;
-  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|choose|suggest|plain)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
+  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|choose|suggest|plain|work|desk)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
   const dataFiles = await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
@@ -833,7 +833,7 @@ return Object.freeze({${FILE_TOOL_NAMES}});
 // OfficeKitActivity calls to the hook that records runs. Requests use the window's (authenticated) fetch; native
 // commands the shell's invoke.
 const OfficeKitStorageCode=(()=>{
-const hooks={render(){},status(){},tick(){},activity:null};
+const hooks={render(){},status(){},tick(){},progress(){},activity:null};
 const tauriInvoke=()=>globalThis.__TAURI__.core.invoke;
 const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
 const fetch=(...a)=>globalThis.fetch(...a);
@@ -844,6 +844,7 @@ officekitStorageRender=()=>hooks.render();
 officekitStorageSetStatus=(text,error=false)=>hooks.status(text,error);
 officekitStorageEarlyTick=()=>hooks.tick();
 officekitStorageFooter=()=>hooks.render();
+officekitStorageProgress=()=>hooks.progress();
 return Object.freeze({hooks,state:officekitStorage,copy:officekitStorageGroupCopy,legend:officekitStorageLegend,deviceGroups:officekitStorageDeviceGroups,simulatorGroups:officekitStorageSimulatorGroups,
   bytes:officekitStorageBytes,count:officekitStorageCount,sum:officekitStorageSum,ago:officekitStorageAgo,age:officekitStorageAge,elapsed:officekitStorageElapsed,list:officekitStorageList,
   validateScan:officekitStorageValidateScan,request:officekitStorageRequest,hasNative:officekitStorageHasNative,native:()=>officekitStorageNative(),
@@ -852,8 +853,8 @@ return Object.freeze({hooks,state:officekitStorage,copy:officekitStorageGroupCop
   warnings:officekitStorageWarnings,selected:officekitStorageSelectedItems,actionLabel:officekitStorageActionLabel,canClean:officekitStorageCanClean,setSelection:officekitStorageSetSelection,
   checkState:officekitStorageCheckState,keepers:officekitStorageKeepers,sets:officekitStorageSets,dropKept:officekitStorageDropKept,created:officekitStorageCreated,folderOf:officekitStorageFolderOf,
   unitDetail:officekitStorageUnitDetail,groupHint:officekitStorageGroupHint,toolName:officekitStorageToolName,isSimulator:officekitStorageIsSimulator,isPermanent:officekitStorageIsPermanent,
-  names:officekitStorageNames,volumeName:officekitStorageVolumeName,estimate:officekitStorageEstimate,foundSafe:officekitStorageFoundSafe,earlyText:officekitStorageEarlyText,
-  confirmCopy:officekitStorageConfirmCopy,move:officekitStorageMove,doneStatus:officekitStorageDoneStatus,doneRowText:officekitStorageDoneRowText,emptyTrash:officekitStorageEmptyTrash,
+  names:officekitStorageNames,volumeName:officekitStorageVolumeName,foundSafe:officekitStorageFoundSafe,earlyText:officekitStorageEarlyText,
+  confirmCopy:officekitStorageConfirmCopy,move:officekitStorageMove,stopMove:officekitStorageStopMove,workGroups:officekitStorageWorkGroups,doneTitle:officekitStorageDoneTitle,doneRowText:officekitStorageDoneRowText,emptyTrash:officekitStorageEmptyTrash,
   reveal:officekitStorageReveal,revealFolder:officekitStorageRevealFolder,thumbnail:officekitStorageThumbnail,
   mapTrail:officekitStorageMapTrail,mapName:officekitStorageMapName,mapLabel:officekitStorageMapLabel});
 })();
@@ -861,7 +862,7 @@ return Object.freeze({hooks,state:officekitStorage,copy:officekitStorageGroupCop
 // Its render and status line go to the new window's hooks; officekitDirectFilesState is the removal flag 1.0.190's quit
 // guard reads (ui/wire/files.js folds it into OfficeKitFilesBusy).
 const OfficeKitAppsCode=(()=>{
-const hooks={render(){},status(){}};
+const hooks={render(){},status(){},progress(){}};
 const tauriInvoke=()=>globalThis.__TAURI__.core.invoke;
 const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
 const fetch=(...a)=>globalThis.fetch(...a);
@@ -869,8 +870,9 @@ const officekitDirectFilesState={busy:false};
 ${await asset('officekit-system-tools.js')}
 ${storageCodeSource('officekit-applications.js', await asset('officekit-applications.js'))}
 officekitAppsRender=()=>hooks.render();
+officekitAppsProgress=()=>hooks.progress();
 officekitSysStatus=(node,text,error=false)=>hooks.status(text,error);
-return Object.freeze({hooks,state:officekitApps,filesState:officekitDirectFilesState,check:officekitAppsCheck,move:officekitAppsMove,reveal:officekitAppsReveal,uninstaller:officekitAppsUninstaller,
+return Object.freeze({hooks,state:officekitApps,filesState:officekitDirectFilesState,check:officekitAppsCheck,move:officekitAppsMove,doneTitle:officekitAppsDoneTitle,nextStep:officekitAppsNextStep,reveal:officekitAppsReveal,uninstaller:officekitAppsUninstaller,
   selectable:officekitAppsSelectable,sorted:officekitAppsSorted,selection:officekitAppsSelection,primaryLabel:officekitAppsPrimaryLabel,statusText:officekitAppsStatusText,confirmCopy:officekitAppsConfirmCopy,
   toggle:officekitAppsToggle,orphanName:officekitAppsOrphanName,kinds:officekitAppsKinds,home:officekitAppsHome,initials:officekitAppsInitials,sub:officekitAppsSub,
   bytes:officekitSysBytes,count:officekitSysCount,ago:officekitSysAgo,hue:officekitSysHue,hasNative:officekitSysHasNative,

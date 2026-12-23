@@ -3,6 +3,7 @@
 Synthetic Applications folders and home only; the real /Applications and ~/.Trash are never touched.
 """
 import concurrent.futures
+import errno
 import os
 import plistlib
 import subprocess
@@ -570,7 +571,7 @@ def test_an_item_changed_after_the_plan_is_skipped(tree, no_open_files):
     result = engine.execute(plan['id'], TOKEN)
     statuses = {os.path.basename(item['path']): (item['status'], item['message']) for item in result['items']}
     assert statuses['Notes.app'][0] == 'moved'
-    assert statuses['com.example.notes.plist'] == ('skipped', 'Changed or in use since the check. Check again.')
+    assert statuses['com.example.notes.plist'] == ('skipped', 'It changed since the check. Check again.')
     assert preferences.exists()
 
 
@@ -613,7 +614,65 @@ def test_open_files_are_skipped(tree, monkeypatch):
     result = engine.execute(plan['id'], TOKEN)
     statuses = {os.path.basename(item['path']): item['status'] for item in result['items']}
     assert statuses == {'Notes.app': 'moved', 'com.example.notes': 'skipped', 'com.example.notes.plist': 'moved'}
+    assert {item['reason'] for item in result['items'] if item['status'] == 'skipped'} == {'open'}
     assert support.exists()
+
+
+@pytest.mark.parametrize('code, path_kind, reason, words', [
+    (errno.EPERM, 'app', 'app-management', 'macOS did not let OfficeKit move this app'),
+    (errno.EPERM, 'locked', 'locked', 'locked'),
+    (errno.EACCES, 'app', 'admin', 'administrator'),
+    (errno.EIO, 'app', 'failed', 'Could not be moved to Trash.'),
+])
+def test_an_app_macos_will_not_let_go_says_why_and_stays(tree, no_open_files, monkeypatch, code, path_kind, reason, words):
+    bundle, support, preferences = notes_tree(tree)
+    engine = engine_for(tree)
+    scan_id, report = scan(engine)
+    plan = engine.plan(ApplicationRemovalPlanRequest(scanId=scan_id, appIds=[report['apps'][0]['id']]))
+    monkeypatch.setattr(module, '_locked', lambda path: path_kind == 'locked')
+
+    def refused(*arguments, **options):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(module, 'move_to_trash', refused)
+    result = engine.execute(plan['id'], TOKEN)
+    app, *rest = result['items']
+    assert app['status'] == 'failed' and app['reason'] == reason and words in app['message']
+    assert {(item['status'], item['reason']) for item in rest} == {('skipped', 'kept')}
+    assert result['movedBytes'] == 0
+    assert bundle.exists() and support.exists() and preferences.exists() and trash_names(tree) == []
+
+
+def test_removal_progress_names_the_app_and_lists_what_is_done(tree, monkeypatch):
+    bundle, support, preferences = notes_tree(tree)
+    engine = engine_for(tree)
+    scan_id, report = scan(engine)
+    app_id = report['apps'][0]['id']
+    plan = engine.plan(ApplicationRemovalPlanRequest(scanId=scan_id, appIds=[app_id]))
+    with pytest.raises(FileNotFoundError):
+        engine.execution_status(plan['id'])
+    seen = []
+
+    def snapshot(**options):
+        seen.append(engine.execution_status(plan['id']))
+        return OpenFiles([])
+
+    monkeypatch.setattr(module, 'lsof_snapshot', snapshot)
+    real = module.move_to_trash
+
+    def move(*arguments, **options):
+        seen.append(engine.execution_status(plan['id']))
+        return real(*arguments, **options)
+
+    monkeypatch.setattr(module, 'move_to_trash', move)
+    result = engine.execute(plan['id'], TOKEN)
+    assert seen[0] == {'id': plan['id'], 'state': 'running', 'phase': 'checking', 'done': 0, 'total': 3,
+                       'movedBytes': 0, 'currentId': None, 'items': []}
+    assert seen[1]['phase'] == 'working' and seen[1]['currentId'] == app_id
+    assert [entry['done'] for entry in seen[1:]] == [0, 1, 2]
+    status = engine.execution_status(plan['id'])
+    assert status['state'] == 'finished' and status['done'] == 3 and status['movedBytes'] == result['movedBytes'] > 0
+    assert [item['status'] for item in status['items']] == ['moved'] * 3 and 'path' not in status['items'][0]
 
 
 @pytest.mark.parametrize('ps_fails', [False, True])

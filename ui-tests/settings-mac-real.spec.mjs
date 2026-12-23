@@ -81,28 +81,49 @@ test('Launcher: switches, checks, password rules and filter keys', async ({ page
   await expect.poll(async () => (await calls(page, 'global_desktop_configure')).at(-1).settings.launcherFilters).toEqual({});
 });
 
-test('Windows: gap, skip list, the OfficeKit window\'s keys and a refused save', async ({ page }) => {
-  await start(page);
+test('Windows: gap, ignored apps, one list of shortcuts, snap areas and a refused save', async ({ page }) => {
+  await start(page, { native: { ...NATIVE, list_installed_apps: [{ name: 'Figma', bundleId: 'com.figma.Desktop' }] } });
+  // The 1.0.190 letters for the OfficeKit window: the one changed by hand moves to the shared shortcuts, once.
+  await page.evaluate(() => localStorage.setItem('officekit.window-snap-shortcuts', JSON.stringify({ center: 'x', maximize: 'Enter' })));
   await openSettings(page, 'windows');
-  const p = pane(page);
-  await expect(p.locator('[aria-label="Gap between windows"]')).toHaveValue('8');
+  const p = pane(page), last = async () => (await calls(page, 'global_desktop_configure')).at(-1).settings;
+  await expect.poll(async () => (await last()).shortcuts['window.center']).toEqual({ keyCode: 7, modifierMask: 3 });
+  expect(await page.evaluate(() => localStorage.getItem('officekit.window-snap-shortcuts'))).toBeNull();
+  await expect(p.locator('.wn-l')).toHaveCount(41);
+  await expect(p.locator('button').filter({ visible: true })).toHaveCount(2); // the Every app / Only OfficeKit toggle
   await expect(p.locator('[data-sk="quick.desktops"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(p.locator('[aria-label="Gap between windows"]')).toHaveValue('8');
   await p.locator('[aria-label="Gap between windows"]').fill('13');
   await p.locator('[aria-label="Gap between windows"]').press('Tab');
   await expect(status(page)).toHaveText('The gap could not be saved.');
   await expect(p.locator('[aria-label="Gap between windows"]')).toHaveValue('8');
-  await p.locator('[data-ps-exp="apps0"]').click();
-  await p.locator('[data-sk="desk.wskip.rm"]').click();
-  await expect.poll(async () => (await calls(page, 'global_desktop_configure')).at(-1).settings.windowSkipApps).toEqual([]);
+  // Ignored apps are chosen by name.
+  await p.locator('[data-wn="ignore"]').selectOption({ label: 'Figma' });
+  await expect.poll(async () => (await last()).windowIgnoredApps).toEqual(['com.figma.Desktop']);
+  await p.getByRole('button', { name: 'Stop ignoring Figma' }).click();
+  await expect.poll(async () => (await last()).windowIgnoredApps).toEqual([]);
+  // Record, a taken combination, clear.
+  await p.locator('[data-wn="rec"][data-v="window.first-fourth"]').click();
+  await page.keyboard.press('Control+Alt+KeyX');
+  await expect(p.locator('.wn-l', { hasText: 'First fourth' })).toContainText('⌃⌥X is used by Center.');
+  await page.keyboard.press('Control+Alt+Digit1');
+  await expect.poll(async () => (await last()).shortcuts['window.first-fourth']).toEqual({ keyCode: 18, modifierMask: 3 });
+  await p.locator('[data-wn="clear"][data-v="window.first-fourth"]').click();
+  await expect.poll(async () => 'window.first-fourth' in (await last()).shortcuts).toBe(false);
+  // Snap areas show once dragging is on; behaviour saves by name.
+  if (await p.locator('[data-wn="area"]').count() === 0) await p.locator('[data-wn="tg"][data-v="edge"]').click();
+  await p.locator('[data-wn="area"][data-v="left"]').selectOption('first-third');
+  await expect.poll(async () => (await last()).windowSnapAreas.left).toBe('first-third');
+  await p.locator('[data-wn="repeat"]').selectOption('cycle-size');
+  await expect.poll(async () => (await last()).windowRepeat).toBe('cycle-size');
+  // Only OfficeKit: the same shortcuts, applied to this window.
+  await p.locator('[data-wn="scope"][data-v="own"]').click();
+  await expect.poll(async () => (await last()).windowsEnabled).toBe(false);
+  await expect(p.locator('[data-wn="area"]')).toHaveCount(0);
   await page.evaluate(() => window.__listeners['window-snap-preview'].forEach(f => f({ payload: { action: 'left-half' } })));
   await expect(p.locator('.sk-snap')).toHaveText('Pause to snap left half');
   await page.evaluate(() => window.__listeners['window-snap-preview'].forEach(f => f({ payload: { action: null } })));
   await expect(p.locator('.sk-snap')).toBeHidden();
-  await p.locator('[data-sk="snap.center"]').click();
-  await page.keyboard.press('KeyU');
-  await expect(p).toContainText('⌃⌥U is Top-left’s shortcut.');
-  await page.keyboard.press('KeyX');
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.window-snap-shortcuts')).center)).toBe('x');
   await page.locator('#v-settings h1').click();
   await page.keyboard.press('Control+Alt+KeyX');
   expect((await calls(page, 'window_snap')).at(-1)).toEqual({ action: 'center' });
@@ -146,7 +167,7 @@ test('a locked Mac reads nothing paid and saves nothing from these panes', async
 test('a switch that needs a missing permission saves nothing when clicked', async ({ page }) => {
   await start(page, { native: { ...NATIVE, dictation_accessibility_permission: { permission: 'denied' } } });
   await openSettings(page, 'windows');
-  const row = pane(page).locator('[data-sk="desk.windowsEnabled"]');
+  const row = pane(page).locator('[data-wn="tg"][data-v="edge"]');
   await expect(row).toHaveAttribute('aria-disabled', 'true');
   await row.click({ force: true });
   await expect(page.locator('#toast')).toContainText('Needs Accessibility access');

@@ -8,6 +8,7 @@ Removal uses the shared move-to-Trash (identity check, in-use check, Trash ledge
 import collections
 import concurrent.futures
 import datetime
+import errno
 import hashlib
 import os
 import plistlib
@@ -23,7 +24,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 
-from officekit.engines.engine_app_trash import lsof_snapshot, move_to_trash, parse_last_used, parse_mdls, tree_size  # noqa: F401
+from officekit.engines.engine_app_trash import (  # noqa: F401
+    ItemOpenError, lsof_snapshot, move_to_trash, parse_last_used, parse_mdls, tree_size)
 from officekit.engines.engine_file_selections import identity
 from officekit.engines.engine_license_gate import is_native_grant_valid
 from officekit.engines.engine_trash_ledger import TrashLedger
@@ -49,10 +51,15 @@ INFO_PLIST_MAX_BYTES = 4 * 1024 * 1024
 NOT_RESTORABLE_MESSAGE = ('Moved to Trash. OfficeKit could not keep a restore record for it, so it cannot be put '
                           'back from Restore from Trash.')
 MOVED_MESSAGE = 'Moved to Trash.'
-CHANGED_MESSAGE = 'Changed or in use since the check. Check again.'
+CHANGED_MESSAGE = 'It changed since the check. Check again.'
+OPEN_MESSAGE = 'It is open in another app. Close it, then try again.'
 IN_USE_UNAVAILABLE_MESSAGE = 'In-use check unavailable; nothing was moved.'
 APP_KEPT_MESSAGE = 'Kept because the app itself was not moved.'
 FAILED_MESSAGE = 'Could not be moved to Trash.'
+LOCKED_MESSAGE = 'It is locked. Untick Locked in Finder › Get Info, then try again.'
+ADMIN_MESSAGE = 'It needs an administrator. Drag it to the Trash in Finder, which asks for the password.'
+# macOS guards installed apps: another app may move them only when it is allowed in App Management.
+APP_MANAGEMENT_MESSAGE = 'macOS did not let OfficeKit move this app. Allow OfficeKit in App Management, then try again.'
 
 REASON_APPLE = 'Part of macOS'
 REASON_RUNNING = 'Quit it first'
@@ -183,6 +190,26 @@ class ApplicationOutcome(BaseModel):
     status: Literal['moved', 'skipped', 'failed']
     sizeBytes: int = Field(ge=0)
     message: str
+    # Why it stayed, for the page to offer the right next step. Empty when it moved.
+    reason: Literal['', 'app-management', 'admin', 'locked', 'open', 'running', 'changed', 'no-check', 'kept', 'failed']
+
+
+class ApplicationProgressItem(BaseModel):
+    id: str
+    status: Literal['moved', 'skipped', 'failed']
+    sizeBytes: int = Field(ge=0)
+
+
+class ApplicationRemovalProgress(BaseModel):
+    id: str
+    state: Literal['running', 'finished']
+    # checking: asking macOS which files are open. working: the current app is being moved.
+    phase: Literal['checking', 'working']
+    done: int = Field(ge=0)
+    total: int = Field(ge=0)
+    movedBytes: int = Field(ge=0)
+    currentId: str | None
+    items: list[ApplicationProgressItem]
 
 
 class ApplicationRemovalExecution(BaseModel):
@@ -296,6 +323,18 @@ def _installed_match(candidate, installed, installed_prefixes):
     return any('.'.join(parts[:end]) in installed for end in range(1, len(parts) + 1))
 
 
+def _kept(entry, status, reason, message):
+    return {'id': entry[0], 'path': entry[1], 'status': status, 'sizeBytes': 0, 'message': message, 'reason': reason}
+
+
+def _locked(path):
+    """True for an item locked in Finder (or by its installer): macOS refuses to rename it, whoever asks."""
+    try:
+        return bool(os.lstat(path).st_flags & (stat.UF_IMMUTABLE | stat.SF_IMMUTABLE))
+    except (OSError, AttributeError):
+        return False
+
+
 class ApplicationsEngine:
     def __init__(self, native_token=None, home=None, roots=None, platform=None, clock=time.time,
                  runner=subprocess.run, ledger=None, executor=None, spotlight=True):
@@ -313,6 +352,7 @@ class ApplicationsEngine:
         self.lock = threading.RLock()
         self.jobs = {}
         self.plans = {}
+        self.executions = {}
 
     def authorize(self, credential):
         if not is_native_grant_valid(credential, self.native_token):
@@ -629,7 +669,7 @@ class ApplicationsEngine:
                     snapshot = self._current(job, item['path'])
                     if snapshot is not None:
                         entries.append((item['id'], item['path'], snapshot, item['sizeBytes']))
-                groups.append({'app': {'id': app['id'], 'name': app['name'], 'path': app['path']}, 'entries': entries})
+                groups.append({'id': app['id'], 'app': {'id': app['id'], 'name': app['name'], 'path': app['path']}, 'entries': entries})
                 public_apps.append({'id': app['id'], 'name': app['name'], 'sizeBytes': sum(entry[3] for entry in entries)})
             for key in request.orphanIds:
                 orphan = job['orphans'].get(key)
@@ -640,7 +680,7 @@ class ApplicationsEngine:
                     snapshot = self._current(job, item['path'])
                     if snapshot is not None:
                         entries.append((item['id'], item['path'], snapshot, item['sizeBytes']))
-                groups.append({'app': None, 'entries': entries})
+                groups.append({'id': orphan['id'], 'app': None, 'entries': entries})
             now = self.clock()
             self.plans = {key: plan for key, plan in self.plans.items() if plan['expiresAt'] > now}
             if len(self.plans) >= MAX_PLANS:
@@ -661,41 +701,77 @@ class ApplicationsEngine:
         if self.platform != 'darwin':
             raise PermissionError('Removing applications is supported on macOS only')
         outcomes = []
+        progress = {'id': key, 'state': 'running', 'phase': 'checking', 'done': 0,
+                    'total': sum(len(group['entries']) for group in plan['groups']), 'movedBytes': 0, 'currentId': None,
+                    'items': []}
+        with self.lock:
+            while len(self.executions) >= MAX_PLANS:
+                self.executions.pop(next(iter(self.executions)))
+            self.executions[key] = progress
 
-        def skip(entries, message):
-            outcomes.extend({'id': entry[0], 'path': entry[1], 'status': 'skipped', 'sizeBytes': 0, 'message': message}
-                            for entry in entries)
+        def record(outcome):
+            outcomes.append(outcome)
+            with self.lock:
+                progress['items'].append({name: outcome[name] for name in ('id', 'status', 'sizeBytes')})
+                progress.update(done=len(outcomes), movedBytes=progress['movedBytes'] + outcome['sizeBytes'])
 
+        def skip(entries, reason, message):
+            for entry in entries:
+                record(_kept(entry, 'skipped', reason, message))
+
+        try:
+            self._remove(plan['groups'], progress, record, skip)
+        finally:
+            progress.update(state='finished', currentId=None)
+        return {'id': key, 'items': outcomes, 'movedBytes': progress['movedBytes']}
+
+    def _remove(self, groups, progress, record, skip):
         try:
             open_files = lsof_snapshot(runner=self.runner)
         except ValueError:
-            for group in plan['groups']:
-                skip(group['entries'], IN_USE_UNAVAILABLE_MESSAGE)
-            return {'id': key, 'items': outcomes, 'movedBytes': 0}
+            for group in groups:
+                skip(group['entries'], 'no-check', IN_USE_UNAVAILABLE_MESSAGE)
+            return
         processes = self._process_paths()
-        for group in plan['groups']:
+        progress['phase'] = 'working'
+        for group in groups:
             app = group['app']
+            progress['currentId'] = group['id']
             if app is not None and (processes is None or self._running(app['path'], processes)):
-                skip(group['entries'], f"Quit {app['name']} first.")
+                skip(group['entries'], 'running', f"Quit {app['name']} first.")
                 continue
             for index, entry in enumerate(group['entries']):
                 outcome = self._move(entry, open_files)
-                outcomes.append(outcome)
+                record(outcome)
                 if app is not None and index == 0 and outcome['status'] != 'moved':
                     # Never strip the settings of an app that is still installed.
-                    skip(group['entries'][1:], APP_KEPT_MESSAGE)
+                    skip(group['entries'][1:], 'kept', APP_KEPT_MESSAGE)
                     break
-        return {'id': key, 'items': outcomes, 'movedBytes': sum(item['sizeBytes'] for item in outcomes)}
+
+    def execution_status(self, key):
+        with self.lock:
+            progress = self.executions.get(key)
+            if progress is None:
+                raise FileNotFoundError('Removal is not running')
+            return {**progress, 'items': list(progress['items'])}
 
     def _move(self, entry, open_files):
         item_id, path, expected, size = entry
         try:
             recorded = move_to_trash(path, expected, home=self.home, ledger=self.ledger, open_files=open_files, size=size)
+        except ItemOpenError:
+            return _kept(entry, 'skipped', 'open', OPEN_MESSAGE)
         except (FileExistsError, ValueError):
-            return {'id': item_id, 'path': path, 'status': 'skipped', 'sizeBytes': 0, 'message': CHANGED_MESSAGE}
-        except OSError:
-            return {'id': item_id, 'path': path, 'status': 'failed', 'sizeBytes': 0, 'message': FAILED_MESSAGE}
-        return {'id': item_id, 'path': path, 'status': 'moved', 'sizeBytes': size,
+            return _kept(entry, 'skipped', 'changed', CHANGED_MESSAGE)
+        except OSError as error:
+            if error.errno == errno.EPERM and _locked(path):
+                return _kept(entry, 'failed', 'locked', LOCKED_MESSAGE)
+            if error.errno == errno.EPERM and path.endswith('.app'):
+                return _kept(entry, 'failed', 'app-management', APP_MANAGEMENT_MESSAGE)
+            if error.errno in {errno.EACCES, errno.EPERM}:
+                return _kept(entry, 'failed', 'admin', ADMIN_MESSAGE)
+            return _kept(entry, 'failed', 'failed', FAILED_MESSAGE)
+        return {'id': item_id, 'path': path, 'status': 'moved', 'sizeBytes': size, 'reason': '',
                 'message': MOVED_MESSAGE if recorded else NOT_RESTORABLE_MESSAGE}
 
     # Shell helpers

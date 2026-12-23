@@ -3,6 +3,8 @@ import time
 
 import pytest
 
+from officekit.engines import engine_storage_units as units
+from officekit.engines.engine_app_trash import OpenFiles
 from officekit.engines.engine_file_selections import identity
 from officekit.engines.engine_storage_cleaner import StorageCleaner
 
@@ -30,7 +32,10 @@ def test_progress_is_reported_and_finishes(tmp_path, monkeypatch):
     monkeypatch.setattr(service, '_trash', lambda path, expected, size_bytes=None, open_paths=None: True)
     result = service.execute('plan-1', NATIVE)
     status = service.execution_status('plan-1')
-    assert status == {'id': 'plan-1', 'state': 'finished', 'done': 3, 'total': 3, 'movedBytes': 12, 'stopRequested': False}
+    items = status.pop('items')
+    assert status == {'id': 'plan-1', 'state': 'finished', 'done': 3, 'total': 3, 'movedBytes': 12,
+                      'stopRequested': False, 'phase': 'working', 'currentId': None, 'currentBytes': 0}
+    assert items == [{'id': f'i{index}', 'status': 'moved', 'sizeBytes': 4} for index in range(3)]
     assert [item['status'] for item in result['items']] == ['moved'] * 3
 
 
@@ -72,3 +77,44 @@ def test_batched_in_use_result_skips_an_open_file(tmp_path, monkeypatch):
     result = service.execute('plan-1', NATIVE)
     assert result['items'][0]['status'] == 'skipped'
     assert os.path.exists(path)
+
+
+def test_progress_names_the_item_and_counts_bytes_inside_it(tmp_path, monkeypatch):
+    """One large cache folder can take minutes: the page must see it move before the folder is finished."""
+    home = tmp_path / 'home'
+    service = _service(tmp_path, monkeypatch, 0)
+    folder = home / 'Library/Caches/com.example.app'
+    folder.mkdir(parents=True)
+    old = time.time() - 40 * 86400
+    for index in range(3):
+        (folder / f'old-{index}.bin').write_bytes(b'x' * 9000)
+        os.utime(folder / f'old-{index}.bin', (old, old))
+    value = os.stat(folder)
+    item = {'id': 'cache', 'method': 'delete', 'path': str(folder), 'sizeBytes': 36864}
+    service.plans['plan-1'] = {'id': 'plan-1', 'expiresAt': time.time() + 600,
+                               'selected': [(item, (value.st_dev, value.st_ino))]}
+    seen = []
+
+    def snapshot():
+        seen.append(service.execution_status('plan-1'))
+        return OpenFiles(())
+
+    monkeypatch.setattr(service, '_open_snapshot', snapshot)
+    monkeypatch.setattr(units, 'changed_at', lambda value: old)
+    real = os.unlink
+
+    def unlink(name, **options):
+        real(name, **options)
+        seen.append(service.execution_status('plan-1'))
+
+    monkeypatch.setattr(units.os, 'unlink', unlink)
+    result = service.execute('plan-1', NATIVE)
+    assert result['items'][0]['status'] == 'deleted'
+    assert seen[0]['phase'] == 'checking' and seen[0]['currentId'] == 'cache' and seen[0]['done'] == 0
+    working = seen[1:]
+    assert [entry['phase'] for entry in working] == ['working'] * 3
+    assert [entry['done'] for entry in working] == [0, 0, 0]
+    assert working[0]['currentBytes'] < working[1]['currentBytes'] < working[2]['currentBytes']
+    assert all(entry['movedBytes'] == entry['currentBytes'] for entry in working)
+    status = service.execution_status('plan-1')
+    assert status['currentBytes'] == 0 and status['movedBytes'] == result['movedBytes']

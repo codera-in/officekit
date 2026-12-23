@@ -2320,16 +2320,6 @@
    "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
-   "id": "setting.general.sidebar",
-   "kind": "setting",
-   "name": "What you work with most",
-   "prod_source": "assets/officekit-settings-index.js:132",
-   "new_home": "settings:general#What you work with most",
-   "phase": "J",
-   "status": "real",
-   "note": "New in the redesign, not a 1.0.190 feature: changes the first-open intro's picks (ui/proto/parity-settings.js, ui/wire/intro.js)."
-  },
-  {
    "id": "setting.general.setup",
    "kind": "setting",
    "name": "First-run setup",
@@ -3164,7 +3154,7 @@
    "kind": "setting",
    "name": "Window layout",
    "prod_source": "assets/officekit-settings-index.js:117",
-   "new_home": "settings:windows#Window layout",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
@@ -3174,7 +3164,7 @@
    "kind": "setting",
    "name": "Snap while dragging",
    "prod_source": "assets/officekit-settings-index.js:118",
-   "new_home": "settings:windows#Snap while dragging",
+   "new_home": "settings:windows#Snap when dragged to a screen edge",
    "phase": "F",
    "status": "real",
    "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
@@ -3184,7 +3174,7 @@
    "kind": "setting",
    "name": "Window shortcuts work in every app",
    "prod_source": "assets/officekit-settings-index.js:119",
-   "new_home": "settings:windows#Window shortcuts work in every app",
+   "new_home": "settings:windows#Window shortcuts work in",
    "phase": "F",
    "status": "real",
    "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
@@ -3194,7 +3184,7 @@
    "kind": "setting",
    "name": "Snap by dragging to a screen edge",
    "prod_source": "assets/officekit-settings-index.js:120",
-   "new_home": "settings:windows#Snap by dragging to a screen edge",
+   "new_home": "settings:windows#Snap when dragged to a screen edge",
    "phase": "F",
    "status": "real",
    "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
@@ -4541,7 +4531,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 123: window left half",
    "prod_source": "src-tauri/src/window_manager.rs:74",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4551,7 +4541,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 124: window right half",
    "prod_source": "src-tauri/src/window_manager.rs:75",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4561,7 +4551,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 126: window top half",
    "prod_source": "src-tauri/src/window_manager.rs:76",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4571,7 +4561,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 125: window bottom half",
    "prod_source": "src-tauri/src/window_manager.rs:77",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4581,7 +4571,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 32: window top left",
    "prod_source": "src-tauri/src/window_manager.rs:78",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4591,7 +4581,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 34: window top right",
    "prod_source": "src-tauri/src/window_manager.rs:79",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4601,7 +4591,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 38: window bottom left",
    "prod_source": "src-tauri/src/window_manager.rs:80",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4611,7 +4601,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 40: window bottom right",
    "prod_source": "src-tauri/src/window_manager.rs:81",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4621,7 +4611,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 36: window maximize",
    "prod_source": "src-tauri/src/window_manager.rs:82",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4631,7 +4621,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 8: window center",
    "prod_source": "src-tauri/src/window_manager.rs:83",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4641,7 +4631,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 2: window first third",
    "prod_source": "src-tauri/src/window_manager.rs:84",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4651,7 +4641,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 3: window center third",
    "prod_source": "src-tauri/src/window_manager.rs:85",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4661,7 +4651,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 5: window last third",
    "prod_source": "src-tauri/src/window_manager.rs:86",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4671,7 +4661,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 14: window first two thirds",
    "prod_source": "src-tauri/src/window_manager.rs:87",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4681,7 +4671,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 17: window last two thirds",
    "prod_source": "src-tauri/src/window_manager.rs:88",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4691,7 +4681,7 @@
    "kind": "shortcut",
    "name": "⌃⌥⇧+key 126: window maximize height",
    "prod_source": "src-tauri/src/window_manager.rs:89",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4701,7 +4691,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 24: window larger",
    "prod_source": "src-tauri/src/window_manager.rs:90",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4711,7 +4701,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 27: window smaller",
    "prod_source": "src-tauri/src/window_manager.rs:91",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4721,7 +4711,7 @@
    "kind": "shortcut",
    "name": "⌃⌥+key 51: window restore",
    "prod_source": "src-tauri/src/window_manager.rs:92",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4731,7 +4721,7 @@
    "kind": "shortcut",
    "name": "⌃⌥⌘+key 124: window next display",
    "prod_source": "src-tauri/src/window_manager.rs:93",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -4741,7 +4731,7 @@
    "kind": "shortcut",
    "name": "⌃⌥⌘+key 123: window previous display",
    "prod_source": "src-tauri/src/window_manager.rs:94",
-   "new_home": "settings:windows#Window shortcuts",
+   "new_home": "settings:windows#Window layouts",
    "phase": "F",
    "status": "real",
    "note": "Native window manager; the shortcut works regardless of the UI. Its editor in Settings › Windows is Phase F."
@@ -5140,7 +5130,7 @@
    "kind": "action",
    "name": "Snap preview while dragging the OfficeKit window",
    "prod_source": "src-tauri/src/lib.rs:777",
-   "new_home": "settings:windows#Snap while dragging",
+   "new_home": "settings:windows#Snap when dragged to a screen edge",
    "phase": "F",
    "status": "real",
    "note": "Phase F: the window-snap-preview event fills the \"Pause to snap …\" line in Settings › Windows, as 1.0.190 did."

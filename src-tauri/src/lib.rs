@@ -378,84 +378,28 @@ struct WindowBounds {
     height: u32,
 }
 
-fn snap_target_bounds(action: &str, area: WindowBounds) -> Option<WindowBounds> {
-    let left_width = area.width / 2;
-    let right_width = area.width - left_width;
-    let top_height = area.height / 2;
-    let bottom_height = area.height - top_height;
-    let right = area
-        .x
-        .saturating_add(left_width.min(i32::MAX as u32) as i32);
-    let bottom = area
-        .y
-        .saturating_add(top_height.min(i32::MAX as u32) as i32);
-    let bounds = match action {
-        "left-half" => WindowBounds {
-            x: area.x,
-            y: area.y,
-            width: left_width,
-            height: area.height,
-        },
-        "right-half" => WindowBounds {
-            x: right,
-            y: area.y,
-            width: right_width,
-            height: area.height,
-        },
-        "top-half" => WindowBounds {
-            x: area.x,
-            y: area.y,
-            width: area.width,
-            height: top_height,
-        },
-        "bottom-half" => WindowBounds {
-            x: area.x,
-            y: bottom,
-            width: area.width,
-            height: bottom_height,
-        },
-        "top-left" => WindowBounds {
-            x: area.x,
-            y: area.y,
-            width: left_width,
-            height: top_height,
-        },
-        "top-right" => WindowBounds {
-            x: right,
-            y: area.y,
-            width: right_width,
-            height: top_height,
-        },
-        "bottom-left" => WindowBounds {
-            x: area.x,
-            y: bottom,
-            width: left_width,
-            height: bottom_height,
-        },
-        "bottom-right" => WindowBounds {
-            x: right,
-            y: bottom,
-            width: right_width,
-            height: bottom_height,
-        },
-        "center" => {
-            let width = area.width.saturating_mul(3) / 5;
-            let height = area.height.saturating_mul(4) / 5;
-            WindowBounds {
-                x: area
-                    .x
-                    .saturating_add(((area.width - width) / 2).min(i32::MAX as u32) as i32),
-                y: area
-                    .y
-                    .saturating_add(((area.height - height) / 2).min(i32::MAX as u32) as i32),
-                width,
-                height,
-            }
-        }
-        "maximize" => area,
-        _ => return None,
+/// Where one of the window manager's layouts puts OfficeKit's own window, in physical pixels.
+fn snap_target_bounds(
+    action: &str,
+    area: WindowBounds,
+    current: WindowBounds,
+    gap: i64,
+) -> Option<WindowBounds> {
+    let rect = |bounds: WindowBounds| {
+        window_manager::Rect::new(
+            bounds.x.into(),
+            bounds.y.into(),
+            bounds.width.into(),
+            bounds.height.into(),
+        )
     };
-    Some(bounds)
+    let target = window_manager::layout(action, rect(area), rect(current), gap)?;
+    Some(WindowBounds {
+        x: target.x.try_into().ok()?,
+        y: target.y.try_into().ok()?,
+        width: target.w.try_into().ok()?,
+        height: target.h.try_into().ok()?,
+    })
 }
 
 fn move_to_monitor_bounds(current: WindowBounds, area: WindowBounds) -> WindowBounds {
@@ -518,17 +462,42 @@ struct WindowSnapState {
     preview_action: Mutex<Option<String>>,
 }
 
-fn leave_window_modes(
-    fullscreen: bool,
-    maximized: bool,
-    exit_fullscreen: impl FnOnce() -> Result<(), String>,
-    unmaximize: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    if fullscreen {
-        exit_fullscreen()?;
-    }
-    if maximized {
-        unmaximize()?;
+/// Runs a layout once the window has left full screen. macOS animates that, and a frame set in the
+/// meantime is overridden, so this waits (off the main thread) until the window has stopped changing.
+fn snap_after_fullscreen(window: &tauri::WebviewWindow, action: &str) -> Result<(), String> {
+    window
+        .set_fullscreen(false)
+        .map_err(|_| "Could not exit fullscreen mode".to_string())?;
+    let (window, action) = (window.clone(), action.to_string());
+    thread::spawn(move || {
+        let mut last = None;
+        for _ in 0..25 {
+            thread::sleep(Duration::from_millis(100));
+            let size = window.outer_size().ok();
+            if !window.is_fullscreen().unwrap_or(false) && size.is_some() && size == last {
+                break;
+            }
+            last = size;
+        }
+        if window.is_fullscreen().unwrap_or(false) {
+            return;
+        }
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            let state = target.state::<WindowSnapState>();
+            let _ = window_snap_action(&target, &state, &action);
+        });
+    });
+    Ok(())
+}
+
+/// On macOS a maximized window takes a new frame as it is; unmaximizing first animates and then
+/// overrides that frame.
+fn unmaximize_before_snap(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if cfg!(not(target_os = "macos")) && window.is_maximized().unwrap_or(false) {
+        window
+            .unmaximize()
+            .map_err(|_| "Could not prepare the window for snapping".to_string())?;
     }
     Ok(())
 }
@@ -553,37 +522,16 @@ fn window_snap_action(
     action: &str,
 ) -> Result<(), String> {
     let label = window.label().to_string();
-    if action == "toggle-fullscreen" {
-        let fullscreen = window.is_fullscreen().unwrap_or(false);
-        if !fullscreen {
-            save_window_bounds(window, state)?;
-        }
-        return window
-            .set_fullscreen(!fullscreen)
-            .map_err(|_| "Could not change fullscreen mode".to_string());
-    }
-
     let monitor_move = match action {
-        "move-next-monitor" => Some(1isize),
-        "move-previous-monitor" => Some(-1isize),
+        "next-display" => Some(1isize),
+        "previous-display" => Some(-1isize),
         _ => None,
     };
-    let supported_layout = matches!(
-        action,
-        "left-half"
-            | "right-half"
-            | "top-half"
-            | "bottom-half"
-            | "top-left"
-            | "top-right"
-            | "bottom-left"
-            | "bottom-right"
-            | "center"
-            | "maximize"
-            | "restore"
-    );
-    if monitor_move.is_none() && !supported_layout {
+    if !window_manager::LAYOUTS.contains(&action) {
         return Err("Choose a supported window layout".to_string());
+    }
+    if window.is_fullscreen().unwrap_or(false) {
+        return snap_after_fullscreen(window, action);
     }
 
     let current_position = window
@@ -600,20 +548,7 @@ fn window_snap_action(
     };
 
     if action == "restore" {
-        leave_window_modes(
-            window.is_fullscreen().unwrap_or(false),
-            window.is_maximized().unwrap_or(false),
-            || {
-                window
-                    .set_fullscreen(false)
-                    .map_err(|_| "Could not exit fullscreen mode".to_string())
-            },
-            || {
-                window
-                    .unmaximize()
-                    .map_err(|_| "Could not prepare the window for restore".to_string())
-            },
-        )?;
+        unmaximize_before_snap(window)?;
         let bounds = state
             .previous_bounds
             .lock()
@@ -631,20 +566,7 @@ fn window_snap_action(
     }
 
     save_window_bounds(window, state)?;
-    leave_window_modes(
-        window.is_fullscreen().unwrap_or(false),
-        window.is_maximized().unwrap_or(false),
-        || {
-            window
-                .set_fullscreen(false)
-                .map_err(|_| "Could not exit fullscreen mode".to_string())
-        },
-        || {
-            window
-                .unmaximize()
-                .map_err(|_| "Could not prepare the window for snapping".to_string())
-        },
-    )?;
+    unmaximize_before_snap(window)?;
 
     let target = if let Some(direction) = monitor_move {
         let monitors = window
@@ -688,6 +610,8 @@ fn window_snap_action(
                 .map_err(|_| "Could not identify this screen".to_string())?)
             .ok_or_else(|| "No screen is available for window snapping".to_string())?;
         let area = *monitor.work_area();
+        let gap = global_desktop::current_settings(window.app_handle()).window_gap;
+        let gap = f64::from(gap);
         snap_target_bounds(
             action,
             WindowBounds {
@@ -696,6 +620,8 @@ fn window_snap_action(
                 width: area.size.width,
                 height: area.size.height,
             },
+            current_bounds,
+            (gap * monitor.scale_factor()).round() as i64,
         )
         .ok_or_else(|| "Choose a supported window layout".to_string())?
     };
@@ -8254,25 +8180,6 @@ mod tests {
     }
 
     #[test]
-    fn restoring_window_exits_fullscreen_then_unmaximizes_before_applying_bounds() {
-        let calls = std::cell::RefCell::new(Vec::new());
-        super::leave_window_modes(
-            true,
-            true,
-            || {
-                calls.borrow_mut().push("exit-fullscreen");
-                Ok(())
-            },
-            || {
-                calls.borrow_mut().push("unmaximize");
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(*calls.borrow(), ["exit-fullscreen", "unmaximize"]);
-    }
-
-    #[test]
     fn window_layout_geometry_covers_halves_corners_and_fullscreen_area() {
         let area = super::WindowBounds {
             x: -1920,
@@ -8281,7 +8188,7 @@ mod tests {
             height: 1056,
         };
         assert_eq!(
-            super::snap_target_bounds("left-half", area),
+            super::snap_target_bounds("left-half", area, area, 0),
             Some(super::WindowBounds {
                 x: -1920,
                 y: 24,
@@ -8290,7 +8197,7 @@ mod tests {
             })
         );
         assert_eq!(
-            super::snap_target_bounds("top-right", area),
+            super::snap_target_bounds("top-right", area, area, 0),
             Some(super::WindowBounds {
                 x: -960,
                 y: 24,
@@ -8298,8 +8205,18 @@ mod tests {
                 height: 528
             })
         );
-        assert_eq!(super::snap_target_bounds("maximize", area), Some(area));
-        assert_eq!(super::snap_target_bounds("unsupported", area), None);
+        assert_eq!(
+            super::snap_target_bounds("maximize", area, area, 0),
+            Some(area)
+        );
+        assert_eq!(
+            super::snap_target_bounds("last-fourth", area, area, 20).map(|b| (b.x, b.width)),
+            Some((-470, 450))
+        );
+        assert_eq!(
+            super::snap_target_bounds("unsupported", area, area, 0),
+            None
+        );
     }
 
     #[test]

@@ -229,7 +229,7 @@ class FileJobStore:
         with self.lock:
             self.jobs = {key: job for key, job in self.jobs.items() if job.state in {'queued', 'running'} or job.expires > self.clock()}
             self.previews = {key: preview for key, preview in self.previews.items() if preview['expires'] > self.clock()}
-            if len(self.jobs) >= MAX_JOBS or sum(job.state in {'queued', 'running'} for job in self.jobs.values()) >= MAX_PENDING:
+            if sum(job.state in {'queued', 'running'} for job in self.jobs.values()) >= MAX_PENDING:
                 raise RuntimeError('File job queue is full')
             for existing in self.jobs.values():
                 if existing.state in {'queued', 'running'} and MUTATING_KINDS.intersection({existing.request.kind, request.kind}):
@@ -256,6 +256,9 @@ class FileJobStore:
             grant = self.selections.consume_output(request.output_grant_id, request.kind) if request.output_grant_id else None
             for key in request.selection_ids:
                 self.selections.pin(key)
+            # Finished work never blocks new work: the oldest result goes first (jobs are kept in the order they came).
+            while len(self.jobs) >= MAX_JOBS:
+                self.jobs.pop(next(name for name, old in self.jobs.items() if old.state not in {'queued', 'running'}))
             key = str(uuid.uuid4())
             job = Job(request)
             if request.kind == 'duplicate-trash':

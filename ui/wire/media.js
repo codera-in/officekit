@@ -65,7 +65,10 @@ if(OfficeKitData.source==='real'){
     if(R.running) throw Error('Wait for the current job to finish before adding files.');
     const m=await manifest(sel);
     if(append&&R.files.length+m.files.length>M.MAX_FILES) throw Error('A batch can contain up to 30 files. Clear or replace the selection before adding more.');
-    const rows=m.files.map(f=>({id:f.id,name:f.name,size_bytes:f.size_bytes,selectionId:sel.id,checked:true}));
+    // One file it can't work on must not stop the rest: those are left out, and the status says so.
+    const rows=m.files.filter(kindOfFile).map(f=>({id:f.id,name:f.name,size_bytes:f.size_bytes,selectionId:sel.id,checked:true})), left=m.files.length-rows.length;
+    if(!rows.length) throw Error(`This tool works on images, videos, audio and PDFs. ${left===1?'That file is':'Those files are'} something else.`);
+    R.left=left?` ${left} left out: not an image, video, audio file or PDF.`:'';
     if(append){ R.selections.push({id:sel.id,owned}); R.files.push(...rows); }
     else { clearSelections(); R.selections=[{id:sel.id,owned}]; R.files=rows; }
     R.finished=false; R.items=[]; followBatch(); return rows.length;
@@ -74,13 +77,13 @@ if(OfficeKitData.source==='real'){
   async function choose(append){
     const f=nativeInvoke(); if(!f){ say(M.NO_DESKTOP); return; }
     let sel=null;
-    try{ sel=await f('file_selection_open',{mode:'files',access:'read'}); if(!sel) return; const n=await accept(sel,{append}); sel=null; say(`${n} file${n===1?'':'s'} ready. The originals will not be modified.`); }
+    try{ sel=await f('file_selection_open',{mode:'files',access:'read'}); if(!sel) return; const n=await accept(sel,{append}); sel=null; say(`${n} file${n===1?'':'s'} ready.${R.left} The originals will not be modified.`); }
     catch(e){ if(sel) release(sel.id); say((e&&e.message)||'The file selection could not be opened.','bad'); }
   }
   // A drop on the window's media target (1.0.190 handleDroppedSelection): added to the batch on the Prepare screen.
   async function dropped(sel){
     if(R.running){ release(sel.id); say('Wait for the current job to finish before adding files.'); return; }
-    try{ const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch. The originals will not be modified.`); }
+    try{ const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch.${R.left} The originals will not be modified.`); }
     catch(e){ release(sel.id); say(e.message||'The dropped files could not be added.','bad'); }
   }
   // The tool choice hands over its selection (a subset when some files were unticked) and the operation picked there.
@@ -91,7 +94,7 @@ if(OfficeKitData.source==='real'){
     if(on.length<set.files.length){ sel=await (await api(`/api/file-selections/${encodeURIComponent(set.selection)}/subsets`,json('',{fileIds:on.map(x=>x.id)}))).json(); owned=true; }
     const n=await accept(sel,{owned}); const want=R.pendingOp; R.pendingOp='';
     if(want&&op(want)&&op(want).available){ const k=want.split('-')[0]; if(R.kind!==k) selectKind(k); setOp(want); }
-    say(`${n} file${n===1?'':'s'} ready. The originals will not be modified.`);
+    say(`${n} file${n===1?'':'s'} ready.${R.left} The originals will not be modified.`);
   }
 
   /* ── the window's drop target: on while Prepare is on screen and nothing runs (1.0.190 enableMediaDrop) ── */
@@ -344,7 +347,7 @@ if(OfficeKitData.source==='real'){
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
-    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div class="card"><div class="fi-loading"><span class="spin"></span>${esc(R.progress||'Preparing…')}</div>${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${esc(x.state)}</span></div>`).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
+    const work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${esc(x.state)}</span></div>`).join('')}</div>`:''}</div>`:`${tilesHTML()}${settingsHTML()}`;
     return `${strip}${panel}<div>${work}</div>`;
   }
   function autoHTML(){

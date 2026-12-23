@@ -166,6 +166,9 @@ test('a chosen image opens in the prototype editor; a drawn rectangle is 1.0.190
     icons: document.querySelectorAll('#screenshot-toolbar svg.i').length, fa: document.querySelectorAll('#tab-screenshot [class*="fa-"]').length }));
   expect(look).toEqual({ rail: 'toolrail', strip: 'optstrip sestrip', icons: 15, fa: 0 });
   await page.locator('#screenshot-shape-picker > summary').click();
+  // Each shape is a whole row of its menu, so the highlight covers its name.
+  const fits = await page.locator('#screenshot-shape-picker .se-list button').evaluateAll(b => b.map(x => x.offsetWidth >= x.parentElement.clientWidth - 12 && x.scrollWidth <= x.clientWidth && !!x.querySelector('svg')));
+  expect(fits).toEqual([true, true, true, true]);
   await page.locator('#screenshot-tool-rectangle').click();
   await expect(page.locator('#screenshot-tool-description')).toContainText('Rectangle');
   // The Width slider keeps its own short length: it once took the whole strip's width and ran off the toolbar.

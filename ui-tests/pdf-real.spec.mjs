@@ -85,6 +85,7 @@ test('Merge opens empty, takes 2–20 PDFs in the order shown, and Download save
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rcard')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('#tresult .rhead b')).toHaveText('a_merged.pdf');
+  expect(await fileNames(page)).toEqual(['a.pdf', 'b.pdf']); // the rows stay readable once it is done
   await expect(page.locator('#tresult .rhead .m')).toContainText('2 PDFs merged into 1 · In the order shown');
   await expect(page.locator('#tresult .rfoot')).not.toContainText('1.4 s');
   const body = posts.find(p => p.path === '/api/pdf/merge').body;
@@ -279,11 +280,22 @@ test('Inspect shows the real report on each tab, and an API error is the API\'s'
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .rbody')).toContainText('Real title', { timeout: 10_000 });
   await expect(page.locator('#tresult')).not.toContainText('Quarterly report Q3 2026');
+  await expect(page.locator('#tresult')).not.toContainText('JavaScript'); // this report has none
   await page.locator('[data-ttab="Fonts"]').click();
   await expect(page.locator('#tresult')).toContainText('TrueType · embedded subset · pages 1-3');
   await page.locator('#b-copy').click();
   await expect.poll(async () => (await calls(page, 'result_copy_text'))[0]?.text || '').toContain('Title: Real title');
   expect(problems).toEqual([]);
+});
+
+test('Compare: two scans with no text say so and open on Visual', async ({ page }) => {
+  await start(page, { tool: 'pdf_compare', routes: { '/api/pdf/comparisons': { status: 422, json: { detail: { code: 'no_text', message: 'These PDFs have no selectable text to compare. Use the Visual tab instead.' } } } } });
+  await open(page, 'pdf_compare');
+  await choose(page, [pdfFile('a.pdf'), pdfFile('b.pdf')]);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .errline')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#tresult .errline')).toContainText('no selectable text');
+  await expect(page.locator('[data-ttab="Visual"]')).toHaveAttribute('aria-selected', 'true');
 });
 
 test('Find tables lists the real tables; Copy table and the export use the chosen one', async ({ page }) => {
@@ -466,5 +478,28 @@ test('Delete blank pages: the found pages come ticked, unticking keeps one, and 
   await page.locator('#b-act').click();
   await expect(page.locator('#v-tool .rhead b')).toHaveText('Page deleted', { timeout: 10_000 });
   expect(field(posts.find(p => p.path === '/api/pdf/pages/delete').body, 'page_ranges')).toBe('4');
+  expect(problems).toEqual([]);
+});
+
+test('a wide window shows the chosen PDF’s own first pages, read once; a PDF that can’t be read shows none', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const read = thumbs(3), answer = body => body.includes('locked.pdf') ? { status: 422, contentType: 'application/json', body: '{"detail":"This PDF needs a password."}' } : read(body);
+  const { posts, problems } = await start(page, { tool: 'pdf_compress', routes: { '/api/pdf/page-thumbnails': answer, '/api/pdf/compress': { ...PDF, headers: { ...PDF.headers, 'x-officekit-output-input-ratio': '0.5' } } } });
+  await open(page, 'pdf_compress');
+  await choose(page, [pdfFile('report.pdf')]);
+  await expect(page.locator('#dk img')).toHaveCount(3);
+  const reads = posts.filter(p => p.path.endsWith('thumbnails')).length;
+  expect(reads).toBeLessThanOrEqual(2);
+  await page.locator('#tfields select').first().selectOption({ index: 1 });
+  await page.waitForTimeout(200);
+  expect(posts.filter(p => p.path.endsWith('thumbnails')).length).toBe(reads);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rcard')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#dk')).toHaveCount(0); // the result takes its place
+  await page.locator('#tresult [data-tact="again"]').click();
+  await choose(page, [pdfFile('locked.pdf', '%PDF-1.4 locked')]);
+  await expect(page.locator('#tinput .frow')).toHaveCount(1);
+  await expect(page.locator('#dk img')).toHaveCount(0);
+  await expect(page.locator('#b-act')).toBeEnabled();
   expect(problems).toEqual([]);
 });

@@ -87,3 +87,14 @@ test('Network diagnostics › This Mac: the interfaces this Mac reports, read on
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
+
+test('Hashes opened by its own name shows the API\'s digests of the typed text, never a sample', async ({ page, request }) => {
+  const d = await ask(request, '/api/crypto/hashes', { text: 'hello' });
+  await serveCatalogue(page, { tools: [rec('crypto_hashes', 'Hash generator', 'Developer & network'), rec('developer_utilities', 'Developer utilities', 'Developer & network')] });
+  const problems = await openApp(page);
+  await goTool(page, 'crypto_hashes');
+  await page.locator('#v-tool textarea').first().fill('hello');
+  await page.locator('#b-act').click();
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#v-tool textarea,#v-tool pre,#tresult')].map(e => e.value || e.textContent).join('\n'))).toContain(d.sha256);
+  expect(problems).toEqual([]);
+});

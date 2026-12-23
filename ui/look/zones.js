@@ -46,7 +46,7 @@ function tzFind(q){
     tzAll=[...all.map((z,i)=>({zone:z,city:tzCity(z),say:say(z),own:norm(`${tzCity(z)} ${TZ_WORDS[z]||''}`),words:norm(`${tzCity(z)} ${z} ${TZ_WORDS[z]||''} ${say(z)}`),rank:TZ_WORDS[z]?1:3})),...TZ_PLACES.filter(p=>!ok.size||ok.has(p[1])).map(([city,z,w])=>({zone:z,city,say:say(z),own:norm(`${city} ${w}`),words:norm(`${city} ${w} ${say(z)}`),rank:2}))]; }
   // A whole word of the place or its country first (“india” is Kolkata, not Indianapolis), then a city being typed.
   const ws=norm(q).split(/\s+/).filter(Boolean); if(!ws.length) return [];
-  return tzAll.filter(p=>ws.every(w=>(' '+p.words).includes(' '+w))).map(p=>[(ws.every(w=>(' '+p.own+' ').includes(' '+w+' '))?0:4)+(norm(p.city).startsWith(ws[0])?(p.rank<3?0:1.5):p.rank-((' '+p.own).includes(' '+ws[0])?.5:0)),p]).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
+  return tzAll.filter(p=>ws.every(w=>(' '+p.words).includes(' '+w))).map(p=>[(ws.every(w=>(' '+p.own+' ').includes(' '+w+' '))?0:4)+(norm(p.city).startsWith(ws[0])?(p.rank<3?0:1.5):p.rank-((' '+p.own).includes(' '+ws[0])?.5:0)),p]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]).filter((p,i,all)=>all.findIndex(o=>o.city===p.city&&o.say===p.say)===i).slice(0,6);
 }
 const tzHits=ts=>{ const hits=tzFind(ts.tzQ||''); ts.tzPick=Math.max(0,Math.min(ts.tzPick||0,hits.length-1)); ts.tzHits=hits;
   return hits.length?hits.map((p,i)=>`<button type="button" role="option" aria-selected="${i===ts.tzPick}" data-tzhit="${i}"><b>${esc(p.city)}</b><span>${esc(p.say||p.zone)}</span></button>`).join(''):(ts.tzQ||'').trim()?`<p>No place called “${esc(ts.tzQ.trim())}”. Try the nearest large city.</p>`:''; };
@@ -72,7 +72,7 @@ function tzBoxLive(id,{ok=()=>true,take,close}){
 function tzPaint(spec){
   const el=$('#tresult'), ts=tstate(spec); if(!el) return;
   const rows=tzRows(ts); if(!rows){ el._tz=null; el.innerHTML=`<div class="answer-empty"><div><b>${ts.values.date?'Set a time such as 14:30':'Choose a date'}</b></div></div>`; return; }
-  const edit=ts.tzEdit??null, key=rows.map(r=>r.zone+r.city).join('|')+'#'+edit, find=(label,where)=>`<div class="tzf"><div class="input">${ico('search')}<input id="tzq" type="search" role="combobox" aria-expanded="true" aria-controls="tzhits" placeholder="${esc(label)}" aria-label="${esc(label)}" autocomplete="off" spellcheck="false" value="${esc(ts.tzQ||'')}"></div><div id="tzhits" role="listbox" aria-label="Places">${tzHits(ts)}</div></div>`;
+  const edit=ts.tzEdit??null, key=rows.map(r=>r.zone+r.city).join('|')+'#'+edit, find=(label,where)=>`<div class="tzf"><div class="input">${ico('search')}<input id="tzq" type="search" role="combobox" aria-expanded="true" aria-controls="tzhits" placeholder="${esc(label)}" aria-label="${esc(label)}" autocomplete="off" spellcheck="false" value="${esc(ts.tzQ||'')}"></div><div id="tzhits" class="tzhits" role="listbox" aria-label="Places">${tzHits(ts)}</div></div>`;
   if(el._tz!==key||!$('.tz',el)){
     el._tz=key;
     el.innerHTML=`<div class="tz${edit===null||edit==='add'?'':' finding'}"><header><h2></h2><p>Click a place to change it. Drag across the hours to change the time; the colored ones are 9 to 5.</p><a class="link acc" data-tznow>Now</a></header>

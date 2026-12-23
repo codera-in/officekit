@@ -62,7 +62,7 @@ sheet=function(){ const p=lastPress, sh=$('#sheet'); if(!sh.classList.contains('
 const closeSheet_done=closeSheet;
 closeSheet=function(){
   const p=lastPress, sh=$('#sheet'), el=p&&p.el;
-  const act=el&&performance.now()-p.t<900&&sh.contains(el)&&el.matches('.acts .btn')&&!/^(cancel|close|not now|back|keep|no\b|done)/i.test(el.textContent.trim())&&el.dataset.act!=='close';
+  const act=el&&performance.now()-p.t<900&&sh.contains(el)&&el.matches('.acts .btn')&&!/^(cancel|close|not now|back|keep|no\b|done)/i.test(el.textContent.trim())&&el.dataset.act!=='close'&&!el.hasAttribute('data-work'); // data-work: the work only starts now, so no "✓ Deleted" yet
   if(act&&!sh._closing){
     const lbl=doneWord(el), op=sheetOpener; sh._closing=true; copyMorph(el,lbl);
     sh._closeT=setTimeout(()=>{ sh._closing=false; if(sh.classList.contains('on')) closeSheet_done(); if(op&&op.isConnected&&op.offsetParent) copyMorph(op,lbl); sheetOpener=null; },RM.matches?0:700);
@@ -93,7 +93,7 @@ toast=function(msg){
   if(/^Copied\b/.test(msg)||/\bcopied\b/i.test(msg)&&!NOT_DONE.test(msg)){ if(fresh&&(isCopyEl(p.el)||p.el.matches(ACTION_EL))){ copyMorph(p.el,'Copied'); return; } }
   else if(fresh&&p.el.matches(ACTION_EL)&&!NOT_DONE.test(msg)&&DONE_RE.test(msg)) copyMorph(p.el,doneWord(p.el,msg));
   else if(/^(Saved|Exported|Created|Merged|Compressed|Converted|Freed|Moved|Cleaned|Recorded|Renamed|Signed|Encrypted|Unlocked)\b/.test(msg)){ notify({title:msg,tool:st.tool&&st.tool.id,banner:false}); }
-  toast0(msg);
+  toast0(msg); $('#toast').classList.toggle('plain',NOT_DONE.test(msg)||!DONE_RE.test(msg)); // the tick is for things that were done
 };
 
 /* ── Notifications: a bell list in the window, and macOS banners ── */
@@ -155,7 +155,7 @@ const sizeOf=f=>{ const m=/([\d.,]+)\s*(KB|MB|GB)/i.exec(f.meta||''); return m?p
 const fmtMB=v=>v>=1024?`${(v/1024).toFixed(2)} GB`:v>=1?`${v.toFixed(1)} MB`:`${Math.max(1,Math.round(v*1024))} KB`;
 function jobStart(spec,t,ts){
   const el=$('#tresult'); if(!el) return {update(){},finish:async()=>{}};
-  const op=jobOp(t), files=(ts.files.length?ts.files:((spec.input||{}).sample||[]).filter(f=>typeof f==='object')).slice(0,12);
+  const op=jobOp(t), files=(ts.files.length?ts.files:[(spec.input||{}).sample||[]].flat().filter(f=>typeof f==='object')).slice(0,12);
   const list=files.length?files:[{name:BYID[t.id]?.n||'Job',meta:''}];
   const src=ext(list[0].name), dst=op==='convert'?toExt(t):src, before=list.reduce((a,f)=>a+sizeOf(f),0)||4.2;
   const title=op==='convert'?`Converting ${list.length>1?list.length+' files':esc(list[0].name)} to ${dst}`:`${JOB_VERB[op]} ${list.length>1?list.length+' files':esc(list[0].name)}`;
@@ -177,7 +177,11 @@ function jobStart(spec,t,ts){
   job.scrollIntoView({block:'nearest',behavior:RM.matches?'auto':'smooth'});
   if(!RM.matches) job.animate([{opacity:0,transform:'translateY(8px) scale(.985)'},{opacity:1,transform:'none'}],{duration:320,easing:EASE_OUT});
   return {
+    // No figure from the engine: the bar moves, the time counts, and no percentage is claimed.
+    wait(text){ job.classList.add('ind','go'); job.style.setProperty('--p',.45);
+      const s=(performance.now()-t0)/1000; $('.jeta',job).textContent=s>=3?`${text||'Working…'} ${Math.floor(s)} s`:text||'Working…'; rows.forEach(r=>{ $('.jst',r).textContent=''; }); },
     update(p){
+      job.classList.remove('ind');
       job.style.setProperty('--p',(p/100).toFixed(3)); job.classList.toggle('go',p>0); $('.jpct',job).textContent=p+'%'; $('.jbar i',job).style.transform=`scaleX(${p/100})`;
       if(op==='convert') job.classList.toggle('flip',p>=52);
       if(op==='compress') $('.jto',job).textContent=fmtMB(before*(1-.62*p/100));
@@ -204,13 +208,14 @@ async function runAction(){
   ts.busy=true; ts.pct=0; st.running=t.n; $('#actbadge').hidden=false; bar(spec);
   const job=jobStart(spec,t,ts), D=RM.matches?500:2600, t0=performance.now(), ease=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
   await new Promise(res=>{ const step=now=>{ const k=Math.min(1,(now-t0)/D), p=Math.round(ease(k)*100);
-    if(p!==ts.pct){ ts.pct=p; if(st.spec===spec&&st.view==='tool'){ job.update(p); const m=$('#status .mono'); if(m) m.textContent=p+'%'; } }
+    if(p!==ts.pct){ ts.pct=p; if(st.spec===spec&&st.view==='tool') job.wait(); }
     k<1?requestAnimationFrame(step):res(); }; requestAnimationFrame(step); });
   const here=()=>st.spec===spec&&st.view==='tool';
   if(here()) await job.finish();
   ts.busy=false; st.running=null; $('#actbadge').hidden=true;
   if(spec.compute){ try{ const text=spec.input.kind==='two-texts'?[ts.text,ts.text2]:ts.text; ts.result=spec.compute(coerce(spec,ts.values),text,ts.files.length?ts.files:spec.input.sample)||spec.result; ts.error=null; }catch(e){ ts.error=e.message; ts.result=null; } }
   else ts.result=spec.result;
+  if(!ts.result&&!ts.error) ts.error=`${callOf(t)} could not run here. Nothing was made.`;
   ts.done=!ts.error; ts.took=((performance.now()-t0)/1000).toFixed(1);
   if(here()){ paintResult(spec); bar(spec); hydrate($('#v-tool')); const r=$('#tresult'); if(r&&!RM.matches) r.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:340,easing:EASE_OUT}); }
   const r=ts.result||{}, body=[r.title,r.meta].filter(Boolean).join(' · ');
@@ -572,7 +577,7 @@ function dzWatch(t){
       else if(Math.abs(nat-cur)>=2) dzGrow(el,cur,nat,old,nt);
     }
     const rh=root.getBoundingClientRect().height;
-    if(!moved&&!now.size&&Math.abs(rh-rootH)>=6&&!root._dz) dzGrow(root,rootH,rh,old,nt);
+    if(!moved&&!now.size&&Math.abs(rh-rootH)>=6&&!root._dz&&!root.querySelector('.pcx-ed')) dzGrow(root,rootH,rh,old,nt);
     rootH=dzGoal(root);
   };
   dzEnd=performance.now()+700;

@@ -7,7 +7,7 @@ function ownBar(status,btns,cls){
   st.barFns={}; ab.classList.add('on'); s.className='status '+(cls||''); s.innerHTML=status||'';
   ids.forEach(i=>{ const b=$('#'+i); b.hidden=true; b.disabled=false; b.className='btn'; });
   const use=ids.slice(3-btns.length);
-  btns.forEach((x,i)=>{ const b=$('#'+use[i]); b.hidden=false; b.className='btn'+(x.p?' primary':'')+(x.red?' danger':''); b.disabled=!!x.dis; b.innerHTML=(x.ic?ico(x.ic):'')+`<span${i===btns.length-1?' id="b-actl"':''}>${esc(x.l)}</span>`+(x.kc?`<span class="kcs">${x.kc.map(k=>`<span class="kc">${k}</span>`).join('')}</span>`:''); st.barFns[use[i]]=x.fn; });
+  btns.forEach((x,i)=>{ const b=$('#'+use[i]); b.hidden=false; b.className='btn'+(x.p&&!/^Copy\b/.test(x.l)?' primary':'')+(x.red?' danger':''); b.disabled=!!x.dis; b.innerHTML=(x.ic?ico(x.ic):'')+`<span${i===btns.length-1?' id="b-actl"':''}>${esc(x.l)}</span>`+(x.kc?`<span class="kcs">${x.kc.map(k=>`<span class="kc">${k}</span>`).join('')}</span>`:''); st.barFns[use[i]]=x.fn; });
   if(!btns.length) st.barFns={};
   countButtons();
 }
@@ -270,7 +270,7 @@ BESPOKE['bank-statement']=(spec,v,t)=>{
     const r=spec.result;
     const top=`<div class="fields two" style="margin-bottom:12px">${fieldsHTML(spec,ts)}</div>`;
     if(!ts.stage){ v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}${top}<div class="drop" data-drop><span class="di">${ico('money')}</span><div><b>${esc(spec.input.zone)}</b><span>${esc(spec.input.hint)}</span></div><button class="btn" data-bs="choose">${ico('plus')}Choose statement file…</button></div></div>`; hydrate(v); noBar(); countButtons(); return; }
-    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${top}<div class="card"><b>Statement-Nov-2026.pdf</b><p class="muted" style="margin-top:4px">Reading the rows and checking the balances…</p><div class="prog"><i style="width:${ts.pct}%"></i></div></div></div>`; ownBar('Working on this Mac',[]); return; }
+    if(ts.stage==='busy'){ v.innerHTML=`<div class="tool" style="max-width:980px">${top}${workCard({key:spec.id,title:'Reading Statement-Nov-2026.pdf',step:'Finding the rows and checking the balances'})}</div>`; ownBar('Working on this Mac',[]); return; }
     const pill=s=>s==='Balance matched'?'chip-ok':s==='Starting balance'?'chip-n':'chip-warn';
     v.innerHTML=`<div class="tool" style="max-width:none">${top}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(r.title)}</b><div class="m">Review the table, then copy it or download CSV, XLS or XLSX.</div></div><a class="link" data-bs="again">Choose another statement</a></div>
       <div class="rnote" style="background:var(--ok-soft);color:var(--ok)">${ico('check')}<span><b>All balance movements matched</b> · 7 movements checked · 0 rows unchecked · 0 mismatches</span></div>

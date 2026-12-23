@@ -653,9 +653,20 @@ class StoragePlan(BaseModel):
     impact: str
 
 
+class StorageProgressItem(BaseModel):
+    id: str
+    status: Literal['moved', 'deleted', 'cleaned', 'skipped', 'failed']
+    sizeBytes: int = Field(ge=0)
+
+
 class StorageExecutionProgress(BaseModel):
     id: str
     state: Literal['running', 'finished']
+    # checking: asking macOS which files are open. working: the current item is being deleted or moved.
+    phase: Literal['checking', 'working']
+    currentId: str | None
+    currentBytes: int = Field(ge=0)
+    items: list[StorageProgressItem] = Field(max_length=200)
     done: int = Field(ge=0)
     total: int = Field(ge=0)
     movedBytes: int = Field(ge=0)
@@ -2012,13 +2023,24 @@ class StorageCleaner:
         if self.platform != 'darwin':
             raise PermissionError('Cleanup is not supported on this platform')
         progress = {'id': key, 'state': 'running', 'done': 0, 'total': len(plan['selected']), 'movedBytes': 0,
-                    'stopRequested': False, 'stop': threading.Event()}
+                    'stopRequested': False, 'stop': threading.Event(), 'phase': 'checking', 'currentId': None,
+                    'currentBytes': 0, 'items': []}
         with self.lock:
             while len(self.executions) >= 32:
                 self.executions.pop(next(iter(self.executions)))
             self.executions[key] = progress
         before = shutil.disk_usage(self.home).free
         outcomes = []
+
+        def advance():
+            # Called once per item, whatever became of it: the page reads this while the cleanup runs.
+            latest, freed = outcomes[-1], sum(entry['sizeBytes'] for entry in outcomes)
+            with self.lock:
+                progress['items'].append({name: latest[name] for name in ('id', 'status', 'sizeBytes')})
+                progress.update(done=progress['done'] + 1, movedBytes=freed, currentId=None, currentBytes=0)
+
+        def report(freed):
+            progress['currentBytes'] = freed
         folders = {item['id'] for item, expected in plan['selected'] if item['method'] == 'trash' and _is_folder(item['path'])}
         trash_items = [item['path'] for item, expected in plan['selected'] if item['method'] == 'trash' and item['id'] not in folders]
         # One lsof call for every file replaces one per file (up to 5 s each).
@@ -2034,28 +2056,32 @@ class StorageCleaner:
 
         def open_files():
             if snapshot['at'] is None or time.monotonic() - snapshot['at'] >= OPEN_SNAPSHOT_MAX_AGE_SECONDS:
+                progress['phase'] = 'checking'
                 try:
                     snapshot['files'] = self._open_snapshot()
                 except ValueError:
                     snapshot['files'] = None
                 snapshot['at'] = time.monotonic()
+                progress['phase'] = 'working'
             return snapshot['files']
+        progress['phase'] = 'working'
         retry = {}
         for item, expected in plan['selected']:
             if progress['stop'].is_set():
                 outcomes.append({'id': item['id'], 'status': 'skipped', 'sizeBytes': 0, 'message': 'Stopped before this item.'})
-                progress['done'] += 1
+                advance()
                 continue
             if item.get('setId') and not any(self._unchanged(path, expected_identity)
                                              for path, expected_identity in plan['survivors'].get(item['setId'], [])):
                 outcomes.append({'id': item['id'], 'status': 'skipped', 'sizeBytes': 0,
                                  'message': 'Kept: no other copy of this file is left.'})
-                progress['done'] += 1
+                advance()
                 continue
+            progress['currentId'] = item['id']
             recorded = None  # set only by the two branches below that move one item to the Trash
             try:
                 if item['method'] == 'delete':
-                    outcome = self._purge_outcome(item, expected, open_files(), progress['stop'].is_set)
+                    outcome = self._purge_outcome(item, expected, open_files(), progress['stop'].is_set, report)
                     if outcome.pop('retry', False):
                         retry[item['id']] = outcome['sizeBytes']
                     outcomes.append(outcome)
@@ -2096,8 +2122,7 @@ class StorageCleaner:
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 outcomes.append({'id': item['id'], 'status': 'skipped' if isinstance(error, (FileExistsError, ValueError)) else 'failed',
                                  'sizeBytes': 0, 'message': 'File changed, was in use, or could not be moved. Scan again.'})
-            progress['done'] += 1
-            progress['movedBytes'] = sum(entry['sizeBytes'] for entry in outcomes)
+            advance()
         progress['state'] = 'finished'
         # A cache folder that could not be emptied completely stays in its check, with what is left, for another try.
         self._forget(plan.get('scanId'), {item['id'] for item in outcomes
@@ -2180,7 +2205,7 @@ class StorageCleaner:
     def _open_snapshot(self):
         return lsof_snapshot()
 
-    def _purge_outcome(self, item, expected, open_files, stopped=None):
+    def _purge_outcome(self, item, expected, open_files, stopped=None, report=None):
         """Empty one cache folder and describe what happened, in the words the done screen shows. retry is True when
         something is left that another run may delete (a failure, or the purge budget or a stop was reached)."""
         if open_files is None:
@@ -2189,7 +2214,8 @@ class StorageCleaner:
         if not self._in_home(item['path']):
             return {'id': item['id'], 'status': 'skipped', 'sizeBytes': 0,
                     'message': 'Only folders in your home folder are deleted.'}
-        tally = purge_unit(item['path'], expected, now=self.clock(), open_files=open_files, stopped=stopped)
+        tally = purge_unit(item['path'], expected, now=self.clock(), open_files=open_files, stopped=stopped,
+                           report=report)
         kept = tally['keptFresh'] + tally['keptOpen']
         retry = bool(tally['failed'] or tally.get('truncated'))
         if not tally['removed']:
@@ -2294,7 +2320,11 @@ class StorageCleaner:
             progress = self.executions.get(key)
             if progress is None:
                 raise FileNotFoundError('Cleanup is not running')
-            return {name: progress[name] for name in ('id', 'state', 'done', 'total', 'movedBytes', 'stopRequested')}
+            current = progress['currentBytes']
+            return {**{name: progress[name] for name in ('id', 'state', 'phase', 'done', 'total', 'stopRequested',
+                                                         'currentId')},
+                    'currentBytes': current, 'movedBytes': progress['movedBytes'] + current,
+                    'items': list(progress['items'])}
 
     def stop_execution(self, key):
         with self.lock:
@@ -2351,7 +2381,7 @@ class StorageCleaner:
         opened = set()
         for start in range(0, len(paths), chunk):
             batch = paths[start:start + chunk]
-            result = subprocess.run([executable, '-Fn', '--', *batch], stdout=subprocess.PIPE,
+            result = subprocess.run([executable, '-n', '-P', '-Fn', '--', *batch], stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, shell=False, timeout=30, check=False,
                                     env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'C'})
             if result.returncode not in (0, 1) or result.stderr:

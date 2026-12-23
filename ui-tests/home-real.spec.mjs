@@ -74,3 +74,15 @@ test('a store that cannot be read is not a new user', async ({ page }) => {
   await expect(page.locator('#v-start h1')).toHaveText('What do you want to do?');
   await expect(page.locator('#tray')).toBeVisible();
 });
+
+test('the sample\'s own shortcuts do nothing in the app: holding Option never empties the window', async ({ page }) => {
+  await serveCatalogue(page);
+  await openApp(page);
+  await page.keyboard.down('AltRight'); await page.waitForTimeout(700);
+  for (const keys of ['Control+Alt+Space', 'Alt+Meta+KeyV', 'Alt+Meta+KeyS', 'Meta+Shift+Digit6']) await page.keyboard.press(keys);
+  await page.keyboard.up('AltRight'); await page.waitForTimeout(100);
+  await page.keyboard.press('Meta+KeyW');
+  await expect(page.locator('#win')).not.toHaveClass(/away/);
+  await expect(page.locator('#v-start')).toBeVisible();
+  await expect(page.locator('#hud.on, #launcher.on, #clip.on, #snip.on')).toHaveCount(0);
+});

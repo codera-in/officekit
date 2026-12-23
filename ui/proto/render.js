@@ -200,7 +200,7 @@ function bar(spec){
     else if(label) s.textContent='Ready';
     if(r&&r.actionDisabled) act.disabled=true;
     if(!canRun(t)){ s.innerHTML=`${ico('lock')}Activate to ${esc((l=>l[0].toLowerCase()+l.slice(1))(label||'run it'))}`; }
-    if(ts.busy){ act.innerHTML=`<span class="spin"></span>${esc(busyLabel(label))}`; act.classList.add('busy'); s.innerHTML=`Working on this Mac · <span class="mono">${ts.pct||0}%</span>`; }
+    if(ts.busy){ act.innerHTML=`<span class="spin"></span>${esc(busyLabel(label))}`; act.classList.add('busy'); s.textContent='Working on this Mac'; }
     else if(!act._cm) act.innerHTML=`<span id="b-actl">${esc(label)}</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span>`;
   }
   hydrate(ab); countButtons();

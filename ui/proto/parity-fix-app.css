@@ -42,7 +42,7 @@
 .ok-itiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px}
 .ok-itile[aria-disabled=true]{opacity:.5;cursor:default}
 .ok-itile:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.ok-iback{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;font-size:13px}
+.ok-iback{display:flex;width:max-content;align-items:center;gap:6px;margin:0 0 18px;font-size:13px}
 /* History */
 .ok-hrec{align-items:center}
 .ok-hrec.on{background:var(--accent-soft);border-radius:8px}

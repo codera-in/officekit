@@ -32,6 +32,47 @@
 .srow[data-perm]{min-height:76px}
 .srow[data-perm]>.well{width:44px;height:44px;border-radius:12px;background:var(--bg);color:var(--accent-ink);flex:none}
 .srow[data-perm]>.well svg{width:21px;height:21px}
+/* Windows & desktops: the layouts run down columns as wide as the window allows, a straight line between them */
+.v-settings .settings>div:has(.wn-list){max-width:1800px}
+.scard:has(.wn-list){grid-column:1/-1}
+@media(min-width:2500px){.v-settings .settings>div:has(.wn-list){max-width:none!important}}
+.wn-list{columns:270px 8;column-gap:32px;column-rule:1px solid var(--line);padding:4px 12px 8px}
+.wn-list section{break-inside:avoid;padding-bottom:16px}
+.wn-list h3{padding:6px 0 4px;font-size:13px;font-weight:600;color:var(--ink-3)}
+.wn-l{gap:0 12px;flex-wrap:wrap;min-height:44px;border:0;font-size:14px}
+.wn-l+.wn-l{border-top:1px solid var(--line)}
+.wn-p{flex:none;display:grid}
+.wn-p svg{width:38px;height:26px}
+.wn-p .ok-wl-screen{fill:none;stroke:var(--ink-3);stroke-width:1.5}
+.wn-p .ok-wl-window,.wn-p .ok-wl-screen.is-active{fill:var(--ink-3);transition:fill .15s}
+.wn-p .ok-wl-stand{stroke:var(--ink-3);stroke-width:1.5}
+.wn-p .ok-wl-arrow{fill:none;stroke:var(--ink-2);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.wn-l:hover .ok-wl-window,.wn-l:hover .ok-wl-screen.is-active,.wn-l:has(.rec) .ok-wl-window,.wn-l:has(.rec) .ok-wl-screen.is-active{fill:var(--accent)}
+.wn-n{flex:1;min-width:0}
+.wn-l small{flex-basis:100%;padding:0 0 8px 50px;font-size:12px;line-height:16px}
+.wn-p [data-l=restore] .ok-wl-window{fill:var(--line-2)!important}
+.wn-l .keys{flex:none;min-width:0;height:32px;max-height:32px;align-content:center}
+.wn-l .keys.rec{padding:0 4px}
+.wn-none{font-size:13px;font-weight:500;color:var(--ink-3)}
+.wn-l .keys:hover .wn-none{color:var(--accent-ink)}
+.wn-l .px{position:static;flex:none;display:grid;place-items:center;width:22px;height:22px;margin-left:-8px;border-radius:6px;background:none;font-size:13px;color:var(--ink-3);cursor:pointer}
+.wn-l i.px{visibility:hidden}
+.wn-l a.px:hover{background:var(--hover);color:var(--ink)}
+.wn-snap{display:grid;grid-template:"top-left top top-right" auto "left screen right" auto "bottom-left bottom bottom-right" auto/minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:center;max-width:820px;margin:0 auto;padding:12px}
+.wn-a{display:grid;gap:4px;font-size:12px;color:var(--ink-2)}
+.wn-a select{width:100%;max-width:none!important;min-width:0;text-overflow:ellipsis}
+.wn-screen{grid-area:screen;position:relative;aspect-ratio:16/10;border-radius:10px;border:1.5px solid var(--ink-3);padding:5px}
+.wn-screen div{position:relative;height:100%}
+.wn-screen i{position:absolute;padding:2px;background:color-mix(in oklab,var(--accent) 26%,transparent);background-clip:content-box;transition:left .2s var(--ease),top .2s var(--ease),width .2s var(--ease),height .2s var(--ease)}
+/* the spot being set: a bar along that edge, or a mark in that corner */
+.wn-screen::after{content:"";position:absolute;background:var(--accent);border-radius:3px;width:18px;height:18px}
+.wn-screen:is([data-at=left],[data-at=right])::after{width:5px;height:60%;top:20%}
+.wn-screen:is([data-at=top],[data-at=bottom])::after{height:5px;width:60%;left:20%}
+.wn-screen[data-at*=left]::after{left:-3px}
+.wn-screen[data-at*=right]::after{right:-3px}
+.wn-screen[data-at*=top]::after{top:-3px}
+.wn-screen[data-at*=bottom]::after{bottom:-3px}
+.pchips select[data-wn]{max-width:170px}
 /* a small action beside a row is something you can see and press */
 .v-settings .srow>.link{display:inline-flex;align-items:center;flex:none;height:32px;padding:0 14px;border-radius:9px;background:var(--bg);box-shadow:0 0 0 1px var(--line);font-size:13.5px;font-weight:600;text-decoration:none;color:var(--ink);transition:background-color .15s,scale .18s cubic-bezier(.2,1.1,.4,1)}
 .v-settings .srow>.link:hover{background:var(--art2);color:var(--accent-ink)}

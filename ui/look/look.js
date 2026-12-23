@@ -255,7 +255,7 @@ $('#presults').addEventListener('pointermove',e=>{ const b=e.target.closest('.re
 const EDITORS=['pdf-editor','screenshot-editor'];
 function toolHead(){
   const h=$('#toolhead'), t=st.tool, spec=st.spec, on=st.view==='tool'&&t&&spec&&(!EDITORS.includes(spec.custom)||spec.custom==='pdf-editor'&&!$('#v-tool .pcx-ed')), sum=on&&spec.layout==='calc'&&!spec.custom;
-  h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); w.toggle('hug',!!on&&!sum&&spec.layout!=='work'); if(!on||sum) return;
+  h.hidden=!on||sum; const w=$('#win').classList; w.toggle('editing',st.view==='tool'&&!on); w.toggle('summing',!!sum); w.toggle('hug',!!on&&!sum&&(spec.layout!=='work'||spec.custom==='pdf-editor')); if(!on||sum) return;
   const html=`${nlArt(nlPic(t.id))}<div><h1>${esc(callOf(t))}</h1><p>${esc(spec.lede||t.d)}</p></div>${nlStar(t.id)}`; if(h._html!==html){ h.innerHTML=html; h._html=html; }
 }
 /* The heading is as wide as the tool under it, so the two share their edges whatever width the tool takes. */

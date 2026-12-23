@@ -1998,6 +1998,7 @@ fn security_pane_url(pane: &str) -> Result<&'static str, String> {
             Ok("x-apple.systempreferences:com.apple.Software-Update-Settings.extension")
         }
         "login-items" => Ok("x-apple.systempreferences:com.apple.LoginItems-Settings.extension"),
+        "app-management" => Ok("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles"),
         _ => Err("Unknown settings pane".into()),
     }
 }
@@ -2662,6 +2663,178 @@ mod result_reveal_tests {
     }
 }
 
+const WINDOWS_SETUP_MENU_ID: &str = "windows-setup";
+const IGNORE_APP_MENU_ID: &str = "windows-ignore-app";
+/// The "Ignore <app>" row, renamed as another app comes to the front.
+static IGNORE_APP_ROW: std::sync::Mutex<Option<tauri::menu::CheckMenuItem<tauri::Wry>>> =
+    std::sync::Mutex::new(None);
+static TRAY_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// A saved shortcut as menu text, or None for a key the menu cannot show.
+fn menu_accelerator(shortcut: crate::global_desktop::ShortcutSetting) -> Option<String> {
+    const KEYS: &[(u16, &str)] = &[
+        (0, "A"),
+        (1, "S"),
+        (2, "D"),
+        (3, "F"),
+        (4, "H"),
+        (5, "G"),
+        (6, "Z"),
+        (7, "X"),
+        (8, "C"),
+        (9, "V"),
+        (11, "B"),
+        (12, "Q"),
+        (13, "W"),
+        (14, "E"),
+        (15, "R"),
+        (16, "Y"),
+        (17, "T"),
+        (18, "1"),
+        (19, "2"),
+        (20, "3"),
+        (21, "4"),
+        (22, "6"),
+        (23, "5"),
+        (24, "="),
+        (25, "9"),
+        (26, "7"),
+        (27, "-"),
+        (28, "8"),
+        (29, "0"),
+        (30, "]"),
+        (31, "O"),
+        (32, "U"),
+        (33, "["),
+        (34, "I"),
+        (35, "P"),
+        (36, "Enter"),
+        (37, "L"),
+        (38, "J"),
+        (40, "K"),
+        (43, ","),
+        (45, "N"),
+        (46, "M"),
+        (47, "."),
+        (49, "Space"),
+        (51, "Backspace"),
+        (123, "Left"),
+        (124, "Right"),
+        (125, "Down"),
+        (126, "Up"),
+    ];
+    let key = KEYS.iter().find(|(code, _)| *code == shortcut.key_code)?.1;
+    let mut text = String::new();
+    for (bit, name) in [(1, "Ctrl+"), (2, "Alt+"), (4, "Shift+"), (8, "Cmd+")] {
+        if shortcut.modifier_mask & bit != 0 {
+            text.push_str(name);
+        }
+    }
+    text.push_str(key);
+    Some(text)
+}
+
+/// The Windows submenu: every layout with its picture and saved shortcut. A click acts on the app in
+/// front, as its shortcut does; opening this menu does not change which app that is.
+fn windows_menu(
+    app: &tauri::AppHandle,
+    settings: &crate::global_desktop::GlobalDesktopSettings,
+) -> tauri::Result<tauri::menu::Submenu<tauri::Wry>> {
+    use crate::window_manager::{action_name, layout_picture, MENU_GROUPS, PICTURE_SIZE};
+    use tauri::menu::{IconMenuItem, MenuItem, PredefinedMenuItem, Submenu};
+    let menu = Submenu::with_id(app, "windows-menu", "Windows", true)?;
+    if !settings.windows_enabled {
+        menu.append(&MenuItem::with_id(
+            app,
+            WINDOWS_SETUP_MENU_ID,
+            "Turn on in Settings…",
+            true,
+            None::<&str>,
+        )?)?;
+        return Ok(menu);
+    }
+    let mut submenus_begun = false;
+    for (index, (title, rows)) in MENU_GROUPS.iter().enumerate() {
+        let group = (!title.is_empty())
+            .then(|| Submenu::with_id(app, format!("windows-menu-{index}"), *title, true))
+            .transpose()?;
+        if index > 0 && !submenus_begun {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+        submenus_begun = group.is_some();
+        for (layout, name) in *rows {
+            let action = action_name(layout);
+            let keys = settings
+                .shortcuts
+                .get(&action)
+                .and_then(|shortcut| menu_accelerator(*shortcut));
+            let picture = tauri::image::Image::new_owned(
+                layout_picture(layout),
+                PICTURE_SIZE.0,
+                PICTURE_SIZE.1,
+            );
+            let item = IconMenuItem::with_id(app, action, *name, true, Some(picture), keys)?;
+            group.as_ref().unwrap_or(&menu).append(&item)?;
+        }
+        if let Some(group) = group {
+            menu.append(&group)?;
+        }
+    }
+    Ok(menu)
+}
+
+/// The Ignore row's words and tick for the app in front.
+fn ignore_row(settings: &crate::global_desktop::GlobalDesktopSettings) -> Option<(String, bool)> {
+    let front = crate::window_runtime::front_app()?;
+    let ignored = settings.ignores_app(&front.bundle_id);
+    Some((format!("Ignore {}", front.name), ignored))
+}
+
+extern "C" fn on_front_app_change() {
+    let Some(app) = TRAY_APP.get() else { return };
+    let row = ignore_row(&crate::global_desktop::current_settings(app));
+    if let (Some((text, ignored)), Ok(item)) = (row, IGNORE_APP_ROW.lock()) {
+        if let Some(item) = item.as_ref() {
+            let _ = item.set_text(text);
+            let _ = item.set_checked(ignored);
+        }
+    }
+}
+
+/// Rebuilds the menu after the window settings changed; does nothing before the menu exists.
+pub fn refresh_windows_menu() {
+    if let Some(app) = TRAY_APP.get() {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || rebuild_quick_access_menu(&handle));
+    }
+}
+
+/// Handles the menu's window rows; true when the id was one of them.
+fn handle_windows_menu(app: &tauri::AppHandle, id: &str) -> bool {
+    match id {
+        WINDOWS_SETUP_MENU_ID => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            let _ = app.emit(
+                "launcher-open-setting",
+                json!({"settingId": "windows.every-app"}),
+            );
+        }
+        IGNORE_APP_MENU_ID => {
+            if let Some(front) = crate::window_runtime::front_app() {
+                let _ = crate::global_desktop::toggle_ignored_app(app, &front.bundle_id);
+            }
+        }
+        action if crate::window_manager::layout_of(action).is_some() => {
+            crate::window_runtime::handle_action(action);
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// Builds the quick-access menu from `quick_access_rows`. Returns the menu and its transcribe row,
 /// which the recording state updates.
 fn quick_access_menu(
@@ -2683,6 +2856,31 @@ fn quick_access_menu(
     )?;
     let mut items: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> = Vec::new();
     for row in quick_access_rows(paused, coach) {
+        if matches!(row, QuickAccessRow::Item { id: "open", .. }) && cfg!(target_os = "macos") {
+            let settings = crate::global_desktop::current_settings(app);
+            items.push(Box::new(PredefinedMenuItem::separator(app)?));
+            items.push(Box::new(windows_menu(app, &settings)?));
+            let ignore = match ignore_row(&settings) {
+                Some((text, ignored)) if settings.windows_enabled => {
+                    Some(tauri::menu::CheckMenuItem::with_id(
+                        app,
+                        IGNORE_APP_MENU_ID,
+                        text,
+                        true,
+                        ignored,
+                        None::<&str>,
+                    )?)
+                }
+                _ => None,
+            };
+            if let Some(item) = &ignore {
+                items.push(Box::new(item.clone()));
+            }
+            if let Ok(mut slot) = IGNORE_APP_ROW.lock() {
+                *slot = ignore;
+            }
+            items.push(Box::new(PredefinedMenuItem::separator(app)?));
+        }
         match row {
             QuickAccessRow::Separator => items.push(Box::new(PredefinedMenuItem::separator(app)?)),
             QuickAccessRow::Item {
@@ -2790,6 +2988,9 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         std::sync::Mutex::new(transcribe),
         std::sync::Mutex::new((false, String::new())),
     ));
+    if TRAY_APP.set(app.clone()).is_ok() {
+        crate::window_runtime::on_front_app_change(on_front_app_change);
+    }
     let quick_window = WebviewWindowBuilder::new(
         app,
         "quick-controls",
@@ -2872,6 +3073,9 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             let action = event.id.as_ref();
             if action == COACH_MENU_ID {
                 super::toggle_coach_panel_from_menu();
+                return;
+            }
+            if handle_windows_menu(app, action) {
                 return;
             }
             if matches!(action, "system-stats" | "open") {
@@ -3750,6 +3954,10 @@ mod tests {
         assert_eq!(
             security_pane_url("login-items").unwrap(),
             "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+        );
+        assert_eq!(
+            security_pane_url("app-management").unwrap(),
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles"
         );
         for invalid in [
             "",

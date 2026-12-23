@@ -21,6 +21,10 @@ LSOF_TIMEOUT_SECONDS = 30
 NAME_MAX_BYTES = 255
 
 
+class ItemOpenError(ValueError):
+    """Some process has the item, or a file inside it, open."""
+
+
 class OpenFiles:
     """The paths some process of this user has open, from one lsof run. Looked up by exact path or by folder."""
 
@@ -72,7 +76,9 @@ def lsof_snapshot(executable=LSOF, runner=subprocess.run):
     if not os.path.isfile(executable):
         raise ValueError('In-use file detection is unavailable')
     try:
-        result = runner([executable, '-Fn', '-w', '-u', str(os.getuid())], stdout=subprocess.PIPE,
+        # -n -P: no host or port name lookups. Without them one run waits on DNS for every open connection (5-10 s
+        # measured on a busy Mac against 0.1 s), and the cleanup asks before each folder.
+        result = runner([executable, '-n', '-P', '-Fn', '-w', '-u', str(os.getuid())], stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE, shell=False, timeout=LSOF_TIMEOUT_SECONDS, check=False, env=LSOF_ENV)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError('In-use detection was inconclusive') from error
@@ -126,7 +132,7 @@ def move_to_trash(path, expected, *, home, ledger, open_files, size, rename=_ren
         if os.fstat(trash_fd).st_dev != value.st_dev or os.fstat(trash_fd).st_uid != os.getuid():
             raise ValueError('Trash is not on the same owned volume')
         if open_files.holds(os.path.realpath(path)):
-            raise ValueError('File is open')
+            raise ItemOpenError('File is open')
         quarantine = '.officekit-trash-' + str(uuid.uuid4())
         exclusive_rename(name, quarantine, parent_fd)
         try:

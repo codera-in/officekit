@@ -77,6 +77,28 @@
 .plegend{text-align:center;font-size:11px;color:var(--ink-3)}
 
 /* ── Speech to text HUD ── */
+/* One capsule whose parts grow and fold; the native one is src-tauri/macos-dictation-capsule.swift. */
+.hud{--bar:#463ecc;--amber:#9a5b00;--good:#0c6331;--hink:#10161f;--spring:linear(0,.09 6%,.33 14%,.77 27%,.98 37%,1.05 46%,1.04 56%,1.01 70%,1);gap:0;padding:0 14px;background:oklch(98.5% .004 270 / .88);color:var(--hink);font-weight:500;overflow:hidden;transition:opacity .22s var(--ease),transform .38s var(--spring)}
+[data-theme=dark] .hud{--bar:#aab6ff;--amber:#ffb021;--good:#6ee7a8;--hink:#fff;background:oklch(18% .01 270 / .82)}
+.hud:not(.on){transform:translate(-50%,18px) scale(.94)}
+.hud .pohmark{position:relative;flex:none;width:16px;height:16px;display:grid;place-items:center}
+.hud .pohmark svg{position:absolute;inset:0;fill:none;stroke:var(--good);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hud .pohmark path{stroke-dasharray:1;stroke-dashoffset:1;opacity:0}
+.hud .podot{background:var(--amber);transition:background-color .2s var(--ease),transform .2s var(--ease),opacity .2s var(--ease)}
+.hud[data-st=warming] .podot{animation:pohpulse 1.4s ease-in-out infinite}
+@keyframes pohpulse{50%{box-shadow:0 0 0 4px color-mix(in oklab,var(--amber) 24%,transparent)}}
+.hud[data-st=listening] .podot{background:#33c759;box-shadow:0 0 0 3px #33c75926}
+.hud[data-st=transcribing] .podot{background:var(--bar)}
+.hud[data-st=failed] .podot{background:#ff6961}
+.hud[data-st=done] .podot{opacity:0;transform:scale(.4)}
+.hud[data-st=done] path{stroke-dashoffset:0;opacity:1;transition:stroke-dashoffset .32s .08s var(--ease),opacity .05s .08s}
+.hud .lv{flex:none;gap:2px;height:24px;width:0;margin-left:0;opacity:0;overflow:hidden;transition:width .42s var(--spring),margin .42s var(--spring),opacity .2s var(--ease)}
+.hud .lv i{flex:none;width:3px;height:3px;background:var(--bar);transition:none}
+.hud:is([data-st=listening],[data-st=transcribing]) .lv{width:78px;margin-left:8px;opacity:1}
+.hud .pohudtx{margin-left:10px;overflow:hidden;transition:width .42s var(--spring)}
+.hud[data-st=listening]:not(.pocoachon) .pohudtx,.hud[data-st=transcribing] .pohudtx{margin-left:14px}
+.hud .pohudr{flex:none;overflow:hidden;width:0;margin-left:0;opacity:0;justify-content:flex-end;transition:width .42s var(--spring),margin .42s var(--spring),opacity .2s var(--ease)}
+.hud:is([data-st=listening],[data-st=transcribing]) .pohudr{width:62px;margin-left:14px;opacity:1}
 .hud.podragged{transform:translateY(8px)}
 .hud.podragged.on{transform:none}
 .hud[data-podrag]{cursor:grab}
@@ -86,14 +108,15 @@
 .podot.busy{background:var(--warn,#f59e0b)}
 .podot.bad{background:#ff6961}
 .pohudtx{display:flex;flex-direction:column;gap:2px;min-width:0}
-#hudt{max-width:330px}
-.pohudsub{font-size:11.5px;color:oklch(85% 0 0);display:flex;gap:8px;align-items:center;white-space:nowrap}
+#hudt{max-width:330px;white-space:nowrap;transition:opacity .14s var(--ease)}
+#hudt.out{opacity:0;transition-duration:.1s}
+.pohudsub{font-size:11.5px;color:color-mix(in oklab,currentColor 80%,transparent);display:flex;gap:8px;align-items:center;white-space:nowrap}
 .pohudsub[hidden]{display:none}
 .pohudr{display:flex;gap:6px;align-items:center;margin-left:4px}
-.pohudr .kc{background:transparent;color:oklch(85% 0 0);box-shadow:0 0 0 .5px oklch(100% 0 0 / .4);height:18px;min-width:0;font-size:10.5px}
-.pohstop{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:oklch(100% 0 0 / .14);transition:background-color .15s var(--ease)}
-.pohstop:hover{background:oklch(100% 0 0 / .24)}
-.pohstop i{width:8px;height:8px;border-radius:2px;background:#fff}
+.pohudr .kc{background:transparent;color:inherit;margin:1px;box-shadow:0 0 0 .5px color-mix(in oklab,currentColor 40%,transparent);height:18px;min-width:0;font-size:10.5px}
+.pohstop{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:color-mix(in oklab,var(--hink) 12%,transparent);transition:background-color .15s var(--ease)}
+.pohstop:hover{background:color-mix(in oklab,var(--hink) 22%,transparent)}
+.pohstop i{width:8px;height:8px;border-radius:2px;background:var(--hink)}
 .hud.pocoachon,.hud.pofail{height:auto;min-height:44px;padding-top:7px;padding-bottom:7px}
 .hud.pofail{border-radius:16px;max-width:460px}
 .hud.pofail #hudt{white-space:normal;line-height:18px}
@@ -278,7 +301,11 @@ input.serange{width:90px;accent-color:var(--accent)}
 #capcard.pocap.pc-tl{bottom:auto;top:44px;right:auto;left:20px;align-items:flex-start;flex-direction:column-reverse}
 .pshot[draggable=true]{cursor:grab}
 /* Dictation HUD live words */
-.pohudsub.pohudlive{display:block;max-width:330px;overflow:hidden;text-overflow:ellipsis}
+.pohudsub.pohudlive{justify-content:flex-start;overflow:hidden}
+.pohudsub.pohudlive.pohcut{justify-content:flex-end;-webkit-mask:linear-gradient(90deg,transparent,#000 22px);mask:linear-gradient(90deg,transparent,#000 22px)}
+.pohudlive>span{flex:none;white-space:pre}
+.pohudlive .pohnew{animation:pohnew .34s var(--ease)}
+@keyframes pohnew{from{opacity:0}}
 /* Speech Coach cue */
 .pccue{margin:2px 0 0;padding-top:6px;border-top:1px solid oklch(100% 0 0 / .12);font-size:11.5px;line-height:16px;color:oklch(92% 0 0)}
 /* Live Workspace: fixes drawn on the words, numbered by rule */

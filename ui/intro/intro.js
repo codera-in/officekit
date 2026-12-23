@@ -53,7 +53,7 @@ function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atR
 function started(){ if(met) return; met=true; day(); wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
 $('#go').onclick=started;
 function card(wait){
-  setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(1); v.animate([{opacity:0},{opacity:1}],{duration:300});
+  setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(state().unlocked?2:1); v.animate([{opacity:0},{opacity:1}],{duration:300});
     s.animate(reduce?[{opacity:0},{opacity:1}]:[{opacity:0,transform:'translate(-50%,-48%) scale(.98)'},{opacity:1,transform:'translate(-50%,-50%)'}],{duration:420,easing:E}); },wait);
 }
 $('#skipi').onclick=e=>{ e.preventDefault(); land(true); };
@@ -72,13 +72,11 @@ addEventListener('resize',place);
 /* ── The setup card, over the real Home ── */
 const next=$('#next'), em=$('#em'), lk=$('#lk'), msg=$('#amsg');
 let n=0, unlocked=false, busy=false;
-function drawPicks(){ $('#picks').replaceChildren(...host.picks().map(p=>{ const l=document.createElement('label'), i=document.createElement('input'), s=document.createElement('span'); i.type='checkbox'; i.value=p.id; i.checked=p.on; s.textContent=p.groups.join(', '); i.setAttribute('aria-label',p.label); l.append(i,p.label,s); return l; })); }
-$('#picks').onchange=()=>{ host.pick($$('#picks input').filter(x=>x.checked).map(x=>x.value)); };
-function step(k){ n=k; if(k===1) drawPicks(); $$('.okstep').forEach(s=>s.classList.toggle('on',+s.dataset.s===k)); next.textContent=['','Continue','Unlock','Start using OfficeKit'][k]; $('#skip').textContent=k===2?'Use the free tools for now':'Skip'; if(k===2) $('#alt').hidden=!!state().noBuy;
-  (k===2?em:next).focus(); if(!reduce&&k>1) $(`.okstep[data-s="${k}"]`).animate([{opacity:0,transform:'translateX(14px)'},{opacity:1,transform:'none'}],{duration:300,easing:E}); }
+function step(k){ n=k; $$('.okstep').forEach(s=>s.classList.toggle('on',+s.dataset.s===k)); next.textContent=['','Unlock','Start using OfficeKit'][k]; $('#skip').textContent=k===1?'Use the free tools for now':'Skip'; if(k===1) $('#alt').hidden=!!state().noBuy;
+  (k===1?em:next).focus(); if(!reduce&&k>1) $(`.okstep[data-s="${k}"]`).animate([{opacity:0,transform:'translateX(14px)'},{opacity:1,transform:'none'}],{duration:300,easing:E}); }
 // A Mac that is already activated (or has no licence lock) has nothing to unlock.
-next.onclick=()=>{ if(busy) return; if(n===1) return step(state().unlocked?3:2); if(n===2) return unlocked?step(3):unlock(); end(); };
-$('#skip').onclick=e=>{ e.preventDefault(); if(busy) return; n===2?step(3):end(); };
+next.onclick=()=>{ if(busy) return; if(n===1) return unlocked?step(2):unlock(); end(); };
+$('#skip').onclick=e=>{ e.preventDefault(); if(busy) return; n===1?step(2):end(); };
 $('#buy').onclick=e=>{ e.preventDefault(); host.buy(); };
 
 const say=(text,cls)=>{ msg.className='amsg '+cls; msg.textContent=text; };
@@ -113,7 +111,7 @@ for(const e of ['pointerdown','pointerup','click']) addEventListener(e,wake,true
 addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!landed){ e.preventDefault(); return land(true); }
   if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
-  if(n===3&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
+  if(n===2&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
 // The whole-screen window may have been told to be quiet.
 const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };

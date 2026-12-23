@@ -13,7 +13,6 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const ctx = { window: {}, URLSearchParams, JSON, Array, Object, Set };
 vm.runInNewContext(read('ui/data/intro.js'), ctx);
 const D = ctx.window.OfficeKitIntroData;
-const j = x => JSON.parse(JSON.stringify(x));
 
 test('it plays once, never under automation, unless the address asks for it', () => {
   assert.equal(D.shouldPlay({ seen: null, webdriver: false, search: '' }), true);
@@ -22,22 +21,6 @@ test('it plays once, never under automation, unless the address asks for it', ()
   assert.equal(D.shouldPlay({ seen: 'true', webdriver: true, search: '?intro=auto' }), true);
   assert.equal(D.shouldPlay({ seen: null, webdriver: true, search: '?intro=other' }), false);
   assert.equal(D.SEEN, 'officekit.intro.seen_v1');
-});
-
-test('picks: only the six known groups, once each; a broken store reads as none', () => {
-  assert.deepEqual(j(D.validPicks(['num', 'pdf', 'num', 'x', 7, null])), ['pdf', 'num']);
-  assert.deepEqual(j(D.validPicks('pdf')), []);
-  assert.deepEqual(j(D.readPicks('["img","voice"]')), ['img', 'voice']);
-  assert.deepEqual(j(D.readPicks('{not json')), []);
-  assert.deepEqual(j(D.readPicks(null)), []);
-});
-
-test('the picks setting lists the six known picks (the intro asks the window for the same list)', () => {
-  const list = /const PICKS=(\[[\s\S]*?\]\]\]);/.exec(read('ui/proto/parity-settings.js'));
-  assert.ok(list, 'the setting lists its picks');
-  const picks = vm.runInNewContext(list[1]).map(p => p[0]);
-  assert.equal(picks.length, 6);
-  assert.deepEqual(j(D.validPicks(picks)), j(picks));
 });
 
 test('the page runs under the app CSP: external script only, no inline handlers, no remote fonts', () => {

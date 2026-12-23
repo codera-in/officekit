@@ -129,7 +129,7 @@ document.addEventListener('click',e=>{
   const spec=st.spec; if(st.view!=='tool'||!spec) { toggleSwitch(q); return; }
   const ts=tstate(spec);
   if((el=q('[data-tact]'))){ const a=el.dataset.tact;
-    if(a==='choose'){ ts.files=((spec.input||{}).sample||[]).filter(f=>typeof f==='object').map(f=>({...f})); if(!ts.files.length) ts.files=[{name:'Sample.pdf',meta:'1 file'}]; ts.done=false; ts.result=null; redrawInput(spec); }
+    if(a==='choose'){ ts.files=[(spec.input||{}).sample||[]].flat().filter(f=>typeof f==='object').map(f=>({...f})); if(!ts.files.length) ts.files=[{name:'Sample.pdf',meta:'1 file'}]; ts.done=false; ts.result=null; redrawInput(spec); }
     else if(a==='choose2'){ const i=+el.dataset.slot, sm=(spec.input.sample||[])[i]||{name:'file.txt',meta:'1 KB'}; (i?ts.files2:ts.files).splice(0,1,{...sm}); redrawInput(spec); }
     else if(a==='reveal') toast('Shown in Finder');
     else if(a==='again') resetTool(spec);
@@ -171,13 +171,14 @@ document.addEventListener('change',e=>{ if(e.target.id==='lic') setLic(e.target.
 let altTimer=null, altAlone=false, recKeysEl=null;
 document.addEventListener('keydown',e=>{
   if(recKeysEl){ e.preventDefault(); if(['Meta','Control','Alt','Shift'].includes(e.key)) return; const k=[e.ctrlKey&&'⌃',e.altKey&&'⌥',e.shiftKey&&'⇧',e.metaKey&&'⌘',e.code==='Space'?'Space':e.key.length===1?e.key.toUpperCase():e.key].filter(Boolean); if(e.key==='Escape'){ recKeysEl.classList.remove('rec'); recKeysEl.innerHTML=recKeysEl.dataset.prev; recKeysEl=null; return; } recKeysEl.classList.remove('rec'); recKeysEl.innerHTML=`<span>${k.map(x=>`<span class="kc">${x}</span>`).join('')}</span>`; recKeysEl=null; toast('Shortcut saved'); return; }
-  if(e.key==='Alt'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){ altAlone=true; clearTimeout(altTimer); altTimer=setTimeout(()=>{ if(altAlone){ winAway(true); hud(); } },450); }
+  // The floating panels, the capture bar and the listening box are native in the app; these keys draw the sample's own.
+  if(DEMO&&e.key==='Alt'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){ altAlone=true; clearTimeout(altTimer); altTimer=setTimeout(()=>{ if(altAlone){ winAway(true); hud(); } },450); }
   else if(e.key!=='Alt'){ altAlone=false; clearTimeout(altTimer); }
   const mod=e.metaKey, typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.isContentEditable;
-  if(e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); if($('#launcher').classList.contains('on')) closePanels(); else { winAway(true); openPanel('launcher'); growFrom($('#launcher')); } return; }
-  if(mod&&e.altKey&&e.code==='KeyV'){ e.preventDefault(); winAway(true); openPanel('clip'); growFrom($('#clip')); return; }
-  if(mod&&e.altKey&&e.code==='KeyS'){ e.preventDefault(); winAway(true); openPanel('snip'); growFrom($('#snip')); return; }
-  if(mod&&e.shiftKey&&e.code==='Digit6'){ e.preventDefault(); capture(); return; }
+  if(DEMO&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); if($('#launcher').classList.contains('on')) closePanels(); else { winAway(true); openPanel('launcher'); growFrom($('#launcher')); } return; }
+  if(DEMO&&mod&&e.altKey&&e.code==='KeyV'){ e.preventDefault(); winAway(true); openPanel('clip'); growFrom($('#clip')); return; }
+  if(DEMO&&mod&&e.altKey&&e.code==='KeyS'){ e.preventDefault(); winAway(true); openPanel('snip'); growFrom($('#snip')); return; }
+  if(DEMO&&mod&&e.shiftKey&&e.code==='Digit6'){ e.preventDefault(); capture(); return; }
   const pid=openPanelId();
   if(pid){
     if(e.key==='Escape'){ e.preventDefault(); closePanels(); return; }

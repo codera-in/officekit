@@ -64,7 +64,7 @@ if(OfficeKitData.source==='real'){
         ${apps.length?`<table class="tb"><thead><tr><th>App</th><th>CPU</th><th class="r">Memory</th><th></th></tr></thead><tbody>${apps.map(a=>{ const cpu=Math.min(100,Math.max(0,Number(a.cpu_percent)||0)), name=a.name||'App';
           return `<tr><td>${esc(name)}${Number.isInteger(a.process_count)&&a.process_count>1?` <span class="faint">${a.process_count}</span>`:''}</td><td><span style="display:inline-block;width:60px;height:5px;border-radius:3px;background:var(--raised);vertical-align:middle;margin-right:8px"><i style="display:block;height:100%;width:${cpu}%;border-radius:3px;background:var(--chart)"></i></span>${Math.round(cpu)}%</td><td class="r">${esc(OV.formatMemory(a.memory_bytes))}</td><td class="r">${a.is_killable===true&&Number.isInteger(a.pid)?(SO.quitting===a.pid?'<span class="faint">Quitting…</span>':`<a class="link" data-quit="${a.pid}" data-name="${esc(name)}" aria-label="Quit ${esc(name)}">Quit</a>`):''}</td></tr>`; }).join('')}</tbody></table>`
           :`<p class="faint mf-empty">${SO.loaded?'No apps to show.':'Reading this Mac…'}</p>`}</div></div>
-    <div><div class="card"><h2>For this Mac${SO.tips.length?` · ${warn?`${warn} suggestion${warn===1?'':'s'}`:'all good'}`:''}</h2><div class="rlist">${SO.tips.map(x=>`<div class="li"${x.tone==='warn'?' style="color:var(--warn)"':''}><b${x.tone==='warn'?' style="color:var(--ink)"':''}>${x.tone==='warn'?'':'✓ '}${esc(x.title)}</b><span>${esc(x.detail)}${x.link?` <a class="link" data-tool="${esc(x.link.tool)}">${esc(x.link.label)}</a>`:''}</span></div>`).join('')}</div></div>
+    <div><div class="card"><h2>For this Mac${SO.tips.length?` · ${warn?`${warn} suggestion${warn===1?'':'s'}`:'all good'}`:''}</h2><div class="rlist so-tips">${SO.tips.map(x=>`<div class="li"${x.tone==='warn'?' style="color:var(--warn)"':''}><b${x.tone==='warn'?' style="color:var(--ink)"':''}>${x.tone==='warn'?'':'✓ '}${esc(x.title)}</b><span>${esc(x.detail)}${x.link?` <a class="link" data-tool="${esc(x.link.tool)}">${esc(x.link.label)}</a>`:''}</span></div>`).join('')}</div></div>
       <div class="card"><h2>This Mac</h2><div class="kv">${SO.rows.map(x=>`<div class="row"><span>${esc(x[0])}</span><b style="font-size:13px">${esc(x[1])}</b></div>`).join('')}</div><p class="faint" style="font-size:12px;margin-top:8px">No serial number, user name or network details.</p></div></div></div></div>`;
     hydrate(v);
     ownBar(esc(SO.msg||'Read from this Mac · nothing sent'),[{l:'Copy summary',p:1,dis:!SO.tiles,fn:paidOr(t,t.n,soCopy)}],SO.bad?'bad':SO.msg?'ok':'');
@@ -100,7 +100,7 @@ if(OfficeKitData.source==='real'){
   function suPaint(){ const {v,t,spec}=suPaintRef; if(!v||!here(spec)) return;
     const locked=!canRun(t); let body;
     if(locked) body='';
-    else if(SU.view==='loading'||SU.view==='idle') body='<p class="muted" style="font-size:13px">Reading startup items…</p>';
+    else if(SU.view==='loading'||SU.view==='idle') body=workCard({key:spec.id,title:'Reading startup items…'});
     else if(SU.view==='message') body=`<div class="card"><b>${esc(SU.message)}</b></div>`;
     else if(!SU.items.length) body=`<div class="card"><b>No startup items were found.</b><p class="muted" style="font-size:13px;margin-top:4px">Nothing starts in the background when you log in, apart from macOS itself.</p></div>`;
     else body=`<p class="muted" style="font-size:13px;margin-bottom:12px">${esc(SC.startup.summary(SU.items))}</p>${SC.startup.sections.map(([scope,label])=>{ const rows=SU.items.filter(x=>x.scope===scope); if(!rows.length) return '';
@@ -128,7 +128,7 @@ if(OfficeKitData.source==='real'){
   function sePaint(){ const {v,t,spec}=sePaintRef; if(!v||!here(spec)) return;
     const locked=!canRun(t), names=new Map(SC.security.items); let body='';
     if(locked) body='';
-    else if(SE.view==='loading'||SE.view==='idle') body=`<div class="card"><b>Checking…</b>${SE.status?'':'<p class="muted" style="font-size:13px;margin-top:4px">Reading the protection settings on this Mac. Nothing goes over the network.</p>'}</div>`;
+    else if(SE.view==='loading'||SE.view==='idle') body=workCard({key:spec.id,title:'Checking the protection settings…',step:'Nothing goes over the network'});
     else if(SE.view==='message') body=`<div class="card"><b>${esc(SE.message)}</b> <a class="link" data-mfagain>Check again</a></div>`;
     else { const r=SE.status, s=SC.security.summary(r.items);
       body=`<div class="card"><div style="display:flex;align-items:baseline;gap:10px"><span style="font:600 30px var(--display);${s.attention?'color:var(--warn)':''}">${esc(s.figure)}</span><span class="muted">${esc(s.lead)}${s.note?` <b style="font-weight:600">${esc(s.note)}</b>`:''}</span></div><p class="faint" style="font-size:12.5px">Checked ${esc(SC.ago(Date.now()/1000-r.checkedAt))} · <a class="link" data-mfagain>Check again</a></p></div>

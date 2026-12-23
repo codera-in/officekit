@@ -74,8 +74,8 @@ test('opens empty, extracts a chosen statement with 1.0.190\'s form, and shows t
   await page.locator('#v-tool select[data-mff="number_locale"]').selectOption('Germany · 1.234,56');
   await page.locator('#v-tool select[data-mff="date_order"]').selectOption('Day / Month / Year');
   await choose(page);
-  await expect(page.locator('#v-tool')).toContainText('Reading the rows and checking the balances…');
-  await expect(page.locator('#status')).toHaveText('Working on this Mac');
+  await expect(page.locator('#v-tool .wk-t')).toHaveText('Reading Statement-Nov.pdf');
+  await expect(page.locator('#v-tool')).toContainText('Finding the rows and checking the balances');
   release();
   await expect(page.locator('#v-tool .rhead b')).toHaveText('3 transactions · balance check found differences');
   expect(field(posts[0].body, 'number_locale')).toBe('de-DE');

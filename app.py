@@ -101,7 +101,7 @@ from officekit.engines.engine_storage_cleaner import (
 )
 from officekit.engines.engine_applications import (
     applications_engine, ApplicationScanRequest, ApplicationScanStatus, ApplicationRemovalPlanRequest,
-    ApplicationRemovalPlan, ApplicationRemovalExecution, ApplicationRevealRequest, ApplicationUninstallerRequest,
+    ApplicationRemovalPlan, ApplicationRemovalExecution, ApplicationRemovalProgress, ApplicationRevealRequest, ApplicationUninstallerRequest,
     ApplicationPath, CheckRunningError, ItemUnavailableError,
 )
 from officekit.engines.engine_startup_items import startup_items, StartupItem, StartupItemList, StartupItemChangeRequest
@@ -3305,6 +3305,14 @@ def execute_application_removal(plan_id: str, body: EmptyRequest, request: Reque
     """Native shell only: move the reviewed apps and leftovers to the Trash."""
     try:
         return applications_engine.execute(plan_id, request.headers.get(NATIVE_GRANT_HEADER, ''))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error) from None
+
+
+@app.get('/api/application-removal-plans/{plan_id}/execution', response_model=ApplicationRemovalProgress)
+def get_application_removal_progress(plan_id: str):
+    try:
+        return applications_engine.execution_status(plan_id)
     except (OSError, ValueError, RuntimeError) as error:
         raise _system_tool_error(error) from None
 

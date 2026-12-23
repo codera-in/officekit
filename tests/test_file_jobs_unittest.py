@@ -810,3 +810,22 @@ def test_all_tools_consistent_permission_and_empty_handling(tmp_path, monkeypatc
     assert 'Permission denied' in hash_status['error']
     jobs.close()
 
+
+
+def test_finished_work_never_fills_the_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr('officekit.engines.engine_file_jobs.MAX_JOBS', 4)
+    source = tmp_path / 'hello.txt'
+    source.write_bytes(b'hello')
+    selections = FileSelectionStore(native_token='secret')
+    ref = selections.register_native([str(source)], credential='secret')['id']
+    jobs = FileJobStore(selections, release_profile='development')
+    request = FileJobRequest(kind='hash', selectionIds=[ref], options={'algorithm': 'sha256'})
+    done = []
+    for _ in range(10):
+        done.append(jobs.submit(request)['id'])
+        assert await_job(jobs, done[-1])['state'] == 'ready'
+    assert len(jobs.jobs) == 4
+    assert jobs.result(done[-1])['files'][0]['digest']  # the newest results stay
+    with pytest.raises(FileNotFoundError):
+        jobs.status(done[0])
+    jobs.close()

@@ -111,7 +111,7 @@ function setHtml(root,html){
     const all=[...n.childNodes], at=all.indexOf(B); [...o.childNodes].forEach(x=>{ if(x!==mine) x.remove(); }); mine.before(...all.slice(0,at)); mine.after(...all.slice(at+1)); return true; };
   if(!sync(root,t.content)) root.innerHTML=html;
 }
-const hydrate=root=>{ $$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
+const hydrate=root=>{ $$('[data-i]',root).forEach(e=>{ if(isNaN(e.dataset.i)) e.outerHTML=ico(e.dataset.i); }); /* a number is a row's place in its list, not an icon */
   // A result animates in once. A redraw of the same tool (Copy, a tab, a message) must not replay it: that reads as a flicker.
   if(root.id==='v-tool'){ const r=$$('.rise',root); if(r.length&&root._rose===st.spec) r.forEach(e=>e.classList.toggle('rise',false)); root._rose=r.length?st.spec:null; } };
 
@@ -215,7 +215,7 @@ function paintDash(){
   set('d-bts',(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })());
   if('free' in M.disk) paintDisk(set);
   const procs=[...M.procs].sort((a,b)=>b[1]-a[1]).slice(0,4);
-  set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span>${p[4]===false?'':`<button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button>`}</div>`).join(''));
+  set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span>${p[4]===false?'<span class="row-act"></span>':`<button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button>`}</div>`).join(''));
   show('apps',procs.length>0); set('d-top',procs.length?esc(procs[0][0]):NA); set('d-tops',procs.length?procs[0][1].toFixed(2)+' GB':'');
 }
 /* The storage tile from this Mac: free of total, and the split once a storage check has run (owner ruling 1). */
@@ -816,7 +816,9 @@ function setup(step){
 function closeSetup(){ $('#setup').classList.remove('on'); $('#scrim').classList.remove('on'); countButtons(); }
 
 /* ── desktop: window away / back, panels, quick controls, drawers, capture, HUD ── */
-function winAway(away){ $('#win').classList.toggle('away',away); }
+const DEMO=OfficeKitData.source!=='real';
+/* Only the sample can put its window away; the app's window is never emptied. */
+function winAway(away){ $('#win').classList.toggle('away',DEMO&&away); }
 const APPS=[['Safari','oklch(62% .15 240)','globe'],['Mail','oklch(62% .15 240)','bell'],['Notes','oklch(80% .14 90)','text'],['Calendar','oklch(60% .2 25)','cal'],['Finder','oklch(65% .13 230)','folder'],['System Settings','oklch(55% .01 270)','gear'],['Messages','oklch(65% .17 150)','bell'],['Preview','oklch(62% .12 230)','img'],['Slack','oklch(52% .18 320)','apps'],['Xcode','oklch(60% .15 250)','code']];
 const SNIPS=[['Home address',';addr','Personal','14 Orchard Lane, Bristol BS1 4DJ'],['Email sign-off',';sig','Work','Best wishes,\nSam Patel'],['Meeting link',';zoom','Work','https://meet.example.com/sam-patel'],['Invoice reminder',';inv','Work','Hi {name}, a quick reminder that invoice {number} is due on {date}.'],['Bank details',';bank','Personal','Sort code 04-00-04 · Account 12345678']];
 const CLIPS=[['text','Q4 board pack — final numbers attached','Mail','2 min'],['link','https://docs.example.com/roadmap-2027','Safari','6 min'],['img','Screenshot 2026-12-18 at 10.31','Screenshot','9 min'],['text','SELECT id, name FROM accounts WHERE active = 1;','Xcode','24 min',true],['text','Thanks, that works for me. Talk Thursday.','Messages','1 h'],['dict','Remind the team the review moved to Thursday at two','Dictation','2 h'],['link','https://maps.example.com/?q=Bristol+Temple+Meads','Safari','3 h']];

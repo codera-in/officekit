@@ -102,6 +102,11 @@
     ['larger', 'Larger'], ['smaller', 'Smaller'], ['move-left', 'Move left'], ['move-right', 'Move right'],
     ['move-up', 'Move up'], ['move-down', 'Move down'], ['restore', 'Restore'],
     ['next-display', 'Next display'], ['previous-display', 'Previous display'],
+    ['center-two-thirds', 'Center two thirds'],
+    ['first-fourth', 'First fourth'], ['second-fourth', 'Second fourth'], ['third-fourth', 'Third fourth'], ['last-fourth', 'Last fourth'],
+    ['first-three-fourths', 'First three fourths'], ['center-three-fourths', 'Center three fourths'], ['last-three-fourths', 'Last three fourths'],
+    ['top-left-sixth', 'Top left sixth'], ['top-center-sixth', 'Top center sixth'], ['top-right-sixth', 'Top right sixth'],
+    ['bottom-left-sixth', 'Bottom left sixth'], ['bottom-center-sixth', 'Bottom center sixth'], ['bottom-right-sixth', 'Bottom right sixth'],
   ];
   const LOCAL_EDGE_KEY = 'officekit.window-snap-edge-enabled';
   const LAYOUT_LABELS = new Map(WINDOW_LAYOUTS);
@@ -110,7 +115,9 @@
   const WINDOW_LAYOUT_GROUPS = [
     ['Halves', ['left-half', 'right-half', 'top-half', 'bottom-half', 'center-half']],
     ['Corners', ['top-left', 'top-right', 'bottom-left', 'bottom-right']],
-    ['Thirds', ['first-third', 'center-third', 'last-third', 'first-two-thirds', 'last-two-thirds']],
+    ['Thirds', ['first-third', 'center-third', 'last-third', 'first-two-thirds', 'center-two-thirds', 'last-two-thirds']],
+    ['Fourths', ['first-fourth', 'second-fourth', 'third-fourth', 'last-fourth', 'first-three-fourths', 'center-three-fourths', 'last-three-fourths']],
+    ['Sixths', ['top-left-sixth', 'top-center-sixth', 'top-right-sixth', 'bottom-left-sixth', 'bottom-center-sixth', 'bottom-right-sixth']],
     ['Size', ['maximize', 'almost-maximize', 'maximize-height', 'center', 'larger', 'smaller', 'restore']],
     ['Move', ['move-left', 'move-right', 'move-up', 'move-down']],
     ['Displays', ['next-display', 'previous-display']],
@@ -123,7 +130,11 @@
     'center-half': [[0.25, 0, 0.5, 1]],
     'top-left': [[0, 0, 0.5, 0.5]], 'top-right': [[0.5, 0, 0.5, 0.5]], 'bottom-left': [[0, 0.5, 0.5, 0.5]], 'bottom-right': [[0.5, 0.5, 0.5, 0.5]],
     'first-third': [[0, 0, 1 / 3, 1]], 'center-third': [[1 / 3, 0, 1 / 3, 1]], 'last-third': [[2 / 3, 0, 1 / 3, 1]],
-    'first-two-thirds': [[0, 0, 2 / 3, 1]], 'last-two-thirds': [[1 / 3, 0, 2 / 3, 1]],
+    'first-two-thirds': [[0, 0, 2 / 3, 1]], 'last-two-thirds': [[1 / 3, 0, 2 / 3, 1]], 'center-two-thirds': [[1 / 6, 0, 2 / 3, 1]],
+    'first-fourth': [[0, 0, 0.25, 1]], 'second-fourth': [[0.25, 0, 0.25, 1]], 'third-fourth': [[0.5, 0, 0.25, 1]], 'last-fourth': [[0.75, 0, 0.25, 1]],
+    'first-three-fourths': [[0, 0, 0.75, 1]], 'center-three-fourths': [[0.125, 0, 0.75, 1]], 'last-three-fourths': [[0.25, 0, 0.75, 1]],
+    'top-left-sixth': [[0, 0, 1 / 3, 0.5]], 'top-center-sixth': [[1 / 3, 0, 1 / 3, 0.5]], 'top-right-sixth': [[2 / 3, 0, 1 / 3, 0.5]],
+    'bottom-left-sixth': [[0, 0.5, 1 / 3, 0.5]], 'bottom-center-sixth': [[1 / 3, 0.5, 1 / 3, 0.5]], 'bottom-right-sixth': [[2 / 3, 0.5, 1 / 3, 0.5]],
     maximize: [[0, 0, 1, 1]], 'almost-maximize': [[0.06, 0.08, 0.88, 0.84]], 'maximize-height': [[0.3, 0, 0.4, 1]],
     center: [[0.22, 0.2, 0.56, 0.6]],
     larger: [[0.15, 0.15, 0.7, 0.7], 'M8 8 L4 4 M36 8 L40 4 M8 22 L4 26 M36 22 L40 26'],
@@ -149,25 +160,29 @@
 
   const round = value => Math.round(value * 100) / 100;
 
-  // A small screen picture showing where the layout puts the window. Decorative: the name says it.
-  function layoutDiagram(layout) {
-    const svg = svgNode('svg', { width: 44, height: 30, viewBox: '0 0 44 30', 'aria-hidden': 'true', focusable: 'false', class: 'ok-wl-diagram' });
+  // The shapes of a small screen picture showing where the layout puts the window, in a 44 by 30 view box.
+  function layoutShapes(layout) {
     const display = DISPLAY_DIAGRAMS[layout];
     if (display) {
-      svg.append(
-        svgNode('rect', { x: 1, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'left' ? ' is-active' : ''}` }),
-        svgNode('rect', { x: 26, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'right' ? ' is-active' : ''}` }),
-        svgNode('path', { d: 'M7 22 h5 M32 22 h5', class: 'ok-wl-stand' }),
-        svgNode('path', { d: display.arrow, class: 'ok-wl-arrow' }),
-      );
-      return svg;
+      return [
+        ['rect', { x: 1, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'left' ? ' is-active' : ''}` }],
+        ['rect', { x: 26, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'right' ? ' is-active' : ''}` }],
+        ['path', { d: 'M7 22 h5 M32 22 h5', class: 'ok-wl-stand' }],
+        ['path', { d: display.arrow, class: 'ok-wl-arrow' }],
+      ];
     }
     const [[x, y, width, height], arrow] = LAYOUT_DIAGRAMS[layout] || [[0, 0, 1, 1]];
-    svg.append(
-      svgNode('rect', { x: 1, y: 1, width: 42, height: 28, rx: 4, class: 'ok-wl-screen' }),
-      svgNode('rect', { x: round(3 + x * 38), y: round(3 + y * 24), width: round(width * 38), height: round(height * 24), rx: 2, class: 'ok-wl-window' }),
-    );
-    if (arrow) svg.append(svgNode('path', { d: arrow, class: 'ok-wl-arrow' }));
+    return [
+      ['rect', { x: 1, y: 1, width: 42, height: 28, rx: 4, class: 'ok-wl-screen' }],
+      ['rect', { x: round(3 + x * 38), y: round(3 + y * 24), width: round(width * 38), height: round(height * 24), rx: 2, class: 'ok-wl-window' }],
+      ...(arrow ? [['path', { d: arrow, class: 'ok-wl-arrow' }]] : []),
+    ];
+  }
+
+  // Decorative: the name beside it says the same.
+  function layoutDiagram(layout) {
+    const svg = svgNode('svg', { width: 44, height: 30, viewBox: '0 0 44 30', 'aria-hidden': 'true', focusable: 'false', class: 'ok-wl-diagram' });
+    svg.append(...layoutShapes(layout).map(([tag, attributes]) => svgNode(tag, attributes)));
     return svg;
   }
 
@@ -687,7 +702,7 @@
   }
 
   window.officekitGlobalDesktop = {
-    shortcutLabel, shortcutParts, layoutDiagram, windowShortcutGroups,
+    shortcutLabel, shortcutParts, layoutDiagram, layoutShapes, layoutPlace: layout => (LAYOUT_DIAGRAMS[layout] || [])[0], windowShortcutGroups,
     windowLayouts: WINDOW_LAYOUTS, windowLayoutGroups: WINDOW_LAYOUT_GROUPS, parseSkipList, parseRetention, pauseBannerText, reload: load };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();

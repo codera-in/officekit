@@ -167,10 +167,10 @@ document.addEventListener('keydown',e=>{
   if(e.metaKey&&e.code==='KeyQ'){ e.preventDefault(); okQuit(); return; }
   if(overlay) return;
   if(e.metaKey&&!e.shiftKey&&!e.altKey&&(e.key==='1'||e.key==='2')){ e.preventDefault(); navTo(e.key==='1'?'tools':'activity'); return; }
-  if(e.metaKey&&e.code==='KeyW'&&!typing){ e.preventDefault(); winAway(true); setScene('desktop'); countButtons(); return; }
+  if(DEMO&&e.metaKey&&e.code==='KeyW'&&!typing){ e.preventDefault(); winAway(true); setScene('desktop'); countButtons(); return; }
   if(typing) return;
   if(e.altKey&&!e.metaKey&&!e.ctrlKey&&(e.code==='KeyR'||e.code==='KeyF')){ e.preventDefault(); st.tchip=e.code==='KeyR'?'Recent':'Favorites'; st.tq=''; if(st.view==='tools') renderAll(); else navTo('tools'); return; }
-  if(e.ctrlKey&&e.altKey&&!e.metaKey&&(WIN_KEY[e.code]||e.shiftKey)){ const n=e.shiftKey?{ArrowLeft:'Previous screen',ArrowRight:'Next screen'}[e.code]:WIN_KEY[e.code]; if(n){ e.preventDefault(); toast(`OfficeKit window: ${n}`); } return; }
+  if(DEMO&&e.ctrlKey&&e.altKey&&!e.metaKey&&(WIN_KEY[e.code]||e.shiftKey)){ const n=e.shiftKey?{ArrowLeft:'Previous screen',ArrowRight:'Next screen'}[e.code]:WIN_KEY[e.code]; if(n){ e.preventDefault(); toast(`OfficeKit window: ${n}`); } return; }
   if(st.view==='tools'&&e.key.length===1&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&/\S/.test(e.key)){ e.preventDefault(); openPal(); setTimeout(()=>{ const p=$('#pin'); p.value=e.key; palRender(); },40); return; }
   if(st.view==='tool'&&st.tool&&st.fromIntake===st.tool.id&&(e.key==='Backspace'||(e.metaKey&&e.code==='KeyZ'))){ e.preventDefault(); back(); }
 });

@@ -25,7 +25,7 @@
 .ok-invoices .mono{font-family:inherit}
 /* The workbench's bar is the page's bottom bar (the prototype's own bar is hidden on this page). */
 .ok-invoices .ok-invoice-actions:not(.ok-inv-card .ok-invoice-actions){position:sticky;bottom:0;z-index:5;display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:16px;padding:10px 4px;border-top:1px solid var(--line);background:var(--bg)}
-.ok-invoices .ok-action-dock__status{flex:1;min-width:0;color:var(--ink-2);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ok-invoices .ok-action-dock__status{flex:1;min-width:0;color:var(--ink-2);font-size:13px;line-height:18px}
 .ok-invoices .ok-action-dock__status[data-tone=error]{color:var(--bad)}
 .ok-invoices dialog.modal{margin:auto;border:0;padding:0;border-radius:14px;background:var(--popup);color:var(--ink);box-shadow:var(--shadow-pop)}
 .ok-invoices dialog.modal::backdrop{background:var(--scrim)}

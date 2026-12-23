@@ -251,51 +251,97 @@ function poHudReview(){
   ],SCENE_DESC.hud[0]);
 }
 async function hud(){
-  const h=$('#hud'); if(h.classList.contains('on')&&!h.classList.contains('pofail')) return; // a new hold replaces a failure message
+  const h=$('#hud'); if(h.classList.contains('on')&&!h.classList.contains('pofail')&&h.dataset.st!=='done') return; // a new hold replaces a failure or the check
   if(!gate('Speech to text','mic',()=>hud())) return;
   const run=++PO_HUD.run; clearInterval(hudTimer); clearInterval(PO_HUD.civ);
-  h.setAttribute('data-podrag',''); h.classList.remove('pofail');
-  h.innerHTML=`<i class="podot" id="hudd"></i><span class="lv" id="hudlv">${'<i></i>'.repeat(14)}</span><span class="pohudtx"><span id="hudt">Getting mic ready…</span><span class="pohudsub" id="hudsub" hidden></span></span><span class="pohudr"><span class="kc">esc</span><button class="pohstop" id="pohstop" aria-label="Cancel dictation" title="Cancel · nothing is pasted"><i></i></button></span>`;
+  h.setAttribute('data-podrag',''); h.classList.remove('pofail','pocoachon');
+  h.innerHTML=`<span class="pohmark"><i class="podot" id="hudd"></i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.6 6.4 12 13 4.8" pathLength="1"/></svg></span><span class="lv" id="hudlv" aria-hidden="true">${'<i></i>'.repeat(PO_BARS)}</span><span class="pohudtx" id="hudtx"><span id="hudt" role="status"></span><span class="pohudsub" id="hudsub" hidden></span></span><span class="pohudr"><span class="kc">esc</span><button class="pohstop" id="pohstop" aria-label="Cancel dictation" title="Cancel · nothing is pasted"><i></i></button></span>`;
+  poHudStage('warming','Getting mic ready…',true);
   $('#pohstop').onclick=()=>poHudCancel();
-  poPlace(h); h.classList.add('on'); setScene('hud'); poHudReview();
+  poPlace(h); h.getBoundingClientRect(); h.classList.add('on'); setScene('hud'); poHudReview();
   await sleep(650); if(run!==PO_HUD.run) return;
   if(PO_HUD.out==='nomic') return poHudFail('No microphone detected · connect one or choose an input in Sound settings');
   const startErr={perm:'Allow microphone access before recording',model:'Prepare the local speech model before recording',cache:'The cached speech model is incomplete. Prepare it again before recording',busy:'Dictation is already recording',unavail:'The microphone is unavailable'}[PO_HUD.out];
   if(startErr) return poHudFail(startErr);
   if(PO_HUD.out==='nosound'||PO_HUD.out==='silence') return; // nothing arrives: it stays on "Getting mic ready…" with flat bars
-  $('#hudd').classList.add('live'); $('#hudt').textContent='Listening — speak now';
-  hudTimer=setInterval(()=>$$('#hudlv i').forEach(i=>i.style.height=(4+Math.random()*16)+'px'),110);
-  if(PO_HUD.coach==='on'){ let s=0; const sub=$('#hudsub'); sub.hidden=false; h.classList.add('pocoachon');
+  if(PO_HUD.coach==='on') h.classList.add('pocoachon');
+  poHudStage('listening','Listening — speak now'); poHudBars();
+  if(PO_HUD.coach==='on'){ let s=0; const sub=$('#hudsub'); sub.hidden=false;
     const paint=()=>{ if(s<10){ sub.textContent=`Measuring your pace · ${s} of 10 s of speech`; return; } const w=128+Math.round(Math.random()*30); sub.innerHTML=`<span class="pozone sm"><i></i><i></i><i></i><b style="left:${Math.min(96,Math.max(4,(w-60)/1.4))}%"></b></span>${w} WPM`; };
     paint(); PO_HUD.civ=setInterval(()=>{ if(run!==PO_HUD.run) return clearInterval(PO_HUD.civ); s++; paint(); },600); }
-  else { /* the words heard so far, about every 1.5 s, first 108 characters */
+  else { /* the words heard so far, about every 1.5 s: the newest stay in view */
     const words=PO_HUD_SAID.split(' '); let n=0; const sub=$('#hudsub');
-    PO_HUD.civ=setInterval(()=>{ if(run!==PO_HUD.run) return clearInterval(PO_HUD.civ); n=Math.min(words.length,n+3); const t=words.slice(0,n).join(' '); sub.hidden=false; sub.classList.add('pohudlive'); sub.textContent=t.length>108?t.slice(0,108)+'…':t; },1500); }
+    PO_HUD.civ=setInterval(()=>{ if(run!==PO_HUD.run) return clearInterval(PO_HUD.civ); n=Math.min(words.length,n+3); const t=words.slice(0,n).join(' '); poHudWords(t); },1500); }
 }
-const PO_HUD_SAID='Remind the team the review moved to Thursday at two.';
-function poHudCancel(){ const h=$('#hud'); if(!h.classList.contains('on')||h.classList.contains('pofail')) return false; hudStop(true); toast('Dictation cancelled; no text was pasted.'); return true; }
+const PO_HUD_SAID='Remind the team the review moved to Thursday at two, and ask Priya to bring the new numbers.';
+/* One capsule, five stages (data-st): warming, listening, transcribing, done, failed. The same motion as the native
+   one in src-tauri/macos-dictation-capsule.swift: the text's room is measured, CSS springs the capsule to it. */
+const PO_BARS=16;
+function poHudStage(st,title,now){
+  const h=$('#hud'), t=$('#hudt'), had=t.textContent; h.dataset.st=st;
+  if(st==='done'||st==='failed') $('#hudsub').hidden=true;
+  if(now||!had||poStill()){ t.textContent=title; t.classList.remove('out'); }
+  else { t.classList.add('out'); setTimeout(()=>{ if(t.isConnected&&h.dataset.st===st){ t.textContent=title; t.classList.remove('out'); } },110); }
+  poHudFit(title);
+}
+function poHudFit(title){
+  const box=$('#hudtx'), sub=$('#hudsub'), h=$('#hud'), c=(poHudFit.c||=document.createElement('canvas').getContext('2d'));
+  if(h.dataset.st==='failed'||h.classList.contains('pocoachon')){ box.style.width=''; return; }
+  const wide=(el,x)=>{ const f=getComputedStyle(el); c.font=`${f.fontWeight} ${f.fontSize} ${f.fontFamily}`; return Math.ceil(c.measureText(x).width)+2; };
+  box.style.width=Math.min(312,Math.max(wide($('#hudt'),title),sub.hidden?0:wide(sub,sub.textContent)))+'px';
+}
+function poHudWords(t){
+  const sub=$('#hudsub'), had=sub.textContent; sub.hidden=false; sub.classList.add('pohudlive');
+  if(t===had) return;
+  const same=t.startsWith(had)?had:'', line=document.createElement('span'), add=document.createElement('span');
+  add.className="pohnew"; add.textContent=t.slice(same.length); line.append(same,add); sub.replaceChildren(line); poHudFit($('#hudt').textContent);
+  sub.classList.toggle('pohcut',line.offsetWidth>312);
+}
+const poStill=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* The bars: up at once, down slowly, each a little different; a travelling wave while transcribing. Runs only while shown. */
+function poHudBars(){
+  const run=PO_HUD.run, lv=new Array(PO_BARS).fill(0), bars=$$('#hudlv i'); let last=performance.now(), wave=0;
+  const paint=now=>{
+    const st=$('#hud').dataset.st; if(!bars[0].isConnected||!$('#hud').classList.contains('on')||(st!=='listening'&&st!=='transcribing')) return;
+    const dt=Math.min(.05,(now-last)/1000), t=now/1000, calm=poStill(); last=now;
+    const loud=st==='listening'?Math.max(0,.55+.45*Math.sin(t*2.1)+.25*Math.sin(t*7.3))*(Math.sin(t*.8)>-.75?1:0):0; // stands in for the microphone
+    wave+=((st==='transcribing'?1:0)-wave)*Math.min(1,dt*9);
+    bars.forEach((b,i)=>{ const x=i/(PO_BARS-1)*2-1, gap=Math.min(1,loud)-lv[i];
+      lv[i]+=gap*Math.min(1,dt*(gap>0?26:5+i%4)); const w=calm?i:t;
+      const tall=3+21*lv[i]*(1-.45*x*x)*(.64+.36*Math.sin(w*(5.1+i%5*1.3)+i*2.4))+(calm?0:.7+.7*Math.sin(t*2.2+i*.5));
+      const crest=calm?.4:Math.pow(.5+.5*Math.sin(t*6-i*.62),2);
+      b.style.height=(tall+(4+11*crest-tall)*wave).toFixed(1)+'px'; });
+    requestAnimationFrame(paint); };
+  requestAnimationFrame(paint);
+}
+
+function poHudCancel(){ const h=$('#hud'); if(!h.classList.contains('on')||h.classList.contains('pofail')||h.dataset.st==='done') return false; hudStop(true); toast('Dictation cancelled; no text was pasted.'); return true; }
 async function hudStop(cancel){
   const h=$('#hud'); if(!h.classList.contains('on')) return;
-  if(h.classList.contains('pofail')){ if(cancel){ ++PO_HUD.run; h.classList.remove('on','pofail'); } return; } // a failure stays up until it fades or Esc
+  if(h.classList.contains('pofail')||h.dataset.st==='done'){ if(cancel){ ++PO_HUD.run; h.classList.remove('on'); } return; } // a failure or the check stays until it fades or Esc
+  if(!cancel&&h.dataset.st==='transcribing') return;
   clearInterval(hudTimer); clearInterval(PO_HUD.civ); const run=++PO_HUD.run;
-  if(cancel){ h.classList.remove('on','pocoachon'); const sb=$('#hudsub'); if(sb){ sb.hidden=true; sb.classList.remove('pohudlive'); } return; }
+  if(cancel){ h.classList.remove('on'); return; }
   const o=PO_HUD.out, input='“MacBook Pro Microphone”';
   if(o==='nosound') return poHudFail(`No sound from ${input} · check System Settings › Sound › Input`);
   if(o==='silence') return poHudFail(`Only silence from ${input} · check System Settings › Sound › Input`);
   if(o==='short') return poHudFail('The recording was shorter than a tenth of a second. Hold the key a little longer.');
   if(o==='limit') return poHudFail('Dictation exceeded the five-minute limit');
-  $('#hudt').textContent='Transcribing…'; $('#hudd').classList.remove('live'); $('#hudsub').hidden=true; $('#hudsub').classList.remove('pohudlive'); h.classList.remove('pocoachon'); $$('#hudlv i').forEach(i=>i.style.height='4px');
-  await sleep(800); if(run!==PO_HUD.run) return;
+  const was=h.dataset.st; if(PO_HUD.coach==='on'){ $('#hudsub').hidden=true; h.classList.remove('pocoachon'); }
+  poHudStage('transcribing','Transcribing…'); if(was==='warming') poHudBars();
+  if(PO_HUD.coach!=='on'&&was==='listening') poHudWords(PO_HUD_SAID);
+  await sleep(1300); if(run!==PO_HUD.run) return;
   if(o==='nospeech') return poHudFail('No speech was recognized. Check the microphone and try speaking again.');
-  h.classList.remove('on');
-  if(o==='cleanup'){ toast('Cleanup failed. The raw transcript is in History; no text was pasted.'); return; }
+  if(o==='cleanup'){ h.classList.remove('on'); toast('Cleanup failed. The raw transcript is in History; no text was pasted.'); return; }
+  const end={ok:['Pasted',900],moved:['Copied · paste it where you want it',2200]}[PO_HUD.paste];
+  if(end){ poHudStage('done',end[0]); setTimeout(()=>{ if(run===PO_HUD.run) h.classList.remove('on'); },end[1]); } else h.classList.remove('on');
   const said='“'+PO_HUD_SAID+'”';
   toast({ok:'Pasted into Slack: '+said,moved:'The target app changed. Your complete transcript is on the clipboard; paste it at the intended cursor.',ax:'Paste permission is required. Your complete transcript is saved in History.',fail:'Paste failed. Your complete transcript is saved in History; use Copy text.'}[PO_HUD.paste]);
 }
 function poHudFail(msg){
   const h=$('#hud'); clearInterval(hudTimer); clearInterval(PO_HUD.civ); h.classList.remove('pocoachon'); h.classList.add('pofail');
-  $('#hudd').className='podot bad'; $('#hudt').textContent='⚠︎ '+msg.slice(0,100); $('#hudsub').hidden=true; $$('#hudlv i').forEach(i=>i.style.height='4px');
-  const run=PO_HUD.run; setTimeout(()=>{ if(run===PO_HUD.run) h.classList.remove('on','pofail'); },4500);
+  poHudStage('failed',msg.slice(0,100));
+  const run=PO_HUD.run; setTimeout(()=>{ if(run===PO_HUD.run) h.classList.remove('on'); },4500);
 }
 
 /* ── Speech Coach HUD ── */

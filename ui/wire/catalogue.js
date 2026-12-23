@@ -1,4 +1,9 @@
 /* ── The real catalogue (Phase C): tools come from /api/tools/search; fixture mode keeps the prototype's ── */
+if(OfficeKitData.source==='real'){
+  // The prototype's made-up answers and sample files stay out of the real app: a page with no real engine behind it
+  // says so (runAction), it never shows an answer nobody worked out.
+  for(const s of Object.values(SPECS)){ delete s.result; const i=s.input; if(i&&Array.isArray(i.sample)&&typeof i.sample[0]==='object') i.sample=[]; }
+}
 const CAT={state:'loading',wanted:null}; // wanted: a tool asked for before the list came (ui/wire/native.js toTool)
 function catRepaint(){
   recSync(); $('#nav').innerHTML=navHTML(); sideFavs();

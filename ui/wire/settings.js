@@ -64,6 +64,7 @@ if(OfficeKitData.source==='real'){
     const [q,cb,gd]=await Promise.all([call('quick_controls_status'),call('capture_bar_settings'),call('global_desktop_status')]);
     const f={}; if(q&&typeof q==='object') for(const k of ['clipboardHistory','speechToText','windowManager','ergonomics']) if(typeof q[k]==='boolean') f[k]=q[k];
     if(gd&&gd.settings&&typeof gd.settings.launcherEnabled==='boolean') f.launcher=gd.settings.launcherEnabled;
+    if(gd&&gd.settings){ SR.desk=gd; syncEdge(); } // the OfficeKit window's own keys and dragging need it from the start
     if(cb&&typeof cb.enabled==='boolean') f.captureBar=cb.enabled; SR.feat=f;
   }
   const dot=k=>()=>SR.feat[k]===true;
@@ -409,49 +410,43 @@ if(OfficeKitData.source==='real'){
   PS_RANGE['Default length']='Choose a whole number from 8 to 128 characters.';
 
   /* ── Windows & desktops ── */
-  // The OfficeKit window's own layouts (1.0.190 WINDOW_SNAP_ACTIONS): ⌃⌥ + a letter or arrow, ⌃⌥⇧ for the screens.
-  const SNAP=[['left-half','Left half','ArrowLeft'],['right-half','Right half','ArrowRight'],['top-half','Top half','ArrowUp'],['bottom-half','Bottom half','ArrowDown'],['top-left','Top-left','u'],['top-right','Top-right','i'],['bottom-left','Bottom-left','j'],['bottom-right','Bottom-right','k'],['center','Center','c'],['maximize','Maximize','Enter'],['restore','Restore','Backspace'],['toggle-fullscreen','Fullscreen','f'],['move-previous-monitor','Previous screen','ArrowLeft',1],['move-next-monitor','Next screen','ArrowRight',1]];
-  const SNAP_KEY='officekit.window-snap-shortcuts', SNAP_KEYS=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Backspace',...'abcdefghijklmnopqrstuvwxyz'];
-  function snapKeys(){
-    const out=Object.fromEntries(SNAP.map(a=>[a[0],a[2]]));
-    try{ const saved=JSON.parse(localStorage.getItem(SNAP_KEY)||'null');
-      if(saved&&typeof saved==='object'&&!Array.isArray(saved)&&Object.keys(saved).every(k=>SNAP.some(a=>a[0]===k))&&Object.values(saved).every(v=>typeof v==='string'&&SNAP_KEYS.includes(v))){
-        const used=new Set(), combo=(a,k)=>`${!!a[3]}:${k}`;
-        for(const a of SNAP){ let key=saved[a[0]]||a[2]; if(used.has(combo(a,key))) key=SNAP_KEYS.find(c=>!used.has(combo(a,c))); out[a[0]]=key; used.add(combo(a,key)); } } }catch(_){ /* the defaults */ }
-    return out;
+  // The page is drawn by ui/look/settings.js (WN); here it gets this Mac's settings, apps and saves.
+  const EDGE_KEY='officekit.window-snap-edge-enabled', SNAP_KEY='officekit.window-snap-shortcuts';
+  const edgeLocal=()=>{ try{ return localStorage.getItem(EDGE_KEY)!=='false'; }catch(_){ return true; } };
+  // OfficeKit's own dragging is off while the shortcuts and dragging cover every app.
+  function syncEdge(){ const d=ds(); if(d) call('window_snap_set_edge_enabled',{enabled:!d.windowsEnabled&&edgeLocal()}); }
+  Object.assign(WN,{own:edgeLocal(),get:ds,refused:()=>SR.desk&&SR.desk.registrationFailures||[],rectangle:()=>!!(SR.desk&&SR.desk.rectangleRunning),apps:()=>SR.apps||[],preview:()=>SR.snapPreview||'',
+    save:async change=>{ const ok=await saveDesk('windows',change); if(ok&&('windowsEnabled' in change||'edgeDrag' in change)) syncEdge(); return {ok,message:ok?'':SR.msg.windows}; },
+    defaults:async()=>{ const d=await call('global_desktop_default_shortcuts'); if(!d) say('windows','The default shortcuts could not be restored.',true); return d; },
+    setOwn:async on=>{ try{ await native()('window_snap_set_edge_enabled',{enabled:on}); WN.own=on; localStorage.setItem(EDGE_KEY,String(on)); say('windows',''); }catch(e){ say('windows',errText(e,'Could not update edge snapping.'),true); } }});
+  async function readApps(){ const l=await call('list_installed_apps'); SR.apps=Array.isArray(l)?l.filter(a=>a&&typeof a.name==='string'&&/^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/.test(a.bundleId||'')).map(a=>[a.bundleId,a.name]).sort((a,b)=>a[1].localeCompare(b[1])):[]; }
+  // 1.0.190 kept separate letters for the OfficeKit window. The ones changed by hand move to the shared shortcuts, once.
+  async function moveOldKeys(){
+    let old=null; try{ old=JSON.parse(localStorage.getItem(SNAP_KEY)||'null'); }catch(_){ old=null; } if(!old||typeof old!=='object'||!ds()) return;
+    const DEF={'left-half':'ArrowLeft','right-half':'ArrowRight','top-half':'ArrowUp','bottom-half':'ArrowDown','top-left':'u','top-right':'i','bottom-left':'j','bottom-right':'k',center:'c',maximize:'Enter',restore:'Backspace','move-previous-monitor':'ArrowLeft','move-next-monitor':'ArrowRight'}, TO={'move-previous-monitor':'previous-display','move-next-monitor':'next-display'};
+    const next={...ds().shortcuts}, moved=Object.keys(DEF).filter(a=>typeof old[a]==='string'&&old[a]!==DEF[a]); for(const a of moved) delete next['window.'+(TO[a]||a)];
+    for(const a of moved){ const code=OfficeKitDictationCode.KEYCODES[/^[a-z]$/.test(old[a])?'Key'+old[a].toUpperCase():old[a]], sc={keyCode:code,modifierMask:TO[a]?7:3}, id='window.'+(TO[a]||a), was=ds().shortcuts[id], free=x=>x&&!Object.values(next).some(v=>v.keyCode===x.keyCode&&v.modifierMask===x.modifierMask);
+      if(Number.isInteger(code)&&free(sc)) next[id]=sc; else if(free(was)) next[id]=was; }
+    if(!moved.length||await saveDesk('windows',{shortcuts:next})) try{ localStorage.removeItem(SNAP_KEY); }catch(_){ /* tried again next time */ }
   }
-  const snapLabel=(key,shift)=>['⌃','⌥',...(shift?['⇧']:[]),({ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Enter:'↩',Backspace:'⌫'})[key]||key.toUpperCase()];
-  async function applySnap(action){ const f=native(); if(!f) return; try{ await f('window_snap',{action}); say('windows',''); }catch(e){ say('windows',errText(e,'Could not apply that window layout.'),true); } }
-  // In the OfficeKit window, ⌃⌥ + the layout's key applies it (1.0.190 handleWindowSnapKeydown).
+  // With the shortcuts for every app off, they still work in the OfficeKit window (macOS sends them itself when on).
   window.addEventListener('keydown',e=>{
-    if(SR.rec||!(e.ctrlKey&&e.altKey)||e.metaKey) return;
-    const t=e.target; if(t&&(t.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(t.tagName))) return;
-    const key=e.key.length===1?e.key.toLowerCase():e.key, keys=snapKeys(), m=SNAP.find(a=>keys[a[0]]===key&&!!a[3]===e.shiftKey);
-    if(!m||!unlocked()) return; e.preventDefault(); applySnap(m[0]);
+    const d=ds(), t=e.target; if(SR.rec||WN.rec||e.repeat||!d||d.windowsEnabled||!unlocked()||!(e.ctrlKey||e.altKey||e.metaKey)) return;
+    if(t&&(t.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(t.tagName))) return;
+    const code=OfficeKitDictationCode.KEYCODES[e.code], mask=(e.ctrlKey?1:0)|(e.altKey?2:0)|(e.shiftKey?4:0)|(e.metaKey?8:0), m=Object.entries(d.shortcuts||{}).find(([a,s])=>a.startsWith('window.')&&s.keyCode===code&&s.modifierMask===mask);
+    if(!m) return; e.preventDefault(); const f=native(); if(f) f('window_snap',{action:m[0].slice(7)}).then(()=>say('windows',''),x=>say('windows',errText(x,'Could not apply that window layout.'),true));
   });
-  const edgeLocal=()=>{ try{ const v=localStorage.getItem('officekit.window-snap-edge-enabled'); return v==='true'||v==='false'?v==='true':true; }catch(_){ return true; } };
-  // While dragging the OfficeKit window, the native side names the layout a pause would snap to (1.0.190 window-snap-preview).
   (async()=>{ const listen=window.__TAURI__&&window.__TAURI__.event&&window.__TAURI__.event.listen; if(typeof listen!=='function') return;
-    try{ await listen('window-snap-preview',ev=>{ const a=ev&&ev.payload&&ev.payload.action!==undefined?ev.payload.action:ev&&ev.payload; const m=SNAP.find(x=>x[0]===a);
-      SR.snapPreview=m?`Pause to snap ${m[1].toLowerCase()}`:''; const el=$('#v-settings .sk-snap'); if(el){ el.textContent=SR.snapPreview; el.hidden=!SR.snapPreview; } }); }catch(_){ /* no preview line */ } })();
-  const WIN_GROUPS=()=>GD.windowLayoutGroups;
+    // While dragging the OfficeKit window, the native side names the layout a pause would snap to (1.0.190 window-snap-preview).
+    try{ await listen('window-snap-preview',ev=>{ const a=ev&&ev.payload&&ev.payload.action!==undefined?ev.payload.action:ev&&ev.payload, m=GD.windowLayouts.find(x=>x[0]===a);
+      SR.snapPreview=m?`Pause to snap ${m[1].toLowerCase()}`:''; const el=$('#v-settings .sk-snap'); if(el){ el.textContent=SR.snapPreview; el.hidden=!SR.snapPreview; } });
+      // The menu bar menu ignored an app, or stopped ignoring it.
+      await listen('global-desktop-changed',()=>{ readDesk().then(()=>redraw('windows')); }); }catch(_){ /* read again when Settings opens */ } })();
   PANE.windows={
-    load:async()=>{ await Promise.all([readPerms(),readDesk(),readQuick()]); },
+    load:async()=>{ await Promise.all([readPerms(),readDesk(),readQuick()]); await moveOldKeys(); if(!SR.apps) readApps().then(()=>redraw('windows')); },
     row(r){
       const [k,l]=r, d=ds();
-      if(k==='kgrid'&&r[2]==='apply'){ const keys=snapKeys();
-        return `<div class="pkgrid">${SNAP.map(a=>{ const sk='snap.'+a[0]; return `<div class="pk"><a class="link" data-sk="snap.apply" data-v="${a[0]}">${a[1]}</a><span class="keys" tabindex="0" data-sk="${sk}">${KC(SR.rec===sk?['…']:snapLabel(keys[a[0]],a[3]))}</span></div>`; }).join('')}</div>${SR.snapHint?`<p class="snote ps-warn" role="status">${esc(SR.snapHint)}</p>`:''}`; }
-      if(k==='tg'&&l==='Snap while dragging'){ const edge=!!(d&&d.edgeDrag);
-        return R.tg(r,!edge&&edgeLocal(),'snap.edge')+`<p class="snote sk-snap" role="status" aria-live="polite"${SR.snapPreview?'':' hidden'}>${esc(SR.snapPreview||'')}</p>`; }
-      if(k==='links'&&r[1][0][0]==='Reset to default shortcuts'&&!SR.inShortcuts) return R.links([['Reset to default shortcuts','data-sk="snap.reset"']]);
-      if(k==='tg'&&l==='Window shortcuts work in every app') return R.tg(r,d&&d.windowsEnabled,'desk.windowsEnabled');
-      if(k==='tg'&&l==='Snap by dragging to a screen edge') return R.tg(r,d&&d.edgeDrag,'desk.edgeDrag');
       if(k==='num'&&l==='Gap between windows') return R.num(r,d?d.windowGap??0:0,'desk.windowGap');
-      if(k==='expand'&&r[2]==='apps0') return expandRow(r,skipSummary(d?d.windowSkipApps||[]:[]));
-      if(k==='list'&&l==='Apps to leave alone') return listRow(r,'desk.wskip',d?d.windowSkipApps||[]:[]);
-      if(k==='expand'&&r[2]==='wshort'){ const open=!!PS.open.wshort, sc=d?d.shortcuts:{}, n=GD.windowLayouts.length, set=GD.windowLayouts.filter(([id])=>sc&&sc['window.'+id]).length;
-        return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${n} layouts · ${set} with a key</span></span><a class="link acc" data-ps-exp="wshort" aria-expanded="${open}">${open?'Done':'Edit'}</a></div>${open?`<div class="ps-exp"><p class="snote">Click a shortcut to record a new one.</p>${WIN_GROUPS().map(g=>`<div class="ssub">${esc(g.label||g.title||g[0]||'')}</div><div class="pkgrid">${(g.layouts||g.items||g[1]||[]).map(id=>{ id=Array.isArray(id)?id[0]:id; const key='sc.window.'+id, s=sc&&sc['window.'+id];
-          return `<div class="pk"><span>${esc(GD.windowLayouts.find(x=>x[0]===id)?.[1]||id)}</span><span class="keys" tabindex="0" data-sk="${key}">${SR.rec===key?KC(['…']):s?KC(GD.shortcutParts(s)):'<span class="faint ps-unset">Not set</span>'}</span></div>`; }).join('')}</div>`).join('')}${R.links([['Reset to default shortcuts','data-sk="desk.wreset"']])}</div>`:''}`; }
       if(k==='tg'&&l==='Desktops in the menu bar') return SR.quick&&typeof SR.quick.desktops==='boolean'?R.tg(r,SR.quick.desktops,'quick.desktops'):'';
     }};
 
@@ -488,7 +483,7 @@ if(OfficeKitData.source==='real'){
     }};
 
   /* ── General (1.0.190 officekit-general-settings.js): startup, appearance, Finder, license and setup ── */
-  const GLASS=[['clear','Clear','Most see-through'],['tinted','Tinted','Frosted, easier to read'],['solid','Solid','No transparency']];
+  const GLASS=['clear','tinted','solid'];
   const THEMES=[['light','Light'],['dark','Dark'],['system','Follow macOS']];
   const dateText=iso=>{ const d=new Date(`${iso}T00:00:00`); return Number.isNaN(d.getTime())?'':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}); };
   // Every General read is a paid command: a Mac that isn't activated sees what each row does, not a value.
@@ -504,8 +499,7 @@ if(OfficeKitData.source==='real'){
       if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
-      if(k==='seg'&&l==='Glass'){ const g=SR.saved&&SR.saved.glass; return GLASS.some(x=>x[0]===g)?R.seg(r,GLASS.map(([v,n])=>[v,n]),GLASS.findIndex(x=>x[0]===g),'gen.glass'):''; }
-      if(k==='glass') return GLASS.some(x=>x[0]===(SR.saved&&SR.saved.glass))?srow0(r):'';
+      if(k==='glass'){ const g=GLASS.indexOf(SR.saved&&SR.saved.glass); return g<0?'':srow0(['glass',l,r[2],g]); }
       if(k==='tg'&&l==='Open in OfficeKit') return locked?unread(r,LOCKED_LINE):SR.finder===null||SR.finder===undefined?'':R.tg(r,SR.finder,'gen.finder');
       // The free list is the one the notice uses (refinements R2), so the two never disagree.
       if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?licMacs():`${PG_FREE} are free`}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
@@ -670,9 +664,9 @@ if(OfficeKitData.source==='real'){
   /* ── Their actions ── */
   async function macAct(key,el){
     const sec=st.sset, on=el.getAttribute('aria-checked')!=='true', f=native();
-    if(key.startsWith('desk.')&&['enabled','snippetsEnabled','launcherEnabled','quickCalculator','quickUuid','quickPassword','windowsEnabled','edgeDrag','launcherShowApps','launcherShowTools','launcherShowSnippets'].includes(key.slice(5))){
+    if(key.startsWith('desk.')&&['enabled','snippetsEnabled','launcherEnabled','quickCalculator','quickUuid','quickPassword','launcherShowApps','launcherShowTools','launcherShowSnippets'].includes(key.slice(5))){
       // From the stored value: parity-settings.js has already flipped a .pck box's aria-checked by now.
-      const ok=await saveDesk(sec,{[key.slice(5)]:!(ds()&&ds()[key.slice(5)])}); if(ok&&key==='desk.edgeDrag') syncEdge(); return; }
+      await saveDesk(sec,{[key.slice(5)]:!(ds()&&ds()[key.slice(5)])}); return; }
     if(key==='st.autoCheck'){ saveStorage({autoCheck:!SR.storage.autoCheck}); return; }
     if(key==='st.skip.rm'){ saveStorage({skipFolders:SR.storage.skipFolders.filter(x=>x!==el.dataset.v)}); return; }
     // The native folder panel adds the path; the page may only remove (1.0.190).
@@ -683,17 +677,14 @@ if(OfficeKitData.source==='real'){
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
       if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }
-    if(key==='desk.wreset'){ try{ const def=await f('global_desktop_default_shortcuts'), sc={...ds().shortcuts};
-        for(const a of Object.keys(sc)) if(a.startsWith('window.')) delete sc[a]; for(const [a,v] of Object.entries(def)) if(a.startsWith('window.')) sc[a]=v; await saveDesk(sec,{shortcuts:sc}); }
-      catch(_){ say(sec,'The default shortcuts could not be restored.',true); } return; }
     if(key.startsWith('py.')&&['capture_enabled','expansion_enabled'].includes(key.slice(3))){ savePy(sec,{[key.slice(3)]:on}); return; }
     if(key==='py.resume'){ savePy(sec,{capture_pause:'off'}); return; }
     if(key==='py.capture_pause'||key==='py.panel_default_filter'){ savePy(sec,{[key.slice(3)]:el.dataset.sv}); return; }
-    if(/^(py\.skip|desk\.wskip)\.(open|add|rm)$/.test(key)){ const py=key.startsWith('py.'), cur=py?(SR.py&&SR.py.skip_bundle_ids)||[]:(ds()&&ds().windowSkipApps)||[], base=key.replace(/\.(open|add|rm)$/,'');
+    if(/^py\.skip\.(open|add|rm)$/.test(key)){ const cur=(SR.py&&SR.py.skip_bundle_ids)||[], base='py.skip';
       if(key.endsWith('.open')){ SR.adding=base; redraw(sec); const i=$(`#v-settings [data-sk="${base}.new"]`); i&&i.focus(); return; }
       const next=key.endsWith('.rm')?cur.filter(x=>x!==el.dataset.v):[...cur,($(`#v-settings [data-sk="${base}.new"]`)||{}).value||''];
       const parsed=GD.parseSkipList(next.join('\n')); if(parsed.error){ say(sec,parsed.error,true); return; }
-      SR.adding=null; if(py) savePy(sec,{skip_bundle_ids:parsed.ids}); else saveDesk(sec,{windowSkipApps:parsed.ids}); return; }
+      SR.adding=null; savePy(sec,{skip_bundle_ids:parsed.ids}); return; }
     if(key.startsWith('sc.')){ SR.rec=key; say(sec,'Press the combination to use. It needs a modifier key.'); redraw(sec); return; }
     if(key==='cb.enabled'){ const s=SR.cb.sources||{}; const u={enabled:on}; if(on&&!s.shortcut&&!s.folder&&!s.clipboard) u.sources={folder:true}; saveCb(sec,u); return; }
     if(['cb.folder','cb.shortcut','cb.clipboard'].includes(key)){ saveCb(sec,{sources:{[key.slice(3)]:on}}); return; }
@@ -701,16 +692,8 @@ if(OfficeKitData.source==='real'){
     if(['cb.maskFaces','cb.maskBarcodes','cb.maskNew'].includes(key)){ saveCb(sec,{privacy:{[key.slice(3)]:on}}); return; }
     if(key==='cb.corner'){ saveCb(sec,{corner:el.dataset.v}); return; }
     if(key==='quick.desktops'){ try{ await f('quick_controls_set_tool',{tool:'desktops',enabled:on}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } await readQuick(); redraw(sec); return; }
-    if(key==='snap.apply'){ applySnap(el.dataset.v); return; }
-    if(key==='snap.reset'){ try{ localStorage.removeItem(SNAP_KEY); }catch(_){ /* defaults already */ } SR.snapHint=''; redraw(sec); return; }
-    if(key==='snap.edge'){ if(ds()&&ds().edgeDrag) return; const want=on; try{ localStorage.setItem('officekit.window-snap-edge-enabled',String(want)); }catch(_){ /* in force below */ }
-      try{ await f('window_snap_set_edge_enabled',{enabled:want}); say(sec,''); }catch(e){ say(sec,String(e&&e.message||e).includes('license_required')?'Edge snapping turns on once OfficeKit is activated.':errText(e,'Could not update edge snapping.'),true); }
-      redraw(sec); return; }
-    if(key.startsWith('snap.')){ SR.rec=key; SR.snapHint=`Press a letter or arrow to use with ${snapLabel('',SNAP.find(a=>'snap.'+a[0]===key)[3]).slice(0,-1).join('')} · Esc cancels.`; redraw(sec); return; }
     if(key==='clip.copy'){ const c=(SR.clips||[])[Number(el.dataset.ix)]; if(c) try{ await resultCopy(String(c.text_content||'')); toast('Copied'); }catch(_){ toast('Could not copy to clipboard.'); } return; }
   }
-  // 1.0.190 syncLocalEdgeSnap: OfficeKit-only snapping is off while edge dragging covers every window.
-  function syncEdge(){ const edge=!!(ds()&&ds().edgeDrag); call('window_snap_set_edge_enabled',{enabled:edge?false:edgeLocal()}); }
   async function macChange(key,x){
     const sec=st.sset;
     if(key.startsWith('st.')&&ST_CH[key.slice(3)]){ const k=key.slice(3); saveStorage({[k]:typeof ST_DEF[k]==='number'?Number(x.value):x.value}); return; }
@@ -725,14 +708,9 @@ if(OfficeKitData.source==='real'){
     if(key==='cb.closeAfterSeconds'||key==='cb.keepOriginalsDays'){ saveCb(sec,{[key.slice(3)]:Number(x.value)}); return; }
     if(key==='cb.maskStyle'){ saveCb(sec,{privacy:{maskStyle:x.value}}); return; }
   }
-  // Recording a global shortcut (1.0.190 onCaptureKey) or the OfficeKit window's layout key (handleWindowSnapKeydown).
+  // Recording a global shortcut (1.0.190 onCaptureKey).
   async function recordKey(e){
     const key=SR.rec, sec=st.sset;
-    if(key.startsWith('snap.')){
-      if(e.metaKey) return; const k=e.key.length===1?e.key.toLowerCase():e.key; if(!SNAP_KEYS.includes(k)) return;
-      const a=SNAP.find(x=>'snap.'+x[0]===key), keys=snapKeys(), owner=SNAP.find(x=>x!==a&&keys[x[0]]===k&&!!x[3]===!!a[3]);
-      if(owner){ SR.snapHint=`${snapLabel(k,owner[3]).join('')} is ${owner[1]}’s shortcut. Press another key, or Esc to keep ${snapLabel(keys[a[0]],a[3]).join('')}.`; redraw(sec); return; }
-      keys[a[0]]=k; try{ localStorage.setItem(SNAP_KEY,JSON.stringify(keys)); }catch(_){ /* this session only */ } SR.rec=null; SR.snapHint=''; redraw(sec); return; }
     const codes=OfficeKitDictationCode.KEYCODES, keyCode=codes[e.code]; SR.rec=null;
     if(!Number.isInteger(keyCode)){ say(sec,'That key is not supported. Try a letter, number or F-key.'); redraw(sec); return; }
     const sc={keyCode,modifierMask:(e.ctrlKey?1:0)|(e.altKey?2:0)|(e.shiftKey?4:0)|(e.metaKey?8:0)}, action=key.slice(3);
@@ -798,7 +776,8 @@ if(OfficeKitData.source==='real'){
     'dictation.key':'Key','dictation.app-modes':'Per app','ergonomics.pause':'.pnow','ergonomics.posture':'Head angle','ergonomics.companion':'Where it appears',
     'clipboard.panel-filter':'Panel opens on','clipboard.keep-days':'Keep for','launcher.shortcut':'Shortcut','launcher.calculator':'Calculator','launcher.uuid':'UUID generator','launcher.password':'Password generator',
     'launcher.password-length':'Default length','launcher.password-symbols':'Allowed special characters','launcher.filter-keys':'Filter keys',
-    'dictation.coach-context':'Practice context','dictation.coach-focus':'Next-session focus','dictation.coach-pace':'Pace zone','dictation.coach-placement':'HUD position','dictation.history-days':'Keep for'};
+    'dictation.coach-context':'Practice context','dictation.coach-focus':'Next-session focus','dictation.coach-pace':'Pace zone','dictation.coach-placement':'HUD position','dictation.history-days':'Keep for',
+    'windows.snap-drag':'Snap when dragged','windows.edge-drag':'Snap when dragged'};
   const rowTitle=r=>{ const b=r.querySelector('b'); return norm((b||r).textContent||''); };
   function findRow(want){
     if(want.startsWith('.')) return $('#v-settings '+want);
@@ -841,7 +820,7 @@ if(OfficeKitData.source==='real'){
     e.preventDefault(); e.stopPropagation(); t.click(); },true);
   document.addEventListener('keydown',e=>{
     if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();
-    if(e.key==='Escape'){ const was=SR.rec; SR.rec=null; SR.snapHint=''; say(st.sset,was.startsWith('snap.')?'':was==='dict.custom'?'Shortcut capture cancelled.':'Shortcut unchanged.'); redraw(); return; }
+    if(e.key==='Escape'){ const was=SR.rec; SR.rec=null; say(st.sset,was==='dict.custom'?'Shortcut capture cancelled.':'Shortcut unchanged.'); redraw(); return; }
     if(e.repeat||['Alt','Control','Meta','Shift','Fn'].includes(e.key)) return;
     if(SR.rec==='dict.custom') captureKey(e); else recordKey(e);
   },true);

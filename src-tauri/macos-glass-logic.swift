@@ -275,7 +275,7 @@ enum OfficeKitPanelSpec {
         static let live = OfficeKitGlassRGBA(hex: 0x33C759, alpha: 1)
         static let failed = OfficeKitGlassRGBA(hex: 0xFF6961, alpha: 1)
         static let barWidth = 3.0
-        static let barMaxHeight = 20.0
+        static let barMaxHeight = 24.0
         static let coachWidth = 300.0
         static let coachRadius = 16.0
         static let coachTitleFont = 13.0

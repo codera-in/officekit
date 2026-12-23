@@ -15,7 +15,7 @@ if(OfficeKitData.source==='real'){
   // The bar's status line: text, an optional Cancel or Undo link, then more text (1.0.190 setStatus / appendUndoLink).
   const FT={token:0,busy:false,jobId:null,status:'',tone:'',link:'',after:'',undo:[],busyTool:''};
   const say=(text,tone='',link='',after='')=>{ Object.assign(FT,{status:text||'',tone,link,after}); };
-  const statusHtml=fallback=>{ const text=FT.status||fallback||''; return esc(text)+(FT.link==='cancel'?' <a class="link" data-mfcancel>Cancel</a>':FT.link==='undo'?' <a class="link" data-mfundo>Undo</a>':'')+esc(FT.after); };
+  const statusHtml=fallback=>{ const text=FT.status||fallback||''; return (FT.busy&&FT.link==='cancel'?'<span class="spin"></span>':'')+esc(text)+(FT.link==='cancel'?' <a class="link" data-mfcancel>Cancel</a>':FT.link==='undo'?' <a class="link" data-mfundo>Undo</a>':'')+esc(FT.after); };
   const barCls=()=>FT.tone==='bad'?'bad':FT.tone==='ok'?'ok':'';
   const stale=()=>++FT.token, current=k=>k===FT.token;
   const askPaid=spec=>{ const t=BYID[spec.id]; return !t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };

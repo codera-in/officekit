@@ -128,7 +128,6 @@ window.OFFICEKIT_SETTINGS_INDEX = {
     { "id": "ergonomics.record-offer", "category": "ergonomics", "label": "Offer to record calls", "help": "Meeting countdown", "keywords": ["record", "meeting notes", "call"], "selector": "[data-setting=\"meetings.offerRecording\"]", "toggle": true },
     { "id": "ergonomics.quiet-hours", "category": "ergonomics", "label": "Quiet hours", "help": "No reminders between these times", "keywords": ["quiet", "do not disturb", "hours", "night"], "selector": "[data-setting=\"quietHours.enabled\"]", "toggle": true },
     { "id": "ergonomics.companion", "category": "ergonomics", "label": "Companion position", "help": "Which corner of the screen the reminder companion uses", "keywords": ["companion", "mascot", "corner", "position"], "selector": "#ergonomics-row-corner" },
-    { "id": "ergonomics.reduced-motion", "category": "ergonomics", "label": "Reduce companion motion", "help": "A still image instead of animation", "keywords": ["motion", "animation", "reduce motion"], "selector": "[data-setting=\"reducedMotion\"]", "toggle": true },
-    { "id": "general.sidebar", "category": "general", "label": "What you work with most", "help": "Those tools come first in the sidebar", "keywords": ["sidebar", "order", "interests", "personalise", "personalize"], "selector": "#settings-sidebar" }
+    { "id": "ergonomics.reduced-motion", "category": "ergonomics", "label": "Reduce companion motion", "help": "A still image instead of animation", "keywords": ["motion", "animation", "reduce motion"], "selector": "[data-setting=\"reducedMotion\"]", "toggle": true }
   ]
 };

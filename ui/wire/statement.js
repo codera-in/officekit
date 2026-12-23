@@ -7,7 +7,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   const SC=OfficeKitStatementCode, SD=OfficeKitStatement, SPEC=SPECS.bank_statement;
   const here=()=>st.view==='tool'&&st.spec===SPEC;
   // The page's statement: file, the locale choices it was read with, the answer, and the correction draft.
-  const X={file:null,locale:'auto',order:'auto',data:null,busy:false,pct:0,err:'',again:false,resultMsg:'',draft:[],resolved:new Set(),fmt:'csv'};
+  const X={file:null,locale:'auto',order:'auto',data:null,busy:false,err:'',again:false,resultMsg:'',draft:[],resolved:new Set(),fmt:'csv'};
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
   const readJson=async r=>{ try{ return await r.json(); }catch(_){ return {}; } };
   const post=(path,init)=>window.fetch(OfficeKitApi.url(path),{method:'POST',cache:'no-store',...init});
@@ -20,8 +20,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
     X.file=file; X.locale=SD.locale(ts.values.number_locale); X.order=SD.dateOrder(ts.values.date_order); X.data=null; X.err=''; X.again=false; X.resultMsg=''; X.draft=[]; X.resolved=new Set();
     let form;
     try{ form=SC.formData(file,X.locale,X.order); }catch(e){ X.err=e.message; draw(); return; }
-    X.busy=true; X.pct=0; draw();
-    const t0=performance.now(), tick=setInterval(()=>{ X.pct=Math.round(90*(1-Math.exp(-(performance.now()-t0)/2500))); const b=$('#v-tool .stx-prog i'); if(b) b.style.width=X.pct+'%'; },120);
+    X.busy=true; draw();
     try{
       const r=await post('/api/extract/statement',{body:form}), data=await readJson(r);
       if(X.file!==file) return;
@@ -30,7 +29,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
       if(!r.ok){ const input=SC.inputError(r.status,data.detail,file.name); X.err=input||(typeof data.detail==='string'&&data.detail)||'Statement Extraction Failure'; X.bug=!input&&r.status!==403; X.again=true; }
       else X.data=data;
     }catch(e){ if(X.file===file){ X.err='OfficeKit’s local service didn’t answer. Try again.'; X.bug=true; X.again=true; X.trace=`Process: OfficeKit\nClient Error: ${(e&&e.message)||e}`; } }
-    finally{ clearInterval(tick); if(X.file===file) X.busy=false; }
+    finally{ if(X.file===file) X.busy=false; }
     if(X.file!==file) return;
     draw();
     if(X.err){ notify({title:`${t.n} couldn’t finish`,body:X.err,tool:t.id,bad:true,away:!here()}); }
@@ -61,7 +60,7 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   function draw(){
     if(!here()) return;
     const v=$('#v-tool'), ts=tstate(SPEC), t=BYID.bank_statement;
-    if(X.busy){ v.innerHTML=`<div class="tool" style="max-width:980px"><div class="card"><b>${esc(X.file.name)}</b><p class="muted" style="margin-top:4px">Reading the rows and checking the balances…</p><div class="prog stx-prog"><i style="width:${X.pct}%"></i></div></div></div>`; hydrate(v); ownBar('Working on this Mac',[]); return; }
+    if(X.busy){ v.innerHTML=`<div class="tool" style="max-width:980px">${workCard({key:SPEC.id,title:`Reading ${X.file.name}`,step:'Finding the rows and checking the balances'})}</div>`; hydrate(v); noBar(); return; }
     if(!X.data){
       v.innerHTML=`<div class="tool" style="max-width:980px"><p class="lede">${esc(SPEC.lede)}</p>${lockLine(t)}${top(ts)}${mfZone('money',SPEC.input.zone,SPEC.input.hint,[['file',X.again?'Choose another statement…':'Choose statement file…']])}${X.err?`<div class="errline" role="${X.bug?'alert':'status'}">${ico('info')}<span>${esc(X.err)}</span></div>`:''}</div>`;
       hydrate(v); noBar(); countButtons(); return; }

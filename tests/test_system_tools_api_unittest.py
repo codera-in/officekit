@@ -50,6 +50,12 @@ def test_application_removal_plan_and_execution(client):
     assert response.status_code == 201 and response.headers['location'] == '/api/application-removal-plans/plan'
     apps.execute.return_value = {'id': 'plan', 'items': [], 'movedBytes': 0}
     assert test_client.post('/api/application-removal-plans/plan/execution', json={}, headers=GRANT).status_code == 200
+    apps.execution_status.return_value = {'id': 'plan', 'state': 'running', 'phase': 'working', 'done': 1, 'total': 2,
+                                          'movedBytes': 5, 'currentId': 'a',
+                                          'items': [{'id': 'a', 'status': 'moved', 'sizeBytes': 5}]}
+    assert test_client.get('/api/application-removal-plans/plan/execution').json()['currentId'] == 'a'
+    apps.execution_status.side_effect = FileNotFoundError
+    assert test_client.get('/api/application-removal-plans/plan/execution').status_code == 404
     apps.execute.assert_called_once_with('plan', 'grant')
     for body in ({'scanId': 'scan'}, {'scanId': 'scan', 'appIds': ['a', 'a']}, {'scanId': 'scan', 'appIds': ['a'], 'x': 1},
                  {'scanId': 'scan', 'appIds': ['a'] * 51}):

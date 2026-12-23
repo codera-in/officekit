@@ -143,7 +143,7 @@ if(OfficeKitData.source==='real'){
     else req=PD.coreRequest(id,ts.values,extraFor(spec,ts));
     ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.unlockWrong=false; ts.out=null; ts.saved=false; st.running=t.n; $('#actbadge').hidden=false; bar(spec);
     const job=jobStart(spec,t,ts); const js=$('#tresult .jsize'); if(js) js.remove();
-    const t0=performance.now(), tick=setInterval(()=>{ if(here(spec)){ job.update(Math.round(90*(1-Math.exp(-(performance.now()-t0)/2500)))); const e=$('#tresult .jeta'); if(e) e.textContent=PD.working(id); } },120);
+    const t0=performance.now(), tick=setInterval(()=>{ if(here(spec)) job.wait(PD.working(id)); },500); job.wait(PD.working(id));
     const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:id,title:t.n,state:'running',started:new Date().toISOString(),finished:null,output:'',error:''};
     RUNS.unshift(run); RUNS.splice(50);
     let out=null, done=null;
@@ -176,7 +176,7 @@ if(OfficeKitData.source==='real'){
       run.state='failed'; run.error=m;
       if(id==='pdf_unlock'&&m.startsWith('Incorrect password.')) ts.unlockWrong=true;
       else{ ts.error=m; ts.errorCode=e&&e.code||''; }
-      if(k==='compare'&&['no_text','diff_budget'].includes(e&&e.code)) ts.tab='Visual';
+      if(k==='compare'&&['no_text','diff_budget'].includes(e&&e.code)){ ts.tab='Visual'; if(here(spec)) $$('[data-ttab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.ttab==='Visual')); }
       if(k==='flatten'&&e&&e.code==='signature_ack_required') ts.needAck=true;
     }finally{
       clearInterval(tick); run.finished=new Date().toISOString();
@@ -226,7 +226,7 @@ if(OfficeKitData.source==='real'){
         {h:INSPECT_ORDER[4],items:[['Encrypted',rep.encrypted?'Yes':'No'],...(rep.permissions?[['print','Printing'],['copy','Copying text'],['edit','Editing'],['annotate','Comments & forms']].map(([n,l])=>[l,rep.permissions[n]?'allowed':'not allowed']):[['Restrictions',rep.encrypted?'not readable':'none (not encrypted)']]),['JavaScript present',rep.javascript?'Yes':'No']]},
         {h:INSPECT_ORDER[5],items:rep.xmp.present&&rep.xmp.entries.length?rep.xmp.entries.map(x=>[x.name,`${x.value}${x.truncated?' … (shortened)':''}`]):[['',rep.xmp.present?'No readable XMP entries.':'No XMP metadata packet.']]},
       ];
-      return {kind:'report',title:'PDF inspected',meta:SL.reportStatus(rep),sections:secs.filter((x,i)=>(MAP[ts.tab||'Document']||[0]).includes(i)),note:s.result.note,copy:true};
+      return {kind:'report',title:'PDF inspected',meta:SL.reportStatus(rep),sections:secs.filter((x,i)=>(MAP[ts.tab||'Document']||[0]).includes(i)),note:'Attached files are listed by name and size only. OfficeKit never opens them. Nothing is changed or saved.',copy:true};
     };
   });
 
@@ -462,10 +462,10 @@ if(OfficeKitData.source==='real'){
       ${ts.tl?'<p class="faint pcx-cap" role="status">Rendering page previews locally…</p>':''}${ts.loadErr?`<p class="pcx-line" role="alert" style="color:var(--bad)">${esc(ts.loadErr)}</p>`:''}
       <p class="faint pcx-cap">${del?`${marked} page${marked===1?'':'s'} selected for removal · ${N-marked} will remain${marked>=N?' · keep at least one page':''}`:'Use the arrows, Alt + ↑ / Alt + ↓, or drag pages to change order.'}</p>`;
     }
-    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}<div class="pcx-prev"><span class="lbl">What you get</span><p>${del?'Selected pages will be removed from a new copy':'The new PDF follows the page order above'} · output: ${esc(outName())}</p></div></div>`;
+    v.innerHTML=`<div class="tool" style="max-width:980px">${lockLine(t)}${head}${modeSeg}${del?'<div class="pcx-note warn">Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.</div>':''}${body}${wyg(outName(),del?'A copy without the pages you picked':'The pages in the order above')}</div>`;
     hydrate(v);
     const label=ts.pbusy?(del?'Deleting pages…':'Reordering…'):del&&ts.mode==='blank'?SL.deleteRunLabel(marked):spec.id==='pdf_reverse_pages'?'Create reordered PDF':spec.action;
-    const status=ts.perr?esc(ts.perr):ts.pdfMsg?esc(ts.pdfMsg):del?`${marked} page${marked===1?'':'s'} selected`:'1 PDF ready. Originals remain unchanged.';
+    const status=ts.pbusy?`<span class="spin"></span>${label}`:ts.perr?esc(ts.perr):ts.pdfMsg?esc(ts.pdfMsg):del?`${marked} page${marked===1?'':'s'} selected`:'1 PDF ready. Originals remain unchanged.';
     ownBar(status,[{l:label,p:1,dis:ts.pbusy||!N||(del&&(marked===0||marked>=N)),fn:run(()=>pagesRun(spec))}],ts.perr||ts.pdfMsg?'bad':'');
   };
 }

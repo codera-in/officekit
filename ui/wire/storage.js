@@ -42,7 +42,7 @@ if(OfficeKitData.source==='real'){
   const SL={text:'',tone:''};
   const STO={group:null,openedFor:-1,paid:false};
   S.hooks.render=()=>paint('storage');
-  S.hooks.status=(text,error)=>{ SL.text=text||''; SL.tone=error?'bad':''; if(onPage('storage')) setLine(SL.text,SL.tone); };
+  S.hooks.status=(text,error)=>{ if(SS.moving) return; SL.text=text||''; SL.tone=error?'bad':''; if(onPage('storage')) setLine(SL.text,SL.tone); };
   S.hooks.tick=()=>{ const n=$('#sto-elapsed'); if(n&&onPage('storage')) n.textContent=S.earlyText(); };
 
   // 1.0.190 officekitStorageOpen, without its page mount: the group to show, the badge, then the last check or a new one.
@@ -69,21 +69,21 @@ if(OfficeKitData.source==='real'){
     if(!copy){ S.move(); return; }
     // The sheet runs exactly what it names, even if the finished check changes the selection while it is open.
     SS.confirmed={scanId:SS.scan,ids:items.map(i=>i.id)};
-    sheet(`<h2>${esc(copy.title)}</h2>${copy.lines.map(l=>`<p class="sub">${esc(l)}</p>`).join('')}<div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(copy.warning)}</span></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn danger" id="sto-go">${esc(copy.confirm)}</button></div>`);
+    sheet(`<h2>${esc(copy.title)}</h2>${copy.lines.map(l=>`<p class="sub">${esc(l)}</p>`).join('')}<div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(copy.warning)}</span></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn danger" data-work id="sto-go">${esc(copy.confirm)}</button></div>`);
     $('#sto-go').onclick=()=>{ closeSheet(); S.move(SS.confirmed); };
   }
   function stoEmptyAsk(){
     const d=SS.done; if(!d) return;
-    sheet(`<h2>Empty the Trash?</h2><p class="sub">This permanently deletes everything in the Trash, including the ${esc(S.bytes(d.trashBytes))} moved just now.</p><div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>This can’t be undone.</span></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn danger" id="sto-et">Empty Trash</button></div>`);
+    sheet(`<h2>Empty the Trash?</h2><p class="sub">This permanently deletes everything in the Trash, including the ${esc(S.bytes(d.trashBytes))} moved just now.</p><div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>This can’t be undone.</span></div><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn danger" data-work id="sto-et">Empty Trash</button></div>`);
     $('#sto-et').onclick=()=>{ closeSheet(); S.emptyTrash(); };
   }
   // 1.0.190 officekitStorageFooter: the one button and the status line follow the selection.
   function stoFooter(t){
-    if(SS.view==='done'){ const d=SS.done; SL.text=S.doneStatus(d); SL.tone='ok';
+    if(SS.moving) return [{l:SS.work.stopping?'Stopping…':'Cancel',dis:SS.work.stopping,fn:()=>S.stopMove()}];
+    if(SS.view==='done'){ const d=SS.done; SL.text=d&&!d.emptied&&d.trashBytes?`The Trash still holds ${S.bytes(d.trashBytes)}`:''; SL.tone='';
       return d&&!d.emptied&&d.trashBytes&&desk()?[{l:'Empty Trash…',p:1,dis:SS.busy,fn:()=>ask(t,stoEmptyAsk)}]:[]; }
     const items=S.selected(), bytes=S.sum(items);
-    const btn={l:S.actionLabel(items),p:1,dis:SS.moving||!desk()||!S.canClean(items),fn:()=>ask(t,stoPrimary)};
-    if(SS.moving) return [btn];
+    const btn={l:S.actionLabel(items),p:1,dis:!desk()||!S.canClean(items),fn:()=>ask(t,stoPrimary)};
     const perm=S.sum(items.filter(S.isPermanent)), trash=bytes-perm, groups=new Set(items.map(i=>i.group)).size;
     SL.text=!items.length?'Nothing selected':perm&&trash?`${S.bytes(perm)} deleted at once · ${S.bytes(trash)} goes to the Trash`:SS.expanded.size?`${S.bytes(bytes)} selected`:`${S.count(groups,'group')} selected`; SL.tone='';
     return [btn];
@@ -91,9 +91,9 @@ if(OfficeKitData.source==='real'){
   const stoMeta=()=>{
     const view=SS.view, early=view==='checking'&&!!SS.early, link=desk()&&view!=='loading'&&!SS.moving;
     let text; if(view==='checking') text=early?'Checking the rest of the disk… · ':'Checking… · ';
-    else { const c=SS.status&&SS.status.checkedAt; text=c?`Checked ${SS.folderName?`${SS.folderName} `:''}${S.ago(Date.now()/1000-c)} · `:''; }
+    else if(view==='done') text=''; else { const c=SS.status&&SS.status.checkedAt; text=c?`Checked ${SS.folderName?`${SS.folderName} `:''}${S.ago(Date.now()/1000-c)} · `:''; }
     const mapReady=view==='results'&&!!(SS.report&&SS.report.tree&&SS.report.tree.length); if(!mapReady&&view!=='done') SS.mode='clean';
-    return `<div class="mf-headrow"><span class="muted" style="font-size:13px" id="storage-meta">${esc(text)}${link?`<a class="link" data-sto="${view==='checking'?'stop':'check'}" id="storage-check-now">${view==='checking'?'Stop':'Check now'}</a>`:''}</span>${mapReady?`<div class="seg" style="margin-left:auto" role="group" aria-label="View">${[['clean','Clean up'],['map','Space map']].map(([m,l])=>`<button aria-pressed="${m===SS.mode}" data-stomode="${m}" id="storage-mode-${m}">${l}</button>`).join('')}</div>`:''}</div>`;
+    return `<div class="mf-headrow"><span class="muted" style="font-size:13px" id="storage-meta">${esc(text)}${link?`<a class="link" data-sto="${view==='checking'?'stop':'check'}" id="storage-check-now">${view==='checking'?'Stop':view==='done'?'Check again':'Check now'}</a>`:''}</span>${mapReady?`<div class="seg" style="margin-left:auto" role="group" aria-label="View">${[['clean','Clean up'],['map','Space map']].map(([m,l])=>`<button aria-pressed="${m===SS.mode}" data-stomode="${m}" id="storage-mode-${m}">${l}</button>`).join('')}</div>`:''}</div>`;
   };
   function stoDisk(report,totals,deletes){
     const vol=report.volumes[0];
@@ -176,22 +176,33 @@ if(OfficeKitData.source==='real'){
     return `<div class="card" id="storage-early"><span style="font:600 30px var(--display);letter-spacing:-.02em">${esc(S.bytes(S.totals(SS.report,groups).safe))}</span> <span class="muted">of caches can be freed right now.</span>${SS.early.freedBytes?`<div class="mf-good" style="font-size:13px">✓ ${esc(S.bytes(SS.early.freedBytes))} freed so far.</div>`:''}<div class="faint" style="font-size:13px" id="sto-elapsed">${esc(S.earlyText())}</div></div>
       <div style="margin-top:12px">${stoSection(groups,'safe','Safe',true,'Deleted now · rebuilt automatically when needed')}<div class="scard" style="max-width:none"><h2>Your files <span class="faint" style="font-weight:400">Appear when the check finishes</span></h2></div></div>`;
   }
+  // While a cleanup runs the page is that cleanup: what goes now, each group's own count and size, and nothing to tick.
+  function stoWork(){
+    const w=SS.work, trash=!w.items.some(S.isPermanent), item=w.byId.get(w.currentId), name=item&&(item.unit||item.name);
+    const group=item&&S.copy[item.group].label;
+    return {key:st.spec.id,since:w.startedAt,pct:w.percent,count:`${w.done.toLocaleString()} of ${w.total.toLocaleString()}`,
+      title:w.stopping?'Stopping after this file…':w.phase==='checking'&&!w.done?'Checking which files are in use…':group?`${S.isPermanent(item)?'Deleting':'Moving'} ${group}`:trash?'Moving to the Trash…':'Cleaning up…',
+      step:name&&name!==group?name:'',big:{value:w.freed,text:S.bytes,label:trash?'moved so far':'freed so far'},
+      rows:S.workGroups(w).map(g=>({id:g.id,label:S.copy[g.id].label,state:g.state,value:g.state==='wait'?S.bytes(g.bytes):g.state==='kept'?'Kept':S.bytes(g.freed),
+        sub:g.state==='wait'?'Waiting':g.state==='run'?`${g.done.toLocaleString()} of ${S.count(g.total,'item')}`:g.cleaned<g.total?`${(g.total-g.cleaned).toLocaleString()} of ${S.count(g.total,'item')} left: in use, changed or empty`:S.count(g.total,'item')}))};
+  }
+  S.hooks.progress=()=>{ if(!SS.moving||!onPage('storage')) return; const n=$('#storage-working .wkv'); if(!n){ paint('storage'); return; } workViewSet(n,stoWork()); if(SS.work.stopping) ownBar('',stoFooter()); };
   function stoChecking(){
-    const scan=SS.status, el=scan?Date.now()/1000-scan.startedAt:0, pct=S.estimate(scan);
+    const scan=SS.status;
     const rows=(scan&&scan.groups||[]).slice().sort((a,b)=>b.sizeBytes-a.sizeBytes).map(g=>`<div class="srow"><span class="sev" style="background:${CAT[S.copy[g.id].color]||CAT.other}"></span><span class="t"><b>${esc(S.copy[g.id].label)}</b></span><span class="faint" style="font-size:12.5px">${esc(S.bytes(g.sizeBytes))}</span></div>`).join('');
-    return `<div class="card"><b>Checking this Mac</b><p class="muted" style="font-size:13px;margin-top:2px">${esc(`${S.elapsed(el)} so far · usually about 2 min`)}</p><div class="prog" role="progressbar" aria-label="Checking storage" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div><p class="faint mf-hint">${esc(`Found so far: ${S.bytes(S.foundSafe(scan))} that can be freed safely. You can leave this page; OfficeKit keeps checking and shows the result here.`)}</p></div>${rows?`<div class="scard" style="max-width:none;margin-top:12px;opacity:.6">${rows}</div>`:''}`;
+    return `${workCard({key:st.spec.id,since:scan&&scan.startedAt*1000,title:'Checking this Mac',step:'Usually about 2 min'})}<div><p class="faint mf-hint">${esc(`Found so far: ${S.bytes(S.foundSafe(scan))} that can be freed safely. You can leave this page; OfficeKit keeps checking and shows the result here.`)}</p></div>${rows?`<div class="scard" style="max-width:none;margin-top:12px">${rows}</div>`:''}`;
   }
   function stoDone(){
     const d=SS.done; if(!d) return '';
-    const title=d.emptied?'Trash emptied':d.freedBytes?`${S.bytes(d.freedBytes)} freed`:d.trashBytes?`${S.bytes(d.trashBytes)} moved to Trash`:'Cleaned up';
-    const text=d.emptied?`${S.bytes(d.trashBytes)} is free again.`
+    const {ok,title}=S.doneTitle(d);
+    const text=!ok?'Everything is still where it was.':d.emptied?`${S.bytes(d.trashBytes)} is free again.`
       :d.freedBytes?`${d.freeBefore===null?`${S.count(d.count,'item')} cleaned up.`:`Free space ${S.bytes(d.freeBefore)} → ${S.bytes(d.freeBefore+d.freedBytes)}.`}${d.trashBytes?` ${S.bytes(d.trashBytes)} of your files are in the Trash.`:''}`
       :d.trashBytes?`${S.count(d.count,'item')} from ${S.count(d.groups.size,'group')}. Nothing was deleted, so you can still put any of them back.`:`${S.count(d.count,'item')} cleaned up.`;
     const note=!d.emptied&&d.trashBytes&&!d.freedBytes?`<p class="muted" style="font-size:13px;margin-bottom:8px"><b style="color:var(--ink);font-weight:600">The space comes back when the Trash is emptied.</b>${d.freeBefore!==null?esc(` Free space now: ${S.bytes(d.freeBefore)} → ${S.bytes(d.freeBefore+d.trashBytes)} after emptying.`):''}</p>`:'';
     const rows=[...d.groups].map(([g,e])=>`<div class="li"><b>${esc(S.copy[g].label)}</b><span>${esc(`${S.doneRowText(e,g)} · ${e.tool&&!e.bytes?'Cleared':S.bytes(e.bytes)}`)}</span></div>`).join('');
     const warn=x=>`<div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(x)}</span></div>`;
-    return `<div class="rcard rise" id="storage-done" role="status"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(title)}</b><div class="m">${esc(text)}</div></div></div><div class="rbody">${note}${rows?`<div class="rlist">${rows}</div>`:''}
-      ${d.skipped?warn(`${S.count(d.skipped,'item was','items were')} left where they were${d.kept?` (${d.kept} kept because no other copy was left)`:''}: they changed, were in use or could not be removed.`):''}${d.error?warn(d.error):''}
+    return `<div class="rcard rise" id="storage-done" role="status"><div class="rhead">${ok?`<span class="ok">${ico('check')}</span>`:`<span class="warn">${ico('info')}</span>`}<div><b>${esc(title)}</b><div class="m">${esc(text)}</div></div></div><div class="rbody">${note}${rows?`<div class="rlist">${rows}</div>`:''}
+      ${d.skipped?warn(`${S.count(d.skipped,'item was','items were')} left where they were${d.kept?` (${d.kept} kept because no other copy was left)`:''}: they changed, were in use or could not be removed.`):''}${d.stopped?`<p class="muted" style="font-size:13px;margin-top:10px">${esc(`${S.count(d.stopped,'item was','items were')} not reached because you stopped.`)}</p>`:''}${d.error?warn(d.error):''}
       ${!d.emptied&&d.moved?`<p class="muted" style="margin-top:10px;font-size:13px" id="storage-restore">${restoreLink()}</p>${disclosure()}`:''}</div></div>`;
   }
   const mapDetail=(node,index)=>`<div class="mf-detail" id="storage-map-detail"><b>${esc(node.name)}</b><span class="faint">${esc(S.mapLabel(node))}</span>${node.path&&desk()?`<button class="row-act" data-stomapreveal="${esc(index===null?'':String(index))}" id="storage-map-reveal">Show in Finder</button>`:''}${index!==null&&node.children&&node.children.length?`<button class="row-act" data-stomapopen="${index}" id="storage-map-open">Open</button>`:''}</div>`;
@@ -225,7 +236,8 @@ if(OfficeKitData.source==='real'){
   function stoDraw(v,t){
     const view=SS.view, early=view==='checking'&&!!SS.early, lock=lockLine(t);
     let body, bar=null;
-    if(view==='loading'||view==='idle'&&!SS.report) body='<p class="muted" style="font-size:13px">Opening the last check…</p>';
+    if(SS.moving&&SS.work){ const n=$('#storage-working .wkv',v); if(n){ workViewSet(n,stoWork()); return; } body=`<div id="storage-working">${workView(stoWork())}</div>`; bar=true; }
+    else if(view==='loading'||view==='idle'&&!SS.report) body=workCard({key:st.spec.id,title:'Opening the last check…'});
     else if(view==='message') body=SS.message?`<div class="card"><b>${esc(SS.message)}</b></div>`:'';
     else if(early){ body=stoEarly(); bar=true; }
     else if(view==='checking') body=stoChecking();
@@ -233,9 +245,10 @@ if(OfficeKitData.source==='real'){
     else if(SS.mode==='map'){ body=stoMap(); bar=true; }
     else { body=stoResults(); bar=true; }
     const btns=bar?stoFooter(t):[];
-    v.innerHTML=`<div class="tool" style="max-width:${view==='done'?'820px':'none'}">${stoMeta()}${lock}${body}</div>`;
+    v.innerHTML=`<div class="tool" style="max-width:${view==='done'||SS.moving?'820px':'none'}">${SS.moving?'':stoMeta()}${lock}${body}</div>`;
     hydrate(v);
-    if(bar) ownBar(esc(SL.text),btns,SL.tone); else if(view==='loading') noBar(); else ownBar('',[]);
+    if(SS.moving) ownBar('You can leave this page; it keeps going.',btns);
+    else if(bar&&(SL.text||btns.length)) ownBar(esc(SL.text),btns,SL.tone); else if(bar) noBar(); else if(view==='loading') noBar(); else ownBar('',[]);
     if(canRun(t)) for(const img of v.querySelectorAll('img[data-stothumb]')) S.thumbnail(img,img.dataset.stothumb);
     keys(v);
     const k0=v.onkeydown;
@@ -278,7 +291,7 @@ if(OfficeKitData.source==='real'){
   const AL={text:'',tone:''};
   const APP={openedFor:-1,paid:false};
   A.hooks.render=()=>paint('apps');
-  A.hooks.status=(text,error)=>{ AL.text=text||''; AL.tone=error?'bad':''; if(onPage('apps')) setLine(AL.text,AL.tone); };
+  A.hooks.status=(text,error)=>{ if(AS.busy) return; AL.text=text||''; AL.tone=error?'bad':''; if(onPage('apps')) setLine(AL.text,AL.tone); };
   // 1.0.190 officekitApplicationsOpen: a check still running or newer than 25 minutes is shown, else apps are checked again.
   function appsOpen(){
     if(AS.busy||AS.view==='checking'){ paint('apps'); return; }
@@ -313,16 +326,29 @@ if(OfficeKitData.source==='real'){
     const sel=A.selection(); if(AS.busy||!sel.apps.length&&!sel.orphans.length) return;
     if(sel.apps.length>A.planApps||sel.orphans.length>A.planOrphans){ A.hooks.status(`Choose at most ${A.planApps} apps and ${A.planOrphans} leftover groups at a time.`,true); return; }
     const copy=A.confirmCopy(sel);
-    sheet(`<h2>${esc(copy.title)}</h2><p class="sub">${esc(copy.text)}</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="apps-go">Move to Trash</button></div>`);
+    sheet(`<h2>${esc(copy.title)}</h2><p class="sub">${esc(copy.text)}</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-work id="apps-go">Move to Trash</button></div>`);
     $('#apps-go').onclick=()=>{ closeSheet(); A.move(); };
   }
+  function appsWork(){
+    const w=AS.work, {apps,orphans}=w.selection, now=[...apps,...orphans].find(x=>x.id===w.currentId);
+    const row=(x,label,ids)=>{ const own=ids.map(id=>w.results.get(id)).filter(Boolean), first=own[0], kept=first&&first.status!=='moved';
+      const state=kept?'kept':x.id===w.currentId?'run':own.length===ids.length?'done':first?'run':'wait';
+      return {id:x.id,label,state,sub:kept?'Stayed where it is':state==='done'?'In the Trash':state==='run'?'Moving…':'Waiting',value:kept?'':A.bytes(state==='wait'?x.sizeBytes:own.reduce((a,o)=>a+o.sizeBytes,0))}; };
+    return {key:st.spec.id,since:w.startedAt,pct:w.total?w.done/w.total*100:null,count:w.total>1?`${w.done} of ${w.total}`:'',
+      title:w.phase==='checking'?'Checking that nothing is open…':now?`Moving ${now.name||A.orphanName(now.bundleId)} to the Trash`:'Moving to the Trash…',step:'',
+      rows:[...apps.map(a=>row(a,a.name,[a.id,...a.leftovers.map(l=>l.id)])),...orphans.map(o=>row(o,`${A.orphanName(o.bundleId)} leftovers`,o.items.map(i=>i.id)))]};
+  }
+  A.hooks.progress=()=>{ if(!AS.busy||!onPage('apps')) return; const n=$('#apps-working .wkv'); if(n) workViewSet(n,appsWork()); };
   function appsDone(){
     const d=AS.done, warn=x=>`<div class="errline" style="background:var(--warn-soft);color:var(--warn)">${ico('info')}<span>${esc(x)}</span></div>`;
-    const rows=d.apps.map(a=>`<div class="li"><b>${a.moved?'✓':'!'} ${esc(a.name)}</b><span>${esc(`${a.text} · ${A.bytes(a.movedBytes)}`)}</span></div>`).join('')+(d.orphanCount?`<div class="li"><b>${d.orphansMoved?'✓':'!'} Leftovers from removed apps</b><span>${esc(`${d.orphansMoved} of ${d.orphanCount} moved to the Trash`)}</span></div>`:'');
-    return `<div class="rcard rise" id="apps-done" role="status"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(`${A.bytes(d.movedBytes)} moved to Trash`)}</b><div class="m">Nothing was deleted, so you can still put any of it back.</div></div></div><div class="rbody">${rows?`<div class="rlist">${rows}</div>`:''}
+    const {tone,title}=A.doneTitle(d), any=d.movedBytes>0||d.orphansMoved>0||d.apps.some(a=>a.moved);
+    // What helps with an app that stayed. macOS keeps installed apps from being moved by another app until it is allowed.
+    const help=a=>{ const next=A.nextStep(a.reason), link=(act,l)=>`<a class="link acc" data-appnext="${act}" data-id="${esc(a.id)}">${l}</a>`; return !next||!desk()?'':`<span class="wk-next">${next==='settings'?`${link('settings','Open App Management')} · `:''}${link('finder','Show in Finder')}</span>`; };
+    const rows=d.apps.map(a=>`<div class="li"><b>${esc(a.name)}</b><span>${esc(a.moved?`${a.text} · ${A.bytes(a.movedBytes)}`:a.text)}${a.moved?'':help(a)}</span></div>`).join('')+(d.orphanCount?`<div class="li"><b>Leftovers from removed apps</b><span>${esc(`${d.orphansMoved} of ${d.orphanCount} moved to the Trash`)}</span></div>`:'');
+    return `<div class="rcard rise" id="apps-done" role="status"><div class="rhead">${tone==='ok'?`<span class="ok">${ico('check')}</span>`:`<span class="warn">${ico('info')}</span>`}<div><b>${esc(title)}</b><div class="m">${any?'Nothing was deleted, so you can still put it back.':`${d.apps.length===1?'The app and its settings are':'Everything is'} still where ${d.apps.length===1?'they were':'it was'}.`}</div></div></div><div class="rbody">${rows?`<div class="rlist wk-why">${rows}</div>`:''}
       ${d.skipped?warn(`${A.count(d.skipped,'item was','items were')} left where they were: they changed, were in use or could not be moved.`):''}
       ${d.unrecorded?warn(`${A.count(d.unrecorded,'item has','items have')} no restore record, so Restore from Trash can’t put ${d.unrecorded===1?'it':'them'} back. ${d.unrecorded===1?'It is':'They are'} in the Trash: drag ${d.unrecorded===1?'it':'them'} out in Finder.`):''}
-      <p class="muted" style="margin-top:10px;font-size:13px" id="apps-restore">${restoreLink()}</p></div></div>`;
+      ${any?`<p class="muted" style="margin-top:10px;font-size:13px" id="apps-restore">${restoreLink()}</p>`:''}</div></div>`;
   }
   BESPOKE.apps=(spec,v,t)=>{
     const fresh=APP.openedFor!==st.openSeq, nowPaid=canRun(t);
@@ -334,20 +360,22 @@ if(OfficeKitData.source==='real'){
     const view=AS.view, locked=!canRun(t), again=desk()?'<a class="link" data-appagain id="apps-check-again">Check again</a>':'';
     let meta='', body='', btns=[], line=AL.text, tone=AL.tone;
     if(locked){ body=''; line=''; }
-    else if(view==='checking'||view==='idle'){ meta='Checking apps…'; body='<div class="card"><b>Checking apps…</b><p class="muted" style="font-size:13px;margin-top:4px">Reading the apps in /Applications and ~/Applications, their sizes and their leftovers. Nothing is changed.</p></div>'; line='Checking…'; tone=''; }
+    else if(view==='checking'||view==='idle'){ meta=''; body=workCard({key:st.spec.id,title:'Checking apps…',step:'Reading each app’s size, last use and leftovers. Nothing is changed.'}); line=''; tone=''; }
     else if(view==='message'){ meta=again; body=`<div class="card"><b>${esc(AS.message)}</b></div>`; line='Nothing was changed.'; tone=''; }
-    else if(view==='done'){ meta=again; body=appsDone(); line=`✓ ${A.bytes(AS.done.movedBytes)} moved to Trash`; tone='ok'; }
+    else if(view==='done'){ meta=again; body=appsDone(); line=AL.tone==='bad'?AL.text:''; tone='bad'; }
+    else if(AS.busy&&AS.work){ meta=''; body=`<div id="apps-working">${workView(appsWork())}</div>`; line=''; }
     else { const r=AS.report;
       meta=`<span>${esc(`${A.count(r.apps.length,'app')} · ${A.bytes(r.totalBytes)}${r.orphans.length?` · leftovers from removed apps: ${A.bytes(r.orphanBytes)}`:''}`)}</span>${again?` · ${again}`:''}`;
       body=!r.apps.length&&!r.orphans.length?'<div class="card"><b>No apps were found in /Applications or ~/Applications.</b></div>'
         :`<div class="scard" style="max-width:none" id="apps-rows">${A.sorted(r.apps,AS.sort).map(appRows).join('')}${r.orphans.length?orphanRows(r):''}</div>${r.spotlight?'':'<p class="faint mf-hint">Leftovers of removed apps are found with Spotlight, which didn’t answer this time.</p>'}`;
       const sel=A.selection(); if(!AS.busy){ line=AL.text||A.statusText(sel); tone=AL.text?AL.tone:''; }
       btns=[{l:A.primaryLabel(sel),p:1,dis:AS.busy||!desk()||!sel.apps.length&&!sel.orphans.length,fn:()=>ask(t,appsConfirm)}]; }
-    const seg=!locked&&view==='results'?`<div class="seg" style="margin-left:auto" role="group" aria-label="Sort apps">${A.sorts.map(([k,l])=>`<button aria-pressed="${k===AS.sort}" data-appsort="${k}" id="apps-sort-${k}">${l}</button>`).join('')}</div>`:'';
+    const seg=!locked&&view==='results'&&!AS.busy?`<div class="seg" style="margin-left:auto" role="group" aria-label="Sort apps">${A.sorts.map(([k,l])=>`<button aria-pressed="${k===AS.sort}" data-appsort="${k}" id="apps-sort-${k}">${l}</button>`).join('')}</div>`:'';
     v.innerHTML=`<div class="tool" style="max-width:900px">${locked?`<p class="lede">${esc(A.description)}</p>`:`<div class="mf-headrow"><span class="muted" style="font-size:13px">${meta}</span>${seg}</div>`}${lockLine(t)}${body}</div>`;
-    hydrate(v); ownBar(esc(line),btns,tone); keys(v);
+    hydrate(v); if(line||btns.length) ownBar(esc(line),btns,tone); else noBar(); keys(v);
     v.onchange=null;
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-appnext]'))){ const id=el.dataset.id; if(el.dataset.appnext==='finder') ask(t,()=>A.reveal(id)); else S.native()('security_settings_open',{pane:'app-management'}).catch(()=>toast('System Settings could not be opened.')); return; }
       if(q('[data-appagain]')){ ask(t,()=>{ AL.text=''; A.check(); }); return; }
       if((el=q('[data-appsort]'))){ AS.sort=el.dataset.appsort; paint('apps'); return; }
       if((el=q('[data-apprev]'))){ const id=el.dataset.apprev; if(AS.expanded.has(id)) AS.expanded.delete(id); else AS.expanded.add(id); paint('apps'); return; }
@@ -375,19 +403,19 @@ if(OfficeKitData.source==='real'){
     let body='', line='', tone='', btn={l:'Restore selected',p:1,dis:true};
     if(locked){ body=''; }
     else if(TS.result){ const rows=TS.result.rows, restored=rows.filter(r=>r.restored);
-      body=`<div class="rcard rise" id="trash-result"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${esc(`${restored.length.toLocaleString()} restored to their original folders · ${T.bytes(TS.result.restoredBytes)}`)}</b></div></div><div class="rbody"><table class="tb"><thead><tr><th>Item</th><th>Restored to</th><th>Result</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td>${esc(r.name)}</td><td class="mono">${esc(r.folder)}</td><td>${r.restored?`<span class="chip-ok">Restored</span>${r.path?` <button class="row-act" data-trreveal="${i}">Show in Finder</button>`:''}`:`<span class="chip-warn">Skipped</span> ${esc(r.reason)}`}</td></tr>`).join('')}</tbody></table>${rows.length>restored.length?'<p class="faint mf-hint">Skipped items stay in the list, where you can use Restore to…</p>':''}</div></div>`;
-      line=`Done · ${restored.length.toLocaleString()} restored`; tone='ok'; btn={l:'Done',p:1,dis:TS.busy,fn:()=>T.done()}; }
-    else if(TS.loading){ body='<p class="muted" style="font-size:13px">Loading…</p>'; line='Loading…'; }
+      body=`<div class="rcard rise" id="trash-result"><div class="rhead">${restored.length?`<span class="ok">${ico('check')}</span>`:`<span class="warn">${ico('info')}</span>`}<div><b>${esc(restored.length?`${restored.length.toLocaleString()} restored to their original folders · ${T.bytes(TS.result.restoredBytes)}`:'Nothing was restored')}</b></div></div><div class="rbody"><table class="tb"><thead><tr><th>Item</th><th>Restored to</th><th>Result</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td>${esc(r.name)}</td><td class="mono">${esc(r.folder)}</td><td>${r.restored?`<span class="chip-ok">Restored</span>${r.path?` <button class="row-act" data-trreveal="${i}">Show in Finder</button>`:''}`:`<span class="chip-warn">Skipped</span> ${esc(r.reason)}`}</td></tr>`).join('')}</tbody></table>${rows.length>restored.length?'<p class="faint mf-hint">Skipped items stay in the list, where you can use Restore to…</p>':''}</div></div>`;
+      line=restored.length?`Done · ${restored.length.toLocaleString()} restored`:''; tone='ok'; btn={l:'Done',p:1,dis:TS.busy,fn:()=>T.done()}; }
+    else if(TS.loading){ body=workCard({key:spec.id,title:'Reading what can be put back…'}); }
     else if(TS.loadError){ body=`<div class="errline">${ico('info')}<span>${esc(TS.loadError)}</span></div>`; line=TS.loadError; tone='bad'; }
     else if(!recs.length){ body=`<div class="card"><b>Nothing to restore.</b><p class="muted" style="margin-top:4px;font-size:13px">Items OfficeKit moves to Trash from Duplicate finder or Storage cleanup appear here for 30 days.</p>${disclosure()}</div>`; line=TS.message||'No items'; tone=TS.message?'bad':''; }
     else {
       body=`<p class="muted" style="font-size:13px;margin-bottom:10px" id="trash-summary">${esc(`${T.count(recs.length)} moved by OfficeKit in the last 30 days · ${chosen.length} selected`)}</p>
         <div class="card" style="padding:6px 8px"><table class="tb"><thead><tr><th style="width:28px"></th><th>Item</th><th>Original folder</th><th>Moved</th><th class="r">Size</th><th>State</th><th></th></tr></thead><tbody>${recs.map((r,i)=>{ const [label]=T.states[r.state]||T.states.missing, can=r.state==='restorable';
           return `<tr><td>${r.state!=='missing'?`<span class="mf-cb" role="checkbox" tabindex="0" aria-checked="${TS.selected.has(r.id)}" ${can&&!TS.busy?'':'aria-disabled="true"'} ${can?'':'title="Use Restore to… for this item"'} data-trrec="${i}" aria-label="${esc(`Select ${r.name}`)}"></span>`:''}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.original_folder_display)}</td><td>${esc(T.when(r.moved_at))}</td><td class="r">${esc(T.bytes(r.size_bytes))}</td><td><span class="${BADGE[r.state]||'chip-bad'}">${esc(label)}</span></td><td class="r">${r.state==='name-taken'||r.state==='changed'?`<button class="row-act" data-trto="${i}">Restore to…</button>`:''}<button class="row-act" data-trforget="${i}">Forget</button></td></tr>`; }).join('')}</tbody></table></div>${disclosure()}`;
-      line=TS.busy?'Restoring…':TS.message||`${chosen.length} selected · ${T.bytes(chosen.reduce((a,r)=>a+r.size_bytes,0))}`; tone=!TS.busy&&TS.message?'bad':'';
+      line=TS.busy?`Restoring ${chosen.length===1?chosen[0].name:T.count(chosen.length)}…`:TS.message||`${chosen.length} selected · ${T.bytes(chosen.reduce((a,r)=>a+r.size_bytes,0))}`; tone=!TS.busy&&TS.message?'bad':'';
       btn={l:'Restore selected',p:1,dis:TS.busy||!chosen.length,fn:()=>ask(t,()=>T.restoreSelected())}; }
     v.innerHTML=`<div class="tool" style="max-width:none"><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}${body}</div>`;
-    hydrate(v); ownBar(esc(line),[btn],tone); keys(v);
+    hydrate(v); ownBar((TS.busy&&!TS.result?'<span class="spin"></span>':'')+esc(line),[btn],tone); keys(v);
     v.onchange=null;
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if((el=q('[data-trrec]'))){ if(TS.busy||el.getAttribute('aria-disabled')==='true') return; const r=TS.records[+el.dataset.trrec]; if(!r) return;

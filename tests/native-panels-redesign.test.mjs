@@ -26,9 +26,12 @@ test('capture bar: glass resting card with the screenshot inset 6 pt, 14 pt corn
   assert.match(read('src-tauri/macos-capture-bar-logic.swift'), /return \("Copy", 0x4f49df\)/);
 });
 
-test('dictation HUD: 44 pt warming pill, 8 pt live dot, 6 pt pace track, flat stop and close buttons', () => {
+test('dictation HUD: 44 pt capsule, 8 pt live dot, 6 pt pace track, flat stop and close buttons', () => {
   const dictation = read('src-tauri/macos-dictation.swift');
-  assert.match(dictation, /let dictationOverlayPillSize = CGSize\(width: 220, height: OfficeKitPanelSpec\.HUD\.height\)/);
+  const capsule = read('src-tauri/macos-dictation-capsule.swift');
+  assert.match(capsule, /DictationSpring\(Spec\.height/);
+  assert.match(capsule, /setAccessibilityLabel\("Cancel dictation"\)/);
+  assert.doesNotMatch(capsule, /Timer\(|scheduledTimer|asyncAfter/, 'only the display link moves the capsule');
   assert.match(dictation, /let dictationOverlayDotSize = CGFloat\(OfficeKitPanelSpec\.HUD\.dot\)/);
   assert.match(dictation, /let live = officeKitGlassColor\(OfficeKitPanelSpec\.HUD\.live\)/);
   assert.match(dictation, /let dictationCoachTrackHeight: CGFloat = 6/);

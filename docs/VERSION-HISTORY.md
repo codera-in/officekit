@@ -1,5 +1,16 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.85 → 1.9.86 | Only real answers in the real app; files a tool cannot use are left out and said. |
+| 2026-12-23 | docs/TESTING.md | 1.12.474 → 1.12.475 | The sweep. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.84 → 1.9.85 | Wide window layout for file tools; What you get; Glass; Copy; suggestions; picks removed. |
+| 2026-12-23 | docs/TESTING.md | 1.12.473 → 1.12.474 | Checks for the above. |
+| 2026-12-23 | API-CONTRACT.md | 1.123.3 → 1.124.0 | Progress of an app removal, the item in progress for a cleanup, and why an app stayed. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.83 → 1.9.84 | One working state for every action that takes time. |
+| 2026-12-23 | docs/TESTING.md | 1.12.472 → 1.12.473 | Working state checks. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.82 → 1.9.83 | Window manager: 14 more layouts, snap areas, behavior, ignored apps, a Windows menu. |
+| 2026-12-23 | docs/TESTING.md | 1.12.471 → 1.12.472 | Window manager checks. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.81 → 1.9.82 | The dictation capsule: one box that flows between its states. |
+| 2026-12-23 | docs/TESTING.md | 1.12.470 → 1.12.471 | Dictation capsule states and pictures. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.80 → 1.9.81 | The launcher in the new look (approved mock recorded here; mock file removed); About this Mac and CPU and memory are one tool. |
 | 2026-12-22 | docs/TESTING.md | 1.12.469 → 1.12.470 | Launcher panel, logic and tool-list tests. |
 | 2026-12-22 | DESIGN_SYSTEM.md | 1.9.79 → 1.9.80 | Actions beside the work, full rows with a line per tool, unit tiles, one place finder, copies and sliders that answer; no shape in the opening. |

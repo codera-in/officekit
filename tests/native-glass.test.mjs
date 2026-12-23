@@ -229,7 +229,7 @@ test('the web glass text colours keep the same contrast as the native ink (7:1 t
   }
 });
 
-test('the capture bar card, the dictation HUD and the warming pill draw on glass with the approved radii and glass ink', () => {
+test('the capture bar card, the dictation card and capsule draw on glass with the approved radii and glass ink', () => {
   const capture = read('src-tauri/macos-capture-bar.swift');
   assert.match(capture, /private let captureBarDetailRadius = CGFloat\(OfficeKitPanelSpec\.Capture\.radius\)/, "the prototype .pcc corner (14), asserted in macos-glass-logic-tests");
   assert.match(capture, /private let detailGlass = OfficeKitGlassBackground\(cornerRadius: captureBarDetailRadius\)/);
@@ -240,7 +240,7 @@ test('the capture bar card, the dictation HUD and the warming pill draw on glass
   const dictation = read('src-tauri/macos-dictation.swift');
   assert.match(dictation, /let dictationOverlayCornerRadius: CGFloat = 22\b/);
   assert.match(dictation, /content\.addSubview\(OfficeKitGlassBackground\(cornerRadius: dictationOverlayCornerRadius\)\)/);
-  assert.match(dictation, /pill\.addSubview\(OfficeKitGlassBackground\(cornerRadius: size\.height \/ 2\)\)/);
+  assert.match(read('src-tauri/macos-dictation-capsule.swift'), /OfficeKitGlassBackground\(cornerRadius:/, 'the listening capsule is glass too');
   assert.doesNotMatch(dictation, /\.textColor = (NSColor)?\.(white|lightGray|secondaryLabelColor|labelColor)\b/, 'HUD text uses the glass ink');
 });
 

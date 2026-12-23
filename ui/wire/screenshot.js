@@ -53,10 +53,10 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
         <details id="screenshot-shape-picker" class="se-menu">
           <summary class="screenshot-tool" aria-label="Shapes" title="Shapes · R" data-k="R">${ico('shapes')}</summary>
           <div class="sepop se-list se-side" role="menu">
-            <button type="button" id="screenshot-tool-rectangle" data-screenshot-tool="rectangle" aria-label="Rectangle" title="Rectangle · R">Rectangle</button>
-            <button type="button" data-screenshot-tool="rounded_rectangle" aria-label="Rounded rectangle" title="Rounded rectangle · R">Rounded rectangle</button>
-            <button type="button" id="screenshot-tool-circle" data-screenshot-tool="circle" aria-label="Circle" title="Circle · R">Circle</button>
-            <button type="button" data-screenshot-tool="line" aria-label="Line" title="Line · R">Line</button>
+            <button type="button" id="screenshot-tool-rectangle" data-screenshot-tool="rectangle" aria-label="Rectangle" title="Rectangle · R"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="6" width="16" height="12"/></svg>Rectangle</button>
+            <button type="button" data-screenshot-tool="rounded_rectangle" aria-label="Rounded rectangle" title="Rounded rectangle · R"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="4"/></svg>Rounded rectangle</button>
+            <button type="button" id="screenshot-tool-circle" data-screenshot-tool="circle" aria-label="Circle" title="Circle · R"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="7"/></svg>Circle</button>
+            <button type="button" data-screenshot-tool="line" aria-label="Line" title="Line · R"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 18 19 6"/></svg>Line</button>
           </div>
         </details>
         ${rail('arrow','A','Arrow','arrow','arrow')}${rail('highlight','H','Highlight','marker','highlight')}${rail('text','T','Text','type','text')}

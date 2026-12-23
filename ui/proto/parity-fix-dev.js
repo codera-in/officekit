@@ -912,7 +912,7 @@ BESPOKE.network=(spec,v,t)=>{
         <div class="fld"><label for="nw-cnt">Ping count · 1–10</label><div class="input"><input id="nw-cnt" data-nwi="count" type="number" min="1" max="10" step="1" value="${esc(o.count)}"></div></div>
         <div class="fld"><label for="nw-to">Timeout · seconds</label><div class="input"><input id="nw-to" data-nwi="timeout" type="number" min="0.2" max="5" step="0.1" value="${esc(o.timeout)}"><span class="unit">s</span></div></div></div>`:'';
       let res='';
-      if(NW.busy) res=`<p class="muted nw-prog"><span class="spin"></span>${esc(NW.busy)}</p>`;
+      if(NW.busy) res=workCard({key:spec.id,title:NW.busy});
       else if(r&&r.stop) res=`<div class="card nw-stop"><h2>Can't reach ${esc(r.host)} · ping skipped</h2><p class="muted">${esc(r.stop)}</p></div>`;
       else if(r){ const ex=nwExplain(r.dns), resolver=o.server||'system resolver';
         res=`<div class="dv-panes nw-res"><div class="card"><h2>Ping · ${esc(r.host)}</h2><div class="nw-head">${esc(r.ping.head)}</div><div class="faint">${esc(r.ping.sub)}</div>
@@ -925,7 +925,7 @@ BESPOKE.network=(spec,v,t)=>{
         ${NW.showFirst?'<p class="dv-notice">DNS and ping send only the host you enter to your resolver and that host. Nothing else leaves this Mac.</p>':''}</div>${res}`;
     } else {
       const others=[['en1','Inactive','—'],['bridge0','Inactive','—'],['utun3','Up','100.82.14.6, fd7a:115c:a1e0::6'],['awdl0','Inactive','—'],['llw0','State unknown','—']], inactive=others.filter(x=>x[1]==='Inactive');
-      body=NW.busy?`<p class="muted nw-prog"><span class="spin"></span>Reading this Mac's network…</p>`:`<div class="card"><h2>Online via Wi-Fi · en0</h2><div class="kv nw-mac">${[['IPv4','192.168.1.42'],['Router','192.168.1.1'],['DNS servers','192.168.1.1, 1.1.1.1'],['IPv6','2a02:c7c:5d2e:9a00:1c4f:8e2b:9d10:4a61']].map(x=>`<div class="row"><span>${x[0]}</span><b class="mono">${x[1]}</b><button class="row-act" data-nw-copy="${x[0]}">Copy</button></div>`).join('')}</div></div>
+      body=NW.busy?workCard({key:spec.id,title:'Reading this Mac’s network…'}):`<div class="card"><h2>Online via Wi-Fi · en0</h2><div class="kv nw-mac">${[['IPv4','192.168.1.42'],['Router','192.168.1.1'],['DNS servers','192.168.1.1, 1.1.1.1'],['IPv6','2a02:c7c:5d2e:9a00:1c4f:8e2b:9d10:4a61']].map(x=>`<div class="row"><span>${x[0]}</span><b class="mono">${x[1]}</b><button class="row-act" data-nw-copy="${x[0]}">Copy</button></div>`).join('')}</div></div>
         <div class="card"><div class="dv-ph"><h2 style="margin:0">Other interfaces · ${others.length} (${inactive.length} inactive)</h2><a class="link" data-nw="others">${NW.others?'Hide':'Show'}</a></div>${NW.others?`<table class="tb"><tbody>${others.map(x=>`<tr><td class="mono">${x[0]}</td><td>${x[1]}</td><td class="mono dv-wrap">${x[2]}</td></tr>`).join('')}</tbody></table>`:''}</div>`;
     }
     v.innerHTML=`<div class="tool">${tabs}${lockLine(t)}${body}</div>`; hydrate(v);
@@ -1010,3 +1010,5 @@ BESPOKE.cmptext=(spec,v,t)=>{
 };
 /* Typed Compare text is forgotten when Compare is left for another tool. */
 document.addEventListener('click',()=>setTimeout(()=>{ if(st.view==='tool'&&st.spec&&!['cmptext'].includes(st.spec.custom)&&!/compare/.test(st.spec.id)&&(CT.a||CT.b)&&CT.left!==st.spec.id){ CT.left=st.spec.id; CT.a=''; CT.b=''; } },0),true);
+/* Hashes is a view of the workbench, not a page of its own. */
+const openTool_hash=openTool; openTool=function(id,rerender){ return id==='crypto_hashes'?dvGo('Hash'):openTool_hash.apply(this,arguments); };

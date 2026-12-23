@@ -10,7 +10,7 @@ struct DictationOverlayPreview {
         let focusedPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let generation = officekitDictationOverlayBegin()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            guard let panel = application.windows.first(where: { $0.frame.width == 320 }) else { fatalError("Overlay did not appear") }
+            guard let panel = application.windows.first(where: { $0.frame.width == dictationOverlaySize.width + 2 * dictationCapsuleMargin.width }) else { fatalError("Overlay did not appear") }
             precondition(!panel.canBecomeKey && !panel.canBecomeMain, "Overlay must never take keyboard focus")
             precondition(panel.isVisible, "Overlay must be visible")
             precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == focusedPID, "Focused app changed")

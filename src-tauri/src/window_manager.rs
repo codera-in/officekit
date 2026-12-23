@@ -1,13 +1,15 @@
 //! Rectangle-style window management for other apps' windows. Layout math lives here; the
 //! native layer only reads and sets the focused window's frame through Accessibility.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub const ACTION_PREFIX: &str = "window.";
 const MAX_RESTORE_ENTRIES: usize = 32;
 const MAX_SCREENS: usize = 16;
 const RESIZE_STEP_PERCENT: i64 = 5;
 const MIN_WINDOW_PERCENT: i64 = 25;
+/// Apps round or snap the size they are given; frames this close count as the same.
+const FRAME_TOLERANCE: i64 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -29,6 +31,12 @@ impl Rect {
     }
     fn center(self) -> (i64, i64) {
         (self.x + self.w / 2, self.y + self.h / 2)
+    }
+    fn near(self, other: Rect) -> bool {
+        (self.x - other.x).abs() <= FRAME_TOLERANCE
+            && (self.y - other.y).abs() <= FRAME_TOLERANCE
+            && (self.w - other.w).abs() <= FRAME_TOLERANCE
+            && (self.h - other.h).abs() <= FRAME_TOLERANCE
     }
     fn overlap_area(self, other: Rect) -> i64 {
         let width = (self.right().min(other.right()) - self.x.max(other.x)).max(0);
@@ -66,9 +74,154 @@ pub const LAYOUTS: &[&str] = &[
     "restore",
     "next-display",
     "previous-display",
+    "center-two-thirds",
+    "first-fourth",
+    "second-fourth",
+    "third-fourth",
+    "last-fourth",
+    "first-three-fourths",
+    "center-three-fourths",
+    "last-three-fourths",
+    "top-left-sixth",
+    "top-center-sixth",
+    "top-right-sixth",
+    "bottom-left-sixth",
+    "bottom-center-sixth",
+    "bottom-right-sixth",
 ];
 
 /// Rectangle's default shortcuts: (layout, macOS key code, modifier mask ⌃=1 ⌥=2 ⇧=4 ⌘=8).
+/// The menu bar menu's groups, in order; a titled group opens as its own submenu. The names are
+/// the Settings page's (`assets/officekit-global-desktop.js`), which a test compares.
+pub const MENU_GROUPS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "",
+        &[
+            ("left-half", "Left half"),
+            ("right-half", "Right half"),
+            ("top-half", "Top half"),
+            ("bottom-half", "Bottom half"),
+            ("center-half", "Center half"),
+        ],
+    ),
+    (
+        "",
+        &[
+            ("top-left", "Top left"),
+            ("top-right", "Top right"),
+            ("bottom-left", "Bottom left"),
+            ("bottom-right", "Bottom right"),
+        ],
+    ),
+    (
+        "",
+        &[
+            ("first-third", "First third"),
+            ("center-third", "Center third"),
+            ("last-third", "Last third"),
+            ("first-two-thirds", "First two thirds"),
+            ("center-two-thirds", "Center two thirds"),
+            ("last-two-thirds", "Last two thirds"),
+        ],
+    ),
+    (
+        "",
+        &[
+            ("maximize", "Maximize"),
+            ("almost-maximize", "Almost maximize"),
+            ("maximize-height", "Maximize height"),
+            ("center", "Center"),
+            ("larger", "Larger"),
+            ("smaller", "Smaller"),
+            ("restore", "Restore"),
+        ],
+    ),
+    (
+        "",
+        &[
+            ("next-display", "Next display"),
+            ("previous-display", "Previous display"),
+        ],
+    ),
+    (
+        "Fourths",
+        &[
+            ("first-fourth", "First fourth"),
+            ("second-fourth", "Second fourth"),
+            ("third-fourth", "Third fourth"),
+            ("last-fourth", "Last fourth"),
+            ("first-three-fourths", "First three fourths"),
+            ("center-three-fourths", "Center three fourths"),
+            ("last-three-fourths", "Last three fourths"),
+        ],
+    ),
+    (
+        "Sixths",
+        &[
+            ("top-left-sixth", "Top left sixth"),
+            ("top-center-sixth", "Top center sixth"),
+            ("top-right-sixth", "Top right sixth"),
+            ("bottom-left-sixth", "Bottom left sixth"),
+            ("bottom-center-sixth", "Bottom center sixth"),
+            ("bottom-right-sixth", "Bottom right sixth"),
+        ],
+    ),
+    (
+        "Move",
+        &[
+            ("move-left", "Move left"),
+            ("move-right", "Move right"),
+            ("move-up", "Move up"),
+            ("move-down", "Move down"),
+        ],
+    ),
+];
+
+pub const PICTURE_SIZE: (u32, u32) = (44, 32);
+
+/// The menu's small picture of a layout as RGBA: a screen outline with the window's place filled,
+/// in a gray that reads on a light and a dark menu.
+pub fn layout_picture(name: &str) -> Vec<u8> {
+    let (width, height) = (i64::from(PICTURE_SIZE.0), i64::from(PICTURE_SIZE.1));
+    let screen = Rect::new(4, 4, width - 8, height - 8);
+    let middle = Rect::new(12, 9, width - 24, height - 18);
+    let tile = match name {
+        "next-display" => Rect::new(screen.x + screen.w / 2 + 2, 4, screen.w / 2 - 2, screen.h),
+        "previous-display" => Rect::new(screen.x, 4, screen.w / 2 - 2, screen.h),
+        "larger" => Rect::new(8, 7, width - 16, height - 14),
+        "smaller" => Rect::new(15, 11, width - 30, height - 22),
+        name if name.starts_with("move-") => {
+            let step = |ahead: &str, back: &str, by: i64| {
+                by * (i64::from(name.ends_with(ahead)) - i64::from(name.ends_with(back)))
+            };
+            Rect::new(
+                middle.x + step("right", "left", 8),
+                middle.y + step("down", "up", 5),
+                middle.w,
+                middle.h,
+            )
+        }
+        name => layout(name, screen, middle, 0).unwrap_or(middle),
+    };
+    let displays = name.ends_with("-display");
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let edge = x < 2 || y < 2 || x >= width - 2 || y >= height - 2;
+            let corner = (x < 2 || x >= width - 2) && (y < 2 || y >= height - 2);
+            let between = displays && (x - width / 2).abs() <= 1;
+            let filled = x >= tile.x && x < tile.right() && y >= tile.y && y < tile.bottom();
+            let alpha = match (filled, (edge && !corner) || between) {
+                (true, _) => 255,
+                (_, true) => 150,
+                _ => 0,
+            };
+            pixels.extend_from_slice(&[142, 142, 147, alpha]);
+        }
+    }
+    pixels
+}
+
 /// Layouts missing here (center half, almost maximize, move) start unassigned.
 pub const DEFAULT_SHORTCUTS: &[(&str, u16, u8)] = &[
     ("left-half", 123, 0b0011),
@@ -85,6 +238,7 @@ pub const DEFAULT_SHORTCUTS: &[(&str, u16, u8)] = &[
     ("center-third", 3, 0b0011),
     ("last-third", 5, 0b0011),
     ("first-two-thirds", 14, 0b0011),
+    ("center-two-thirds", 15, 0b0011),
     ("last-two-thirds", 17, 0b0011),
     ("maximize-height", 126, 0b0111),
     ("larger", 24, 0b0011),
@@ -105,24 +259,11 @@ pub fn layout_of(action: &str) -> Option<&'static str> {
 
 /// Layouts that tile the screen, so the configured gap applies to them.
 fn uses_gap(layout: &str) -> bool {
-    matches!(
+    !matches!(
         layout,
-        "left-half"
-            | "right-half"
-            | "top-half"
-            | "bottom-half"
-            | "top-left"
-            | "top-right"
-            | "bottom-left"
-            | "bottom-right"
-            | "maximize"
-            | "first-third"
-            | "center-third"
-            | "last-third"
-            | "first-two-thirds"
-            | "last-two-thirds"
-            | "center-half"
-    )
+        "center" | "almost-maximize" | "maximize-height" | "larger" | "smaller" | "restore"
+    ) && !layout.starts_with("move-")
+        && !layout.ends_with("-display")
 }
 
 /// Insets a tile: the full gap against the screen edge and half a gap against a neighbour.
@@ -151,12 +292,21 @@ fn centered(width: i64, height: i64, area: Rect) -> Rect {
 
 /// The frame a layout gives `current` inside `area`; None for non-layout actions (restore, displays).
 pub fn layout(name: &str, area: Rect, current: Rect, gap: i64) -> Option<Rect> {
-    let col = |from: i64, to: i64| {
-        let left = area.x + area.w * from / 6;
-        Rect::new(left, area.y, area.x + area.w * to / 6 - left, area.h)
+    let part = |from: i64, to: i64, of: i64| {
+        let left = area.x + area.w * from / of;
+        Rect::new(left, area.y, area.x + area.w * to / of - left, area.h)
     };
+    let col = |from: i64, to: i64| part(from, to, 6);
     let half_w = area.w / 2;
     let half_h = area.h / 2;
+    let sixth = |column: i64, bottom: bool| {
+        let tile = col(column * 2, column * 2 + 2);
+        if bottom {
+            Rect::new(tile.x, area.y + half_h, tile.w, area.h - half_h)
+        } else {
+            Rect::new(tile.x, area.y, tile.w, half_h)
+        }
+    };
     let tile = match name {
         "left-half" => Rect::new(area.x, area.y, half_w, area.h),
         "right-half" => Rect::new(area.x + half_w, area.y, area.w - half_w, area.h),
@@ -176,7 +326,21 @@ pub fn layout(name: &str, area: Rect, current: Rect, gap: i64) -> Option<Rect> {
         "center-third" => col(2, 4),
         "last-third" => col(4, 6),
         "first-two-thirds" => col(0, 4),
+        "center-two-thirds" => col(1, 5),
         "last-two-thirds" => col(2, 6),
+        "first-fourth" => part(0, 1, 4),
+        "second-fourth" => part(1, 2, 4),
+        "third-fourth" => part(2, 3, 4),
+        "last-fourth" => part(3, 4, 4),
+        "first-three-fourths" => part(0, 3, 4),
+        "center-three-fourths" => part(1, 7, 8),
+        "last-three-fourths" => part(1, 4, 4),
+        "top-left-sixth" => sixth(0, false),
+        "top-center-sixth" => sixth(1, false),
+        "top-right-sixth" => sixth(2, false),
+        "bottom-left-sixth" => sixth(0, true),
+        "bottom-center-sixth" => sixth(1, true),
+        "bottom-right-sixth" => sixth(2, true),
         "center-half" => Rect::new(area.x + (area.w - half_w) / 2, area.y, half_w, area.h),
         "center" => {
             let width = current.w.min(area.w);
@@ -230,6 +394,46 @@ pub fn layout(name: &str, area: Rect, current: Rect, gap: i64) -> Option<Rect> {
     })
 }
 
+/// What pressing the same half's shortcut again does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Repeat {
+    #[default]
+    Nothing,
+    NextDisplay,
+    CycleSize,
+}
+
+fn is_half(name: &str) -> bool {
+    matches!(
+        name,
+        "left-half" | "right-half" | "top-half" | "bottom-half"
+    )
+}
+
+/// A half at the size its `step`th repeat gives: a half, two thirds, then a third.
+fn cycled_half(name: &str, step: u8, area: Rect, gap: i64) -> Rect {
+    let (parts, of) = [(1, 2), (2, 3), (1, 3)][usize::from(step % 3)];
+    let (w, h) = (area.w * parts / of, area.h * parts / of);
+    let tile = match name {
+        "right-half" => Rect::new(area.right() - w, area.y, w, area.h),
+        "top-half" => Rect::new(area.x, area.y, area.w, h),
+        "bottom-half" => Rect::new(area.x, area.bottom() - h, area.w, h),
+        _ => Rect::new(area.x, area.y, w, area.h),
+    };
+    apply_gap(tile, area, gap)
+}
+
+/// Slides a window that would not shrink enough back onto its screen.
+fn kept_on_screen(window: Rect, area: Rect) -> Rect {
+    Rect::new(
+        window.x.min(area.right() - window.w).max(area.x),
+        window.y.min(area.bottom() - window.h).max(area.y),
+        window.w,
+        window.h,
+    )
+}
+
 /// Screens ordered left to right, then top to bottom, like Rectangle's display cycling.
 pub fn sort_screens(screens: &[Rect]) -> Vec<Rect> {
     let mut sorted: Vec<Rect> = screens.iter().copied().take(MAX_SCREENS).collect();
@@ -280,37 +484,104 @@ pub fn move_between_screens(window: Rect, from: Rect, to: Rect) -> Rect {
     )
 }
 
-/// The layout a dragged window snaps to when the cursor reaches a screen edge or corner.
+/// The parts of a screen's edge a window can be dropped on, clockwise from the top left.
+pub const SNAP_AREAS: &[&str] = &[
+    "top-left",
+    "top",
+    "top-right",
+    "right",
+    "bottom-right",
+    "bottom",
+    "bottom-left",
+    "left",
+];
+/// An area that snaps nothing.
+pub const SNAP_NONE: &str = "none";
+/// Top or bottom edge: the third under the cursor.
+pub const SNAP_THIRDS: &str = "thirds";
+/// Left or right edge: that half, or the top or bottom half near the edge's ends.
+pub const SNAP_SIDE: &str = "side";
+
+pub fn default_snap_areas() -> BTreeMap<String, String> {
+    [
+        ("top-left", "top-left"),
+        ("top", "maximize"),
+        ("top-right", "top-right"),
+        ("right", SNAP_SIDE),
+        ("bottom-right", "bottom-right"),
+        ("bottom", SNAP_THIRDS),
+        ("bottom-left", "bottom-left"),
+        ("left", SNAP_SIDE),
+    ]
+    .into_iter()
+    .map(|(area, layout)| (area.to_string(), layout.to_string()))
+    .collect()
+}
+
+/// Whether an area may hold this choice. Moves, resizes and display jumps make no sense as a drop.
+pub fn valid_snap_choice(area: &str, choice: &str) -> bool {
+    match choice {
+        SNAP_NONE => true,
+        SNAP_THIRDS => matches!(area, "top" | "bottom"),
+        SNAP_SIDE => matches!(area, "left" | "right"),
+        layout => {
+            LAYOUTS.contains(&layout)
+                && (uses_gap(layout) || matches!(layout, "center" | "almost-maximize"))
+        }
+    }
+}
+
+/// The edge or corner of `screen` the cursor has reached.
+pub fn snap_area(cursor: (i64, i64), screen: Rect, edge: i64, corner: i64) -> Option<&'static str> {
+    let (x, y) = cursor;
+    if x < screen.x || y < screen.y || x >= screen.right() || y >= screen.bottom() {
+        return None;
+    }
+    let (left, right) = (x - screen.x, screen.right() - 1 - x);
+    let (top, bottom) = (y - screen.y, screen.bottom() - 1 - y);
+    if left.min(right).min(top).min(bottom) >= edge {
+        return None;
+    }
+    Some(
+        match (left < corner, right < corner, top < corner, bottom < corner) {
+            (true, _, true, _) => "top-left",
+            (_, true, true, _) => "top-right",
+            (true, _, _, true) => "bottom-left",
+            (_, true, _, true) => "bottom-right",
+            _ if left < edge => "left",
+            _ if right < edge => "right",
+            _ if top < edge => "top",
+            _ => "bottom",
+        },
+    )
+}
+
+/// The layout a dragged window snaps to with the cursor here, from the user's snap areas.
 pub fn cursor_snap_layout(
     cursor: (i64, i64),
     screen: Rect,
     edge: i64,
     corner: i64,
+    areas: &BTreeMap<String, String>,
 ) -> Option<&'static str> {
-    let (x, y) = cursor;
-    if x < screen.x || y < screen.y || x >= screen.right() || y >= screen.bottom() {
-        return None;
-    }
-    let near_left = x - screen.x < edge;
-    let near_right = screen.right() - 1 - x < edge;
-    let near_top = y - screen.y < edge;
-    let near_bottom = screen.bottom() - 1 - y < edge;
-    let corner_left = x - screen.x < corner;
-    let corner_right = screen.right() - 1 - x < corner;
-    let corner_top = y - screen.y < corner;
-    let corner_bottom = screen.bottom() - 1 - y < corner;
-    if !(near_left || near_right || near_top || near_bottom) {
-        return None;
-    }
-    match (corner_left, corner_right, corner_top, corner_bottom) {
-        (true, _, true, _) => Some("top-left"),
-        (_, true, true, _) => Some("top-right"),
-        (true, _, _, true) => Some("bottom-left"),
-        (_, true, _, true) => Some("bottom-right"),
-        _ if near_left => Some("left-half"),
-        _ if near_right => Some("right-half"),
-        _ if near_top => Some("maximize"),
-        _ => None,
+    let area = snap_area(cursor, screen, edge, corner)?;
+    match areas.get(area)?.as_str() {
+        SNAP_NONE => None,
+        SNAP_THIRDS => Some(match (cursor.0 - screen.x) * 3 / screen.w.max(1) {
+            0 => "first-third",
+            1 => "center-third",
+            _ => "last-third",
+        }),
+        SNAP_SIDE => Some(if cursor.1 - screen.y < SIDE_END_ZONE.min(screen.h / 6) {
+            "top-half"
+        } else if screen.bottom() - 1 - cursor.1 < SIDE_END_ZONE.min(screen.h / 6) {
+            "bottom-half"
+        } else if area == "left" {
+            "left-half"
+        } else {
+            "right-half"
+        }),
+        choice => LAYOUTS.iter().copied().find(|layout| *layout == choice),
     }
 }
 
@@ -340,13 +611,34 @@ pub enum WindowError {
 
 pub trait WindowBackend {
     fn focused(&mut self) -> Result<FocusedWindow, WindowError>;
-    fn set_frame(&mut self, pid: i32, frame: Rect) -> Result<(), WindowError>;
+    /// Moves the window and returns the frame it really took: apps may refuse or round a size.
+    fn set_frame(&mut self, pid: i32, frame: Rect) -> Result<Rect, WindowError>;
+    fn move_pointer(&mut self, _to: (i64, i64)) {}
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowOptions {
     pub gap: i64,
     pub skip_apps: Vec<String>,
+    pub repeat: Repeat,
+    /// The pointer goes along when a window moves to another display.
+    pub move_pointer: bool,
+    /// Dragging a snapped window away gives it back the size it had before.
+    pub restore_on_drag: bool,
+    pub snap_areas: BTreeMap<String, String>,
+}
+
+impl Default for WindowOptions {
+    fn default() -> Self {
+        Self {
+            gap: 0,
+            skip_apps: Vec::new(),
+            repeat: Repeat::Nothing,
+            move_pointer: false,
+            restore_on_drag: true,
+            snap_areas: default_snap_areas(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -357,16 +649,25 @@ pub enum Outcome {
     Refused(&'static str),
 }
 
-/// Remembers each window's frame from before our last move so Restore can undo it.
+#[derive(Clone, Debug)]
+struct Placed {
+    original: Rect,
+    applied: Rect,
+    layout: String,
+    step: u8,
+}
+
+/// Remembers each window's frame from before our last move so Restore can undo it, and what that
+/// move was so the same shortcut pressed again can be told apart.
 #[derive(Default)]
 pub struct History {
-    entries: HashMap<i32, (Rect, Rect)>,
+    entries: HashMap<i32, Placed>,
     order: Vec<i32>,
 }
 
 impl History {
-    fn remember(&mut self, pid: i32, original: Rect, applied: Rect) {
-        if self.entries.insert(pid, (original, applied)).is_none() {
+    fn remember(&mut self, pid: i32, placed: Placed) {
+        if self.entries.insert(pid, placed).is_none() {
             self.order.push(pid);
             if self.order.len() > MAX_RESTORE_ENTRIES {
                 let oldest = self.order.remove(0);
@@ -375,10 +676,35 @@ impl History {
         }
     }
 
+    /// The last move, if the window still is where that move left it.
+    fn placed(&self, pid: i32, frame: Rect) -> Option<&Placed> {
+        self.entries
+            .get(&pid)
+            .filter(|placed| placed.applied.near(frame))
+    }
+
     fn forget(&mut self, pid: i32) {
         self.entries.remove(&pid);
         self.order.retain(|known| *known != pid);
     }
+}
+
+/// Gives a snapped window that is being dragged away its earlier size, kept under the cursor.
+/// Returns the new frame, or None when it was not snapped by us.
+pub fn restore_dragged(
+    history: &mut History,
+    backend: &mut impl WindowBackend,
+    pressed: &FocusedWindow,
+    now: Rect,
+    cursor: (i64, i64),
+) -> Option<Rect> {
+    let original = history.placed(pressed.pid, pressed.frame)?.original;
+    history.forget(pressed.pid);
+    let along = (cursor.0 - now.x).clamp(0, now.w);
+    let x = cursor.0 - along * original.w / now.w.max(1);
+    backend
+        .set_frame(pressed.pid, Rect::new(x, now.y, original.w, original.h))
+        .ok()
 }
 
 pub fn apply(
@@ -423,42 +749,88 @@ pub fn apply_to_window(
     let Some(index) = preferred.or_else(|| screen_index(window.frame, &screens)) else {
         return Err(WindowError::NoWindow);
     };
+    let before = history.placed(window.pid, window.frame).cloned();
+    let repeats = before
+        .as_ref()
+        .filter(|placed| placed.layout == layout_name && is_half(layout_name));
+    let mut destination = index;
+    let mut step = 0;
     let target = match layout_name {
-        "restore" => match history.entries.get(&window.pid) {
-            Some((original, applied)) if *applied == window.frame => *original,
-            _ => return Ok(Outcome::Unchanged),
+        "restore" => match &before {
+            Some(placed) => placed.original,
+            None => return Ok(Outcome::Unchanged),
         },
         "next-display" | "previous-display" => {
             if screens.len() < 2 {
                 return Ok(Outcome::Refused("There is only one display."));
             }
             let count = screens.len();
-            let next = if layout_name == "next-display" {
+            destination = if layout_name == "next-display" {
                 (index + 1) % count
             } else {
                 (index + count - 1) % count
             };
-            move_between_screens(window.frame, screens[index], screens[next])
+            let maximized = layout("maximize", screens[index], window.frame, options.gap)
+                .is_some_and(|full| full.near(window.frame));
+            if maximized {
+                layout("maximize", screens[destination], window.frame, options.gap)
+                    .unwrap_or(screens[destination])
+            } else {
+                move_between_screens(window.frame, screens[index], screens[destination])
+            }
         }
-        name => match layout(name, screens[index], window.frame, options.gap) {
-            Some(frame) => frame,
-            None => return Ok(Outcome::Unchanged),
+        name => match (repeats, options.repeat) {
+            (Some(placed), Repeat::CycleSize) => {
+                step = (placed.step + 1) % 3;
+                cycled_half(name, step, screens[index], options.gap)
+            }
+            (Some(_), Repeat::NextDisplay) if screens.len() > 1 => {
+                // Left goes on leftwards and arrives on the right half of the next display.
+                let count = screens.len();
+                let (to, half) = match name {
+                    "left-half" => ((index + count - 1) % count, "right-half"),
+                    "right-half" => ((index + 1) % count, "left-half"),
+                    other => ((index + 1) % count, other),
+                };
+                destination = to;
+                match layout(half, screens[to], window.frame, options.gap) {
+                    Some(frame) => frame,
+                    None => return Ok(Outcome::Unchanged),
+                }
+            }
+            _ => match layout(name, screens[index], window.frame, options.gap) {
+                Some(frame) => frame,
+                None => return Ok(Outcome::Unchanged),
+            },
         },
     };
-    if target == window.frame {
+    let original = before.map_or(window.frame, |placed| placed.original);
+    let placed = |applied| Placed {
+        original,
+        applied,
+        layout: layout_name.to_string(),
+        step,
+    };
+    if target.near(window.frame) {
+        if layout_name != "restore" {
+            history.remember(window.pid, placed(window.frame));
+        }
         return Ok(Outcome::Unchanged);
     }
-    let original = match history.entries.get(&window.pid) {
-        Some((original, applied)) if *applied == window.frame => *original,
-        _ => window.frame,
-    };
-    backend.set_frame(window.pid, target)?;
+    let mut landed = backend.set_frame(window.pid, target)?;
     if layout_name == "restore" {
         history.forget(window.pid);
-    } else {
-        history.remember(window.pid, original, target);
+        return Ok(Outcome::Applied(landed));
     }
-    Ok(Outcome::Applied(target))
+    let kept = kept_on_screen(landed, screens[destination]);
+    if !kept.near(landed) {
+        landed = backend.set_frame(window.pid, kept)?;
+    }
+    if destination != index && options.move_pointer {
+        backend.move_pointer(landed.center());
+    }
+    history.remember(window.pid, placed(landed));
+    Ok(Outcome::Applied(landed))
 }
 
 // ---------------------------------------------------------------------------
@@ -468,6 +840,8 @@ pub fn apply_to_window(
 const DRAG_START_DISTANCE: i64 = 4;
 const EDGE_ZONE: i64 = 5;
 const CORNER_ZONE: i64 = 40;
+/// How far from its ends a side edge stands for the top or bottom half.
+const SIDE_END_ZONE: i64 = 145;
 const SIZE_TOLERANCE: i64 = 2;
 /// Drag events to wait for the window to start following the cursor before treating the press as not a title-bar drag.
 const DRAG_MOVE_RETRIES: u8 = 12;
@@ -572,7 +946,7 @@ impl DragTracker {
                 self.on_move(cursor, read_window, options)
             }
             Phase::Dragging { window, zone } => {
-                let next = Self::zone_at(cursor, window, options.gap);
+                let next = Self::zone_at(cursor, window, &options.snap_areas);
                 if next == *zone {
                     return Preview::Unchanged;
                 }
@@ -596,7 +970,7 @@ impl DragTracker {
     fn zone_at(
         cursor: (i64, i64),
         window: &FocusedWindow,
-        _gap: i64,
+        areas: &BTreeMap<String, String>,
     ) -> Option<(&'static str, Rect)> {
         if window.frames.len() != window.screens.len() {
             return None;
@@ -609,8 +983,24 @@ impl DragTracker {
         })?;
         let frame = window.frames[index];
         let corner = CORNER_ZONE.min(frame.w / 6).min(frame.h / 6);
-        cursor_snap_layout(cursor, frame, EDGE_ZONE, corner)
+        cursor_snap_layout(cursor, frame, EDGE_ZONE, corner, areas)
             .map(|name| (name, window.screens[index]))
+    }
+
+    /// The window as it was when pressed, just as a title-bar drag of it begins.
+    pub fn pressed(&self) -> Option<&FocusedWindow> {
+        match &self.phase {
+            Phase::Pressed { window, .. } => window.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The dragged window, once the press has become a title-bar drag.
+    pub fn dragging(&mut self) -> Option<&mut FocusedWindow> {
+        match &mut self.phase {
+            Phase::Dragging { window, .. } => Some(window),
+            _ => None,
+        }
     }
 
     /// Ends the drag; returns the layout to apply when the button was released in an edge zone.
@@ -639,6 +1029,10 @@ mod tests {
         window: FocusedWindow,
         moves: Vec<(i32, Rect)>,
         fail: Option<WindowError>,
+        /// The app rounds sizes down to this many points, as Terminal does.
+        grid: i64,
+        smallest: i64,
+        pointer: Option<(i64, i64)>,
     }
 
     impl Fake {
@@ -655,6 +1049,9 @@ mod tests {
                 },
                 moves: Vec::new(),
                 fail: None,
+                grid: 1,
+                smallest: 1,
+                pointer: None,
             }
         }
     }
@@ -666,10 +1063,19 @@ mod tests {
                 None => Ok(self.window.clone()),
             }
         }
-        fn set_frame(&mut self, pid: i32, frame: Rect) -> Result<(), WindowError> {
+        fn set_frame(&mut self, pid: i32, frame: Rect) -> Result<Rect, WindowError> {
             self.moves.push((pid, frame));
+            let frame = Rect::new(
+                frame.x,
+                frame.y,
+                frame.w.max(self.smallest) / self.grid * self.grid,
+                frame.h / self.grid * self.grid,
+            );
             self.window.frame = frame;
-            Ok(())
+            Ok(frame)
+        }
+        fn move_pointer(&mut self, to: (i64, i64)) {
+            self.pointer = Some(to);
         }
     }
 
@@ -859,11 +1265,15 @@ mod tests {
     #[test]
     fn dragging_to_an_edge_or_corner_picks_a_snap_layout() {
         let screen = Rect::new(0, 0, 1000, 800);
-        let zone = |x, y| cursor_snap_layout((x, y), screen, 5, 40);
+        let zone = |x, y| cursor_snap_layout((x, y), screen, 5, 40, &default_snap_areas());
         assert_eq!(zone(0, 400), Some("left-half"));
         assert_eq!(zone(999, 400), Some("right-half"));
         assert_eq!(zone(500, 0), Some("maximize"));
-        assert_eq!(zone(500, 799), None);
+        assert_eq!(zone(100, 799), Some("first-third"));
+        assert_eq!(zone(500, 799), Some("center-third"));
+        assert_eq!(zone(900, 799), Some("last-third"));
+        assert_eq!(zone(0, 60), Some("top-half"));
+        assert_eq!(zone(999, 720), Some("bottom-half"));
         assert_eq!(zone(10, 0), Some("top-left"));
         assert_eq!(zone(990, 2), Some("top-right"));
         assert_eq!(zone(2, 790), Some("bottom-left"));
@@ -952,8 +1362,8 @@ mod tests {
         let mut history = History::default();
         let mut fake = Fake::new(Rect::new(100, 100, 400, 300));
         let skip = WindowOptions {
-            gap: 0,
             skip_apps: vec!["COM.APPLE.SAFARI".into()],
+            ..WindowOptions::default()
         };
         assert_eq!(
             apply(&mut history, &mut fake, "left-half", &skip),
@@ -1004,7 +1414,15 @@ mod tests {
     fn history_is_bounded_and_forgets_the_oldest_window() {
         let mut history = History::default();
         for pid in 0..(MAX_RESTORE_ENTRIES as i32 + 5) {
-            history.remember(pid, Rect::new(0, 0, 1, 1), Rect::new(1, 1, 1, 1));
+            history.remember(
+                pid,
+                Placed {
+                    original: Rect::new(0, 0, 1, 1),
+                    applied: Rect::new(1, 1, 1, 1),
+                    layout: "left-half".into(),
+                    step: 0,
+                },
+            );
         }
         assert_eq!(history.entries.len(), MAX_RESTORE_ENTRIES);
         assert!(!history.entries.contains_key(&0));
@@ -1151,8 +1569,8 @@ mod tests {
             Preview::Unchanged
         );
         let skip = WindowOptions {
-            gap: 0,
             skip_apps: vec!["com.apple.safari".into()],
+            ..WindowOptions::default()
         };
         let mut tracker = DragTracker::default();
         tracker.on_down((400, 210), Some(start));
@@ -1203,5 +1621,188 @@ mod tests {
             Some(second),
         );
         assert_eq!(outcome, Ok(Outcome::Applied(Rect::new(1000, 25, 500, 775))));
+    }
+
+    #[test]
+    fn fourths_and_sixths_tile_the_screen_and_center_two_thirds_is_centred() {
+        let cur = Rect::new(0, 0, 10, 10);
+        let area = Rect::new(10, 0, 1202, 601);
+        let at = |name: &str| layout(name, area, cur, 0).unwrap();
+        for row in [
+            &[
+                "first-fourth",
+                "second-fourth",
+                "third-fourth",
+                "last-fourth",
+            ][..],
+            &["top-left-sixth", "top-center-sixth", "top-right-sixth"],
+            &[
+                "bottom-left-sixth",
+                "bottom-center-sixth",
+                "bottom-right-sixth",
+            ],
+            &["first-three-fourths", "last-fourth"],
+            &["first-fourth", "last-three-fourths"],
+        ] {
+            assert_eq!(at(row[0]).x, area.x);
+            for pair in row.windows(2) {
+                assert_eq!(at(pair[0]).right(), at(pair[1]).x, "{pair:?}");
+            }
+            assert_eq!(at(row[row.len() - 1]).right(), area.right());
+        }
+        assert_eq!(at("top-left-sixth").bottom(), at("bottom-left-sixth").y);
+        assert_eq!(at("bottom-left-sixth").bottom(), area.bottom());
+        let (two, three) = (at("center-two-thirds"), at("center-three-fourths"));
+        assert!((two.center().0 - area.center().0).abs() <= 1 && two.w == 801);
+        assert!((three.center().0 - area.center().0).abs() <= 1 && three.w == 901);
+        for name in LAYOUTS {
+            let has_frame = !matches!(*name, "restore" | "next-display" | "previous-display");
+            assert_eq!(layout(name, area, cur, 0).is_some(), has_frame, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_rounds_its_size_still_restores_and_repeats() {
+        let original = Rect::new(100, 100, 400, 300);
+        let mut fake = Fake::new(original);
+        fake.grid = 50;
+        let mut history = History::default();
+        assert_eq!(
+            run(&mut fake, &mut history, "bottom-half"),
+            Outcome::Applied(Rect::new(0, 412, 1200, 350))
+        );
+        assert_eq!(
+            run(&mut fake, &mut history, "restore"),
+            Outcome::Applied(original)
+        );
+    }
+
+    #[test]
+    fn a_window_that_cannot_shrink_enough_stays_on_its_screen() {
+        let mut fake = Fake::new(Rect::new(0, 100, 900, 300));
+        fake.smallest = 800;
+        let mut history = History::default();
+        assert_eq!(
+            run(&mut fake, &mut history, "right-half"),
+            Outcome::Applied(Rect::new(400, 25, 800, 775))
+        );
+    }
+
+    #[test]
+    fn the_same_half_again_does_what_the_user_chose() {
+        let mut history = History::default();
+        let mut fake = Fake::new(Rect::new(100, 100, 400, 300));
+        let cycle = WindowOptions {
+            repeat: Repeat::CycleSize,
+            ..WindowOptions::default()
+        };
+        let widths: Vec<i64> = (0..4)
+            .map(|_| {
+                apply(&mut history, &mut fake, "right-half", &cycle).unwrap();
+                assert_eq!(fake.window.frame.right(), SCREEN.right());
+                fake.window.frame.w
+            })
+            .collect();
+        assert_eq!(widths, [600, 800, 400, 600]);
+        apply(&mut history, &mut fake, "restore", &cycle).unwrap();
+        assert_eq!(fake.window.frame, Rect::new(100, 100, 400, 300));
+
+        let second = Rect::new(1200, 0, 1000, 800);
+        fake.window.screens = vec![SCREEN, second];
+        let onwards = WindowOptions {
+            repeat: Repeat::NextDisplay,
+            move_pointer: true,
+            ..WindowOptions::default()
+        };
+        apply(&mut history, &mut fake, "right-half", &onwards).unwrap();
+        assert_eq!(fake.pointer, None);
+        apply(&mut history, &mut fake, "right-half", &onwards).unwrap();
+        assert_eq!(fake.window.frame, Rect::new(1200, 0, 500, 800));
+        assert_eq!(fake.pointer, Some((1450, 400)));
+        // Already there before the first press: that press counts, the second goes on.
+        let mut history = History::default();
+        fake.window.frame = Rect::new(600, 25, 600, 775);
+        assert_eq!(
+            apply(&mut history, &mut fake, "right-half", &onwards),
+            Ok(Outcome::Unchanged)
+        );
+        apply(&mut history, &mut fake, "right-half", &onwards).unwrap();
+        assert_eq!(fake.window.frame.x, 1200);
+    }
+
+    #[test]
+    fn a_maximized_window_stays_maximized_on_another_display_with_a_gap() {
+        let second = Rect::new(1200, 0, 1000, 800);
+        let options = WindowOptions {
+            gap: 10,
+            ..WindowOptions::default()
+        };
+        let mut fake = Fake::new(Rect::new(10, 35, 1180, 755));
+        fake.window.screens = vec![SCREEN, second];
+        let mut history = History::default();
+        apply(&mut history, &mut fake, "next-display", &options).unwrap();
+        assert_eq!(fake.window.frame, Rect::new(1210, 10, 980, 780));
+    }
+
+    #[test]
+    fn dragging_a_snapped_window_away_gives_back_its_size_under_the_cursor() {
+        let mut fake = Fake::new(Rect::new(100, 100, 400, 300));
+        let mut history = History::default();
+        run(&mut fake, &mut history, "left-half");
+        let pressed = fake.window.clone();
+        let now = Rect::new(20, 60, 600, 775);
+        let back = restore_dragged(&mut history, &mut fake, &pressed, now, (320, 70)).unwrap();
+        assert_eq!(back, Rect::new(120, 60, 400, 300));
+        assert_eq!(
+            restore_dragged(&mut history, &mut fake, &pressed, now, (320, 70)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_menu_lists_every_layout_once_with_the_settings_page_names() {
+        let page = include_str!("../../assets/officekit-global-desktop.js");
+        let mut listed: Vec<&str> = Vec::new();
+        for (layout, name) in MENU_GROUPS.iter().flat_map(|(_, rows)| rows.iter()) {
+            assert!(
+                page.contains(&format!("['{layout}', '{name}']")),
+                "{layout}"
+            );
+            listed.push(layout);
+        }
+        listed.sort_unstable();
+        let mut all = LAYOUTS.to_vec();
+        all.sort_unstable();
+        assert_eq!(listed, all);
+        for layout in LAYOUTS {
+            let picture = layout_picture(layout);
+            assert_eq!(picture.len() as u32, PICTURE_SIZE.0 * PICTURE_SIZE.1 * 4);
+            assert!(picture.chunks(4).any(|pixel| pixel[3] == 255), "{layout}");
+        }
+        assert_ne!(layout_picture("left-half"), layout_picture("right-half"));
+    }
+
+    #[test]
+    fn snap_areas_take_only_choices_that_make_sense() {
+        let areas = default_snap_areas();
+        assert_eq!(areas.len(), SNAP_AREAS.len());
+        for (area, choice) in &areas {
+            assert!(SNAP_AREAS.contains(&area.as_str()) && valid_snap_choice(area, choice));
+        }
+        assert!(valid_snap_choice("left", "first-fourth"));
+        assert!(!valid_snap_choice("left", SNAP_THIRDS));
+        assert!(!valid_snap_choice("bottom", SNAP_SIDE));
+        for bad in ["restore", "next-display", "larger", "move-left", "nope", ""] {
+            assert!(!valid_snap_choice("top", bad), "{bad}");
+        }
+        let mut areas = areas;
+        areas.insert("top".into(), SNAP_NONE.into());
+        areas.insert("left".into(), "first-third".into());
+        let screen = Rect::new(0, 0, 1000, 800);
+        assert_eq!(cursor_snap_layout((500, 0), screen, 5, 40, &areas), None);
+        assert_eq!(
+            cursor_snap_layout((0, 400), screen, 5, 40, &areas),
+            Some("first-third")
+        );
     }
 }

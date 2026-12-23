@@ -133,10 +133,49 @@ test('Storage opens on the last check, deletes ticked caches only after 1.0.190�
   await expect(v(page).locator('#storage-done')).toContainText('1.2 GB freed');
   await expect(v(page).locator('#storage-done')).toContainText('Free space 60 GB → 61.2 GB.');
   await expect(v(page).locator('#storage-done')).toContainText('Deleted · 1 file in use was kept');
-  await expect(status(page)).toContainText('✓ 1.2 GB freed');
+  // Said once: the card. Nothing is left to do, so the bar goes, and "Checked … ago" no longer describes the page.
+  await expect(page.locator('#abar')).not.toHaveClass(/\bon\b/);
+  await expect(v(page)).not.toContainText('Checked ');
+  await expect(v(page).locator('#storage-check-now')).toHaveText('Check again');
   expect(hits.find(h => h.path === '/api/storage-cleanup-plans').body).toEqual({ scanId: 'scan-1', candidateIds: [xc.id] });
   expect(await calls(page, 'storage_cleanup_apply')).toEqual([{ planId: 'plan-1' }]);
   expect(problems).toEqual([]);
+});
+
+test('while a cleanup runs the page is the cleanup: current group, sizes, a real count, nothing to tick, and Cancel stops it', async ({ page }) => {
+  const xc = cand('xcode', 'DerivedData-App', 1.2 * GB), xc2 = cand('xcode', 'DerivedData-Site', 0.8 * GB), br = cand('browser', 'Safari', 0.4 * GB);
+  const p = plan([xc, xc2, br]);
+  let answer = { id: 'plan-1', state: 'running', phase: 'checking', done: 0, total: 3, movedBytes: 0, currentId: null, currentBytes: 0, items: [], stopRequested: false };
+  const { hits } = await start(page, { latest: scan(report([xc, xc2, br])), routes: { '/api/storage-cleanup-plans': p, '/api/storage-cleanup-plans/plan-1/execution': () => answer } });
+  await page.evaluate(() => { window.__hold.storage_cleanup_apply = true; });
+  await open(page, 'storage_analyzer');
+  await page.locator('#b-act').click();
+  await page.locator('#sto-go').click();
+  const work = v(page).locator('#storage-working');
+  await expect(work.locator('.wk-t')).toHaveText('Checking which files are in use…', { timeout: 1000 });
+  await expect(v(page).locator('[role=checkbox]')).toHaveCount(0);
+  await expect(page.locator('#b-act')).toHaveText('Cancel');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  answer = { ...answer, phase: 'working', done: 1, movedBytes: 1.6 * GB, currentId: xc2.id, currentBytes: 0.4 * GB, items: [{ id: xc.id, status: 'deleted', sizeBytes: 1.2 * GB }] };
+  await expect(work.locator('.wk-t')).toHaveText('Deleting Xcode');
+  await expect(work.locator('.wk-s')).toHaveText('DerivedData-Site');
+  await expect(work.locator('.wk-n')).toHaveText('1 of 3');
+  await expect(work.locator('.wk-bar')).toHaveAttribute('aria-valuenow', '50');
+  await expect(work.locator('.wk-big')).toHaveText('1.6 GB freed so far');
+  await expect(work.locator('[data-wkr=xcode]')).toHaveAttribute('data-s', 'run');
+  await expect(work.locator('[data-wkr=browser]')).toHaveAttribute('data-s', 'wait');
+  answer = { ...answer, done: 2, movedBytes: 2 * GB, currentId: br.id, currentBytes: 0, items: [{ id: xc.id, status: 'deleted', sizeBytes: 1.2 * GB }, { id: xc2.id, status: 'deleted', sizeBytes: 0.8 * GB }] };
+  await expect(work.locator('[data-wkr=xcode]')).toHaveAttribute('data-s', 'done');
+  await expect(work.locator('[data-wkr=xcode] .v')).toHaveText('2 GB');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#b-act')).toHaveText('Stopping…');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await expect.poll(() => hits.filter(h => h.method === 'DELETE').length).toBeGreaterThan(0);
+  await page.evaluate(o => window.__hold.storage_cleanup_apply(o), { id: 'plan-1', items: [{ id: xc.id, status: 'deleted', sizeBytes: 1.2 * GB, message: 'Deleted.' }, { id: xc2.id, status: 'deleted', sizeBytes: 0.8 * GB, message: 'Deleted.' },
+    { id: br.id, status: 'skipped', sizeBytes: 0, message: 'Stopped before this item.' }], movedBytes: 0, measuredFreeSpaceChangeBytes: 0, trashOccupancyIncreaseBytes: 0, reclaimedBytes: 2 * GB });
+  await expect(v(page).locator('#storage-done')).toContainText('Stopped. 2 GB freed');
+  await expect(v(page).locator('#storage-done')).toContainText('1 item was not reached because you stopped.');
+  await expect(v(page).locator('#storage-done')).not.toContainText('left where');
 });
 
 test('your files go to the Trash without a sheet; Empty Trash asks, then empties through the shell', async ({ page }) => {
@@ -228,7 +267,7 @@ test('Find similar photos opens a set: the sharpest is kept, the rest are sugges
 });
 
 test('Applications: Apple and running apps can’t be ticked, the sheet names the app, and Quit asks while it moves', async ({ page }) => {
-  const done = { id: 'rp-1', items: [{ id: APPS.apps[0].id, path: '/Applications/Sketch Pad.app', status: 'moved', sizeBytes: 2e9, message: 'Moved to Trash.' }], movedBytes: 2e9 };
+  const done = { id: 'rp-1', items: [{ id: APPS.apps[0].id, path: '/Applications/Sketch Pad.app', status: 'moved', sizeBytes: 2e9, message: 'Moved to Trash.', reason: '' }], movedBytes: 2e9 };
   await start(page, { native: { application_scan_start: appStatus(APPS) },
     routes: { '/api/application-removal-plans': { id: 'rp-1', expiresAt: NOW + 300, apps: [{ id: APPS.apps[0].id, name: 'Sketch Pad', sizeBytes: 2e9 }], orphanIds: [], estimatedBytes: 2e9 } } });
   await page.evaluate(() => { window.__hold.application_removal_apply = true; });
@@ -246,7 +285,8 @@ test('Applications: Apple and running apps can’t be ticked, the sheet names th
   await expect(page.locator('#sheet.on h2')).toHaveText('Move Sketch Pad to the Trash?');
   await expect(page.locator('#sheet.on')).toContainText('Their settings go too. You can put them back from Restore from Trash.');
   await page.locator('#apps-go').click();
-  await expect(status(page)).toHaveText('Moving to Trash…');
+  await expect(v(page).locator('#apps-working [data-wkr]')).toContainText('Sketch Pad');
+  await expect(v(page).locator('[role=checkbox]')).toHaveCount(0);
   // 1.0.190's quit guard: a removal is a file operation, so Quit asks first.
   await fire(page, 'quick-access', { action: 'quit' });
   await expect(page.locator('#sheet.on')).toContainText('Quitting stops the active recording or file operations.');
@@ -262,6 +302,28 @@ test('Applications: Apple and running apps can’t be ticked, the sheet names th
   expect(await calls(page, 'application_removal_apply')).toEqual([{ planId: 'rp-1' }]);
   await fire(page, 'quick-access', { action: 'quit' });
   await expect.poll(() => calls(page, 'officekit_quit').then(c => c.length)).toBe(1);
+});
+
+test('Applications: an app macOS would not let go is not a success; it says why and offers the way out', async ({ page }) => {
+  const why = 'macOS did not let OfficeKit move this app. Allow OfficeKit in App Management, then try again.';
+  await start(page, { native: { application_scan_start: appStatus(APPS), application_reveal: true, security_settings_open: { state: 'opened' },
+    application_removal_apply: { id: 'rp-1', items: [{ id: APPS.apps[0].id, path: '/Applications/Sketch Pad.app', status: 'failed', sizeBytes: 0, message: why, reason: 'app-management' }], movedBytes: 0 } },
+    routes: { '/api/application-removal-plans': { id: 'rp-1', expiresAt: NOW + 300, apps: [{ id: APPS.apps[0].id, name: 'Sketch Pad', sizeBytes: 2e9 }], orphanIds: [], estimatedBytes: 2e9 } } });
+  await open(page, 'applications');
+  await v(page).locator(`[data-app="${APPS.apps[0].id}"]`).click();
+  await page.locator('#b-act').click();
+  await page.locator('#apps-go').click();
+  const done = v(page).locator('#apps-done');
+  await expect(done).toContainText('Sketch Pad was not moved');
+  await expect(done).toContainText(why);
+  await expect(done.locator('.rhead .ok')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('moved to Trash');
+  await expect(done).not.toContainText('Put items back');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await done.getByText('Open App Management').click();
+  await done.getByText('Show in Finder').click();
+  expect(await calls(page, 'security_settings_open')).toEqual([{ pane: 'app-management' }]);
+  expect(await calls(page, 'application_reveal')).toEqual([{ scanId: 'apps-1', itemId: APPS.apps[0].id }]);
 });
 
 test('Quit asks while a File utilities job runs (1.0.190’s tray guard)', async ({ page }) => {

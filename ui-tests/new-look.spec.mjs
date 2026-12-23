@@ -125,3 +125,51 @@ test('a very wide window is used: Settings in columns, Tools across, and the fil
   expect(await edges('#wall .nl-job')).toBeGreaterThan(1);
   expect(problems).toEqual([]);
 });
+
+test('a wide window puts the file and its pages beside the choices; a narrow one puts them back in one column', async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  const problems = await open(page);
+  await goTool(page, 'pdf_compress');
+  await page.locator('#v-tool [data-tact="choose"]').first().click();
+  await expect(page.locator('#dk figure')).toHaveCount(8);
+  await expect(page.locator('#dk')).toContainText('The first 8 of 22 pages');
+  const at = s => page.locator(s).evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.left, r: r.right, y: r.top }; });
+  expect((await at('#tfields')).x).toBeGreaterThan((await at('#tinput')).r);
+  expect((await at('#pcx')).x).toBeGreaterThan((await at('#dk')).r);
+  await expect(page.locator('#pcx .wyg b')).toHaveAttribute('title', 'Site-survey-photos_compressed.pdf');
+  await page.locator('#f-level, #tfields select').first().focus();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(page.locator('#dk')).toHaveCount(0);
+  await expect(page.locator('#tfields select').first()).toBeFocused(); // moving the parts keeps the place
+  expect(await page.locator('#v-tool .tool').evaluate(t => [...t.querySelectorAll('#tinput,#tfields,#pcx,#tresult')].map(e => e.id))).toEqual(['tinput', 'tfields', 'pcx', 'tresult']);
+  expect(await noHorizontalOverflow(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test('time zone suggestions are a list: one row each, no place twice, none under the bar', async ({ page }) => {
+  await open(page);
+  await goTool(page, 'time_zone_converter');
+  await page.locator('[data-tzedit="add"]').click();
+  await page.locator('#tzq').fill('india');
+  const rows = page.locator('#tzhits [role="option"]');
+  const names = await rows.locator('b').allTextContents();
+  expect(names.length).toBeGreaterThan(3);
+  expect(new Set(names).size).toBe(names.length);
+  await expect.poll(() => page.evaluate(() => { const b = [...document.querySelectorAll('#tzhits [role="option"]')].map(x => x.getBoundingClientRect());
+    return b.every((r, i) => !i || r.top >= b[i - 1].bottom) && b.at(-1).bottom <= document.querySelector('#abar').getBoundingClientRect().top; })).toBe(true);
+});
+
+test('Glass is chosen by pressing its picture; memory use lines up whether or not an app can be quit', async ({ page }) => {
+  await open(page);
+  await page.locator('.tbar [data-nav="settings"]').click();
+  const boxes = page.locator('.ps-glass button');
+  await expect(boxes).toHaveCount(3);
+  await boxes.nth(2).click();
+  await expect(page.locator('.ps-glass [aria-pressed="true"]')).toContainText('Solid');
+  await expect(page.locator('#v-settings')).not.toContainText('What you work with most');
+  await page.locator('.tbar [data-nav="start"], .tbar [data-nav="home"]').first().click();
+  await page.locator('[data-fact="apps"]').click();
+  const right = await page.locator('#factpop .prow .v').evaluateAll(e => e.map(x => Math.round(x.getBoundingClientRect().right)));
+  expect(right.length).toBeGreaterThan(1);
+  expect(new Set(right).size).toBe(1);
+});
