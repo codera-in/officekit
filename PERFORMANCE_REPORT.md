@@ -132,7 +132,18 @@ Measured on the same Mac with the app's own launcher code and the Python API **r
 | Request after an idle stop or a crash | 0.84–0.86 s |
 | Added to a request while Python runs (debug build) | 0.25 ms; 5 ms for a 50 MB upload |
 
-Not measured yet: the packaged app, the first start after an update or a reboot, processor use over an idle hour, and Windows and Linux.
+The packaged helper of v1.0.194 (unsigned, built on the same Mac), started 12 times one after the other. The Mac was busy with other work (load 106 to 151 on 10 cores), so a calm Mac should not be slower. Start is process launch to the first `/api/health` answer, without the licence.
+
+| What | Result |
+| :--- | :--- |
+| Very first start of a new build | 28.2 s (one sample; macOS checks the new files) |
+| Later starts, median (range) | 934 ms (908–979) |
+| Memory, median (range) | 110.4 MB (109.3–112.2) |
+| Idle stop, request to process end | 441–466 ms, exit code 0, no temporary files left |
+
+Later starts are within the 3 s target of ODS-3. The very first one is not: whoever opens a file tool first after an install or an update waits for it.
+
+Not measured yet: the whole packaged app, a start after a reboot, processor use over an idle hour, and Windows and Linux.
 
 ---
 
