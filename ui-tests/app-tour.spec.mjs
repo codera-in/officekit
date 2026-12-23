@@ -176,21 +176,23 @@ test('Auto-start flow: triggers on fresh install, re-triggers on version update,
   expect(versionUpdateAutoStart).toBe(true);
 
   // 3b. A patch release (every merge to main) does not re-open the tour
-  const patchUpdateAutoStart = await page.evaluate(() => {
+  // Built from the running version, so raising the minor version does not break this test.
+  const sameMinor = patch => `${recordedVersion.split('.').slice(0, 2).join('.')}.${patch}`;
+  const patchUpdateAutoStart = await page.evaluate((earlierPatch) => {
     localStorage.setItem('officekit.tour.seen_v1', 'true');
     localStorage.setItem('officekit.tour.dont_show', 'false');
-    localStorage.setItem('officekit.tour.version', '1.0.99');
+    localStorage.setItem('officekit.tour.version', earlierPatch);
     return OfficeKitTour.shouldAutoStart({ allowInTests: true });
-  });
+  }, sameMinor(9999));
   expect(patchUpdateAutoStart).toBe(false);
 
   // 4. User preference: "Don't show on start" suppresses auto-start on current version
-  const dontShowAutoStart = await page.evaluate(() => {
+  const dontShowAutoStart = await page.evaluate((current) => {
     localStorage.setItem('officekit.tour.seen_v1', 'true');
-    localStorage.setItem('officekit.tour.version', '1.0.0');
+    localStorage.setItem('officekit.tour.version', current);
     localStorage.setItem('officekit.tour.dont_show', 'true');
     return OfficeKitTour.shouldAutoStart({ allowInTests: true });
-  });
+  }, recordedVersion);
   expect(dontShowAutoStart).toBe(false);
 
   // 5. Manual launch from the ? menu always opens tour regardless of preferences
