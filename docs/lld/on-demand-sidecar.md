@@ -101,7 +101,7 @@ Python. `cargo test --lib print_the_answers -- --ignored --nocapture` prints the
 
 | File | Change |
 |---|---|
-| `src-tauri/src/dictation_cleanup.rs` (new) | Python's cleanup rules: smart removals, word list, dictionary, spoken punctuation |
+| `src-tauri/src/dictation_cleanup.rs` (new) | Python's cleanup rules: smart removals, word list, dictionary, spoken punctuation. Case folding (`caseless`), word characters and digits follow Python's definitions. Text over 1 MiB between replacements is refused, because the app, unlike the Python process, must not run out of memory |
 | `src-tauri/src/media_pipelines.rs` (new) | Reads and checks `media-pipelines.json` |
 | `src-tauri/src/lib.rs`, `dictation_quality.rs` | `dictation_cleanup_and_paste` calls the function; the HTTP request and its body are gone |
 | `src-tauri/src/capture_bar/media.rs` | The capture bar's pipeline menu and runs use the file |

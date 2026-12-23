@@ -1,6 +1,7 @@
 //! Reads the saved media pipelines straight from their file, so listing them needs no Python.
 //! Python's `engine_media_pipelines.py` still owns the file: it replaces it whole on every change, so a read
-//! here always sees one complete version. Python also checks each operation again when a job is submitted.
+//! here always sees one complete version. Python also checks each operation, and any output name, again when a
+//! job is submitted, so those are not repeated here.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -63,7 +64,7 @@ fn is_valid(pipeline: &Pipeline) -> bool {
     let name = pipeline.name.trim();
     !name.is_empty()
         && name.chars().count() <= MAX_NAME_CHARACTERS
-        && !name.chars().any(char::is_control)
+        && !name.chars().any(|character| character < ' ')
         && ["image", "video", "pdf", "audio"].contains(&pipeline.media.as_str())
         && (1..=MAX_OPERATIONS).contains(&pipeline.operations.len())
         && pipeline.state == "paused"
@@ -99,9 +100,11 @@ mod tests {
         let mut older = entry();
         older.as_object_mut().unwrap().remove("outputNameTemplate");
         let named = with("outputNameTemplate", json!("{name}-web"));
-        std::fs::write(&path, json!([older, named]).to_string()).unwrap();
+        let unusual = with("name", json!("Web\u{85}export\u{7f}"));
+        std::fs::write(&path, json!([older, named, unusual]).to_string()).unwrap();
         let found = read(&path).unwrap();
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[2].name, "Web\u{85}export\u{7f}");
         assert_eq!(found[0].name, "Web");
         assert_eq!(found[0].operations[0]["operationId"], "image-optimize");
         assert_eq!(found[1].output_name_template.as_deref(), Some("{name}-web"));
@@ -120,6 +123,7 @@ mod tests {
             json!({}).to_string(),
             json!([with("id", json!("one"))]).to_string(),
             json!([with("name", json!("  "))]).to_string(),
+            json!([with("name", json!("a\u{1f}b"))]).to_string(),
             json!([with("name", json!("x".repeat(65)))]).to_string(),
             json!([with("media", json!("text"))]).to_string(),
             json!([with("operations", json!([]))]).to_string(),

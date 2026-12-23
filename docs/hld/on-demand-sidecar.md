@@ -165,6 +165,7 @@ behind a build flag if it misses the 3 s target.
 |---|---|---|
 | `hyper`, `tokio` (already shipped inside Tauri) | Gateway listener and forwarder | The gateway itself |
 | `plist`, `unicode-normalization`, `form_urlencoded` (already in the lock file) | App names, tool search and queries in Rust | Python must not be needed for them. System stats use macOS calls directly instead of `sysinfo`, which does not report memory the way Activity Monitor does |
+| `caseless` (already in the lock file) | Dictation cleanup in Rust | Names such as "Maße" must match as they do in Python, and Rust's own lower-casing does not fold them |
 | `fancy-regex`, new | Dictation cleanup in Rust | The cleanup rules look at the text around a match and match repeated words, which `regex` cannot do |
 | `rusqlite` (bundled SQLite), new | Clipboard store in Rust | Every clipboard copy keeps Python awake |
 
