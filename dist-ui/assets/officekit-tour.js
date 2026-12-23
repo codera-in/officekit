@@ -113,10 +113,17 @@
     } catch (_) {}
   }
 
-  // A tool page shows its name in the shared title row; its own heading is hidden there.
+  // Most tool pages show their name in the shared title row. Storage analyser & cleaner in the desktop app shows
+  // its own heading, which has no box (display: contents), so its text is measured.
   function toolTitle(tab) {
     const section = document.getElementById('tab-' + tab);
-    return section && !section.classList.contains('hidden') ? document.getElementById('ok-toolbar-title') : null;
+    if (!section || section.classList.contains('hidden')) return null;
+    const title = document.getElementById('ok-toolbar-title');
+    const own = [...section.querySelectorAll('h1')].find(el => !el.closest('[hidden], .hidden'));
+    if (!own || title?.getClientRects().length) return title;
+    const text = document.createRange();
+    text.selectNodeContents(own);
+    return { getBoundingClientRect: () => text.getBoundingClientRect() };
   }
 
   const steps = [
@@ -300,6 +307,9 @@
     const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
     const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
 
+    // The outline's shadow dims the app; without a target the layer does.
+    modal.style.backgroundColor = rect ? '' : 'rgba(15, 23, 42, 0.45)';
+
     if (rect && spotlight) {
       const pad = 6;
       const sTop = Math.max(0, rect.top - pad);
@@ -370,12 +380,12 @@
         card.style.transform = 'none';
         if (arrow) arrow.className = 'arrow-hidden';
       } else if (placement === 'center') {
-        card.style.top = '50%';
+        card.style.top = `${cardTop}px`;
         card.style.bottom = 'auto';
-        card.style.left = '50%';
+        card.style.left = `${cardLeft}px`;
         card.style.right = 'auto';
         card.style.width = '';
-        card.style.transform = 'translate(-50%, -50%)';
+        card.style.transform = 'none';
         if (arrow) arrow.className = 'arrow-hidden';
       } else {
         card.style.top = `${cardTop}px`;

@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-23 | docs/TESTING.md | 1.12.467 → 1.12.468 | The app tour is checked on the desktop Storage page. Author: Claude, for the owner. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.9.70 → 1.9.71 | App tour: solid card on top, the app visible behind it (owner approval). Author: Claude, for the owner. |
 | 2026-12-23 | docs/TESTING.md | 1.12.466 → 1.12.467 | The app tour is checked on every step. Author: Claude, for the owner. |
 | 2026-12-23 | docs/TESTING.md | 1.12.465 → 1.12.466 | The same tests are not repeated on the same code (owner). Author: Claude, for the owner. |
