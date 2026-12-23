@@ -5052,7 +5052,7 @@ dependencies = [
 
 [[package]]
 name = "officekit"
-version = "1.0.193"
+version = "1.0.194"
 dependencies = [
  "base64 0.23.1",
  "caseless",
