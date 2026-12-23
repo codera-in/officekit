@@ -171,8 +171,8 @@ test('ZIP & archives lists an archive’s entries and extracts into a folder cho
 
 test('Split & join keeps 1.0.190’s part-size bounds and joins through the save panel', async ({ page }) => {
   const { jobs } = await start(page, { native: { selections: [SEL('s5', ['movie.mov'])], file_output_choose: { id: 'g2', displayName: 'movie.mov.split.zip' } },
-    reports: { split: { displayName: 'movie.mov.split.zip', size_bytes: 3 * 1024 ** 2 } },
-    routes: { '/api/file-selections/s5': { json: { id: 's5', displayNames: ['movie.mov'], access: 'read', files: [{ id: 'm', name: 'movie.mov', size_bytes: 60 * 1024 ** 2 }], offset: 0, hasMore: false } } } });
+    reports: { split: { displayName: 'movie.mov.split.zip', size_bytes: 3 * 1e6 } },
+    routes: { '/api/file-selections/s5': { json: { id: 's5', displayNames: ['movie.mov'], access: 'read', files: [{ id: 'm', name: 'movie.mov', size_bytes: 60 * 1e6 }], offset: 0, hasMore: false } } } });
   await open(page, 'file_split_join');
   const v = page.locator('#v-tool');
   await v.locator('[data-mfpick]').click();
@@ -188,7 +188,7 @@ test('Split & join keeps 1.0.190’s part-size bounds and joins through the save
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.locator('#b-act').click();
   await expect(page.locator('#status')).toContainText('Saved movie.mov.split.zip · 3.0 MB, with a SHA-256 checksum for every part.');
-  expect(jobs[0]).toEqual({ kind: 'split', selectionIds: ['s5'], options: { chunkSize: 25 * 1024 ** 2 }, outputGrantId: 'g2' });
+  expect(jobs[0]).toEqual({ kind: 'split', selectionIds: ['s5'], options: { chunkSize: 25 * 1e6 }, outputGrantId: 'g2' });
 });
 
 test('Compare two files asks for one file per side and shows 1.0.190’s verdict', async ({ page }) => {

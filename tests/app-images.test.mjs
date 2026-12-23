@@ -50,7 +50,7 @@ test('a selection keeps only photos, sorted, and 1.0.190\'s bounds and messages 
 
 test('the save line is 1.0.190\'s, with skipped photos as a warning', () => {
   assert.deepEqual(plain(I.saveLine({ count: 2, total_in_bytes: 5 * 1048576, size_bytes: 600 * 1024, displayName: 'Holiday (smaller)', skipped: [] })),
-    { text: 'Saved 2 photos · 5.0 MB → 600 KB in “Holiday (smaller)”. Originals unchanged.', bad: false });
+    { text: 'Saved 2 photos · 5.2 MB → 614 KB in “Holiday (smaller)”. Originals unchanged.', bad: false });
   const r = I.saveLine({ count: 1, total_in_bytes: 2048, size_bytes: 1024, displayName: 'Out', skipped: [1, 2, 3, 4].map(i => ({ name: `s${i}.jpg`, reason: 'This image could not be processed.' })) });
   assert.equal(r.text, 'Saved 1 photo · 2 KB → 1 KB in “Out”. Originals unchanged. 4 photos couldn’t be processed: s1.jpg (This image could not be processed.); s2.jpg (This image could not be processed.); s3.jpg (This image could not be processed.)…');
   assert.equal(r.bad, true);

@@ -7,6 +7,7 @@ times); folders are checked by device and inode only, because apps keep writing 
 import bisect
 import ctypes
 import datetime
+import errno
 import os
 import stat
 import subprocess
@@ -139,15 +140,32 @@ def move_to_trash(path, expected, *, home, ledger, open_files, size, rename=_ren
             moved = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
             if identity(moved)[:2] != identity(value)[:2]:
                 raise FileExistsError('Candidate replaced during cleanup')
-            destination = _trash_name(name)
             # The move and its record share one critical section. Once the move has happened, a record failure must
             # not roll it back: the item is in the Trash either way, and the caller reports it as not restorable.
             with ledger.lock:
-                rename(quarantine, destination, parent_fd, trash_fd)
+                for destination in _trash_names(name):
+                    try:
+                        rename(quarantine, destination, parent_fd, trash_fd)
+                        break
+                    except FileExistsError:
+                        continue  # Something with that name is in the Trash already: the next name.
+                else:
+                    raise OSError(errno.EEXIST, 'No free name in the Trash')
                 return remember(path, name, destination, parent_fd, trash_fd, size)
         except Exception:
             exclusive_rename(quarantine, name, parent_fd)
             raise
+
+
+def _trash_names(name):
+    """Names to try in the Trash: its own, then "Budget 2.pdf", "Budget 3.pdf"…, then one that is always free."""
+    yield name
+    stem, suffix = os.path.splitext(name)
+    for number in range(2, 20):
+        numbered = f'{stem} {number}{suffix}'
+        if len(os.fsencode(numbered)) <= NAME_MAX_BYTES:
+            yield numbered
+    yield _trash_name(name)
 
 
 def _trash_name(name):

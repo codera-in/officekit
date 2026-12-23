@@ -91,7 +91,7 @@ if(OfficeKitData.source==='real'){
     'Pace zone · WPM':['pace',[['90-130','90–130'],['100-150','100–150'],['110-160','110–160'],['120-170','120–170'],['130-180','130–180'],['140-190','140–190'],['150-200','150–200']]],
     'HUD position':['placement',[['top_center','Top center'],['top_left','Top left'],['top_right','Top right'],['bottom_center','Bottom center'],['bottom_left','Bottom left'],['bottom_right','Bottom right']]]};
   const SUMMARY=[['apple','Apple Intelligence'],['basic','Basic']];
-  const mb=b=>{ const v=Number(b); return !Number.isFinite(v)||v<=0?'0 MB':v>=1024**3?`${(v/1024**3).toFixed(2)} GB`:`${Math.round(v/1024**2)} MB`; };
+  const mb=b=>{ const v=Number(b); return !Number.isFinite(v)||v<=0?'0 MB':v>=1e9?`${(v/1e9).toFixed(2)} GB`:`${Math.round(v/1e6)} MB`; };
   const hist=()=>window.OfficeKitAudioHistory&&window.OfficeKitAudioHistory.store();
   const hotkeyLabel=h=>h?OfficeKitAudioCode.hotkeyLabel(h.key,h.custom_binding):'Left Option';
   PANE.dictation={
@@ -153,7 +153,7 @@ if(OfficeKitData.source==='real'){
   async function readRaw(){
     const s=await call('raw_audio_status'), on=!!(DXA&&DXA.prefs()&&DXA.prefs().rawAudio), n=s&&Number.isFinite(s.count)?s.count:0;
     const oldest=s&&Number.isFinite(s.oldestExpiresAt)?new Date(s.oldestExpiresAt*1000):null;
-    SR.raw=n===0?(on?'No recordings saved yet.':'No recordings saved yet.'):`${n} recording${n===1?'':'s'} · ${((s.bytes||0)/1048576).toFixed(1)} MB · the oldest is deleted ${oldest?oldest.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'within 24 hours'}`;
+    SR.raw=n===0?(on?'No recordings saved yet.':'No recordings saved yet.'):`${n} recording${n===1?'':'s'} · ${((s.bytes||0)/1e6).toFixed(1)} MB · the oldest is deleted ${oldest?oldest.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'within 24 hours'}`;
   }
 
   /* ── Dictation actions (1.0.190 toggleDictationHotkey via setup, configureDictationHotkey, selectDictation*, changeModel) ── */

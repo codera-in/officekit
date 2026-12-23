@@ -184,8 +184,13 @@ async function officekitTrashApply(records, destination) {
   // The destination is the planned target inside the folder the user chose; its parent is the folder shown to the user.
   const chosen = destination ? destination.path.slice(0, destination.path.lastIndexOf('/')) : null;
   const items = records.map(officekitTrashItem).map(item => (chosen ? { ...item, folder: chosen } : item));
-  const grant = await invoke('trash_restore_confirm', { items, destinationGrantId: destination?.id ?? null });
+  // While macOS asks, nothing is being restored yet.
+  officekitTrashState.asking = true; officekitTrashSync(); officekitTrashRender();
+  let grant;
+  try { grant = await invoke('trash_restore_confirm', { items, destinationGrantId: destination?.id ?? null }); }
+  finally { officekitTrashState.asking = false; }
   if (!grant) return;
+  officekitTrashRender();
   const outcome = await invoke('trash_restore_apply', { restoreGrantId: grant, recordIds: items.map(item => item.id) });
   if (!Array.isArray(outcome?.items)) throw Error('OfficeKit returned an unexpected restore result.');
   const byId = new Map(outcome.items.map(row => [row.id, row]));
@@ -333,9 +338,9 @@ function officekitTrashRender() {
 
 function officekitInspectBytes(bytes) {
   if (!Number.isFinite(bytes)) return '—';
-  if (bytes < 1024) return `${bytes.toLocaleString()} bytes`;
-  let value = bytes / 1024, unit = 0;
-  while (value >= 1024 && unit < 3) { value /= 1024; unit += 1; }
+  if (bytes < 1000) return `${bytes.toLocaleString()} bytes`;
+  let value = bytes / 1000, unit = 0;
+  while (value >= 1000 && unit < 3) { value /= 1000; unit += 1; }
   return `${value.toFixed(1)} ${['KB', 'MB', 'GB', 'TB'][unit]}`;
 }
 function officekitInspectWhen(iso) { const time = Date.parse(iso); return Number.isFinite(time) ? new Date(time).toLocaleString() : 'Unavailable'; }

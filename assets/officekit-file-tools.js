@@ -32,10 +32,10 @@
     split: 'Splits one file into parts with a SHA-256 checksum each, or joins them again after checking every part. The original is not changed.',
   });
   const PART_SIZES = Object.freeze([
-    ['4gb', '4 GB (USB drive, FAT32)', 4 * 1024 ** 3 - 1],
-    ['2gb', '2 GB (email services)', 2 * 1024 ** 3],
-    ['100mb', '100 MB', 100 * 1024 ** 2],
-    ['25mb', '25 MB (Gmail attachment)', 25 * 1024 ** 2],
+    ['4gb', '4 GB (USB drive, FAT32)', 4 * 1000 ** 3],
+    ['2gb', '2 GB (email services)', 2 * 1000 ** 3],
+    ['100mb', '100 MB', 100 * 1000 ** 2],
+    ['25mb', '25 MB (Gmail attachment)', 25 * 1000 ** 2],
     ['custom', 'Custom size…', null],
   ]);
   const MIN_PART_BYTES = 1024;
@@ -69,9 +69,9 @@
   };
   const bytesText = bytes => {
     if (!Number.isFinite(bytes)) return '—';
-    if (bytes < 1024) return `${bytes.toLocaleString('en-US')} bytes`;
-    let value = bytes / 1024, unit = 0;
-    while (value >= 1024 && unit < 3) { value /= 1024; unit += 1; }
+    if (bytes < 1000) return `${bytes.toLocaleString('en-US')} bytes`;
+    let value = bytes / 1000, unit = 0;
+    while (value >= 1000 && unit < 3) { value /= 1000; unit += 1; }
     return `${value.toFixed(1)} ${['KB', 'MB', 'GB', 'TB'][unit]}`;
   };
   const whenText = iso => {
@@ -947,7 +947,7 @@
   function splitChunk() {
     if (split.choice === 'custom') {
       const mb = Number(split.customMb);
-      const bytes = Math.trunc(mb * 1024 * 1024);
+      const bytes = Math.trunc(mb * 1000 * 1000);
       return Number.isFinite(mb) && bytes >= MIN_PART_BYTES && bytes <= MAX_PART_BYTES ? bytes : null;
     }
     return PART_SIZES.find(item => item[0] === split.choice)?.[2] ?? null;
@@ -997,7 +997,7 @@
       const wrap = el('label', '', 'Parts of'); const select = el('select'); select.id = 'ft-part-size';
       for (const [key, text] of PART_SIZES) { const option = el('option', '', text); option.value = key; option.selected = key === split.choice; select.append(option); }
       wrap.append(select); row.append(wrap);
-      const custom = el('label', '', 'Size in MB'); const input = el('input'); input.id = 'ft-part-custom'; input.type = 'number'; input.min = '0.001'; input.max = String(Math.floor(MAX_PART_BYTES / 1024 / 1024)); input.step = 'any'; input.value = split.customMb;
+      const custom = el('label', '', 'Size in MB'); const input = el('input'); input.id = 'ft-part-custom'; input.type = 'number'; input.min = '0.001'; input.max = String(Math.floor(MAX_PART_BYTES / 1000 / 1000)); input.step = 'any'; input.value = split.customMb;
       custom.append(input); custom.hidden = split.choice !== 'custom'; row.append(custom);
       const outcome = el('span', 'ok-ft-parts'); outcome.id = 'ft-part-summary'; row.append(outcome);
       const update = () => {

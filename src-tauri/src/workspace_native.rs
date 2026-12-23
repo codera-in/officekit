@@ -1878,6 +1878,64 @@ fn storage_plan_route(plan_id: &str) -> Result<String, String> {
     Ok(format!("storage-cleanup-plans/{plan_id}/execution"))
 }
 
+const MAX_ICON_PATHS: usize = 500;
+const MAX_ICON_BYTES: usize = 64 * 1024;
+
+/// Only an application folder is asked for its icon: an absolute path to a real "….app" folder, never a link.
+fn icon_path(path: &str) -> Option<std::ffi::CString> {
+    let file = std::path::Path::new(path);
+    let is_app = path.len() <= MAX_TRASH_PATH_BYTES
+        && file.is_absolute()
+        && file
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+        && std::fs::symlink_metadata(file).is_ok_and(|value| value.is_dir());
+    if is_app {
+        std::ffi::CString::new(path).ok()
+    } else {
+        None
+    }
+}
+
+/// The Applications page's own app icons, one per path in the same order: a PNG data address, or null.
+#[tauri::command]
+pub async fn application_icons(paths: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    if paths.len() > MAX_ICON_PATHS {
+        return Err("Too many applications".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|path| app_icon(path)).collect())
+        .await
+        .map_err(|_| "The app icons could not be read".to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn app_icon(path: &str) -> Option<String> {
+    extern "C" {
+        fn officekit_file_icon_png(
+            path: *const std::ffi::c_char,
+            out: *mut u8,
+            capacity: i64,
+        ) -> i64;
+    }
+    let path = icon_path(path)?;
+    let mut png = vec![0_u8; MAX_ICON_BYTES];
+    // SAFETY: both pointers outlive the call, and Swift writes at most `capacity` bytes.
+    let size =
+        unsafe { officekit_file_icon_png(path.as_ptr(), png.as_mut_ptr(), png.len() as i64) };
+    let size = usize::try_from(size)
+        .ok()
+        .filter(|size| (1..=png.len()).contains(size))?;
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&png[..size])
+    ))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn app_icon(path: &str) -> Option<String> {
+    icon_path(path).and(None)
+}
+
 /// Opens the OS-owned permission screen; the user grants access there.
 #[tauri::command]
 pub async fn storage_permissions_open() -> Result<Value, String> {
@@ -2470,8 +2528,15 @@ fn restore_dialog_message(lines: &[String]) -> String {
     message
 }
 
+/// The user's own folders are written the short way: "~/Documents".
 fn restore_line(name: &str, folder: &str) -> String {
-    format!("{name} → {folder}")
+    let home = std::env::var("HOME").unwrap_or_default();
+    match folder.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("{name} → ~{rest}")
+        }
+        _ => format!("{name} → {folder}"),
+    }
 }
 
 fn forget_dialog_title(name: &str) -> String {
@@ -3362,6 +3427,21 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_icon_is_a_png_and_other_paths_get_none() {
+        let icon = app_icon("/System/Applications/Calculator.app").unwrap();
+        assert!(icon.starts_with("data:image/png;base64,iVBOR"));
+        for path in [
+            "/etc/hosts",
+            "Calculator.app",
+            "/nowhere/None.app",
+            "/System/Applications",
+        ] {
+            assert_eq!(app_icon(path), None);
+        }
+    }
+
     fn trash_item(id: &str, name: &str, folder: &str) -> TrashRestoreItem {
         TrashRestoreItem {
             id: id.into(),
@@ -3419,6 +3499,12 @@ mod tests {
     fn restore_dialog_names_the_folder_the_user_chose() {
         let message = restore_dialog_message(&[restore_line("notes.txt", "/Users/demo/Desktop")]);
         assert!(message.contains("notes.txt → /Users/demo/Desktop"));
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(restore_line("a", &format!("{home}/Docs")), "a → ~/Docs");
+        assert_eq!(
+            restore_line("a", &format!("{home}2/Docs")),
+            format!("a → {home}2/Docs")
+        );
         assert!(!message.contains("Chosen folder"));
     }
 

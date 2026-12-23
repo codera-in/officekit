@@ -107,7 +107,7 @@ function officekitAppsNames(names) {
 // The confirmation copy (mock frame 5 note): it names each app.
 function officekitAppsConfirmCopy(selection) {
   const orphans=selection.orphans.length?`Leftovers of ${officekitSysCount(selection.orphans.length,'removed app')} go too. `:'';
-  if(selection.apps.length)return {title:`Move ${officekitAppsNames(selection.apps.map(app=>app.name))} to the Trash?`,text:`Their settings go too. ${orphans}You can put them back from Restore from Trash.`};
+  if(selection.apps.length)return {title:`Move ${officekitAppsNames(selection.apps.map(app=>app.name))} to the Trash?`,text:selection.apps.length===1&&!orphans?'Its settings go too. You can put it back from Restore from Trash.':`Their settings go too. ${orphans}You can put them back from Restore from Trash.`};
   return {title:`Move leftovers of ${officekitSysCount(selection.orphans.length,'removed app')} to the Trash?`,text:'You can put them back from Restore from Trash.'};
 }
 // The plan body sends opaque IDs only, never a path.

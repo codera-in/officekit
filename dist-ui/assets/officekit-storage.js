@@ -1007,7 +1007,7 @@ async function officekitStorageMove(confirmed=null) {
   const shownFreed=(early?.freedBytes||0)+freedBytes,volume=current&&current!==early?.previous?current.volumes?.[0]:null;
   const keptGroups=new Map();
   if(work.stopping)for(const item of unreached){const entry=keptGroups.get(item.group)||{count:0,bytes:0};entry.count+=1;entry.bytes+=item.sizeBytes;keptGroups.set(item.group,entry);}
-  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,stopped:work.stopping?stopped:0,keptGroups,reasons:[...new Set(skipped.map(item=>item.message))].slice(0,3),
+  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,stopped:work.stopping?stopped:0,keptGroups,stayed:skipped.slice(0,5).map(item=>({name:byId.get(item.id)?.name||'',message:item.message})),
     kept:skipped.filter(item=>/no other copy/.test(item.message)).length,freeBefore:volume?volume.availableBytes+officekitStorage.freed.bytes-shownFreed:null,error:error?.message||null,emptied:false};
   officekitStorage.view='done';officekitStorageRender();
 }

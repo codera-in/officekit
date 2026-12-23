@@ -292,6 +292,7 @@ def test_orphans_are_reverse_dns_entries_of_no_installed_app(tree):
         (lib / path).mkdir(parents=True)
     (lib / 'Preferences' / 'com.gone.app.plist').write_bytes(b'p')
     (lib / 'Preferences' / 'com.other.thing.list').write_bytes(b'p')
+    (lib / 'Preferences' / 'systemgroup.com.apple.icloud.sharedsettings.plist').write_bytes(b'p')  # macOS's own
     (lib / 'HTTPStorages' / 'com.gone.app.binarycookies').write_bytes(b'c')
     group = lib / 'Group Containers' / 'group.com.gone.app'
     group.mkdir(parents=True)
@@ -863,3 +864,9 @@ def test_an_edited_leftover_is_still_planned(tree):
     preferences.write_bytes(b'edited prefs')
     plan = engine.plan(ApplicationRemovalPlanRequest(scanId=scan_id, appIds=[report['apps'][0]['id']]))
     assert len(engine.plans[plan['id']]['groups'][0]['entries']) == 3
+
+
+def test_officekit_never_offers_to_remove_itself(tree):
+    make_app(tree.apps, 'OfficeKit', 'app.officekit.desktop')
+    ignored, report = scan(engine_for(tree))
+    assert report['apps'][0]['removable'] is False and report['apps'][0]['reason'].startswith('This is OfficeKit')

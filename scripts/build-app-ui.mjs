@@ -118,7 +118,7 @@ const IMAGE_FILES = {
     load: source => { const window = {}; vm.runInNewContext(source, { window }); return window.officekitImageBatch; },
     ok: b => Object.keys(b.PRESETS).join() === 'email,web,instagram,print' && Object.keys(b.ENTRY_STEPS).length === 9 && b.STEP_ORDER.length === 9
       && b.presetFor(JSON.parse(JSON.stringify(b.PRESETS.web.steps))) === 'web' && b.presetFor([]) === 'mine'
-      && b.estimateText(86 * 1048576, 7.4 * 1048576) === '86.0 MB → about 7.4 MB' && !b.addableSteps([{ type: 'resize' }]).includes('resize'),
+      && b.estimateText(86e6, 7.4e6) === '86.0 MB → about 7.4 MB' && !b.addableSteps([{ type: 'resize' }]).includes('resize'),
   },
   'officekit-slice-image.js': {
     load: source => { const window = { OfficeKitExtensions: { register() {} }, addEventListener() {} }; vm.runInNewContext(source, { window, FormData, Blob, atob, URL }); return window.OfficeKitImageTools; },
@@ -283,9 +283,9 @@ export function fileToolsCodeSource(source) {
     api.split.choice = '25mb';
     api.find.report = { empty_files: [{ id: 'f1', name: 'a/b.txt', modified_at: '2026-01-02T00:00:00Z' }], counts: { empty_files: 1 } }; api.find.chip = 'empty-files';
     const found = api.findRows();
-    ok = api.bytesText(1536) === '1.5 KB' && api.bytesText(12) === '12 bytes' && api.checksumMatch(row, 'AB'.repeat(32)).text === '✓ matches SHA-256'
+    ok = api.bytesText(1500) === '1.5 KB' && api.bytesText(12) === '12 bytes' && api.checksumMatch(row, 'AB'.repeat(32)).text === '✓ matches SHA-256'
       && api.checksumMatch(row, 'xyz').ok === false && seq.prefix === 'IMG-' && seq.digits === 3 && seq.start_num === 7 && seq.pattern_type === 'sequence'
-      && tiny === null && api.splitChunk() === 25 * 1024 ** 2 && api.MAX_PART_BYTES === 4 * 1024 ** 3 - 1 && api.zipSafeName('a/b') === 'a-b.zip'
+      && tiny === null && api.splitChunk() === 25e6 && api.MAX_PART_BYTES === 4 * 1024 ** 3 - 1 && api.zipSafeName('a/b') === 'a-b.zip'
       && found.rows[0].cells[0] === 'b.txt' && found.rows[0].cells[1] === 'a' && api.findCount('empty-files') === 1
       && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: { size_bytes: 1, modified_at: 'm' }, right: null }] }).startsWith('File,Status,')
       && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: null, right: null }] }).includes("'=x,Same")
@@ -317,7 +317,7 @@ const STORAGE_FILES = {
     && s.officekitAppsConfirmCopy({ apps: [{ name: 'A' }], orphans: [] }).title === 'Move A to the Trash?' && !s.officekitAppsSelectable({ removable: true, apple: false, uninstaller: true }),
   'officekit-files.js': s => s.officekitTrashStates.restorable[0] === 'Restorable' && s.officekitTrashMaxRecords === 10000 && s.officekitTrashPageSize === 200
     && s.officekitTrashMessage({ status: 403 }, 'f') === 'Choose the items again.' && s.officekitTrashMessage({ status: 500 }, 'f') === 'f'
-    && s.officekitInspectBytes(2048) === '2.0 KB' && s.officekitTrashReasons['name-taken'] === 'Name taken. Nothing was replaced.',
+    && s.officekitInspectBytes(2000) === '2.0 KB' && s.officekitTrashReasons['name-taken'] === 'Name taken. Nothing was replaced.',
 };
 const STORAGE_HELPERS = { 'officekit-storage-map.js': 'officekit-storage.js', 'officekit-applications.js': 'officekit-system-tools.js' };
 export function storageCodeSource(file, source) {
@@ -490,7 +490,7 @@ export function settingsCodeSource(setup, desktop, agents) {
   try {
     ok = !!S && S.PERMISSIONS.map(p => p.id).join() === 'microphone,accessibility,screen,calendar' && S.PERMISSIONS[3].status === 'calendar_permission_status'
       && S.MODELS[0].id === 'parakeet_v3' && S.accessAction('microphone') === 'allow' && S.accessAction('screen') === null
-      && S.modelSummary({ state: 'preparing', progress: { fraction: 0.5, bytes_downloaded: 104857600, bytes_total: 209715200 } }).text === 'Downloading… 50% · 100 of 200 MB'
+      && S.modelSummary({ state: 'preparing', progress: { fraction: 0.5, bytes_downloaded: 100e6, bytes_total: 200e6 } }).text === 'Downloading… 50% · 100 of 200 MB'
       && S.modelSummary({ state: 'installed' }).ready === true && typeof S.setDictationShortcut === 'function' && typeof S.readTools === 'function';
   } catch (_) { ok = false; }
   if (!ok) fail('officekit-setup.js', 'it no longer answers as 1.0.190 did');

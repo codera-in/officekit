@@ -270,11 +270,14 @@ test('Find similar photos opens a set: the sharpest is kept, the rest are sugges
 
 test('Applications: Apple and running apps can’t be ticked, the sheet names the app, and Quit asks while it moves', async ({ page }) => {
   const done = { id: 'rp-1', items: [{ id: APPS.apps[0].id, path: '/Applications/Sketch Pad.app', status: 'moved', sizeBytes: 2e9, message: 'Moved to Trash.', reason: '' }], movedBytes: 2e9 };
-  await start(page, { native: { application_scan_start: appStatus(APPS) },
+  await start(page, { native: { application_scan_start: appStatus(APPS), application_icons: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', null, 'javascript:alert(1)'] },
     routes: { '/api/application-removal-plans': { id: 'rp-1', expiresAt: NOW + 300, apps: [{ id: APPS.apps[0].id, name: 'Sketch Pad', sizeBytes: 2e9 }], orphanIds: [], estimatedBytes: 2e9 } } });
   await page.evaluate(() => { window.__hold.application_removal_apply = true; });
   await open(page, 'applications');
   await expect(v(page)).toContainText('3 apps · 6 GB');
+  // The app's own icon where macOS has one, its letters otherwise.
+  await expect(v(page).locator('img.app-ic')).toHaveCount(1);
+  expect(await calls(page, 'application_icons')).toEqual([{ paths: ['/Applications/Sketch Pad.app', '/Applications/Safari.app', '/Applications/Busy Tool.app'] }]);
   await expect(v(page).locator(`[data-app="${APPS.apps[1].id}"]`)).not.toHaveAttribute('role', 'checkbox');
   await expect(v(page).locator(`[data-app="${APPS.apps[2].id}"]`)).toContainText('Quit it first');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
@@ -285,7 +288,7 @@ test('Applications: Apple and running apps can’t be ticked, the sheet names th
   await expect(status(page)).toHaveText('1 app selected · 2 GB');
   await page.locator('#b-act').click();
   await expect(page.locator('#sheet.on h2')).toHaveText('Move Sketch Pad to the Trash?');
-  await expect(page.locator('#sheet.on')).toContainText('Their settings go too. You can put them back from Restore from Trash.');
+  await expect(page.locator('#sheet.on')).toContainText('Its settings go too. You can put it back from Restore from Trash.');
   await page.locator('#apps-go').click();
   await expect(v(page).locator('#apps-working [data-wkr]')).toContainText('Sketch Pad');
   await expect(v(page).locator('[role=checkbox]')).toHaveCount(0);
@@ -416,4 +419,21 @@ test('duplicates that are all too new say they are kept, and left-out libraries 
   await expect(page.locator('#storage-left-out')).toContainText('Photos and Music libraries');
   await page.locator('#storage-access').click();
   await expect.poll(async () => (await calls(page, 'storage_permissions_open')).length).toBe(1);
+});
+
+test('an item that stayed is named with its reason, and only your files left gives them the headline', async ({ page }) => {
+  const app = cand('app-caches', 'com.example.app', 0, { eligible: false, method: 'unsupported', freshCount: 4 });
+  const a = cand('downloads', 'Setup.zip', 9e6), b = cand('downloads', 'Old.zip', 6e6);
+  const p = plan([a, b]);
+  await start(page, { latest: scan(report([app, a, b])), routes: { '/api/storage-scans/scan-1**': scan(report([app, a, b])), '/api/storage-cleanup-plans': p, '/api/storage-cleanup-plans/plan-1/execution': { status: 404, json: {} } },
+    native: { storage_cleanup_apply: { id: 'plan-1', items: [{ id: a.id, status: 'moved', sizeBytes: 9e6, message: 'Moved to Trash.' }, { id: b.id, status: 'skipped', sizeBytes: 0, message: 'Kept: an app has it open.' }],
+      movedBytes: 9e6, measuredFreeSpaceChangeBytes: 0, trashOccupancyIncreaseBytes: 9e6, reclaimedBytes: 0 } } });
+  await open(page, 'storage_analyzer');
+  await expect(page.locator('#storage-headline')).toContainText('15 MB of your files may be ready to go.');
+  await expect(page.locator('#storage-group-app-caches')).toContainText('used today, so kept for now');
+  await page.locator('#storage-group-downloads').click();
+  await page.locator('#b-act').click();
+  const stayed = page.locator('#storage-stayed');
+  await expect(stayed).toContainText('Old.zip');
+  await expect(stayed).toContainText('Kept: an app has it open.');
 });

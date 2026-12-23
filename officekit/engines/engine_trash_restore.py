@@ -20,6 +20,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .engine_file_selections import folder_flags
 from .engine_storage_cleaner import PROTECTED
 
 RESTORE_GRANT_TTL_SECONDS = 600
@@ -137,7 +138,7 @@ def _open_directory(path):
     try:
         for component in path.split(os.sep):
             if component:
-                child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+                child = os.open(component, folder_flags(component), dir_fd=descriptor)
                 os.close(descriptor)
                 descriptor = child
         return descriptor

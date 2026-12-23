@@ -10,7 +10,7 @@ const TOOLS = [['image_batch', 'Resize, convert & compress'], ['image_resize', '
   ['image_data_uri', 'Image ↔ Data URI'], ['image_compare', 'Compare Images'], ['image_exif_view', 'EXIF Viewer'], ['image_palette', 'Dominant Colors'], ['image_converter', 'Convert Images']].map(([id, n]) => rec(id, n, 'Images'));
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const png = name => ({ name, mimeType: 'image/png', buffer: Buffer.from(PNG1, 'base64') });
-const photo = (i, name = `p${i}.jpg`) => ({ id: `f${i}`, name, size_bytes: 1048576 * (i + 1) });
+const photo = (i, name = `p${i}.jpg`) => ({ id: `f${i}`, name, size_bytes: 1e6 * (i + 1) });
 
 async function start(page, { tools, lic = 'active', native = true, routes = {}, files = [photo(0), photo(1)], jobs = {} } = {}) {
   await page.addInitScript(([lic, native]) => {
@@ -73,12 +73,12 @@ const pick = async (page, selector, files) => {
   await page.locator(selector).first().click();
   await (await fc).setFiles(files);
 };
-const PREVIEW = { before: { width: 4000, height: 3000, size_bytes: 1048576, data_uri: `data:image/png;base64,${PNG1}` }, after: { width: 1600, height: 1200, size_bytes: 300 * 1024, data_uri: `data:image/png;base64,${PNG1}` } };
+const PREVIEW = { before: { width: 4000, height: 3000, size_bytes: 1e6, data_uri: `data:image/png;base64,${PNG1}` }, after: { width: 1600, height: 1200, size_bytes: 300 * 1000, data_uri: `data:image/png;base64,${PNG1}` } };
 
 test('Resize, convert & compress opens empty, reads photos from the native selection and saves them with 1.0.190’s steps', async ({ page }) => {
   const { posts, problems } = await start(page, { tools: ['image_batch'], jobs: {
-    'image-preview': PREVIEW, 'image-estimate': { estimated_bytes: 600 * 1024 },
-    'image-batch': { count: 2, total_in_bytes: 3 * 1048576, size_bytes: 700 * 1024, displayName: 'Photos (smaller)', skipped: [] } } });
+    'image-preview': PREVIEW, 'image-estimate': { estimated_bytes: 600 * 1000 },
+    'image-batch': { count: 2, total_in_bytes: 3 * 1e6, size_bytes: 700 * 1000, displayName: 'Photos (smaller)', skipped: [] } } });
   await open(page, 'image_batch');
   await expect(page.locator('#v-tool .fi-pi')).toHaveCount(0);
   await expect(page.locator('#status')).toHaveText('Choose photos to begin');
@@ -388,7 +388,7 @@ test('the Photo card reads photo details through a file job, hides the location 
 
 test('a number typed into a step is clamped, and Save clicked straight after it still saves (the bar is not redrawn under the click)', async ({ page }) => {
   const { posts } = await start(page, { tools: ['image_batch'], jobs: { 'image-preview': PREVIEW, 'image-estimate': { estimated_bytes: 1 },
-    'image-batch': { count: 2, total_in_bytes: 3 * 1048576, size_bytes: 700 * 1024, displayName: 'Photos (smaller)', skipped: [] } } });
+    'image-batch': { count: 2, total_in_bytes: 3 * 1e6, size_bytes: 700 * 1000, displayName: 'Photos (smaller)', skipped: [] } } });
   await open(page, 'image_batch');
   await page.locator('#v-tool [data-fi="files"]').first().click();
   await page.locator('#v-tool select[data-fich="add"]').selectOption('adjust');
@@ -421,7 +421,7 @@ test('a photo with no camera or date says so', async ({ page }) => {
 test('Remove location says what is in the photo, then that it is gone, and a saved batch is not saved twice', async ({ page }) => {
   const details = { found: [{ kind: 'location', text: '' }, { kind: 'camera', text: 'Apple iPhone 16 Pro' }], left: [] };
   const { posts } = await start(page, { tools: ['image_exif_strip'], jobs: { 'image-preview': { ...PREVIEW, details }, 'image-estimate': { estimated_bytes: 1 },
-    'image-batch': { count: 2, total_in_bytes: 2048, size_bytes: 2000, displayName: 'Photos (edited)', folder_id: 'folder-1', skipped: [], files: [{ removed: ['location', 'camera'] }, { removed: [] }] } } });
+    'image-batch': { count: 2, total_in_bytes: 2000, size_bytes: 2000, displayName: 'Photos (edited)', folder_id: 'folder-1', skipped: [], files: [{ removed: ['location', 'camera'] }, { removed: [] }] } } });
   await open(page, 'image_exif_strip');
   await page.locator('#v-tool [data-fi="files"]').first().click();
   await expect(page.locator('#fi-prevbox img')).toHaveCount(1); // one picture, not the same one twice

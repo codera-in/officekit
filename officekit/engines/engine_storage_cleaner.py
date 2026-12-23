@@ -121,6 +121,17 @@ GROUP_RULES = (
 GENERATED_FOLDERS = ('node_modules', '.next', '.nuxt', 'target', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache')
 
 
+def kept_reason(error):
+    """Why one item stayed, in the words the done screen shows beside its name."""
+    if isinstance(error, engine_app_trash.ItemOpenError):
+        return 'Kept: an app has it open.'
+    if isinstance(error, (FileExistsError, FileNotFoundError)):
+        return 'Kept: it changed since the check. Check again.'
+    if isinstance(error, PermissionError):
+        return 'macOS did not allow this.'
+    return 'Could not be cleaned up. Check again.'
+
+
 def candidate_group(path, home, reason, method, category):
     """The results group a cleanup candidate belongs to, and its unit (the row it is reviewed under)."""
     if method == 'tool':
@@ -2185,7 +2196,7 @@ class StorageCleaner:
                                      'message': 'Moved to Trash.' if recorded else UNRECORDED_TRASH_MESSAGE})
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 outcomes.append({'id': item['id'], 'status': 'skipped' if isinstance(error, (FileExistsError, ValueError)) else 'failed',
-                                 'sizeBytes': 0, 'message': 'File changed, was in use, or could not be moved. Scan again.'})
+                                 'sizeBytes': 0, 'message': kept_reason(error)})
             advance()
         progress['state'] = 'finished'
         # A cache folder that could not be emptied completely stays in its check, with what is left, for another try.

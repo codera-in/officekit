@@ -199,7 +199,7 @@
     const fraction = typeof model.progress?.fraction === 'number' ? Math.round(model.progress.fraction * 100) : null;
     let text = model.message || '';
     if (busy && model.progress?.bytes_total) {
-      const mb = value => Math.round(value / 1048576);
+      const mb = value => Math.round(value / 1e6);
       text = `Downloading… ${fraction ?? 0}% · ${mb(model.progress.bytes_downloaded || 0)} of ${mb(model.progress.bytes_total)} MB`;
     } else if (ready) {
       text = 'Model ready. Speech to text works offline.';

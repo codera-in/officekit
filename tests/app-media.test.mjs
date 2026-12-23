@@ -81,7 +81,7 @@ test('help, warnings, result lines and failure reasons say it plainly', () => {
   assert.equal(M.helpFor('audio-convert'), '');
   assert.equal(M.warningFor('pdf-fit-size').strong, true);
   assert.equal(M.warningFor('image-resize'), null);
-  assert.equal(M.detailLine({ inputBytes: 2097152, outputBytes: 1048576 }), '2.0 MB → 1.0 MB · 50% smaller');
+  assert.equal(M.detailLine({ inputBytes: 2e6, outputBytes: 1e6 }), '2.0 MB → 1.0 MB · 50% smaller');
   assert.equal(M.detailLine({ inputBytes: 100, outputBytes: 100, attributes: { target_met: true } }), '100 bytes → 100 bytes · same size · size target met');
   assert.equal(M.detailLine({ outputBytes: 2048, attributes: { output_lufs: -14.04, target_met: true, true_peak_dbfs: -1 } }), '2.0 KB · -14.0 LUFS · loudness target met · -1.00 dBTP');
   assert.equal(M.detailLine({ inputBytes: 10, outputBytes: 20, attributes: { codec: 'hevc' } }), '10 bytes → 20 bytes · 100% larger · HEVC video · MOV');

@@ -64,9 +64,9 @@
   const link = (text, onclick, id) => { const node = el('button', 'ok-text-link', text); node.type = 'button'; if (id) node.id = id; node.onclick = onclick; return node; };
   const bytesText = bytes => {
     if (!Number.isFinite(bytes)) return '—';
-    if (bytes < 1024) return `${bytes} B`;
-    let value = bytes / 1024, unit = 0;
-    while (value >= 1024 && unit < 3) { value /= 1024; unit += 1; }
+    if (bytes < 1000) return `${bytes} B`;
+    let value = bytes / 1000, unit = 0;
+    while (value >= 1000 && unit < 3) { value /= 1000; unit += 1; }
     return `${value >= 100 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${['KB', 'MB', 'GB', 'TB'][unit]}`;
   };
   const photos = n => `${n.toLocaleString('en-US')} ${n === 1 ? 'photo' : 'photos'}`;

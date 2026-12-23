@@ -1011,6 +1011,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("storage_scan_start", Paid),
     ("storage_cleanup_apply", Paid),
     ("storage_permissions_open", Paid),
+    ("application_icons", Paid),
     ("storage_scan_folder", Paid),
     ("storage_reveal", Paid),
     ("storage_settings_get", Paid),

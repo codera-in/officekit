@@ -62,6 +62,7 @@ ADMIN_MESSAGE = 'It needs an administrator. Drag it to the Trash in Finder, whic
 # macOS guards installed apps: another app may move them only when it is allowed in App Management.
 APP_MANAGEMENT_MESSAGE = 'macOS did not let OfficeKit move this app. Allow OfficeKit in App Management, then try again.'
 
+REASON_SELF = 'This is OfficeKit. To remove it, quit it and drag it to the Trash.'
 REASON_APPLE = 'Part of macOS'
 REASON_RUNNING = 'Quit it first'
 REASON_RUNNING_UNKNOWN = 'Could not check whether it is running'
@@ -549,6 +550,8 @@ class ApplicationsEngine:
                     and os.access(parent, os.W_OK))
         if apple:
             reason = REASON_APPLE
+        elif bundle_id.lower() == 'app.officekit.desktop':
+            reason = REASON_SELF
         elif uninstaller is not None:
             reason = REASON_UNINSTALLER
         elif processes is None:
@@ -583,7 +586,8 @@ class ApplicationsEngine:
                 else:
                     candidate = name
                 key = candidate.lower()
-                if (not REVERSE_DNS.match(candidate) or key.startswith('com.apple.')
+                # Apple's own, also behind a prefix: "systemgroup.com.apple.icloud…" belongs to macOS, not a removed app.
+                if (not REVERSE_DNS.match(candidate) or '.com.apple.' in f'.{key}.'
                         or _installed_match(key, lowered, prefixes)):
                     continue
                 path = os.path.join(base, name)

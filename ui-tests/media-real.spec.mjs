@@ -18,7 +18,7 @@ const CAPS = { version: 1, maxInputBytes: 67108864, maxBatchItems: 30, media: [
   { id: 'pdf', label: 'PDF', operations: [{ id: 'pdf-lossless-compress', label: 'Lossless PDF compression', available: false, formats: ['pdf'], reason: 'No local adapter is available.' }] },
 ] };
 const file = (id, name, size) => ({ id, name, size_bytes: size });
-const FILES = [file('f1', 'shot.png', 2097152), file('f2', 'clip.mov', 8388608), file('f3', 'memo.m4a', 1048576)];
+const FILES = [file('f1', 'shot.png', 2e6), file('f2', 'clip.mov', 8e6), file('f3', 'memo.m4a', 1e6)];
 
 async function start(page, { lic = 'active', caps = CAPS, files = FILES, job = null, artifacts = {}, intake = null } = {}) {
   await page.addInitScript(([lic, intake]) => {
@@ -51,7 +51,7 @@ async function start(page, { lic = 'active', caps = CAPS, files = FILES, job = n
     if (req.method() === 'DELETE') { posts.push({ path: url.pathname, method: 'DELETE' }); return route.fulfill({ status: 204 }); }
     if (url.pathname.endsWith('/subsets')) { posts.push({ path: url.pathname, body: JSON.parse(req.postData()) }); return route.fulfill({ status: 201, json: { id: 'sub1' } }); }
     const id = url.pathname.split('/')[3];
-    const list = id === 'drop1' ? [file('d1', 'extra.jpg', 4096)] : id === 'sub1' ? files.filter(f => f.id !== 'f3') : files;
+    const list = id === 'drop1' ? [file('d1', 'extra.jpg', 4000)] : id === 'sub1' ? files.filter(f => f.id !== 'f3') : files;
     return route.fulfill({ json: { id, files: list, offset: 0, hasMore: false } });
   });
   await page.route('**/api/media-previews/**', route => route.fulfill({ json: { kind: 'image', width: 1, height: 1, contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }));
@@ -76,12 +76,12 @@ const open = async (page, id = 'media_toolkit') => {
   await expect(page.locator('#v-tool')).toBeVisible();
 };
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
-const item = (fileId, name, extra) => ({ fileId, name, state: 'ready', artifactId: `a-${fileId}`, outputName: name.replace(/\.(\w+)$/, '_prepared.$1'), inputBytes: 2097152, outputBytes: 1048576, ...extra });
+const item = (fileId, name, extra) => ({ fileId, name, state: 'ready', artifactId: `a-${fileId}`, outputName: name.replace(/\.(\w+)$/, '_prepared.$1'), inputBytes: 2e6, outputBytes: 1e6, ...extra });
 const done = (body, items, state = 'ready') => ({ id: 'job1', state, phase: 'Done', progress: body.items.length, total: body.items.length, items });
 
 test('the page opens empty, a mixed batch gets one task per kind, and the job, results and saves are 1.0.190’s', async ({ page }) => {
   const job = (body, n) => n < 2 ? { id: 'job1', state: 'running', phase: 'Preparing', progress: 1, total: 3, items: [] }
-    : done(body, [item('f1', 'shot.png'), item('f2', 'clip.mov', { outputBytes: 4194304, inputBytes: 8388608 }), { fileId: 'f3', name: 'memo.m4a', state: 'failed', errorCode: 'input_limit' }], 'partial');
+    : done(body, [item('f1', 'shot.png'), item('f2', 'clip.mov', { outputBytes: 4e6, inputBytes: 8e6 }), { fileId: 'f3', name: 'memo.m4a', state: 'failed', errorCode: 'input_limit' }], 'partial');
   const { posts, problems } = await start(page, { job });
   await open(page);
   await expect(page.locator('#v-tool .mt-strip')).toHaveCount(0);
@@ -214,7 +214,7 @@ test('a window drop is added to the batch, the drop target is on only while Prep
 
 test('a copy that expired asks for a retry, and Save as local default stores the settings', async ({ page }) => {
   const job = body => done(body, [item('f1', 'a.png')]);
-  const { posts } = await start(page, { files: [file('f1', 'a.png', 2097152)], job, artifacts: { 'a-f1': 410 } });
+  const { posts } = await start(page, { files: [file('f1', 'a.png', 2e6)], job, artifacts: { 'a-f1': 410 } });
   await open(page);
   await page.locator('#v-tool [data-fi="choose"]').click();
   await page.locator('#v-tool [data-fi="def"]').click();

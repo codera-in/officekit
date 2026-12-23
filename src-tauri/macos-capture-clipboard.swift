@@ -121,3 +121,22 @@ public func officekitCaptureClipboardSetImage(_ path: UnsafePointer<CChar>) -> I
         return 1
     }
 }
+
+/// Draws an app's own icon (or any file's) as a 64 px PNG into `out`. Returns its size in bytes, or 0. No pasteboard here.
+@_cdecl("officekit_file_icon_png")
+public func officekitFileIconPng(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<UInt8>, _ capacity: Int64) -> Int64 {
+    autoreleasepool {
+        let icon = NSWorkspace.shared.icon(forFile: String(cString: path))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return 0 }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        icon.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = rep.representation(using: .png, properties: [:]), !png.isEmpty, png.count <= Int(capacity) else { return 0 }
+        png.copyBytes(to: out, count: png.count)
+        return Int64(png.count)
+    }
+}

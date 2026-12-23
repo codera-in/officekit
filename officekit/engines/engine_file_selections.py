@@ -117,6 +117,13 @@ def checked_path(path):
         cursor = parent
 
 
+def folder_flags(name):
+    """How to open the folder called name while resolving a path. macOS refuses to list the Trash to every app without
+    Full Disk Access, but lets it be opened to move things in and out by name, which is all OfficeKit does there."""
+    search = getattr(os, 'O_SEARCH', None) if name == '.Trash' else None
+    return (os.O_RDONLY if search is None else search) | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0)
+
+
 @contextlib.contextmanager
 def open_parent(path):
     """Hold the parent directory while resolving every component without links."""
@@ -129,7 +136,7 @@ def open_parent(path):
         for component in os.path.dirname(path).split(os.path.sep):
             if not component:
                 continue
-            child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=descriptor)
+            child = os.open(component, folder_flags(component), dir_fd=descriptor)
             os.close(descriptor)
             descriptor = child
         yield descriptor

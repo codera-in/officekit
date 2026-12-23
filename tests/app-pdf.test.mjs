@@ -120,7 +120,7 @@ test('output names and done copy are 1.0.190\'s', () => {
   assert.equal(P.outputName('text', files, { format: 'md' }), 'Q3_report_text.md');
   assert.equal(P.outputName('metadata', [{ name: `${'x'.repeat(200)}.pdf` }]).length, 120);
   assert.equal(P.tableName({ name: 'Bank Mar.pdf' }, 2, 1, 'xlsx'), 'Bank_Mar_page_02_table_01.xlsx');
-  assert.deepEqual(plain(P.done('pdf_compress', { files, blob: { size: 1000 } })), { headline: 'PDF compressed', detail: '2.0 KB → 1,000 bytes, 50% smaller.' });
+  assert.deepEqual(plain(P.done('pdf_compress', { files, blob: { size: 1000 } })), { headline: 'PDF compressed', detail: '2.0 KB → 1.0 KB, 50% smaller.' });
   assert.equal(P.noSmaller('Fast', 2000, 1999), null);
   assert.match(P.noSmaller('Fast', 2000, 2000).more, /Smallest file/); // a harder try is still open
   assert.equal(P.noSmaller('Maximum', 2000, 2400).bad, 'This PDF is already as small as it gets.');
