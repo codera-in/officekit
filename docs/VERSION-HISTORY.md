@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-23 | docs/TESTING.md | 1.12.465 → 1.12.466 | The same tests are not repeated on the same code (owner). Author: Claude, for the owner. |
 | 2026-12-23 | docs/TESTING.md | 1.12.464 → 1.12.465 | The main-thread test covers hardware readings and other programs. Author: Claude, for the owner. |
 | 2026-12-23 | docs/lld/on-demand-sidecar.md | 1.7.4 → 1.7.5 | CodeRabbit review of #107. Author: Claude, for the owner. |
 | 2026-12-23 | docs/TESTING.md | 1.12.463 → 1.12.464 | First-start check, and the test for commands on the main thread (#107). Author: Claude, for the owner. |
