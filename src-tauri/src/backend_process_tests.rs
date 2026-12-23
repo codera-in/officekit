@@ -40,7 +40,10 @@ fn serve_once(status: &'static str) -> (SocketAddr, thread::JoinHandle<String>) 
 #[test]
 fn python_is_asked_with_the_grant_and_only_202_counts_as_stopping() {
     let (address, server) = serve_once("202 Accepted");
-    assert!(request_stop(address, &tokens(), "idle", false));
+    assert_eq!(
+        request_stop(address, &tokens(), "idle", false),
+        StopAnswer::Stopping
+    );
     let request = server.join().unwrap();
     assert!(request.starts_with("POST /api/runtime-shutdowns HTTP/1.1\r\n"));
     let lower = request.to_lowercase();
@@ -50,17 +53,24 @@ fn python_is_asked_with_the_grant_and_only_202_counts_as_stopping() {
         serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(body, json!({"reason": "idle", "force": false}));
 
-    for status in ["409 Conflict", "401 Unauthorized", "200 OK"] {
+    for (status, expected) in [
+        ("409 Conflict", StopAnswer::Refused),
+        ("401 Unauthorized", StopAnswer::Unknown),
+        ("200 OK", StopAnswer::Unknown),
+    ] {
         let (address, server) = serve_once(status);
-        assert!(!request_stop(address, &tokens(), "quit", true), "{status}");
+        assert_eq!(
+            request_stop(address, &tokens(), "quit", true),
+            expected,
+            "{status}"
+        );
         server.join().unwrap();
     }
-    assert!(!request_stop(
-        ([127, 0, 0, 1], 9).into(),
-        &tokens(),
-        "quit",
-        true
-    ));
+    let nobody = ([127, 0, 0, 1], 9).into();
+    assert_eq!(
+        request_stop(nobody, &tokens(), "quit", true),
+        StopAnswer::Unknown
+    );
 }
 
 #[test]
@@ -149,6 +159,8 @@ fn a_missed_licence_change_is_given_only_to_a_python_that_proves_itself_again() 
         || panic!("given"),
     );
     licence.missed.store(true, SeqCst);
+    give_missed(&licence, || true, || panic!("it may still stop"));
+    licence.refused.store(true, SeqCst);
     give_missed(&licence, || false, || panic!("given to a stranger"));
     assert!(licence.missed.load(SeqCst), "kept for the next time");
     let given = std::cell::Cell::new(false);
@@ -217,7 +229,7 @@ impl Host for FromSource {
     }
 
     fn ask_to_stop(&self) -> bool {
-        request_stop(self.backend.address(), &tokens(), "idle", false)
+        request_stop(self.backend.address(), &tokens(), "idle", false) == StopAnswer::Stopping
     }
 
     fn kill(&self) {

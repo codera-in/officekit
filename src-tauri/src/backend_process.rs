@@ -60,6 +60,8 @@ struct LicenceState {
     verified: AtomicBool,
     /// A change came while Python was asked to stop and may not have reached it.
     missed: AtomicBool,
+    /// Python answered the last idle stop with a no, so it goes on.
+    refused: AtomicBool,
 }
 
 type Events = tauri::async_runtime::Receiver<CommandEvent>;
@@ -97,8 +99,7 @@ impl PythonProcess {
         }
     }
 
-    /// Whether Python answered that it is stopping.
-    fn request_stop(&self, reason: &str, force: bool) -> bool {
+    fn request_stop(&self, reason: &str, force: bool) -> StopAnswer {
         request_stop(self.backend.address(), &self.tokens, reason, force)
     }
 
@@ -110,7 +111,7 @@ impl PythonProcess {
         if matches!(
             self.backend.snapshot().state,
             State::Ready | State::Stopping
-        ) && self.request_stop("quit", true)
+        ) && self.request_stop("quit", true) == StopAnswer::Stopping
             && !self.backend.stopped_within(QUIT_WAIT)
             && crate::clipboard_store::support_directory()
                 .is_some_and(|directory| is_renaming(&directory.join("rename-journal")))
@@ -132,16 +133,33 @@ impl PythonProcess {
     }
 }
 
-fn request_stop(address: std::net::SocketAddr, tokens: &Tokens, reason: &str, force: bool) -> bool {
-    ureq::post(format!("http://{address}/api/runtime-shutdowns"))
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum StopAnswer {
+    Stopping,
+    Refused,
+    /// None that says what Python will do: it may still stop.
+    Unknown,
+}
+
+fn request_stop(
+    address: std::net::SocketAddr,
+    tokens: &Tokens,
+    reason: &str,
+    force: bool,
+) -> StopAnswer {
+    let answer = ureq::post(format!("http://{address}/api/runtime-shutdowns"))
         .config()
         .timeout_global(Some(ASK_TIMEOUT))
         .http_status_as_error(false)
         .build()
         .header("Authorization", format!("Bearer {}", tokens.api))
         .header("X-OfficeKit-Native-Grant", &tokens.native)
-        .send_json(json!({"reason": reason, "force": force}))
-        .is_ok_and(|answer| answer.status() == 202)
+        .send_json(json!({"reason": reason, "force": force}));
+    match answer.map(|answer| answer.status().as_u16()) {
+        Ok(202) => StopAnswer::Stopping,
+        Ok(409) => StopAnswer::Refused,
+        _ => StopAnswer::Unknown,
+    }
 }
 
 /// Whether a batch rename is moving files: its journal entry begins with that state.
@@ -258,7 +276,11 @@ impl Host for Arc<PythonProcess> {
     }
 
     fn ask_to_stop(&self) -> bool {
-        self.request_stop("idle", false)
+        let answer = self.request_stop("idle", false);
+        self.licence_state
+            .refused
+            .store(answer == StopAnswer::Refused, SeqCst);
+        answer == StopAnswer::Stopping
     }
 
     fn goes_on(&self) {
@@ -287,10 +309,11 @@ impl EntitlementTransport for PythonProcess {
     }
 }
 
-/// No answer to the stop is not a refusal: Python may be gone and its port taken. So it proves again who it is
-/// before it gets a token. If it cannot, the change stays missed and the next start gives it.
+/// Only a Python that said no goes on for sure. Without an answer it may still stop, and another program may then get
+/// its port. It also proves again who it is before it gets a token. Otherwise the change stays missed: the next start
+/// or the regular push gives it.
 fn give_missed(licence: &LicenceState, is_ours: impl FnOnce() -> bool, give: impl FnOnce()) {
-    if licence.missed.load(SeqCst) && is_ours() {
+    if licence.missed.load(SeqCst) && licence.refused.load(SeqCst) && is_ours() {
         licence.missed.store(false, SeqCst);
         give();
     }

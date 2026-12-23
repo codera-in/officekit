@@ -1222,7 +1222,7 @@ class FileJobStore:
             if 'declined' in preview:
                 self._settle_names([(item, target) for item, target in mapping] + [(item, item.path) for item in preview['declined']])
             if journaled:
-                self.journal.remove(journal_id)
+                self.journal.remove(journal_id, needed=True)
             if undoing:
                 with contextlib.suppress(OSError):  # its files have moved back, so it finds nothing to undo
                     self._forget_undo(key)
@@ -1250,8 +1250,6 @@ class FileJobStore:
             if rollback_complete and self.journal is not None:
                 with contextlib.suppress(OSError):  # the files have their old names, so the record can do no harm
                     self.journal.remove(journal_id)
-            elif self.journal is not None:
-                self.journal.keep(journal_id)
             recovery = []
             for item, target_path in mapping:
                 original = os.path.basename(item.path)
@@ -1304,13 +1302,12 @@ class FileJobStore:
                 # Many Mac apps save by replacing the file: a new inode, but the creation time is carried over.
                 # Files unpacked from an archive share whole-second creation times, so those prove nothing.
                 created = bool(now[5]) and now[5] % 1_000_000_000 != 0 and now[5] == item.signature[5]
-                if now[0] == item.signature[0]:
-                    same = now[1] == item.signature[1] or created
-                else:
-                    # A drive gets a new number when it is connected again. Size and time alone prove nothing: a backup
-                    # drive in the same place has them too.
-                    same = now[1] == item.signature[1] and (now[2:4] == item.signature[2:4] or created)
-                if not stat.S_ISREG(value.st_mode) or not same:
+                if now[0] != item.signature[0]:
+                    # Another drive, or the same one under a new number. A backup can have the same names, sizes, times
+                    # and even file ids, so nothing here tells them apart.
+                    missing, away = missing + 1, True
+                    continue
+                if not stat.S_ISREG(value.st_mode) or not (now[1] == item.signature[1] or created):
                     missing += 1
                     continue
             elif not stat.S_ISREG(value.st_mode) or now[:4] != item.signature[:4]:

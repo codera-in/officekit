@@ -34,6 +34,8 @@ version: 1.2.1
    - **New wait**: something that used to be running may now have to start. Which
      deadlines of its callers were set without that, and which thread waits? Never
      the main one.
+   - **Two at once**: can two jobs do this at the same time, or touch what another
+     job is working on?
 6. **The author's own review does not count as the review.** Code from the session
    that wrote it needs a reviewer that did not (CodeRabbit or a fresh se-review
    board). Without one it is not merged into `main`. Only the owner can decide

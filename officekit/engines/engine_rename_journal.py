@@ -94,8 +94,10 @@ class RenameJournal:
         # Cleared while a rename that was cut off is being put right. Until then its files are not where they belong.
         self.recovered = threading.Event()
         self.recovered.set()
-        # Entries whose files still have temporary names after that, and entries that could not be deleted.
+        # Entries with files that still have temporary names after that, and the folders these are in.
         self.stranded = {}
+        self.settling = threading.Lock()
+        # Entries that are done with but could not be deleted.
         self.undeleted = set()
 
     def _path(self, key):
@@ -132,15 +134,22 @@ class RenameJournal:
             self._unlink(temporary)
             return False
 
-    def _unlink(self, path):
-        """True once the file is gone."""
+    def _unlink(self, path, needed=False):
+        """True once the entry is gone. One that cannot be deleted is emptied, so that nobody acts on it again, unless
+        it is ``needed`` for as long as it is there."""
         try:
             os.unlink(path)
         except FileNotFoundError:
             pass
         except OSError:
+            if needed:
+                return False
             self.undeleted.add(path)
-            return False
+            try:
+                os.close(os.open(path, os.O_WRONLY | os.O_TRUNC | getattr(os, 'O_NOFOLLOW', 0)))
+            except OSError:
+                return False
+            return True
         self.undeleted.discard(path)
         sync_folder(self.folder)
         return True
@@ -157,17 +166,14 @@ class RenameJournal:
             _File(root=item.root, name=item.name, path=item.path, target=target, signature=list(item.signature))
             for item, target in reverse], ttl)
         if not done:
-            self.remove(key)
+            self.remove(key, needed=True)
         return done
 
-    def remove(self, key):
-        """Fails when the entry stays: the next start would then roll a finished rename back."""
-        if not self._unlink(self._path(key)):
+    def remove(self, key, needed=False):
+        """Fails when the entry stays: the next start would then roll a finished rename back. While the rename can still
+        fail its entry is ``needed`` to put the files right."""
+        if not self._unlink(self._path(key), needed):
             raise OSError('OfficeKit could not update its record of this rename')
-
-    def keep(self, key):
-        """A rename that could not be taken back completely needs its entry, also when deleting it was tried before."""
-        self.undeleted.discard(self._path(key))
 
     def _read(self, path):
         try:
@@ -189,9 +195,10 @@ class RenameJournal:
     def undo(self, key):
         """The undo saved under this id: ``(selection id, Selection roots, access, mapping, seconds left)`` or None."""
         try:
-            entry = self._read(self._path(key))
+            path = self._path(key)
         except ValueError:
             return None
+        entry = None if path in self.undeleted else self._read(path)
         if entry is None or entry.state != 'undo' or entry.expires <= self.clock():
             return None
         roots = tuple((root.path, tuple(root.identity), root.directory) for root in entry.selection.roots)
@@ -220,7 +227,8 @@ class RenameJournal:
             elif entry.state == 'undo':
                 undos.append((entry.expires, path))
             elif not self._running(entry):
-                self._settle(path, entry)
+                with self.settling:
+                    self._settle(path, entry)
         for _, path in sorted(undos, reverse=True)[keep:]:
             self._unlink(path)
 
@@ -228,13 +236,14 @@ class RenameJournal:
         started = self.process_started(entry.pid)
         return started is not None and abs(started - entry.started) < 1
 
-    def _settle(self, path, entry):
+    def _settle(self, path, entry, only=None):
+        """Tries every folder of the entry, also after one that is not there, or ``only`` these."""
         folders = {}
         for file in entry.files:
             folders.setdefault(os.path.dirname(file.path), []).append(file)
-        # Every folder is tried, also after one that is not there.
-        states = {folder: self._roll_back_folder(folder, files) for folder, files in folders.items()}
-        self.stranded.pop(path, None)
+        _, stranded = self.stranded.pop(path, (None, set()))
+        states = {folder: self._roll_back_folder(folder, files) if only is None or folder in only
+                  else 'stranded' if folder in stranded else 'away' for folder, files in folders.items()}
         left = [file for folder, files in folders.items() if states[folder] != 'done' for file in files]
         if not left:
             self._unlink(path)
@@ -244,15 +253,21 @@ class RenameJournal:
             entry = entry.model_copy(update={'files': left})
             self._save(path, entry)
         if 'stranded' in states.values():
-            self.stranded[path] = (entry, {name for folder, files in folders.items() if states[folder] == 'stranded'
-                                           for file in files for name in (file.path, file.target)})
+            self.stranded[path] = (entry, {folder for folder in folders if states[folder] == 'stranded'})
 
     def is_stranded(self, paths):
-        """Whether one of these files is still under a temporary name after a cut-off rename. It is tried again first."""
-        for path, (entry, names) in tuple(self.stranded.items()):
-            if names.intersection(paths):
-                self._settle(path, entry)
-        return any(names.intersection(paths) for _, names in self.stranded.values())
+        """Whether one of these files is still under a temporary name after a cut-off rename. It is tried again first,
+        but only in the folders of these files: another job may be at work in the others."""
+        def held(entry, folders):
+            return {folder for file in entry.files if (folder := os.path.dirname(file.path)) in folders
+                    and not paths.isdisjoint((file.path, file.target, os.path.join(folder, file.temporary)))}
+
+        # One at a time, or a job could write back an entry that another one has just finished with.
+        with self.settling:
+            for path, (entry, folders) in tuple(self.stranded.items()):
+                if mine := held(entry, folders):
+                    self._settle(path, entry, mine)
+            return any(held(*value) for value in self.stranded.values())
 
     @staticmethod
     def _roll_back_folder(folder, files):

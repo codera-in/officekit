@@ -274,23 +274,53 @@ def test_files_a_failed_repair_left_behind_are_not_renamed_and_are_tried_again(f
     jobs.close()
 
 
-@pytest.mark.parametrize("changed", [None, "id", "time"])
-def test_an_undo_works_after_its_drive_came_back_under_another_number(folder, journal, changed):
-    """A copy on a backup drive has the same names, sizes and times, but not the same ids."""
+def test_an_undo_moves_nothing_on_a_drive_with_another_number_and_is_kept(folder, journal):
+    """A backup drive in the same place can have the same names, sizes, times and file ids."""
     jobs, key = store(journal, folder)
     undo = {"previewId": run(jobs, key, "rename-apply", swap(jobs, key))["result"]["undoId"]}
     jobs.close()
     path = next(Path(journal.folder).iterdir())
-    entry = json.loads(path.read_text())
+    saved = path.read_text()
+    entry = json.loads(saved)
     for file in entry["files"]:
         file["signature"][0] += 1
-        file["signature"][1] += changed == "id"
-        file["signature"][3] += changed == "time"
-        file["signature"][5] = None
     path.write_text(json.dumps(entry))
     jobs, _ = store(RenameJournal(journal.folder), folder)
-    result = run(jobs, key, "rename-undo", undo)["result"]
-    assert (result["renamed"], result["missing"]) == ((0, 2) if changed else (2, 0))
+    before = contents(folder)
+    status = run(jobs, key, "rename-undo", undo)
+    assert status["state"] == "failed" and "Reconnect its drive" in status["error"]
+    assert contents(folder) == before
+    assert len(entries(journal)) == 1
+    jobs.close()
+    path.write_text(saved)  # its own drive is back
+    jobs, _ = store(RenameJournal(journal.folder), folder)
+    assert run(jobs, key, "rename-undo", undo)["result"]["renamed"] == 2
+    jobs.close()
+
+
+@pytest.mark.parametrize("can_be_emptied", [True, False])
+def test_an_undo_works_once_also_when_its_record_cannot_be_deleted(folder, journal, monkeypatch, can_be_emptied):
+    jobs, key = store(journal, folder)
+    undo = {"previewId": run(jobs, key, "rename-apply", swap(jobs, key))["result"]["undoId"]}
+    record = Path(journal.folder) / f"{undo['previewId']}.json"
+    unlink = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path) == str(record):
+            raise PermissionError
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", refuse)
+    if not can_be_emptied:
+        record.chmod(0o400)
+    assert run(jobs, key, "rename-undo", undo)["result"]["renamed"] == 2
+    assert record.exists()
+    assert journal.undo(undo["previewId"]) is None
+    with pytest.raises(FileExistsError, match="no longer be undone"):
+        run(jobs, key, "rename-undo", undo)
+    assert contents(folder) == {"a.txt": "a", "b.txt": "b"}
+    if can_be_emptied:  # so the next process cannot use it either
+        assert RenameJournal(journal.folder).undo(undo["previewId"]) is None
     jobs.close()
 
 
@@ -338,7 +368,7 @@ def test_a_rename_whose_record_cannot_be_cleared_is_taken_back(folder, journal, 
 def test_a_rename_that_is_only_partly_taken_back_keeps_its_record(folder, journal, monkeypatch):
     jobs, key = store(journal, folder)
     options = swap(jobs, key)
-    monkeypatch.setattr(journal, "finish", lambda *args: journal.remove(args[0]))
+    monkeypatch.setattr(journal, "finish", lambda *args: journal.remove(args[0], needed=True))
     begin, rename = journal.begin, engine_file_jobs.exclusive_rename
 
     def then_locked(*args):
@@ -404,6 +434,66 @@ def test_a_settled_folder_is_not_touched_when_another_one_is_tried_again(folder,
     assert not restarted.is_stranded({str(second / "c.txt")})
     assert contents(second) == {"c.txt": "c"}
     assert contents(folder) == {"x-a.txt": "a", "b.txt": "b"}
+    assert entries(restarted) == []
+
+
+def two_stranded_folders(folder, journal, monkeypatch):
+    """Both folders have a file under its temporary name, and the repair can work again."""
+    second = folder.with_name("second")
+    second.mkdir()
+    (second / "c.txt").write_text("c")
+    jobs, _ = store(journal, folder)
+    key = jobs.selections.register_native([str(folder), str(second)], "read-write", "grant")["id"]
+    plan = run(jobs, key, "rename-preview", {"pattern_type": "affix", "prefix": "x-"})["result"]
+    moves = [(item, target, f".officekit-rename-{index}") for index, (item, target) in enumerate(jobs.previews[plan["previewId"]]["mapping"])]
+    assert journal.begin("11111111-1111-4111-8111-111111111111", key, jobs.selections.get(key), moves)
+    jobs.close()
+    for item, _, temporary in moves:
+        os.rename(item.path, Path(item.path).with_name(temporary))
+    restarted = RenameJournal(journal.folder, process_started=lambda pid: None)
+
+    def refuse(*_):
+        raise PermissionError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(engine_rename_journal, "exclusive_rename", refuse)
+        restarted.recover()
+    return restarted, second
+
+
+def test_a_repair_stays_in_the_folders_of_the_rename_that_asks_for_it(folder, journal, monkeypatch):
+    restarted, second = two_stranded_folders(folder, journal, monkeypatch)
+    before = contents(folder)
+    # Known by its temporary name too.
+    assert not restarted.is_stranded({str(next(second.iterdir()))})
+    assert contents(second) == {"c.txt": "c"}
+    assert contents(folder) == before
+    assert not restarted.is_stranded({str(folder / "a.txt")})
+    assert contents(folder) == {"a.txt": "a", "b.txt": "b"}
+    assert entries(restarted) == []
+
+
+def test_two_jobs_do_not_repair_the_same_rename_at_once(folder, journal, monkeypatch):
+    restarted, second = two_stranded_folders(folder, journal, monkeypatch)
+    roll_back, inside, most = restarted._roll_back_folder, [], []
+
+    def slow(*args):
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(.1)
+        try:
+            return roll_back(*args)
+        finally:
+            inside.pop()
+
+    monkeypatch.setattr(restarted, "_roll_back_folder", slow)
+    threads = [threading.Thread(target=restarted.is_stranded, args=({str(path)},)) for path in (folder / "a.txt", second / "c.txt")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    assert max(most) == 1
+    assert (contents(folder), contents(second)) == ({"a.txt": "a", "b.txt": "b"}, {"c.txt": "c"})
     assert entries(restarted) == []
 
 
