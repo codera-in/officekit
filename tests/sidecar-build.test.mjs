@@ -270,7 +270,7 @@ test('similar-image decoding dependency is pinned and included in the sidecar', 
   const requirements = fs.readFileSync('requirements.txt', 'utf8');
 
   assert.ok(collected.includes('PIL'));
-  assert.match(requirements, /^pillow==12\.3\.0$/im);
+  assert.match(requirements, /^pillow==13\.0\.0$/im);
 });
 
 test('offline RapidOCR runtime and ONNX models are pinned and collected into each sidecar', () => {
