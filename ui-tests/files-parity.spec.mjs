@@ -302,3 +302,12 @@ test('Split & join: part sizes are named by what they are for, and the parts joi
     expect(await fs.readFile(joined)).toEqual(data);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+test('outside the desktop app, choosing a file says direct access needs the app and that nothing was copied', async ({ page }) => {
+  await filesApp(page);
+  await open(page, 'file_inspector');
+  await page.evaluate(() => { delete window.__TAURI__; });
+  await page.locator('#v-tool [data-mfpick="files"]').click();
+  await expect(page.locator('#status')).toContainText('Direct file access requires the OfficeKit desktop app. No files have been copied.');
+  await expect(page.locator('#v-tool .mf-hash')).toHaveCount(0);
+});

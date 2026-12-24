@@ -359,11 +359,20 @@ test('Text: the real API\'s counts, a case style, and Turkish casing', async ({ 
   expect(await buttonCount(page)).toBe(1);
 });
 
-test('QR code: a logo raises the error correction to H and removing it puts M back', async ({ page }) => {
+test('QR code: Copy image puts a PNG on the clipboard; a logo raises the error correction to H and removing it puts M back', async ({ page }) => {
   const { posts } = await startReal(page);
   await open(page, 'qr_generator');
   await page.locator('#v-tool [data-fk="url"]').fill('https://officekit.app');
   await expect(page.locator('#fi-qrv img')).toBeVisible();
+  await page.evaluate(() => {
+    window.__clip = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async items => { window.__clip.push(Object.keys(items[0].items)); } } });
+    window.ClipboardItem = class { constructor(items) { this.items = items; } };
+  });
+  await page.locator('#abar .btn', { hasText: 'Copy image' }).click();
+  await expect(page.getByText('Image copied. Paste it into a document.').first()).toBeVisible();
+  expect(await page.evaluate(() => window.__clip)).toEqual([['image/png']]);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(last(posts, '/api/developer/qr-codes').error_correction).toBe('M');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   const fc = page.waitForEvent('filechooser');
