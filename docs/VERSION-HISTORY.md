@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-25 | docs/THIRD-PARTY-LICENSE-AUDIT.md | 1.0.0 → 1.1.0 | Models: Parakeet Unified (NVIDIA Open Model License), SenseVoiceSmall (FunASR Model Open Source License Agreement v1.1) and Nemotron 3.5 (OpenMDW-1.1), each accepted by the owner on 2026-12-25, with what each licence asks and what the app still has to show. FluidAudio 0.18.8 and the Qwen3 sources kept from 0.14.8. |
+| 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.0.2 → 1.1.0 | Three more models on the native side: Parakeet Unified · English, SenseVoice · Chinese, Japanese, Korean, and Nemotron 3.5 · Multilingual, with ids, download sizes, languages and how each shows words while speaking. Their Settings rows are not built yet. |
+| 2026-12-25 | docs/lld/speech-model-lifecycle.md | 1.0.1 → 1.1.0 | FluidAudio 0.18.8, the pinned downloader, cached-only loaders for the three new models, the live session two of them keep, and which model takes which spoken language. |
+| 2026-12-25 | docs/verification/speech-model-memory.md | 1.0.1 → 1.1.0 | Real runs of Parakeet Unified, SenseVoice and Nemotron 3.5 on an M4: download, load and decode times, live preview lag and process footprint. Parakeet v2 and Qwen3 were not run. |
 | 2026-12-25 | DESIGN_SYSTEM.md | 1.19.1 → 1.20.0 | Main window glass is back in the redesigned window (owner decision, 2026-12-25): the tints, the panes, what stays solid and the inks are described on the new look's colours. |
 | 2026-12-25 | docs/TESTING.md | 1.20.6 → 1.20.7 | The main window glass tests are `tests/app-window-glass.test.mjs` and `ui-tests/window-glass-real.spec.mjs`. |
 | 2026-12-25 | API-CONTRACT.md | 1.140.1 → 1.141.0 | `column_values_skipped` on the PII scan and review: a file that is over 2,000 finds only with its column values and carried repeats is scanned without them and says so (owner decision, 2026-12-25). |
