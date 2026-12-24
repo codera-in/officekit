@@ -315,3 +315,88 @@ test('a result is saved under the tool id 1.0.190 saved it under, and the unit c
   assert.equal(snap('roi', { invested: 1, returned: 2, fees: '' }).toolId, 'roi');
   assert.equal(snap('units_convert', { query: '5 km' }), null);
 });
+
+test('Include both dates is off for a date difference and on for business days until it is changed', () => {
+  const dates = { start: '2026-03-02', end: '2026-03-31' };
+  assert.equal(body('date_difference', dates).inclusive, false);
+  assert.equal(body('date_difference', { ...dates, inclusive: true }).inclusive, true);
+  assert.equal(body('business_days', { ...dates, holidays: '' }).inclusive, true);
+  assert.equal(body('business_days', { ...dates, holidays: '', inclusive: false }).inclusive, false);
+  assert.deepEqual(body('business_days', { ...dates, holidays: '' }).weekend, [5, 6]);
+});
+
+/* ── the page's wiring (ui/wire/calculators.js, ui/proto/parity-fix-pdfcalc.js), run as written on stand-ins ── */
+const wire = fs.readFileSync(new URL('../ui/wire/calculators.js', import.meta.url), 'utf8');
+const proto = fs.readFileSync(new URL('../ui/proto/parity-fix-pdfcalc.js', import.meta.url), 'utf8');
+const cut = (source, from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); assert.ok(a >= 0 && b > a, `${from} is in the wiring`); return source.slice(a, b + to.length); };
+
+// One calculator page: its state, what was posted, and the timers an edit starts.
+function calculatorPage(id, values, replies = []) {
+  const spec = { id, fields: [{ id: 'fold', hidden: true }] }, ts = { values, result: null, snap: null, error: null };
+  const seen = { posts: [], timers: [], bars: [], redrawn: 0 };
+  const context = {
+    st: { spec, view: 'tool' }, BYID: { [id]: {} }, SPECS: { [id]: spec }, tstate: () => ts, canRun: () => true, OfficeKitCalculators: K, Date, JSON, Error, String,
+    paintResult: () => {}, hydrate: () => {}, $: () => null, bar: () => seen.bars.push({ pending: ts.calcPending === true }),
+    resultPost: async (path, sent) => { seen.posts.push({ path, body: plain(sent) }); return replies.shift(); },
+    setTimeout: (fn, ms) => { seen.timers.push({ fn, ms }); return seen.timers.length; }, clearTimeout: n => { if (n) seen.timers[n - 1] = null; },
+    coerce: (_spec, v) => ({ ...v }), here: () => true, redrawFields: () => { seen.redrawn += 1; }, recompute_calc: () => 'the prototype',
+  };
+  const compute = /v=>\{ if\(CALC\.twice&&CALC\.twice===tzKey\(v\)\) throw new Error\('happens twice'\); return tstate\(s\)\.result; \}/.exec(wire);
+  assert.ok(compute, 'the repeated-hour check is in the wiring');
+  vm.runInNewContext(`${wire.slice(0, wire.indexOf('/* Download…'))}
+let rcT, foldSync, recompute;
+${cut(wire, 'recompute=function(spec,now){', '\n  };')}
+${cut(proto, 'foldSync=function(spec,ts){', '\n};')}
+{ const s=st.spec; s.compute=${compute[0]}; }
+this.api={recompute,foldSync:()=>foldSync(st.spec,tstate(st.spec)),run:()=>calcRun(st.spec)};`, context);
+  return { spec, ts, seen, api: context.api, fold: spec.fields[0] };
+}
+
+test('an edit is worked out 300 ms after the last key, with Copy and Download off meanwhile; an unusable input takes the old answer away at once', async () => {
+  const vat = { net_amount: 1000, tax_amount: 200, gross_amount: 1200, tax_rate_percent: 20, is_inclusive: false,
+    assumptions: { rate_source: 'user_supplied', jurisdiction: 'not_specified', currency_precision: '0.01', rounding: 'half_up' } };
+  const page = calculatorPage('vat_salestax', { amount: 1000, rate: 20, inclusive: false }, [{ status: 200, body: vat }]);
+  page.api.recompute(page.spec);
+  assert.deepEqual(page.seen.posts, []); // nothing is sent while the person is still typing
+  assert.deepEqual(page.seen.timers.map(t => t.ms), [300]);
+  assert.equal(page.ts.calcPending, true);
+  assert.deepEqual(page.seen.bars.at(-1), { pending: true });
+  page.api.recompute(page.spec); // another key: the first wait is dropped
+  assert.deepEqual(page.seen.timers.map(t => t && t.ms), [null, 300]);
+  await page.seen.timers[1].fn();
+  assert.equal(page.seen.posts.length, 1);
+  assert.equal(page.ts.calcPending, false);
+  assert.equal(page.ts.result.items[0][0], 'Tax (20%)');
+  // Now a rate that cannot be used: no wait, no request, and the answer is gone.
+  page.ts.values.rate = 1001;
+  await page.api.recompute(page.spec);
+  assert.equal(page.seen.timers.length, 2);
+  assert.equal(page.seen.posts.length, 1);
+  assert.deepEqual([page.ts.result, page.ts.snap, page.ts.error], [null, null, 'Enter a rate from 0% to 1,000%.']);
+  // An empty field shows the hint, not an error.
+  page.ts.values.rate = '';
+  await page.api.recompute(page.spec);
+  assert.equal(page.ts.error, K.HINT);
+});
+
+test('the earlier-or-later choice appears only when the API says the time happens twice, and goes when the time changes', async () => {
+  const values = { date: '2026-11-01', time: '01:30', from: 'America/New_York', to: 'Europe/London', fold: null };
+  const page = calculatorPage('time_zone_converter', values, [{ status: 422, body: { detail: 'AMBIGUOUS_TIME: choose the earlier or later occurrence' } }]);
+  page.api.foldSync();
+  assert.equal(page.fold.hidden, true);
+  await page.api.run();
+  assert.equal(page.ts.error, '01:30 happens twice on 2026-11-01 in this zone because clocks go back. Choose which one you mean.');
+  assert.doesNotMatch(page.ts.error, /AMBIGUOUS_TIME/);
+  page.api.foldSync();
+  assert.equal(page.fold.hidden, false);
+  assert.equal(page.fold.label, 'Which 01:30');
+  // The choice is sent as asked.
+  assert.equal(body('time_zone_converter', { ...values, fold: 'Later' }).fold, 'later');
+  assert.equal(body('time_zone_converter', { ...values, fold: 'Earlier (before clocks go back)' }).fold, 'earlier');
+  assert.equal('fold' in body('time_zone_converter', values), false);
+  // Another time: the question goes away and the old choice with it.
+  page.ts.values.time = '03:30'; page.ts.values.fold = 'Later';
+  page.api.foldSync();
+  assert.equal(page.fold.hidden, true);
+  assert.equal(page.ts.values.fold, null);
+});
