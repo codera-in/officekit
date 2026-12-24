@@ -45,6 +45,42 @@ test('the shipped bundle has no way into the sample data, whatever the address a
   assert.equal(sourceFor(fixtureJs, ''), 'real');
 });
 
+// Hide personal details reviews and saves through HIDE.source. Its sample source (a canned invoice, and a "sample"
+// blob saved as the copy) is in the fixture build only: the shipped page has no source until ui/wire/privacy.js sets
+// the engine's, so a wiring failure can never leave it working on the sample.
+test('the shipped bundle cannot reach the sample source of Hide personal details', async () => {
+  const sample = await readFile(path.join(root, 'ui/look/hide-sample.js'), 'utf8');
+  assert.match(sample, /^HIDE\.source=HIDE_SAMPLE;$/m);
+  assert.doesNotMatch(js, /HIDE_SAMPLE|HIDE_INVOICE|HarbourPrintWorks|invoice-2214|new Blob\(\['sample'\]/);
+  assert.match(js, /^const HIDE=\{source:null,/m, 'the page starts with no source');
+  assert.equal(js.split('HIDE.source=').length - 1, 1, 'one place sets the source');
+  assert.match(js, /\n  HIDE\.source=\{\n    async review\(file,signal\)\{ return reviewOf\(await PV\.readResponse\(await window\.fetch\(OfficeKitApi\.url\('\/api\/privacy\/pii\/review'\)/, 'and it is the engine\'s');
+  // The parity tests still get the sample.
+  assert.match(fixtureJs, /\nHIDE\.source=HIDE_SAMPLE;\n/);
+  assert.match(fixtureJs, /new Blob\(\['sample'\]/);
+});
+
+// Settings › Windows draws from WN. Its sample (made-up choices, and a save that only says it saved) is in the fixture
+// build only: the shipped page has nothing to show or save until ui/wire/settings.js gives it this Mac's.
+test('the shipped bundle cannot reach the sample settings of Settings › Windows', () => {
+  assert.doesNotMatch(js, /wnSampleKeys|com\.apple\.FinalCut|WN\.s\|\|/);
+  assert.match(js, /\n  get:\(\)=>null, save:async\(\)=>\(\{ok:false,message:'This Mac’s settings could not be saved\.'\}\), setOwn:async\(\)=>\{\}, defaults:async\(\)=>null, apps:\(\)=>\[\]\};\n/);
+  assert.match(js, /\n  Object\.assign\(WN,\{own:edgeLocal\(\),get:ds,/, 'the app gives it this Mac\'s');
+  assert.match(fixtureJs, /\nObject\.assign\(WN,\{\n  get:\(\)=>WN\.s\|\|\(WN\.s=\{windowsEnabled:true,/);
+});
+
+test('a sample file is left out of the shipped build by its name, and a sample name left in stops the build', async () => {
+  const { shippedWithoutSamples } = await import('../scripts/build-app-ui.mjs');
+  const samples = { 'hide-sample.js': 'const HIDE_INVOICE={pages:[]};\nconst HIDE_SAMPLE={\n  review:async()=>({}),\n};\nHIDE.source=HIDE_SAMPLE;\n' };
+  assert.equal(shippedWithoutSamples('const HIDE={source:null};', samples), 'const HIDE={source:null};');
+  assert.throws(() => shippedWithoutSamples('const HIDE={source:null};\nHIDE.source=HIDE_SAMPLE;', samples), /the shipped bundle still names HIDE_SAMPLE from the sample file ui\/look\/hide-sample\.js/);
+  // Every *-sample.js file of the new look is one the build knows to leave out.
+  const { readdir } = await import('node:fs/promises');
+  const named = (await readdir(path.join(root, 'ui/look'))).filter(f => /sample/i.test(f));
+  assert.deepEqual(named, ['hide-sample.js', 'settings-sample.js']);
+  for (const f of named) assert.ok(!js.includes((await readFile(path.join(root, 'ui/look', f), 'utf8')).slice(0, 60)), `${f} is not in the shipped bundle`);
+});
+
 test('the review harness is in neither the window markup nor the shipped bundle', () => {
   assert.doesNotMatch(body, /class="review"|id="notes"|Review shortcuts|review-stubs|class="cap"|\binert\b/);
   for (const id of ['count', 'lic', 'scenes', 'rvdemo', 'theme', 'caplbl', 'capdesc', 'menubar', 'deskhint', 'openapp', 'clock', 'mb-ok']) {
