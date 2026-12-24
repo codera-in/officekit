@@ -937,7 +937,7 @@ fn license_push_tick(gate: &LicenseGate, client: &backend_process::PythonProcess
 }
 
 /// True while the licence is live, or in a development build unlocked on purpose.
-fn paid_features_unlocked(app: &tauri::AppHandle) -> bool {
+fn paid_features_unlocked<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref())
         || app
             .try_state::<LicenseGate>()
@@ -6796,6 +6796,13 @@ fn open_files_from_finder<R: tauri::Runtime>(
     let native_token = native_token.0.clone();
     let app_handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if !paid_features_unlocked(&app_handle) {
+            let _ = app_handle.emit(
+                "officekit-file-drop-locked",
+                serde_json::json!({"files":[]}),
+            );
+            return;
+        }
         let result =
             workspace_native::register_file_intake(paths, address, &native_token, &api_token);
         match result {
@@ -6885,6 +6892,11 @@ pub fn run() {
             let api_token = app.state::<BackendApiToken>().0.clone();
             let native_token = app.state::<workspace_native::NativeGrantToken>().0.clone();
             tauri::async_runtime::spawn_blocking(move || {
+                if !paid_features_unlocked(&app) {
+                    let held = window.state::<workspace_native::LockedDrop>().hold(paths);
+                    let _ = window.emit("officekit-file-drop-locked", held);
+                    return;
+                }
                 let result = if media_target.is_some() {
                     workspace_native::register_media_drop(paths, address, &native_token, &api_token)
                 } else {
@@ -7020,6 +7032,7 @@ pub fn run() {
         }
         app.manage(workspace_native::MediaDropEnabled::default());
         app.manage(workspace_native::FileIntakeQueue::default());
+        app.manage(workspace_native::LockedDrop::default());
         app.manage(workspace_native::MediaClipboardHotkeyEnabled::default());
         #[cfg(target_os = "macos")]
         let model_directory = app
@@ -7224,6 +7237,7 @@ pub fn run() {
                 officekit_api_origin,
                 file_intake_pending,
                 file_intake_ack,
+                workspace_native::dropped_file_take,
                 workspace_native::file_selection_open,
                 invoice_native::invoice_library_reconnect,
                 workspace_native::media_toolkit_drop_set_enabled,
@@ -7422,6 +7436,7 @@ pub fn run() {
                 officekit_api_origin,
                 file_intake_pending,
                 file_intake_ack,
+                workspace_native::dropped_file_take,
                 workspace_native::file_selection_open,
                 invoice_native::invoice_library_reconnect,
                 workspace_native::media_toolkit_drop_set_enabled,

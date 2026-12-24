@@ -30,14 +30,15 @@ async function lockedApp(page, request) {
   expect((await request.delete(`${API}/api/license/entitlement`, { headers: HEADERS })).status()).toBe(204);
   expect((await request.post(`${API}/api/crypto/password`, { headers: HEADERS, data: {} })).status(), 'the server is really locked').toBe(403);
   await page.addInitScript(exempt => {
-    window.__done = [];
+    window.__done = []; window.__listeners = {}; window.__held = {};
     window.__TAURI__ = { core: { invoke: async (cmd, args) => {
       if (cmd === 'license_state') return 'locked';
       if (!exempt.includes(cmd)) throw 'license_required';
+      if (cmd === 'dropped_file_take') { const text = window.__held[args.id]; delete window.__held[args.id]; if (text === undefined) throw 'gone'; return new TextEncoder().encode(text).buffer; }
       if (cmd === 'result_copy_text') { window.__done.push('copy'); return null; }
       if (cmd === 'result_save') { window.__done.push('save'); return { state: 'saved', name: args.suggestedName }; }
       return null;
-    } }, event: { listen: async () => () => {}, emit: async () => {} } };
+    } }, event: { listen: async (name, fn) => { window.__listeners[name] = fn; return () => {}; }, emit: async () => {} } };
     // Pictures are copied through the page's own clipboard.
     Object.defineProperty(navigator, 'clipboard', { value: { write: async () => { window.__done.push('copy'); }, writeText: async () => { window.__done.push('copy'); } } });
   }, EXEMPT);
@@ -114,6 +115,40 @@ for (let part = 0; part < 3; part++) test(`free tools ${part + 1} of 3 open, run
     if (errors.length) problems.push(`${id}: ${errors[0]}`);
   }
   expect(problems).toEqual([]);
+});
+
+// The shell takes every drop on the window; a locked one is held for the open free tool, which reads it once.
+const drop = (page, files) => page.evaluate(files => {
+  window.__held = Object.fromEntries(files.map(([name, text]) => [`held-${name}`, text]));
+  window.__listeners['officekit-file-drop-locked']({ payload: { files: files.map(([name, text]) => ({ id: `held-${name}`, name, size_bytes: text.length })) } });
+}, files);
+const open = (page, id) => expect(async () => { // repeated while the first list of tools is still loading
+  await page.evaluate(id => { const b = document.createElement('button'); b.dataset.tool = id; document.querySelector('#v-start').append(b); b.click(); b.remove(); }, id);
+  await expect(page.locator('#v-tool')).toBeVisible({ timeout: 800 });
+}).toPass();
+for (const [id, name, text, shows] of [['data_converter', 'people.csv', CSV, 'Ada'], ['data_profile', 'people.csv', CSV, 'people.csv'], ['markdown_editor', 'notes.md', '# Dropped heading', 'Dropped heading']]) {
+  test(`a file dropped on ${id} without a key goes into it`, async ({ page, request }) => {
+    await lockedApp(page, request);
+    await open(page, id);
+    await drop(page, [[name, text]]);
+    await expect.poll(() => page.locator('#v-tool').evaluate(v => v.innerText + [...v.querySelectorAll('textarea')].map(t => t.value).join())).toContain(shows);
+    expect(await page.evaluate(() => Object.keys(window.__held))).toEqual([]);
+    await expect(page.locator('#v-activate')).toBeHidden();
+  });
+}
+
+test('a file dropped without a key anywhere else asks to activate and is not read', async ({ page, request }) => {
+  await lockedApp(page, request);
+  await drop(page, [['people.csv', CSV]]);
+  await expect(page.locator('#v-activate')).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(window.__held))).toEqual(['held-people.csv']);
+});
+
+test('a folder dropped without a key asks to activate', async ({ page, request }) => {
+  await lockedApp(page, request);
+  await open(page, 'data_converter');
+  await drop(page, []);
+  await expect(page.locator('#v-activate')).toBeVisible();
 });
 
 test('the list is exactly the free categories of the real catalogue', async ({ request }) => {

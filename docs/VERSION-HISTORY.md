@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | docs/lld/file-intake.md | 1.0.8 → 1.1.0 | Drops on a Mac that is not activated: `officekit-file-drop-locked`, `dropped_file_take`. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.2 → 1.17.3 | A free tool takes a dropped file without a key; any other drop asks to activate. |
+| 2026-12-23 | docs/TESTING.md | 1.20.2 → 1.20.3 | Files dropped on free tools without a key. |
 | 2026-12-23 | API-CONTRACT.md | 1.138.0 → 1.139.0 | `X-OfficeKit-Upload-Bytes`, and `425` for a file that arrived short. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.17.1 → 1.17.2 | Settings cards have no holes in any browser; the gliding drawing never takes a press. |
 | 2026-12-23 | docs/TESTING.md | 1.20.1 → 1.20.2 | Files that arrive short, early presses, Settings gaps. |

@@ -47407,18 +47407,26 @@ if(OfficeKitData.source==='real'){
   const suits=(id,files)=>{ const g=CATALOGUE.filter(x=>x[4].some(([t])=>t===id)); return g.length?g.some(x=>unmet(x,files)!==null):undefined; };
   let dropAt=null;
   const dropZone=()=>{ if(st.view!=='tool') return $('#v-start.on #tray'); const at=dropAt&&document.elementFromPoint(dropAt.x,dropAt.y);
-    return at&&at.closest('#v-tool [data-drop],#v-tool .drop')||$('#v-tool [data-drop]')||$('#v-tool .drop')||$('#v-tool #tinput')||$('#v-tool .tool'); };
-  async function dropHere(set,sel){
+    return at&&at.closest('#v-tool [data-drop],#v-tool .drop')||$('#v-tool [data-drop]')||$('#v-tool .drop')||$('#v-tool #dc-inpane')||$('#v-tool .dv-edwrap')||$('#v-tool #tinput')||$('#v-tool .tool'); };
+  const contentOf=set=>async f=>{ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'}); if(!r.ok) throw Error(); return r.blob(); };
+  async function dropHere(set,sel,read=contentOf(set)){
     const spec=st.view==='tool'&&st.spec, t=spec&&BYID[spec.id]; if(!t||!canRun(t)||suits(spec.id,set.files)===false) return false;
     const own=NB.drops[spec.custom]; if(own){ await own.take(spec,{...sel,displayNames:sel.displayNames&&sel.displayNames.length?sel.displayNames:set.files.map(f=>f.name),mode:'files'}); return true; }
     const zone=dropZone(); if(!zone||set.files.reduce((n,f)=>n+f.bytes,0)>LIMIT) return false;
     const data=new DataTransfer();
-    try{ for(const f of set.files){ const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(set.selection)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'}); if(!r.ok) throw Error(); data.items.add(new File([await r.blob()],f.name,{type:MIME[extOf(f.name)]||''})); } }
+    try{ for(const f of set.files) data.items.add(new File([await read(f)],f.name,{type:MIME[extOf(f.name)]||''})); }
     catch(_){ return false; }
     if(st.view!=='tool'||st.spec!==spec||!zone.isConnected) return false;
     const e=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}); zone.dispatchEvent(e); zone.classList.remove('hot');
     if(!e.defaultPrevented||e.unused) return false;
     release(set.selection); return true;
+  }
+  // A Mac that is not activated has no selections. The shell holds the dropped files instead, and the open free tool reads
+  // them once; a drop no free tool can take asks to activate.
+  async function dropLocked(held){
+    let set=null; try{ set={files:OfficeKitCatalogue.toIntakeFiles(held)}; }catch(_){ /* a folder, or nothing readable */ }
+    if(set&&await dropHere(set,{},async f=>new Uint8Array(await invoke('dropped_file_take',{id:f.id})))) return;
+    if(gate('Work on files','drop',()=>toast('Drop your files again to open them.'))) toast('Drop your files again to open them.');
   }
   const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',bmp:'image/bmp',tif:'image/tiff',tiff:'image/tiff',heic:'image/heic',heif:'image/heif',svg:'image/svg+xml',csv:'text/csv',txt:'text/plain',md:'text/markdown',json:'application/json'};
   // A folder goes to the open page when it works on folders; otherwise the person picks what to do with it.
@@ -47496,6 +47504,7 @@ if(OfficeKitData.source==='real'){
     const over=ev=>{ const p=ev&&ev.payload&&ev.payload.position; if(p) dropAt={x:p.x,y:p.y}; heat(dropZone()); };
     for(const [name,fn] of [['tauri://drag-enter',over],['tauri://drag-over',over],['tauri://drag-leave',()=>heat(null)],['tauri://drag-drop',ev=>{ over(ev); heat(null); }]]) Promise.resolve().then(()=>listen(name,fn)).catch(()=>{});
     Promise.resolve().then(()=>listen('officekit-file-intake',()=>{ if(gate('Work on files','drop',()=>drain())) drain(); })).catch(()=>{});
+    Promise.resolve().then(()=>listen('officekit-file-drop-locked',ev=>dropLocked(ev&&ev.payload))).catch(()=>{});
     Promise.resolve().then(()=>listen('officekit-file-intake-error',ev=>toast((ev&&ev.payload&&ev.payload.message)||'OfficeKit could not open these files.'))).catch(()=>{});
   }
   // Files handed over before the window was ready: read them once the licence is known (locked Macs leave them queued).

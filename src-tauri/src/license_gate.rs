@@ -951,6 +951,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("coach_workspace_done", Paid),
     ("file_intake_pending", Paid),
     ("file_intake_ack", Paid),
+    // Free tools take a dropped file too: it reads only what the person just dropped, once.
+    ("dropped_file_take", Exempt),
     ("finder_open_in_status", Paid),
     ("finder_open_in_set", Paid),
     ("menu_stats_status", Paid),
@@ -2952,6 +2954,7 @@ mod tests {
             "launcher_recent_tools",
             "officekit_quit",
             "color_sample_screen",
+            "dropped_file_take",
         ] {
             assert_eq!(class_of(command), Some(Exempt), "{command}");
         }

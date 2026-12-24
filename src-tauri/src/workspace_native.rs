@@ -6,7 +6,7 @@ use objc2_app_kit::NSWorkspace;
 #[cfg(target_os = "macos")]
 use objc2_foundation::NSString;
 use serde_json::{json, Value};
-use std::io::Write;
+use std::io::{Read, Write};
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
@@ -701,6 +701,68 @@ pub(crate) fn validate_dropped_files(
         files.push(path);
     }
     Ok(files)
+}
+
+/// Files dropped on the window while this Mac is not activated. Free tools take a dropped file without a licence, and the
+/// selection API needs one, so the open tool may read these exact files here: each once, and only until the next drop.
+#[derive(Default)]
+pub struct LockedDrop(std::sync::Mutex<Vec<(String, std::path::PathBuf)>>);
+
+impl LockedDrop {
+    /// Keep the dropped files and describe them without their paths. Anything that is not a plain file leaves the list empty.
+    pub fn hold(&self, paths: Vec<std::path::PathBuf>) -> Value {
+        let held: Vec<_> = validate_dropped_files(paths)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|path| (uuid::Uuid::new_v4().to_string(), path))
+            .collect();
+        let files: Vec<Value> = held
+            .iter()
+            .map(|(id, path)| {
+                json!({
+                    "id": id,
+                    "name": path.file_name().map(|name| name.to_string_lossy()),
+                    "size_bytes": std::fs::metadata(path).map(|data| data.len()).ok(),
+                })
+            })
+            .collect();
+        if let Ok(mut current) = self.0.lock() {
+            *current = held;
+        }
+        json!({ "files": files })
+    }
+
+    pub fn take(&self, id: &str) -> Result<Vec<u8>, String> {
+        let gone = || "The dropped file is no longer available".to_string();
+        let path = {
+            let mut held = self.0.lock().map_err(|_| gone())?;
+            let index = held
+                .iter()
+                .position(|(key, _)| key == id)
+                .ok_or_else(gone)?;
+            held.remove(index).1
+        };
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| {
+                file.take(MAX_MEDIA_HANDOFF_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)
+            })
+            .map_err(|_| gone())?;
+        if bytes.len() > MAX_MEDIA_HANDOFF_BYTES {
+            return Err("The dropped file is too large".into());
+        }
+        Ok(bytes)
+    }
+}
+
+/// Hands the open free tool one file the person just dropped on it. It takes no path, only an id from `LockedDrop`.
+#[tauri::command(async)]
+pub fn dropped_file_take(
+    id: String,
+    held: State<'_, LockedDrop>,
+) -> Result<tauri::ipc::Response, String> {
+    held.take(&id).map(tauri::ipc::Response::new)
 }
 
 pub fn register_media_drop(
@@ -4026,6 +4088,44 @@ mod tests {
             std::os::unix::fs::symlink(&file, &link).unwrap();
             assert!(validate_dropped_files(vec![link]).is_err());
         }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_locked_drop_is_read_once_and_only_until_the_next_one() {
+        let directory =
+            std::env::temp_dir().join(format!("officekit-locked-drop-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let file = directory.join("prices.csv");
+        std::fs::write(&file, b"name,price\n").unwrap();
+        let drop = LockedDrop::default();
+        let id_of = |held: &Value| held["files"][0]["id"].as_str().unwrap().to_string();
+
+        let held = drop.hold(vec![file.clone()]);
+        assert_eq!(held["files"][0]["name"], "prices.csv");
+        assert_eq!(held["files"][0]["size_bytes"], 11);
+        assert!(!held
+            .to_string()
+            .contains(directory.file_name().unwrap().to_str().unwrap()));
+        assert_eq!(drop.take(&id_of(&held)).unwrap(), b"name,price\n");
+        assert!(drop.take(&id_of(&held)).is_err(), "read once");
+
+        let first = drop.hold(vec![file.clone()]);
+        let folder = drop.hold(vec![directory.clone()]);
+        assert_eq!(folder["files"], json!([]));
+        assert!(
+            drop.take(&id_of(&first)).is_err(),
+            "the next drop replaces it"
+        );
+
+        let gone = drop.hold(vec![file.clone()]);
+        std::fs::remove_file(&file).unwrap();
+        assert!(drop.take(&id_of(&gone)).is_err());
+
+        let big = std::fs::File::create(&file).unwrap();
+        big.set_len(MAX_MEDIA_HANDOFF_BYTES as u64 + 1).unwrap();
+        let held = drop.hold(vec![file.clone()]);
+        assert!(drop.take(&id_of(&held)).is_err(), "too big");
         std::fs::remove_dir_all(directory).unwrap();
     }
 
