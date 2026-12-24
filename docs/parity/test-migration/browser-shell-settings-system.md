@@ -2,7 +2,7 @@
 
 Every test of the parked Playwright specs in this batch (`legacy/ui-tests/`) gets one outcome: COVERED (a live test already holds it), PORTED (a new browser test in `ui-tests/*-parity.spec.mjs`), NOT APPLICABLE (what replaced it is named) or GAP (the new window does not do it; nothing was changed). A parked file is deleted once every test in it has an outcome. Gaps already listed in `node-shell-settings-security.md` are cited as "Node gap N", not repeated.
 
-Short names: **CSP** ui-tests/csp-parity.spec.mjs · **LIC** ui-tests/licence-parity.spec.mjs · **L** tests/app-licence-parity.test.mjs · **S** tests/app-support-parity.test.mjs · **U** tests/app-updates-parity.test.mjs · **SHELL** ui-tests/shell-parity.spec.mjs · **FOCUS** ui-tests/focus-parity.spec.mjs · **BAR** ui-tests/actionbar-parity.spec.mjs · **SH** tests/app-shell-parity.test.mjs · **SET** tests/app-settings-parity.test.mjs · **SYS** tests/app-system-parity.test.mjs.
+Short names: **CSP** ui-tests/csp-parity.spec.mjs · **LIC** ui-tests/licence-parity.spec.mjs · **L** tests/app-licence-parity.test.mjs · **S** tests/app-support-parity.test.mjs · **U** tests/app-updates-parity.test.mjs · **SHELL** ui-tests/shell-parity.spec.mjs · **FOCUS** ui-tests/focus-parity.spec.mjs · **BAR** ui-tests/actionbar-parity.spec.mjs · **SUP** ui-tests/support-parity.spec.mjs · **SETUP** ui-tests/setup-parity.spec.mjs · **SH** tests/app-shell-parity.test.mjs · **SET** tests/app-settings-parity.test.mjs · **SYS** tests/app-system-parity.test.mjs.
 
 Status: in progress. Files still parked are listed at the end.
 
@@ -210,6 +210,76 @@ Limit of the CSP port: Tauri adds its own script hashes to the header at build t
 | in dark mode every light wash with an opacity suffix is dark | NOT APPLICABLE | checked the old stylesheet's utility classes, which the new window does not load |
 | the English translation card is dark with readable text in dark mode | NOT APPLICABLE | old dictation markup; ink against its surface in both themes: ui-tests/window-glass-real.spec.mjs "… every ink reads" |
 
+## update-banner.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| a found update shows the banner with one counted button, and Update… opens the dialog | COVERED | ui-tests/help-real.spec.mjs "an update found at launch lights the ? dot and the notice; Update… downloads, verifies and installs it"; no button in the notice: SUP "the update notice has one way forward…" |
+| × hides the banner for that version only; a newer version brings it back | PORTED | SUP "the update notice has one way forward, and × hides it for that version only: a newer version brings it back" (help-real held only the first half) |
+| no banner while the app is not activated, or when it is up to date | COVERED | ui-tests/help-real.spec.mjs "a locked Mac checks for no updates and the ? menu offers none"; U "at launch nothing shows when OfficeKit is up to date or the update server cannot be reached" |
+| a banner already showing hides when the app locks | PORTED | SUP "an update notice already showing goes when the Mac locks, and a locked Mac asks for none on return" |
+| the app checks again on focus only when the last check is over an hour old | PORTED | SUP "coming back to the window checks for an update only when the last check is over an hour old" |
+
+## support-send-report.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| the dialog explains what is sent and shows no more than three buttons | COVERED | S "the dialog sends reports, says what is sent, and offers no local drafts"; ui-tests/help-real.spec.mjs "Help & feedback lists this Mac's reports and sends a new one through the shell" (three buttons) |
+| testimonial permission is explicit and unchecked by default | COVERED | ui-tests/help-real.spec.mjs "a testimonial needs a display name before publication is allowed"; S "a testimonial carries its display name and its own permission…" |
+| a report is sent and answered with a reference | COVERED | ui-tests/help-real.spec.mjs "Help & feedback lists this Mac's reports and sends a new one through the shell" (the exact draft sent); S "a report is sent through the shell with only what was typed" |
+| a failed send keeps the text and offers Try again | COVERED | same help-real test; S "a send that fails keeps the text and turns the button into Try again" |
+| My reports lists sent reports newest first with their status, loaded on open | PORTED | SUP "My reports with nothing sent says so and leads back to a new report; reports show newest first, a hostile title as text"; S "My reports is a tab of the dialog, loads on open, and writes a hostile title as text" |
+| My reports with nothing sent offers to write a report | PORTED | same SUP test |
+| a sent report appears in My reports straight away | PORTED | SUP "a report that was just sent is in My reports straight away, with its reference" |
+
+## crash-notice.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| nothing appears when the last run ended normally | COVERED | S "no notice when the last run ended normally, when the shell cannot say, or with no desktop shell" |
+| a crash shows the notice with two buttons and the restart switch | COVERED | ui-tests/help-real.spec.mjs "the crash notice shows what the shell recorded and sends only that, through Help & feedback"; S "a crash opens the notice with the facts, what is sent, and the restart switch when it is off" |
+| with restart already on the switch is left out | COVERED | S "with the restart switch already on the checkbox is left out and the text says it reopened" |
+| Send report files a bug and ends on a single Done button | COVERED | S "Send report files one bug with only the version, macOS and time, then offers Done"; the same help-real test |
+| a failed send offers Try again, and Not now sends nothing | COVERED | ui-tests/help-real.spec.mjs "Not now dismisses the crash notice; a failed send says so and offers Try again" |
+
+## crash-report-action.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| crash report copy succeeds without sending anything and keeps details collapsed by default | COVERED | S "the failure sheet offers one copy path, keeps the technical details folded, and writes both as text" and "Copy diagnostic details copies the summary and the trace and says nothing was sent" |
+| crash report clipboard denial gives manual-copy recovery without a false success | COVERED | S "a refused clipboard is said in words and the details stay for copying by hand" |
+| crash dialog actions remain inside a narrow window | NOT APPLICABLE | 390 px; the window cannot be narrower than 1100 px. Three buttons: S "no support screen shows more than three buttons" |
+
+## app-tour.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| Top bar: no microphone shortcut, no tour button, Activity beside Tools, the tour is in the ? menu | COVERED | SH "the top bar holds the five tabs, Get a key, search and ?, … and nothing that was removed"; SHELL "Take the tour, Keyboard shortcuts and Report a problem open from the ? menu…" |
+| Activity tab renders simplified clean empty state | COVERED | ui-tests/activity-real.spec.mjs "nothing has run yet: no sample tasks, no badge, the empty card" |
+| App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Window HUD, Storage, and Activity | COVERED | S "the tour has seven steps, each written as text, and ends on Get Started"; ui-tests/setup-real.spec.mjs "every tour step outlines what it speaks of and keeps its card on top, also when the window changes size" (all seven steps in a browser) |
+| every tour step keeps its card on top, its outline on the target and the app visible behind it | COVERED | the same setup-real test |
+| Auto-start flow: triggers on fresh install, re-triggers on version update, respects user preference | COVERED | ui-tests/setup-real.spec.mjs "the tour starts by itself on 1.0.190's rule and remembers it was seen and Don't show on start"; the rule itself (a new minor version shows it again, a patch does not) is 1.0.190's own code, held by tests/app-help.test.mjs "the tour code is asked its auto-start rule, and a change stops the build by name" |
+
+## first-run-setup.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| setup asks for access first and the model download comes last | COVERED | ui-tests/setup-real.spec.mjs "setup reads access, starts from what is on, applies the tools on leaving that step, downloads the chosen model and marks itself done"; eight models, the recommended one chosen: SETUP "the model step offers the eight models…" |
+| setup lets the user pick a model and downloads it on the last step | COVERED | the same setup-real test |
+| a slow download carries on in the background after setup is finished | PORTED | SETUP "a download left running shows its progress, survives Finish, and setup opened again offers Finish, not a second download" |
+| skipping the model finishes setup without a download | PORTED | SETUP "the model step offers the eight models with the recommended one chosen; Skip for now downloads nothing and marks setup done" |
+| coming back to the model step while it downloads offers Finish, not a second download | PORTED | SETUP "a download left running…" |
+| the model list keeps its scroll position and focus while the download is polled | GAP | Gap 11 |
+| in a short window the setup buttons stay in view and the list is not cut at its edges | NOT APPLICABLE | 520×460; the window cannot be smaller than 1100 px wide |
+| the access step lists what each permission is needed for and allows one by one | PORTED | SETUP "the access step says what each access is for, asks macOS one at a time, and shows Allowed with nothing to press" |
+| a permission macOS already allowed shows Allowed with nothing to click | PORTED | the same SETUP test |
+| finishing turns on only the tools whose access was granted, then the tour waits for setup | PORTED | SETUP "the tools follow the access: one whose access is missing cannot be switched on, and leaving the step applies the rest"; the tour after setup: ui-tests/setup-real.spec.mjs "setup opened from ?setup=auto leads into the tour when it is due, once" |
+| a speech shortcut chosen in setup before the model is ready shows as on in Settings, waiting for the model | PORTED | SETUP "Speech to text switched on in setup before a model is on this Mac shows as on in Settings, waiting for the model, and in setup run again" |
+| setup run again starts from what is on now, with the real shortcut keys | PORTED | SETUP "setup run again starts from what is on now, with the keys this Mac has" |
+| an audio tool whose microphone access is missing lists it in the setup checklist with one row action | COVERED | ui-tests/audio-real.spec.mjs "missing setup shows the steps; Download and Allow call the native commands" |
+| after a refusal the setup row opens System Settings instead of asking again | PORTED | SETUP "an audio tool whose microphone was refused: the setup row opens System Settings instead of asking again" |
+| the speech model Download button stays inside its card | NOT APPLICABLE | an attribute of the old markup |
+
 ## Gaps
 
 Licence first. None lets a paid action run: the sidecar and the native gate still refuse.
@@ -230,9 +300,10 @@ Behaviour:
 8. **Tools forgets Grid or List and the open group after a reload.** Old assertions (tools-page.spec.mjs, "… and the choice is remembered", twice). New: both live only in memory (`st.tview`, ui/proto/core.js:405; `st.cat`, ui/look/look.js:115); after a restart Tools opens in Grid on the first group.
 9. **After Esc closes ⌘K the window's keys can stop answering.** Seen while porting the shortcuts test (1 run in 3): `closePal()` (ui/proto/core.js:631) hides the search without moving focus, focus stays in the hidden field, and the key handler then treats every key as typing (ui/proto/parity-fix-app.js:165, 171), so ⌥F, ⌥R and type-to-search do nothing until the page is clicked. The ported test clicks the page first.
 10. **The ⌘K field has no focus cue (low).** Old assertion (focus-consistency.spec.mjs, "search fields focus their single outer border…"): the box took the focus colour. New: `.pal input{outline:0}` (ui/proto/base.css:595) and its box does not change. The field is the only one in the panel and always has the caret.
+11. **Setup loses the keyboard focus and the scroll position while a model downloads.** Old assertion (first-run-setup.spec.mjs, "the model list keeps its scroll position and focus while the download is polled"). New: each status poll redraws the whole dialog (`pgRefresh()` → `setup(setupStep)`, ui/proto/parity-pages.js:41-42). Measured: Finish, focused, is replaced by a new button and focus falls to the page; the dialog body scrolled to 48 px is back at 0. A keyboard user has to Tab back to Finish every second or so, and on a short window the list jumps to the top.
 
 Seen while porting, not asserted by an old test: a tool asked for (launcher, deep link) while the tour is already showing is dropped when the tour closes, because `tourEnd()` returns to the page the tour started on (ui/proto/parity-fix-app.js:213).
 
 ## Still parked
 
-agent-settings, app-tour, crash-notice, crash-report-action, first-run-setup, general-settings, global-desktop-settings, main-window-glass, network-diagnostics, new-system-tools, settings-layout-audit, storage-cleaner, support-send-report, system-metrics, system-overview, update-banner, window-layout.
+agent-settings, general-settings, global-desktop-settings, main-window-glass, network-diagnostics, new-system-tools, settings-layout-audit, storage-cleaner, system-metrics, system-overview, window-layout.

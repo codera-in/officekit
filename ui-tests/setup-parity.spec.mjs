@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { READY, calls as audioCalls, open as audioOpen, start as audioStart } from './audio-shell.mjs';
 import { buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
 
 // What the parked first-run-setup spec held that ui-tests/setup-real.spec.mjs does not: access already allowed, what
@@ -153,4 +154,16 @@ test('Speech to text switched on in setup before a model is on this Mac shows as
   await page.locator('#v-settings [data-act="setup"]').click();
   await toStep(page, 2);
   await expect(dialog(page).locator('[data-pgtog="dictation"]')).toHaveAttribute('aria-checked', 'true');
+});
+
+test('an audio tool whose microphone was refused: the setup row opens System Settings instead of asking again', async ({ page }) => {
+  await audioStart(page, { native: { ...READY, mic: { permission: 'denied' } } });
+  await audioOpen(page, 'Voice Transcription');
+  const link = page.locator('#v-tool [data-audperm="microphone"]');
+  await expect(page.locator('#v-tool .pg-stt')).toHaveText('1 step before you can record');
+  await expect(link).toHaveText(/System Settings/);
+  await link.click();
+  await expect.poll(() => audioCalls(page, 'dictation_open_permission_settings')).toEqual([{ kind: 'microphone' }]);
+  expect(await audioCalls(page, 'dictation_request_microphone_permission')).toEqual([]);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
