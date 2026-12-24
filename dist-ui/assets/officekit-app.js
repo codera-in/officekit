@@ -3377,7 +3377,16 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     return !webdriver && seen !== 'true';
   }
 
-  window.OfficeKitIntroData = Object.freeze({ SEEN, shouldPlay });
+  // The window is inert while the intro's page is over it, so the page has limits, the shell's own for the film's
+  // window (src-tauri/src/intro_film.rs READY_WITHIN, FILM_WITHIN; tests/app-intro-guard.test.mjs keeps them equal):
+  // how long the page may take to say it is ready, and from then how long until its welcome page is at rest. The
+  // shell answers intro_film_open within both together; the window waits that long and a little more.
+  const READY_WITHIN_MS = 6000;
+  const FILM_WITHIN_MS = 20000;
+  const SHELL_SLACK_MS = 2000;
+  const SHELL_WITHIN_MS = READY_WITHIN_MS + FILM_WITHIN_MS + SHELL_SLACK_MS;
+
+  window.OfficeKitIntroData = Object.freeze({ SEEN, shouldPlay, READY_WITHIN_MS, FILM_WITHIN_MS, SHELL_SLACK_MS, SHELL_WITHIN_MS });
 })();
 
 const OfficeKitMenuFeed=(()=>{
@@ -47269,19 +47278,28 @@ if(OfficeKitData.source==='real'){
     let finish; OfficeKitIntroDone=new Promise(r=>{ finish=r; });
     ls.set(D.SEEN,'true');
     const f=$('#intro');
-    let ended=false;
     // The card sits over this window's own Home, so Home is ready behind the intro and can't be
     // used until the card is done.
     const w=$('#win'); w.inert=true;
     let filmOver; const over=new Promise(r=>{ filmOver=r; });
+    // The window is handed back one way, once: by the page when it is done, or by a limit. The page has to say it is
+    // ready, then that its welcome page is at rest (from there it waits for the person, with no limit); a page that
+    // never loads, throws or stalls runs into the limit instead, so the window is never left inert until a relaunch.
+    let ended=false, limit=0;
+    const release=()=>{ if(ended) return; ended=true; clearTimeout(limit); w.inert=false; f.hidden=true; delete window.OfficeKitIntroHost; finish(); setTimeout(()=>f.removeAttribute('src'),1500); }; // its last notes ring out first
+    const within=ms=>{ clearTimeout(limit); limit=ms&&!ended?setTimeout(release,ms):0; };
+    f.addEventListener('error',release);
     window.OfficeKitIntroHost=Object.freeze({
       over, // the film's own window has closed
       state:()=>({unlocked:unlocked()}),
       covered(){ if(f.classList.contains('blackout')) page('#welcome'); }, // the film's own window is over the whole screen: the welcome page waits underneath
       home:()=>{ closeAll(); winAway(false); goRoute({view:'start'}); hist.length=0; backBtn(); return w; },
-      done:()=>{ if(ended) return; ended=true; w.inert=false; f.hidden=true; delete window.OfficeKitIntroHost; finish(); setTimeout(()=>f.removeAttribute('src'),1500); }, // its last notes ring out first
+      ready:()=>within(D.FILM_WITHIN_MS), // the page runs: its film has this long to come to rest
+      shown:()=>within(0), // the welcome page is up and can be used
+      done:release,
     });
-    const page=hash=>{ f.classList.remove('blackout'); f.src='assets/officekit-intro.html'+hash; f.hidden=false; f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); }catch(_){ /* focus stays with the window */ } },{once:true}); };
+    const page=hash=>{ if(ended) return; f.classList.remove('blackout'); f.src='assets/officekit-intro.html'+hash; f.hidden=false; within(D.READY_WITHIN_MS);
+      f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); f.contentWindow.addEventListener('error',e=>{ if(e.error) release(); }); }catch(_){ /* focus stays with the window */ } },{once:true}); };
     // The whole Mac screen fades to black and the film plays there, in a window of its own (src-tauri/src/intro_film.rs):
     // this window is black until that one covers it, then has the welcome page waiting underneath. If that window
     // can't open, the film plays inside this one.
@@ -47290,7 +47308,8 @@ if(OfficeKitData.source==='real'){
     else{
       const theme=document.documentElement.dataset.theme==='dark'?'dark':'light';
       f.classList.add('blackout'); f.hidden=false;
-      setTimeout(()=>{ window.OfficeKitIntroHost.home(); invoke('intro_film_open',{view:{theme}}).then(()=>{ window.OfficeKitIntroHost.covered(); filmOver(); },()=>page('')); },0);
+      within(D.SHELL_WITHIN_MS); // the shell answers within its own limits; one that never does can't keep this window black
+      setTimeout(()=>{ if(ended) return; window.OfficeKitIntroHost.home(); invoke('intro_film_open',{view:{theme}}).then(()=>{ if(!ended) window.OfficeKitIntroHost.covered(); filmOver(); },()=>page('')); },0);
     }
   }
 }
