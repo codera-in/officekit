@@ -272,10 +272,16 @@ struct MenuBarLook: Equatable {
     var text = ""
     /// Two short lines for Network's compact style.
     var lines: [String] = []
+    /// How the charge is going: a key of `menuBarMoods`, for the battery's face.
+    var mood: String? = nil
 
     /// Text without an icon stays a normal menu-bar title.
     var isPlainText: Bool { style == "text" && !icon }
 }
+
+/// The battery's moods (`battery_mood` in system_stats.rs) and their colours. On battery it keeps the chosen colour.
+let menuBarMoods: [String: String?] = ["battery": nil, "charging": "green", "fast": "sky", "slow": "orange", "holding": "purple",
+                                       "full": "green", "low": "orange", "empty": "red"]
 
 /// Green, then yellow from 60, red from 85. Battery and Bluetooth count what is missing; a temperature counts from 40°.
 func menuBarLoadTone(_ id: String, _ value: Double) -> String {
@@ -298,14 +304,17 @@ func menuBarLook(id: String, from value: Any?) -> MenuBarLook? {
     }
     let number = (look["value"] as? NSNumber)?.doubleValue ?? 0
     let amount = number.isFinite ? menuDrawerClampPercent(number) : 0
-    let tone: String?
+    var tone: String?
     switch look["color"] as? String {
     case "accent": tone = "accent"
     case "load": tone = menuBarLoadTone(id, amount)
     default: tone = nil
     }
+    let mood = id == "battery" ? (look["mood"] as? String).flatMap { menuBarMoods[$0] == nil ? nil : $0 } : nil
+    // The battery drawing always shows its mood's colour, or a charging one would look like any other.
+    if style == "batt", let mood, let own = menuBarMoods[mood] ?? nil { tone = own }
     return MenuBarLook(style: style, label: text(look["label"]), icon: look["icon"] as? Bool ?? false, tone: tone, value: amount,
-                       text: text(look["text"]) ?? "", lines: Array((look["lines"] as? [Any] ?? []).compactMap(text).prefix(2)))
+                       text: text(look["text"]) ?? "", lines: Array((look["lines"] as? [Any] ?? []).compactMap(text).prefix(2)), mood: mood)
 }
 
 /// macOS adds a new item at the left of ours. True when the wanted order cannot be reached that way.

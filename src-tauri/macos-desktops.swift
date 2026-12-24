@@ -843,16 +843,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     /// The scroll view takes the popover's size; the content keeps its own full height.
     private func wrapDrawer(_ stack: NSStackView) -> NSView {
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        desktopsFillWidth(stack)
         let visible = (item?.button?.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .greatestFiniteMagnitude
         return desktopsWrapDrawer(stack, width: desktopsDrawerWidth, visibleScreenHeight: visible)
     }
 
     private func headerRow(title: String, subtitle: String) -> NSView {
-        let stack = NSStackView(views: [label(title, size: 13, weight: .semibold), label(subtitle, size: 11, color: .secondaryLabelColor)])
-        stack.orientation = .horizontal
-        stack.alignment = .firstBaseline
-        stack.spacing = 6
-        return stack
+        let row = desktopsRow([label(title, size: 13, weight: .semibold)], trailing: [label(subtitle, size: 11, color: .secondaryLabelColor)])
+        row.alignment = .firstBaseline
+        return row
     }
 
     /// One desktop: dot, name (a click goes to it, a double-click renames it), the ⌃N hint, then Go to,
@@ -929,10 +928,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
                 trailing.append(label(state == .changed ? "Shortcut changed" : "Shortcut off", size: 11, color: .secondaryLabelColor))
             }
         }
-        let row = NSStackView(views: [clickForwarding(dot, to: nameButton), nameStack] + trailing)
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
+        let row = desktopsRow([clickForwarding(dot, to: nameButton), nameStack], trailing: trailing)
         // Prototype `.mb-desk`: rows at least 32 pt tall.
         row.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(OfficeKitPanelSpec.Desktops.rowHeight)).isActive = true
         if isNew && !space.current {
@@ -1016,10 +1012,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         link.isEnabled = enabled && !addingDesktop
         link.toolTip = enabled ? "Adds a desktop through Mission Control" : "Needs App control"
         link.setAccessibilityLabel("New desktop")
-        let row = NSStackView(views: [link])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        return row
+        return desktopsRow([link])
     }
 
     /// New desktop: presses Mission Control's +, then reads the list again and outlines the desktop that
@@ -1152,11 +1145,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 0
-        let row = NSStackView(views: [text, toggle])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
-        return row
+        return desktopsRow([text], trailing: [toggle])
     }
 
     // MARK: Rename
@@ -1306,6 +1295,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         stack.alignment = .width
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        for case let field as NSTextField in views { field.preferredMaxLayoutWidth = desktopsDrawerWidth - 48 }
+        desktopsFillWidth(stack)
         stack.wantsLayer = true
         // Prototype `.mb-dcard`: 10 pt corners.
         stack.layer?.cornerRadius = 10

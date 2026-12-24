@@ -272,6 +272,18 @@ def macos_reported_max_capacity(run=subprocess.run, now=time.monotonic) -> int |
     return value
 
 
+def battery_mood(state: str, percent: float | None, rate: float | None) -> str | None:
+    """How the charge is going; the same rules as `battery_mood` in src-tauri/src/system_stats.rs."""
+    left = 100 if percent is None else percent
+    if state == "charging":
+        if rate is not None and rate >= 0.7:
+            return "fast"
+        return "slow" if rate is not None and rate <= 0.2 and left < 80 else "charging"
+    if state == "discharging":
+        return "empty" if left <= 10 else "low" if left <= 20 else "battery"
+    return {"charged": "full", "holding": "holding"}.get(state)
+
+
 def macos_battery_metrics(run=subprocess.run) -> dict | None:
     """Read local charge and health data when macOS exposes an internal battery."""
     records = _ioreg_records("AppleSmartBattery", run)
@@ -322,13 +334,24 @@ def macos_battery_metrics(run=subprocess.run) -> dict | None:
         condition = "Service required"
     remaining = re.search(r"\b(\d+):(\d{2})\s+remaining\b", power, re.IGNORECASE)
     seconds_remaining = int(remaining.group(1)) * 3600 + int(remaining.group(2)) * 60 if remaining else None
-    state = "charging" if charging is True else "discharging" if charging is False and source == "battery" else "charged" if "charged" in power_lower else "discharging" if source == "battery" else "unknown"
+    seconds_remaining = seconds_remaining or None
+    if charging is True:
+        state = "charging"
+    elif source == "battery":
+        state = "discharging"
+    elif "charged" in power_lower or (source == "ac" and percent == 100):
+        state = "charged"
+    else:
+        state = "holding" if source == "ac" and charging is False else "unknown"
     adapter = record.get("AdapterDetails")
     millivolts = _bounded_number(record.get("Voltage"), 1, 40_000, 0)
     amperage = record.get("Amperage")
     if type(amperage) is int and amperage >= 2**63:
         amperage -= 2**64
     milliamps = _bounded_number(amperage, -20_000, 20_000, 0)
+    # For a while after the cable goes in or out macOS still gives 0, or the current from before: no reading yet.
+    if not milliamps or (state == "charging" and milliamps < 0) or (state == "discharging" and milliamps > 0):
+        milliamps = None
     temperature = record.get("Temperature")
     return {
         "adapter_watts": _bounded_number(adapter.get("Watts") if isinstance(adapter, dict) else None, 1, 500, 0),
@@ -339,6 +362,7 @@ def macos_battery_metrics(run=subprocess.run) -> dict | None:
         "percent": percent,
         "power_source": source,
         "state": state,
+        "mood": battery_mood(state, percent, milliamps / full if milliamps and full else None),
         "time_remaining_seconds": seconds_remaining,
         "cycle_count": cycles,
         "designed_capacity_mah": designed,
@@ -361,10 +385,12 @@ def system_battery_metrics(run=subprocess.run) -> dict | None:
     plugged = battery.power_plugged if type(battery.power_plugged) is bool else None
     charging = bool(plugged and battery.percent < 100) if plugged is not None else None
     seconds = battery.secsleft if type(battery.secsleft) is int and battery.secsleft >= 0 else None
+    state = "charging" if charging else "charged" if plugged and battery.percent >= 100 else "discharging" if plugged is False else "unknown"
     return {
         "percent": round(float(battery.percent), 1),
         "power_source": "ac" if plugged else "battery" if plugged is False else None,
-        "state": "charging" if charging else "charged" if plugged and battery.percent >= 100 else "discharging" if plugged is False else "unknown",
+        "state": state,
+        "mood": battery_mood(state, battery.percent, None),
         "time_remaining_seconds": seconds,
         "cycle_count": None,
         "designed_capacity_mah": None,

@@ -2341,7 +2341,8 @@ class SystemBatteryMetricsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     percent: float | None = PydanticField(default=None, ge=0, le=100, allow_inf_nan=False)
     power_source: Literal["ac", "battery"] | None = None
-    state: Literal["charging", "charged", "discharging", "unknown"]
+    state: Literal["charging", "charged", "discharging", "holding", "unknown"]
+    mood: Literal["battery", "charging", "fast", "slow", "holding", "full", "low", "empty"] | None = None
     time_remaining_seconds: StrictInt | None = PydanticField(default=None, ge=0)
     cycle_count: StrictInt | None = PydanticField(default=None, ge=0)
     designed_capacity_mah: StrictInt | None = PydanticField(default=None, ge=0)

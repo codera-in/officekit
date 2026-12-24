@@ -150,7 +150,7 @@ function toast(msg){ $('#toastt').textContent=msg; const t=$('#toast'); t.classL
 /* ── live metrics (sample readings; the app reads /api/system/metrics) ── */
 const M={cpu:14,cpuH:[],cores:Array.from({length:12},(_,i)=>i<8?18:9),load:[2.1,2.4,2.6],memUsed:11.4,memTot:18,app:6.9,wired:2.6,comp:1.9,pressure:'Normal',swap:.4,
   disk:{tot:494.4,sys:38.2,apps:61.5,docs:142.7,other:99.6},freeable:20.0,down:420,up:36,downH:[],upH:[],batt:82,battMin:312,temp:{cpu:48,gpu:44,ssd:39,batt:31},gpu:9,uptime:3*86400+4*3600+12*60,
-  battHealth:91,onBattery:true,charging:false,thermal:'Normal',fans:'Off, too cool to need them',os:'26.2',lastUpdate:'Fri 12 Dec',model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
+  battHealth:91,onBattery:true,charging:false,battMood:'battery',thermal:'Normal',fans:'Off, too cool to need them',os:'26.2',lastUpdate:'Fri 12 Dec',model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
   procs:[['Safari',2.41,'oklch(62% .15 240)'],['Xcode',1.88,'oklch(60% .15 250)'],['Slack',0.92,'oklch(52% .18 320)'],['Figma',0.81,'oklch(58% .2 20)'],['Mail',0.38,'oklch(62% .15 240)']]};
 for(let i=0;i<48;i++){M.cpuH.push(10+Math.random()*12);M.downH.push(200+Math.random()*500);M.upH.push(20+Math.random()*40)}
 const walk=(v,lo,hi,step)=>Math.min(hi,Math.max(lo,v+(Math.random()-.5)*step));
@@ -207,7 +207,7 @@ function paintDash(){
   set('d-net',has(M.down)?`${fmtRate(M.down)}<small>down</small>`:NA);
   set('d-nets',has(M.up)?`${fmtRate(M.up)} up${M.netLabel?' · '+M.netLabel:''}`:'');
   const netCap=niceCap(Math.max(...M.downH,...M.upH),[250,500,1000,2000,5000,10000]); const drawNet=v=>set('d-netg',grid()+spark(M.downH,v,c1)+spark(M.upH,v,c2,false)); drawNet(capNow('net',netCap,drawNet)); set('d-netcap',netCap>=1000?netCap/1000+' MB/s':netCap+' KB/s');
-  show('batt',has(M.batt)); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
+  show('batt',has(M.batt)); set('d-buddy',has(M.batt)?mbBuddy(M.batt,M.battMood):''); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
   set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min ${M.charging?'to full':'left'}`:M.onBattery===false?'On power':'',has(M.battHealth)?`Health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
   show('temp',has(M.temp.cpu)); set('d-temp',has(M.temp.cpu)?`${M.temp.cpu}<small>°C</small>`:NA);
   set('d-temps',has(M.temp.cpu)?`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`:'');
@@ -344,7 +344,7 @@ function macDash(){ const free=!unlocked();
     <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
     <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
     <div class="mfacts" role="group" aria-label="More about this Mac">
-      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl"><span id="d-buddy"></span>Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="temp" aria-haspopup="dialog"><span class="fl">${ico('temp')}Temperature</span><b id="d-temp"></b><span class="fs" id="d-temps"></span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs" id="d-since"></span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b id="d-bt"></b><span class="fs" id="d-bts"></span>${ico('chev','i fc')}</button>

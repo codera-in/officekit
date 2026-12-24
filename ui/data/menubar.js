@@ -38,7 +38,7 @@
       const w = saved.w[d.id];
       if (!w) return d;
       const plainText = w.style === 'text', label = plainText && ['net', 'sensors'].includes(d.id) ? null : plainText && d.id === 'battery' ? 'Battery' : SHORT[d.id];
-      return { ...d, look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon, color: w.color, ...read(d) } };
+      return { ...d, look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon, color: w.color, ...(d.mood ? { mood: d.mood } : {}), ...read(d) } };
     }).sort((a, b) => place(a.id) - place(b.id));
   }
 

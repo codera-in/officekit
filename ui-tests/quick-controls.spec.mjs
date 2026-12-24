@@ -215,6 +215,37 @@ test('a switch whose access is missing says what it needs and asks for it when t
   expect(await page.evaluate(() => window.__accessCalls)).toContain('dictation_request_accessibility_permission');
 });
 
+test('a switch that cannot turn on says why under its own name, and a second tap opens the missing part', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__opened = [];
+    window.__TAURI__ = { core: { invoke: async (command, args = {}) => {
+      if (command === 'quick_controls_status') return { hudPosition: 'top_center' };
+      if (command.endsWith('_permission')) return { permission: 'granted' };
+      if (command === 'quick_controls_open_setting') { window.__opened.push(args.settingId); return null; }
+      if (command === 'quick_controls_set_tool') throw { speechToText: 'Prepare the local speech model before enabling the Left Option shortcut', meetingRecorder: 'Prepare the local speech model before recording a meeting', listenIn: 'Connect a microphone before enabling Speech Coach' }[args.tool] || 'The shortcut is used by another app.';
+      throw new Error(`Unexpected command: ${command}`);
+    } } };
+  });
+  await page.goto('/quick-controls.html');
+  const said = tool => page.locator(`[data-tool="${tool}"] [data-state]`), status = page.locator('#quick-control-status');
+  const speech = page.locator('[data-tool="speechToText"] input');
+  await speech.click({ force: true });
+  await expect(said('speechToText')).toHaveText('No speech model · tap to add');
+  expect(await said('speechToText').evaluate(x => x.scrollWidth <= x.clientWidth)).toBe(true);
+  await expect(status).toHaveText('');
+  await expect(speech).not.toBeChecked();
+  await speech.click({ force: true });
+  await expect.poll(() => page.evaluate(() => window.__opened)).toEqual(['dictation.model']);
+  await expect(speech).not.toBeChecked();
+  await expect(said('speechToText')).toHaveText('');
+  await page.locator('[data-tool="listenIn"] input').click({ force: true });
+  await expect(said('listenIn')).toHaveText('Connect a microphone first');
+  await page.locator('#quick-meeting-record').click();
+  await expect(said('meetingRecorder')).toHaveText('No speech model · tap to add');
+  await page.locator('[data-tool="windowManager"] input').click({ force: true });
+  await expect(status).toHaveText('The shortcut is used by another app.');
+});
+
 test('Listen In starts solo practice and stays synced with Speech Coach', async ({ page }) => {
   await page.addInitScript(() => {
     const state = { speechCoach: false, listenIn: false, speechToText: false, windowManager: false, ergonomics: false, meetingRecorder: false, hudPosition: 'top_center' };

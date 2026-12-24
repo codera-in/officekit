@@ -143,6 +143,15 @@ struct MacOSDrawersLogicTests {
         require(menuBarLoadTone("battery", 10) == "red" && menuBarLoadTone("battery", 90) == "green", "A low battery is red")
         require(menuBarLoadTone("sensors", 45) == "green" && menuBarLoadTone("sensors", 95) == "red", "Temperature is judged from 40 degrees up")
 
+        // The battery's face (owner request 2026-12-23): its mood sets the colour, and only the battery has one.
+        func battery(_ look: [String: Any], id: String = "battery") -> MenuBarLook? {
+            menuBarLook(id: id, from: ["style": "batt", "color": "mono", "value": 41, "text": "41%"].merging(look) { $1 })
+        }
+        require(battery(["mood": "fast"])?.tone == "sky" && battery(["mood": "fast"])?.mood == "fast", "Fast charging is blue even in Monochrome")
+        require(battery(["mood": "battery"])?.tone == nil && battery(["mood": "battery", "color": "accent"])?.tone == "accent", "On battery keeps the chosen colour")
+        require(battery(["mood": "fast", "style": "text"])?.tone == nil, "Only the drawing takes the mood's colour")
+        require(battery(["mood": "angry"])?.mood == nil && battery(["mood": "fast"], id: "cpu")?.mood == nil, "An unknown mood, or one on another item, is left out")
+
         // Order: a new item can only be added at the left, so any other change builds the row again.
         require(!menuBarNeedsRebuild(shown: ["ram", "ssd"], wanted: ["cpu", "ram", "ssd"]), "A new first item is simply added")
         require(!menuBarNeedsRebuild(shown: [], wanted: ["cpu", "ram"]) && !menuBarNeedsRebuild(shown: ["cpu"], wanted: ["cpu"]), "Nothing to move")

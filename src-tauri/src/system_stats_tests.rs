@@ -116,6 +116,41 @@ fn a_laptop_battery_is_read_with_its_health() {
     );
 }
 
+/// Owner report 2026-12-23: "0.0 W, 0.00 A" while discharging, and nothing told a fast charger from a slow one.
+#[test]
+fn a_battery_says_how_the_charge_is_going() {
+    let read = |power: &str, amps: i64| {
+        let record = json!({"AppleRawMaxCapacity": 5000, "Voltage": 12000, "Amperage": amps});
+        battery(&record, power, || None).unwrap()
+    };
+    let (on, off) = (
+        "Now drawing from 'AC Power'\n ",
+        "Now drawing from 'Battery Power'\n ",
+    );
+    for (power, amps, mood) in [
+        (format!("{on}41%; charging"), 3500, "fast"),
+        (format!("{on}41%; charging"), 3499, "charging"),
+        (format!("{on}41%; charging"), 1000, "slow"),
+        (format!("{on}80%; charging"), 1000, "charging"),
+        (format!("{on}41%; charging"), 0, "charging"),
+        (format!("{on}80%; AC attached; not charging"), 0, "holding"),
+        (format!("{on}100%; charged"), 0, "full"),
+        (format!("{off}21%; discharging"), -500, "battery"),
+        (format!("{off}20%; discharging"), -500, "low"),
+        (format!("{off}10%; discharging"), -500, "empty"),
+    ] {
+        assert_eq!(read(&power, amps)["mood"], mood, "{power} {amps}");
+    }
+    for (power, amps) in [("81%; discharging", 0), ("81%; discharging", 900)] {
+        let read = read(&format!("{off}{power}; 0:00 remaining"), amps);
+        for key in ["current_a", "power_w", "time_remaining_seconds"] {
+            assert!(read[key].is_null(), "{key} {amps}: {read}");
+        }
+    }
+    assert!(read(&format!("{on}41%; charging"), -300)["current_a"].is_null());
+    assert!(battery(&json!({}), "AC Power 50%", || None).unwrap()["mood"].is_null());
+}
+
 #[test]
 fn battery_states_and_missing_batteries() {
     let state = |power: &str| battery(&json!({}), power, || None).map(|b| b["state"].clone());
@@ -130,8 +165,13 @@ fn battery_states_and_missing_batteries() {
     );
     assert_eq!(
         state(&format!("{plugged}80%; AC attached; not charging")).unwrap(),
-        "unknown"
+        "holding"
     );
+    assert_eq!(
+        state(&format!("{plugged}100%; AC attached; not charging")).unwrap(),
+        "charged"
+    );
+    assert_eq!(state(&format!("{plugged}50%")).unwrap(), "unknown");
     assert!(state("No batteries available").is_none());
     assert!(state("").is_none());
     let odd = json!({"Voltage": 0, "Temperature": 90_000, "BatteryHealth": "x".repeat(60), "DesignCapacity": 100});

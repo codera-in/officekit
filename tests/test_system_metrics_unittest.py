@@ -68,6 +68,7 @@ def test_macos_battery_metrics_parses_charge_health_and_time(monkeypatch):
         "percent": 76,
         "power_source": "battery",
         "state": "discharging",
+        "mood": "battery",
         "time_remaining_seconds": 8100,
         "cycle_count": 324,
         "designed_capacity_mah": 5000,
@@ -114,6 +115,30 @@ def test_macos_battery_state_fallback_parses_pmset_state_token(monkeypatch, powe
     result = macos_battery_metrics(run)
     assert result["power_source"] == expected_source
     assert result["state"] == expected_state
+
+
+@pytest.mark.parametrize(
+    ("power", "amps", "mood", "current"),
+    [
+        ("Now drawing from 'AC Power'\n41%; charging", 3500, "fast", 3.5),
+        ("Now drawing from 'AC Power'\n41%; charging", 1000, "slow", 1.0),
+        ("Now drawing from 'AC Power'\n80%; charging", 1000, "charging", 1.0),
+        ("Now drawing from 'AC Power'\n80%; AC attached; not charging", 0, "holding", None),
+        ("Now drawing from 'AC Power'\n100%; AC attached; not charging", 0, "full", None),
+        ("Now drawing from 'Battery Power'\n80%; discharging; 0:00 remaining", 0, "battery", None),
+        ("Now drawing from 'Battery Power'\n20%; discharging", -500, "low", -0.5),
+        ("Now drawing from 'Battery Power'\n10%; discharging", 900, "empty", None),
+    ],
+)
+def test_macos_battery_says_how_the_charge_is_going(monkeypatch, power, amps, mood, current):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    record = {"AppleRawMaxCapacity": 5000, "Voltage": 12000, "Amperage": amps}
+
+    def run(command, **_kwargs):
+        return SimpleNamespace(stdout=plistlib.dumps([record]) if command[0].endswith("ioreg") else power)
+
+    result = macos_battery_metrics(run)
+    assert (result["mood"], result["current_a"], result["time_remaining_seconds"]) == (mood, current, None)
 
 
 def test_macos_battery_reads_nested_capacity_fields(monkeypatch):

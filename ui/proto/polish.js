@@ -608,6 +608,22 @@ function mbwTone(k,w,v){
   if(w.color==='load'){ const hot=k==='battery'||k==='bluetooth'?100-v:k==='sensors'?(v-40)*1.6:v; return hot>=85?'var(--mbw-red)':hot>=60?'var(--mbw-amber)':'var(--mbw-green)'; }
   return 'currentColor';
 }
+/* ── Buddy: the battery with a face ── the outline fills with the charge, the face and the colour say how it is going.
+   The menu bar draws the same picture in Swift (batteryBuddy in macos-drawers.swift): change both together. */
+const MOOD_T={battery:'On battery',charging:'Charging',fast:'Fast charging',slow:'Charging slowly',holding:'Not charging',full:'Fully charged',low:'Low',empty:'Almost empty'};
+const MOOD_C={charging:'var(--mbw-green)',fast:'var(--mbw-blue)',slow:'var(--mbw-amber)',holding:'var(--mbw-violet)',full:'var(--mbw-green)',low:'var(--mbw-amber)',empty:'var(--mbw-red)'};
+function mbBuddy(level,mood,tone){
+  const m=MOOD_T[mood]?mood:'battery', c=MOOD_C[m]||tone||'currentColor', line=d=>`<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const eyes={holding:line('M7.6 7.3q1.4 1.3 2.8 0M15.6 7.3q1.4 1.3 2.8 0'),full:line('M7.6 7.7q1.4-1.9 2.8 0M15.6 7.7q1.4-1.9 2.8 0'),empty:line('M8 6l2 2m0-2-2 2M16 6l2 2m0-2-2 2')}[m]
+    ||`<g class="bd-eye" fill="currentColor"><circle cx="9" cy="7" r="${m==='fast'?1.5:1.15}"/><circle cx="17" cy="7" r="${m==='fast'?1.5:1.15}"/></g>`;
+  const mouth=m==='fast'?'<ellipse cx="13" cy="10" rx="1.7" ry="1.5" fill="currentColor"/>':line({holding:'M12.3 10.3h1.4',slow:'M11.4 10.3h3.2',low:'M11.2 11q1.8-1.6 3.6 0',empty:'M11.2 11q1.8-1.6 3.6 0'}[m]||'M10.9 9.5q2.1 2.1 4.2 0');
+  const bolt=(x,y,s)=>`<path class="bd-bolt" d="M${x+3.4*s} ${y}l${-3.4*s} ${5*s}h${2.3*s}l${-.7*s} ${4*s}l${3.6*s} ${-5.2*s}h${-2.3*s}z" fill="${c}"/>`;
+  const right={charging:bolt(26.3,3.5,1),slow:bolt(26.3,3.5,1),fast:bolt(25.9,3.5,1)+bolt(30.3,3.5,1),
+    holding:`<path class="bd-z" d="M27 4.5h3.4l-3.4 4h3.4" fill="none" stroke="${c}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    full:`<path class="bd-bolt" d="M29 3.5l1.1 3.1 3.1 1.1-3.1 1.1L29 11.9l-1.1-3.1-3.1-1.1 3.1-1.1z" fill="${c}"/>`}[m]
+    ||'<rect x="26.3" y="5.8" width="1.7" height="4.4" rx=".85" fill="currentColor" opacity=".6"/>';
+  return `<svg class="buddy bd-${m}" viewBox="0 0 35 16" role="img" aria-label="${MOOD_T[m]}"><rect x="2.6" y="3.1" width="${Math.max(1.5,20.8*Math.min(100,Math.max(0,level||0))/100).toFixed(1)}" height="9.8" rx="2.4" fill="${c}" opacity="${m==='battery'&&!tone?.32:.72}"/><rect x="1" y="1.5" width="24" height="13" rx="3.9" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".75"/>${eyes}${mouth}${right}</svg>`;
+}
 function mbwHist(k){ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); return k==='cpu'?M.cpuH.slice(-24):h; }
 function mbwTick(){ MB_STATS.forEach(([k])=>{ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); h.push(mbwVal(k)); h.shift(); }); }
 /* One menu-bar item drawn in its chosen style. */
@@ -627,7 +643,7 @@ function mbWidget(k,w){
     return `${icon}${lab}<span class="mbw-bars" aria-hidden="true">${cs.map(c=>`<i style="--h:${Math.max(6,Math.min(100,c)).toFixed(0)}%;--c:${tone}"></i>`).join('')}</span>`;
   }
   if(w.style==='ring') return `${icon}${lab}<span class="mbw-ring" style="--p:${Math.min(100,v).toFixed(0)};--c:${tone==='currentColor'?'var(--mbw-ink)':tone}" aria-hidden="true"></span><span>${mbwText(k)}</span>`;
-  if(w.style==='batt') return `<span class="mbw-batt" style="--p:${v};--c:${tone==='currentColor'?'var(--mbw-ink)':tone}" aria-hidden="true"><i></i></span><span>${mbwText(k)}</span>`;
+  if(w.style==='batt') return `${mbBuddy(v,M.battMood,w.color==='mono'?null:tone)}<span>${mbwText(k)}</span>`;
   return `${icon}${w.label?`<span class="mbw-l">${k==='net'?'':k==='sensors'?'':short==='BAT'?'Battery':short}</span>`:''}<span>${mbwText(k)}</span>`;
 }
 mbBarItems=function(){
@@ -731,8 +747,8 @@ const fTone=p=>p<=20?'var(--bad)':p<=40?'var(--warn)':'var(--ok)';
 function factBody(k){
   if(k==='batt'){ const h=Math.floor(M.battMin/60), m=M.battMin%60;
     const en=battEnergy().slice(0,3);
-    const state=[M.onBattery===true?'On battery':M.charging?'Charging':M.onBattery===false?'On power':'',M.battMin!=null?`${h} h ${m} min ${M.charging?'to full':'left'}`:''].filter(Boolean).join(' · ');
-    return `<div class="fp-hero"><span class="fp-batt"><i style="width:${M.batt}%"></i></span><b>${M.batt}%</b><span>${state}</span></div>
+    const state=[MOOD_T[M.battMood]||(M.onBattery===true?'On battery':M.onBattery===false?'On power':''),M.battMin!=null?`${h} h ${m} min ${M.charging?'to full':'left'}`:''].filter(Boolean).join(' · ');
+    return `<div class="fp-hero">${mbBuddy(M.batt,M.battMood)}<b>${M.batt}%</b><span>${state}</span></div>
       ${battView()}
       <div class="fp-sub">Using the most energy</div>
       <div class="fp-list">${en.map(r=>`<div class="fp-en"><span class="ap" style="background:${r.c}"></span><span>${esc(r.n)}</span>${r.v!=null?`${fBar(r.f*100,'var(--chart)')}<b>${r.v}</b>`:''}</div>`).join('')}</div>

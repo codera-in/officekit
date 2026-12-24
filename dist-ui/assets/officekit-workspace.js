@@ -499,6 +499,8 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     { label: 'Sent', value: officekitFormatSize(network.sent_total_bytes) },
   ] : [];
 
+  // How the charge is going, in words (`mood` from the metrics; the face for it is drawn in ui/proto/polish.js and macos-drawers.swift).
+  const moods = { battery: 'On battery', charging: 'Charging', fast: 'Fast charging', slow: 'Charging slowly', holding: 'Not charging', full: 'Fully charged', low: 'Low', empty: 'Almost empty' };
   const battery = data.battery && typeof data.battery.percent === 'number' ? data.battery : null;
   const batteryRings = battery ? [{ label: whole(battery.percent), percent: battery.percent, tone: 'teal', title: 'Level' }] : [];
   if (battery && typeof battery.health_percent === 'number') batteryRings.push({ label: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue', title: 'Health' });
@@ -573,8 +575,9 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
         networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
         networkCheckAuto: !officekitNetworkCheckBusy && Date.now() - officekitNetworkCheckedAt > OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS },
-      ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: battery.state === 'unknown' ? 'Power state unavailable' : battery.state,
-        head: { text: whole(battery.percent), ...(battery.state === 'unknown' ? {} : { aside: String(battery.state).slice(0, 40) }) },
+      ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: moods[battery.mood] || 'Power state unavailable',
+        ...(moods[battery.mood] ? { mood: battery.mood } : {}),
+        head: { text: whole(battery.percent), ...(moods[battery.mood] ? { aside: moods[battery.mood] } : {}) },
         ...(finite(battery.health_percent) ? { meters: [{ label: 'Health', value: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue' }] } : {}),
         rings: batteryRings, details: batteryDetails, historyTitle: 'Charge history', history: series('battery'), battery: true }] : []),
       ...(devices.length ? [{ id: 'bluetooth', bar: `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',

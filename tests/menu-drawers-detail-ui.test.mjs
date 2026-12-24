@@ -219,6 +219,16 @@ test('the battery drawer needs a charge reading and shows adapter, power, voltag
   assert.deepEqual([lines['Time remaining'], lines.Adapter, lines['Power now'], lines.Voltage, lines.Current, lines.Temperature, lines['Cycle count']], ['2 hours, 15 min', '96 W', '9.5 W', '12.10 V', '0.79 A', '30.5°C', '324']);
 });
 
+test('the battery drawer says how the charge is going, in the same words as the window', () => {
+  const api = load(), words = fs.readFileSync(new URL('../ui/proto/polish.js', import.meta.url), 'utf8');
+  const drawer = mood => byId(api.officekitBuildDrawers(snapshot({ battery: { percent: 41, state: 'charging', mood, power_source: 'ac' } }), processes).drawers).battery;
+  for (const mood of ['battery', 'charging', 'fast', 'slow', 'holding', 'full', 'low', 'empty']) {
+    assert.equal(drawer(mood).mood, mood);
+    assert.ok(words.includes(`${mood}:'${drawer(mood).head.aside}'`), mood);
+  }
+  assert.deepEqual([drawer(null).mood, drawer(null).head.aside], [undefined, undefined]);
+});
+
 test('the disk drawer adds since-start-up totals and the volumes list', () => {
   const api = load();
   const base = snapshot();

@@ -44,6 +44,7 @@ if(OfficeKitData.source==='real'){
   }
   F.hooks.read=data=>{
     READ=Object.fromEntries(F.build(data,{cpu:[],memory:[],gpu:[]},{groupApplications:true}).drawers.map(d=>[d.id,{...B.read(d),history:d.history||[]}]));
+    if(data.battery) M.battMood=data.battery.mood||null;
     if(Array.isArray(data.cpu_cores_percent)&&data.cpu_cores_percent.length) M.cores=data.cpu_cores_percent;
     paint();
   };

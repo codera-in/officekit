@@ -37,6 +37,8 @@
   const modifierSymbols = [['Option', '⌥'], ['Command', '⌘'], ['Control', '⌃'], ['Shift', '⇧']];
   let snapshot = null;
   let missing = {};
+  // Why a switch did not turn on, by tool: said under its own name until it is tried again.
+  let trouble = {};
   let busy = false;
 
   /** "Right Option" reads "Right ⌥", as in the menu bar. */
@@ -45,12 +47,36 @@
     return modifierSymbols.reduce((text, [word, symbol]) => text.replace(word, symbol), label.trim()).slice(0, 40);
   }
 
+  /** A reason short enough for the row. `setup` is the setting a second tap opens; null leaves the text to the line below. */
+  function rowTrouble(text) {
+    if (/speech model/i.test(text)) return { text: 'No speech model · tap to add', setup: 'dictation.model' };
+    if (/^Connect a microphone/.test(text)) return { text: 'Connect a microphone first' };
+    return null;
+  }
+
+  function failed(key, error, fallback) {
+    const text = errorText(error, fallback);
+    trouble[key] = rowTrouble(text);
+    statusNode.textContent = trouble[key] ? '' : text;
+  }
+
+  /** True when the tap goes to the missing part's setting instead of trying the switch again. */
+  async function openedSetup(key) {
+    const setup = trouble[key]?.setup;
+    trouble = {};
+    if (!setup) return false;
+    try { await invoke('quick_controls_open_setting', { settingId: setup }); }
+    catch (error) { statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
+    return true;
+  }
+
   /**
    * The grey subtitle after a tool's name. It appears only when it says something the switch does not:
    * the shortcut, the practice mode, the current desktop, a recording in progress, or missing access.
    * It never just says "Enabled".
    */
   function subtitle(key, enabled, blocked) {
+    if (trouble[key] && !enabled) return trouble[key].text;
     if (blocked) return `Needs ${accessCommands[access[key]].label} · tap to allow`;
     if (key.startsWith('menu')) return enabled ? 'In menu bar' : 'Off';
     if (key === 'speechToText') return snapshot.speechToTextShortcut ? `hold ${shortcutText(snapshot.speechToTextShortcut)}` : '';
@@ -91,7 +117,7 @@
       const needs = access[key];
       const blocked = Boolean(needs && missing[needs] && !enabled);
       row.querySelector('[data-state]').textContent = subtitle(key, enabled, blocked);
-      row.dataset.needsAccess = String(blocked);
+      row.dataset.needsAccess = String(blocked || Boolean(trouble[key] && !enabled));
     }
     const recording = Boolean(snapshot.meetingRecorder);
     recordLink.textContent = recording ? 'Stop' : 'Record';
@@ -136,6 +162,7 @@
     input.addEventListener('change', async () => {
       const key = row.dataset.tool;
       input.disabled = true;
+      if (input.checked && await openedSetup(key)) { input.checked = false; input.disabled = false; render(); return; }
       statusNode.textContent = (input.checked ? 'Enabling ' : 'Disabling ') + names[key] + '…';
       try {
         if (input.checked) await requestAccessFor(key);
@@ -149,7 +176,7 @@
       } catch (error) {
         input.checked = !input.checked;
         input.disabled = false;
-        statusNode.textContent = errorText(error, names[key] + ' could not be changed.');
+        failed(key, error, names[key] + ' could not be changed.');
         await refresh();
       }
     });
@@ -172,6 +199,7 @@
     event.preventDefault();
     void runLink(recordLink, async () => {
       const start = !snapshot?.meetingRecorder;
+      if (start && await openedSetup('meetingRecorder')) { render(); return; }
       statusNode.textContent = start ? 'Starting the meeting recording…' : 'Stopping the meeting recording…';
       try {
         if (start) await requestAccessFor('meetingRecorder');
@@ -179,7 +207,7 @@
         render();
         statusNode.textContent = start ? 'Meeting recording has started on this Mac.' : 'Meeting recording stopped and saved.';
       } catch (error) {
-        statusNode.textContent = errorText(error, 'Meeting Recorder could not be changed.');
+        failed('meetingRecorder', error, 'Meeting Recorder could not be changed.');
         await refresh();
       }
     });

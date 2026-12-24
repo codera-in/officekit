@@ -36,6 +36,8 @@ test('each drawer gets its look, in the chosen order, and nothing else changes',
   assert.equal(by.sensors.look.label, undefined, 'a plain temperature needs no name');
   assert.equal(by.battery.look.text, '80%');
   assert.equal(by.later.look, undefined);
+  assert.equal(by.battery.look.mood, undefined);
+  assert.equal(B.look([{ id: 'battery', bar: 'Battery 41%', mood: 'fast' }], saved)[0].look.mood, 'fast');
 });
 
 test('a plain text battery says Battery, and a reading macOS has not given stays a dash', () => {

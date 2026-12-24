@@ -41,6 +41,8 @@ private func drawerColor(_ tone: String?) -> NSColor? {
     case "violet": return .systemIndigo
     case "green": return .systemGreen
     case "yellow": return .systemYellow
+    case "sky": return NSColor(srgbRed: 0.25, green: 0.55, blue: 1, alpha: 1) // the window's --mbw-blue; the accent stays indigo
+    case "purple": return .systemPurple
     default: return nil
     }
 }
@@ -628,8 +630,131 @@ private final class DrawerDotView: NSView, DrawerAdoptable {
     }
 }
 
+/// The battery's face in the drawer's header, standing on the text's line.
+private final class DrawerPictureView: NSImageView, DrawerAdoptable {
+    init(_ picture: NSImage) {
+        super.init(frame: .zero)
+        image = picture
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var baselineOffsetFromBottom: CGFloat { 4 }
+    override var firstBaselineOffsetFromTop: CGFloat { max(0, intrinsicContentSize.height - 4) }
+
+    func adopt(_ other: NSView) -> Bool {
+        guard let next = other as? DrawerPictureView, next.image?.size == image?.size else { return false }
+        image = next.image
+        return true
+    }
+}
+
 private let menuBarSymbols = ["cpu": "cpu", "gpu": "display", "sensors": "thermometer.medium", "ram": "memorychip", "ssd": "internaldrive",
                               "net": "arrow.up.arrow.down", "battery": "battery.75percent", "bluetooth": "headphones"]
+
+private func batteryBuddySize(_ mood: String?) -> NSSize {
+    NSSize(width: mood == "fast" ? 34 : mood == nil || mood == "battery" || mood == "low" || mood == "empty" ? 28 : 32, height: 16)
+}
+
+/// The battery with a face: the outline fills with the charge, the face and the colour say how it is going. The window
+/// draws the same picture (mbBuddy in ui/proto/polish.js, whose 35 by 16 box this follows): change both together.
+private func drawBatteryBuddy(_ level: Double, _ mood: String?, at origin: NSPoint, scale: CGFloat = 1, ink: NSColor, tint: NSColor?) {
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    let turn = NSAffineTransform()
+    turn.translateX(by: origin.x, yBy: origin.y + 16 * scale)
+    turn.scaleX(by: scale, yBy: -scale)
+    turn.concat()
+    let mark = tint ?? ink
+
+    func fill(_ rect: NSRect, _ radius: CGFloat, _ color: NSColor) {
+        color.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+    }
+    func dot(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
+        ink.setFill()
+        NSBezierPath(ovalIn: NSRect(x: x - width / 2, y: y - height / 2, width: width, height: height)).fill()
+    }
+    func stroke(_ color: NSColor, _ build: (NSBezierPath) -> Void) {
+        let path = NSBezierPath()
+        path.lineWidth = 1.3
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        build(path)
+        color.setStroke()
+        path.stroke()
+    }
+    /// A line bent by `bend` in its middle; down is positive.
+    func curve(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ bend: CGFloat) {
+        stroke(ink) { path in
+            path.move(to: NSPoint(x: x, y: y))
+            path.curve(to: NSPoint(x: x + width, y: y), controlPoint1: NSPoint(x: x + width / 3, y: y + bend * 2 / 3),
+                       controlPoint2: NSPoint(x: x + width * 2 / 3, y: y + bend * 2 / 3))
+        }
+    }
+    func bolt(_ x: CGFloat) {
+        let path = NSBezierPath()
+        for (index, point) in [(3.4, 0.0), (0, 5), (2.3, 5), (1.6, 9), (5.2, 3.8), (2.9, 3.8)].enumerated() {
+            let at = NSPoint(x: x + point.0, y: 3.5 + point.1)
+            if index == 0 { path.move(to: at) } else { path.line(to: at) }
+        }
+        path.close()
+        mark.setFill()
+        path.fill()
+    }
+
+    fill(NSRect(x: 2.6, y: 3.1, width: max(1.5, 20.8 * CGFloat(min(100, max(0, level))) / 100), height: 9.8), 2.4,
+         mark.withAlphaComponent(tint == nil ? 0.32 : 0.72))
+    let shell = NSBezierPath(roundedRect: NSRect(x: 1, y: 1.5, width: 24, height: 13), xRadius: 3.9, yRadius: 3.9)
+    shell.lineWidth = 1.2
+    ink.withAlphaComponent(0.75).setStroke()
+    shell.stroke()
+
+    switch mood {
+    case "holding":
+        curve(7.6, 7.3, 2.8, 1.3); curve(15.6, 7.3, 2.8, 1.3)
+    case "full":
+        curve(7.6, 7.7, 2.8, -1.9); curve(15.6, 7.7, 2.8, -1.9)
+    case "empty":
+        for x: CGFloat in [8, 16] {
+            stroke(ink) { path in
+                path.move(to: NSPoint(x: x, y: 6)); path.line(to: NSPoint(x: x + 2, y: 8))
+                path.move(to: NSPoint(x: x + 2, y: 6)); path.line(to: NSPoint(x: x, y: 8))
+            }
+        }
+    default:
+        let size: CGFloat = mood == "fast" ? 3 : 2.3
+        dot(9, 7, size, size); dot(17, 7, size, size)
+    }
+    switch mood {
+    case "fast": dot(13, 10, 3.4, 3)
+    case "holding": curve(12.3, 10.3, 1.4, 0)
+    case "slow": curve(11.4, 10.3, 3.2, 0)
+    case "low", "empty": curve(11.2, 11, 3.6, -1.6)
+    default: curve(10.9, 9.5, 4.2, 2.1)
+    }
+    switch mood {
+    case "charging", "slow": bolt(26.3)
+    case "fast": bolt(25.6); bolt(29)
+    case "holding":
+        stroke(mark) { path in
+            path.move(to: NSPoint(x: 27, y: 4.5)); path.line(to: NSPoint(x: 30.4, y: 4.5))
+            path.line(to: NSPoint(x: 27, y: 8.5)); path.line(to: NSPoint(x: 30.4, y: 8.5))
+        }
+    case "full":
+        let star = NSBezierPath()
+        for (index, point) in [(0.0, -4.2), (1.1, -1.1), (4.2, 0), (1.1, 1.1), (0, 4.2), (-1.1, 1.1), (-4.2, 0), (-1.1, -1.1)].enumerated() {
+            let at = NSPoint(x: 28.6 + point.0 * 0.75, y: 7.7 + point.1 * 0.95)
+            if index == 0 { star.move(to: at) } else { star.line(to: at) }
+        }
+        star.close()
+        mark.setFill()
+        star.fill()
+    default: fill(NSRect(x: 26.3, y: 5.8, width: 1.7, height: 4.4), 0.85, ink.withAlphaComponent(0.6))
+    }
+}
 
 /// One menu-bar item in the look chosen in Settings › Menu bar. Monochrome is a template image, so macOS draws it in the
 /// menu bar's own ink; a coloured one draws its text in the label colour of the menu bar it sits in.
@@ -730,14 +855,8 @@ private func menuBarItemImage(_ id: String, _ look: MenuBarLook, history: [Doubl
         }
         addWords(value)
     case "batt":
-        add(25) { x in
-            ink.withAlphaComponent(0.55).set()
-            let shell = NSBezierPath(roundedRect: NSRect(x: x + 0.5, y: 4, width: 21, height: 10), xRadius: 2.5, yRadius: 2.5)
-            shell.lineWidth = 1
-            shell.stroke()
-            NSBezierPath(roundedRect: NSRect(x: x + 23, y: 7, width: 1.5, height: 4), xRadius: 0.5, yRadius: 0.5).fill()
-            tint.setFill()
-            NSBezierPath(roundedRect: NSRect(x: x + 2, y: 5.5, width: max(1, 18 * CGFloat(look.value) / 100), height: 7), xRadius: 1.5, yRadius: 1.5).fill()
+        add(batteryBuddySize(look.mood).width) { x in
+            drawBatteryBuddy(look.value, look.mood, at: NSPoint(x: x, y: 1), ink: ink, tint: look.tone == nil ? nil : tint)
         }
         addWords(value)
     default:
@@ -986,6 +1105,15 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     private func headerView(_ model: MenuDrawerModel) -> NSStackView {
         let head = model.head ?? (model.big.isEmpty ? nil : MenuDrawerHead(value: model.big))
         var views: [NSView] = [label(model.heading, size: 13, weight: .semibold)]
+        if let look = model.look, let mood = look.mood {
+            let size = batteryBuddySize(mood), scale: CGFloat = 1.25
+            let picture = NSImage(size: NSSize(width: size.width * scale, height: size.height * scale), flipped: false) { _ in
+                drawBatteryBuddy(look.value, mood, at: .zero, scale: scale, ink: .labelColor, tint: drawerColor(menuBarMoods[mood] ?? nil))
+                return true
+            }
+            picture.cacheMode = .never
+            views.append(DrawerPictureView(picture))
+        }
         if let head, !head.value.isEmpty {
             let large: CGFloat = head.second == nil ? CGFloat(OfficeKitPanelSpec.Drawer.bigFont) : 16
             views.append(label(head.value, size: large, weight: .semibold, digits: true))

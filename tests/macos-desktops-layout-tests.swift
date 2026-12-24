@@ -35,6 +35,24 @@ struct MacOSDesktopsLayoutTests {
         require(capped.fittingSize.height == 600 - desktopsDrawerScreenMargin, "A long drawer is capped to the screen and scrolls")
         require((capped.documentView?.fittingSize.height ?? 0) > capped.fittingSize.height, "The capped drawer's content is taller than its window")
 
+        // Every line starts at the left edge and a row's last view ends at the right one (the panel hugged the right side, 2026-12-24).
+        let lines = stack(lines: 0)
+        let title = NSTextField(labelWithString: "Desktops"), here = NSTextField(labelWithString: "Here"), short2 = NSTextField(labelWithString: "Short")
+        let button = NSButton(title: "Open", target: nil, action: nil)
+        let row1 = desktopsRow([title], trailing: [here])
+        [row1, short2, button].forEach(lines.addArrangedSubview)
+        desktopsFillWidth(lines)
+        let filled = desktopsWrapDrawer(lines, width: 320, visibleScreenHeight: 2000)
+        filled.frame = NSRect(origin: .zero, size: filled.fittingSize)
+        filled.layoutSubtreeIfNeeded()
+        func edges(_ view: NSView) -> (CGFloat, CGFloat) {
+            let frame = view.convert(view.alignmentRect(forFrame: view.bounds), to: lines)
+            return (frame.minX, frame.maxX)
+        }
+        require(abs(edges(title).0 - 14) < 3 && abs(edges(short2).0 - 14) < 3 && abs(edges(button).0 - 14) < 8, "Every line starts at the left edge")
+        require(abs(edges(here).1 - 306) < 3, "A row's last view ends at the right edge")
+        require(edges(button).1 < 160, "A button keeps its own width")
+
         // A row pinned to a container it is not yet in: constraints between views with no common ancestor
         // throw an Objective-C exception, which aborted the app when the drawer opened (v1.0.145). Without
         // the fix this run ends in that exception instead of reaching the checks.

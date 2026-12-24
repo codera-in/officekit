@@ -158,7 +158,7 @@ function mbModel(kind){
   if(kind==='net') return {h:'Network',head:{v:'↓ '+fmtRate(M.down),second:'↑ '+fmtRate(M.up)},note:'Wi-Fi · 192.168.1.24',
     facts:[['Since start-up','↓ 4.2 GB · ↑ 610 MB']],hist:['Traffic history',[M.downH,M.upH]],health:true,settings:'Network',
     details:[['Interface','en0'],['Local address','192.168.1.24'],{h:'Since start-up'},['Received','4.2 GB'],['Sent','610 MB']]};
-  if(kind==='battery') return {h:'Battery',head:{v:M.batt+'%',aside:`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`},
+  if(kind==='battery') return {h:'Battery',head:{v:M.batt+'%',buddy:1,aside:`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`},
     custom:battView(),settings:'Battery',rowsTitle:'Using the most energy',rows:battEnergy()};
   if(kind==='bluetooth') return {h:'Bluetooth',head:{v:'',aside:'Connected devices'},settings:'Bluetooth',
     details:MB_BT.map(([n,p])=>[n,p+'%',p<=20?'red':p<=40?'orange':'teal'])};
@@ -222,7 +222,7 @@ function drawer(kind,repaint){
     if(m.storage) links.push(`<a class="link" data-tool="storage_analyzer" aria-label="Open Storage analyser">Storage analyser ↗</a>`);
     links.push(`<a class="link" data-msys="Activity Monitor" aria-label="Open Activity Monitor">Activity Monitor ↗</a>`);
     if(kind==='cpu') links.push(`<span class="faint mb-cad">Updates every ${st.view==='tool'&&st.spec&&st.spec.id==='system_stats'?2:5} s</span>`);
-    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
+    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.buddy?mbBuddy(M.batt,M.battMood):''}${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
     ${m.note?`<p class="mb-dnote">${esc(m.note)}</p>`:''}
     ${m.meters?`<div class="mb-meters">${m.meters.map(mbMeter).join('')}</div>`:''}
     ${m.facts?mbLines(m.facts):''}

@@ -11,7 +11,7 @@ const METRICS = {
   memory_pressure: 'normal', swap: { used_bytes: 0.4 * GIB, total_bytes: 2 * GIB, percent: 20 },
   download_bytes_per_second: 420_000, upload_bytes_per_second: 36_000,
   disk: { total_bytes: 494_400_000_000, used_bytes: 341_000_000_000 },
-  battery: { percent: 82, power_source: 'battery', state: 'discharging', time_remaining_seconds: 312 * 60, cycle_count: 212, health_percent: 88 },
+  battery: { percent: 82, power_source: 'battery', state: 'discharging', mood: 'battery', time_remaining_seconds: 312 * 60, cycle_count: 212, health_percent: 88 },
   sensors: [{ name: 'PMU tdie1', current_c: 51 }], gpu: { utilization_percent: 9 }, uptime_seconds: 2 * 86400 + 3 * 3600 + 5 * 60,
   cpu_topology: { model: 'Apple M4' }, bluetooth: [{ name: 'Trackpad', percent: 15 }],
 };
@@ -222,7 +222,7 @@ test('Bluetooth panel: each device with the one level macOS gives', async ({ pag
 
 // Final review (Phase B).
 test('charging: the tile and panel say time to full, and health matches in both', async ({ page }) => {
-  await serve(page, { metrics: { ...METRICS, battery: { ...METRICS.battery, power_source: 'ac', state: 'charging', time_remaining_seconds: 83 * 60, health_percent: 100, designed_capacity_mah: 6000, full_charge_capacity_mah: 5580 } } });
+  await serve(page, { metrics: { ...METRICS, battery: { ...METRICS.battery, power_source: 'ac', state: 'charging', mood: 'charging', time_remaining_seconds: 83 * 60, health_percent: 100, designed_capacity_mah: 6000, full_charge_capacity_mah: 5580 } } });
   await open(page);
   await expect(page.locator('#d-batts')).toHaveText('1 h 23 min to full · Health 100%');
   const p = await fact(page, 'batt');

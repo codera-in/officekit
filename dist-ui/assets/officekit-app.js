@@ -357,6 +357,7 @@
       onBattery: b.power_source === 'battery' ? true : b.power_source === 'ac' ? false : null,
       // While charging, macOS's time remaining is the time to full (the old window said "Time to full").
       charging: m.battery ? b.state === 'charging' : null,
+      battMood: text(b.mood),
       battDetail: { design: num(b.designed_capacity_mah, 1), max: num(b.full_charge_capacity_mah, 1), temp: num(b.temperature_c, -20, 150),
         watts: typeof b.power_w === 'number' ? num(Math.abs(b.power_w)) : null, volts: num(b.voltage_v), mA: num(b.current_a, -100, 100) == null ? null : Math.round(b.current_a * 1000) },
       temp: { cpu: meanTemp(sensors, /tdie|cpu/i), gpu: meanTemp(sensors, /gpu/i), ssd: meanTemp(sensors, /nand|ssd/i), batt: meanTemp(sensors, /batt/i) },
@@ -975,7 +976,7 @@
       const w = saved.w[d.id];
       if (!w) return d;
       const plainText = w.style === 'text', label = plainText && ['net', 'sensors'].includes(d.id) ? null : plainText && d.id === 'battery' ? 'Battery' : SHORT[d.id];
-      return { ...d, look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon, color: w.color, ...read(d) } };
+      return { ...d, look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon, color: w.color, ...(d.mood ? { mood: d.mood } : {}), ...read(d) } };
     }).sort((a, b) => place(a.id) - place(b.id));
   }
 
@@ -3759,6 +3760,8 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     { label: 'Sent', value: officekitFormatSize(network.sent_total_bytes) },
   ] : [];
 
+  // How the charge is going, in words (`mood` from the metrics; the face for it is drawn in ui/proto/polish.js and macos-drawers.swift).
+  const moods = { battery: 'On battery', charging: 'Charging', fast: 'Fast charging', slow: 'Charging slowly', holding: 'Not charging', full: 'Fully charged', low: 'Low', empty: 'Almost empty' };
   const battery = data.battery && typeof data.battery.percent === 'number' ? data.battery : null;
   const batteryRings = battery ? [{ label: whole(battery.percent), percent: battery.percent, tone: 'teal', title: 'Level' }] : [];
   if (battery && typeof battery.health_percent === 'number') batteryRings.push({ label: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue', title: 'Health' });
@@ -3833,8 +3836,9 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
         networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
         networkCheckAuto: !officekitNetworkCheckBusy && Date.now() - officekitNetworkCheckedAt > OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS },
-      ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: battery.state === 'unknown' ? 'Power state unavailable' : battery.state,
-        head: { text: whole(battery.percent), ...(battery.state === 'unknown' ? {} : { aside: String(battery.state).slice(0, 40) }) },
+      ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: moods[battery.mood] || 'Power state unavailable',
+        ...(moods[battery.mood] ? { mood: battery.mood } : {}),
+        head: { text: whole(battery.percent), ...(moods[battery.mood] ? { aside: moods[battery.mood] } : {}) },
         ...(finite(battery.health_percent) ? { meters: [{ label: 'Health', value: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue' }] } : {}),
         rings: batteryRings, details: batteryDetails, historyTitle: 'Charge history', history: series('battery'), battery: true }] : []),
       ...(devices.length ? [{ id: 'bluetooth', bar: `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
@@ -36160,7 +36164,7 @@ function toast(msg){ $('#toastt').textContent=msg; const t=$('#toast'); t.classL
 /* ── live metrics (sample readings; the app reads /api/system/metrics) ── */
 const M={cpu:14,cpuH:[],cores:Array.from({length:12},(_,i)=>i<8?18:9),load:[2.1,2.4,2.6],memUsed:11.4,memTot:18,app:6.9,wired:2.6,comp:1.9,pressure:'Normal',swap:.4,
   disk:{tot:494.4,sys:38.2,apps:61.5,docs:142.7,other:99.6},freeable:20.0,down:420,up:36,downH:[],upH:[],batt:82,battMin:312,temp:{cpu:48,gpu:44,ssd:39,batt:31},gpu:9,uptime:3*86400+4*3600+12*60,
-  battHealth:91,onBattery:true,charging:false,thermal:'Normal',fans:'Off, too cool to need them',os:'26.2',lastUpdate:'Fri 12 Dec',model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
+  battHealth:91,onBattery:true,charging:false,battMood:'battery',thermal:'Normal',fans:'Off, too cool to need them',os:'26.2',lastUpdate:'Fri 12 Dec',model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
   procs:[['Safari',2.41,'oklch(62% .15 240)'],['Xcode',1.88,'oklch(60% .15 250)'],['Slack',0.92,'oklch(52% .18 320)'],['Figma',0.81,'oklch(58% .2 20)'],['Mail',0.38,'oklch(62% .15 240)']]};
 for(let i=0;i<48;i++){M.cpuH.push(10+Math.random()*12);M.downH.push(200+Math.random()*500);M.upH.push(20+Math.random()*40)}
 const walk=(v,lo,hi,step)=>Math.min(hi,Math.max(lo,v+(Math.random()-.5)*step));
@@ -36217,7 +36221,7 @@ function paintDash(){
   set('d-net',has(M.down)?`${fmtRate(M.down)}<small>down</small>`:NA);
   set('d-nets',has(M.up)?`${fmtRate(M.up)} up${M.netLabel?' · '+M.netLabel:''}`:'');
   const netCap=niceCap(Math.max(...M.downH,...M.upH),[250,500,1000,2000,5000,10000]); const drawNet=v=>set('d-netg',grid()+spark(M.downH,v,c1)+spark(M.upH,v,c2,false)); drawNet(capNow('net',netCap,drawNet)); set('d-netcap',netCap>=1000?netCap/1000+' MB/s':netCap+' KB/s');
-  show('batt',has(M.batt)); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
+  show('batt',has(M.batt)); set('d-buddy',has(M.batt)?mbBuddy(M.batt,M.battMood):''); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
   set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min ${M.charging?'to full':'left'}`:M.onBattery===false?'On power':'',has(M.battHealth)?`Health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
   show('temp',has(M.temp.cpu)); set('d-temp',has(M.temp.cpu)?`${M.temp.cpu}<small>°C</small>`:NA);
   set('d-temps',has(M.temp.cpu)?`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`:'');
@@ -36354,7 +36358,7 @@ function macDash(){ const free=!unlocked();
     <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
     <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
     <div class="mfacts" role="group" aria-label="More about this Mac">
-      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl"><span id="d-buddy"></span>Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="temp" aria-haspopup="dialog"><span class="fl">${ico('temp')}Temperature</span><b id="d-temp"></b><span class="fs" id="d-temps"></span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs" id="d-since"></span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b id="d-bt"></b><span class="fs" id="d-bts"></span>${ico('chev','i fc')}</button>
@@ -41676,7 +41680,7 @@ function mbModel(kind){
   if(kind==='net') return {h:'Network',head:{v:'↓ '+fmtRate(M.down),second:'↑ '+fmtRate(M.up)},note:'Wi-Fi · 192.168.1.24',
     facts:[['Since start-up','↓ 4.2 GB · ↑ 610 MB']],hist:['Traffic history',[M.downH,M.upH]],health:true,settings:'Network',
     details:[['Interface','en0'],['Local address','192.168.1.24'],{h:'Since start-up'},['Received','4.2 GB'],['Sent','610 MB']]};
-  if(kind==='battery') return {h:'Battery',head:{v:M.batt+'%',aside:`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`},
+  if(kind==='battery') return {h:'Battery',head:{v:M.batt+'%',buddy:1,aside:`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`},
     custom:battView(),settings:'Battery',rowsTitle:'Using the most energy',rows:battEnergy()};
   if(kind==='bluetooth') return {h:'Bluetooth',head:{v:'',aside:'Connected devices'},settings:'Bluetooth',
     details:MB_BT.map(([n,p])=>[n,p+'%',p<=20?'red':p<=40?'orange':'teal'])};
@@ -41740,7 +41744,7 @@ function drawer(kind,repaint){
     if(m.storage) links.push(`<a class="link" data-tool="storage_analyzer" aria-label="Open Storage analyser">Storage analyser ↗</a>`);
     links.push(`<a class="link" data-msys="Activity Monitor" aria-label="Open Activity Monitor">Activity Monitor ↗</a>`);
     if(kind==='cpu') links.push(`<span class="faint mb-cad">Updates every ${st.view==='tool'&&st.spec&&st.spec.id==='system_stats'?2:5} s</span>`);
-    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
+    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.buddy?mbBuddy(M.batt,M.battMood):''}${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
     ${m.note?`<p class="mb-dnote">${esc(m.note)}</p>`:''}
     ${m.meters?`<div class="mb-meters">${m.meters.map(mbMeter).join('')}</div>`:''}
     ${m.facts?mbLines(m.facts):''}
@@ -46004,6 +46008,22 @@ function mbwTone(k,w,v){
   if(w.color==='load'){ const hot=k==='battery'||k==='bluetooth'?100-v:k==='sensors'?(v-40)*1.6:v; return hot>=85?'var(--mbw-red)':hot>=60?'var(--mbw-amber)':'var(--mbw-green)'; }
   return 'currentColor';
 }
+/* ── Buddy: the battery with a face ── the outline fills with the charge, the face and the colour say how it is going.
+   The menu bar draws the same picture in Swift (batteryBuddy in macos-drawers.swift): change both together. */
+const MOOD_T={battery:'On battery',charging:'Charging',fast:'Fast charging',slow:'Charging slowly',holding:'Not charging',full:'Fully charged',low:'Low',empty:'Almost empty'};
+const MOOD_C={charging:'var(--mbw-green)',fast:'var(--mbw-blue)',slow:'var(--mbw-amber)',holding:'var(--mbw-violet)',full:'var(--mbw-green)',low:'var(--mbw-amber)',empty:'var(--mbw-red)'};
+function mbBuddy(level,mood,tone){
+  const m=MOOD_T[mood]?mood:'battery', c=MOOD_C[m]||tone||'currentColor', line=d=>`<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const eyes={holding:line('M7.6 7.3q1.4 1.3 2.8 0M15.6 7.3q1.4 1.3 2.8 0'),full:line('M7.6 7.7q1.4-1.9 2.8 0M15.6 7.7q1.4-1.9 2.8 0'),empty:line('M8 6l2 2m0-2-2 2M16 6l2 2m0-2-2 2')}[m]
+    ||`<g class="bd-eye" fill="currentColor"><circle cx="9" cy="7" r="${m==='fast'?1.5:1.15}"/><circle cx="17" cy="7" r="${m==='fast'?1.5:1.15}"/></g>`;
+  const mouth=m==='fast'?'<ellipse cx="13" cy="10" rx="1.7" ry="1.5" fill="currentColor"/>':line({holding:'M12.3 10.3h1.4',slow:'M11.4 10.3h3.2',low:'M11.2 11q1.8-1.6 3.6 0',empty:'M11.2 11q1.8-1.6 3.6 0'}[m]||'M10.9 9.5q2.1 2.1 4.2 0');
+  const bolt=(x,y,s)=>`<path class="bd-bolt" d="M${x+3.4*s} ${y}l${-3.4*s} ${5*s}h${2.3*s}l${-.7*s} ${4*s}l${3.6*s} ${-5.2*s}h${-2.3*s}z" fill="${c}"/>`;
+  const right={charging:bolt(26.3,3.5,1),slow:bolt(26.3,3.5,1),fast:bolt(25.9,3.5,1)+bolt(30.3,3.5,1),
+    holding:`<path class="bd-z" d="M27 4.5h3.4l-3.4 4h3.4" fill="none" stroke="${c}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    full:`<path class="bd-bolt" d="M29 3.5l1.1 3.1 3.1 1.1-3.1 1.1L29 11.9l-1.1-3.1-3.1-1.1 3.1-1.1z" fill="${c}"/>`}[m]
+    ||'<rect x="26.3" y="5.8" width="1.7" height="4.4" rx=".85" fill="currentColor" opacity=".6"/>';
+  return `<svg class="buddy bd-${m}" viewBox="0 0 35 16" role="img" aria-label="${MOOD_T[m]}"><rect x="2.6" y="3.1" width="${Math.max(1.5,20.8*Math.min(100,Math.max(0,level||0))/100).toFixed(1)}" height="9.8" rx="2.4" fill="${c}" opacity="${m==='battery'&&!tone?.32:.72}"/><rect x="1" y="1.5" width="24" height="13" rx="3.9" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".75"/>${eyes}${mouth}${right}</svg>`;
+}
 function mbwHist(k){ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); return k==='cpu'?M.cpuH.slice(-24):h; }
 function mbwTick(){ MB_STATS.forEach(([k])=>{ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); h.push(mbwVal(k)); h.shift(); }); }
 /* One menu-bar item drawn in its chosen style. */
@@ -46023,7 +46043,7 @@ function mbWidget(k,w){
     return `${icon}${lab}<span class="mbw-bars" aria-hidden="true">${cs.map(c=>`<i style="--h:${Math.max(6,Math.min(100,c)).toFixed(0)}%;--c:${tone}"></i>`).join('')}</span>`;
   }
   if(w.style==='ring') return `${icon}${lab}<span class="mbw-ring" style="--p:${Math.min(100,v).toFixed(0)};--c:${tone==='currentColor'?'var(--mbw-ink)':tone}" aria-hidden="true"></span><span>${mbwText(k)}</span>`;
-  if(w.style==='batt') return `<span class="mbw-batt" style="--p:${v};--c:${tone==='currentColor'?'var(--mbw-ink)':tone}" aria-hidden="true"><i></i></span><span>${mbwText(k)}</span>`;
+  if(w.style==='batt') return `${mbBuddy(v,M.battMood,w.color==='mono'?null:tone)}<span>${mbwText(k)}</span>`;
   return `${icon}${w.label?`<span class="mbw-l">${k==='net'?'':k==='sensors'?'':short==='BAT'?'Battery':short}</span>`:''}<span>${mbwText(k)}</span>`;
 }
 mbBarItems=function(){
@@ -46127,8 +46147,8 @@ const fTone=p=>p<=20?'var(--bad)':p<=40?'var(--warn)':'var(--ok)';
 function factBody(k){
   if(k==='batt'){ const h=Math.floor(M.battMin/60), m=M.battMin%60;
     const en=battEnergy().slice(0,3);
-    const state=[M.onBattery===true?'On battery':M.charging?'Charging':M.onBattery===false?'On power':'',M.battMin!=null?`${h} h ${m} min ${M.charging?'to full':'left'}`:''].filter(Boolean).join(' · ');
-    return `<div class="fp-hero"><span class="fp-batt"><i style="width:${M.batt}%"></i></span><b>${M.batt}%</b><span>${state}</span></div>
+    const state=[MOOD_T[M.battMood]||(M.onBattery===true?'On battery':M.onBattery===false?'On power':''),M.battMin!=null?`${h} h ${m} min ${M.charging?'to full':'left'}`:''].filter(Boolean).join(' · ');
+    return `<div class="fp-hero">${mbBuddy(M.batt,M.battMood)}<b>${M.batt}%</b><span>${state}</span></div>
       ${battView()}
       <div class="fp-sub">Using the most energy</div>
       <div class="fp-list">${en.map(r=>`<div class="fp-en"><span class="ap" style="background:${r.c}"></span><span>${esc(r.n)}</span>${r.v!=null?`${fBar(r.f*100,'var(--chart)')}<b>${r.v}</b>`:''}</div>`).join('')}</div>
@@ -47083,7 +47103,7 @@ async function sysSample(){
     if(now-SYS.storageAt>=60000){ SYS.storageAt=now; SYS.storage=OfficeKitSystem.toStorage(await get('/api/storage-scans/latest')); }
     const r=OfficeKitSystem.toReadings(metrics,SYS.info,SYS.procs,sensors), hw=OfficeKitSystem.toHardware(hardware);
     Object.assign(M,{cpu:r.cpu,cores:r.cores,load:r.load,memUsed:r.memUsed,memTot:r.memTot,app:r.app,wired:r.wired,comp:r.comp,pressure:r.pressure,swap:r.swap,
-      down:r.down,up:r.up,batt:r.batt,battMin:r.battMin,battHealth:r.battHealth,cycles:r.cycles,onBattery:r.onBattery,charging:r.charging,temp:r.temp,gpu:r.gpu,uptime:r.uptime,
+      down:r.down,up:r.up,batt:r.batt,battMin:r.battMin,battHealth:r.battHealth,cycles:r.cycles,onBattery:r.onBattery,charging:r.charging,battMood:r.battMood,temp:r.temp,gpu:r.gpu,uptime:r.uptime,
       procs:r.procs,model:r.model,chip:r.chip,memGB:r.memGB,os:r.os,volume:r.volume,thermal:hw.thermal,fans:hw.fans,energy:OfficeKitSystem.toEnergy(SYS.energy),since:r.uptime==null?null:sinceText(now-r.uptime*1000)});
     M.disk={...(r.disk||{tot:null,free:null}),...(SYS.storage||{sys:null,apps:null,docs:null,other:null,freeable:null})};
     sysHist(M.cpuH,r.cpu); sysHist(M.downH,r.down); sysHist(M.upH,r.up);
@@ -47096,7 +47116,7 @@ if(OfficeKitData.source==='real'){
   // Nothing from the prototype's sample Mac is shown: every reading starts empty and fills from this Mac.
   Object.assign(M,{cpu:null,cpuH:[],cores:[],load:[],memUsed:null,memTot:null,app:null,wired:null,comp:null,pressure:null,swap:null,
     disk:{tot:null,free:null,sys:null,apps:null,docs:null,other:null,freeable:null},freeable:null,down:null,up:null,downH:[],upH:[],batt:null,battMin:null,
-    battHealth:null,cycles:null,onBattery:null,charging:null,temp:{cpu:null,gpu:null,ssd:null,batt:null},gpu:null,uptime:null,procs:[],model:null,chip:null,memGB:null,
+    battHealth:null,cycles:null,onBattery:null,charging:null,battMood:null,temp:{cpu:null,gpu:null,ssd:null,batt:null},gpu:null,uptime:null,procs:[],model:null,chip:null,memGB:null,
     since:null,netLabel:null,volume:null,os:null,thermal:null,fans:null,lastUpdate:null,energy:[]});
   MB_BT.length=0; Object.assign(BATT,{max:null,design:null,cycles:null,temp:null,watts:null,mA:null,volts:null});
   Object.values(BT_DEV).forEach(d=>delete d.parts); // macOS gives one level per device (owner ruling 5)
@@ -55083,6 +55103,7 @@ if(OfficeKitData.source==='real'){
   }
   F.hooks.read=data=>{
     READ=Object.fromEntries(F.build(data,{cpu:[],memory:[],gpu:[]},{groupApplications:true}).drawers.map(d=>[d.id,{...B.read(d),history:d.history||[]}]));
+    if(data.battery) M.battMood=data.battery.mood||null;
     if(Array.isArray(data.cpu_cores_percent)&&data.cpu_cores_percent.length) M.cores=data.cpu_cores_percent;
     paint();
   };

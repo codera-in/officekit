@@ -38,6 +38,7 @@
       onBattery: b.power_source === 'battery' ? true : b.power_source === 'ac' ? false : null,
       // While charging, macOS's time remaining is the time to full (the old window said "Time to full").
       charging: m.battery ? b.state === 'charging' : null,
+      battMood: text(b.mood),
       battDetail: { design: num(b.designed_capacity_mah, 1), max: num(b.full_charge_capacity_mah, 1), temp: num(b.temperature_c, -20, 150),
         watts: typeof b.power_w === 'number' ? num(Math.abs(b.power_w)) : null, volts: num(b.voltage_v), mA: num(b.current_a, -100, 100) == null ? null : Math.round(b.current_a * 1000) },
       temp: { cpu: meanTemp(sensors, /tdie|cpu/i), gpu: meanTemp(sensors, /gpu/i), ssd: meanTemp(sensors, /nand|ssd/i), batt: meanTemp(sensors, /batt/i) },
