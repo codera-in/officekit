@@ -4918,6 +4918,15 @@ fn quick_controls_open_whats_new(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "What's new could not be opened".to_string())
 }
 
+/// "Quit OfficeKit" in Quick controls: the same question as the app menu's Quit when something is unsaved.
+#[tauri::command]
+fn quick_controls_quit(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+    quit_guard::request(&app);
+}
+
 /// This build's version, so What's new can show only the versions newer than it.
 #[tauri::command]
 fn app_version() -> &'static str {
@@ -7407,6 +7416,7 @@ pub fn run() {
                 release_feed_fetch,
                 app_version,
                 quick_controls_open_whats_new,
+                quick_controls_quit,
                 update_install_and_restart,
                 update_install_outcome,
                 meeting_result::meeting_result_show,
@@ -7543,6 +7553,7 @@ pub fn run() {
                 release_feed_fetch,
                 app_version,
                 quick_controls_open_whats_new,
+                quick_controls_quit,
                 update_install_and_restart,
                 update_install_outcome,
                 meeting_result::meeting_result_show,

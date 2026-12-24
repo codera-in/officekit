@@ -977,6 +977,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("release_feed_fetch", Paid),
     ("app_version", Exempt),
     ("quick_controls_open_whats_new", Paid),
+    ("quick_controls_quit", Exempt),
     ("update_install_and_restart", Paid),
     ("update_install_outcome", Exempt),
     // The saved-meeting card only reports a recording that was already allowed to run; closing or reading it
@@ -2953,6 +2954,7 @@ mod tests {
             "external_link_open",
             "launcher_recent_tools",
             "officekit_quit",
+            "quick_controls_quit",
             "color_sample_screen",
             "dropped_file_take",
         ] {

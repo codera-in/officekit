@@ -156,8 +156,8 @@ for (const id in PICS) if (!NAMES[id]) delete PICS[id];
    becomes one of this Mac's tools. The pointer looks under the bars, and later lifts the tools and says their names.
    After the website's first screen (officekit-website src/lib/hero.ts). PICS and NAMES (each tool's drawing and name)
    are bundled ahead by scripts/build-app-ui.mjs. */
-const WELCOME_TEXT='Nice try. This part is private. *Your* salary sums are too, and so are the voice notes, the holiday photos and all those *files* named final, final two and really final. We will *never* hear that call or read that password. Contracts may *leave* only when you send them. Count, record, sign and tidy on *your* own desk. Still peeking? Good. The only other thing on this *Mac* is a very calm person with nothing to upload.';
-const WELCOME={cover:1.5,lit:2.5,cut:4.2,wait:7,land:2.4,hold:1000}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), how long the pieces take; then ms before it is over
+const WELCOME_TEXT='Nice try. This part is private. *Your* salary and those *files* named final two are *never* read by us. They only *leave* when you send them. Work on *your* own *Mac* in peace.';
+const WELCOME={cover:1.9,lit:2.8,cut:4.3,wait:7,land:2.4,hold:1000}; // seconds: covered from, lit at, broken up at (at the latest, while someone looks under the bars), how long the pieces take; then ms before it is over
 /* The grid the tools stand in: the largest cells that leave one for each tool around the words in the middle. */
 function welcomePlaces(total,w,h,midW,midH){
   const ratio=1.24, l=(w-midW)/2-10, r=(w+midW)/2+10, t=(h-midH)/2-4, b=(h+midH)/2+4;
@@ -336,7 +336,7 @@ async function shell(){
 }
 const host=await (async()=>{ try{ return window.parent!==window&&window.parent.OfficeKitIntroHost||await shell(); }catch(_){ return null; } })();
 if(!host) return;
-const state=()=>{ try{ return host.state(); }catch(_){ return {unlocked:false,noBuy:false}; } };
+const state=()=>{ try{ return host.state(); }catch(_){ return {unlocked:false}; } };
 
 /* The window's theme, and its place on this page: the card matches them. The opening over the whole screen is on black. */
 let night=!reduce&&location.hash!=='#welcome'; // the opening is on black
@@ -368,10 +368,25 @@ function day(){ night=false; wel.classList.remove('night'); theme(); }
 if(night) wel.classList.add('night');
 function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
 /* It stays until Get started. */
-function started(){ if(met) return; met=true; day(); wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
+function started(){ if(met) return; met=true; day(); wel.inert=true; const on=!state().unlocked; if(on) settle(); for(const e of on?[$('.wfield'),$('.wfoot')]:[]) e.animate([{opacity:1},{opacity:0}],{duration:200,easing:'ease-out',fill:'forwards'});
+  // Without a key (Reduce motion too) Home itself says what OfficeKit does, what it costs and where a key goes, so nothing covers it.
+  if(on) setTimeout(end,900); else card(120);
+  wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,delay:on?170:0,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); }
+/* “65+ tools. Zero uploads.” moves to where Home says it and takes Home's colour, so the two are one page. An activated
+   Mac's Home says something else: the page just fades. */
+function settle(){
+  const at=!reduce&&window.frameElement, to=at?$$('#v-start .pitch h1 span',up):[], from=$$('.wmid h2 span');
+  if(to.length!==from.length||!to.every(e=>e.offsetWidth)) return;
+  const f=at.getBoundingClientRect(); $('.wmid').style.visibility='hidden';
+  to.forEach((e,i)=>{ const a=from[i].getBoundingClientRect(), b=e.getBoundingClientRect(), c=getComputedStyle(e), x=b.left-f.left, y=b.top-f.top, w=document.createElement('span');
+    w.className='wfly'; w.textContent=e.textContent; Object.assign(w.style,{left:x+'px',top:y+'px',font:c.font,letterSpacing:c.letterSpacing}); document.body.append(w); e.style.visibility='hidden';
+    w.animate([{color:getComputedStyle(from[i]).color},{color:c.color}],{duration:220,delay:230,fill:'both'}); // as the page behind it turns to Home's colour
+    w.animate([{transform:`translate(${a.left-x}px,${a.top-y}px) scale(${a.width/b.width})`},{transform:'none'}],{duration:760,delay:i*50,easing:E,fill:'both'})
+      .finished.then(()=>{ e.style.visibility=''; w.hidden=true; }); });
+}
 $('#go').onclick=started;
 function card(wait){
-  setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(state().unlocked?2:1); v.animate([{opacity:0},{opacity:1}],{duration:300});
+  setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); shown=true; $('#next').focus(); v.animate([{opacity:0},{opacity:1}],{duration:300});
     s.animate(reduce?[{opacity:0},{opacity:1}]:[{opacity:0,transform:'translate(-50%,-48%) scale(.98)'},{opacity:1,transform:'translate(-50%,-50%)'}],{duration:420,easing:E}); },wait);
 }
 $('#skipi').onclick=e=>{ e.preventDefault(); land(true); };
@@ -387,37 +402,12 @@ addEventListener('storage',e=>{ if(host.alone&&e.key===QUIET) pressed(!e.newValu
 if(reduce) snds.forEach(b=>{ b.hidden=true; }); // nothing moves, and nothing plays
 addEventListener('resize',place);
 
-/* ── The setup card, over the real Home ── */
-const next=$('#next'), em=$('#em'), lk=$('#lk'), msg=$('#amsg');
-let n=0, unlocked=false, busy=false;
-function step(k){ n=k; $$('.okstep').forEach(s=>s.classList.toggle('on',+s.dataset.s===k)); next.textContent=['','Unlock','Start using OfficeKit'][k]; $('#skip').textContent=k===1?'Use the free tools for now':'Skip'; if(k===1) $('#alt').hidden=!!state().noBuy;
-  (k===1?em:next).focus(); if(!reduce&&k>1) $(`.okstep[data-s="${k}"]`).animate([{opacity:0,transform:'translateX(14px)'},{opacity:1,transform:'none'}],{duration:300,easing:E}); }
-// A Mac that is already activated (or has no licence lock) has nothing to unlock.
-next.onclick=()=>{ if(busy) return; if(n===1) return unlocked?step(2):unlock(); end(); };
-$('#skip').onclick=e=>{ e.preventDefault(); if(busy) return; n===1?step(2):end(); };
-$('#buy').onclick=e=>{ e.preventDefault(); host.buy(); };
-
-const say=(text,cls)=>{ msg.className='amsg '+cls; msg.textContent=text; };
-const wrong=(text,field)=>{ say(text,'bad'); field.setAttribute('aria-invalid','true'); field.focus(); };
-[em,lk].forEach(f=>f.addEventListener('input',()=>f.removeAttribute('aria-invalid')));
-$('#act').addEventListener('submit',e=>e.preventDefault());
-// The form has no submit button, so Return in either field would do nothing: it presses Unlock.
-$('#act').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); next.click(); } });
-async function unlock(){
-  const email=em.value.trim(), key=lk.value.trim();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254) return wrong('Enter the email you bought OfficeKit with.',em);
-  if(!key) return wrong('Paste the license key from your receipt. It starts with OK1.',lk);
-  busy=true; next.setAttribute('aria-busy','true'); next.textContent='Checking…'; em.disabled=lk.disabled=true; say('Checking your email and key, and linking this Mac…','');
-  let a; try{ a=await host.activate(email,key); }catch(_){ a=null; }
-  busy=false; next.removeAttribute('aria-busy'); em.disabled=lk.disabled=false;
-  if(!a||!a.ok){ next.textContent='Try again'; return wrong(String(a&&a.message||'Activation could not be completed. Try again.'),lk); }
-  em.value=lk.value=''; unlocked=true; next.textContent='Continue'; next.focus();
-  // The slot counts license_activate returned, when it returned them.
-  const {used,allowed}=a; say(Number.isInteger(used)&&Number.isInteger(allowed)&&used>0&&allowed>=used?`Unlocked. This Mac is ${used} of ${allowed} on your license.`:'Unlocked.','ok');
-  $('#alt').hidden=true; $('#skip').style.visibility='hidden';
-}
+/* ── The launcher card, over an activated Mac's own Home ── */
+let shown=false, busy=false;
+$('#next').onclick=end;
+$('#skip').onclick=e=>{ e.preventDefault(); end(); };
 function end(){
-  if(busy) return; busy=true; em.value=lk.value='';
+  if(busy) return; busy=true;
   const s=$('#card'); $('#veil').animate([{opacity:1},{opacity:0}],{duration:260,fill:'forwards'});
   s.animate(reduce?[{opacity:1},{opacity:0}]:[{opacity:1,transform:'translate(-50%,-50%)'},{opacity:0,transform:'translate(-50%,-50%) scale(.98)'}],{duration:220,easing:'ease-in',fill:'forwards'});
   setTimeout(()=>host.done(),280);
@@ -429,7 +419,7 @@ for(const e of ['pointerdown','pointerup','click']) addEventListener(e,wake,true
 addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!landed){ e.preventDefault(); return land(true); }
   if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
-  if(n===2&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
+  if(shown&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
 // The whole-screen window may have been told to be quiet.
 const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };

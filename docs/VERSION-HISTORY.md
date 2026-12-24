@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.18.0 → 1.19.0 | Home without a key plays five tools and shows the price; the intro leads straight to it; Quick controls has Quit OfficeKit. |
+| 2026-12-23 | docs/TESTING.md | 1.20.4 → 1.20.5 | The intro without a key, and Quit in Quick controls. |
+| 2026-12-23 | API-CONTRACT.md | 1.139.0 → 1.140.0 | `quick_controls_quit`. |
 | 2026-12-23 | docs/TESTING.md | 1.20.3 → 1.20.4 | Quick controls tiles. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.17.3 → 1.18.0 | Quick controls: tiles that are the switch, and the menu bar faces. |
 | 2026-12-23 | docs/lld/file-intake.md | 1.0.8 → 1.1.0 | Drops on a Mac that is not activated: `officekit-file-drop-locked`, `dropped_file_take`. |

@@ -72,19 +72,6 @@ if(OfficeKitData.source==='real'){
     await follower.read();
     if(b.isConnected&&st.view==='activate') activated();
   };
-  // The first-open intro's Unlock (ui/wire/intro.js): the same activation, with its answer returned instead of drawn.
-  window.OfficeKitLicActivate=async function(email,key){
-    email=String(email==null?'':email).trim(); key=String(key==null?'':key).trim();
-    if(!EMAIL.test(email)||email.length>254) return {ok:false,message:'Enter the email you purchased with to continue.'};
-    if(!key||key.length>512) return {ok:false,message:'Enter your license key to continue.'};
-    if(typeof invoke!=='function') return {ok:false,message:'License activation is available in the OfficeKit desktop app.'};
-    let data;
-    try{ data=await call('license_activate',{email,licenseKey:key}); }
-    catch(e){ return {ok:false,message:errText(e,'Activation could not be completed. Try again.')}; }
-    counts(data); await follower.read();
-    const u=data&&data.device_slots_used, a=data&&data.device_slots_allowed;
-    return {ok:true,used:Number.isInteger(u)?u:null,allowed:Number.isInteger(a)?a:null};
-  };
   // Leaving the Activate page drops what was typed there ("Neither is saved").
   const show0=show;
   show=function(view){ if(view!=='activate') ['#a-email','#a-key'].forEach(s=>{ const i=$(s); if(i) i.value=''; }); return show0.apply(this,arguments); };

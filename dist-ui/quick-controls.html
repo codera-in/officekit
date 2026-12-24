@@ -28,6 +28,8 @@
     #quick-controls-pause-all:hover { background: var(--qc-hover); }
     #quick-controls-all-settings { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
     #quick-controls-all-settings svg { width: 16px; height: 16px; }
+    #quick-controls-quit { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; margin-top: 8px; box-sizing: border-box; border-radius: 12px; }
+    #quick-controls-quit svg { width: 14px; height: 14px; }
     #quick-pause-note { margin: -4px 6px 4px; color: var(--ok-muted); font-size: 12px; }
     #quick-pause-note[hidden], .quick-update[hidden], .quick-control-row[hidden] { display: none; }
     .quick-update { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 12.5px; }
@@ -182,6 +184,7 @@
         <label class="quick-control-row quick-stat-tile" data-tool="menuBattery" title="Show battery charge in the macOS menu bar (Macs with a battery)."><input class="quick-tile-input" type="checkbox" aria-label="Show Battery in the menu bar" aria-describedby="quick-control-desc-menubattery"><span class="quick-face" data-face="battery" aria-hidden="true"></span><span class="quick-chip-name" aria-hidden="true">Battery</span><small data-state class="sr-only">Loading…</small><span id="quick-control-desc-menubattery" class="sr-only">Show or hide battery charge in the macOS menu bar. Macs without a battery show nothing.</span></label>
       </div>
     </section>
+    <a id="quick-controls-quit" class="quick-link" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.300 6.800a8 8 0 1 0 11.400 0"/></svg>Quit OfficeKit</a>
     <p id="quick-control-status" role="status" aria-live="polite"></p>
   </main>
   <script src="assets/officekit-release-feed.js"></script>

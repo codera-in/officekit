@@ -36024,9 +36024,9 @@ pdf_split: pg(24, 17, 5) + pg(30, 13, 5) + mv(7, 0, 5, pg(68, 17, 5, 'a')) + d('
 };
 
 // The five "drag to see it" jobs on Home without a key. Each is a before and an after drawn on the same spots.
-const num = n => n.toLocaleString('en-IN', { minimumFractionDigits: 2 });
+const num = n => n.toLocaleString('en-US', { minimumFractionDigits: 2 });
 let left = 184250;
-const ROWS = [['01 Dec', 'Salary, Acme Ltd', 0, 92000], ['02 Dec', 'Rent, Hill Road', 38000, 0], ['04 Dec', 'City Power', 2460, 0], ['07 Dec', 'Card, grocery', 5315, 0], ['11 Dec', 'Invoice 0142 paid', 0, 26500], ['15 Dec', 'Broadband', 1180, 0], ['19 Dec', 'Insurance', 9400, 0], ['23 Dec', 'Train tickets', 3240, 0]].map(([d, w, o, i]) => [d, w, o && num(o), i && num(i), num(left = left - o + i)]);
+const ROWS = [['01 Dec', 'Salary, Acme Ltd', 0, 92000], ['02 Dec', 'Rent, Hill Road', 38000, 0], ['04 Dec', 'City Power', 2460, 0], ['07 Dec', 'Card, grocery', 5315, 0], ['11 Dec', 'Invoice 0142 paid', 0, 26500], ['15 Dec', 'Broadband', 1180, 0]].map(([d, w, o, i]) => [d, w, o && num(o), i && num(i), num(left = left - o + i)]);
 const grid = (h, cls) => `<div class="st ${cls}"><p class="sth">${h}</p><div class="r hd"><i>Date</i><i>Details</i><i>Money out</i><i>Money in</i><i>Balance</i></div>${ROWS.map(r => `<div class="r">${r.map(c => `<i>${c || ''}</i>`).join('')}</div>`).join('')}</div>`;
 // The masks follow the app's own Mask (engine_pii_redaction.py, _mask_value)
 const PEOPLE = [['Maya Fernandes', '98200 14417', 'maya.f@example.com', '5500 0000 0000 0004'], ['Arjun Rao', '98330 52096', 'arjun@example.com', '4111 1111 1111 1111'], ['Leah Thomas', '97690 81534', 'leah.t@example.com', '4000 0000 0000 0002'], ['Omar Siddiqui', '99870 30271', 'omar.s@example.com', '5105 1051 0510 5100'], ['Tara Menon', '98190 66482', 'tara@example.com', '4242 4242 4242 4242']];
@@ -36034,15 +36034,17 @@ const mask = [v => v.replace(/[A-Za-z]+/g, w => w[0] + '•'.repeat(Math.max(2, 
 const tail = v => { const n = v.replace(/\W/g, '').length; let i = 0; return v.replace(/\w/g, c => ++i > n - 4 ? c : '•'); };
 const list = on => `<div class="ppl"><h4>Deposit list</h4><div class="q qh"><i>Name</i><i>Phone</i><i>Email</i><i>Card</i></div>${PEOPLE.map(r => `<div class="q">${r.map((c, i) => `<i>${on ? `<b class="hid">${mask[i](c)}</b>` : c}</i>`).join('')}</div>`).join('')}</div>`;
 const WAVE = Array.from({ length: 62 }, (_, i) => Math.round(24 + 120 * Math.abs(Math.sin(i * .9) * Math.cos(i * .37)) + (i * 37 % 23)));
-const TALK = '<h5>Summary</h5><p>The launch moves to the 14th so the printer gets files in time. The budget has 40,000 left.</p><h5>Action items</h5>' + ['Send files to the printer by Friday', 'Tell the shop about the new date', 'Share the new plan tonight'].map(x => `<p class="todo">${x}</p>`).join('') + '<h5>Full transcript</h5><p>Thanks for joining. Two things today, the launch date and the budget…</p>';
+const TALK = '<h5>Summary</h5><p>The launch moves to the 14th so the printer gets files in time. The budget has 40,000 left.</p><h5>Action items</h5>' + ['Send files to the printer by Friday', 'Tell the shop about the new date', 'Share the new plan tonight'].map(x => `<p class="todo">${x}</p>`).join('') + '<h5>Full transcript</h5><p><b>Maya</b> Thanks for joining. Two things today, the launch date and the budget.</p><p><b>Omar</b> The printer needs the files a week early…</p>';
 const shot = after => `<div class="inv"><div class="ihd"><b>Invoice 0142</b><span>Due 14 January</span></div>${[['Design, 12 hours', '18,000.00'], ['Printing', '6,500.00'], ['Delivery', '2,000.00']].map(([a, b]) => `<p><span>${a}</span><span>${b}</span></p>`).join('')}<p class="tot"><span>Total</span><b>28,500.00</b></p><p class="acct"><span>Pay to account</span><span ${after ? 'class="blur"' : ''}>0042 7719 3308</span></p>${after ? '<span class="ring"></span><em>Should be 26,500<svg viewBox="0 0 60 24" aria-hidden="true"><path d="M4 12h50M43 3l11 9-11 9"/></svg></em>' : ''}</div>`;
-const deed = after => `<div class="deed"><div><h4>Agreement</h4><p>Between Acme Ltd and the contractor.</p><p>1. The work starts on 5 January and ends on 30 June.</p><p>2. Either side may end this with 30 days’ notice.</p></div><div><p>3. ${after ? '<mark>Payment is due within 14 days of each invoice.</mark>' : 'Payment is due within 14 days of each invoice.'}</p><div class="sig"><span>${after ? '<b>21 December 2026</b>' : ''}Date</span><span>${after ? '<svg viewBox="0 0 200 60" aria-hidden="true"><path d="M8 44C22 8 38 4 34 30s-10 22 2 6 18-22 20-8-6 18 6 6 14-14 16-4 0 12 10 2 20-24 26-14-12 24 2 18 22-18 30-12 18 10 42-4"/></svg>' : ''}Signature</span></div></div></div>`;
+const PEN = '<path d="M8 44C22 8 38 4 34 30s-10 22 2 6 18-22 20-8-6 18 6 6 14-14 16-4 0 12 10 2 20-24 26-14-12 24 2 18 22-18 30-12 18 10 42-4"/>';
+const signed = (who, day, pen) => `<div><span class="pen">${pen ? `<svg viewBox="0 0 200 60" aria-hidden="true">${pen}</svg><b>${day}</b>` : ''}</span><p>${who}</p></div>`;
+const deed = after => `<div class="deed"><h4>Agreement</h4><p>1. The work starts on 5 January and ends on 30 June.</p><p>2. Either side may end this with 30 days’ notice.</p><p>3. ${after ? '<mark>Payment is due within 14 days of each invoice.</mark>' : 'Payment is due within 14 days of each invoice.'}</p><div class="sig2">${signed('Acme Ltd', '19 Dec 2026', '<path d="M10 40c10-26 22-34 24-18s-14 26-6 26 18-30 28-30-6 26 4 26 16-22 26-22 0 18 10 18 24-10 60-14"/>')}${signed('You', '21 Dec 2026', after ? PEN : '')}</div></div>`;
 const JOBS = [
   ['Bank statement to spreadsheet', 'Rows checked against the running balance.', grid('NORTH BANK, DECEMBER', 'old'), grid('statement.xlsx', 'new'), 41.8],
-  ['Hide personal details', 'Finds names, numbers and emails before you share a file.', list(0), list(1), 47.5],
+  ['Hide personal details', 'Names, numbers and emails, found for you.', list(0), list(1), 23.6],
   ['Turn a call into notes', 'A summary, action items and the full transcript.', `<div class="snd"><h4>Team call.m4a</h4><div class="wv">${WAVE.map(h => `<i style="height:${h}px"></i>`).join('')}</div></div>`, `<div class="snd"><div class="who"><h4>Team call</h4><p>Meeting notes</p></div><div class="nt">${TALK}</div></div>`, 40],
   ['Mark up a screenshot', 'Point at the mistake, blur what is private, send it.', shot(0), shot(1), 34.5],
-  ['Sign a contract', 'Sign, date and highlight without printing a page.', deed(0), deed(1), 42]
+  ['Sign a contract', 'Sign, date and highlight without printing a page.', deed(0), deed(1), 47.5]
 ];
 // The call comes first, so it is the one Home opens on (owner, 2026-12-21)
 const SCENES = [JOBS[2], ...JOBS.filter((_, i) => i !== 2)];
@@ -36418,7 +36420,7 @@ function macDash(){ const free=!unlocked();
   <div class="dash slim">
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r" id="d-cores">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
-    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
+    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${M.disk.other/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
     <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
     <div class="mfacts" role="group" aria-label="More about this Mac">
       <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl"><span id="d-buddy"></span>Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
@@ -44285,9 +44287,9 @@ const nlStar=id=>{ const on=st.favs.includes(id); return `<span class="ok-star" 
 const fan=(...k)=>`<div class="fan" aria-hidden="true">${k.map(OfficeKitLook.page).join('')}</div>`;
 /* Without a key: five jobs to try on samples by dragging, then the key, then what is free. */
 function homeSell(){
-  const S=OfficeKitLook.SCENES, more=PAGES.filter(p=>BYID[p.id]&&!isFree(BYID[p.id])).length-S.length, on=st.hmPick||0, buy=!(PG.lic&&PG.lic.noBuy);
-  return `<section class="nl-hero"><div class="nl-wrap"><div class="pitch"><h1>Finish the paperwork you keep putting off</h1><div class="picks" role="tablist" aria-label="Try it on a sample">${S.map(([n,d],i)=>`<button role="tab" aria-selected="${i===on}" data-hm-pick="${i}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>${more>0?`<a class="link more" data-home-cat="PDF">See ${more} more tools</a>`:''}
-    <div class="deal">${buy?`<button class="btn buy" data-act="buy">Buy for ${NL.PRICE}</button>`:''}<button class="btn have" data-act="activate">I have a key</button></div>${buy?'<p>One payment, every future update.<br>Full refund within 14 days.</p>':'<p>Use the email you bought with and your key.</p>'}</div>
+  const S=OfficeKitLook.SCENES, on=st.hmPick||0, buy=!(PG.lic&&PG.lic.noBuy);
+  return `<section class="nl-hero"><div class="nl-wrap"><div class="pitch"><h1><span>65+ tools.</span><span>Zero uploads.</span></h1><p class="lead">Everything runs on your Mac.</p><div class="picks" role="tablist" aria-label="Try it on a sample">${S.map(([n,d],i)=>`<button role="tab" aria-selected="${i===on}" data-hm-pick="${i}"><b>${n}</b><span>${d}</span></button>`).join('')}</div><a class="link more" data-nav="tools">See all the tools</a>
+    <div class="deal">${buy?`<button class="btn buy" data-act="buy">Buy for ${NL.PRICE}</button>`:''}<button class="btn have" data-act="activate">I have a key</button></div>${buy?'<p>Every tool and every update, for one Mac.<br>One payment. Full refund within 14 days.</p>':'<p>Use the email you bought with and your key.</p>'}</div>
     <div class="play" id="play"><div class="ps">${S.map(([n,,a,b],i)=>`<div class="sc" data-sc="${i}"${i===on?'':' hidden'}><div class="ly">${a}<p class="tag">Before (sample)</p></div><div class="ly aft">${b}<p class="tag">After</p></div></div>`).join('')}</div><div class="cut" aria-hidden="true"><span>${ico('chevl')}${ico('chev')}</span><em>Drag to compare</em></div><input type="range" min="0" max="100" value="100" step="0.1" aria-label="Before and after"></div></div></section>`;
 }
 const homeFree=()=>`<section class="nl-give"><h2>Free, ready now<a class="link" data-nav="tools">More free tools</a></h2><div>${NL.free.filter(id=>BYID[id]&&isFree(BYID[id])).map(id=>`<button class="tl" data-tool="${id}">${nlArt(id)}<b>${esc(callOf(BYID[id]))}</b></button>`).join('')}</div></section>`;
@@ -44307,7 +44309,7 @@ function renderStart(){
   let a=$('.nl-top',v), b=$('.nl-body',v);
   if(!a){ v.innerHTML='<div class="nl-top"></div><div class="nl-body"></div>'; [a,b]=v.children; }
   $('#v-files').innerHTML='';
-  if(a._html!==top){ a.innerHTML=top; a._html=top; if(free) play.start(); }
+  if(a._html!==top){ a.innerHTML=top; a._html=top; if(free){ play.start(); jobsTour.start(); } }
   b.innerHTML=low; homeK=homeKey(); paintDash();
 }
 const paintDash_nl=paintDash; paintDash=function(){ paintDash_nl(); const e=$('#hm-disk'), h=e&&homeDisk(); if(e&&e._h!==h){ e.innerHTML=h; e._h=h; } };
@@ -44332,6 +44334,14 @@ const play=(()=>{
     line.addEventListener('input',()=>{ box.classList.add('used'); goal=+line.value; run(); });
   }
   return {start,sweep};
+})();
+/* Left alone, Home shows each of the five jobs once. It waits while the pointer is over it, and the first press ends it. */
+const jobsTour=(()=>{
+  let left=0;
+  const end=()=>{ left=0; const h=$('.nl-hero'); if(h) h.classList.remove('tour'); };
+  document.addEventListener('animationend',e=>{ if(e.animationName!=='hm-tour'||!left) return; if(!--left) end(); homePickJob(((st.hmPick||0)+1)%OfficeKitLook.SCENES.length); });
+  for(const ev of ['pointerdown','keydown']) document.addEventListener(ev,e=>{ if(e.target.closest&&e.target.closest('.nl-hero')) end(); },true);
+  return {start(){ const h=$('.nl-hero'); if(!h||RM.matches||st.hmTour) return; st.hmTour=true; left=OfficeKitLook.SCENES.length; h.classList.add('tour'); }};
 })();
 function homePickJob(i){ st.hmPick=i; $$('[data-hm-pick]').forEach(b=>b.setAttribute('aria-selected',+b.dataset.hmPick===i)); $$('#play .sc').forEach(x=>{ x.hidden=+x.dataset.sc!==i; });
   const a=$('#v-start .nl-top'); if(a) a._html=homeSell(); play.sweep(); }
@@ -47091,19 +47101,6 @@ if(OfficeKitData.source==='real'){
     await follower.read();
     if(b.isConnected&&st.view==='activate') activated();
   };
-  // The first-open intro's Unlock (ui/wire/intro.js): the same activation, with its answer returned instead of drawn.
-  window.OfficeKitLicActivate=async function(email,key){
-    email=String(email==null?'':email).trim(); key=String(key==null?'':key).trim();
-    if(!EMAIL.test(email)||email.length>254) return {ok:false,message:'Enter the email you purchased with to continue.'};
-    if(!key||key.length>512) return {ok:false,message:'Enter your license key to continue.'};
-    if(typeof invoke!=='function') return {ok:false,message:'License activation is available in the OfficeKit desktop app.'};
-    let data;
-    try{ data=await call('license_activate',{email,licenseKey:key}); }
-    catch(e){ return {ok:false,message:errText(e,'Activation could not be completed. Try again.')}; }
-    counts(data); await follower.read();
-    const u=data&&data.device_slots_used, a=data&&data.device_slots_allowed;
-    return {ok:true,used:Number.isInteger(u)?u:null,allowed:Number.isInteger(a)?a:null};
-  };
   // Leaving the Activate page drops what was typed there ("Neither is saved").
   const show0=show;
   show=function(view){ if(view!=='activate') ['#a-email','#a-key'].forEach(s=>{ const i=$(s); if(i) i.value=''; }); return show0.apply(this,arguments); };
@@ -47177,9 +47174,8 @@ if(OfficeKitData.source==='real'){
 /* ── First open (Phase J): the approved intro plays once, in the window's #intro frame, on its own page
    (assets/officekit-intro.html, external script: the CSP allows 'self' only, so the page is not inlined). It is marked seen as it
    starts, so a crash during it never replays it in a loop. The page reaches the window through OfficeKitIntroHost
-   (same origin) while it plays: the licence state, Unlock (the licence's own license_activate), Buy (open_checkout_page,
-   hidden in a private beta) and the end. The film opens into the welcome
-   page, and the setup card after it sits over this window's real Home.
+   (same origin) while it plays: whether it is unlocked, and the end. The film opens into the welcome page.
+   After it an activated Mac gets the launcher card over this window's real Home; without a key Home itself is next.
    Launch order: the intro first; the crash notice and setup wait for it (OfficeKitIntroDone, help.js and setup.js).
    When it ends the window is at Home, which shows its new-user page to someone with nothing starred, opened or run;
    setup then opens on an unlocked Mac whose setup isn't done (Phase G), and after it the tour (1.0.190's rule). ── */
@@ -47199,11 +47195,9 @@ if(OfficeKitData.source==='real'){
     let filmOver; const over=new Promise(r=>{ filmOver=r; });
     window.OfficeKitIntroHost=Object.freeze({
       over, // the film's own window has closed
-      state:()=>({unlocked:unlocked(),noBuy:!!(PG.lic&&PG.lic.noBuy)}),
+      state:()=>({unlocked:unlocked()}),
       covered(){ if(f.classList.contains('blackout')) page('#welcome'); }, // the film's own window is over the whole screen: the welcome page waits underneath
       home:()=>{ closeAll(); winAway(false); goRoute({view:'start'}); hist.length=0; backBtn(); return w; },
-      activate:(email,key)=>window.OfficeKitLicActivate?window.OfficeKitLicActivate(email,key):Promise.resolve({ok:false,message:'Activation could not be completed. Try again.'}),
-      buy:()=>{ if(!(PG.lic&&PG.lic.noBuy)&&ACT.buy) ACT.buy(); },
       done:()=>{ if(ended) return; ended=true; w.inert=false; f.hidden=true; delete window.OfficeKitIntroHost; finish(); setTimeout(()=>f.removeAttribute('src'),1500); }, // its last notes ring out first
     });
     const page=hash=>{ f.classList.remove('blackout'); f.src='assets/officekit-intro.html'+hash; f.hidden=false; f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); }catch(_){ /* focus stays with the window */ } },{once:true}); };

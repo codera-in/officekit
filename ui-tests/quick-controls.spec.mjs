@@ -92,6 +92,21 @@ test('Quick controls is tiles that are their own switch, with the state under th
   }
 });
 
+test('Quit OfficeKit is at the foot of the panel and goes through the app’s own Quit (owner, 2026-12-23)', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__calls = [];
+    window.__TAURI__ = { core: { invoke: async command => { window.__calls.push(command); return command === 'quick_controls_status' ? { menuCpu: true, hasBattery: true } : null; } } };
+  });
+  await page.setViewportSize(panel);
+  await page.goto('/quick-controls.html');
+  const quit = page.getByRole('link', { name: 'Quit OfficeKit' });
+  await expect(quit).toBeInViewport({ ratio: 1 }); // the whole panel fits its window
+  const [q, faces] = [await quit.boundingBox(), await page.locator('.quick-stat-grid').boundingBox()];
+  expect(q.y).toBeGreaterThanOrEqual(faces.y + faces.height);
+  await quit.click();
+  await expect.poll(() => page.evaluate(() => window.__calls.filter(c => c === 'quick_controls_quit').length)).toBe(1);
+});
+
 test('Menu bar chips switch one at a time through the app', async ({ page }) => {
   await page.addInitScript(() => {
     const state = {

@@ -277,6 +277,16 @@
     });
   });
 
+  // The app's own Quit: it asks first when something is unsaved or recording.
+  const quitLink = document.getElementById('quick-controls-quit');
+  quitLink.addEventListener('click', event => {
+    event.preventDefault();
+    void runLink(quitLink, async () => {
+      try { await invoke('quick_controls_quit'); }
+      catch (error) { statusNode.className = ''; statusNode.textContent = errorText(error, 'OfficeKit could not quit.'); }
+    });
+  });
+
   document.getElementById('quick-controls-hud-position').addEventListener('change', async event => {
     const select = event.currentTarget;
     select.disabled = true;

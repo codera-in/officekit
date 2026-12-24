@@ -1,9 +1,8 @@
 /* ── First open (Phase J): the approved intro plays once, in the window's #intro frame, on its own page
    (assets/officekit-intro.html, external script: the CSP allows 'self' only, so the page is not inlined). It is marked seen as it
    starts, so a crash during it never replays it in a loop. The page reaches the window through OfficeKitIntroHost
-   (same origin) while it plays: the licence state, Unlock (the licence's own license_activate), Buy (open_checkout_page,
-   hidden in a private beta) and the end. The film opens into the welcome
-   page, and the setup card after it sits over this window's real Home.
+   (same origin) while it plays: whether it is unlocked, and the end. The film opens into the welcome page.
+   After it an activated Mac gets the launcher card over this window's real Home; without a key Home itself is next.
    Launch order: the intro first; the crash notice and setup wait for it (OfficeKitIntroDone, help.js and setup.js).
    When it ends the window is at Home, which shows its new-user page to someone with nothing starred, opened or run;
    setup then opens on an unlocked Mac whose setup isn't done (Phase G), and after it the tour (1.0.190's rule). ── */
@@ -23,11 +22,9 @@ if(OfficeKitData.source==='real'){
     let filmOver; const over=new Promise(r=>{ filmOver=r; });
     window.OfficeKitIntroHost=Object.freeze({
       over, // the film's own window has closed
-      state:()=>({unlocked:unlocked(),noBuy:!!(PG.lic&&PG.lic.noBuy)}),
+      state:()=>({unlocked:unlocked()}),
       covered(){ if(f.classList.contains('blackout')) page('#welcome'); }, // the film's own window is over the whole screen: the welcome page waits underneath
       home:()=>{ closeAll(); winAway(false); goRoute({view:'start'}); hist.length=0; backBtn(); return w; },
-      activate:(email,key)=>window.OfficeKitLicActivate?window.OfficeKitLicActivate(email,key):Promise.resolve({ok:false,message:'Activation could not be completed. Try again.'}),
-      buy:()=>{ if(!(PG.lic&&PG.lic.noBuy)&&ACT.buy) ACT.buy(); },
       done:()=>{ if(ended) return; ended=true; w.inert=false; f.hidden=true; delete window.OfficeKitIntroHost; finish(); setTimeout(()=>f.removeAttribute('src'),1500); }, // its last notes ring out first
     });
     const page=hash=>{ f.classList.remove('blackout'); f.src='assets/officekit-intro.html'+hash; f.hidden=false; f.addEventListener('load',()=>{ try{ f.contentWindow.focus(); }catch(_){ /* focus stays with the window */ } },{once:true}); };
