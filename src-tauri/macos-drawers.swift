@@ -85,7 +85,7 @@ private final class DrawerMeterView: NSView, DrawerAdoptable {
         let caption: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: spec.meterFont), .foregroundColor: OfficeKitGlassInk.secondary]
         let tint = drawerColor(meter.tone) ?? OfficeKitGlassInk.accentFill
         let value: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: spec.meterFont, weight: .medium),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: spec.meterFont, weight: .medium),
             .foregroundColor: meter.tintsValue ? drawerTextInk(meter.tone) : OfficeKitGlassInk.primary,
         ]
         let valueWidth = min(bounds.width, ceil((meter.value as NSString).size(withAttributes: value).width))
@@ -292,7 +292,7 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
         name.maximumNumberOfLines = 1
         name.lineBreakMode = .byTruncatingTail
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        value.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        value.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         value.textColor = OfficeKitGlassInk.secondary
         value.alignment = .right
         quit.tag = row.pid
@@ -337,7 +337,7 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
         row = next
         let text = NSMutableAttributedString(string: next.name, attributes: [.font: NSFont.systemFont(ofSize: OfficeKitPanelSpec.Drawer.rowFont, weight: .medium), .foregroundColor: OfficeKitGlassInk.primary])
         if let count = menuDrawerProcessCount(next.count) {
-            text.append(NSAttributedString(string: "  \(count)", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium), .foregroundColor: OfficeKitGlassInk.secondary]))
+            text.append(NSAttributedString(string: "  \(count)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium), .foregroundColor: OfficeKitGlassInk.secondary]))
         }
         // "spotlightknowl…", not a name cut off mid-letter.
         let line = NSMutableParagraphStyle()
@@ -1222,6 +1222,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         let meters = model.meters.isEmpty && model.head == nil ? menuDrawerMeters(fromRings: model.rings) : model.meters
         if !meters.isEmpty { stack.addArrangedSubview(metersView(meters)) }
         if menuDrawerShowsStrip(id: model.id, historyCount: model.history.count) {
+            // Beside a Used meter the bars would read as space, not as reading and writing.
+            if model.id == "ssd" { stack.addArrangedSubview(sectionLabel("Activity")) }
             stack.addArrangedSubview(DrawerHistoryView(values: model.history))
         }
         if model.networkCheckAction {

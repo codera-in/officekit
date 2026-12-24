@@ -68,15 +68,17 @@ final class LauncherWidgets: NSView {
                 }
             }
             let box = NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12)
-            (index == selection ? LauncherInk.selected : LauncherInk.quiet).setFill()
+            // While choosing, a filled card is one that shows and the ring is where the keys are.
+            let filled = picking ? on : index == selection
+            (filled ? LauncherInk.selected : LauncherInk.quiet).setFill()
             box.fill()
-            if on {
+            if picking, index == selection {
                 let edge = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11)
                 edge.lineWidth = 2
                 LauncherInk.accent.setStroke()
                 edge.stroke()
             }
-            draw(card, in: rect.insetBy(dx: 13, dy: 0), quiet: index == selection ? LauncherInk.second : LauncherInk.faint)
+            draw(card, in: rect.insetBy(dx: 13, dy: 0), quiet: filled ? LauncherInk.second : LauncherInk.faint)
         }
     }
 
@@ -85,12 +87,13 @@ final class LauncherWidgets: NSView {
         var left = rect.minX, right = rect.maxX
         if card.day.count == 2 { drawDay(card.day, NSRect(x: left, y: rect.midY - 23, width: 42, height: 46)); left += 54 }
         if !card.symbol.isEmpty {
-            LauncherInk.accent.setFill()
+            (picking ? LauncherInk.quiet : LauncherInk.accent).setFill()
             NSBezierPath(ovalIn: NSRect(x: left, y: rect.midY - 17, width: 34, height: 34)).fill()
-            drawSymbol(card.symbol, 14, LauncherInk.onAccent, NSRect(x: left, y: rect.midY - 17, width: 34, height: 34))
+            drawSymbol(card.symbol, 14, picking ? LauncherInk.second : LauncherInk.onAccent, NSRect(x: left, y: rect.midY - 17, width: 34, height: 34))
             left += 46
         }
-        if !card.action.isEmpty {
+        // A press only chooses the card there, so it names no action.
+        if !card.action.isEmpty, !picking {
             let text = launcherText(card.action, 13, .semibold, LauncherInk.accent), width = ceil(text.size().width)
             text.line(x: right - width, midY: rect.midY, width: width)
             right -= width + 12
@@ -210,7 +213,7 @@ final class LauncherWidgets: NSView {
         let names = ["CPU", "Memory", "Disk"]
         let readings = card.faces.enumerated().compactMap { index, face in face.text.isEmpty ? nil : "\(face.battery != nil ? "Battery" : names.indices.contains(index) ? names[index] : "") \(face.text)" }
         let degrees = card.celsius.map(launcherDegrees) ?? ""
-        return ([card.name, degrees, card.title, card.note] + readings + [card.action, picking ? (shown.contains(card.id) ? "showing" : "not showing") : ""]).filter { !$0.isEmpty }.joined(separator: ", ")
+        return ([card.name, degrees, card.title, card.note] + readings + [picking ? "" : card.action, picking ? (shown.contains(card.id) ? "showing" : "not showing") : ""]).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

@@ -118,7 +118,7 @@ def make_service(clock, cpu_times, disk_io, **providers):
     defaults.update(providers)
     return SystemMetricsService(
         resource_service=resource,
-        disk_provider=Mock(return_value=SimpleNamespace(percent=50, used=500, total=1000)),
+        disk_provider=Mock(return_value=SimpleNamespace(used=300, free=500, total=1000)),
         monotonic_clock=clock,
         wall_clock=lambda: 1_000_000.0,
         cpu_times_provider=cpu_times,

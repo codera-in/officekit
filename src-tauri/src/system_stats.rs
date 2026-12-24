@@ -132,15 +132,14 @@ fn graphics_model() -> Option<Value> {
 // ---------------------------------------------------------------------------
 
 impl Memory {
-    /// In use the way monitors show it: everything except free and file-backed (cache) pages.
+    /// App, wired and compressed: Activity Monitor's "Memory Used". The percentage and the split both come from here.
+    fn used(&self) -> u64 {
+        (self.anonymous.saturating_sub(self.purgeable) + self.wired + self.compressed)
+            .min(self.total)
+    }
+
     fn in_use_percent(&self) -> Option<f64> {
-        let free = self.free.saturating_sub(self.speculative);
-        share(
-            self.total
-                .saturating_sub(free)
-                .saturating_sub(self.file_backed),
-            self.total,
-        )
+        share(self.used(), self.total)
     }
 
     /// What a new program could take without swapping.
@@ -151,7 +150,7 @@ impl Memory {
     /// The split Activity Monitor shows.
     fn breakdown(&self) -> Value {
         let app = self.anonymous.saturating_sub(self.purgeable);
-        let used = (app + self.wired + self.compressed).min(self.total);
+        let used = self.used();
         json!({
             "total_bytes": self.total,
             "used_bytes": used,

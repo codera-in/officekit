@@ -45,7 +45,7 @@ fn memory_is_counted_the_way_activity_monitor_does() {
         file_backed: 6 * GB,
         anonymous: 12 * GB,
     };
-    assert_eq!(memory.in_use_percent(), Some(75.0));
+    assert_eq!(memory.in_use_percent(), Some(62.5));
     let parts = memory.breakdown();
     assert_eq!(parts["app_bytes"], 11 * GB);
     assert_eq!(parts["used_bytes"], 20 * GB);

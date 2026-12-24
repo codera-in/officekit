@@ -375,7 +375,8 @@ pub fn clip_card(history: Option<&Value>, now: f64) -> Value {
     let seconds = (now - clip["created_at"].as_f64().unwrap_or(now)).max(0.0) as u64;
     let ago = match seconds {
         0..=59 => "just now".to_string(),
-        60..=86_399 => format!("{} ago", minutes(seconds / 60 * 60)),
+        60..=3_599 => format!("{} min ago", seconds / 60),
+        3_600..=86_399 => format!("{} h ago", seconds / 3_600),
         _ => format!("{} d ago", seconds / 86_400),
     };
     let note = match clip["source_app"].as_str().filter(|app| !app.is_empty()) {

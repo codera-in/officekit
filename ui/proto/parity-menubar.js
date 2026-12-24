@@ -51,7 +51,7 @@ function mbBarItems(){
   if(!host){ ['#mb-cpu','#mb-ram'].forEach(s=>$(s)&&$(s).remove()); host=document.createElement('span'); host.id='mb-stats'; r.insertBefore(host,$('#mb-ok')); }
   const open=$('#drawer').classList.contains('on')?drawerKind:null;
   const bar={cpu:['cpu','CPU '+mbPct(M.cpu)],gpu:['gpu','GPU '+mbPct(M.gpu)],sensors:['temp',M.temp.cpu+'°'],ram:['mem','RAM '+mbPct(M.memUsed/M.memTot*100)],
-    ssd:['disk','SSD '+(mbDiskUsed()/M.disk.tot*100).toFixed(1)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi','BT '+Math.min(...MB_BT.map(b=>b[1]))+'%']};
+    ssd:['disk','SSD '+Math.round(mbDiskUsed()/M.disk.tot*100)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi','BT '+Math.min(...MB_BT.map(b=>b[1]))+'%']};
   const cur=MB.deskOS?MB.desks.find(d=>d.cur):{n:'Desktops',fs:true};
   // Past four items the icons go, so a full set still fits beside the app's own menus.
   host.classList.toggle('dense',MB_STATS.filter(([k])=>MB.on[k]).length+(MB.qs.desk?1:0)>4);
@@ -153,8 +153,8 @@ function mbModel(kind){
     bar:[[M.app/M.memTot*100,'blue'],[M.wired/M.memTot*100,'orange'],[M.comp/M.memTot*100,'violet']],
     details:[['Used',M.memUsed.toFixed(1)+' GB'],['App',M.app.toFixed(1)+' GB','blue'],['Wired',M.wired.toFixed(1)+' GB','orange'],['Compressed',M.comp.toFixed(1)+' GB','violet'],['Free',(M.memTot-M.memUsed).toFixed(1)+' GB'],['Swap used',M.swap.toFixed(1)+' GB']]}; }
   if(kind==='ssd'){ const u=mbDiskUsed(), p=u/M.disk.tot*100;
-    return {h:'Disk',head:{v:mbPct(p),aside:'Macintosh HD'},meters:[['Used',`${u.toFixed(1)} GB of ${M.disk.tot} GB`,p,'blue']],
-    hist:['Activity history',[M.upH.map(v=>v*.4)]],details:[['Free',(M.disk.tot-u).toFixed(1)+' GB'],['Write','1.2 MB/s','red'],['Read','8.4 MB/s','blue'],{h:'Since start-up'},['Read','41.8 GB'],['Written','12.6 GB'],{h:'Volumes'},['Macintosh HD',`${u.toFixed(1)} GB of ${M.disk.tot} GB`],['Backup','612 GB of 2 TB']],storage:true}; }
+    return {h:'Disk',head:{v:mbPct(p),aside:(M.disk.tot-u).toFixed(1)+' GB free'},meters:[['Used',`${u.toFixed(1)} GB of ${M.disk.tot} GB`,p,'blue']],
+    hist:['Activity history',[M.upH.map(v=>v*.4)]],details:[['Read','8.4 MB/s','blue'],['Write','1.2 MB/s','red'],{h:'Since start-up'},['Read','41.8 GB'],['Written','12.6 GB'],{h:'Volumes'},['Macintosh HD',`${u.toFixed(1)} GB of ${M.disk.tot} GB`],['Backup','612 GB of 2 TB']],storage:true}; }
   if(kind==='net') return {h:'Network',head:{v:'↓ '+fmtRate(M.down),second:'↑ '+fmtRate(M.up)},note:'Wi-Fi · 192.168.1.24',
     facts:[['Since start-up','↓ 4.2 GB · ↑ 610 MB']],hist:['Traffic history',[M.downH,M.upH]],health:true,settings:'Network',
     details:[['Interface','en0'],['Local address','192.168.1.24'],{h:'Since start-up'},['Received','4.2 GB'],['Sent','610 MB']]};

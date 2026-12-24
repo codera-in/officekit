@@ -211,6 +211,10 @@ fn the_last_copied_item_is_the_newest_not_the_first_pinned() {
         )
     );
     assert_eq!(
+        clip_card(Some(&clips), 880.0 + 17_400.0)["note"],
+        "From Safari, 4 h ago"
+    );
+    assert_eq!(
         clip_card(Some(&json!({"clips": []})), 0.0)["title"],
         "Nothing copied yet"
     );

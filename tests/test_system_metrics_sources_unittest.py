@@ -15,6 +15,10 @@ Pages free:                                     4214.
 Pages active:                                 428285.
 Pages inactive:                               421141.
 File-backed pages:                            297675.
+Anonymous pages:                              700000.
+Pages purgeable:                               20000.
+Pages wired down:                             250000.
+Pages occupied by compressor:                 400000.
 """
 TOTAL = 2_097_152 * 16384
 
@@ -23,13 +27,13 @@ def runner(output):
     return Mock(return_value=SimpleNamespace(stdout=output))
 
 
-def test_memory_in_use_excludes_free_and_file_backed_pages():
-    assert macos_memory_used_percent(run=runner(VM_STAT), total_bytes=TOTAL) == 85.6
+def test_memory_in_use_is_the_split_the_page_shows_beside_it():
+    assert macos_memory_used_percent(run=runner(VM_STAT), total_bytes=TOTAL) == round((680000 + 250000 + 400000) / 2_097_152 * 100, 1)
 
 
 @pytest.mark.parametrize(
     "output",
-    ["", "page size of 16384 bytes\nPages free: 1.", VM_STAT.replace("Pages free", "Pages gone"), "page size of x bytes"],
+    ["", "page size of 16384 bytes\nPages free: 1.", VM_STAT.replace("Pages wired down", "Pages gone"), "page size of x bytes"],
 )
 def test_memory_in_use_is_none_when_vm_stat_cannot_be_parsed(output):
     assert macos_memory_used_percent(run=runner(output), total_bytes=TOTAL) is None
@@ -40,10 +44,8 @@ def test_memory_in_use_is_none_when_vm_stat_fails():
 
 
 def test_memory_in_use_is_clamped_to_a_percentage():
-    over = VM_STAT.replace("Pages free:                                     4214.", "Pages free: -9999999.").replace("297675", "0")
+    over = VM_STAT.replace("700000", "9999999")
     assert macos_memory_used_percent(run=runner(over), total_bytes=TOTAL) == 100.0
-    under = VM_STAT.replace("297675", "99999999")
-    assert macos_memory_used_percent(run=runner(under), total_bytes=TOTAL) == 0.0
 
 
 def test_data_volume_is_used_when_present_and_root_otherwise():

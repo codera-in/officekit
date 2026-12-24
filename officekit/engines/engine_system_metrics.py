@@ -63,15 +63,9 @@ def _run_vm_stat(run) -> str:
 
 
 def macos_memory_used_percent(run=subprocess.run, total_bytes=None) -> float | None:
-    """Memory in use the way macOS monitors report it: everything except free and file-backed (cache) pages."""
-    try:
-        total = total_bytes if total_bytes is not None else psutil.virtual_memory().total
-        page_size, pages = parse_vm_stat(_run_vm_stat(run))
-        total_pages = total // page_size
-        used = total_pages - pages["Pages free"] - pages["File-backed pages"]
-        return max(0.0, min(100.0, round(used / total_pages * 100.0, 1)))
-    except Exception:
-        return None
+    """Activity Monitor's "Memory Used" as a share, from the same split the page shows beside it."""
+    split = macos_memory_breakdown(run, total_bytes)
+    return round(split["used_bytes"] / split["total_bytes"] * 100.0, 1) if split and split["total_bytes"] else None
 
 
 def macos_memory_breakdown(run=subprocess.run, total_bytes=None) -> dict | None:

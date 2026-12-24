@@ -3752,16 +3752,13 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   const cpuCores = coreLoads.map((percent, index) => ({ percent, ...(splitCores ? { tone: index < efficiencyCount ? 'teal' : 'violet' } : {}) }));
 
   const diskSummary = disk ? [
-    { label: 'Write', value: fullRate(disk.write_bytes_per_second), tone: 'red' },
     { label: 'Read', value: fullRate(disk.read_bytes_per_second), tone: 'blue' },
+    { label: 'Write', value: fullRate(disk.write_bytes_per_second), tone: 'red' },
   ] : [];
   const diskUsed = disk && disk.total_bytes > 0 && typeof disk.used_bytes === 'number' ? share(disk.used_bytes, disk.total_bytes) : null;
   // Disks are counted in decimal GB, as Finder and the Home page count them.
   const diskGb = bytes => (bytes >= 1e12 ? `${(bytes / 1e12).toFixed(2)} TB` : `${(bytes / 1e9).toFixed(1)} GB`);
-  const diskDetails = diskUsed === null ? [] : [
-    { label: 'Free', value: diskGb(Math.max(0, disk.total_bytes - disk.used_bytes)) },
-    ...diskSummary,
-  ];
+  const diskDetails = diskUsed === null ? [] : [...diskSummary];
   const diskRings = typeof data.storage_percent === 'number' ? [{ label: whole(data.storage_percent), percent: Math.min(100, data.storage_percent), tone: 'blue' }] : [];
   if (disk && typeof disk.read_total_bytes === 'number' && typeof disk.write_total_bytes === 'number') {
     diskDetails.push({ heading: 'Since start-up' }, { label: 'Read', value: officekitFormatSize(disk.read_total_bytes) }, { label: 'Written', value: officekitFormatSize(disk.write_total_bytes) });
@@ -3876,8 +3873,8 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         meters: memoryMeters,
         rings: memoryRings, historyTitle: 'Usage history', history: series('memory'), details: memoryDetails,
         rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byMemory.map(p => row(p, p.memory_mb >= 1024 ? `${(p.memory_mb / 1024).toFixed(1)} GB` : `${p.memory_mb.toFixed(0)} MB`, (p.memory_bytes || 0) / topMemory * 100)) },
-      { id: 'ssd', bar: `SSD ${precise(data.storage_percent)}`, heading: 'Disk', big: '', sub: `${String(data.volume_label || 'Storage').slice(0, 60)}${diskUsed === null ? '' : ` · ${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)} used`}`,
-        head: { text: whole(data.storage_percent), aside: String(data.volume_label || 'Storage').slice(0, 60) },
+      { id: 'ssd', bar: `SSD ${whole(data.storage_percent)}`, heading: 'Disk', big: '', sub: `${String(data.volume_label || 'Storage').slice(0, 60)}${diskUsed === null ? '' : ` · ${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)} used`}`,
+        head: { text: whole(data.storage_percent), aside: diskUsed === null ? String(data.volume_label || 'Storage').slice(0, 60) : `${diskGb(Math.max(0, disk.total_bytes - disk.used_bytes))} free` },
         meters: diskUsed === null ? [] : [{ label: 'Used', value: `${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)}`, percent: diskUsed, tone: 'blue' }],
         rings: diskRings, historyTitle: 'Activity history', history: series('disk'), details: diskDetails, storage: true },
       // No Quit buttons here: network use is not tied to one killable process.
@@ -41625,7 +41622,7 @@ function mbBarItems(){
   if(!host){ ['#mb-cpu','#mb-ram'].forEach(s=>$(s)&&$(s).remove()); host=document.createElement('span'); host.id='mb-stats'; r.insertBefore(host,$('#mb-ok')); }
   const open=$('#drawer').classList.contains('on')?drawerKind:null;
   const bar={cpu:['cpu','CPU '+mbPct(M.cpu)],gpu:['gpu','GPU '+mbPct(M.gpu)],sensors:['temp',M.temp.cpu+'°'],ram:['mem','RAM '+mbPct(M.memUsed/M.memTot*100)],
-    ssd:['disk','SSD '+(mbDiskUsed()/M.disk.tot*100).toFixed(1)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi','BT '+Math.min(...MB_BT.map(b=>b[1]))+'%']};
+    ssd:['disk','SSD '+Math.round(mbDiskUsed()/M.disk.tot*100)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi','BT '+Math.min(...MB_BT.map(b=>b[1]))+'%']};
   const cur=MB.deskOS?MB.desks.find(d=>d.cur):{n:'Desktops',fs:true};
   // Past four items the icons go, so a full set still fits beside the app's own menus.
   host.classList.toggle('dense',MB_STATS.filter(([k])=>MB.on[k]).length+(MB.qs.desk?1:0)>4);
@@ -41727,8 +41724,8 @@ function mbModel(kind){
     bar:[[M.app/M.memTot*100,'blue'],[M.wired/M.memTot*100,'orange'],[M.comp/M.memTot*100,'violet']],
     details:[['Used',M.memUsed.toFixed(1)+' GB'],['App',M.app.toFixed(1)+' GB','blue'],['Wired',M.wired.toFixed(1)+' GB','orange'],['Compressed',M.comp.toFixed(1)+' GB','violet'],['Free',(M.memTot-M.memUsed).toFixed(1)+' GB'],['Swap used',M.swap.toFixed(1)+' GB']]}; }
   if(kind==='ssd'){ const u=mbDiskUsed(), p=u/M.disk.tot*100;
-    return {h:'Disk',head:{v:mbPct(p),aside:'Macintosh HD'},meters:[['Used',`${u.toFixed(1)} GB of ${M.disk.tot} GB`,p,'blue']],
-    hist:['Activity history',[M.upH.map(v=>v*.4)]],details:[['Free',(M.disk.tot-u).toFixed(1)+' GB'],['Write','1.2 MB/s','red'],['Read','8.4 MB/s','blue'],{h:'Since start-up'},['Read','41.8 GB'],['Written','12.6 GB'],{h:'Volumes'},['Macintosh HD',`${u.toFixed(1)} GB of ${M.disk.tot} GB`],['Backup','612 GB of 2 TB']],storage:true}; }
+    return {h:'Disk',head:{v:mbPct(p),aside:(M.disk.tot-u).toFixed(1)+' GB free'},meters:[['Used',`${u.toFixed(1)} GB of ${M.disk.tot} GB`,p,'blue']],
+    hist:['Activity history',[M.upH.map(v=>v*.4)]],details:[['Read','8.4 MB/s','blue'],['Write','1.2 MB/s','red'],{h:'Since start-up'},['Read','41.8 GB'],['Written','12.6 GB'],{h:'Volumes'},['Macintosh HD',`${u.toFixed(1)} GB of ${M.disk.tot} GB`],['Backup','612 GB of 2 TB']],storage:true}; }
   if(kind==='net') return {h:'Network',head:{v:'↓ '+fmtRate(M.down),second:'↑ '+fmtRate(M.up)},note:'Wi-Fi · 192.168.1.24',
     facts:[['Since start-up','↓ 4.2 GB · ↑ 610 MB']],hist:['Traffic history',[M.downH,M.upH]],health:true,settings:'Network',
     details:[['Interface','en0'],['Local address','192.168.1.24'],{h:'Since start-up'},['Received','4.2 GB'],['Sent','610 MB']]};

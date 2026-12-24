@@ -78,7 +78,7 @@ test('a PDF from the intake opens by its selection, narrowed to that file, never
   const { api, problems } = await start(page, { open: false, queue: [{ id: 'sel-finder', intakeSource: 'launcher', intakeTool: 'pdf_editor' }],
     selections: { 'sel-finder': [{ id: '11111111-1111-4111-8111-111111111111', name: 'Lease.pdf', size_bytes: 20 }, { id: '22222222-2222-4222-8222-222222222222', name: 'Other.pdf', size_bytes: 20 }] } });
   await page.getByRole('checkbox', { name: /Lease\.pdf/ }).uncheck();
-  await page.getByRole('radio', { name: /Edit, annotate & sign PDF/ }).click();
+  await page.getByRole('radio', { name: /Edit and sign a PDF/ }).click();
   await expect(page.locator('#status')).toContainText('PDF ready');
   await expect(page.locator('#v-tool .pcx-edhead b')).toHaveText('Other.pdf');
   expect(JSON.parse(api.calls.find(c => c.path.endsWith('/subsets')).body)).toEqual({ fileIds: ['22222222-2222-4222-8222-222222222222'] });

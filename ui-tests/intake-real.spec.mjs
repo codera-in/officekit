@@ -52,8 +52,8 @@ test('Choose files… lists the picked files with their real names, types and si
   const problems = await openApp(page);
   await page.locator('#tray [data-act="choose"]').click();
   await expect(intakeNames(page)).toHaveText(['Quarterly report.pdf', 'Photo 1.HEIC']);
-  await expect(page.locator('#v-intake')).toContainText('Quarterly report.pdf2.5 MB');
-  await expect(page.locator('#v-intake')).toContainText('Photo 1.HEIC300 KB');
+  await expect(page.locator('#v-intake')).toContainText('Quarterly report.pdf2.6 MB');
+  await expect(page.locator('#v-intake')).toContainText('Photo 1.HEIC307 KB');
   await expect(page.locator('#v-intake .ok-isum')).toContainText('2 files, ');
   for (const sample of ['Lease-agreement.pdf', 'IMG_0412.HEIC', 'Team sync.m4a']) await expect(page.locator('#v-intake')).not.toContainText(sample);
   expect((await calls(page, 'file_selection_open'))[0][1]).toEqual({ mode: 'files', access: 'read' });

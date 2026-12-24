@@ -41,7 +41,7 @@ test('opens on this Mac\'s dictation settings, never the sample', async ({ page 
   await expect(p.locator('.pperapp')).toHaveCount(0); // the sample per-app list
   await expect(p).not.toContainText('Prototype:');
   await expect(p).toContainText('No apps yet.');
-  await expect(p).toContainText('Whisper Medium · 1.50 GB');
+  await expect(p).toContainText('Whisper Medium · 1.61 GB');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });

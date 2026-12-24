@@ -170,9 +170,10 @@ test('the disk drawer shows throughput, used-of-total bar and the storage analys
   assert.equal(disk.sub, 'Macintosh HD · 326.3 GB of 994.7 GB used');
   assert.deepEqual(disk.rings.map(ring => ring.label), ['33%']);
   assert.deepEqual(disk.meters.map(meter => [meter.label, meter.value]), [['Used', '326.3 GB of 994.7 GB']]);
-  // Used and total are in the meter; the rows add only what it does not say.
+  // What is free is beside the heading, used and total are in the meter; the rows add only what those do not say.
+  assert.deepEqual({ ...disk.head }, { text: '33%', aside: '668.4 GB free' });
   assert.deepEqual(disk.details.map(line => [line.label, line.value]), [
-    ['Free', '668.4 GB'], ['Write', '2.6 MB/s'], ['Read', '96.9 MB/s'],
+    ['Read', '96.9 MB/s'], ['Write', '2.6 MB/s'],
   ]);
   assert.equal(disk.historyTitle, 'Activity history');
   assert.equal(disk.storage, true);
