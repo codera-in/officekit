@@ -123,3 +123,109 @@ test('a setting opened from search is brought into view and picked out, then the
   await expect(hit).toHaveCount(0, { timeout: 6000 });
   // (The old page also moved the keyboard focus to the row's control; here it stays in the closed search: ledger, Gaps.)
 });
+
+// Clipboard & snippets and Launcher: this Mac's global desktop settings and clipboard store, as ui-tests/settings-mac-real.spec.mjs stubs them.
+const DESK = { enabled: true, openAtLogin: true, snippetsEnabled: false, launcherEnabled: true, launcherShowApps: true, launcherShowTools: false, launcherShowSnippets: true,
+  quickCalculator: true, quickUuid: false, quickPassword: true, quickPasswordLength: 24, quickPasswordSymbols: '!?', launcherFilters: { all: { keyCode: 18, modifierMask: 1 } },
+  windowsEnabled: true, edgeDrag: false, windowGap: 8, windowSkipApps: [],
+  shortcuts: { 'clipboard.history': { keyCode: 9, modifierMask: 10 }, 'snippets.panel': { keyCode: 1, modifierMask: 10 }, 'launcher.open': { keyCode: 49, modifierMask: 3 }, 'window.left-half': { keyCode: 123, modifierMask: 3 } } };
+const MAC = {
+  dictation_microphone_permission: granted, dictation_accessibility_permission: granted, dictation_screen_recording_permission: granted, calendar_permission_status: granted,
+  global_desktop_status: 'fn:(a,w)=>({ available: true, settings: w.__desk, registrationFailures: [], accessibility: "trusted" })',
+  // Like src-tauri/src/global_desktop.rs: a filter with no key has its default (⌃1–⌃4), and two filters cannot share one.
+  global_desktop_configure: 'fn:(a,w)=>{ const f = a.settings.launcherFilters || {}, keys = ["all", "app", "tool", "snippet"].map((k, i) => JSON.stringify(f[k] || { keyCode: [18, 19, 20, 21][i], modifierMask: 1 })); if (new Set(keys).size !== keys.length) throw "Two launcher filters cannot share the same shortcut."; w.__desk = a.settings; return { available: true, settings: a.settings, registrationFailures: [] }; }',
+  quick_controls_status: { desktops: true, clipboardHistory: true, launcher: true },
+  list_installed_apps: [{ name: 'Figma', bundleId: 'com.figma.Desktop' }, { name: '1Password 7', bundleId: 'com.agilebits.onepassword7' }, { name: 'Notes', bundleId: 'com.apple.Notes' }],
+};
+async function startMac(page, store = {}) {
+  let py = { capture_enabled: true, expansion_enabled: false, capture_pause: 'off', capture_paused: false, capture_paused_until: null, panel_default_filter: 'text', skip_bundle_ids: ['com.agilebits.onepassword7'], retention_clips: 800, retention_days: 45, ...store };
+  const posts = [];
+  const problems = await startSettings(page, { native: MAC, api: {
+    '/api/clipboard/global-settings': async route => {
+      if (route.request().method() === 'POST') { const b = route.request().postDataJSON(); posts.push(b); py = { ...py, ...b };
+        if ('capture_pause' in b) Object.assign(py, { capture_paused: b.capture_pause !== 'off', capture_paused_until: b.capture_pause === '1h' ? Math.floor(Date.now() / 1000) + 3600 : null }); }
+      await route.fulfill({ json: { settings: py } }); },
+    '/api/clipboard/history*': route => route.fulfill({ json: { clips: [{ id: 'c1', content_type: 'text', text_content: 'Invoice 2291 total', source_app: 'Mail', created_at: Date.now() / 1000 }], total: 41 } }),
+    '/api/clipboard/snippets*': route => route.fulfill({ json: { snippets: [{ id: 's1', trigger_key: ';hi', title: 'Greeting' }] } }),
+  } });
+  await page.evaluate(d => { window.__desk = d; }, DESK);
+  return { problems, posts };
+}
+
+test('Clipboard: pausing shows until when, Resume ends it early, and the saved clips stay; Until I resume has no end time', async ({ page }) => {
+  const { posts, problems } = await startMac(page);
+  await openSettings(page, 'clipboard');
+  const p = pane(page), banner = p.locator('.pg-banner');
+  await expect(banner).toHaveCount(0);
+  await p.locator('[data-sk="py.capture_pause"][data-sv="1h"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ capture_pause: '1h' });
+  await expect(banner).toContainText(/Capture paused until \d{1,2}:\d\d/);
+  await expect(banner).toContainText('Pausing never deletes history.');
+  await expect(p).toContainText('Invoice 2291 total');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await banner.locator('[data-sk="py.resume"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ capture_pause: 'off' });
+  await expect(banner).toHaveCount(0);
+  await expect(p.locator('[data-sk="py.capture_pause"][data-sv="off"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(p).toContainText('Invoice 2291 total');
+  await p.locator('[data-sk="py.capture_pause"][data-sv="until_resume"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ capture_pause: 'until_resume' });
+  await expect(banner).toContainText('Capture paused');
+  await expect(banner).not.toContainText(/\d:\d\d/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('Clipboard: the panel opens on Text until another filter is chosen, and the apps to skip are saved as they are chosen', async ({ page }) => {
+  const { posts } = await startMac(page);
+  await openSettings(page, 'clipboard');
+  const p = pane(page);
+  await expect(p.locator('[data-sk="py.panel_default_filter"][aria-pressed="true"]')).toHaveText('Text');
+  await p.locator('[data-sk="py.panel_default_filter"][data-sv="links"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ panel_default_filter: 'links' });
+  await expect(p.locator('[data-sk="py.panel_default_filter"][aria-pressed="true"]')).toHaveText('Links');
+  // The skip list opens in place.
+  await p.locator('[data-ps-exp="apps"]').click();
+  await expect(p.locator('[data-ps-exp="apps"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(p.locator('.pchip')).toHaveText(['1Password 7×']);
+  await p.locator('[data-sk="py.skip.open"]').click();
+  const box = p.locator('[data-sk="py.skip.new"]'), before = posts.length;
+  await box.fill('not a bundle id');
+  await p.locator('[data-sk="py.skip.add"]').click();
+  await expect(page.locator('#v-settings .sk-status')).toContainText('not a valid app id');
+  expect(posts.length).toBe(before);
+  await p.locator('[data-sk="py.skip.new"]').fill('com.figma.Desktop');
+  await p.locator('[data-sk="py.skip.add"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7', 'com.figma.Desktop'] });
+  await expect(p.locator('.pchip')).toHaveCount(2);
+  await expect(p.locator('.pchip').nth(1)).toContainText('Figma');
+  await p.locator('[data-sk="py.skip.rm"][data-v="com.agilebits.onepassword7"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.figma.Desktop'] });
+  await expect(p.locator('.pchip')).toHaveCount(1);
+  // (The old page also listed the installed apps to tick; here an app is added by its bundle id: ledger, Gaps.)
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+test('Launcher: a result kind and a quick answer save separately; a filter key is recorded, and one already taken is refused', async ({ page }) => {
+  await startMac(page);
+  await openSettings(page, 'launcher');
+  const p = pane(page), last = async () => (await calls(page, 'global_desktop_configure')).at(-1).settings;
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await p.locator('[data-sk="desk.quickUuid"]').click();
+  await expect(p.locator('[data-sk="desk.quickUuid"]')).toHaveAttribute('aria-checked', 'true');
+  expect([(await last()).quickUuid, (await last()).launcherShowTools, (await last()).quickCalculator]).toEqual([true, false, true]);
+  await p.locator('[data-sk="desk.launcherShowTools"]').click();
+  await expect(p.locator('[data-sk="desk.launcherShowTools"]')).toHaveAttribute('aria-checked', 'true');
+  expect([(await last()).quickUuid, (await last()).launcherShowTools, (await last()).launcherShowApps]).toEqual([true, true, true]);
+  // Filter keys: ⌃1 is All's, so Apps cannot take it; ⌃7 is free.
+  await expect(p.locator('[data-sk="sc.launcher.filter.app"]')).toHaveText('⌃2');
+  await p.locator('[data-sk="sc.launcher.filter.app"]').click();
+  await page.keyboard.press('Control+Digit1');
+  await expect(page.locator('#v-settings .sk-status')).toHaveText('Two launcher filters cannot share the same shortcut.');
+  await expect(p.locator('[data-sk="sc.launcher.filter.app"]')).toHaveText('⌃2');
+  await expect(p.locator('[data-sk="sc.launcher.filter.all"]')).toHaveText('⌃1');
+  await p.locator('[data-sk="sc.launcher.filter.app"]').click();
+  await page.keyboard.press('Control+Digit7');
+  await expect.poll(async () => (await last()).launcherFilters.app).toEqual({ keyCode: 26, modifierMask: 1 });
+  await expect(p.locator('[data-sk="sc.launcher.filter.app"]')).toHaveText('⌃7');
+});
