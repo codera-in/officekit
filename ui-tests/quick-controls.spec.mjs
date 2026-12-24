@@ -484,6 +484,11 @@ test('no tile cuts its second line, and Shortcuts opens the window layouts witho
   expect(cut).toEqual([]);
   const past = await page.locator('.quick-tile').evaluateAll(all => all.filter(t => [...t.querySelectorAll('strong, small, a.quick-more, select')].some(x => x.getBoundingClientRect().right > t.getBoundingClientRect().right - 4)).map(t => t.dataset.tool));
   expect(past).toEqual([]);
+  // The area to press is taller than the words, so pointing at it never draws a box (owner, 2026-12-23).
+  for (const small of ['.quick-more', '#quick-controls-hud-position']) {
+    await page.locator(small).hover();
+    await expect(page.locator(small)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  }
   await page.getByRole('link', { name: /change shortcuts in Settings/ }).click();
   await expect.poll(() => page.evaluate(() => window.__calls.filter(c => /open_setting|set_tool/.test(c[0])))).toEqual([['quick_controls_open_setting', 'windows.layouts']]);
 });

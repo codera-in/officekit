@@ -299,14 +299,17 @@ def macos_battery_metrics(run=subprocess.run) -> dict | None:
         return None
     match = re.search(r"\b(\d{1,3})%", power)
     percent = int(match.group(1)) if match and int(match.group(1)) <= 100 else None
-    charging = record.get("IsCharging") if type(record.get("IsCharging")) is bool else None
     power_lower = power.lower()
     source = "ac" if "ac power" in power_lower else "battery" if "battery power" in power_lower else None
-    if charging is None and power_lower:
-        if re.search(r"\bdischarging\b|\bnot charging\b", power_lower):
-            charging = False
-        elif re.search(r"\bcharging\b", power_lower):
-            charging = True
+    # The registry entry can be a minute old; `pmset` knows at once when the cable goes in or out.
+    if re.search(r"\bdischarging\b|\bnot charging\b", power_lower):
+        charging = False
+    elif re.search(r"\bcharging\b", power_lower):
+        charging = True
+    elif source == "battery":
+        charging = False
+    else:
+        charging = record.get("IsCharging") if type(record.get("IsCharging")) is bool else None
     if percent is None and source is None:
         return None
 

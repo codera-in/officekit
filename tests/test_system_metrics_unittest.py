@@ -118,6 +118,25 @@ def test_macos_battery_state_fallback_parses_pmset_state_token(monkeypatch, powe
 
 
 @pytest.mark.parametrize(
+    ("registry", "power", "expected"),
+    [
+        (False, "'AC Power' 37%; charging;", "charging"),
+        (True, "'Battery Power' 37%; discharging;", "discharging"),
+        (True, "'Battery Power' 37%;", "discharging"),
+    ],
+)
+def test_a_cable_that_just_went_in_or_out_counts_before_the_registry_catches_up(monkeypatch, registry, power, expected):
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    def run(command, **_kwargs):
+        if command[0].endswith("ioreg"):
+            return SimpleNamespace(stdout=plistlib.dumps([{"IsCharging": registry}]))
+        return SimpleNamespace(stdout=power)
+
+    assert macos_battery_metrics(run)["state"] == expected
+
+
+@pytest.mark.parametrize(
     ("power", "amps", "mood", "current"),
     [
         ("Now drawing from 'AC Power'\n41%; charging", 3500, "fast", 3.5),

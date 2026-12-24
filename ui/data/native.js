@@ -27,6 +27,7 @@
     'quick-access': (h, x) => typeof x.action === 'string' && own(QUICK, x.action) && QUICK[x.action](h, x),
     'quick-access-recording': (h, x) => h.recording(x.recording === true),
     'menu-stats-changed': (h, x) => h.menuStats(x),
+    'menu-stats-tick': (h, x) => h.menuTick(x.power === true),
     'screenshot-requested': h => h.capture(),
     'capture-bar-edit': (h, x) => typeof x.image === 'string' && x.image && h.editImage({
       image: x.image,

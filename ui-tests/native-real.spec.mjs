@@ -201,6 +201,10 @@ test('menu-bar meters: only the switched-on drawers get real readings, every 5 s
   // Away from Start the cadence is 5 s.
   await page.locator('.ni[data-nav="tools"]').click();
   await expect.poll(async () => JSON.parse((await calls(page, 'menu_drawers_update')).at(-1).payload).drawers[0].foot, { timeout: 8000 }).toBe('Updates every 5 s');
+  // The cable went in or out: the shell asks, and a new reading is taken at once, not at the next turn.
+  const asked = () => api.filter(c => c.path === '/api/system/metrics').length, before = asked();
+  await fire(page, 'menu-stats-tick', { power: true });
+  await expect.poll(asked, { timeout: 1500 }).toBeGreaterThan(before);
   // A switch turned on in Quick controls applies at once; turning all off removes the drawers.
   await fire(page, 'menu-stats-changed', { cpu: true, ram: true });
   await expect.poll(async () => JSON.parse((await calls(page, 'menu_drawers_update')).at(-1).payload).drawers.map(d => d.id)).toEqual(['cpu', 'ram']);

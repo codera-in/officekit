@@ -265,6 +265,9 @@ final class OfficeKitGlassBackground: NSView {
     }
 }
 
+/// The window that holds a window's page now: its own, except for Quick controls, whose page moves into a panel.
+var officeKitHostWindow: (NSWindow) -> NSWindow = { $0 }
+
 private let officeKitWindowGlassIdentifier = NSUserInterfaceItemIdentifier("officekit-window-glass")
 
 /// Puts glass behind a web card in a transparent Tauri window (Quick Access, the Speech Coach workspace). The frame is
@@ -275,7 +278,7 @@ public func officekitGlassPlace(
     _ window: UnsafeMutableRawPointer?, _ x: Double, _ y: Double, _ width: Double, _ height: Double, _ radius: Double
 ) -> Int32 {
     guard Thread.isMainThread, let window else { return -1 }
-    let nsWindow = Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue()
+    let nsWindow = officeKitHostWindow(Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue())
     guard let container = nsWindow.contentView,
           let frame = officeKitGlassFrame(
             x: x, y: y, width: width, height: height, radius: radius,

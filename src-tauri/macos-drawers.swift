@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.ps
 
 // Menu-bar drawers: one status item per metric (CPU, RAM, SSD, ...) with a popover under it.
 // The web layer owns the data and sends already-formatted text plus bounded history and detail
@@ -765,6 +766,117 @@ private func menuBarItemImage(_ id: String, _ look: MenuBarLook, history: [Doubl
     return image
 }
 
+/// Says when a click lands outside a panel hung from the menu bar. macOS closes a transient popover by itself only while
+/// its app is the active one, and a press in the menu bar does not make OfficeKit active.
+final class OutsideClicks {
+    private var monitors: [Any] = []
+
+    /// `anchor` is where the menu bar item is: a press there is the item's to answer.
+    func watch(anchor: NSRect?, _ outside: @escaping () -> Void) {
+        stop()
+        let presses: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // Presses that go to other apps. The panel's own never come here.
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: presses, handler: { _ in
+            if anchor?.contains(NSEvent.mouseLocation) != true { outside() }
+        }) { monitors.append(monitor) }
+        // Presses in OfficeKit's ordinary windows; a panel is above that level.
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: presses, handler: { event in
+            if event.window?.level == .normal { outside() }
+            return event
+        }) { monitors.append(monitor) }
+    }
+
+    func stop() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+    }
+}
+
+extension NSPopover {
+    /// Hangs the popover from its menu bar item in whatever Space is in front, a full-screen app's too.
+    func showUnderMenuBar(_ button: NSStatusBarButton) {
+        show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        guard let window = contentViewController?.view.window else { return }
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.orderFrontRegardless()
+    }
+}
+
+private final class QuickControlsPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+/// Quick controls is a page in a window of the app's shell. An ordinary window can only come up by bringing OfficeKit
+/// to the front, which a full-screen app never allows, so its page is shown in a panel like the launcher's: over any
+/// app, full screen or not, with that app still in front.
+private final class QuickControls {
+    static let shared = QuickControls()
+    private var panel: QuickControlsPanel?
+    private let clicks = OutsideClicks()
+    private var appChange: NSObjectProtocol?
+
+    var isShown: Bool { panel?.isVisible == true }
+
+    /// Under the menu bar icon that was just pressed, or in the middle of the screen with the pointer.
+    func show(_ window: NSWindow, underIcon: Bool, outside: @escaping () -> Void) {
+        let panel = panel ?? makePanel(from: window)
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main else { return }
+        let icon = NSApp.windows.first { $0.className.contains("StatusBar") && $0.frame.contains(pointer) }?.frame
+        panel.setFrame(quickControlsFrame(size: window.frame.size, screen: screen.frame, pointer: pointer, icon: icon,
+                                          menuBar: NSStatusBar.system.thickness, underIcon: underIcon), display: true)
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        // Without the icon's place, the spot it was pressed at stands for it.
+        clicks.watch(anchor: underIcon ? icon ?? NSRect(x: pointer.x - 14, y: pointer.y - 20, width: 28, height: 40) : nil, outside)
+        appChange = appChange ?? NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in outside() }
+    }
+
+    func hide() {
+        clicks.stop()
+        if let appChange { NSWorkspace.shared.notificationCenter.removeObserver(appChange) }
+        appChange = nil
+        panel?.orderOut(nil)
+    }
+
+    private func makePanel(from window: NSWindow) -> QuickControlsPanel {
+        let panel = QuickControlsPanel(contentRect: window.frame, styleMask: [.borderless, .nonactivatingPanel],
+                                       backing: .buffered, defer: false)
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false // the card is smaller than the window; a shadow would outline the window
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.title = window.title
+        if let page = window.contentView {
+            window.contentView = NSView()
+            panel.contentView = page
+            // Chosen here: were the panel to pick it, WebKit would draw a focus ring round the first link.
+            if let web = page.subviews.last { panel.makeFirstResponder(web) }
+        }
+        officeKitHostWindow = { [weak window, weak panel] asked in asked === window ? panel ?? asked : asked }
+        self.panel = panel
+        return panel
+    }
+}
+
+@_cdecl("officekit_quick_controls_show")
+public func officekitQuickControlsShow(
+    _ window: UnsafeMutableRawPointer?, _ underIcon: Int32, _ outside: @escaping @convention(c) () -> Void
+) {
+    guard Thread.isMainThread, let window else { return }
+    QuickControls.shared.show(Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue(), underIcon: underIcon != 0) { outside() }
+}
+
+@_cdecl("officekit_quick_controls_hide")
+public func officekitQuickControlsHide() { onMainSync { QuickControls.shared.hide() } }
+
+@_cdecl("officekit_quick_controls_shown")
+public func officekitQuickControlsShown() -> Int32 { onMainSync { QuickControls.shared.isShown ? 1 : 0 } }
+
 private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     static let shared = MenuDrawerController()
 
@@ -772,6 +884,9 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     var quitCancelCallback: (@convention(c) (Int32) -> Void)?
     var storageCallback: (@convention(c) () -> Void)?
     var networkCheckCallback: (@convention(c) () -> Void)?
+    var powerCallback: (@convention(c) () -> Void)?
+    private var powerSource: CFRunLoopSource?
+    private let outsideClicks = OutsideClicks()
     private var order: [String] = []
     private var models: [String: MenuDrawerModel] = [:]
     private var items: [String: NSStatusItem] = [:]
@@ -841,6 +956,15 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         }
     }
 
+    /// The cable went in or out, or the charge moved on: macOS says so at once.
+    func watchPower() {
+        guard powerSource == nil, let source = IOPSNotificationCreateRunLoopSource({ _ in
+            MenuDrawerController.shared.powerCallback?()
+        }, nil)?.takeRetainedValue() else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        powerSource = source
+    }
+
     func remove() {
         closePopover()
         for item in items.values { NSStatusBar.system.removeStatusItem(item) }
@@ -865,9 +989,10 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         popover.appearance = NSAppearance(named: officeKitGlassIsDark(NSApp.effectiveAppearance) ? .darkAqua : .aqua)
         let host = DrawerHostController(content: makeViewController(model).view)
         popover.contentViewController = host
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        popover.showUnderMenuBar(sender)
         self.popover = popover
         openID = id
+        outsideClicks.watch(anchor: sender.window?.frame) { [weak self] in self?.closePopover() }
         // The drawer takes keyboard focus so the arrows, Return, ⌘Q and Esc work at once.
         DispatchQueue.main.async { [weak host] in
             guard let root = host?.root, let window = root.window else { return }
@@ -895,6 +1020,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     }
 
     private func resetDrawerState() {
+        outsideClicks.stop()
         statsHistoryTab.removeAll()
         selectedPid = nil
         hoveredPid = nil
@@ -1469,6 +1595,14 @@ public func officekitDrawersSetStorageCallback(_ callback: @escaping @convention
 @_cdecl("officekit_drawers_set_network_check_callback")
 public func officekitDrawersSetNetworkCheckCallback(_ callback: @escaping @convention(c) () -> Void) {
     MenuDrawerController.shared.networkCheckCallback = callback
+}
+
+@_cdecl("officekit_drawers_set_power_callback")
+public func officekitDrawersSetPowerCallback(_ callback: @escaping @convention(c) () -> Void) {
+    onMainSync {
+        MenuDrawerController.shared.powerCallback = callback
+        MenuDrawerController.shared.watchPower()
+    }
 }
 
 /// Replaces the drawers. Returns 4 for invalid content.

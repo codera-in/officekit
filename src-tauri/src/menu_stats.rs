@@ -11,6 +11,7 @@ use tauri::{Emitter, Manager, State};
 
 const SETTINGS_FILE: &str = "menu-stats.json";
 const MAX_SETTINGS_BYTES: u64 = 4 * 1024;
+const READ_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -118,6 +119,23 @@ pub fn restore(app: &tauri::AppHandle) {
     if let Ok(mut slot) = runtime.directory.lock() {
         *slot = directory;
     };
+    // macOS slows the timers of a hidden window down to a minute or so, and the main window is hidden most of the time.
+    let handle = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(READ_EVERY);
+        if status(&handle).any() {
+            tick(&handle, false);
+        }
+    });
+}
+
+/// Asks the main window for a new reading. `power`: the power source changed, so an earlier reading will not do.
+pub fn tick(app: &tauri::AppHandle, power: bool) {
+    let _ = app.emit_to(
+        "main",
+        "menu-stats-tick",
+        serde_json::json!({ "power": power }),
+    );
 }
 
 fn read(runtime: &MenuStatsRuntime) -> MenuStats {

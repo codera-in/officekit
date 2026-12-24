@@ -4794,9 +4794,7 @@ async fn quick_controls_resume_all(app: tauri::AppHandle) -> Result<QuickControl
 #[tauri::command]
 fn quick_controls_open_settings(app: tauri::AppHandle) -> Result<(), String> {
     show_main_window(&app);
-    if let Some(window) = app.get_webview_window("quick-controls") {
-        let _ = window.hide();
-    }
+    workspace_native::hide_quick_controls(&app);
     app.emit("quick-access", serde_json::json!({"action": "settings"}))
         .map_err(|_| "Settings could not be opened".to_string())
 }
@@ -4809,9 +4807,7 @@ fn quick_controls_open_setting(app: tauri::AppHandle, setting_id: String) -> Res
         return Err("That setting is not available.".to_string());
     }
     show_main_window(&app);
-    if let Some(window) = app.get_webview_window("quick-controls") {
-        let _ = window.hide();
-    }
+    workspace_native::hide_quick_controls(&app);
     app.emit(
         "launcher-open-setting",
         serde_json::json!({ "settingId": setting_id }),
@@ -4911,9 +4907,7 @@ fn update_install_outcome(app: tauri::AppHandle) -> Option<update_install::Insta
 #[tauri::command]
 fn quick_controls_open_whats_new(app: tauri::AppHandle) -> Result<(), String> {
     show_main_window(&app);
-    if let Some(window) = app.get_webview_window("quick-controls") {
-        let _ = window.hide();
-    }
+    workspace_native::hide_quick_controls(&app);
     app.emit("release-feed-open", serde_json::json!({}))
         .map_err(|_| "What's new could not be opened".to_string())
 }
@@ -4921,9 +4915,7 @@ fn quick_controls_open_whats_new(app: tauri::AppHandle) -> Result<(), String> {
 /// "Quit OfficeKit" in Quick controls: the same question as the app menu's Quit when something is unsaved.
 #[tauri::command]
 fn quick_controls_quit(app: tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("quick-controls") {
-        let _ = window.hide();
-    }
+    workspace_native::hide_quick_controls(&app);
     quit_guard::request(&app);
 }
 

@@ -412,13 +412,16 @@ fn battery(
     if percent.is_none() && source.is_none() {
         return None;
     }
-    let charging = record["IsCharging"].as_bool().or_else(|| {
-        if NOT_CHARGING.is_match(&power) {
-            Some(false)
-        } else {
-            CHARGING.is_match(&power).then_some(true)
-        }
-    });
+    // The registry entry can be a minute old; `pmset` knows at once when the cable goes in or out.
+    let charging = if NOT_CHARGING.is_match(&power) {
+        Some(false)
+    } else if CHARGING.is_match(&power) {
+        Some(true)
+    } else if source == Some("battery") {
+        Some(false)
+    } else {
+        record["IsCharging"].as_bool()
+    };
 
     // On Apple silicon the outer MaxCapacity is a percentage; no real battery holds 100 mAh or less.
     let capacity = |keys: &[&str]| {

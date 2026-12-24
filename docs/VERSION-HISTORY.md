@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.19.0 → 1.19.1 | Menu bar panels close on a press outside them. Quick controls is a floating panel, over full-screen apps too. A plugged-in cable shows at once. |
+| 2026-12-23 | docs/TESTING.md | 1.20.5 → 1.20.6 | The same. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.18.0 → 1.19.0 | Home without a key plays five tools and shows the price; the intro leads straight to it; Quick controls has Quit OfficeKit. |
 | 2026-12-23 | docs/TESTING.md | 1.20.4 → 1.20.5 | The intro without a key, and Quit in Quick controls. |
 | 2026-12-23 | API-CONTRACT.md | 1.139.0 → 1.140.0 | `quick_controls_quit`. |

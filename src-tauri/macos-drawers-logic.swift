@@ -339,3 +339,15 @@ func menuBarLook(id: String, from value: Any?) -> MenuBarLook? {
 func menuBarNeedsRebuild(shown: [String], wanted: [String]) -> Bool {
     Array(wanted.suffix(shown.count)) != shown
 }
+
+/// Where Quick controls goes: hanging from its menu bar icon (`icon`, or the pointer when the icon's place is unknown)
+/// and inside that screen, or in the middle of the screen when it was not opened from the icon. Bottom-up points.
+func quickControlsFrame(size: CGSize, screen: CGRect, pointer: CGPoint, icon: CGRect?, menuBar: CGFloat, underIcon: Bool) -> CGRect {
+    let height = min(size.height, screen.height - menuBar)
+    guard underIcon else {
+        return CGRect(x: (screen.midX - size.width / 2).rounded(), y: (screen.midY - height / 2).rounded(), width: size.width, height: height)
+    }
+    let x = min(max((icon?.midX ?? pointer.x) - size.width / 2, screen.minX), screen.maxX - size.width)
+    let top = icon?.minY ?? screen.maxY - menuBar
+    return CGRect(x: x.rounded(), y: max(top - height, screen.minY), width: size.width, height: height)
+}

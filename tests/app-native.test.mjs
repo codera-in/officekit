@@ -70,6 +70,8 @@ test('recording state, meter switches, the screenshot shortcut and the capture b
   assert.deepEqual(fire('quick-access-recording', { recording: 'yes' }), [['recording', false]]);
   assert.deepEqual(fire('menu-stats-changed', { cpu: true, ram: false }), [['menuStats', { cpu: true, ram: false }]]);
   assert.deepEqual(fire('menu-stats-changed', null), [['menuStats', {}]]);
+  assert.deepEqual(fire('menu-stats-tick', { power: false }), [['menuTick', false]]);
+  assert.deepEqual(fire('menu-stats-tick', { power: true }), [['menuTick', true]]);
   assert.deepEqual(fire('screenshot-requested', null), [['capture']]);
   assert.deepEqual(fire('capture-bar-settings', null), [['settings', 'screenshots']]);
   assert.deepEqual(fire('capture-bar-edit', { image: 'iVBOR', name: 'Shot.png', mime: 'image/png', tool: 'crop' }),

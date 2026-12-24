@@ -152,6 +152,19 @@ fn a_battery_says_how_the_charge_is_going() {
 }
 
 #[test]
+fn a_cable_that_just_went_in_or_out_counts_before_the_registry_catches_up() {
+    let state = |charging: bool, power: &str| {
+        battery(&json!({ "IsCharging": charging }), power, || None).unwrap()["state"].clone()
+    };
+    assert_eq!(state(false, "'AC Power' 37%; charging;"), "charging");
+    assert_eq!(
+        state(true, "'Battery Power' 37%; discharging;"),
+        "discharging"
+    );
+    assert_eq!(state(true, "'Battery Power' 37%;"), "discharging");
+}
+
+#[test]
 fn battery_states_and_missing_batteries() {
     let state = |power: &str| battery(&json!({}), power, || None).map(|b| b["state"].clone());
     let plugged = "Now drawing from 'AC Power'\n -InternalBattery-0\t";

@@ -166,6 +166,13 @@ struct MacOSDrawersLogicTests {
         require(!menuBarNeedsRebuild(shown: [], wanted: ["cpu", "ram"]) && !menuBarNeedsRebuild(shown: ["cpu"], wanted: ["cpu"]), "Nothing to move")
         require(menuBarNeedsRebuild(shown: ["cpu", "ssd"], wanted: ["cpu", "ram", "ssd"]) && menuBarNeedsRebuild(shown: ["cpu", "ram"], wanted: ["ram", "cpu"]), "A middle item or a new order rebuilds")
 
+        let card = CGSize(width: 384, height: 720), laptop = CGRect(x: 0, y: 0, width: 1512, height: 982), wide = CGRect(x: -960, y: 982, width: 3440, height: 1440)
+        let place = { (screen: CGRect, pointer: CGPoint, icon: CGRect?, under: Bool) in quickControlsFrame(size: card, screen: screen, pointer: pointer, icon: icon, menuBar: 24, underIcon: under) }
+        require(place(laptop, CGPoint(x: 1000, y: 970), CGRect(x: 990, y: 945, width: 30, height: 37), true) == CGRect(x: 813, y: 225, width: 384, height: 720), "Quick controls hangs from its icon")
+        require(place(laptop, CGPoint(x: 1500, y: 970), nil, true).maxX == 1512, "It stays inside the screen's edge, and hangs from the pointer when the icon's place is unknown")
+        require(wide.contains(place(wide, CGPoint(x: 2400, y: 2410), nil, true)), "It opens on the screen whose menu bar was pressed")
+        require(place(laptop, .zero, nil, false).midX == 756, "Opened from the launcher, it is in the middle")
+
         print("\(passed) drawer logic checks passed")
     }
 

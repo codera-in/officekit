@@ -524,6 +524,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private var spaceObserver: NSObjectProtocol?
     private var model: DesktopsModel?
     private var popover: NSPopover?
+    private let outsideClicks = OutsideClicks()
     private var drawerController: NSViewController?
     /// The desktop whose name is being edited, if any. A model push does not rebuild the drawer meanwhile.
     private var editingUUID: String?
@@ -731,9 +732,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         popover.delegate = self
         popover.contentViewController = controller
         popover.contentSize = NSSize(width: desktopsDrawerWidth, height: drawerHeight(for: view))
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.showUnderMenuBar(button)
         self.popover = popover
         drawerController = controller
+        outsideClicks.watch(anchor: button.window?.frame) { [weak self] in self?.closePopover() }
     }
 
     private func closePopover() {
@@ -750,6 +752,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     func popoverDidClose(_ notification: Notification) {
+        outsideClicks.stop()
         popover = nil
         drawerController = nil
         editingUUID = nil

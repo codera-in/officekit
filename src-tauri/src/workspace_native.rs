@@ -1071,6 +1071,14 @@ unsafe extern "C" {
     fn officekit_drawers_set_quit_cancel_callback(callback: extern "C" fn(i32));
     fn officekit_drawers_set_storage_callback(callback: extern "C" fn());
     fn officekit_drawers_set_network_check_callback(callback: extern "C" fn());
+    fn officekit_drawers_set_power_callback(callback: extern "C" fn());
+    fn officekit_quick_controls_show(
+        window: *mut std::ffi::c_void,
+        under_icon: i32,
+        outside: extern "C" fn(),
+    );
+    fn officekit_quick_controls_hide();
+    fn officekit_quick_controls_shown() -> i32;
     fn officekit_drawers_update(bytes: *const u8, length: u64) -> i32;
     fn officekit_drawers_remove();
 }
@@ -1133,6 +1141,20 @@ extern "C" fn on_menu_drawer_network_check() {
     }
 }
 
+/// The cable went in or out: the battery's item and panel are read again now, and once more when the charge has settled.
+#[cfg(target_os = "macos")]
+extern "C" fn on_power_change() {
+    if let Some(app) = MENU_DRAWERS_APP.get() {
+        crate::menu_stats::tick(app, true);
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if let Some(app) = MENU_DRAWERS_APP.get() {
+                crate::menu_stats::tick(app, true);
+            }
+        });
+    }
+}
+
 /// Shows or refreshes the CPU / RAM / SSD menu-bar drawers from a `{"drawers":[...]}` payload.
 #[tauri::command]
 pub fn menu_drawers_update(app: tauri::AppHandle, payload: String) -> Result<(), String> {
@@ -1146,6 +1168,7 @@ pub fn menu_drawers_update(app: tauri::AppHandle, payload: String) -> Result<(),
             unsafe { officekit_drawers_set_quit_cancel_callback(on_menu_drawer_quit_cancel) };
             unsafe { officekit_drawers_set_storage_callback(on_menu_drawer_storage) };
             unsafe { officekit_drawers_set_network_check_callback(on_menu_drawer_network_check) };
+            unsafe { officekit_drawers_set_power_callback(on_power_change) };
         }
         let status = unsafe { officekit_drawers_update(payload.as_ptr(), payload.len() as u64) };
         if status == 0 {
@@ -3227,6 +3250,49 @@ fn fit_quick_controls(window: &tauri::WebviewWindow) {
     ));
 }
 
+fn quick_controls_shown(window: &tauri::WebviewWindow) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window;
+        unsafe { officekit_quick_controls_shown() != 0 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    window.is_visible().unwrap_or(false)
+}
+
+pub fn hide_quick_controls(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        unsafe { officekit_quick_controls_hide() };
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+}
+
+#[cfg(target_os = "macos")]
+extern "C" fn on_press_outside_quick_controls() {
+    if let Some(app) = TRAY_APP.get() {
+        hide_quick_controls(app);
+    }
+}
+
+/// On a Mac the page is shown in a floating panel, which also places it (macos-drawers.swift).
+#[cfg(target_os = "macos")]
+fn present_quick_controls(window: &tauri::WebviewWindow, under_icon: bool) {
+    if let Ok(pointer) = window.ns_window() {
+        unsafe {
+            officekit_quick_controls_show(
+                pointer,
+                i32::from(under_icon),
+                on_press_outside_quick_controls,
+            )
+        };
+    }
+}
+
 pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let (menu, transcribe) = quick_access_menu(app, false, CoachMenuRow::None)?;
     app.manage(QuickAccessState(
@@ -3255,7 +3321,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let quick_window_for_events = quick_window.clone();
     quick_window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Focused(false)) {
-            let _ = quick_window_for_events.hide();
+            hide_quick_controls(quick_window_for_events.app_handle());
         }
     });
     let mut tray = tauri::tray::TrayIconBuilder::with_id("officekit-quick-access")
@@ -3271,46 +3337,60 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             } = event
             {
                 if let Some(window) = tray.app_handle().get_webview_window("quick-controls") {
-                    if window.is_visible().unwrap_or(false) {
-                        let _ = window.hide();
+                    if quick_controls_shown(&window) {
+                        hide_quick_controls(tray.app_handle());
                         return;
                     }
                     fit_quick_controls(&window);
-                    let scale = window.scale_factor().unwrap_or(1.0);
-                    let width = (QUICK_CONTROLS_WIDTH * scale) as i32;
-                    let height = (quick_controls_height(&window) * scale) as i32;
-                    let (tray_x, tray_y, tray_width, tray_height) = match (rect.position, rect.size)
+                    #[cfg(target_os = "macos")]
                     {
-                        (tauri::Position::Physical(position), tauri::Size::Physical(size)) => (
-                            position.x as i32,
-                            position.y as i32,
-                            size.width as i32,
-                            size.height as i32,
-                        ),
-                        (tauri::Position::Logical(position), tauri::Size::Logical(size)) => (
-                            (position.x * scale) as i32,
-                            (position.y * scale) as i32,
-                            (size.width * scale) as i32,
-                            (size.height * scale) as i32,
-                        ),
-                        _ => return,
-                    };
-                    let mut x = tray_x + tray_width / 2 - width / 2;
-                    let mut y = tray_y + tray_height;
-                    if let Ok(Some(monitor)) = window.current_monitor() {
-                        let origin = monitor.position();
-                        let size = monitor.size();
-                        if tray_y > origin.y + size.height as i32 / 2 {
-                            y = tray_y - height;
-                        }
-                        x = x.clamp(origin.x, origin.x + size.width as i32 - width);
-                        y = y.clamp(origin.y, origin.y + size.height as i32 - height);
+                        let _ = rect;
+                        present_quick_controls(&window, true);
                     }
-                    let _ = window.set_position(tauri::Position::Physical(
-                        tauri::PhysicalPosition::new(x, y),
-                    ));
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        let width = (QUICK_CONTROLS_WIDTH * scale) as i32;
+                        let height = (quick_controls_height(&window) * scale) as i32;
+                        let (tray_x, tray_y, tray_width, tray_height) =
+                            match (rect.position, rect.size) {
+                                (
+                                    tauri::Position::Physical(position),
+                                    tauri::Size::Physical(size),
+                                ) => (
+                                    position.x as i32,
+                                    position.y as i32,
+                                    size.width as i32,
+                                    size.height as i32,
+                                ),
+                                (
+                                    tauri::Position::Logical(position),
+                                    tauri::Size::Logical(size),
+                                ) => (
+                                    (position.x * scale) as i32,
+                                    (position.y * scale) as i32,
+                                    (size.width * scale) as i32,
+                                    (size.height * scale) as i32,
+                                ),
+                                _ => return,
+                            };
+                        let mut x = tray_x + tray_width / 2 - width / 2;
+                        let mut y = tray_y + tray_height;
+                        if let Ok(Some(monitor)) = window.current_monitor() {
+                            let origin = monitor.position();
+                            let size = monitor.size();
+                            if tray_y > origin.y + size.height as i32 / 2 {
+                                y = tray_y - height;
+                            }
+                            x = x.clamp(origin.x, origin.x + size.width as i32 - width);
+                            y = y.clamp(origin.y, origin.y + size.height as i32 - height);
+                        }
+                        let _ = window.set_position(tauri::Position::Physical(
+                            tauri::PhysicalPosition::new(x, y),
+                        ));
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
                 }
             }
         })
@@ -3344,9 +3424,14 @@ pub fn show_quick_controls(app: &tauri::AppHandle) {
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("quick-controls") {
             fit_quick_controls(&window);
-            let _ = window.center();
-            let _ = window.show();
-            let _ = window.set_focus();
+            #[cfg(target_os = "macos")]
+            present_quick_controls(&window, false);
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = window.center();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
         }
     });
 }

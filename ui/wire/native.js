@@ -6,7 +6,7 @@
 const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null,
   // Pages that take a dropped selection themselves, by the page's own name: {folder: true when it takes folders, take(spec, selection)}.
   drops:{}};
-const MBF={timer:null,busy:false,again:false};
+const MBF={timer:null,busy:false,again:false,at:0};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;
   const call=(cmd,args)=>Promise.resolve().then(()=>T.core.invoke(cmd,args));
@@ -58,14 +58,15 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
 
   /* The menu-bar meters (legacy officekitRefreshQuickStats): with none on, one reading every 10 s keeps the drawers'
      history graphs; with any on, every 5 s, or every 2 s while Start is on screen, reusing Start's own readings.
-     Settings › Menu bar reads every 2 s too, for its live preview (ui/wire/menubar.js). */
-  async function feed(){
+     Settings › Menu bar reads every 2 s too, for its live preview (ui/wire/menubar.js). While this window is hidden
+     macOS slows its timer, so the shell asks every 5 s as well, and at once when the cable goes in or out. */
+  async function feed(power){
     clearTimeout(MBF.timer);
-    if(MBF.busy){ MBF.again=true; return; } MBF.busy=true;
+    if(MBF.busy){ MBF.again=true; return; } MBF.busy=true; MBF.at=Date.now();
     const on=F.any(), seen=document.visibilityState==='visible'&&!$('#win').classList.contains('away');
     const looks=seen&&st.view==='settings'&&st.sset==='menubar', fast=looks||seen&&st.view==='start';
     try{
-      const now=Date.now(), fresh=SYS.raw&&now-SYS.raw.at<2500?SYS.raw:null;
+      const now=Date.now(), fresh=power!==true&&SYS.raw&&now-SYS.raw.at<2500?SYS.raw:null;
       const data=fresh?{...fresh.metrics}:await OfficeKitApi.json('/api/system/metrics');
       if(on||looks){
         const sensors=fresh?fresh.sensors:await call('system_sensor_metrics').catch(()=>null);
@@ -104,7 +105,7 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     capture:()=>{ if(gate('Screenshot','img',shoot)) shoot(); },
     transcribe:()=>{ if(gate('Speech to text','mic',transcribe)) transcribe(); },
     editImage, quit, recording:on=>{ window.officekitTrayRecording=on; },
-    menuStats:stats=>F.apply(stats), drawerQuit:pid=>F.quit(pid), drawerQuitCancel:pid=>F.cancelQuit(pid), networkCheck:()=>F.networkCheck(),
+    menuStats:stats=>F.apply(stats), menuTick:power=>{ if(power||Date.now()-MBF.at>=4000) feed(power); }, drawerQuit:pid=>F.quit(pid), drawerQuitCancel:pid=>F.cancelQuit(pid), networkCheck:()=>F.networkCheck(),
     reportDesktops:v=>{ front(); reportDialog({type:'Report a bug',title:`Desktops unavailable on macOS ${v}`,desc:`The Desktops menu-bar item could not read this Mac’s desktop list. macOS ${v}.`}); },
     notice:m=>toast(m), whatsNew:()=>{ front(); whatsNew(); },
     mediaDrop:sel=>{ NB.media=sel; front(); toTool('media_toolkit'); },
