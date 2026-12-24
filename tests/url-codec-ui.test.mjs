@@ -3,30 +3,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadDevLiveCore, panelSource, countedButtons } from './helpers/devlive.mjs';
+import { loadDevLiveCore } from './helpers/devlive.mjs';
 
+// The URL view of the new Developer utilities runs on these 1.0.190 helpers (ui/wire/developer.js dvUrlEnc, dvUrlDec,
+// dvUrlParts call OfficeKitDevCode.core). The cases about the old mock and the old panel are gone
+// (docs/parity/test-migration).
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const registry = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
-const mock = fs.readFileSync(path.join(root, 'design/mocks/url-codec-workbench.html'), 'utf8');
+const wire = fs.readFileSync(path.join(root, 'ui/wire/developer.js'), 'utf8');
 const core = loadDevLiveCore();
 // The helpers run in their own realm, so compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
 
-test('URL codec mock documents the local, direct encode/decode flow', () => {
-  for (const text of ['Before', 'After', 'Encode', 'Decode', 'URI-component', 'malformed percent escapes', 'Copy result', 'Clear']) assert.ok(mock.includes(text), text);
-  assert.doesNotMatch(mock, /fetch\s*\(|XMLHttpRequest|https?:\/\//);
-});
-
-test('URL codec is searchable and opens two linked fields with Copy as the only button', () => {
+test('URL codec is searchable, and the URL view encodes, decodes and lists parts with these helpers', () => {
   assert.match(registry, /"id": "url_codec"/);
   assert.match(registry, /"url_codec": \[[^\]]*percent encode[^\]]*percent decode/);
-  assert.match(html, /url_codec: \{ tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' \}/);
-  for (const id of ['devlive-url-codec-panel', 'devlive-url-plain', 'devlive-url-encoded', 'devlive-url-error', 'devlive-url-parts', 'devlive-url-copy', 'devlive-url-status']) assert.match(html, new RegExp(`id="${id}"`));
-  // The old Encode/Decode/Run/Clear workbench is gone.
-  for (const id of ['url-codec-panel', 'url-codec-run', 'url-codec-clear', 'url-codec-mode-encode']) assert.doesNotMatch(html, new RegExp(`id="${id}"`));
-  assert.deepEqual(countedButtons(panelSource(html, 'devlive-url-codec-panel')), ['Copy encoded']);
-  assert.match(panelSource(html, 'devlive-url-codec-panel'), /data-url-mode="component"[^>]*aria-selected="true"/);
+  assert.match(wire, /dvUrlEnc=\(s,whole\)=>DCORE\.urlEncode\(s,whole\?'url':'component'\)/);
+  assert.match(wire, /dvUrlDec=s=>DCORE\.urlDecode\(s,DVS\.url\.mode==='Whole URL'\?'url':'component'\)/);
+  assert.match(wire, /dvUrlParts=p=>\{ const r=DCORE\.urlParts\(p\)/);
 });
 
 test('component encoding matches the API: every reserved character, including !\'()*, is escaped', () => {
@@ -47,8 +41,8 @@ test('malformed escapes, invalid UTF-8, invalid Unicode and oversized text are e
   assert.throws(() => core.urlDecode('a%GGb'), /"%GG" at character 2/);
   assert.throws(() => core.urlDecode('%C3%28'), /don't spell valid UTF-8/);
   assert.throws(() => core.urlEncode('\ud800'), /valid Unicode/);
-  assert.throws(() => core.urlEncode('x'.repeat(1_048_577)), /1 MiB/);
-  assert.throws(() => core.urlEncode('😀'.repeat(262145)), /1 MiB/);
+  assert.throws(() => core.urlEncode('x'.repeat(1_048_577)), /1 MB/); // "1 MiB" until 52ddae2 (plain words)
+  assert.throws(() => core.urlEncode('😀'.repeat(262145)), /1 MB/);
   assert.equal(core.urlEncode('x'.repeat(1_048_576)).length, 1_048_576, 'exactly 1 MiB is accepted');
 });
 

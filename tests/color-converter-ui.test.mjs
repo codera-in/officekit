@@ -6,11 +6,14 @@ import vm from './helpers/vm.mjs';
 import { fileURLToPath } from 'node:url';
 
 // Item 13 (approved mock color-converter, 2026-12-04): one field, every format at once, pick from the screen.
+// The model (assets/officekit-color.js) is the one the new Color converter runs on: scripts/build-app-ui.mjs puts it
+// in the bundle whole and ui/wire/calculators.js (colorCompute) reads window.OfficeKitColor. Its old page half is not
+// used any more, so the two cases about the old page's markup are gone (docs/parity/test-migration).
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = readFileSync(path.join(root, 'index.html'), 'utf8');
 const registry = readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
 const source = readFileSync(path.join(root, 'assets/officekit-color.js'), 'utf8');
-const buildAssets = readFileSync(path.join(root, 'scripts/build-ui-assets.mjs'), 'utf8');
+const buildApp = readFileSync(path.join(root, 'scripts/build-app-ui.mjs'), 'utf8');
+const wire = readFileSync(path.join(root, 'ui/wire/calculators.js'), 'utf8');
 
 function loadModel() {
   const context = { Math, Number, String, Array, Object, JSON, Error, Set, RegExp, parseInt };
@@ -96,12 +99,13 @@ test('invalid input is explained in place', () => {
   assert.equal(message('hsv(40 50% 101%)'), 'hsv(): brightness must be 0–100%, not 101%');
   assert.equal(message('rgb(0 0 0 / 2)'), 'rgb(): opacity must be 0–1 or 0–100%, not 2');
   assert.equal(message('cmyk(0, 0, 0, 0)'), 'cmyk(0, 0, 0, 0): cmyk() isn\'t supported. Use HEX, rgb(), hsl() or hsv().');
-  assert.equal(message('red'), 'red isn\'t a colour this reads. Use HEX, rgb(), hsl() or hsv().');
-  assert.equal(message('   '), 'Type or paste a colour: HEX, rgb(), hsl() or hsv().');
+  assert.equal(message('red'), 'red isn\'t a color this reads. Use HEX, rgb(), hsl() or hsv().');
+  assert.equal(message('   '), 'Type or paste a color: HEX, rgb(), hsl() or hsv().');
   assert.match(message('#'.padEnd(200, 'a')), /longer than 128 characters/);
 });
 
-test('contrast matches known WCAG values and uses the solid colour', () => {
+// A see-through color is scored as it looks on white (owner change 5eb6393, 2026-12-23); 1.0.190 scored it solid.
+test('contrast matches known WCAG values and scores a see-through color as it looks on white', () => {
   const ratio = (a, b) => model.contrastRatio(model.parseColor(a).color, model.parseColor(b).color);
   assert.equal(ratio('#000', '#fff'), 21);
   assert.equal(ratio('#fff', '#fff'), 1);
@@ -110,9 +114,15 @@ test('contrast matches known WCAG values and uses the solid colour', () => {
   assert.equal(Number(ratio('#0000ff', '#ffffff').toFixed(2)), 8.59);
   const checks = plain(model.contrastChecks(model.parseColor('#1f6feb80').color));
   assert.deepEqual(checks.map(check => [check.label, check.text, check.pass]), [
-    ['Text on this colour', '4.6', true],
-    ['This colour on white', '4.6', true],
+    ['Text on this color', '2.0', false],
+    ['This color on white', '2.0', false],
   ]);
+  const solid = plain(model.contrastChecks(model.parseColor('#1f6feb').color));
+  assert.deepEqual(solid.map(check => [check.label, check.text, check.pass]), [
+    ['Text on this color', '4.6', true],
+    ['This color on white', '4.6', true],
+  ]);
+  assert.deepEqual(plain(model.onWhite(model.parseColor('#1f6feb80').color)), { r: 143, g: 183, b: 245 });
   // #777 is 4.48: shown rounded down so a failing ratio never reads 4.5.
   const grey = plain(model.contrastChecks(model.parseColor('#777').color))[0];
   assert.deepEqual([grey.text, grey.pass], ['4.4', false]);
@@ -142,25 +152,9 @@ test('recent colours keep the last 12, newest first, without duplicates', () => 
   assert.deepEqual(plain(model.loadRecent({ getItem() { throw new Error('blocked'); } })), []);
 });
 
-test('the page has one counted button, no Convert or Clear, and results update as you type', () => {
-  const start = html.indexOf('<section id="tab-color"');
-  const page = html.slice(start, html.indexOf('</section>', start));
-  const counted = [...page.matchAll(/<button\b([^>]*)>([^<]*)/g)]
-    .filter(([, attributes]) => !/class="[^"]*\b(?:ok-text-link|ok-segment|ok-row-action)\b/.test(attributes))
-    .map(([, , label]) => label.trim());
-  assert.deepEqual(counted, ['Copy HEX']);
-  assert.doesNotMatch(page, /Convert color|>Clear<|color-source-format|color-target-format/);
-  for (const label of ['Pick from screen', 'Colours…', 'Opacity', 'Recent', 'Text on this colour', 'This colour on white', 'Clear recent', 'Click a format to make it the one Copy uses']) assert.ok(page.includes(label), label);
-  assert.match(page, /id="color-pick-screen"[^>]*hidden/);
-  assert.equal(model.DEBOUNCE_MS, 150);
-  assert.match(source, /setTimeout\(\(\) => apply\(input\.value\), DEBOUNCE_MS\)/);
-  assert.match(source, /invoke\('color_sample_screen'\)/);
-  assert.match(html, /<script src="\.\/assets\/officekit-color\.js"><\/script>/);
-  assert.match(buildAssets, /'officekit-color\.js', 'officekit-color\.css'/);
-});
-
-test('color conversion is searchable and routed to its screen', () => {
+test('color conversion is searchable, and the app runs on this model', () => {
   assert.match(registry, /"id": "color_converter"/);
   assert.match(registry, /"color_converter": \[[^\]]*hex/);
-  assert.match(html, /color_converter: \{ tab: 'color' \}/);
+  assert.match(buildApp, /\$\{await asset\('officekit-color\.js'\)\}/);
+  assert.match(wire, /const C=window\.OfficeKitColor, p=C\.parseColor\(/);
 });

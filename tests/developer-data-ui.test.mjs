@@ -6,7 +6,10 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { loadToolCatalog } from '../scripts/tool-catalog.mjs';
 
-// UI item 21: pure logic of Compare > Text, the Developer utilities Timestamp, Text and UUID views and QR code.
+// UI item 21: pure logic of the Developer utilities Timestamp, Text and UUID views and QR code. These 1.0.190 files are
+// in the new app's bundle whole (scripts/build-app-ui.mjs: OfficeKitDevCode.views, OfficeKitImageCode.qr) and the new
+// wiring calls them (ui/wire/developer.js, ui/wire/images.js). Compare > Text is no longer run from
+// assets/officekit-compare-text.js: its cases moved to tests/app-developer-parity.test.mjs (docs/parity/test-migration).
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -22,60 +25,7 @@ function load(file, withSlice = false) {
   return context;
 }
 const views = load('assets/officekit-dev-views.js').OfficeKitDevViews;
-const compare = load('assets/officekit-compare-text.js', true).officekitCompareText;
 const qr = load('assets/officekit-qr.js').OfficeKitQr;
-
-test('compare detects JSON only when both sides are non-empty and parse', () => {
-  assert.equal(compare.parsesAsJson('{"a":1}'), true);
-  assert.equal(compare.parsesAsJson('[1,2]'), true);
-  assert.equal(compare.parsesAsJson('7'), true);
-  assert.equal(compare.parsesAsJson(''), false);
-  assert.equal(compare.parsesAsJson('   '), false);
-  assert.equal(compare.parsesAsJson('{"a":1'), false);
-  assert.equal(compare.parsesAsJson(undefined), false);
-  assert.equal(compare.bothJson('{"a":1}', '{"a":2}'), true);
-  assert.equal(compare.bothJson('{"a":1}', 'plain text'), false);
-  assert.equal(compare.bothJson('{"a":1}', ''), false);
-});
-
-test('compare limits each side to 1 MiB of UTF-8 text', () => {
-  assert.equal(compare.tooLarge('a'.repeat(1048576), 'b'), false);
-  assert.equal(compare.tooLarge('a'.repeat(1048577), 'b'), true);
-  assert.equal(compare.tooLarge('a', 'é'.repeat(524289)), true);
-  assert.equal(compare.MAX_BYTES, 1048576);
-});
-
-test('compare describes each structural change and exports a patch or Markdown', () => {
-  const json = { equal: false, truncated: false, changes: [
-    { path: '/beta', kind: 'removed', before: 'true', after: null },
-    { path: '/tags/2', kind: 'added', before: null, after: '"fast"' },
-    { path: '/version', kind: 'changed', before: '"1.0.151"', after: '"1.0.152"' },
-    { path: '', kind: 'type_changed', before: '1', after: '"1"' },
-  ] };
-  assert.deepEqual(json.changes.map(compare.changeText), ['removed', 'added "fast"', '"1.0.151" → "1.0.152"', '1 → "1"']);
-  const state = { view: 'changes', format: 'patch', json, text: { patch: '--- a\n+++ b\n', stats: { deleted: 0, changed: 1, inserted: 0 } }, jsonMode: true };
-  assert.equal(compare.exportText(state), '/beta: removed\n/tags/2: added "fast"\n/version: "1.0.151" → "1.0.152"\n(root): 1 → "1"\n');
-  assert.equal(compare.exportText({ ...state, format: 'markdown' }), '| Where | Change |\n| --- | --- |\n| /beta | removed |\n| /tags/2 | added "fast" |\n| /version | "1.0.151" → "1.0.152" |\n| (root) | 1 → "1" |\n');
-  assert.equal(compare.changeCount(state), 4);
-  assert.equal(compare.exportText({ ...state, json: { ...json, changes: [] } }), '');
-});
-
-test('compare falls back to the line patch for plain text and for the line views of JSON', () => {
-  const text = { patch: '--- a\n+++ b\n@@\n-two\n+2\n', stats: { deleted: 1, changed: 0, inserted: 1 } };
-  const base = { view: 'changes', format: 'patch', json: null, text, jsonMode: false };
-  assert.equal(compare.exportText(base), text.patch);
-  assert.equal(compare.exportText({ ...base, format: 'markdown' }), `\`\`\`diff\n${text.patch}\`\`\`\n`);
-  assert.equal(compare.changeCount(base), 2);
-  assert.equal(compare.exportText({ ...base, jsonMode: true, view: 'side', json: { changes: [{ path: '/a', kind: 'removed' }] } }), text.patch);
-  assert.equal(compare.exportText({ ...base, text: null }), '');
-  assert.equal(compare.exportText({ ...base, text: { patch: '', stats: { deleted: 0, changed: 0, inserted: 0 } } }), '');
-});
-
-test('a Markdown patch fence is longer than any backtick run inside it', () => {
-  const text = { patch: '+```js\n', stats: { deleted: 0, changed: 0, inserted: 1 } };
-  const out = compare.exportText({ view: 'changes', format: 'markdown', json: null, text, jsonMode: false });
-  assert.ok(out.startsWith('````diff\n'));
-});
 
 test('timestamp input is detected as seconds, milliseconds, microseconds, an ISO date or a local time', () => {
   const detect = value => plain(views.detectTimestamp(value));
@@ -133,21 +83,11 @@ test('relative time reads naturally in both directions', () => {
   assert.equal(views.relativeText(now + 86400 * 1000 * 3, now), 'in 3 days');
 });
 
-test('a zone row shows the weekday, local time and abbreviation', () => {
-  assert.equal(views.zoneRowText({ weekday: 'Wednesday', local_iso: '2024-12-04T04:30:00-05:00', abbreviation: 'EST' }), 'Wed 2024-12-04 04:30:00 EST');
-  assert.equal(views.zoneRowText({ local_iso: '2024-12-04T09:30:00+00:00', abbreviation: '' }), '2024-12-04 09:30:00');
-});
-
 test('UUID options keep v5 at one and count text, case and the nine case styles in order', () => {
   assert.deepEqual(plain(views.uuidOptions({ version: 4, count: 5, letters: 'lower' })), { version: 4, count: 5, letters: 'lower' });
   assert.deepEqual(plain(views.uuidOptions({ version: 5, count: 100, namespace: 'dns', name: 'python.org', letters: 'upper' })), { version: 5, count: 1, namespace: 'dns', name: 'python.org', letters: 'upper' });
   assert.deepEqual(plain(views.caseRows({ lower: 'a', constant: 'C' }).map(([style]) => style)), ['lower', 'upper', 'title', 'sentence', 'camel', 'pascal', 'snake', 'kebab', 'constant']);
   assert.deepEqual(plain(views.countRows({ graphemes: 1234, words: 2, lines: 1, utf8_bytes: 5, code_points: 5, blank_lines: 0 })), [['Characters', '1,234'], ['Words', '2'], ['Lines', '1'], ['UTF-8 bytes', '5'], ['Code points', '5'], ['Blank lines', '0']]);
-});
-
-test('the strip lists the workbench views in order', () => {
-  // Tools batch 1 adds Lines and Find after Text (TB-8).
-  assert.deepEqual(plain(views.VIEWS.map(view => view.label)), ['JSON & YAML', 'Base64', 'URL', 'JWT', 'Hash', 'Timestamp', 'Text', 'Lines', 'Find', 'Markdown', 'UUID']);
 });
 
 test('QR kinds encode what a phone expects', () => {
@@ -216,12 +156,3 @@ test('the catalogue lists four Developer & network tools; Compare is also there;
   }
 });
 
-test('old IDs migrate to the merged tool in favourites and recents', () => {
-  const html = read('index.html');
-  const map = Object.fromEntries([...html.match(/const MERGED_TOOL_IDS = Object\.freeze\(\{([\s\S]*?)\}\);/)[1].matchAll(/([a-z0-9_]+): '([a-z0-9_]+)'/g)].map(match => [match[1], match[2]]));
-  assert.equal(map.json_compare, 'folder_compare');
-  assert.equal(map.text_diff, 'folder_compare');
-  for (const id of ['timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes']) assert.equal(map[id], 'developer_utilities', id);
-  for (const id of ['network_dns', 'network_ping', 'network_interfaces']) assert.equal(map[id], 'network_diagnostics', id);
-  assert.equal(map.qr_generator, undefined, 'QR code keeps its ID');
-});
