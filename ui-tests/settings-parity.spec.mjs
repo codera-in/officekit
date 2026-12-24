@@ -229,3 +229,90 @@ test('Launcher: a result kind and a quick answer save separately; a filter key i
   await expect.poll(async () => (await last()).launcherFilters.app).toEqual({ keyCode: 26, modifierMask: 1 });
   await expect(p.locator('[data-sk="sc.launcher.filter.app"]')).toHaveText('⌃7');
 });
+
+// AI agents, as ui-tests/settings-agents-real.spec.mjs stubs it, with both agent apps on this Mac.
+const HELPER = '/Applications/OfficeKit.app/Contents/Resources/binaries/officekit-media';
+const skill = (id, label, state, present = true) => ({ id, label, path: `~/.${id}/skills/officekit/SKILL.md`, present, state });
+const AGENTS = {
+  agent_helper_status: { available: true, path: HELPER },
+  agent_settings_read: 'fn:(a,w)=>({ settings: w.__ag, defaults: { allowed_dirs: ["/Users/me/Documents", "/Users/me/Downloads"], output_dir: "/Users/me/OfficeKit Output" } })',
+  agent_settings_write: 'fn:(a,w)=>{ if (w.__agFail) throw w.__agFail; w.__ag = a.settings; return a.settings; }',
+  agent_skill_status: 'fn:(a,w)=>({ targets: w.__skills })',
+  agent_skill_install: 'fn:(a,w)=>{ w.__skills = w.__skills.map(t => a.targets.includes(t.id) ? { ...t, state: "installed" } : t); return { targets: w.__skills }; }',
+  agent_choose_folders: ['/Users/me/Projects', '/Users/me/Documents'],
+  agent_reveal_output: null,
+};
+async function startAgents(page, skills) {
+  await page.addInitScript(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.__copied.push(t); } } }); });
+  const problems = await startSettings(page, { native: AGENTS });
+  await page.evaluate(s => { window.__ag = { version: 1, tools: ['pdf', 'image', 'calc', 'privacy', 'dev', 'system'] }; window.__skills = s; }, skills);
+  await openSettings(page, 'agents');
+  return problems;
+}
+
+test('AI agents: only the ticked agent gets the skill', async ({ page }) => {
+  await startAgents(page, [skill('claude-code', 'Claude Code', 'not-installed'), skill('codex', 'Codex', 'not-installed')]);
+  const p = pane(page), target = id => p.locator(`[data-sk="ag.target"][data-v="${id}"]`);
+  await expect(target('claude-code')).toHaveAttribute('aria-checked', 'true');
+  await expect(target('codex')).toHaveAttribute('aria-checked', 'true');
+  await target('claude-code').click();
+  await expect(target('claude-code')).toHaveAttribute('aria-checked', 'false');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await p.locator('[data-sk="ag.install"]').click();
+  await expect.poll(() => calls(page, 'agent_skill_install')).toEqual([{ targets: ['codex'] }]);
+  await expect(p).toContainText('Skill installed for Codex.');
+  await expect(target('codex')).toContainText('Installed');
+  await expect(target('claude-code')).toContainText('Not installed');
+});
+
+test('AI agents: a skill with another author under the same name is said, cannot be ticked and is never a target', async ({ page }) => {
+  await startAgents(page, [skill('claude-code', 'Claude Code', 'not-installed'), skill('codex', 'Codex', 'foreign')]);
+  const p = pane(page), target = id => p.locator(`[data-sk="ag.target"][data-v="${id}"]`);
+  await expect(target('codex')).toContainText('A different skill already uses this name');
+  await expect(target('codex')).toHaveAttribute('aria-disabled', 'true');
+  await expect(target('codex')).toHaveAttribute('aria-checked', 'false');
+  await target('codex').click({ force: true });
+  await expect(target('codex')).toHaveAttribute('aria-checked', 'false');
+  await expect(p).toContainText('A skill with another author is never overwritten.');
+  await p.locator('[data-sk="ag.install"]').click();
+  await expect.poll(() => calls(page, 'agent_skill_install')).toEqual([{ targets: ['claude-code'] }]);
+  await expect(target('codex')).toContainText('A different skill already uses this name');
+});
+
+test('AI agents: Copy copies the setting of the app that is shown', async ({ page }) => {
+  await startAgents(page, [skill('claude-code', 'Claude Code', 'installed'), skill('codex', 'Codex', 'installed')]);
+  const p = pane(page), command = `claude mcp add officekit -- '${HELPER}' --agent-mcp`;
+  await expect(p.locator('.mcp')).toHaveText(command);
+  await expect(p).toContainText('Agent helper found');
+  await p.locator('[data-sk="ag.copy"]').click();
+  await expect.poll(() => page.evaluate(() => window.__copied)).toEqual([command]);
+  await p.locator('[data-mcp="Codex"]').click();
+  await expect(p.locator('[data-mcp="Codex"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(p.locator('.mcp')).toContainText('[mcp_servers.officekit]');
+  await p.locator('[data-sk="ag.copy"]').click();
+  await expect.poll(async () => (await page.evaluate(() => window.__copied)).at(-1)).toContain('[mcp_servers.officekit]');
+  // (The old tabs moved with the arrow keys; these do not: ledger, Gaps.)
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+test('AI agents: every group off is a choice that saves; a failed save puts the switch back and says why; folders keep the groups', async ({ page }) => {
+  await startAgents(page, [skill('claude-code', 'Claude Code', 'installed')]);
+  const p = pane(page), group = id => p.locator(`[data-sk="ag.group"][data-v="${id}"]`), saved = async () => (await calls(page, 'agent_settings_write')).at(-1).settings;
+  await group('pdf').click();
+  await expect(p).toContainText('Saved.');
+  expect((await saved()).tools).toEqual(['image', 'calc', 'privacy', 'dev', 'system']);
+  for (const id of ['image', 'calc', 'privacy', 'dev']) { await group(id).click(); await expect(group(id)).toHaveAttribute('aria-checked', 'false'); }
+  await p.locator('[data-sk="ag.folders"]').click();
+  await expect(p).toContainText('Projects, Documents');
+  expect(await saved()).toEqual({ version: 1, tools: ['system'], allowed_dirs: ['/Users/me/Projects', '/Users/me/Documents'] });
+  await group('system').click();
+  await expect(group('system')).toHaveAttribute('aria-checked', 'false');
+  expect((await saved()).tools).toEqual([]);
+  await page.evaluate(() => { window.__agFail = 'Agent settings could not be saved.'; });
+  await group('image').click();
+  await expect(p).toContainText('Agent settings could not be saved');
+  await expect(group('image')).toHaveAttribute('aria-checked', 'false');
+  await p.locator('[data-sk="ag.reveal"]').click();
+  await expect.poll(async () => (await calls(page, 'agent_reveal_output')).length).toBe(1);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
