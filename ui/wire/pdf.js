@@ -422,7 +422,7 @@ if(OfficeKitData.source==='real'){
       else if(short>0) c.style.marginBottom=`${(parseFloat(getComputedStyle(c).marginBottom)||0)+short}px`; // room to reach the edge on a short page
       sc.scrollTop=to; };
     // The page glides to its new height and the files above close their progress lines: land again as they settle.
-    landed(); landing=new ResizeObserver(land); land(); [v,$('#tinput')].forEach(x=>x&&landing.observe(x));
+    landed(); landing=new ResizeObserver(()=>requestAnimationFrame(land)); land(); [v,$('#tinput')].forEach(x=>x&&landing.observe(x));
   }
   const lockHTML=o=>{ const p=o.pages&&o.pages.list[0], key=o.lock.title==='Opens without a password'?'':`<span class="pd-key">${ico('lock')}</span>`, row=(l,x)=>x.length?`<div class="row"><span>${l}</span><b>${esc(x.join(', '))}</b></div>`:'';
     return `<div class="pd-lock">${p?`<figure><img src="${esc(p.data_uri)}" alt="Page 1 of your PDF">${key}</figure>`:key}<div><b>${esc(o.lock.title)}</b>${o.lock.blocked.length+o.lock.allowed.length?`<div class="kv">${row('Blocked',o.lock.blocked)}${row('Allowed',o.lock.allowed)}</div>`:'<p>Anyone without it can’t see the pages. OfficeKit can’t recover it, so keep it safe.</p>'}</div></div>`; };

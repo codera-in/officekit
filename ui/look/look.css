@@ -275,7 +275,8 @@
 .nl-wh h1{flex:none;min-width:288px}.nl-wh p{order:1;flex:0 0 100%}
 .nl-wh h1{font-size:34px;line-height:1.1;letter-spacing:-.028em;font-weight:700}.nl-wh p{margin-top:6px;color:var(--ink-2)}
 .nl-wh .ok-filter{flex:0 1 220px;height:34px}.nl-wh .ok-view{align-self:auto;margin:0}.nl-wh .ok-view svg{width:16px;height:16px}
-.nl-jobs.list{display:grid;display:grid-lanes;grid-template-columns:repeat(auto-fit,minmax(min(900px,100%),1fr));gap:0 40px;align-items:start}
+.nl-jobs.list{columns:900px;column-gap:40px}.nl-jobs.list .nl-job{break-inside:avoid}
+@supports(display:grid-lanes){.nl-jobs.list{columns:auto;display:grid-lanes;grid-template-columns:repeat(auto-fit,minmax(min(900px,100%),1fr));gap:0 40px;align-items:start}}
 .nl-job{min-width:0;margin-bottom:30px}.nl-job h2{margin-bottom:12px;font-size:14px;font-weight:600;color:var(--ink-3)}
 .tcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:18px 14px}
 .nl-tw{animation:nl-rise .42s calc(var(--i)*28ms) var(--ease) backwards}.still .nl-tw{animation:none}

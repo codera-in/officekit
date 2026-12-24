@@ -26,8 +26,8 @@ async function start(page, extra = {}) {
   const problems = await startSettings(page, { native: NATIVE, ...extra, api: {
     '/api/clipboard/global-settings': async route => { if (route.request().method() === 'POST') { const b = route.request().postDataJSON(); posts.push(b); py = { ...py, ...b }; }
       await route.fulfill({ json: { settings: py } }); },
-    '/api/clipboard/history*': route => route.fulfill({ json: { items: [{ id: 'c1', content_type: 'text', text_content: 'Invoice 2291 total', source_app: 'Mail', created_at: Date.now() / 1000 }], total: 41 } }),
-    '/api/clipboard/snippets*': route => route.fulfill({ json: { items: [{ id: 's1', trigger_key: ';hi', title: 'Greeting' }] } }),
+    '/api/clipboard/history*': route => route.fulfill({ json: { clips: [{ id: 'c1', content_type: 'text', text_content: 'Invoice 2291 total', source_app: 'Mail', created_at: Date.now() / 1000 }], total: 41 } }),
+    '/api/clipboard/snippets*': route => route.fulfill({ json: { snippets: [{ id: 's1', trigger_key: ';hi', title: 'Greeting' }] } }),
     '/api/media-pipelines': route => route.fulfill({ json: [{ id: 'p1', name: 'Web-ready', media: 'image' }] }),
   } });
   await page.evaluate(([d, c]) => { window.__desk = d; window.__cb = c; }, [desk, cb]);
@@ -43,9 +43,10 @@ test('Clipboard & snippets shows this Mac\'s settings and recent clips; changes 
   await expect(p.locator('[data-sk="sc.clipboard.history"]')).toHaveText('⌥⌘V');
   await expect(p.locator('[aria-label="Keep up to"]')).toHaveValue('800');
   await expect(p.locator('[data-sk="cb.trimCopiedText"]')).toHaveAttribute('aria-checked', 'true');
-  await expect(p).toContainText('1 app: com.agilebits.onepassword7');
+  await expect(p).toContainText('1 app: 1Password 7');
   await expect(p).toContainText('Invoice 2291 total');
   await expect(p).toContainText('Show all 41 clips');
+  await expect(p).toContainText('Greeting');
   await expect(p).not.toContainText('Quarterly numbers'); // the sample clip
   await expect(p).not.toContainText(';addr'); // the sample snippet
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
@@ -173,4 +174,21 @@ test('a switch that needs a missing permission saves nothing when clicked', asyn
   await expect(page.locator('#toast')).toContainText('Needs App control');
   await page.waitForTimeout(300);
   expect(await calls(page, 'global_desktop_configure')).toEqual([]);
+});
+
+// Owner, 2026-12-23: a short card beside a tall one left a hole on a wide window. Cards pack down each column.
+for (const [width, height] of [[1728, 1000], [3440, 1440]]) test(`no Settings page has a hole between its cards at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await start(page);
+  await page.locator('[data-nav="settings"]').click();
+  const ids = await page.locator('#v-settings [data-set]').evaluateAll(links => links.map(link => link.dataset.set));
+  expect(ids.length).toBeGreaterThan(9);
+  for (const id of ids) {
+    await page.locator(`#v-settings [data-set="${id}"]`).click();
+    await expect.poll(() => pane(page).evaluate(el => {
+      const columns = {};
+      for (const card of el.querySelectorAll(':scope > .scard')) { const box = card.getBoundingClientRect(); (columns[Math.round(box.x)] ||= []).push(box); }
+      return Math.round(Math.max(0, ...Object.values(columns).flatMap(boxes => boxes.sort((a, b) => a.y - b.y).slice(1).map((box, i) => box.y - boxes[i].bottom))));
+    }), { message: id }).toBeLessThanOrEqual(20);
+  }
 });

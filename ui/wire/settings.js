@@ -145,7 +145,7 @@ if(OfficeKitData.source==='real'){
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
       ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
-      <p class="snote">${esc(info[2])}. ${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
+      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
   }
   async function readApple(){ const f=native(); if(!f) return; try{ SR.apple=!!await f('dictation_polish_available'); }catch(_){ SR.apple=undefined; } }
   async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
@@ -350,8 +350,11 @@ if(OfficeKitData.source==='real'){
   }
   const ds=()=>SR.desk&&SR.desk.settings||null;
   const keyParts=sc=>sc?GD.shortcutParts(sc):null;
-  const skipSummary=ids=>ids.length?`${ids.length} app${ids.length===1?'':'s'}: ${ids.slice(0,2).map(esc).join(', ')}${ids.length>2?'…':''}`:'No apps skipped';
-  const chips=(key,ids,addLabel)=>`<span class="pchips">${ids.map(n=>`<span class="pchip mono">${esc(n)}<a class="px" data-sk="${key}.rm" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</a></span>`).join('')}<span class="pnone"${ids.length?' hidden':''}>None</span>${SR.adding===key?`<input class="ptext mono" type="text" maxlength="200" placeholder="com.example.app" aria-label="App bundle id" data-sk="${key}.new"><a class="link acc" data-sk="${key}.add">Add</a>`:`<a class="link acc" data-sk="${key}.open">${esc(addLabel)}</a>`}</span>`;
+  // An app is shown by its name; its bundle id only when this Mac does not know it.
+  const SKIP_NAMES={'com.1password.1password':'1Password','com.agilebits.onepassword7':'1Password 7','com.bitwarden.desktop':'Bitwarden','com.apple.keychainaccess':'Keychain Access','com.apple.Passwords':'Passwords','org.keepassxc.keepassxc':'KeePassXC'};
+  const appName=id=>((SR.apps||[]).find(a=>a[0]===id)||[])[1]||SKIP_NAMES[id]||id;
+  const skipSummary=ids=>ids.length?`${ids.length} app${ids.length===1?'':'s'}: ${ids.slice(0,3).map(id=>esc(appName(id))).join(', ')}${ids.length>3?'…':''}`:'No apps skipped';
+  const chips=(key,ids,addLabel)=>`<span class="pchips">${ids.map(n=>`<span class="pchip${appName(n)===n?' mono':''}" title="${esc(n)}">${esc(appName(n))}<a class="px" data-sk="${key}.rm" data-v="${esc(n)}" aria-label="Remove ${esc(appName(n))}">×</a></span>`).join('')}<span class="pnone"${ids.length?' hidden':''}>None</span>${SR.adding===key?`<input class="ptext mono" type="text" maxlength="200" placeholder="com.example.app" aria-label="App bundle id" data-sk="${key}.new"><a class="link acc" data-sk="${key}.add">Add</a>`:`<a class="link acc" data-sk="${key}.open">${esc(addLabel)}</a>`}</span>`;
   const listRow=(r,key,ids)=>`<div class="srow plist"><span class="t"><b>${r[1]}</b><span>${r[2]}</span></span>${chips(key,ids,r[4])}</div>`;
   const expandRow=(r,sum)=>{ const open=!!PS.open[r[2]]; return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${sum}</span></span><a class="link acc" data-ps-exp="${r[2]}" aria-expanded="${open}">${open?'Done':'Edit'}</a></div>${open?`<div class="ps-exp">${r[3].map(srow).join('')}</div>`:''}`; };
 
@@ -359,7 +362,7 @@ if(OfficeKitData.source==='real'){
   const PAUSE=[['off','Off'],['15m','15 min'],['1h','1 hour'],['until_resume','Until I resume']];
   const PANEL=[['all','All'],['text','Text'],['images','Images'],['links','Links'],['pinned','Pinned']];
   PANE.clipboard={
-    load:async()=>{ await Promise.all([readPerms(),readDesk(),readPy(),readCb(),readRecent()]); },
+    load:async()=>{ await Promise.all([readPerms(),readDesk(),readPy(),readCb(),readRecent(),readApps()]); },
     row(r){
       const [k,l]=r, d=ds(), py=SR.py;
       if(k==='tg'&&l==='Use OfficeKit from any app') return R.tg(r,d&&d.enabled,'desk.enabled');
@@ -386,9 +389,9 @@ if(OfficeKitData.source==='real'){
     }};
   async function readRecent(){
     const [h,sn]=await Promise.all([CBA.call('GET',CBA.historyPath({})),CBA.call('GET',CBA.snippetsPath({}))]);
-    const items=h.ok&&h.data?(Array.isArray(h.data.items)?h.data.items:Array.isArray(h.data)?h.data:[]):[];
+    const items=h.ok&&CBA.list(h.data,'clips')||[];
     SR.clips=items.slice(0,3); SR.clipTotal=h.ok&&h.data&&Number.isInteger(h.data.total)?h.data.total:items.length;
-    SR.snips=sn.ok&&sn.data?(Array.isArray(sn.data.items)?sn.data.items:Array.isArray(sn.data)?sn.data:[]):[];
+    SR.snips=sn.ok&&CBA.list(sn.data,'snippets')||[];
   }
 
   /* ── Launcher ── */
