@@ -6,9 +6,11 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const source = html.match(/\/\* OFFICEKIT RECORD STORE START \*\/([\s\S]*?)\/\* OFFICEKIT RECORD STORE END \*\//)?.[1];
-assert.ok(source, 'the testable versioned local-record store exists in the application');
+// The record store moved unchanged from the 1.0.190 page into ui/data/records.js (window.OfficeKitRecords.create); the
+// meeting-notes save that uses it is saveMeetingNotes in ui/wire/audio.js.
+const source = fs.readFileSync(path.join(root, 'ui/data/records.js'), 'utf8');
+const audio = fs.readFileSync(path.join(root, 'ui/wire/audio.js'), 'utf8');
+assert.match(source, /\/\* OFFICEKIT RECORD STORE START \*\/[\s\S]*?\/\* OFFICEKIT RECORD STORE END \*\//, 'the testable versioned local-record store exists in the application');
 
 function makeStore(initial = null, options = {}) {
   const values = new Map();
@@ -21,10 +23,9 @@ function makeStore(initial = null, options = {}) {
       values.set(key, value);
     },
   };
-  const context = { globalThis: null, Date, JSON, Object, Array, Set, WeakSet, Number, String, RegExp };
-  context.globalThis = context;
+  const context = { window: {}, Date, JSON, Object, Array, Set, WeakSet, Number, String, RegExp };
   vm.runInNewContext(source, context);
-  const store = context.createOfficeKitRecordStore(
+  const store = context.window.OfficeKitRecords.create(
     storage,
     options.idFactory || (() => `00000000-0000-4000-8000-${String(++nextId).padStart(12, '0')}`),
     () => '2026-10-06T12:00:00.000Z',
@@ -138,19 +139,25 @@ test('a coached meeting saves with its coach note, and any other input is still 
   assert.equal(store.read().state.savedResults.length, 1);
 });
 
+// The new window's saveMeetingNotes(result), as it ships. 1.0.190's options map onto the meeting's result: replaceId is
+// the copy the result already has (snapshotId), newRecording is a result that came from a recording rather than from
+// Saved meetings, and a failure is said on the meeting's status line.
 function notesSaver(store, markdown = '## Notes') {
-  const body = html.match(/function saveMeetingNotes\(options = \{\}\) \{[\s\S]*?\n        \}\n/)?.[0];
+  const body = audio.match(/\n  function saveMeetingNotes\(r\)\{[\s\S]*?\n  \}\n/)?.[0];
   assert.ok(body, 'saveMeetingNotes exists in the application');
-  const elements = { 'notes-markdown-output': { value: markdown }, 'dictation-transcript-status': {} };
+  let notes = markdown;
   const context = {
-    errors: [],
-    document: { getElementById: id => elements[id] }, officekitRecordStore: store, Date,
-    officekitOutcome: { show() {} }, renderSavedResults() {}, showRecordStoreError(code) { context.errors.push(code); },
-    setNotes(value) { elements['notes-markdown-output'].value = value; },
+    errors: [], REC: store, Date, A: { calendar: null },
+    say(where, message, tone) { context.errors.push([where, message, tone].join(' · ')); },
+    setNotes(value) { notes = value; },
+    save: (options = {}) => context.saveMeetingNotes({ notes, from: options.newRecording ? 'record' : 'saved', snapshotId: options.replaceId || null, coachSessionId: options.coachSessionId || null }),
   };
-  vm.runInNewContext(`${body}; globalThis.save = saveMeetingNotes;`, context);
+  const title = audio.split('\n').filter(l => l.startsWith('  const meetingTitle='));
+  assert.equal(title.length, 1, 'one meetingTitle in ui/wire/audio.js');
+  vm.runInNewContext(`${title[0]}\n${body}; globalThis.saveMeetingNotes = saveMeetingNotes;`, context);
   return context;
 }
+const NOT_SAVED = 'meeting · Could not save these notes. Your edited notes are unchanged. · bad';
 
 test('notes saved before their coach note arrives are linked to it, not left as an unlinked copy', () => {
   const { store } = makeStore();
@@ -204,7 +211,7 @@ test('linking a coach note in a nearly full store swaps the copy in one write, a
 
   context.setNotes('8'.padEnd(262_144, 'x'));
   assert.equal(context.save({ quiet: true, newRecording: true }), null, 'an eighth does not fit');
-  assert.deepEqual(context.errors, ['storage-full']);
+  assert.deepEqual(context.errors, [NOT_SAVED]);
   assert.ok(store.read().state.savedResults.some(item => item.id === linked), 'what was saved is still there');
 
   const before = values.get('officekit.records.v1');
