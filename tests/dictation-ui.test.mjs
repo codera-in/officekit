@@ -689,7 +689,11 @@ test('a custom hold-to-talk key chord is validated natively', () => {
 test('the open local speech models, translation and the spoken language are routed natively', () => {
   const backend = read('src-tauri/src/lib.rs');
   assert.match(backend, /fn dictation_model_select\(/);
-  assert.match(backend, /init_qwen3_asr_with_progress\(/);
+  // Qwen3 and Parakeet Unified are fetched by the app from pinned files, then loaded from disk.
+  assert.match(backend, /DictationModel::ParakeetUnifiedEn \| DictationModel::Qwen3Asr => \{\s*ensure_pinned_model_files\(model, &app\)/);
+  assert.match(backend, /engine\.init_qwen3_asr_cached\(&directory\)/);
+  assert.match(backend, /engine\.init_unified_asr_cached\(&directory\)/);
+  assert.doesNotMatch(backend, /init_qwen3_asr_with_progress/);
   assert.match(backend, /transcribe_qwen3_chunks\(samples, \|chunk\| \{[\s\S]*?qwen3_transcribe_samples\(chunk, None\)/);
   assert.match(backend, /qwen3_supported_on_current_os/);
   assert.match(backend, /fn load_whisper_context\(/);
@@ -698,7 +702,10 @@ test('the open local speech models, translation and the spoken language are rout
   assert.match(read('src-tauri/Cargo.toml'), /whisper-rs\s*=.*features\s*=\s*\["metal"\]/);
   assert.match(backend, /fn dictation_set_translation_mode\(/);
   assert.match(backend, /fn dictation_set_spoken_language\(/);
-  assert.match(read('src-tauri/vendor/fluidaudio-rs/swift/FluidAudioBridge.swift'), /Qwen3AsrModels\.download\(\)/);
+  assert.doesNotMatch(read('src-tauri/vendor/fluidaudio-rs/swift/FluidAudioBridge.swift'), /Qwen3AsrModels\.download/);
+  const pinned = read('src-tauri/src/model_manifests.rs');
+  for (const name of ['PARAKEET_UNIFIED_EN', 'QWEN3_ASR_F32']) assert.match(pinned, new RegExp(`pub const ${name}: PinnedModel`));
+  assert.match(read('src-tauri/src/dictation.rs'), /"parakeet_unified_en" => Some\(Self::ParakeetUnifiedEn\)/);
 });
 
 test('the mic-ready, context, faster-results and vocabulary commands are registered, and mic-ready is paid', () => {

@@ -358,6 +358,7 @@ mod meeting_spool;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod meeting_turns;
 mod menu_stats;
+mod model_download;
 mod native_glass;
 mod own_routes;
 mod panic_log;
@@ -2200,6 +2201,7 @@ fn load_cached_speech_model(
     match model {
         DictationModel::ParakeetV2 => engine.init_asr_version_cached(2, path),
         DictationModel::ParakeetV3 => engine.init_asr_version_cached(3, path),
+        DictationModel::ParakeetUnifiedEn => engine.init_unified_asr_cached(path),
         DictationModel::Qwen3Asr => engine.init_qwen3_asr_cached(path),
         _ => return Err("The selected speech engine is unavailable".into()),
     }
@@ -3103,7 +3105,9 @@ fn decode_speech(
             }
             DictationEngine::Fluid(_) => Err("The selected speech engine is unavailable".into()),
         },
-        DictationModel::ParakeetV2 | DictationModel::ParakeetV3 => match engine {
+        DictationModel::ParakeetV2
+        | DictationModel::ParakeetV3
+        | DictationModel::ParakeetUnifiedEn => match engine {
             _ if translate_to_english => {
                 Err("The selected speech model cannot translate audio".into())
             }
@@ -3161,12 +3165,85 @@ fn abandon_silent_tray_capture(app: &tauri::AppHandle, generation: u64) -> bool 
     true
 }
 
+/// The live session of a model that keeps one (Parakeet Unified). Dropping it clears what the
+/// session heard, however the preview ends.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct LivePreviewSession {
+    engine: Option<Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>>,
+    failed: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl LivePreviewSession {
+    /// Gives the session new sound and returns everything it has heard. The first call
+    /// starts the session.
+    fn feed(
+        &mut self,
+        engine: &Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>,
+        samples: &[f32],
+    ) -> Result<String, String> {
+        let mut model = engine
+            .lock()
+            .map_err(|_| "The local speech model is unavailable".to_string())?;
+        let DictationEngine::Fluid(fluid) = model.get_or_load()? else {
+            return Err("The selected speech engine is unavailable".into());
+        };
+        if self.engine.is_none() {
+            fluid
+                .unified_live_start()
+                .map_err(|_| "The live preview could not start".to_string())?;
+            self.engine = Some(Arc::clone(engine));
+        }
+        fluid
+            .unified_live_feed(samples)
+            .map_err(|_| "The live preview failed".to_string())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for LivePreviewSession {
+    fn drop(&mut self) {
+        let Some(engine) = self.engine.take() else {
+            return;
+        };
+        if let Ok(mut model) = engine.lock() {
+            if model.is_loaded() {
+                if let Ok(DictationEngine::Fluid(fluid)) = model.get_or_load() {
+                    fluid.unified_live_stop();
+                }
+            }
+        };
+    }
+}
+
+/// Copies part of the capture. None when the capture no longer holds all of it.
+#[cfg(target_os = "macos")]
+fn copy_capture_range(range: std::ops::Range<usize>) -> Option<Vec<f32>> {
+    let mut samples = vec![0.0_f32; range.end.checked_sub(range.start)?];
+    let copied = unsafe {
+        officekit_dictation_copy_samples_range(
+            samples.as_mut_ptr(),
+            range.start as u64,
+            samples.len() as u64,
+        )
+    };
+    if copied != samples.len() as u64 {
+        samples.fill(0.0);
+        return None;
+    }
+    Some(samples)
+}
+
 #[cfg(target_os = "macos")]
 fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
     let started = Instant::now();
     let mut microphone_checked = false;
     let mut processed_samples = 0_u64;
     let mut transcript_chunks = Vec::new();
+    let mut live_session = LivePreviewSession::default();
+    // Speech Coach reads pitch from the same 1.5 s windows whichever way the text is made.
+    let mut pitch_samples = 0_u64;
     loop {
         thread::sleep(Duration::from_millis(200));
         if unsafe { officekit_dictation_overlay_valid(generation) } == 0 {
@@ -3199,13 +3276,21 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
                 break;
             }
         }
-        let capture_is_active = app
+        let (capture_is_active, live_model) = app
             .try_state::<DictationRuntime>()
-            .and_then(|runtime| runtime.0.lock().ok().map(|current| current.capture_active))
-            .unwrap_or(false);
+            .and_then(|runtime| {
+                runtime
+                    .0
+                    .lock()
+                    .ok()
+                    .map(|current| (current.capture_active, current.model.keeps_live_session()))
+            })
+            .unwrap_or((false, false));
         if !capture_is_active {
             break;
         }
+        // A session that failed falls back to window decodes for the rest of this capture.
+        let live = live_model && !live_session.failed;
         // Nothing worth decoding before real sound; this also keeps the menu-bar timeout check
         // from waiting behind a preview of silence.
         if mic_signal_from_code(unsafe { officekit_dictation_capture_signal_state() })
@@ -3215,22 +3300,18 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         }
         commit_ready_segment(&app, generation);
         let available_samples = unsafe { officekit_dictation_sample_count() };
-        let Some(range) = dictation_preview_range(processed_samples, available_samples) else {
+        let range = if live {
+            dictation::dictation_live_feed_range(processed_samples, available_samples)
+        } else {
+            dictation_preview_range(processed_samples, available_samples)
+        };
+        let Some(range) = range else {
             continue;
         };
-        let mut samples = vec![0.0_f32; range.end - range.start];
-        let copied = unsafe {
-            officekit_dictation_copy_samples_range(
-                samples.as_mut_ptr(),
-                range.start as u64,
-                samples.len() as u64,
-            )
-        };
-        if copied != samples.len() as u64 {
-            samples.fill(0.0);
+        let Some(mut samples) = copy_capture_range(range) else {
             processed_samples = available_samples;
             continue;
-        }
+        };
         let Some(runtime) = app.try_state::<DictationRuntime>() else {
             samples.fill(0.0);
             break;
@@ -3255,6 +3336,9 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         let commit_state = Arc::clone(&current.commit_state);
         drop(current);
         let result = engine.and_then(|engine| {
+            if live {
+                return Some(live_session.feed(&engine, &samples));
+            }
             engine.lock().ok().map(|mut engine| {
                 transcribe_samples_buffer(
                     &mut engine,
@@ -3266,14 +3350,34 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
                 )
             })
         });
+        if live && !matches!(result, Some(Ok(_))) {
+            live_session.failed = true;
+        }
+        // A live feed is too short to read pitch from, so the Coach gets its usual window.
+        let mut pitch_window = if live {
+            dictation_preview_range(pitch_samples, available_samples).and_then(copy_capture_range)
+        } else {
+            None
+        };
+        let pitch_source = if live {
+            pitch_window.as_deref()
+        } else {
+            Some(samples.as_slice())
+        };
+        if pitch_source.is_some() {
+            pitch_samples = available_samples;
+        }
         let coach_pitch = app
             .try_state::<speech_coach::CoachRuntime>()
             .and_then(|coach| {
                 speech_coach::current_status(&coach)
                     .ok()
                     .filter(|status| status.settings.enabled && !status.settings.paused)
-                    .and_then(|_| speech_coach::estimate_pitch_stats(&samples, 16_000))
+                    .and_then(|_| speech_coach::estimate_pitch_stats(pitch_source?, 16_000))
             });
+        if let Some(window) = pitch_window.as_mut() {
+            window.fill(0.0);
+        }
         if let Some(pitch) = coach_pitch {
             unsafe {
                 officekit_dictation_coach_pitch_stats(pitch.median_hz, pitch.range_hz, generation)
@@ -3290,8 +3394,13 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         if !current.capture_active {
             break;
         }
-        transcript_chunks.push(text.to_string());
-        let preview = merge_qwen3_transcript_chunks(&transcript_chunks);
+        // A live session returns everything heard so far; window decodes are joined here.
+        let preview = if live {
+            text.to_string()
+        } else {
+            transcript_chunks.push(text.to_string());
+            merge_qwen3_transcript_chunks(&transcript_chunks)
+        };
         unsafe {
             officekit_dictation_overlay_transcript(
                 preview.as_ptr(),
@@ -5671,6 +5780,110 @@ fn ensure_whisper_model_file(
     Ok(model_path)
 }
 
+/// Downloads the files of a model that OfficeKit pins (Parakeet Unified, Qwen3) into its cache
+/// folder, or finishes an earlier download: files already there with the right SHA-256 are
+/// kept. Returns the folder once every file has its pinned size and hash.
+#[cfg(target_os = "macos")]
+fn ensure_pinned_model_files(
+    model: DictationModel,
+    app: &tauri::AppHandle,
+) -> Result<std::path::PathBuf, String> {
+    let files = model
+        .pinned_files()
+        .ok_or_else(|| "The selected model has no pinned files".to_string())?;
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "The local model folder is unavailable".to_string())?;
+    let directory = model_cache_directory(&home, model);
+    let cache_root = home.join("Library/Application Support/FluidAudio/Models");
+    install_pinned_files(&cache_root, &directory, files, &mut |progress| {
+        update_dictation_model_progress(app, model, pinned_progress(progress));
+    })?;
+    update_dictation_model_progress(
+        app,
+        model,
+        DictationModelProgress {
+            phase: "loading",
+            fraction: Some(1.0),
+            bytes_downloaded: None,
+            bytes_total: None,
+            completed_files: None,
+            total_files: None,
+        },
+    );
+    Ok(directory)
+}
+
+#[cfg(target_os = "macos")]
+fn pinned_progress(progress: model_download::InstallProgress) -> DictationModelProgress {
+    DictationModelProgress {
+        phase: if progress.verifying {
+            "verifying"
+        } else {
+            "downloading"
+        },
+        fraction: Some(if progress.bytes_total == 0 {
+            0.0
+        } else {
+            (progress.bytes_done as f64 / progress.bytes_total as f64).clamp(0.0, 1.0)
+        }),
+        bytes_downloaded: Some(progress.bytes_done),
+        bytes_total: Some(progress.bytes_total),
+        completed_files: Some(progress.files_done),
+        total_files: Some(progress.files_total),
+    }
+}
+
+/// Creates `directory` under `cache_root` (never through a link) and installs the pinned files.
+#[cfg(target_os = "macos")]
+fn install_pinned_files(
+    cache_root: &std::path::Path,
+    directory: &std::path::Path,
+    files: &model_download::PinnedModel,
+    progress: &mut dyn FnMut(model_download::InstallProgress),
+) -> Result<(), String> {
+    if !path_is_safe_model_child(cache_root, directory) {
+        return Err("The local model folder is not safe to use".to_string());
+    }
+    std::fs::create_dir_all(directory)
+        .map_err(|_| "Could not create the local model folder".to_string())?;
+    if !path_is_safe_model_child(cache_root, directory) {
+        return Err("The local model folder is not safe to use".to_string());
+    }
+    model_download::install(
+        directory,
+        files,
+        &mut model_download::fetch_over_https,
+        progress,
+    )
+}
+
+/// For the opt-in runtime checks: downloads a pinned speech model into the app's own cache
+/// folder exactly as Settings does, and returns that folder. `progress` gets bytes done and
+/// bytes in all.
+#[cfg(target_os = "macos")]
+pub fn install_pinned_speech_model(
+    model_id: &str,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<std::path::PathBuf, String> {
+    let model = DictationModel::from_id(model_id)
+        .ok_or_else(|| "Choose one of the supported local speech models".to_string())?;
+    let files = model
+        .pinned_files()
+        .ok_or_else(|| "The selected model has no pinned files".to_string())?;
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "The local model folder is unavailable".to_string())?;
+    let directory = model_cache_directory(&home, model);
+    install_pinned_files(
+        &home.join("Library/Application Support/FluidAudio/Models"),
+        &directory,
+        files,
+        &mut |state| progress(state.bytes_done, state.bytes_total),
+    )?;
+    Ok(directory)
+}
+
 #[cfg(target_os = "macos")]
 fn cleanup_incomplete_whisper_downloads(directory: &std::path::Path, filename: &str) {
     let Ok(entries) = std::fs::read_dir(directory) else {
@@ -5840,41 +6053,30 @@ fn with_parakeet_vocabulary(
 
 #[cfg(target_os = "macos")]
 fn speech_model_inventory(home: &std::path::Path) -> Vec<DictationModelInventoryEntry> {
-    [
-        DictationModel::ParakeetV3,
-        DictationModel::ParakeetV2,
-        DictationModel::Qwen3Asr,
-        DictationModel::WhisperTiny,
-        DictationModel::WhisperBase,
-        DictationModel::WhisperSmall,
-        DictationModel::WhisperMedium,
-        DictationModel::WhisperLargeV3,
-        DictationModel::WhisperLargeV3Turbo,
-        DictationModel::WhisperLargeV3TurboQ5,
-    ]
-    .into_iter()
-    .map(|model| {
-        let directory = model_cache_directory(home, model);
-        let installed = model_files_present_for(&directory, model);
-        let size_bytes = if installed {
-            model_cache_size(&directory)
-        } else {
-            0
-        };
-        DictationModelInventoryEntry {
-            model_id: model.id(),
-            model: model.display_name(),
-            state: if installed {
-                ModelState::Installed
+    DictationModel::ALL
+        .into_iter()
+        .map(|model| {
+            let directory = model_cache_directory(home, model);
+            let installed = model_files_present_for(&directory, model);
+            let size_bytes = if installed {
+                model_cache_size(&directory)
             } else {
-                ModelState::NotInstalled
-            },
-            size_bytes,
-            removable: true,
-            also_removes_bytes: 0,
-        }
-    })
-    .collect()
+                0
+            };
+            DictationModelInventoryEntry {
+                model_id: model.id(),
+                model: model.display_name(),
+                state: if installed {
+                    ModelState::Installed
+                } else {
+                    ModelState::NotInstalled
+                },
+                size_bytes,
+                removable: true,
+                also_removes_bytes: 0,
+            }
+        })
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -5938,13 +6140,11 @@ fn dictation_model_delete(
         home.join("Library/Application Support/FluidAudio/Models")
     };
     remove_model_folder(&cache_root, &model_path)?;
-    let other_parakeet = match model {
-        DictationModel::ParakeetV2 => Some(DictationModel::ParakeetV3),
-        DictationModel::ParakeetV3 => Some(DictationModel::ParakeetV2),
-        _ => None,
-    };
-    let other_parakeet_installed = other_parakeet
-        .is_some_and(|other| model_files_present_for(&model_cache_directory(&home, other), other));
+    let other_parakeet_installed = DictationModel::ALL.into_iter().any(|other| {
+        other != model
+            && other.is_parakeet()
+            && model_files_present_for(&model_cache_directory(&home, other), other)
+    });
     if dictation::removes_parakeet_vocabulary(model, other_parakeet_installed) {
         // Best effort: Parakeet is already gone, and a leftover folder is only disk space.
         let _ = remove_model_folder(
@@ -6450,21 +6650,19 @@ fn dictation_prepare_model(
                                     .map(|()| DictationEngine::Fluid(engine))
                                     .map_err(|_| "Could not load Parakeet v3".to_string())
                             }
-                            DictationModel::Qwen3Asr => {
-                                let context = Box::new(FluidModelProgressContext {
-                                    app: app.clone(),
-                                    model,
-                                });
-                                let context_ptr = (&*context as *const FluidModelProgressContext)
-                                    .cast_mut()
-                                    .cast::<std::ffi::c_void>();
-                                engine
-                                    .init_qwen3_asr_with_progress(
-                                        fluid_model_progress_callback,
-                                        context_ptr,
-                                    )
-                                    .map(|()| DictationEngine::Fluid(engine))
-                                    .map_err(|_| "Could not load Qwen3 ASR".to_string())
+                            DictationModel::ParakeetUnifiedEn | DictationModel::Qwen3Asr => {
+                                ensure_pinned_model_files(model, &app).and_then(|directory| {
+                                    let loaded = if model == DictationModel::Qwen3Asr {
+                                        engine.init_qwen3_asr_cached(&directory)
+                                    } else {
+                                        engine.init_unified_asr_cached(&directory)
+                                    };
+                                    loaded
+                                        .map(|()| DictationEngine::Fluid(engine))
+                                        .map_err(|_| {
+                                            format!("Could not load {}", model.display_name())
+                                        })
+                                })
                             }
                             DictationModel::WhisperTiny
                             | DictationModel::WhisperBase
@@ -7836,7 +8034,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn the_dictionary_model_is_listed_after_parakeet_only_once_it_has_downloaded() {
-        use super::DictationModel::{ParakeetV2, ParakeetV3};
+        use super::DictationModel::{ParakeetUnifiedEn, ParakeetV2, ParakeetV3};
         use crate::dictation;
         let home =
             std::env::temp_dir().join(format!("officekit-inventory-{}", uuid::Uuid::new_v4()));
@@ -7877,14 +8075,15 @@ mod tests {
         let listed = super::inventory_for_home(&home);
         assert_eq!(listed.len(), speech_ids.len() + 1);
         assert_eq!(
-            ids(&listed)[..3],
+            ids(&listed)[..4],
             [
                 "parakeet_v3",
                 "parakeet_v2",
+                "parakeet_unified_en",
                 dictation::PARAKEET_VOCABULARY_ID
             ]
         );
-        let entry = &listed[2];
+        let entry = &listed[3];
         assert_eq!(entry.model, "Parakeet dictionary model");
         assert!(matches!(entry.state, super::ModelState::Installed));
         assert_eq!(
@@ -7906,11 +8105,33 @@ mod tests {
         assert_eq!(row(&listed, "parakeet_v2").map(|r| r.2), Some(0));
         assert!(row(&listed, dictation::PARAKEET_VOCABULARY_ID).is_some());
 
-        // A dictionary model left behind with no Parakeet model: not listed, since the note
-        // ("Removed with the last Parakeet model") would not be true.
+        // Parakeet Unified shares the dictionary model: on its own it is the model whose
+        // removal frees it, and beside another Parakeet model neither removal does.
+        let unified = super::model_cache_directory(&home, ParakeetUnifiedEn);
+        for file in crate::model_download::PARAKEET_UNIFIED_EN.files {
+            let path = unified.join(file.local);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::File::create(&path)
+                .and_then(|created| created.set_len(file.size))
+                .unwrap();
+        }
+        let listed = super::inventory_for_home(&home);
+        assert!(matches!(listed[2].state, super::ModelState::Installed));
+        assert_eq!(listed[2].model, "Parakeet Unified · English");
+        assert_eq!(row(&listed, "parakeet_unified_en").map(|r| r.2), Some(0));
         for model in [ParakeetV3, ParakeetV2] {
             std::fs::remove_dir_all(super::model_cache_directory(&home, model)).unwrap();
         }
+        let listed = super::inventory_for_home(&home);
+        assert_eq!(
+            row(&listed, "parakeet_unified_en").map(|r| (r.1, r.2)),
+            Some((true, 3072))
+        );
+        assert_eq!(ids(&listed)[3], dictation::PARAKEET_VOCABULARY_ID);
+
+        // A dictionary model left behind with no Parakeet model: not listed, since the note
+        // ("Removed with the last Parakeet model") would not be true.
+        std::fs::remove_dir_all(&unified).unwrap();
         assert_eq!(ids(&super::inventory_for_home(&home)), speech_ids);
 
         // It is not a speech model, so it can't be selected or deleted on its own.

@@ -309,6 +309,22 @@ pub fn dictation_preview_range(
     Some(start as usize..available_samples as usize)
 }
 
+/// A live session is fed in pieces of at least this much new sound: 0.28 s, half of one of
+/// Parakeet Unified's 0.56 s chunks, so a chunk is never held back by more than one poll.
+pub const DICTATION_LIVE_FEED_MIN_SAMPLES: u64 = DICTATION_SAMPLE_RATE * 28 / 100;
+
+/// The new sound to give a model that keeps its own live session (Parakeet Unified). Unlike
+/// `dictation_preview_range` it never repeats a sample: the session remembers what it heard.
+pub fn dictation_live_feed_range(
+    fed_samples: u64,
+    available_samples: u64,
+) -> Option<std::ops::Range<usize>> {
+    if available_samples.saturating_sub(fed_samples) < DICTATION_LIVE_FEED_MIN_SAMPLES {
+        return None;
+    }
+    Some(fed_samples as usize..available_samples as usize)
+}
+
 pub fn transcribe_qwen3_chunks(
     samples: &[f32],
     mut transcribe: impl FnMut(&[f32]) -> Result<String, String>,
@@ -347,6 +363,7 @@ pub enum ModelState {
 pub enum DictationModel {
     ParakeetV2,
     ParakeetV3,
+    ParakeetUnifiedEn,
     Qwen3Asr,
     WhisperTiny,
     WhisperBase,
@@ -358,10 +375,27 @@ pub enum DictationModel {
 }
 
 impl DictationModel {
+    /// Every model, in the order the downloaded-models list shows them. The Parakeet rows
+    /// stay together: their shared dictionary model is listed right after the last of them.
+    pub const ALL: [Self; 11] = [
+        Self::ParakeetV3,
+        Self::ParakeetV2,
+        Self::ParakeetUnifiedEn,
+        Self::Qwen3Asr,
+        Self::WhisperTiny,
+        Self::WhisperBase,
+        Self::WhisperSmall,
+        Self::WhisperMedium,
+        Self::WhisperLargeV3,
+        Self::WhisperLargeV3Turbo,
+        Self::WhisperLargeV3TurboQ5,
+    ];
+
     pub fn from_id(model_id: &str) -> Option<Self> {
         match model_id {
             "parakeet_v2" => Some(Self::ParakeetV2),
             "parakeet_v3" => Some(Self::ParakeetV3),
+            "parakeet_unified_en" => Some(Self::ParakeetUnifiedEn),
             "qwen3_asr" => Some(Self::Qwen3Asr),
             "whisper_tiny" => Some(Self::WhisperTiny),
             "whisper_base" => Some(Self::WhisperBase),
@@ -374,15 +408,36 @@ impl DictationModel {
         }
     }
 
-    /// The Parakeet versions share the dictionary model that corrects their transcripts.
+    /// The Parakeet models share the dictionary model that corrects their transcripts.
     pub const fn is_parakeet(self) -> bool {
-        matches!(self, Self::ParakeetV2 | Self::ParakeetV3)
+        matches!(
+            self,
+            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn
+        )
+    }
+
+    /// True for a model that streams: the live preview feeds it new sound and it returns the
+    /// text so far. The other models decode the preview in separate 1.5 s windows.
+    pub const fn keeps_live_session(self) -> bool {
+        matches!(self, Self::ParakeetUnifiedEn)
+    }
+
+    /// The models OfficeKit downloads itself, file by file, from a pinned commit with a size
+    /// and SHA-256 for every file. Parakeet v2 and v3 are still fetched by FluidAudio, and
+    /// Whisper is one pinned file (`whisper_sha256`).
+    pub const fn pinned_files(self) -> Option<&'static crate::model_download::PinnedModel> {
+        match self {
+            Self::ParakeetUnifiedEn => Some(&crate::model_download::PARAKEET_UNIFIED_EN),
+            Self::Qwen3Asr => Some(&crate::model_download::QWEN3_ASR_F32),
+            _ => None,
+        }
     }
 
     pub const fn id(self) -> &'static str {
         match self {
             Self::ParakeetV2 => "parakeet_v2",
             Self::ParakeetV3 => "parakeet_v3",
+            Self::ParakeetUnifiedEn => "parakeet_unified_en",
             Self::Qwen3Asr => "qwen3_asr",
             Self::WhisperTiny => "whisper_tiny",
             Self::WhisperBase => "whisper_base",
@@ -398,6 +453,7 @@ impl DictationModel {
         match self {
             Self::ParakeetV2 => "Parakeet v2 · English",
             Self::ParakeetV3 => "Parakeet v3 · Multilingual",
+            Self::ParakeetUnifiedEn => "Parakeet Unified · English",
             Self::Qwen3Asr => "Qwen3 ASR 0.6B · Multilingual",
             Self::WhisperTiny => "Whisper Tiny · Multilingual",
             Self::WhisperBase => "Whisper Base · Multilingual",
@@ -411,7 +467,7 @@ impl DictationModel {
 
     pub const fn supported_languages(self) -> &'static str {
         match self {
-            Self::ParakeetV2 => "English speech",
+            Self::ParakeetV2 | Self::ParakeetUnifiedEn => "English speech",
             Self::ParakeetV3 => "25 European languages",
             Self::Qwen3Asr => "30 languages + 22 Chinese dialects · macOS 15+",
             Self::WhisperTiny
@@ -428,6 +484,8 @@ impl DictationModel {
         match self {
             Self::ParakeetV2 => "parakeet-tdt-0.6b-v2",
             Self::ParakeetV3 => "parakeet-tdt-0.6b-v3",
+            // FluidAudio's own folder name for this repository.
+            Self::ParakeetUnifiedEn => "parakeet-unified-en-0.6b",
             Self::Qwen3Asr => "qwen3-asr-0.6b/f32",
             Self::WhisperTiny => "whisper.cpp/tiny",
             Self::WhisperBase => "whisper.cpp/base",
@@ -458,7 +516,7 @@ impl DictationModel {
         match self {
             Self::ParakeetV2 => PARAKEET_V2_JOINT_MODEL,
             Self::ParakeetV3 => PARAKEET_V3_JOINT_MODEL,
-            Self::Qwen3Asr => "",
+            Self::ParakeetUnifiedEn | Self::Qwen3Asr => "",
             Self::WhisperTiny
             | Self::WhisperBase
             | Self::WhisperSmall
@@ -478,7 +536,7 @@ impl DictationModel {
             Self::WhisperLargeV3 => Some("large-v3"),
             Self::WhisperLargeV3Turbo => Some("large-v3-turbo"),
             Self::WhisperLargeV3TurboQ5 => Some("large-v3-turbo-q5_0"),
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::Qwen3Asr => None,
+            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
         }
     }
 
@@ -491,7 +549,7 @@ impl DictationModel {
             Self::WhisperLargeV3 => Some("ggml-large-v3.bin"),
             Self::WhisperLargeV3Turbo => Some("ggml-large-v3-turbo.bin"),
             Self::WhisperLargeV3TurboQ5 => Some("ggml-large-v3-turbo-q5_0.bin"),
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::Qwen3Asr => None,
+            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
         }
     }
 
@@ -504,7 +562,7 @@ impl DictationModel {
             Self::WhisperLargeV3 => Some(3_095_033_483),
             Self::WhisperLargeV3Turbo => Some(1_624_555_275),
             Self::WhisperLargeV3TurboQ5 => Some(574_041_195),
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::Qwen3Asr => None,
+            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
         }
     }
 
@@ -531,7 +589,7 @@ impl DictationModel {
             Self::WhisperLargeV3Turbo => {
                 Some("1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69")
             }
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::Qwen3Asr => None,
+            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
         }
     }
 
@@ -924,7 +982,7 @@ pub fn model_cache_directory(home: &Path, model: DictationModel) -> PathBuf {
 }
 
 /// FluidAudio's folder for the small model that corrects dictionary words in Parakeet
-/// transcripts (CTC 110M, about 100 MB). Both Parakeet versions share it.
+/// transcripts (CTC 110M, about 100 MB). Every Parakeet model shares it.
 const PARAKEET_VOCABULARY_SLUG: &str = "parakeet-ctc-110m-coreml";
 /// The id the downloaded-models list gives the dictionary model. It is not a speech model,
 /// so `DictationModel::from_id` rejects it and it can't be selected or deleted on its own.
@@ -961,8 +1019,8 @@ pub fn parakeet_vocabulary_present(directory: &Path) -> bool {
         && is(directory.join(CTC_VOCABULARY_FILE), false)
 }
 
-/// Removing a Parakeet model also removes the shared vocabulary model, unless the other
-/// Parakeet version is still installed and needs it.
+/// Removing a Parakeet model also removes the shared vocabulary model, unless another
+/// Parakeet model is still installed and needs it.
 pub fn removes_parakeet_vocabulary(
     deleted: DictationModel,
     other_parakeet_installed: bool,
@@ -1001,6 +1059,13 @@ pub fn model_files_present_for(model_directory: &Path, model: DictationModel) ->
             && model
                 .whisper_file_size()
                 .is_some_and(|expected| metadata.len() == expected);
+    }
+
+    if model == DictationModel::ParakeetUnifiedEn {
+        // Every pinned file, at its pinned size: an interrupted download is never "installed".
+        return model
+            .pinned_files()
+            .is_some_and(|files| crate::model_download::files_present(model_directory, files));
     }
 
     if model == DictationModel::Qwen3Asr {
@@ -2060,5 +2125,305 @@ mod tests {
                 "key code {key_code} cannot be recorded or is itself a modifier"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod model_catalogue_tests {
+    use super::{
+        dictation_live_feed_range, model_cache_directory, model_files_present_for,
+        removes_parakeet_vocabulary, DictationModel, DICTATION_LIVE_FEED_MIN_SAMPLES,
+    };
+    use crate::model_download::{PARAKEET_UNIFIED_EN, QWEN3_ASR_F32};
+    use std::collections::HashSet;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "officekit-model-catalogue-{name}-{}-{}",
+                std::process::id(),
+                uuid::Uuid::new_v4()
+            ));
+            fs::create_dir_all(&path).expect("create test folder");
+            Self(path)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A file of `size` bytes that takes no room on disk.
+    fn sparse(path: &Path, size: u64) {
+        fs::create_dir_all(path.parent().expect("file has a folder")).expect("create folder");
+        fs::File::create(path)
+            .and_then(|file| file.set_len(size))
+            .expect("write sparse file");
+    }
+
+    fn install_unified(folder: &Path) {
+        for file in PARAKEET_UNIFIED_EN.files {
+            sparse(&folder.join(file.local), file.size);
+        }
+    }
+
+    #[test]
+    fn every_model_id_round_trips_and_is_listed_once() {
+        let mut ids = HashSet::new();
+        for model in DictationModel::ALL {
+            assert_eq!(DictationModel::from_id(model.id()), Some(model));
+            assert!(ids.insert(model.id()), "{} listed twice", model.id());
+            assert!(!model.display_name().is_empty());
+            assert!(!model.supported_languages().is_empty());
+        }
+        assert_eq!(ids.len(), 11);
+        assert_eq!(DictationModel::from_id("parakeet_unified"), None);
+        assert_eq!(DictationModel::from_id("PARAKEET_UNIFIED_EN"), None);
+        assert_eq!(DictationModel::from_id(""), None);
+        // The Parakeet rows are next to each other, so the dictionary model follows them all.
+        let parakeet: Vec<usize> = DictationModel::ALL
+            .iter()
+            .enumerate()
+            .filter(|(_, model)| model.is_parakeet())
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(parakeet, [0, 1, 2]);
+    }
+
+    #[test]
+    fn parakeet_unified_has_its_own_id_name_languages_and_folder() {
+        let model = DictationModel::ParakeetUnifiedEn;
+        assert_eq!(DictationModel::from_id("parakeet_unified_en"), Some(model));
+        assert_eq!(model.id(), "parakeet_unified_en");
+        assert_eq!(model.display_name(), "Parakeet Unified · English");
+        assert_eq!(model.supported_languages(), "English speech");
+        assert_eq!(
+            serde_json::to_string(&model).unwrap(),
+            "\"parakeet_unified_en\""
+        );
+        assert_eq!(
+            model_cache_directory(Path::new("/Users/test-user"), model),
+            Path::new(
+                "/Users/test-user/Library/Application Support/FluidAudio/Models/parakeet-unified-en-0.6b"
+            )
+        );
+        assert!(model.is_parakeet());
+        assert!(model.whisper_variant().is_none());
+        assert!(model.whisper_filename().is_none());
+        assert!(model.whisper_file_size().is_none());
+        assert!(model.whisper_sha256().is_none());
+        assert!(!model.whisper_supports_english_translation());
+        assert_eq!(model.joint_model(), "");
+    }
+
+    #[test]
+    fn parakeet_unified_downloads_one_streaming_encoder_the_decoder_the_joint_and_two_json_files() {
+        let files = DictationModel::ParakeetUnifiedEn
+            .pinned_files()
+            .expect("pinned files");
+        assert_eq!(
+            files.repository,
+            "FluidInference/parakeet-unified-en-0.6b-coreml"
+        );
+        assert_eq!(files.commit, "d32e972dd4315f1dc3f6be28fb2aab0ab3e80358");
+        let mut top: Vec<&str> = files
+            .files
+            .iter()
+            .map(|file| file.local.split('/').next().unwrap())
+            .collect();
+        top.dedup();
+        assert_eq!(
+            top,
+            [
+                "parakeet_unified_encoder_streaming_70_7_7_int8.mlmodelc",
+                "parakeet_unified_decoder.mlmodelc",
+                "parakeet_unified_joint_decision_single_step.mlmodelc",
+                "metadata.json",
+                "vocab.json",
+            ]
+        );
+        // Nothing is renamed on the way down, and no float or offline encoder is fetched.
+        assert!(files.files.iter().all(|file| file.remote == file.local));
+        assert!(files
+            .files
+            .iter()
+            .all(|file| !file.local.contains("encoder") || file.local.contains("_70_7_7_int8")));
+        // About 609 MB: the size the model list quotes.
+        assert_eq!(files.total_bytes(), 608_833_304);
+        for file in files.files {
+            assert_eq!(file.sha256.len(), 64);
+            assert!(file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert!(file.size > 0);
+        }
+        // Models fetched another way have no pinned table here.
+        assert!(DictationModel::ParakeetV3.pinned_files().is_none());
+        assert!(DictationModel::WhisperBase.pinned_files().is_none());
+        assert_eq!(
+            DictationModel::Qwen3Asr
+                .pinned_files()
+                .map(|files| files.commit),
+            Some("c081689ec58bcf29c2ef7c474ef78a164bda672b")
+        );
+    }
+
+    #[test]
+    fn parakeet_unified_is_installed_only_with_every_file_at_its_pinned_size() {
+        let model = DictationModel::ParakeetUnifiedEn;
+        let folder = Folder::new("unified");
+        assert!(!model_files_present_for(&folder.0, model));
+        assert!(!model_files_present_for(&folder.0.join("missing"), model));
+        install_unified(&folder.0);
+        assert!(model_files_present_for(&folder.0, model));
+        // Another model's files in the same shape do not count.
+        assert!(!model_files_present_for(
+            &folder.0,
+            DictationModel::ParakeetV3
+        ));
+
+        for file in PARAKEET_UNIFIED_EN.files {
+            let path = folder.0.join(file.local);
+            fs::remove_file(&path).expect("remove file");
+            assert!(
+                !model_files_present_for(&folder.0, model),
+                "{} missing",
+                file.local
+            );
+            sparse(&path, file.size - 1);
+            assert!(
+                !model_files_present_for(&folder.0, model),
+                "{} short",
+                file.local
+            );
+            sparse(&path, file.size);
+            assert!(model_files_present_for(&folder.0, model));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parakeet_unified_is_not_installed_through_a_link() {
+        use std::os::unix::fs::symlink;
+        let model = DictationModel::ParakeetUnifiedEn;
+        let real = Folder::new("unified-real");
+        install_unified(&real.0);
+        let other = Folder::new("unified-link");
+        let alias = other.0.join("alias");
+        symlink(&real.0, &alias).expect("link folder");
+        assert!(!model_files_present_for(&alias, model));
+
+        let vocabulary = real.0.join("vocab.json");
+        let moved = other.0.join("vocab.json");
+        fs::rename(&vocabulary, &moved).expect("move vocabulary");
+        symlink(&moved, &vocabulary).expect("link vocabulary");
+        assert!(!model_files_present_for(&real.0, model));
+    }
+
+    #[test]
+    fn the_dictionary_model_goes_with_the_last_parakeet_model_whichever_it_is() {
+        for model in [
+            DictationModel::ParakeetV2,
+            DictationModel::ParakeetV3,
+            DictationModel::ParakeetUnifiedEn,
+        ] {
+            assert!(removes_parakeet_vocabulary(model, false));
+            assert!(!removes_parakeet_vocabulary(model, true));
+        }
+        for model in DictationModel::ALL {
+            if !model.is_parakeet() {
+                assert!(!removes_parakeet_vocabulary(model, false));
+            }
+        }
+    }
+
+    /// The folders FluidAudio 0.14.8 left on disk must still count as installed after the
+    /// move to 0.18.8: same folder names, same required files, extra files ignored.
+    #[test]
+    fn models_downloaded_before_the_fluidaudio_upgrade_are_still_installed() {
+        let home = Folder::new("home");
+        let layouts: [(DictationModel, &str, &[&str], &[&str]); 3] = [
+            (
+                DictationModel::ParakeetV3,
+                "parakeet-tdt-0.6b-v3",
+                &[
+                    "Preprocessor.mlmodelc",
+                    "Encoder.mlmodelc",
+                    "Decoder.mlmodelc",
+                    "JointDecisionv3.mlmodelc",
+                ],
+                &[
+                    "config.json",
+                    "parakeet_v3_vocab.json",
+                    "parakeet_vocab.json",
+                ],
+            ),
+            (
+                DictationModel::ParakeetV2,
+                "parakeet-tdt-0.6b-v2",
+                &[
+                    "Preprocessor.mlmodelc",
+                    "Encoder.mlmodelc",
+                    "Decoder.mlmodelc",
+                    "JointDecision.mlmodelc",
+                ],
+                &["config.json", "parakeet_vocab.json"],
+            ),
+            (
+                DictationModel::Qwen3Asr,
+                "qwen3-asr-0.6b/f32",
+                &[
+                    "qwen3_asr_audio_encoder_v2.mlmodelc",
+                    "qwen3_asr_decoder_stateful.mlmodelc",
+                    // 0.14.8 also fetched the bundles the app never loads.
+                    "qwen3_asr_audio_encoder.mlmodelc",
+                ],
+                &["qwen3_asr_embeddings.bin", "vocab.json", "metadata.json"],
+            ),
+        ];
+        for (model, slug, folders, files) in layouts {
+            let directory = model_cache_directory(&home.0, model);
+            assert_eq!(
+                directory,
+                home.0
+                    .join("Library/Application Support/FluidAudio/Models")
+                    .join(slug)
+            );
+            for name in folders {
+                fs::create_dir_all(directory.join(name).join("weights")).expect("create bundle");
+            }
+            for name in files {
+                fs::write(directory.join(name), b"{}").expect("write file");
+            }
+            assert!(model_files_present_for(&directory, model), "{slug}");
+        }
+        // Every file the pinned Qwen3 download writes sits where the old download put it.
+        let old_names = [
+            "qwen3_asr_audio_encoder_v2.mlmodelc",
+            "qwen3_asr_decoder_stateful.mlmodelc",
+            "qwen3_asr_embeddings.bin",
+            "metadata.json",
+            "vocab.json",
+        ];
+        for file in QWEN3_ASR_F32.files {
+            assert_eq!(file.remote, format!("f32/{}", file.local));
+            assert!(old_names.contains(&file.local.split('/').next().unwrap()));
+        }
+    }
+
+    #[test]
+    fn a_live_session_is_fed_new_sound_once_with_no_overlap() {
+        assert_eq!(DICTATION_LIVE_FEED_MIN_SAMPLES, 4_480);
+        assert_eq!(dictation_live_feed_range(0, 0), None);
+        assert_eq!(dictation_live_feed_range(0, 4_479), None);
+        assert_eq!(dictation_live_feed_range(0, 4_480), Some(0..4_480));
+        assert_eq!(dictation_live_feed_range(4_480, 8_959), None);
+        assert_eq!(dictation_live_feed_range(4_480, 9_000), Some(4_480..9_000));
+        // A capture that was cleared under the session yields nothing rather than a bad range.
+        assert_eq!(dictation_live_feed_range(9_000, 100), None);
     }
 }

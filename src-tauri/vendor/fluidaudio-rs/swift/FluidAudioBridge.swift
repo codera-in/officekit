@@ -29,7 +29,7 @@ private final class FluidModelProgressContext: @unchecked Sendable {
         self.context = context
     }
 
-    func report(_ progress: DownloadUtils.DownloadProgress) {
+    func report(_ progress: DownloadProgress) {
         let phase: Int32
         let completedFiles: Int32
         let totalFiles: Int32
@@ -70,6 +70,8 @@ class FluidAudioBridgeInternal {
     private var qwen3StreamingManagerStorage: Any?
     /// Personal-dictionary correction for one-shot Parakeet transcription (`transcribeSamples`).
     let vocabularyBooster = ParakeetVocabularyBooster()
+    /// Parakeet Unified English, when that is the model loaded from disk (ParakeetUnifiedBridge.swift).
+    var unifiedEngine: ParakeetUnifiedEngine?
 
     init() {}
 
@@ -77,7 +79,7 @@ class FluidAudioBridgeInternal {
         version: AsrModelVersion,
         progressContext: FluidModelProgressContext? = nil
     ) async throws -> AsrModels {
-        var progressHandler: DownloadUtils.ProgressHandler?
+        var progressHandler: ProgressHandler?
         if let progressContext {
             progressHandler = { progress in progressContext.report(progress) }
         }
@@ -94,7 +96,7 @@ class FluidAudioBridgeInternal {
             modelDirectory: modelDirectory,
             repository: repository
         ) {
-            try await DownloadUtils.fetchHuggingFaceFile(from: $0, description: $1)
+            try await ModelHub.fetchFile(from: $0, description: $1)
         }
         return try await AsrModels.load(from: modelDirectory, version: version)
     }
@@ -174,6 +176,10 @@ class FluidAudioBridgeInternal {
         // collapses subsequent transcripts to ".").
         // Streaming-style chunked decoding is exposed separately via the
         // streaming ASR API (`streaming_asr_*`), which manages state explicitly.
+        if asrManager == nil, let unified = unifiedEngine {
+            let samples = try AudioConverter().resampleAudioFile(URL(fileURLWithPath: path))
+            return try unifiedTranscribeSamples(unified, samples, correctVocabulary: true)
+        }
         guard let manager = asrManager else {
             throw BridgeError.notInitialized
         }
@@ -213,6 +219,9 @@ class FluidAudioBridgeInternal {
         correctVocabulary: Bool = true
     ) throws -> (String, Float, Double, Double, Float) {
         // See `transcribeFile` for the rationale: fresh decoder state per call.
+        if asrManager == nil, let unified = unifiedEngine {
+            return try unifiedTranscribeSamples(unified, samples, correctVocabulary: correctVocabulary)
+        }
         guard let manager = asrManager else {
             throw BridgeError.notInitialized
         }
@@ -259,7 +268,7 @@ class FluidAudioBridgeInternal {
     }
 
     func isAsrAvailable() -> Bool {
-        return asrManager != nil
+        return asrManager != nil || unifiedEngine != nil
     }
 
     /// Map a kesha/espeak-style language tag to a KokoroAne variant. FluidAudio
@@ -773,41 +782,6 @@ class FluidAudioBridgeInternal {
     // MARK: - Qwen3 ASR
 
     @available(macOS 15, iOS 18, *)
-    func initializeQwen3Asr(
-        progressCallback: FluidModelProgressCallback? = nil,
-        context: UnsafeMutableRawPointer? = nil
-    ) throws {
-        let semaphore = DispatchSemaphore(value: 0)
-        var initError: Error?
-        let progressContext = progressCallback.map {
-            FluidModelProgressContext(callback: $0, context: context)
-        }
-
-        Task {
-            do {
-                let manager = Qwen3AsrManager()
-                // Models are auto-downloaded from HuggingFace on first use
-                var progressHandler: DownloadUtils.ProgressHandler?
-                if let progressContext {
-                    progressHandler = { progress in progressContext.report(progress) }
-                }
-                let modelDir = try await Qwen3AsrModels.download(progressHandler: progressHandler)
-                try await manager.loadModels(from: modelDir, computeUnits: .cpuAndNeuralEngine)
-                self.qwen3AsrManagerStorage = manager
-            } catch {
-                initError = error
-            }
-            semaphore.signal()
-        }
-
-        semaphore.wait()
-
-        if let error = initError {
-            throw error
-        }
-    }
-
-    @available(macOS 15, iOS 18, *)
     func initializeCachedQwen3Asr(directory: URL) throws {
         let semaphore = DispatchSemaphore(value: 0)
         var initError: Error?
@@ -934,15 +908,14 @@ class FluidAudioBridgeInternal {
     // MARK: - Qwen3 Streaming
 
     @available(macOS 15, iOS 18, *)
-    func initializeQwen3Streaming() throws {
+    func initializeQwen3Streaming(directory: URL) throws {
         let semaphore = DispatchSemaphore(value: 0)
         var initError: Error?
 
         Task {
             do {
                 let asrManager = Qwen3AsrManager()
-                let modelDir = try await Qwen3AsrModels.download()
-                try await asrManager.loadModels(from: modelDir)
+                try await asrManager.loadModels(from: directory)
 
                 let streamingManager = Qwen3StreamingManager(asrManager: asrManager)
                 self.qwen3AsrManagerStorage = asrManager
@@ -1145,6 +1118,7 @@ class FluidAudioBridgeInternal {
         asrManager = nil
         asrModels = nil
         asrDecoderState = nil
+        unifiedEngine = nil
         vadManager = nil
         diarizerManager = nil
         sortformerCacheLock.lock()
@@ -1223,7 +1197,7 @@ public func fluidaudio_initialize_asr_version_with_progress(
     }
 }
 
-private func cachedModelDirectory(_ path: UnsafePointer<CChar>?) -> URL? {
+func cachedModelDirectory(_ path: UnsafePointer<CChar>?) -> URL? {
     guard let path, let value = String(validatingCString: path), !value.isEmpty else { return nil }
     var isDirectory: ObjCBool = false
     guard FileManager.default.fileExists(atPath: value, isDirectory: &isDirectory),
@@ -1657,34 +1631,6 @@ public func fluidaudio_free_string(_ s: UnsafeMutablePointer<CChar>?) {
 
 // MARK: - Qwen3 ASR FFI
 
-@_cdecl("fluidaudio_initialize_qwen3_asr")
-public func fluidaudio_initialize_qwen3_asr(_ ptr: UnsafeMutableRawPointer?) -> Int32 {
-    fluidaudio_initialize_qwen3_asr_with_progress(ptr, nil, nil)
-}
-
-@_cdecl("fluidaudio_initialize_qwen3_asr_with_progress")
-public func fluidaudio_initialize_qwen3_asr_with_progress(
-    _ ptr: UnsafeMutableRawPointer?,
-    _ callback: FluidModelProgressCallback?,
-    _ context: UnsafeMutableRawPointer?
-) -> Int32 {
-    guard let ptr = ptr else { return -1 }
-    let bridge = Unmanaged<FluidAudioBridgeInternal>.fromOpaque(ptr).takeUnretainedValue()
-
-    if #available(macOS 15, iOS 18, *) {
-        do {
-            try bridge.initializeQwen3Asr(progressCallback: callback, context: context)
-            return 0
-        } catch {
-            print("Qwen3 ASR init error: \(error)")
-            return -1
-        }
-    } else {
-        print("Qwen3 ASR requires macOS 15+ or iOS 18+")
-        return -1
-    }
-}
-
 @_cdecl("fluidaudio_qwen3_transcribe_samples")
 public func fluidaudio_qwen3_transcribe_samples(
     _ ptr: UnsafeMutableRawPointer?,
@@ -1784,14 +1730,17 @@ public func fluidaudio_is_qwen3_asr_available(_ ptr: UnsafeMutableRawPointer?) -
 
 // MARK: - Qwen3 Streaming FFI
 
+/// Loads Qwen3 for streaming from a folder that already holds the model. It never downloads.
 @_cdecl("fluidaudio_initialize_qwen3_streaming")
-public func fluidaudio_initialize_qwen3_streaming(_ ptr: UnsafeMutableRawPointer?) -> Int32 {
-    guard let ptr = ptr else { return -1 }
+public func fluidaudio_initialize_qwen3_streaming(
+    _ ptr: UnsafeMutableRawPointer?, _ path: UnsafePointer<CChar>?
+) -> Int32 {
+    guard let ptr, let directory = cachedModelDirectory(path) else { return -1 }
     let bridge = Unmanaged<FluidAudioBridgeInternal>.fromOpaque(ptr).takeUnretainedValue()
 
     if #available(macOS 15, iOS 18, *) {
         do {
-            try bridge.initializeQwen3Streaming()
+            try bridge.initializeQwen3Streaming(directory: directory)
             return 0
         } catch {
             print("Qwen3 Streaming init error: \(error)")
