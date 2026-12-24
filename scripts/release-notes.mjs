@@ -124,13 +124,38 @@ export function releaseBody(entry) {
 
 // ---- Command line: used by .github/workflows/release-notes.yml. Runs gh and git with argument lists (no shell). ----
 
-const MERGE_NUMBER = /\(#(\d{1,6})\)/g;
+// Squash titles end "(#40)"; merge commits say "Merge pull request #40 from …" or "Merge #40: …".
+const MERGE_NUMBER = /\(#(\d{1,6})\)|\bMerge (?:pull request )?#(\d{1,6})\b/g;
 
-// The PR numbers in the commit subjects between two tags, from commits like "feat(ui): … (#40)".
+// The PR numbers in the commit subjects between two tags.
 export function pullNumbersFromSubjects(subjects) {
   const numbers = new Set();
-  for (const subject of subjects) for (const [, number] of String(subject).matchAll(MERGE_NUMBER)) numbers.add(Number(number));
+  for (const subject of subjects) {
+    for (const [, squash, merge] of String(subject).matchAll(MERGE_NUMBER)) numbers.add(Number(squash || merge));
+  }
   return [...numbers];
+}
+
+// Only pull requests merged into main reach users. A pull request merged into a feature branch is part of the
+// one that later merged to main, and that one carries its notes.
+export function isReleasePullRequest(pr) {
+  return String(pr?.baseRefName || '') === 'main';
+}
+
+// Compares "X.Y.Z" versions: negative, zero or positive.
+export function compareVersions(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let index = 0; index < 3; index += 1) if (x[index] !== y[index]) return x[index] - y[index];
+  return 0;
+}
+
+// Releases already published keep the notes they were published with (the history file). Only releases newer
+// than the newest one in that file are built from pull requests.
+export function withHistory(history, computed) {
+  const frozen = history.versions;
+  const newest = frozen[0]?.version;
+  const fresh = computed.versions.filter(entry => !newest || compareVersions(entry.version, newest) > 0);
+  return { schema: 1, versions: [...fresh, ...frozen].slice(0, FEED_MAX_VERSIONS) };
 }
 
 async function runCli(argv) {
@@ -146,16 +171,21 @@ async function runCli(argv) {
   const releases = JSON.parse(run('gh', ['release', 'list', '--limit', '60', '--json', 'tagName,publishedAt']))
     .filter(release => /^v\d/.test(release.tagName))
     .sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));
+  const history = JSON.parse(fs.readFileSync(new URL('./release-notes-history.json', import.meta.url), 'utf8'));
+  if (!isValidFeed(history)) throw new Error('scripts/release-notes-history.json is not a valid feed');
+  const newest = history.versions[0]?.version;
   const feedInput = [];
   for (let index = 0; index < releases.length && feedInput.length < FEED_MAX_VERSIONS; index += 1) {
     const release = releases[index];
+    if (newest && compareVersions(release.tagName.slice(1), newest) <= 0) break;
     const previous = releases[index + 1]?.tagName;
     const range = previous ? `${previous}..${release.tagName}` : release.tagName;
     const subjects = run('git', ['log', '--format=%s', range]).split('\n').filter(Boolean);
     const pullRequests = [];
     for (const number of pullNumbersFromSubjects(subjects)) {
       try {
-        pullRequests.push(JSON.parse(run('gh', ['pr', 'view', String(number), '--json', 'title,body'])));
+        const pr = JSON.parse(run('gh', ['pr', 'view', String(number), '--json', 'title,body,baseRefName']));
+        if (isReleasePullRequest(pr)) pullRequests.push(pr);
       } catch { /* a PR that cannot be read is skipped, never guessed */ }
     }
     if (!pullRequests.length) {
@@ -163,7 +193,7 @@ async function runCli(argv) {
     }
     feedInput.push({ version: release.tagName.slice(1), date: release.publishedAt.slice(0, 10), pullRequests });
   }
-  const feed = buildFeed(feedInput);
+  const feed = withHistory(history, buildFeed(feedInput));
   const current = feed.versions.find(entry => entry.version === tag.slice(1));
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'releases.json'), `${JSON.stringify(feed, null, 2)}\n`);

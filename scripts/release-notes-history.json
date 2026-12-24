@@ -1,0 +1,272 @@
+{
+  "schema": 1,
+  "versions": [
+    {
+      "version": "1.1.2",
+      "date": "2026-12-24",
+      "new": [
+        "Python starts only when a tool needs it and stops when idle, so OfficeKit uses less memory."
+      ],
+      "improved": [
+        "The clipboard, dictation and menu-bar stats work without Python."
+      ],
+      "fixed": [
+        "The window no longer freezes briefly every few seconds when menu-bar stats are on.",
+        "The app tour is readable again, and you can see the app behind it."
+      ]
+    },
+    {
+      "version": "1.0.193",
+      "date": "2026-12-22",
+      "new": [
+        "Suggest file names from what is inside the files",
+        "Add your own notes and a summary made on this Mac",
+        "Write who said what and when, and ask when a call ends",
+        "Keep a meeting through a crash and say when a side goes silent"
+      ],
+      "improved": [],
+      "fixed": [
+        "Keep the audio until own notes are safe, and keep Timestamp rows in place",
+        "Address the review of meetings and rename by content",
+        "List the installed version only from the \"Updated to\" banner",
+        "Keep soft speech and short replies in the transcript",
+        "Keep the noted length when an update to it is cut short",
+        "Never delete a starting recording and say which missing part can be retried",
+        "Keep the running recording locked when a second Start is refused",
+        "Hand the last audio over at Stop and keep meetings with the same notes apart",
+        "Mix both sides of a call, keep the last words and save coached meetings",
+        "Show the version just installed in What's new"
+      ]
+    },
+    {
+      "version": "1.0.192",
+      "date": "2026-12-21",
+      "new": [
+        "Meeting coaching, saved-meeting card, install progress and release notes",
+        "Clean up lists Android emulators, Android system images and iOS simulator runtimes under Developer devices. None is ticked by default.",
+        "Clean up can move Claude session history to the Trash, with a warning when you tick it. Your memory notes stay.",
+        "a collapsed System Data list explains what else takes space on your Mac."
+      ],
+      "improved": [
+        "the Checking screen shows steady progress and no bottom bar until there is something to do."
+      ],
+      "fixed": [
+        "Open the tool chosen during startup when the first-run tour closes",
+        "Stop the Tools page jumping and open tools chosen during startup",
+        "Clean up labels say what will happen and follow the ticks",
+        "a check no longer fails with \"inconsistent storage response\" when a cache folder was used today."
+      ]
+    },
+    {
+      "version": "1.0.190",
+      "date": "2026-12-17",
+      "new": [],
+      "improved": [],
+      "fixed": [
+        "Clean up labels say what will happen and follow the ticks"
+      ]
+    },
+    {
+      "version": "1.0.188",
+      "date": "2026-12-16",
+      "new": [
+        "Meeting coaching, saved-meeting card, install progress and release notes"
+      ],
+      "improved": [],
+      "fixed": []
+    },
+    {
+      "version": "1.0.187",
+      "date": "2026-12-15",
+      "new": [
+        "Clean up lists Android emulators, Android system images and iOS simulator runtimes under Developer devices. None is ticked by default.",
+        "Clean up can move Claude session history to the Trash, with a warning when you tick it. Your memory notes stay.",
+        "a collapsed System Data list explains what else takes space on your Mac."
+      ],
+      "improved": [
+        "the Checking screen shows steady progress and no bottom bar until there is something to do."
+      ],
+      "fixed": [
+        "a check no longer fails with \"inconsistent storage response\" when a cache folder was used today."
+      ]
+    },
+    {
+      "version": "1.0.174",
+      "date": "2026-12-13",
+      "new": [
+        "Auto crop finds the content's edges",
+        "Correct dictionary words in Parakeet transcripts",
+        "Click to place a stamp, and a Frame tool",
+        "One-point sized stamps and a final frame operation in the engine",
+        "Offer every one-shot tool to AI agents, enforced in CI",
+        "Cancel a running task from the activity strip"
+      ],
+      "improved": [],
+      "fixed": [
+        "Read the current image from a fresh render, not the last saved file",
+        "Address CodeRabbit review on PR #63",
+        "Keep the original font, size and colour when editing text",
+        "Render large pages at the largest preview scale that fits"
+      ]
+    },
+    {
+      "version": "1.0.171",
+      "date": "2026-12-12",
+      "new": [
+        "Liquid glass for the main window",
+        "Agent calls are logged to ~/Library/Logs/OfficeKit/agent.log, without file contents or secrets."
+      ],
+      "improved": [
+        "Agent errors now say what went wrong, and a licence refusal says how to fix it.",
+        "The agent docs and skill explain how to grant folder access: Settings → AI agents → Read from → Change…",
+        "The MCP server follows OfficeKit relaunches without restarting the agent. On Windows, paid agent tools still run in-process."
+      ],
+      "fixed": [
+        "Agent CLI and MCP paid tools (for example pdf text) work while OfficeKit is open and activated, instead of failing with \"HTTP 403: None\".",
+        "The capture bar now shows a spinner next to \"Masking personal details…\" and \"Compressing…\", so you can tell a running job from a stuck one."
+      ]
+    },
+    {
+      "version": "1.0.166",
+      "date": "2026-12-11",
+      "new": [
+        "Glass setting in Settings > General (Clear, Tinted or Solid) for the capture bar, dictation HUD, Stats drawers, Quick Access and Speech Coach on macOS."
+      ],
+      "improved": [
+        "text on the floating overlays and Stats drawers is easier to read on glass, in light and dark."
+      ],
+      "fixed": []
+    },
+    {
+      "version": "1.0.165",
+      "date": "2026-12-11",
+      "new": [
+        "Mask PII on the screenshot capture card: one click (or ⌘M) hides emails, phone numbers, names, card numbers, faces and codes, all on your Mac.",
+        "Settings › Screenshots › Capture bar › Privacy: mask style, faces, codes, and mask every new screenshot.",
+        "Dictation shows \"Getting mic ready…\" until the mic actually hears you, then \"Listening — speak now\".",
+        "Settings › Dictation › Ready sound (optional) and Keep mic ready (2 seconds by default)."
+      ],
+      "improved": [
+        "Ergonomics reminders count only the time you're actively using the Mac, and a break of 5 minutes or more resets eye rest and stretch.",
+        "The window layout shortcuts panel is grouped, with a diagram for each layout and easier-to-read keys.",
+        "Speech Coach Live Workspace shows fixes right on your words, with a numbered rule key."
+      ],
+      "fixed": [
+        "Settings rows no longer squash buttons or labels (Transcript history, Record shortcut)."
+      ]
+    },
+    {
+      "version": "1.0.164",
+      "date": "2026-12-10",
+      "new": [],
+      "improved": [
+        "Dictation now shows \"Starting microphone…\" until the microphone is really delivering sound, then \"Listening…\".",
+        "The microphone stays ready for 30 seconds after a dictation, so the first words of the next one are not lost (macOS)."
+      ],
+      "fixed": [
+        "A muted or dead microphone is reported after 3 seconds while you hold the key, not after you finish speaking."
+      ]
+    },
+    {
+      "version": "1.0.163",
+      "date": "2026-12-09",
+      "new": [
+        "Media Toolkit drop-first layout, YouTube/X link message, clipboard image thumbnails",
+        "Check for updates… in the Help (?) menu. It shows while your licence is active, in the same spot as Update to … when an update is found."
+      ],
+      "improved": [
+        "Tools page category counts include the search-only options in each category, and All counts every tool and option that search finds."
+      ],
+      "fixed": [
+        "the update download view names Check for updates… in the Help menu instead of the removed refresh button."
+      ]
+    },
+    {
+      "version": "1.0.161",
+      "date": "2026-12-09",
+      "new": [
+        "Even and odd PDF pages, blank-page removal, page reversal, date stamps, permission restriction and PDF inspection (fonts, attachments, security).",
+        "N-up, booklet, crop margins, header and footer, Bates numbering, PDF compare and interleave, and Markdown, text or HTML to PDF.",
+        "Receipt, quote, proforma, credit note, purchase order, packing slip and expense report documents, with amounts written in words.",
+        "CSV workbench: profile, clean and explore, find duplicates, validate rules, chart.",
+        "Sort and clean lines, find, replace and extract, and a Markdown editor with preview, outline and HTML export.",
+        "Select files in Finder and press ⌃⌥Space: the launcher offers \"Use N files selected in Finder\" and lists the tools that fit them."
+      ],
+      "improved": [],
+      "fixed": [
+        "Legacy check-in deadline is the build's commit time plus 60 days",
+        "When dictation gets no sound or only silence, the overlay now says so and points to the Sound input setting.",
+        "On macOS, OfficeKit's background process no longer stays running after the app is gone.",
+        "Battery health in System overview now matches the Maximum Capacity shown in System Settings."
+      ]
+    },
+    {
+      "version": "1.0.157",
+      "date": "2026-12-07",
+      "new": [],
+      "improved": [],
+      "fixed": [
+        "Opening a file from Finder before startup no longer aborts"
+      ]
+    },
+    {
+      "version": "1.0.155",
+      "date": "2026-12-07",
+      "new": [
+        "Tools page is simpler, with live storage, memory, clipboard and dictation tiles",
+        "Change shortcuts in one list during setup",
+        "What's new lists changes from the latest releases, in the app and in the Quick controls update row",
+        "Install and restart from the update dialog",
+        "Join a starting meeting from its reminder when it has a video link",
+        "Format and compression on the screenshot preview card"
+      ],
+      "improved": [
+        "Reminder cards are smaller, with a grab bar to move them",
+        "Window Manager shortcuts open from Quick controls",
+        "Preview close delay offers 30 seconds, 1, 2 and 5 minutes",
+        "Speech Coach auto-clear starts at 2 minutes"
+      ],
+      "fixed": [
+        "Traffic lights are centred in the title bar"
+      ]
+    },
+    {
+      "version": "1.0.153",
+      "date": "2026-12-05",
+      "new": [
+        "21 UI/UX improvements across tools, settings, drawers and chrome"
+      ],
+      "improved": [],
+      "fixed": []
+    },
+    {
+      "version": "1.0.151",
+      "date": "2026-12-04",
+      "new": [
+        "Weekly license check-in, removed state and 60-day offline window",
+        "Screenshot editor refresh, Choose in the work area, update banner",
+        "Buy now opens the checkout page while unlicensed",
+        "Progress bar while the report sends",
+        "New layout, same features",
+        "Remove the always-on Air-Gapped Shield banner",
+        "Move the capture bar settings to Settings",
+        "My reports in Help & feedback, with status",
+        "Add a Desktops menu-bar item with names, colours, Go to and switch banner",
+        "Review Antigravity, Gemini, Cursor and Windsurf cache and history",
+        "Floating screenshot capture bar for macOS",
+        "Update dialog with in-place, checksum-verified download",
+        "Dev unlock for contributors, fail-closed API token, loopback Host check"
+      ],
+      "improved": [],
+      "fixed": [
+        "Clipboard view switch overlapped; closed Show cards stretched",
+        "The card flickered under a still pointer",
+        "Light washes with an opacity stayed light in dark mode",
+        "The Desktops menu was empty and \"not available\" on macOS 27",
+        "Pressing Done no longer brings OfficeKit forward",
+        "The reminder no longer blocks clicks, and background errors are not modal",
+        "Keep raw audio actually saves recordings"
+      ]
+    }
+  ]
+}
