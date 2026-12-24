@@ -237,6 +237,92 @@ def test_a_workbook_whose_cells_do_not_say_where_they_are_is_reviewed_as_a_list_
         assert made.status_code == 200
 
 
+def customers(rows, mails=50):
+    """A customer list: a name in every row (600 different people), an email in the first few."""
+    first = ["Jordan", "Priya", "Mateo", "Ingrid", "Tomas", "Aiko", "Farah", "Lucas", "Nadia", "Oscar", "Wanjiru", "Elena", "Kofi", "Sofia", "Dmitri", "Amara", "Henrik", "Leila", "Marco", "Yuki"]
+    last = ["Ellis", "Raman", "Cruz", "Nilsson", "Novak", "Tanaka", "Haddad", "Moreau", "Petrov", "Okafor", "Kamau", "Rossi", "Mensah", "Silva", "Volkov",
+            "Bianchi", "Larsen", "Karimi", "Conti", "Sato", "Brandt", "Keller", "Dubois", "Ortega", "Jensen", "Kowalski", "Marin", "Fischer", "Lindqvist", "Abara"]
+    return [["id", "name", "email", "city", "plan"]] + [
+        [str(index + 1), f"{first[index % 20]} {last[index // 20 % 30]}", f"c{index}@example.com" if index < mails else "", "Leeds", "Basic"] for index in range(rows)]
+
+
+def as_csv(rows):
+    return "\n".join(",".join(row) for row in rows).encode()
+
+
+def test_a_large_file_with_a_name_column_is_scanned_without_its_column_names_and_says_so(monkeypatch):
+    # Its 3,000 names are over the limit of 2,000 finds; the file is not refused for what only this search adds.
+    monkeypatch.setattr(PiiRedactionEngine, "_read_names", staticmethod(lambda text: []))
+    content = as_csv(customers(3000))
+    report = PiiRedactionEngine.scan("customers.csv", content)
+    assert report["column_values_skipped"] is True
+    assert [match["value"] for match in report["matches"]] == [f"c{index}@example.com" for index in range(50)]
+    review = PiiRedactionEngine.review("customers.csv", content)
+    ids = [match["id"] for match in report["matches"]]
+    assert review["column_values_skipped"] is True and [match["id"] for match in review["matches"]] == ids
+    for mode in ("mask", "redact"):
+        copy, _, _ = PiiRedactionEngine.redact("customers.csv", content, ids, mode=mode)
+        assert b"c0@example.com" not in copy and b"c49@example.com" not in copy and copy.count(b"Jordan Ellis") == 5
+    with TestClient(app) as client:
+        headers = {"authorization": f"Bearer {app.state.api_token}"} if getattr(app.state, "api_token", None) else {}
+        for route in ("scan", "review"):
+            answer = client.post(f"/api/privacy/pii/{route}", files={"file": ("customers.csv", content)}, headers=headers)
+            assert answer.status_code == 200 and answer.json()["column_values_skipped"] is True and len(answer.json()["matches"]) == 50
+        made = client.post("/api/privacy/pii/redact", files={"file": ("customers.csv", content)}, headers=headers, data={"selected_ids": json.dumps(ids)})
+        assert made.status_code == 200 and b"c0@example.com" not in made.content
+
+
+def test_a_file_within_the_limit_keeps_its_column_names_and_a_file_over_it_on_patterns_alone_is_still_refused(monkeypatch):
+    monkeypatch.setattr(PiiRedactionEngine, "_read_names", staticmethod(lambda text: []))
+    content = as_csv(customers(1500))
+    for report in (PiiRedactionEngine.scan("customers.csv", content), PiiRedactionEngine.review("customers.csv", content)):
+        labels = [match["label"] for match in report["matches"]]
+        assert report["column_values_skipped"] is False and labels.count("Person name") == 1500 and labels.count("Email address") == 50
+    assert PiiRedactionEngine.scan("note.txt", f"Write to {MAIL}".encode())["column_values_skipped"] is False
+    # Exactly at the limit nothing is dropped: 1,950 names and 50 emails.
+    assert len(PiiRedactionEngine.scan("customers.csv", as_csv(customers(1950)))["matches"]) == 2000
+    too_many = as_csv(customers(2001, mails=2001))
+    for read in (PiiRedactionEngine.scan, PiiRedactionEngine.review):
+        with pytest.raises(PiiRedactionError, match="too many possible matches"):
+            read("customers.csv", too_many)
+    with pytest.raises(PiiRedactionError, match="too many possible matches"):
+        PiiRedactionEngine.redact("customers.csv", too_many, [])
+    with TestClient(app) as client:
+        headers = {"authorization": f"Bearer {app.state.api_token}"} if getattr(app.state, "api_token", None) else {}
+        assert client.post("/api/privacy/pii/scan", files={"file": ("customers.csv", too_many)}, headers=headers).status_code == 422
+
+
+def test_a_large_workbook_and_a_large_picture_fall_back_the_same_way_and_their_copies_are_made(monkeypatch):
+    openpyxl = pytest.importorskip("openpyxl")
+    monkeypatch.setattr(PiiRedactionEngine, "_read_names", staticmethod(lambda text: []))
+    book, out = openpyxl.Workbook(), io.BytesIO()
+    for row in customers(2100, mails=3):
+        book.active.append(row)
+    book.save(out)
+    report = PiiRedactionEngine.scan("customers.xlsx", out.getvalue())
+    assert report["column_values_skipped"] is True and [match["value"] for match in report["matches"]] == ["c0@example.com", "c1@example.com", "c2@example.com"]
+    review = PiiRedactionEngine.review("customers.xlsx", out.getvalue())
+    ids = [match["id"] for match in report["matches"]]
+    assert review["column_values_skipped"] is True and [match["id"] for match in review["matches"]] == ids
+    assert {match["block"] for match in review["matches"]} <= {block["id"] for block in review["blocks"]}
+    copy, _, _ = PiiRedactionEngine.redact("customers.xlsx", out.getvalue(), ids, mode="redact")
+    cells = zipfile.ZipFile(io.BytesIO(copy)).read("xl/worksheets/sheet1.xml").decode()
+    assert "c0@example.com" not in cells and cells.count("[REDACTED]") == 3 and "Jordan Ellis" in cells
+    # A picture: a name given once by its label, then said on 2,100 more lines.
+    word = lambda text, x, line: {"text": text, "x": x, "width": 60, "center_y": 10 + 20 * line, "height": 12}
+    lines = [[word("Customer:", 0, 0), word("Jordan", 70, 0), word("Ellis", 140, 0)]] + [[word("Jordan", 0, line), word("Ellis", 70, line)] for line in range(1, 2101)]
+    picture = io.BytesIO()
+    Image.new("RGB", (220, 300), "white").save(picture, "PNG")
+    seen = [item for line in lines for item in line]
+    report = PiiRedactionEngine.scan("list.png", picture.getvalue(), ocr_observations=seen)
+    assert report["column_values_skipped"] is True and [match["value"] for match in report["matches"]] == ["Jordan Ellis"]
+    copy, _, _ = PiiRedactionEngine.redact("list.png", picture.getvalue(), [report["matches"][0]["id"]], ocr_observations=seen, mode="redact")
+    assert Image.open(io.BytesIO(copy)).getpixel((100, 10)) == (0, 0, 0)
+    few = [item for line in lines[:40] for item in line]
+    report = PiiRedactionEngine.scan("list.png", picture.getvalue(), ocr_observations=few)
+    assert report["column_values_skipped"] is False and len(report["matches"]) == 40
+
+
 def test_the_name_reader_is_checked_and_can_be_missing():
     from types import SimpleNamespace
     from officekit.engines.engine_macos_ocr import VisionOcrError, VisionOcrUnavailable, read_names

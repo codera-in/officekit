@@ -1,6 +1,6 @@
 # OfficeKit MCP and agent skill support
 
-Version: 1.4.0 (2026-12-23) · The app owns the agent session, and an agent call starts the Python API when it is not running. Earlier: 1.3.3 (2026-12-15) · The startup-items and security-status agent reads are development-only (not in the release profile). Earlier: 1.3.2 (2026-12-14) · System `startup-items` and `security-status` (read-only); Applications removal and startup item changes stay in the app. 1.3.1 (2026-12-13) · Image `read-text` (Copy text, OCR on this Mac). 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
+Version: 1.4.1 (2026-12-25) · `pii-scan` can answer `column_values_skipped: true`. Earlier: 1.4.0 (2026-12-23) · The app owns the agent session, and an agent call starts the Python API when it is not running. Earlier: 1.3.3 (2026-12-15) · The startup-items and security-status agent reads are development-only (not in the release profile). Earlier: 1.3.2 (2026-12-14) · System `startup-items` and `security-status` (read-only); Applications removal and startup item changes stay in the app. 1.3.1 (2026-12-13) · Image `read-text` (Copy text, OCR on this Mac). 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
 every route is offered or excluded with a reason (CI-enforced), `help <group>` lists actions, and
 two-file tools take their files in order. Earlier: 1.2.0 (2026-12-11), agent tools served by the
 running app, readable licence errors and the call log; 1.1.1 (2026-10-21).
@@ -122,6 +122,8 @@ about 100 tokens (was 80); skill body about 970 tokens, loaded only when the ski
 
 - `pii-scan` returns findings as type, location and a partial hint (`•••••••••••••.com`), never
   the raw value, matching the app's default Mask behaviour. `pii-redact` works on finding ids.
+  When `pii-scan` answers `column_values_skipped: true`, the file was too large for its name,
+  address and birthday columns to be searched; the agent tells the user those are not in the findings.
 - Inputs must be inside allowed folders: `OFFICEKIT_MCP_ALLOWED_DIRS` (path-separator list),
   default the working directory, `~/Documents`, `~/Downloads`, `~/Desktop` and the output folder.
   To grant more folders, open Settings → AI agents in the app and choose **Change…** next to
