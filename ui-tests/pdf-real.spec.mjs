@@ -311,7 +311,7 @@ test('Compare: two scans with no text say so and open on Visual', async ({ page 
   await choose(page, [pdfFile('a.pdf'), pdfFile('b.pdf')]);
   await page.locator('#b-act').click();
   await expect(page.locator('#tresult .errline')).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('#tresult .errline')).toContainText('no selectable text');
+  await expect(page.locator('#tresult .errline')).toHaveText(/no selectable text to compare\. The pages are side by side below\.$/);
   await expect(page.locator('[data-ttab="Visual"]')).toHaveAttribute('aria-selected', 'true');
 });
 
