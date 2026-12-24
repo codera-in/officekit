@@ -1,6 +1,6 @@
 # Shared file intake for window drops and Finder Open With — HLD
 
-**Version:** 1.1.0 · 2026-12-23 · Drops go to the open tool; one folder is accepted. Earlier: 1.0.8 · 2026-10-25 · Record review fixes for filtered tool choice, assertive intake errors, and pre-stream file validation. Earlier: 1.0.7.
+**Version:** 1.1.1 · 2026-12-24 · A dropped folder that holds everything is only read. Earlier: 1.1.0 · 2026-12-23 · Drops go to the open tool; one folder is accepted. Earlier: 1.0.8 · 2026-10-25 · Record review fixes for filtered tool choice, assertive intake errors, and pre-stream file validation. Earlier: 1.0.7.
 Status: Implemented; Rust/API/UI suites and the signed ARM64 DMG smoke test pass. Bundle associations are present at alternate rank. Installed Finder delivery and native drag gesture acceptance remain manual checks.
 Requirements: `review/file-open-and-drop/requirements.md`.
 Approved mock decision: recorded in the requirements and `docs/ARCHITECTURE.md`; visual preview was removed after approval.
@@ -148,7 +148,7 @@ The API contract is version 1.91.3. Existing app bearer and native-grant checks 
 - Content reads use the existing selection store's descriptor-relative no-follow open, identity-at-open and identity-after-read checks; failure is closed and mapped to fixed safe errors. `Cache-Control: no-store`; no partial download is surfaced as a valid input.
 - App-bearer auth applies to content reads; native-grant auth applies to native selection creation. A guessed or expired opaque ID must not disclose host paths or file bytes.
 - No AI model, provider, telemetry, or external network call is used for file matching. Extension/MIME and simple signature hints select candidate tools only; destination parsers validate contents.
-- Opening or dropping a file never changes it. The grant is read-write since 2026-12-23, because Rename acts on the originals after the user confirms; no other tool writes to them. Existing tools own output-grant, no-overwrite, confirmation, and cleanup semantics.
+- Opening or dropping a file never changes it. The grant is read-write since 2026-12-23, because Rename acts on the originals after the user confirms; no other tool writes to them. A dropped folder that holds everything is registered read only instead: the filesystem root or a top-level folder, the home folder or a folder above it, and a system folder or anything inside one (`dropped_folder_grant` in `src-tauri/src/workspace_native.rs`). Find, Compare and ZIP still work on it; Rename needs the folder chosen in its own panel. Existing tools own output-grant, no-overwrite, confirmation, and cleanup semantics.
 
 ## 9. Failure and degraded states
 

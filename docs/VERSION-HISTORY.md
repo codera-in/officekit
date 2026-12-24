@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-24 | docs/hld/file-intake.md | 1.1.0 → 1.1.1 | A dropped folder that holds everything (the disk, the home folder, a system folder) is registered read only; other dropped folders stay read-write for Rename (phase 1 review finding). |
 | 2026-12-24 | API-CONTRACT.md | 1.140.0 → 1.140.1 | A place marked by hand is hidden whole (`[REDACTED]`) in a masked text or Office copy, as it already was in PDFs and pictures (phase 1 review finding). |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.19.0 → 1.19.1 | Menu bar panels close on a press outside them. Quick controls is a floating panel, over full-screen apps too. A plugged-in cable shows at once. |
 | 2026-12-23 | docs/TESTING.md | 1.20.5 → 1.20.6 | The same. |
