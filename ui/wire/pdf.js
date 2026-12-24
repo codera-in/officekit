@@ -370,6 +370,7 @@ if(OfficeKitData.source==='real'){
     if(id==='b-dl') return download(spec);
     if(id==='b-copy') return copy(spec);
   };
+  FENCE.runs.push(spec=>isPdf(spec));
   const runAction_pdf=runAction;
   runAction=function(){ const spec=st.spec; if(isPdf(spec)&&!spec.custom) return pdfRun(spec); return runAction_pdf.apply(this,arguments); };
 

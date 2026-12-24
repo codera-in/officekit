@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
-const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'zones.js', 'choose.js', 'suggest.js', 'hide.js', 'hide-sample.js', 'plain.js', 'polish.js', 'work.js', 'board.js', 'desk.js', 'main.js'];
+const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'settings-sample.js', 'zones.js', 'choose.js', 'suggest.js', 'hide.js', 'hide-sample.js', 'plain.js', 'polish.js', 'work.js', 'board.js', 'desk.js', 'main.js'];
 
 // JSON that is safe inside a script and has no raw "<".
 const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
@@ -697,6 +697,41 @@ export function shippedSourceSwitch(source) {
   return source.replace(found[0], 'const fixture = false; // the shipped build has no fixture source');
 }
 
+// A wire file's work is its top-level `if(OfficeKitData.source==='real'…){ … }` statements; everything else at its top
+// level is a declaration later files share. Each statement becomes a wiring step: it runs in a try of its own, so a
+// step that throws is recorded (ui/data/wiring.js) and the steps after it still run. Only the statement is wrapped,
+// which is already a block, so no declaration changes scope. A step whose end cannot be found, or a top-level `if` of
+// another shape, stops the build by name.
+export function wireSteps(file, source) {
+  const lines = source.split('\n'), out = [];
+  const fail = (line, why) => { throw new Error(`build-app-ui: ${why.replace('%', `ui/wire/${file} (line ${line + 1})`)}. Update the file or wireSteps in scripts/build-app-ui.mjs.`); };
+  const whole = text => { try { new vm.Script(`'use strict';()=>{\n${text}\n}`); return true; } catch { return false; } };
+  let steps = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^if\b/.test(lines[i])) { out.push(lines[i]); continue; }
+    if (!/^if\(OfficeKitData\.source==='real'.*\{$/.test(lines[i])) fail(i, '% has a top-level "if" that is not a wiring step');
+    // The statement ends at a "}" in the first column; one inside a string of the step is told apart by reading the step.
+    let end = i;
+    do { end = lines.indexOf('}', end + 1); } while (end > 0 && !whole(lines.slice(i, end + 1).join('\n')));
+    if (end < 0) fail(i, 'a wiring step in % has no end');
+    out.push('try{', ...lines.slice(i, end + 1), `}catch(e){ OfficeKitWiring.fail(${JSON.stringify(`ui/wire/${file}`)},e); }`);
+    steps++; i = end;
+  }
+  return { source: out.join('\n'), steps };
+}
+
+// What only the fixture build has: the sample sources that stand in for an engine. A sample file is one named
+// *-sample.js, and the shipped build leaves it out, so nothing can run on a sample there, wired or not. If a name such
+// a file declares is still in the shipped bundle, the build stops by name.
+const SAMPLE_FILE = /-sample\.js$/;
+export function shippedWithoutSamples(js, samples) {
+  for (const [file, source] of Object.entries(samples)) {
+    const left = [...source.matchAll(/^(?:const|let|function) ([A-Za-z_$][\w$]*)/gm)].map(m => m[1]).filter(name => new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(js));
+    if (left.length) throw new Error(`build-app-ui: the shipped bundle still names ${left.join(', ')} from the sample file ui/look/${file}. Sample sources are for the fixture build only.`);
+  }
+  return js;
+}
+
 // fixture: the test-only build for the parity and motion specs (served under /fixture/ by ui-test-static-server).
 // It keeps the fixture switch and adds the prototype's review harness (ui/fixture/harness.js). Never shipped.
 export async function writeAppBundle({ root, outDir, fixture = false }) {
@@ -704,7 +739,7 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
   const protoFiles = await readdir(path.join(ui, 'proto'));
   const parity = ext => protoFiles.filter(f => f.startsWith('parity-') && f.endsWith(ext)).sort();
-  const order = [...APP_ORDER_HEAD, ...parity('.js'), ...APP_ORDER_TAIL];
+  const order = [...APP_ORDER_HEAD, ...parity('.js'), ...APP_ORDER_TAIL].filter(f => fixture || !SAMPLE_FILE.test(f));
   const specFiles = (await readdir(path.join(ui, 'specs'))).filter(f => f.endsWith('.js')).sort();
 
   const tools = JSON.parse(await read('tools.json')).map(({ id, n, c, d, free }) => ({ id, n, c, d, free }));
@@ -712,10 +747,11 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   // The new look (ui/look) draws over the prototype's own pages: its data goes in first, its page code before polish.js.
   const look = `const OfficeKitLook=(()=>{\n${(await Promise.all(['catalog.mjs', 'pics.mjs', 'scenes.mjs', 'pages.mjs'].map(f => read('look', f)))).join('\n').replace(/^import .*\n/gm, '').replace(/^export /gm, '')}\nreturn Object.freeze({LIST,FOLD,GROUP,CALLED,SAME,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});\n})();`;
-  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|choose|suggest|hide|hide-sample|plain|work|board|desk)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
-  // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js', 'helper.js'].map(f => read('wire', f)))).join('\n');
-  const dataFiles = await Promise.all(['api.js', 'source.js', 'helper.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'speech.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
+  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|settings-sample|zones|choose|suggest|hide|hide-sample|plain|work|board|desk)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
+  // The app's own wiring, run after the prototype's startup in the same scope, each step in a try of its own
+  // (wireSteps). fence.js goes first and owned.js last: between them every wire file takes its part of the prototype.
+  const wire = (await Promise.all(['fence.js', 'licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js', 'helper.js', 'owned.js'].map(async f => wireSteps(f, await read('wire', f)).source))).join('\n');
+  const dataFiles = await Promise.all(['api.js', 'source.js', 'wiring.js', 'helper.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'speech.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
   if (!fixture) dataFiles[1] = shippedSourceSwitch(dataFiles[1]);
   const data = dataFiles.join('\n');
   const harness = fixture ? await read('fixture', 'harness.js') : '';
@@ -1000,6 +1036,8 @@ return Object.freeze({markdown:window.OfficeKitMarkdownView,pdf:window.OfficeKit
 })();`;
   const screenshot = screenshotEditorSource(legacyHtml, await asset('officekit-workspace.js'),
     Object.fromEntries(await Promise.all(SCREENSHOT_MODULES.map(async f => [f, await asset(f)]))));
+  // The start-up says it finished as its last statement. The listener after it runs whether or not the start-up threw:
+  // a failed or unfinished start closes the window (ui/data/wiring.js).
   const js = `'use strict';
 ${data}
 ${menuFeed}
@@ -1013,8 +1051,11 @@ document.addEventListener('DOMContentLoaded',()=>{
 ${harness}
 ${app}
 ${wire}
+OfficeKitWiring.finished();
 });
+document.addEventListener('DOMContentLoaded',()=>{ OfficeKitWiring.check(document); });
 `;
+  if (!fixture) shippedWithoutSamples(js, Object.fromEntries(await Promise.all(APP_ORDER_TAIL.filter(f => SAMPLE_FILE.test(f)).map(async f => [f, await read('look', f)]))));
   const cssFiles = ['base.css', ...parity('.css'), 'polish.css', 'refine.css'];
   // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
   const css = `${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}\n${await read('look', 'look.css')}\n${await read('look', 'settings.css')}`;

@@ -133,6 +133,7 @@ if(OfficeKitData.source==='real'){
     if(ts.calcPending&&s&&ts.result){ s.className='status'; s.textContent='Working it out…'; }
     if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
   };
+  FENCE.runs.push(spec=>OfficeKitCalculators.has(spec.id));
   const barClick_calc=barClick;
   barClick=function(id){
     const spec=st.spec;

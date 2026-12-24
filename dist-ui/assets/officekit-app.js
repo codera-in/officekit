@@ -105,6 +105,69 @@
   window.OfficeKitData = Object.freeze({ source: fixture ? 'fixture' : 'real', licenceView });
 })(window);
 
+// Whether the app's own wiring took the prototype's place. The window is the approved prototype with the real app
+// wired over it (ui/wire) in one start-up function, so a wiring step that throws would leave the prototype's own
+// behaviour standing: its sample data and its made-up runs. The build (scripts/build-app-ui.mjs) runs every step in a
+// try of its own, so one failure does not skip the rest, says finished() last, and asks check() after the start-up
+// whether or not it threw. A failed or unfinished start closes the window with a plain message; nothing behind it can
+// be used. It also keeps how each tool is wired (ui/wire/owned.js), which the tests read.
+(function (window) {
+  'use strict';
+  const TITLE = 'OfficeKit could not start properly.';
+  const SAYS = 'Part of the app did not load, so it is closed rather than show you something that is not real. Nothing on this Mac was changed. Quit OfficeKit and open it again. If you see this again, install the latest version.';
+  // What a closed window no longer answers. Dropped files are refused as well, so the window never opens one itself.
+  const HELD = ['keydown', 'keyup', 'keypress', 'click', 'dblclick', 'mousedown', 'pointerdown', 'contextmenu', 'input', 'change', 'paste', 'dragenter', 'dragover', 'drop'];
+  const failed = [];
+  let finished = false, closed = false, wiredAs = null;
+
+  // A step that threw: its file and the error's own words (never a file's contents; wiring runs before any file is
+  // chosen). The error still reaches the console and the page's error handlers, as it did before steps were guarded.
+  function fail(step, error) {
+    failed.push(Object.freeze({ step: String(step), message: String(error && error.message || error).slice(0, 200) }));
+    window.setTimeout(() => { throw error; });
+  }
+  const ok = () => finished && failed.length === 0;
+
+  function close(document) {
+    if (closed) return;
+    closed = true;
+    const mac = document.getElementById('mac') || document.body;
+    for (const el of mac.children) el.inert = true;
+    const scrim = document.createElement('div'), box = document.createElement('div'), title = document.createElement('h2'), says = document.createElement('p');
+    scrim.className = 'scrim on';
+    box.id = 'ok-closed'; box.className = 'sheet on'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'ok-closed-title');
+    title.id = 'ok-closed-title'; title.textContent = TITLE;
+    says.className = 'sub'; says.textContent = SAYS;
+    box.append(title, says);
+    if (failed.length) {
+      const which = document.createElement('p');
+      which.className = 'sub'; which.textContent = `Did not load: ${[...new Set(failed.map(f => f.step))].join(', ')}`;
+      box.append(which);
+    }
+    mac.append(scrim, box);
+  }
+  function check(document) { if (!ok()) close(document); return ok(); }
+
+  // Ahead of every listener the app adds, so a closed window answers nothing.
+  if (typeof window.addEventListener === 'function') {
+    for (const type of HELD) window.addEventListener(type, event => {
+      if (!closed) return;
+      event.stopImmediatePropagation();
+      if (/^drag|^drop/.test(type)) event.preventDefault();
+    }, true);
+  }
+
+  window.OfficeKitWiring = Object.freeze({
+    TITLE, fail, check, ok,
+    finished() { finished = true; },
+    failed: () => failed.slice(),
+    closed: () => closed,
+    // ui/wire/owned.js hands over how a tool is wired; null is a tool the prototype would answer on its own.
+    tools(fn) { wiredAs = fn; },
+    tool: id => (wiredAs ? wiredAs(id) : null),
+  });
+})(window);
+
 // The engine behind the tools (the Python API) runs only while a tool needs it: the shell starts it on the first request
 // and holds that request until it is ready. Every API request passes through follow() (ui/data/api.js), so a person who
 // waits is told why, a start that failed is said once, and work the engine lost is not shown as still there.
@@ -44749,16 +44812,15 @@ function setDress(){
 }
 
 /* ── Windows & desktops: where the shortcuts work, one list of every layout with its key, the snap areas around a small
-   screen, and how windows behave. The sample keeps its choices in WN.s; the app (ui/wire/settings.js) gives WN this Mac's. ── */
+   screen, and how windows behave. WN has no settings of its own: the app (ui/wire/settings.js) gives it this Mac's,
+   and until then the page says it is reading them. The sample's choices are in ui/look/settings-sample.js, which only
+   the fixture build has. ── */
 const WN_AREAS=[['top-left','Top left corner'],['top','Top edge'],['top-right','Top right corner'],['left','Left edge'],['right','Right edge'],['bottom-left','Bottom left corner'],['bottom','Bottom edge'],['bottom-right','Bottom right corner']];
 const WN_SNAP={'top-left':'top-left',top:'maximize','top-right':'top-right',left:'side',right:'side','bottom-left':'bottom-left',bottom:'thirds','bottom-right':'bottom-right'};
 const WN_REPEAT=[['nothing','Nothing more happens'],['next-display','The window goes to the next display'],['cycle-size','Its size changes: half, two thirds, a third']];
 const wnGD=()=>OfficeKitSettingsCode.desktop, wnName=id=>(wnGD().windowLayouts.find(x=>x[0]===id)||[id,id])[1];
-const wnSampleKeys=()=>Object.fromEntries(Object.entries({'left-half':[123,3],'right-half':[124,3],'top-half':[126,3],'bottom-half':[125,3],'top-left':[32,3],'top-right':[34,3],'bottom-left':[38,3],'bottom-right':[40,3],maximize:[36,3],center:[8,3],'first-third':[2,3],'center-third':[3,3],'last-third':[5,3],'first-two-thirds':[14,3],'center-two-thirds':[15,3],'last-two-thirds':[17,3],'maximize-height':[126,7],larger:[24,3],smaller:[27,3],restore:[51,3],'next-display':[124,11],'previous-display':[123,11]}).map(([k,[keyCode,modifierMask]])=>['window.'+k,{keyCode,modifierMask}]));
 const WN={rec:null,err:null,focus:null,refused:()=>[],rectangle:()=>false,preview:()=>'',s:null,own:true,
-  get:()=>WN.s||(WN.s={windowsEnabled:true,edgeDrag:true,windowGap:0,windowSkipApps:[],windowIgnoredApps:['com.apple.FinalCut'],windowRepeat:'nothing',windowRestoreOnDrag:true,windowHaptics:false,windowAnimatePreview:true,windowMovePointer:false,windowSnapAreas:{...WN_SNAP},shortcuts:wnSampleKeys()}),
-  save:async change=>{ Object.assign(WN.get(),change); return {ok:true}; }, setOwn:async on=>{ WN.own=on; }, defaults:async()=>wnSampleKeys(),
-  apps:()=>[['com.apple.FinalCut','Final Cut Pro'],['com.apple.Safari','Safari'],['com.apple.Terminal','Terminal'],['com.apple.mail','Mail'],['com.apple.Notes','Notes'],['com.figma.Desktop','Figma']]};
+  get:()=>null, save:async()=>({ok:false,message:'This Mac’s settings could not be saved.'}), setOwn:async()=>{}, defaults:async()=>null, apps:()=>[]};
 const wnDraw=()=>{ if(st.view==='settings'&&st.sset==='windows') renderSettings('windows'); };
 const wnTag=(html,key,v='')=>html.replace(/^<(\w+) /,`<$1 data-tog="1" data-wn="${key}" data-v="${v}" `);
 const wnAppName=id=>(WN.apps().find(a=>a[0].toLowerCase()===id.toLowerCase())||[0,id.split('.').pop()])[1];
@@ -45198,7 +45260,8 @@ const splitBlock=ts=>{ const n=pageCount(ts), k=Math.floor(+ts.values.every); re
    The file is on the stage as it will be shared: what is hidden is already black, exactly where and how the copy will
    have it. A click on a detail hides or shows it; dragging over a page, or selecting words, hides something the search
    missed. The panel says the same in words. One button saves the copy, and then the real copy is what is shown.
-   HIDE.source reads and makes files: the sample's own (parity-fix-miscfiles.js) or the engine (ui/wire/privacy.js):
+   HIDE.source reads and makes files: the engine (ui/wire/privacy.js), or in the fixture build only the sample's own
+   (ui/look/hide-sample.js, which the shipped build leaves out, so there the page has no source until it is wired):
      review(file,signal) → {format,matches,pages,blocks,sheets,more}   page(file,n,edge) → image address
      make(file,{ids,extra,mode}) → {blob,name}   save(blob,name) → {state,name}   copy({blob,name}) */
 const HIDE={source:null,accept:['.txt','.md','.csv','.pdf','.png','.jpg','.jpeg','.webp','.tif','.tiff','.bmp','.gif','.docx','.xlsx','.pptx'],
@@ -45440,20 +45503,6 @@ document.addEventListener('keydown',e=>{ if(!hdHere()||HIDE.stage!=='review'||HI
 /* A file dropped anywhere on the page takes the place of the one shown. */
 document.addEventListener('dragover',e=>{ if(hdHere()&&e.target.closest&&e.target.closest('#v-tool')) e.preventDefault(); },true);
 document.addEventListener('drop',e=>{ const f=hdHere()&&e.target.closest&&e.target.closest('#v-tool')&&e.dataTransfer&&e.dataTransfer.files; if(!f||!f.length) return; e.preventDefault(); e.stopImmediatePropagation(); hdOpen(f[0]); },true);
-
-/* The sample invoice of Hide personal details: words as [x, line, size, bold, width, text], and what the engine finds in it. */
-const HIDE_INVOICE={pages:[[[56.0,79.9,20.0,1,195.6,"HarbourPrintWorks"],[430.0,80.0,14.0,1,83.3,"Invoice2214"],[56.0,100.0,10.0,0,158.4,"Unit4,DockRoad,BristolBS16XN"],[430.0,98.0,10.0,0,59.5,"Nov10,2026"],[56.0,160.0,11.0,1,30.6,"Billto"],[56.0,178.0,11.0,0,110.6,"Customer:JordanEllis"],[56.0,194.0,11.0,0,214.6,"Address:42HarbourLane,BristolBS14QA"],[56.0,210.0,11.0,0,156.0,"jordan.ellis@northwind.example"],[56.0,226.0,11.0,0,89.0,"+442079460958"],[56.0,280.0,11.0,0,99.0,"Businesscards,500"],[480.0,280.0,11.0,0,27.5,"48.00"],[56.0,306.0,11.0,0,91.7,"Letterheads,1,000"],[480.0,306.0,11.0,0,33.6,"126.00"],[56.0,332.0,11.0,0,39.7,"Delivery"],[480.0,332.0,11.0,0,27.5,"12.50"],[56.0,366.0,11.0,1,26.3,"Total"],[480.0,366.0,11.0,1,33.6,"186.50"],[56.0,440.0,11.0,1,45.8,"Payment"],[56.0,458.0,11.0,0,354.6,"PaytoIBANGB82WEST12345698765432within30days,orbycard."],[56.0,474.0,11.0,0,169.4,"Cardonfile:4539148803436467"],[56.0,520.0,11.0,0,476.3,"ThankyouforprintingwithHarbourPrintWorks.QuestionsgotoPriyaRamanon01174960123."]],[[56.0,79.9,18.0,1,113.0,"Deliverynote"],[56.0,120.0,11.0,0,292.8,"DelivertoJordanEllisat42HarbourLane,BristolBS14QA."],[56.0,140.0,11.0,0,350.1,"Call+442079460958onarrival.Dateofbirth:14/03/1988(agecheck)."]]],
-  finds:[["address","Unit 4, Dock Road, Bristol BS1 6XN","U••• •• •••• ••••• ••••••• ••• •••",1,[0.09407,0.10936,0.36015,0.12124],1],["person","Jordan Ellis","J••••• E••••",1,[0.18444,0.20107,0.27993,0.21413],1],["address","42 Harbour Lane, Bristol BS1 4QA","4• ••••••• ••••• ••••••• ••• •••",1,[0.17213,0.22007,0.45458,0.23314],1],["email","jordan.ellis@northwind.example","j•••••••••••@northwind.example",1,[0.09407,0.23908,0.35621,0.25214],1],["phone","+44 20 7946 0958","+•• •• •••• 0958",1,[0.09407,0.25808,0.24357,0.27115],1],["iban","GB82 WEST 1234 5698 7654 32","•••• •••• •••• •••• ••54 32",1,[0.19987,0.53365,0.47003,0.54672],1],["card","4539 1488 0343 6467","•••• •••• •••• 6467",1,[0.19883,0.55266,0.37863,0.56572],1],["person","Priya Raman","P•••• R••••",1,[0.62811,0.6073,0.7349,0.62036],1],["phone","0117 496 0123","•••• ••• 0123",1,[0.76572,0.6073,0.89415,0.62036],1],["person","Jordan Ellis","J••••• E••••",2,[0.17725,0.13218,0.27275,0.14524],1],["address","42 Harbour Lane, Bristol BS1 4QA","4• ••••••• ••••• ••••••• ••• •••",2,[0.29843,0.13218,0.58602,0.14524],1],["phone","+44 20 7946 0958","+•• •• •••• 0958",2,[0.13103,0.15593,0.28053,0.169],1],["dob","14/03/1988","••/••/1988",2,[0.48285,0.15593,0.57532,0.169],1]]};
-const HIDE_SAMPLE={
-  review:async()=>{ await mfSleep(900); return {format:'PDF',pages:[1,2].map(()=>({width:595,height:842})),blocks:null,sheets:null,more:false,
-    matches:HIDE_INVOICE.finds.map(([type,value,hidden,page,box,s],i)=>({id:'s'+i,type,value,hidden,page,box,suggested:!!s}))}; },
-  page:async(file,n)=>{ const P=HIDE_INVOICE, made=file.made||{ids:[],extra:[]}, bars=[...P.finds.map((f,i)=>({page:f[3],box:f[4],text:made.mode==='mask'?f[2]:'',on:made.ids.includes('s'+i)})).filter(b=>b.on),...made.extra], bar=b=>{ const [x,y,X,Y]=b.box, h=(Y-y)*842+3; return `<rect x="${x*595-1.5}" y="${y*842-1.5}" width="${(X-x)*595+3}" height="${h}"/>${b.text?`<text x="${(x+X)/2*595}" y="${y*842+h*.62}" font-size="${Math.min(h*.7,((X-x)*595)*1.6/b.text.length)}" text-anchor="middle" fill="#fff">${esc(b.text)}</text>`:''}`; };
-    return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842" width="1190" height="1684" font-family="Helvetica,Arial,sans-serif"><rect width="595" height="842" fill="#fff"/>${P.pages[n-1].map(([x,y,s,b,w,t])=>`<text x="${x}" y="${y}" font-size="${s}" ${b?'font-weight="700"':''} textLength="${w}">${esc(t)}</text>`).join('')}${bars.filter(b=>b.page===n).map(bar).join('')}</svg>`); },
-  make:async(file,made)=>{ await mfSleep(500); HIDE_SAMPLE.made=made; return {name:'invoice-2214-'+(made.mode==='mask'?'masked':'redacted')+'.pdf',blob:new Blob(['sample'],{type:'application/pdf'})}; },
-  save:async(blob,name)=>{ HIDE.out.file.made=HIDE_SAMPLE.made; return {state:'saved',name}; },
-  copy:async()=>{}, reveal:()=>toast('Shown in Finder'),
-};
-HIDE.source=HIDE_SAMPLE;
 
 /* ── Plain tools (owner, 2026-12-22: "check every tool for such findings"): nothing asks for a code or a typed format when a
    control can ask for the thing itself, and an answer reads the way a person would say it. The controls write the same field
@@ -47028,6 +47077,32 @@ sig(); notice(); crumbs([['Home']]); show('start'); renderStart();
 if(OfficeKitData.source!=='real'&&location.hash==='#new-user') go('homefirst');
 clock(); setInterval(clock,15000); setInterval(tick,1000);
 
+/* ── The fence (the first wiring step): in the real app, nothing the prototype does on its own answers a person. Its
+   pages are remembered as they stand, so the last step (ui/wire/owned.js) can tell a page a wire file put in from one
+   nobody wired. Its made-up run (a progress bar, then spec.compute or "could not run here") and its Copy and
+   Download that only say "Copied" and "Saved" are refused: a wire file that runs a tool on the prototype's form wraps
+   these first and says so in FENCE.runs. Fixture mode keeps the prototype's. ── */
+const FENCE={pages:{},runs:[]};
+function notWired(t){
+  if($('#sheet.on [data-unwired]')) return;
+  sheet(`<h2 data-unwired>${esc(callOf(t))} cannot run in this version of OfficeKit.</h2><p class="sub">Nothing was made and nothing on this Mac was changed. Install the latest version of OfficeKit and try again.</p><div class="acts"><button class="btn primary" data-act="close">Close</button></div>`);
+}
+try{
+if(OfficeKitData.source==='real'){
+  Object.assign(FENCE.pages,BESPOKE);
+  const runAction_proto=runAction;
+  runAction=function(){ const spec=st.spec; if(!spec) return;
+    if(BESPOKE_ACTION[spec.custom]&&!tstate(spec).generic) return runAction_proto.apply(this,arguments); // a page's own action
+    if($('#b-act').disabled||tstate(spec).busy) return;
+    notWired(st.tool); };
+  const barClick_proto=barClick;
+  barClick=function(id){
+    // A page's own button, the action, and a locked tool's way to the licence stay as they were.
+    if(!(id==='b-copy'||id==='b-dl')||(st.barFns&&st.barFns[id])||!st.spec||!canRun(st.tool)) return barClick_proto.apply(this,arguments);
+    notWired(st.tool); };
+}
+}catch(e){ OfficeKitWiring.fail("ui/wire/fence.js",e); }
+
 /* ── the real licence (Task A5, Phase G): the window follows the native state and activates, checks, shows and removes
    the licence through 1.0.190's native commands (legacy/index.html submitLicenseActivation, officekitCheckNow,
    openLicenseDetails, submitLicenseDeactivate), with their messages. The email and key are never kept: both fields
@@ -47044,6 +47119,7 @@ const OfficeKitRelease=OfficeKitData.source==='real'?OfficeKitApi.json('/api/rel
   const ok=r&&['development','private-beta'].includes(r.profile)&&Array.isArray(r.tool_ids)&&(r.profile==='private-beta'?r.tool_ids.length>0:r.tool_ids.length===0);
   return ok?r.profile:'unavailable';
 },()=>'unavailable'):Promise.resolve('development');
+try{
 if(OfficeKitData.source==='real'){
   const T=window.__TAURI__||{}, invoke=T.core&&T.core.invoke, listen=T.event&&T.event.listen, H=OfficeKitHelp;
   const call=(cmd,args)=>Promise.resolve().then(()=>invoke(cmd,args));
@@ -47171,6 +47247,7 @@ if(OfficeKitData.source==='real'){
     checknow:checkNow, dodeactivate:doDeactivate, copydetails:copyDetails,
   }),0);
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/licence.js",e); }
 
 /* ── First open (Phase J): the approved intro plays once, in the window's #intro frame, on its own page
    (assets/officekit-intro.html, external script: the CSP allows 'self' only, so the page is not inlined). It is marked seen as it
@@ -47181,6 +47258,7 @@ if(OfficeKitData.source==='real'){
    When it ends the window is at Home, which shows its new-user page to someone with nothing starred, opened or run;
    setup then opens on an unlocked Mac whose setup isn't done (Phase G), and after it the tour (1.0.190's rule). ── */
 let OfficeKitIntroDone=Promise.resolve();
+try{
 if(OfficeKitData.source==='real'){
   const D=OfficeKitIntroData;
   const ls={ get:k=>{ try{ return localStorage.getItem(k); }catch(_){ return null; } }, set:(k,v)=>{ try{ localStorage.setItem(k,v); }catch(_){ /* not kept */ } } };
@@ -47214,6 +47292,7 @@ if(OfficeKitData.source==='real'){
     }
   }
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/intro.js",e); }
 
 /* ── This Mac (Task B3): Start reads the real Mac; fixture mode keeps the prototype's samples ── */
 const SINCE=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false});
@@ -47251,6 +47330,7 @@ async function sysSample(){
     paintMetrics();
   } finally { SYS.busy=false; }
 }
+try{
 if(OfficeKitData.source==='real'){
   // Nothing from the prototype's sample Mac is shown: every reading starts empty and fills from this Mac.
   Object.assign(M,{cpu:null,cpuH:[],cores:[],load:[],memUsed:null,memTot:null,app:null,wired:null,comp:null,pressure:null,swap:null,
@@ -47263,8 +47343,10 @@ if(OfficeKitData.source==='real'){
   sysSample(); setInterval(sysSample,2000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') sysSample(); });
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/system.js",e); }
 
 /* ── Home (owner, 2026-12-20): favourites, what was done last and who is new come from this Mac; fixture mode keeps the samples ── */
+try{
 if(OfficeKitData.source==='real'){
   ACTV.run=[]; actBadge(); // the prototype's sample job
   homeState=function(){}; // review only
@@ -47275,13 +47357,16 @@ if(OfficeKitData.source==='real'){
   homeNew=function(){ const s=recState(); return !!s&&!s.favorites.length&&!s.recents.length&&!s.savedResults.length&&!runs().length; };
   homeKey=function(){ return runs().map(r=>r.id+r.state).join('|'); };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/home.js",e); }
 
 /* ── The real catalogue (Phase C): tools come from /api/tools/search; fixture mode keeps the prototype's ── */
+try{
 if(OfficeKitData.source==='real'){
   // The prototype's made-up answers and sample files stay out of the real app: a page with no real engine behind it
   // says so (runAction), it never shows an answer nobody worked out.
   for(const s of Object.values(SPECS)){ delete s.result; const i=s.input; if(i&&Array.isArray(i.sample)&&typeof i.sample[0]==='object') i.sample=[]; }
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/catalogue.js",e); }
 const CAT={state:'loading',wanted:null}; // wanted: a tool asked for before the list came (ui/wire/native.js toTool)
 function catRepaint(){
   recSync(); $('#nav').innerHTML=navHTML(); sideFavs();
@@ -47364,6 +47449,7 @@ function searchStart(){
   // Retry forgets the failed answer before the prototype redraws, so it asks again.
   window.addEventListener('click',e=>{ if(!(e.target.closest&&e.target.closest('[data-ok-retry]'))) return; SR.q=null; },true);
 }
+try{
 if(OfficeKitData.source==='real'){
   // Nothing from the prototype's catalogue or its sample lists is shown.
   catApply({all:[],browse:[]}); recStart();
@@ -47376,9 +47462,11 @@ if(OfficeKitData.source==='real'){
   };
   searchStart(); catRepaint(); catLoad();
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/catalogue.js",e); }
 
 /* ── File intake (Phase C4): the native picker, ⌘O, drops and Finder hand the app a selection; the tool choice lists
    its real files (assets/file-intake-capabilities.js did the same). Fixture mode keeps the prototype's samples. ── */
+try{
 if(OfficeKitData.source==='real'){
   const T=window.__TAURI__||{}, invoke=T.core&&T.core.invoke, listen=T.event&&T.event.listen;
   const ORIGIN={open_with:'Opened from Finder',launcher:'Selected in Finder',drop:'Dropped into OfficeKit',pick:'Chosen in OfficeKit'};
@@ -47505,6 +47593,7 @@ if(OfficeKitData.source==='real'){
   // Files handed over before the window was ready: read them once the licence is known (locked Macs leave them queued).
   (function startDrain(){ if(st.lic==='checking') return setTimeout(startDrain,250); if(unlocked()) drain(); })();
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/intake.js",e); }
 
 /* ── The native bridge (Phase N): what the shell sends the main window lands where the new window keeps it, and the
    menu-bar meters get their readings again. 1.0.190 did this in assets/officekit-workspace.js and legacy/index.html.
@@ -47515,6 +47604,7 @@ const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImag
   // Pages that take a dropped selection themselves, by the page's own name: {folder: true when it takes folders, take(spec, selection)}.
   drops:{}};
 const MBF={timer:null,busy:false,again:false,at:0};
+try{
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;
   const call=(cmd,args)=>Promise.resolve().then(()=>T.core.invoke(cmd,args));
@@ -47624,6 +47714,7 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
   });
   if(unlocked()) applyNative(); // they are paid commands: a locked or still-checking Mac sends neither
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/native.js",e); }
 
 /* Result actions shared by the tool pages (Phase D1, generalised in D2): one POST, Copy and the file save. */
 // One POST with a bounded wait, as the page's fetch: {status, body}; status 0 when the API could not be reached.
@@ -47811,6 +47902,7 @@ function colorPanel(spec){
   CALC.panel.click();
 }
 
+try{
 if(OfficeKitData.source==='real'){
   // No calculator computes on its own: the API answers; the page keeps that answer for repaints.
   OfficeKitCalculators.ids.forEach(id=>{ const s=SPECS[id]; if(!s) return;
@@ -47841,6 +47933,7 @@ if(OfficeKitData.source==='real'){
     if(ts.calcPending&&s&&ts.result){ s.className='status'; s.textContent='Working it out…'; }
     if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
   };
+  FENCE.runs.push(spec=>OfficeKitCalculators.has(spec.id));
   const barClick_calc=barClick;
   barClick=function(id){
     const spec=st.spec;
@@ -47888,10 +47981,12 @@ if(OfficeKitData.source==='real'){
     return colorOpen.apply(this,arguments);
   };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/calculators.js",e); }
 
 /* ── Developer & network (Phase D2): the workbench views, Compare › Text and Network diagnostics run on the 1.0.190
    code (OfficeKitDevCode, bundled unchanged) and the local API. Each view keeps the prototype's markup; fixture mode keeps
    the prototype's own sample answers. Nothing typed here is stored, logged or put in History. ── */
+try{
 if(OfficeKitData.source==='real'){
   const DSL=OfficeKitDevCode.slice, DCORE=OfficeKitDevCode.core, DVW=OfficeKitDevCode.views, DD=window.OfficeKitDeveloper;
   const DEVX={copy:null,file:null};
@@ -48335,11 +48430,13 @@ if(OfficeKitData.source==='real'){
     const cell=el.closest('tr,.row'), val=el.dataset.val??(cell&&cell.querySelector('.mono')||{}).textContent;
     e.preventDefault(); e.stopImmediatePropagation(); if(val) copyNow(val,`${el.dataset.nwCopy} copied.`); },true);
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/developer.js",e); }
 
 /* ── Editors (Phase D2b): the Markdown editor, the Spreadsheet & Data Converter with Clean & explore, and the Clipboard &
    Snippets Studio run on the 1.0.190 code (OfficeKitEditorCode, bundled unchanged; OfficeKitClipboard) and the local API.
    Each keeps the prototype's markup; fixture mode keeps the prototype's samples. Drafts, tables, clips and snippets are
    never logged and never put in History. ── */
+try{
 if(OfficeKitData.source==='real'){
   const MV=OfficeKitEditorCode.markdown, PDF=OfficeKitEditorCode.pdf, WB=OfficeKitEditorCode.data, DSL=OfficeKitDevCode.slice, DCORE=OfficeKitDevCode.core, CB=window.OfficeKitClipboard;
   const invoke=(...a)=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f(...a):Promise.reject(Error('unavailable')); };
@@ -49066,11 +49163,13 @@ if(OfficeKitData.source==='real'){
     if(e.key==='Escape') CK.pal=null;
   },true);
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/editors.js",e); }
 
 /* ── PDF & Documents (Phase D3): the PDF pages run on the 1.0.190 PDF client (OfficeKitPdfCode, cut unchanged from the old
    page), the PDF slice (OfficeKitEditorCode.pdf) and the local /api/pdf/* routes. The prototype's markup stays; real Files
    replace its samples. Passwords stay in the page's field values until the run and are cleared after it; they are never
    logged, toasted or put in a run record. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const PD=OfficeKitPdf, CL=OfficeKitPdfCode, SL=OfficeKitEditorCode.pdf;
   const invoke=(...a)=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f(...a):Promise.reject(Error('unavailable')); };
@@ -49439,6 +49538,7 @@ if(OfficeKitData.source==='real'){
     if(id==='b-dl') return download(spec);
     if(id==='b-copy') return copy(spec);
   };
+  FENCE.runs.push(spec=>isPdf(spec));
   const runAction_pdf=runAction;
   runAction=function(){ const spec=st.spec; if(isPdf(spec)&&!spec.custom) return pdfRun(spec); return runAction_pdf.apply(this,arguments); };
 
@@ -49723,12 +49823,14 @@ if(OfficeKitData.source==='real'){
     if(ts.work) workRunDraw(ts.work,spec.id,v.firstElementChild);
   };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/pdf.js",e); }
 
 /* ── Bank Statement Extractor (Phase D3b): 1.0.190's flow on /api/extract/statement and /api/export/{csv,excel,xls},
    in the prototype's markup. The statement client is 1.0.190's (OfficeKitStatementCode, cut unchanged); the copy is
    renderStatementResults' (OfficeKitStatement). Statements are private: the file and the answer stay in this page's
    memory until another statement replaces them, as in 1.0.190; nothing is logged, stored, or put in a toast or a run
    record. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'&&SPECS.bank_statement){
   const SC=OfficeKitStatementCode, SD=OfficeKitStatement, SPEC=SPECS.bank_statement;
   const here=()=>st.view==='tool'&&st.spec===SPEC;
@@ -49915,12 +50017,14 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
     const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f&&!X.busy) upload(f);
   },true);
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/statement.js",e); }
 
 /* ── Edit, Annotate & Sign PDF (Phase D3b): 1.0.190's editor (assets/officekit-pdf-editor.js mount) in the prototype's
    editor markup. The document lives in the local PDF workspace (/api/pdf-documents*); each change is a revision, so
    ⌘Z / ⇧⌘Z restore earlier revisions. 1.0.190's pure helpers (page geometry, annotation moves, drag previews, text-edit
    defaults) come from that file unchanged (OfficeKitPdfEditorCode). Certificate passwords and PINs are read once from
    their field and cleared; nothing about the document is logged or kept after Close. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
   const H=OfficeKitPdfEditorCode, SPEC=SPECS.pdf_editor, NS='http://www.w3.org/2000/svg';
   const here=()=>st.view==='tool'&&st.spec===SPEC;
@@ -50411,6 +50515,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
       run(()=>mutate([o.kind==='annotation'?H.annotationChange(o,rect):{kind:'image_change',page:S.page,object_id:o.id,action:'move',rect}])); }
   },true);
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/pdf-editor.js",e); }
 
 /* ── Screenshot Editor (Phase H): 1.0.190's editor runs whole (OfficeKitScreenshotCode: its page code, preview render and
    the five officekit-screenshot*.js modules) on its own markup ids, laid out as the prototype's editor (scene pose: head
@@ -50419,6 +50524,7 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
    document while away (1.0.190 kept its tab) and is hidden then, so its key, paste and drop handlers act only here.
    Choosing, pasting, dropping or capturing an image on a Mac that isn't activated asks to activate first: the preview
    of every mark is drawn by the paid /api/screenshot/edit. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const SPEC=SPECS.screenshot_editor, T=()=>BYID.screenshot_editor||{id:'screenshot_editor',n:'Image editor',c:'Images',free:false};
   const here=()=>st.view==='tool'&&st.spec===SPEC;
@@ -50729,6 +50835,7 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const leave_se=show;
   show=function(view){ const r=leave_se.apply(this,arguments); if(!here()){ const keys=byId('screenshot-shortcuts'); if(keys&&keys.open) keys.close(); section.classList.add('hidden'); section.remove(); } return r; };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/screenshot.js",e); }
 
 /* ── Images (Phase D4): the image pages run on 1.0.190's own flows, in the prototype's markup.
    Resize, convert & compress (and its nine entry names) and the Photo card read photos through the native file selection
@@ -50736,6 +50843,7 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
    text uses 1.0.190's one /api/image-texts client; QR code uses the developer route. The 1.0.190 code runs unchanged in
    OfficeKitImageCode. File contents, paths and the Wi-Fi password are never logged, toasted or stored.
    Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const IM=OfficeKitImages, B=OfficeKitImageCode.batch, T=OfficeKitImageCode.tools, OCR=OfficeKitImageCode.text, QR=OfficeKitImageCode.qr, DS=OfficeKitDevCode.slice;
   const nativeInvoke=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -51281,12 +51389,14 @@ if(OfficeKitData.source==='real'){
   const show_img=show;
   show=function(view){ if(view!=='tool'&&st.spec&&st.spec.custom==='qr') qrReset(); return show_img.apply(this,arguments); };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/images.js",e); }
 
 /* ── Media Toolkit (Phase D4): Prepare runs 1.0.190's media jobs in the prototype's markup. Files come from the native
    picker, a drop on the window (the shell's media drop target, NB.media) or the tool choice; the operations, their
    settings and their availability come from /api/media-capabilities; jobs, progress, cancel and the per-file results
    are /api/media-jobs; each copy is read from /api/media-artifacts and saved through the native save panel. The tool
    choice lists only the media operations this Mac can run (Phase C ruling 9). Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const MC=OfficeKitMediaCode, M=OfficeKitMedia;
   const nativeInvoke=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -51845,11 +51955,13 @@ if(OfficeKitData.source==='real'){
   const show_media=show;
   show=function(view){ const r=show_media.apply(this,arguments); if(view!=='tool') syncDrop(); return r; };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/media.js",e); }
 
 /* ── Privacy & security (Phase D5): the Password & Passphrase Generator and Find & mask personal information run on
    1.0.190's own client and routes. A generated secret lives only in this page's memory: it is
    never toasted, notified, recorded, stored or logged, and leaving the page forgets it. The PII file stays in page
    memory as 1.0.190 kept it; nothing about it is recorded. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const PV=OfficeKitPrivacyCode;
   const here=s=>st.view==='tool'&&st.spec===s;
@@ -51952,11 +52064,13 @@ if(OfficeKitData.source==='real'){
   const show_pv=show;
   show=function(view){ if(view!=='tool'&&st.spec&&st.spec.custom==='password') pwForget(); return show_pv.apply(this,arguments); };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/privacy.js",e); }
 
 /* ── System (Phase D5): System overview, Startup items and Security check run on 1.0.190's own code (OfficeKitSysCode)
    and routes, in the prototype's markup. The overview reads this Mac every 2 s while its page is on screen in a focused
    window (1.0.190), nothing while closed; Startup items and Security check read on open. A paid page reads nothing on a
    locked Mac: its routes are paid, and 1.0.190 never opened them while locked. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const SC=OfficeKitSysCode, OV=SC.overview;
   const here=s=>st.view==='tool'&&st.spec===s;
@@ -52108,6 +52222,7 @@ if(OfficeKitData.source==='real'){
   const show_sys=show;
   show=function(view){ if(view!=='tool'&&st.spec&&st.spec.custom==='system-monitor') soStop(); return show_sys.apply(this,arguments); };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/system-tools.js",e); }
 
 /* ── File utilities (Phase D5): File inspector, Find files, Compare files & folders, ZIP & archives, Rename files and
    Split & join run on 1.0.190's own flows (assets/officekit-file-tools.js), in the prototype's markup. Each page reads or
@@ -52115,6 +52230,7 @@ if(OfficeKitData.source==='real'){
    only Rename changes the originals (with Undo, as before). Its bounds, formats, lists and options run unchanged in
    OfficeKitFileCode. No path or file content is shown beyond what 1.0.190 showed, stored or logged.
    A locked Mac asks to activate before choosing, dropping or running. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const FC=OfficeKitFileCode;
   const NO_DESKTOP='Direct file access requires the OfficeKit desktop app. No files have been copied.';
@@ -52786,6 +52902,7 @@ if(OfficeKitData.source==='real'){
     return r;
   };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/files.js",e); }
 
 /* ── Storage & cleanup (Phase D5b): Storage analyser & cleaner (Find duplicate files and Find similar photos open it on
    their group), Applications and Restore from Trash run on 1.0.190's own code, flows included (OfficeKitStorageCode,
@@ -52793,6 +52910,7 @@ if(OfficeKitData.source==='real'){
    the prototype's markup. Cache folders are deleted only after 1.0.190's one confirmation; everything else goes to the
    Trash; scans, plans and removals address opaque ids only, and the engine re-checks every item. A locked Mac reads only
    the free last check and asks to activate before any paid route or native command. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const S=OfficeKitStorageCode, SS=S.state, A=OfficeKitAppsCode, AS=A.state, T=OfficeKitTrashCode, TS=T.state;
   const PAGES=new Set(['storage','apps','mf-trash']);
@@ -53234,6 +53352,7 @@ if(OfficeKitData.source==='real'){
     return openTool_sto.apply(this,arguments);
   };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/storage.js",e); }
 
 /* ── Ergonomics (Phase D6): the prototype's one page for the five reminder entries (Break & Stretch, Eye Rest, Water,
    AirPods Head-Angle, Meeting Countdown) runs on 1.0.190's Settings › Ergonomics: its model (OfficeKitErgoCode,
@@ -53241,6 +53360,7 @@ if(OfficeKitData.source==='real'){
    ergonomics_get_state and the ergonomics:state event; every change is checked with the native schema and saved at once
    through ergonomics_update_settings (newest last; a failed save puts the saved values back). Every ergonomics command is
    paid: a locked Mac reads nothing and every control asks to activate first. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const C=OfficeKitErgoCode, RESUME_KEY='officekit.ergonomics.resumeAt', SAVED_MS=2500, READ_MS=10000;
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -53405,6 +53525,7 @@ if(OfficeKitData.source==='real'){
     };
   };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/ergonomics.js",e); }
 
 /* ── Audio (Phase D6): Voice Transcription, Meeting Notes and Speech Coach run on 1.0.190's flows (legacy/index.html
    toggleMeetingRecording, the dictation-meeting-* events, transcribeDictationAudioFile, processMeetingNotes,
@@ -53414,6 +53535,7 @@ if(OfficeKitData.source==='real'){
    POST /api/dictate/format-notes. Transcripts stay where 1.0.190 kept them (this Mac's History store, the record store's
    saved meeting notes) and are never logged. Every command here is paid: a locked Mac reads nothing native and asks to
    activate first. One recording at a time; leaving the page does not stop it, and Quit asks while it runs. ── */
+try{
 if(OfficeKitData.source==='real'){
   const AC=OfficeKitAudioCode, AU=AC.audio, SP=OfficeKitSpeech;
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -54193,6 +54315,7 @@ if(OfficeKitData.source==='real'){
     if(paid){ if(!A.reading) readNative('coach',t); refreshCoach(t); }
   };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/audio.js",e); }
 
 /* ── Push-to-talk (Phase F): 1.0.190's main window started hold-to-dictate (legacy/index.html initNativeDictation) and
    finished every dictation (handleNativeDictationTranscript). The new shell does the same at start, without a page:
@@ -54202,6 +54325,7 @@ if(OfficeKitData.source==='real'){
    saved to the transcript History and counted by Speech Coach. Every dictation command is paid: a locked Mac starts
    nothing, a Mac still checking waits, and the start runs again when the licence turns active. Transcripts are never
    logged. Settings › Dictation (ui/wire/settings.js) reads and changes the same state through OfficeKitDictation. ── */
+try{
 if(OfficeKitData.source==='real'){
   const DC=OfficeKitDictationCode;
   const SPOKEN=['auto','ta','en','hi','te','ml','kn','bn','mr','gu','ur','si','ar','zh','ja','ko','fr','de','es','pt','ru','id','ms','th'];
@@ -54365,6 +54489,7 @@ if(OfficeKitData.source==='real'){
   window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
     entries,prefs,SPOKEN,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/dictation.js",e); }
 
 /* ── Settings (Phase F): every pane reads and writes this Mac's real settings with 1.0.190's checks, side effects and
    messages, in the prototype's markup. The prototype's rows are drawn from SET; here each row a pane owns is drawn
@@ -54372,6 +54497,7 @@ if(OfficeKitData.source==='real'){
    saves it through the native command or local API 1.0.190 used. A failed save puts the saved value back and says so
    in the pane's status line. Permissions and the speech model are read from macOS into PG, so every "Needs …" line,
    banner and badge in the window is real. Paid panes stay read-only on a Mac that isn't activated (polish.js). ── */
+try{
 if(OfficeKitData.source==='real'){
   const SC=OfficeKitSettingsCode, SU=SC.setup, GD=SC.desktop, DXA=window.OfficeKitDictation;
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -55208,10 +55334,12 @@ if(OfficeKitData.source==='real'){
   // At start: permissions for the badge and banners, and the feature dots.
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); readPerms().then(()=>{ if(st.view==='settings') renderSettings(st.sset); }); readFeatures(); })();
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/settings.js",e); }
 
 /* ── Settings › Menu bar on this Mac: each item's switch is the shell's own (menu_stats.rs, shared with Quick controls),
    its style, label, icon, color and order are saved here and go out with the drawers (ui/data/menubar.js), and the
    preview shows the same readings the menu bar does. Fixture mode keeps the prototype's samples. ── */
+try{
 if(OfficeKitData.source==='real'){
   const B=OfficeKitMenuBar, F=OfficeKitMenuFeed, KEY='officekit.menu-bar.looks.v1';
   const stored=()=>{ try{ return JSON.parse(localStorage.getItem(KEY)); }catch(_){ return null; } };
@@ -55264,6 +55392,7 @@ if(OfficeKitData.source==='real'){
   const renderMenubar_f=renderMenubarSettings; renderMenubarSettings=function(){ renderMenubar_f.apply(this,arguments); if(READ) paint(); };
   const renderSettings_nb=renderSettings; renderSettings=function(){ const r=renderSettings_nb.apply(this,arguments), on=onPane(); if(on&&!opened) F.hooks.refresh(); opened=on; return r; };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/menubar.js",e); }
 
 /* ── Invoices (Phase D6b): the 8 Invoices entries run 1.0.190's invoice workbench (assets/officekit-slice-invoices.js,
    whole, in OfficeKitInvoiceCode) on its /api/invoice-libraries* routes, so a folder made by 1.0.190 opens as it did.
@@ -55273,6 +55402,7 @@ if(OfficeKitData.source==='real'){
    follows (ui/data/invoices.js). Every entry is paid: a locked or checking Mac sends nothing (no invoice route, no
    folder picker, no reconnect) and Choose a folder… asks to activate first. Invoice records are never logged, toasted
    or listed on Home. Fixture mode keeps the prototype. ── */
+try{
 if(OfficeKitData.source==='real'){
   const D=OfficeKitInvoiceData, C=OfficeKitInvoiceCode;
   const IV={bench:null,wrap:null,host:null,fresh:true};
@@ -55327,11 +55457,13 @@ if(OfficeKitData.source==='real'){
     return openTool_inv.apply(this,arguments);
   };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/invoices.js",e); }
 
 /* ── Activity (Phase E): this session's real runs in the prototype's cards, strip and badge (1.0.190
    assets/officekit-activity.js: running first, recent results for 30 minutes, at most 20, Cancel while the tool can stop,
    Open tool / Return to tool, Continue in background). One source with Home: OfficeKitTasks.runs(). Fixture mode keeps
    the prototype's sample tasks. ── */
+try{
 if(OfficeKitData.source==='real'){
   ACTV.run=[]; ACTV.done=[]; // the prototype's sample job and results
   const BG=new Set(), STOP=new Set();
@@ -55384,11 +55516,13 @@ if(OfficeKitData.source==='real'){
   },true);
   actBadge();
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/activity.js",e); }
 
 /* ── History (Phase E): the saved results of 1.0.190's record store (calculator snapshots and meeting notes), exactly as
    saved, in the prototype's list and detail; Export through POST /api/export/result (ui/wire/calculators.js calcExport),
    Reuse inputs onto the calculator, Delete (1.0.190 asked nothing first), and the recent tools (Phase C). Nothing saved is
    recalculated, logged or sent anywhere but the export route. Fixture mode keeps the prototype's sample records. ── */
+try{
 if(OfficeKitData.source==='real'){
   HX.recs=[];
   const saved=()=>{ const r=REC?REC.read():{ok:false}; return r.ok?r.state.savedResults:null; };
@@ -55453,11 +55587,13 @@ if(OfficeKitData.source==='real'){
     else if(k==='del'){ const r=REC.deleteSavedResult(x.id); if(!r.ok) recFail(r.code); if(HX.open===x.id) HX.open=null; renderHistory(); }
   },true);
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/history.js",e); }
 
 /* ── The ? menu, updates, Help & feedback, the crash notice and the communications notice (Phase G), on 1.0.190's
    commands and routes (legacy/index.html checkAppUpdates and the update dialog, submitSupportTicket, loadSupportReports,
    checkSupportTicketUpdates, checkCrashNotice, officekitShowInstallOutcome). The prototype's sheets and notice slot
    draw them; fixture mode keeps the prototype's sample states. ── */
+try{
 if(OfficeKitData.source==='real'){
   const T=window.__TAURI__||{}, invoke=T.core&&T.core.invoke, H=OfficeKitHelp, RF=OfficeKitReleaseFeed;
   const call=(cmd,args)=>typeof invoke==='function'?Promise.resolve().then(()=>invoke(cmd,args)):Promise.reject(new Error('Downloads work in the desktop app.'));
@@ -55770,6 +55906,7 @@ if(OfficeKitData.source==='real'){
   window.addEventListener('focus',()=>{ if(allowsUpdates()&&Date.now()-U.last>60*60*1000) check(false); });
   OfficeKitApi.json('/api/communications/banner').then(d=>{ U.comms=H.commsNotice(d); if(U.comms) notice(); }).catch(()=>{ /* nothing to say */ });
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/help.js",e); }
 
 /* ── First-run setup and the tour (Phase G): 1.0.190's flow (assets/officekit-setup.js, officekit-tour.js) in the
    prototype's dialog and tour tip. Setup opens at launch when this Mac's saved settings say it isn't done (never under
@@ -55780,6 +55917,7 @@ if(OfficeKitData.source==='real'){
    major.minor version, never after "Don't show on start" in the same one) and remembers it was seen.
    Rulings: setup waits for an unlocked licence (every setup step is paid) and for Continue after activating; a launch
    that shows the crash notice skips setup and the tour. Both wait for the first-open intro (ui/wire/intro.js). ── */
+try{
 if(OfficeKitData.source==='real'){
   const SU=OfficeKitSettingsCode.setup, DXA=window.OfficeKitDictation, TC=OfficeKitTourCode;
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -55906,10 +56044,12 @@ if(OfficeKitData.source==='real'){
   actContinue=function(){ const r=actContinue0.apply(this,arguments); setTimeout(decide,400); return r; };
   decide();
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/setup.js",e); }
 
 /* ── The engine's start, as the page shows it (ui/data/helper.js): the tool says "Initialising…" where it says it is
    working (its card, its status line, or a card of its own when it has neither). A failed start or a restart is said
    once, in a sheet; the tool's own action is the way to try again. ── */
+try{
 if(OfficeKitData.source==='real'){
   const STARTING='Initialising…', H=OfficeKitHelper;
   // The app answers these itself, or only some of their actions need the engine: opening one does not start it.
@@ -55944,5 +56084,35 @@ if(OfficeKitData.source==='real'){
   const openTool_helper=openTool;
   openTool=function(){ const r=openTool_helper.apply(this,arguments); if(H.page.key()) H.prewarm(); return r; };
 }
+}catch(e){ OfficeKitWiring.fail("ui/wire/helper.js",e); }
 
+/* ── Every tool is wired (the last wiring step): a tool's page is drawn only when a wire file answers for it. How:
+   'page'   a wire file put its own page in the prototype's place (BESPOKE);
+   'source' the new look's own page, on a source a wire file sets (Hide personal details: HIDE.source, ui/wire/privacy.js);
+   'run'    the prototype's form, run by a wire file that claimed it (FENCE.runs: the calculators and the PDF tools).
+   A wire page may draw the prototype's form itself and says so (tstate(spec).generic: Amount in words, whose answer
+   is worked out on this Mac). Anything else would be the prototype answering on its own: its page is taken out of the
+   table and its form is not drawn; the tool says it cannot run. tests/app-wiring.test.mjs asks the same of every tool
+   in the catalogue. Fixture mode keeps the prototype's. ── */
+try{
+if(OfficeKitData.source==='real'){
+  const SOURCED={pii:()=>!!HIDE.source};
+  // A name that opens another tool's page (the prototype's own openTool_hash, ui/proto/parity-fix-dev.js).
+  const OPENS={crypto_hashes:'developer_utilities'};
+  const closedPage=(spec,v,t)=>{ v.innerHTML=''; noBar(); notWired(t); };
+  const CLOSED=new Set(Object.keys(BESPOKE).filter(k=>SOURCED[k]?!SOURCED[k]():BESPOKE[k]===FENCE.pages[k]));
+  for(const k of CLOSED) BESPOKE[k]=closedPage;
+  const claimed=spec=>FENCE.runs.some(mine=>mine(spec));
+  const drawTool_own=drawTool;
+  drawTool=function(spec,v,t){ if(!claimed(spec)&&!tstate(spec).generic) return closedPage(spec,v,t); return drawTool_own.apply(this,arguments); };
+  const wiredAs=spec=>{ if(!spec) return null;
+    const k=spec.custom;
+    if(!k||!BESPOKE[k]) return claimed(spec)?'run':null;
+    return CLOSED.has(k)?null:SOURCED[k]?'source':'page'; };
+  OfficeKitWiring.tools(id=>wiredAs(SPECS[OPENS[id]||id]));
+}
+}catch(e){ OfficeKitWiring.fail("ui/wire/owned.js",e); }
+
+OfficeKitWiring.finished();
 });
+document.addEventListener('DOMContentLoaded',()=>{ OfficeKitWiring.check(document); });
