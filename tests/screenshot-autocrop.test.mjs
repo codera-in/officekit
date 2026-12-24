@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { screenshotEditorSource, SCREENSHOT_MODULES } from '../scripts/build-app-ui.mjs';
+
+// Migrated from the 1.0.190 UI's tests: assets/officekit-screenshot-autocrop.js and officekit-screenshot-remove-bg.js
+// still run whole inside the app bundle (screenshotEditorSource in scripts/build-app-ui.mjs).
 
 // RGBA pixels: `paint(x, y)` returns [r, g, b, a] for each pixel.
 function pixels(width, height, paint) {
@@ -298,21 +302,19 @@ test('the Auto chip runs Auto; Shift+C runs it from any tool and keeps C for the
 
 // ---- markup and wiring ----
 
-test('the Crop strip leads with the Auto chip, and the shortcut sheet lists Shift+C', () => {
-  const html = fs.readFileSync('index.html', 'utf8');
-  const strip = html.slice(html.indexOf('id="screenshot-strip-crop"'), html.indexOf('id="screenshot-strip-background"'));
-  const auto = strip.indexOf('id="screenshot-crop-auto"');
-  assert.ok(auto > 0 && auto < strip.indexOf('<span>Ratio</span>'), 'Auto comes before Ratio');
-  assert.match(strip, /<button type="button" id="screenshot-crop-auto" class="screenshot-seg" data-crop-auto aria-pressed="false" title="Auto · find the content's edges · ⇧C">Auto<\/button>/);
-  assert.match(html, /<dt><kbd>⇧<\/kbd> <kbd>C<\/kbd><\/dt><dd>Auto crop · find the content's edges, then Enter applies<\/dd>/);
-});
+// The Crop strip's Auto and Panel chips and the shortcut sheet are markup of the new UI now: tests/app-screenshot-parity.test.mjs.
 
-test('the Auto crop script ships and loads after the editor scripts it calls', () => {
-  const html = fs.readFileSync('index.html', 'utf8');
-  const tag = html.indexOf('<script src="./assets/officekit-screenshot-autocrop.js"></script>');
-  assert.ok(tag > html.indexOf('<script src="./assets/officekit-screenshot-frame.js"></script>'));
-  assert.ok(tag > html.indexOf('officekit-screenshot.js"></script>'));
-  assert.match(fs.readFileSync('scripts/build-ui-assets.mjs', 'utf8'), /'officekit-screenshot-autocrop\.js'\), path\.join\(stage, 'officekit-screenshot-autocrop\.js'\)/);
+test('the Auto crop script ships in the app bundle and runs after the editor scripts it calls', () => {
+  // The redesign has no script tags: the build puts the five editor modules into the bundle, in this order.
+  assert.ok(SCREENSHOT_MODULES.indexOf('officekit-screenshot-autocrop.js') > SCREENSHOT_MODULES.indexOf('officekit-screenshot-frame.js'));
+  assert.ok(SCREENSHOT_MODULES.indexOf('officekit-screenshot-autocrop.js') > SCREENSHOT_MODULES.indexOf('officekit-screenshot.js'));
+  const read = name => fs.readFileSync(`assets/${name}`, 'utf8');
+  const bundled = screenshotEditorSource(fs.readFileSync('legacy/index.html', 'utf8'), read('officekit-workspace.js'),
+    Object.fromEntries(SCREENSHOT_MODULES.map(name => [name, read(name)])));
+  const at = name => bundled.indexOf(read(name));
+  assert.ok(at('officekit-screenshot-autocrop.js') > at('officekit-screenshot-frame.js'));
+  assert.ok(at('officekit-screenshot-frame.js') > at('officekit-screenshot.js') && at('officekit-screenshot.js') > 0);
+  assert.ok(at('officekit-screenshot-autocrop.js') < bundled.indexOf('bindScreenshotEditor();\nreturn Object.freeze'), 'before the editor binds');
 });
 
 test('Remove background reads the image through the editor, never the last saved (framed or lossy) file', () => {
@@ -467,18 +469,6 @@ test('Panel without an image says so; Shift+P turns Panel on from any tool and l
   assert.equal(page.key({ key: 'p' }).stopped, false, 'plain P stays with the editor');
   page.context.document.activeElement = { tagName: 'TEXTAREA' };
   assert.equal(page.key({ key: 'P', shiftKey: true }).stopped, false, 'typing a capital P');
-});
-
-test('the Crop strip has Panel beside Auto with its hint, the shortcut sheet lists Shift+P, and switches keep their size', () => {
-  const html = fs.readFileSync('index.html', 'utf8');
-  const strip = html.slice(html.indexOf('id="screenshot-strip-crop"'), html.indexOf('id="screenshot-strip-background"'));
-  assert.match(strip, /data-crop-auto[^>]*>Auto<\/button><button type="button" id="screenshot-crop-panel" class="screenshot-seg" data-crop-panel aria-pressed="false" title="Panel · click a card, dialog or window to crop to it · ⇧P">Panel<\/button>/);
-  assert.match(strip, /<span id="screenshot-crop-panel-hint" class="text-\[var\(--ok-muted\)\]" hidden>Click a card or window to crop to it<\/span>/);
-  assert.match(html, /<dt><kbd>⇧<\/kbd> <kbd>P<\/kbd><\/dt><dd>Crop to a panel · click a card, dialog or window, then Enter applies<\/dd>/);
-  const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
-  // The strip's 28 px rule squashed the Shadow switch into a square (owner report, 2026-12-13).
-  assert.match(css, /#screenshot-options-bar :is\(input, select, button\):not\(:where\(\.toggle, \.ok-swatch\)\) \{ height: 28px !important;/);
-  assert.match(css, /#screenshot-options-bar \.toggle \{ --size: 18px;/);
 });
 
 test('Remove background hands a whole-image subject to Panel instead of cutting it', () => {

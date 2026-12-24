@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { screenshotEditorSource, SCREENSHOT_MODULES } from '../scripts/build-app-ui.mjs';
 
-const html = fs.readFileSync('index.html', 'utf8');
+// Migrated from the 1.0.190 UI's tests. assets/officekit-screenshot-frame.js runs whole inside the app bundle, and so
+// does the editor's page code, which the build cuts out of legacy/index.html (screenshotEditorSource in
+// scripts/build-app-ui.mjs). Only that cut is read here, so every assertion is about code that ships.
+const legacy = fs.readFileSync('legacy/index.html', 'utf8');
+const html = legacy.slice(legacy.indexOf('/* SCREENSHOT EDITOR CLIENT START */'), legacy.indexOf('let currentExtractedData = null;'));
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // A small DOM: nodes by id, created elements, and attribute queries over every node the page holds.
@@ -239,7 +244,7 @@ test('framed size and corner radius follow the engine rules', () => {
   assert.equal(context.officekitScreenshotFrameCornerRadius(24, 40, 30), 15);
 });
 
-// ---- index.html: export, validation, markup ----
+// ---- the editor page code: export and validation (the markup is in tests/app-screenshot-parity.test.mjs) ----
 
 function section(start, end) {
   const from = html.indexOf(start), to = html.indexOf(end, from);
@@ -288,34 +293,13 @@ test('the API client sends a frame operation', () => {
   assert.match(client, /'stamp', 'frame'\]\.includes\(operation\.type\)/);
 });
 
-test('the rail has a Frame button under Remove background, and the strip has the frame and stamp size controls', () => {
-  const rail = section('<nav id="screenshot-toolbar"', '</nav>');
-  assert.ok(rail.indexOf('id="screenshot-tool-frame"') > rail.indexOf('id="screenshot-tool-remove-bg"'), 'Frame comes after Remove background');
-  assert.match(rail, /id="screenshot-tool-frame" data-screenshot-tool="frame" aria-label="Frame"[^>]*data-tip="Frame · F"/);
-  for (const name of ['Check', 'Question', 'X', 'Alert', 'Heart']) assert.match(rail, new RegExp(`title="${name} stamp"`), name);
-  assert.doesNotMatch(rail, /callout"/, 'the picker no longer calls them callouts');
-  const strip = section('id="screenshot-options-bar"', '<section class="flex min-h-0 flex-1 flex-col"');
-  assert.match(strip, /id="screenshot-strip-stampsize"[^>]*hidden/);
-  for (const size of ['S', 'M', 'L']) assert.match(strip, new RegExp(`data-stamp-size="${size}"`));
-  assert.match(strip, /id="screenshot-strip-frame"[^>]*hidden/);
-  assert.match(strip, /id="screenshot-frame-swatches" class="ok-swatches" role="radiogroup" aria-label="Frame backdrop"/);
-  for (const value of ['S', 'M', 'L']) assert.match(strip, new RegExp(`data-frame-padding="${value}"`));
-  for (const value of ['0', '12', '24']) assert.match(strip, new RegExp(`data-frame-corners="${value}"`));
-  assert.match(strip, /id="screenshot-frame-shadow" type="checkbox" role="switch"[^>]*checked/);
-  const sheet = section('id="screenshot-shortcuts"', '</dialog>');
-  assert.match(sheet, /<kbd>F<\/kbd>/);
-  assert.match(sheet, /Click to place a stamp/);
-});
-
-test('the bottom bar still shows only Copy and Save with a frame on', () => {
-  const dock = section('<footer id="screenshot-action-dock"', '</footer>');
-  const visible = dock.slice(0, dock.indexOf('<!-- Shown only while a crop is pending')).replace(/<div id="screenshot-text-actions"[^>]*\bhidden\b[^>]*>[\s\S]*?<\/div>/, '');
-  assert.deepEqual([...visible.matchAll(/<button[^>]*class="[^"]*\bbtn\b[^"]*"[^>]*>([^<]+)</g)].map(match => match[1]).filter(label => !/PNG|JPEG|WebP/.test(label)), ['Copy', 'Save']);
-});
-
-test('the frame script ships with the UI and loads after the editor', () => {
-  assert.ok(html.indexOf('<script src="./assets/officekit-screenshot-frame.js"></script>') > html.indexOf('<script src="./assets/officekit-screenshot.js"></script>'));
-  assert.match(fs.readFileSync('scripts/build-ui-assets.mjs', 'utf8'), /'officekit-screenshot-frame\.js'/);
+test('the frame script ships in the app bundle and runs after the editor', () => {
+  // The redesign has no script tags: the build puts the editor modules into the bundle, in this order.
+  assert.ok(SCREENSHOT_MODULES.indexOf('officekit-screenshot-frame.js') > SCREENSHOT_MODULES.indexOf('officekit-screenshot.js'));
+  const read = name => fs.readFileSync(`assets/${name}`, 'utf8');
+  const bundled = screenshotEditorSource(legacy, read('officekit-workspace.js'), Object.fromEntries(SCREENSHOT_MODULES.map(name => [name, read(name)])));
+  assert.ok(bundled.indexOf(read('officekit-screenshot-frame.js')) > bundled.indexOf(read('officekit-screenshot.js')));
+  assert.ok(bundled.indexOf(read('officekit-screenshot.js')) > bundled.indexOf('function officekitScreenshotSetTool'), 'after the page code that opens the tool');
   // Opening the tool applies the remembered frame; clearing the editor drops it.
   assert.match(section('function officekitScreenshotSetTool', 'function officekitValidateScreenshotOperations'), /if \(tool === 'frame'\) officekitOpenScreenshotFrame\?\.\(\);/);
   assert.match(section('function clearScreenshotEditor', 'async function officekitPasteScreenshotFromClipboard'), /state\.frame = null;[\s\S]*officekitResetScreenshotFrame\(\)/);
@@ -330,7 +314,6 @@ test('the exact render keeps its unframed PNG with the edits it was made from, a
 });
 
 test('Clear drops the cached preview render along with the last export (CR-3)', () => {
-  const html = fs.readFileSync('index.html', 'utf8');
   const start = html.indexOf('state.fallbackUrl = null;');
   const clear = html.slice(start, html.indexOf("document.getElementById('screenshot-canvas').hidden = true;", start));
   assert.match(clear, /state\.lastExport = null;\n\s+state\.rendered = null;/);
