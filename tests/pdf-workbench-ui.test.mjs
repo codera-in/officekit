@@ -4,13 +4,16 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { pdfClientSource } from '../scripts/build-app-ui.mjs';
 
+// The 1.0.190 PDF API client still ships: scripts/build-app-ui.mjs cuts it out of legacy/index.html, with the error
+// reader it calls, into the app bundle (OfficeKitPdfCode), and ui/wire/pdf.js runs every core PDF tool through it.
+// These are its contract tests, run on that same cut. The old page's markup checks that stood beside them are in
+// docs/parity/test-migration/node-pdf-files-data.md. The build writes "64 MiB" in these messages as "64 MB".
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const client = html.match(/\/\* PDF API CLIENT START \*\/([\s\S]*?)\/\* PDF API CLIENT END \*\//)?.[1];
+const client = pdfClientSource(fs.readFileSync(path.join(root, 'legacy/index.html'), 'utf8'));
 
 function loadClient(fetchImpl) {
-  assert.ok(client, 'PDF API client is isolated for contract tests');
   const context = {
     Blob,
     FormData,
@@ -19,10 +22,6 @@ function loadClient(fetchImpl) {
     atob,
     fetch: fetchImpl,
     officekitApiUrl: (value) => `http://127.0.0.1:8000${value}`,
-    officekitReadApiResponse: async (response) => {
-      if (response.ok) return response;
-      throw new Error(response.message || `request failed (${response.status})`);
-    },
   };
   vm.runInNewContext(client, context);
   return context;
@@ -33,34 +32,6 @@ function pdf(name = 'report.pdf', size = 4) {
   Object.defineProperty(value, 'name', { value: name });
   return value;
 }
-
-test('PDF workbench exposes the reviewed table extractor beside bank statement export', () => {
-  for (const operation of ['merge', 'split', 'compress', 'images', 'delete-pages', 'reorder-pages', 'statement', 'tables', 'text', 'unlock', 'protect', 'metadata']) {
-    assert.match(html, new RegExp(`data-pdf-tool="${operation}"`), `${operation} task is discoverable`);
-  }
-  // The workbench-wide CSV and password footer note was removed (approved result states, 2026-12-04).
-  assert.doesNotMatch(html, /PDF to CSV\/XLS\/XLSX can export a reviewed selectable table/);
-  assert.match(html, /Only selectable text tables are listed/);
-  assert.match(html, /source cell text is preserved/);
-  assert.match(html, /id="pdf-table-export-xls"[^>]*>Download XLS<\/button>/);
-  assert.match(html, /Legacy Excel \(XLS\)/);
-  assert.match(html, /pdf_table_extractor: \{ tab: 'pdf', pdfTool: 'tables' \}/);
-  assert.equal((html.match(/OfficeKit never guesses passwords/g) || []).length, 1);
-  assert.match(html, /data-pdf-tool="delete-pages"[\s\S]*?Delete pages/);
-  assert.match(html, /data-pdf-tool="reorder-pages"[\s\S]*?Reorder pages/);
-  assert.match(html, /pdf_text_extract: \{ tab: 'pdf', pdfTool: 'text' \}/);
-  assert.match(html, /Extract PDF text/);
-  assert.match(html, /Scanned image pages are reported; OCR is not included/);
-  assert.match(html, /\[Preview shortened\. Download the full extracted text\.\]/);
-  assert.match(html, /not secure redaction/);
-  assert.match(html, /Alt \+ ↑ \/ Alt \+ ↓/);
-  assert.match(html, /function renderPdfPageManagement\(container\)/);
-  assert.match(html, /Showing \$\{first\}–\$\{last\} of \$\{pdfPageCount\} pages/);
-  assert.match(html, /pageNumbers\.length > 24/);
-  assert.match(html, /at least one page must remain/);
-  assert.match(html, /pageRanges = compactPdfPageNumbers\(\[\.\.\.pdfDeletedPages\]/);
-  assert.match(html, /pageOrder = \[\.\.\.pdfPageOrder\]/);
-});
 
 test('PDF text client sends bounded options and validates text bytes and metadata', async () => {
   const calls = [];
@@ -153,105 +124,6 @@ test('PDF table export client validates CSV/XLS/XLSX bytes and selection before 
   await assert.rejects(bad.officekitExportPdfTable(input, selection, 'csv'), /valid table export/);
   const badLegacyXls = loadClient(async () => ({ ok: true, status: 200, headers: { get: () => 'application/vnd.ms-excel' }, blob: async () => new Blob([Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x6e, 0x6f, 0x74, 0x20])]) }));
   await assert.rejects(badLegacyXls.officekitExportPdfTable(input, selection, 'xls'), /valid table export/);
-});
-
-test('PDF Password Remover treats a rejected known password as correction guidance, not an app bug', () => {
-  const helper = html.match(/function pdfFailureShouldReport\(tool, message\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.ok(helper, 'unlock error classification is isolated for deterministic testing');
-  const context = {};
-  vm.runInNewContext(`${helper}\nglobalThis.expectedPassword = pdfFailureShouldReport('unlock', 'Incorrect password. Please try again.');\nglobalThis.backendFailure = pdfFailureShouldReport('unlock', 'PDF processing failed.');\nglobalThis.protectorFailure = pdfFailureShouldReport('protect', 'Incorrect password.');`, context);
-  assert.equal(context.expectedPassword, false);
-  assert.equal(context.backendFailure, true, 'unexpected processing failures remain reportable');
-  assert.equal(context.protectorFailure, true, 'the suppression is scoped to unlock password correction');
-  assert.match(html, /unlock: \{ id: 'pdf_unlock', title: 'PDF Password Remover'/);
-});
-
-test('PDF Password Protector marks password confirmation feedback as local validation and recovers', () => {
-  const helper = html.match(/function updatePdfProtectPasswordState\(\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.ok(helper, 'password confirmation validation is isolated for deterministic testing');
-  const makeField = value => ({
-    value,
-    textContent: '',
-    attributes: new Map(),
-    setAttribute(name, next) { this.attributes.set(name, next); },
-    removeAttribute(name) { this.attributes.delete(name); },
-    getAttribute(name) { return this.attributes.get(name) ?? null; },
-  });
-  const elements = {
-    'pdf-new-password': makeField('audit-passphrase-42'),
-    'pdf-new-password-confirm': makeField('different-audit-phrase'),
-    'pdf-protect-confirm-error': makeField(''),
-    'pdf-protect-password-count': makeField(''),
-  };
-  const context = {
-    TextEncoder,
-    document: { getElementById: id => elements[id] ?? null },
-    officekitPdfPasswordValidationMessage: () => '',
-  };
-  vm.runInNewContext(`${helper}\nglobalThis.validate = updatePdfProtectPasswordState;`, context);
-
-  assert.equal(context.validate(), false);
-  assert.equal(elements['pdf-protect-confirm-error'].textContent, 'Passwords do not match.');
-  assert.equal(elements['pdf-protect-confirm-error'].getAttribute('data-officekit-no-bug-report'), '');
-  assert.equal(elements['pdf-new-password-confirm'].getAttribute('aria-invalid'), 'true');
-
-  elements['pdf-new-password-confirm'].value = 'audit-passphrase-42';
-  assert.equal(context.validate(), true);
-  assert.equal(elements['pdf-protect-confirm-error'].textContent, '');
-  assert.equal(elements['pdf-protect-confirm-error'].getAttribute('data-officekit-no-bug-report'), null);
-  assert.equal(elements['pdf-new-password-confirm'].getAttribute('aria-invalid'), 'false');
-});
-
-test('PDF password workbench reports the revision-six UTF-8 byte limit', () => {
-  assert.match(html, /Confirm new PDF password/);
-  assert.match(html, /pdf-protect-confirm-error/);
-  assert.match(html, /Passwords do not match/);
-  assert.match(html, /Maximum 127 NFKC-normalized UTF-8 bytes/);
-  assert.match(html, /pdf-protect-password-count/);
-  assert.match(html, /pdf-unlock-password-count/);
-  assert.match(html, /PDF passwords must be at most 127 normalized UTF-8 bytes/);
-});
-
-test('PDF workbench task output and imported filenames are rendered as text', () => {
-  assert.match(html, /id="pdf-workbench-files"/);
-  assert.match(html, /id="pdf-workbench-status"[^>]*aria-live="polite"/);
-  assert.match(html, /id="pdf-workbench-download"/);
-  assert.match(html, /function renderPdfSelection\(\)\s*\{[\s\S]*?container\.replaceChildren\(\)/);
-  assert.doesNotMatch(html, /pdfFileList\.innerHTML\s*=/);
-  assert.match(html, /function clearPdfWorkbenchOutput\(\)/);
-  assert.match(html, /move\.addEventListener\('click', \(\) => \{ clearPdfWorkbenchOutput\(\)/);
-  assert.match(html, /remove\.addEventListener\('click', \(\) => \{ clearPdfWorkbenchOutput\(\)/);
-});
-
-test('PDF workbench re-checks Run on page-range edits and drops a cleared output\'s actions', () => {
-  // Typing the last split range must enable Run without another render.
-  assert.match(html, /rangeInput\.addEventListener\('input', \(\) => \{[^}]*syncPdfWorkbenchRun\(\); \}\)/);
-  assert.match(html, /function renderPdfSelection\(\)\s*\{[\s\S]*?syncPdfWorkbenchRun\(\);\s*\}/);
-  assert.match(html, /function syncPdfWorkbenchRun\(\)\s*\{[\s\S]*?pdfSplitRangeMissing[\s\S]*?getElementById\('pdf-workbench-run'\)\.disabled =/);
-  // A cleared or failed output must not leave Copy summary / Download for the previous file.
-  assert.match(html, /function clearPdfWorkbenchOutput\(\)\s*\{[\s\S]*?#pdf-workbench-preview > \.officekit-result-actions'\)\.forEach\(row => row\.remove\(\)\)/);
-});
-
-test('PDF split screen exposes named page groups with accessible limits and a ZIP preview', () => {
-  assert.match(html, /pdf-split-group-add/);
-  assert.match(html, /pdf-split-group-count/);
-  assert.match(html, /pdf-split-group-help/);
-  assert.match(html, /pdf-split-preview-list/);
-  assert.match(html, /Create \$\{pdfSplitGroups\.length\} PDFs/);
-  assert.match(html, /2,000 selected pages/);
-  assert.match(html, /Pages cannot appear in more than one group/);
-  assert.match(html, /Duplicate or unsafe filenames are rejected/);
-  assert.match(html, /Split output will be downloaded together in one ZIP/);
-  assert.match(html, /split-pages\.zip/);
-  assert.match(html, /function renderPdfSplitGroups\(\)/);
-  assert.match(html, /pdf-split-preview-list[\s\S]*?replaceChildren\(\)/);
-  assert.match(html, /document\.createElement\('li'\)/);
-  assert.match(html, /grid-cols-\[minmax\(0,1fr\)_auto\][\s\S]*?sm:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1fr\)_auto\]/);
-  assert.match(html, /remove\.textContent\s*=\s*'×'/);
-  assert.match(html, /remove\.setAttribute\('aria-label', `Remove \$\{group\.name \|\| 'page'\} group`\)/);
-  assert.match(html, /nameInput\.value\s*=/);
-  assert.match(html, /rangeInput\.value\s*=/);
-  assert.doesNotMatch(html, /pdf-split-group.*innerHTML\s*=/);
 });
 
 test('PDF client maps all supported tasks to declared endpoints and multipart fields', async () => {
@@ -441,8 +313,13 @@ test('PDF client rejects wrong task file counts, oversized inputs and invalid op
 });
 
 test('PDF client reads the shared safe API error envelope and rejects non-binary success', async () => {
-  const failing = loadClient(async () => ({ ok: false, status: 422, message: 'Choose valid PDF pages.' }));
-  await assert.rejects(failing.officekitRunPdfTask('split', [pdf()], { pageRanges: '0' }), /Choose valid PDF pages/);
+  // The envelope goes through the shipped reader (officekitReadApiResponse), not a stand-in for it.
+  const failing = loadClient(async () => ({ ok: false, status: 422, json: async () => ({ detail: 'Choose valid PDF pages.' }) }));
+  await assert.rejects(failing.officekitRunPdfTask('split', [pdf()], { pageRanges: '0' }), /^Error: Choose valid PDF pages\.$/);
+  const typed = loadClient(async () => ({ ok: false, status: 422, json: async () => ({ detail: { code: 'page_range', message: 'A selected page is outside this PDF.' } }) }));
+  await assert.rejects(typed.officekitRunPdfTask('split', [pdf()], { pageRanges: '9' }), /^Error: A selected page is outside this PDF\.$/);
+  const notJson = loadClient(async () => ({ ok: false, status: 500, json: async () => { throw new Error('<html>trace</html>'); } }));
+  await assert.rejects(notJson.officekitRunPdfTask('split', [pdf()], { pageRanges: '1' }), /^Error: OfficeKit request failed \(500\)$/);
 
   const malformed = loadClient(async () => ({ ok: true, status: 200, headers: { get: () => 'text/html' }, blob: async () => new Blob(['error']) }));
   await assert.rejects(malformed.officekitRunPdfTask('metadata', [pdf()], {}), /valid file/);
