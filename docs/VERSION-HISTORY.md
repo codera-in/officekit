@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-25 | DESIGN_SYSTEM.md | 1.19.1 → 1.20.0 | Main window glass is back in the redesigned window (owner decision, 2026-12-25): the tints, the panes, what stays solid and the inks are described on the new look's colours. |
+| 2026-12-25 | docs/TESTING.md | 1.20.6 → 1.20.7 | The main window glass tests are `tests/app-window-glass.test.mjs` and `ui-tests/window-glass-real.spec.mjs`. |
 | 2026-12-25 | API-CONTRACT.md | 1.140.1 → 1.141.0 | `column_values_skipped` on the PII scan and review: a file that is over 2,000 finds only with its column values and carried repeats is scanned without them and says so (owner decision, 2026-12-25). |
 | 2026-12-25 | docs/MCP-AGENT-SUPPORT.md | 1.4.0 → 1.4.1 | `pii-scan` can answer `column_values_skipped: true`; the agent tells the user. |
 | 2026-12-24 | docs/hld/file-intake.md | 1.1.0 → 1.1.1 | A dropped folder that holds everything (the disk, the home folder, a system folder) is registered read only; other dropped folders stay read-write for Rename (phase 1 review finding). |
