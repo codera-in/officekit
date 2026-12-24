@@ -304,6 +304,9 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
         heightAnchor.constraint(equalToConstant: CGFloat(menuDrawerRowHeight)).isActive = true
         widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
 
+        // The name is an attributed string, which wraps unless the field itself is one line.
+        name.usesSingleLineMode = true
+        name.maximumNumberOfLines = 1
         name.lineBreakMode = .byTruncatingTail
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         value.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -353,10 +356,14 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
         if let count = menuDrawerProcessCount(next.count) {
             text.append(NSAttributedString(string: "  \(count)", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium), .foregroundColor: OfficeKitGlassInk.secondary]))
         }
+        // "spotlightknowl…", not a name cut off mid-letter.
+        let line = NSMutableParagraphStyle()
+        line.lineBreakMode = .byTruncatingTail
+        text.addAttribute(.paragraphStyle, value: line, range: NSRange(location: 0, length: text.length))
         if name.attributedStringValue != text { name.attributedStringValue = text }
         if value.stringValue != next.value { value.stringValue = next.value }
         bar.fraction = CGFloat(menuDrawerRowFraction(next.bar))
-        name.toolTip = next.detail
+        name.toolTip = next.detail ?? next.name
         quit.setAccessibilityLabel("Quit \(next.name)")
         let processes = menuDrawerProcessCount(next.count).map { ", \($0) processes" } ?? ""
         setAccessibilityLabel("\(next.name)\(processes), \(next.value)")
@@ -1096,6 +1103,9 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         row.alignment = alignment
         row.spacing = spacing
         row.distribution = .fill
+        // A spacer is the gap: a full one on each side of it too cut "Check again" and "Connection looks healthy" short.
+        for (view, next) in zip(views, views.dropFirst()) where view is DrawerSpacer { row.setCustomSpacing(next is DrawerSpacer ? 0 : 4, after: view) }
+        for (view, next) in zip(views, views.dropFirst()) where next is DrawerSpacer { row.setCustomSpacing(0, after: view) }
         row.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
         return row
     }
@@ -1215,6 +1225,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         tabs.identifier = NSUserInterfaceItemIdentifier("drawer-tabs-\(model.id)")
         tabs.selectedSegment = statsHistoryTab.contains(model.id) ? 1 : 0
         tabs.controlSize = .small
+        tabs.selectedSegmentBezelColor = OfficeKitGlassInk.accentFill
         tabs.segmentDistribution = .fillEqually
         tabs.refusesFirstResponder = false
         tabs.focusRingType = .default
