@@ -44169,7 +44169,7 @@ Object.assign(SET,{
   general:{t:'General',g:'OfficeKit',cards:[
     ['Startup',[['tg','Open at login','So shortcuts and the menu-bar items are always ready',true],['tg','Restart after a crash','If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.',false]]],
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
-      ['glass','Glass','How see-through the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0]]],
+      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0]]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
@@ -54661,6 +54661,55 @@ if(OfficeKitData.source==='real'){
 }
 }catch(e){ OfficeKitWiring.fail("ui/wire/dictation.js",e); }
 
+/* ── Main window glass (1.0.190 assets/officekit-window-glass.js; DESIGN_SYSTEM.md "Main window glass"). The shell draws
+   the macOS material behind the whole window, in the page's own Light or Dark theme, and answers the Glass level it
+   drew (Settings › General › Appearance › Glass; Solid while macOS reduces transparency). <html data-window-glass> carries
+   that answer: "clear" and "tinted" let the window and its bars show the glass (ui/app-window.css); "solid" and "none"
+   (no shell, another platform, the call failed or was refused) are the opaque page. Settings reads the answer through
+   OfficeKitWindowGlass, so its Glass row says what is applied. ── */
+let OfficeKitWindowGlass={ applied:()=>'none', note:()=>'', refresh:()=>Promise.resolve('none') };
+try{
+if(OfficeKitData.source==='real'){
+  const ROOT=document.documentElement, LEVELS=['clear','tinted','solid'];
+  const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+  // Only a known level changes the page; anything else keeps the opaque look.
+  const levelFrom=answer=>typeof answer==='string'&&LEVELS.includes(answer)?answer:'none';
+  // The page's resolved theme, which the native window follows.
+  const pageTheme=()=>ROOT.dataset.theme==='dark'?'dark':'light';
+  const applied=()=>levelFrom(ROOT.dataset.windowGlass);
+  let asked=null, latest=0;
+  const show=level=>{ const was=ROOT.dataset.windowGlass; ROOT.dataset.windowGlass=level;
+    // The row in Settings says what is applied: it is drawn again when that changes under it.
+    if(was!==level&&st.view==='settings'&&st.sset==='general') renderSettings('general'); };
+  const place=async force=>{
+    if(typeof invoke!=='function'){ show('none'); return 'none'; }
+    const theme=pageTheme();
+    if(!force&&theme===asked) return applied();
+    asked=theme;
+    const call=++latest; let level='none';
+    try{ level=levelFrom(await invoke('window_glass_place',{theme})); }catch(_){ /* no glass: the page keeps its opaque look */ }
+    // A theme switch while a call was out: the newer call decides.
+    if(call===latest) show(level);
+    return level;
+  };
+  const refresh=()=>place(true);
+  // What the Glass row adds when the window is not at the level that is saved.
+  const note=saved=>{ if(saved!=='clear'&&saved!=='tinted'||ROOT.dataset.windowGlass===undefined) return '';
+    const now=applied();
+    return now==='solid'?' <span class="ps-warn">macOS is set to reduce transparency, so this window is solid now.</span>'
+      :now==='none'?' <span class="ps-warn">This window could not be made see-through, so it stays solid.</span>':''; };
+  OfficeKitWindowGlass={applied,note,refresh};
+  // The shell calls this after the Glass setting changes (src-tauri/src/native_glass.rs apply_level).
+  window.officekitNativeGlass={refresh};
+  new MutationObserver(()=>{ place(); }).observe(ROOT,{attributes:true,attributeFilter:['data-theme']});
+  // Reduce Transparency can change while the app runs; the shell answers Solid then.
+  matchMedia('(prefers-reduced-transparency: reduce)').addEventListener('change',refresh);
+  window.addEventListener('focus',refresh);
+  // The first ask waits for the rest of the start-up, which sets the theme (settings.js), so one call is made with it.
+  Promise.resolve().then(()=>place(asked===null));
+}
+}catch(e){ OfficeKitWiring.fail("ui/wire/glass.js",e); }
+
 /* ── Settings (Phase F): every pane reads and writes this Mac's real settings with 1.0.190's checks, side effects and
    messages, in the prototype's markup. The prototype's rows are drawn from SET; here each row a pane owns is drawn
    with the stored value and tagged data-sk, so the prototype's demo handlers no longer match it, and one handler
@@ -55171,7 +55220,8 @@ if(OfficeKitData.source==='real'){
       if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
-      if(k==='glass'){ const g=GLASS.indexOf(SR.saved&&SR.saved.glass); return g<0?'':srow0(['glass',l,r[2],g]); }
+      // The window itself may not be at the saved level (macOS reducing transparency, or no glass): the row says so.
+      if(k==='glass'){ const g=GLASS.indexOf(SR.saved&&SR.saved.glass); return g<0?'':srow0(['glass',l,r[2]+OfficeKitWindowGlass.note(GLASS[g]),g]); }
       if(k==='tg'&&l==='Open in OfficeKit') return locked?unread(r,LOCKED_LINE):SR.finder===null||SR.finder===undefined?'':R.tg(r,SR.finder,'gen.finder');
       // The free list is the one the notice uses (refinements R2), so the two never disagree.
       if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?licMacs():`${PG_FREE} are free`}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
@@ -55347,7 +55397,7 @@ if(OfficeKitData.source==='real'){
     if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
-      if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
+      if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); await OfficeKitWindowGlass.refresh(); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }
     if(key.startsWith('py.')&&['capture_enabled','expansion_enabled'].includes(key.slice(3))){ savePy(sec,{[key.slice(3)]:on}); return; }
     if(key==='py.resume'){ savePy(sec,{capture_pause:'off'}); return; }
