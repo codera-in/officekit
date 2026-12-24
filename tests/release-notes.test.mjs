@@ -3,9 +3,54 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {
-  FEED_MAX_LINE_LENGTH, FEED_MAX_LINES, FEED_MAX_VERSIONS, buildFeed, cleanLine, fallbackFromTitle, isValidFeed,
-  newerThan, notesForRelease, parseReleaseNotes, releaseBody, releaseNotesSection,
+  FEED_MAX_LINE_LENGTH, FEED_MAX_LINES, FEED_MAX_VERSIONS, buildFeed, cleanLine, compareVersions, fallbackFromTitle,
+  isReleasePullRequest, isValidFeed, newerThan, notesForRelease, parseReleaseNotes, pullNumbersFromSubjects,
+  releaseBody, releaseNotesSection, withHistory,
 } from '../scripts/release-notes.mjs';
+
+test('the pull request numbers come from squash titles and from both merge-commit styles, not other merges', () => {
+  assert.deepEqual(pullNumbersFromSubjects([
+    'fix(app): thing (#40)',
+    'Merge pull request #41 from codera-in/feature',
+    'Merge #104: feat(app): run core features in the app',
+    'Merge feat/core-in-rust into feat/background-work-rust [skip ci]',
+    'Merge: run each test once for the same code [skip ci]',
+  ]).sort((a, b) => a - b), [40, 41, 104]);
+});
+
+test('only a pull request merged into main is a release pull request', () => {
+  assert.equal(isReleasePullRequest({ baseRefName: 'main' }), true);
+  assert.equal(isReleasePullRequest({ baseRefName: 'feat/core-in-rust' }), false);
+  assert.equal(isReleasePullRequest({}), false);
+});
+
+test('versions compare as numbers, so 1.1.10 is newer than 1.1.9', () => {
+  assert.ok(compareVersions('1.1.10', '1.1.9') > 0);
+  assert.equal(compareVersions('1.1.2', '1.1.2'), 0);
+  assert.ok(compareVersions('1.0.193', '1.1.0') < 0);
+});
+
+test('published releases keep their frozen notes; only newer releases come from pull requests', () => {
+  const frozen = { schema: 1, versions: [{ version: '1.1.2', date: '2026-12-24', new: ['a'], improved: [], fixed: [] },
+    { version: '1.0.193', date: '2026-12-22', new: [], improved: [], fixed: ['old'] }] };
+  const computed = { schema: 1, versions: [
+    { version: '1.1.3', date: '2026-12-30', new: [], improved: [], fixed: ['new'] },
+    { version: '1.1.2', date: '2026-12-24', new: ['rebuilt differently'], improved: [], fixed: [] },
+    { version: '1.0.193', date: '2026-12-22', new: ['rebuilt differently'], improved: [], fixed: [] },
+  ] };
+  const merged = withHistory(frozen, computed);
+  assert.deepEqual(merged.versions.map(v => v.version), ['1.1.3', '1.1.2', '1.0.193']);
+  assert.deepEqual(merged.versions[1].new, ['a']);
+  assert.deepEqual(merged.versions[2].fixed, ['old']);
+  assert.equal(merged.versions.length, 3);
+});
+
+test('the history file is a valid feed with 1.1.2 published, and it keeps at most 20 versions', () => {
+  const history = JSON.parse(fs.readFileSync(new URL('../scripts/release-notes-history.json', import.meta.url), 'utf8'));
+  assert.equal(isValidFeed(history), true);
+  assert.equal(history.versions[0].version, '1.1.2');
+  assert.ok(history.versions.length <= FEED_MAX_VERSIONS);
+});
 
 const BODY = `## Summary
 Tools page work.

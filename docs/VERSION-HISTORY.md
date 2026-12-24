@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-24 | docs/TESTING.md | 1.12.468 → 1.12.469 | The release-notes tests cover merge-commit numbers, release pull requests and the frozen history. Author: Claude, for the owner. |
 | 2026-12-23 | docs/TESTING.md | 1.12.467 → 1.12.468 | The app tour is checked on the desktop Storage page. Author: Claude, for the owner. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.9.70 → 1.9.71 | App tour: solid card on top, the app visible behind it (owner approval). Author: Claude, for the owner. |
 | 2026-12-23 | docs/TESTING.md | 1.12.466 → 1.12.467 | The app tour is checked on every step. Author: Claude, for the owner. |
