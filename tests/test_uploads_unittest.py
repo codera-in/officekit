@@ -119,6 +119,19 @@ class RequestBodyLimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 413)
         self.assertEqual(len(received), 2)
 
+    async def test_a_body_shorter_than_its_files_is_refused_before_a_tool_sees_it(self):
+        def scope(length, files):
+            return {"type": "http", "path": "/upload", "headers": [
+                (b"content-length", length), (b"x-officekit-upload-bytes", files)]}
+
+        status, received, sent = await self.invoke(scope(b"3", b"4"), [])
+        self.assertEqual((status, received), (425, []))
+        self.assertIn(b"did not arrive whole", sent[1]["body"])
+        whole = [{"type": "http.request", "body": b"12345", "more_body": False}]
+        for files in (b"4", b"5", b"0", b"", b"-1", b"x", b"9" * 40):
+            status, _, _ = await self.invoke(scope(b"5", files), whole)
+            self.assertEqual(status, 200, files)
+
     async def test_allows_exact_limit_and_unconfigured_paths(self):
         scope = {"type": "http", "path": "/upload", "headers": [(b"content-length", b"5")]}
         exact, _, sent = await self.invoke(

@@ -11,7 +11,7 @@ const source = fs.readFileSync(new URL('../ui/data/source.js', import.meta.url),
 const TOKEN = '0123456789abcdef0123456789abcdef';
 
 function load({ protocol = 'tauri:', hostname = 'localhost', search = '', invoke, internals, fetch = async () => ({ ok: true }) } = {}) {
-  const window = { location: { protocol, hostname, search, href: `${protocol}//${hostname}/${search}` }, setTimeout, clearTimeout, fetch,
+  const window = { location: { protocol, hostname, search, href: `${protocol}//${hostname}/${search}` }, setTimeout, clearTimeout, fetch, FormData,
     __TAURI__: invoke ? { core: { invoke } } : undefined, __TAURI_INTERNALS__: internals, addEventListener() {} };
   const context = { window, URL, Headers, Request, Promise, AbortController, URLSearchParams, console, setTimeout, clearTimeout };
   vm.runInNewContext(`${api}\n${source}\n${helper}`, context);
@@ -43,6 +43,18 @@ test('API fetches carry the cached bearer token and go to the sidecar origin; ot
   assert.equal(calls[0].input, 'http://127.0.0.1:8017/api/tools/search');
   assert.equal(new Headers(calls[0].init.headers).get('authorization'), `Bearer ${TOKEN}`);
   assert.equal(Object.keys(calls[1].init).length, 0);
+});
+
+test('a file that arrives short is sent again, and only a request with files says how big they are', async () => {
+  const calls = [], answers = [425, 425, 200];
+  const window = load({ protocol: 'http:', hostname: '127.0.0.1', fetch: async (input, init) => { calls.push({ input, init }); return { status: answers.shift() ?? 425 }; } });
+  const body = new FormData(); body.append('file', new Blob(['12345']), 'a.txt'); body.append('note', 'é');
+  assert.equal((await window.fetch('/api/x', { method: 'POST', body, headers: { A: 'b' } })).status, 200);
+  assert.deepEqual(calls.map(c => new Headers(c.init.headers).get('x-officekit-upload-bytes')), ['5', '5', '5']);
+  assert.equal(new Headers(calls[0].init.headers).get('a'), 'b');
+  calls.length = 0; assert.equal((await window.fetch('/api/x', { method: 'POST', body })).status, 425); assert.equal(calls.length, 3); // it gives up
+  calls.length = 0; await window.fetch('/api/x', { method: 'POST', body: 'text' }); await window.fetch('https://elsewhere.example/up', { method: 'POST', body });
+  assert.deepEqual(calls.map(c => c.init.headers), [undefined, undefined]);
 });
 
 test('the client fails closed on a bad token or a non-loopback origin', async () => {

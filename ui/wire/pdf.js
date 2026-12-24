@@ -159,15 +159,16 @@ if(OfficeKitData.source==='real'){
     if(k==='flatten') Object.assign(o,{acknowledge:!!ts.flattenAck,signed:!!ts.flattenAck});
     return {bad:SL.validate(k,files)};
   }
-  // How many pages Stamp the date writes the date on; 0 when the date was taken out or the count isn't known.
-  function stampedPages(ts){
-    const v=ts.values, n=pageCount(ts); if(!Object.keys(v).some(k=>/^[hf](Left|Centre|Right)$/.test(k)&&String(v[k]).includes('{date}'))) return 0;
+  // How many pages Stamp the date writes the date on; 0 when the date was taken out. Pressed before the file's count came back, it asks.
+  async function stampedPages(ts,file){
+    const v={...ts.values}; if(!Object.keys(v).some(k=>/^[hf](Left|Centre|Right)$/.test(k)&&String(v[k]).includes('{date}'))) return 0;
+    const n=pageCount(ts)||await pageOne(file).then(x=>x.page_count,()=>0);
     return v.range==='All pages'?n:v.range==='Custom…'?[...pageList(v.pages)].filter(p=>p<=n).length:Math.max(0,n-1);
   }
   // …and the new file with what the done card says about it.
   async function make(spec,ts,files,req,send){
     const id=spec.id, k=sliceKey(id); let r, name;
-    if(k){ const stamped=id==='pdf_date_stamp'?stampedPages(ts):0; r=await SL.run(k,files,send,apiUrl); return {r,out:{blob:r.blob,name:r.name},done:()=>PD.done(id,{files,blob:r.blob,stamped,line:SL.doneLine(k,r,{...SL.state(k)})})}; }
+    if(k){ const stamped=id==='pdf_date_stamp'?stampedPages(ts,files[0]):0; r=await SL.run(k,files,send,apiUrl); const n=await stamped; return {r,out:{blob:r.blob,name:r.name},done:()=>PD.done(id,{files,blob:r.blob,stamped:n,line:SL.doneLine(k,r,{...SL.state(k)})})}; }
     r=await CL.runTask(req.task,files,req.options,send); name=PD.outputName(req.task,files,req.options);
     // A locked copy can't be read back, so its result shows the original's first page under a lock.
     const lock=req.task==='protect'?PD.lockSays(req.options.mode,req.options.permissions):null;
@@ -197,7 +198,7 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec), files=filesOf(ts), {bad,req}=ask(spec,ts,files), was=ts.look, now=ts.look={sig,busy:true,pages:was&&was.pages,note:was&&was.note,before:was&&was.before};
     if(bad){ Object.assign(now,{busy:false,bad}); deskNow(); return; }
     const w=ts.lookW=engineWork('',()=>{}); deskNow();
-    const send=(u,i)=>w.fetch(u,i), again=async()=>{ try{ return await make(spec,ts,files,req,send); }catch(e){ if(w.stopping||e&&e.code) throw e; return make(spec,ts,files,req,send); } }; // asked twice: see pagesTwice
+    const send=(u,i)=>w.fetch(u,i), again=async()=>{ try{ return await make(spec,ts,files,req,send); }catch(e){ if(w.stopping||e&&e.code) throw e; return make(spec,ts,files,req,send); } }; // asked twice: WebKit can send a just-picked file empty
     try{
       const m=await again(); if(ts.look!==now) return; const d=m.done(), out=m.out;
       const same=spec.id==='pdf_compress'&&PD.noSmaller(ts.values.preset,files[0].size,out.blob.size);
@@ -214,7 +215,7 @@ if(OfficeKitData.source==='real'){
     const pdfs=out.from?[out.from]:/\.pdf$/i.test(out.name||'')?[new File([out.blob],out.name,{type:'application/pdf'})]:await PD.zipPdfs(out.blob,50); if(!pdfs.length) return null;
     const one=await pageOne(pdfs[0]);
     if(pdfs.length>1) return {total:pdfs.length,each:true,list:[one,...await Promise.all(pdfs.slice(1,8).map(pageOne))].map((x,i)=>({...x.pages[0],name:pdfs[i].name}))};
-    const n=out.lock?1:Math.min(one.page_count,8), list=(n>1?await pagesTwice(pdfs[0],Array.from({length:n},(_,i)=>i+1)):one).pages;
+    const n=out.lock?1:Math.min(one.page_count,8), list=(n>1?await CL.thumbnails(pdfs[0],Array.from({length:n},(_,i)=>i+1),sharp):one).pages;
     if(out.parts){ await SL.loadPageCounts(out.parts,apiFetch,apiUrl).catch(()=>{}); const from=SL.batesRanges(out.parts,{start:1})||[]; list.forEach(p=>{ p.of=(from.find(r=>p.page_number>=r.first&&p.page_number<=r.last)||{}).name; }); }
     return {total:one.page_count,list};
   }
@@ -503,8 +504,7 @@ if(OfficeKitData.source==='real'){
 
   // Page pictures as sharp as a card on a Retina screen shows them.
   const sharp=(u,i)=>{ i.body.append('max_edge','560'); return window.fetch(u,i); };
-  // WebKit now and then sends a just-picked file as 0 bytes; asked again it is whole, so a PDF is unreadable only the second time.
-  const pagesTwice=(file,list)=>CL.thumbnails(file,list,sharp).catch(()=>CL.thumbnails(file,list,sharp)), pageOne=file=>pagesTwice(file,[1]);
+  const pageOne=file=>CL.thumbnails(file,[1],sharp);
 
   /* ── Split: the same board shows which new PDF each page goes into ──
      "Pages I choose" presses pages into the chosen part and writes them as the part's page numbers; the other ways only show. */

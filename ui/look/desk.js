@@ -4,7 +4,7 @@
 const DESK_MIN=1120, DESK_PAGES=8, DK={key:'',got:null};
 const deskFiles=ts=>(ts.files||[]).filter(Boolean);
 /* The pages themselves: one PDF shows its first pages, several show the first page of each. Pictures show as they are. */
-const deskRead1=f=>OfficeKitPdfCode.thumbnails(f,[1],deskSharp).catch(()=>OfficeKitPdfCode.thumbnails(f,[1],deskSharp)); // asked again once: WebKit can send a just-picked file empty
+const deskRead1=f=>OfficeKitPdfCode.thumbnails(f,[1],deskSharp);
 const deskSharp=(u,i)=>{ i.body.append('max_edge','640'); return window.fetch(u,i); }; // these pictures are shown large
 async function deskRead(files){
   if(OfficeKitData.source!=='real'){ const f=files[0], n=files.length>1?files.length:+(/(\d+)\s*pages?/.exec(f.meta||'')||[0,1])[1], art=['cover','chart','text','table','sign','chart','text','table'];

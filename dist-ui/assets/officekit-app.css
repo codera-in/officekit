@@ -880,7 +880,7 @@ button.mrow:hover{background:var(--hover)}
 .frozen *{animation:none!important;transition:none!important}
 .frozen{position:absolute;left:0;right:0;flex:none;overflow:hidden!important;pointer-events:none;background:var(--bg);will-change:opacity}
 .frozen [data-gone]{visibility:hidden}
-.art.gliding{position:relative;z-index:31;transition:none!important}
+.art.gliding{position:relative;pointer-events:none;z-index:31;transition:none!important}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 
 .kv .hero b.long{font:500 15px/22px var(--mono);letter-spacing:0;overflow-wrap:anywhere;margin-top:4px}

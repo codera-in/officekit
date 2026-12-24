@@ -182,6 +182,7 @@ test('Rename by content: a group ticks together, and another mode or leaving out
     const v = page.locator('#v-tool'), act = page.locator('#b-act'), all = page.getByRole('checkbox', { name: 'All in Names that say nothing' }), typed = field(page, 'a8f3e2c1.txt');
     await v.locator('[data-mfpick="folder"]').click();
     await expect(act).toHaveText('Rename 2 files');
+    await page.evaluate(() => Promise.allSettled(document.querySelector('#v-tool').getAnimations({ subtree: true }).map(x => x.finished))); // the page has come in: nobody ticks a row before it is drawn
     await box(page, 'a8f3e2c1.txt').uncheck();
     expect(await all.evaluate(n => n.indeterminate)).toBe(true);
     await all.check(); await expect(act).toHaveText('Rename 2 files');

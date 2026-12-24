@@ -9,7 +9,20 @@
 
   let tokenPromise = null;
   let originPromise = null;
-  const originalFetch = window.fetch.bind(window);
+  const plainFetch = window.fetch.bind(window);
+  // WebKit now and then sends a just-chosen file with no bytes in it. The size of the files goes along, the local API
+  // refuses a request that is shorter (425) before any tool reads it, and it is sent again: up to three times in all.
+  const fileBytes = body => (window.FormData && body instanceof window.FormData ? [...body.values()].reduce((n, v) => n + (typeof v === 'string' ? 0 : v.size), 0) : 0);
+  async function originalFetch(input, init) {
+    const bytes = fileBytes(init.body);
+    if (!bytes || !new URL(typeof input === 'string' ? input : input.url, window.location.href).pathname.startsWith('/api/')) return plainFetch(input, init);
+    const headers = new Headers(init.headers);
+    headers.set('X-OfficeKit-Upload-Bytes', String(bytes));
+    for (let left = 2; ; left--) {
+      const response = await plainFetch(input, { ...init, headers });
+      if (response.status !== 425 || !left) return response;
+    }
+  }
   window.fetch = async function (input, init = {}) {
     const requestUrl = new URL(typeof input === 'string' ? input : input.url, window.location.href);
     if (!isTauri() || requestUrl.hostname !== '127.0.0.1' || !requestUrl.pathname.startsWith('/api/')) {

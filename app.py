@@ -117,7 +117,7 @@ from officekit.engines.engine_workspace_exports import WorkspaceExportLimitError
 from officekit.engines.engine_similar_images import SimilarImageDependencyError, SimilarImageEngine
 from officekit.engines.engine_screenshot_editor import ScreenshotEditError, ScreenshotOutputLimitError, ScreenshotEditorEngine
 from officekit.engines.engine_pii_redaction import PiiOcrUnavailable, PiiRedactionEngine, PiiRedactionError
-from officekit.engines.engine_uploads import RequestBodyLimitMiddleware, UploadTooLargeError, read_bounded_upload
+from officekit.engines.engine_uploads import RequestBodyLimitMiddleware, UPLOAD_BYTES_HEADER, UploadTooLargeError, read_bounded_upload
 from officekit.engines.engine_network_diagnostics import NetworkDiagnosticError, NetworkDiagnostics
 from officekit.engines.engine_network_dns import (
     DnsLookup,
@@ -358,7 +358,7 @@ app.add_middleware(
     allow_origins=sorted(trusted_api_origins(os.environ)),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization", "X-OfficeKit-Native-Grant", WORK_HEADER],
+    allow_headers=["Content-Type", "Authorization", "X-OfficeKit-Native-Grant", WORK_HEADER, UPLOAD_BYTES_HEADER],
     expose_headers=[
         "X-OfficeKit-Output-Input-Ratio",
         "X-OfficeKit-Page-Count",

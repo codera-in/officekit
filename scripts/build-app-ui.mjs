@@ -771,7 +771,8 @@ const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
 ${pdfClientSource(legacyHtml)}
 ${csvToTsvSource(await asset('officekit-results.js'))}
 return Object.freeze({csvToTsv,runTask:officekitRunPdfTask,extractText:officekitExtractPdfText,tablePreview:officekitGetPdfTablePreview,exportTable:officekitExportPdfTable,
-  thumbnails:officekitGetPdfPageThumbnails,passwordMessage:officekitPdfPasswordValidationMessage,parsePages:parsePdfPageSelection,compactPages:compactPdfPageNumbers});
+  // Asked twice: WebKit now and then sends a just-picked file as 0 bytes, so a PDF is unreadable only the second time.
+  thumbnails:(...a)=>officekitGetPdfPageThumbnails(...a).catch(()=>officekitGetPdfPageThumbnails(...a)),passwordMessage:officekitPdfPasswordValidationMessage,parsePages:parsePdfPageSelection,compactPages:compactPdfPageNumbers});
 })();
 // The 1.0.190 Bank Statement Extractor client (Phase D3b), unchanged in a private scope: the statement form, column
 // mapping JSON, the corrected-rows CSV, the input-error copy and the re-read mapping check. No network, no page.

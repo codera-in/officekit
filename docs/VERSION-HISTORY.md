@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-23 | API-CONTRACT.md | 1.138.0 → 1.139.0 | `X-OfficeKit-Upload-Bytes`, and `425` for a file that arrived short. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.1 → 1.17.2 | Settings cards have no holes in any browser; the gliding drawing never takes a press. |
+| 2026-12-23 | docs/TESTING.md | 1.20.1 → 1.20.2 | Files that arrive short, early presses, Settings gaps. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.17.0 → 1.17.1 | Used disk space is everything that is not free; a drive worries from 85%; rates keep to three digits. |
 | 2026-12-23 | docs/TESTING.md | 1.20.0 → 1.20.1 | Disk space figures and menu bar rates. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.16.0 → 1.17.0 | Every menu bar item has a face. The launcher shows two widgets, chosen from nine; Weather is off until a city is typed and asks MET Norway. |

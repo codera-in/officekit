@@ -76,6 +76,15 @@ test('Compress offers no copy that is not smaller', async ({ page }) => {
   await expect(page.locator('#dk .dk-h')).toContainText('already as small as it gets', { timeout: 20_000 });
 });
 
+test('The pages show even when a request for them fails once', async ({ page }) => {
+  await open(page, 'pdf_text_extract');
+  let asked = 0; // WebKit now and then sends a just-picked file empty: the first page is read, then the request for all of them fails
+  await page.route('**/api/pdf/page-thumbnails', r => ++asked === 2 ? r.fulfill({ status: 422, contentType: 'application/json', body: '{"detail":"The PDF file is invalid."}' }) : r.fallback());
+  const fc = page.waitForEvent('filechooser'); await page.locator('#v-tool [data-tact="choose"]').first().click(); await (await fc).setFiles(pdf('book.pdf', pages));
+  await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(2);
+  await expect(page.locator('#dk img').first()).toBeVisible();
+});
+
 test('Merge says which file each page came from, before and after', async ({ page }) => {
   const problems = await open(page, 'pdf_merge', [pdf('one.pdf'), pdf('two.pdf')]);
   await expect(page.locator('#dk figcaption small')).toHaveText(['one.pdf', 'two.pdf'], { timeout: 20_000 });
@@ -130,6 +139,14 @@ test('Stamp the date says how many pages got it, and the whole result card is in
   await expect.poll(() => result(page).evaluate(c => c.getBoundingClientRect().top - document.querySelector('#path').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0); // clear of the bar over the page
 });
 
+test('Stamp the date still says how many pages when the button is pressed before the page count is read', async ({ page }) => {
+  await open(page, 'pdf_date_stamp');
+  await page.route('**/api/pdf/inspections', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"Busy."}' }));
+  const fc = page.waitForEvent('filechooser'); await page.locator('#v-tool [data-tact="choose"]').first().click(); await (await fc).setFiles(pdf('letter.pdf'));
+  await run(page);
+  await expect(result(page)).toContainText('Date added to 1 page', { timeout: 20_000 });
+});
+
 test('Compare names both files over the list and puts the old lines of a change before the new ones', async ({ page }) => {
   await open(page, 'pdf_compare', [pdf('old.pdf', makePdf(['Same', 'Rent 900', 'Due May'])), pdf('new.pdf', makePdf(['Same', 'Rent 950', 'Due June']))]);
   await expect(page.locator('.pd-vs span')).toHaveText(['− old.pdf', '+ new.pdf'], { timeout: 20_000 });
@@ -150,4 +167,12 @@ test('A drop the editor can’t take: said once, quietly, with nothing popping u
   await page.locator('#v-tool [data-drop]').evaluate(z => { const dt = new DataTransfer(); dt.items.add(new File(['%PDF-1.4'], 'a.pdf', { type: 'application/pdf' })); z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); });
   await expect(page.locator('#status')).toContainText('Choose the original PDF');
   await expect(page.locator('#status')).not.toHaveClass(/bad/); await expect(page.locator('.toast.on')).toHaveCount(0);
+});
+
+test('The picture that glides in as a tool opens never catches a press meant for the page', async ({ page }) => {
+  await open(page, 'pdf_date_stamp');
+  const drop = page.locator('#v-tool [data-tact="choose"]').first(), art = page.locator('#toolhead .art, #v-tool .art').filter({ visible: true }).first();
+  await expect(drop).toBeVisible();
+  const under = await art.evaluate(a => { a.classList.add('gliding'); const r = a.getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('.art'); });
+  expect(under).toBe(false);
 });
