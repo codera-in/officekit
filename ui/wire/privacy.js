@@ -67,7 +67,7 @@ if(OfficeKitData.source==='real'){
       if(pages?!(whole(m.page)&&m.page>=1&&m.page<=pages.length&&Array.isArray(m.box)&&m.box.length===4&&m.box.every(n=>num(n)&&n>=0&&n<=1)&&m.box[0]<m.box[2]&&m.box[1]<m.box[3])
         :!(long.has(m.block)&&whole(m.start)&&whole(m.end)&&m.start<m.end&&m.end<=long.get(m.block))) wrong(); }
     if(r.sheets!==null&&list(r.sheets).some(s=>!s||typeof s.name!=='string'||list(s.rows).some(w=>!w||!whole(w.row)||list(w.cells).length>40))) wrong();
-    return {format:r.format,pages,blocks,sheets:r.sheets,more:r.more===true,matches:r.matches.map(m=>({...m}))};
+    return {format:r.format,pages,blocks,sheets:r.sheets,more:r.more===true,skipped:r.column_values_skipped===true,matches:r.matches.map(m=>({...m}))};
   }
   const piiForm=(file,rest={})=>{ const body=new FormData(); body.append('file',file,file.name); for(const k in rest) body.append(k,rest[k]); return body; };
   const isPic=file=>/^image\//.test(file.type)||/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file.name);
