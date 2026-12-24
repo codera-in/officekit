@@ -6,10 +6,13 @@ import vm from './helpers/vm.mjs';
 import { fileURLToPath } from 'node:url';
 
 // Voice Transcription, Meeting Notes and Speech Coach as three tools (approved mock voice-transcription-revamp, 2026-12-04).
+// The new window runs assets/officekit-audio-tools.js whole (scripts/build-app-ui.mjs audioCodeSource) and asks it for
+// the setup steps, the status line, the History badges, the source warning, the interrupted-recording text, the clock
+// and the coaching summary and text (ui/wire/audio.js). Its page half is not used, so only those are tested here. The
+// History store is cut from legacy/index.html by the same build step.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const moduleSource = fs.readFileSync(path.join(root, 'assets/officekit-audio-tools.js'), 'utf8');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const screen = html.slice(html.indexOf('<section id="tab-dictate"'), html.indexOf('<section id="tab-unlocker"'));
+const html = fs.readFileSync(path.join(root, 'legacy/index.html'), 'utf8');
 
 // The module runs in its own realm, so compare plain copies.
 const deepEqual = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
@@ -51,20 +54,6 @@ test('the status line says what is ready, and recording replaces it', () => {
   assert.equal(audio.readyLine('coach', 'overview', desktop({ coach: { enabled: true, paused: false } })).parts[0], 'Live cues are on in every app');
   assert.equal(audio.readyLine('coach', 'overview', desktop({ coach: { enabled: false } })).parts[0], 'Live cues are off');
   assert.equal(audio.readyLine('coach', 'overview', desktop()).link.selector, '#speech-coach-enabled');
-});
-
-test('Related shows the two siblings from the catalogue, at most three, and respects the release', () => {
-  const audio = loadAudio();
-  const catalogue = [
-    { id: 'voice_transcription', name: 'Voice Transcription' }, { id: 'meeting_notes', name: 'Meeting Notes' }, { id: 'speech_coach', name: 'Speech Coach' },
-  ];
-  deepEqual(audio.relatedLinks('voice', catalogue).map(link => link.id), ['meeting_notes', 'speech_coach']);
-  deepEqual(audio.relatedLinks('meeting', catalogue).map(link => link.name), ['Voice Transcription', 'Speech Coach']);
-  deepEqual(audio.relatedLinks('coach', catalogue).map(link => link.id), ['voice_transcription', 'meeting_notes']);
-  deepEqual(audio.relatedLinks('voice', catalogue, id => id !== 'speech_coach').map(link => link.id), ['meeting_notes'], 'a tool not in this build is left out');
-  deepEqual(audio.relatedLinks('voice', [{ id: 'meeting_notes', name: 'Meeting Notes' }]).map(link => link.id), ['meeting_notes'], 'only tools the catalogue lists');
-  assert.equal(audio.relatedLinks('voice', null).length, 2, 'an unloaded catalogue still names the siblings');
-  for (const view of ['voice', 'meeting', 'coach']) assert.ok(audio.relatedLinks(view, catalogue).length <= 3);
 });
 
 test('History badges say what made each transcript, and old entries still read', () => {
@@ -149,24 +138,12 @@ test('an interrupted recording says when it was and how much is safe', () => {
   assert.equal(at(18, 1).detail, '1 second is safe on this Mac.');
 });
 
-test('time, trend and session helpers stay honest about missing data', () => {
+test('the recording clock and durations read as time', () => {
   const audio = loadAudio();
   assert.equal(audio.clockText(65), '01:05');
   assert.equal(audio.clockText(3725), '1:02:05');
   assert.equal(audio.durationText(42), '42 s');
   assert.equal(audio.durationText(600), '10 min');
-  assert.equal(audio.trendPoints([{ recognizedWords: 100, fillerWords: 2 }]), '', 'one session draws no line');
-  const points = audio.trendPoints([{ recognizedWords: 100, fillerWords: 4 }, { recognizedWords: 100, fillerWords: 2 }, { recognizedWords: 0, fillerWords: 0 }]);
-  assert.equal(points.split(' ').length, 2, 'a session with no words is skipped');
-  assert.equal(audio.fillerChange([{ recognizedWords: 100, fillerWords: 4 }]), null);
-  assert.ok(audio.fillerChange([{ recognizedWords: 100, fillerWords: 4 }, { recognizedWords: 100, fillerWords: 2 }]) < 0, 'fewer fillers is a drop');
-  deepEqual({ ...audio.paceNote(150, { targetPaceMin: 110, targetPaceMax: 160 }) }, { text: 'In range (110–160)', tone: 'ok' });
-  assert.equal(audio.paceNote(190, {}).tone, 'warn');
-  assert.equal(audio.paceNote(null, {}).text, 'Your range: 110–160');
-  const row = audio.sessionRow({ context: 'practice', startedAt: '2026-12-04T09:00:00Z', durationSeconds: 300, paceWpm: 140, recognizedWords: 200, fillerWords: 3 });
-  assert.equal(row.kind, 'PRACTICE');
-  assert.match(row.meta, /5 min · 140 wpm · 1\.5 fillers per 100 words/);
-  assert.equal(audio.sessionRow({ context: 'unknown' }).title, 'Conversation');
 });
 
 // A coached meeting's Coaching tab (approved mock meeting-coaching, 2026-12-16).
@@ -193,66 +170,8 @@ test('the Coaching tab lists corrections in the order said, then fillers as one 
   assert.equal(text.split('\n')[0], 'Coaching · Team sync');
   assert.match(text, /Pace: 142 words\/min\nFiller words: 9 \(6 per 100 words\)\nCorrections: 2/);
   assert.match(text, /closer to my native ×2 → closer to my hometown \(Word choice\)/);
-  const row = audio.sessionRow(coachedMeeting);
-  assert.equal(row.kind, 'MEETING');
-  assert.equal(row.title, 'Meeting');
 });
 
-test('the Coaching tab is a fourth result tab, kept out of the notes, with the button count unchanged', () => {
-  assert.match(screen, /<button type="button" role="tab" data-audio-result-tab="coaching" hidden>Coaching<\/button>/);
-  assert.match(screen, /<div data-audio-result-pane="coaching" hidden>[\s\S]*?<table id="meeting-coaching-table"[\s\S]*?<th scope="col">You said<\/th><th scope="col">Better<\/th><th scope="col">Why<\/th>/);
-  assert.match(screen, /Not part of the notes, Copy notes or the notes' download/);
-  assert.match(screen, /Kept on this Mac: the numbers and a coached meeting's corrections, never the audio/);
-  assert.doesNotMatch(screen, /Only the numbers are kept/, 'the history no longer claims only numbers are kept');
-  // A stop's coach note links to that stop's result, and the saved meeting keeps its id.
-  assert.match(moduleSource, /coachSessionId: state\.result\.coachSessionId/);
-  assert.match(moduleSource, /item\?\.inputs\?\.coachSessionId/);
-  assert.match(html, /inputs: coachSessionId \? \{ coachSessionId \} : \{\}/);
-  // Notes Copy and Download never include coaching: the Coaching tab has its own text.
-  assert.match(moduleSource, /if \(state\.resultTab === 'coaching'\) \{\s*const session = coachingSession\(\);/);
-});
-
-test('views and panels fall back to the first tab of a known tool', () => {
-  const audio = loadAudio();
-  assert.equal(audio.viewFor('meeting_notes'), 'meeting');
-  assert.equal(audio.viewFor('speech_coach'), 'coach');
-  assert.equal(audio.viewFor('<script>'), 'voice');
-  assert.equal(audio.panelFor('meeting', 'saved'), 'saved');
-  assert.equal(audio.panelFor('meeting', 'history'), 'record');
-  deepEqual(audio.VIEWS.voice.panels.map(([, label]) => label), ['Record', 'Transcribe a file', 'History']);
-  deepEqual(audio.VIEWS.meeting.panels.map(([, label]) => label), ['Record', 'Import a recording', 'Saved meetings']);
-  deepEqual(audio.VIEWS.coach.panels.map(([, label]) => label), ['Overview', 'Sessions']);
-});
-
-test('each screen keeps to three counted buttons and Choose file… stays in the drop zone', () => {
-  const buttons = block => [...block.matchAll(/<button\b[^>]*>/g)].map(match => match[0])
-    .filter(tag => !/ok-text-link|ok-segment|ok-row-action|aria-pressed|role="tab"/.test(tag));
-  for (const dock of screen.matchAll(/<div class="ok-action-dock" data-audio-dock="([a-z]+)">([\s\S]*?)<\/div>/g)) {
-    assert.ok(buttons(dock[2]).length <= 3, `${dock[1]} dock has at most three buttons`);
-  }
-  assert.equal(buttons(screen).length, 5, 'record, make the notes, copy, download and practice: at most two show at a time');
-  assert.match(screen, /<div class="ok-audio-drop">[\s\S]*?id="dictation-audio-file-button"[^>]*class="ok-text-link">Choose file…/);
-  assert.doesNotMatch(screen, /Open in Finder/, 'no reveal command exists, so there is no Open in Finder');
-  assert.match(moduleSource, /'Copied (?:✓|\\u2713)'/);
-  assert.match(moduleSource, /const COPIED_MS = 1500;/);
-  assert.doesNotMatch(moduleSource, /console\.(log|info|debug)/, 'the module never logs');
-});
-
-test('a coach note left by a recording without a transcript is not given to the next meeting', () => {
-  const window = {};
-  vm.runInNewContext(moduleSource, { window, globalThis: window });
-  // No page is drawn here: only which note goes to which result.
-  window.document = { getElementById: () => null };
-  const audioModule = window.OfficeKitAudio;
-  const first = '7d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
-  const second = '8d9f2c1e-52ab-4c3d-9e8f-0123456789ab';
-  audioModule.coachSaved(first);
-  audioModule.recordingChanged('meeting', 'dual');
-  audioModule.showResult({ view: 'meeting', from: 'record' });
-  assert.equal(audioModule.result().coachSessionId, null);
-  // The note of this recording, saved as it stops, still belongs to it.
-  audioModule.recordingChanged('meeting', 'dual');
-  audioModule.coachSaved(second);
-  audioModule.showResult({ view: 'meeting', from: 'record' });
-  assert.equal(audioModule.result().coachSessionId, second);
+test('the audio module never logs', () => {
+  assert.doesNotMatch(moduleSource, /console\.(log|info|debug)/);
 });

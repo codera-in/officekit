@@ -264,8 +264,10 @@ test('a coached meeting adds "N coaching tips" to the saved card, now or once th
   assert.equal(view({ id: 'm', title: 'T', minutes: 1, step: 'saved', coachingTips: 1 }).coaching, '1 coaching tip');
   assert.equal(view({ id: 'm', title: 'T', minutes: 1, step: 'saved' }).coaching, '');
   assert.match(read('assets/meeting-result.js'), /act\('open-coaching'\)/);
-  assert.match(read('index.html'), /'open-coaching': \(\) => officekitOpenMeetingResult\('coaching'\)/);
-  assert.match(read('index.html'), /\['speech-coach-meeting-saved', handleCoachMeetingSaved\]/);
+  // The new window (ui/wire/audio.js) opens the Coaching tab from the card and tells the card its tips.
+  const wire = read('ui/wire/audio.js');
+  assert.match(wire, /'open-coaching':\(\)=>openResult\('coaching'\)/);
+  assert.match(wire, /await on\('speech-coach-meeting-saved',[\s\S]{0,700}?AU\.coachingSummary\(s\)\.tips:0; if\(tips>0\) await card\.coachingTips\(tips\);/);
 });
 
 test('the card page puts text in with textContent only, and the build ships its files', () => {
@@ -274,7 +276,9 @@ test('the card page puts text in with textContent only, and the build ships its 
   assert.doesNotMatch(read('assets/officekit-meeting-card.js'), /innerHTML/);
   const build = read('scripts/build-ui-assets.mjs');
   for (const name of ['meeting-result.html', 'meeting-result.js', 'officekit-meeting-card.js']) assert.ok(build.includes(`'${name}'`), name);
-  assert.match(read('index.html'), /<script src="\.\/assets\/officekit-meeting-card\.js"><\/script>/);
+  // The main window no longer loads the driver as a script: the bundle runs it whole (audioCodeSource).
+  assert.match(read('scripts/build-app-ui.mjs'), /audioCodeSource\(legacyHtml, await asset\('officekit-audio-tools\.js'\), await asset\('officekit-meeting-card\.js'\)\)/);
+  assert.match(read('ui/wire/audio.js'), /const card=AC\.card\.create\(\{invoke:/);
 });
 
 test('the native side: content protected, shown without focus, every native start is a meeting, and stops are announced', () => {
@@ -287,10 +291,12 @@ test('the native side: content protected, shown without focus, every native star
   assert.match(lib, /"dictation-meeting-started"/);
   // The reminder's Record, the launcher toggle and the Quick Controls switch all go through the one native start.
   assert.equal((lib.match(/start_meeting_recording_natively\(/g) || []).length, 4, 'one definition and three callers');
-  const index = read('index.html');
-  assert.match(index, /\['dictation-meeting-started', handleNativeMeetingStarted\]/);
-  assert.match(index, /\['dictation-meeting-stopping', handleNativeMeetingStopping\]/);
-  assert.match(index, /listen\?\.\('meeting-result-action'/);
+  // The new window listens for the same events (ui/wire/audio.js) and routes the card's presses (ui/data/native.js).
+  const wire = read('ui/wire/audio.js');
+  assert.match(wire, /await on\('dictation-meeting-started',p=>\{ card\.reset\(\); if\(A\.rec\) return; startRec\('meeting',/);
+  assert.match(wire, /await on\('dictation-meeting-stopping',\(\)=>\{ if\(\(A\.rec\?A\.rec\.owner:'meeting'\)==='meeting'\) card\.stopping\(/);
+  assert.match(read('ui/data/native.js'), /'meeting-result-action': \(h, x\) =>/);
+  assert.match(read('ui/wire/native.js'), /meeting:x=>\{ if\(typeof window\.OfficeKitMeetingAct==='function'\) window\.OfficeKitMeetingAct\(x\);/);
   const access = read('src-tauri/src/ergonomics_access.rs');
   assert.match(access, /window == crate::meeting_result::LABEL/);
 });
