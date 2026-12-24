@@ -35,7 +35,9 @@ function hdRows(rep){
 }
 const hdOn=x=>x.own||HIDE.on.has(x.id);
 const hdCount=()=>HIDE.on.size+HIDE.own.length;
-const hdSaid=x=>x.own?(x.value?[...x.value].map((c,i,a)=>/\s/.test(c)?c:i===0&&a.length>1?c:'•').join(''):''):x.hidden;
+/* Masked, a find keeps the hint the scan gave it. Words marked by hand are replaced whole in the copy, masked or blacked
+   out (the scan knows no part of them that is safe to keep), so the page says so; a marked part of a page is covered. */
+const hdSaid=x=>x.own?(x.value?'[REDACTED]':''):x.hidden;
 /* What the copy will read in that place. */
 const hdLeft=(x,text)=>HIDE.how==='redact'?(text?'[REDACTED]':''):hdSaid(x);
 
