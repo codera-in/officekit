@@ -133,3 +133,24 @@ test('setup run again starts from what is on now, with the keys this Mac has', a
   await expect(dialog(page).locator('[data-pgm="t"]')).toHaveText('Model ready. Speech to text works offline.');
   await expect(dialog(page).locator('button[data-pgs="done"]')).toHaveText('Finish');
 });
+
+test('Speech to text switched on in setup before a model is on this Mac shows as on in Settings, waiting for the model, and in setup run again', async ({ page }) => {
+  await shell(page, { perm: { accessibility: 'granted', microphone: 'granted' } });
+  await toStep(page, 2);
+  const speech = dialog(page).locator('[data-pgtog="dictation"]');
+  await expect(speech).toHaveAttribute('aria-disabled', 'false');
+  if (await speech.getAttribute('aria-checked') !== 'true') await speech.click();
+  await expect(speech).toHaveAttribute('aria-checked', 'true');
+  await dialog(page).locator('button[data-pgs="3"]').click();
+  await dialog(page).locator('a[data-pgs="done"]').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await page.locator('.tbar [data-nav="settings"]').click();
+  await page.locator('#v-settings [data-set="dictation"]').click();
+  const row = page.locator('#v-settings [data-sk="dict.on"]');
+  await expect(row).toHaveAttribute('aria-checked', 'true');
+  await expect(row).toContainText('The shortcut will turn on as soon as the speech model is ready and access is allowed.');
+  await page.locator('#v-settings [data-set="general"]').click();
+  await page.locator('#v-settings [data-act="setup"]').click();
+  await toStep(page, 2);
+  await expect(dialog(page).locator('[data-pgtog="dictation"]')).toHaveAttribute('aria-checked', 'true');
+});
