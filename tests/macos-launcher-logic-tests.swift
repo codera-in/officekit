@@ -107,4 +107,23 @@ func launcherLogicTests(_ require: (Bool, String) -> Void) {
     require(notes(item("drop-1", "Merge", subtitle: "Joins files", badge: "PDF"), true) == ("Joins files", "PDF"), "A drop row explains itself")
     require(launcherEmptyMessage(query: "zz", chip: "all").0 == "Nothing called “zz”", "Nothing found")
     require(launcherEmptyMessage(query: "", chip: "snippet").0 == "No snippets yet", "An empty tab")
+
+    // Widgets: what Rust sends is checked, two are shown, and the oldest makes room.
+    require(launcherCard(from: ["id": "", "name": "x"]) == nil && launcherCard(from: ["id": String(repeating: "a", count: 33)]) == nil && launcherCard(from: "mac") == nil, "A card needs a short id")
+    let ringed = launcherCard(from: ["id": "break", "title": "Up\u{7}", "ring": 7, "symbol": "x", "stay": true])!
+    require(ringed.title == "Up" && ringed.ring == 1 && ringed.stay && !ringed.isWaiting, "Bounded, and no control characters")
+    require(launcherCard(from: ["id": "mac", "faces": [["svg": "<svg onload=x>", "text": "1%"], ["battery": 140, "mood": "nonsense", "text": "100%"]]])!.faces == [LauncherCard.Face(svg: nil, battery: 100, mood: nil, text: "100%")], "Only pictures of ours")
+    require(launcherCard(from: ["id": "weather", "name": "Weather"])!.isWaiting, "Nothing read yet")
+    var set = launcherWidgets(from: ["shown": ["next", "gone", "mac"], "cards": [["id": "mac"], ["id": "next"], ["id": "clip"]]])!
+    require(set.shown == ["next", "mac"], "A card that no longer exists is left out")
+    set.toggle("clip"); require(set.shown == ["mac", "clip"], "The oldest makes room")
+    set.toggle("mac"); require(set.shown == ["clip"], "Pressed again, it goes")
+    set.take(LauncherCard(id: "clip", title: "Hello")); set.take(LauncherCard(id: "other"))
+    require(set.shownCards.map(\.title) == ["Hello"] && set.cards.count == 3, "A reading replaces its own card only")
+    let two = launcherCardPlaces(count: 2, width: 720, picking: false), nine = launcherCardPlaces(count: 9, width: 720, picking: true)
+    require(two[0].minX == 14 && two[1].maxX == 706 && two[0].width == two[1].width, "Two fill the width")
+    require(nine[3].minX == nine[0].minX && nine[8].maxX <= 706 && nine[8].maxY < launcherCardsHeight(count: 9, picking: true), "Three rows of three fit")
+    require(launcherCardsHeight(count: 0, picking: false) == 0, "No widgets, no space")
+    require(launcherCardMove(from: 4, dx: 0, dy: 1, count: 9) == 7 && launcherCardMove(from: 7, dx: 0, dy: 1, count: 9) == 7 && launcherCardMove(from: 0, dx: -1, dy: 0, count: 9) == 0, "The edges hold")
+    require(launcherCardVerb(LauncherCard(id: "play", symbol: "pause.fill")) == "Pause" && launcherCardVerb(LauncherCard(id: "weather")) == "Choose a city", "Return says what it does")
 }

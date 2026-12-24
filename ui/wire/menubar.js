@@ -32,6 +32,7 @@ if(OfficeKitData.source==='real'){
   /* The readings, out of the same drawers the menu bar gets. Before the first one, a dash. */
   const got=k=>READ&&READ[k]||{text:'—',value:0,lines:['↑ —','↓ —'],history:[]};
   mbwText=k=>esc(got(k).text); mbwVal=k=>got(k).value;
+  mbwRead=got;
   mbwHist=k=>{ const h=got(k).history.slice(-24); return h.length>1?h:[got(k).value,got(k).value]; };
   const mbWidget_f=mbWidget;
   mbWidget=function(k,w){ return k==='net'&&w.style==='mini'?`${w.icon?ico('net'):''}<span class="mbw-mini mbw-net">${got(k).lines.map(l=>`<i>${esc(l)}</i>`).join('')}</span>`:mbWidget_f.apply(this,arguments); };
@@ -40,7 +41,7 @@ if(OfficeKitData.source==='real'){
     $$('#v-settings [data-mbw-row]').forEach(row=>{ const k=row.dataset.mbwRow, w=MB.w[k], now=row.querySelector('.mbw-now .mbw');
       row.hidden=k==='battery'&&!!READ&&!READ.battery; // a Mac without a battery has nothing to show
       if(now) now.innerHTML=mbWidget(k,w);
-      row.querySelectorAll('.mbw-pick').forEach(p=>{ p.querySelector('.mbw-sample').innerHTML=mbWidget(k,{...w,style:p.dataset.v}); }); });
+      row.querySelectorAll('.mbw-pick').forEach(p=>{ p.querySelector('.mbw-sample').innerHTML=mbWidget(k,mbwAs(w,p.dataset.v)); }); });
   }
   F.hooks.read=data=>{
     READ=Object.fromEntries(F.build(data,{cpu:[],memory:[],gpu:[]},{groupApplications:true}).drawers.map(d=>[d.id,{...B.read(d),history:d.history||[]}]));

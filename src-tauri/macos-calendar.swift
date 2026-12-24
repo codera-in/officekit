@@ -69,6 +69,45 @@ func officekitCalendarSnapshot(_ enabled: Bool) -> UnsafeMutablePointer<CChar>? 
     return strdup(json)
 }
 
+/// The event that is on, or the next one until tomorrow night, for the launcher's widget. Only that one is handed on.
+@_cdecl("officekit_calendar_next")
+func officekitCalendarNext() -> UnsafeMutablePointer<CChar>? {
+    let value: [String: Any] = calendarQueue.sync {
+        let now = Date(), calendar = Calendar.current
+        func tile(_ date: Date) -> [String: Any] {
+            ["month": date.formatted(.dateTime.month(.abbreviated)).uppercased(), "day": date.formatted(.dateTime.day())]
+        }
+        let status: String
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .fullAccess: status = "allowed"
+        case .notDetermined: status = calendarRequestPending ? "requesting" : "permission-needed"
+        case .denied, .writeOnly, .restricted: status = "denied"
+        default: status = "error"
+        }
+        guard status == "allowed", let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) else {
+            return ["status": status, "today": tile(now)]
+        }
+        calendarStore.refreshSourcesIfNecessary()
+        let events = calendarStore.events(matching: calendarStore.predicateForEvents(withStart: now, end: end, calendars: nil)).filter { event in
+            !event.isAllDay && event.status != .canceled && event.endDate > now
+                && !(event.attendees ?? []).contains(where: { $0.isCurrentUser && $0.participantStatus == .declined })
+        }
+        let on = events.filter { $0.startDate <= now }.max { $0.startDate < $1.startDate }
+        let next = events.filter { $0.startDate > now }.min { $0.startDate < $1.startDate }
+        // While one is still on, the next shows ten minutes before it starts.
+        let nextIsClose = next.map { $0.startDate.timeIntervalSince(now) <= 600 } ?? false
+        guard let event = nextIsClose ? next : on ?? next, event.startDate.timeIntervalSince1970 >= 0 else { return ["status": status, "today": tile(now)] }
+        var row: [String: Any] = ["title": String((event.title ?? "").isEmpty ? "Untitled event" : event.title.prefix(200)), "start": UInt64(event.startDate.timeIntervalSince1970),
+                                  "end": UInt64(max(0, event.endDate.timeIntervalSince1970)), "at": event.startDate.formatted(date: .omitted, time: .shortened),
+                                  "until": event.endDate.formatted(date: .omitted, time: .shortened), "tomorrow": calendar.isDateInTomorrow(event.startDate),
+                                  "day": tile(max(now, event.startDate))]
+        if let link = meetingVideoLink(event) { row["videoUrl"] = link }
+        return ["status": status, "today": tile(now), "event": row]
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: value), let json = String(data: data, encoding: .utf8) else { return nil }
+    return strdup(json)
+}
+
 @_cdecl("officekit_calendar_free")
 func officekitCalendarFree(_ pointer: UnsafeMutablePointer<CChar>?) { free(pointer) }
 

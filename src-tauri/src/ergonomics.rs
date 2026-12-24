@@ -17,6 +17,8 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime as TauriRuntime};
 const KINDS: [&str; 3] = ["break", "eyes", "water"];
+pub(crate) const CALENDAR_PRIVACY: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars";
 const READY_SECONDS: u64 = 60;
 // Reminder timers count active time only. The person is away once there has been no hardware
 // keyboard, mouse or trackpad input (and no dictation) for this long; while away the timers hold
@@ -600,6 +602,30 @@ impl Core {
             call_app: None,
             deadline: 0,
         })
+    }
+    fn next_break(&self, now: u64) -> crate::launcher_widgets::Break {
+        use crate::launcher_widgets::Break;
+        let reminders = self.settings.reminders();
+        if !reminders.iter().any(|reminder| reminder.enabled) {
+            return Break::Off;
+        }
+        if self.settings.quick_controls_paused || self.paused_until.is_some() || self.quiet {
+            return Break::Paused;
+        }
+        KINDS
+            .iter()
+            .zip(&self.due)
+            .zip(reminders.iter())
+            .filter_map(|((kind, due), reminder)| {
+                let left = (*due)?.saturating_sub(now);
+                let every = u64::from(reminder.interval_minutes) * 60;
+                Some(Break::Due((*kind).into(), left, every))
+            })
+            .min_by_key(|next| match next {
+                Break::Due(_, left, _) => *left,
+                _ => u64::MAX,
+            })
+            .unwrap_or(Break::Off)
     }
     fn snapshot(&self, now: u64, motion: MotionSnapshot) -> Snapshot {
         Snapshot {
@@ -1320,6 +1346,17 @@ fn current(r: &Runtime) -> Result<Snapshot, String> {
         minute(),
     ))
 }
+/// The reminder that comes next, for the launcher's widget.
+pub fn next_break<R: TauriRuntime>(app: &AppHandle<R>) -> crate::launcher_widgets::Break {
+    use crate::launcher_widgets::Break;
+    let Some(core) = app
+        .try_state::<Runtime>()
+        .and_then(|runtime| runtime.core.lock().ok().map(|core| core.next_break(now())))
+    else {
+        return Break::Off;
+    };
+    core
+}
 fn with_calendar(
     mut snapshot: Snapshot,
     calendar: &CalendarCore,
@@ -1764,7 +1801,7 @@ fn coach_is_offered(prompt: Option<&Prompt>, reminder_id: &str) -> bool {
         .is_some_and(|p| p.id == reminder_id && !p.preview && (p.kind == "call" || p.record_offer))
 }
 /// Opens a meeting's video link in the default browser or app. The link is checked again here, not only before.
-fn open_meeting_link(url: &str) -> Result<(), String> {
+pub(crate) fn open_meeting_link(url: &str) -> Result<(), String> {
     if !meeting_calendar::meeting_link_allowed(url) {
         return Err("This meeting has no link OfficeKit can open".into());
     }
@@ -1784,7 +1821,7 @@ fn open_meeting_link(url: &str) -> Result<(), String> {
 }
 
 /// Opens the Calendar app. OfficeKit's own window is not involved.
-fn open_calendar() -> Result<(), String> {
+pub(crate) fn open_calendar() -> Result<(), String> {
     #[cfg(all(target_os = "macos", not(test)))]
     {
         return std::process::Command::new("/usr/bin/open")
@@ -1931,7 +1968,7 @@ pub async fn ergonomics_calendar_action<R: TauriRuntime>(
         "privacy" => {
             #[cfg(target_os = "macos")]
             std::process::Command::new("/usr/bin/open")
-                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                .arg(CALENDAR_PRIVACY)
                 .spawn()
                 .map_err(|_| "Cannot open calendar privacy settings")?;
             #[cfg(not(target_os = "macos"))]
@@ -3226,6 +3263,23 @@ mod tests {
         assert!(local_minute < 1440);
     }
 
+    #[test]
+    fn the_launcher_shows_the_reminder_that_comes_next() {
+        use crate::launcher_widgets::Break;
+        let mut c = Core::new(enabled(), 0);
+        c.settings.eyes.enabled = true;
+        c.rearm(0);
+        assert!(matches!(c.next_break(60), Break::Due(kind, 1140, 1200) if kind == "eyes"));
+        c.paused_until = Some(500);
+        assert!(matches!(c.next_break(60), Break::Paused));
+        c.paused_until = None;
+        (
+            c.settings.breaks.enabled,
+            c.settings.eyes.enabled,
+            c.settings.water.enabled,
+        ) = (false, false, false);
+        assert!(matches!(c.next_break(60), Break::Off));
+    }
     #[test]
     fn snapshots_report_countdown_pause_and_quiet_deadlines() {
         let mut c = Core::new(enabled(), 0);

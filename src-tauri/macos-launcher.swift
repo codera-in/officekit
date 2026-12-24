@@ -18,6 +18,9 @@ enum LauncherInk {
     static let accent = ink(0x4F46E5, 0x8F89FF)
     /// Accent words on the selected row.
     static let accentOnSelected = ink(0x4338CA, 0xB4AFFF)
+    /// Words and marks on a filled accent.
+    static let onAccent = ink(0xFFFFFF, 0x14121D)
+    static let cloud = ink(0x8FA6C8, 0xB9C8E0)
     static let edge = ink(0xFFFFFF, 0xFFFFFF, 0.9, 0.18)
     static let selected = ink(0x4F46E5, 0x8F89FF, 0.14, 0.22)
     static let quiet = ink(0x000000, 0xFFFFFF, 0.05, 0.08)
@@ -38,13 +41,13 @@ enum LauncherInk {
     }
 }
 
-private func words(_ text: String, _ size: Double, _ weight: NSFont.Weight, _ color: NSColor, _ truncate: NSLineBreakMode = .byTruncatingTail) -> NSMutableAttributedString {
+func launcherText(_ text: String, _ size: Double, _ weight: NSFont.Weight, _ color: NSColor, _ truncate: NSLineBreakMode = .byTruncatingTail) -> NSMutableAttributedString {
     let style = NSMutableParagraphStyle()
     style.lineBreakMode = truncate
     return NSMutableAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: style])
 }
 
-private extension NSAttributedString {
+extension NSAttributedString {
     /// One line, centred on `midY`, no wider than `width`. Returns the width used.
     @discardableResult
     func line(x: Double, midY: Double, width: Double) -> Double {
@@ -59,6 +62,9 @@ private extension NSAttributedString {
 final class LauncherBackdrop: NSView {
     var verb = "" { didSet { if verb != oldValue { needsDisplay = true } } }
     var hints: [(key: String, does: String)] = [] { didSet { needsDisplay = true } }
+    /// A hint that is also a link, by its key: drawn in the accent and pressed with a click.
+    var links: [String: () -> Void] = [:]
+    private var linkPlaces: [(NSRect, String)] = []
 
     override func draw(_ dirtyRect: NSRect) {
         LauncherInk.panel.setFill()
@@ -75,21 +81,41 @@ final class LauncherBackdrop: NSView {
         }
         let midY = launcherFooterHeight / 2
         var right = bounds.width - 20
+        linkPlaces = []
         for hint in hints.reversed() {
-            let text = words(hint.key, 12.5, .semibold, LauncherInk.second)
-            text.append(words(" " + hint.does, 12.5, .regular, LauncherInk.faint))
+            let link = links[hint.key] != nil
+            let text = launcherText(hint.key, 12.5, .semibold, LauncherInk.second)
+            text.append(launcherText(" " + hint.does, 12.5, link ? .semibold : .regular, link ? LauncherInk.accent : LauncherInk.faint))
             let width = ceil(text.size().width)
+            if link { linkPlaces.append((NSRect(x: right - width - 6, y: 0, width: width + 12, height: launcherFooterHeight), hint.key)) }
             text.line(x: right - width, midY: midY, width: width)
             right -= width + 16
         }
         guard !verb.isEmpty else { return }
-        let text = words("↵", 12.5, .semibold, LauncherInk.second)
-        text.append(words(" " + verb, 12.5, .regular, LauncherInk.faint))
+        let text = launcherText("↵", 12.5, .semibold, LauncherInk.second)
+        text.append(launcherText(" " + verb, 12.5, .regular, LauncherInk.faint))
         text.line(x: 20, midY: midY, width: right - 20)
     }
 
     // Clicks on the panel's empty parts do nothing and never move it.
     override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let key = linkPlaces.first(where: { $0.0.contains(point) })?.1 { links[key]?() }
+    }
+    override func accessibilityChildren() -> [Any]? {
+        linkPlaces.map { place, key in
+            let element = LauncherElement()
+            element.setAccessibilityParent(self)
+            element.setAccessibilityFrameInParentSpace(place)
+            element.setAccessibilityRole(.button)
+            element.setAccessibilityLabel(hints.first { $0.key == key }?.does)
+            element.press = { [weak self] in self?.links[key]?() }
+            return element
+        }
+    }
 }
 
 /// The quiet strip that names the files the listed tools are for.
@@ -104,7 +130,7 @@ final class LauncherStrip: NSView {
 final class LauncherTab: NSButton {
     var chosen = false { didSet { needsDisplay = true; setAccessibilityValue(chosen ? 1 : 0) } }
     private var hovered = false { didSet { needsDisplay = true } }
-    private var label: NSAttributedString { words(title, 13, .medium, chosen ? LauncherInk.text : hovered ? LauncherInk.second : LauncherInk.faint) }
+    private var label: NSAttributedString { launcherText(title, 13, .medium, chosen ? LauncherInk.text : hovered ? LauncherInk.second : LauncherInk.faint) }
 
     static func make(_ title: String, tip: String, tag: Int, target: AnyObject, action: Selector) -> LauncherTab {
         let tab = LauncherTab(title: title, target: target, action: action)
@@ -136,7 +162,7 @@ func launcherSymbol(_ name: String, size: Double, weight: NSFont.Weight, color: 
 }
 
 /// One selectable place for VoiceOver: read as a button, pressed like a click.
-private final class LauncherElement: NSAccessibilityElement {
+final class LauncherElement: NSAccessibilityElement {
     var press: (() -> Void)?
     override func accessibilityPerformPress() -> Bool { press?(); return press != nil }
 }
@@ -220,7 +246,7 @@ final class LauncherList: NSView {
         if places.items.isEmpty {
             let message = style == "launcher" ? launcherEmptyMessage(query: query, chip: chip) : pickerEmptyMessage(query: query, chip: chip, snippets: style == "snippets")
             let height = enclosingScrollView?.contentSize.height ?? bounds.height
-            let first = words(message.0, 17, .bold, LauncherInk.text, .byTruncatingMiddle), second = words(message.1, 14, .regular, LauncherInk.second)
+            let first = launcherText(message.0, 17, .bold, LauncherInk.text, .byTruncatingMiddle), second = launcherText(message.1, 14, .regular, LauncherInk.second)
             let room = bounds.width - 80
             first.line(x: (bounds.width - min(room, first.size().width)) / 2, midY: height / 2 - 12, width: room)
             second.line(x: (bounds.width - min(room, second.size().width)) / 2, midY: height / 2 + 13, width: room)
@@ -247,18 +273,18 @@ final class LauncherList: NSView {
     private func quiet(_ index: Int) -> NSColor { index == selection ? LauncherInk.second : LauncherInk.faint }
 
     private func drawHeading(_ cell: LauncherCell, _ rect: NSRect) {
-        words(cell.title, 12.5, .semibold, LauncherInk.faint).line(x: rect.minX + 10, midY: rect.maxY - 15, width: rect.width - 160)
+        launcherText(cell.title, 12.5, .semibold, LauncherInk.faint).line(x: rect.minX + 10, midY: rect.maxY - 15, width: rect.width - 160)
         guard !cell.link.isEmpty else { return }
-        let link = words(cell.link, 12.5, .semibold, LauncherInk.accent), width = ceil(link.size().width)
+        let link = launcherText(cell.link, 12.5, .semibold, LauncherInk.accent), width = ceil(link.size().width)
         link.line(x: rect.maxX - 10 - width, midY: rect.maxY - 15, width: width)
     }
 
     private func drawTile(_ item: GlobalPickerItem, _ index: Int, _ rect: NSRect) {
         let box = NSRect(x: rect.minX + 8, y: rect.minY + 8, width: rect.width - 16, height: 104)
         drawPicture(item, in: box, radius: 10, large: true)
-        words(item.short.isEmpty ? item.title : item.short, 13.5, .semibold, LauncherInk.text).line(x: box.minX + 2, midY: box.maxY + 17, width: box.width - 4)
+        launcherText(item.short.isEmpty ? item.title : item.short, 13.5, .semibold, LauncherInk.text).line(x: box.minX + 2, midY: box.maxY + 17, width: box.width - 4)
         let under = item.kind == "app" ? "App" : item.kind == "snippet" ? "Snippet" : item.subtitle
-        words(under, 12, .regular, quiet(index)).line(x: box.minX + 2, midY: box.maxY + 35, width: box.width - 4)
+        launcherText(under, 12, .regular, quiet(index)).line(x: box.minX + 2, midY: box.maxY + 35, width: box.width - 4)
         drawKey(index, right: box.maxX - 4, midY: box.minY + 14)
     }
 
@@ -274,18 +300,18 @@ final class LauncherList: NSView {
         var right = rect.maxX - 10
         if showsKeys && openable && index < 9 { right = drawKey(index, right: right, midY: rect.midY) - 10 }
         if !text.note.isEmpty && text.note != heading {
-            let note = words(text.note, 12.5, .regular, quiet(index)), width = min(200, ceil(note.size().width))
+            let note = launcherText(text.note, 12.5, .regular, quiet(index)), width = min(200, ceil(note.size().width))
             note.line(x: right - width, midY: rect.midY, width: width)
             right -= width + 14
         }
         let left = rect.minX + 68
-        let name = words(item.title, 14.5, .semibold, openable ? LauncherInk.text : quiet(index))
+        let name = launcherText(item.title, 14.5, .semibold, openable ? LauncherInk.text : quiet(index))
         for range in launcherHighlights(item.title, query: query) where item.kind != "quick" {
             name.addAttribute(.foregroundColor, value: index == selection ? LauncherInk.accentOnSelected : LauncherInk.accent, range: NSRange(range, in: item.title))
         }
         if item.kind == "quick" { name.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 13.5, weight: .semibold), range: NSRange(location: 0, length: name.length)) }
         let used = name.line(x: left, midY: rect.midY, width: right - left)
-        if !text.detail.isEmpty { words(text.detail, 13, .regular, quiet(index)).line(x: left + used + 10, midY: rect.midY, width: right - left - used - 10) }
+        if !text.detail.isEmpty { launcherText(text.detail, 13, .regular, quiet(index)).line(x: left + used + 10, midY: rect.midY, width: right - left - used - 10) }
     }
 
     /// A clip or snippet: what it is, its text, and when it was copied or its keyword. The pane beside the list has the rest.
@@ -316,26 +342,26 @@ final class LauncherList: NSView {
         if showsKeys && index < 9 {
             right = drawKey(index, right: right, midY: rect.midY) - 10
         } else {
-            let note = words(style == "snippets" ? item.subtitle : item.badge, 12.5, .regular, quiet(index)), width = min(110, ceil(note.size().width))
+            let note = launcherText(style == "snippets" ? item.subtitle : item.badge, 12.5, .regular, quiet(index)), width = min(110, ceil(note.size().width))
             note.line(x: right - width, midY: rect.midY, width: width)
             right -= width + 12
         }
-        let left = rect.minX + 58, name = words(item.title, 14, .medium, LauncherInk.text)
+        let left = rect.minX + 58, name = launcherText(item.title, 14, .medium, LauncherInk.text)
         for range in launcherHighlights(item.title, query: query) {
             name.addAttribute(.foregroundColor, value: index == selection ? LauncherInk.accentOnSelected : LauncherInk.accent, range: NSRange(range, in: item.title))
         }
-        if item.preview, let size = pixels?(item), !size.isEmpty { name.append(words("  " + size, 13, .regular, quiet(index))) }
+        if item.preview, let size = pixels?(item), !size.isEmpty { name.append(launcherText("  " + size, 13, .regular, quiet(index))) }
         name.line(x: left, midY: rect.midY, width: right - left)
     }
 
     private func drawAnswer(_ item: GlobalPickerItem, _ rect: NSRect) {
-        let hint = words("Paste", 13, .regular, LauncherInk.second), hintWidth = ceil(hint.size().width)
+        let hint = launcherText("Paste", 13, .regular, LauncherInk.second), hintWidth = ceil(hint.size().width)
         hint.line(x: rect.maxX - 18 - hintWidth, midY: rect.midY, width: hintWidth)
         let room = rect.width - 36 - hintWidth - 16
-        words(launcherQuestion(item), 14, .regular, LauncherInk.second).line(x: rect.minX + 18, midY: rect.minY + 25, width: room)
+        launcherText(launcherQuestion(item), 14, .regular, LauncherInk.second).line(x: rect.minX + 18, midY: rect.minY + 25, width: room)
         // A sum is large; an id or password is set in even letters, as large as fits.
         let size = item.title.count > 20 ? 21.0 : 34.0
-        let value = words(item.title, size, .bold, LauncherInk.text, .byTruncatingMiddle), all = NSRange(location: 0, length: value.length)
+        let value = launcherText(item.title, size, .bold, LauncherInk.text, .byTruncatingMiddle), all = NSRange(location: 0, length: value.length)
         value.addAttribute(.font, value: item.icon == "quick-calc" ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .bold) : NSFont.monospacedSystemFont(ofSize: min(size, 24), weight: .semibold), range: all)
         if size > 30 && item.icon == "quick-calc" { value.addAttribute(.kern, value: -0.9, range: all) }
         value.line(x: rect.minX + 18, midY: rect.minY + 58, width: room)
@@ -345,7 +371,7 @@ final class LauncherList: NSView {
     @discardableResult
     private func drawKey(_ index: Int, right: Double, midY: Double) -> Double {
         guard showsKeys, index < 9 else { return right }
-        let text = words("⌘\(index + 1)", 12, .semibold, LauncherInk.badgeText), width = ceil(text.size().width) + 12
+        let text = launcherText("⌘\(index + 1)", 12, .semibold, LauncherInk.badgeText), width = ceil(text.size().width) + 12
         LauncherInk.badge.setFill()
         let label = NSBezierPath(roundedRect: NSRect(x: right - width, y: midY - 10, width: width, height: 20), xRadius: 6, yRadius: 6)
         label.fill()

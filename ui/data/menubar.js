@@ -15,7 +15,7 @@
       order: [...order, ...ids.filter(id => !order.includes(id))],
       w: Object.fromEntries(ids.map(id => {
         const w = obj(looks[id]);
-        return [id, { style: styles[id].includes(w.style) ? w.style : styles[id][0], label: w.label !== false, icon: w.icon === true, color: ['mono', 'accent', 'load'].includes(w.color) ? w.color : 'mono' }];
+        return [id, { style: styles[id].includes(w.style) ? w.style : styles[id][0], label: w.label !== false, icon: w.icon === true, color: ['mono', 'accent', 'load'].includes(w.color) ? w.color : styles[id][0] === 'pal' ? 'load' : 'mono' }];
       })),
     };
   }
@@ -32,13 +32,66 @@
     return { text, value: /[%°]$/.test(text) ? parseFloat(text) || 0 : 0 };
   }
 
+  // ── The faces ── each item is its own small thing with a face: the outline fills with the reading, the face and the
+  // color say how busy it is. The menu bar draws this same picture (DrawerFace in macos-drawers.swift), so it is drawn once.
+  const OWN = { cpu: '#4f8cff', gpu: '#a277ff', ram: '#22b8a6', ssd: '#30b854', net: '#3f8cff', sensors: '#22b8a6', bluetooth: '#4f8cff' };
+  const AMBER = '#f5a524', RED = '#ff453a', UP = '#ff9f43', GRAY = '#8e8e93', ACCENT = '#6d66f0';
+  // From here the item is busy, and from here it is at its limit. Memory and disks are used fairly full by design.
+  const BUSY = { cpu: [60, 85], gpu: [60, 85], ram: [75, 90], ssd: [75, 90], sensors: [70, 90] };
+  const rates = r => (r.lines || []).map(l => kilobytes(l.replace(/^[↑↓] |\/s$/g, '')));
+
+  function mood(id, r) {
+    if (!r.text || r.text === '—' || (id === 'net' && !(Math.max(0, ...rates(r)) >= 1))) return 'sleep';
+    if (id === 'net') return 'calm';
+    if (id === 'bluetooth') return r.value <= 10 ? 'max' : r.value <= 35 ? 'low' : 'calm';
+    const [busy, limit] = BUSY[id];
+    return r.value >= limit ? 'max' : r.value >= busy ? (id === 'ssd' ? 'low' : 'busy') : 'calm';
+  }
+
+  let faces = 0;
+  function face(id, r, color) {
+    if (!OWN[id]) return '';
+    const m = mood(id, r), mono = color === 'mono', v = Math.min(100, Math.max(0, r.value || 0)), clipId = `mf${faces = (faces + 1) % 100000}`;
+    const [up = 0, down = 0] = id === 'net' ? rates(r) : [], sending = up > down;
+    const own = m === 'max' ? RED : m === 'busy' || m === 'low' ? AMBER : m === 'sleep' ? GRAY : color === 'accent' ? ACCENT : id === 'net' && sending ? UP : OWN[id];
+    const paint = c => (mono ? 'currentColor' : c), c = paint(own), full = mono ? .32 : m === 'sleep' ? .35 : .75;
+    const line = (d, w = 1.3, o = 1, s = 'currentColor') => `<path d="${d}" fill="none" stroke="${s}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${o}"/>`;
+    const eyes = (x, y, g) => `<g class="bd-eye" fill="currentColor"><circle cx="${x - g}" cy="${y}" r="1.1"/><circle cx="${x + g}" cy="${y}" r="1.1"/></g>`;
+    const at = (x, y, g = 3.2) => ({
+      calm: () => eyes(x, y, g) + line(`M${x - 1.7} ${y + 2.3}q1.7 1.7 3.4 0`),
+      busy: () => line(`M${x - g - 1.2} ${y - 1.6}l2.2 .7M${x + g + 1.2} ${y - 1.6}l-2.2 .7`, 1) + eyes(x, y + .4, g) + line(`M${x - 1.5} ${y + 3.2}h3`),
+      low: () => eyes(x, y, g) + line(`M${x - 1.5} ${y + 3.6}q1.5-1.3 3 0`),
+      sleep: () => line(`M${x - g - 1.2} ${y}q1.2 1.1 2.4 0M${x + g - 1.2} ${y}q1.2 1.1 2.4 0`) + line(`M${x - .6} ${y + 3}h1.2`),
+      max: () => line(`M${x - g - 1} ${y - 1}l2 2m0-2-2 2M${x + g - 1} ${y - 1}l2 2m0-2-2 2`, 1.2) + line(`M${x - 1.6} ${y + 3.8}q1.6-1.5 3.2 0`),
+    })[m]();
+    // The body: an outline, filled as far as the reading goes.
+    const body = (shape, x, y, w, h) => `<clipPath id="${clipId}">${shape}/></clipPath><g clip-path="url(#${clipId})"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" opacity="${full}"/></g>${shape} fill="none" stroke="currentColor" stroke-width="1.2" opacity=".8"/>`;
+    const rise = (x, bottom, w, h) => { const t = Math.round(h * v) / 100; return [x, Math.round((bottom - t) * 100) / 100, w, t]; };
+    const drop = (x, y) => (m === 'max' ? `<path d="M${x} ${y}q2 2.6 0 3.6-2-1 0-3.6" fill="${paint('#5ab0ff')}"/>` : '');
+    const [w, art] = {
+      cpu: () => [26, body('<rect x="4" y="1.5" width="17" height="13" rx="3"', ...rise(4, 14.5, 17, 13)) + line('M1.4 4.8H4M1.4 8H4M1.4 11.2H4M21 4.8h2.6M21 8h2.6M21 11.2h2.6', 1.2, .8) + at(12.5, 6.8) + drop(24.5, 0)],
+      gpu: () => [25, body('<rect x="1" y="1" width="23" height="11.5" rx="2.6"', ...rise(1, 12.5, 23, 11.5)) + line('M8 15.2h9M12.5 12.5v2.5', 1.3, .8) + at(12.5, 5.4)],
+      ram: () => [28, body('<path d="M3 1.5h22a2 2 0 0 1 2 2v7.5H1V3.5a2 2 0 0 1 2-2z"', 1, 1, .26 * v, 11) + line('M4 11.5v3M8 11.5v3M12 11.5v3M16 11.5v3M20 11.5v3M24 11.5v3', 1.4, .8) + at(14, 5)],
+      ssd: () => [24, body('<rect x="1" y="1.5" width="22" height="13" rx="3"', 1, 1, .22 * v, 14) + at(11, 6.4) + `<circle cx="19.8" cy="11.6" r="1.1" fill="${c}"/>` + line('M19.8 4v3.6', 1.1, .5)],
+      net: () => [31, body('<rect x="1" y="4.5" width="22" height="10.5" rx="3"', 1, 4, 22, 11) + line('M5 4.5 3 .9M19 4.5l2-3.6', 1.2, .8) + at(12, 8.4)
+        + (m === 'sleep' ? line('M26.3 4.5h3.4l-3.4 4h3.4', 1.3, .7) : `<g class="${sending ? 'mf-up' : 'mf-dn'}">${line(sending ? 'M28 13V5m-2.4 2.6L28 5l2.4 2.6' : 'M28 5v8m-2.4-2.6L28 13l2.4-2.6', 1.7, 1, c)}</g>`)],
+      sensors: () => [31, body('<path d="M8 1a7 7 0 0 1 6.3 4H27a3 3 0 0 1 0 6H14.3A7 7 0 1 1 8 1z"', 0, 0, 14 + .16 * v, 16) + at(8, 6.8, 2.7) + drop(17, 0)],
+      bluetooth: () => [24, body('<rect x="4" y="4" width="16" height="11" rx="5"', ...rise(4, 15, 16, 11)) + line('M3 8.5V7a9 6 0 0 1 18 0v1.5', 1.3, .8) + '<rect x="1" y="7.5" width="3.2" height="5.5" rx="1.4" fill="currentColor"/><rect x="19.8" y="7.5" width="3.2" height="5.5" rx="1.4" fill="currentColor"/>' + at(12, 8.6, 2.6)],
+    }[id]();
+    return `<svg class="mface" xmlns="http://www.w3.org/2000/svg" width="${w}" height="16" viewBox="0 0 ${w} 16" aria-hidden="true">${art}</svg>`;
+  }
+  // What stands beside a face: Network has one arrow, so one speed, the faster one.
+  const beside = (id, r) => { if (id !== 'net') return r.text; const [up, down] = rates(r); return r.lines[up > down ? 0 : 1].slice(2).replace('/s', ''); };
+
   function look(drawers, saved) {
     const place = id => { const at = saved.order.indexOf(id); return at < 0 ? saved.order.length : at; };
     return drawers.map(d => {
       const w = saved.w[d.id];
       if (!w) return d;
-      const plainText = w.style === 'text', label = plainText && ['net', 'sensors'].includes(d.id) ? null : plainText && d.id === 'battery' ? 'Battery' : SHORT[d.id];
-      return { ...d, look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon, color: w.color, ...(d.mood ? { mood: d.mood } : {}), ...read(d) } };
+      const r = read(d), faced = w.style === 'pal' || w.style === 'batt', plainText = w.style === 'text';
+      const label = faced || (plainText && ['net', 'sensors'].includes(d.id)) ? null : plainText && d.id === 'battery' ? 'Battery' : SHORT[d.id], own = face(d.id, r, 'load');
+      return { ...d, ...(own ? { face: own } : {}), look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon && !faced, color: w.color, ...(d.mood ? { mood: d.mood } : {}), ...r,
+        ...(w.style === 'pal' ? { face: face(d.id, r, w.color), text: beside(d.id, r) } : {}) } };
     }).sort((a, b) => place(a.id) - place(b.id));
   }
 
@@ -46,5 +99,5 @@
   // [item, Quick controls name, on] for every switch that differs from what the shell last said (fromShell).
   const changes = (on, shell) => Object.keys(SHELL).filter(id => id in on && !!on[id] !== shell[id]).map(id => [id, SHELL[id][1], !!on[id]]);
 
-  window.OfficeKitMenuBar = { clean, read, look, fromShell, changes };
+  window.OfficeKitMenuBar = { clean, read, mood, face, beside, look, fromShell, changes };
 })();

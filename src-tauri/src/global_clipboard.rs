@@ -321,17 +321,21 @@ fn finder_selection_row(total: usize, items: &[FinderItem]) -> Value {
     })
 }
 
-/// Runs the fixed Finder script, waiting at most `FINDER_SELECTION_TIMEOUT`. A slow Finder, or the one-time
-/// macOS permission question, never holds the launcher up: the script is left to finish on its own.
 fn read_finder_selection() -> Option<String> {
+    run_osascript(FINDER_SELECTION_SCRIPT, FINDER_SELECTION_TIMEOUT)
+}
+
+/// Runs a fixed script, waiting at most `timeout`. A slow app, or the one-time macOS permission question, never holds
+/// the launcher up: the script is left to finish on its own.
+pub(crate) fn run_osascript(script: &str, timeout: Duration) -> Option<String> {
     let mut child = std::process::Command::new("/usr/bin/osascript")
         .arg("-e")
-        .arg(FINDER_SELECTION_SCRIPT)
+        .arg(script)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = std::time::Instant::now() + FINDER_SELECTION_TIMEOUT;
+    let deadline = std::time::Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -973,7 +977,7 @@ fn desktop_row_subtitle(row: &crate::desktops::LauncherRow) -> String {
 /// scripts/build-launcher-tools.mjs from the window's own catalogue (ui/look).
 const LAUNCHER_TOOLS_SOURCE: &str = include_str!("../launcher-tools.json");
 
-fn launcher_tool_list() -> &'static Value {
+pub(crate) fn launcher_tool_list() -> &'static Value {
     static TOOLS: OnceLock<Value> = OnceLock::new();
     TOOLS.get_or_init(|| serde_json::from_str(LAUNCHER_TOOLS_SOURCE).unwrap_or(Value::Null))
 }
@@ -1621,6 +1625,27 @@ fn history_is_on(settings: &Value) -> bool {
         && !settings["capture_paused"].as_bool().unwrap_or(false)
 }
 
+/// The newest clips for the launcher's widget, or nothing while history is off.
+pub fn newest_clips(app: &AppHandle) -> Option<Value> {
+    let store = ClipboardClient::for_app(app);
+    let settings = store
+        .ok("GET", "/api/clipboard/global-settings", None)
+        .ok()?;
+    if !settings["settings"]["capture_enabled"]
+        .as_bool()
+        .unwrap_or(true)
+    {
+        return None;
+    }
+    store
+        .ok(
+            "GET",
+            "/api/clipboard/history?limit=100&include_images=false",
+            None,
+        )
+        .ok()
+}
+
 /// Clipboard history as Quick controls shows it; unavailable reads as off.
 pub fn history_enabled(app: &AppHandle) -> bool {
     ClipboardClient::for_app(app)
@@ -1650,9 +1675,21 @@ pub(crate) unsafe fn slice_from<'a>(bytes: *const u8, length: u64) -> &'a [u8] {
     }
 }
 
+/// The launcher's widgets: press one, put one in or take it out, read them again, and the city Weather is for.
+const PANEL_ACTION_WIDGET: i32 = 6;
+const PANEL_ACTION_WIDGET_TOGGLE: i32 = 7;
+const PANEL_ACTION_WIDGETS_READ: i32 = 8;
+const PANEL_ACTION_CITY: i32 = 9;
+
 extern "C" fn on_panel_event(bytes: *const u8, length: u64, action: i32) {
     let id = unsafe { slice_from(bytes, length) };
-    if id.len() <= 128 {
+    if id.len()
+        <= if action == PANEL_ACTION_CITY {
+            1024
+        } else {
+            128
+        }
+    {
         if let Ok(id) = std::str::from_utf8(id) {
             send(Event::Panel {
                 id: id.to_string(),
@@ -2029,11 +2066,18 @@ impl Worker {
             return;
         };
         match built {
-            Ok((panel, entries)) => {
+            Ok((mut panel, entries)) => {
+                let widgets = (self.mode == PanelMode::Launcher).then(|| self.widgets());
+                if let Some(chosen) = &widgets {
+                    panel["widgets"] = crate::launcher_widgets::panel(chosen);
+                }
                 self.entries = entries;
                 self.launcher_opens += 1;
                 if let Ok(bytes) = serde_json::to_vec(&panel) {
                     let shown = native::panel_show(&bytes);
+                    if let (true, Some(chosen)) = (shown, widgets) {
+                        crate::launcher_widgets::refresh(&self.app, chosen.shown, chosen.city);
+                    }
                     // Over Finder, ask it in the background which files are selected (approved mock 2026-12-07).
                     // Finder is never asked when the launcher opens over another app.
                     if shown && self.mode == PanelMode::Launcher && native::panel_target_is_finder()
@@ -2109,7 +2153,126 @@ impl Worker {
         }
     }
 
+    fn widgets_folder(&self) -> Option<std::path::PathBuf> {
+        self.app.path().app_data_dir().ok()
+    }
+
+    fn widgets(&self) -> crate::launcher_widgets::Chosen {
+        self.widgets_folder()
+            .map(|folder| crate::launcher_widgets::load(&folder))
+            .unwrap_or_default()
+    }
+
+    fn save_widgets(&self, chosen: &crate::launcher_widgets::Chosen) {
+        let saved = self
+            .widgets_folder()
+            .is_some_and(|folder| crate::launcher_widgets::save(&folder, chosen).is_ok());
+        if !saved {
+            self.notice(
+                "widgets-not-saved",
+                "The launcher’s widgets could not be saved.",
+            );
+        }
+    }
+
+    fn handle_widgets(&mut self, id: &str, action: i32) {
+        use crate::launcher_widgets as widgets;
+        if self.mode != PanelMode::Launcher {
+            return;
+        }
+        let mut chosen = self.widgets();
+        match action {
+            PANEL_ACTION_WIDGETS_READ => {
+                let ids = if id == "all" {
+                    widgets::WIDGETS
+                        .iter()
+                        .map(|(id, _)| (*id).to_string())
+                        .collect()
+                } else {
+                    chosen.shown.clone()
+                };
+                widgets::refresh(&self.app, ids, chosen.city);
+            }
+            PANEL_ACTION_WIDGET_TOGGLE if widgets::is_widget(id) => {
+                chosen.toggle(id);
+                self.save_widgets(&chosen);
+            }
+            PANEL_ACTION_CITY => {
+                let Some(city) = serde_json::from_str::<widgets::City>(id)
+                    .ok()
+                    .and_then(widgets::City::checked)
+                else {
+                    return;
+                };
+                if !chosen.shown.iter().any(|shown| shown == "weather") {
+                    chosen.toggle("weather");
+                }
+                chosen.city = Some(city);
+                self.save_widgets(&chosen);
+                widgets::refresh(&self.app, vec!["weather".into()], chosen.city);
+            }
+            PANEL_ACTION_WIDGET if widgets::is_widget(id) => self.press_widget(id, chosen),
+            _ => {}
+        }
+    }
+
+    /// What a press on a card does. It acts on what the card showed: the link, clip or player it was made from.
+    fn press_widget(&mut self, id: &str, chosen: crate::launcher_widgets::Chosen) {
+        use crate::launcher_widgets as widgets;
+        let card = widgets::last(id);
+        let action = card["action"].as_str().unwrap_or("");
+        let link = card["ref"].as_str();
+        let open = |arguments: &[&str]| {
+            let _ = std::process::Command::new("/usr/bin/open")
+                .args(arguments)
+                .spawn();
+        };
+        match id {
+            "mac" | "memory" => self.open_tool("system_stats"),
+            "disk" => self.open_tool("storage_analyzer"),
+            "next" => match (action, link) {
+                ("Allow", _) => crate::meeting_calendar::request_permission(),
+                ("Open", _) => open(&[crate::ergonomics::CALENDAR_PRIVACY]),
+                (_, Some(link)) => {
+                    if let Err(message) = crate::ergonomics::open_meeting_link(link) {
+                        self.notice("meeting-link", &message);
+                    }
+                }
+                _ => {
+                    let _ = crate::ergonomics::open_calendar();
+                }
+            },
+            "play" => match link {
+                Some("settings") => open(&[
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+                ]),
+                Some(player) => {
+                    // "Allow" only asks the app what it plays, which is what brings up the question of macOS.
+                    let (app, player, toggle) =
+                        (self.app.clone(), player.to_string(), action != "Allow");
+                    std::thread::spawn(move || {
+                        widgets::run_player(&player, toggle);
+                        widgets::refresh(&app, vec!["play".into()], None);
+                    });
+                }
+                None => open(&["-b", "com.apple.Music"]),
+            },
+            "clip" => match link.filter(|clip| valid_id(clip)) {
+                Some(clip) => {
+                    self.paste_clip(clip, card["image"] == true, native::panel_target_pid())
+                }
+                None => self.open_setting("clipboard.history"),
+            },
+            "break" => self.open_setting("ergonomics.breaks"),
+            "record" => self.run_native(MEETING_RECORDING_ACTION),
+            _ => widgets::refresh(&self.app, vec![id.to_string()], chosen.city),
+        }
+    }
+
     fn handle_panel(&mut self, id: &str, action: i32) {
+        if (PANEL_ACTION_WIDGET..=PANEL_ACTION_CITY).contains(&action) {
+            return self.handle_widgets(id, action);
+        }
         if !valid_id(id) {
             return;
         }

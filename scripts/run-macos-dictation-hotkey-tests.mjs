@@ -30,6 +30,8 @@ const compilation = spawnSync('swiftc', [
   path.join(root, 'src-tauri', 'macos-global-logic.swift'),
   path.join(root, 'src-tauri', 'macos-launcher.swift'),
   path.join(root, 'src-tauri', 'macos-launcher-logic.swift'),
+  path.join(root, 'src-tauri', 'macos-launcher-widgets.swift'),
+  path.join(root, 'src-tauri', 'macos-faces.swift'),
   path.join(root, 'src-tauri', 'macos-drawers-logic.swift'),
   path.join(root, 'src-tauri', 'macos-window.swift'),
   path.join(root, 'src-tauri', 'macos-glass-logic.swift'),

@@ -339,6 +339,7 @@ mod headphone_motion;
 mod intro_film;
 mod invoice_native;
 mod launcher_apps;
+mod launcher_widgets;
 mod license_checkin;
 mod license_client;
 mod license_gate;

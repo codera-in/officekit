@@ -73,6 +73,75 @@ struct LauncherPanelTests {
     }
     static func decoded(_ object: [String: Any]) -> GlobalPickerContent { globalPickerContent(fromJSON: try! JSONSerialization.data(withJSONObject: object))! }
 
+    /// The two cards under the search field, the page that chooses them and the question about the city.
+    static func widgets(_ full: [String: Any], recents: [String]) {
+        let list = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) as! [String: Any]
+        let faces = list["faces"] as! [String: [String]]
+        let cards: [[String: Any]] = [
+            ["id": "mac", "name": "This Mac", "title": "", "note": "", "action": "", "faces": [["svg": faces["cpu"]![3], "text": "18%"], ["svg": faces["ram"]![15], "text": "76%"], ["svg": faces["ssd"]![8], "text": "43%"], ["battery": 62, "mood": "charging", "text": "62%"]]],
+            ["id": "next", "name": "Next event", "title": "Design review", "note": "in 12 min · 45 min", "action": "Join", "day": ["month": "DEC", "day": "24"]],
+            ["id": "play", "name": "Now playing", "title": "Clair de Lune", "note": "Debussy · Music", "action": "", "symbol": "pause.fill", "stay": true],
+            ["id": "weather", "name": "Weather", "title": "", "note": "Berkeley, CA · Cloudy", "action": "", "celsius": 11.2, "sky": "cloud.fill", "zone": "America/Los_Angeles", "ask": "city",
+             "hours": [["at": 1_798_160_400, "symbol": "cloud.sun.fill", "celsius": 12.4], ["at": 1_798_167_600, "symbol": "cloud.rain.fill", "celsius": 10], ["at": 1_798_174_800, "symbol": "moon.stars.fill", "celsius": 8]]],
+            ["id": "clip", "name": "Last copied", "title": "Invoice 2041 total 1,240.5", "note": "From Safari, 2 min ago", "action": "Paste"],
+            ["id": "break", "name": "Next break", "title": "Stand up in 18 min", "note": "Every 50 min", "action": "", "ring": 0.36],
+            ["id": "disk", "name": "Free space", "title": "281 GB free", "note": "20 GB can be cleaned up", "action": "", "faces": [["svg": faces["ssd"]![8], "text": ""]]],
+            ["id": "record", "name": "Meeting notes", "title": "Record a meeting", "note": "Notes are written on this Mac", "action": "Record"],
+            ["id": "memory", "name": "Using the most memory", "title": "Safari", "note": "2.4 GB of 18 GB", "action": "", "faces": [["svg": faces["ram"]![15], "text": ""]]],
+        ]
+        func open(_ shown: [String], _ cards: [[String: Any]]) {
+            var content = full
+            content["widgets"] = ["shown": shown, "cards": cards]
+            delivered = []
+            controller.prepare(decoded(content))
+        }
+        let down = #selector(NSResponder.moveDown(_:)), up = #selector(NSResponder.moveUp(_:)), left = #selector(NSResponder.moveLeft(_:)), right = #selector(NSResponder.moveRight(_:))
+        let enter = #selector(NSResponder.insertNewline(_:)), leave = #selector(NSResponder.cancelOperation(_:)), view = controller.widgetsView
+        controller.prepare(decoded(full))
+        let bare = window.frame.height
+        open(["mac", "next"], cards)
+        require(!view.isHidden && view.cards.map(\.id) == ["mac", "next"] && chosen == recents[0], "Two cards, and the first tool is still chosen")
+        require(window.frame.height == bare + 92, "The panel grows by the cards: \(window.frame.height) after \(bare)")
+        pictures("w1-cards")
+        press(up); require(view.selection == 0 && chosen == "", "Up from the first row reaches the cards")
+        press(right); require(view.selection == 1, "and right goes along them")
+        pictures("w2-card-chosen")
+        press(down); require(view.selection == nil && chosen == recents[0], "Down goes back")
+        press(up); press(left); press(enter)
+        require(delivered == ["6 mac"], "Return presses the card: \(delivered)")
+        open(["mac", "next"], cards)
+        type("pdf"); require(view.isHidden, "Typing hides the cards")
+        type(""); require(!view.isHidden, "and they come back")
+        press(#selector(NSResponder.insertTab(_:))); require(view.isHidden, "Only the first tab has them")
+        controller.receiveWidget(launcherCard(from: ["id": "next", "name": "Next event", "title": "Lunch"])!)
+        press(#selector(NSResponder.insertBacktab(_:))); require(view.cards.last?.title == "Lunch", "A late reading is kept")
+
+        open(["mac", "next"], cards)
+        controller.backdropLink("⌘,")
+        require(view.cards.count == 9 && controller.launcherList.enclosingScrollView!.isHidden, "Every widget is offered")
+        pictures("w3-choose")
+        press(right); press(right); press(enter)
+        require(delivered == ["8 all", "7 play"] || delivered == ["7 play"], "Return puts it in: \(delivered)")
+        pictures("w4-chosen")
+        press(leave); require(view.cards.map(\.id) == ["next", "play"] && !controller.launcherList.enclosingScrollView!.isHidden, "Done: the oldest made room")
+        press(up); press(right); press(enter); require(delivered.last == "6 play" && view.selection == 1, "Pausing leaves the launcher open")
+
+        var off = cards
+        off[3] = ["id": "weather", "name": "Weather", "title": "Weather is off", "note": "Choose a city to turn it on", "action": "Choose", "ask": "city"]
+        open(["mac", "weather"], off)
+        press(up); press(right); press(enter)
+        require(view.message?.0 == "Weather for which city?" && !delivered.contains("6 weather"), "The city is asked for in the panel")
+        pictures("w5-city")
+        type("Ber"); require(view.message != nil && !view.isHidden, "Typing a city is not a search")
+        press(leave); require(view.message == nil && chosen == recents[0], "Esc goes back")
+        open(["mac", "next"], cards)
+        controller.backdropLink("⌘,"); type("pdf"); require(view.isHidden && chosen.hasPrefix("tool-pdf"), "Typing while choosing is a search")
+        open([], cards); require(view.isHidden && window.frame.height == bare, "No widgets, no gap")
+        open(["clip", "break"], cards); pictures("w6-clip-break")
+        open(["disk", "weather"], cards); pictures("w7-disk-weather")
+        open(["weather"], [["id": "weather", "name": "Weather", "title": "", "note": "", "action": ""]]); pictures("w8-one-waiting")
+    }
+
     static func main() {
         _ = NSApplication.shared
         controller.callback = { bytes, length, action in delivered.append("\(action) " + String(bytes: UnsafeBufferPointer(start: bytes, count: Int(length)), encoding: .utf8)!) }
@@ -184,6 +253,7 @@ struct LauncherPanelTests {
         press(#selector(NSResponder.insertBacktab(_:))); pictures("i-last-folder")
         controller.prepare(decoded(full))
         require(window.frame.width == 720 && shown.contains { $0 is LauncherBackdrop } && chosen == recents[0], "And back to the launcher")
+        widgets(full, recents: recents)
         print("macos-launcher: all tests passed")
     }
 }

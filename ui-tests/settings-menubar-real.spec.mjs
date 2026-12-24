@@ -28,7 +28,8 @@ test('the switches are what the shell has on, and the preview shows this Mac', a
   await expect(sw(page, 'cpu')).toHaveAttribute('aria-checked', 'true');
   await expect(sw(page, 'net')).toHaveAttribute('aria-checked', 'true');
   await expect(sw(page, 'ram')).toHaveAttribute('aria-checked', 'false');
-  await expect(page.locator('#mbw-prev')).toHaveText(/CPU37%\s*↑40K ↓512K/);
+  await expect(page.locator('#mbw-prev')).toHaveText(/37%\s*512K/);
+  await expect(page.locator('#mbw-prev svg.mface')).toHaveCount(2); // a new Mac starts with the faces
   await sw(page, 'ram').click();
   await expect.poll(() => calls(page, 'quick_controls_set_tool')).toEqual([{ tool: 'menuRam', enabled: true }]);
   await expect(page.locator('#mbw-prev')).toContainText('87%');
@@ -51,8 +52,21 @@ test('style, label, color and order reach the menu bar and are kept after a rest
   expect(await calls(page, 'quick_controls_set_tool')).toEqual([]);
   await page.reload();
   await openSettings(page, 'menubar');
-  await expect(page.locator('#mbw-prev .mbw').first()).toHaveClass(/mbs-text/);
+  await expect(page.locator('#mbw-prev .mbw').first()).toHaveClass(/mbs-pal/);
   await expect(page.locator('#mbw-prev .mbw').nth(1)).toHaveClass(/mbs-ring/);
+});
+
+test('a face goes to the menu bar as a picture, in its own colors or in one', async ({ page }) => {
+  await start(page);
+  await row(page, 'cpu').click();
+  const pick = v => pane(page).locator(`[data-mbw="style"][data-k="cpu"][data-v="${v}"]`), look = async () => (await drawers(page)).find(d => d.id === 'cpu')?.look;
+  await pane(page).locator('[data-mbw="color"][data-k="cpu"][data-v="mono"]').click();
+  await expect.poll(async () => { const l = await look(); return [l?.style, l?.color, /#[0-9a-f]{6}/.test(l?.face)]; }).toEqual(['pal', 'mono', false]);
+  await expect(pane(page).locator('[data-mbw="label"][data-k="cpu"]')).toHaveCount(0); // the face is the label
+  await pick('text').click();
+  await expect.poll(async () => (await look())?.face).toBeUndefined();
+  await pick('pal').click();
+  await expect.poll(async () => /#4f8cff/.test((await look())?.face)).toBe(true);
 });
 
 test('a switch the shell refuses goes back and says why', async ({ page }) => {

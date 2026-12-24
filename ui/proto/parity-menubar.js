@@ -222,7 +222,7 @@ function drawer(kind,repaint){
     if(m.storage) links.push(`<a class="link" data-tool="storage_analyzer" aria-label="Open Storage analyser">Storage analyser ↗</a>`);
     links.push(`<a class="link" data-msys="Activity Monitor" aria-label="Open Activity Monitor">Activity Monitor ↗</a>`);
     if(kind==='cpu') links.push(`<span class="faint mb-cad">Updates every ${st.view==='tool'&&st.spec&&st.spec.id==='system_stats'?2:5} s</span>`);
-    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.buddy?mbBuddy(M.batt,M.battMood):''}${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
+    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.buddy?mbBuddy(M.batt,M.battMood):OfficeKitMenuBar.face(kind,mbwRead(kind),'load')}${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
     ${m.note?`<p class="mb-dnote">${esc(m.note)}</p>`:''}
     ${m.meters?`<div class="mb-meters">${m.meters.map(mbMeter).join('')}</div>`:''}
     ${m.facts?mbLines(m.facts):''}
@@ -324,7 +324,7 @@ function mbLauncherItems(q){
   const nq=norm(q), recent=id=>MB.recentL.indexOf(id);
   const apps=APPS.filter(a=>!q||mbHas(a[0],nq)).map(a=>({k:'app',id:'app:'+a[0],t:a[0],s:'Application',a}));
   const trash=[['open-trash','Open Trash','Show the Trash in Finder','bin deleted files'],['empty-trash','Empty Trash','Finder asks before erasing','bin delete erase permanently']].filter(c=>q&&mbHas(c.join(' '),nq)).map(c=>({k:'trash',id:'cmd:'+c[0],t:c[1],s:c[2],ic:'trash'}));
-  const tools=(q?searchTools(q):st.recent.map(i=>BYID[i]).filter(Boolean)).slice(0,8).map(t=>({k:'tool',id:'tool:'+t.id,t:t.n,s:t.c+' · OfficeKit',tool:t}));
+  const tools=(q?searchTools(q):st.recent.map(i=>BYID[i]).filter(Boolean)).slice(0,8).map(t=>({k:'tool',id:'tool:'+t.id,t:callOf(t),s:t.c+' · OfficeKit',tool:t}));
   const cmds=q?[
     ...MB_WIN.filter(w=>mbHas(w.slice(1).join(' '),nq)).map(w=>({k:'win',id:'cmd:'+w[0],t:w[1],s:w[2],ic:'window'})),
     ...MB_SETTINGS.filter(s=>mbHas(s.join(' ')+' setting',nq)).map(s=>({k:'set',id:'set:'+s[0],t:s[0],s:'Setting · '+s[1],ic:'gear',set:s[2]})),
@@ -355,10 +355,88 @@ function mbRow(it,n,q){
   else well=`<span class="well">${ico(it.ic||'apps')}</span>`;
   return `<button class="prow2${it.un?' mb-un':''}" data-pi="${n-1}">${well}<span class="tx"><b${it.k==='quick'?' class="mono"':''}>${esc(it.t)}</b><span>${esc(sub)}</span></span>${it.b?`<span class="g">${it.b}</span>`:''}<span class="nk">${nk}</span></button>`;
 }
+/* The launcher as the app draws it (src-tauri/macos-launcher.swift, macos-launcher-widgets.swift): two widgets, recents as
+   tiles, results in groups, and what Return does in the footer. */
+const LC={shown:['mac','next'],page:'',sel:-1,city:'',play:true,back:''};
+const LC_NAME={mac:'This Mac',next:'Next event',play:'Now playing',weather:'Weather',clip:'Last copied',break:'Next break',disk:'Free space',record:'Meeting notes',memory:'Using the most memory'};
+const LC_VERB={mac:'Open System stats',next:'Join the call',clip:'Paste it',break:'Open Ergonomics',disk:'Open Storage analyser',record:'Record a meeting',memory:'Open System stats'};
+const lcFace=(k,big)=>`<span class="lc-m${big?' big':''}">${k==='battery'?mbBuddy(M.batt,M.battMood):OfficeKitMenuBar.face(k,mbwRead(k),'load')}${big?'':`<b>${k==='battery'?M.batt:Math.round(mbwRead(k).value||0)}%</b>`}</span>`;
+const lcTwo=(b,s,act='')=>`<span class="lc-t"><b>${esc(b)}</b><small>${esc(s)}</small></span>${act?`<span class="lc-a">${act}</span>`:''}`;
+const lcSky=(k,x=20)=>`<svg class="lc-sky" width="${x}" height="${x}" viewBox="0 0 24 24" aria-hidden="true">${k==='moon'?'<path d="M19.5 14.5A8 8 0 1 1 9.5 4.500a6.5 6.5 0 0 0 10 10z" fill="var(--accent)"/>':(k==='sun'?'<circle cx="16.5" cy="8" r="4.5" fill="#f59a23"/>':'')+`<path d="M7 18.500a4 4 0 1 1 .7-7.9 5.5 5.5 0 0 1 10.4 1.300A3.4 3.4 0 0 1 17.6 18.500z" fill="var(--lc-cloud)" transform="${k==='rain'?'translate(0 -3)':''}"/>${k==='rain'?'<path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3" stroke="#59a8ff" stroke-width="1.8" stroke-linecap="round"/>':''}`}</svg>`;
+function lcCard(k){
+  if(k==='mac') return ['cpu','ram','ssd',...(M.batt!=null?['battery']:[])].map(x=>lcFace(x)).join('');
+  if(k==='next') return `<span class="lc-day"><small>DEC</small>24</span>${lcTwo('Design review','in 12 min · 45 min','Join')}`;
+  if(k==='play') return `<span class="lc-play">${ico(LC.play?'pause':'play')}</span>${lcTwo('Clair de Lune',LC.play?'Debussy · Music':'Paused · Music')}`;
+  if(k==='weather') return LC.city?`<span class="lc-t"><span class="lc-big">11°${lcSky('cloud',24)}</span><small>${esc(LC.city)} · Cloudy</small></span>${[['5 PM','sun',12],['7 PM','rain',10],['9 PM','moon',8]].map(h=>`<span class="lc-h">${h[0]}${lcSky(h[1])}<b>${h[2]}°</b></span>`).join('')}`:lcTwo('Weather is off','Choose a city to turn it on','Choose');
+  if(k==='clip') return lcTwo('Invoice 2041 total 1,240.5','From Safari, 2 min ago','Paste');
+  if(k==='break') return `${lcTwo('Stand up in 18 min','Every 50 min')}<svg class="lc-ring" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="14"/><circle cx="17" cy="17" r="14" pathLength="100" stroke-dasharray="36 100"/></svg>`;
+  if(k==='disk') return lcTwo('281 GB free','20 GB to clean up')+lcFace('ssd',true);
+  if(k==='record') return MB.rec?lcTwo('Recording a meeting','Notes follow when you stop','Stop'):lcTwo('Record a meeting','Notes are written on this Mac','Record');
+  return lcTwo('Safari','2.4 GB of 18 GB')+lcFace('ram',true);
+}
+const lcShown=()=>LC.page==='pick'?Object.keys(LC_NAME):LC.page?[]:LC.shown;
+function lcDraw(q){
+  const L=$('#launcher'), on=LC.page||(!q&&lfilter==='All'&&LC.shown.length); let box=$('.lc-w',L);
+  if(!on){ if(box) box.remove(); return; }
+  if(!box){ $('#lrows').insertAdjacentHTML('beforebegin','<div class="lc-w"></div>'); box=$('.lc-w',L); }
+  box.className='lc-w '+(LC.page||'show'); box.dataset.n=LC.shown.length;
+  box.innerHTML=LC.page==='city'?'<div class="lc-ask"><b>Weather for which city?</b><span>macOS looks it up, and MET Norway gets its rough position for the forecast.</span></div>'
+    :lcShown().map((k,i)=>`<div class="lc-z">${LC.page?`<span class="lc-cap">${k==='weather'?'Weather by MET Norway':LC_NAME[k]}${LC.shown.includes(k)?'<em>Showing</em>':''}</span>`:''}<button class="lc-k" data-lcw="${k}" aria-label="${LC_NAME[k]}"${LC.page?` aria-pressed="${LC.shown.includes(k)}"`:''} aria-selected="${i===LC.sel}">${lcCard(k)}</button></div>`).join('');
+}
+const lcVerb=it=>!it?'':it.k==='quick'?'Paste the answer':it.k==='snip'?`Paste ${it.t}`:it.k==='finder'?it.t:['win','rec','qc','desk'].includes(it.k)||it.k==='trash'?it.t:`Open ${it.t}`;
+function lcFoot(){
+  const k=lcShown()[LC.sel], key=(a,b)=>`<span><b>${a}</b>${b}</span>`;
+  const left=LC.page==='city'?'Find the city':LC.page?(LC.shown.includes(k)?'Take out':'Show it'):k?(k==='play'?(LC.play?'Pause':'Play'):k==='weather'?(LC.city?'Change the city':'Choose a city'):LC_VERB[k]):lcVerb(panelItems[panelSel]);
+  $('#launcher .foot').innerHTML=`<span class="lc-v">${left?`<b>↩</b>${esc(left)}`:''}</span>`+(LC.page==='city'?key('esc','Back'):LC.page?`<span>Two show at a time</span><span><b>⌘,</b><a class="link" data-lcpage="">Done</a></span>`
+    :key('⇥','Next tab')+key('⌘1–9','Open')+(!$('#lq').value.trim()&&lfilter==='All'?'<span><b>⌘,</b><a class="link" data-lcpage="pick">Change widgets</a></span>':'')+key('esc','Close'));
+}
+function lcPage(p){ LC.page=p; LC.sel=p==='pick'?0:-1; $('#lq').value=''; panelRender('launcher'); $('#lq').focus(); }
+function lcPress(k){
+  if(LC.page==='pick'){ LC.shown=LC.shown.includes(k)?LC.shown.filter(x=>x!==k):[...LC.shown,k].slice(-2);
+    if(k==='weather'&&!LC.city&&LC.shown.includes(k)){ LC.back='pick'; lcPage('city'); return; } lcDraw(''); lcFoot(); return; }
+  if(k==='weather'){ LC.back=''; lcPage('city'); return; }
+  if(k==='play'){ LC.play=!LC.play; lcDraw(''); lcFoot(); return; }
+  closePanels();
+  if(k==='next') toast('Joining Design review'); else if(k==='clip') toast('Pasted into Notes'); else if(k==='record'){ if(!canRun(BYID.clipboard_manager)){ activate({label:'Meeting Recorder',icon:'mic'}); return; } MB.rec=!MB.rec; toast(MB.rec?'Meeting recording has started on this Mac.':'Meeting recording stopped and saved.'); }
+  else { winAway(false); openToolNav(k==='break'?'ergonomics':k==='disk'?'storage_analyzer':'system_resources'); }
+}
+function lcTile(it,i,row,q){
+  const pic=it.k==='app'?`<span class="lc-app" style="background:${it.a[1]}">${ico(it.a[2])}</span>`:it.k==='tool'?nlArt(nlPic(it.tool.id)):it.k==='snip'?'<span class="art lc-aa">Aa</span>':`<span class="art">${ico(it.ic||'apps')}</span>`;
+  const note=it.k==='app'?'App':it.k==='tool'?groupOf(it.tool):it.k==='snip'?(row?it.sn[1]:'Snippet'):row?it.s:'Command';
+  const w=q?q.trim().split(/\s+/).filter(Boolean).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')):[], name=w.length?it.t.split(new RegExp(`(${w.join('|')})`,'ig')).map((x,n)=>n%2?`<mark>${esc(x)}</mark>`:esc(x)).join(''):esc(it.t);
+  return `<button class="${row?'lc-r':'lc-c'}" data-pi="${i}" role="option"><span class="lc-p">${pic}</span><b>${name}</b><small>${esc(note)}</small></button>`;
+}
+function lcRender(q){
+  if(q&&LC.page==='pick') LC.page='';
+  const L=$('#launcher'); $('#lq').placeholder=LC.page==='pick'?'Choose two widgets':LC.page?'Type your city':'What do you want to do?';
+  L.classList.toggle('lc-paged',!!LC.page); if(!LC.page) LC.sel=-1;
+  $('#lchips').innerHTML=LC.page?'':['All','Apps','Tools','Snippets'].map(f=>`<button aria-pressed="${f===lfilter}" data-lf="${f}">${f}</button>`).join('');
+  lcDraw(q); panelItems=[]; panelSel=0;
+  if(LC.page){ $('#lrows').innerHTML=''; lcFoot(); return; }
+  const quick=q?mbQuick(q):[], items=mbLauncherItems(q), finder=!q&&lfilter==='All'?[{k:'finder',t:'Use 2 files selected in Finder',s:'PDF · 3.4 MB',ic:'folder'}]:[];
+  let html='', n=0; const head=t=>`<div class="lc-g">${t}</div>`;
+  const put=(list,draw)=>list.map(it=>{ panelItems.push(it); return draw(it,n++); }).join('');
+  html+=put(quick,(it,i)=>i===0?`<button class="calcrow mb-calc" data-pi="0"><span class="ex${it.calc?'':' mb-sum'}">${it.calc?esc(q)+' =':esc(it.s.split(' · Enter')[0])}</span><span class="eq${it.calc?'':' mono'}">${esc(it.t)}</span></button>`:`<button class="lc-r" data-pi="${i}"><span class="lc-p"><span class="art">${ico('calc')}</span></span><b>${esc(it.t)}</b><small>${esc(it.s.split(' · Enter')[0])}</small></button>`);
+  html+=put(finder,(it,i)=>`<button class="lc-r" data-pi="${i}"><span class="lc-p"><span class="art">${ico('folder')}</span></span><b>${it.t}</b><small>${it.s}</small></button>`);
+  if(q) for(const [t,has] of [['Apps',it=>it.k==='app'],['Tools',it=>it.k==='tool'],['Mac',it=>!['app','tool','snip'].includes(it.k)],['Snippets',it=>it.k==='snip']]){ const list=items.filter(has); if(list.length) html+=head(t)+put(list,(it,i)=>lcTile(it,i,true,q)); }
+  else if(items.length) html+=head(lfilter==='All'?'Recent':lfilter)+`<div class="lc-grid">${put(items.slice(0,lfilter==='All'?8:12),(it,i)=>lcTile(it,i))}</div>`;
+  $('#lrows').innerHTML=html||`<div class="pnone">Nothing called “${esc(q)}”.</div>`;
+  mbPutNotice('launcher'); panelMark();
+}
+/* Arrow keys go to the nearest item in that direction; up from the first row reaches the widgets. */
+function lcMove(key){
+  const cards=$$('.lc-k',$('#launcher')), rows=$$('[data-pi]',$('#lrows')), dx=key==='ArrowRight'?1:key==='ArrowLeft'?-1:0, dy=key==='ArrowDown'?1:key==='ArrowUp'?-1:0;
+  const go=(list,i)=>{ if(dx) return Math.max(0,Math.min(list.length-1,i+dx)); const a=list[i].getBoundingClientRect(), far=list.map((b,j)=>[b.getBoundingClientRect(),j]).filter(([r])=>dy*(r.top-a.top)>4); if(!far.length) return -1;
+    return far.sort(([p],[r])=>Math.abs(p.top-a.top)-Math.abs(r.top-a.top)||Math.abs(p.left-a.left)-Math.abs(r.left-a.left))[0][1]; };
+  if(LC.sel>=0&&cards.length){ const to=go(cards,LC.sel); if(to<0){ if(LC.page||dy<0) return; LC.sel=-1; panelSel=0; } else LC.sel=to; cards.forEach((b,i)=>b.setAttribute('aria-selected',i===LC.sel)); panelMark(); return; }
+  if(!rows.length) return; const to=go(rows,panelSel);
+  if(to<0){ if(dy<0&&cards.length&&!LC.page){ LC.sel=panelSel>=2?1:0; LC.sel=Math.min(LC.sel,cards.length-1); cards[LC.sel].setAttribute('aria-selected','true'); panelMark(); } return; }
+  panelSel=to; panelMark(); rows[to].scrollIntoView({block:'nearest'});
+}
 function panelRender(id){
   if(id==='launcher'){
     const q=$('#lq').value.trim(), L=$('#launcher');
-    L.classList.toggle('mb-dropview',MB.drop);
+    L.classList.toggle('mb-dropview',MB.drop); if(MB.drop) $('.lc-w',L)&&$('.lc-w',L).remove();
     if(MB.drop){
       $('#lq').placeholder='Filter tools'; $('#lchips').innerHTML=`<div class="mb-drophead"><a class="link" data-mback title="Back to the launcher (Esc)">Clear</a><span class="fic">${ico('pdf')}</span><span><b>Tools for these files</b><small>Q4 board pack.pdf, Appendix.pdf · PDF · 2 files · 3.4 MB</small></span></div>`;
       const nq=norm(q); panelItems=MB_DROP.filter(d=>!q||mbHas(d[1]+' '+d[2],nq)).map(d=>({k:'drop',id:d[0],t:d[1],s:d[2],tool:BYID[d[0]],un:!!d[3],b:'PDF & Documents'}));
@@ -366,18 +444,7 @@ function panelRender(id){
       $('#launcher .foot').innerHTML='<span><span class="kc">↩</span>open with these files</span><span><span class="kc">esc</span>back to the launcher</span>';
       panelSel=Math.max(0,panelItems.findIndex(x=>!x.un)); mbPutNotice('launcher'); panelMark(); return;
     }
-    $('#lq').placeholder='Search apps, tools and snippets';
-    const F=['All','Apps','Tools','Snippets'];
-    $('#lchips').innerHTML=F.map((f,i)=>`<button aria-pressed="${f===lfilter}" data-lf="${f}">${f}<small>⌃${i+1}</small></button>`).join('');
-    const quick=q?mbQuick(q):[], items=mbLauncherItems(q);
-    const finder=!q&&lfilter==='All'?[{k:'finder',t:'Use 2 files selected in Finder',s:'Finder selection · PDF · 2 files · 3.4 MB',ic:'folder'}]:[];
-    panelItems=[...quick,...finder,...items];
-    let html='', n=0;
-    quick.forEach((it,i)=>{ n++; html+=i===0?`<button class="calcrow mb-calc" data-pi="${n-1}"><span class="ex${it.calc?'':' mb-sum'}">${it.calc?esc(q)+' =':esc(it.s.split(' · Enter')[0])}</span><span class="eq${it.calc?'':' mono'}">${esc(it.t)}</span><span class="faint mb-hint">${esc(it.s.replace(/^.*? · (?=Enter)/,''))}</span></button>`:mbRow(it,n); });
-    finder.forEach(it=>{ n++; html+=`<button class="prow2 mb-finder" data-pi="${n-1}"><span class="well">${ico('folder')}</span><span class="tx"><b>${it.t}</b><span>${it.s}</span></span><span class="g">Tools for these files ›</span><span class="nk">⌘${n}</span></button>`; });
-    items.forEach(it=>{ n++; html+=mbRow(it,n,q); });
-    $('#lrows').innerHTML=html||`<div class="pnone">Nothing matches “${esc(q)}”.</div>`;
-    $('#launcher .foot').innerHTML=`<span><span class="kc">↩</span>${quick.length?'paste':'open'}</span>${quick.length?'<span><span class="kc">⇧</span><span class="kc">↩</span>copy</span>':''}<span><span class="kc">⌘</span><span class="kc">1–9</span>pick row</span><span><span class="kc">⌃</span><span class="kc">1–4</span>filter</span><span><span class="kc">esc</span>close</span>`;
+    lcRender(q); return;
   } else if(id==='clip'){
     const F=['All','Text','Images','Links','Pinned','Dictation'], q=norm($('#cq').value.trim()), dict=cfilter==='Dictation';
     $('#cq').placeholder=dict?'Search dictation':'Search clipboard history';
@@ -419,12 +486,12 @@ function mbPanelReview(id){
 function openPanel(id){
   ['launcher','clip','snip'].forEach(p=>$('#'+p).classList.toggle('on',p===id)); closeQC(); $('#drawer').classList.remove('on');
   if(id==='clip') cfilter=MB.clipStart;
-  if(id==='launcher') MB.drop=false;
+  if(id==='launcher'){ MB.drop=false; LC.page=''; }
   const q=$('#'+(id==='launcher'?'lq':id==='clip'?'cq':'sq')); q.value=''; MB.notice={}; panelRender(id); setTimeout(()=>q.focus(),30);
   setScene(id==='launcher'?'launcher':id==='clip'?'clipboard':'snippets'); mbPanelReview(id); countButtons();
 }
-function panelMark(){ const id=openPanelId(); if(!id) return; $$('[data-pi]',$('#'+id)).forEach(b=>b.setAttribute('aria-selected',+b.dataset.pi===panelSel));
-  if(id==='clip') mbPreview(); }
+function panelMark(){ const id=openPanelId(); if(!id) return; $$('[data-pi]',$('#'+id)).forEach(b=>b.setAttribute('aria-selected',+b.dataset.pi===panelSel&&!(id==='launcher'&&LC.sel>=0)));
+  if(id==='clip') mbPreview(); if(id==='launcher'&&!MB.drop) lcFoot(); }
 /* Clipboard: an image row shows its preview pane beside the list (list 58%). */
 function mbPreview(){
   const P=$('#clip'), it=panelItems[panelSel], img=!!(it&&it.c&&it.c[0]==='img'); let pv=$('.mb-prev',P);
@@ -500,6 +567,8 @@ document.addEventListener('click',e=>{
     if(q('[data-tool]')){ $('#drawer').classList.remove('on'); winAway(false); return; }
     e.stopPropagation(); return;
   }
+  if((el=q('#launcher [data-lcpage]'))){ stop(); lcPage(el.dataset.lcpage); return; }
+  if((el=q('#launcher [data-lcw]'))){ stop(); LC.sel=lcShown().indexOf(el.dataset.lcw); lcPress(el.dataset.lcw); return; }
   if(q('#launcher')&&q('[data-mback]')){ stop(); MB.drop=false; $('#lq').value=''; panelRender('launcher'); $('#lq').focus(); return; }
 },true);
 document.addEventListener('dblclick',e=>{
@@ -528,8 +597,13 @@ document.addEventListener('keydown',e=>{
   if(pid==='launcher'){
     if(e.key==='Escape'&&MB.drop){ e.preventDefault(); e.stopPropagation(); MB.drop=false; $('#lq').value=''; panelRender('launcher'); return; }
     if(e.key==='Enter'&&e.shiftKey){ e.preventDefault(); e.stopPropagation(); panelGo(panelSel,true); return; }
-    if(!MB.drop&&(e.key==='Tab'||((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!$('#lq').value))){ e.preventDefault(); e.stopPropagation();
-      const F=['All','Apps','Tools','Snippets'], back=e.key==='ArrowLeft'||(e.key==='Tab'&&e.shiftKey); lfilter=F[(F.indexOf(lfilter)+(back?3:1))%4]; panelRender('launcher'); return; }
+    if(!MB.drop){ const own=()=>{ e.preventDefault(); e.stopPropagation(); }, typed=$('#lq').value;
+      if(e.metaKey&&e.key===','){ own(); lcPage(LC.page?'':'pick'); return; }
+      if(e.key==='Escape'&&LC.page){ own(); lcPage(LC.page==='city'?LC.back:''); return; }
+      if(LC.page==='city'){ if(e.key==='Enter'){ own(); const c=typed.trim(); if(!c) return; LC.city=c[0].toUpperCase()+c.slice(1); lcPage(LC.back); } return; }
+      if(e.key==='Enter'&&LC.sel>=0){ own(); lcPress(lcShown()[LC.sel]); return; }
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'||((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!typed)){ own(); lcMove(e.key); return; }
+      if(e.key==='Tab'){ own(); if(LC.page) return; const F=['All','Apps','Tools','Snippets']; lfilter=F[(F.indexOf(lfilter)+(e.shiftKey?3:1))%4]; panelRender('launcher'); return; } }
   }
   if(pid==='clip'&&!/INPUT/.test(document.activeElement.tagName)||pid==='clip'&&document.activeElement.id==='cq'){
     const it=panelItems[panelSel];

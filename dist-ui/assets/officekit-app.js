@@ -953,7 +953,7 @@
       order: [...order, ...ids.filter(id => !order.includes(id))],
       w: Object.fromEntries(ids.map(id => {
         const w = obj(looks[id]);
-        return [id, { style: styles[id].includes(w.style) ? w.style : styles[id][0], label: w.label !== false, icon: w.icon === true, color: ['mono', 'accent', 'load'].includes(w.color) ? w.color : 'mono' }];
+        return [id, { style: styles[id].includes(w.style) ? w.style : styles[id][0], label: w.label !== false, icon: w.icon === true, color: ['mono', 'accent', 'load'].includes(w.color) ? w.color : styles[id][0] === 'pal' ? 'load' : 'mono' }];
       })),
     };
   }
@@ -970,13 +970,66 @@
     return { text, value: /[%°]$/.test(text) ? parseFloat(text) || 0 : 0 };
   }
 
+  // ── The faces ── each item is its own small thing with a face: the outline fills with the reading, the face and the
+  // color say how busy it is. The menu bar draws this same picture (DrawerFace in macos-drawers.swift), so it is drawn once.
+  const OWN = { cpu: '#4f8cff', gpu: '#a277ff', ram: '#22b8a6', ssd: '#30b854', net: '#3f8cff', sensors: '#22b8a6', bluetooth: '#4f8cff' };
+  const AMBER = '#f5a524', RED = '#ff453a', UP = '#ff9f43', GRAY = '#8e8e93', ACCENT = '#6d66f0';
+  // From here the item is busy, and from here it is at its limit. Memory and disks are used fairly full by design.
+  const BUSY = { cpu: [60, 85], gpu: [60, 85], ram: [75, 90], ssd: [75, 90], sensors: [70, 90] };
+  const rates = r => (r.lines || []).map(l => kilobytes(l.replace(/^[↑↓] |\/s$/g, '')));
+
+  function mood(id, r) {
+    if (!r.text || r.text === '—' || (id === 'net' && !(Math.max(0, ...rates(r)) >= 1))) return 'sleep';
+    if (id === 'net') return 'calm';
+    if (id === 'bluetooth') return r.value <= 10 ? 'max' : r.value <= 35 ? 'low' : 'calm';
+    const [busy, limit] = BUSY[id];
+    return r.value >= limit ? 'max' : r.value >= busy ? (id === 'ssd' ? 'low' : 'busy') : 'calm';
+  }
+
+  let faces = 0;
+  function face(id, r, color) {
+    if (!OWN[id]) return '';
+    const m = mood(id, r), mono = color === 'mono', v = Math.min(100, Math.max(0, r.value || 0)), clipId = `mf${faces = (faces + 1) % 100000}`;
+    const [up = 0, down = 0] = id === 'net' ? rates(r) : [], sending = up > down;
+    const own = m === 'max' ? RED : m === 'busy' || m === 'low' ? AMBER : m === 'sleep' ? GRAY : color === 'accent' ? ACCENT : id === 'net' && sending ? UP : OWN[id];
+    const paint = c => (mono ? 'currentColor' : c), c = paint(own), full = mono ? .32 : m === 'sleep' ? .35 : .75;
+    const line = (d, w = 1.3, o = 1, s = 'currentColor') => `<path d="${d}" fill="none" stroke="${s}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${o}"/>`;
+    const eyes = (x, y, g) => `<g class="bd-eye" fill="currentColor"><circle cx="${x - g}" cy="${y}" r="1.1"/><circle cx="${x + g}" cy="${y}" r="1.1"/></g>`;
+    const at = (x, y, g = 3.2) => ({
+      calm: () => eyes(x, y, g) + line(`M${x - 1.7} ${y + 2.3}q1.7 1.7 3.4 0`),
+      busy: () => line(`M${x - g - 1.2} ${y - 1.6}l2.2 .7M${x + g + 1.2} ${y - 1.6}l-2.2 .7`, 1) + eyes(x, y + .4, g) + line(`M${x - 1.5} ${y + 3.2}h3`),
+      low: () => eyes(x, y, g) + line(`M${x - 1.5} ${y + 3.6}q1.5-1.3 3 0`),
+      sleep: () => line(`M${x - g - 1.2} ${y}q1.2 1.1 2.4 0M${x + g - 1.2} ${y}q1.2 1.1 2.4 0`) + line(`M${x - .6} ${y + 3}h1.2`),
+      max: () => line(`M${x - g - 1} ${y - 1}l2 2m0-2-2 2M${x + g - 1} ${y - 1}l2 2m0-2-2 2`, 1.2) + line(`M${x - 1.6} ${y + 3.8}q1.6-1.5 3.2 0`),
+    })[m]();
+    // The body: an outline, filled as far as the reading goes.
+    const body = (shape, x, y, w, h) => `<clipPath id="${clipId}">${shape}/></clipPath><g clip-path="url(#${clipId})"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" opacity="${full}"/></g>${shape} fill="none" stroke="currentColor" stroke-width="1.2" opacity=".8"/>`;
+    const rise = (x, bottom, w, h) => { const t = Math.round(h * v) / 100; return [x, Math.round((bottom - t) * 100) / 100, w, t]; };
+    const drop = (x, y) => (m === 'max' ? `<path d="M${x} ${y}q2 2.6 0 3.6-2-1 0-3.6" fill="${paint('#5ab0ff')}"/>` : '');
+    const [w, art] = {
+      cpu: () => [26, body('<rect x="4" y="1.5" width="17" height="13" rx="3"', ...rise(4, 14.5, 17, 13)) + line('M1.4 4.8H4M1.4 8H4M1.4 11.2H4M21 4.8h2.6M21 8h2.6M21 11.2h2.6', 1.2, .8) + at(12.5, 6.8) + drop(24.5, 0)],
+      gpu: () => [25, body('<rect x="1" y="1" width="23" height="11.5" rx="2.6"', ...rise(1, 12.5, 23, 11.5)) + line('M8 15.2h9M12.5 12.5v2.5', 1.3, .8) + at(12.5, 5.4)],
+      ram: () => [28, body('<path d="M3 1.5h22a2 2 0 0 1 2 2v7.5H1V3.5a2 2 0 0 1 2-2z"', 1, 1, .26 * v, 11) + line('M4 11.5v3M8 11.5v3M12 11.5v3M16 11.5v3M20 11.5v3M24 11.5v3', 1.4, .8) + at(14, 5)],
+      ssd: () => [24, body('<rect x="1" y="1.5" width="22" height="13" rx="3"', 1, 1, .22 * v, 14) + at(11, 6.4) + `<circle cx="19.8" cy="11.6" r="1.1" fill="${c}"/>` + line('M19.8 4v3.6', 1.1, .5)],
+      net: () => [31, body('<rect x="1" y="4.5" width="22" height="10.5" rx="3"', 1, 4, 22, 11) + line('M5 4.5 3 .9M19 4.5l2-3.6', 1.2, .8) + at(12, 8.4)
+        + (m === 'sleep' ? line('M26.3 4.5h3.4l-3.4 4h3.4', 1.3, .7) : `<g class="${sending ? 'mf-up' : 'mf-dn'}">${line(sending ? 'M28 13V5m-2.4 2.6L28 5l2.4 2.6' : 'M28 5v8m-2.4-2.6L28 13l2.4-2.6', 1.7, 1, c)}</g>`)],
+      sensors: () => [31, body('<path d="M8 1a7 7 0 0 1 6.3 4H27a3 3 0 0 1 0 6H14.3A7 7 0 1 1 8 1z"', 0, 0, 14 + .16 * v, 16) + at(8, 6.8, 2.7) + drop(17, 0)],
+      bluetooth: () => [24, body('<rect x="4" y="4" width="16" height="11" rx="5"', ...rise(4, 15, 16, 11)) + line('M3 8.5V7a9 6 0 0 1 18 0v1.5', 1.3, .8) + '<rect x="1" y="7.5" width="3.2" height="5.5" rx="1.4" fill="currentColor"/><rect x="19.8" y="7.5" width="3.2" height="5.5" rx="1.4" fill="currentColor"/>' + at(12, 8.6, 2.6)],
+    }[id]();
+    return `<svg class="mface" xmlns="http://www.w3.org/2000/svg" width="${w}" height="16" viewBox="0 0 ${w} 16" aria-hidden="true">${art}</svg>`;
+  }
+  // What stands beside a face: Network has one arrow, so one speed, the faster one.
+  const beside = (id, r) => { if (id !== 'net') return r.text; const [up, down] = rates(r); return r.lines[up > down ? 0 : 1].slice(2).replace('/s', ''); };
+
   function look(drawers, saved) {
     const place = id => { const at = saved.order.indexOf(id); return at < 0 ? saved.order.length : at; };
     return drawers.map(d => {
       const w = saved.w[d.id];
       if (!w) return d;
-      const plainText = w.style === 'text', label = plainText && ['net', 'sensors'].includes(d.id) ? null : plainText && d.id === 'battery' ? 'Battery' : SHORT[d.id];
-      return { ...d, look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon, color: w.color, ...(d.mood ? { mood: d.mood } : {}), ...read(d) } };
+      const r = read(d), faced = w.style === 'pal' || w.style === 'batt', plainText = w.style === 'text';
+      const label = faced || (plainText && ['net', 'sensors'].includes(d.id)) ? null : plainText && d.id === 'battery' ? 'Battery' : SHORT[d.id], own = face(d.id, r, 'load');
+      return { ...d, ...(own ? { face: own } : {}), look: { style: w.style, ...(w.label && label ? { label } : {}), icon: w.icon && !faced, color: w.color, ...(d.mood ? { mood: d.mood } : {}), ...r,
+        ...(w.style === 'pal' ? { face: face(d.id, r, w.color), text: beside(d.id, r) } : {}) } };
     }).sort((a, b) => place(a.id) - place(b.id));
   }
 
@@ -984,7 +1037,7 @@
   // [item, Quick controls name, on] for every switch that differs from what the shell last said (fromShell).
   const changes = (on, shell) => Object.keys(SHELL).filter(id => id in on && !!on[id] !== shell[id]).map(id => [id, SHELL[id][1], !!on[id]]);
 
-  window.OfficeKitMenuBar = { clean, read, look, fromShell, changes };
+  window.OfficeKitMenuBar = { clean, read, mood, face, beside, look, fromShell, changes };
 })();
 
 // Saved-result snapshots, moved unchanged from the 1.0.190 page: field units (legacy/index.html
@@ -41744,7 +41797,7 @@ function drawer(kind,repaint){
     if(m.storage) links.push(`<a class="link" data-tool="storage_analyzer" aria-label="Open Storage analyser">Storage analyser ↗</a>`);
     links.push(`<a class="link" data-msys="Activity Monitor" aria-label="Open Activity Monitor">Activity Monitor ↗</a>`);
     if(kind==='cpu') links.push(`<span class="faint mb-cad">Updates every ${st.view==='tool'&&st.spec&&st.spec.id==='system_stats'?2:5} s</span>`);
-    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.buddy?mbBuddy(M.batt,M.battMood):''}${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
+    d.innerHTML=`<header class="mb-dhead"><b>${m.h}</b>${m.head.buddy?mbBuddy(M.batt,M.battMood):OfficeKitMenuBar.face(kind,mbwRead(kind),'load')}${m.head.v?`<span class="big">${esc(m.head.v)}${m.head.unit?`<small>${m.head.unit}</small>`:''}</span>`:''}${m.head.second?`<span class="big sec">${esc(m.head.second)}</span>`:''}${m.head.aside?`<span class="aside">${esc(m.head.aside)}</span>`:''}</header>
     ${m.note?`<p class="mb-dnote">${esc(m.note)}</p>`:''}
     ${m.meters?`<div class="mb-meters">${m.meters.map(mbMeter).join('')}</div>`:''}
     ${m.facts?mbLines(m.facts):''}
@@ -41846,7 +41899,7 @@ function mbLauncherItems(q){
   const nq=norm(q), recent=id=>MB.recentL.indexOf(id);
   const apps=APPS.filter(a=>!q||mbHas(a[0],nq)).map(a=>({k:'app',id:'app:'+a[0],t:a[0],s:'Application',a}));
   const trash=[['open-trash','Open Trash','Show the Trash in Finder','bin deleted files'],['empty-trash','Empty Trash','Finder asks before erasing','bin delete erase permanently']].filter(c=>q&&mbHas(c.join(' '),nq)).map(c=>({k:'trash',id:'cmd:'+c[0],t:c[1],s:c[2],ic:'trash'}));
-  const tools=(q?searchTools(q):st.recent.map(i=>BYID[i]).filter(Boolean)).slice(0,8).map(t=>({k:'tool',id:'tool:'+t.id,t:t.n,s:t.c+' · OfficeKit',tool:t}));
+  const tools=(q?searchTools(q):st.recent.map(i=>BYID[i]).filter(Boolean)).slice(0,8).map(t=>({k:'tool',id:'tool:'+t.id,t:callOf(t),s:t.c+' · OfficeKit',tool:t}));
   const cmds=q?[
     ...MB_WIN.filter(w=>mbHas(w.slice(1).join(' '),nq)).map(w=>({k:'win',id:'cmd:'+w[0],t:w[1],s:w[2],ic:'window'})),
     ...MB_SETTINGS.filter(s=>mbHas(s.join(' ')+' setting',nq)).map(s=>({k:'set',id:'set:'+s[0],t:s[0],s:'Setting · '+s[1],ic:'gear',set:s[2]})),
@@ -41877,10 +41930,88 @@ function mbRow(it,n,q){
   else well=`<span class="well">${ico(it.ic||'apps')}</span>`;
   return `<button class="prow2${it.un?' mb-un':''}" data-pi="${n-1}">${well}<span class="tx"><b${it.k==='quick'?' class="mono"':''}>${esc(it.t)}</b><span>${esc(sub)}</span></span>${it.b?`<span class="g">${it.b}</span>`:''}<span class="nk">${nk}</span></button>`;
 }
+/* The launcher as the app draws it (src-tauri/macos-launcher.swift, macos-launcher-widgets.swift): two widgets, recents as
+   tiles, results in groups, and what Return does in the footer. */
+const LC={shown:['mac','next'],page:'',sel:-1,city:'',play:true,back:''};
+const LC_NAME={mac:'This Mac',next:'Next event',play:'Now playing',weather:'Weather',clip:'Last copied',break:'Next break',disk:'Free space',record:'Meeting notes',memory:'Using the most memory'};
+const LC_VERB={mac:'Open System stats',next:'Join the call',clip:'Paste it',break:'Open Ergonomics',disk:'Open Storage analyser',record:'Record a meeting',memory:'Open System stats'};
+const lcFace=(k,big)=>`<span class="lc-m${big?' big':''}">${k==='battery'?mbBuddy(M.batt,M.battMood):OfficeKitMenuBar.face(k,mbwRead(k),'load')}${big?'':`<b>${k==='battery'?M.batt:Math.round(mbwRead(k).value||0)}%</b>`}</span>`;
+const lcTwo=(b,s,act='')=>`<span class="lc-t"><b>${esc(b)}</b><small>${esc(s)}</small></span>${act?`<span class="lc-a">${act}</span>`:''}`;
+const lcSky=(k,x=20)=>`<svg class="lc-sky" width="${x}" height="${x}" viewBox="0 0 24 24" aria-hidden="true">${k==='moon'?'<path d="M19.5 14.5A8 8 0 1 1 9.5 4.500a6.5 6.5 0 0 0 10 10z" fill="var(--accent)"/>':(k==='sun'?'<circle cx="16.5" cy="8" r="4.5" fill="#f59a23"/>':'')+`<path d="M7 18.500a4 4 0 1 1 .7-7.9 5.5 5.5 0 0 1 10.4 1.300A3.4 3.4 0 0 1 17.6 18.500z" fill="var(--lc-cloud)" transform="${k==='rain'?'translate(0 -3)':''}"/>${k==='rain'?'<path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3" stroke="#59a8ff" stroke-width="1.8" stroke-linecap="round"/>':''}`}</svg>`;
+function lcCard(k){
+  if(k==='mac') return ['cpu','ram','ssd',...(M.batt!=null?['battery']:[])].map(x=>lcFace(x)).join('');
+  if(k==='next') return `<span class="lc-day"><small>DEC</small>24</span>${lcTwo('Design review','in 12 min · 45 min','Join')}`;
+  if(k==='play') return `<span class="lc-play">${ico(LC.play?'pause':'play')}</span>${lcTwo('Clair de Lune',LC.play?'Debussy · Music':'Paused · Music')}`;
+  if(k==='weather') return LC.city?`<span class="lc-t"><span class="lc-big">11°${lcSky('cloud',24)}</span><small>${esc(LC.city)} · Cloudy</small></span>${[['5 PM','sun',12],['7 PM','rain',10],['9 PM','moon',8]].map(h=>`<span class="lc-h">${h[0]}${lcSky(h[1])}<b>${h[2]}°</b></span>`).join('')}`:lcTwo('Weather is off','Choose a city to turn it on','Choose');
+  if(k==='clip') return lcTwo('Invoice 2041 total 1,240.5','From Safari, 2 min ago','Paste');
+  if(k==='break') return `${lcTwo('Stand up in 18 min','Every 50 min')}<svg class="lc-ring" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="14"/><circle cx="17" cy="17" r="14" pathLength="100" stroke-dasharray="36 100"/></svg>`;
+  if(k==='disk') return lcTwo('281 GB free','20 GB to clean up')+lcFace('ssd',true);
+  if(k==='record') return MB.rec?lcTwo('Recording a meeting','Notes follow when you stop','Stop'):lcTwo('Record a meeting','Notes are written on this Mac','Record');
+  return lcTwo('Safari','2.4 GB of 18 GB')+lcFace('ram',true);
+}
+const lcShown=()=>LC.page==='pick'?Object.keys(LC_NAME):LC.page?[]:LC.shown;
+function lcDraw(q){
+  const L=$('#launcher'), on=LC.page||(!q&&lfilter==='All'&&LC.shown.length); let box=$('.lc-w',L);
+  if(!on){ if(box) box.remove(); return; }
+  if(!box){ $('#lrows').insertAdjacentHTML('beforebegin','<div class="lc-w"></div>'); box=$('.lc-w',L); }
+  box.className='lc-w '+(LC.page||'show'); box.dataset.n=LC.shown.length;
+  box.innerHTML=LC.page==='city'?'<div class="lc-ask"><b>Weather for which city?</b><span>macOS looks it up, and MET Norway gets its rough position for the forecast.</span></div>'
+    :lcShown().map((k,i)=>`<div class="lc-z">${LC.page?`<span class="lc-cap">${k==='weather'?'Weather by MET Norway':LC_NAME[k]}${LC.shown.includes(k)?'<em>Showing</em>':''}</span>`:''}<button class="lc-k" data-lcw="${k}" aria-label="${LC_NAME[k]}"${LC.page?` aria-pressed="${LC.shown.includes(k)}"`:''} aria-selected="${i===LC.sel}">${lcCard(k)}</button></div>`).join('');
+}
+const lcVerb=it=>!it?'':it.k==='quick'?'Paste the answer':it.k==='snip'?`Paste ${it.t}`:it.k==='finder'?it.t:['win','rec','qc','desk'].includes(it.k)||it.k==='trash'?it.t:`Open ${it.t}`;
+function lcFoot(){
+  const k=lcShown()[LC.sel], key=(a,b)=>`<span><b>${a}</b>${b}</span>`;
+  const left=LC.page==='city'?'Find the city':LC.page?(LC.shown.includes(k)?'Take out':'Show it'):k?(k==='play'?(LC.play?'Pause':'Play'):k==='weather'?(LC.city?'Change the city':'Choose a city'):LC_VERB[k]):lcVerb(panelItems[panelSel]);
+  $('#launcher .foot').innerHTML=`<span class="lc-v">${left?`<b>↩</b>${esc(left)}`:''}</span>`+(LC.page==='city'?key('esc','Back'):LC.page?`<span>Two show at a time</span><span><b>⌘,</b><a class="link" data-lcpage="">Done</a></span>`
+    :key('⇥','Next tab')+key('⌘1–9','Open')+(!$('#lq').value.trim()&&lfilter==='All'?'<span><b>⌘,</b><a class="link" data-lcpage="pick">Change widgets</a></span>':'')+key('esc','Close'));
+}
+function lcPage(p){ LC.page=p; LC.sel=p==='pick'?0:-1; $('#lq').value=''; panelRender('launcher'); $('#lq').focus(); }
+function lcPress(k){
+  if(LC.page==='pick'){ LC.shown=LC.shown.includes(k)?LC.shown.filter(x=>x!==k):[...LC.shown,k].slice(-2);
+    if(k==='weather'&&!LC.city&&LC.shown.includes(k)){ LC.back='pick'; lcPage('city'); return; } lcDraw(''); lcFoot(); return; }
+  if(k==='weather'){ LC.back=''; lcPage('city'); return; }
+  if(k==='play'){ LC.play=!LC.play; lcDraw(''); lcFoot(); return; }
+  closePanels();
+  if(k==='next') toast('Joining Design review'); else if(k==='clip') toast('Pasted into Notes'); else if(k==='record'){ if(!canRun(BYID.clipboard_manager)){ activate({label:'Meeting Recorder',icon:'mic'}); return; } MB.rec=!MB.rec; toast(MB.rec?'Meeting recording has started on this Mac.':'Meeting recording stopped and saved.'); }
+  else { winAway(false); openToolNav(k==='break'?'ergonomics':k==='disk'?'storage_analyzer':'system_resources'); }
+}
+function lcTile(it,i,row,q){
+  const pic=it.k==='app'?`<span class="lc-app" style="background:${it.a[1]}">${ico(it.a[2])}</span>`:it.k==='tool'?nlArt(nlPic(it.tool.id)):it.k==='snip'?'<span class="art lc-aa">Aa</span>':`<span class="art">${ico(it.ic||'apps')}</span>`;
+  const note=it.k==='app'?'App':it.k==='tool'?groupOf(it.tool):it.k==='snip'?(row?it.sn[1]:'Snippet'):row?it.s:'Command';
+  const w=q?q.trim().split(/\s+/).filter(Boolean).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')):[], name=w.length?it.t.split(new RegExp(`(${w.join('|')})`,'ig')).map((x,n)=>n%2?`<mark>${esc(x)}</mark>`:esc(x)).join(''):esc(it.t);
+  return `<button class="${row?'lc-r':'lc-c'}" data-pi="${i}" role="option"><span class="lc-p">${pic}</span><b>${name}</b><small>${esc(note)}</small></button>`;
+}
+function lcRender(q){
+  if(q&&LC.page==='pick') LC.page='';
+  const L=$('#launcher'); $('#lq').placeholder=LC.page==='pick'?'Choose two widgets':LC.page?'Type your city':'What do you want to do?';
+  L.classList.toggle('lc-paged',!!LC.page); if(!LC.page) LC.sel=-1;
+  $('#lchips').innerHTML=LC.page?'':['All','Apps','Tools','Snippets'].map(f=>`<button aria-pressed="${f===lfilter}" data-lf="${f}">${f}</button>`).join('');
+  lcDraw(q); panelItems=[]; panelSel=0;
+  if(LC.page){ $('#lrows').innerHTML=''; lcFoot(); return; }
+  const quick=q?mbQuick(q):[], items=mbLauncherItems(q), finder=!q&&lfilter==='All'?[{k:'finder',t:'Use 2 files selected in Finder',s:'PDF · 3.4 MB',ic:'folder'}]:[];
+  let html='', n=0; const head=t=>`<div class="lc-g">${t}</div>`;
+  const put=(list,draw)=>list.map(it=>{ panelItems.push(it); return draw(it,n++); }).join('');
+  html+=put(quick,(it,i)=>i===0?`<button class="calcrow mb-calc" data-pi="0"><span class="ex${it.calc?'':' mb-sum'}">${it.calc?esc(q)+' =':esc(it.s.split(' · Enter')[0])}</span><span class="eq${it.calc?'':' mono'}">${esc(it.t)}</span></button>`:`<button class="lc-r" data-pi="${i}"><span class="lc-p"><span class="art">${ico('calc')}</span></span><b>${esc(it.t)}</b><small>${esc(it.s.split(' · Enter')[0])}</small></button>`);
+  html+=put(finder,(it,i)=>`<button class="lc-r" data-pi="${i}"><span class="lc-p"><span class="art">${ico('folder')}</span></span><b>${it.t}</b><small>${it.s}</small></button>`);
+  if(q) for(const [t,has] of [['Apps',it=>it.k==='app'],['Tools',it=>it.k==='tool'],['Mac',it=>!['app','tool','snip'].includes(it.k)],['Snippets',it=>it.k==='snip']]){ const list=items.filter(has); if(list.length) html+=head(t)+put(list,(it,i)=>lcTile(it,i,true,q)); }
+  else if(items.length) html+=head(lfilter==='All'?'Recent':lfilter)+`<div class="lc-grid">${put(items.slice(0,lfilter==='All'?8:12),(it,i)=>lcTile(it,i))}</div>`;
+  $('#lrows').innerHTML=html||`<div class="pnone">Nothing called “${esc(q)}”.</div>`;
+  mbPutNotice('launcher'); panelMark();
+}
+/* Arrow keys go to the nearest item in that direction; up from the first row reaches the widgets. */
+function lcMove(key){
+  const cards=$$('.lc-k',$('#launcher')), rows=$$('[data-pi]',$('#lrows')), dx=key==='ArrowRight'?1:key==='ArrowLeft'?-1:0, dy=key==='ArrowDown'?1:key==='ArrowUp'?-1:0;
+  const go=(list,i)=>{ if(dx) return Math.max(0,Math.min(list.length-1,i+dx)); const a=list[i].getBoundingClientRect(), far=list.map((b,j)=>[b.getBoundingClientRect(),j]).filter(([r])=>dy*(r.top-a.top)>4); if(!far.length) return -1;
+    return far.sort(([p],[r])=>Math.abs(p.top-a.top)-Math.abs(r.top-a.top)||Math.abs(p.left-a.left)-Math.abs(r.left-a.left))[0][1]; };
+  if(LC.sel>=0&&cards.length){ const to=go(cards,LC.sel); if(to<0){ if(LC.page||dy<0) return; LC.sel=-1; panelSel=0; } else LC.sel=to; cards.forEach((b,i)=>b.setAttribute('aria-selected',i===LC.sel)); panelMark(); return; }
+  if(!rows.length) return; const to=go(rows,panelSel);
+  if(to<0){ if(dy<0&&cards.length&&!LC.page){ LC.sel=panelSel>=2?1:0; LC.sel=Math.min(LC.sel,cards.length-1); cards[LC.sel].setAttribute('aria-selected','true'); panelMark(); } return; }
+  panelSel=to; panelMark(); rows[to].scrollIntoView({block:'nearest'});
+}
 function panelRender(id){
   if(id==='launcher'){
     const q=$('#lq').value.trim(), L=$('#launcher');
-    L.classList.toggle('mb-dropview',MB.drop);
+    L.classList.toggle('mb-dropview',MB.drop); if(MB.drop) $('.lc-w',L)&&$('.lc-w',L).remove();
     if(MB.drop){
       $('#lq').placeholder='Filter tools'; $('#lchips').innerHTML=`<div class="mb-drophead"><a class="link" data-mback title="Back to the launcher (Esc)">Clear</a><span class="fic">${ico('pdf')}</span><span><b>Tools for these files</b><small>Q4 board pack.pdf, Appendix.pdf · PDF · 2 files · 3.4 MB</small></span></div>`;
       const nq=norm(q); panelItems=MB_DROP.filter(d=>!q||mbHas(d[1]+' '+d[2],nq)).map(d=>({k:'drop',id:d[0],t:d[1],s:d[2],tool:BYID[d[0]],un:!!d[3],b:'PDF & Documents'}));
@@ -41888,18 +42019,7 @@ function panelRender(id){
       $('#launcher .foot').innerHTML='<span><span class="kc">↩</span>open with these files</span><span><span class="kc">esc</span>back to the launcher</span>';
       panelSel=Math.max(0,panelItems.findIndex(x=>!x.un)); mbPutNotice('launcher'); panelMark(); return;
     }
-    $('#lq').placeholder='Search apps, tools and snippets';
-    const F=['All','Apps','Tools','Snippets'];
-    $('#lchips').innerHTML=F.map((f,i)=>`<button aria-pressed="${f===lfilter}" data-lf="${f}">${f}<small>⌃${i+1}</small></button>`).join('');
-    const quick=q?mbQuick(q):[], items=mbLauncherItems(q);
-    const finder=!q&&lfilter==='All'?[{k:'finder',t:'Use 2 files selected in Finder',s:'Finder selection · PDF · 2 files · 3.4 MB',ic:'folder'}]:[];
-    panelItems=[...quick,...finder,...items];
-    let html='', n=0;
-    quick.forEach((it,i)=>{ n++; html+=i===0?`<button class="calcrow mb-calc" data-pi="${n-1}"><span class="ex${it.calc?'':' mb-sum'}">${it.calc?esc(q)+' =':esc(it.s.split(' · Enter')[0])}</span><span class="eq${it.calc?'':' mono'}">${esc(it.t)}</span><span class="faint mb-hint">${esc(it.s.replace(/^.*? · (?=Enter)/,''))}</span></button>`:mbRow(it,n); });
-    finder.forEach(it=>{ n++; html+=`<button class="prow2 mb-finder" data-pi="${n-1}"><span class="well">${ico('folder')}</span><span class="tx"><b>${it.t}</b><span>${it.s}</span></span><span class="g">Tools for these files ›</span><span class="nk">⌘${n}</span></button>`; });
-    items.forEach(it=>{ n++; html+=mbRow(it,n,q); });
-    $('#lrows').innerHTML=html||`<div class="pnone">Nothing matches “${esc(q)}”.</div>`;
-    $('#launcher .foot').innerHTML=`<span><span class="kc">↩</span>${quick.length?'paste':'open'}</span>${quick.length?'<span><span class="kc">⇧</span><span class="kc">↩</span>copy</span>':''}<span><span class="kc">⌘</span><span class="kc">1–9</span>pick row</span><span><span class="kc">⌃</span><span class="kc">1–4</span>filter</span><span><span class="kc">esc</span>close</span>`;
+    lcRender(q); return;
   } else if(id==='clip'){
     const F=['All','Text','Images','Links','Pinned','Dictation'], q=norm($('#cq').value.trim()), dict=cfilter==='Dictation';
     $('#cq').placeholder=dict?'Search dictation':'Search clipboard history';
@@ -41941,12 +42061,12 @@ function mbPanelReview(id){
 function openPanel(id){
   ['launcher','clip','snip'].forEach(p=>$('#'+p).classList.toggle('on',p===id)); closeQC(); $('#drawer').classList.remove('on');
   if(id==='clip') cfilter=MB.clipStart;
-  if(id==='launcher') MB.drop=false;
+  if(id==='launcher'){ MB.drop=false; LC.page=''; }
   const q=$('#'+(id==='launcher'?'lq':id==='clip'?'cq':'sq')); q.value=''; MB.notice={}; panelRender(id); setTimeout(()=>q.focus(),30);
   setScene(id==='launcher'?'launcher':id==='clip'?'clipboard':'snippets'); mbPanelReview(id); countButtons();
 }
-function panelMark(){ const id=openPanelId(); if(!id) return; $$('[data-pi]',$('#'+id)).forEach(b=>b.setAttribute('aria-selected',+b.dataset.pi===panelSel));
-  if(id==='clip') mbPreview(); }
+function panelMark(){ const id=openPanelId(); if(!id) return; $$('[data-pi]',$('#'+id)).forEach(b=>b.setAttribute('aria-selected',+b.dataset.pi===panelSel&&!(id==='launcher'&&LC.sel>=0)));
+  if(id==='clip') mbPreview(); if(id==='launcher'&&!MB.drop) lcFoot(); }
 /* Clipboard: an image row shows its preview pane beside the list (list 58%). */
 function mbPreview(){
   const P=$('#clip'), it=panelItems[panelSel], img=!!(it&&it.c&&it.c[0]==='img'); let pv=$('.mb-prev',P);
@@ -42022,6 +42142,8 @@ document.addEventListener('click',e=>{
     if(q('[data-tool]')){ $('#drawer').classList.remove('on'); winAway(false); return; }
     e.stopPropagation(); return;
   }
+  if((el=q('#launcher [data-lcpage]'))){ stop(); lcPage(el.dataset.lcpage); return; }
+  if((el=q('#launcher [data-lcw]'))){ stop(); LC.sel=lcShown().indexOf(el.dataset.lcw); lcPress(el.dataset.lcw); return; }
   if(q('#launcher')&&q('[data-mback]')){ stop(); MB.drop=false; $('#lq').value=''; panelRender('launcher'); $('#lq').focus(); return; }
 },true);
 document.addEventListener('dblclick',e=>{
@@ -42050,8 +42172,13 @@ document.addEventListener('keydown',e=>{
   if(pid==='launcher'){
     if(e.key==='Escape'&&MB.drop){ e.preventDefault(); e.stopPropagation(); MB.drop=false; $('#lq').value=''; panelRender('launcher'); return; }
     if(e.key==='Enter'&&e.shiftKey){ e.preventDefault(); e.stopPropagation(); panelGo(panelSel,true); return; }
-    if(!MB.drop&&(e.key==='Tab'||((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!$('#lq').value))){ e.preventDefault(); e.stopPropagation();
-      const F=['All','Apps','Tools','Snippets'], back=e.key==='ArrowLeft'||(e.key==='Tab'&&e.shiftKey); lfilter=F[(F.indexOf(lfilter)+(back?3:1))%4]; panelRender('launcher'); return; }
+    if(!MB.drop){ const own=()=>{ e.preventDefault(); e.stopPropagation(); }, typed=$('#lq').value;
+      if(e.metaKey&&e.key===','){ own(); lcPage(LC.page?'':'pick'); return; }
+      if(e.key==='Escape'&&LC.page){ own(); lcPage(LC.page==='city'?LC.back:''); return; }
+      if(LC.page==='city'){ if(e.key==='Enter'){ own(); const c=typed.trim(); if(!c) return; LC.city=c[0].toUpperCase()+c.slice(1); lcPage(LC.back); } return; }
+      if(e.key==='Enter'&&LC.sel>=0){ own(); lcPress(lcShown()[LC.sel]); return; }
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'||((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!typed)){ own(); lcMove(e.key); return; }
+      if(e.key==='Tab'){ own(); if(LC.page) return; const F=['All','Apps','Tools','Snippets']; lfilter=F[(F.indexOf(lfilter)+(e.shiftKey?3:1))%4]; panelRender('launcher'); return; } }
   }
   if(pid==='clip'&&!/INPUT/.test(document.activeElement.tagName)||pid==='clip'&&document.activeElement.id==='cq'){
     const it=panelItems[panelSel];
@@ -43852,6 +43979,7 @@ Object.assign(SET,{
       ['tg','Use OfficeKit from any app','Turns on the launcher, clipboard history and snippets · ⌃⌥Space · ⌘⌥V',true],
       ['tg','Launcher','Turn off to free its shortcut for other apps.',true,'hide'],
       ['keys','Shortcut',['⌃','⌥','Space'],'⌘Space works once Spotlight’s shortcut is off.'],
+      ['note','Two widgets sit under the search field. Press ⌘, in the launcher to change them.'],
       ['checks','Show in results','Apps include Finder commands',[['Apps',true],['Tools',true],['Snippets',true]]]]],
     ['Quick answers',[['tg','Calculator','Sums like 24*7+12 and 15% of 800.',true],['tg','UUID generator','Type uuid or guid.',true],
       ['tg','Password generator','Type pw or password. Add a length to override the default.',true,'dim'],
@@ -45985,14 +46113,15 @@ document.addEventListener('click',e=>{ const t=e.target.closest&&e.target.closes
 document.addEventListener('change',e=>{ if(e.target.matches&&e.target.matches('select,input[type=checkbox],input[type=radio]')) dzWatch(e.target); },true);
 
 /* ── Menu bar: every stat is customisable, like the Stats app ──
-   Style per item (Text, Compact, Graph, Bars, Ring, Battery), label and icon on or off, color
+   Style per item (Buddy, Text, Compact, Graph, Bars, Ring), label and icon on or off, color
    (Monochrome, Accent, By load) and order (drag, or ⌥↑ ⌥↓). Settings › Menu bar shows a live preview. */
-const MBW_STYLES={text:'Text',mini:'Compact',graph:'Graph',bars:'Bars',ring:'Ring',batt:'Battery'};
-const MBW_FOR={cpu:['text','mini','graph','bars','ring'],gpu:['text','mini','graph','ring'],sensors:['text','mini'],ram:['text','mini','graph','ring'],
-  ssd:['text','mini','ring'],net:['text','mini','graph'],battery:['batt','text','mini','ring'],bluetooth:['text','mini']};
+const MBW_STYLES={pal:'Buddy',text:'Text',mini:'Compact',graph:'Graph',bars:'Bars',ring:'Ring',batt:'Buddy'};
+const MBW_FOR={cpu:['pal','text','mini','graph','bars','ring'],gpu:['pal','text','mini','graph','ring'],sensors:['pal','text','mini'],ram:['pal','text','mini','graph','ring'],
+  ssd:['pal','text','mini','ring'],net:['pal','text','mini','graph'],battery:['batt','text','mini','ring'],bluetooth:['pal','text','mini']};
 const MBW_SHORT={cpu:'CPU',gpu:'GPU',sensors:'TEMP',ram:'RAM',ssd:'SSD',net:'NET',battery:'BAT',bluetooth:'BT'};
 MB.order=MB.order||MB_STATS.map(s=>s[0]);
-MB.w=MB.w||Object.fromEntries(MB_STATS.map(([k])=>[k,{style:k==='battery'?'batt':'text',label:true,icon:false,color:'mono'}]));
+const mbwFresh=()=>OfficeKitMenuBar.clean(null,Object.fromEntries(MB_STATS.map(([k])=>[k,MBW_FOR[k]]))).w;
+MB.w=MB.w||mbwFresh();
 MB.wOpen=MB.wOpen||null;
 const MBW_H={};
 function mbwVal(k){
@@ -46024,6 +46153,8 @@ function mbBuddy(level,mood,tone){
     ||'<rect x="26.3" y="5.8" width="1.7" height="4.4" rx=".85" fill="currentColor" opacity=".6"/>';
   return `<svg class="buddy bd-${m}" viewBox="0 0 35 16" role="img" aria-label="${MOOD_T[m]}"><rect x="2.6" y="3.1" width="${Math.max(1.5,20.8*Math.min(100,Math.max(0,level||0))/100).toFixed(1)}" height="9.8" rx="2.4" fill="${c}" opacity="${m==='battery'&&!tone?.32:.72}"/><rect x="1" y="1.5" width="24" height="13" rx="3.9" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".75"/>${eyes}${mouth}${right}</svg>`;
 }
+/* One item's reading, as its face reads it. */
+function mbwRead(k){ return {text:mbwText(k),value:mbwVal(k),...(k==='net'?{lines:[`↑ ${mbCompact(M.up)}/s`,`↓ ${mbCompact(M.down)}/s`]}:{})}; }
 function mbwHist(k){ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); return k==='cpu'?M.cpuH.slice(-24):h; }
 function mbwTick(){ MB_STATS.forEach(([k])=>{ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); h.push(mbwVal(k)); h.shift(); }); }
 /* One menu-bar item drawn in its chosen style. */
@@ -46043,6 +46174,7 @@ function mbWidget(k,w){
     return `${icon}${lab}<span class="mbw-bars" aria-hidden="true">${cs.map(c=>`<i style="--h:${Math.max(6,Math.min(100,c)).toFixed(0)}%;--c:${tone}"></i>`).join('')}</span>`;
   }
   if(w.style==='ring') return `${icon}${lab}<span class="mbw-ring" style="--p:${Math.min(100,v).toFixed(0)};--c:${tone==='currentColor'?'var(--mbw-ink)':tone}" aria-hidden="true"></span><span>${mbwText(k)}</span>`;
+  if(w.style==='pal'){ const r=mbwRead(k); return `${OfficeKitMenuBar.face(k,r,w.color)}<span>${esc(OfficeKitMenuBar.beside(k,r))}</span>`; }
   if(w.style==='batt') return `${mbBuddy(v,M.battMood,w.color==='mono'?null:tone)}<span>${mbwText(k)}</span>`;
   return `${icon}${w.label?`<span class="mbw-l">${k==='net'?'':k==='sensors'?'':short==='BAT'?'Battery':short}</span>`:''}<span>${mbwText(k)}</span>`;
 }
@@ -46061,10 +46193,12 @@ mbBarItems=function(){
 SET.menubar={t:'Menu bar',g:'Mac features',cards:[]};
 SET_SUB.menubar='Choose what shows in the menu bar and how each item looks. Click an item in the menu bar for its details.';
 function mbwPreview(){ const p=$('#mbw-prev'); if(p) p.innerHTML=MB.order.filter(k=>MB.on[k]).map(k=>`<span class="mi mbw mbs-${MB.w[k].style}">${mbWidget(k,MB.w[k])}</span>`).join('')||'<span class="mbw-empty">Nothing in the menu bar</span>'; }
+/* The look a style is offered in: a face comes in its own colors unless it was made monochrome. */
+const mbwAs=(w,s)=>({...w,style:s,...(s==='pal'&&w.style!=='pal'?{color:'load'}:{})});
 function mbwRow(k){
   const w=MB.w[k], open=MB.wOpen===k, name=MB_STATS.find(s=>s[0]===k)[1], ic=MB_STATS.find(s=>s[0]===k)[2];
   const seg=(key,opts,cur,lbl)=>`<span class="seg" role="group" aria-label="${lbl}">${opts.map(([v,l])=>`<button type="button" data-mbw="${key}" data-v="${v}" data-k="${k}" aria-pressed="${v===cur}">${l}</button>`).join('')}</span>`;
-  const styles=MBW_FOR[k].map(s=>`<button type="button" class="mbw-pick" data-mbw="style" data-v="${s}" data-k="${k}" aria-pressed="${s===w.style}"><span class="mbw-sample mi mbw mbs-${s}">${mbWidget(k,{...w,style:s})}</span><small>${MBW_STYLES[s]}</small></button>`).join('');
+  const face=w.style==='pal'||w.style==='batt', styles=MBW_FOR[k].map(s=>`<button type="button" class="mbw-pick" data-mbw="style" data-v="${s}" data-k="${k}" aria-pressed="${s===w.style}"><span class="mbw-sample mi mbw mbs-${s}">${mbWidget(k,mbwAs(w,s))}</span><small>${MBW_STYLES[s]}</small></button>`).join('');
   return `<div class="mbw-row${open?' open':''}" data-mbw-row="${k}" draggable="true">
     <div class="mbw-head" data-mbw-toggle="${k}" role="button" tabindex="0" aria-expanded="${open}">
       <span class="mbw-grip" aria-hidden="true">${ico('grip')}</span><span class="mbw-ic">${ico(ic)}</span><b>${name}</b>
@@ -46074,8 +46208,8 @@ function mbwRow(k){
     </div>
     <div class="mbw-body"><div><div class="mbw-in">
       <div class="mbw-opt"><span class="lbl">Style</span><div class="mbw-picks">${styles}</div></div>
-      <div class="mbw-opt"><span class="lbl">Show</span>${seg('label',[[true,'Label'],[false,'No label']],w.label,'Label')}${seg('icon',[[true,'Icon'],[false,'No icon']],w.icon,'Icon')}</div>
-      <div class="mbw-opt"><span class="lbl">Color</span>${seg('color',[['mono','Monochrome'],['accent','Accent'],['load','By load']],w.color,'Color')}<span class="faint mbw-hint">${w.color==='load'?'Green, then amber past 60%, red past 85%':''}</span></div>
+      ${face?'':`<div class="mbw-opt"><span class="lbl">Show</span>${seg('label',[[true,'Label'],[false,'No label']],w.label,'Label')}${seg('icon',[[true,'Icon'],[false,'No icon']],w.icon,'Icon')}</div>`}
+      <div class="mbw-opt"><span class="lbl">Color</span>${seg('color',[['mono','Monochrome'],['accent','Accent'],['load',w.style==='pal'?'Its own':'By load']],w.color,'Color')}<span class="faint mbw-hint">${w.color!=='load'?'':w.style==='pal'?'Amber when it is busy, red at its limit':'Green, then amber past 60%, red past 85%'}</span></div>
     </div></div></div>
   </div>`;
 }
@@ -46084,7 +46218,7 @@ function renderMenubarSettings(){
   col.innerHTML=`<div class="pagehead"><div><h1>Menu bar</h1><p>${SET_SUB.menubar}</p></div></div>
     <div class="mbw-stage"><div class="mbw-bar"><span class="mbw-apple"></span><span class="mbw-menus">Finder&nbsp;&nbsp;File&nbsp;&nbsp;Edit</span><span class="mbw-sp"></span><span id="mbw-prev" class="mbw-prev"></span><span class="mbw-clock">${mbTime()}</span></div><p class="faint">${unlocked()?'Live preview · drag rows to reorder, or ⌥↑ ⌥↓':'Live preview'}</p></div>
     <div class="scard mbw-card"><h2>Items</h2><div class="mbw-list">${MB.order.map(mbwRow).join('')}</div></div>
-    <div class="scard"><h2>Defaults</h2><div class="srow"><span class="t"><b>Reset the menu bar</b><span>CPU and RAM as text, the rest hidden</span></span><a class="link" data-mbw-reset>Reset</a></div></div>`;
+    <div class="scard"><h2>Defaults</h2><div class="srow"><span class="t"><b>Reset the menu bar</b><span>CPU and RAM with their faces, the rest hidden</span></span><a class="link" data-mbw-reset>Reset</a></div></div>`;
   mbwPreview(); countButtons();
 }
 const renderSettings_mb=renderSettings;
@@ -46093,11 +46227,11 @@ const mbwSync=()=>{ mbBarItems(); if(st.view==='settings'&&st.sset==='menubar') 
 document.addEventListener('click',e=>{
   const q=s=>e.target.closest&&e.target.closest(s); let el;
   if((el=q('[data-mbw-on]'))){ e.stopPropagation(); const k=el.dataset.mbwOn; MB.on[k]=!MB.on[k]; mbwSync(); return; }
-  if((el=q('[data-mbw]'))){ const k=el.dataset.k, key=el.dataset.mbw; let v=el.dataset.v; if(v==='true') v=true; else if(v==='false') v=false; MB.w[k][key]=v; if(key==='style'&&!MB.on[k]) MB.on[k]=true; mbwSync(); return; }
+  if((el=q('[data-mbw]'))){ const k=el.dataset.k, key=el.dataset.mbw; let v=el.dataset.v; if(v==='true') v=true; else if(v==='false') v=false; MB.w[k]=key==='style'?mbwAs(MB.w[k],v):{...MB.w[k],[key]:v}; if(key==='style'&&!MB.on[k]) MB.on[k]=true; mbwSync(); return; }
   if((el=q('[data-mbw-toggle]'))){ const k=el.dataset.mbwToggle, row=el.closest('.mbw-row'), on=MB.wOpen!==k;
     $$('.mbw-row.open').forEach(x=>{ if(x!==row){ x.classList.toggle('open',false); x.querySelector('.mbw-head').setAttribute('aria-expanded',false); } });
     MB.wOpen=on?k:null; row.classList.toggle('open',on); el.setAttribute('aria-expanded',on); return; }
-  if(q('[data-mbw-reset]')){ MB.order=MB_STATS.map(s=>s[0]); MB_STATS.forEach(([k])=>{ MB.on[k]=k==='cpu'||k==='ram'; MB.w[k]={style:k==='battery'?'batt':'text',label:true,icon:false,color:'mono'}; }); MB.wOpen=null; mbwSync(); toast('Menu bar reset'); return; }
+  if(q('[data-mbw-reset]')){ MB.order=MB_STATS.map(s=>s[0]); MB_STATS.forEach(([k])=>{ MB.on[k]=k==='cpu'||k==='ram'; }); MB.w=mbwFresh(); MB.wOpen=null; mbwSync(); toast('Menu bar reset'); return; }
   if((el=q('[data-mbcust]'))){ const k=el.dataset.mbcust; MB.wOpen=k; $('#drawer').classList.toggle('on',false); winAway(false); st.sset='menubar'; if(st.view==='settings') renderSettings('menubar'); else navTo('settings'); return; }
 },true);
 document.addEventListener('keydown',e=>{
@@ -55091,6 +55225,7 @@ if(OfficeKitData.source==='real'){
   /* The readings, out of the same drawers the menu bar gets. Before the first one, a dash. */
   const got=k=>READ&&READ[k]||{text:'—',value:0,lines:['↑ —','↓ —'],history:[]};
   mbwText=k=>esc(got(k).text); mbwVal=k=>got(k).value;
+  mbwRead=got;
   mbwHist=k=>{ const h=got(k).history.slice(-24); return h.length>1?h:[got(k).value,got(k).value]; };
   const mbWidget_f=mbWidget;
   mbWidget=function(k,w){ return k==='net'&&w.style==='mini'?`${w.icon?ico('net'):''}<span class="mbw-mini mbw-net">${got(k).lines.map(l=>`<i>${esc(l)}</i>`).join('')}</span>`:mbWidget_f.apply(this,arguments); };
@@ -55099,7 +55234,7 @@ if(OfficeKitData.source==='real'){
     $$('#v-settings [data-mbw-row]').forEach(row=>{ const k=row.dataset.mbwRow, w=MB.w[k], now=row.querySelector('.mbw-now .mbw');
       row.hidden=k==='battery'&&!!READ&&!READ.battery; // a Mac without a battery has nothing to show
       if(now) now.innerHTML=mbWidget(k,w);
-      row.querySelectorAll('.mbw-pick').forEach(p=>{ p.querySelector('.mbw-sample').innerHTML=mbWidget(k,{...w,style:p.dataset.v}); }); });
+      row.querySelectorAll('.mbw-pick').forEach(p=>{ p.querySelector('.mbw-sample').innerHTML=mbWidget(k,mbwAs(w,p.dataset.v)); }); });
   }
   F.hooks.read=data=>{
     READ=Object.fromEntries(F.build(data,{cpu:[],memory:[],gpu:[]},{groupApplications:true}).drawers.map(d=>[d.id,{...B.read(d),history:d.history||[]}]));

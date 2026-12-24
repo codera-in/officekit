@@ -84,6 +84,11 @@ struct GlobalPickerItem: Equatable {
 
 /// Panel action asking Rust for one image row's PNG.
 let globalPickerActionImage: Int32 = 5
+/// Press a widget, put one in or take it out, read them again ("shown" or "all"), and the city for the weather.
+let globalPickerActionWidget: Int32 = 6
+let globalPickerActionWidgetToggle: Int32 = 7
+let globalPickerActionWidgetsRead: Int32 = 8
+let globalPickerActionCity: Int32 = 9
 /// Largest PNG the panel accepts from Rust.
 let globalPickerMaxImageBytes = 6 * 1024 * 1024
 /// Thumbnails kept across openings (the history lists at most 100 clips), and full images kept at once.
@@ -178,6 +183,8 @@ struct GlobalPickerContent: Equatable {
     var drop: GlobalPickerDrop? = nil
     /// Launcher items shown as tiles while nothing was opened yet.
     var start: [String] = []
+    /// The launcher's widgets; nil in every other panel.
+    var widgets: LauncherWidgetSet? = nil
 }
 
 /// The slim line over a launcher drop list: the dropped names, and "PDF · 2 files · 3.4 MB".
@@ -288,7 +295,8 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
         quickResults: quick,
         readOnlyChips: (object["readOnlyChips"] as? [String] ?? []).prefix(globalPickerMaxChips).map { clippedField($0) },
         drop: drop,
-        start: (object["start"] as? [String] ?? []).prefix(16).map { clippedField($0) }
+        start: (object["start"] as? [String] ?? []).prefix(16).map { clippedField($0) },
+        widgets: launcherWidgets(from: object["widgets"])
     )
 }
 
@@ -645,6 +653,8 @@ struct MenuDrawerModel: Equatable {
     var footNote: String? = nil
     /// How the item itself is drawn in the menu bar; nil shows `barText`.
     var look: MenuBarLook? = nil
+    /// The item's face in its own colours, for the opened panel's header.
+    var face: String? = nil
 }
 
 /// The only System Settings panes a drawer can open: fixed names and addresses, nothing taken from the model.
@@ -793,7 +803,8 @@ func menuDrawerModels(fromJSON data: Data) -> [MenuDrawerModel]? {
             meters: menuDrawerMeters(from: drawer["meters"]),
             facts: (drawer["facts"] as? [[String: Any]] ?? []).prefix(menuDrawerMaxFacts).compactMap(menuDrawerLine),
             footNote: menuDrawerText(drawer["foot"], allowEmpty: false),
-            look: menuBarLook(id: id, from: drawer["look"])
+            look: menuBarLook(id: id, from: drawer["look"]),
+            face: menuBarFace(drawer["face"])
         ))
     }
     return models

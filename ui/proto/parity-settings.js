@@ -80,6 +80,7 @@ Object.assign(SET,{
       ['tg','Use OfficeKit from any app','Turns on the launcher, clipboard history and snippets · ⌃⌥Space · ⌘⌥V',true],
       ['tg','Launcher','Turn off to free its shortcut for other apps.',true,'hide'],
       ['keys','Shortcut',['⌃','⌥','Space'],'⌘Space works once Spotlight’s shortcut is off.'],
+      ['note','Two widgets sit under the search field. Press ⌘, in the launcher to change them.'],
       ['checks','Show in results','Apps include Finder commands',[['Apps',true],['Tools',true],['Snippets',true]]]]],
     ['Quick answers',[['tg','Calculator','Sums like 24*7+12 and 15% of 800.',true],['tg','UUID generator','Type uuid or guid.',true],
       ['tg','Password generator','Type pw or password. Add a length to override the default.',true,'dim'],

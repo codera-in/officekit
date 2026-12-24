@@ -144,6 +144,14 @@ struct MacOSDrawersLogicTests {
         require(menuBarLoadTone("sensors", 45) == "green" && menuBarLoadTone("sensors", 95) == "red", "Temperature is judged from 40 degrees up")
 
         // The battery's face (owner request 2026-12-23): its mood sets the colour, and only the battery has one.
+        let face = "<svg class=\"pal\" width=\"26\" height=\"16\"><path stroke=\"currentColor\"/></svg>"
+        let faced = menuBarLook(id: "cpu", from: ["style": "pal", "value": 91, "text": "91%", "color": "load", "face": face])
+        require(faced?.face == face && faced?.tone == "red", "A face goes along with its look")
+        require(menuBarLook(id: "cpu", from: ["style": "text", "text": "9%", "face": face])?.face == nil, "Only Buddy draws a face")
+        for bad in ["", "hello", "<svg ><image href=\"file:///x\"/></svg>", "<svg ><use/></svg>", "<!DOCTYPE x><svg ></svg>", "<svg " + String(repeating: "x", count: 4000) + "</svg>"] {
+            require(menuBarFace(bad) == nil, "A picture that is not self-contained is left out")
+        }
+        require(String(decoding: menuBarFace(face, ink: (1, 0.5, 0)), as: UTF8.self).contains("stroke=\"#ff8000\""), "A face is drawn in the text's color")
         func battery(_ look: [String: Any], id: String = "battery") -> MenuBarLook? {
             menuBarLook(id: id, from: ["style": "batt", "color": "mono", "value": 41, "text": "41%"].merging(look) { $1 })
         }

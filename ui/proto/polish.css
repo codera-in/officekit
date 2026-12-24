@@ -280,13 +280,16 @@ svg.mbw-g{width:30px;height:16px;overflow:visible}
 .mbw-bars{display:flex;align-items:flex-end;gap:1px;height:14px}
 .mbw-bars i{width:2.5px;height:100%;border-radius:1px;background:linear-gradient(to top,var(--c) var(--h),color-mix(in oklch,currentColor 20%,transparent) 0)}
 .mbw-ring{width:13px;height:13px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),color-mix(in oklch,currentColor 22%,transparent) 0);-webkit-mask:radial-gradient(circle,transparent 3.4px,#000 3.9px);mask:radial-gradient(circle,transparent 3.4px,#000 3.9px)}
-.buddy{height:16px;width:auto;aspect-ratio:35/16;flex:none;overflow:visible}
-.buddy .bd-eye,.buddy .bd-bolt,.buddy .bd-z{transform-box:fill-box;transform-origin:center}
+.buddy.buddy{height:16px;width:auto;aspect-ratio:35/16;flex:none;overflow:visible}
+.mface.mface{height:16px;width:auto;flex:none;overflow:visible}
+.mface .bd-eye,.buddy .bd-eye,.buddy .bd-bolt,.buddy .bd-z{transform-box:fill-box;transform-origin:center}
 @media(prefers-reduced-motion:no-preference){
 .bd-eye{animation:bdBlink 5s infinite}
 .bd-charging .bd-bolt,.bd-slow .bd-bolt{animation:bdPulse 2.4s ease-in-out infinite}.bd-fast .bd-bolt{animation:bdPulse .8s ease-in-out infinite}.bd-fast .bd-bolt+.bd-bolt{animation-delay:.2s}
 .bd-holding .bd-z{animation:bdPulse 3.2s ease-in-out infinite}
+.mf-dn,.mf-up{animation:mfFlow 1.4s ease-out infinite}.mf-up{--from:2px}
 }
+@keyframes mfFlow{0%{transform:translateY(var(--from,-2px));opacity:.3}60%{transform:none;opacity:1}}
 @keyframes bdBlink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
 @keyframes bdPulse{50%{opacity:.35}}
 
@@ -394,7 +397,7 @@ body:not(.rv-demo) :is(.pg-demo,.fi-demo,.mf-demo,.pcx-msgs,.proto-only){display
 .fp-hero{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:12px;margin-bottom:10px}
 .fp-hero b{font:600 26px/1 var(--display);letter-spacing:-.02em}
 .fp-hero span:last-child{grid-column:2;font-size:12.5px;color:var(--ink-3)}
-.fp-hero .buddy{grid-row:span 2;height:30px}
+.fp-hero .buddy.buddy{grid-row:span 2;height:30px}
 .fp-kv{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:6px 0 0;padding-top:10px;border-top:1px solid var(--line)}
 .fp-kv dt{color:var(--ink-3)}.fp-kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .fp-list{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}

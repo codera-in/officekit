@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-24 | DESIGN_SYSTEM.md | 1.16.0 → 1.17.0 | Every menu bar item has a face. The launcher shows two widgets, chosen from nine; Weather is off until a city is typed and asks MET Norway. |
+| 2026-12-24 | docs/TESTING.md | 1.19.0 → 1.20.0 | Menu bar faces and launcher widgets. |
 | 2026-12-24 | DESIGN_SYSTEM.md | 1.15.0 → 1.16.0 | The battery is drawn with a face: eight moods, each with its own colour. A Quick controls switch that cannot turn on says why under its own name. |
 | 2026-12-24 | docs/TESTING.md | 1.18.0 → 1.19.0 | Battery moods, Quick controls reasons, Desktops panel layout. |
 | 2026-12-24 | API-CONTRACT.md | 1.137.0 → 1.138.0 | Battery `mood` and the `holding` state; a current of 0, or one left from before the cable moved, is null. |

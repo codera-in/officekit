@@ -259,7 +259,7 @@ func menuDrawerLinkTitle(_ link: MenuDrawerLink) -> String {
 
 // MARK: How an item looks in the menu bar (Settings › Menu bar)
 
-let menuBarStyles: Set<String> = ["text", "mini", "graph", "bars", "ring", "batt"]
+let menuBarStyles: Set<String> = ["pal", "text", "mini", "graph", "bars", "ring", "batt"]
 let menuBarMaxText = 24
 
 /// One item's look. `tone` is nil for Monochrome, which follows the menu bar's own ink.
@@ -274,9 +274,26 @@ struct MenuBarLook: Equatable {
     var lines: [String] = []
     /// How the charge is going: a key of `menuBarMoods`, for the battery's face.
     var mood: String? = nil
+    /// The item's face for the "pal" style (`menuBarFace`).
+    var face: String? = nil
 
     /// Text without an icon stays a normal menu-bar title.
     var isPlainText: Bool { style == "text" && !icon }
+}
+
+/// An item's face, drawn once by the window (`face` in ui/data/menubar.js) as a small SVG picture. Only a short,
+/// self-contained picture is taken: nothing that could point to another file or address.
+func menuBarFace(_ value: Any?) -> String? {
+    guard let face = value as? String, face.count <= 4000, face.hasPrefix("<svg "), face.hasSuffix("</svg>") else { return nil }
+    let lower = face.lowercased()
+    return ["href", "<image", "<!", "<style", "<script", "<use", "&"].contains(where: lower.contains) ? nil : face
+}
+
+/// The picture's `currentColor` is the text's color where it is drawn.
+func menuBarFace(_ face: String, ink: (red: Double, green: Double, blue: Double)) -> Data {
+    func byte(_ part: Double) -> Int { Int((min(1, max(0, part)) * 255).rounded()) }
+    let color = String(format: "#%02x%02x%02x", byte(ink.red), byte(ink.green), byte(ink.blue))
+    return Data(face.replacingOccurrences(of: "currentColor", with: color).utf8)
 }
 
 /// The battery's moods (`battery_mood` in system_stats.rs) and their colours. On battery it keeps the chosen colour.
@@ -314,7 +331,8 @@ func menuBarLook(id: String, from value: Any?) -> MenuBarLook? {
     // The battery drawing always shows its mood's colour, or a charging one would look like any other.
     if style == "batt", let mood, let own = menuBarMoods[mood] ?? nil { tone = own }
     return MenuBarLook(style: style, label: text(look["label"]), icon: look["icon"] as? Bool ?? false, tone: tone, value: amount,
-                       text: text(look["text"]) ?? "", lines: Array((look["lines"] as? [Any] ?? []).compactMap(text).prefix(2)), mood: mood)
+                       text: text(look["text"]) ?? "", lines: Array((look["lines"] as? [Any] ?? []).compactMap(text).prefix(2)), mood: mood,
+                       face: style == "pal" ? menuBarFace(look["face"]) : nil)
 }
 
 /// macOS adds a new item at the left of ours. True when the wanted order cannot be reached that way.

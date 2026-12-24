@@ -91,6 +91,7 @@ Python environment. Do not edit it by hand.
 - **PyInstaller** is GPLv2 with a bootloader exception that permits bundling non-GPL and GPL-compatible apps.
 - **Speech models** are downloaded on demand and are not part of this list. Whisper models are MIT-licensed.
   Parakeet models (NVIDIA) are CC-BY-4.0: "Parakeet" is by NVIDIA, used under CC-BY-4.0.
+- **Weather** in the launcher comes from MET Norway (https://www.met.no), used under CC-BY-4.0.
 `;
 
 fs.writeFileSync(path.join(root, 'THIRD-PARTY-NOTICES.md'), `${header}\n${sections.map(([title, rows]) => table(title, rows)).join('\n\n')}\n`);

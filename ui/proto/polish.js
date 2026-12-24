@@ -585,14 +585,15 @@ document.addEventListener('click',e=>{ const t=e.target.closest&&e.target.closes
 document.addEventListener('change',e=>{ if(e.target.matches&&e.target.matches('select,input[type=checkbox],input[type=radio]')) dzWatch(e.target); },true);
 
 /* ── Menu bar: every stat is customisable, like the Stats app ──
-   Style per item (Text, Compact, Graph, Bars, Ring, Battery), label and icon on or off, color
+   Style per item (Buddy, Text, Compact, Graph, Bars, Ring), label and icon on or off, color
    (Monochrome, Accent, By load) and order (drag, or ⌥↑ ⌥↓). Settings › Menu bar shows a live preview. */
-const MBW_STYLES={text:'Text',mini:'Compact',graph:'Graph',bars:'Bars',ring:'Ring',batt:'Battery'};
-const MBW_FOR={cpu:['text','mini','graph','bars','ring'],gpu:['text','mini','graph','ring'],sensors:['text','mini'],ram:['text','mini','graph','ring'],
-  ssd:['text','mini','ring'],net:['text','mini','graph'],battery:['batt','text','mini','ring'],bluetooth:['text','mini']};
+const MBW_STYLES={pal:'Buddy',text:'Text',mini:'Compact',graph:'Graph',bars:'Bars',ring:'Ring',batt:'Buddy'};
+const MBW_FOR={cpu:['pal','text','mini','graph','bars','ring'],gpu:['pal','text','mini','graph','ring'],sensors:['pal','text','mini'],ram:['pal','text','mini','graph','ring'],
+  ssd:['pal','text','mini','ring'],net:['pal','text','mini','graph'],battery:['batt','text','mini','ring'],bluetooth:['pal','text','mini']};
 const MBW_SHORT={cpu:'CPU',gpu:'GPU',sensors:'TEMP',ram:'RAM',ssd:'SSD',net:'NET',battery:'BAT',bluetooth:'BT'};
 MB.order=MB.order||MB_STATS.map(s=>s[0]);
-MB.w=MB.w||Object.fromEntries(MB_STATS.map(([k])=>[k,{style:k==='battery'?'batt':'text',label:true,icon:false,color:'mono'}]));
+const mbwFresh=()=>OfficeKitMenuBar.clean(null,Object.fromEntries(MB_STATS.map(([k])=>[k,MBW_FOR[k]]))).w;
+MB.w=MB.w||mbwFresh();
 MB.wOpen=MB.wOpen||null;
 const MBW_H={};
 function mbwVal(k){
@@ -624,6 +625,8 @@ function mbBuddy(level,mood,tone){
     ||'<rect x="26.3" y="5.8" width="1.7" height="4.4" rx=".85" fill="currentColor" opacity=".6"/>';
   return `<svg class="buddy bd-${m}" viewBox="0 0 35 16" role="img" aria-label="${MOOD_T[m]}"><rect x="2.6" y="3.1" width="${Math.max(1.5,20.8*Math.min(100,Math.max(0,level||0))/100).toFixed(1)}" height="9.8" rx="2.4" fill="${c}" opacity="${m==='battery'&&!tone?.32:.72}"/><rect x="1" y="1.5" width="24" height="13" rx="3.9" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".75"/>${eyes}${mouth}${right}</svg>`;
 }
+/* One item's reading, as its face reads it. */
+function mbwRead(k){ return {text:mbwText(k),value:mbwVal(k),...(k==='net'?{lines:[`↑ ${mbCompact(M.up)}/s`,`↓ ${mbCompact(M.down)}/s`]}:{})}; }
 function mbwHist(k){ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); return k==='cpu'?M.cpuH.slice(-24):h; }
 function mbwTick(){ MB_STATS.forEach(([k])=>{ const h=MBW_H[k]||(MBW_H[k]=Array.from({length:24},()=>mbwVal(k))); h.push(mbwVal(k)); h.shift(); }); }
 /* One menu-bar item drawn in its chosen style. */
@@ -643,6 +646,7 @@ function mbWidget(k,w){
     return `${icon}${lab}<span class="mbw-bars" aria-hidden="true">${cs.map(c=>`<i style="--h:${Math.max(6,Math.min(100,c)).toFixed(0)}%;--c:${tone}"></i>`).join('')}</span>`;
   }
   if(w.style==='ring') return `${icon}${lab}<span class="mbw-ring" style="--p:${Math.min(100,v).toFixed(0)};--c:${tone==='currentColor'?'var(--mbw-ink)':tone}" aria-hidden="true"></span><span>${mbwText(k)}</span>`;
+  if(w.style==='pal'){ const r=mbwRead(k); return `${OfficeKitMenuBar.face(k,r,w.color)}<span>${esc(OfficeKitMenuBar.beside(k,r))}</span>`; }
   if(w.style==='batt') return `${mbBuddy(v,M.battMood,w.color==='mono'?null:tone)}<span>${mbwText(k)}</span>`;
   return `${icon}${w.label?`<span class="mbw-l">${k==='net'?'':k==='sensors'?'':short==='BAT'?'Battery':short}</span>`:''}<span>${mbwText(k)}</span>`;
 }
@@ -661,10 +665,12 @@ mbBarItems=function(){
 SET.menubar={t:'Menu bar',g:'Mac features',cards:[]};
 SET_SUB.menubar='Choose what shows in the menu bar and how each item looks. Click an item in the menu bar for its details.';
 function mbwPreview(){ const p=$('#mbw-prev'); if(p) p.innerHTML=MB.order.filter(k=>MB.on[k]).map(k=>`<span class="mi mbw mbs-${MB.w[k].style}">${mbWidget(k,MB.w[k])}</span>`).join('')||'<span class="mbw-empty">Nothing in the menu bar</span>'; }
+/* The look a style is offered in: a face comes in its own colors unless it was made monochrome. */
+const mbwAs=(w,s)=>({...w,style:s,...(s==='pal'&&w.style!=='pal'?{color:'load'}:{})});
 function mbwRow(k){
   const w=MB.w[k], open=MB.wOpen===k, name=MB_STATS.find(s=>s[0]===k)[1], ic=MB_STATS.find(s=>s[0]===k)[2];
   const seg=(key,opts,cur,lbl)=>`<span class="seg" role="group" aria-label="${lbl}">${opts.map(([v,l])=>`<button type="button" data-mbw="${key}" data-v="${v}" data-k="${k}" aria-pressed="${v===cur}">${l}</button>`).join('')}</span>`;
-  const styles=MBW_FOR[k].map(s=>`<button type="button" class="mbw-pick" data-mbw="style" data-v="${s}" data-k="${k}" aria-pressed="${s===w.style}"><span class="mbw-sample mi mbw mbs-${s}">${mbWidget(k,{...w,style:s})}</span><small>${MBW_STYLES[s]}</small></button>`).join('');
+  const face=w.style==='pal'||w.style==='batt', styles=MBW_FOR[k].map(s=>`<button type="button" class="mbw-pick" data-mbw="style" data-v="${s}" data-k="${k}" aria-pressed="${s===w.style}"><span class="mbw-sample mi mbw mbs-${s}">${mbWidget(k,mbwAs(w,s))}</span><small>${MBW_STYLES[s]}</small></button>`).join('');
   return `<div class="mbw-row${open?' open':''}" data-mbw-row="${k}" draggable="true">
     <div class="mbw-head" data-mbw-toggle="${k}" role="button" tabindex="0" aria-expanded="${open}">
       <span class="mbw-grip" aria-hidden="true">${ico('grip')}</span><span class="mbw-ic">${ico(ic)}</span><b>${name}</b>
@@ -674,8 +680,8 @@ function mbwRow(k){
     </div>
     <div class="mbw-body"><div><div class="mbw-in">
       <div class="mbw-opt"><span class="lbl">Style</span><div class="mbw-picks">${styles}</div></div>
-      <div class="mbw-opt"><span class="lbl">Show</span>${seg('label',[[true,'Label'],[false,'No label']],w.label,'Label')}${seg('icon',[[true,'Icon'],[false,'No icon']],w.icon,'Icon')}</div>
-      <div class="mbw-opt"><span class="lbl">Color</span>${seg('color',[['mono','Monochrome'],['accent','Accent'],['load','By load']],w.color,'Color')}<span class="faint mbw-hint">${w.color==='load'?'Green, then amber past 60%, red past 85%':''}</span></div>
+      ${face?'':`<div class="mbw-opt"><span class="lbl">Show</span>${seg('label',[[true,'Label'],[false,'No label']],w.label,'Label')}${seg('icon',[[true,'Icon'],[false,'No icon']],w.icon,'Icon')}</div>`}
+      <div class="mbw-opt"><span class="lbl">Color</span>${seg('color',[['mono','Monochrome'],['accent','Accent'],['load',w.style==='pal'?'Its own':'By load']],w.color,'Color')}<span class="faint mbw-hint">${w.color!=='load'?'':w.style==='pal'?'Amber when it is busy, red at its limit':'Green, then amber past 60%, red past 85%'}</span></div>
     </div></div></div>
   </div>`;
 }
@@ -684,7 +690,7 @@ function renderMenubarSettings(){
   col.innerHTML=`<div class="pagehead"><div><h1>Menu bar</h1><p>${SET_SUB.menubar}</p></div></div>
     <div class="mbw-stage"><div class="mbw-bar"><span class="mbw-apple"></span><span class="mbw-menus">Finder&nbsp;&nbsp;File&nbsp;&nbsp;Edit</span><span class="mbw-sp"></span><span id="mbw-prev" class="mbw-prev"></span><span class="mbw-clock">${mbTime()}</span></div><p class="faint">${unlocked()?'Live preview · drag rows to reorder, or ⌥↑ ⌥↓':'Live preview'}</p></div>
     <div class="scard mbw-card"><h2>Items</h2><div class="mbw-list">${MB.order.map(mbwRow).join('')}</div></div>
-    <div class="scard"><h2>Defaults</h2><div class="srow"><span class="t"><b>Reset the menu bar</b><span>CPU and RAM as text, the rest hidden</span></span><a class="link" data-mbw-reset>Reset</a></div></div>`;
+    <div class="scard"><h2>Defaults</h2><div class="srow"><span class="t"><b>Reset the menu bar</b><span>CPU and RAM with their faces, the rest hidden</span></span><a class="link" data-mbw-reset>Reset</a></div></div>`;
   mbwPreview(); countButtons();
 }
 const renderSettings_mb=renderSettings;
@@ -693,11 +699,11 @@ const mbwSync=()=>{ mbBarItems(); if(st.view==='settings'&&st.sset==='menubar') 
 document.addEventListener('click',e=>{
   const q=s=>e.target.closest&&e.target.closest(s); let el;
   if((el=q('[data-mbw-on]'))){ e.stopPropagation(); const k=el.dataset.mbwOn; MB.on[k]=!MB.on[k]; mbwSync(); return; }
-  if((el=q('[data-mbw]'))){ const k=el.dataset.k, key=el.dataset.mbw; let v=el.dataset.v; if(v==='true') v=true; else if(v==='false') v=false; MB.w[k][key]=v; if(key==='style'&&!MB.on[k]) MB.on[k]=true; mbwSync(); return; }
+  if((el=q('[data-mbw]'))){ const k=el.dataset.k, key=el.dataset.mbw; let v=el.dataset.v; if(v==='true') v=true; else if(v==='false') v=false; MB.w[k]=key==='style'?mbwAs(MB.w[k],v):{...MB.w[k],[key]:v}; if(key==='style'&&!MB.on[k]) MB.on[k]=true; mbwSync(); return; }
   if((el=q('[data-mbw-toggle]'))){ const k=el.dataset.mbwToggle, row=el.closest('.mbw-row'), on=MB.wOpen!==k;
     $$('.mbw-row.open').forEach(x=>{ if(x!==row){ x.classList.toggle('open',false); x.querySelector('.mbw-head').setAttribute('aria-expanded',false); } });
     MB.wOpen=on?k:null; row.classList.toggle('open',on); el.setAttribute('aria-expanded',on); return; }
-  if(q('[data-mbw-reset]')){ MB.order=MB_STATS.map(s=>s[0]); MB_STATS.forEach(([k])=>{ MB.on[k]=k==='cpu'||k==='ram'; MB.w[k]={style:k==='battery'?'batt':'text',label:true,icon:false,color:'mono'}; }); MB.wOpen=null; mbwSync(); toast('Menu bar reset'); return; }
+  if(q('[data-mbw-reset]')){ MB.order=MB_STATS.map(s=>s[0]); MB_STATS.forEach(([k])=>{ MB.on[k]=k==='cpu'||k==='ram'; }); MB.w=mbwFresh(); MB.wOpen=null; mbwSync(); toast('Menu bar reset'); return; }
   if((el=q('[data-mbcust]'))){ const k=el.dataset.mbcust; MB.wOpen=k; $('#drawer').classList.toggle('on',false); winAway(false); st.sset='menubar'; if(st.view==='settings') renderSettings('menubar'); else navTo('settings'); return; }
 },true);
 document.addEventListener('keydown',e=>{

@@ -1,7 +1,8 @@
 // The launcher's tool list for the native panel: plain names, groups, other words people type and the small drawings,
 // from the same source the window uses (ui/look). Writes src-tauri/launcher-tools.json; tests/launcher-tools.test.mjs
 // fails when that file is out of step.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { CALLED, FOLD, GROUP, PAGES, SAME, SAY, TASKS } from '../ui/look/catalog.mjs';
 import { PICS } from '../ui/look/pics.mjs';
@@ -30,6 +31,13 @@ export function drawing(id) {
   }).join('')).replace(/<text /g, '<text font-family="Helvetica" font-weight="700" ').replace(/\d+\.\d{3,}/g, n => String(+(+n).toFixed(2)));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="76" viewBox="0 0 120 76">${body}</svg>`;
 }
+// This Mac's faces for the launcher's widgets, in steps of five percent, drawn by the window's own code.
+function faces() {
+  const window = {};
+  vm.runInNewContext(readFileSync(new URL('../ui/data/menubar.js', import.meta.url), 'utf8'), { window });
+  const steps = Array.from({ length: 21 }, (_, i) => i * 5);
+  return Object.fromEntries(['cpu', 'ram', 'ssd'].map(id => [id, steps.map(value => window.OfficeKitMenuBar.face(id, { value, text: `${value}%` }, 'load').replace(/mf\d+/g, 'mf'))]));
+}
 export function launcherTools() {
   const task = Object.fromEntries(TASKS.filter(([id]) => id !== 'voice_transcription').map(([id, , name]) => [id, name]));
   const page = Object.fromEntries(PAGES.map(p => [p.id, p]));
@@ -37,7 +45,7 @@ export function launcherTools() {
   for (const p of PAGES) tools[p.id] = { name: CALL[p.id] || task[p.id] || p.name, short: SHORT[p.id] || p.name, group: p.group, words: SAY[p.id] || '', art: p.id };
   // A name that opens part of another tool's page has a plain name when its own is a term, and borrows the page's drawing and group.
   for (const [id, into] of Object.entries(FOLD)) if (!SAME[id]) tools[id] = { ...(CALLED[id] && { name: CALLED[id] }), group: GROUP[id] || page[into].group, art: PICS[id] ? id : into, part: true };
-  return { start: [...TASKS.map(([id]) => id), 'units_convert', 'time_zone_converter'].slice(0, 8), same: SAME, tools, art: Object.fromEntries([...new Set(Object.values(tools).map(t => t.art))].map(id => [id, drawing(id)])) };
+  return { start: [...TASKS.map(([id]) => id), 'units_convert', 'time_zone_converter'].slice(0, 8), same: SAME, tools, art: Object.fromEntries([...new Set(Object.values(tools).map(t => t.art))].map(id => [id, drawing(id)])), faces: faces() };
 }
 export const target = fileURLToPath(new URL('../src-tauri/launcher-tools.json', import.meta.url));
 export const text = () => JSON.stringify(launcherTools(), null, 1) + '\n';

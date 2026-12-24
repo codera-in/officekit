@@ -29,6 +29,8 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-global.swift");
     println!("cargo:rerun-if-changed=macos-global-logic.swift");
     println!("cargo:rerun-if-changed=macos-launcher.swift");
+    println!("cargo:rerun-if-changed=macos-launcher-widgets.swift");
+    println!("cargo:rerun-if-changed=macos-faces.swift");
     println!("cargo:rerun-if-changed=macos-launcher-logic.swift");
     println!("cargo:rerun-if-changed=macos-window.swift");
     println!("cargo:rerun-if-changed=macos-drawers.swift");
@@ -207,6 +209,8 @@ fn compile_macos_dictation_bridge() {
             "macos-global-logic.swift",
             "macos-launcher-logic.swift",
             "macos-launcher.swift",
+            "macos-launcher-widgets.swift",
+            "macos-faces.swift",
             "macos-window.swift",
             "macos-glass-logic.swift",
             "macos-glass.swift",
@@ -250,6 +254,7 @@ fn compile_macos_dictation_bridge() {
     println!("cargo:rustc-link-lib=framework=CoreAudio");
     println!("cargo:rustc-link-lib=framework=CoreMotion");
     println!("cargo:rustc-link-lib=framework=EventKit");
+    println!("cargo:rustc-link-lib=framework=CoreLocation");
     println!("cargo:rustc-link-lib=framework=Quartz");
     println!("cargo:rustc-link-lib=framework=ApplicationServices");
     println!("cargo:rustc-link-lib=framework=UserNotifications");

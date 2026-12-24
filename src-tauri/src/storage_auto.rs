@@ -421,6 +421,12 @@ pub async fn storage_skip_folder_add<R: Runtime>(
     .map_err(|_| "The folder picker is unavailable".to_string())?
 }
 
+/// What the last check found safe to clean up, for the launcher's widget.
+pub fn last_reclaimable<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
+    let state = load_state(&data_dir(app).ok()?);
+    state.last_summary.map(|summary| summary.safe_bytes)
+}
+
 /// The badge amount for the sidebar, and when the last automatic check finished.
 #[tauri::command]
 pub fn storage_auto_status<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {

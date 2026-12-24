@@ -273,3 +273,126 @@ func launcherEmptyMessage(query: String, chip: String) -> (String, String) {
     }
     return ("Nothing called “\(typed)”", chip == "all" ? "Try what you want to do, such as “make smaller”." : "Press ⇥ to look in the other tabs.")
 }
+
+// MARK: - Widgets (owner approval, 2026-12-23)
+
+let launcherCardHeight = 76.0
+private let cardGap = 10.0
+private let captionHeight = 24.0
+private let pickerColumns = 3
+
+/// What one widget shows, read by src-tauri/src/launcher_widgets.rs.
+struct LauncherCard: Equatable {
+    struct Face: Equatable { var svg: String? = nil; var battery: Double? = nil; var mood: String? = nil; var text = "" }
+    struct Hour: Equatable { let at: Double; let symbol: String; let celsius: Double }
+    let id: String
+    var name = "", title = "", note = "", action = ""
+    var faces: [Face] = []
+    /// The month and the day on the calendar tile.
+    var day: [String] = []
+    var symbol = ""
+    var ring: Double? = nil
+    var celsius: Double? = nil
+    var zone = "", sky = ""
+    var hours: [Hour] = []
+    /// The panel stays open when it is pressed.
+    var stay = false
+    /// Pressing it asks which city the weather is for.
+    var asksCity = false
+    /// Nothing was read yet.
+    var isWaiting: Bool { title.isEmpty && faces.isEmpty && celsius == nil }
+}
+
+func launcherCard(from value: Any?) -> LauncherCard? {
+    guard let raw = value as? [String: Any], let id = raw["id"] as? String, !id.isEmpty, id.count <= 32 else { return nil }
+    func text(_ value: Any?, _ limit: Int = 200) -> String {
+        String((value as? String ?? "").unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.prefix(limit).map(Character.init))
+    }
+    func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+    var card = LauncherCard(id: id, name: text(raw["name"]), title: text(raw["title"]), note: text(raw["note"]), action: text(raw["action"], 24))
+    card.faces = (raw["faces"] as? [[String: Any]] ?? []).prefix(4).compactMap { face in
+        let svg = menuBarFace(face["svg"]), battery = number(face["battery"])
+        guard svg != nil || battery != nil else { return nil }
+        let mood = (face["mood"] as? String).flatMap { menuBarMoods[$0] == nil ? nil : $0 }
+        return LauncherCard.Face(svg: svg, battery: battery.map(menuDrawerClampPercent), mood: mood, text: text(face["text"], 8))
+    }
+    if let day = raw["day"] as? [String: Any] { card.day = [text(day["month"], 6), text(day["day"], 4)] }
+    card.symbol = text(raw["symbol"], 40)
+    card.ring = number(raw["ring"]).map { min(1, max(0, $0)) }
+    card.celsius = number(raw["celsius"])
+    (card.zone, card.sky) = (text(raw["zone"], 64), text(raw["sky"], 40))
+    card.hours = (raw["hours"] as? [[String: Any]] ?? []).prefix(3).compactMap { hour in
+        guard let at = number(hour["at"]), let celsius = number(hour["celsius"]) else { return nil }
+        return LauncherCard.Hour(at: at, symbol: text(hour["symbol"], 40), celsius: celsius)
+    }
+    card.stay = raw["stay"] as? Bool ?? false
+    card.asksCity = raw["ask"] as? String == "city"
+    return card
+}
+
+/// The widgets a launcher opens with: which are shown (in the order they were chosen) and every card there is.
+struct LauncherWidgetSet: Equatable {
+    var shown: [String] = []
+    var cards: [LauncherCard] = []
+    static let most = 2
+
+    var shownCards: [LauncherCard] { shown.compactMap { id in cards.first { $0.id == id } } }
+
+    /// The same rule as `Chosen::toggle` in launcher_widgets.rs: a third takes the place of the oldest.
+    mutating func toggle(_ id: String) {
+        if let at = shown.firstIndex(of: id) { shown.remove(at: at); return }
+        shown = (shown + [id]).suffix(Self.most)
+    }
+
+    mutating func take(_ card: LauncherCard) {
+        if let at = cards.firstIndex(where: { $0.id == card.id }) { cards[at] = card }
+    }
+}
+
+func launcherWidgets(from value: Any?) -> LauncherWidgetSet? {
+    guard let raw = value as? [String: Any], let cards = raw["cards"] as? [Any], cards.count <= 16 else { return nil }
+    let known = cards.compactMap(launcherCard)
+    let shown = (raw["shown"] as? [String] ?? []).filter { id in known.contains { $0.id == id } }
+    return LauncherWidgetSet(shown: Array(shown.prefix(LauncherWidgetSet.most)), cards: known)
+}
+
+/// Where the cards sit, from the top: side by side under the search field, or all of them in rows of three with a name over each.
+func launcherCardPlaces(count: Int, width: Double, picking: Bool) -> [CGRect] {
+    let columns = picking ? pickerColumns : max(1, count)
+    let each = (width - 28 - cardGap * Double(columns - 1)) / Double(columns)
+    return (0..<count).map { index in
+        let row = Double(index / columns), rowHeight = launcherCardHeight + captionHeight + cardGap
+        return CGRect(x: 14 + Double(index % columns) * (each + cardGap), y: picking ? 6 + captionHeight + row * rowHeight : 14, width: each, height: launcherCardHeight)
+    }
+}
+
+func launcherCardsHeight(count: Int, picking: Bool) -> Double {
+    guard count > 0 else { return 0 }
+    return picking ? 6 + (((count - 1) / pickerColumns) + 1).toDouble * (launcherCardHeight + captionHeight + cardGap) + 6 : 14 + launcherCardHeight + 2
+}
+
+/// The card an arrow key goes to while choosing widgets; the edges hold.
+func launcherCardMove(from current: Int, dx: Int, dy: Int, count: Int) -> Int {
+    let next = current + dx + dy * pickerColumns
+    return (0..<count).contains(next) ? next : current
+}
+
+private extension Int { var toDouble: Double { Double(self) } }
+
+/// What Return does on a card, for the footer.
+func launcherCardVerb(_ card: LauncherCard) -> String {
+    switch card.id {
+    case "next" where card.action.isEmpty: return "Open Calendar"
+    case "next" where card.action == "Allow", "play" where card.action == "Allow": return "Let OfficeKit read it"
+    case "next" where card.action == "Open", "play" where card.action == "Open": return "Open System Settings"
+    case "next": return "Join the call"
+    case "play" where card.symbol.isEmpty: return "Open Music"
+    case "play": return card.symbol.hasPrefix("pause") ? "Pause" : "Play"
+    case "weather": return card.celsius == nil ? "Choose a city" : "Change the city"
+    case "clip": return card.action.isEmpty ? "Open Clipboard settings" : card.action == "Paste" ? "Paste it" : "Turn on clipboard history"
+    case "record": return card.action == "Stop" ? "Stop recording" : "Record a meeting"
+    case "break": return "Open Ergonomics"
+    case "disk": return "Open Storage analyser"
+    default: return "Open System stats"
+    }
+}
