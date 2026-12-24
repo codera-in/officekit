@@ -54,7 +54,7 @@ def test_data_volume_is_used_when_present_and_root_otherwise():
 def make(memory_provider, disk_path="/System/Volumes/Data"):
     resource = Mock()
     resource.snapshot.return_value = {"cpu_percent": 20, "memory_percent": 40}
-    disk = Mock(return_value=SimpleNamespace(percent=67))
+    disk = Mock(return_value=SimpleNamespace(total=100, used=20, free=33))
     service = SystemMetricsService(
         resource_service=resource,
         disk_provider=disk,
@@ -72,7 +72,9 @@ def test_snapshot_prefers_the_monitor_style_memory_figure_and_the_data_volume():
     service, disk = make(lambda: 85.6)
     result = service.snapshot()
     assert result["memory_percent"] == 85.6
+    # The volume's own files are 20; macOS and the other volumes in the same pool take 47 more.
     assert result["storage_percent"] == 67
+    assert result["disk"]["used_bytes"] == 67
     disk.assert_called_once_with("/System/Volumes/Data")
 
 

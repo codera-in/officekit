@@ -34,6 +34,11 @@ REPORTED_CAPACITY_KEY = "sppower_battery_health_maximum_capacity"
 _reported_capacity_cache: dict = {}
 
 
+def space_in_use(usage) -> int:
+    """Everything that is not free. psutil's own figure leaves out macOS and the other APFS volumes in the pool."""
+    return usage.total - usage.free
+
+
 def data_volume_path(isdir=os.path.isdir) -> str:
     """The macOS user-data volume; "/" is the sealed system volume and reads almost empty."""
     return DATA_VOLUME_PATH if isdir(DATA_VOLUME_PATH) else "/"
@@ -513,9 +518,10 @@ class SystemMetricsService:
                     result["reasons"][field] = "Resource information unavailable."
             try:
                 usage = self._disk(self._disk_path)
-                result["storage_percent"] = self._percent(usage.percent)
-                result["disk"] = {"used_bytes": self._byte_count(getattr(usage, "used", None)),
-                                  "total_bytes": self._byte_count(getattr(usage, "total", None)),
+                used = space_in_use(usage)
+                result["storage_percent"] = self._percent(round(used / usage.total * 100, 1))
+                result["disk"] = {"used_bytes": self._byte_count(used),
+                                  "total_bytes": self._byte_count(usage.total),
                                   "read_bytes_per_second": None, "write_bytes_per_second": None}
             except Exception:
                 pass
@@ -589,7 +595,7 @@ class SystemMetricsService:
             if not isinstance(mount, str) or not (mount == "/" or mount.startswith("/Volumes/") or sys.platform != "darwin"):
                 continue
             usage = psutil.disk_usage(data_volume_path() if mount == "/" else mount)
-            total, used = self._byte_count(usage.total), self._byte_count(usage.used)
+            total, used = self._byte_count(usage.total), self._byte_count(space_in_use(usage))
             if not total or used is None:
                 continue
             name = os.path.basename(mount.rstrip("/")) if mount != "/" else "Macintosh HD"

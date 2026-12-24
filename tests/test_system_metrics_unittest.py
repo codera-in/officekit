@@ -310,7 +310,7 @@ def test_metrics_snapshot_includes_injected_hardware_providers():
     resource.snapshot.return_value = {"cpu_percent": 20, "memory_percent": 40}
     service = SystemMetricsService(
         resource_service=resource,
-        disk_provider=Mock(return_value=SimpleNamespace(percent=50)),
+        disk_provider=Mock(return_value=SimpleNamespace(total=100, used=20, free=50)),
         network_provider=Mock(return_value={"en0": SimpleNamespace(bytes_sent=1, bytes_recv=1)}),
         interface_provider=Mock(return_value={"en0": SimpleNamespace(isup=True)}),
         monotonic_clock=clock,
@@ -333,7 +333,7 @@ def test_metrics_snapshot_rejects_invalid_core_usage_provider():
     resource.snapshot.return_value = {"cpu_percent": 20, "memory_percent": 40}
     service = SystemMetricsService(
         resource_service=resource,
-        disk_provider=Mock(return_value=SimpleNamespace(percent=50)),
+        disk_provider=Mock(return_value=SimpleNamespace(total=100, used=20, free=50)),
         network_provider=Mock(return_value={"en0": SimpleNamespace(bytes_sent=1, bytes_recv=1)}),
         interface_provider=Mock(return_value={"en0": SimpleNamespace(isup=True)}),
         monotonic_clock=clock,
@@ -347,7 +347,7 @@ def make_service():
     clock = Mock(return_value=10.0)
     resource = Mock()
     resource.snapshot.return_value = {"cpu_percent": 20, "memory_percent": 40}
-    disk = Mock(return_value=SimpleNamespace(percent=50))
+    disk = Mock(return_value=SimpleNamespace(total=100, used=20, free=50))
     network = Mock(return_value={"en0": SimpleNamespace(bytes_sent=100, bytes_recv=200),
                                 "lo0": SimpleNamespace(bytes_sent=9000, bytes_recv=9000)})
     interfaces = Mock(return_value={"en0": SimpleNamespace(isup=True), "lo0": SimpleNamespace(isup=True)})

@@ -611,8 +611,7 @@ fn read_metrics(before: Option<Previous>) -> (Value, Previous) {
     let memory = native::memory();
     let memory_percent = memory.and_then(|memory| memory.in_use_percent());
     let storage = native::volume(data_volume());
-    let storage_percent =
-        storage.and_then(|volume| share(volume.used, volume.used + volume.available));
+    let storage_percent = storage.and_then(|volume| share(volume.used, volume.total));
     for (field, missing, reason) in [
         (
             "cpu_percent",
