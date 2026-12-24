@@ -801,7 +801,76 @@ fn dropped_folder(paths: &[std::path::PathBuf]) -> Result<Option<&std::path::Pat
     }
 }
 
-/// Register a drop on the main window: files as always, or one whole folder (marked, so the page can tell).
+/// The system's own folders. A drop of one, or of a folder inside one, is only read.
+fn system_folders() -> Vec<std::path::PathBuf> {
+    #[cfg(not(windows))]
+    {
+        [
+            "/System",
+            "/Library",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/etc",
+            "/private/etc",
+            "/private/var/db",
+            "/boot",
+            "/lib",
+            "/proc",
+            "/sys",
+            "/dev",
+        ]
+        .iter()
+        .map(std::path::PathBuf::from)
+        .collect()
+    }
+    #[cfg(windows)]
+    {
+        // Compared with a canonical path, so each is made canonical too (`\\?\C:\Windows`).
+        [
+            "SystemRoot",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+        ]
+        .iter()
+        .filter_map(|name| {
+            std::path::PathBuf::from(std::env::var_os(name)?)
+                .canonicalize()
+                .ok()
+        })
+        .collect()
+    }
+}
+
+/// The grant for one dropped folder, given its canonical path. A drop is one gesture, and its whole tree comes with it:
+/// a folder that holds everything the person has (the disk, a folder at its top such as `/Users`, the home folder or
+/// one above it) or the system's own files is only read. To change names in one of those the person chooses it in the
+/// tool, where the open panel names what will happen. Any other folder gets the grant Rename needs.
+fn folder_grant(
+    folder: &std::path::Path,
+    home: Option<&std::path::Path>,
+    system: &[std::path::PathBuf],
+) -> &'static str {
+    let top = folder.ancestors().count() <= 2;
+    let holds_home = home.is_some_and(|home| home.starts_with(folder));
+    let in_system = system.iter().any(|root| folder.starts_with(root));
+    if top || holds_home || in_system {
+        "read"
+    } else {
+        "read-write"
+    }
+}
+
+/// `folder_grant` with this computer's home and system folders.
+fn dropped_folder_grant(folder: &std::path::Path) -> &'static str {
+    let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
+    folder_grant(folder, home.as_deref(), &system_folders())
+}
+
+/// Register a drop on the main window: files as always, or one whole folder (marked, so the page can tell). The folder
+/// is granted read-write, as a folder chosen for Rename is, unless `folder_grant` finds it too broad. A link to a
+/// folder is not a folder here and is refused with the files; the API refuses a link anywhere in the path as well.
 pub fn register_window_drop(
     paths: Vec<std::path::PathBuf>,
     address: std::net::SocketAddr,
@@ -823,15 +892,16 @@ pub fn register_window_drop(
         token,
         api_token,
         "file-selections",
-        json!({"paths":[folder],"access":"read-write"}),
+        json!({"paths":[folder],"access":dropped_folder_grant(&folder)}),
         selection_error,
     )?;
     selection["intakeKind"] = Value::String("folder".into());
     Ok(selection)
 }
 
-/// Register files for the shared OfficeKit intake chooser. The person handed these files over, so the grant is the one
-/// their own choice in the open panel gives: Rename needs to write, and it still asks before it changes a name.
+/// Register files for the shared OfficeKit intake chooser: a drop, Finder's Open With, or the launcher panel. The grant
+/// is read-write on these files alone (regular files, at most 30, no links), the one the person's own choice in the
+/// open panel gives: Rename is offered for them and needs to write, and it still asks before it changes a name.
 pub fn register_file_intake(
     paths: Vec<std::path::PathBuf>,
     address: std::net::SocketAddr,
@@ -4146,8 +4216,69 @@ mod tests {
         {
             let link = folder.join("link");
             std::os::unix::fs::symlink(&folder, &link).unwrap();
-            assert_eq!(dropped_folder(&[link]).unwrap(), None);
+            assert_eq!(dropped_folder(&[link.clone()]).unwrap(), None);
+            // So a link to a folder is refused with the files, before anything is asked of the API.
+            let nowhere = std::net::SocketAddr::from(([127, 0, 0, 1], 1));
+            assert_eq!(
+                register_window_drop(vec![link], nowhere, "", "").unwrap_err(),
+                "Drop files only; folders and symbolic links are not supported"
+            );
         }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_dropped_folder_that_holds_everything_is_only_read() {
+        let home = std::path::Path::new("/Users/sam");
+        let system = [std::path::PathBuf::from("/System")];
+        let grant = |folder: &str| folder_grant(std::path::Path::new(folder), Some(home), &system);
+        // The disk, the folders at its top, the home folder and everything above it, and the system's own folders.
+        for broad in [
+            "/",
+            "/Users",
+            "/Applications",
+            "/Volumes",
+            "/Users/sam",
+            "/System",
+            "/System/Library/Fonts",
+        ] {
+            assert_eq!(grant(broad), "read", "{broad}");
+        }
+        // A folder of the person's own work keeps the grant Rename needs.
+        for own in [
+            "/Users/sam/Documents",
+            "/Users/sam/Documents/Invoices/2026",
+            "/Users/alex/Desktop",
+            "/Volumes/Photos/Trip",
+            "/Systematic/notes",
+        ] {
+            assert_eq!(grant(own), "read-write", "{own}");
+        }
+        // Without a known home folder the other bounds still hold.
+        let no_home = |folder: &str| folder_grant(std::path::Path::new(folder), None, &system);
+        assert_eq!(no_home("/Users"), "read");
+        assert_eq!(no_home("/Users/sam/Documents"), "read-write");
+    }
+
+    #[test]
+    fn this_computers_home_and_disk_are_only_read_when_dropped() {
+        let home = std::env::home_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(dropped_folder_grant(&home), "read");
+        for above in home.ancestors() {
+            assert_eq!(dropped_folder_grant(above), "read", "{above:?}");
+        }
+        for system in system_folders() {
+            assert_eq!(dropped_folder_grant(&system.join("inside")), "read");
+        }
+        let own = home.join("Documents").join("Invoices");
+        assert_eq!(dropped_folder_grant(&own), "read-write");
+        let folder =
+            std::env::temp_dir().join(format!("officekit-drop-grant-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(
+            dropped_folder_grant(&folder.canonicalize().unwrap()),
+            "read-write"
+        );
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -6770,7 +6770,8 @@ impl PendingOpenedFiles {
 }
 
 /// Files macOS asked OfficeKit to open (Finder "Open with", a file dropped on the Dock icon): registers
-/// them with the backend as a read grant and hands the selection to the file-intake queue.
+/// them with the backend and hands the selection to the file-intake queue. The grant is read-write on those files
+/// alone (`workspace_native::register_file_intake`), because Rename is one of the tools offered for them.
 ///
 /// On a cold launch macOS sends the files before startup has run, so nothing here may assume the
 /// backend exists: until it does, the files wait in `PendingOpenedFiles` (a panic in this macOS
