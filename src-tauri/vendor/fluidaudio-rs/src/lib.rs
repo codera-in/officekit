@@ -571,6 +571,33 @@ impl FluidAudio {
         self.bridge.unified_live_stop();
     }
 
+    // ========== SenseVoice Methods ==========
+
+    /// Load SenseVoiceSmall (int8) from a folder that already holds its files; never
+    /// download them.
+    pub fn init_sensevoice_cached(&self, model_dir: &Path) -> Result<(), FluidAudioError> {
+        self.bridge
+            .initialize_sensevoice_cached(model_dir)
+            .map_err(FluidAudioError::from)
+    }
+
+    pub fn is_sensevoice_available(&self) -> bool {
+        self.bridge.is_sensevoice_available()
+    }
+
+    /// Transcribe one utterance of up to 100 s of 16 kHz mono samples. `language` is the
+    /// model's language index: 0 auto-detect, 3 Mandarin, 4 English, 7 Cantonese, 11 Japanese,
+    /// 12 Korean. Anything else, or longer audio, is an error.
+    pub fn sensevoice_transcribe(
+        &self,
+        samples: &[f32],
+        language: i32,
+    ) -> Result<String, FluidAudioError> {
+        self.bridge
+            .sensevoice_transcribe(samples, language)
+            .map_err(FluidAudioError::from)
+    }
+
     // ========== Qwen3 ASR Methods ==========
 
     /// Initialize Qwen3-ASR for multilingual transcription (Japanese, Chinese, Vietnamese, etc.)

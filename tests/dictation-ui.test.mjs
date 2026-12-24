@@ -690,7 +690,7 @@ test('the open local speech models, translation and the spoken language are rout
   const backend = read('src-tauri/src/lib.rs');
   assert.match(backend, /fn dictation_model_select\(/);
   // Qwen3 and Parakeet Unified are fetched by the app from pinned files, then loaded from disk.
-  assert.match(backend, /DictationModel::ParakeetUnifiedEn \| DictationModel::Qwen3Asr => \{\s*ensure_pinned_model_files\(model, &app\)/);
+  assert.match(backend, /DictationModel::ParakeetUnifiedEn\s*\| DictationModel::Qwen3Asr[\s\S]{0,160}?=> \{\s*ensure_pinned_model_files\(model, &app\)/);
   assert.match(backend, /engine\.init_qwen3_asr_cached\(&directory\)/);
   assert.match(backend, /engine\.init_unified_asr_cached\(&directory\)/);
   assert.doesNotMatch(backend, /init_qwen3_asr_with_progress/);
@@ -704,8 +704,12 @@ test('the open local speech models, translation and the spoken language are rout
   assert.match(backend, /fn dictation_set_spoken_language\(/);
   assert.doesNotMatch(read('src-tauri/vendor/fluidaudio-rs/swift/FluidAudioBridge.swift'), /Qwen3AsrModels\.download/);
   const pinned = read('src-tauri/src/model_manifests.rs');
-  for (const name of ['PARAKEET_UNIFIED_EN', 'QWEN3_ASR_F32']) assert.match(pinned, new RegExp(`pub const ${name}: PinnedModel`));
+  for (const name of ['PARAKEET_UNIFIED_EN', 'QWEN3_ASR_F32', 'SENSEVOICE_SMALL_INT8']) assert.match(pinned, new RegExp(`pub const ${name}: PinnedModel`));
   assert.match(read('src-tauri/src/dictation.rs'), /"parakeet_unified_en" => Some\(Self::ParakeetUnifiedEn\)/);
+  assert.match(read('src-tauri/src/dictation.rs'), /"sensevoice_small" => Some\(Self::SenseVoiceSmall\)/);
+  assert.match(backend, /engine\.init_sensevoice_cached\(&directory\)/);
+  // SenseVoice is told the spoken language; long sound goes to it in pieces.
+  assert.match(backend, /dictation::transcribe_sensevoice_chunks\(samples, \|chunk\| \{[\s\S]*?sensevoice_transcribe\(chunk, language\)/);
 });
 
 test('the mic-ready, context, faster-results and vocabulary commands are registered, and mic-ready is paid', () => {

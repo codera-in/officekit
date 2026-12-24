@@ -325,6 +325,91 @@ pub fn dictation_live_feed_range(
     Some(fed_samples as usize..available_samples as usize)
 }
 
+/// SenseVoice reads one utterance at a time and is meant for pieces of up to about 30 s.
+pub const SENSEVOICE_MAX_AUDIO_SECONDS: u64 = 30;
+const SENSEVOICE_CHUNK_SECONDS: u64 = 25;
+
+/// The language index SenseVoice takes for a spoken-language choice. Anything it was not
+/// trained to be told (and no choice at all) is 0: the model detects the language itself.
+pub fn sensevoice_language_index(spoken_language: Option<&str>) -> i32 {
+    match spoken_language {
+        Some("zh") => 3,
+        Some("en") => 4,
+        Some("yue") => 7,
+        Some("ja") => 11,
+        Some("ko") => 12,
+        _ => 0,
+    }
+}
+
+/// The spoken languages SenseVoice can be told to expect.
+pub const SENSEVOICE_LANGUAGES: &[&str] = &["zh", "yue", "en", "ja", "ko"];
+
+/// Sound of up to 30 s is one piece; longer sound is cut into 25 s pieces with no overlap.
+/// Chinese and Japanese have no spaces to line an overlap up on, so a repeated second
+/// would be written twice.
+pub fn sensevoice_chunk_ranges(sample_count: u64) -> Vec<std::ops::Range<usize>> {
+    let Ok(sample_count) = usize::try_from(sample_count) else {
+        return Vec::new();
+    };
+    if sample_count == 0 {
+        return Vec::new();
+    }
+    if sample_count <= (SENSEVOICE_MAX_AUDIO_SECONDS * DICTATION_SAMPLE_RATE) as usize {
+        return vec![0..sample_count];
+    }
+    let chunk = (SENSEVOICE_CHUNK_SECONDS * DICTATION_SAMPLE_RATE) as usize;
+    (0..sample_count)
+        .step_by(chunk)
+        .map(|start| start..start.saturating_add(chunk).min(sample_count))
+        .collect()
+}
+
+/// True for a character of a script written without spaces between words.
+fn written_without_spaces(character: char) -> bool {
+    matches!(
+        character as u32,
+        0x3000..=0x30FF // CJK punctuation, hiragana, katakana
+            | 0x3400..=0x4DBF // CJK extension A
+            | 0x4E00..=0x9FFF // CJK unified ideographs
+            | 0xF900..=0xFAFF // CJK compatibility ideographs
+            | 0xFF00..=0xFFEF // full-width forms
+            | 0x20000..=0x2FA1F // CJK extensions B and later
+    )
+}
+
+/// Joins the text of consecutive pieces: with a space, except where Chinese or Japanese
+/// text meets Chinese or Japanese text.
+pub fn join_sensevoice_chunks(chunks: &[String]) -> String {
+    let mut joined = String::new();
+    for chunk in chunks.iter().map(|chunk| chunk.trim()) {
+        let (Some(last), Some(first)) = (joined.chars().last(), chunk.chars().next()) else {
+            joined.push_str(chunk);
+            continue;
+        };
+        if !(written_without_spaces(last) && written_without_spaces(first)) {
+            joined.push(' ');
+        }
+        joined.push_str(chunk);
+    }
+    joined
+}
+
+pub fn transcribe_sensevoice_chunks(
+    samples: &[f32],
+    mut transcribe: impl FnMut(&[f32]) -> Result<String, String>,
+) -> Result<String, String> {
+    let ranges = sensevoice_chunk_ranges(samples.len() as u64);
+    if ranges.is_empty() {
+        return Err("SenseVoice received no audio samples".to_string());
+    }
+    let mut transcripts = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        transcripts.push(transcribe(&samples[range])?);
+    }
+    Ok(join_sensevoice_chunks(&transcripts))
+}
+
 pub fn transcribe_qwen3_chunks(
     samples: &[f32],
     mut transcribe: impl FnMut(&[f32]) -> Result<String, String>,
@@ -365,6 +450,7 @@ pub enum DictationModel {
     ParakeetV3,
     ParakeetUnifiedEn,
     Qwen3Asr,
+    SenseVoiceSmall,
     WhisperTiny,
     WhisperBase,
     WhisperSmall,
@@ -377,11 +463,12 @@ pub enum DictationModel {
 impl DictationModel {
     /// Every model, in the order the downloaded-models list shows them. The Parakeet rows
     /// stay together: their shared dictionary model is listed right after the last of them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::ParakeetV3,
         Self::ParakeetV2,
         Self::ParakeetUnifiedEn,
         Self::Qwen3Asr,
+        Self::SenseVoiceSmall,
         Self::WhisperTiny,
         Self::WhisperBase,
         Self::WhisperSmall,
@@ -396,6 +483,7 @@ impl DictationModel {
             "parakeet_v2" => Some(Self::ParakeetV2),
             "parakeet_v3" => Some(Self::ParakeetV3),
             "parakeet_unified_en" => Some(Self::ParakeetUnifiedEn),
+            "sensevoice_small" => Some(Self::SenseVoiceSmall),
             "qwen3_asr" => Some(Self::Qwen3Asr),
             "whisper_tiny" => Some(Self::WhisperTiny),
             "whisper_base" => Some(Self::WhisperBase),
@@ -429,6 +517,7 @@ impl DictationModel {
         match self {
             Self::ParakeetUnifiedEn => Some(&crate::model_download::PARAKEET_UNIFIED_EN),
             Self::Qwen3Asr => Some(&crate::model_download::QWEN3_ASR_F32),
+            Self::SenseVoiceSmall => Some(&crate::model_download::SENSEVOICE_SMALL_INT8),
             _ => None,
         }
     }
@@ -439,6 +528,7 @@ impl DictationModel {
             Self::ParakeetV3 => "parakeet_v3",
             Self::ParakeetUnifiedEn => "parakeet_unified_en",
             Self::Qwen3Asr => "qwen3_asr",
+            Self::SenseVoiceSmall => "sensevoice_small",
             Self::WhisperTiny => "whisper_tiny",
             Self::WhisperBase => "whisper_base",
             Self::WhisperSmall => "whisper_small",
@@ -455,6 +545,7 @@ impl DictationModel {
             Self::ParakeetV3 => "Parakeet v3 · Multilingual",
             Self::ParakeetUnifiedEn => "Parakeet Unified · English",
             Self::Qwen3Asr => "Qwen3 ASR 0.6B · Multilingual",
+            Self::SenseVoiceSmall => "SenseVoice · Chinese, Japanese, Korean",
             Self::WhisperTiny => "Whisper Tiny · Multilingual",
             Self::WhisperBase => "Whisper Base · Multilingual",
             Self::WhisperSmall => "Whisper Small · Multilingual",
@@ -470,6 +561,7 @@ impl DictationModel {
             Self::ParakeetV2 | Self::ParakeetUnifiedEn => "English speech",
             Self::ParakeetV3 => "25 European languages",
             Self::Qwen3Asr => "30 languages + 22 Chinese dialects · macOS 15+",
+            Self::SenseVoiceSmall => "Mandarin, Cantonese, English, Japanese and Korean",
             Self::WhisperTiny
             | Self::WhisperBase
             | Self::WhisperSmall
@@ -487,6 +579,8 @@ impl DictationModel {
             // FluidAudio's own folder name for this repository.
             Self::ParakeetUnifiedEn => "parakeet-unified-en-0.6b",
             Self::Qwen3Asr => "qwen3-asr-0.6b/f32",
+            // FluidAudio's own folder name for this repository.
+            Self::SenseVoiceSmall => "sensevoice-small",
             Self::WhisperTiny => "whisper.cpp/tiny",
             Self::WhisperBase => "whisper.cpp/base",
             Self::WhisperSmall => "whisper.cpp/small",
@@ -516,7 +610,7 @@ impl DictationModel {
         match self {
             Self::ParakeetV2 => PARAKEET_V2_JOINT_MODEL,
             Self::ParakeetV3 => PARAKEET_V3_JOINT_MODEL,
-            Self::ParakeetUnifiedEn | Self::Qwen3Asr => "",
+            Self::ParakeetUnifiedEn | Self::Qwen3Asr | Self::SenseVoiceSmall => "",
             Self::WhisperTiny
             | Self::WhisperBase
             | Self::WhisperSmall
@@ -536,7 +630,11 @@ impl DictationModel {
             Self::WhisperLargeV3 => Some("large-v3"),
             Self::WhisperLargeV3Turbo => Some("large-v3-turbo"),
             Self::WhisperLargeV3TurboQ5 => Some("large-v3-turbo-q5_0"),
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
+            Self::ParakeetV2
+            | Self::ParakeetV3
+            | Self::ParakeetUnifiedEn
+            | Self::Qwen3Asr
+            | Self::SenseVoiceSmall => None,
         }
     }
 
@@ -549,7 +647,11 @@ impl DictationModel {
             Self::WhisperLargeV3 => Some("ggml-large-v3.bin"),
             Self::WhisperLargeV3Turbo => Some("ggml-large-v3-turbo.bin"),
             Self::WhisperLargeV3TurboQ5 => Some("ggml-large-v3-turbo-q5_0.bin"),
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
+            Self::ParakeetV2
+            | Self::ParakeetV3
+            | Self::ParakeetUnifiedEn
+            | Self::Qwen3Asr
+            | Self::SenseVoiceSmall => None,
         }
     }
 
@@ -562,7 +664,11 @@ impl DictationModel {
             Self::WhisperLargeV3 => Some(3_095_033_483),
             Self::WhisperLargeV3Turbo => Some(1_624_555_275),
             Self::WhisperLargeV3TurboQ5 => Some(574_041_195),
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
+            Self::ParakeetV2
+            | Self::ParakeetV3
+            | Self::ParakeetUnifiedEn
+            | Self::Qwen3Asr
+            | Self::SenseVoiceSmall => None,
         }
     }
 
@@ -589,7 +695,11 @@ impl DictationModel {
             Self::WhisperLargeV3Turbo => {
                 Some("1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69")
             }
-            Self::ParakeetV2 | Self::ParakeetV3 | Self::ParakeetUnifiedEn | Self::Qwen3Asr => None,
+            Self::ParakeetV2
+            | Self::ParakeetV3
+            | Self::ParakeetUnifiedEn
+            | Self::Qwen3Asr
+            | Self::SenseVoiceSmall => None,
         }
     }
 
@@ -1061,11 +1171,13 @@ pub fn model_files_present_for(model_directory: &Path, model: DictationModel) ->
                 .is_some_and(|expected| metadata.len() == expected);
     }
 
-    if model == DictationModel::ParakeetUnifiedEn {
-        // Every pinned file, at its pinned size: an interrupted download is never "installed".
-        return model
-            .pinned_files()
-            .is_some_and(|files| crate::model_download::files_present(model_directory, files));
+    // Qwen3 keeps its older check below: a folder FluidAudio 0.14.8 downloaded holds more
+    // files than the pinned list and must still count.
+    if model != DictationModel::Qwen3Asr {
+        if let Some(files) = model.pinned_files() {
+            // Every pinned file, at its pinned size: an interrupted download is never "installed".
+            return crate::model_download::files_present(model_directory, files);
+        }
     }
 
     if model == DictationModel::Qwen3Asr {
@@ -2182,7 +2294,7 @@ mod model_catalogue_tests {
             assert!(!model.display_name().is_empty());
             assert!(!model.supported_languages().is_empty());
         }
-        assert_eq!(ids.len(), 11);
+        assert_eq!(ids.len(), 12);
         assert_eq!(DictationModel::from_id("parakeet_unified"), None);
         assert_eq!(DictationModel::from_id("PARAKEET_UNIFIED_EN"), None);
         assert_eq!(DictationModel::from_id(""), None);
@@ -2413,6 +2525,154 @@ mod model_catalogue_tests {
             assert_eq!(file.remote, format!("f32/{}", file.local));
             assert!(old_names.contains(&file.local.split('/').next().unwrap()));
         }
+    }
+
+    #[test]
+    fn sensevoice_has_its_own_id_name_languages_folder_and_pinned_int8_files() {
+        use super::{
+            join_sensevoice_chunks, sensevoice_chunk_ranges, sensevoice_language_index,
+            transcribe_sensevoice_chunks, SENSEVOICE_LANGUAGES,
+        };
+        let model = DictationModel::SenseVoiceSmall;
+        assert_eq!(DictationModel::from_id("sensevoice_small"), Some(model));
+        assert_eq!(model.id(), "sensevoice_small");
+        assert_eq!(
+            model.display_name(),
+            "SenseVoice · Chinese, Japanese, Korean"
+        );
+        assert_eq!(
+            model.supported_languages(),
+            "Mandarin, Cantonese, English, Japanese and Korean"
+        );
+        assert_eq!(
+            model_cache_directory(Path::new("/Users/test-user"), model),
+            Path::new(
+                "/Users/test-user/Library/Application Support/FluidAudio/Models/sensevoice-small"
+            )
+        );
+        // Not a Parakeet model: no dictionary model, no live session, no Whisper file.
+        assert!(!model.is_parakeet());
+        assert!(!removes_parakeet_vocabulary(model, false));
+        assert!(!model.keeps_live_session());
+        assert!(model.whisper_variant().is_none());
+        assert!(!model.whisper_supports_english_translation());
+
+        let files = model.pinned_files().expect("pinned files");
+        assert_eq!(files.repository, "FluidInference/sensevoice-small-coreml");
+        assert_eq!(files.commit, "74bdbe74b2258f25b5400db72f6cbfbef7c74ded");
+        assert_eq!(files.total_bytes(), 239_913_714);
+        let mut top: Vec<&str> = files
+            .files
+            .iter()
+            .map(|file| file.local.split('/').next().unwrap())
+            .collect();
+        top.dedup();
+        // The int8 encoder only: no fp16 or fp32 copy.
+        assert_eq!(
+            top,
+            [
+                "SenseVoiceSmall_int8.mlmodelc",
+                "SenseVoicePreprocessor.mlmodelc",
+                "config.json",
+                "vocab.json"
+            ]
+        );
+        for file in files.files {
+            assert_eq!(file.remote, file.local);
+            assert_eq!(file.sha256.len(), 64);
+            assert!(file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert!(file.size > 0);
+        }
+
+        // Installed only with every file at its pinned size.
+        let folder = Folder::new("sensevoice");
+        assert!(!model_files_present_for(&folder.0, model));
+        for file in files.files {
+            sparse(&folder.0.join(file.local), file.size);
+        }
+        assert!(model_files_present_for(&folder.0, model));
+        for file in files.files {
+            let path = folder.0.join(file.local);
+            fs::remove_file(&path).expect("remove file");
+            assert!(
+                !model_files_present_for(&folder.0, model),
+                "{} missing",
+                file.local
+            );
+            sparse(&path, file.size + 1);
+            assert!(
+                !model_files_present_for(&folder.0, model),
+                "{} long",
+                file.local
+            );
+            sparse(&path, file.size);
+        }
+        assert!(model_files_present_for(&folder.0, model));
+
+        // The language the model is told: its five, or 0 to detect it.
+        for (language, index) in [("zh", 3), ("en", 4), ("yue", 7), ("ja", 11), ("ko", 12)] {
+            assert_eq!(sensevoice_language_index(Some(language)), index);
+            assert!(SENSEVOICE_LANGUAGES.contains(&language));
+        }
+        assert_eq!(SENSEVOICE_LANGUAGES.len(), 5);
+        for language in [None, Some("auto"), Some("ta"), Some(""), Some("ZH")] {
+            assert_eq!(sensevoice_language_index(language), 0);
+        }
+
+        // Up to 30 s is one piece; longer sound is 25 s pieces that cover it once, in order.
+        assert!(sensevoice_chunk_ranges(0).is_empty());
+        assert_eq!(sensevoice_chunk_ranges(1), [0..1]);
+        assert_eq!(sensevoice_chunk_ranges(480_000), [0..480_000]);
+        assert_eq!(
+            sensevoice_chunk_ranges(480_001),
+            [0..400_000, 400_000..480_001]
+        );
+        assert_eq!(
+            sensevoice_chunk_ranges(1_200_000),
+            [0..400_000, 400_000..800_000, 800_000..1_200_000]
+        );
+
+        // Pieces are joined with a space, except Chinese or Japanese next to itself.
+        let join = |parts: &[&str]| {
+            join_sensevoice_chunks(
+                &parts
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            join(&["Hello there.", " Next part. "]),
+            "Hello there. Next part."
+        );
+        assert_eq!(
+            join(&["今天天气很好，", "我们去公园。"]),
+            "今天天气很好，我们去公园。"
+        );
+        assert_eq!(join(&["こんにちは", "世界"]), "こんにちは世界");
+        assert_eq!(join(&["안녕하세요", "반갑습니다"]), "안녕하세요 반갑습니다");
+        assert_eq!(join(&["今天", "OK"]), "今天 OK");
+        assert_eq!(join(&["", "only", ""]), "only");
+        assert_eq!(join(&[]), "");
+
+        let samples = vec![0.0_f32; 900_000];
+        let mut lengths = Vec::new();
+        let text = transcribe_sensevoice_chunks(&samples, |chunk| {
+            lengths.push(chunk.len());
+            Ok(format!("piece {}", lengths.len()))
+        });
+        assert_eq!(text, Ok("piece 1 piece 2 piece 3".to_string()));
+        assert_eq!(lengths, [400_000, 400_000, 100_000]);
+        assert_eq!(
+            transcribe_sensevoice_chunks(&[], |_| Ok(String::new())),
+            Err("SenseVoice received no audio samples".to_string())
+        );
+        let mut attempts = 0;
+        let failed = transcribe_sensevoice_chunks(&samples, |_| {
+            attempts += 1;
+            Err("inference failed".to_string())
+        });
+        assert_eq!((attempts, failed), (1, Err("inference failed".to_string())));
     }
 
     #[test]

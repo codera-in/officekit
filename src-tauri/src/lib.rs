@@ -390,7 +390,9 @@ mod update_install;
 mod window_manager;
 mod window_runtime;
 mod workspace_native;
-pub use dictation::transcribe_qwen3_chunks;
+pub use dictation::{
+    sensevoice_language_index, transcribe_qwen3_chunks, transcribe_sensevoice_chunks,
+};
 
 struct BackendApiToken(String);
 /// What agents use instead of the API token.
@@ -2203,6 +2205,7 @@ fn load_cached_speech_model(
         DictationModel::ParakeetV3 => engine.init_asr_version_cached(3, path),
         DictationModel::ParakeetUnifiedEn => engine.init_unified_asr_cached(path),
         DictationModel::Qwen3Asr => engine.init_qwen3_asr_cached(path),
+        DictationModel::SenseVoiceSmall => engine.init_sensevoice_cached(path),
         _ => return Err("The selected speech engine is unavailable".into()),
     }
     .map_err(|_| "Could not load the cached local speech model. Prepare it again".to_string())?;
@@ -3040,6 +3043,20 @@ fn decode_speech(
                     .map(|result| result.text)
                     .map_err(|_| "Local Qwen3 transcription failed".to_string())
             }),
+            DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
+        },
+        DictationModel::SenseVoiceSmall => match engine {
+            _ if translate_to_english => {
+                Err("Choose Whisper Medium or Large v3 to translate speech into English".into())
+            }
+            DictationEngine::Fluid(engine) => {
+                let language = dictation::sensevoice_language_index(spoken_language);
+                dictation::transcribe_sensevoice_chunks(samples, |chunk| {
+                    engine
+                        .sensevoice_transcribe(chunk, language)
+                        .map_err(|_| "Local SenseVoice transcription failed".to_string())
+                })
+            }
             DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
         },
         DictationModel::WhisperTiny
@@ -5815,6 +5832,32 @@ fn ensure_pinned_model_files(
 }
 
 #[cfg(target_os = "macos")]
+/// Whether `model` can be told which language to expect. Whisper takes any listed language;
+/// SenseVoice takes the five it was trained to be told; the other models take none.
+fn spoken_language_allowed(model: DictationModel, language: Option<&str>) -> Result<(), String> {
+    let Some(language) = language else {
+        return Ok(());
+    };
+    if model == DictationModel::SenseVoiceSmall {
+        return if dictation::SENSEVOICE_LANGUAGES.contains(&language) {
+            Ok(())
+        } else {
+            Err(
+                "SenseVoice takes Mandarin, Cantonese, English, Japanese or Korean, or Auto-detect"
+                    .into(),
+            )
+        };
+    }
+    // Cantonese is offered for SenseVoice only.
+    if model.whisper_variant().is_none() || language == "yue" {
+        return Err(
+            "Spoken-language hints are available with Whisper models and SenseVoice".into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 fn pinned_progress(progress: model_download::InstallProgress) -> DictationModelProgress {
     DictationModelProgress {
         phase: if progress.verifying {
@@ -6306,7 +6349,9 @@ fn dictation_set_spoken_language(
     ];
     let selected = if language == "auto" {
         None
-    } else if LANGUAGES.contains(&language.as_str()) {
+    } else if LANGUAGES.contains(&language.as_str())
+        || dictation::SENSEVOICE_LANGUAGES.contains(&language.as_str())
+    {
         Some(language)
     } else {
         return Err("Choose a supported spoken language or Auto-detect".into());
@@ -6318,9 +6363,7 @@ fn dictation_set_spoken_language(
     if current.capture_active || current.meeting_recording {
         return Err("Stop recording before changing the spoken language".into());
     }
-    if selected.is_some() && current.model.whisper_variant().is_none() {
-        return Err("Spoken-language hints are available with Whisper models".into());
-    }
+    spoken_language_allowed(current.model, selected.as_deref())?;
     current.spoken_language = selected.clone();
     Ok(selected)
 }
@@ -6650,12 +6693,18 @@ fn dictation_prepare_model(
                                     .map(|()| DictationEngine::Fluid(engine))
                                     .map_err(|_| "Could not load Parakeet v3".to_string())
                             }
-                            DictationModel::ParakeetUnifiedEn | DictationModel::Qwen3Asr => {
+                            DictationModel::ParakeetUnifiedEn
+                            | DictationModel::Qwen3Asr
+                            | DictationModel::SenseVoiceSmall => {
                                 ensure_pinned_model_files(model, &app).and_then(|directory| {
-                                    let loaded = if model == DictationModel::Qwen3Asr {
-                                        engine.init_qwen3_asr_cached(&directory)
-                                    } else {
-                                        engine.init_unified_asr_cached(&directory)
+                                    let loaded = match model {
+                                        DictationModel::Qwen3Asr => {
+                                            engine.init_qwen3_asr_cached(&directory)
+                                        }
+                                        DictationModel::SenseVoiceSmall => {
+                                            engine.init_sensevoice_cached(&directory)
+                                        }
+                                        _ => engine.init_unified_asr_cached(&directory),
                                     };
                                     loaded
                                         .map(|()| DictationEngine::Fluid(engine))
@@ -8028,6 +8077,53 @@ mod tests {
                 model.joint_model(),
             ],
             &["parakeet_vocab.json"],
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_whisper_and_sensevoice_take_a_spoken_language_and_sensevoice_only_its_five() {
+        use super::{spoken_language_allowed, DictationModel};
+        for model in DictationModel::ALL {
+            assert_eq!(
+                spoken_language_allowed(model, None),
+                Ok(()),
+                "{}",
+                model.id()
+            );
+            let takes_tamil = spoken_language_allowed(model, Some("ta")).is_ok();
+            assert_eq!(
+                takes_tamil,
+                model.whisper_variant().is_some(),
+                "{}",
+                model.id()
+            );
+            let takes_japanese = spoken_language_allowed(model, Some("ja")).is_ok();
+            assert_eq!(
+                takes_japanese,
+                model.whisper_variant().is_some() || model == DictationModel::SenseVoiceSmall,
+                "{}",
+                model.id()
+            );
+            // Cantonese is SenseVoice's alone.
+            assert_eq!(
+                spoken_language_allowed(model, Some("yue")).is_ok(),
+                model == DictationModel::SenseVoiceSmall,
+                "{}",
+                model.id()
+            );
+        }
+        for language in crate::dictation::SENSEVOICE_LANGUAGES {
+            assert!(
+                spoken_language_allowed(DictationModel::SenseVoiceSmall, Some(language)).is_ok()
+            );
+        }
+        assert_eq!(
+            spoken_language_allowed(DictationModel::SenseVoiceSmall, Some("ta")),
+            Err(
+                "SenseVoice takes Mandarin, Cantonese, English, Japanese or Korean, or Auto-detect"
+                    .to_string()
+            )
         );
     }
 

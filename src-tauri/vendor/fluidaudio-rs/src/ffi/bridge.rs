@@ -43,6 +43,18 @@ extern "C" {
     fn fluidaudio_unified_live_finish(bridge: *mut std::ffi::c_void, out_text: *mut *mut i8)
         -> i32;
     fn fluidaudio_unified_live_stop(bridge: *mut std::ffi::c_void);
+    fn fluidaudio_initialize_sensevoice_cached(
+        bridge: *mut std::ffi::c_void,
+        directory: *const i8,
+    ) -> i32;
+    fn fluidaudio_is_sensevoice_available(bridge: *mut std::ffi::c_void) -> i32;
+    fn fluidaudio_sensevoice_transcribe(
+        bridge: *mut std::ffi::c_void,
+        samples: *const f32,
+        count: u32,
+        language: i32,
+        out_text: *mut *mut i8,
+    ) -> i32;
     fn fluidaudio_initialize_asr_version(
         bridge: *mut std::ffi::c_void,
         version: i32,
@@ -391,6 +403,42 @@ impl FluidAudioBridge {
 
     pub fn unified_live_stop(&self) {
         unsafe { fluidaudio_unified_live_stop(self.ptr) };
+    }
+
+    pub fn initialize_sensevoice_cached(&self, directory: &std::path::Path) -> Result<(), String> {
+        let directory = CString::new(directory.as_os_str().as_encoded_bytes())
+            .map_err(|_| "Invalid model directory".to_string())?;
+        let result =
+            unsafe { fluidaudio_initialize_sensevoice_cached(self.ptr, directory.as_ptr()) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err("Cached SenseVoice models could not be loaded".to_string())
+        }
+    }
+
+    pub fn is_sensevoice_available(&self) -> bool {
+        unsafe { fluidaudio_is_sensevoice_available(self.ptr) != 0 }
+    }
+
+    pub fn sensevoice_transcribe(&self, samples: &[f32], language: i32) -> Result<String, String> {
+        if samples.is_empty() || samples.len() > u32::MAX as usize {
+            return Err("Audio must hold between 1 and 4294967295 samples".to_string());
+        }
+        let mut text_ptr: *mut i8 = std::ptr::null_mut();
+        let result = unsafe {
+            fluidaudio_sensevoice_transcribe(
+                self.ptr,
+                samples.as_ptr(),
+                samples.len() as u32,
+                language,
+                &mut text_ptr,
+            )
+        };
+        if result != 0 {
+            return Err("SenseVoice transcription failed".to_string());
+        }
+        Ok(Self::take_string(text_ptr))
     }
 
     /// Copies a string the Swift side allocated and frees it. Null is the empty string.

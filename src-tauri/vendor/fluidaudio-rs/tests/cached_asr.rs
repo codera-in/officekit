@@ -36,6 +36,21 @@ fn parakeet_unified_needs_a_model_folder_and_a_loaded_model_for_a_live_session()
 }
 
 #[test]
+fn sensevoice_needs_a_model_folder_and_a_loaded_model() {
+    let audio = FluidAudio::new().expect("bridge creation");
+    assert!(audio.init_sensevoice_cached(Path::new("bad\0path")).is_err());
+    let missing = std::env::temp_dir().join(format!(
+        "officekit-missing-sensevoice-model-{}",
+        std::process::id()
+    ));
+    assert!(!missing.exists());
+    assert!(audio.init_sensevoice_cached(&missing).is_err());
+    assert!(!audio.is_sensevoice_available());
+    assert!(audio.sensevoice_transcribe(&[0.0; 160], 0).is_err());
+    assert!(audio.sensevoice_transcribe(&[], 0).is_err());
+}
+
+#[test]
 fn vocabulary_rejects_unsafe_terms_and_is_inactive_without_the_vocabulary_model() {
     let audio = FluidAudio::new().expect("bridge creation");
     assert!(audio

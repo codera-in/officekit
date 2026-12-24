@@ -179,3 +179,71 @@ pub const QWEN3_ASR_F32: PinnedModel = PinnedModel {
         },
     ],
 };
+
+/// FluidInference/sensevoice-small-coreml at 74bdbe74b2258f25b5400db72f6cbfbef7c74ded (2026-09-25): 10 files, 239,913,714 bytes.
+pub const SENSEVOICE_SMALL_INT8: PinnedModel = PinnedModel {
+    repository: "FluidInference/sensevoice-small-coreml",
+    commit: "74bdbe74b2258f25b5400db72f6cbfbef7c74ded",
+    files: &[
+        PinnedFile {
+            remote: "SenseVoiceSmall_int8.mlmodelc/analytics/coremldata.bin",
+            local: "SenseVoiceSmall_int8.mlmodelc/analytics/coremldata.bin",
+            size: 243,
+            sha256: "ab5e9ee0d49e1f88838f1c2178cbe58a20dac12b50c4da803a75a54c6229845a",
+        },
+        PinnedFile {
+            remote: "SenseVoiceSmall_int8.mlmodelc/coremldata.bin",
+            local: "SenseVoiceSmall_int8.mlmodelc/coremldata.bin",
+            size: 436,
+            sha256: "55ef1c194e641418817d7d07f6bfbd8032571e800b81264caba37eb63a95335b",
+        },
+        PinnedFile {
+            remote: "SenseVoiceSmall_int8.mlmodelc/model.mil",
+            local: "SenseVoiceSmall_int8.mlmodelc/model.mil",
+            size: 1_134_696,
+            sha256: "015fe7242a15eeb2fc0ca7f908ca3a09a5826b36e7d7f704803c8bbe60c1a148",
+        },
+        PinnedFile {
+            remote: "SenseVoiceSmall_int8.mlmodelc/weights/weight.bin",
+            local: "SenseVoiceSmall_int8.mlmodelc/weights/weight.bin",
+            size: 235_373_118,
+            sha256: "dab122c65d5043cba5b47561d5c1d3a049dd123c662e802d9dbce8fdd0505a38",
+        },
+        PinnedFile {
+            remote: "SenseVoicePreprocessor.mlmodelc/analytics/coremldata.bin",
+            local: "SenseVoicePreprocessor.mlmodelc/analytics/coremldata.bin",
+            size: 243,
+            sha256: "5bdb0b132e48c7e852ec18eeba7e217b6cb7153e6a939ce76b5ed17242e956dd",
+        },
+        PinnedFile {
+            remote: "SenseVoicePreprocessor.mlmodelc/coremldata.bin",
+            local: "SenseVoicePreprocessor.mlmodelc/coremldata.bin",
+            size: 330,
+            sha256: "e64cc73b2a9b01bad799a23874bc20dba3cf3342c23e3f60012c3e884f682944",
+        },
+        PinnedFile {
+            remote: "SenseVoicePreprocessor.mlmodelc/model.mil",
+            local: "SenseVoicePreprocessor.mlmodelc/model.mil",
+            size: 15_008,
+            sha256: "1b9b18be0a35b11165269b1ca071a30af736deb314d8bd82d9540c769137a70e",
+        },
+        PinnedFile {
+            remote: "SenseVoicePreprocessor.mlmodelc/weights/weight.bin",
+            local: "SenseVoicePreprocessor.mlmodelc/weights/weight.bin",
+            size: 3_037_504,
+            sha256: "69c630a115da5e4db36ec41662f0b776c0ef33ec6776d86f8cdaaba022518396",
+        },
+        PinnedFile {
+            remote: "config.json",
+            local: "config.json",
+            size: 72,
+            sha256: "48f765a7762683314caba37d69e995f857d9668cce1c9c5a9a769f71b5049489",
+        },
+        PinnedFile {
+            remote: "vocab.json",
+            local: "vocab.json",
+            size: 352_064,
+            sha256: "a2594fc1474e78973149cba8cd1f603ebed8c39c7decb470631f66e70ce58e97",
+        },
+    ],
+};
