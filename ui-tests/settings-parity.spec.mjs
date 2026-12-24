@@ -1,0 +1,125 @@
+import { expect, test } from '@playwright/test';
+import { buttonCount } from './catalogue-real.mjs';
+import { calls, openSettings, pane, startSettings } from './settings-stub.mjs';
+
+// What the parked settings specs held that the live Settings specs do not (legacy/ui-tests/general-settings,
+// global-desktop-settings, agent-settings, window-layout .spec.mjs): a refused permission, the speech model changed from
+// Settings, a Mac that has not run setup, an earlier install's setup flag, and a setting opened from search.
+// The shell is the stub of settings-stub.mjs; every command is logged.
+const granted = { permission: 'granted', message: 'Allowed', input_available: true };
+const NATIVE = {
+  dictation_model_status: 'fn:(a,w)=>({ model_id: w.__model || "parakeet_v3", state: w.__prep ? "preparing" : (w.__have || ["parakeet_v3", "whisper_small"]).includes(w.__model || "parakeet_v3") ? "ready" : "missing", message: "", progress: w.__prep ? { fraction: 0.4, bytes_downloaded: 60000000, bytes_total: 150000000 } : null })',
+  dictation_model_inventory: [{ model_id: 'parakeet_v3', model: 'Parakeet v3', state: 'ready', size_bytes: 587202560 }, { model_id: 'whisper_small', model: 'Whisper Small', state: 'ready', size_bytes: 511705088 }],
+  dictation_model_select: 'fn:(a,w)=>{ w.__model = a.modelId; return { model_id: a.modelId, state: ["parakeet_v3", "whisper_small"].includes(a.modelId) ? "ready" : "missing", message: "" }; }',
+  dictation_prepare_model: 'fn:(a,w)=>{ w.__prep = true; return new Promise(() => {}); }',
+  dictation_microphone_permission: granted, dictation_accessibility_permission: granted,
+  dictation_screen_recording_permission: { permission: 'undetermined' }, calendar_permission_status: { permission: 'granted' },
+  dictation_hotkey_status: { key: 'right_option', state: 'disabled', custom_binding: null },
+  dictation_set_spoken_language: 'fn:a=>a.language',
+  speech_coach_status: { settings: { enabled: false, paused: false, context: 'casual', focus: 'pace', targetPaceMin: 120, targetPaceMax: 170, placement: 'bottom_left', overlayVisible: false } },
+  raw_audio_status: { count: 0, bytes: 0 },
+  crash_restart_status: false, finder_open_in_status: true, quick_controls_status: { desktops: true },
+  app_settings_status: 'fn:(a,w)=>w.__app || (w.__app = { setupDone: true, setupVersion: 1, setupCompletedAt: "2026-11-03", modelId: "parakeet_v3" })',
+  app_settings_save: 'fn:(a,w)=>{ w.__app = { ...w.__app, ...a.update }; return w.__app; }',
+};
+
+const row = (page, id) => pane(page).locator(`[data-perm="${id}"]`);
+
+test('Permissions: a refused microphone opens System Settings instead of asking; an access already allowed has nothing to press', async ({ page }) => {
+  const problems = await startSettings(page, { native: { ...NATIVE, dictation_microphone_permission: { permission: 'denied' } } });
+  await openSettings(page, 'permissions');
+  await expect(row(page, 'microphone')).toContainText('Denied in System Settings');
+  await expect(row(page, 'microphone').locator('[data-pgallow]')).toHaveText('Open System Settings');
+  await expect(row(page, 'calendar')).toContainText('Allowed');
+  await expect(row(page, 'calendar').locator('[data-pgallow]')).toHaveCount(0);
+  await expect(row(page, 'accessibility').locator('[data-pgallow]')).toHaveCount(0);
+  await expect(row(page, 'screen').locator('[data-pgallow]')).toHaveText('Allow');
+  // Allow and Open System Settings are row links: the pane has no counted button.
+  expect(await buttonCount(page)).toBe(0);
+  await row(page, 'microphone').locator('[data-pgallow]').click();
+  await expect.poll(() => calls(page, 'dictation_open_permission_settings')).toEqual([{ kind: 'microphone' }]);
+  expect(await calls(page, 'dictation_request_microphone_permission')).toEqual([]);
+  // The switch that needs it says where to allow it and cannot be turned on.
+  await openSettings(page, 'dictation');
+  const sw = pane(page).locator('[data-sk="dict.on"]');
+  await expect(sw).toHaveAttribute('aria-disabled', 'true');
+  await expect(sw).toContainText('Needs Microphone · allow it in Permissions');
+  await sw.click({ force: true });
+  expect(await calls(page, 'dictation_hotkey_enable')).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test('Dictation: a model already on this Mac is switched to with no download, and Whisper lets the spoken language be chosen', async ({ page }) => {
+  await startSettings(page, { native: NATIVE });
+  await openSettings(page, 'dictation');
+  const model = pane(page).locator('[data-sk="dict.model"]');
+  await expect(model).toHaveValue('parakeet_v3');
+  await expect(pane(page).locator('[data-sk="dict.lang"]')).toBeDisabled();
+  await model.selectOption('whisper_small');
+  await expect.poll(() => calls(page, 'dictation_model_select')).toEqual([{ modelId: 'whisper_small' }]);
+  await expect(pane(page).locator('[data-sk="dict.model"]')).toHaveValue('whisper_small');
+  await expect(pane(page).locator('.scard', { hasText: 'Speech model' }).locator('.chip-ok').first()).toHaveText('Downloaded');
+  expect(await calls(page, 'dictation_prepare_model')).toEqual([]);
+  await expect.poll(() => page.evaluate(() => window.__app.modelId)).toBe('whisper_small');
+  const lang = pane(page).locator('[data-sk="dict.lang"]');
+  await expect(lang).toBeEnabled();
+  await lang.selectOption('ta');
+  await expect.poll(async () => (await calls(page, 'dictation_set_spoken_language')).at(-1)).toEqual({ language: 'ta' });
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+test('Dictation: a model that is not on this Mac is chosen, downloaded in the background and shown with its progress; the choice is kept', async ({ page }) => {
+  await startSettings(page, { native: NATIVE });
+  await openSettings(page, 'dictation');
+  await pane(page).locator('[data-sk="dict.model"]').selectOption('whisper_medium');
+  await expect.poll(() => calls(page, 'dictation_model_select')).toEqual([{ modelId: 'whisper_medium' }]);
+  await expect.poll(async () => (await calls(page, 'dictation_prepare_model')).length).toBe(1);
+  const card = pane(page).locator('.scard', { hasText: 'Speech model' });
+  await expect(card).toContainText('40%');
+  await expect(pane(page).locator('[data-sk="dict.model"]')).toHaveValue('whisper_medium');
+  await expect.poll(() => page.evaluate(() => window.__app.modelId)).toBe('whisper_medium');
+  // Leaving the pane and coming back: still the chosen model, still one download.
+  await openSettings(page, 'general');
+  await openSettings(page, 'dictation');
+  await expect(pane(page).locator('[data-sk="dict.model"]')).toHaveValue('whisper_medium');
+  expect(await calls(page, 'dictation_prepare_model')).toHaveLength(1);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+test('a Mac that has not run setup says so in General and Run setup opens it', async ({ page }) => {
+  await startSettings(page, { native: { ...NATIVE, app_settings_status: 'fn:(a,w)=>w.__app || (w.__app = { setupDone: false, setupVersion: 1 })' } });
+  await openSettings(page, 'general');
+  const setup = pane(page).locator('.srow', { hasText: 'This Mac is not set up yet' });
+  await expect(setup).toContainText('The launcher, clipboard, window layouts and speech model are off until you run setup.');
+  await expect(setup.locator('[data-act="setup"]')).toHaveText('Run setup');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await setup.locator('[data-act="setup"]').click();
+  await expect(page.locator('#setup.on #pg-st')).toHaveText('What OfficeKit needs, and why');
+});
+
+test('the pane last opened is the one Settings opens on after a restart', async ({ page }) => {
+  await startSettings(page, { native: NATIVE });
+  await openSettings(page, 'clipboard');
+  await page.reload();
+  await expect(page.locator('#v-start')).toBeVisible();
+  await page.locator('[data-nav="settings"]').click();
+  await expect(page.locator('#v-settings h1')).toHaveText(/Clipboard/);
+  await expect(page.locator('#v-settings [data-set="clipboard"]')).toHaveAttribute('aria-current', 'page');
+});
+
+test('a setting opened from search is brought into view and picked out, then the mark goes', async ({ page }) => {
+  await startSettings(page, { native: NATIVE });
+  await page.keyboard.press('Meta+k');
+  await page.locator('#pin').fill('restart after a crash');
+  // The setting is the first row, so Return opens it.
+  await expect(page.locator('#presults .res').first()).toContainText('Restart after a crash');
+  await expect(page.locator('#presults .res').first()).toContainText('Settings › General');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#v-settings h1')).toContainText('General');
+  const hit = page.locator('#v-settings .ps-hl');
+  await expect(hit).toContainText('Restart after a crash');
+  await expect(hit).toBeInViewport();
+  await expect(page.locator('#v-settings [data-set="general"]')).toHaveAttribute('aria-current', 'page');
+  await expect(hit).toHaveCount(0, { timeout: 6000 });
+  // (The old page also moved the keyboard focus to the row's control; here it stays in the closed search: ledger, Gaps.)
+});
