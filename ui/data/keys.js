@@ -26,8 +26,6 @@
   const ROLES = ['button', 'checkbox', 'switch', 'radio', 'menuitem', 'menuitemcheckbox', 'menuitemradio'];
   const CONTROL = ['a:not([href]):not([download])', ...ROLES.map(role => `[role="${role}"]:not(${NATIVE})`)].map(s => `${s}:not([tabindex])`).join(',');
   const STOPS = 'a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]';
-  const FIELD = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),select,textarea';
-  const LEAVE = '[data-act="close"]';
   const DISABLED = ['disabled', 'aria-disabled'];
 
   const off = el => el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
@@ -87,10 +85,10 @@
     let open = false, opener = null, held = [];
     const inside = () => box.contains(document.activeElement);
     const enter = () => {
-      if (inside() && document.activeElement !== box) return; // the page chose a field itself
-      // A field to type in first; else the way out (Close, Cancel, Keep), never the action a slip of Return would run.
-      const all = stops(box), first = all.find(el => el.matches(FIELD)) || all.find(el => el.matches(LEAVE)) || all[0];
-      if (first) return first.focus({ preventScroll: true });
+      // The dialog itself, not a control in it: VoiceOver reads the dialog, Tab goes to its first control, a Return
+      // still on its way presses nothing, and no field is entered that the person did not choose (a focused field
+      // lights up, and letting go of it can move the page under a click). A field the page chose itself is left.
+      if (inside()) return;
       if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
       box.focus({ preventScroll: true });
     };

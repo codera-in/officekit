@@ -153,24 +153,26 @@ test('the dialog: focus goes in, the window behind is inert, Tab goes round insi
   const fill = (...kids) => { for (const k of sheet.children.slice()) k.remove(); sheet.append(...kids); };
   const show = on => { sheet.setAttribute('class', on ? 'sheet on' : 'sheet'); t.seen(sheet, [{ type: 'attributes', target: sheet }]); t.later(); };
   const act = h('a', { id: 'act', 'data-act': 'deactivate' }), copy = h('button', { id: 'copy', class: 'btn' }), close = h('button', { id: 'close', class: 'btn primary', 'data-act': 'close' }), gone = h('button', { id: 'gone', hidden: '' }), dim = h('button', { id: 'dim', disabled: '' });
-  // Opened from a link: the way out has focus, not the first control (which here deactivates the Mac).
-  opener.focus(); fill(act, copy, gone, dim, close); t.seen(doc.body, [{ type: 'childList', addedNodes: [act], removedNodes: [] }]); show(true);
-  assert.equal(doc.activeElement, close);
+  // Opened from a link: the dialog itself has focus, not a control in it (the first one here deactivates the Mac).
+  opener.focus(); fill(act, copy, gone, dim, close); t.seen(doc.body, [{ type: 'childList', addedNodes: [act], removedNodes: [] }]);
+  sheet.setAttribute('class', 'sheet on'); t.seen(sheet, [{ type: 'attributes', target: sheet }]);
+  assert.notEqual(doc.activeElement, sheet, 'not while the key that opened it is still on its way'); t.later();
+  assert.equal(doc.activeElement, sheet); assert.equal(sheet.getAttribute('tabindex'), '-1');
   assert.deepEqual([win.inert, setup.inert, scrim.inert, sheet.inert, frozen.inert], [true, true, false, false, true]);
   const tab = (shift = false) => { const e = t.key(doc.activeElement, 'Tab', { shiftKey: shift }); assert.equal(e.prevented, true); return doc.activeElement.id; };
   assert.deepEqual([tab(), tab(), tab(), tab()], ['act', 'copy', 'close', 'act']); // hidden and disabled ones are passed
   assert.deepEqual([tab(true), tab(true), tab(true)], ['close', 'copy', 'act']);
   doc.activeElement = doc.body; assert.equal(tab(), 'act'); doc.activeElement = doc.body; assert.equal(tab(true), 'close');
   assert.equal(t.key(close, 'Tab', { metaKey: true }).prevented, false);
-  // Another sheet takes its place: a field first when there is one.
+  // Another sheet takes its place: the control that had focus is gone, so the dialog has it again; no field is entered.
   const field = h('input', { id: 'email' }), go = h('button', { id: 'go' });
   fill(go, field); t.seen(sheet, [{ type: 'childList', target: sheet }]); t.later();
-  assert.equal(doc.activeElement, field);
+  assert.equal(doc.activeElement, sheet); assert.equal(tab(), 'go');
   // A field the page chose itself is left.
-  go.focus(); t.seen(sheet, [{ type: 'childList', target: sheet }]); t.later(); assert.equal(doc.activeElement, go);
-  // Nothing to stop on: the dialog itself.
+  field.focus(); t.seen(sheet, [{ type: 'childList', target: sheet }]); t.later(); assert.equal(doc.activeElement, field);
+  // Nothing to stop on: Tab stays on the dialog.
   fill(h('p')); t.seen(sheet, [{ type: 'childList', target: sheet }]); t.later();
-  assert.equal(doc.activeElement, sheet); assert.equal(sheet.getAttribute('tabindex'), '-1'); assert.equal(tab(), 'sheet');
+  assert.equal(doc.activeElement, sheet); assert.equal(tab(), 'sheet');
   // Closed: the window answers again, what was inert before still is, and focus is back on the link.
   show(false);
   assert.deepEqual([win.inert, setup.inert, frozen.inert], [false, false, true]);
@@ -181,9 +183,9 @@ test('the dialog: focus goes in, the window behind is inert, Tab goes round insi
   const redrawn = h('a', { id: 'opener', 'data-act': 'licence' }); opener.remove(); win.append(redrawn);
   show(false); assert.equal(doc.activeElement, redrawn);
   // Opened with nothing focused, or the opener gone for good: focus is not sent anywhere (the browser lets go of a
-  // hidden dialog's button by itself; this stand-in does not).
-  doc.activeElement = doc.body; show(true); assert.equal(doc.activeElement, close); show(false); assert.equal(doc.activeElement, close);
-  redrawn.focus(); show(true); redrawn.remove(); show(false); assert.equal(doc.activeElement, close);
+  // hidden dialog by itself; this stand-in does not).
+  doc.activeElement = doc.body; show(true); assert.equal(doc.activeElement, sheet); show(false); assert.equal(doc.activeElement, sheet);
+  redrawn.focus(); show(true); redrawn.remove(); show(false); assert.equal(doc.activeElement, sheet);
   // A page that moved focus itself while closing keeps it.
   const next = h('input', { id: 'next' }); win.append(next, redrawn); redrawn.focus(); show(true);
   sheet.setAttribute('class', 'sheet'); win.inert = false; next.focus(); t.seen(sheet, [{ type: 'attributes', target: sheet }]);

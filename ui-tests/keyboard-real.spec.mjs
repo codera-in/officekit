@@ -136,6 +136,8 @@ test('the dialog takes focus, keeps Tab inside, leaves the window behind it iner
   await expect(sheet).toBeVisible();
   const inside = () => page.evaluate(() => document.querySelector('#sheet').contains(document.activeElement) && document.activeElement !== document.body);
   await expect.poll(inside).toBe(true);
+  // The dialog itself has focus (VoiceOver reads it; no button is under a Return still on its way), with no ring of its own.
+  expect(await page.evaluate(() => { const s = document.querySelector('#sheet'); return [document.activeElement === s, getComputedStyle(s).outlineStyle]; })).toEqual([true, 'none']);
   expect(await page.evaluate(() => [document.querySelector('#win').inert, document.querySelector('#scrim').inert, document.querySelector('#sheet').inert])).toEqual([true, false, false]);
   // Tab and Shift+Tab go round inside it, however often.
   const stops = await page.evaluate(() => [...document.querySelectorAll('#sheet a[href],#sheet button,#sheet input,#sheet select,#sheet textarea,#sheet [tabindex]')].filter(e => e.getClientRects().length && e.getAttribute('tabindex') !== '-1' && !e.disabled).length);
@@ -153,6 +155,8 @@ test('the dialog takes focus, keeps Tab inside, leaves the window behind it iner
   await link.click();
   await expect.poll(inside).toBe(true);
   await page.evaluate(() => { const s = document.querySelector('#sheet'); s.innerHTML = '<h2>Second</h2><div class="acts"><button class="btn" data-act="close">Close</button></div>'; });
+  await expect.poll(inside).toBe(true);
+  await page.keyboard.press('Tab');
   await expect(page.locator('#sheet [data-act="close"]')).toBeFocused();
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.keyboard.press('Enter');

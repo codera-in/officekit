@@ -10,6 +10,8 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: clip; background: va
 /* First launch: the window is black until the film's own window covers the screen. The intro's page is see-through
    otherwise: the real Home shows behind its setup card. */
 #intro.blackout { background: #000; }
+/* The dialog takes focus itself when it opens (ui/data/keys.js): it looks as it did, the ring is for its controls. */
+#sheet:focus { outline: 0; }
 /* Bank Statement Extractor (Phase D3b): long dates and descriptions show two lines and expand (1.0.190 statementCellMarkup). */
 .stx-cell summary{list-style:none;cursor:pointer}.stx-cell summary::-webkit-details-marker{display:none}
 .stx-cell .stx-prev{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
