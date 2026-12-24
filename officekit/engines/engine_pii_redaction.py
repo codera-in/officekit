@@ -158,9 +158,12 @@ class PiiRedactionEngine:
     def _sheets(cls, content: bytes) -> list[dict] | None:
         """The start of each sheet as rows of cells: a cell names the block that holds its words, or says a date.
         None for an odd workbook: it is reviewed as a plain list of its texts."""
+        # A cell need not say where it is (`r` is optional), and openpyxl's own error for that is no ValueError.
+        from openpyxl.utils.exceptions import CellCoordinatesException
+
         try:
             return cls._read_sheets(content)
-        except (ValueError, IndexError, KeyError, OverflowError, ElementTree.ParseError, zipfile.BadZipFile):
+        except (ValueError, IndexError, KeyError, OverflowError, ElementTree.ParseError, zipfile.BadZipFile, CellCoordinatesException):
             return None
 
     @classmethod

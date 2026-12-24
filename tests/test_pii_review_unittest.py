@@ -202,6 +202,41 @@ def test_a_workbook_is_reviewed_as_its_sheets_and_its_name_column_is_people(monk
     assert products["matches"] == [] and [match["value"] for match in people["matches"]] == ["Ada Byron"]
 
 
+def test_a_workbook_whose_cells_do_not_say_where_they_are_is_reviewed_as_a_list_of_its_texts(monkeypatch):
+    # The cell reference is optional in a sheet; small writers leave it out.
+    import re
+    openpyxl = pytest.importorskip("openpyxl")
+    monkeypatch.setattr(PiiRedactionEngine, "_read_names", staticmethod(lambda text: []))
+    book = openpyxl.Workbook()
+    for row in (["Name", "Email"], ["Jordan Ellis", MAIL]):
+        book.active.append(row)
+    saved, out = io.BytesIO(), io.BytesIO()
+    book.save(saved)
+    with zipfile.ZipFile(saved) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            data = source.read(info)
+            if info.filename.startswith("xl/worksheets/"):
+                data, stripped = re.subn(rb'(<c) r="[A-Z]+\d+"', rb"\1", data)
+                assert stripped == 4
+            target.writestr(info.filename, data)
+    content = out.getvalue()
+    found = PiiRedactionEngine.scan("customers.xlsx", content)["matches"]
+    assert [match["value"] for match in found] == [MAIL]
+    report = PiiRedactionEngine.review("customers.xlsx", content)
+    assert report["sheets"] is None and [match["value"] for match in report["matches"]] == [MAIL]
+    assert {"Name", "Email", "Jordan Ellis", MAIL} <= {block["text"] for block in report["blocks"]}
+    copy, name, _ = PiiRedactionEngine.redact("customers.xlsx", content, [found[0]["id"]], mode="redact")
+    words = zipfile.ZipFile(io.BytesIO(copy)).read("xl/worksheets/sheet1.xml").decode()
+    assert name == "customers-redacted.xlsx" and MAIL not in words and "[REDACTED]" in words and "Jordan Ellis" in words
+    with TestClient(app) as client:
+        headers = {"authorization": f"Bearer {app.state.api_token}"} if getattr(app.state, "api_token", None) else {}
+        for route in ("scan", "review"):
+            assert client.post(f"/api/privacy/pii/{route}", files={"file": ("customers.xlsx", content)}, headers=headers).status_code == 200
+        made = client.post("/api/privacy/pii/redact", files={"file": ("customers.xlsx", content)}, headers=headers,
+                           data={"selected_ids": json.dumps([found[0]["id"]])})
+        assert made.status_code == 200
+
+
 def test_the_name_reader_is_checked_and_can_be_missing():
     from types import SimpleNamespace
     from officekit.engines.engine_macos_ocr import VisionOcrError, VisionOcrUnavailable, read_names
