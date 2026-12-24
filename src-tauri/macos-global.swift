@@ -943,6 +943,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     private func showWidgetPage(_ page: WidgetPage) {
         guard isLauncher, !isDropList, widgets != nil else { return }
         dropNotice.isHidden = true
+        let cameFrom = widgetPage
         widgetPage = page
         lookingUp = false
         field.stringValue = ""
@@ -952,7 +953,8 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         if page == .none { applyFilter() } else {
             launcherList.selection = -1
             showCards()
-            widgetsView.selection = page == .choosing ? 0 : nil
+            // Back from the city question, the choice is still on Weather.
+            widgetsView.selection = page == .choosing ? (cameFrom == .city ? widgetsView.cards.firstIndex { $0.asksCity } : nil) ?? 0 : nil
             layoutPanel()
             updateFooter()
         }
