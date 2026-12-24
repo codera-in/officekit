@@ -371,6 +371,7 @@ a.link:active{display:inline-block}
 .nl-line .pt{position:absolute;width:13px;height:13px;margin:-6.5px;border-radius:50%;background:var(--art-acc);box-shadow:0 0 0 3px var(--stage);pointer-events:none}
 .nl-keys:focus-visible{outline:2px solid var(--accent);outline-offset:6px}
 .nl-at{position:absolute;width:1px;background:var(--ink-2);pointer-events:none}
+.tile .bar{background:var(--line-2)}
 .bar>i{transition:opacity .15s}.bar:has(>i.at)>i:not(.at){opacity:.4}
 .dv-chart:has(.at) :is(rect,circle):not(.at){opacity:.45}
 .nl-tip{position:absolute;left:0;top:0;z-index:60;min-width:120px;max-width:300px;padding:9px 12px 10px;border-radius:11px;background:#1c1c22;color:#fff;box-shadow:0 12px 30px -10px #0009;pointer-events:none;opacity:0;font-size:13px;line-height:20px;transition:opacity .12s,transform .16s var(--ease)}

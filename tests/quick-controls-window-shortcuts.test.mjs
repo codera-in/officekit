@@ -1,4 +1,4 @@
-// Quick controls: "Shortcuts" on the Window Manager row opens Settings › Windows (2026-12-05, "where do I change window shortcuts").
+// Quick controls: "Shortcuts" on the Window layouts tile opens Settings › Windows (2026-12-05, "where do I change window shortcuts").
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -16,16 +16,12 @@ function windowManagerRow() {
   return quick.slice(start, end);
 }
 
-test('option D: the name and chevron open Settings, and only the switch toggles', () => {
+test('the tile is the switch, and only its Shortcuts link opens Settings (approved 2026-12-23)', () => {
   const row = windowManagerRow();
-  // The row is a plain container, not a label, so tapping the name cannot flip the switch.
-  assert.match(quick, /<div class="quick-control-row" data-tool="windowManager"[^>]*>/);
-  // A link, not a button: the Quick controls spec expects no buttons on the page.
-  assert.match(row, /<a href="#" class="quick-control-open" data-open-setting="windows\.layouts"/);
-  assert.match(row, /<svg class="i quick-control-chevron"/);
-  // The switch has its own label around only the input (and the prototype's drawn switch).
-  assert.match(row, /<label class="quick-control-switch-wrap[^"]*"[^>]*>\s*<input class="quick-control-switch" type="checkbox" aria-label="Enable Window Manager"/);
-  assert.doesNotMatch(row, /quick-link quick-control-shortcuts/);
+  assert.match(row, /<input class="quick-tile-input" type="checkbox" aria-label="Enable Window Manager"/);
+  // A link, not a button: the Quick controls spec expects no buttons on the page. It lies above the switch.
+  assert.match(row, /<a href="#" class="quick-more" data-open-setting="windows\.layouts"/);
+  assert.match(quick, /\.quick-more \{ position: relative; z-index: 2;/);
 });
 
 test('the link targets a row that the settings index really has', () => {

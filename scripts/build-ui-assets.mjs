@@ -18,6 +18,20 @@ async function ensureExists(filePath, description) {
   }
 }
 
+// The faces Quick controls puts on its menu bar switches: the menu bar's own drawings (ui/data/menubar.js) and the
+// battery's (mbBuddy in ui/proto/polish.js), so the panel can't drift from what the menu bar shows.
+export async function menuBarFaces(root) {
+  const [data, polish] = await Promise.all([['data', 'menubar.js'], ['proto', 'polish.js']].map(f => readFile(path.join(root, 'ui', ...f), 'utf8')));
+  const buddy = /^const MOOD_T=[\s\S]*?^function mbBuddy\([\s\S]*?^}/m.exec(polish)?.[0];
+  if (!buddy) throw new Error('mbBuddy was not found in ui/proto/polish.js');
+  return `${data}
+(() => {
+${buddy}
+window.OfficeKitMenuBar = { ...window.OfficeKitMenuBar, icon: id => id === 'battery' ? mbBuddy(70, 'battery', '#30b854') : window.OfficeKitMenuBar.face(id, { text: '45%', value: 45, lines: ['↑ 0B/s', '↓ 2M/s'] }, 'load') };
+})();
+`;
+}
+
 export async function buildUiAssets({ root = REPO_ROOT } = {}) {
   const resolvedRoot = path.resolve(root);
   const nodeModules = path.join(resolvedRoot, 'node_modules');
@@ -120,6 +134,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(splineFont, 'LICENSE'), path.join(stage, 'licenses', 'spline-sans-mono.txt')),
     ]);
 
+    await writeFile(path.join(stage, 'officekit-menubar-faces.js'), await menuBarFaces(resolvedRoot));
     // The redesigned app (the approved prototype, ui/): officekit-app.js, .css and the window markup.
     await writeAppBundle({ root: resolvedRoot, outDir: stage });
     // The parity and motion tests' fixture build (sample data and the review harness), outside dist-ui: never shipped.

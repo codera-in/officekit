@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-23 | docs/TESTING.md | 1.20.3 → 1.20.4 | Quick controls tiles. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.3 → 1.18.0 | Quick controls: tiles that are the switch, and the menu bar faces. |
 | 2026-12-23 | docs/lld/file-intake.md | 1.0.8 → 1.1.0 | Drops on a Mac that is not activated: `officekit-file-drop-locked`, `dropped_file_take`. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.17.2 → 1.17.3 | A free tool takes a dropped file without a key; any other drop asks to activate. |
 | 2026-12-23 | docs/TESTING.md | 1.20.2 → 1.20.3 | Files dropped on free tools without a key. |

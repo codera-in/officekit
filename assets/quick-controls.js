@@ -41,6 +41,12 @@
   let trouble = {};
   let busy = false;
 
+  // The menu bar items show the faces they wear in the menu bar (ui/data/menubar.js draws both).
+  for (const slot of document.querySelectorAll('[data-face]')) {
+    const id = slot.dataset.face;
+    slot.innerHTML = window.OfficeKitMenuBar?.icon(id) || '';
+  }
+
   /** "Right Option" reads "Right ⌥", as in the menu bar. */
   function shortcutText(label) {
     if (typeof label !== 'string' || !label.trim()) return '';
@@ -49,15 +55,15 @@
 
   /** A reason short enough for the row. `setup` is the setting a second tap opens; null leaves the text to the line below. */
   function rowTrouble(text) {
-    if (/speech model/i.test(text)) return { text: 'No speech model · tap to add', setup: 'dictation.model' };
-    if (/^Connect a microphone/.test(text)) return { text: 'Connect a microphone first' };
+    if (/speech model/i.test(text)) return { text: 'Add a model', setup: 'dictation.model' };
+    if (/^Connect a microphone/.test(text)) return { text: 'No microphone' };
     return null;
   }
 
   function failed(key, error, fallback) {
     const text = errorText(error, fallback);
     trouble[key] = rowTrouble(text);
-    statusNode.textContent = trouble[key] ? '' : text;
+    statusNode.className = ''; statusNode.textContent = trouble[key] ? '' : text;
   }
 
   /** True when the tap goes to the missing part's setting instead of trying the switch again. */
@@ -66,7 +72,7 @@
     trouble = {};
     if (!setup) return false;
     try { await invoke('quick_controls_open_setting', { settingId: setup }); }
-    catch (error) { statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
+    catch (error) { statusNode.className = ''; statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
     return true;
   }
 
@@ -77,14 +83,15 @@
    */
   function subtitle(key, enabled, blocked) {
     if (trouble[key] && !enabled) return trouble[key].text;
-    if (blocked) return `Needs ${accessCommands[access[key]].label} · tap to allow`;
+    if (blocked) return `Needs ${accessCommands[access[key]].label}`;
     if (key.startsWith('menu')) return enabled ? 'In menu bar' : 'Off';
-    if (key === 'speechToText') return snapshot.speechToTextShortcut ? `hold ${shortcutText(snapshot.speechToTextShortcut)}` : '';
-    if (key === 'speechCoach') return 'tips at'; // the row's own menu says where
-    if (key === 'listenIn') return enabled ? 'listening to your practice' : 'practice on your own';
-    if (key === 'desktops') return enabled && snapshot.desktopsCurrent ? String(snapshot.desktopsCurrent) : '';
-    if (key === 'meetingRecorder') return enabled ? 'Recording' : '';
-    return '';
+    if (key === 'meetingRecorder') return enabled ? 'Press to stop' : 'Call or in person';
+    if (key === 'listenIn') return enabled ? 'Listening' : 'Solo practice';
+    if (!enabled) return 'Off';
+    if (key === 'speechCoach') return 'Tips';
+    if (key === 'speechToText') return snapshot.speechToTextShortcut ? `Hold ${shortcutText(snapshot.speechToTextShortcut)}` : 'On';
+    if (key === 'desktops') return snapshot.desktopsCurrent ? String(snapshot.desktopsCurrent) : 'On';
+    return 'On';
   }
 
   async function refreshAccess() {
@@ -120,7 +127,6 @@
       row.dataset.needsAccess = String(blocked || Boolean(trouble[key] && !enabled));
     }
     const recording = Boolean(snapshot.meetingRecorder);
-    recordLink.textContent = recording ? 'Stop' : 'Record';
     recordLink.setAttribute('aria-label', recording ? 'Stop the meeting recording' : 'Start a meeting recording');
     const until = pausedUntil();
     pauseLink.textContent = until ? 'Resume now' : 'Pause all for 1 hour';
@@ -137,7 +143,7 @@
 
   async function refresh() {
     if (!invoke) {
-      statusNode.textContent = 'Quick controls require the OfficeKit desktop app.';
+      statusNode.className = ''; statusNode.textContent = 'Quick controls require the OfficeKit desktop app.';
       return;
     }
     try {
@@ -145,7 +151,7 @@
       await refreshAccess();
       render();
     } catch (error) {
-      statusNode.textContent = errorText(error, 'Tool states could not be loaded.');
+      statusNode.className = ''; statusNode.textContent = errorText(error, 'Tool states could not be loaded.');
     }
   }
 
@@ -163,12 +169,12 @@
       const key = row.dataset.tool;
       input.disabled = true;
       if (input.checked && await openedSetup(key)) { input.checked = false; input.disabled = false; render(); return; }
-      statusNode.textContent = (input.checked ? 'Enabling ' : 'Disabling ') + names[key] + '…';
+      statusNode.className = 'sr-only'; statusNode.textContent = (input.checked ? 'Enabling ' : 'Disabling ') + names[key] + '…';
       try {
         if (input.checked) await requestAccessFor(key);
         snapshot = await invoke('quick_controls_set_tool', { tool: key, enabled: input.checked });
         render();
-        statusNode.textContent = key.startsWith('menu')
+        statusNode.className = 'sr-only'; statusNode.textContent = key.startsWith('menu')
           ? names[key] + (input.checked ? ' is on.' : ' is off.')
           : key === 'listenIn' && input.checked
             ? 'Listen In is on. Speak naturally; coaching stays on this Mac.'
@@ -200,12 +206,12 @@
     void runLink(recordLink, async () => {
       const start = !snapshot?.meetingRecorder;
       if (start && await openedSetup('meetingRecorder')) { render(); return; }
-      statusNode.textContent = start ? 'Starting the meeting recording…' : 'Stopping the meeting recording…';
+      statusNode.className = 'sr-only'; statusNode.textContent = start ? 'Starting the meeting recording…' : 'Stopping the meeting recording…';
       try {
         if (start) await requestAccessFor('meetingRecorder');
         snapshot = await invoke('quick_controls_set_tool', { tool: 'meetingRecorder', enabled: start });
         render();
-        statusNode.textContent = start ? 'Meeting recording has started on this Mac.' : 'Meeting recording stopped and saved.';
+        statusNode.className = 'sr-only'; statusNode.textContent = start ? 'Meeting recording has started on this Mac.' : 'Meeting recording stopped and saved.';
       } catch (error) {
         failed('meetingRecorder', error, 'Meeting Recorder could not be changed.');
         await refresh();
@@ -218,14 +224,14 @@
     event.preventDefault();
     void runLink(pauseLink, async () => {
       const resume = Boolean(pausedUntil());
-      statusNode.textContent = resume ? 'Turning your tools back on…' : 'Pausing tools and safely finalizing active work…';
+      statusNode.className = 'sr-only'; statusNode.textContent = resume ? 'Turning your tools back on…' : 'Pausing tools and safely finalizing active work…';
       try {
         snapshot = await invoke(resume ? 'quick_controls_resume_all' : 'quick_controls_pause_all');
         render();
         // While paused, the line under the title says until when; the status line stays free for errors.
-        statusNode.textContent = resume ? 'Your tools are back on.' : '';
+        statusNode.className = 'sr-only'; statusNode.textContent = resume ? 'Your tools are back on.' : '';
       } catch (error) {
-        statusNode.textContent = errorText(error, 'Some tools could not be changed. Check each state below.');
+        statusNode.className = ''; statusNode.textContent = errorText(error, 'Some tools could not be changed. Check each state below.');
         await refresh();
       }
     });
@@ -238,7 +244,7 @@
     event.stopPropagation();
     void runLink(link, async () => {
       try { await invoke('quick_controls_open_setting', { settingId: link.dataset.openSetting }); }
-      catch (error) { statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
+      catch (error) { statusNode.className = ''; statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
     });
   }));
 
@@ -267,7 +273,7 @@
     event.preventDefault();
     void runLink(settingsLink, async () => {
       try { await invoke('quick_controls_open_settings'); }
-      catch (error) { statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
+      catch (error) { statusNode.className = ''; statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
     });
   });
 
@@ -277,9 +283,9 @@
     try {
       snapshot = await invoke('quick_controls_set_hud_position', { placement: select.value });
       render();
-      statusNode.textContent = 'Speech Coach HUD position saved.';
+      statusNode.className = 'sr-only'; statusNode.textContent = 'Speech Coach HUD position saved.';
     } catch (error) {
-      statusNode.textContent = errorText(error, 'HUD position could not be saved.');
+      statusNode.className = ''; statusNode.textContent = errorText(error, 'HUD position could not be saved.');
       await refresh();
     } finally {
       select.disabled = false;
