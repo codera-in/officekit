@@ -14,6 +14,16 @@ What became of each test in the seventeen 1.0.190 Playwright specs of this batch
 | `meeting-notes-real-api.spec.mjs` | 2 | 0 | 2 | 0 | 0 |
 | `speech-coach-card.spec.mjs` | 3 | 0 | 2 | 1 | 0 |
 | `speech-coach.spec.mjs` | 2 | 0 | 2 | 0 | 0 |
+| `dictation-raw-audio.spec.mjs` | 4 | 0 | 4 | 0 | 0 |
+| `dictation-smart-settings.spec.mjs` | 6 | 1 | 4 | 1 | 0 |
+| `dictation-steps.spec.mjs` | 9 | 1 | 8 | 0 | 0 |
+| `dictation-suggestions.spec.mjs` | 4 | 0 | 0 | 1 | 3 |
+| `dictation-transcript-history.spec.mjs` | 2 | 1 | 1 | 0 | 0 |
+| `clipboard-mode-switch.spec.mjs` | 2 | 0 | 1 | 1 | 0 |
+| `clipboard-snippets.spec.mjs` | 2 | 0 | 1 | 0 | 1 |
+| **all** | **85** | **11** | **52** | **7** | **15** |
+
+Of the 15 GAP tests, 8 are gaps the Node ledger already lists and 7 are new (gaps 1, 6 and 7 below). All seventeen parked files are removed. New specs: `ui-tests/media-parity.spec.mjs` (12 tests), `ui-tests/audio-parity.spec.mjs` (14), `ui-tests/dictation-parity.spec.mjs` (9), `ui-tests/clipboard-parity.spec.mjs` (2).
 
 ## media-action-bar.spec.mjs
 
@@ -91,7 +101,7 @@ New tests are in `ui-tests/audio-parity.spec.mjs` (14 tests, stubbed shell from 
 |---|---|---|
 | meeting notes can be edited and downloaded as Markdown from the real API result | PORTED | `audio-parity` › "real service: decisions still open stay out of Decisions; the notes are changed, downloaded as changed, kept after a restart, and Delete asks first". Notes are changed line by line now, not in one Markdown box; `<` and `>` typed into a line are kept as `&lt;` `&gt;` in the Markdown and shown as typed. |
 | editing the transcript invalidates previously generated notes until they are regenerated | NOT APPLICABLE | Replaced on purpose: a changed transcript keeps the notes and offers new ones (`ui-tests/meeting-real.spec.mjs` › "notes and transcript are changed where they stand; a changed transcript keeps the notes and offers new ones"). The link that makes them again is ported in `audio-parity` › "Meeting Notes names the notes after the calendar meeting…". |
-| a slow notes response cannot replace results after the transcript changes mid-request | NOT APPLICABLE | While notes are made the page shows the work card and the transcript read-only with no tabs (`ui/wire/audio.js:590-592`), so the transcript cannot change mid-request. The guard itself is still there (`late()`, `ui/wire/audio.js:296`). |
+| a slow notes response cannot replace results after the transcript changes mid-request | NOT APPLICABLE | While notes are made the page shows the work card and the transcript read-only with no tabs (`ui/wire/audio.js:590-592`), so the transcript cannot change mid-request. The guard itself is still there (`late()`, `ui/wire/audio.js:293-295`). |
 | meeting notes save themselves, edits replace the saved copy, and they reopen after reload unchanged | PORTED | Same real-service test (one saved copy, only `markdown`, reopened from Saved meetings after a reload, script text stays text, Delete removes it). The History page's Open, Download and Delete: `ui-tests/history-real.spec.mjs` › "meeting notes download as the Markdown saved; Delete removes a result". |
 
 ## meeting-notes-layout.spec.mjs
@@ -123,6 +133,74 @@ New tests are in `ui-tests/audio-parity.spec.mjs` (14 tests, stubbed shell from 
 | Speech Coach shows real session measures, language suggestions and a baseline state | PORTED | `audio-parity` › "Speech Coach with one session: its pitch, the habit heard twice, the first-session line, and why grammar tips are missing". The Settings half (five focus choices, seven pace zones, the zone saved) is `ui-tests/dictation-parity.spec.mjs` › "Speech Coach in Settings…" and `ui-tests/settings-dictation-real.spec.mjs` › "opens on this Mac's dictation settings…". |
 | a saved note explains the rule behind a repeated pattern, and a dismissed pattern hides it | PORTED | Same test. Redesigned: the habit has a short tip and the rule's example ("For example: …"), not the rule's full sentence, and a hidden habit stays listed as "Hidden" so it can be brought back. |
 
+## dictation-raw-audio.spec.mjs
+
+New tests are in `ui-tests/dictation-parity.spec.mjs` (9 tests; Settings on `ui-tests/settings-stub.mjs`, History on `ui-tests/audio-shell.mjs`).
+
+| test name | outcome | where |
+|---|---|---|
+| keeping raw audio is off by default, turns on with a status line, and can be cleared | PORTED | `dictation-parity` › "keeping raw audio is off until switched on; the line counts what is kept, the two links call the shell, and a refusal puts the switch back". The size is in decimal MB (4.3 MB for 4,300,000 bytes). The line is always shown ("No recordings saved yet." when empty) instead of hidden when off. Not read again after a dictation: Node ledger gap (known). |
+| the raw audio switch goes back when the native side refuses it, and no button is added | PORTED | Same test. |
+| an opened transcript says when its raw audio is deleted, and says nothing for one that was not kept | PORTED | `dictation-parity` › "a push-to-talk transcript opens its steps, from what the microphone heard to what was pasted, and they go with the transcript". "Show in Finder" is a link. |
+| a transcript saved without raw audio, or with an expired copy, shows no raw audio line | PORTED | Same test. |
+
+## dictation-smart-settings.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| smart dictation defaults, persistence and context consent | PORTED | `dictation-parity` › "smart dictation starts on its defaults, every switch reaches the shell and the next dictation, and the choices are kept after a restart". The separate "On/Off" word beside "Use text around the cursor" is old markup; the switch says it. |
+| Fix grammar is off by default, persists, and travels with each dictation | PORTED | Same test. |
+| changing context switches tells the native layer and cleanup mode follows the switch | PORTED | Same test. |
+| Ready sound and Keep mic ready default to off and 2 s, persist and reach the native layer | PORTED | Same test. |
+| a switch goes back to its saved state when the native side rejects the change | COVERED | `ui-tests/settings-dictation-real.spec.mjs` › "a smart setting the native side refuses is put back and says so". |
+| the smart dictation card keeps every control inside its own box | NOT APPLICABLE | Pixel check of the old card. Settings is one shared row component now (`ui/wire/settings.js` `R.tg`, `R.sel`). No live spec measures overflow in the Dictation pane; none was added. |
+
+## dictation-steps.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| plain words are added without a source, split on commas, and shown as Word next to Replace | PORTED | `dictation-parity` › "plain words are added without a "misheard as", several at once by commas, and shown as Word next to a replacement". A replacement reads "Often misheard as “ecdp”", not "ecdp → easydp · Replace". |
+| plain words travel to the cleanup separately from fixed replacements | COVERED | `ui-tests/dictation-real.spec.mjs` › "a finished dictation is cleaned and pasted with the dictionary and settings, saved to History, and counted by Speech Coach" (`dictionary` and `words`). |
+| a push-to-talk transcript opens a steps view from raw capture to the final text | PORTED | `dictation-parity` › "a push-to-talk transcript opens its steps…". Copy raw and Copy final are links (no button); an unchanged step reads "No changes from the step above." |
+| a Fix grammar step shows what Harper changed, and an unused one says so | PORTED | `dictation-parity` › "a Fix grammar step shows what was changed and why, and says "Not used" when it was off". |
+| steps survive a reload and are removed with the transcript | PORTED | `dictation-parity` › "a push-to-talk transcript opens its steps…" (last part). |
+| entries without steps say so and meeting transcripts have no steps chip | PORTED | `dictation-parity` › "History says where an attempt broke: nothing heard, words lost, or a cleanup that failed; older entries say they have no steps". |
+| a silent attempt is recorded as a row that says where it broke | PORTED | Same test. Copy raw stays a link there instead of a disabled button. |
+| a level that drops many words is flagged on the row and in the steps view | PORTED | Same test. |
+| a failed cleanup keeps the raw text in history and says nothing was pasted | PORTED | Same test. |
+
+## dictation-suggestions.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| editing a dictated name offers a dictionary suggestion that can be added | GAP | GAP 6: an edit is never looked at. Adding a suggestion that is already kept is ported: `dictation-parity` › "a suggestion kept from an earlier edit is added to the dictionary or dismissed, and a dismissed one stays away after a restart". |
+| dismissed suggestions stay dismissed and ordinary rewrites suggest nothing | GAP | GAP 6. Dismiss is ported in the same test. The rules that decide what is suggested are in `tests/dictation-ui.test.mjs` (Node ledger). |
+| suggestions never appear without an edit and survive a reload until handled | GAP | GAP 6. |
+| the suggestions panel keeps its controls inside the dictionary card | NOT APPLICABLE | Pixel check of the old card; Add and Dismiss are links in a Settings row now. |
+
+## dictation-transcript-history.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| recognized meeting segments appear in the live view and remain in local transcript history | COVERED | `ui-tests/audio-real.spec.mjs` › "a recording streams its words, saves to History on stop, and asks before Quit while it runs" and "History lists 1.0.190 entries with their source and removes one"; the "Recording" row, Open and Delete are also in `audio-parity` › "a voice recording is saved to History by itself…"; the cleaned push-to-talk text in History is `ui-tests/dictation-real.spec.mjs` › "a finished dictation is cleaned and pasted…". The window no longer shows the push-to-talk words as they arrive: Node ledger, Dictation gaps 2 and 3 (known). |
+| transcript retention expires old entries, lets users change the period, and persists the preference | PORTED | `dictation-parity` › "old transcripts leave History after the chosen number of days; the period is changed in Settings and kept". The 44 px touch-target measurements at 390 px are old markup. The hourly clean-up timer: Node ledger, Dictation gap 6 (known). |
+
+## clipboard-mode-switch.spec.mjs
+
+New tests are in `ui-tests/clipboard-parity.spec.mjs` (2 tests).
+
+| test name | outcome | where |
+|---|---|---|
+| each view label is whole and sits below its icon without overlapping it | NOT APPLICABLE | The old three-part switch with an icon above each label was replaced by the standard tab strip every tool uses (`tabsHTML`, `ui/proto/render.js:47`). |
+| the switch is a segmented toggle: one option pressed, none counted as a button | PORTED | `clipboard-parity` › "History, Snippets and Dictation are three tabs: one is chosen at a time, each shows its own list, and none counts as a button". |
+
+## clipboard-snippets.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Clipboard & Snippets Studio supports deleting history clips and removing snippets | PORTED | `clipboard-parity` › "real service: a clip is deleted from its preview, the preview goes back to empty, and the store no longer has it". Removing a snippet against the real service: `ui-tests/editors-backend.spec.mjs` › "Clipboard: a clip in the store is listed and pinned; a snippet saved in the form is in the store and can be removed". Remove is on the snippet's row and preview and asks first; the edit sheet no longer has "Remove Snippet". |
+| the Dictation tab lists saved transcripts, searches them and keeps them read-only | GAP | GAP 7. |
+
 ## Gaps
 
 New gaps only. Nothing here was fixed and no failing test was committed.
@@ -137,3 +215,11 @@ New gaps only. Nothing here was fixed and no failing test was committed.
 ### Meeting Notes
 
 5. **An expired own-notes draft is not deleted when Meeting Notes opens (minor)** (`audio-tools.spec.mjs` › "own notes belong to one recording…" expected "an expired draft is deleted, not hidden" straight after opening). Drafts older than seven days are deleted when the list is read (`assets/officekit-audio-tools.js:827-835`). 1.0.190 read it on opening the tool; the new page reads it only when an interrupted recording is finished, own notes are typed, a recording stops, or a meeting transcript is opened from History (`ui/wire/audio.js:65`, `:145`, `:172`, `:277`, `:664`). Until then the expired text stays in local storage. Why it matters: small, privacy. Someone who stops using Meeting Notes keeps an old draft on disk past the seven days.
+
+### Dictation
+
+6. **Editing a transcript never suggests a dictionary word** (`dictation-suggestions.spec.mjs`, three tests). In 1.0.190, changing "sedu" to "Sedhu" in a dictated transcript and leaving the field put "sedu → Sedhu" under "Suggested from your edits" in Settings › Dictation (`learnFromDictationEdit`, `legacy/index.html:9341`), with Add and Dismiss. The new window still has the store and its rules (`OfficeKitDictationCode`, `ui/wire/dictation.js:19`) and Settings still draws, adds and dismisses what the store holds (`ui/wire/settings.js:126-127`, `:177-181`), but nothing under `ui/` calls the store's `learn`: the transcript editor's handler only updates the text and the word count (`ui/wire/audio.js:547-552`). So the section shows only suggestions left over from 1.0.190 and never a new one. Why it matters: this was how the dictionary filled itself with the names a person keeps correcting; now each has to be typed in by hand.
+
+### Clipboard & Snippets Studio
+
+7. **The Dictation tab is always empty** (`clipboard-snippets.spec.mjs` › "the Dictation tab lists saved transcripts, searches them and keeps them read-only"). 1.0.190 listed the saved dictation transcripts there (`assets/officekit-clipboard.js:159`), filtered them with the search box, and showed the chosen one read-only without Delete, Save as Snippet or Transform. The new page has the tab, but its list is fixed to nothing: `tab()==='Dictation'?[]` (`ui/wire/editors.js:563`), so it always says "No dictation transcripts yet. Dictate with your shortcut and they appear here." (`:568`), even with transcripts in Voice Transcription › History (checked with one saved transcript). The search box does nothing on that tab. Why it matters: the tab promises transcripts and never shows any; a person who used it to paste an earlier dictation has to go to Voice Transcription › History or the ⌥V panel's Dictation tab instead.
