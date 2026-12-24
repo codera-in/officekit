@@ -39,9 +39,9 @@ const nlStar=id=>{ const on=st.favs.includes(id); return `<span class="ok-star" 
 const fan=(...k)=>`<div class="fan" aria-hidden="true">${k.map(OfficeKitLook.page).join('')}</div>`;
 /* Without a key: five jobs to try on samples by dragging, then the key, then what is free. */
 function homeSell(){
-  const S=OfficeKitLook.SCENES, more=PAGES.filter(p=>BYID[p.id]&&!isFree(BYID[p.id])).length-S.length, on=st.hmPick||0, buy=!(PG.lic&&PG.lic.noBuy);
-  return `<section class="nl-hero"><div class="nl-wrap"><div class="pitch"><h1>Finish the paperwork you keep putting off</h1><div class="picks" role="tablist" aria-label="Try it on a sample">${S.map(([n,d],i)=>`<button role="tab" aria-selected="${i===on}" data-hm-pick="${i}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>${more>0?`<a class="link more" data-home-cat="PDF">See ${more} more tools</a>`:''}
-    <div class="deal">${buy?`<button class="btn buy" data-act="buy">Buy for ${NL.PRICE}</button>`:''}<button class="btn have" data-act="activate">I have a key</button></div>${buy?'<p>One payment, every future update.<br>Full refund within 14 days.</p>':'<p>Use the email you bought with and your key.</p>'}</div>
+  const S=OfficeKitLook.SCENES, on=st.hmPick||0, buy=!(PG.lic&&PG.lic.noBuy);
+  return `<section class="nl-hero"><div class="nl-wrap"><div class="pitch"><h1><span>65+ tools.</span><span>Zero uploads.</span></h1><p class="lead">Everything runs on your Mac.</p><div class="picks" role="tablist" aria-label="Try it on a sample">${S.map(([n,d],i)=>`<button role="tab" aria-selected="${i===on}" data-hm-pick="${i}"><b>${n}</b><span>${d}</span></button>`).join('')}</div><a class="link more" data-nav="tools">See all the tools</a>
+    <div class="deal">${buy?`<button class="btn buy" data-act="buy">Buy for ${NL.PRICE}</button>`:''}<button class="btn have" data-act="activate">I have a key</button></div>${buy?'<p>Every tool and every update, for one Mac.<br>One payment. Full refund within 14 days.</p>':'<p>Use the email you bought with and your key.</p>'}</div>
     <div class="play" id="play"><div class="ps">${S.map(([n,,a,b],i)=>`<div class="sc" data-sc="${i}"${i===on?'':' hidden'}><div class="ly">${a}<p class="tag">Before (sample)</p></div><div class="ly aft">${b}<p class="tag">After</p></div></div>`).join('')}</div><div class="cut" aria-hidden="true"><span>${ico('chevl')}${ico('chev')}</span><em>Drag to compare</em></div><input type="range" min="0" max="100" value="100" step="0.1" aria-label="Before and after"></div></div></section>`;
 }
 const homeFree=()=>`<section class="nl-give"><h2>Free, ready now<a class="link" data-nav="tools">More free tools</a></h2><div>${NL.free.filter(id=>BYID[id]&&isFree(BYID[id])).map(id=>`<button class="tl" data-tool="${id}">${nlArt(id)}<b>${esc(callOf(BYID[id]))}</b></button>`).join('')}</div></section>`;
@@ -61,7 +61,7 @@ function renderStart(){
   let a=$('.nl-top',v), b=$('.nl-body',v);
   if(!a){ v.innerHTML='<div class="nl-top"></div><div class="nl-body"></div>'; [a,b]=v.children; }
   $('#v-files').innerHTML='';
-  if(a._html!==top){ a.innerHTML=top; a._html=top; if(free) play.start(); }
+  if(a._html!==top){ a.innerHTML=top; a._html=top; if(free){ play.start(); jobsTour.start(); } }
   b.innerHTML=low; homeK=homeKey(); paintDash();
 }
 const paintDash_nl=paintDash; paintDash=function(){ paintDash_nl(); const e=$('#hm-disk'), h=e&&homeDisk(); if(e&&e._h!==h){ e.innerHTML=h; e._h=h; } };
@@ -86,6 +86,14 @@ const play=(()=>{
     line.addEventListener('input',()=>{ box.classList.add('used'); goal=+line.value; run(); });
   }
   return {start,sweep};
+})();
+/* Left alone, Home shows each of the five jobs once. It waits while the pointer is over it, and the first press ends it. */
+const jobsTour=(()=>{
+  let left=0;
+  const end=()=>{ left=0; const h=$('.nl-hero'); if(h) h.classList.remove('tour'); };
+  document.addEventListener('animationend',e=>{ if(e.animationName!=='hm-tour'||!left) return; if(!--left) end(); homePickJob(((st.hmPick||0)+1)%OfficeKitLook.SCENES.length); });
+  for(const ev of ['pointerdown','keydown']) document.addEventListener(ev,e=>{ if(e.target.closest&&e.target.closest('.nl-hero')) end(); },true);
+  return {start(){ const h=$('.nl-hero'); if(!h||RM.matches||st.hmTour) return; st.hmTour=true; left=OfficeKitLook.SCENES.length; h.classList.add('tour'); }};
 })();
 function homePickJob(i){ st.hmPick=i; $$('[data-hm-pick]').forEach(b=>b.setAttribute('aria-selected',+b.dataset.hmPick===i)); $$('#play .sc').forEach(x=>{ x.hidden=+x.dataset.sc!==i; });
   const a=$('#v-start .nl-top'); if(a) a._html=homeSell(); play.sweep(); }

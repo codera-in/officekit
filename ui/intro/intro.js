@@ -50,7 +50,23 @@ function day(){ night=false; wel.classList.remove('night'); theme(); }
 if(night) wel.classList.add('night');
 function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
 /* It stays until Get started. */
-function started(){ if(met) return; met=true; day(); wel.inert=true; wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); card(120); }
+function started(){ if(met) return; met=true; day(); wel.inert=true; const on=settle(); for(const e of on?[$('.wfield'),$('.wfoot')]:[]) e.animate([{opacity:1},{opacity:0}],{duration:200,easing:'ease-out',fill:'forwards'});
+  // Without a key Home itself says what OfficeKit does, what it costs and where a key goes, so nothing covers it.
+  if(on) setTimeout(end,900); else card(120);
+  wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,delay:on?170:0,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); }
+/* “65+ tools. Zero uploads.” moves to where Home says it and takes Home's colour, so the two are one page. An activated
+   Mac's Home says something else: the page just fades. */
+function settle(){
+  const at=!reduce&&window.frameElement, to=at?$$('#v-start .pitch h1 span',up):[], from=$$('.wmid h2 span');
+  if(to.length!==from.length||!to.every(e=>e.offsetWidth)) return false;
+  const f=at.getBoundingClientRect(); $('.wmid').style.visibility='hidden';
+  to.forEach((e,i)=>{ const a=from[i].getBoundingClientRect(), b=e.getBoundingClientRect(), c=getComputedStyle(e), x=b.left-f.left, y=b.top-f.top, w=document.createElement('span');
+    w.className='wfly'; w.textContent=e.textContent; Object.assign(w.style,{left:x+'px',top:y+'px',font:c.font,letterSpacing:c.letterSpacing}); document.body.append(w); e.style.visibility='hidden';
+    w.animate([{color:getComputedStyle(from[i]).color},{color:c.color}],{duration:220,delay:230,fill:'both'}); // as the page behind it turns to Home's colour
+    w.animate([{transform:`translate(${a.left-x}px,${a.top-y}px) scale(${a.width/b.width})`},{transform:'none'}],{duration:760,delay:i*50,easing:E,fill:'both'})
+      .finished.then(()=>{ e.style.visibility=''; w.hidden=true; }); });
+  return true;
+}
 $('#go').onclick=started;
 function card(wait){
   setTimeout(()=>{ const s=$('#card'), v=$('#veil'); v.classList.add('on'); s.classList.add('on'); step(state().unlocked?2:1); v.animate([{opacity:0},{opacity:1}],{duration:300});

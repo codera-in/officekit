@@ -29,9 +29,12 @@ body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
 .wel .wfield .art svg{position:absolute;margin:0;max-width:none;width:var(--w);height:calc(var(--w)*.6333);left:calc(var(--w)/-2);top:calc(var(--w)*-.31665);overflow:visible}
 .wmid{position:absolute;inset:0;margin:auto;width:max-content;height:max-content;text-align:center;pointer-events:none;opacity:0}
 .wmid h2{margin:0;font:800 clamp(64px,min(8.4vw,15vh),140px)/.96 var(--display);letter-spacing:-.055em}
+/* on its way to being Home's own headline (Get started) */
+.wfly{position:fixed;z-index:1;margin:0;white-space:nowrap;transform-origin:0 0;pointer-events:none}.wfly[hidden]{display:none}
 .wname{margin:24px 0 0;font-size:20px;line-height:28px;color:var(--ink-2)}.wname.on{color:var(--art-acc);font-weight:600}
 .wfoot{flex:none;display:flex;align-items:center;gap:18px;padding:20px 0 26px}
 .wfoot p{margin:0 auto 0 0;max-width:44ch;color:var(--ink-2);font-size:14px;line-height:21px}
+.wfoot p{transition:opacity .5s .6s}.night .wfoot p{opacity:0} /* there is nothing to point at until the tools are there */
 .wfoot .wsnd{border:0;background:none;color:var(--ink-2);font:500 13px/18px var(--font);padding:7px 4px;cursor:pointer}.wfoot .wsnd[aria-pressed=false]{color:var(--ink-3);text-decoration:line-through}
 .wfoot .btn{height:38px;padding:0 20px;font-size:14px}
 /* the setup card, over the real Home */
