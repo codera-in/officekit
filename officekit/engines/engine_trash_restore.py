@@ -166,6 +166,12 @@ def _trash_item_matches(trash_fd, record):
     return (value.st_dev, value.st_ino) == tuple(record['trash_identity'])
 
 
+def _own_folder(value):
+    """This user's folder, or one macOS owns and shares with administrators, as /Applications is: an app OfficeKit moved
+    from there goes back there. Whether this user may write in it is macOS's answer when the item moves."""
+    return value.st_uid == os.getuid() or value.st_uid == 0 and value.st_gid in os.getgroups() and bool(value.st_mode & 0o020)
+
+
 def _name_exists(name, parent_fd):
     try:
         os.lstat(name, dir_fd=parent_fd)
@@ -313,7 +319,7 @@ class TrashRestorer:
             parent_value = os.fstat(hold.parent_fd)
             if ((parent_value.st_dev, parent_value.st_ino) != expected
                     or not _same_volume(os.fstat(hold.trash_fd), parent_value)
-                    or parent_value.st_uid != os.getuid()):
+                    or not _own_folder(parent_value)):
                 hold.reason = 'changed'
                 return hold
             hold.target = target
