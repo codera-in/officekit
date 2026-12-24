@@ -742,14 +742,17 @@ async function smoke(dmgPath) {
         || createHash('sha256').update(fs.readFileSync(webpInput)).digest('hex') !== webpSourceHash) {
         throw new Error('Packaged to-webp preset did not create a valid WebP copy while preserving its source.');
       }
-      const imageCompressionSourceHash = createHash('sha256').update(fs.readFileSync(webpInput)).digest('hex');
+      // A photo saved at full quality: "Make smaller" hands back the original when nothing gets smaller.
+      const roomyInput = path.join(cliRoot, 'roomy.jpg');
+      run('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '100', webpInput, '--out', roomyInput]);
+      const imageCompressionSourceHash = createHash('sha256').update(fs.readFileSync(roomyInput)).digest('hex');
       const adaptiveOutputDirectory = path.join(cliRoot, 'adaptive-image-output');
       const adaptiveQualityResult = JSON.parse(run(mediaCliPath, [
-        'optimise', '--compression', 'adaptive', '--output-dir', adaptiveOutputDirectory, webpInput,
+        'optimise', '--compression', 'adaptive', '--output-dir', adaptiveOutputDirectory, roomyInput,
       ]));
       const adaptiveFormatDirectory = path.join(cliRoot, 'adaptive-image-format-output');
       const adaptiveFormatResult = JSON.parse(run(mediaCliPath, [
-        'optimise', '--adaptive-optimisation', '--output-dir', adaptiveFormatDirectory, webpInput,
+        'optimise', '--adaptive-optimisation', '--output-dir', adaptiveFormatDirectory, roomyInput,
       ]));
       const adaptiveArtifact = adaptiveFormatResult.results?.[0]?.output;
       const adaptiveBytes = adaptiveArtifact ? fs.readFileSync(path.join(adaptiveFormatDirectory, adaptiveArtifact)) : Buffer.alloc(0);
@@ -759,14 +762,14 @@ async function smoke(dmgPath) {
         : adaptiveFormat === 'png' && adaptiveBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
       const numericImageCompressionDirectory = path.join(cliRoot, 'image-compression-output');
       const numericImageCompression = JSON.parse(run(mediaCliPath, [
-        'optimise', '--compression', '55', '--output-dir', numericImageCompressionDirectory, webpInput,
+        'optimise', '--compression', '55', '--output-dir', numericImageCompressionDirectory, roomyInput,
       ]));
       if (adaptiveQualityResult.state !== 'complete' || adaptiveQualityResult.results?.[0]?.attributes?.compression !== 'adaptive'
         || adaptiveFormatResult.state !== 'complete' || !['jpg', 'png'].includes(path.extname(adaptiveArtifact ?? '').slice(1))
         || !adaptiveSignatureValid || adaptiveFormatResult.results?.[0]?.attributes?.adaptive !== true
         || numericImageCompression.state !== 'complete'
         || numericImageCompression.results?.[0]?.attributes?.compression !== 55
-        || createHash('sha256').update(fs.readFileSync(webpInput)).digest('hex') !== imageCompressionSourceHash) {
+        || createHash('sha256').update(fs.readFileSync(roomyInput)).digest('hex') !== imageCompressionSourceHash) {
         throw new Error('Packaged image compression controls did not create valid separate copies while preserving their source.');
       }
       const verbOutputDirectory = path.join(cliRoot, 'convert-verb-outputs');

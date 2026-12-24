@@ -6,6 +6,7 @@ const MiB = 1024 * 1024;
 const SELECTIONS = {
   'sel-pick': [{ id: 'f1', name: 'Quarterly report.pdf', size_bytes: 2.5 * MiB }, { id: 'f2', name: 'Photo 1.HEIC', size_bytes: 300 * 1024 }],
   'sel-finder': [{ id: 'f3', name: 'Lease.pdf', size_bytes: 1.2 * MiB }],
+  'sel-second': [{ id: 'f5', name: 'Addendum.pdf', size_bytes: 1.1 * MiB }],
   'sel-drop': [{ id: 'f4', name: 'Interview.m4a', size_bytes: 40 * MiB }],
   // Every file fails validation (no name, a negative size): nothing can be listed.
   'sel-bad': [{ id: 'b1', name: '', size_bytes: 10 }, { id: 'b2', name: 'x.pdf', size_bytes: -1 }],
@@ -248,6 +249,17 @@ test('a PDF dropped on an open PDF tool goes into that tool', async ({ page }) =
   await expect(page.locator('#v-tool')).toContainText('Lease.pdf');
   await expect(page.locator('#v-intake')).toBeHidden();
   expect(deleted).toEqual(['sel-finder']);
+});
+
+test('a second PDF dropped on Merge joins the first, wherever on the page it lands', async ({ page }) => {
+  await dropApp(page, 'pdf_merge');
+  await dropFiles(page, { id: 'sel-finder' });
+  const names = page.locator('#tinput .frow b');
+  await expect(names).toHaveText(['Lease.pdf']);
+  await page.evaluate(() => window.__listeners['tauri://drag-over']({ payload: { position: { x: innerWidth / 2, y: innerHeight / 2 } } }));
+  await dropFiles(page, { id: 'sel-second' });
+  await expect(names).toHaveText(['Lease.pdf', 'Addendum.pdf']);
+  await expect(page.locator('#b-act')).toBeEnabled();
 });
 
 test('a file the open tool cannot use still gets the tool choice', async ({ page }) => {
