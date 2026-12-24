@@ -1,5 +1,7 @@
 // What's new in the app (approved 2026-12-05, item 6): the feed check, the version filter, the text-only renderer,
-// and the wiring on the main window and the Quick controls row.
+// the Quick controls row and the native commands. assets/officekit-release-feed.js is in the app bundle
+// (scripts/build-app-ui.mjs) and loaded by quick-controls.html. The main window's own list and dialog are in
+// tests/app-updates-parity.test.mjs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -7,7 +9,6 @@ import vm from 'node:vm';
 import { buildFeed } from '../scripts/release-notes.mjs';
 
 const source = fs.readFileSync('assets/officekit-release-feed.js', 'utf8');
-const index = fs.readFileSync('index.html', 'utf8');
 const quick = fs.readFileSync('quick-controls.html', 'utf8');
 const quickJs = fs.readFileSync('assets/quick-controls.js', 'utf8');
 const lib = fs.readFileSync('src-tauri/src/lib.rs', 'utf8');
@@ -103,31 +104,6 @@ test('What\'s new reads as a list: a readable date, a labelled group per kind, l
   assert.equal(feed.displayLine('élan'), 'Élan');
 });
 
-test('the What\'s new list is styled: date at the right, coloured group labels in both themes, bullets', () => {
-  const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
-  assert.match(css, /\.ok-whatsnew__version h3 \{[^}]*justify-content: space-between/);
-  assert.match(css, /\.ok-whatsnew__date \{[^}]*color: var\(--ok-muted\)/);
-  for (const kind of ['new', 'improved', 'fixed']) {
-    assert.match(css, new RegExp(`\\.ok-whatsnew__group\\[data-kind="${kind}"\\] \\{ color: var\\(--ok-whatsnew-${kind}\\)`));
-  }
-  assert.match(css, /:root\[data-theme="dark"\] \.ok-whatsnew \{[^}]*--ok-whatsnew-new:[^}]*--ok-whatsnew-fixed:/);
-  assert.match(css, /\.ok-whatsnew__version ul \{[^}]*list-style: disc/);
-  assert.match(css, /\.ok-whatsnew__version \+ \.ok-whatsnew__version \{[^}]*border-top/);
-});
-
-test('the main window has a What\'s new list that loads the feed through Rust and checks it first', () => {
-  assert.match(index, /<div id="whatsnew-dialog"[^>]*role="dialog"/);
-  assert.match(index, /<div id="whatsnew-list"/);
-  assert.match(index, /data-officekit-click="openWhatsNewFromBanner\(\)">What's new<\/button>/);
-  assert.match(index, /'openWhatsNewFromBanner', 'closeWhatsNew'/, 'the page may run the banner link');
-  const body = index.slice(index.indexOf('async function openWhatsNew('), index.indexOf('function closeWhatsNew'));
-  assert.match(body, /officekitUpdateInvoke\('release_feed_fetch'\)/);
-  assert.match(body, /OfficeKitReleaseFeed\?\.parseFeed\(text\)/);
-  assert.match(body, /justUpdated \? 'installedAndNewer' : 'newerThan'/);
-  assert.match(body, /Notes for this version aren't available yet\./);
-  assert.match(index, /window\.__TAURI__\?\.event\?\.listen\?\.\('release-feed-open'/);
-});
-
 test('the Quick controls update row shows only when a newer release exists, and opens the main window\'s list', () => {
   assert.match(quick, /<div id="quick-update-row" class="quick-update" hidden>/);
   assert.match(quick, /<button type="button" id="quick-update-open" class="quick-link">What's new<\/button>/);
@@ -186,9 +162,3 @@ test('an entry with no date shows the version alone', () => {
   assert.deepEqual(heading.children, []);
 });
 
-test('the update dialog notes box is styled and scrolls', () => {
-  const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
-  assert.match(css, /\.ok-update-notes \{[^}]*max-height: 300px; overflow: auto/);
-  assert.match(css, /\.ok-update-notes--text \{[^}]*white-space: pre-wrap/);
-  assert.match(index, /id="update-dialog-body" aria-live="polite" class="[^"]*max-w-lg/);
-});
