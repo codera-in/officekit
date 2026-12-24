@@ -252,7 +252,7 @@ final class OfficeKitGlassBackground: NSView {
     }
 
     /// A stretchable rounded-rect mask for NSVisualEffectView, which ignores layer corner radii.
-    private static func roundedMask(radius: CGFloat) -> NSImage {
+    static func roundedMask(radius: CGFloat) -> NSImage {
         let edge = max(radius, 1) * 2 + 1
         let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
             NSColor.black.setFill()

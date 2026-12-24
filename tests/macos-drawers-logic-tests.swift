@@ -18,6 +18,7 @@ struct MacOSDrawersLogicTests {
         require(menuDrawerFormatBytes(9.8 * 1024) == "9.8 KB", "Small amounts keep one decimal")
         require(menuDrawerFormatBytes(590 * 1024 * 1024) == "590 MB", "Ten and above drop the decimal")
         require(menuDrawerFormatBytes(2.1 * gb) == "2.1 GB", "Gigabytes keep one decimal under ten")
+        require(menuDrawerFormatBytes(1017) == "1.0 KB", "Never four digits: they run into the next menu bar item")
         require(menuDrawerFormatBytes(.nan) == "—", "A missing reading is a dash")
         require(menuDrawerFormatRate(15 * 1024) == "15 KB/s" && menuDrawerFormatRate(22.4 * 1024) == "22 KB/s", "Rates carry their unit")
         require(menuDrawerFormatRate(1.25 * 1024 * 1024) == "1.2 MB/s" || menuDrawerFormatRate(1.25 * 1024 * 1024) == "1.3 MB/s", "Megabytes per second keep one decimal")

@@ -150,7 +150,7 @@ function officekitFormatRate(value, compact, fallback = '—') {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
   const units = ['B', 'K', 'M', 'G', 'T'];
   let amount = value, index = 0;
-  while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index += 1; }
+  while (amount >= 999.5 && index < units.length - 1) { amount /= 1024; index += 1; }
   const digits = index === 0 || (compact && amount >= 10) ? 0 : 1;
   const text = amount.toFixed(digits);
   return compact ? `${text}${units[index]}` : `${text} ${index === 0 ? 'B' : `${units[index]}B`}/s`;
@@ -441,12 +441,10 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     { label: 'Read', value: fullRate(disk.read_bytes_per_second), tone: 'blue' },
   ] : [];
   const diskUsed = disk && disk.total_bytes > 0 && typeof disk.used_bytes === 'number' ? share(disk.used_bytes, disk.total_bytes) : null;
-  const diskGb = bytes => `${(bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB`;
+  // Disks are counted in decimal GB, as Finder and the Home page count them.
+  const diskGb = bytes => (bytes >= 1e12 ? `${(bytes / 1e12).toFixed(2)} TB` : `${(bytes / 1e9).toFixed(1)} GB`);
   const diskDetails = diskUsed === null ? [] : [
-    { bar: [{ percent: diskUsed, tone: 'blue' }, { percent: 100 - diskUsed, tone: 'grey' }] },
-    { label: 'Used', value: diskGb(disk.used_bytes) },
     { label: 'Free', value: diskGb(Math.max(0, disk.total_bytes - disk.used_bytes)) },
-    { label: 'Total', value: diskGb(disk.total_bytes) },
     ...diskSummary,
   ];
   const diskRings = typeof data.storage_percent === 'number' ? [{ label: whole(data.storage_percent), percent: Math.min(100, data.storage_percent), tone: 'blue' }] : [];
@@ -454,7 +452,7 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     diskDetails.push({ heading: 'Since start-up' }, { label: 'Read', value: officekitFormatSize(disk.read_total_bytes) }, { label: 'Written', value: officekitFormatSize(disk.write_total_bytes) });
   }
   if (Array.isArray(disk?.volumes) && disk.volumes.length > 1) {
-    diskDetails.push({ heading: 'Volumes' }, ...disk.volumes.map(volume => ({ label: volume.name, value: `${officekitFormatSize(volume.used_bytes)} of ${officekitFormatSize(volume.total_bytes)}` })));
+    diskDetails.push({ heading: 'Volumes' }, ...disk.volumes.map(volume => ({ label: volume.name, value: `${diskGb(volume.used_bytes)} of ${diskGb(volume.total_bytes)}` })));
   }
 
   const power = hardware?.power_w || null;

@@ -1,10 +1,12 @@
 # Version history
 
-| 2026-12-24 | DESIGN_SYSTEM.md | 1.16.0 → 1.17.0 | Every menu bar item has a face. The launcher shows two widgets, chosen from nine; Weather is off until a city is typed and asks MET Norway. |
-| 2026-12-24 | docs/TESTING.md | 1.19.0 → 1.20.0 | Menu bar faces and launcher widgets. |
-| 2026-12-24 | DESIGN_SYSTEM.md | 1.15.0 → 1.16.0 | The battery is drawn with a face: eight moods, each with its own colour. A Quick controls switch that cannot turn on says why under its own name. |
-| 2026-12-24 | docs/TESTING.md | 1.18.0 → 1.19.0 | Battery moods, Quick controls reasons, Desktops panel layout. |
-| 2026-12-24 | API-CONTRACT.md | 1.137.0 → 1.138.0 | Battery `mood` and the `holding` state; a current of 0, or one left from before the cable moved, is null. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.0 → 1.17.1 | Used disk space is everything that is not free; a drive worries from 85%; rates keep to three digits. |
+| 2026-12-23 | docs/TESTING.md | 1.20.0 → 1.20.1 | Disk space figures and menu bar rates. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.16.0 → 1.17.0 | Every menu bar item has a face. The launcher shows two widgets, chosen from nine; Weather is off until a city is typed and asks MET Norway. |
+| 2026-12-23 | docs/TESTING.md | 1.19.0 → 1.20.0 | Menu bar faces and launcher widgets. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.15.0 → 1.16.0 | The battery is drawn with a face: eight moods, each with its own colour. A Quick controls switch that cannot turn on says why under its own name. |
+| 2026-12-23 | docs/TESTING.md | 1.18.0 → 1.19.0 | Battery moods, Quick controls reasons, Desktops panel layout. |
+| 2026-12-23 | API-CONTRACT.md | 1.137.0 → 1.138.0 | Battery `mood` and the `holding` state; a current of 0, or one left from before the cable moved, is null. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.14.0 → 1.15.0 | One name, App control, for the permission macOS 27 renamed twice. Remove location from photos checks the whole batch first and saves nothing when no photo holds details. Results stop at their own top edge; a save is said once. A rename can be undone after OfficeKit was closed. The automatic storage check waits until Storage was opened once. A sheet no longer shrinks the page behind it, and the App control steps say what to do about an entry left by an earlier copy. Tools for a file carry the app's names, each media operation says its job in plain words and is offered for the files it takes, and one chosen in the launcher opens straight away. Launcher search words match from the start of a word. In ⌘K a tool with the typed name comes before the settings that mention it. The Ergonomics switch is on only while a reminder is on, and switching it on starts the eye breaks. Storage: a check never makes macOS ask for the photo or music library, asks for Desktop, Documents and Downloads before its clock runs, and files too new to offer say so. Moving to the Trash and putting back work without Full Disk Access (the Trash is opened by name, never listed), keep the file's own name, and an item that stays is named with its reason. Sizes are counted the way Finder counts them (1 MB = 1,000,000 bytes) everywhere; memory stays binary. Applications shows real app icons and never offers macOS's own files or OfficeKit itself. |
 | 2026-12-23 | docs/TESTING.md | 1.17.0 → 1.18.0 | App control and the Mac window. |
 | 2026-12-23 | API-CONTRACT.md | 1.136.0 → 1.137.0 | `steps` and `chosen_apps` on App control; `with_details` on `image-estimate`. |

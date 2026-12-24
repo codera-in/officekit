@@ -36,8 +36,9 @@
   // color say how busy it is. The menu bar draws this same picture (DrawerFace in macos-drawers.swift), so it is drawn once.
   const OWN = { cpu: '#4f8cff', gpu: '#a277ff', ram: '#22b8a6', ssd: '#30b854', net: '#3f8cff', sensors: '#22b8a6', bluetooth: '#4f8cff' };
   const AMBER = '#f5a524', RED = '#ff453a', UP = '#ff9f43', GRAY = '#8e8e93', ACCENT = '#6d66f0';
-  // From here the item is busy, and from here it is at its limit. Memory and disks are used fairly full by design.
-  const BUSY = { cpu: [60, 85], gpu: [60, 85], ram: [75, 90], ssd: [75, 90], sensors: [70, 90] };
+  // From here the item is busy, and from here it is at its limit. Memory and disks are used fairly full by design;
+  // a disk is red with less than a tenth free, as on the Storage page.
+  const BUSY = { cpu: [60, 85], gpu: [60, 85], ram: [75, 90], ssd: [85, 90], sensors: [70, 90] };
   const rates = r => (r.lines || []).map(l => kilobytes(l.replace(/^[↑↓] |\/s$/g, '')));
 
   function mood(id, r) {

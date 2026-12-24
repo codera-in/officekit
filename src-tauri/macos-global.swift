@@ -723,8 +723,11 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Launcher.radius)
+        let radius = CGFloat(OfficeKitPanelSpec.Launcher.radius)
+        effect.layer?.cornerRadius = radius
         effect.layer?.masksToBounds = true
+        // The window's shadow follows this mask; from the layer's corners alone it is cut out as a square.
+        effect.maskImage = OfficeKitGlassBackground.roundedMask(radius: radius)
 
         effect.addSubview(backdrop)
         field.delegate = self

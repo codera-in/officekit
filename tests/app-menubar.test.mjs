@@ -67,7 +67,7 @@ test('a face shows how busy its item is', () => {
   const mood = (id, bar) => B.mood(id, B.read({ id, bar }));
   assert.deepEqual([18, 60, 85].map(v => mood('cpu', `CPU ${v}%`)), ['calm', 'busy', 'max']);
   assert.deepEqual([74, 75, 90].map(v => mood('ram', `RAM ${v}%`)), ['calm', 'busy', 'max'], 'macOS keeps memory fairly full by itself');
-  assert.deepEqual([43, 75, 90].map(v => mood('ssd', `SSD ${v}.1%`)), ['calm', 'low', 'max']);
+  assert.deepEqual([43, 76, 85, 90].map(v => mood('ssd', `SSD ${v}.1%`)), ['calm', 'calm', 'low', 'max']);
   assert.deepEqual([51, 70, 90].map(v => mood('sensors', `${v}°`)), ['calm', 'busy', 'max']);
   assert.deepEqual([80, 35, 9].map(v => mood('bluetooth', `BT ${v}%`)), ['calm', 'low', 'max']);
   assert.deepEqual(['CPU —', 'CPU 0%'].map(b => mood('cpu', b)), ['sleep', 'calm']);

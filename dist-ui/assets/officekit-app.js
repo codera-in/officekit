@@ -974,8 +974,9 @@
   // color say how busy it is. The menu bar draws this same picture (DrawerFace in macos-drawers.swift), so it is drawn once.
   const OWN = { cpu: '#4f8cff', gpu: '#a277ff', ram: '#22b8a6', ssd: '#30b854', net: '#3f8cff', sensors: '#22b8a6', bluetooth: '#4f8cff' };
   const AMBER = '#f5a524', RED = '#ff453a', UP = '#ff9f43', GRAY = '#8e8e93', ACCENT = '#6d66f0';
-  // From here the item is busy, and from here it is at its limit. Memory and disks are used fairly full by design.
-  const BUSY = { cpu: [60, 85], gpu: [60, 85], ram: [75, 90], ssd: [75, 90], sensors: [70, 90] };
+  // From here the item is busy, and from here it is at its limit. Memory and disks are used fairly full by design;
+  // a disk is red with less than a tenth free, as on the Storage page.
+  const BUSY = { cpu: [60, 85], gpu: [60, 85], ram: [75, 90], ssd: [85, 90], sensors: [70, 90] };
   const rates = r => (r.lines || []).map(l => kilobytes(l.replace(/^[↑↓] |\/s$/g, '')));
 
   function mood(id, r) {
@@ -3464,7 +3465,7 @@ function officekitFormatRate(value, compact, fallback = '—') {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
   const units = ['B', 'K', 'M', 'G', 'T'];
   let amount = value, index = 0;
-  while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index += 1; }
+  while (amount >= 999.5 && index < units.length - 1) { amount /= 1024; index += 1; }
   const digits = index === 0 || (compact && amount >= 10) ? 0 : 1;
   const text = amount.toFixed(digits);
   return compact ? `${text}${units[index]}` : `${text} ${index === 0 ? 'B' : `${units[index]}B`}/s`;
@@ -3755,12 +3756,10 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     { label: 'Read', value: fullRate(disk.read_bytes_per_second), tone: 'blue' },
   ] : [];
   const diskUsed = disk && disk.total_bytes > 0 && typeof disk.used_bytes === 'number' ? share(disk.used_bytes, disk.total_bytes) : null;
-  const diskGb = bytes => `${(bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB`;
+  // Disks are counted in decimal GB, as Finder and the Home page count them.
+  const diskGb = bytes => (bytes >= 1e12 ? `${(bytes / 1e12).toFixed(2)} TB` : `${(bytes / 1e9).toFixed(1)} GB`);
   const diskDetails = diskUsed === null ? [] : [
-    { bar: [{ percent: diskUsed, tone: 'blue' }, { percent: 100 - diskUsed, tone: 'grey' }] },
-    { label: 'Used', value: diskGb(disk.used_bytes) },
     { label: 'Free', value: diskGb(Math.max(0, disk.total_bytes - disk.used_bytes)) },
-    { label: 'Total', value: diskGb(disk.total_bytes) },
     ...diskSummary,
   ];
   const diskRings = typeof data.storage_percent === 'number' ? [{ label: whole(data.storage_percent), percent: Math.min(100, data.storage_percent), tone: 'blue' }] : [];
@@ -3768,7 +3767,7 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     diskDetails.push({ heading: 'Since start-up' }, { label: 'Read', value: officekitFormatSize(disk.read_total_bytes) }, { label: 'Written', value: officekitFormatSize(disk.write_total_bytes) });
   }
   if (Array.isArray(disk?.volumes) && disk.volumes.length > 1) {
-    diskDetails.push({ heading: 'Volumes' }, ...disk.volumes.map(volume => ({ label: volume.name, value: `${officekitFormatSize(volume.used_bytes)} of ${officekitFormatSize(volume.total_bytes)}` })));
+    diskDetails.push({ heading: 'Volumes' }, ...disk.volumes.map(volume => ({ label: volume.name, value: `${diskGb(volume.used_bytes)} of ${diskGb(volume.total_bytes)}` })));
   }
 
   const power = hardware?.power_w || null;
@@ -41729,7 +41728,7 @@ function mbModel(kind){
     details:[['Used',M.memUsed.toFixed(1)+' GB'],['App',M.app.toFixed(1)+' GB','blue'],['Wired',M.wired.toFixed(1)+' GB','orange'],['Compressed',M.comp.toFixed(1)+' GB','violet'],['Free',(M.memTot-M.memUsed).toFixed(1)+' GB'],['Swap used',M.swap.toFixed(1)+' GB']]}; }
   if(kind==='ssd'){ const u=mbDiskUsed(), p=u/M.disk.tot*100;
     return {h:'Disk',head:{v:mbPct(p),aside:'Macintosh HD'},meters:[['Used',`${u.toFixed(1)} GB of ${M.disk.tot} GB`,p,'blue']],
-    hist:['Activity history',[M.upH.map(v=>v*.4)]],details:[['Write','1.2 MB/s','red'],['Read','8.4 MB/s','blue'],['Used',u.toFixed(1)+' GB'],['Free',(M.disk.tot-u).toFixed(1)+' GB'],['Total',M.disk.tot+' GB'],{h:'Since start-up'},['Read','41.8 GB'],['Written','12.6 GB'],{h:'Volumes'},['Macintosh HD',`${u.toFixed(1)} GB of ${M.disk.tot} GB`],['Backup','612 GB of 2 TB']],storage:true}; }
+    hist:['Activity history',[M.upH.map(v=>v*.4)]],details:[['Free',(M.disk.tot-u).toFixed(1)+' GB'],['Write','1.2 MB/s','red'],['Read','8.4 MB/s','blue'],{h:'Since start-up'},['Read','41.8 GB'],['Written','12.6 GB'],{h:'Volumes'},['Macintosh HD',`${u.toFixed(1)} GB of ${M.disk.tot} GB`],['Backup','612 GB of 2 TB']],storage:true}; }
   if(kind==='net') return {h:'Network',head:{v:'↓ '+fmtRate(M.down),second:'↑ '+fmtRate(M.up)},note:'Wi-Fi · 192.168.1.24',
     facts:[['Since start-up','↓ 4.2 GB · ↑ 610 MB']],hist:['Traffic history',[M.downH,M.upH]],health:true,settings:'Network',
     details:[['Interface','en0'],['Local address','192.168.1.24'],{h:'Since start-up'},['Received','4.2 GB'],['Sent','610 MB']]};

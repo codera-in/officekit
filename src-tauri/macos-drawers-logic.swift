@@ -43,14 +43,14 @@ private func shortNumber(_ amount: Double) -> String {
 private func scaled(_ value: Double, units: [String]) -> (Double, String) {
     var amount = max(0, value)
     var index = 0
-    while amount >= 1024, index < units.count - 1 {
+    while amount >= 999.5, index < units.count - 1 {
         amount /= 1024
         index += 1
     }
     return (amount, units[index])
 }
 
-/// A byte count in the unit that keeps it short: "512 B", "9.8 KB", "590 MB", "2.1 GB". Ten and above drop the decimal.
+/// A byte count in the unit that keeps it short: "512 B", "9.8 KB", "590 MB", "2.1 GB". Ten and above drop the decimal. Never four digits: 1017 B is "1.0 KB".
 func menuDrawerFormatBytes(_ bytes: Double) -> String {
     guard bytes.isFinite else { return "—" }
     let (amount, unit) = scaled(bytes, units: ["B", "KB", "MB", "GB", "TB"])

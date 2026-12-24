@@ -466,6 +466,7 @@ private final class DesktopBannerController {
         card.wantsLayer = true
         card.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Desktops.bannerRadius)
         card.layer?.masksToBounds = true
+        card.maskImage = OfficeKitGlassBackground.roundedMask(radius: CGFloat(OfficeKitPanelSpec.Desktops.bannerRadius))
         card.addSubview(row)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
