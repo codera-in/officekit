@@ -78,6 +78,22 @@ def test_text_finds_point_into_the_text_and_own_picks_are_hidden():
     assert copy.decode() == "Hi 👋 Maya\nWrite to [REDACTED] or ask [REDACTED]."
 
 
+@pytest.mark.parametrize("mode", ["mask", "redact"])
+def test_a_place_marked_by_hand_is_hidden_whole_in_text_and_word_files_however_the_rest_is_hidden(mode):
+    # The scan did not know what this is, so no part of it is a safe hint: not the first letter, not its length.
+    text = f"PIN 4921. Password: Hunter2 secret. Write to {MAIL}."
+    [mail] = [match for match in PiiRedactionEngine.review("note.txt", text.encode())["matches"] if match["type"] == "email"]
+    places = [{"start": text.index(word), "end": text.index(word) + len(word)} for word in ("4921", "Hunter2 secret")]
+    copy, _, _ = PiiRedactionEngine.redact("note.txt", text.encode(), [mail["id"]], mode=mode, extra=[{"block": "text", **place} for place in places])
+    kept = "m" + "•" * 9 + "@example.com" if mode == "mask" else "[REDACTED]"
+    assert copy.decode() == f"PIN [REDACTED]. Password: [REDACTED]. Write to {kept}."
+    content = docx("PIN 4921", "Password: Hunter2 secret")
+    first, second = [block["id"] for block in PiiRedactionEngine.review("letter.docx", content)["blocks"] if block["where"] == "Text"]
+    copy, _, _ = PiiRedactionEngine.redact("letter.docx", content, [], mode=mode, extra=[{"block": first, "start": 4, "end": 8}, {"block": second, "start": 10, "end": 24}])
+    body = zipfile.ZipFile(io.BytesIO(copy)).read("word/document.xml").decode()
+    assert ">PIN [REDACTED]<" in body and ">Password: [REDACTED]<" in body and "•" not in body
+
+
 def docx(*paragraphs):
     out = io.BytesIO()
     body = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in paragraphs)

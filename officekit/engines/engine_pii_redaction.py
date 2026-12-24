@@ -611,7 +611,8 @@ class PiiRedactionEngine:
                 spans[-1][1] = max(spans[-1][1], hit["_end"])
                 spans[-1][2] = "[REDACTED]"
             else:
-                replacement = "[REDACTED]" if mode == "redact" else cls._mask_value(hit["value"], hit["type"])
+                # A place marked by hand is nothing the scan knows, so no part of it is a safe hint to keep.
+                replacement = "[REDACTED]" if mode == "redact" or hit["type"] == "own" else cls._mask_value(hit["value"], hit["type"])
                 spans.append([hit["_start"], hit["_end"], replacement])
         for start, end, replacement in reversed(spans):
             text = text[:start] + replacement + text[end:]

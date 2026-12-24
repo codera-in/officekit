@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-24 | API-CONTRACT.md | 1.140.0 → 1.140.1 | A place marked by hand is hidden whole (`[REDACTED]`) in a masked text or Office copy, as it already was in PDFs and pictures (phase 1 review finding). |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.19.0 → 1.19.1 | Menu bar panels close on a press outside them. Quick controls is a floating panel, over full-screen apps too. A plugged-in cable shows at once. |
 | 2026-12-23 | docs/TESTING.md | 1.20.5 → 1.20.6 | The same. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.18.0 → 1.19.0 | Home without a key plays five tools and shows the price; the intro leads straight to it; Quick controls has Quit OfficeKit. |
