@@ -167,3 +167,19 @@ test('an audio tool whose microphone was refused: the setup row opens System Set
   expect(await audioCalls(page, 'dictation_request_microphone_permission')).toEqual([]);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
+
+test('first time is decided from the saved file, and an earlier install\'s setup carries over once', async ({ page }) => {
+  await shell(page, { saved: { setupDone: false, setupVersion: 0 }, path: '/' });
+  const done = () => page.evaluate(() => OfficeKitSettingsCode.setup.isDone());
+  expect(await done()).toBe(false);
+  // 1.0.190 and earlier kept the answer in this window's storage: it is written to the saved file the first time it is read.
+  await page.evaluate(() => localStorage.setItem('officekit.setup.done_v1', 'true'));
+  expect(await done()).toBe(true);
+  expect(await page.evaluate(() => window.__saved.setupDone)).toBe(true);
+  expect((await page.evaluate(() => window.__calls.filter(c => c[0] === 'app_settings_save'))).map(c => c[1].update.setupDone)).toEqual([true]);
+  await page.evaluate(() => localStorage.removeItem('officekit.setup.done_v1'));
+  expect(await done()).toBe(true);
+  // Settings › General says so.
+  await page.locator('.tbar [data-nav="settings"]').click();
+  await expect(page.locator('#v-settings h1')).toContainText('Setup done');
+});

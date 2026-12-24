@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { buttonCount } from './catalogue-real.mjs';
+import { buttonCount, noHorizontalOverflow } from './catalogue-real.mjs';
 import { calls, openSettings, pane, startSettings } from './settings-stub.mjs';
 
 // What the parked settings specs held that the live Settings specs do not (legacy/ui-tests/general-settings,
-// global-desktop-settings, agent-settings, window-layout .spec.mjs): a refused permission, the speech model changed from
+// global-desktop-settings, agent-settings, settings-layout-audit .spec.mjs): a refused permission, the speech model changed from
 // Settings, a Mac that has not run setup, an earlier install's setup flag, and a setting opened from search.
 // The shell is the stub of settings-stub.mjs; every command is logged.
 const granted = { permission: 'granted', message: 'Allowed', input_available: true };
@@ -315,4 +315,72 @@ test('AI agents: every group off is a choice that saves; a failed save puts the 
   await p.locator('[data-sk="ag.reveal"]').click();
   await expect.poll(async () => (await calls(page, 'agent_reveal_output')).length).toBe(1);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+// One line per layout problem in the Settings pane on screen: a row or a card heading wider than its box, a control
+// outside its row or over the row's text, a button or select whose label does not fit. Text cut with an ellipsis is meant.
+const layoutProblems = page => page.evaluate(() => {
+  const paneEl = document.querySelector('#v-settings .settings > div:last-child');
+  const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const box = el => el.getBoundingClientRect();
+  const overlaps = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  const overflows = el => getComputedStyle(el).textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1;
+  const name = el => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} "${(el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
+  const problems = [];
+  for (const row of paneEl.querySelectorAll('.srow')) {
+    if (!shown(row)) continue;
+    if (overflows(row)) problems.push(`row overflows: ${name(row)}`);
+    const copy = row.querySelector(':scope > .t'), rowBox = box(row);
+    for (const control of [...row.children].filter(c => c !== copy && shown(c))) {
+      if (copy && overlaps(box(copy), box(control))) problems.push(`text overlaps control in ${name(row)}: ${name(control)}`);
+      const b = box(control);
+      if (b.left < rowBox.left - 1 || b.right > rowBox.right + 1) problems.push(`control leaves its row: ${name(control)}`);
+    }
+  }
+  for (const card of paneEl.querySelectorAll('.scard')) {
+    const heading = card.querySelector(':scope > h2');
+    if (heading && shown(heading) && overflows(heading)) problems.push(`card heading overflows: ${name(heading)}`);
+    const b = box(card), page = box(paneEl);
+    if (shown(card) && (b.left < page.left - 1 || b.right > page.right + 1)) problems.push(`card leaves the pane: ${name(card)}`);
+  }
+  for (const control of paneEl.querySelectorAll('button, select, a.link')) if (shown(control) && overflows(control)) problems.push(`label overflows: ${name(control)}`);
+  return problems;
+});
+
+test('every Settings pane lays out cleanly: no row, heading or label wider than its box, no control over its row\'s text', async ({ page }) => {
+  await page.addInitScript(() => { window.__copied = []; });
+  await startSettings(page, { native: { ...NATIVE, ...MAC, ...AGENTS } });
+  await page.evaluate(([d, s]) => { window.__desk = d; window.__ag = { version: 1, tools: ['pdf'] }; window.__skills = s; }, [DESK, [skill('claude-code', 'Claude Code', 'outdated'), skill('codex', 'Codex', 'foreign')]]);
+  await openSettings(page, 'general');
+  const panes = await page.locator('#v-settings [data-set]').evaluateAll(els => [...new Set(els.map(e => e.dataset.set))]);
+  expect(panes.length).toBeGreaterThanOrEqual(8);
+  const found = [];
+  for (const id of panes) {
+    await openSettings(page, id);
+    for (const line of await layoutProblems(page)) found.push(`${id}: ${line}`);
+    expect(await noHorizontalOverflow(page), `${id} scrolls sideways`).toBe(true);
+  }
+  expect(found).toEqual([]);
+  // The check can fail: a link squeezed narrower than its label is reported.
+  await openSettings(page, 'general');
+  await page.addStyleTag({ content: '#v-settings [data-act="setup"] { display: inline-block !important; white-space: nowrap !important; overflow: hidden !important; width: 20px !important; min-width: 0 !important; max-width: 20px !important; }' });
+  expect((await layoutProblems(page)).some(line => line.startsWith('label overflows'))).toBe(true);
+});
+
+test('Dictation: with the shortcut on, changing the model turns it off for the change and back on after', async ({ page }) => {
+  // Like the shell: the model cannot change while the shortcut is listening.
+  await startSettings(page, { native: { ...NATIVE,
+    dictation_hotkey_status: 'fn:(a,w)=>({ key: "right_option", state: w.__hot === false ? "disabled" : "ready", custom_binding: null })',
+    dictation_hotkey_enable: 'fn:(a,w)=>{ w.__hot = true; return { key: "right_option", state: "ready" }; }',
+    dictation_hotkey_disable: 'fn:(a,w)=>{ w.__hot = false; return { key: "right_option", state: "disabled" }; }',
+    dictation_model_select: 'fn:(a,w)=>{ if (w.__hot !== false) throw "Disable the Fn shortcut, stop recording, and wait for setup before switching models"; w.__model = a.modelId; return { model_id: a.modelId, state: "ready", message: "" }; }',
+  } });
+  await openSettings(page, 'dictation');
+  await expect(pane(page).locator('[data-sk="dict.on"]')).toHaveAttribute('aria-checked', 'true');
+  await pane(page).locator('[data-sk="dict.model"]').selectOption('whisper_small');
+  await expect(pane(page)).toContainText('Switched to Whisper Small.');
+  const order = await page.evaluate(() => window.__calls.map(c => c.command).filter(c => /dictation_(hotkey_(enable|disable)|model_select)$/.test(c)));
+  expect(order).toEqual(['dictation_hotkey_disable', 'dictation_model_select', 'dictation_hotkey_enable']);
+  await expect(pane(page).locator('[data-sk="dict.on"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(pane(page).locator('[data-sk="dict.model"]')).toHaveValue('whisper_small');
 });
