@@ -8,6 +8,12 @@ What became of each test in the seventeen 1.0.190 Playwright specs of this batch
 | `media-parity.spec.mjs` | 3 | 0 | 2 | 0 | 1 |
 | `media-preview.spec.mjs` | 4 | 0 | 1 | 0 | 3 |
 | `media-toolkit.spec.mjs` | 20 | 3 | 9 | 1 | 7 |
+| `audio-tools.spec.mjs` | 15 | 5 | 10 | 0 | 0 |
+| `meeting-notes-export.spec.mjs` | 4 | 0 | 2 | 2 | 0 |
+| `meeting-notes-layout.spec.mjs` | 2 | 0 | 2 | 0 | 0 |
+| `meeting-notes-real-api.spec.mjs` | 2 | 0 | 2 | 0 | 0 |
+| `speech-coach-card.spec.mjs` | 3 | 0 | 2 | 1 | 0 |
+| `speech-coach.spec.mjs` | 2 | 0 | 2 | 0 | 0 |
 
 ## media-action-bar.spec.mjs
 
@@ -57,6 +63,66 @@ What became of each test in the seventeen 1.0.190 Playwright specs of this batch
 | saved pipelines persist paused and run through the ordinary typed media job | GAP (known) | Node ledger › saved pipelines. |
 | a YouTube or X link says it is a page, not a video file, and adds nothing to the batch | PORTED | `ui-tests/media-parity.spec.mjs` › "a YouTube link is refused in the service's words and adds nothing; a real file link is checked first and fetched only by the job". Found while porting: GAP 4. |
 
+## audio-tools.spec.mjs
+
+New tests are in `ui-tests/audio-parity.spec.mjs` (14 tests, stubbed shell from `ui-tests/audio-shell.mjs`; three use the real notes or search service and say "real service").
+
+| test name | outcome | where |
+|---|---|---|
+| the three audio tools have their own tabs, a status line and Related links to each other | PORTED | `audio-parity` › "each audio tool has its own tabs, a line that says what is ready, links to the other two, and one Start control". Start is the round control in the card, not a counted button. |
+| the setup checklist appears only while something is missing, and its actions are row actions | COVERED | `ui-tests/audio-real.spec.mjs` › "missing setup shows the steps; Download and Allow call the native commands". The ready line's link to Settings › Dictation is ported in the test above. |
+| a voice recording shows its transcript with Copy and Download, saved to History automatically | PORTED | `audio-parity` › "a voice recording is saved to History by itself; Copy and Download hold it, and Delete asks first". The text is always editable, so there is no "Edit" link. |
+| Meeting Notes makes the notes when a recording stops, names them after the calendar meeting and saves them | PORTED | `audio-parity` › "Meeting Notes names the notes after the calendar meeting, saves only the Markdown, and Copy and Download follow the open tab". The first button reads "Copy notes" on the Notes tab. |
+| Meeting Notes records the microphone only when chosen, and asks for Mac audio only when it is recorded | PORTED | `audio-parity` › "Meeting Notes opens on Record with the two sources side by side, and asks for Mac audio only when it is recorded". |
+| a meeting shows both sides, names the one that went silent and lets the person try again | COVERED | `ui-tests/meeting-real.spec.mjs` › "while a meeting records: a conversation with names and times, two live levels…" and "a side that goes silent says so once, and Try again restarts that source". |
+| the recorder's transcript replaces the live words, and its audio is deleted only once that is saved | COVERED | `ui-tests/meeting-real.spec.mjs` › "the recording is deleted only when nothing in it can be lost". The whole-transcript and no-second-try parts are ported: `audio-parity` › "the recorder's transcript replaces the live words; a part with no saved sound offers no second try and the sound goes". |
+| a meeting is written as timed lines with who spoke, and a call that ends asks before stopping | COVERED | `ui-tests/meeting-real.spec.mjs` › "while a meeting records…" and "when the call app lets go of the microphone a card asks; it never stops by itself…". |
+| own notes sit beside the transcript, go into the notes, and guide the summary made on this Mac | COVERED | `ui-tests/meeting-real.spec.mjs` › "while a meeting records…", "the summary made on this Mac goes into the notes; Basic never asks for it, and it can be skipped", "Basic in Settings makes the notes without Apple Intelligence". |
+| own notes survive a crash with the recording they belong to, and are kept when nothing was heard | PORTED | `audio-parity` › "real service: own notes are kept when nothing was heard, and another recording's own notes are never used". The crash half is also `ui-tests/meeting-real.spec.mjs` › "an interrupted meeting is finished with real progress…". |
+| own notes belong to one recording, and History leads back to them when the notes were never saved | PORTED | Same test (another recording's draft is not used and stays; the expired one is deleted), and `audio-parity` › "the sound goes at once when History leads back to the own notes…". Opening from History: `ui-tests/meeting-real.spec.mjs` › "opening a transcript whose notes were never saved goes on with them". Small difference: GAP 5. |
+| the audio stays until the notes are saved when the own notes could not be tied to History | PORTED | `audio-parity` › "the sound stays until the notes are saved when the own notes could not be tied to History". |
+| an interrupted meeting can be finished or deleted from Record, with two buttons at most | PORTED | `audio-parity` › "an interrupted meeting that cannot be finished says why and stays; finished, it is saved and leaves Record". Delete: `ui-tests/meeting-real.spec.mjs` › "an interrupted meeting can be deleted". |
+| Transcribe a file keeps Choose file… in the drop zone and shows the result | PORTED | `audio-parity` › same name. |
+| Speech Coach shows pace and filler tiles, a session list and a practice session button | PORTED | `audio-parity` › "Speech Coach says where the pace and the filler words stand, lists every session, and Clear coach history asks first". Practice: `ui-tests/audio-real.spec.mjs` › "Speech Coach shows this Mac's sessions, records pattern feedback and starts a practice session". |
+
+## meeting-notes-export.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| meeting notes can be edited and downloaded as Markdown from the real API result | PORTED | `audio-parity` › "real service: decisions still open stay out of Decisions; the notes are changed, downloaded as changed, kept after a restart, and Delete asks first". Notes are changed line by line now, not in one Markdown box; `<` and `>` typed into a line are kept as `&lt;` `&gt;` in the Markdown and shown as typed. |
+| editing the transcript invalidates previously generated notes until they are regenerated | NOT APPLICABLE | Replaced on purpose: a changed transcript keeps the notes and offers new ones (`ui-tests/meeting-real.spec.mjs` › "notes and transcript are changed where they stand; a changed transcript keeps the notes and offers new ones"). The link that makes them again is ported in `audio-parity` › "Meeting Notes names the notes after the calendar meeting…". |
+| a slow notes response cannot replace results after the transcript changes mid-request | NOT APPLICABLE | While notes are made the page shows the work card and the transcript read-only with no tabs (`ui/wire/audio.js:590-592`), so the transcript cannot change mid-request. The guard itself is still there (`late()`, `ui/wire/audio.js:296`). |
+| meeting notes save themselves, edits replace the saved copy, and they reopen after reload unchanged | PORTED | Same real-service test (one saved copy, only `markdown`, reopened from Saved meetings after a reload, script text stays text, Delete removes it). The History page's Open, Download and Delete: `ui-tests/history-real.spec.mjs` › "meeting notes download as the Markdown saved; Delete removes a result". |
+
+## meeting-notes-layout.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Meeting Notes opens on Record with the two sources side by side and one Start button | PORTED | `audio-parity` › "Meeting Notes opens on Record with the two sources side by side…" and "each audio tool has its own tabs…" (Both sides chosen, no "Generate meeting notes"). |
+| Meeting Notes shows at most three buttons, even with notes made | PORTED | `audio-parity` › "Meeting Notes names the notes after the calendar meeting…" (two buttons, Notes and Transcript tabs, "Make the notes again" as a link that works). |
+
+## meeting-notes-real-api.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| meeting notes keep unresolved decisions out of Decisions and show them as discussion/actions | PORTED | `audio-parity` › "real service: decisions still open stay out of Decisions…" (real `/api/dictate/format-notes`). |
+| Voice Transcription and Meeting Notes are separate tools with their own tabs | PORTED | `audio-parity` › "each audio tool has its own tabs…". |
+
+## speech-coach-card.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Speech Coach has its own card in Audio & Dictation and opens its section | PORTED | `audio-parity` › "real service: searching for what Speech Coach measures finds it, and it opens from Audio & Dictation" (real `/api/tools/search`). |
+| searching for pace or filler words finds Speech Coach | PORTED | Same test ("filler words", "speaking pace" in ⌘K). |
+| a model status message that is not a failure has no Report bug link, and neither has a red Delete button | NOT APPLICABLE | Tested the old `officekitOutcome` component, which guessed failures from wording. The new window offers Report bug only on an error toast or the "didn't finish" sheet: `ui-tests/dictation-real.spec.mjs` › "a push-to-talk failure shows the error toast with Report bug…". |
+
+## speech-coach.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Speech Coach shows real session measures, language suggestions and a baseline state | PORTED | `audio-parity` › "Speech Coach with one session: its pitch, the habit heard twice, the first-session line, and why grammar tips are missing". The Settings half (five focus choices, seven pace zones, the zone saved) is `ui-tests/dictation-parity.spec.mjs` › "Speech Coach in Settings…" and `ui-tests/settings-dictation-real.spec.mjs` › "opens on this Mac's dictation settings…". |
+| a saved note explains the rule behind a repeated pattern, and a dismissed pattern hides it | PORTED | Same test. Redesigned: the habit has a short tip and the rule's example ("For example: …"), not the rule's full sentence, and a hidden habit stays listed as "Hidden" so it can be brought back. |
+
 ## Gaps
 
 New gaps only. Nothing here was fixed and no failing test was committed.
@@ -67,3 +133,7 @@ New gaps only. Nothing here was fixed and no failing test was committed.
 2. **Advanced settings: the JSON box and the fields do not follow each other** (`media-toolkit.spec.mjs` › "Media Toolkit settings match validated operation choices and synchronize MiB values" polled the JSON box after every field change). With Advanced settings open, typing Quality 71 leaves the box at `"quality": 82` (a number field calls `set` and `bar()` only; `ui/wire/media.js:478`, `:511`). The other way round, the box's own help says "Edits here update the fields above", but an edit sets `R.options` and redraws only the bar (`ui/wire/media.js:508`): the fields keep the old values while the job sends the new ones. A box that is not valid JSON says so in the status line but leaves the action enabled, and the run uses the last valid settings. Why it matters: what is on screen is not what is sent.
 3. **After an expired copy is retried from the bar, the bar offers "Show in Finder" instead of the download** (`media-toolkit.spec.mjs` › "Media Toolkit Save all identifies an expired copy…" expected "Download image" and a second save). Download 2 images saves the first and finds the second gone; the bar shows "Retry second.png"; after the retry the bar's button should be "Download image" but reads "Show in Finder", and pressing it shows the first file in Finder (`result_reveal`) and saves nothing. Cause: the saved state in `ui/wire/results.js:42-64` ends on a press inside `#v-tool` only (`:64`); Retry is a bar button, so `SAVED.spec` survives and `savedBar` (`results.js:44-51`) relabels the new primary Download. The fresh copy can still be saved from its row's Save link. Why it matters: the recovery path ends on a button that does the wrong thing.
 4. **A job that has only a link (or only the Screenshot Editor's edited copy) shows no progress and no result card** (found while porting the link test). `prepareHTML` returns the empty drop zone whenever there are no files, no link and no staged copy (`ui/wire/media.js:367-369`), and `run` clears the link and the staged copy as soon as the job is accepted (`:238-239`). So the page goes back to "Drop images, videos, PDFs or audio" while the job runs and after it ends; only the bar says "✓ 1 image compressed. Results are ready." and offers Download. The size comparison, "target not met", the failure reason ("Job failed. Review each file result below." has nothing below) and "Prepare more" are not shown. 1.0.190 showed the results whenever a job had finished (`assets/officekit-media.js:179`).
+
+### Meeting Notes
+
+5. **An expired own-notes draft is not deleted when Meeting Notes opens (minor)** (`audio-tools.spec.mjs` › "own notes belong to one recording…" expected "an expired draft is deleted, not hidden" straight after opening). Drafts older than seven days are deleted when the list is read (`assets/officekit-audio-tools.js:827-835`). 1.0.190 read it on opening the tool; the new page reads it only when an interrupted recording is finished, own notes are typed, a recording stops, or a meeting transcript is opened from History (`ui/wire/audio.js:65`, `:145`, `:172`, `:277`, `:664`). Until then the expired text stays in local storage. Why it matters: small, privacy. Someone who stops using Meeting Notes keeps an old draft on disk past the seven days.
