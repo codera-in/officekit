@@ -7,7 +7,7 @@ import { goGroup, goTool } from './go-tool.mjs';
 // sidebar-nav, tools-page, tool-layout, startup-navigation and startup-stability .spec.mjs).
 // The shell is stubbed and the catalogue is the fixed one of catalogue-real.mjs; calculators reach the real local API.
 const KEY = 'officekit.records.v1';
-async function start(page, { lic = 'active', records = null, state = {}, update = null, held = null } = {}) {
+async function start(page, { lic = 'active', records = null, state = {}, update = null, held = null, path = '/' } = {}) {
   await page.addInitScript(([lic, key, records]) => {
     if (!sessionStorage.getItem('seeded-once')) { sessionStorage.setItem('seeded-once', '1'); if (records) localStorage.setItem(key, JSON.stringify(records)); }
     Object.assign(window, { __lic: lic, __calls: [], __listeners: {} });
@@ -28,7 +28,7 @@ async function start(page, { lic = 'active', records = null, state = {}, update 
   await page.route('**/api/system/check-update', route => route.fulfill({ json: (typeof update === 'function' ? update() : update) || { status: 'up_to_date', current_version: '1.0.190', latest_version: '1.0.190', update_available: false, release_notes: '' } }));
   await page.route('**/api/communications/banner', route => route.fulfill({ json: { active: false, banner_type: 'info', message: '' } }));
   if (held) await held(page);
-  return openApp(page);
+  return openApp(page, path);
 }
 const view = (page, name) => page.locator(`#v-${name}`);
 const sheet = page => page.locator('#sheet.on');
@@ -243,6 +243,19 @@ test('a tool asked for while the release profile is still unread opens once it i
   await expect(page.locator('#crumbs')).toContainText('Loan payments');
   await expect(page.locator('#tourtip.on')).toHaveCount(0);
   await expect(page.locator('#setup.on')).toHaveCount(0);
+});
+
+test('a tool asked for while the app is starting is the page the first-run tour closes back to', async ({ page }) => {
+  let release; const gate = new Promise(r => { release = r; });
+  await start(page, { path: '/?tour=auto', held: page => page.route('**/api/release', async route => { await gate; await route.fulfill({ json: { profile: 'development', tool_ids: [], version: '1.0.190', edition: null } }); }) });
+  await page.evaluate(() => window.__listeners['launcher-open-tool']({ payload: { toolId: 'loan_emi' } }));
+  await expect(page.locator('#crumbs')).toContainText('Loan payments');
+  release();
+  await expect(page.locator('#tourtip.on')).toBeVisible();
+  await page.locator('#tourtip.on [data-ok-tour="x"]').click();
+  await expect(page.locator('#tourtip.on')).toHaveCount(0);
+  await expect(page.locator('#crumbs')).toContainText('Loan payments');
+  await expect(page.locator('#v-tool')).toBeVisible();
 });
 
 test('Home’s tools do not move when this Mac’s readings arrive', async ({ page }) => {
