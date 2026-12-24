@@ -13,7 +13,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.1", features = ["tray-icon"] }
+# Exactly the version of vendor/tauri (see [patch.crates-io] below and vendor/tauri/OFFICEKIT_PATCH.md). With a range,
+# `cargo update` moves to a newer 2.x from the registry and leaves the security patch unused without failing the build.
+tauri = { version = "=2.13.0", features = ["tray-icon"] }
 tokio = { version = "1.53", features = ["net","rt", "sync", "time"] }
 tauri-plugin-shell = "2.1"
 serde = { version = "1.0", features = ["derive"] }
@@ -46,7 +48,7 @@ fancy-regex = "0.22"
 rustix = { version = "1.1", features = ["fs"] }
 
 [dev-dependencies]
-tauri = { version = "2.1", features = ["test"] }
+tauri = { version = "=2.13.0", features = ["test"] }
 rsa = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
