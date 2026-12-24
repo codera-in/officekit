@@ -138,6 +138,7 @@
   }
 
   function errorText(error, fallback) {
+    if (error === 'license_required') return 'Quick controls work once OfficeKit is activated.';
     return typeof error === 'string' ? error : (error?.message || fallback);
   }
 

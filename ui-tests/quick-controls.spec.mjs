@@ -107,6 +107,18 @@ test('Quit OfficeKit is at the foot of the panel and goes through the app’s ow
   await expect.poll(() => page.evaluate(() => window.__calls.filter(c => c === 'quick_controls_quit').length)).toBe(1);
 });
 
+test('without a key the panel says so in plain words, and Quit still works', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__calls = [];
+    window.__TAURI__ = { core: { invoke: async command => { window.__calls.push(command); if (command === 'quick_controls_quit') return null; throw 'license_required'; } } };
+  });
+  await page.setViewportSize(panel);
+  await page.goto('/quick-controls.html');
+  await expect(page.locator('#quick-control-status')).toHaveText('Quick controls work once OfficeKit is activated.');
+  await page.getByRole('link', { name: 'Quit OfficeKit' }).click();
+  await expect.poll(() => page.evaluate(() => window.__calls.includes('quick_controls_quit'))).toBe(true);
+});
+
 test('Menu bar chips switch one at a time through the app', async ({ page }) => {
   await page.addInitScript(() => {
     const state = {
