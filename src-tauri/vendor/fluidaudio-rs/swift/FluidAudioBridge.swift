@@ -73,6 +73,7 @@ class FluidAudioBridgeInternal {
     /// Parakeet Unified English, when that is the model loaded from disk (ParakeetUnifiedBridge.swift).
     var unifiedEngine: ParakeetUnifiedEngine?
     var senseVoiceEngine: SenseVoiceEngine?
+    var nemotronEngine: NemotronEngine?
 
     init() {}
 
@@ -1121,6 +1122,7 @@ class FluidAudioBridgeInternal {
         asrDecoderState = nil
         unifiedEngine = nil
         senseVoiceEngine = nil
+        nemotronEngine = nil
         vadManager = nil
         diarizerManager = nil
         sortformerCacheLock.lock()

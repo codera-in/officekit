@@ -325,6 +325,63 @@ pub fn dictation_live_feed_range(
     Some(fed_samples as usize..available_samples as usize)
 }
 
+/// The spoken languages Nemotron 3.5 can be told to expect, each with the locale the model
+/// is given. These are the locales NVIDIA lists as working out of the box; a language with
+/// two of them is given its first. The model's own file names 121 keys, most of them
+/// untrained, so nothing outside this list is passed on.
+pub const NEMOTRON_LANGUAGES: &[(&str, &str)] = &[
+    ("en", "en-US"),
+    ("es", "es-US"),
+    ("fr", "fr-FR"),
+    ("it", "it-IT"),
+    ("pt", "pt-BR"),
+    ("nl", "nl-NL"),
+    ("de", "de-DE"),
+    ("tr", "tr-TR"),
+    ("ru", "ru-RU"),
+    ("ar", "ar-AR"),
+    ("hi", "hi-IN"),
+    ("ja", "ja-JP"),
+    ("ko", "ko-KR"),
+    ("vi", "vi-VN"),
+    ("uk", "uk-UA"),
+    ("pl", "pl-PL"),
+    ("sv", "sv-SE"),
+    ("cs", "cs-CZ"),
+    ("nb", "nb-NO"),
+    ("da", "da-DK"),
+    ("bg", "bg-BG"),
+    ("fi", "fi-FI"),
+    ("hr", "hr-HR"),
+    ("sk", "sk-SK"),
+    ("zh", "zh-CN"),
+    ("hu", "hu-HU"),
+    ("ro", "ro-RO"),
+    ("et", "et-EE"),
+];
+
+/// The second locales of the four languages that have two.
+pub const NEMOTRON_EXTRA_LOCALES: &[&str] = &["en-GB", "es-ES", "fr-CA", "pt-PT"];
+
+/// What Nemotron 3.5 is told for a spoken-language choice: a locale, or `auto` (the model
+/// detects the language) for no choice and for anything it does not take.
+pub fn nemotron_language(spoken_language: Option<&str>) -> &'static str {
+    let Some(choice) = spoken_language else {
+        return "auto";
+    };
+    NEMOTRON_LANGUAGES
+        .iter()
+        .find(|(code, locale)| *code == choice || *locale == choice)
+        .map(|(_, locale)| *locale)
+        .or_else(|| {
+            NEMOTRON_EXTRA_LOCALES
+                .iter()
+                .find(|locale| **locale == choice)
+                .copied()
+        })
+        .unwrap_or("auto")
+}
+
 /// SenseVoice reads one utterance at a time and is meant for pieces of up to about 30 s.
 pub const SENSEVOICE_MAX_AUDIO_SECONDS: u64 = 30;
 const SENSEVOICE_CHUNK_SECONDS: u64 = 25;
@@ -451,6 +508,7 @@ pub enum DictationModel {
     ParakeetUnifiedEn,
     Qwen3Asr,
     SenseVoiceSmall,
+    Nemotron35Asr,
     WhisperTiny,
     WhisperBase,
     WhisperSmall,
@@ -463,12 +521,13 @@ pub enum DictationModel {
 impl DictationModel {
     /// Every model, in the order the downloaded-models list shows them. The Parakeet rows
     /// stay together: their shared dictionary model is listed right after the last of them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::ParakeetV3,
         Self::ParakeetV2,
         Self::ParakeetUnifiedEn,
         Self::Qwen3Asr,
         Self::SenseVoiceSmall,
+        Self::Nemotron35Asr,
         Self::WhisperTiny,
         Self::WhisperBase,
         Self::WhisperSmall,
@@ -484,6 +543,7 @@ impl DictationModel {
             "parakeet_v3" => Some(Self::ParakeetV3),
             "parakeet_unified_en" => Some(Self::ParakeetUnifiedEn),
             "sensevoice_small" => Some(Self::SenseVoiceSmall),
+            "nemotron_3_5_asr" => Some(Self::Nemotron35Asr),
             "qwen3_asr" => Some(Self::Qwen3Asr),
             "whisper_tiny" => Some(Self::WhisperTiny),
             "whisper_base" => Some(Self::WhisperBase),
@@ -507,7 +567,7 @@ impl DictationModel {
     /// True for a model that streams: the live preview feeds it new sound and it returns the
     /// text so far. The other models decode the preview in separate 1.5 s windows.
     pub const fn keeps_live_session(self) -> bool {
-        matches!(self, Self::ParakeetUnifiedEn)
+        matches!(self, Self::ParakeetUnifiedEn | Self::Nemotron35Asr)
     }
 
     /// The models OfficeKit downloads itself, file by file, from a pinned commit with a size
@@ -518,6 +578,7 @@ impl DictationModel {
             Self::ParakeetUnifiedEn => Some(&crate::model_download::PARAKEET_UNIFIED_EN),
             Self::Qwen3Asr => Some(&crate::model_download::QWEN3_ASR_F32),
             Self::SenseVoiceSmall => Some(&crate::model_download::SENSEVOICE_SMALL_INT8),
+            Self::Nemotron35Asr => Some(&crate::model_download::NEMOTRON_3_5_MULTILINGUAL_2240),
             _ => None,
         }
     }
@@ -529,6 +590,7 @@ impl DictationModel {
             Self::ParakeetUnifiedEn => "parakeet_unified_en",
             Self::Qwen3Asr => "qwen3_asr",
             Self::SenseVoiceSmall => "sensevoice_small",
+            Self::Nemotron35Asr => "nemotron_3_5_asr",
             Self::WhisperTiny => "whisper_tiny",
             Self::WhisperBase => "whisper_base",
             Self::WhisperSmall => "whisper_small",
@@ -546,6 +608,7 @@ impl DictationModel {
             Self::ParakeetUnifiedEn => "Parakeet Unified · English",
             Self::Qwen3Asr => "Qwen3 ASR 0.6B · Multilingual",
             Self::SenseVoiceSmall => "SenseVoice · Chinese, Japanese, Korean",
+            Self::Nemotron35Asr => "Nemotron 3.5 · Multilingual",
             Self::WhisperTiny => "Whisper Tiny · Multilingual",
             Self::WhisperBase => "Whisper Base · Multilingual",
             Self::WhisperSmall => "Whisper Small · Multilingual",
@@ -562,6 +625,7 @@ impl DictationModel {
             Self::ParakeetV3 => "25 European languages",
             Self::Qwen3Asr => "30 languages + 22 Chinese dialects · macOS 15+",
             Self::SenseVoiceSmall => "Mandarin, Cantonese, English, Japanese and Korean",
+            Self::Nemotron35Asr => "28 languages",
             Self::WhisperTiny
             | Self::WhisperBase
             | Self::WhisperSmall
@@ -581,6 +645,8 @@ impl DictationModel {
             Self::Qwen3Asr => "qwen3-asr-0.6b/f32",
             // FluidAudio's own folder name for this repository.
             Self::SenseVoiceSmall => "sensevoice-small",
+            // FluidAudio's own layout: its folder for the model, then the variant and its tier.
+            Self::Nemotron35Asr => "nemotron-multilingual/multilingual/2240ms",
             Self::WhisperTiny => "whisper.cpp/tiny",
             Self::WhisperBase => "whisper.cpp/base",
             Self::WhisperSmall => "whisper.cpp/small",
@@ -610,7 +676,10 @@ impl DictationModel {
         match self {
             Self::ParakeetV2 => PARAKEET_V2_JOINT_MODEL,
             Self::ParakeetV3 => PARAKEET_V3_JOINT_MODEL,
-            Self::ParakeetUnifiedEn | Self::Qwen3Asr | Self::SenseVoiceSmall => "",
+            Self::ParakeetUnifiedEn
+            | Self::Qwen3Asr
+            | Self::SenseVoiceSmall
+            | Self::Nemotron35Asr => "",
             Self::WhisperTiny
             | Self::WhisperBase
             | Self::WhisperSmall
@@ -634,7 +703,8 @@ impl DictationModel {
             | Self::ParakeetV3
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
-            | Self::SenseVoiceSmall => None,
+            | Self::SenseVoiceSmall
+            | Self::Nemotron35Asr => None,
         }
     }
 
@@ -651,7 +721,8 @@ impl DictationModel {
             | Self::ParakeetV3
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
-            | Self::SenseVoiceSmall => None,
+            | Self::SenseVoiceSmall
+            | Self::Nemotron35Asr => None,
         }
     }
 
@@ -668,7 +739,8 @@ impl DictationModel {
             | Self::ParakeetV3
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
-            | Self::SenseVoiceSmall => None,
+            | Self::SenseVoiceSmall
+            | Self::Nemotron35Asr => None,
         }
     }
 
@@ -699,7 +771,8 @@ impl DictationModel {
             | Self::ParakeetV3
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
-            | Self::SenseVoiceSmall => None,
+            | Self::SenseVoiceSmall
+            | Self::Nemotron35Asr => None,
         }
     }
 
@@ -2294,7 +2367,7 @@ mod model_catalogue_tests {
             assert!(!model.display_name().is_empty());
             assert!(!model.supported_languages().is_empty());
         }
-        assert_eq!(ids.len(), 12);
+        assert_eq!(ids.len(), 13);
         assert_eq!(DictationModel::from_id("parakeet_unified"), None);
         assert_eq!(DictationModel::from_id("PARAKEET_UNIFIED_EN"), None);
         assert_eq!(DictationModel::from_id(""), None);
@@ -2673,6 +2746,128 @@ mod model_catalogue_tests {
             Err("inference failed".to_string())
         });
         assert_eq!((attempts, failed), (1, Err("inference failed".to_string())));
+    }
+
+    #[test]
+    fn nemotron_has_its_own_id_name_folder_pinned_files_and_working_languages() {
+        use super::{nemotron_language, NEMOTRON_EXTRA_LOCALES, NEMOTRON_LANGUAGES};
+        let model = DictationModel::Nemotron35Asr;
+        assert_eq!(DictationModel::from_id("nemotron_3_5_asr"), Some(model));
+        assert_eq!(model.id(), "nemotron_3_5_asr");
+        assert_eq!(model.display_name(), "Nemotron 3.5 · Multilingual");
+        assert_eq!(model.supported_languages(), "28 languages");
+        assert_eq!(
+            model_cache_directory(Path::new("/Users/test-user"), model),
+            Path::new(
+                "/Users/test-user/Library/Application Support/FluidAudio/Models/nemotron-multilingual/multilingual/2240ms"
+            )
+        );
+        // It streams, but it is not a Parakeet model: no dictionary model goes with it.
+        assert!(model.keeps_live_session());
+        assert!(!model.is_parakeet());
+        assert!(!removes_parakeet_vocabulary(model, false));
+        assert!(model.whisper_variant().is_none());
+        assert!(!model.whisper_supports_english_translation());
+        // Only the two streaming models keep a live session.
+        for other in DictationModel::ALL {
+            assert_eq!(
+                other.keeps_live_session(),
+                matches!(
+                    other,
+                    DictationModel::ParakeetUnifiedEn | DictationModel::Nemotron35Asr
+                ),
+                "{}",
+                other.id()
+            );
+        }
+
+        let files = model.pinned_files().expect("pinned files");
+        assert_eq!(
+            files.repository,
+            "FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML"
+        );
+        assert_eq!(files.commit, "a70b9d1c33594f1f4cf3f4eca9b4a0a8f44a9f59");
+        assert_eq!(files.total_bytes(), 664_855_186);
+        let mut top: Vec<&str> = files
+            .files
+            .iter()
+            .map(|file| file.local.split('/').next().unwrap())
+            .collect();
+        top.dedup();
+        assert_eq!(
+            top,
+            [
+                "encoder_v2.mlmodelc",
+                "decoder_joint.mlmodelc",
+                "decoder.mlmodelc",
+                "joint.mlmodelc",
+                "preprocessor.mlmodelc",
+                "tokenizer.json",
+                "metadata.json",
+            ]
+        );
+        for file in files.files {
+            // The multilingual 2.24 s tier, with the second encoder build put beside it. The
+            // first encoder build and the Latin-only model are never fetched.
+            let from_tier = file.remote == format!("multilingual/2240ms/{}", file.local);
+            let encoder = file.remote == format!("encoder-v2/2240ms/{}", file.local);
+            assert!(from_tier ^ encoder, "{}", file.remote);
+            assert_eq!(encoder, file.local.starts_with("encoder_v2.mlmodelc/"));
+            assert!(!file.local.starts_with("encoder.mlmodelc"));
+            assert_eq!(file.sha256.len(), 64);
+            assert!(file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert!(file.size > 0);
+        }
+
+        // Installed only with every file at its pinned size.
+        let folder = Folder::new("nemotron");
+        assert!(!model_files_present_for(&folder.0, model));
+        for file in files.files {
+            sparse(&folder.0.join(file.local), file.size);
+        }
+        assert!(model_files_present_for(&folder.0, model));
+        for file in files.files {
+            let path = folder.0.join(file.local);
+            fs::remove_file(&path).expect("remove file");
+            assert!(
+                !model_files_present_for(&folder.0, model),
+                "{} missing",
+                file.local
+            );
+            sparse(&path, file.size);
+        }
+        assert!(model_files_present_for(&folder.0, model));
+
+        // 28 languages, 32 locales; a code and its locale mean the same; the rest is auto.
+        assert_eq!(NEMOTRON_LANGUAGES.len(), 28);
+        assert_eq!(NEMOTRON_EXTRA_LOCALES.len(), 4);
+        let mut codes = HashSet::new();
+        for (code, locale) in NEMOTRON_LANGUAGES {
+            assert!(codes.insert(*code), "{code} listed twice");
+            assert!(locale.starts_with(&format!("{code}-")), "{locale}");
+            assert_eq!(nemotron_language(Some(code)), *locale);
+            assert_eq!(nemotron_language(Some(locale)), *locale);
+        }
+        for locale in NEMOTRON_EXTRA_LOCALES {
+            assert_eq!(nemotron_language(Some(locale)), *locale);
+            assert!(codes.contains(&locale[..2]));
+        }
+        assert_eq!(nemotron_language(Some("ja")), "ja-JP");
+        assert_eq!(nemotron_language(Some("zh")), "zh-CN");
+        // Languages the model file names but NVIDIA lists as needing fine-tuning, and
+        // anything else, are never passed on.
+        for other in [
+            None,
+            Some("auto"),
+            Some("el"),
+            Some("th"),
+            Some("he-IL"),
+            Some("ta"),
+            Some(""),
+            Some("JA"),
+        ] {
+            assert_eq!(nemotron_language(other), "auto", "{other:?}");
+        }
     }
 
     #[test]

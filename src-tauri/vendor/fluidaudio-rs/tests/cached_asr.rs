@@ -36,6 +36,28 @@ fn parakeet_unified_needs_a_model_folder_and_a_loaded_model_for_a_live_session()
 }
 
 #[test]
+fn nemotron_needs_a_model_folder_a_loaded_model_and_a_known_language() {
+    let audio = FluidAudio::new().expect("bridge creation");
+    assert!(audio.init_nemotron_cached(Path::new("bad\0path")).is_err());
+    let missing = std::env::temp_dir().join(format!(
+        "officekit-missing-nemotron-model-{}",
+        std::process::id()
+    ));
+    assert!(!missing.exists());
+    assert!(audio.init_nemotron_cached(&missing).is_err());
+    assert!(!audio.is_nemotron_available());
+    assert!(audio.nemotron_transcribe(&[0.0; 160], "auto").is_err());
+    assert!(audio.nemotron_transcribe(&[], "auto").is_err());
+    assert!(audio.nemotron_transcribe(&[0.0; 160], "ja\0JP").is_err());
+    assert!(audio.nemotron_live_start("auto").is_err());
+    assert!(audio.nemotron_live_start("xx-XX").is_err());
+    assert!(audio.nemotron_live_feed(&[0.0; 160]).is_err());
+    assert!(audio.nemotron_live_feed(&[]).is_err());
+    assert!(audio.nemotron_live_finish().is_err());
+    audio.nemotron_live_stop();
+}
+
+#[test]
 fn sensevoice_needs_a_model_folder_and_a_loaded_model() {
     let audio = FluidAudio::new().expect("bridge creation");
     assert!(audio.init_sensevoice_cached(Path::new("bad\0path")).is_err());

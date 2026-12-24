@@ -218,3 +218,158 @@ fn local_sensevoice_transcribes_short_long_and_chinese_speech() {
         long.len() as f64 / 16_000.0,
     );
 }
+
+#[test]
+#[ignore = "Opt-in: downloads Nemotron 3.5 ASR Streaming and runs actual CoreML inference on Apple silicon"]
+fn local_nemotron_transcribes_a_recording_and_streams_partial_text() {
+    let expected = words(&std::env::var("OFFICEKIT_SPEECH_EXPECTED").expect("set expected phrase"));
+    assert!(!expected.is_empty());
+    let short = fixture("OFFICEKIT_SPEECH_FIXTURE");
+    let long = fixture("OFFICEKIT_SPEECH_LONG_FIXTURE");
+    let spoken: usize = std::env::var("OFFICEKIT_SPEECH_LONG_SENTENCES")
+        .expect("set the number of sentences in the long fixture")
+        .parse()
+        .expect("a number of sentences");
+    let (directory, install_seconds) = install("nemotron_3_5_asr");
+
+    let engine = FluidAudio::new().expect("create native engine");
+    let before_load = footprint_bytes();
+    let started = Instant::now();
+    engine
+        .init_nemotron_cached(&directory)
+        .expect("load Nemotron 3.5 from its folder");
+    let load_seconds = started.elapsed().as_secs_f64();
+    assert!(engine.is_nemotron_available());
+    let after_load = footprint_bytes();
+
+    // A whole recording: language detected, language given, and twice the same (each call is
+    // a session of its own).
+    let english = officekit_lib::nemotron_language(Some("en"));
+    assert_eq!(english, "en-US");
+    let started = Instant::now();
+    let auto = engine
+        .nemotron_transcribe(&short, officekit_lib::nemotron_language(None))
+        .expect("transcribe with the language detected");
+    let first_decode_seconds = started.elapsed().as_secs_f64();
+    assert!(
+        words(&auto).contains(&expected),
+        "auto transcript: {auto:?}"
+    );
+    let started = Instant::now();
+    let told = engine
+        .nemotron_transcribe(&short, english)
+        .expect("transcribe as English");
+    let decode_seconds = started.elapsed().as_secs_f64();
+    assert!(
+        words(&told).contains(&expected),
+        "English transcript: {told:?}"
+    );
+    assert_eq!(
+        engine.nemotron_transcribe(&short, english).expect("repeat"),
+        told
+    );
+    let punctuated = told.chars().any(|c| c.is_ascii_uppercase())
+        && told.chars().any(|c| matches!(c, '.' | ',' | '!' | '?'));
+
+    // Half a minute in one go: every sentence is there.
+    let started = Instant::now();
+    let long_text = engine
+        .nemotron_transcribe(&long, english)
+        .expect("transcribe the long fixture");
+    let long_seconds = started.elapsed().as_secs_f64();
+    let sentences = words(&long_text).matches(&expected).count();
+    assert!(
+        sentences + 1 >= spoken,
+        "{sentences} of {spoken} sentences in the long transcript"
+    );
+    let long_marks = long_text
+        .chars()
+        .filter(|c| matches!(c, '.' | ',' | '!' | '?'))
+        .count();
+
+    // Mandarin, when this Mac has a Mandarin voice to make the fixture with.
+    let mut chinese = "skipped";
+    if let Ok(path) = std::env::var("OFFICEKIT_SPEECH_ZH_FIXTURE") {
+        let samples = fixture_samples(&fs::read(path).expect("read Chinese fixture"));
+        let wanted = std::env::var("OFFICEKIT_SPEECH_ZH_EXPECTED").expect("set expected Chinese");
+        let text = engine
+            .nemotron_transcribe(&samples, officekit_lib::nemotron_language(Some("zh")))
+            .expect("transcribe Mandarin");
+        assert!(text.contains(&wanted), "Mandarin transcript: {text:?}");
+        chinese = "ok";
+    }
+    let after_decode = footprint_bytes();
+
+    // Live session over the long fixture in 0.3 s pieces, as the preview feeds them. Text
+    // must appear before the end of the sound, and each partial extends the one before.
+    let seconds = long.len() as f64 / 16_000.0;
+    let started = Instant::now();
+    engine
+        .nemotron_live_start(english)
+        .expect("start the live session");
+    let live_start_seconds = started.elapsed().as_secs_f64();
+    let piece = 4_800;
+    let mut first_text_at = None;
+    let mut changes = 0;
+    let mut slowest_feed = 0.0_f64;
+    let mut last_partial = String::new();
+    for (index, chunk) in long.chunks(piece).enumerate() {
+        let started = Instant::now();
+        let partial = engine
+            .nemotron_live_feed(chunk)
+            .expect("feed the live session");
+        slowest_feed = slowest_feed.max(started.elapsed().as_secs_f64());
+        if partial != last_partial {
+            changes += 1;
+            first_text_at.get_or_insert((index + 1) as f64 * piece as f64 / 16_000.0);
+            last_partial = partial;
+        }
+    }
+    let after_live = footprint_bytes();
+    let live_text = engine
+        .nemotron_live_finish()
+        .expect("finish the live session");
+    assert!(
+        first_text_at.is_some_and(|at| at < seconds),
+        "no partial text before the end of {seconds:.1} s of sound"
+    );
+    assert!(
+        changes >= 3,
+        "only {changes} partial updates in {seconds:.1} s"
+    );
+    let live_sentences = words(&live_text).matches(&expected).count();
+    assert!(
+        live_sentences + 1 >= spoken,
+        "{live_sentences} of {spoken} sentences in the live transcript"
+    );
+
+    // A stopped session keeps nothing, and a new one starts clean.
+    engine.nemotron_live_start(english).expect("restart");
+    engine.nemotron_live_feed(&long[..80_000]).expect("feed");
+    engine.nemotron_live_stop();
+    engine
+        .nemotron_live_start(english)
+        .expect("start after a stop");
+    engine
+        .nemotron_live_feed(&short)
+        .expect("feed the short fixture");
+    let again = engine.nemotron_live_finish().expect("finish");
+    assert_eq!(words(&again), words(&told), "sessions must not share state");
+
+    // Wrong input is refused in words, not a crash.
+    assert!(engine.nemotron_transcribe(&[], "auto").is_err());
+    assert!(engine.nemotron_transcribe(&short, "el-GR").is_err());
+    assert!(engine.nemotron_transcribe(&short, "en").is_err());
+    assert!(engine.nemotron_live_start("xx-XX").is_err());
+    assert!(engine.nemotron_live_feed(&[]).is_err());
+    assert!(engine
+        .init_nemotron_cached(std::path::Path::new("/nonexistent/officekit-model"))
+        .is_err());
+
+    // Numbers only: no transcript text is printed.
+    println!(
+        "OFFICEKIT_NEMOTRON_RUNTIME {{\"audioSeconds\":{:.2},\"installSeconds\":{install_seconds:.2},\"loadSeconds\":{load_seconds:.2},\"firstDecodeSeconds\":{first_decode_seconds:.3},\"decodeSeconds\":{decode_seconds:.3},\"longAudioSeconds\":{seconds:.1},\"longDecodeSeconds\":{long_seconds:.2},\"sentencesKept\":\"{sentences}/{spoken}\",\"longPunctuationMarks\":{long_marks},\"punctuated\":{punctuated},\"chinese\":\"{chinese}\",\"liveStartSeconds\":{live_start_seconds:.2},\"firstPartialAtSeconds\":{:.2},\"partialUpdates\":{changes},\"slowestFeedSeconds\":{slowest_feed:.3},\"liveSentencesKept\":\"{live_sentences}/{spoken}\",\"footprintBeforeLoad\":{before_load},\"footprintLoaded\":{after_load},\"footprintAfterDecode\":{after_decode},\"footprintWithLiveSession\":{after_live},\"matchesExpected\":true}}",
+        short.len() as f64 / 16_000.0,
+        first_text_at.unwrap_or(-1.0),
+    );
+}

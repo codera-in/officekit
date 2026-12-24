@@ -704,10 +704,15 @@ test('the open local speech models, translation and the spoken language are rout
   assert.match(backend, /fn dictation_set_spoken_language\(/);
   assert.doesNotMatch(read('src-tauri/vendor/fluidaudio-rs/swift/FluidAudioBridge.swift'), /Qwen3AsrModels\.download/);
   const pinned = read('src-tauri/src/model_manifests.rs');
-  for (const name of ['PARAKEET_UNIFIED_EN', 'QWEN3_ASR_F32', 'SENSEVOICE_SMALL_INT8']) assert.match(pinned, new RegExp(`pub const ${name}: PinnedModel`));
+  for (const name of ['PARAKEET_UNIFIED_EN', 'QWEN3_ASR_F32', 'SENSEVOICE_SMALL_INT8', 'NEMOTRON_3_5_MULTILINGUAL_2240']) assert.match(pinned, new RegExp(`pub const ${name}: PinnedModel`));
   assert.match(read('src-tauri/src/dictation.rs'), /"parakeet_unified_en" => Some\(Self::ParakeetUnifiedEn\)/);
   assert.match(read('src-tauri/src/dictation.rs'), /"sensevoice_small" => Some\(Self::SenseVoiceSmall\)/);
   assert.match(backend, /engine\.init_sensevoice_cached\(&directory\)/);
+  assert.match(read('src-tauri/src/dictation.rs'), /"nemotron_3_5_asr" => Some\(Self::Nemotron35Asr\)/);
+  assert.match(backend, /engine\.init_nemotron_cached\(&directory\)/);
+  // Nemotron is told a locale it works in, or auto; the live preview feeds its own session.
+  assert.match(backend, /\.nemotron_transcribe\(samples, dictation::nemotron_language\(spoken_language\)\)/);
+  assert.match(backend, /fluid\.nemotron_live_start\(dictation::nemotron_language\(spoken_language\)\)/);
   // SenseVoice is told the spoken language; long sound goes to it in pieces.
   assert.match(backend, /dictation::transcribe_sensevoice_chunks\(samples, \|chunk\| \{[\s\S]*?sensevoice_transcribe\(chunk, language\)/);
 });

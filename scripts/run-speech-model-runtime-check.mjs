@@ -2,6 +2,7 @@
 // through the FluidAudio bridge. It makes its own speech with `say`, so no recording is used.
 //
 //   node scripts/run-speech-model-runtime-check.mjs sensevoice
+//   node scripts/run-speech-model-runtime-check.mjs nemotron
 //
 // The model must already be on this Mac unless OFFICEKIT_SPEECH_ALLOW_DOWNLOAD=1 is set. Either
 // way the test checks every file against its pinned size and SHA-256 before loading it.
@@ -16,6 +17,12 @@ const MODELS = {
     directories: ['SenseVoiceSmall_int8.mlmodelc', 'SenseVoicePreprocessor.mlmodelc'],
     files: ['vocab.json'],
     test: 'local_sensevoice_transcribes_short_long_and_chinese_speech',
+  },
+  nemotron: {
+    folder: path.join('nemotron-multilingual', 'multilingual', '2240ms'),
+    directories: ['encoder_v2.mlmodelc', 'decoder_joint.mlmodelc', 'decoder.mlmodelc', 'joint.mlmodelc'],
+    files: ['tokenizer.json', 'metadata.json'],
+    test: 'local_nemotron_transcribes_a_recording_and_streams_partial_text',
   },
 };
 

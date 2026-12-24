@@ -391,7 +391,8 @@ mod window_manager;
 mod window_runtime;
 mod workspace_native;
 pub use dictation::{
-    sensevoice_language_index, transcribe_qwen3_chunks, transcribe_sensevoice_chunks,
+    nemotron_language, sensevoice_language_index, transcribe_qwen3_chunks,
+    transcribe_sensevoice_chunks,
 };
 
 struct BackendApiToken(String);
@@ -2206,6 +2207,7 @@ fn load_cached_speech_model(
         DictationModel::ParakeetUnifiedEn => engine.init_unified_asr_cached(path),
         DictationModel::Qwen3Asr => engine.init_qwen3_asr_cached(path),
         DictationModel::SenseVoiceSmall => engine.init_sensevoice_cached(path),
+        DictationModel::Nemotron35Asr => engine.init_nemotron_cached(path),
         _ => return Err("The selected speech engine is unavailable".into()),
     }
     .map_err(|_| "Could not load the cached local speech model. Prepare it again".to_string())?;
@@ -3045,6 +3047,15 @@ fn decode_speech(
             }),
             DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
         },
+        DictationModel::Nemotron35Asr => match engine {
+            _ if translate_to_english => {
+                Err("Choose Whisper Medium or Large v3 to translate speech into English".into())
+            }
+            DictationEngine::Fluid(engine) => engine
+                .nemotron_transcribe(samples, dictation::nemotron_language(spoken_language))
+                .map_err(|_| "Local Nemotron transcription failed".to_string()),
+            DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
+        },
         DictationModel::SenseVoiceSmall => match engine {
             _ if translate_to_english => {
                 Err("Choose Whisper Medium or Large v3 to translate speech into English".into())
@@ -3182,12 +3193,15 @@ fn abandon_silent_tray_capture(app: &tauri::AppHandle, generation: u64) -> bool 
     true
 }
 
-/// The live session of a model that keeps one (Parakeet Unified). Dropping it clears what the
-/// session heard, however the preview ends.
+/// The live session of a model that keeps one (Parakeet Unified, Nemotron 3.5). Dropping it
+/// clears what the session heard, however the preview ends.
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 struct LivePreviewSession {
-    engine: Option<Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>>,
+    engine: Option<(
+        Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>,
+        DictationModel,
+    )>,
     failed: bool,
 }
 
@@ -3198,8 +3212,11 @@ impl LivePreviewSession {
     fn feed(
         &mut self,
         engine: &Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>,
+        model_kind: DictationModel,
+        spoken_language: Option<&str>,
         samples: &[f32],
     ) -> Result<String, String> {
+        let nemotron = model_kind == DictationModel::Nemotron35Asr;
         let mut model = engine
             .lock()
             .map_err(|_| "The local speech model is unavailable".to_string())?;
@@ -3207,27 +3224,37 @@ impl LivePreviewSession {
             return Err("The selected speech engine is unavailable".into());
         };
         if self.engine.is_none() {
-            fluid
-                .unified_live_start()
-                .map_err(|_| "The live preview could not start".to_string())?;
-            self.engine = Some(Arc::clone(engine));
+            if nemotron {
+                fluid.nemotron_live_start(dictation::nemotron_language(spoken_language))
+            } else {
+                fluid.unified_live_start()
+            }
+            .map_err(|_| "The live preview could not start".to_string())?;
+            self.engine = Some((Arc::clone(engine), model_kind));
         }
-        fluid
-            .unified_live_feed(samples)
-            .map_err(|_| "The live preview failed".to_string())
+        if nemotron {
+            fluid.nemotron_live_feed(samples)
+        } else {
+            fluid.unified_live_feed(samples)
+        }
+        .map_err(|_| "The live preview failed".to_string())
     }
 }
 
 #[cfg(target_os = "macos")]
 impl Drop for LivePreviewSession {
     fn drop(&mut self) {
-        let Some(engine) = self.engine.take() else {
+        let Some((engine, model_kind)) = self.engine.take() else {
             return;
         };
         if let Ok(mut model) = engine.lock() {
             if model.is_loaded() {
                 if let Ok(DictationEngine::Fluid(fluid)) = model.get_or_load() {
-                    fluid.unified_live_stop();
+                    if model_kind == DictationModel::Nemotron35Asr {
+                        fluid.nemotron_live_stop();
+                    } else {
+                        fluid.unified_live_stop();
+                    }
                 }
             }
         };
@@ -3354,7 +3381,12 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         drop(current);
         let result = engine.and_then(|engine| {
             if live {
-                return Some(live_session.feed(&engine, &samples));
+                return Some(live_session.feed(
+                    &engine,
+                    model,
+                    spoken_language.as_deref(),
+                    &samples,
+                ));
             }
             engine.lock().ok().map(|mut engine| {
                 transcribe_samples_buffer(
@@ -5848,11 +5880,25 @@ fn spoken_language_allowed(model: DictationModel, language: Option<&str>) -> Res
             )
         };
     }
-    // Cantonese is offered for SenseVoice only.
-    if model.whisper_variant().is_none() || language == "yue" {
+    if model == DictationModel::Nemotron35Asr {
+        return if dictation::nemotron_language(Some(language)) != "auto" {
+            Ok(())
+        } else {
+            Err("Nemotron 3.5 does not take that language. Choose another, or Auto-detect".into())
+        };
+    }
+    // The rest of the list is Whisper's; the other models take no hint.
+    const WHISPER_LANGUAGES: &[&str] = &[
+        "ar", "bn", "de", "en", "es", "fr", "gu", "hi", "id", "ja", "kn", "ko", "ml", "mr", "ms",
+        "pt", "ru", "si", "ta", "te", "th", "ur", "zh",
+    ];
+    if model.whisper_variant().is_none() {
         return Err(
-            "Spoken-language hints are available with Whisper models and SenseVoice".into(),
+            "Spoken-language hints are available with Whisper, SenseVoice and Nemotron".into(),
         );
+    }
+    if !WHISPER_LANGUAGES.contains(&language) {
+        return Err("Choose a supported spoken language or Auto-detect".into());
     }
     Ok(())
 }
@@ -6216,10 +6262,31 @@ fn remove_model_folder(
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
             Err("The local model folder is not safe to remove".into())
         }
-        Ok(_) => std::fs::remove_dir_all(model_path)
-            .map_err(|_| "Could not remove this local model".to_string()),
+        Ok(_) => {
+            std::fs::remove_dir_all(model_path)
+                .map_err(|_| "Could not remove this local model".to_string())?;
+            remove_empty_model_parents(cache_root, model_path);
+            Ok(())
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err("Could not verify the local model folder".into()),
+    }
+}
+
+/// A model kept a few folders down (Nemotron: `nemotron-multilingual/multilingual/2240ms`)
+/// leaves empty folders above it when it goes. They are removed, up to but never including
+/// the cache root, and only while empty: `remove_dir` refuses a folder with anything in it.
+#[cfg(target_os = "macos")]
+fn remove_empty_model_parents(cache_root: &std::path::Path, model_path: &std::path::Path) {
+    let mut folder = model_path.parent();
+    while let Some(current) = folder {
+        if current == cache_root
+            || !path_is_safe_model_child(cache_root, current)
+            || std::fs::remove_dir(current).is_err()
+        {
+            return;
+        }
+        folder = current.parent();
     }
 }
 
@@ -6351,6 +6418,7 @@ fn dictation_set_spoken_language(
         None
     } else if LANGUAGES.contains(&language.as_str())
         || dictation::SENSEVOICE_LANGUAGES.contains(&language.as_str())
+        || dictation::nemotron_language(Some(&language)) != "auto"
     {
         Some(language)
     } else {
@@ -6695,7 +6763,8 @@ fn dictation_prepare_model(
                             }
                             DictationModel::ParakeetUnifiedEn
                             | DictationModel::Qwen3Asr
-                            | DictationModel::SenseVoiceSmall => {
+                            | DictationModel::SenseVoiceSmall
+                            | DictationModel::Nemotron35Asr => {
                                 ensure_pinned_model_files(model, &app).and_then(|directory| {
                                     let loaded = match model {
                                         DictationModel::Qwen3Asr => {
@@ -6703,6 +6772,9 @@ fn dictation_prepare_model(
                                         }
                                         DictationModel::SenseVoiceSmall => {
                                             engine.init_sensevoice_cached(&directory)
+                                        }
+                                        DictationModel::Nemotron35Asr => {
+                                            engine.init_nemotron_cached(&directory)
                                         }
                                         _ => engine.init_unified_asr_cached(&directory),
                                     };
@@ -8082,6 +8154,60 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn removing_a_nested_model_folder_takes_its_empty_parents_and_nothing_else() {
+        use super::{model_cache_directory, remove_model_folder, DictationModel};
+        let base = std::env::temp_dir().join(format!(
+            "officekit-nested-model-removal-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("test folder");
+        // The temporary folder is reached through a symlink on macOS, and removal refuses
+        // any path with one in it.
+        let base = std::fs::canonicalize(&base).expect("real test folder");
+        let root = base.join("Models");
+        let nemotron = model_cache_directory(&base, DictationModel::Nemotron35Asr);
+        let nemotron = root.join(
+            nemotron
+                .strip_prefix(base.join("Library/Application Support/FluidAudio/Models"))
+                .expect("a folder under the model cache"),
+        );
+        assert_eq!(
+            nemotron,
+            root.join("nemotron-multilingual/multilingual/2240ms")
+        );
+        let neighbour = root.join("sensevoice-small");
+        std::fs::create_dir_all(nemotron.join("encoder_v2.mlmodelc")).expect("model folder");
+        std::fs::write(nemotron.join("metadata.json"), b"{}").expect("model file");
+        std::fs::create_dir_all(&neighbour).expect("neighbour");
+
+        // The model, and the two folders that held only it, go. The cache and its other
+        // models stay.
+        assert_eq!(remove_model_folder(&root, &nemotron), Ok(()));
+        assert!(!root.join("nemotron-multilingual").exists());
+        assert!(neighbour.is_dir());
+        assert!(root.is_dir());
+        // Removing it again is not an error.
+        assert_eq!(remove_model_folder(&root, &nemotron), Ok(()));
+
+        // A parent that still holds something else is kept.
+        std::fs::create_dir_all(&nemotron).expect("model folder");
+        let other_tier = root.join("nemotron-multilingual/multilingual/1120ms");
+        std::fs::create_dir_all(&other_tier).expect("another folder");
+        assert_eq!(remove_model_folder(&root, &nemotron), Ok(()));
+        assert!(!nemotron.exists());
+        assert!(other_tier.is_dir());
+
+        // A top-level model folder never takes the cache root with it, even when it was the
+        // last thing there.
+        std::fs::remove_dir_all(root.join("nemotron-multilingual")).expect("clear");
+        assert_eq!(remove_model_folder(&root, &neighbour), Ok(()));
+        assert!(root.is_dir());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn only_whisper_and_sensevoice_take_a_spoken_language_and_sensevoice_only_its_five() {
         use super::{spoken_language_allowed, DictationModel};
         for model in DictationModel::ALL {
@@ -8101,7 +8227,9 @@ mod tests {
             let takes_japanese = spoken_language_allowed(model, Some("ja")).is_ok();
             assert_eq!(
                 takes_japanese,
-                model.whisper_variant().is_some() || model == DictationModel::SenseVoiceSmall,
+                model.whisper_variant().is_some()
+                    || model == DictationModel::SenseVoiceSmall
+                    || model == DictationModel::Nemotron35Asr,
                 "{}",
                 model.id()
             );
@@ -8111,6 +8239,24 @@ mod tests {
                 model == DictationModel::SenseVoiceSmall,
                 "{}",
                 model.id()
+            );
+        }
+        // Nemotron takes its own languages, by code or by locale, and nothing else.
+        for language in ["vi", "uk", "et", "en-GB", "pt-PT", "ja-JP"] {
+            assert!(
+                spoken_language_allowed(DictationModel::Nemotron35Asr, Some(language)).is_ok(),
+                "{language}"
+            );
+            assert!(spoken_language_allowed(DictationModel::WhisperSmall, Some(language)).is_err());
+        }
+        for language in ["ta", "th", "el", "el-GR", "auto", ""] {
+            assert_eq!(
+                spoken_language_allowed(DictationModel::Nemotron35Asr, Some(language)),
+                Err(
+                    "Nemotron 3.5 does not take that language. Choose another, or Auto-detect"
+                        .to_string()
+                ),
+                "{language}"
             );
         }
         for language in crate::dictation::SENSEVOICE_LANGUAGES {

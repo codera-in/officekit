@@ -43,6 +43,30 @@ extern "C" {
     fn fluidaudio_unified_live_finish(bridge: *mut std::ffi::c_void, out_text: *mut *mut i8)
         -> i32;
     fn fluidaudio_unified_live_stop(bridge: *mut std::ffi::c_void);
+    fn fluidaudio_initialize_nemotron_cached(
+        bridge: *mut std::ffi::c_void,
+        directory: *const i8,
+    ) -> i32;
+    fn fluidaudio_is_nemotron_available(bridge: *mut std::ffi::c_void) -> i32;
+    fn fluidaudio_nemotron_transcribe(
+        bridge: *mut std::ffi::c_void,
+        samples: *const f32,
+        count: u32,
+        language: *const i8,
+        out_text: *mut *mut i8,
+    ) -> i32;
+    fn fluidaudio_nemotron_live_start(bridge: *mut std::ffi::c_void, language: *const i8) -> i32;
+    fn fluidaudio_nemotron_live_feed(
+        bridge: *mut std::ffi::c_void,
+        samples: *const f32,
+        count: u32,
+        out_text: *mut *mut i8,
+    ) -> i32;
+    fn fluidaudio_nemotron_live_finish(
+        bridge: *mut std::ffi::c_void,
+        out_text: *mut *mut i8,
+    ) -> i32;
+    fn fluidaudio_nemotron_live_stop(bridge: *mut std::ffi::c_void);
     fn fluidaudio_initialize_sensevoice_cached(
         bridge: *mut std::ffi::c_void,
         directory: *const i8,
@@ -439,6 +463,82 @@ impl FluidAudioBridge {
             return Err("SenseVoice transcription failed".to_string());
         }
         Ok(Self::take_string(text_ptr))
+    }
+
+    pub fn initialize_nemotron_cached(&self, directory: &std::path::Path) -> Result<(), String> {
+        let directory = CString::new(directory.as_os_str().as_encoded_bytes())
+            .map_err(|_| "Invalid model directory".to_string())?;
+        let result = unsafe { fluidaudio_initialize_nemotron_cached(self.ptr, directory.as_ptr()) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err("Cached Nemotron models could not be loaded".to_string())
+        }
+    }
+
+    pub fn is_nemotron_available(&self) -> bool {
+        unsafe { fluidaudio_is_nemotron_available(self.ptr) != 0 }
+    }
+
+    pub fn nemotron_transcribe(&self, samples: &[f32], language: &str) -> Result<String, String> {
+        if samples.is_empty() || samples.len() > u32::MAX as usize {
+            return Err("Audio must hold between 1 and 4294967295 samples".to_string());
+        }
+        let language = CString::new(language).map_err(|_| "Invalid language".to_string())?;
+        let mut text_ptr: *mut i8 = std::ptr::null_mut();
+        let result = unsafe {
+            fluidaudio_nemotron_transcribe(
+                self.ptr,
+                samples.as_ptr(),
+                samples.len() as u32,
+                language.as_ptr(),
+                &mut text_ptr,
+            )
+        };
+        if result != 0 {
+            return Err("Nemotron transcription failed".to_string());
+        }
+        Ok(Self::take_string(text_ptr))
+    }
+
+    pub fn nemotron_live_start(&self, language: &str) -> Result<(), String> {
+        let language = CString::new(language).map_err(|_| "Invalid language".to_string())?;
+        if unsafe { fluidaudio_nemotron_live_start(self.ptr, language.as_ptr()) } == 0 {
+            Ok(())
+        } else {
+            Err("Failed to start the Nemotron live session".to_string())
+        }
+    }
+
+    pub fn nemotron_live_feed(&self, samples: &[f32]) -> Result<String, String> {
+        if samples.is_empty() || samples.len() > u32::MAX as usize {
+            return Err("Live audio must hold between 1 and 4294967295 samples".to_string());
+        }
+        let mut text_ptr: *mut i8 = std::ptr::null_mut();
+        let result = unsafe {
+            fluidaudio_nemotron_live_feed(
+                self.ptr,
+                samples.as_ptr(),
+                samples.len() as u32,
+                &mut text_ptr,
+            )
+        };
+        if result != 0 {
+            return Err("Failed to feed the Nemotron live session".to_string());
+        }
+        Ok(Self::take_string(text_ptr))
+    }
+
+    pub fn nemotron_live_finish(&self) -> Result<String, String> {
+        let mut text_ptr: *mut i8 = std::ptr::null_mut();
+        if unsafe { fluidaudio_nemotron_live_finish(self.ptr, &mut text_ptr) } != 0 {
+            return Err("Failed to finish the Nemotron live session".to_string());
+        }
+        Ok(Self::take_string(text_ptr))
+    }
+
+    pub fn nemotron_live_stop(&self) {
+        unsafe { fluidaudio_nemotron_live_stop(self.ptr) };
     }
 
     /// Copies a string the Swift side allocated and frees it. Null is the empty string.

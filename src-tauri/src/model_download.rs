@@ -657,7 +657,12 @@ mod tests {
 
     #[test]
     fn every_pinned_model_has_a_full_commit_safe_paths_real_sizes_and_sha256_hashes() {
-        for model in [&PARAKEET_UNIFIED_EN, &QWEN3_ASR_F32, &SENSEVOICE_SMALL_INT8] {
+        for model in [
+            &PARAKEET_UNIFIED_EN,
+            &QWEN3_ASR_F32,
+            &SENSEVOICE_SMALL_INT8,
+            &NEMOTRON_3_5_MULTILINGUAL_2240,
+        ] {
             assert!(model.repository.starts_with("FluidInference/"));
             assert_eq!(model.commit.len(), 40);
             assert!(model.commit.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -692,6 +697,12 @@ mod tests {
             "vocab.json"
         );
         assert_eq!(QWEN3_ASR_F32.files.last().unwrap().local, "vocab.json");
+        assert_eq!(NEMOTRON_3_5_MULTILINGUAL_2240.files.len(), 22);
+        assert_eq!(NEMOTRON_3_5_MULTILINGUAL_2240.total_bytes(), 664_855_186);
+        assert_eq!(
+            NEMOTRON_3_5_MULTILINGUAL_2240.files.last().unwrap().local,
+            "metadata.json"
+        );
         assert_eq!(SENSEVOICE_SMALL_INT8.files.len(), 10);
         assert_eq!(SENSEVOICE_SMALL_INT8.total_bytes(), 239_913_714);
         assert_eq!(

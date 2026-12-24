@@ -571,6 +571,59 @@ impl FluidAudio {
         self.bridge.unified_live_stop();
     }
 
+    // ========== Nemotron 3.5 Methods ==========
+
+    /// Load Nemotron 3.5 ASR Streaming (multilingual, 2.24 s tier) from a folder that already
+    /// holds its files; never download them.
+    pub fn init_nemotron_cached(&self, model_dir: &Path) -> Result<(), FluidAudioError> {
+        self.bridge
+            .initialize_nemotron_cached(model_dir)
+            .map_err(FluidAudioError::from)
+    }
+
+    pub fn is_nemotron_available(&self) -> bool {
+        self.bridge.is_nemotron_available()
+    }
+
+    /// Transcribe a whole buffer of 16 kHz mono samples. `language` is `auto` or one of the
+    /// model's working locales, such as `ja-JP`; anything else is an error.
+    pub fn nemotron_transcribe(
+        &self,
+        samples: &[f32],
+        language: &str,
+    ) -> Result<String, FluidAudioError> {
+        self.bridge
+            .nemotron_transcribe(samples, language)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Start (or restart) the live session in `language`. It shares the loaded models.
+    pub fn nemotron_live_start(&self, language: &str) -> Result<(), FluidAudioError> {
+        self.bridge
+            .nemotron_live_start(language)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Add 16 kHz mono samples to the live session. Returns all the text heard so far; new
+    /// words appear once every 2.24 s of sound.
+    pub fn nemotron_live_feed(&self, samples: &[f32]) -> Result<String, FluidAudioError> {
+        self.bridge
+            .nemotron_live_feed(samples)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Decode what is left of the live session, return its whole text and clear it.
+    pub fn nemotron_live_finish(&self) -> Result<String, FluidAudioError> {
+        self.bridge
+            .nemotron_live_finish()
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Drop what the live session heard without decoding the rest.
+    pub fn nemotron_live_stop(&self) {
+        self.bridge.nemotron_live_stop();
+    }
+
     // ========== SenseVoice Methods ==========
 
     /// Load SenseVoiceSmall (int8) from a folder that already holds its files; never
