@@ -93,3 +93,49 @@ New specs run the shipped page (`dist-ui`). `pdf-parity`, `pdf-editor-parity` an
 | PII review shows a rendered PDF page in WebKit | COVERED | `ui-tests/privacy-backend.spec.mjs` › a PDF is blacked out where its details sit, and a drag hides what was missed (the page picture is drawn and its pixels read); `tests/app-privacy-parity.test.mjs` › a PDF page is shown as a picture made on this Mac… |
 | PII review allows selecting all possible values in addition to detected items | COVERED | `tests/app-privacy-parity.test.mjs` › hiding or showing a whole group changes every place in it and the count; one place can be changed alone; › what the scan is sure of is hidden to begin with; what it is unsure of waits to be chosen |
 | user can change mind between Mask and Redact after copy is created | COVERED | `ui-tests/privacy-backend.spec.mjs` › Hide personal details masks a table by default, blacks out on request and leaves the original as it was; `ui-tests/privacy-real.spec.mjs` › Hide personal details reads the file at once… (back, Black out, the copy is asked for again with `mode=redact`). The Create / Update wording is one "Save the copy" |
+
+## image-compare-recovery.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Compare Images explains size mismatch, recovers by scaling, and saves the full difference PNG | PORTED | `ui-tests/images-parity.spec.mjs` › Compare images: two sizes are not compared until the second is fitted; then no change is found, Overlay fades the second picture, and the difference is saved at the first one’s size (real API; the saved PNG is 2 × 2). "A is 2 × 2 and B is 4 × 4" is now "The first is 2 × 2 and the second is 4 × 4"; "No pixel differed by more than 8" is now "No change found with this setting" |
+
+## image-data-uri-recovery.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Image ↔ Data URI copies and saves an encoded URI, then recovers a malformed image URI | PORTED, with one GAP | `ui-tests/images-parity.spec.mjs` › Image ↔ data URI: the real route encodes a PNG, Copy and Save .txt hold that text; pasted text that is no image is refused and stays to be mended, then saves the same PNG (real API, the real 422). The field's invalid mark after the refusal: Gap 2 |
+
+## image-icon-pack-platforms.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Icon Pack Generator validates platform choice and exports the complete three-platform ZIP | PORTED | `ui-tests/images-parity.spec.mjs` › App & web icons: no platform is refused before any request; all three make one ZIP with every size, each a real picture of that size (real API; the 18 entries, each PNG's size, the two `.ico` headers and the `.icns` header are read from the saved ZIP) |
+
+## image-tools.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Images lists four tools, and the old image names open the merged tool with only their step | COVERED | `ui-tests/images-real.spec.mjs` › an old tool name opens on its one step, and Strip EXIF opens on Remove location & camera info; `tests/app-images-parity.test.mjs` › every image catalogue entry opens the page that replaced its 1.0.190 view. The four-card Images list is the old gallery; the new catalogue is `tests/app-catalogue.test.mjs` |
+| a preset previews the photo, estimates the total, and saves one copy per photo in a new folder | COVERED | `ui-tests/images-backend.spec.mjs` › the batch resizes two PNGs, converts them to JPEG and compresses them into a new folder next to the originals (real files); the preview captions and the estimate line: `ui-tests/images-real.spec.mjs` › Resize, convert & compress opens empty, reads photos from the native selection and saves them with 1.0.190’s steps |
+| steps can be added once, removed and remembered as My settings; Change… saves where it was chosen | COVERED | `ui-tests/images-real.spec.mjs` › a changed step becomes My settings, steps can be added and removed, and Instagram is 1.0.190’s; Change…: › Resize, convert & compress opens empty… (the save carries the chosen folder's grant; stubbed, so the file landing in that folder is the engine's test, `tests/test_image_batch_unittest.py`) |
+| a selection with no photos says so and an unreadable photo is reported, not hidden | COVERED and PORTED | No photos: `ui-tests/images-real.spec.mjs` › a selection with no photos is refused with 1.0.190’s message. The unreadable photo: `ui-tests/images-parity.spec.mjs` › Convert images: a JPEG is saved as WebP in a new folder, a file that is no picture is named with the reason, and the originals are as they were |
+| Collage & contact sheet is one tool with two outputs and one button | PORTED | `ui-tests/images-parity.spec.mjs` › Collage & contact sheet: the last picture dragged to the front leads the list, and the one page saves a collage, a PDF or a ZIP of PNG pages (real API; the saved collage has the size the page said) |
+| the File inspector shows a Photo section and keeps the location hidden until Show | PORTED | `ui-tests/images-parity.spec.mjs` › File inspector: a photo gets a Photo card that keeps the place hidden until Show and hides it again; a text file beside it gets no card and no photo read (real API, a JPEG with a camera, a time and a position written into it). The Photo card page of its own is `ui-tests/images-real.spec.mjs` › the Photo card reads photo details… |
+| a file that is not a photo has no Photo section | PORTED | same test (the text file in the same selection: no card, and no photo-details job is sent for it) |
+
+## image-conversion.spec.mjs
+
+These tests drove three pages 1.0.190 had already folded into Resize, convert & compress (the generic converter with an image chosen, Resize images, Remove image metadata). What a person could do there is judged against the batch page.
+
+| test name | outcome | where |
+|---|---|---|
+| image converter creates a real WebP download from a selected local image | PORTED | `ui-tests/images-parity.spec.mjs` › Convert images: a JPEG is saved as WebP in a new folder… (real API; the file is a RIFF/WEBP, the original's bytes are unchanged). The copy is saved in a folder, not downloaded |
+| image converter rasterizes a local SVG and converts it to the selected PNG target | GAP (already recorded) | Gap 4 of `node-pdf-files-data.md`: an SVG can no longer be converted |
+| image converter explains alpha loss for JPEG and BMP and hides the note for WebP | GAP (already recorded) | Gap 4 of `node-pdf-files-data.md` (the page that carried the notice is gone). The sentence is still in `ui/proto/parity-fix-img.js:450`, the prototype's Media Toolkit, which the shipped toolkit (`ui/wire/media.js`) does not draw |
+| image converter reports malformed image input and restores the conversion control | PORTED, with one GAP | Same Convert images test: the broken file is named in the result with "The image file is invalid or cannot be decoded." and the good photo is still saved. The Report bug link beside the broken file's preview: Gap 3 |
+| image converter opens the shared converter screen, which accepts tabular files too | NOT APPLICABLE | The shared converter page is gone. Convert images opens the batch on its Format step (`ui-tests/images-real.spec.mjs` › an old tool name opens on its one step…); tables have their own converter (`ui-tests/editors-backend.spec.mjs`) |
+| image resize sends a selected batch and downloads its ZIP while retaining the input | NOT APPLICABLE | Replaced: resized copies go into a new folder next to the originals, not a ZIP. `ui-tests/images-backend.spec.mjs` › the batch resizes two PNGs… (real files, originals kept) |
+| image resize explains a server batch-work limit and lets the user retry | NOT APPLICABLE | The upload route `/api/images/resize` is not called by the new page; the batch is a file job. A job that fails: `ui-tests/images-real.spec.mjs` › a save that fails says nothing was saved and keeps the photos |
+| single image resize reads output dimensions from the real API and downloads the image | COVERED | `ui-tests/images-backend.spec.mjs` › the batch resizes two PNGs… (the saved files' real sizes are read); the After caption with its size: `ui-tests/images-real.spec.mjs` › Resize, convert & compress opens empty… |
+| EXIF cleanup returns a verified image copy and clears transient state | PORTED | `ui-tests/images-parity.spec.mjs` › Remove location: a photo that holds a camera and a place is saved without them, and the original still has them (real API; the saved JPEG has no Exif segment). What the page says before and after: `ui-tests/images-real.spec.mjs` › Remove location says what is in the photo, then that it is gone… |
