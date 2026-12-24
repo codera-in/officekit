@@ -77,15 +77,50 @@ test('Answers read as people say them', async ({ page }) => {
   await goTool(page, 'age_calculator'); await expect(hero(page)).toContainText('years'); await expect(answer(page)).not.toContainText(/\d{4}-\d\d-\d\d/);
 });
 
-test('Text tools and developer tools have their own tabs, and a time zone is found by country', async ({ page }) => {
+test('Text tools and developer tools have their own tabs', async ({ page }) => {
   await start(page); await goTool(page, 'text_metrics');
   await expect(page.getByLabel('Text tools').locator('[data-dvtab]')).toHaveText(['Text', 'Lines', 'Find', 'Markdown']);
   await goTool(page, 'developer_utilities');
   await expect(page.getByLabel('Developer tools').locator('[aria-selected="true"]')).toHaveText('Base64');
   await expect(page.getByLabel('Developer tools').locator('[data-dvtab]')).toHaveText(['JSON & YAML', 'Base64', 'URL', 'JWT', 'Hash', 'Timestamp', 'UUID']);
-  await goTool(page, 'timestamp_converter'); await page.locator('[data-dvt="add"]').click();
+});
+
+// The Timestamp tool shows "Your time" for the Mac's own zone (the API's local_zone, else the window's), so what "india"
+// adds depends on where the Mac is. Both are fixed here: the answer is the same on a Mac in London, Kolkata or UTC.
+const zoneRows = page => page.locator('#dvt-out .dv-rows tr');
+async function timestampIn(page, zone) {
+  await start(page);
+  await page.route('**/api/developer/time-zones', async route => {
+    const r = await route.fetch({ url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}/api/developer/time-zones`, headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` } });
+    await route.fulfill({ response: r, json: { ...await r.json(), local_zone: zone } });
+  });
+  const zones = page.waitForResponse('**/api/developer/time-zones');
+  await goTool(page, 'timestamp_converter'); await zones;
+  await expect(zoneRows(page).first()).toContainText('Your time');
+  await page.locator('[data-dvt="add"]').click();
   await page.locator('#dvt-zone').fill('india'); await page.keyboard.press('Enter');
-  await expect(page.locator('#dvt-out')).toContainText(/Kolkata|Calcutta|India/);
+}
+test.describe('on a Mac in London', () => {
+  test.use({ timezoneId: 'Europe/London' });
+  test('a time zone is found by country and gets a row of its own', async ({ page }) => {
+    await timestampIn(page, 'Europe/London');
+    await expect(zoneRows(page).nth(1)).toContainText('Kolkata'); await expect(zoneRows(page).nth(1).locator('[data-dvt-rm="Asia/Kolkata"]')).toBeVisible();
+    await expect(zoneRows(page)).toHaveCount(7);
+  });
+});
+test.describe('on a Mac in India', () => {
+  test.use({ timezoneId: 'Asia/Kolkata' });
+  test('asking for the Mac’s own zone adds no second row and says it is already shown', async ({ page }) => {
+    await timestampIn(page, 'Asia/Kolkata');
+    await expect(page.locator('#status')).toHaveText('That time zone is already shown.');
+    await expect(page.locator('#dvt-zone')).toHaveCount(0); await expect(page.locator('[data-dvt="add"]')).toBeVisible();
+    await expect(zoneRows(page)).toHaveCount(6); await expect(page.locator('#dvt-out [data-dvt-rm]')).toHaveCount(0);
+    // A zone that has a row already is answered the same way.
+    await page.locator('[data-dvt="add"]').click(); await page.locator('#dvt-zone').fill('tokyo'); await page.keyboard.press('Enter');
+    await expect(zoneRows(page)).toHaveCount(7); await expect(page.locator('#status')).not.toHaveText('That time zone is already shown.');
+    await page.locator('[data-dvt="add"]').click(); await page.locator('#dvt-zone').fill('japan'); await page.keyboard.press('Enter');
+    await expect(page.locator('#status')).toHaveText('That time zone is already shown.'); await expect(zoneRows(page)).toHaveCount(7);
+  });
 });
 
 test('Units are picked from lists: kind, amount, from, to and swap; typing still works', async ({ page }) => {
