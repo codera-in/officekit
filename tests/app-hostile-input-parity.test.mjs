@@ -36,12 +36,12 @@ test('the shared escaper turns & < > " into entities and leaves other text, acce
   for (const value of Object.values(HOSTILE)) assert.doesNotMatch(esc(value), /[<>"]/);
 });
 
-// The old page's escaper also turned ' into &#39;. This one leaves it (ui/proto/core.js esc), which is only safe
-// while no page code writes a value into an attribute quoted with ' or not quoted at all. Every attribute in ui/ is
-// written with ": this test holds that.
-test("the escaper leaves ' alone, so no page code puts a value in a single-quoted or unquoted attribute", async () => {
+// The old page's escaper also turned ' into &#39;, and so does this one now (ui/proto/core.js esc;
+// tests/app-escape-select.test.mjs). An attribute with no quotes at all is still not safe with any escaper, and every
+// attribute in ui/ is written with ": this test holds that.
+test("the escaper turns ' into &#39;, and no page code puts a value in a single-quoted or unquoted attribute", async () => {
   const esc = (await openApp()).inside('esc');
-  assert.equal(esc("it's"), "it's");
+  assert.equal(esc("it's"), 'it&#39;s');
   const single = /<[a-zA-Z][^<>`]*\s[a-zA-Z:-]+='[^'`<>]*\$\{/, bare = /<[a-zA-Z][^<>`]*\s[a-zA-Z:-]+=\$\{/;
   assert.match("`<a class=\"x\" title='${esc(name)}'>`", single, 'the check sees a single-quoted attribute');
   assert.match('`<a class="x" title=${esc(name)}>`', bare, 'the check sees an unquoted attribute');

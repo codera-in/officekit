@@ -11,7 +11,7 @@ window.addEventListener('keydown',e=>{
 },true);
 window.addEventListener('change',e=>{ if(roHit(e.target)) roStop(e); },true);
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ── icons ── */
@@ -781,7 +781,7 @@ const SET={
 function srow(r){
   const [k,a,b,c,d]=r;
   if(k==='tg') return `<div class="srow swrow" role="switch" aria-checked="${!!c}" tabindex="0"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><span class="sw"></span></div>`;
-  if(k==='sel') return `<div class="srow"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${o}</option>`).join('')}</select></div>`;
+  if(k==='sel') return `<div class="srow"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
   if(k==='keys') return `<div class="srow"><span class="t"><b>${a}</b><span>Click to record a new shortcut</span></span><span class="keys" tabindex="0" data-keys><span>${b.map(x=>`<span class="kc">${x}</span>`).join('')}</span></span></div>`;
   if(k==='open') return BYID[b]?`<div class="srow"><span class="t"><b>${a}</b>${c?`<span>${c}</span>`:''}</span><a class="link acc" data-tool="${b}">Open ${esc(BYID[b].n)}</a></div>`:'';
   if(k==='val') return `<div class="srow"><span class="t"><b>${a}</b></span><span class="val">${b}</span></div>`;

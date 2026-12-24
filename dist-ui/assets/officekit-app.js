@@ -36312,7 +36312,7 @@ window.addEventListener('keydown',e=>{
 },true);
 window.addEventListener('change',e=>{ if(roHit(e.target)) roStop(e); },true);
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ── icons ── */
@@ -37082,7 +37082,7 @@ const SET={
 function srow(r){
   const [k,a,b,c,d]=r;
   if(k==='tg') return `<div class="srow swrow" role="switch" aria-checked="${!!c}" tabindex="0"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><span class="sw"></span></div>`;
-  if(k==='sel') return `<div class="srow"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${o}</option>`).join('')}</select></div>`;
+  if(k==='sel') return `<div class="srow"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
   if(k==='keys') return `<div class="srow"><span class="t"><b>${a}</b><span>Click to record a new shortcut</span></span><span class="keys" tabindex="0" data-keys><span>${b.map(x=>`<span class="kc">${x}</span>`).join('')}</span></span></div>`;
   if(k==='open') return BYID[b]?`<div class="srow"><span class="t"><b>${a}</b>${c?`<span>${c}</span>`:''}</span><a class="link acc" data-tool="${b}">Open ${esc(BYID[b].n)}</a></div>`:'';
   if(k==='val') return `<div class="srow"><span class="t"><b>${a}</b></span><span class="val">${b}</span></div>`;
@@ -38951,8 +38951,8 @@ function dvToYaml(v,n=0){
 }
 const dvSortKeys=v=>Array.isArray(v)?v.map(dvSortKeys):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,dvSortKeys(v[k])])):v;
 const dvPy=v=>JSON.stringify(dvSortKeys(v),null,2).replace(/[\u007f-￿]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-/* Color the output like the app: keys, strings, numbers and literals. */
-const dvPaint=s=>esc(s).replace(/(&quot;(?:[^&\\]|\\.|&(?!quot;))*?&quot;)(\s*:)?|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b(true|false|null)\b/g,(m,str,colon,n,lit)=>str?`<span class="${colon?'dv-k':'dv-s'}">${str}</span>${colon||''}`:n?`<span class="dv-n">${n}</span>`:`<span class="dv-l">${lit}</span>`);
+/* Color the output like the app: keys, strings, numbers and literals. An escaped ' (&#39;) is passed over whole: its 39 is not a number. */
+const dvPaint=s=>esc(s).replace(/&#39;|(&quot;(?:[^&\\]|\\.|&(?!quot;))*?&quot;)(\s*:)?|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b(true|false|null)\b/g,(m,str,colon,n,lit)=>m==='&#39;'?m:str?`<span class="${colon?'dv-k':'dv-s'}">${str}</span>${colon||''}`:n?`<span class="dv-n">${n}</span>`:`<span class="dv-l">${lit}</span>`);
 
 /* ── JSON & YAML Formatter ── */
 function dvJsonRun(){
@@ -44306,7 +44306,7 @@ function srow(r){
   const T=(l,h)=>`<span class="t"><b>${l}</b>${h?`<span>${h}</span>`:''}</span>`;
   if(k==='tg'){ const need=e&&!pgOk(e), on=!!c&&!need;
     return `<div class="srow swrow${d?` master ${d}`:''}" role="switch" aria-checked="${on}" ${need?'aria-disabled="true" data-ps-need="'+e+'"':''} tabindex="0">${T(a,need?`<span class="ps-warn">Needs ${pgP(e).label} · allow it in Permissions</span>`:b)}<span class="sw"></span></div>`; }
-  if(k==='sel') return `<div class="srow">${T(a,b)}<select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${o}</option>`).join('')}</select></div>`;
+  if(k==='sel') return `<div class="srow">${T(a,b)}<select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`; // a label can be a saved name (a Media pipeline's)
   if(k==='seg'){ const cur=d==='theme'?(document.documentElement.dataset.theme||'light'):null;
     return `<div class="srow">${T(a,b)}<span class="seg pseg" role="group" aria-label="${esc(a)}">${c.map(([o,at],i)=>`<button type="button" ${at||''} aria-pressed="${d==='cpause'?o===PS.clipPause:cur?(at||'').includes(`"${cur}"`):i===d}">${o}</button>`).join('')}</span></div>`; }
   if(k==='keys') return `<div class="srow">${T(a,c||'Click to record a new shortcut')}<span class="keys" tabindex="0" data-keys>${KC(b)}</span></div>`;

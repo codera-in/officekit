@@ -173,7 +173,7 @@ function srow(r){
   const T=(l,h)=>`<span class="t"><b>${l}</b>${h?`<span>${h}</span>`:''}</span>`;
   if(k==='tg'){ const need=e&&!pgOk(e), on=!!c&&!need;
     return `<div class="srow swrow${d?` master ${d}`:''}" role="switch" aria-checked="${on}" ${need?'aria-disabled="true" data-ps-need="'+e+'"':''} tabindex="0">${T(a,need?`<span class="ps-warn">Needs ${pgP(e).label} · allow it in Permissions</span>`:b)}<span class="sw"></span></div>`; }
-  if(k==='sel') return `<div class="srow">${T(a,b)}<select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${o}</option>`).join('')}</select></div>`;
+  if(k==='sel') return `<div class="srow">${T(a,b)}<select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`; // a label can be a saved name (a Media pipeline's)
   if(k==='seg'){ const cur=d==='theme'?(document.documentElement.dataset.theme||'light'):null;
     return `<div class="srow">${T(a,b)}<span class="seg pseg" role="group" aria-label="${esc(a)}">${c.map(([o,at],i)=>`<button type="button" ${at||''} aria-pressed="${d==='cpause'?o===PS.clipPause:cur?(at||'').includes(`"${cur}"`):i===d}">${o}</button>`).join('')}</span></div>`; }
   if(k==='keys') return `<div class="srow">${T(a,c||'Click to record a new shortcut')}<span class="keys" tabindex="0" data-keys>${KC(b)}</span></div>`;

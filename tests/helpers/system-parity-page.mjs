@@ -11,7 +11,7 @@ const END = '\nOfficeKitWiring.finished();\n});';
 
 // `withoutEscaping` takes the shared escaper out of the test's copy of the bundle: it is how a hostile-input test shows
 // that it goes red when a value is written unescaped.
-const ESC = "const esc=s=>String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));";
+const ESC = "const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));";
 export function openApp({ lic = 'active', fetch = async () => ({ ok: false, status: 404, json: async () => ({ detail: 'Not found.' }) }), native = null, withoutEscaping = false, broken = null } = {}) {
   // `broken` is [shipped text, text to run instead]: a test breaks one rule in its copy to show it would notice.
   let js = bundle.replace(END, `\nwindow.__inside=code=>eval(code);${END}`);

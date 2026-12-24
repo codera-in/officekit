@@ -69,7 +69,7 @@ export function startRendered(js, names, { fetch } = {}) {
 export const tick = () => new Promise(resolve => setImmediate(resolve));
 
 // The text of some markup, as a reader sees it.
-export const textOf = html => String(html).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+export const textOf = html => String(html).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
 // The rows of a drawn Settings pane, read out of its markup: each .srow, .checkrow and .pk, and each card heading.
 // A row answers what the app asks of one when it opens Settings at a row (its <b>, scrollIntoView, focus).
