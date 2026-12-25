@@ -386,7 +386,7 @@ test('menu-bar meters with every stat on: one drawer each, in order, with this M
   const drawers = JSON.parse((await command(page, 'menu_drawers_update')).at(-1).payload).drawers;
   const by = id => drawers.find(d => d.id === id), labels = d => d.details.map(l => l.label ?? l.heading);
   expect(drawers.map(d => d.id)).toEqual(['cpu', 'gpu', 'sensors', 'ram', 'ssd', 'net', 'battery']);
-  // (1.0.190 showed the disk to one decimal, SSD 3.4%: ledger, Gaps.)
+  // The disk is a whole per cent, as the shipped 1.0.190 code rounds it (the parked spec still expected 3.4%).
   expect(drawers.map(d => d.bar)).toEqual(['CPU 67%', 'GPU 12%', '59°', 'RAM 79%', 'SSD 3%', '↑40K ↓512K', 'Battery 76%']);
   expect(JSON.stringify(drawers)).not.toMatch(/dictat/i);
   expect(by('net').rings.map(r => r.label)).toEqual(['512K', '40K']);

@@ -2,9 +2,9 @@
 
 Every test of the parked Playwright specs in this batch (`legacy/ui-tests/`) gets one outcome: COVERED (a live test already holds it), PORTED (a new browser test in `ui-tests/*-parity.spec.mjs`), NOT APPLICABLE (what replaced it is named) or GAP (the new window does not do it; nothing was changed). A parked file is deleted once every test in it has an outcome. Gaps already listed in `node-shell-settings-security.md` are cited as "Node gap N", not repeated.
 
-Short names: **CSP** ui-tests/csp-parity.spec.mjs · **LIC** ui-tests/licence-parity.spec.mjs · **L** tests/app-licence-parity.test.mjs · **S** tests/app-support-parity.test.mjs · **U** tests/app-updates-parity.test.mjs · **SHELL** ui-tests/shell-parity.spec.mjs · **FOCUS** ui-tests/focus-parity.spec.mjs · **BAR** ui-tests/actionbar-parity.spec.mjs · **SUP** ui-tests/support-parity.spec.mjs · **SETUP** ui-tests/setup-parity.spec.mjs · **SH** tests/app-shell-parity.test.mjs · **SET** tests/app-settings-parity.test.mjs · **SYS** tests/app-system-parity.test.mjs.
+Short names: **CSP** ui-tests/csp-parity.spec.mjs · **LIC** ui-tests/licence-parity.spec.mjs · **L** tests/app-licence-parity.test.mjs · **S** tests/app-support-parity.test.mjs · **U** tests/app-updates-parity.test.mjs · **SHELL** ui-tests/shell-parity.spec.mjs · **FOCUS** ui-tests/focus-parity.spec.mjs · **BAR** ui-tests/actionbar-parity.spec.mjs · **SUP** ui-tests/support-parity.spec.mjs · **SETUP** ui-tests/setup-parity.spec.mjs · **SETTINGS** ui-tests/settings-parity.spec.mjs · **SYSP** ui-tests/system-parity.spec.mjs · **SH** tests/app-shell-parity.test.mjs · **SET** tests/app-settings-parity.test.mjs · **SYS** tests/app-system-parity.test.mjs.
 
-Status: in progress. Files still parked are listed at the end.
+Status: complete. Every parked file in this batch has been classified and removed.
 
 ## csp-navigation.spec.mjs
 
@@ -280,6 +280,164 @@ Limit of the CSP port: Tauri adds its own script hashes to the header at build t
 | after a refusal the setup row opens System Settings instead of asking again | PORTED | SETUP "an audio tool whose microphone was refused: the setup row opens System Settings instead of asking again" |
 | the speech model Download button stays inside its card | NOT APPLICABLE | an attribute of the old markup |
 
+## general-settings.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| each category shows its own settings: setup in General, model in Dictation, permissions in Permissions | COVERED | ui-tests/settings-general-real.spec.mjs "General shows this Mac's startup, appearance, Finder and setup, and saves each change"; ui-tests/settings-dictation-real.spec.mjs "opens on this Mac's dictation settings, never the sample" and "Permissions are read from macOS; Allow asks macOS and reads again" |
+| General › Appearance sets the theme, the same preference as the ? menu | COVERED | ui-tests/settings-general-real.spec.mjs "Theme is remembered as 1.0.190 kept it, and the ? menu shows the choice"; SHELL "Appearance in the ? menu…" |
+| Finder: Open in OfficeKit is a General switch that installs and removes the Quick Action | COVERED | settings-general-real "General shows this Mac's startup, appearance, Finder and setup, and saves each change" |
+| Restart after a crash is an off-by-default switch under Open at login and adds no button | COVERED | same test; the count: SET "every Settings pane shows at most three buttons before this Mac's values are read" |
+| a failed Restart after a crash change stays off and says why on its own row | COVERED | same settings-general-real test (the refused change) |
+| Allow asks macOS and the row turns into Allowed | COVERED | settings-dictation-real "Permissions are read from macOS; Allow asks macOS and reads again" |
+| Calendar reads its real status and Allow asks macOS | COVERED | same test |
+| a Calendar permission already allowed shows Allowed with no button | PORTED | SETTINGS "Permissions: a refused microphone opens System Settings instead of asking; an access already allowed has nothing to press" |
+| a denied microphone offers Open System Settings instead of Allow | PORTED | same SETTINGS test (`dictation_open_permission_settings {kind:'microphone'}`) |
+| switches are saved at once in their own categories and blocked until their access is allowed | COVERED | ui-tests/settings-mac-real.spec.mjs "a switch that needs a missing permission saves nothing when clicked" and its Clipboard, Launcher and Windows tests; the dictation switch: same SETTINGS test |
+| the shortcut keys shown are the saved ones | COVERED | settings-mac-real "Clipboard & snippets shows this Mac's settings…", "Launcher: switches, checks, password rules and filter keys" |
+| a Mac with Window layouts already on shows the switch on | COVERED | settings-mac-real "Windows: gap, ignored apps, one list of shortcuts, snap areas and a refused save" |
+| Window layouts links to the Window layout card in the same pane, where its shortcuts are set | NOT APPLICABLE | the Windows pane is one list of layouts with their shortcuts; there is no second card to link to |
+| a switch whose access is missing is disabled and says where to allow it | COVERED | settings-mac-real "a switch that needs a missing permission saves nothing when clicked"; SETTINGS Permissions test ("Needs Microphone · allow it in Permissions") |
+| changing the model downloads it in the background and keeps the choice | PORTED | SETTINGS "Dictation: a model that is not on this Mac is chosen, downloaded in the background and shown with its progress; the choice is kept" |
+| after a switch to Whisper the spoken language can be chosen and the details follow | PORTED | SETTINGS "Dictation: a model already on this Mac is switched to with no download, and Whisper lets the spoken language be chosen" |
+| a model already on this Mac switches with no download | PORTED | same test |
+| switching the model turns the shortcut off for the change and back on after | PORTED | SETTINGS "Dictation: with the shortcut on, changing the model turns it off for the change and back on after" |
+| a slow download shows its progress in the model row and can be left running | PORTED | SETTINGS "…downloaded in the background and shown with its progress…" (40%); left running: SETUP "a download left running shows its progress, survives Finish…" |
+| a model that is not on this Mac offers Download | PORTED | same SETTINGS test. Changed: choosing the model starts the download; there is no separate Download press |
+| a Mac that has not run setup says so and offers to run it | PORTED | SETTINGS "a Mac that has not run setup says so in General and Run setup opens it" |
+| every category stays within the three-button limit, and the list groups OfficeKit and Mac features | COVERED | SET "every Settings pane shows at most three buttons before this Mac's values are read"; with values read: each settings-*-real test and SETTINGS assert `buttonCount` ≤ 3 |
+| every settings control on screen is covered by an entry in the shared settings list | COVERED | SET "every setting in the list belongs to a pane the new Settings has, so search drops none"; ui-tests/settings-search-real.spec.mjs "every entry in the list opens its pane from the launcher, and the row is found" |
+| ⌘K finds a setting by its extra words and Enter opens Settings at that row | COVERED | settings-search-real "⌘K ranks settings by 1.0.190's list and opens Settings at the row"; SET "settings search finds a setting by its label, its extra words and its help…" |
+| ⌘K lists Mac features, then four settings and "Show all", then tools | COVERED | SET "⌘K lists Mac features apart from settings: features first, then at most four settings and "Show all N settings"" |
+| the tool catalogue labels Mac features and its search lists matching settings first | COVERED in part, one GAP | search: typing on Tools opens ⌘K (SHELL "typing on Tools opens search"), which lists features and settings first (SET test above). Gap 15: a tile that opens Settings does not say so |
+| the last category opened is remembered, and a removed page opens its category | PORTED | SETTINGS "the pane last opened is the one Settings opens on after a restart"; a removed page: SET "Global Launcher in the catalogue opens Settings › Launcher, as 1.0.190 did" |
+| opening Settings at a row scrolls to it, highlights it and focuses its control | PORTED, one GAP | SETTINGS "a setting opened from search is brought into view and picked out, then the mark goes". Gap 12: the control does not take the focus |
+| Settings › Ergonomics has a status line, one row per reminder and no counted buttons | COVERED | ui-tests/settings-ergonomics-real.spec.mjs "Ergonomics shows the live reminder line and this Mac's reminders, and saves each change" |
+| each ergonomics catalogue entry opens Settings at its own row, and browsing the catalogue leaves them out | COVERED | ui-tests/ergonomics-real.spec.mjs "opens on this Mac's reminder settings, never the sample, with the entry's row picked out". The focus on the row's control: gap 12 |
+| first time is decided from the saved file, and an earlier install carries over once | PORTED | SETUP "first time is decided from the saved file, and an earlier install's setup carries over once" |
+
+## global-desktop-settings.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| browser mode explains the card is desktop only and disables its controls | NOT APPLICABLE | the new window ships only inside the desktop shell; a browser with no shell is a developer view (see the note under Gaps) |
+| desktop card shows defaults, saves toggles and guides Accessibility | COVERED | settings-mac-real "Clipboard & snippets shows this Mac's settings and recent clips; changes save to the store or the shell" and "a switch that needs a missing permission saves nothing when clicked" |
+| the clipboard and snippets block shows at most three buttons, also while paused and with the skip list open | PORTED | SETTINGS "Clipboard: pausing shows until when…" and "Clipboard: the panel opens on Text…" (`buttonCount` ≤ 3 paused and with the list open) |
+| the pause banner shows the end time, resumes early and keeps the saved clips | PORTED | SETTINGS "Clipboard: pausing shows until when, Resume ends it early, and the saved clips stay; Until I resume has no end time" |
+| until I resume pauses without an end time and says so | PORTED | same test |
+| the panel opens on a chosen filter and defaults to Text | PORTED | SETTINGS "Clipboard: the panel opens on Text until another filter is chosen, and the apps to skip are saved as they are chosen" |
+| snippets panel switch releases its shortcut through the native command | COVERED | settings-mac-real Clipboard test (the snippets switch through `global_desktop_configure`) |
+| recording a shortcut saves it and a duplicate is rejected with a message | COVERED | settings-mac-real Clipboard test (record) and Windows test ("⌃⌥X is used by Center.") |
+| the global launcher is its own page with a launcher switch and a shortcut that can be recorded | COVERED | settings-mac-real "Launcher: switches, checks, password rules and filter keys" |
+| show in results and the quick-result switches save separately | PORTED | SETTINGS "Launcher: a result kind and a quick answer save separately; a filter key is recorded, and one already taken is refused" |
+| Settings › Launcher shows at most three buttons (shortcut, change key, reset) | PORTED | same test (`buttonCount` ≤ 3) |
+| launcher filter keys: pick a filter, record a key, refuse a clash and reset | PORTED | same test (record, the shell's refusal shown, the old key kept); reset: settings-mac-real Launcher test |
+| skipped apps save as they are chosen and the bundle-id box stays in step | PORTED, one GAP | SETTINGS "Clipboard: the panel opens on Text…" (add by bundle id, remove, saved each time). Gap 13: no list of installed apps to choose from |
+| skipped apps and retention validate before saving and autosave when valid | PORTED | same test ("not a valid app id", nothing sent); retention: settings-mac-real Clipboard test |
+| window manager section is disabled in the browser | NOT APPLICABLE | as the first row |
+| window manager toggles, gap and skipped apps save through the native command | COVERED | settings-mac-real "Windows: gap, ignored apps, one list of shortcuts, snap areas and a refused save" |
+| window shortcuts can be recorded, cleared, conflict-checked and reset | COVERED and PORTED | same test (record, "is used by", clear); reset: SETTINGS "Windows: Reset to default shortcuts puts the layout keys back and leaves the clipboard and launcher keys alone" |
+| the clipboard page and the launcher page have no horizontal overflow at phone width | NOT APPLICABLE | the window has a minimum size and no phone layout; at 1100 px: SETTINGS "every Settings pane lays out cleanly…" |
+
+## agent-settings.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| Settings opens from the top bar and keeps its item selected | COVERED | SHELL "the top bar opens each page and marks it; ⌘1, ⌘2 and ⌘, do the same" |
+| the skill installs for every ticked agent and then reports installed | COVERED | ui-tests/settings-agents-real.spec.mjs "AI agents shows this Mac's skill, helper, groups and folders, and saves each change" |
+| only the ticked agent gets the skill | PORTED | SETTINGS "AI agents: only the ticked agent gets the skill" |
+| an agent that is not on this Mac is skipped, and a foreign skill is never overwritten | PORTED | not on this Mac: settings-agents-real, same test; foreign: SETTINGS "AI agents: a skill with another author under the same name is said, cannot be ticked and is never a target" |
+| MCP tabs show a copy-ready config for the bundled helper and copy it | PORTED, one GAP | SETTINGS "AI agents: Copy copies the setting of the app that is shown". Gap 14: the arrow keys do not move between the app tabs |
+| tool groups save immediately and every group off is a valid choice | PORTED | SETTINGS "AI agents: every group off is a choice that saves; a failed save puts the switch back and says why; folders keep the groups" |
+| a failed save reverts the switch and explains why | PORTED | same test; also settings-agents-real "a refused group change says why and keeps the saved groups" |
+| changing folders saves them and keeps the chosen tool groups | PORTED | same SETTINGS test (the whole saved object, then Show output folder) |
+| outside the desktop app Settings explains instead of failing silently | NOT APPLICABLE | the new window ships only inside the desktop shell (see the note under Gaps) |
+
+## settings-layout-audit.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| the layout audit reports a row button whose label overflows | PORTED | SETTINGS "every Settings pane lays out cleanly: no row, heading or label wider than its box, no control over its row's text" (its last step squeezes a link and expects the report) |
+| every Settings category lays out cleanly · light and dark · three widths (6 tests) | PORTED | same test, all eleven panes, at 1440 and 1100 px. Not ported: the theme and the 900 px width; neither changes a size in the new sheet, and the window's minimum is above 900 |
+| Dictation › Transcript history: heading on top, then two full-width rows (6 tests) | NOT APPLICABLE | that card was the old markup's; the new Dictation pane is rows in cards, checked by the test above |
+| Dictation › Custom key combination: the button is as wide as its label (6 tests) | NOT APPLICABLE | the custom shortcut is a key field, not a button; recording it: settings-dictation-real "a custom shortcut is recorded with 1.0.190's rules…" |
+
+## window-layout.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| window layout menu drives fullscreen, monitor movement, and drag snap preferences | COVERED in part | the layouts and their shortcuts applied to this window (`window_snap`), snap while dragging saved in the shell: settings-mac-real "Windows: gap, ignored apps, one list of shortcuts, snap areas and a refused save". NOT APPLICABLE: the top-bar layout menu and its local-storage switch were replaced by Settings › Windows, saved through `global_desktop_configure` |
+| edge preview reports the layout while the window is dragged near a screen edge | COVERED | same test ("Pause to snap left half", then hidden) |
+| shortcut pills record a new key in place, refuse a used key, and reset to Rectangle defaults | COVERED and PORTED | same test (record, "⌃⌥X is used by Center.", clear); reset: SETTINGS "Windows: Reset to default shortcuts…" |
+
+## network-diagnostics.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| Enter on one host runs DNS and then ping, with one Copy report button | COVERED | ui-tests/developer-real.spec.mjs "Network: Check runs DNS and a ping, then offers Copy report (the 1.0.190 report) and Check again" |
+| a host that does not exist skips ping and says why; an invalid host asks again without a request | COVERED and PORTED | developer-real "Network: a host that does not exist skips the ping; an IP skips DNS; bad options stay on this Mac"; the invalid host: SYSP "Network: a DNS record is shown as text, and a host that is not a host name is refused with nothing sent" |
+| an IP address is pinged without a DNS lookup, and record text stays text | PORTED | the IP: developer-real, same test; the record: SYSP, same test (`<img …>` shown as text, no image made) |
+| This Mac loads on open with the active connection first and one Copy all button | PORTED | SYSP "Network › This Mac: the connection in use first with its address and router, the others closed until asked, and only this Mac is read" |
+| the real local API answers This Mac without sending anything off the machine | COVERED | ui-tests/developer-backend.spec.mjs "Network diagnostics › This Mac: the interfaces this Mac reports, read on the open" |
+
+## system-overview.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| opens fully loaded from the real local API with one button and no Load, Show or Refresh | COVERED | SYS "System overview loads on open with one counted button and no Show, Load or Refresh control"; ui-tests/system-tools-real.spec.mjs "System overview reads this Mac with 1.0.190's tiles, apps, suggestions and summary, and no sample data" |
+| tiles, table, suggestions and This Mac match the approved mock | PORTED | SYSP "System overview on a laptop with a nearly full disk: the battery tile, two suggestions with the way to Storage, Energy order, and a summary with the four readings". Changed on purpose: no "load", "swap" or "pressure" shorthand (system-tools-real asserts their absence), and the battery line has no cycle count |
+| the battery tile is hidden on a Mac without a battery, and passing checks show ticks | PORTED | SYSP "System overview on a Mac with room on its disk: the disk check passes with a tick and is not counted as a suggestion"; the hidden tile also in system-tools-real |
+| sorting by Memory and Energy asks the API for that order; Quit shows on hover and asks first | PORTED | Energy: SYSP laptop test; Memory and Quit: system-tools-real, same test. Changed: Quit is always shown on an app macOS lets OfficeKit quit (ui-tests/start-real.spec.mjs "Quit shows only on apps macOS lets OfficeKit quit") |
+| Copy summary copies This Mac and the four tile values, never app names | PORTED | SYSP laptop test |
+| System Information and CPU & Memory Overview both open the System overview | COVERED | SYS "System Information and CPU & Memory Overview both open the one System overview page"; system-tools-real "About this Mac is one tool: both old names find it once…" |
+
+## system-metrics.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| network rates appear in System Stats and are sent to the persistent menu-bar adapter | PORTED | SYSP "menu-bar meters with every stat on: one drawer each, in order, with this Mac's readings and nothing dictated". The System Stats cards became Home's This Mac strip: ui-tests/start-real.spec.mjs "Start shows this Mac's readings, not the prototype's". The parked spec expected "SSD 3.4%"; the shipped 1.0.190 code already rounds to a whole per cent |
+| only the menu bar stats that are switched on get a drawer | COVERED | ui-tests/native-real.spec.mjs "menu-bar meters: only the switched-on drawers get real readings, every 5 s, every 2 s on Start" |
+
+## new-system-tools.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| Applications checks on open and lists apps with size, last use and leftovers; one counted button | PORTED | SYSP "Applications: sizes, last use and leftovers on open; an app with its own uninstaller opens it; two apps are named once and moved by id" |
+| ticking two apps names them in the confirmation and moves them with opaque ids only | PORTED | same test (the plan body, `application_removal_apply {planId}`, the link to Restore from Trash) |
+| Startup items loads on open by scope and a switch applies at once; no counted buttons | COVERED | system-tools-real "Startup items load on open, switch through startup_item_set and go back when macOS refuses"; SYS "Startup items reads the list on open, groups it by who it starts for, and has no button of its own" |
+| a refused startup switch goes back and says why | COVERED | same system-tools-real test; SYS "a startup switch moves at once, keeps the answer on success and goes back on failure" |
+| Security check reads on open, shows 5 of 6 and opens the Firewall pane; no counted buttons | COVERED | system-tools-real "Security check reads on open, counts as 1.0.190 did and opens only the panes it may" |
+| switching between the three pages and Storage shows one page at a time | NOT APPLICABLE | each tool is its own page in `#v-tool`; one page at a time is how the shell draws (SHELL "a tool page: where you are, and Esc goes back") |
+
+## storage-cleaner.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| opens on the last result with the disk bar, the headline and safe groups pre-selected | COVERED | ui-tests/storage-real.spec.mjs "Storage opens on the last check, deletes ticked caches only after 1.0.190's one confirmation, and shows what was kept"; a mixed group and the developer groups: SYSP storage tests |
+| the app tour marks the title this page keeps for itself | NOT APPLICABLE | the new tour points at the top bar and Home, not at tool pages (S "the tour…" tests) |
+| Review expands a group in place; recent items start unticked and the button follows the selection | PORTED | SYSP "Storage: Review opens a group in place: a folder in use cannot be ticked, Show in Finder names the item, and the button follows what is ticked" |
+| duplicates keep one copy of every set and similar photos are never pre-selected | COVERED | storage-real "Find duplicate files opens on its group: one copy always kept…", "Find similar photos opens a set: the sharpest is kept…"; ui-tests/storage-backend.spec.mjs |
+| a mixed cleanup asks once, frees the caches, and Empty Trash asks first | COVERED | storage-real "Storage opens on the last check…" and "your files go to the Trash without a sheet; Empty Trash asks, then empties through the shell" |
+| caches only: Free N, a Delete confirmation, and no Empty Trash after | COVERED | storage-real "Storage opens on the last check…" (the bar goes after the result) |
+| Docker prunes its own build cache: confirmed, and said on its row | PORTED | SYSP "Storage: Docker clears its own cache: asked first, sent by id, and its row says it cannot be put back" |
+| with no earlier result the check starts on open, streams results, and Stop is a link | COVERED | storage-real "with no earlier check one starts on open; cache folders can be freed early, your files wait for the end" |
+| after the fast pass the caches can be freed while the rest of the disk is checked | COVERED | same test |
+| developer devices and Claude session history are listed unticked, warn when ticked, and System Data is read-only | PORTED | SYSP "Storage: developer devices and Claude session history start unticked and warn when ticked; other system data is closed and cannot be ticked" |
+| the Space map opens folders, goes back by the path or Backspace, and reveals a folder | PORTED | SYSP "Storage › Space map: a folder opens, the path and Backspace go back, and Show in Finder names the folder of that check" |
+| Stop cancels a running check without changing anything | PORTED | SYSP "Storage: Stop ends a running check, says nothing was changed, and asks the engine to stop that check" |
+| old duplicate and similar-image links open the storage results on their group | COVERED | storage-real "Find duplicate files opens on its group…", "Find similar photos opens a set…" |
+| Settings › Storage saves each change and lists folders to skip with links only | COVERED | ui-tests/settings-general-real.spec.mjs "Storage shows the saved check settings and saves each change; a refusal reloads the file" |
+| there is no sidebar badge any more: the app has no sidebar (UI item 16) | COVERED | storage-real "Storage opens on the last check…" (`storage_auto_badge_clear` once); the new window has no sidebar either |
+
+## main-window-glass.spec.mjs
+
+| test | outcome | where |
+|---|---|---|
+| without glass the page is today's opaque page, and the browser has no glass | COVERED | ui-tests/window-glass-real.spec.mjs "no glass, light/dark: Solid, a refusal and no answer are the page exactly as it is without glass"; tests/app-window-glass.test.mjs "only clear, tinted and solid are levels: no shell, a refusal or an unknown answer leaves the opaque page" |
+| light glass: the window shows through, the top bar and tool row are clear, panels are panes and inputs are solid | COVERED | window-glass-real "clear glass, light: the window and its bars are see-through, cards and fields are not, and every ink reads" and "tinted glass, light: …" |
+| dark glass: … | COVERED | window-glass-real "clear glass, dark: …" and "tinted glass, dark: …" |
+| Tinted lets less through than Clear, and Solid is the opaque page | COVERED | the same four tests (0.4 against 0.8, 0.82 dark) and "no glass…"; tests/app-window-glass.test.mjs "the tints are the documented ones…" |
+
 ## Gaps
 
 Licence first. None lets a paid action run: the sidecar and the native gate still refuse.
@@ -302,8 +460,13 @@ Behaviour:
 10. **The ⌘K field has no focus cue (low).** Old assertion (focus-consistency.spec.mjs, "search fields focus their single outer border…"): the box took the focus colour. New: `.pal input{outline:0}` (ui/proto/base.css:595) and its box does not change. The field is the only one in the panel and always has the caret.
 11. **Setup loses the keyboard focus and the scroll position while a model downloads.** Old assertion (first-run-setup.spec.mjs, "the model list keeps its scroll position and focus while the download is polled"). New: each status poll redraws the whole dialog (`pgRefresh()` → `setup(setupStep)`, ui/proto/parity-pages.js:41-42). Measured: Finish, focused, is replaced by a new button and focus falls to the page; the dialog body scrolled to 48 px is back at 0. A keyboard user has to Tab back to Finish every second or so, and on a short window the list jumps to the top.
 
-Seen while porting, not asserted by an old test: a tool asked for (launcher, deep link) while the tour is already showing is dropped when the tour closes, because `tourEnd()` returns to the page the tour started on (ui/proto/parity-fix-app.js:213).
+12. **A setting opened from search is picked out but does not take the keyboard focus.** Old assertion (general-settings.spec.mjs, "opening Settings at a row scrolls to it, highlights it and focuses its control"; also the ergonomics entries). New: the row is scrolled to and marked (`ps-hl`, ui/wire/settings.js:803) and nothing is focused; after Enter in ⌘K the focus is still in the closed search field (`#pin`), the same root as gap 9. Seen every run. A keyboard user who searched for a setting has to Tab from the top of the window to reach it.
+13. **Clipboard › Skip these apps takes a bundle id only.** Old assertion (global-desktop-settings.spec.mjs, "skipped apps save as they are chosen and the bundle-id box stays in step"): the installed apps were listed with a tick each and a search, with the bundle-id box as the advanced way. New: "Add an app…" opens one field for a bundle id (ui/wire/settings.js:692-696), while the row's own help still says "Search installed apps, or add one by bundle id" (ui/proto/parity-settings.js:65). The apps are already read for Windows › ignored apps (`readApps`, ui/wire/settings.js:430), which chooses by name. It matters because this list is how a person keeps a password manager's copies out of the clipboard history, and few people know a bundle id.
+14. **The arrow keys do not move between the app tabs in AI agents.** Old assertion (agent-settings.spec.mjs, "MCP tabs show a copy-ready config…"): ArrowRight on a tab chose the next one. New: the tabs are `role="tab"` buttons with a click handler only (ui/wire/settings.js:643); ArrowRight or ArrowLeft leaves the choice where it was, and every tab is a Tab stop. Low: Tab and Space still reach each one.
+15. **A tile that opens Settings does not say so (low).** Old assertion (general-settings.spec.mjs, "the tool catalogue labels Mac features…"): cards such as Global Launcher and the ergonomics reminders read "Mac feature · opens in Settings". New: the Tools tiles (ui/look/look.js:128) carry no such line, so the press leaves Tools for Settings without notice. ⌘K does list them apart, under "Mac features" (ui/proto/core.js:652).
 
-## Still parked
+Seen while porting, not asserted by an old test:
 
-agent-settings, general-settings, global-desktop-settings, main-window-glass, network-diagnostics, new-system-tools, settings-layout-audit, storage-cleaner, system-metrics, system-overview, window-layout.
+- A tool asked for (launcher, deep link) while the tour is already showing is dropped when the tour closes, because `tourEnd()` returns to the page the tour started on (ui/proto/parity-fix-app.js:213).
+- With no desktop shell (a browser, developers only) Settings › AI agents stays on "Checking…" and Windows on "Reading this Mac's settings…"; the old page said the feature needs the desktop app. Not a gap for a shipped window, which always has a shell.
+- In the Space map, opening a folder puts the focus on its first block but the line below the map describes the block under the pointer until the focus moves.

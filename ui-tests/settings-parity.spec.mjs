@@ -384,3 +384,18 @@ test('Dictation: with the shortcut on, changing the model turns it off for the c
   await expect(pane(page).locator('[data-sk="dict.on"]')).toHaveAttribute('aria-checked', 'true');
   await expect(pane(page).locator('[data-sk="dict.model"]')).toHaveValue('whisper_small');
 });
+
+test('Windows: Reset to default shortcuts puts the layout keys back and leaves the clipboard and launcher keys alone', async ({ page }) => {
+  await startSettings(page, { native: { ...MAC,
+    global_desktop_default_shortcuts: { 'window.left-half': { keyCode: 123, modifierMask: 3 }, 'window.center': { keyCode: 8, modifierMask: 3 }, 'launcher.open': { keyCode: 49, modifierMask: 8 } } } });
+  await page.evaluate(d => { window.__desk = { ...d, shortcuts: { ...d.shortcuts, 'window.left-half': { keyCode: 37, modifierMask: 3 }, 'window.first-fourth': { keyCode: 18, modifierMask: 3 } } }; }, DESK);
+  await openSettings(page, 'windows');
+  const p = pane(page);
+  await expect(p.locator('.wn-l', { hasText: 'Left half' })).toContainText('⌃⌥L');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await p.locator('[data-wn="reset"]').click();
+  await expect.poll(async () => (await calls(page, 'global_desktop_configure')).at(-1)?.settings.shortcuts).toEqual({
+    'clipboard.history': DESK.shortcuts['clipboard.history'], 'snippets.panel': DESK.shortcuts['snippets.panel'], 'launcher.open': DESK.shortcuts['launcher.open'],
+    'window.left-half': { keyCode: 123, modifierMask: 3 }, 'window.center': { keyCode: 8, modifierMask: 3 } });
+  await expect(p.locator('.wn-l', { hasText: 'Left half' })).toContainText('⌃⌥←');
+});
