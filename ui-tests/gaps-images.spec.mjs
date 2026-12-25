@@ -24,3 +24,22 @@ test('Compare images: a small change in a larger picture is placed by the line u
   await few(page);
   expect(problems).toEqual([]);
 });
+
+// The known failure of images-real.spec.mjs › Compare images shows the size mismatch… on compact-webkit: at 1100 px the
+// link wrapped onto two lines, so the middle of its box was on the sentence and a click there missed it.
+test('Compare images: “Make the second fit the first” stays on one line at every window width, so a click on it lands', async ({ page }) => {
+  const problems = await start(page, 'image_compare');
+  await pick(page, '#v-tool [data-fi="pick"][data-k="a"]', image('before.png', png(2, 2, () => [0, 0, 0])));
+  await pick(page, '#v-tool [data-fi="pick"][data-k="b"]', image('after.png', png(4, 4, () => [0, 0, 0])));
+  const link = page.locator('#v-tool .errline [data-fi="scale"]');
+  await expect(link).toHaveText('Make the second fit the first', { timeout: 30_000 });
+  const middle = () => link.evaluate(node => { const box = node.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return { lines: node.getClientRects().length, onIt: hit === node }; });
+  expect(await middle()).toEqual({ lines: 1, onIt: true });
+  // Narrower still (a split view): the sentence wraps around the link, never through it.
+  await page.setViewportSize({ width: 900, height: 800 });
+  expect(await middle()).toEqual({ lines: 1, onIt: true });
+  await link.click({ timeout: 5_000 });
+  await expect(page.getByRole('tab', { name: 'Difference' })).toBeVisible({ timeout: 30_000 });
+  await expect(link).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

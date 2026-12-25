@@ -326,4 +326,6 @@ New in this batch. Product code was not changed.
 
 Found while porting, with no parked test behind it:
 
+- **Images › Compare images: at the 1100 px window "Make the second fit the first" wrapped onto two lines.** The middle of the link's box was then on the sentence, not on the link, so a click there missed it: the cause of `images-real.spec.mjs` › "Compare images shows the size mismatch and its fix…" failing every time on compact-webkit (5 of 5), and why the parity spec presses the link by key. **Closed 2026-12-25** by `fix(images): the fit link in Compare images stays on one line`: `ui-tests/gaps-images.spec.mjs` › Compare images: “Make the second fit the first” stays on one line at every window width, so a click on it lands; the old failure now passes 5 of 5 on both projects.
+
 - **Images › Image to text: a save that fails after one that worked still says "Saved".** The bar prefers the last saved name over the newer failure line (`ui/wire/images.js:458-459`: the catch sets only `RT.line`, and the bar shows `RT.saved` first).

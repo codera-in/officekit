@@ -59,6 +59,8 @@
 
 /* Image tools shell */
 .tool.fi-tools{max-width:1080px}
+/* An action link in an error line never wraps through its own words: the middle of a two-line link is not on it. */
+.fi-tools .errline a.link{white-space:nowrap}
 .fi-shell{display:grid;grid-template-columns:184px minmax(0,1fr);gap:22px;align-items:start}
 .fi-rail{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
 .fi-rg{font-size:11.5px;font-weight:600;color:var(--ink-3);margin:10px 8px 4px}
