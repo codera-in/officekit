@@ -331,7 +331,27 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     }
     return data;
 }
+// Compare › Text: a changed line as [text, changed] pieces, from the spans the API sends with the row (1.0.190
+// spanNodes). Spans count code points, so an emoji is never cut in half; a span that overlaps, runs backwards or is
+// not a pair of whole numbers marks nothing it should not. The pieces put together are always the line.
+function officekitDiffPieces(text, spans) {
+    const line = String(text ?? '');
+    if (!Array.isArray(spans) || spans.length === 0) return line ? [[line, false]] : [];
+    const chars = Array.from(line), out = [];
+    let cursor = 0;
+    for (const span of spans) {
+        if (!span || !Number.isInteger(span.start) || !Number.isInteger(span.end)) continue;
+        const start = Math.max(cursor, Math.min(span.start, chars.length));
+        const end = Math.max(start, Math.min(span.end, chars.length));
+        if (start > cursor) out.push([chars.slice(cursor, start).join(''), false]);
+        if (end > start) out.push([chars.slice(start, end).join(''), true]);
+        cursor = end;
+    }
+    if (cursor < chars.length) out.push([chars.slice(cursor).join(''), false]);
+    return out;
+}
   window.OfficeKitDeveloper = Object.freeze({
+    diffPieces: officekitDiffPieces,
     hasValidUnicode: officekitHasValidUnicode, process: officekitProcessDeveloperText, hashes: officekitProcessHashes,
     validIp: officekitNetworkValidIp, validRequest: officekitNetworkValidRequest, validResponse: officekitValidateNetworkResponse,
     request: officekitNetworkRequest, queryDns: officekitNetworkQueryDns, statusLabel: officekitNetworkStatusLabel, explain: officekitDnsExplain,

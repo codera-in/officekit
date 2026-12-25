@@ -60,3 +60,86 @@ test('a message about no one field marks none', () => {
   assert.equal(K.fault('no_such_tool', 'Enter an amount from 0'), null);
   assert.equal(K.fault('roi', null), null);
 });
+
+/* ── Compare › Text marks the changed characters of a changed line (node ledger Gap 3) ── */
+const devWindow = { OfficeKitApi: { url: p => `http://api${p}` } };
+vm.runInNewContext(read('data/developer.js'), { window: devWindow, URL, TextEncoder, Object, JSON, Error, Number, Array, Set, Map, Promise, String, Math, globalThis: {} });
+const D = devWindow.OfficeKitDeveloper;
+const pieces = (text, spans) => plain(D.diffPieces(text, spans));
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const wire = read('wire/developer.js');
+const wireLine = name => { const m = new RegExp(`^  const ${name}=.*$`, 'm').exec(wire); assert.ok(m, `${name} is in the wiring`); return m[0]; };
+const compareSource = (() => { const a = wire.indexOf('const CTX='), b = wire.indexOf('const cmptext_proto', a); assert.ok(a > 0 && b > a, 'Compare › Text is in the wiring'); return wire.slice(a, b); })();
+// The Compare page (ui/wire/developer.js, as written) on stand-ins for the page, with the API answering `rows`.
+async function compared(rows, view) {
+  const out = { innerHTML: '' }, slice = { console, TextEncoder, JSON, Date, Math, Number, Array, Object, String, Set, Map, Promise, Error, Intl, parseInt, setTimeout, clearTimeout, URL, Blob };
+  slice.window = slice;
+  slice.document = { addEventListener() {}, getElementById: () => null, createElement: () => ({}) };
+  slice.OfficeKitExtensions = { register() {} };
+  slice.officekitApiUrl = p => p;
+  slice.fetch = async () => ({ ok: true, status: 200, json: async () => ({ equal: false, rows, patch: '--- a\n+++ b\n', stats: { deleted: 0, changed: 1, inserted: 0 } }) });
+  vm.createContext(slice);
+  vm.runInContext(fs.readFileSync(new URL('../assets/officekit-slice-developer.js', import.meta.url), 'utf8'), slice);
+  const nodes = { '#ct-out': out, '#ct-view': { hidden: false }, '[data-ct-view="Changes"]': { textContent: '' } };
+  const context = { CT: { a: 'left', b: 'right', view, copyAs: 'Patch' }, DSL: slice.OfficeKitDeveloperSlice, OfficeKitDeveloper: D, TextEncoder, JSON, Promise, Number, String, Object,
+    $: selector => nodes[selector] || null, esc, ico: () => '', dvCopied() {}, ownBar() {} };
+  vm.runInNewContext(`${wireLine('u8')}\n${wireLine('errLine')}\n${wireLine('ask')}\n${compareSource}\nthis.api={ctRun};`, context);
+  context.api.ctRun();
+  await tick(); await tick();
+  return out.innerHTML;
+}
+
+test('a changed line is cut into its unchanged and changed pieces on code points', () => {
+  assert.deepEqual(pieces('Bring the Q3 figures.', [{ start: 12, end: 12 }]), [['Bring the Q3', false], [' figures.', false]]); // an empty span marks nothing
+  assert.deepEqual(pieces('Bring the Q3 and Q4 figures.', [{ start: 12, end: 19 }]), [['Bring the Q3', false], [' and Q4', true], [' figures.', false]]);
+  // 1.0.190's own case: a family emoji is several code points; a span of one takes one whole code point, never half.
+  assert.deepEqual(pieces('a👩‍👩‍👧b', [{ start: 1, end: 2 }]), [['a', false], ['👩', true], ['\u200d👩\u200d👧b', false]]);
+  assert.deepEqual(pieces('plain', null), [['plain', false]]);
+  assert.deepEqual(pieces('plain', []), [['plain', false]]);
+  assert.deepEqual(pieces('', [{ start: 0, end: 3 }]), []);
+  assert.deepEqual(pieces(null, null), []);
+  assert.deepEqual(pieces('abcdef', [{ start: 0, end: 2 }, { start: 4, end: 6 }]), [['ab', true], ['cd', false], ['ef', true]]);
+});
+
+test('spans that overlap, run backwards, pass the end or are not whole numbers never lose or repeat a character', () => {
+  const whole = (text, spans) => D.diffPieces(text, spans).map(p => p[0]).join('');
+  for (const spans of [[{ start: 2, end: 99 }], [{ start: 3, end: 1 }], [{ start: 0, end: 4 }, { start: 2, end: 5 }], [{ start: -5, end: 2 }], [{ start: '1', end: 3 }], [null, { start: 1.5, end: 2 }], [{ start: 99, end: 100 }], [{}]]) {
+    assert.equal(whole('héllo 👋 wörld', spans), 'héllo 👋 wörld', JSON.stringify(spans));
+  }
+  assert.deepEqual(pieces('abcdef', [{ start: 0, end: 4 }, { start: 2, end: 5 }]), [['abcd', true], ['e', true], ['f', false]]);
+  assert.deepEqual(pieces('abc', [{ start: '0', end: 2 }, null, {}]), [['abc', false]]);
+  assert.deepEqual(pieces('abc', [{ start: 2, end: 99 }]), [['ab', false], ['c', true]]);
+});
+
+test('Compare › Side by side marks the changed characters on each side, and Changes stays whole lines as in 1.0.190', async () => {
+  const rows = [
+    { op: 'equal', left_no: 1, left: 'Meeting moved to Thursday.', right_no: 1, right: 'Meeting moved to Thursday.' },
+    { op: 'change', left_no: 2, left: 'Bring the Q3 figures.', right_no: 2, right: 'Bring the Q3 and Q4 figures.', left_spans: [], right_spans: [{ start: 12, end: 19 }] },
+    { op: 'change', left_no: 3, left: 'Room 4B', right_no: 3, right: 'Room 5C', left_spans: [{ start: 5, end: 7 }], right_spans: [{ start: 5, end: 7 }] },
+    { op: 'change', left_no: 4, left: 'no spans sent', right_no: 4, right: 'for this row' },
+    { op: 'insert', right_no: 5, right: 'Video link to follow.' },
+  ];
+  const side = await compared(rows, 'Side by side');
+  assert.ok(side.includes('<td class="ct-a">Bring the Q3<mark class="ct-mi"> and Q4</mark> figures.</td>'), side);
+  assert.ok(side.includes('<td class="ct-d">Bring the Q3 figures.</td>'));
+  assert.ok(side.includes('<td class="ct-d">Room <mark class="ct-md">4B</mark></td>'));
+  assert.ok(side.includes('<td class="ct-a">Room <mark class="ct-mi">5C</mark></td>'));
+  assert.ok(side.includes('<td class="ct-d">no spans sent</td>') && side.includes('<td class="ct-a">for this row</td>'));
+  assert.ok(side.includes('<td class="ct-s">Meeting moved to Thursday.</td>') && side.includes('<td class="ct-a">Video link to follow.</td>'));
+  assert.equal((side.match(/<mark /g) || []).length, 3);
+  // 1.0.190 marked characters in Side by side only: the unified list showed whole lines.
+  const changes = await compared(rows, 'Changes');
+  assert.ok(!changes.includes('<mark'));
+  assert.ok(changes.includes('<div class="a">Bring the Q3 and Q4 figures.</div>'));
+});
+
+test('a mark never lets compared text become markup, whichever piece it falls in', async () => {
+  const hostile = '<img src=x onerror="alert(1)">';
+  const rows = [{ op: 'change', left_no: 1, left: `${hostile}a`, right_no: 1, right: `b${hostile}`, left_spans: [{ start: 0, end: 5 }, { start: hostile.length, end: hostile.length + 1 }], right_spans: [{ start: 0, end: 1 }, { start: 5, end: 12 }] }];
+  const side = await compared(rows, 'Side by side');
+  assert.ok(!side.includes('<img'), side);
+  assert.ok(side.includes('<mark class="ct-md">&lt;img </mark>src=x onerror=&quot;alert(1)&quot;&gt;<mark class="ct-md">a</mark>'), side);
+  assert.ok(side.includes('<mark class="ct-mi">b</mark>&lt;img<mark class="ct-mi"> src=x </mark>onerror=&quot;alert(1)&quot;&gt;'), side);
+  assert.equal((side.match(/<mark class="ct-m[di]">/g) || []).length, 4);
+});

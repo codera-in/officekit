@@ -69,7 +69,7 @@ async function compare(a, b, { view = 'Changes', copyAs = 'Patch', answers = {} 
   vm.runInContext(read('assets/officekit-slice-developer.js'), slice);
   const nodes = { '#ct-out': out, '#ct-view': strip, '[data-ct-view="Changes"]': changesTab };
   const context = {
-    CT: { a, b, view, copyAs }, DSL: slice.OfficeKitDeveloperSlice, TextEncoder, JSON, Promise, Number, String, Object,
+    CT: { a, b, view, copyAs }, DSL: slice.OfficeKitDeveloperSlice, OfficeKitDeveloper: D, TextEncoder, JSON, Promise, Number, String, Object,
     $: selector => nodes[selector] || null, esc, ico: () => '', dvCopied: () => {},
     ownBar: (status, buttons, tone) => bars.push({ status, tone: tone || '', buttons: Array.from(buttons, x => ({ label: x.l, off: !!x.dis })) }),
   };

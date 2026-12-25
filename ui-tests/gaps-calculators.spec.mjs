@@ -193,3 +193,33 @@ test('VAT: the amount and the rate are each marked for their own message', async
   await expect(marked(page)).toHaveCount(0);
   await expect(alertLine(page)).toHaveCount(0);
 });
+
+/* ── Gap 3 (node ledger): Compare › Text marks the changed characters of a changed line ── */
+test('Compare › Side by side: the changed words of a changed line are marked on each side, an emoji stays whole, and nothing becomes markup', async ({ page }) => {
+  const { problems } = await start(page);
+  await goTool(page, 'text_diff');
+  await page.locator('#ct-a').fill('Meeting moved to Thursday.\nBring the Q3 figures.\n<b>Room</b> 4B 👩‍👩‍👧\n');
+  await page.locator('#ct-b').fill('Meeting moved to Thursday.\nBring the Q3 and Q4 figures.\n<b>Room</b> 5C 👩‍👩‍👧\n');
+  const table = page.locator('#ct-out table.ct-side');
+  // 1.0.190 marked characters in Side by side; the Changes list showed whole lines.
+  await expect(page.locator('#ct-out .diff')).toContainText('Bring the Q3 and Q4 figures.');
+  await expect(page.locator('#ct-out mark')).toHaveCount(0);
+  await page.locator('[data-ct-view="Side by side"]').click();
+  await expect(table.locator('tr')).toHaveCount(3);
+  const second = table.locator('tr').nth(1), third = table.locator('tr').nth(2);
+  await expect(second.locator('td.ct-a')).toHaveText('Bring the Q3 and Q4 figures.');
+  await expect(second.locator('td.ct-a mark.ct-mi')).toHaveText([' and Q4']);
+  await expect(second.locator('td.ct-d mark')).toHaveCount(0);
+  await expect(third.locator('td.ct-d')).toHaveText('<b>Room</b> 4B 👩‍👩‍👧');
+  expect((await third.locator('td.ct-d mark.ct-md').allTextContents()).join('')).toBe('4B');
+  expect((await third.locator('td.ct-a mark.ct-mi').allTextContents()).join('')).toBe('5C');
+  await expect(table.locator('b')).toHaveCount(0);
+  // The first row is the same on both sides: nothing is marked there.
+  await expect(table.locator('tr').first().locator('mark')).toHaveCount(0);
+  // A mark is seen: it is tinted apart from the rest of its line.
+  const tint = await second.locator('td.ct-a mark').evaluate(m => [getComputedStyle(m).backgroundColor, getComputedStyle(m).color, getComputedStyle(m.parentElement).color]);
+  expect(tint[0]).not.toBe('rgba(0, 0, 0, 0)');
+  expect(tint[1]).not.toBe(tint[2]);
+  expect(await buttonCount(page)).toBe(1);
+  expect(problems).toEqual([]);
+});

@@ -142,6 +142,7 @@ pre.out.dv-job{font:14px/22px var(--font);overflow-wrap:anywhere}
 .nw-mac .row b{flex:none}
 table.ct-side td{white-space:pre-wrap;vertical-align:top;font-size:12px}
 .ct-d{background:var(--bad-soft)}.ct-a{background:var(--ok-soft)}
+.ct-side mark{border-radius:3px;padding:0 1px;font-weight:600}.ct-md{background:var(--bad-soft);color:var(--bad)}.ct-mi{background:var(--ok-soft);color:var(--ok)}
 @media (max-width:900px){.dv-panes,.dc-tablelayout{grid-template-columns:minmax(0,1fr)}}
 
 .dv-hashes .row{align-items:baseline;gap:16px}.dv-hashes .row>span{flex:0 0 132px}.dv-hashes small{display:block;font-size:12px;line-height:16px;color:var(--ink-3)}
