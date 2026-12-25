@@ -1,6 +1,8 @@
 # Storage cleaner implementation plan
 
-Version: 1.0.3 · Links point at the renamed storage cleanup docs, 2026-12-15. Earlier: 1.0.2
+Version: 1.0.4 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.0.3 · Links point at the renamed storage cleanup docs, 2026-12-15. Earlier: 1.0.2
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 | File | Responsibility |
 | --- | --- |

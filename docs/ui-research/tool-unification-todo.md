@@ -1,5 +1,7 @@
 # Tool unification and validation checklist
 
+Test files (2026-12-25): this checklist is a dated record of the 1.0.190 window. The test files it names were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now. The entries are left as written.
+
 ## Active follow-ups — 2026-10-31
 
 - [x] File Type Detector current-source result cards: committed as `b9f08c9a`; focused Files UI tests pass 58/58 and installed 1.0.77 correctly identified text, empty, PDF and JPEG-signature files. Copy and JSON Download returned the complete report. The installed bundle still renders its older raw table and stale PDF workbench footer; keyboard, invalid/unsafe/large-selection and matching-build verification remain open. Before/after source screenshots and exact limits are in `docs/verification/tool-unification/file-type-detector.md`.

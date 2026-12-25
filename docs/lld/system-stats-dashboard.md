@@ -1,6 +1,8 @@
 # LLD: System Stats dashboard and battery telemetry
 
-version: 1.0.5 · Implements `docs/hld/system-stats-dashboard.md` 1.0.5; adds a native in-place process quit confirmation and collapsed-by-default CPU/RAM detail groups. Earlier: 1.0.4 · Adds app-attributed CPU, GPU and RAM rows to the menu-bar drawers. Earlier: 1.0.3.
+version: 1.0.6 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.0.5 · Implements `docs/hld/system-stats-dashboard.md` 1.0.5; adds a native in-place process quit confirmation and collapsed-by-default CPU/RAM detail groups. Earlier: 1.0.4 · Adds app-attributed CPU, GPU and RAM rows to the menu-bar drawers. Earlier: 1.0.3.
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 ## File map
 

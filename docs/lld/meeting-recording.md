@@ -1,6 +1,8 @@
 # Meeting recording — low-level design
 
-**Version:** 1.2.1 · Order of own notes, History and release, 2026-12-22. Earlier: 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.1 · Speech found once, call end reset; 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.1 · Folder deletion, polling, restart and length rules; 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
+**Version:** 1.2.2 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.2.1 · Order of own notes, History and release, 2026-12-22. Earlier: 1.2.0 · Own notes and the on-device summary, 2026-12-22. Earlier: 1.1.1 · Speech found once, call end reset; 1.1.0 · Turns, timed lines and call end, 2026-12-22. Earlier: 1.0.1 · Folder deletion, polling, restart and length rules; 1.0.0 · File map for recovery and source health, 2026-12-22. Design: [HLD](../hld/meeting-recording.md).
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 | File | Responsibility |
 | --- | --- |

@@ -1,6 +1,8 @@
 # Rename files: By content — low-level design
 
-**Version:** 1.0.4 · Undo waits when any file is on a drive that is away, 2026-12-22. Earlier: 1.0.3 · `engine_name_marks.py`; undo and unpacked files, ejected drives, 2026-12-22. Earlier: 1.0.2 · Undo touches only the same file (review round 2), 2026-12-22. Earlier: 1.0.1 · Review round 1: undo and descriptor behaviour, 404 for an expired scan, 2026-12-22. Earlier: 1.0.0 · First version, 2026-12-22. Design: `docs/hld/rename-by-content.md`.
+**Version:** 1.0.5 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.0.4 · Undo waits when any file is on a drive that is away, 2026-12-22. Earlier: 1.0.3 · `engine_name_marks.py`; undo and unpacked files, ejected drives, 2026-12-22. Earlier: 1.0.2 · Undo touches only the same file (review round 2), 2026-12-22. Earlier: 1.0.1 · Review round 1: undo and descriptor behaviour, 404 for an expired scan, 2026-12-22. Earlier: 1.0.0 · First version, 2026-12-22. Design: `docs/hld/rename-by-content.md`.
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 ## Files
 

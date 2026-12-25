@@ -1,5 +1,27 @@
 # Version history
 
+| 2026-12-25 | docs/TESTING.md | 1.20.7 → 1.20.8 | Test files of the 1.0.190 window that moved are indexed, and the tests added with the gap fixes are listed. |
+| 2026-12-25 | docs/TEST-PLAN.md | 1.0.34 → 1.0.35 | Rows name the test files that hold the 1.0.190 window's cases since the redesign. |
+| 2026-12-25 | docs/TOOL-GUIDE.md | 1.199.165 → 1.199.166 | Note on test files of the 1.0.190 window named in the dated checks. |
+| 2026-12-25 | docs/lld/dictation-quality.md | 1.2.1 → 1.2.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/everyday-percentages.md | 1.0.0 → 1.0.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/file-intake.md | 1.1.0 → 1.1.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/global-desktop-tools.md | 1.1.0 → 1.1.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/invoices.md | 1.6.3 → 1.6.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/license-checkin.md | 1.2.0 → 1.2.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/media-toolkit.md | 1.0.126 → 1.0.127 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/meeting-recording.md | 1.2.1 → 1.2.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/ocr-copy-text.md | 1.0.2 → 1.0.3 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/pdf-table-extractor.md | 1.0.0 → 1.0.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/rectangle-window-snapping.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/rename-by-content.md | 1.0.4 → 1.0.5 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-capture-bar.md | 1.1.1 → 1.1.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-editor-refresh.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-mask-pii.md | 1.1.3 → 1.1.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/storage-cleaner.md | 1.0.3 → 1.0.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/storage-system-data.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/system-stats-dashboard.md | 1.0.5 → 1.0.6 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/tools-batch-1.md | 1.0.3 → 1.0.4 | Note on test files of the 1.0.190 window named here. |
 | 2026-12-25 | DESIGN_SYSTEM.md | 1.21.0 → 1.22.0 | Media Toolkit (owner approval, 2026-12-25; mocks `media-clipboard-monitoring`, `media-finder-quick-action`, `media-open-result`): “Prepare every picture I copy” under ⌃⇧C, the card “In Finder's right-click menu” with one switch, and “After saving” in the result card with “Save and continue” on each finished file. Automatic also lists Saved pipelines, Preset zones and Latest outcome again. |
 | 2026-12-25 | DESIGN_SYSTEM.md | 1.20.0 → 1.21.0 | Images › Convert a picture, for one SVG (owner approval, 2026-12-25, mock `images-convert-svg`): the layout, its words, its states, one counted button, and the rules for drawing an untrusted SVG. |
 | 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.2.0 → 1.3.0 | Parakeet v3 stays the one recommended speech model (owner decision, 2026-12-25): setup recommends and preselects it; the Settings list marks no model Recommended, so "Recommended" is removed from Parakeet Unified. |

@@ -1,6 +1,8 @@
 # Shared file intake for window drop and Finder Open With — LLD
 
-**Version:** 1.1.0 · 2026-12-23 · Drops on a Mac that is not activated. Earlier: 1.0.8 · 2026-10-25 · Record review fixes, pre-stream validation, and regression cases. Earlier: 1.0.7.
+**Version:** 1.1.1 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.1.0 · 2026-12-23 · Drops on a Mac that is not activated. Earlier: 1.0.8 · 2026-10-25 · Record review fixes, pre-stream validation, and regression cases. Earlier: 1.0.7.
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 Parent contract: `docs/hld/file-intake.md` (all API work implements §7).
 Requirements: `review/file-open-and-drop/requirements.md`.
 

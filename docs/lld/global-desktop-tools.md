@@ -1,6 +1,8 @@
 # LLD: Global desktop tools (clipboard, snippets, window manager)
 
-Version: 1.1.0 · 2026-12-23: clipboard store in the app process. Earlier: 1.0.0 · 2026-10-19
+Version: 1.1.1 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.1.0 · 2026-12-23: clipboard store in the app process. Earlier: 1.0.0 · 2026-10-19
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 HLD: `docs/hld/global-desktop-tools.md`. Contract rows C1–C5 below are the HLD's contract-surface rows in order: C1 `POST /api/clipboard/clips`, C2 `GET /api/clipboard/history`, C3 `GET/PUT /api/clipboard/global-settings`, C4 `POST /api/clipboard/snippets`, C5 Tauri commands.
 
