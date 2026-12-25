@@ -539,7 +539,18 @@ if(OfficeKitData.source==='real'){
   const ckSpec=()=>SPECS.clipboard_manager, ckFree=()=>!canRun(BYID.clipboard_manager);
   const ckTab=()=>tstate(ckSpec()).tab||'History';
   const ckFolder=id=>(CK.folders.find(f=>f.id===id)||{}).name||'General';
-  const ckText=x=>x?(x.content!==undefined?x.content:String(x.text_content||'')):'';
+  const ckText=x=>x?(x.content!==undefined?x.content:x.text_content!==undefined?String(x.text_content||''):String(x.text||'')):'';
+  /* The Dictation tab (1.0.190 officekitDictationEntries and loadDictations): the transcripts of this window's own
+     History, never the clipboard database, in History's order, filtered by the search box. They are read-only here;
+     History in Voice Transcription is where one is edited or removed. */
+  const CK_SAID={'push-to-talk':'push-to-talk',meeting:'meeting','audio-file':'audio file'};
+  function ckDictations(q){
+    if(ckFree()) return [];
+    const H=window.OfficeKitAudioHistory; let all=[]; try{ all=H?H.list():[]; }catch(_){ all=[]; }
+    const find=String(q||'').trim().toLowerCase();
+    return Array.from(Array.isArray(all)?all:[]).filter(x=>x&&typeof x.text==='string'&&x.text.trim()&&(!find||x.text.toLowerCase().includes(find)));
+  }
+  const ckSaidMeta=x=>{ const d=new Date(x.createdAt); return [Number.isNaN(d.getTime())?'':d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),CK_SAID[x.source]||''].filter(Boolean).join(' · '); };
   const ckImg=c=>c&&c.content_type==='image'&&typeof c.image_data==='string'&&/^[A-Za-z0-9+/=]+$/.test(c.image_data)?`data:image/png;base64,${c.image_data}`:'';
   const ckPasteDone=async text=>{ try{ await invoke('dictation_paste_text',{text}); toast('Pasted into active app!'); }catch(_){ (typeof toast0==='function'?toast0:toast)('Copied! Press Cmd+V (or Ctrl+V) to paste.'); } };
   // ↑ The plain toast: the polish layer would turn a "Copied…" message into a tick on the button and drop the Cmd+V hint.
@@ -549,7 +560,7 @@ if(OfficeKitData.source==='real'){
   async function ckLoad(){
     const seq=++CK.seq, ts=tstate(ckSpec());
     if(ckFree()){ CK.clips=[]; CK.snips=[]; CK.folders=[]; CK.total=0; CK.err=''; return; }
-    const snip=ckTab()==='Snippets', q=ts.q||'';
+    const snip=ckTab()==='Snippets', q=ckTab()==='Dictation'?'':ts.q||'';
     const [h,f,s]=await Promise.all([CB.call('GET',CB.historyPath({board:ts.board,search:snip?'':q})),CB.call('GET','/api/clipboard/folders'),CB.call('GET',CB.snippetsPath({search:snip?q:''}))]);
     if(seq!==CK.seq) return;
     const clips=h.ok&&CB.list(h.data,'clips'), folders=f.ok&&CB.list(f.data,'folders'), snips=s.ok&&CB.list(s.data,'snippets');
@@ -560,18 +571,19 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec); ts.sel=ts.sel??0; ts.board=ts.board||'All Clips'; ts.folder=ts.folder&&ts.folder!=='All Folders'?ts.folder:'all'; ts.q=ts.q||'';
     const tab=ckTab;
     const g=fn=>(...a)=>{ if(gate('Clipboard history','clip',()=>openTool(t.id,true))) fn(...a); };
-    const list=()=>tab()==='Snippets'?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):tab()==='Dictation'?[]:CK.clips;
+    const list=()=>tab()==='Snippets'?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):tab()==='Dictation'?ckDictations(ts.q):CK.clips;
     const cur=()=>{ const l=list(); return l[Math.min(ts.sel,l.length-1)]||null; };
     const icon=c=>c.content===undefined?(c.content_type==='link'?'link':c.content_type==='code'?'code':'text'):'snip';
-    const listHTML=()=>{ const l=list(), snip=tab()==='Snippets';
+    const listHTML=()=>{ const l=list(), snip=tab()==='Snippets', said=tab()==='Dictation';
       if(CK.err) return errLine(CK.err);
-      if(!l.length) return `<p class="muted pg-empty">${ts.q&&tab()!=='Dictation'?(snip?'No snippets found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
+      if(!l.length) return `<p class="muted pg-empty">${ts.q?(snip?'No snippets found':said?'No dictation transcripts found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
       return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1), s=ckText(c), img=ckImg(c);
-        const meta=snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
+        const meta=said?esc(ckSaidMeta(c)):snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
           :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} char${s.length===1?'':'s'} · ${pgWords(s)} word${pgWords(s)===1?'':'s'}`].filter(Boolean).join(' · ');
-        return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
+        return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(said?'mic':snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${said?'':snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
     const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
-      const snip=tab()==='Snippets', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);
+      const snip=tab()==='Snippets', said=tab()==='Dictation', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);
+      if(said) return `<div class="pg-ihead"><h3>Dictation</h3><p class="faint" id="pg-istats">${CB.stats(s)}</p></div><textarea class="ta pg-ita" data-pgiedit readonly aria-label="Transcript, read-only" spellcheck="false">${esc(s)}</textarea>`;
       return `<div class="pg-ihead"><h3>${esc(snip?c.title:c.source_app?'Clip from '+c.source_app:'Clip')}</h3><p class="faint" id="pg-istats">${img?'Image':CB.stats(s)}</p></div>
         ${img?(ckImg(c)?`<img class="thumbimg pg-bigimg" alt="Copied image" src="${ckImg(c)}" style="object-fit:contain">`:'<span class="thumbimg pg-bigimg"></span>'):`<textarea class="ta pg-ita" data-pgiedit aria-label="Preview, editable" spellcheck="false">${esc(s)}</textarea>`}
         ${!img&&CB.hasTemplate(s)?`<div class="unlockfor pg-tplbox">${ico('star')}<span><b>Dynamic Template Detected</b> ${CB.templateVars(s).length?`Fill in ${esc(CB.templateVars(s).join(', '))} and paste.`:'Expand and paste.'} <a class="link acc" data-pgtpl>Expand &amp; paste →</a></span></div>`:''}
@@ -579,7 +591,7 @@ if(OfficeKitData.source==='real'){
         <div class="pg-ilinks">${snip?`<a class="link" data-pgsedit="${esc(c.id)}">Edit</a><a class="link red" data-pgsrm="${esc(c.id)}">Remove</a>`:`<a class="link" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</a>${img?'':`<a class="link" data-pgsas="${esc(c.id)}">Save as Snippet</a>`}<a class="link red" data-pgcdel="${esc(c.id)}">Delete</a>`}</div>`; };
     const preview=()=>{ const ta=$('[data-pgiedit]',v); return ta?ta.value:''; };
     const bar=()=>{ const c=cur(), has=!!(c&&c.content_type!=='image'&&ckText(c));
-      ownBar(c?esc(tab()==='Snippets'?ckFolder(c.folder_id):[c.source_app,CB.relativeTime(c.created_at)].filter(Boolean).join(' · ')):'',
+      ownBar(c?esc(tab()==='Snippets'?ckFolder(c.folder_id):tab()==='Dictation'?ckSaidMeta(c):[c.source_app,CB.relativeTime(c.created_at)].filter(Boolean).join(' · ')):'',
         [{l:'Copy',dis:!has,fn:paidOr(t,'Clipboard history',()=>{ const s=preview(); if(s) ckCopy(s); })},{l:'Paste',p:1,kc:['↩'],dis:!has,fn:paidOr(t,'Clipboard history',()=>ckPaste(preview()))}]); };
     const paintList=()=>{ if(st.spec!==spec) return; const l=$('#pg-clist',v); if(l){ l.innerHTML=listHTML(); hydrate(l); } const i=$('#pg-insp',v); if(i){ i.innerHTML=inspHTML(); hydrate(i); } bar(); };
     const counts=f=>f==='all'?CK.snips.length:CK.snips.filter(s=>s.folder_id===f).length;
@@ -593,9 +605,9 @@ if(OfficeKitData.source==='real'){
         <div class="card" style="padding:8px">${Object.keys(CB.BOARDS).map(b=>`<button class="ni" data-board="${b}" ${tab()==='History'&&b===ts.board?'aria-current="page"':''}>${b}${tab()==='History'&&b===ts.board?`<small>${CK.total}</small>`:''}</button>`).join('')}
           <div class="navlabel pg-fh">Snippet folders<a class="link" data-pgfolder title="New folder" aria-label="New folder">+</a></div>${[{id:'all',name:'All Folders'},...CK.folders].map(f=>`<button class="ni" data-pgfold="${esc(f.id)}" ${tab()==='Snippets'&&ts.folder===f.id?'aria-current="page"':''}>${esc(f.name)}<small>${counts(f.id)}</small></button>`).join('')}
           <p class="faint" style="font-size:11.5px;line-height:15px;padding:10px 8px 4px">Password managers (1Password, Bitwarden, Keychain) automatically concealed &amp; ignored.</p></div>
-        <div class="card" style="padding:4px"><div class="input" style="margin:6px"><span class="pre">${ico('search')}</span><input id="pg-cq" placeholder="${tab()==='Snippets'?'Search snippets':'Search clips'}" value="${esc(ts.q)}" aria-label="Search" autocomplete="off" maxlength="256"></div><div id="pg-clist" role="listbox" aria-label="${tab()}">${listHTML()}</div></div>
+        <div class="card" style="padding:4px"><div class="input" style="margin:6px"><span class="pre">${ico('search')}</span><input id="pg-cq" placeholder="${tab()==='Snippets'?'Search snippets':tab()==='Dictation'?'Search dictation':'Search clips'}" value="${esc(ts.q)}" aria-label="Search" autocomplete="off" maxlength="256"></div><div id="pg-clist" role="listbox" aria-label="${tab()}">${listHTML()}</div></div>
         <div class="card pg-insp" id="pg-insp">${inspHTML()}</div></div>
-        <p class="faint" style="font-size:12px;margin-top:10px">Auto-saved to a local database on this Mac. Backspace or Delete removes the selected item.</p></div>`;
+        <p class="faint" style="font-size:12px;margin-top:10px">${tab()==='Dictation'?'Transcripts are kept in Voice Transcription › History on this Mac. They are read-only here.':'Auto-saved to a local database on this Mac. Backspace or Delete removes the selected item.'}</p></div>`;
       hydrate(v); bar();
     };
     const reload=async(redraw=true)=>{ await ckLoad(); if(st.spec===spec) (redraw?draw:paintList)(); };

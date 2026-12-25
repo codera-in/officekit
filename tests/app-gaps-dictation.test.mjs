@@ -94,3 +94,45 @@ test('the transcript editor keeps the text as it was before the first keystroke 
   assert.match(audioWire, /v\.onchange=e=>\{ if\(st\.spec===spec&&e\.target\.matches\('\[data-audedit\]'\)&&V\.result&&V\.result\.tab!=='translation'\) learnFromEdit\(V\.result\); \};/);
   assert.match(audioWire, /v\.onfocusout=e=>\{ if\(st\.spec===spec&&e\.target\.matches\('\[data-cvl\]'\)\) learnFromEdit\(V\.result\); \};/);
 });
+
+/* ── Gap 7: the Dictation tab of Clipboard & Snippets Studio ── */
+function dictationList(history, { locked = false } = {}) {
+  const window = { OfficeKitAudioHistory: history };
+  return vm.runInNewContext(`(() => { ${line(editorsWire, 'const CK_SAID=', 'CK_SAID', 'ui/wire/editors.js')}\n${fn(editorsWire, 'ckDictations', 'ui/wire/editors.js')}\n${line(editorsWire, 'const ckSaidMeta=', 'ckSaidMeta', 'ui/wire/editors.js')}\nreturn { ckDictations, ckSaidMeta }; })()`,
+    { window, ckFree: () => locked, String, Date, Number });
+}
+const HISTORY = [
+  { id: 'h1', text: 'Hey I used a service called Biswok', source: 'push-to-talk', createdAt: '2026-12-25T09:30:00.000Z' },
+  { id: 'h2', text: 'This should be a compact view', source: 'meeting', createdAt: '2026-12-24T09:30:00.000Z' },
+  { id: 'h3', text: '   ', source: 'push-to-talk', createdAt: '2026-12-24T09:00:00.000Z' },
+  { id: 'h4', source: 'push-to-talk', failure: { kind: 'no-speech' }, createdAt: '2026-12-24T08:00:00.000Z' },
+  { id: 'h5', text: 'From a file', source: 'audio-file', createdAt: 'not a date' },
+];
+
+test('the Dictation tab lists the transcripts of History that have words, in its order, filtered by the search', () => {
+  const page = dictationList({ list: () => HISTORY });
+  assert.deepEqual(plain(page.ckDictations('').map(x => x.id)), ['h1', 'h2', 'h5'], '1.0.190 officekitDictationEntries');
+  assert.deepEqual(plain(page.ckDictations('  COMPACT ').map(x => x.id)), ['h2'], 'the search ignores case and outer spaces');
+  assert.deepEqual(plain(page.ckDictations('nothing').map(x => x.id)), []);
+  assert.deepEqual(plain(page.ckDictations(undefined).map(x => x.id)), ['h1', 'h2', 'h5']);
+  // No history, a history that cannot be read, and a Mac without a license all give an empty list.
+  assert.deepEqual(plain(dictationList(null).ckDictations('')), []);
+  assert.deepEqual(plain(dictationList({ list() { throw new Error('unreadable'); } }).ckDictations('')), []);
+  assert.deepEqual(plain(dictationList({ list: () => 'no' }).ckDictations('')), []);
+  assert.deepEqual(plain(dictationList({ list: () => HISTORY }, { locked: true }).ckDictations('')), []);
+  // Under each: when it was said and how (1.0.190's own labels); a date that cannot be read is left out.
+  const when = new Date(HISTORY[0].createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  assert.equal(page.ckSaidMeta(HISTORY[0]), `${when} · push-to-talk`);
+  assert.equal(page.ckSaidMeta(HISTORY[4]), 'audio file');
+  assert.equal(page.ckSaidMeta({ text: 'x', source: 'something new', createdAt: 'x' }), '');
+});
+
+test('a transcript is read-only in the Studio: no Delete, Pin, Save as Snippet, Transform or template, and no row actions', () => {
+  const insp = editorsWire.slice(editorsWire.indexOf('    const inspHTML=()=>{'), editorsWire.indexOf('    const preview=()=>{'));
+  assert.match(insp, /if\(said\) return `<div class="pg-ihead"><h3>Dictation<\/h3>[^\n]*<textarea class="ta pg-ita" data-pgiedit readonly aria-label="Transcript, read-only" spellcheck="false">\$\{esc\(s\)\}<\/textarea>`;/);
+  const saidPart = insp.slice(insp.indexOf('if(said) return'), insp.indexOf('\n', insp.indexOf('if(said) return')));
+  for (const control of ['data-pgcdel', 'data-pgpin', 'data-pgsas', 'data-pgtf', 'data-pgtpl', 'data-pgsedit', 'data-pgsrm']) assert.ok(!saidPart.includes(control), `${control} is not offered for a transcript`);
+  // The list is the history's, and the search text of this tab is not sent to the clipboard store.
+  assert.match(editorsWire, /tab\(\)==='Dictation'\?ckDictations\(ts\.q\):CK\.clips;/);
+  assert.match(editorsWire, /const snip=ckTab\(\)==='Snippets', q=ckTab\(\)==='Dictation'\?'':ts\.q\|\|'';/);
+});
