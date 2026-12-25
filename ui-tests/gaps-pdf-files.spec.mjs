@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import * as audio from './audio-shell.mjs';
 import { buttonCount } from './catalogue-real.mjs';
 import { copied, open as openData, saved, startReal } from './developer-parity.mjs';
+import * as images from './images-parity-kit.mjs';
 import { API, AUTH, choose, fixture, open, pdf, textPdf } from './pdf-parity-kit.mjs';
 
 // The gaps recorded for PDF, files and data while the 1.0.190 specs were migrated (docs/parity/test-migration/
@@ -371,4 +372,28 @@ test('the tool choice gives a 3-byte file its size in bytes', async ({ page, req
     await few(page);
     expect(problems).toEqual([]);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+/* ── Images › Image to text (the reader stood in for, as ui-tests/images-parity.spec.mjs does) ── */
+test('Image to text: a Download .txt that fails after one that worked says so, not "Saved"', async ({ page }) => {
+  const lines = ['Invoice 2041', 'Due 15 January'].map((text, i) => ({ text, x: 40, y: 40 + i * 80, width: 300, height: 40 }));
+  await page.addInitScript(() => { window.__saveStates = ['saved']; });
+  await images.start(page, 'image_text');
+  await page.route('**/api/image-texts', route => route.fulfill({ json: { text: lines.map(l => l.text).join('\n'), lines, width: 800, height: 600, language: 'en', engine: 'vision' } }));
+  await page.evaluate(b64 => {
+    const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'scan.png', { type: 'image/png' }));
+    document.querySelector('#v-tool [data-drop]').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, images.solid(8, 8, [255, 255, 255]).toString('base64'));
+  await expect(page.locator('#fi-ocrt')).toHaveValue('Invoice 2041\nDue 15 January', { timeout: 30_000 });
+  await page.locator('#b-dl').click();
+  await expect(page.locator('#status')).toContainText('Saved scan-text.txt.');
+  // The next save fails in the shell (a destination that cannot be written).
+  await page.evaluate(() => { const invoke = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = (cmd, args) => (cmd === 'result_save' ? Promise.reject(new Error('disk')) : invoke(cmd, args)); });
+  await page.locator('#b-dl').click();
+  await expect(page.locator('#status')).toHaveText('The result could not be saved. Try another destination.');
+  await expect(page.locator('#status')).not.toContainText('Saved');
+  // The text is still there to copy or save again.
+  await expect(page.locator('#fi-ocrt')).toHaveValue('Invoice 2041\nDue 15 January');
+  await expect(page.locator('#b-dl')).toBeEnabled();
+  await few(page);
 });

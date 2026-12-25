@@ -248,3 +248,31 @@ test('a file under 1 KB is given its size in bytes, not rounded up to "1 KB"', (
   // A size that is not a number never reaches the page as "NaN".
   for (const odd of [undefined, null, NaN, 'x']) assert.equal(fmtBytes(odd), '0 bytes', String(odd));
 });
+
+test('Image to text: a Download .txt that fails no longer leaves the earlier "Saved" in the bar', async () => {
+  // The Download handler as it is written in ui/wire/images.js, with the save stood in for.
+  const wire = read('ui/wire/images.js');
+  const handler = /\{l:'Download \.txt',dis:!ok,fn:paidOr\(t,t\.n,(async\(\)=>\{[\s\S]*?bar\(\); \})\)\}/.exec(wire);
+  assert.ok(handler, 'the Download .txt handler is where this test expects it');
+  const RT = { text: 'Invoice 2041', file: { name: 'scan.png' }, saved: null, line: '' };
+  let next = () => ({ state: 'saved', name: 'scan-text.txt' }), bars = 0;
+  const download = vm.runInNewContext(`(${handler[1]})`, { RT, Blob, base: f => f.name.replace(/\.[^.]+$/, ''), bar: () => { bars += 1; }, saveBlob: async () => next() });
+  // What the bar says: a saved file first, then the line (the order the status expression reads them in).
+  assert.match(wire, /RT\.busy\?'<span class="spin"><\/span>Reading text…':RT\.saved\?savedLine\(RT\.saved\):RT\.line\?esc\(RT\.line\):/);
+  const says = () => (RT.saved ? `Saved ${RT.saved.name}.` : RT.line);
+
+  await download();
+  assert.equal(says(), 'Saved scan-text.txt.');
+  next = () => { throw new Error('The result could not be saved. Try another destination.'); };
+  await download();
+  assert.equal(says(), 'The result could not be saved. Try another destination.');
+  assert.equal(RT.saved, null);
+  // A cancelled save after a saved one says so too, and a save that works again says Saved again.
+  next = () => ({ state: 'saved', name: 'scan-text.txt' }); await download();
+  next = () => ({ state: 'cancelled', name: 'scan-text.txt' }); await download();
+  assert.equal(says(), 'Save cancelled.');
+  next = () => ({ state: 'saved', name: 'scan-text.txt' }); await download();
+  assert.equal(says(), 'Saved scan-text.txt.');
+  assert.equal(RT.line, '');
+  assert.equal(bars, 5, 'the bar is drawn again after every try');
+});
