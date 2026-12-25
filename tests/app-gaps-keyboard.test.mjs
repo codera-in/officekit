@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { settingsRows, startRendered, tick as renderedTick } from './helpers/app-rendered-page.mjs';
 import { buildBundle, startParityPage } from './helpers/parity-page.mjs';
 
 // The keyboard, focus and settings behaviours of the released 1.0.190 page that the redesigned window had lost (the
@@ -206,6 +207,34 @@ test('closing ⌘K gives the focus back to what had it, or lets go of the field 
   app.run('closePal()');
   assert.equal(opener.focused, 1);
   assert.equal(blurred, 2);
+});
+
+/* ── a setting opened from search takes the keyboard focus (legacy general-settings.spec "opening Settings at a row
+   scrolls to it, highlights it and focuses its control"). Which control takes it is ui-tests/gaps-keyboard.spec.mjs. ── */
+
+test('a setting opened by its id is given the focus: with no control of its own to press, the row takes it and stays out of the Tab order', async () => {
+  const { page, app, el } = startRendered(js, ['st', 'setLic', 'renderSettings', 'OfficeKitSettingsIndex']);
+  await renderedTick();
+  let drawn = [];
+  page.document.querySelectorAll = sel => {
+    if (/\.srow/.test(sel)) { drawn = settingsRows(el('#v-settings').innerHTML); return drawn.filter(r => r.kind === 'row'); }
+    return /\.scard > h2/.test(sel) ? drawn.filter(r => r.kind === 'head') : [];
+  };
+  app.setLic('active', true);
+  for (const id of ['permissions.microphone', 'storage.frequency', 'launcher.shortcut']) {
+    const entry = app.OfficeKitSettingsIndex.settings.find(e => e.id === id);
+    app.renderSettings(entry.category); app.st.view = 'settings';
+    await renderedTick();
+    drawn = [];
+    assert.equal(page.OfficeKitSettingsOpen(id), true, id);
+    await renderedTick(); await renderedTick();
+    const hit = drawn.filter(r => r.scrolled);
+    assert.equal(hit.length, 1, id);
+    // The stand-in's rows hold no controls, so each is the row "with nothing to press".
+    assert.equal(hit[0].focused, 1, `${id}: the row is focused`);
+    assert.equal(hit[0].attrs.tabindex, '-1', `${id}: focusable by the app, not a Tab stop`);
+    assert.equal(drawn.filter(r => r.focused).length, 1, 'and no other row');
+  }
 });
 
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */

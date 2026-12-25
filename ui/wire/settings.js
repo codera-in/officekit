@@ -815,7 +815,15 @@ if(OfficeKitData.source==='real'){
     Promise.resolve(SR.loading[sec]).then(()=>{ if(st.view!=='settings'||st.sset!==sec) return;
     const e=IDX.settings.find(x=>x.category===sec&&x.label===label), row=findRow((e&&ROW_AS[e.id])||label); if(!row) return;
     row.scrollIntoView({block:'center'}); row.classList.add('ps-hl'); setTimeout(()=>row.classList.toggle('ps-hl',false),2000);
-    const ctl=row.matches('[role=switch],[role=checkbox]')?row:row.querySelector('select,input,[data-sk],a'); ctl&&ctl.focus({preventScroll:true}); });
+    // The keyboard focus goes with it (1.0.190 focused the row's control): the row when it is the switch or box itself,
+    // else its first control that can be used (of a set of choices, the chosen one); a heading stands for its card. A
+    // row with nothing to press (an access already allowed, a choice that is off) takes the focus itself, so Tab
+    // carries on from there and not from the top of the window.
+    const usable=x=>!x.disabled&&x.getAttribute('aria-disabled')!=='true'&&x.getClientRects().length>0;
+    const all=row.matches('[role=switch],[role=checkbox]')?[row]:[...(row.matches('h2')?row.closest('.scard')||row:row).querySelectorAll('select,input,textarea,button,a,[data-sk],[tabindex]:not([tabindex="-1"])')].filter(usable);
+    const ctl=all.find(x=>x.getAttribute('aria-pressed')==='true'&&row.contains(x))||all[0]||row;
+    if(ctl===row&&!row.hasAttribute('tabindex')) row.setAttribute('tabindex','-1');
+    ctl.focus({preventScroll:true}); });
   };
   // The launcher's "open this setting" (launcher-open-setting): Settings at that row, as ⌘K opens it.
   window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;

@@ -85,9 +85,11 @@ export function settingsRows(html) {
     let depth = 1, k;
     while (depth && (k = same.exec(html))) depth += k[1] ? -1 : 1;
     const inner = html.slice(open.lastIndex, k ? k.index : html.length), b = /<b[^>]*>([\s\S]*?)<\/b>/.exec(inner);
-    const row = { kind: isHead ? 'head' : 'row', scrolled: 0, textContent: textOf(inner), title: textOf(b ? b[1] : inner),
-      querySelector: s => (s === 'b' ? (b ? { textContent: textOf(b[1]) } : null) : { focus() {} }),
-      scrollIntoView() { row.scrolled++; }, classList: { add() {}, toggle() {} }, matches: () => false, focus() {} };
+    // Its controls are not parsed: a row asked for them has none, so the focus it is given is its own (`focused`).
+    const row = { kind: isHead ? 'head' : 'row', scrolled: 0, focused: 0, attrs: {}, textContent: textOf(inner), title: textOf(b ? b[1] : inner),
+      querySelector: s => (s === 'b' ? (b ? { textContent: textOf(b[1]) } : null) : { focus() {} }), querySelectorAll: () => [], closest: () => null,
+      hasAttribute: k => k in row.attrs, getAttribute: k => row.attrs[k] ?? null, setAttribute: (k, v) => { row.attrs[k] = String(v); },
+      scrollIntoView() { row.scrolled++; }, classList: { add() {}, toggle() {} }, matches: () => false, focus() { row.focused++; } };
     out.push(row);
   }
   return out;

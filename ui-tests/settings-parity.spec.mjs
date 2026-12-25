@@ -120,8 +120,9 @@ test('a setting opened from search is brought into view and picked out, then the
   await expect(hit).toContainText('Restart after a crash');
   await expect(hit).toBeInViewport();
   await expect(page.locator('#v-settings [data-set="general"]')).toHaveAttribute('aria-current', 'page');
+  // The keyboard focus goes to the row's control, as on the old page, and is out of the closed search.
+  await expect(page.locator('#v-settings [data-sk="gen.crash"]')).toBeFocused();
   await expect(hit).toHaveCount(0, { timeout: 6000 });
-  // (The old page also moved the keyboard focus to the row's control; here it stays in the closed search: ledger, Gaps.)
 });
 
 // Clipboard & snippets and Launcher: this Mac's global desktop settings and clipboard store, as ui-tests/settings-mac-real.spec.mjs stubs them.

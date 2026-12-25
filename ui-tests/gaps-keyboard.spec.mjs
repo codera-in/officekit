@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 import { goGroup, goTool } from './go-tool.mjs';
@@ -195,6 +196,83 @@ test('closing ⌘K gives the focus back to the control that had it', async ({ pa
   await expect(page.locator('#pal')).not.toHaveClass(/on/);
   await expect(pin).not.toBeFocused();
   expect(await focused(page)).not.toBe('input#pin');
+});
+
+/* ── a setting opened from search takes the keyboard focus (legacy general-settings.spec "opening Settings at a row
+   scrolls to it, highlights it and focuses its control") ── */
+
+const granted = { permission: 'granted' };
+const PERMS = { dictation_microphone_permission: granted, dictation_accessibility_permission: granted, dictation_screen_recording_permission: granted, calendar_permission_status: granted };
+const GENERAL = { ...PERMS, app_settings_status: { setupDone: true, setupCompletedAt: '2026-11-03', glass: 'tinted', modelId: 'parakeet_v3' },
+  global_desktop_status: { available: true, settings: { enabled: true, openAtLogin: false, shortcuts: {} }, registrationFailures: [] }, finder_open_in_status: true, crash_restart_status: true };
+test('a setting opened from ⌘K is picked out and its control has the focus, from another page and from Settings itself', async ({ page }) => {
+  const problems = await startSettings(page, { native: GENERAL });
+  const find = async (words, row) => {
+    await page.keyboard.press('Meta+k');
+    await page.locator('#pin').fill(words);
+    await expect(page.locator('#presults .res').first()).toContainText(row);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#pal')).not.toHaveClass(/on/);
+  };
+  // From Home: Settings opens at the row, and the row's own control takes the focus.
+  await find('restart after a crash', 'Restart after a crash');
+  const hit = page.locator('#v-settings .ps-hl');
+  await expect(hit).toContainText('Restart after a crash');
+  await expect(hit).toBeInViewport();
+  const crash = page.locator('#v-settings [data-sk="gen.crash"]');
+  await expect(crash).toBeFocused();
+  await expect(page.locator('#pin')).not.toBeFocused();
+  // Space works it there and then, with no Tab from the top of the window.
+  await page.keyboard.press('Space');
+  await expect.poll(() => calls(page, 'crash_restart_set')).toEqual([{ enabled: false }]);
+  // From Settings itself (another pane): the same.
+  await openSettings(page, 'clipboard');
+  await find('open at login', 'Open at login');
+  await expect(page.locator('#v-settings h1')).toContainText('General');
+  await expect(page.locator('#v-settings .ps-hl')).toContainText('Open at login');
+  await expect(page.locator('#v-settings [data-sk="desk.openAtLogin"]')).toBeFocused();
+  // A row of choices: the chosen one takes it ("dark mode" is one of Theme's keywords).
+  await find('dark mode', 'Theme');
+  await expect(page.locator('#v-settings .ps-hl')).toContainText('Theme');
+  await expect(page.locator('#v-settings .ps-hl [aria-pressed="true"]')).toBeFocused();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+// Every pane read, so every row is drawn (as in settings-search-real.spec.mjs).
+const INDEX = JSON.parse(/window\.OFFICEKIT_SETTINGS_INDEX\s*=\s*(\{[\s\S]*\});\s*$/.exec(fs.readFileSync(new URL('../assets/officekit-settings-index.js', import.meta.url), 'utf8'))[1]);
+const ALL = { ...PERMS,
+  global_desktop_status: { available: true, registrationFailures: [], settings: { enabled: true, openAtLogin: true, snippetsEnabled: true, launcherEnabled: true, launcherShowApps: true, launcherShowTools: true, launcherShowSnippets: true,
+    quickCalculator: true, quickUuid: true, quickPassword: true, quickPasswordLength: 20, quickPasswordSymbols: '!', launcherFilters: {}, windowsEnabled: true, edgeDrag: false, windowGap: 8, windowSkipApps: [], shortcuts: {} } },
+  capture_bar_settings: { version: 1, enabled: true, sources: { shortcut: true, folder: true, clipboard: true }, autoAction: { kind: 'none' }, closeAfterSeconds: 60, keepOriginalsDays: 30, corner: 'top-left', trimCopiedText: true, privacy: { maskStyle: 'blur', maskFaces: false, maskBarcodes: false, maskNew: false } },
+  quick_controls_status: { desktops: true }, app_settings_status: { setupDone: true, glass: 'clear' }, finder_open_in_status: true, crash_restart_status: false,
+  storage_settings_get: {}, agent_helper_status: { available: true, path: '/x' }, agent_settings_read: { settings: { version: 1 }, defaults: { allowed_dirs: ['/d'], output_dir: '/o' } },
+  agent_skill_status: { targets: [{ id: 'codex', label: 'Codex', path: '/s', present: true, state: 'not-installed' }] },
+  ergonomics_get_state: { settings: { version: 1, corner: 'top-left', reducedMotion: false, quietHours: { enabled: true, startMinutes: 1320, endMinutes: 480 }, breaks: { enabled: true, intervalMinutes: 45, durationSeconds: 120, snoozeMinutes: 5 },
+    eyes: { enabled: false, intervalMinutes: 20, durationSeconds: 20, snoozeMinutes: 5 }, water: { enabled: false, intervalMinutes: 60, durationSeconds: 0, snoozeMinutes: 5 }, posture: { enabled: false, dwellSeconds: 20, cooldownMinutes: 5, snoozeMinutes: 5 },
+    meetings: { enabled: false, allCalendars: true, calendarIds: [], offerRecording: false } }, nextDue: [], pausedRemainingSeconds: null, motion: { status: 'disabled' }, calendar: { status: 'disabled' }, activitySupported: true },
+  dictation_model_status: { model_id: 'parakeet_v3', state: 'ready' }, dictation_model_inventory: [], dictation_hotkey_status: { key: 'left_option', state: 'disabled' },
+  speech_coach_status: { settings: { enabled: true, context: 'interview', focus: 'fillers', targetPaceMin: 120, targetPaceMax: 170, placement: 'bottom_left' } }, raw_audio_status: { count: 0, bytes: 0 } };
+
+test('every setting in the list takes the focus when it is opened: its control, its card’s first control, or the row itself', async ({ page }) => {
+  test.setTimeout(180000);
+  await startSettings(page, { native: ALL, api: { '/api/clipboard/global-settings': route => route.fulfill({ json: { settings: { capture_enabled: true, skip_bundle_ids: [], retention_clips: 500, retention_days: 30 } } }) } });
+  const lost = [], at = {};
+  for (const e of INDEX.settings) {
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.evaluate(id => window.__listeners['launcher-open-setting'].forEach(f => f({ payload: { settingId: id } })), e.id);
+    await page.locator('#v-settings .ps-hl').first().waitFor({ timeout: 3000 });
+    await page.waitForTimeout(100);
+    const r = await page.evaluate(() => { const row = document.querySelector('#v-settings .ps-hl'), a = document.activeElement, within = row.matches('h2') ? row.closest('.scard') : row;
+      return { ok: within.contains(a), self: a === row, tag: a ? a.tagName.toLowerCase() : '', pressed: a ? a.getAttribute('aria-pressed') : null, usable: !!a && !a.disabled && a.getAttribute('aria-disabled') !== 'true' }; });
+    if (!r.ok || !r.usable) lost.push(e.id);
+    at[e.id] = r;
+    await page.evaluate(() => document.querySelectorAll('#v-settings .ps-hl').forEach(r => r.classList.toggle('ps-hl', false)));
+  }
+  expect(lost).toEqual([]);
+  // A set of choices: the chosen one. A row with nothing to press: the row itself.
+  expect(at['general.theme']).toMatchObject({ tag: 'button', pressed: 'true' });
+  expect(at['permissions.microphone']).toMatchObject({ self: true });
 });
 
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec "every allowed registry tool … uses a
