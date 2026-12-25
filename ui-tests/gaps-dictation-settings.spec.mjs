@@ -50,3 +50,43 @@ test('the Record card says what became of a push-to-talk paste and where the tra
   expect(await calls(page, 'dictation_cleanup_and_paste')).toHaveLength(5);
   expect(problems).toEqual([]);
 });
+
+test('the Record card follows the live words of a push-to-talk dictation, without redrawing the page, and gives way to the outcome', async ({ page }) => {
+  const { problems } = await start(page);
+  await listening(page);
+  await expect.poll(() => page.evaluate(() => (window.__listeners['dictation-preview'] || []).length)).toBe(1);
+  await open(page, 'Voice Transcription');
+  const live = v(page).getByRole('log', { name: 'What is being dictated' }), line = v(page).locator('[data-audpttmsg]');
+  await expect(v(page).locator('[data-audpttlive]')).toBeHidden();
+
+  // The card is marked so a redraw would be seen: the live words must only write their own text.
+  await v(page).locator('.pg-rec').evaluate(el => { el.dataset.kept = '1'; });
+  await fire(page, 'dictation-preview', { text: 'Words appear' });
+  await expect(live).toHaveText('Words appear');
+  await fire(page, 'dictation-preview', { text: 'Words appear <b>while</b> speaking.' });
+  await expect(live).toHaveText('Words appear <b>while</b> speaking.'); // text, never markup
+  await expect(live.locator('b')).toHaveCount(0);
+  await expect(line).toHaveText('Live preview updating on this Mac; final text is pasted when you release the shortcut.');
+  await expect(v(page).locator('.pg-rec')).toHaveAttribute('data-kept', '1');  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  // A preview is not a transcript: nothing is pasted or kept.
+  expect(await calls(page, 'dictation_cleanup_and_paste')).toHaveLength(0);
+  expect(await page.evaluate(() => localStorage.getItem('officekit.dictation.history.v1'))).toBeNull();
+
+  // Leaving and coming back keeps the words that are still being said.
+  await tab(page, 'History');
+  await tab(page, 'Record');
+  await expect(live).toHaveText('Words appear <b>while</b> speaking.');
+
+  await paste(page, 'paste-requested-clipboard-retained');
+  await fire(page, 'dictation-transcript', heard);
+  await expect(v(page).locator('[data-audpttlive]')).toBeHidden();
+  await expect(line).toHaveText('Paste requested. The complete transcript remains on the clipboard if the target app needs more time.');
+
+  // A dictation that ends with nothing heard takes its words away, and the old outcome with them.
+  await fire(page, 'dictation-preview', { text: 'half a' });
+  await expect(live).toHaveText('half a');
+  await fire(page, 'dictation-attempt-failed', { kind: 'no-speech', message: 'No speech was recognized.' });
+  await expect(v(page).locator('[data-audpttlive]')).toBeHidden();
+  await expect(line).toBeHidden();
+  expect(problems).toEqual([]);
+});

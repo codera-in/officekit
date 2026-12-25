@@ -93,3 +93,43 @@ test('a cancelled dictation is said in the window; a failure is the error popup 
   assert.deepEqual(plain(failed.dictation.shown()), { live: '', text: '' }, 'the popup has the error; the page does not repeat it');
   assert.deepEqual(failed.drawn.at(-1), { live: '', text: '' });
 });
+
+// ── Gap (3): the live words while the key is held ──
+const LIVE = 'Live preview updating on this Mac; final text is pasted when you release the shortcut.';
+test('the window follows the dictation-preview event: the words so far, then the outcome once the dictation ends', async () => {
+  const app = await startDictation();
+  assert.equal((app.listeners['dictation-preview'] || []).length, 1, 'the window listens for the live words, once');
+  await app.emit('dictation-preview', { text: 'Words appear' });
+  await app.emit('dictation-preview', { text: 'Words appear while speaking.' });
+  assert.deepEqual(plain(app.dictation.shown()), { live: 'Words appear while speaking.', text: LIVE });
+  assert.deepEqual(app.drawn.at(-1), { live: 'Words appear while speaking.', text: LIVE }, 'the page is told to draw them');
+
+  // A preview without words changes nothing (1.0.190 handleNativeDictationPreview).
+  const before = app.drawn.length;
+  for (const payload of [undefined, null, {}, { text: '' }, { text: '   ' }, { text: 7 }, 'words']) await app.emit('dictation-preview', payload);
+  assert.equal(app.drawn.length, before);
+  assert.equal(app.dictation.shown().live, 'Words appear while speaking.');
+
+  // The final transcript ends the preview: the words are in History, the line says what became of the paste.
+  await app.emit('dictation-transcript', heard);
+  assert.deepEqual(plain(app.dictation.shown()), { live: '', text: 'Paste requested. The complete transcript remains on the clipboard if the target app needs more time.' });
+  assert.deepEqual(app.sent('dictation_cleanup_and_paste').map(a => a.text), ['Raw recognized words.'], 'a preview is never pasted');
+  assert.equal(app.saved.length, 1, 'and never saved: only the final transcript is');
+});
+
+test('a dictation that ends without a transcript takes its live words away, and a very long preview is cut', async () => {
+  const failed = await startDictation();
+  await failed.emit('dictation-preview', { text: 'half a sentence' });
+  await failed.emit('dictation-attempt-failed', { kind: 'no-speech', message: 'No speech was recognized.' });
+  assert.deepEqual(plain(failed.dictation.shown()), { live: '', text: '' });
+
+  const broke = await startDictation();
+  await broke.emit('dictation-preview', { text: 'half a sentence' });
+  await broke.emit('dictation-error', 'No audio was captured.');
+  assert.deepEqual(plain(broke.dictation.shown()), { live: '', text: '' });
+  assert.deepEqual(broke.toasts, ['No audio was captured.']);
+
+  const long = await startDictation();
+  await long.emit('dictation-preview', { text: 'a'.repeat(300000) });
+  assert.equal(long.dictation.shown().live.length, 262144, 'the same bound as a transcript in the editor');
+});

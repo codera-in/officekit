@@ -388,11 +388,14 @@ if(OfficeKitData.source==='real'){
   const recName=()=>A.rec?(BYID[TOOL[A.rec.owner]]||{n:'another tool'}).n:'';
   const resTabs=(tabs,cur)=>tabs.length<2?'':`<div class="ttabs pg-rtabs" role="tablist" aria-label="Result">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${k===cur}" data-audrt="${k}">${l}</button>`).join('')}</div>`;
   const msgLine=V=>V.msg?`<p class="pg-msg ${V.tone==='bad'?'err':V.tone||''}" role="status">${esc(V.msg)}</p>`:'';
-  // Push-to-talk on the Record card (1.0.190 #dictation-transcript-status): what became of the paste, from
-  // ui/wire/dictation.js. Drawn once with the card, then only its text is written, so it is announced once.
+  // Push-to-talk on the Record card (1.0.190 #dictation-live-transcript and #dictation-transcript-status): the words
+  // while the key is held, then what became of the paste, from ui/wire/dictation.js. Drawn once with the card, then only
+  // the text is written, so each change is announced once and nothing else on the page is redrawn.
   const pttNow=()=>{ const D=window.OfficeKitDictation; return D&&D.shown?D.shown():{live:'',text:''}; };
-  const pttHTML=()=>`<p class="pg-msg" data-audpttmsg role="status">${esc(pttNow().text)}</p>`;
-  function pttPaint(){ const root=$('#v-tool'); if(!root||viewOf()!=='voice') return; wkText($('[data-audpttmsg]',root),pttNow().text); }
+  const pttHTML=()=>{ const s=pttNow(); return `<div class="au-said" data-audpttlive role="log" aria-label="What is being dictated" tabindex="0"${s.live?'':' hidden'}>${esc(s.live)}</div><p class="pg-msg" data-audpttmsg role="status">${esc(s.text)}</p>`; };
+  function pttPaint(){ const root=$('#v-tool'); if(!root||viewOf()!=='voice') return; const s=pttNow(), live=$('[data-audpttlive]',root);
+    if(live&&live.textContent!==s.live){ live.textContent=s.live; live.hidden=!s.live; live.scrollTop=live.scrollHeight; }
+    wkText($('[data-audpttmsg]',root),s.text); }
   async function copyText(view,text){
     const V=A[view]; if(!text.trim()) return;
     try{ await resultCopy(text); V.copied=true; say(view,'Copied to the clipboard.','ok'); paint(); clearTimeout(V.ct); V.ct=setTimeout(()=>{ V.copied=false; paint(); },1500); }

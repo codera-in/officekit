@@ -23,11 +23,12 @@ if(OfficeKitData.source==='real'){
   const make=fn=>{ try{ return fn(ls()); }catch(_){ return null; } };
   const S={dict:make(DC.dictionary),sugg:make(DC.suggestions),smart:make(DC.smart),modes:make(DC.appModes)};
   const DX={started:false,starting:false,ready:false,restoring:false,listening:false,down:'',seq:0,poll:0,
-    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false};
+    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false,preview:''};
   const listeners=new Set();
-  // What the Voice Transcription page shows of push-to-talk (1.0.190 #dictation-transcript-status): what became of the
-  // paste. An error is the popup only.
-  const shown=()=>({live:'',text:DX.err?'':DX.status});
+  // What the Voice Transcription page shows of push-to-talk (1.0.190 #dictation-live-transcript and
+  // #dictation-transcript-status): the words while the key is held, then what became of the paste. An error is the popup only.
+  const LIVE='Live preview updating on this Mac; final text is pasted when you release the shortcut.';
+  const shown=()=>({live:DX.preview,text:DX.preview?LIVE:DX.err?'':DX.status});
   const changed=()=>{ listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
     try{ const h=window.OfficeKitAudioHistory; if(h&&typeof h.pushToTalk==='function') h.pushToTalk(); }catch(_){ /* the page is only a view */ } };
   // 1.0.190 setDictationStatus: an error is also an error toast with Report bug (there is no dictation page).
@@ -112,6 +113,7 @@ if(OfficeKitData.source==='real'){
     const f=native();
     if(!f||!p||typeof p.text!=='string'||!Number.isFinite(p.audio_duration_seconds)) return;
     const seq=++DX.seq, translated=typeof p.translated_text==='string'&&p.translated_text.trim();
+    DX.preview='';
     say('Cleaning transcript locally…');
     try{
       const list=entries(), p2=prefs()||{};
@@ -143,8 +145,13 @@ if(OfficeKitData.source==='real'){
       const h=hist(); if(h) h.coach();
     }catch(_){ /* 1.0.190 ignored a coach failure */ }
   }
-  const onAttemptFailed=p=>{ if(p&&typeof p.message==='string') save('',DC.failure(String(p.kind),p.message,p)); };
-  const onError=p=>{ const model=p&&p.speech_model===true&&typeof p.message==='string'; say(typeof p==='string'?p:model?p.message:'Local dictation failed. Try again.',true); };
+  // 1.0.190 handleNativeDictationPreview: the words so far, while the key is held. Kept in memory for the page only;
+  // never saved, pasted or logged. A new dictation's first words take the last outcome away.
+  const onPreview=p=>{ const text=p&&p.text; if(typeof text!=='string'||!text.trim()) return;
+    if(!DX.preview){ DX.status=''; DX.err=false; } DX.preview=text.slice(0,262144); changed(); };
+  const endPreview=()=>{ if(DX.preview){ DX.preview=''; changed(); } };
+  const onAttemptFailed=p=>{ endPreview(); if(p&&typeof p.message==='string') save('',DC.failure(String(p.kind),p.message,p)); };
+  const onError=p=>{ DX.preview=''; const model=p&&p.speech_model===true&&typeof p.message==='string'; say(typeof p==='string'?p:model?p.message:'Local dictation failed. Try again.',true); };
 
   // 1.0.190 createDictationEventListenerManager.connect: all or nothing, so a half-connected window never pastes twice.
   async function connect(){
@@ -152,7 +159,7 @@ if(OfficeKitData.source==='real'){
     if(typeof listen!=='function') return {ok:false,event:'Tauri event API'};
     if(DX.listening) return {ok:true};
     const done=[];
-    for(const [name,fn] of [['dictation-transcript',onTranscript],['dictation-transcript',onCoachTranscript],['dictation-error',onError],['dictation-attempt-failed',onAttemptFailed],['dictation-hotkey-state',()=>refreshHotkey()]]){
+    for(const [name,fn] of [['dictation-transcript',onTranscript],['dictation-transcript',onCoachTranscript],['dictation-error',onError],['dictation-attempt-failed',onAttemptFailed],['dictation-hotkey-state',()=>refreshHotkey()],['dictation-preview',onPreview]]){
       try{ const un=await listen(name,e=>fn(e&&e.payload)); if(typeof un!=='function') throw Error('Invalid event unsubscriber'); done.push(un); }
       catch(_){ for(const un of done.reverse()){ try{ await un(); }catch(_){ /* already gone */ } } return {ok:false,event:name}; }
     }

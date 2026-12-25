@@ -199,7 +199,7 @@ test('event setup is all or nothing: a listener that cannot be added removes the
   await app.dictation.start();
   assert.equal(app.dictation.state.down, '');
   assert.equal(app.dictation.state.ready, true);
-  assert.deepEqual(added, ['dictation-transcript', 'dictation-transcript', 'dictation-error', 'dictation-attempt-failed', 'dictation-hotkey-state']);
+  assert.deepEqual(added, ['dictation-transcript', 'dictation-transcript', 'dictation-error', 'dictation-attempt-failed', 'dictation-hotkey-state', 'dictation-preview']);
   assert.equal(removed.length, 2);
   assert.equal(app.sent('dictation_hotkey_enable').length, 1);
 
