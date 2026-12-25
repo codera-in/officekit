@@ -54399,6 +54399,15 @@ if(OfficeKitData.source==='real'){
       <p class="pg-meta"><a class="link" data-audcopyraw="${esc(h.id)}">Copy raw</a>${fail?'':` · <a class="link" data-audcopyfinal="${esc(h.id)}">Copy final</a>`}</p>${A.hist.fb.detail?`<p class="pg-fb" role="status">${esc(A.hist.fb.detail)}</p>`:''}<p class="faint pg-fine">Esc closes this view.</p></div>`;
   }
 
+  /* A word corrected in a transcript is offered for the personal dictionary (1.0.190 learnFromDictationEdit): the
+     suggestion store compares the text as it was (r.base, kept before the first keystroke) with the text as it was left,
+     and Settings › Dictation shows what it learned under "Suggested from your edits". */
+  function learnFromEdit(r){
+    const D=window.OfficeKitDictation, S=D&&D.stores&&D.stores.sugg;
+    if(!r||typeof r.base!=='string'||r.base===r.text) return;
+    try{ if(S) S.learn(r.base,r.text,D.entries()); }catch(_){ /* a suggestion is never worth an error */ }
+    r.base=r.text;
+  }
   BESPOKE.dictation=(spec,v,t)=>{
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t), given=handedFile(t.id); if(given){ ts.tab='Transcribe a file'; V.result=null; V.msg=''; }
     const draw=()=>{
@@ -54462,11 +54471,14 @@ if(OfficeKitData.source==='real'){
     };
     // Typing in the result keeps the editor: only the word count changes. A changed transcript drops its translation (1.0.190).
     v.oninput=e=>{ const r=V.result; if(!r) return;
-      if(e.target.matches('[data-cvl]')){ r.text=SP.setTurn(r.text,+e.target.dataset.cvl,e.target.textContent); wkText($('[data-audwords]',v),`${words(r.text)} words`); return; }
+      if(e.target.matches('[data-cvl]')){ if(r.base===undefined) r.base=r.text; r.text=SP.setTurn(r.text,+e.target.dataset.cvl,e.target.textContent); wkText($('[data-audwords]',v),`${words(r.text)} words`); return; }
       if(!e.target.matches('[data-audedit]')) return;
       if(r.tab==='translation') r.translation=e.target.value;
-      else { r.text=e.target.value; if(r.translation){ r.translation=''; say('voice','Source transcript changed. Translate it again to refresh the English result.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } }
+      else { if(r.base===undefined) r.base=r.text; r.text=e.target.value; if(r.translation){ r.translation=''; say('voice','Source transcript changed. Translate it again to refresh the English result.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } }
       const n=words(e.target.value), w=$('[data-audwords]',v); if(w) w.textContent=`${n} ${n===1?'word':'words'}`; };
+    // Leaving the edited transcript (not its English translation) is when its corrections are learned.
+    v.onchange=e=>{ if(st.spec===spec&&e.target.matches('[data-audedit]')&&V.result&&V.result.tab!=='translation') learnFromEdit(V.result); };
+    v.onfocusout=e=>{ if(st.spec===spec&&e.target.matches('[data-cvl]')) learnFromEdit(V.result); };
     v.onkeydown=e=>{ if(e.key==='Enter'&&e.target.matches('[data-cvl]')){ e.preventDefault(); return; }
       const el=e.target.closest('[data-audopen],[data-audsteps]'); if(el&&e.key==='Enter'&&el.tagName==='P'){ e.preventDefault(); el.click(); } };
     draw();

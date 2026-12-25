@@ -37,3 +37,60 @@ test('opening Meeting Notes deletes the own-notes drafts older than seven days a
   assert.match(audioWire, /\n  BESPOKE\['meeting-notes'\]=\(spec,v,t\)=>\{\n    tidyDrafts\(\);/);
   assert.equal(audioWire.split('tidyDrafts()').length, 3, 'defined once, called once');
 });
+
+/* ── Gap 6: an edit to a transcript is offered to the suggestion store ── */
+const dictationCode = storage => vm.runInNewContext(`const window={localStorage:store};let dictationSmartPreferencesStore=null;${dictationCodeSource(read('legacy/index.html'))};(${DICTATION_API})`,
+  { store: storage, Date, JSON, Object, Array, Number, Math, String, Error, Set, Map, RegExp });
+function editing(entries = []) {
+  const storage = memory(), code = dictationCode(storage), sugg = code.suggestions(storage);
+  const window = { OfficeKitDictation: { stores: { sugg }, entries: () => entries } };
+  const page = vm.runInNewContext(`(() => { ${fn(audioWire, 'learnFromEdit', 'ui/wire/audio.js')}\nreturn { learnFromEdit }; })()`, { window });
+  return { page, sugg, window, list: () => plain(sugg.list()) };
+}
+
+test('a corrected name is suggested once, measured from the text as it was last left', () => {
+  const { page, list } = editing();
+  const r = { text: 'Please email sedu about the report.', tab: 'transcript' };
+  page.learnFromEdit(r);
+  assert.deepEqual(list(), [], 'no edit, no suggestion');
+  // The page keeps the text as it was before the first keystroke (r.base), then the edit.
+  r.base = r.text; r.text = 'Please email Sedhu about the report.';
+  page.learnFromEdit(r);
+  assert.deepEqual(list(), [{ source: 'sedu', replacement: 'Sedhu' }]);
+  assert.equal(r.base, r.text, 'the next edit is compared with this one');
+  page.learnFromEdit(r);
+  r.text = 'Please email Sedhu about the big report.';
+  page.learnFromEdit(r);
+  assert.deepEqual(list(), [{ source: 'sedu', replacement: 'Sedhu' }], 'an added word is not a correction');
+  // An ordinary rewrite suggests nothing.
+  const other = editing();
+  other.page.learnFromEdit({ base: 'We ship on Friday afternoon.', text: 'We deliver on Monday morning.', tab: 'transcript' });
+  assert.deepEqual(other.list(), []);
+});
+
+test('a word already in the dictionary, an English translation, and a missing or broken store suggest nothing and never throw', () => {
+  const known = editing([{ source: 'sedu', replacement: 'Sedhu' }]);
+  known.page.learnFromEdit({ base: 'Ask sedu.', text: 'Ask Sedhu.', tab: 'transcript' });
+  assert.deepEqual(known.list(), []);
+  // The Translation tab edits the English text, not what was heard: r.base is only ever the transcript's.
+  const { page, window, list } = editing();
+  page.learnFromEdit({ text: 'Ask Sedhu.', translation: 'Ask Sedhu.', tab: 'translation' });
+  assert.deepEqual(list(), []);
+  window.OfficeKitDictation = null;
+  assert.doesNotThrow(() => page.learnFromEdit({ base: 'Ask sedu.', text: 'Ask Sedhu.', tab: 'transcript' }));
+  window.OfficeKitDictation = { stores: { sugg: null }, entries: () => [] };
+  assert.doesNotThrow(() => page.learnFromEdit({ base: 'Ask sedu.', text: 'Ask Sedhu.', tab: 'transcript' }));
+  const r = { base: 'Ask sedu.', text: 'Ask Sedhu.', tab: 'transcript' };
+  window.OfficeKitDictation = { stores: { sugg: { learn() { throw new Error('storage is full'); } } }, entries: () => [] };
+  assert.doesNotThrow(() => page.learnFromEdit(r));
+  assert.equal(r.base, 'Ask Sedhu.');
+});
+
+test('the transcript editor keeps the text as it was before the first keystroke and learns when the field is left', () => {
+  // Typing: the baseline is taken before the text changes, on the transcript only.
+  assert.match(audioWire, /else \{ if\(r\.base===undefined\) r\.base=r\.text; r\.text=e\.target\.value;/, 'the textarea');
+  assert.match(audioWire, /if\(e\.target\.matches\('\[data-cvl\]'\)\)\{ if\(r\.base===undefined\) r\.base=r\.text; r\.text=SP\.setTurn\(/, 'a turn of a conversation');
+  // Leaving the field (1.0.190 listened for the textarea's change event).
+  assert.match(audioWire, /v\.onchange=e=>\{ if\(st\.spec===spec&&e\.target\.matches\('\[data-audedit\]'\)&&V\.result&&V\.result\.tab!=='translation'\) learnFromEdit\(V\.result\); \};/);
+  assert.match(audioWire, /v\.onfocusout=e=>\{ if\(st\.spec===spec&&e\.target\.matches\('\[data-cvl\]'\)\) learnFromEdit\(V\.result\); \};/);
+});
