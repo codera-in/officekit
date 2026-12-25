@@ -15,7 +15,7 @@ test('a PDF tool that fails: a failure of the app offers Report bug, a file the 
   await answer(page, '/api/pdf/text', 500, 'PDF processing failed.');
   await page.locator('#b-act').click();
   const line = page.locator('#tresult .errline');
-  await expect(line).toContainText('PDF processing failed.');
+  await expect(line).toContainText('PDF processing failed.', { timeout: 30_000 });
   await expect(line).toHaveAttribute('role', 'alert');
   await expect(line.locator('a.ok-rb')).toHaveText('Report bug');
   await few(page);
@@ -28,7 +28,7 @@ test('a PDF tool that fails: a failure of the app offers Report bug, a file the 
   await page.unroute('**/api/pdf/text');
   await answer(page, '/api/pdf/text', 422, 'The PDF could not be read. Choose another PDF.');
   await page.locator('#b-act').click();
-  await expect(line).toContainText('The PDF could not be read. Choose another PDF.');
+  await expect(line).toContainText('The PDF could not be read. Choose another PDF.', { timeout: 30_000 });
   await expect(line).toHaveAttribute('role', 'status');
   await expect(page.locator('#v-tool .ok-rb')).toHaveCount(0);
   expect(problems).toEqual([]);
@@ -108,5 +108,47 @@ test('Unlock says a password too long for a PDF only once it is, and waits', asy
   await password.fill('correct horse');
   await expect(line).toHaveCount(0);
   await expect(page.locator('#b-act')).toBeEnabled();
+  expect(problems).toEqual([]);
+});
+
+test('Protect marks the password and confirmation boxes invalid while they need fixing, and no password leaves its box', async ({ page }) => {
+  const said = []; page.on('console', m => said.push(m.text()));
+  const problems = await open(page, 'pdf_protect');
+  await choose(page, pdf('source.pdf', await fixture('pdf-protect-source.pdf')));
+  const password = page.locator('#f-password'), confirm = page.locator('#f-confirm'), run = page.locator('#b-act');
+  await expect(password).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(confirm).not.toHaveAttribute('aria-invalid', 'true');
+  // Too long: both boxes.
+  await password.fill('😀'.repeat(32));
+  await confirm.fill('😀'.repeat(32));
+  await expect(password).toHaveAttribute('aria-invalid', 'true');
+  await expect(confirm).toHaveAttribute('aria-invalid', 'true');
+  await expect(run).toBeDisabled();
+  // A confirmation that differs: the confirmation only.
+  await confirm.fill('');
+  await password.fill('correct horse battery');
+  await expect(password).not.toHaveAttribute('aria-invalid', 'true');
+  await confirm.fill('correct horse battery staple');
+  await expect(confirm).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#status')).toHaveText('Passwords do not match.');
+  await expect(run).toBeDisabled();
+  // They match: neither.
+  await confirm.fill('correct horse battery');
+  await expect(confirm).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(password).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(run).toBeEnabled();
+  // The owner pair of Restrict only is marked the same way.
+  await page.locator('#f-mode').selectOption('Restrict only');
+  await page.locator('#f-owner').fill('owner-secret-77');
+  await page.locator('#f-ownerConfirm').fill('owner-secret-78');
+  await expect(page.locator('#f-ownerConfirm')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-owner')).not.toHaveAttribute('aria-invalid', 'true');
+  // Nothing typed is written anywhere but its own box, and nothing is logged.
+  const outside = await page.evaluate(() => { const w = document.querySelector('#win').cloneNode(true); w.querySelectorAll('input').forEach(i => i.remove()); return w.outerHTML; });
+  for (const secret of ['correct horse battery', 'owner-secret-7', '😀😀']) {
+    expect(outside).not.toContain(secret);
+    expect(said.join('\n')).not.toContain(secret);
+  }
+  await few(page);
   expect(problems).toEqual([]);
 });

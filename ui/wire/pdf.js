@@ -38,9 +38,12 @@ if(OfficeKitData.source==='real'){
   }
   // A password too long for a PDF is said under its box while it is typed, and the run waits (1.0.190 said it under the
   // Protect and Unlock boxes and kept the button off). It is a mistake to fix: a status inside the field, no Report bug.
-  function secretsCheck(){
-    let stop='';
+  // The boxes to fix are marked for a screen reader (1.0.190 aria-invalid): Protect's password when it is too long and its
+  // confirmation while the pair is not right; Unlock's password when it is too long or was refused.
+  function secretsCheck(spec,ts){
+    let stop=''; const protect=coreTask(spec.id)==='protect', bad=protect?PD.protectInvalid(ts.values):[];
     SECRET.forEach(k=>{ const i=document.getElementById('f-'+k), fld=i&&i.closest('.fld'); if(!fld) return;
+      if(protect?bad.includes(k):!!PD.passwordTooLong(i.value)) i.setAttribute('aria-invalid','true'); else if(protect||!ts.unlockWrong) i.removeAttribute('aria-invalid');
       const long=/confirm/i.test(k)?'':PD.passwordTooLong(i.value), line=$('.pdf-plen',fld);
       if(long&&!line) fld.insertAdjacentHTML('beforeend',`<div class="help pdf-plen" style="color:var(--bad)" role="status">${esc(long)}</div>`);
       else if(long) line.textContent=long; else if(line) line.remove();
@@ -475,7 +478,7 @@ if(OfficeKitData.source==='real'){
     if(ts.unlockWrong){ const fld=$('#f-password'); const box=fld&&fld.closest('.fld'); if(box&&!$('.pdf-uerr',box)) box.insertAdjacentHTML('beforeend','<div class="help pdf-uerr" style="color:var(--bad)" role="alert">That password didn’t open this PDF. Check caps lock and try again.</div>'); s.className='status'; s.textContent='Nothing was saved'; }
     if(ts.stopNote&&!ts.busy&&!ts.done){ s.className='status'; s.textContent=ts.stopNote; }
     if(ts.pdfMsg&&!ts.busy){ s.className='status bad'; s.textContent=ts.pdfMsg; }
-    if(SECRET_TOOLS.includes(spec.id)&&!ts.done&&!ts.busy){ const long=secretsCheck(); if(long){ act.disabled=true; s.className='status'; s.textContent=long; } }
+    if(SECRET_TOOLS.includes(spec.id)&&!ts.done&&!ts.busy){ const long=secretsCheck(spec,ts); if(long){ act.disabled=true; s.className='status'; s.textContent=long; } }
     // Working: nothing moves for a moment, then the card counts and the same button is Cancel.
     if(ts.work){ const w=ts.work, b=stopBtn(w); act.classList.remove('busy'); s.className='status'; s.textContent=w.shown?'Your originals are unchanged.':'';
       act.disabled=!w.shown||b.dis; act.classList.toggle('primary',!w.shown); act.innerHTML=esc(w.shown?b.l:spec.action||'Working');

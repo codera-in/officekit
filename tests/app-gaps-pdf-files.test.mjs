@@ -44,3 +44,21 @@ test('a PDF password over 127 bytes is refused in bytes, counted as the 1.0.190 
   // The wrong unit is gone from the page code.
   assert.doesNotMatch(read('ui/proto/parity-fix-pdfcalc.js'), /127 characters/);
 });
+
+test('Protect marks the boxes to fix as 1.0.190 did: the password when it is too long, the confirmation whenever the pair is not right', () => {
+  // legacy/ui-tests/pdf-protect.spec.mjs › validation marks the fields and keeps the action disabled.
+  const open = (password, confirm) => plain(P.protectInvalid({ mode: 'Password to open', password, confirm }));
+  assert.deepEqual(open('', ''), []);
+  assert.deepEqual(open('correct horse battery', 'correct horse battery'), []);
+  assert.deepEqual(open('correct horse battery', ''), ['confirm']);
+  assert.deepEqual(open('', 'correct horse battery'), ['confirm']);
+  assert.deepEqual(open('correct horse battery', 'correct horse battery staple'), ['confirm']);
+  assert.deepEqual(open('😀'.repeat(32), '😀'.repeat(32)), ['password', 'confirm']);
+  // The owner pair, and each mode's own boxes; a box of a mode that is not on screen is never named.
+  assert.deepEqual(plain(P.protectInvalid({ mode: 'Restrict only', password: 'left over', confirm: '', owner: 'owner-secret', ownerConfirm: 'owner-secrex' })), ['ownerConfirm']);
+  assert.deepEqual(plain(P.protectInvalid({ mode: 'Restrict only', owner: 'x'.repeat(128), ownerConfirm: 'x'.repeat(128) })), ['owner', 'ownerConfirm']);
+  assert.deepEqual(plain(P.protectInvalid({ mode: 'Both', passwordBoth: 'open-secret-1', confirmBoth: 'open-secret-2', ownerBoth: 'owner-secret', ownerConfirmBoth: 'owner-secret' })), ['confirmBoth']);
+  assert.deepEqual(plain(P.protectInvalid({ mode: 'Both', passwordBoth: 'open-secret-1', confirmBoth: 'open-secret-1', ownerBoth: 'owner-secret', ownerConfirmBoth: '' })), ['ownerConfirmBoth']);
+  // The answer names boxes only: no password is in it.
+  assert.doesNotMatch(JSON.stringify(P.protectInvalid({ mode: 'Both', passwordBoth: 'open-secret-1', confirmBoth: 'open-secret-2', ownerBoth: 'owner-secret', ownerConfirmBoth: '' })), /secret/);
+});

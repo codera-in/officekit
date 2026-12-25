@@ -137,6 +137,20 @@
     return n > 127 ? `That password is too long for a PDF (127 bytes at most; this one is ${n}).` : '';
   }
 
+  // The Protect boxes to mark invalid, by field id, for the mode on screen (1.0.190 updatePdfProtectPasswordState: the
+  // password when it is too long, its confirmation whenever the pair has something to fix). Ids only, never a value.
+  function protectInvalid(v) {
+    const mode = protectValues(v).mode, both = mode === 'both', out = [];
+    const pair = (pw, cf) => {
+      const a = str(v[pw]), b = str(v[cf]), long = !!passwordTooLong(a);
+      if (long) out.push(pw);
+      if (long || (a && b && a !== b) || (a && !b) || (b && !a)) out.push(cf);
+    };
+    if (mode !== 'restrict') pair(both ? 'passwordBoth' : 'password', both ? 'confirmBoth' : 'confirm');
+    if (mode !== 'open') pair(both ? 'ownerBoth' : 'owner', both ? 'ownerConfirmBoth' : 'ownerConfirm');
+    return out;
+  }
+
   // The core task and its officekitRunPdfTask / officekitExtractPdfText options. extra: { groups: [{name, pageRanges}],
   // pageCount, deleted: [pages], order: [pages] } from the page itself.
   function coreRequest(id, v, extra = {}) {
@@ -315,7 +329,7 @@
   }
 
   window.OfficeKitPdf = Object.freeze({
-    SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, passwordTooLong, coreRequest, compactPages, acceptCore,
+    SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, passwordTooLong, protectInvalid, coreRequest, compactPages, acceptCore,
     outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays, failureReports,
   });
 })(typeof window === 'undefined' ? globalThis : window);
