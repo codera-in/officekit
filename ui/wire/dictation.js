@@ -103,7 +103,8 @@ if(OfficeKitData.source==='real'){
       DX.model=status;
       if(status.state==='preparing'&&!DX.poll) DX.poll=setInterval(()=>refreshModel().catch(()=>{}),1000);
       else if(status.state!=='preparing'&&DX.poll){ clearInterval(DX.poll); DX.poll=0; }
-      if(status.state==='ready') restoreHotkey();
+      // A model that is on this Mac reads "installed" until its first use, so that counts as much as "ready".
+      if(['installed','ready'].includes(status.state)) restoreIfWaiting();
       changed(); return status;
     }catch(e){ DX.model={state:'error',message:errText(e,'The speech model could not be checked.')}; changed(); return null; }
   }
@@ -180,10 +181,23 @@ if(OfficeKitData.source==='real'){
       await restoreHotkey();
     }finally{ DX.starting=false; changed(); }
   }
+  /* ══ A shortcut that was switched on before access was allowed (1.0.190 refreshDictationPermissionsOnFocus and the
+     restore after a permission request): it is turned on when the window comes back from System Settings, and when
+     Settings or an audio page reads the permission as granted. Nothing is asked for a shortcut nobody switched on. ══ */
+  const waiting=()=>{ const pref=make(DC.hotkeyPref); return !!native()&&DX.ready&&!!pref&&pref.shouldEnable()&&!(DX.hotkey&&DX.hotkey.state!=='disabled'); };
+  const restoreIfWaiting=()=>waiting()?restoreHotkey():Promise.resolve();
+  let focusBusy=false;
+  function onFocus(){
+    if(focusBusy||(typeof document!=='undefined'&&document.visibilityState==='hidden')||!waiting()) return;
+    focusBusy=true; // System Settings hands focus back a moment before macOS reports the new answer
+    setTimeout(async()=>{ try{ await refreshPermissions(); await restoreHotkey(); }catch(_){ /* the next focus tries again */ }finally{ focusBusy=false; } },150);
+  }
+  if(typeof window.addEventListener==='function'){ window.addEventListener('focus',onFocus); if(typeof document!=='undefined') document.addEventListener('visibilitychange',onFocus); }
+
   // The licence: start once it is active (1.0.190 sent the paid commands again on officekit-license-active).
   const setLic_dx=setLic; setLic=function(v){ const was=unlocked(), r=setLic_dx.apply(this,arguments); if(!was&&unlocked()) start(); return r; };
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
-  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,shown,
+  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,restoreIfWaiting,apply,syncVocabulary,say,shown,
     entries,prefs,SPOKEN,spokenFor,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }

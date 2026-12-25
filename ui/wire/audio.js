@@ -80,6 +80,8 @@ if(OfficeKitData.source==='real'){
         screen:(screen&&screen.permission)||(A.native&&A.native.screen)||'unknown',source:A.meeting.source,
         hotkey:{on:!!hotkey&&!!hotkey.state&&hotkey.state!=='disabled',label:AC.hotkeyLabel(hotkey&&hotkey.key,hotkey&&hotkey.custom_binding)},
         coach:coach&&coach.settings?{enabled:!!coach.settings.enabled,paused:!!coach.settings.paused}:(A.native&&A.native.coach)||null};
+      // The microphone was allowed while a dictation shortcut was waiting for it: it is turned on now, not at the next launch.
+      const DK=window.OfficeKitDictation; if(DK&&mic&&mic.permission==='granted'&&hotkey&&hotkey.state==='disabled') DK.restoreIfWaiting().then(()=>{ const h=DK.state.hotkey; if(h&&h.state!=='disabled'&&A.native&&A.native.hotkey&&!A.native.hotkey.on){ A.native.hotkey={on:true,label:AC.hotkeyLabel(h.key,h.custom_binding)}; paint(); } }).catch(()=>{});
       if(quick&&typeof quick.listenIn==='boolean') A.coach.practice=quick.listenIn;
       if(view==='meeting'){ const s=await safe('ergonomics_get_state'), ev=s&&s.calendar&&s.calendar.selectedEvent;
         A.calendar=ev&&typeof ev.title==='string'&&ev.title.trim()?{title:ev.title.trim().slice(0,100),start:Number(ev.start)}:null; }

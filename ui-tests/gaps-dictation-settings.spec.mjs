@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { calls, fire, open, start, v } from './audio-shell.mjs';
+import { READY, calls, fire, open, start, v } from './audio-shell.mjs';
 import { buttonCount } from './catalogue-real.mjs';
+import { calls as settingsCalls, openSettings, pane, startSettings } from './settings-stub.mjs';
 
 // The dictation gaps of docs/parity/test-migration/node-media-images-dictation.md (Gaps › Dictation), closed on
 // 2026-12-25, as a person meets them. Push-to-talk is native, so its events are fired by hand on the stubbed shells.
@@ -88,5 +89,57 @@ test('the Record card follows the live words of a push-to-talk dictation, withou
   await fire(page, 'dictation-attempt-failed', { kind: 'no-speech', message: 'No speech was recognized.' });
   await expect(v(page).locator('[data-audpttlive]')).toBeHidden();
   await expect(line).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
+// A Mac where the shortcut was switched on before the microphone was allowed: w.__mic and w.__hk are what macOS says.
+const WAITING = {
+  dictation_model_status: { model_id: 'parakeet_v3', state: 'installed', message: 'Stored locally.' },
+  dictation_microphone_permission: 'fn:(a,w)=>({ permission: w.__mic || "undetermined", message: "", input_available: true })',
+  dictation_accessibility_permission: { permission: 'granted' },
+  dictation_hotkey_status: 'fn:(a,w)=>({ key: "left_option", state: w.__hk || "disabled", custom_binding: null })',
+  dictation_hotkey_enable: 'fn:(a,w)=>{ w.__hk = "ready"; return { key: "left_option", state: "ready", custom_binding: null }; }',
+};
+test('a shortcut that waits for the microphone turns on when the window comes back from System Settings, as Settings promised', async ({ page }) => {
+  const problems = await startSettings(page, { native: WAITING, storage: { 'officekit.dictation.hotkey-enabled': 'true' } });
+  await listening(page);
+  await openSettings(page, 'dictation');
+  const sw = pane(page).locator('[data-sk="dict.on"]');
+  await expect(sw).toContainText('Needs Microphone · allow it in Permissions');
+  expect(await settingsCalls(page, 'dictation_hotkey_enable')).toHaveLength(0);
+
+  // Focus without a grant changes nothing.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(400);
+  expect(await settingsCalls(page, 'dictation_hotkey_enable')).toHaveLength(0);
+
+  // The person allows the microphone in System Settings and comes back.
+  await page.evaluate(() => { window.__mic = 'granted'; window.dispatchEvent(new Event('focus')); });
+  await expect.poll(() => settingsCalls(page, 'dictation_hotkey_enable').then(c => c.length)).toBe(1);
+  await expect(sw).toContainText('Hold Left Option to dictate anywhere');
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+
+  // Later visits ask for nothing more.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(400);
+  expect(await settingsCalls(page, 'dictation_hotkey_enable')).toHaveLength(1);
+  expect(problems).toEqual([]);
+});
+
+test('Allow on the Record page turns the waiting shortcut on as soon as the microphone is allowed, and the card names the key', async ({ page }) => {
+  const { problems } = await start(page, { native: { ...READY, mic: { permission: 'undetermined', input_available: true } }, storage: { 'officekit.dictation.hotkey-enabled': 'true' } });
+  await listening(page);
+  await page.evaluate(() => {
+    window.__fn.dictation_hotkey_status = () => ({ key: 'left_option', state: window.__hk || 'disabled', custom_binding: null });
+    window.__fn.dictation_hotkey_enable = () => { window.__hk = 'ready'; return { key: 'left_option', state: 'ready', custom_binding: null }; };
+  });
+  await open(page, 'Voice Transcription');
+  await expect(v(page).locator('.pg-setup')).toContainText('Allow the microphone');
+  expect(await calls(page, 'dictation_hotkey_enable')).toHaveLength(0);
+  await v(page).locator('[data-audperm="microphone"]').click();
+  await expect.poll(() => calls(page, 'dictation_hotkey_enable').then(c => c.length)).toBe(1);
+  await expect(v(page).locator('.pg-mich')).toHaveText('Or hold Left Option in any app to dictate where you type');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });

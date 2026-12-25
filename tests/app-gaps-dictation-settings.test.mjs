@@ -133,3 +133,130 @@ test('a dictation that ends without a transcript takes its live words away, and 
   await long.emit('dictation-preview', { text: 'a'.repeat(300000) });
   assert.equal(long.dictation.shown().live.length, 262144, 'the same bound as a transcript in the editor');
 });
+
+// ── Gap (4): a shortcut that waits for a permission ──
+const wished = { 'officekit.dictation.hotkey-enabled': 'true' };
+// A Mac where the shortcut was switched on before the microphone was allowed; the model is on disk, not loaded.
+const waiting = () => {
+  const mac = { mic: 'undetermined', hotkey: 'disabled', model: 'installed' };
+  const native = {
+    dictation_model_status: () => ({ model_id: 'parakeet_v3', state: mac.model }),
+    dictation_microphone_permission: () => ({ permission: mac.mic }),
+    dictation_hotkey_status: () => ({ key: 'left_option', state: mac.hotkey }),
+    dictation_hotkey_enable: () => { mac.hotkey = 'ready'; return { key: 'left_option', state: 'ready' }; },
+  };
+  return { mac, native };
+};
+
+test('a shortcut that waits for a permission is turned on when the window comes back from System Settings', async () => {
+  const { mac, native } = waiting();
+  const app = await startDictation({ stored: wished, native });
+  assert.deepEqual(app.sent('dictation_hotkey_enable'), [], 'not while the microphone is not allowed');
+  assert.equal(typeof app.on['window:focus'], 'function');
+  assert.equal(app.on['document:visibilitychange'], app.on['window:focus'], 'coming back to a hidden window counts too');
+
+  // Still not allowed: the focus reads again and leaves the shortcut off.
+  app.on['window:focus']();
+  assert.deepEqual(app.timers.map(([, ms]) => ms), [150], 'waits briefly for System Settings to hand focus back');
+  app.on['window:focus']();
+  assert.equal(app.timers.length, 1, 'one read at a time');
+  await app.runTimers();
+  assert.deepEqual(app.sent('dictation_hotkey_enable'), []);
+
+  mac.mic = 'granted';
+  app.calls.length = 0;
+  app.on['window:focus']();
+  await app.runTimers();
+  const order = app.calls.map(([name]) => name);
+  assert.deepEqual(order.slice(0, 2).sort(), ['dictation_accessibility_permission', 'dictation_microphone_permission'], 'the permissions are read first');
+  assert.equal(app.sent('dictation_hotkey_enable').length, 1, 'the promise in Settings is kept without a restart');
+  assert.equal(app.dictation.state.mic.permission, 'granted');
+  assert.equal(app.dictation.state.hotkey.state, 'ready');
+  assert.deepEqual(app.toasts, []);
+
+  // Once it is on, a later focus asks nothing.
+  app.calls.length = 0;
+  app.on['window:focus']();
+  await app.runTimers();
+  assert.deepEqual(app.calls, []);
+});
+
+test('focus does nothing native for a hidden window, a shortcut nobody asked for, or a window that never connected', async () => {
+  const hidden = waiting();
+  const a = await startDictation({ stored: wished, native: hidden.native });
+  hidden.mac.mic = 'granted';
+  a.document.visibilityState = 'hidden';
+  a.calls.length = 0;
+  a.on['document:visibilitychange']();
+  await a.runTimers();
+  assert.deepEqual(a.calls, []);
+
+  const unasked = waiting();
+  const b = await startDictation({ native: unasked.native });
+  unasked.mac.mic = 'granted';
+  b.calls.length = 0;
+  b.on['window:focus']();
+  await b.runTimers();
+  assert.deepEqual(b.calls, [], 'the shortcut was never switched on, so nothing is read or enabled');
+});
+
+test('a model that finishes downloading turns the waiting shortcut on, though it reads "installed" and not "ready"', async () => {
+  const { mac, native } = waiting();
+  mac.mic = 'granted'; mac.model = 'not_installed';
+  const app = await startDictation({ stored: wished, native });
+  assert.deepEqual(app.sent('dictation_hotkey_enable'), []);
+  mac.model = 'installed'; // weights are never loaded early, so this is the usual state after a download
+  await app.dictation.refreshModel();
+  await settle();
+  assert.equal(app.sent('dictation_hotkey_enable').length, 1);
+  assert.deepEqual(app.sent('dictation_prepare_model'), [], 'turning the shortcut on never loads the weights');
+});
+
+test('restoreIfWaiting asks the shell only for a shortcut that was switched on and is still off', async () => {
+  const { mac, native } = waiting();
+  const app = await startDictation({ stored: wished, native });
+  mac.mic = 'granted';
+  await app.dictation.restoreIfWaiting();
+  assert.equal(app.sent('dictation_hotkey_enable').length, 1);
+  app.calls.length = 0;
+  await app.dictation.restoreIfWaiting();
+  assert.deepEqual(app.calls, [], 'already on');
+
+  const unasked = await startDictation();
+  unasked.calls.length = 0;
+  await unasked.dictation.restoreIfWaiting();
+  assert.deepEqual(unasked.calls, [], 'never switched on');
+});
+
+// Allow in Settings › Permissions (ui/wire/settings.js pgAsk) and the audio pages' own read of this Mac
+// (ui/wire/audio.js readNative, every 2 s while a setup step is open) are closures of their files; the statements are
+// cut out and run on stand-ins. macOS answers a permission request later, so the read that sees the grant is the one
+// that turns the shortcut on.
+const cut = (file, pattern, what) => { const found = read(file).match(pattern)?.[0]; assert.ok(found, `${what} is in ${file}`); return found; };
+test('Allow in Settings › Permissions and the audio pages both try the waiting shortcut once the permission was read again', async () => {
+  const pgAsk = cut('ui/wire/settings.js', /\n  pgAsk=async function\(id\)\{.*\};\n/, 'pgAsk');
+  const order = [];
+  const settings = { PG: { asked: {} }, unlocked: () => true, activate() {}, pgRefresh: () => order.push('draw'), readPerms: async () => order.push('read'),
+    SU: { requestAccess: async id => order.push(`ask ${id}`) }, DXA: { restoreIfWaiting: async () => order.push('restore') } };
+  await vm.runInNewContext(`let pgAsk; ${pgAsk} pgAsk('microphone')`, settings);
+  assert.deepEqual(order, ['ask microphone', 'read', 'restore', 'draw']);
+  // A window without dictation (the browser) still asks and redraws.
+  order.length = 0;
+  await vm.runInNewContext(`let pgAsk; ${pgAsk} pgAsk('screen')`, { ...settings, DXA: null });
+  assert.deepEqual(order, ['ask screen', 'read', 'draw']);
+
+  const onRead = cut('ui/wire/audio.js', /\n      const DK=window\.OfficeKitDictation; if\(DK&&.*\n/, 'the waiting shortcut in readNative');
+  const run = async (mic, hotkey, after) => {
+    const done = [], A = { native: { hotkey: { on: false, label: 'Left Option' } } };
+    const window = { OfficeKitDictation: { state: { hotkey }, restoreIfWaiting: async () => { done.push('restore'); window.OfficeKitDictation.state.hotkey = after; } } };
+    await vm.runInNewContext(`(async()=>{ ${onRead} })()`, { window, A, mic, hotkey, paint: () => done.push('draw'), AC: { hotkeyLabel: key => `label of ${key}` } });
+    await settle();
+    return { done, hotkey: plain(A.native.hotkey) };
+  };
+  const off = { key: 'right_option', state: 'disabled' }, on = { key: 'right_option', state: 'ready' };
+  assert.deepEqual(await run({ permission: 'granted' }, off, on), { done: ['restore', 'draw'], hotkey: { on: true, label: 'label of right_option' } }, 'the card names the key at once');
+  assert.deepEqual(await run({ permission: 'granted' }, off, off), { done: ['restore'], hotkey: { on: false, label: 'Left Option' } }, 'still off: nothing is claimed');
+  assert.deepEqual((await run({ permission: 'undetermined' }, off, on)).done, [], 'not before the microphone is allowed');
+  assert.deepEqual((await run({ permission: 'granted' }, on, on)).done, [], 'not for a shortcut that is on');
+  assert.deepEqual((await run(null, null, on)).done, [], 'not when this Mac could not be read');
+});
