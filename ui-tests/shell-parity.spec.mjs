@@ -201,7 +201,7 @@ test('the star is in the Tab order and names what it does; a press adds and remo
   await expect(star).toHaveAttribute('tabindex', '0');
   await expect(star).toHaveAttribute('role', 'button');
   await expect(star).toHaveAttribute('aria-label', 'Add to favorites');
-  await star.click(); // (Return and Space on the focused star do nothing today: ledger, Gaps.)
+  await star.click(); // (Return and Space on the focused star: ui-tests/gaps-keyboard.spec.mjs.)
   await expect.poll(async () => (await stored(page)).favorites).toEqual(['loan_emi']);
   await expect(page.locator('#favcount')).toHaveText('1');
   await expect(page.locator('#wall [data-ok-star="loan_emi"]')).toHaveAttribute('aria-pressed', 'true');

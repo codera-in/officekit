@@ -53,7 +53,8 @@ function inMarkup(html, token) {
   return true;
 }
 
-export function startParityPage(js, { invoke = null, routes = {}, search = '' } = {}) {
+// `stored`: what this Mac's storage already holds when the window starts (a restart).
+export function startParityPage(js, { invoke = null, routes = {}, search = '', stored: kept = {} } = {}) {
   const ready = [], thrown = [], timers = [], intervals = [], focused = [], calls = [], requests = [];
   const listeners = { document: {}, window: {} };
   const byKey = new Map();
@@ -190,7 +191,7 @@ export function startParityPage(js, { invoke = null, routes = {}, search = '' } 
   document.createElement = () => element('');
   document.body = keep('body'); document.documentElement = keep('html'); document.activeElement = null;
 
-  const stored = new Map();
+  const stored = new Map(Object.entries(kept));
   const storage = { getItem: k => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => { stored.set(k, String(v)); }, removeItem: k => { stored.delete(k); } };
   const observer = class { observe() {} disconnect() {} };
   const never = new Promise(() => {});

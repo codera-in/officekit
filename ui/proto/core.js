@@ -411,6 +411,13 @@ document.addEventListener('click',e=>{
   if((el=q('[data-ok-pal]'))){ openPal(); if(el.dataset.okPal){ $('#pin').value=el.dataset.okPal; palRender(); } return; }
   if((el=q('[data-ok-set]'))){ settingsAt(el.dataset.okSet,el.dataset.okLabel); return; }
 });
+/* Return or Space on a star is a click on it (1.0.190). The page is drawn again by the click, so the focus goes to the
+   star that now stands where this one stood. */
+document.addEventListener('keydown',e=>{ const s=e.target.closest&&e.target.closest('[data-ok-star]');
+  if(!s||(e.key!=='Enter'&&e.key!==' ')||e.metaKey||e.ctrlKey||e.altKey||e.isComposing) return;
+  e.preventDefault(); e.stopPropagation(); if(e.repeat) return;
+  const like=`[data-ok-star="${s.dataset.okStar}"]`, at=$$(like).indexOf(s); s.click();
+  const now=$$(like), to=s.isConnected?s:now[at]||now[0]; if(to&&to!==document.activeElement) to.focus({preventScroll:true}); },true);
 let tqT;
 document.addEventListener('input',e=>{ if(e.target.id!=='ok-tq') return; clearTimeout(tqT); tqT=setTimeout(()=>{ st.tq=e.target.value; renderAll(); const i=$('#ok-tq'); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },180); });
 document.addEventListener('keydown',e=>{ const w=e.target.closest&&e.target.closest('[data-ok-fav]');

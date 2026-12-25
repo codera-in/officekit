@@ -1,0 +1,69 @@
+import { expect, test } from '@playwright/test';
+import { buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
+import { goGroup, goTool } from './go-tool.mjs';
+import { calls, openSettings, pane, startSettings } from './settings-stub.mjs';
+
+// The keyboard, focus and settings behaviours of the released 1.0.190 page that the redesigned window had lost (the
+// "Gaps" of docs/parity/test-migration/browser-shell-settings-system.md, "Keyboard and screen reader" and
+// "Behaviour"), in a real browser. The shell is stubbed as in shell-parity.spec.mjs and settings-stub.mjs; the
+// catalogue is the fixed one of catalogue-real.mjs.
+const KEY = 'officekit.records.v1';
+async function start(page, { records = null, storage = {}, native = {}, path = '/' } = {}) {
+  await page.addInitScript(([key, records, storage, native]) => {
+    if (!sessionStorage.getItem('seeded-once')) { sessionStorage.setItem('seeded-once', '1'); if (records) localStorage.setItem(key, JSON.stringify(records)); for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v); }
+    Object.assign(window, { __calls: [], __listeners: {}, __n: native });
+    const invoke = async (cmd, args) => {
+      window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
+      if (cmd === 'license_state') return 'active';
+      if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
+      if (cmd === 'app_settings_status') return { setupDone: true, setupVersion: 1 };
+      if (cmd === 'update_download_status') return { state: 'idle' };
+      const v = window.__n[cmd];
+      if (typeof v === 'string' && v.startsWith('fn:')) return (0, eval)(v.slice(3))(args, window);
+      return v === undefined ? null : JSON.parse(JSON.stringify(v));
+    };
+    window.__TAURI__ = { core: { invoke }, event: { listen: async (n, fn) => { (window.__listeners[n] ||= []).push(fn); return () => {}; }, emit: async () => {} } };
+  }, [KEY, records, storage, native]);
+  await serveCatalogue(page);
+  await page.route('**/api/release', route => route.fulfill({ json: { profile: 'development', tool_ids: [], version: '1.0.190', edition: null } }));
+  await page.route('**/api/system/check-update', route => route.fulfill({ json: { status: 'up_to_date', current_version: '1.0.190', latest_version: '1.0.190', update_available: false, release_notes: '' } }));
+  await page.route('**/api/communications/banner', route => route.fulfill({ json: { active: false, banner_type: 'info', message: '' } }));
+  return openApp(page, path);
+}
+const stored = page => page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), KEY);
+const focused = page => page.evaluate(() => { const a = document.activeElement; return a ? `${a.tagName.toLowerCase()}${a.id ? `#${a.id}` : ''}` : ''; });
+
+/* ── Return and Space press a tool's star (legacy tools-page.spec "hover shows the star and clicking it toggles the
+   favourite; the keyboard does the same") ── */
+
+test('a tool’s star: Return adds the favourite and Space removes it, and the focus stays on the star', async ({ page }) => {
+  const problems = await start(page, { records: { version: 1, favorites: [], recents: [], savedResults: [] } });
+  await goGroup(page, 'Money & numbers');
+  const star = page.locator('#wall [data-ok-star="loan_emi"]');
+  await star.focus();
+  await expect(star).toHaveCSS('opacity', '1'); // shown while it has the focus
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await stored(page)).favorites).toEqual(['loan_emi']);
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await expect(star).toHaveAttribute('aria-label', 'Remove from favorites');
+  await expect(page.locator('#favcount')).toHaveText('1');
+  await expect(star).toBeFocused(); // the page was drawn again; the star that stands in its place has the focus
+  await expect(page.locator('#v-tools')).toBeVisible(); // the tile beside it was not opened
+  const top = await page.locator('#scroll').evaluate(s => s.scrollTop);
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await stored(page)).favorites).toEqual([]);
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await expect(star).toBeFocused();
+  expect(await page.locator('#scroll').evaluate(s => s.scrollTop)).toBe(top); // Space did not scroll the page
+  // The star on a tool's own page answers the same keys.
+  await goTool(page, 'loan_emi');
+  const head = page.locator('#win [data-ok-star="loan_emi"]:visible');
+  await expect(head).toHaveCount(1);
+  await head.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await stored(page)).favorites).toEqual(['loan_emi']);
+  await expect(head).toHaveAttribute('aria-pressed', 'true');
+  await expect(head).toBeFocused();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
