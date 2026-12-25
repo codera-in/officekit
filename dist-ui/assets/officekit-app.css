@@ -1225,6 +1225,7 @@ pre.out.dv-job{font:14px/22px var(--font);overflow-wrap:anywhere}
 .nw-mac .row b{flex:none}
 table.ct-side td{white-space:pre-wrap;vertical-align:top;font-size:12px}
 .ct-d{background:var(--bad-soft)}.ct-a{background:var(--ok-soft)}
+.ct-side mark{border-radius:3px;padding:0 1px;font-weight:600}.ct-md{background:var(--bad-soft);color:var(--bad)}.ct-mi{background:var(--ok-soft);color:var(--ok)}
 @media (max-width:900px){.dv-panes,.dc-tablelayout{grid-template-columns:minmax(0,1fr)}}
 
 .dv-hashes .row{align-items:baseline;gap:16px}.dv-hashes .row>span{flex:0 0 132px}.dv-hashes small{display:block;font-size:12px;line-height:16px;color:var(--ink-3)}
@@ -1291,6 +1292,8 @@ table.ct-side td{white-space:pre-wrap;vertical-align:top;font-size:12px}
 
 /* Image tools shell */
 .tool.fi-tools{max-width:1080px}
+/* An action link in an error line never wraps through its own words: the middle of a two-line link is not on it. */
+.fi-tools .errline a.link{white-space:nowrap}
 .fi-shell{display:grid;grid-template-columns:184px minmax(0,1fr);gap:22px;align-items:start}
 .fi-rail{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
 .fi-rg{font-size:11.5px;font-weight:600;color:var(--ink-3);margin:10px 8px 4px}
@@ -1563,6 +1566,8 @@ tr.mf-badrow td{background:var(--bad-soft)}tr.mf-warnrow td{background:var(--war
 .pcx-verify{padding:12px}
 /* calculators */
 .pcx-err b{display:block;font-weight:600;margin-bottom:2px}
+/* the field a message is about is red until the caret is in it (1.0.190 [data-calc-form] …[aria-invalid="true"]:not(:focus)) */
+.tool.calc .input:has([data-calc-bad][aria-invalid="true"]:not(:focus)),.tool.calc :is(textarea,.pl-in)[data-calc-bad][aria-invalid="true"]:not(:focus){box-shadow:0 0 0 1px var(--bad)}
 .pcx-tcap{font-size:12px;font-weight:600;color:var(--ink-3);margin:14px 0 6px}
 .pcx-tscroll{max-height:300px;overflow:auto;border-radius:8px;box-shadow:0 0 0 .5px var(--line-2)}
 .pcx-tscroll thead th{position:sticky;top:0;background:var(--card)}
@@ -1572,6 +1577,10 @@ tr.mf-badrow td{background:var(--bad-soft)}tr.mf-warnrow td{background:var(--war
 :is(.pcx-side,.pcx-g4,.pcx-grow) .fld.fld.fld{display:flex;flex-direction:column;align-items:stretch;gap:6px;border:0;padding:4px 0}
 .pcx-side .fld>label,.pcx-g4 .fld>label,.pcx-grow .fld>label{width:auto;flex:none}
 .pcx-side .fld>.input,.pcx-g4 .fld>.input,.pcx-grow .fld>.input{width:100%}
+/* The unit list held over while the amount cannot be read (1.0.190 dimmed it the same way). */
+#tresult[data-stale] .rcard{opacity:.55}#tresult .un-wait{margin:0 0 10px;font-size:13px;color:var(--ink-3)}
+/* Color converter: the ⓘ sits beside the field label; its note opens under it. */
+.fld>.pcx-cplbl{display:flex;align-items:center;gap:6px}.pcx-cplbl label{font:inherit;color:inherit}.pcx-cplbl .link{text-decoration:none;line-height:1}
 
 /* ── Parity: menu bar and Mac-wide panels ── */
 #mb-stats{display:flex;gap:2px;align-items:center}
@@ -4165,7 +4174,7 @@ a.link:active{display:inline-block}
 .au-warn{display:flex;align-items:center;gap:16px;margin-top:12px;padding:12px 18px;border-radius:12px;background:var(--bad-soft);text-align:left}.au-warn[hidden]{display:none}
 .au-warn>span{flex:1;min-width:0;display:flex;flex-direction:column}.au-warn b{font-weight:600;color:var(--bad)}.au-warn>span>span{font-size:13px;color:var(--ink-2)}.au-warn .link{color:var(--ink);white-space:nowrap}
 .pg-rec>.au-warn{width:min(68ch,100%)}
-.pg-err:empty{display:none}
+.pg-err:empty,.pg-msg[data-audpttmsg]:empty{display:none}.pg-rec>.pg-msg{width:min(68ch,100%);text-align:center}
 .au-left{display:flex;align-items:center;gap:14px;margin-top:12px;padding:14px 18px}.au-lt{flex:1;min-width:0;display:flex;flex-direction:column}.au-lt b{font-weight:600}.au-lt span{font-size:13px;color:var(--ink-2)}
 .au-q{margin:26px 2px 10px;font-size:13px;font-weight:600;color:var(--ink-2)}
 .au-src{display:grid;grid-template-columns:1fr 1fr;gap:12px}.au-src>.card{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:12px;align-items:center;padding:22px 24px;cursor:pointer;margin:0}

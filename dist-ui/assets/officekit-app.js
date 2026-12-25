@@ -295,7 +295,27 @@
     window.addEventListener('focus', () => read());
     return { read };
   }
-  window.OfficeKitLicence = { follow };
+  // A refusal for want of a licence is a state, not a fault (legacy/index.html, officekitInstallLicenseRequiredHandling):
+  // a native command rejected with license_required, or the local API's 403 carrying that code, means the window is
+  // behind the shell, so `read` runs at once. The response goes back to its caller untouched.
+  const isRequired = error => error === 'license_required' || (typeof error === 'object' && error !== null
+    && (error.message === 'license_required' || error.code === 'license_required' || !!(error.error && error.error.code === 'license_required')));
+  function watchRefusals(read) {
+    window.addEventListener('unhandledrejection', event => {
+      if (!isRequired(event.reason)) return;
+      event.preventDefault();
+      read();
+    });
+    const plainFetch = window.fetch.bind(window);
+    window.fetch = async function (...args) {
+      const response = await plainFetch(...args);
+      if (response.status === 403) {
+        response.clone().json().then(body => { if (body && body.error && body.error.code === 'license_required') read(); }).catch(() => {});
+      }
+      return response;
+    };
+  }
+  window.OfficeKitLicence = { follow, isRequired, watchRefusals };
 })();
 
 // What the licence, update, support and crash screens show, mapped from the native answers the way 1.0.190 mapped them
@@ -2123,7 +2143,9 @@
     LEGACY[id] = {
       toolId: id, title: spec.title, codes: spec.codes, clientError: spec.clientError,
       request: v => ({ path: spec.path, body: spec.read(v) }),
-      check: shaped(spec.shape), view: spec.view,
+      // Each of these results can be kept and exported (1.0.190 gave every one Save result and Export): the page
+      // draws Save result and Download… for a view that says so.
+      check: shaped(spec.shape), view: (...args) => ({ ...spec.view(...args), download: true }),
     };
   }
 
@@ -2204,9 +2226,37 @@
     return values ? { id: entry[0], values } : null;
   }
 
+  /* ── the field a message is about (1.0.190 set aria-invalid and aria-describedby on it, field by field) ── */
+  const FAULTS = {
+    vat_salestax: [[/^Enter an amount from/, 'amount'], [/^Enter a rate from/, 'rate']],
+    freelance_rate: [[/^Enter at least 1 billable/, 'hours']],
+    break_even: [[/^Enter fixed costs from/, 'fixed'], [/^Enter (?:a )?price per unit/, 'price'], [/^Enter variable cost per unit from/, 'cost']],
+    simple_interest: [[/^Enter a principal within/, 'principal']],
+    depreciation: [[/^Salvage value must be less/, 'salvage']],
+    everyday_percentages: [[/^Enter an original value greater/, 'original']],
+    roi: [[/^Initial investment must/, 'invested']],
+    cagr: [[/^Enter a number of years greater/, 'years']],
+    weighted_average: [[/^Add one weight for each value/, 'weights', true]],
+    business_days: [[/^Enter real dates as YYYY-MM-DD/, 'holidays', true]],
+    work_hours: [[/^Shift (\d+)[ :]/, 'rows']],
+    time_zone_converter: [[/ does not exist on this date in this zone /, 'time', true]],
+    math_eval: [[/^Check the expression syntax/, 'expr']],
+  };
+  // {field, row, focus, polite}: the page field at fault, the shift row when it names one, whether 1.0.190 moved the
+  // caret there, and whether it spoke the message politely (a correctable expression) rather than as an alert. Null
+  // when the message is about no one field ("Fill in every field…", a failed request).
+  function fault(id, message) {
+    const rules = Object.hasOwn(FAULTS, id) ? FAULTS[id] : [], said = String(message ?? '');
+    for (const [pattern, field, focus] of rules) {
+      const found = pattern.exec(said);
+      if (found) return { field, row: found[1] ? Number(found[1]) : null, focus: focus === true, polite: id === 'math_eval' };
+    }
+    return null;
+  }
+
   const has = id => Object.hasOwn(LEGACY, id);
   window.OfficeKitCalculators = Object.freeze({
-    has, ids: Object.keys(LEGACY),
+    has, ids: Object.keys(LEGACY), fault,
     request: (id, values) => LEGACY[id].request(values),
     answer, readError, snapshot, restore,
     answerOnly: id => LEGACY[id].answerOnly === true,
@@ -2547,7 +2597,27 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     }
     return data;
 }
+// Compare › Text: a changed line as [text, changed] pieces, from the spans the API sends with the row (1.0.190
+// spanNodes). Spans count code points, so an emoji is never cut in half; a span that overlaps, runs backwards or is
+// not a pair of whole numbers marks nothing it should not. The pieces put together are always the line.
+function officekitDiffPieces(text, spans) {
+    const line = String(text ?? '');
+    if (!Array.isArray(spans) || spans.length === 0) return line ? [[line, false]] : [];
+    const chars = Array.from(line), out = [];
+    let cursor = 0;
+    for (const span of spans) {
+        if (!span || !Number.isInteger(span.start) || !Number.isInteger(span.end)) continue;
+        const start = Math.max(cursor, Math.min(span.start, chars.length));
+        const end = Math.max(start, Math.min(span.end, chars.length));
+        if (start > cursor) out.push([chars.slice(cursor, start).join(''), false]);
+        if (end > start) out.push([chars.slice(start, end).join(''), true]);
+        cursor = end;
+    }
+    if (cursor < chars.length) out.push([chars.slice(cursor).join(''), false]);
+    return out;
+}
   window.OfficeKitDeveloper = Object.freeze({
+    diffPieces: officekitDiffPieces,
     hasValidUnicode: officekitHasValidUnicode, process: officekitProcessDeveloperText, hashes: officekitProcessHashes,
     validIp: officekitNetworkValidIp, validRequest: officekitNetworkValidRequest, validResponse: officekitValidateNetworkResponse,
     request: officekitNetworkRequest, queryDns: officekitNetworkQueryDns, statusLabel: officekitNetworkStatusLabel, explain: officekitDnsExplain,
@@ -2761,6 +2831,29 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
     return '';
   }
 
+  // A PDF password holds 127 bytes at most once normalized (1.0.190 officekitPdfPasswordValidationMessage; the client
+  // refuses a longer one before any request). The words are 1.0.190's Unlock line with the size of this one, which its
+  // Protect counter gave; '' when the password fits.
+  function passwordTooLong(value) {
+    const text = str(value), size = t => new TextEncoder().encode(t).length;
+    const n = Math.max(Array.from(text).length, size(text), size(text.normalize('NFKC')));
+    return n > 127 ? `That password is too long for a PDF (127 bytes at most; this one is ${n}).` : '';
+  }
+
+  // The Protect boxes to mark invalid, by field id, for the mode on screen (1.0.190 updatePdfProtectPasswordState: the
+  // password when it is too long, its confirmation whenever the pair has something to fix). Ids only, never a value.
+  function protectInvalid(v) {
+    const mode = protectValues(v).mode, both = mode === 'both', out = [];
+    const pair = (pw, cf) => {
+      const a = str(v[pw]), b = str(v[cf]), long = !!passwordTooLong(a);
+      if (long) out.push(pw);
+      if (long || (a && b && a !== b) || (a && !b) || (b && !a)) out.push(cf);
+    };
+    if (mode !== 'restrict') pair(both ? 'passwordBoth' : 'password', both ? 'confirmBoth' : 'confirm');
+    if (mode !== 'open') pair(both ? 'ownerBoth' : 'owner', both ? 'ownerConfirmBoth' : 'ownerConfirm');
+    return out;
+  }
+
   // The core task and its officekitRunPdfTask / officekitExtractPdfText options. extra: { groups: [{name, pageRanges}],
   // pageCount, deleted: [pages], order: [pages] } from the page itself.
   function coreRequest(id, v, extra = {}) {
@@ -2928,9 +3021,19 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   }
   const working = id => WORKING[SLICE[id] || CORE[id]] || 'Working…';
 
+  // Does a failed run offer Report bug? 1.0.190 (pdfFailureShouldReport) kept it from a wrong Unlock password only. Since
+  // 2026-12-01 a message the person fixes carries none (DESIGN_SYSTEM.md, Input mistake), so a file or choice the local
+  // API refuses is not reportable either. status: the answer's HTTP status, 0 when the page refused before asking,
+  // -1 when the request itself failed.
+  const INPUT_STATUS = [400, 403, 409, 413, 415, 422];
+  function failureReports(task, message, status) {
+    if (task === 'unlock' && typeof message === 'string' && message.startsWith('Incorrect password.')) return false;
+    return status !== 0 && !INPUT_STATUS.includes(status);
+  }
+
   window.OfficeKitPdf = Object.freeze({
-    SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, coreRequest, compactPages, acceptCore,
-    outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays,
+    SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, passwordTooLong, protectInvalid, coreRequest, compactPages, acceptCore,
+    outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays, failureReports,
   });
 })(typeof window === 'undefined' ? globalThis : window);
 
@@ -29301,6 +29404,8 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     const save = byId('screenshot-export-button');
     save?.classList.toggle('btn-primary', !on);
     save?.classList.toggle('btn-outline', on);
+    // The redesigned window (ui/wire/screenshot.js) fills a primary button by the class `primary`.
+    save?.classList.toggle('primary', !on);
     if (!on) root.officekitRefreshScreenshotObjectSelection?.();
   }
   function syncChoice() {
@@ -36507,6 +36612,9 @@ const st={lic:'locked',view:'start',tool:null,cat:null,recent:['image_batch','pd
 const unlocked=()=>st.lic==='active'||st.lic==='none';
 const isFree=t=>t&&t.free;
 const canRun=t=>unlocked()||isFree(t);
+// What a paid tool shows is not what it may do. While the launch check runs it is held (canRun is false) but carries no
+// lock mark, so a paying user is not told at every launch that it needs a key (1.0.190 officekitLicenseShowsLocks).
+const needsKey=t=>!canRun(t)&&st.lic!=='checking';
 
 /* ── sound-free feedback: toast ── */
 let toastT;
@@ -36856,7 +36964,7 @@ const SAMPLE_SETS=[
   {origin:'Dropped into OfficeKit',files:[ifile('Scanned archive 1998.pdf',96*MiB,'412 pages')]}];
 let sampleIx=0;
 const extOf=n=>(n.match(/\.([a-z0-9]+)$/i)||[,''])[1].toLowerCase();
-const fmtBytes=b=>b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1000))+' KB';
+const fmtBytes=b=>b>=1e6?(b/1e6).toFixed(1)+' MB':b>=1000?Math.round(b/1000)+' KB':`${Math.round(b)||0} byte${Math.round(b)===1?'':'s'}`; // under 1 KB the size is said as it is (1.0.190: "3 bytes")
 /* Why a catalogue entry cannot take the ticked files, or '' when it can. */
 function unmet(g,files){
   const [,min,max,exts,,mode]=g, fit=files.filter(x=>exts[0]==='*'||exts.includes(extOf(x.name)));
@@ -37409,7 +37517,7 @@ function addRelated(v,t){
 }
 
 /* ── generic drawing ── */
-function lockLine(t){ return canRun(t)?'':`<div class="freeline" style="margin:0 0 16px">${ico('lock')}<span><b style="color:var(--ink);font-weight:600">${esc(callOf(t))}</b> is part of the full version. Look around freely; running it asks you to activate.</span><a class="link acc" data-act="activate">Activate</a></div>`; }
+function lockLine(t){ return !needsKey(t)?'':`<div class="freeline" style="margin:0 0 16px">${ico('lock')}<span><b style="color:var(--ink);font-weight:600">${esc(callOf(t))}</b> is part of the full version. Look around freely; running it asks you to activate.</span><a class="link acc" data-act="activate">Activate</a></div>`; }
 function tabsHTML(spec,ts){ return spec.tabs?`<div class="ttabs" role="tablist">${spec.tabs.map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-ttab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`:''; }
 function drawTool(spec,v,t){
   const ts=tstate(spec), L=spec.layout||'form', kind=(spec.input||{}).kind;
@@ -37489,7 +37597,7 @@ function recompute(spec,now){
 function coerce(spec,vals){ const o={...vals}; (spec.fields||[]).forEach(f=>{ if((f.type==='number'||f.type==='money'||f.type==='range')&&o[f.id]!==''&&o[f.id]!==undefined&&o[f.id]!==null) o[f.id]=Number(o[f.id]); }); return o; }
 function paintResult(spec){
   const ts=tstate(spec), el=$('#tresult'), t=BYID[spec.id]; if(!el) return;
-  if(!canRun(t)&&spec.live){ el.innerHTML=`<div class="answer-empty"><div>${ico('lock')}<b>Activate OfficeKit to see the answer here</b><span style="font-size:13px">Calculators, converters and developer tools stay free.</span></div></div>`; hydrate(el); return; }
+  if(needsKey(t)&&spec.live){ el.innerHTML=`<div class="answer-empty"><div>${ico('lock')}<b>Activate OfficeKit to see the answer here</b><span style="font-size:13px">Calculators, converters and developer tools stay free.</span></div></div>`; hydrate(el); return; }
   if(ts.error){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(ts.error)}</span></div>`; return; }
   if(!ts.result){ el.innerHTML=spec.layout==='calc'?`<div class="answer-empty"><div><b>Your answer appears here</b><span style="font-size:13px">Fill in the fields on the right.</span></div></div>`:''; return; }
   el.innerHTML=resultHTML(ts.result,spec,ts);
@@ -37547,7 +37655,7 @@ function bar(spec){
     else if(r&&r.copy!==false&&(r.copy||spec.result&&spec.result.copy)) cp.hidden=false;
     if(r&&(r.download||spec.result&&spec.result.download)) dl.hidden=false;
     const how=kind==='none'?'Read from this Mac · nothing sent':isFiles?'Read on this Mac · nothing uploaded':'Updates as you type · on this Mac';
-    s.innerHTML=!canRun(t)?`${ico('lock')}Part of the full version`:ts.error?'':noFiles&&r?`Showing a sample · ${kind==='folder'?'choose a folder':'choose files'} to see yours`:r?`${ico('check')}${how}`:kind==='text'||kind==='two-texts'?'Paste text to see the result':'Fill in the fields to see the result';
+    s.innerHTML=needsKey(t)?`${ico('lock')}Part of the full version`:ts.error?'':noFiles&&r?`Showing a sample · ${kind==='folder'?'choose a folder':'choose files'} to see yours`:r?`${ico('check')}${how}`:kind==='text'||kind==='two-texts'?'Paste text to see the result':'Fill in the fields to see the result';
     if(r&&!ts.error&&!noFiles) s.classList.add('ok');
   } else if(ts.done){
     act.hidden=true;
@@ -37565,7 +37673,7 @@ function bar(spec){
     else if(kind==='text'&&label){ act.disabled=!ts.text.trim(); s.textContent=act.disabled?'Paste text to begin':'Ready'; }
     else if(label) s.textContent='Ready';
     if(r&&r.actionDisabled) act.disabled=true;
-    if(!canRun(t)){ s.innerHTML=`${ico('lock')}Activate to ${esc((l=>l[0].toLowerCase()+l.slice(1))(label||'run it'))}`; }
+    if(needsKey(t)){ s.innerHTML=`${ico('lock')}Activate to ${esc((l=>l[0].toLowerCase()+l.slice(1))(label||'run it'))}`; }
     if(ts.busy){ act.innerHTML=`<span class="spin"></span>${esc(busyLabel(label))}`; act.classList.add('busy'); s.textContent='Working on this Mac'; }
     else if(!act._cm) act.innerHTML=`<span id="b-actl">${esc(label)}</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span>`;
   }
@@ -38578,10 +38686,10 @@ document.addEventListener('keydown',e=>{
 function updateBanner(){
   const n=$('#notice');
   if(UPD.installed){ const ok=UPD.installed==='ok'; n.hidden=false; n.className='notice'+(ok?'':' warn');
-    n.innerHTML=`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${OKN}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsnew">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${OKV} is still installed.`}</span><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide">${ico('x')}</button>`; return; }
+    noticeHtml(n,`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${OKN}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsnew">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${OKV} is still installed.`}</span><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide">${ico('x')}</button>`); return; }
   if(!(unlocked()&&UPD.avail)||UPD.dismissed===OKN) return;
   n.hidden=false; n.className='notice';
-  n.innerHTML=`${ico('download')}<span><b>OfficeKit ${OKN} is available.</b> You have ${OKV}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide until the next version">${ico('x')}</button></span>`;
+  noticeHtml(n,`${ico('download')}<span><b>OfficeKit ${OKN} is available.</b> You have ${OKV}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide until the next version">${ico('x')}</button></span>`);
 }
 const okSteps=(upTo,fail)=>`<ol class="ok-steps">${['Opening the update','Checking it is signed by OfficeKit','Copying the new version','Closing and reopening OfficeKit (a few seconds)'].map((s,i)=>`<li class="${i<upTo?'done':i===upTo?(fail?'bad':'run'):''}">${i<upTo?ico('check'):i===upTo&&fail?ico('x'):'<span class="ok-sd"></span>'}${s}${i===2&&i===upTo&&!fail?`<div class="prog"><i style="width:${UPD.pct}%"></i></div>`:''}${i===upTo&&fail?`<small>${esc(fail)}</small>`:''}</li>`).join('')}</ol>`;
 const okNotesHTML=()=>OK_NOTES.map(([v,d,g])=>`<div class="ok-rel"><b>${v}</b><span class="faint"> · ${d}</span>${Object.entries(g).map(([k,ls])=>`<div class="ok-relg">${k}</div><ul>${ls.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`).join('')}</div>`).join('');
@@ -38870,7 +38978,7 @@ function okCornerNote(text){ let n=$('#ok-corner'); if(!n){ n=document.createEle
   n.innerHTML=`<span>${esc(text)}</span><button class="tbtn" aria-label="Dismiss" data-ok-cx>${ico('x')}</button>`; n.hidden=false; n.querySelector('[data-ok-cx]').onclick=()=>{ n.hidden=true; }; }
 
 /* "Report bug" beside error text on tool pages (not beside input errors in a field). */
-new MutationObserver(()=>{ $$('#v-tool [role=alert], #v-tool .amsg.err, #v-tool .pg-msg.err').forEach(x=>{ if(x.closest('.fld')||x.querySelector('.ok-rb')||!x.textContent.trim()) return; x.insertAdjacentHTML('beforeend',' <a class="link red ok-rb" data-ok-bug="error" data-ctx="'+esc(x.textContent.trim().slice(0,300))+'">Report bug</a>'); });
+new MutationObserver(()=>{ $$('#v-tool [role=alert], #v-tool .amsg.err, #v-tool .pg-msg.err').forEach(x=>{ if(x.closest('.fld')||x.hasAttribute('data-ok-norb')||x.querySelector('.ok-rb')||!x.textContent.trim()) return; x.insertAdjacentHTML('beforeend',' <a class="link red ok-rb" data-ok-bug="error" data-ctx="'+esc(x.textContent.trim().slice(0,300))+'">Report bug</a>'); });
   const t=st.view==='tool'&&st.tool&&st.fromIntake===st.tool.id&&hist.length&&hist[hist.length-1].view==='intake', v=$('#v-tool');
   if(t&&!$('.ok-iback',v)) ($('.tool',v)||v).insertAdjacentHTML('afterbegin','<a class="link ok-iback" data-ok-iback>‹ Back to tool choice <span class="kc">esc</span></a>');
 }).observe($('#v-tool'),{childList:true,subtree:true});
@@ -38892,7 +39000,7 @@ setTimeout(()=>{
     psrequest:el=>{ closePal(); reportDialog({type:'Request a feature',title:`Request tool: ${el.dataset.q||''}`.slice(0,160),desc:'What should this tool do?\n\nWhat would you give it (files, text or numbers)?\n\nWhat should come out?\n'}); },
     allsettings:el=>{ st.sset=el&&el.dataset.s||'general'; closeSheet(); navTo('settings'); }
   });
-  const n0=notice; notice=function(){ n0(); okHelpDot(); if($('#notice').hidden) updateBanner(); };
+  const n0=notice; notice=function(){ n0(); okHelpDot(); const n=$('#notice'); if(n.hidden) updateBanner(); if(n.hidden) noticeHtml(n,''); };
   okHelpDot();
   const pin=$('#pin'); if(pin) pin.maxLength=256; // today's search box takes up to 256 characters
 },0);
@@ -38941,6 +39049,23 @@ function dvTip(text){ const tip=$('#crumbs .tip'); if(tip) tip.textContent=text;
 function dvCopied(msg){ toast('Copied'); const s=$('#status'); if(s){ s.className='status ok'; s.innerHTML=ico('check')+esc(msg); } }
 function dvSaved(name){ toast(`Saved ${name}.`); }
 function dvStrip(view){ return `<div class="ttabs dv-strip" role="tablist" aria-label="${DV_TEXT.includes(view)?'Text tools':'Developer tools'}">${dvSet(view).map(x=>`<button role="tab" aria-selected="${x===view}" tabindex="${x===view?0:-1}" data-dvtab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`; }
+/* A field whose value is refused is marked and tied to the message beside it; both go when it is corrected (1.0.190). */
+function dvBad(el,bad,msgId){ if(!el) return; if(bad){ el.setAttribute('aria-invalid','true'); el.setAttribute('aria-describedby',msgId); } else if(el.getAttribute('aria-describedby')===msgId){ el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); } }
+/* A page puts the caret in its main field when it opens (1.0.190: the JSON input, the data converter's input, the
+   tool-choice search), so a paste needs no click first. The page settles for a moment after it opens (the view comes
+   in, a list is drawn again, a sheet finishes closing), so the field is looked at for about a second: it gets the
+   caret while nothing else has it. Never from under a sheet, the finder, setup or the tour, never from anything else
+   on the page that has the keyboard, and not after a key or a press. */
+function dvOpenFocus(sel,wait){
+  let tries=0, user=false; const stop=()=>{ user=true; }, EV=['keydown','pointerdown'], end=()=>EV.forEach(k=>document.removeEventListener(k,stop,true));
+  const step=()=>{ const i=$(sel), a=document.activeElement; if(user||tries++>=14||!i) return end();
+    const held=['#sheet','#pal','#setup','#tourtip'].some(s=>{ const e=$(s); return e&&e.classList.contains('on'); });
+    const free=!a||a===document.body||!a.getClientRects().length||!!a.closest('#sheet,#pal,#setup'); // nothing, something hidden, or what a sheet left behind
+    if(a!==i&&!free) return end();
+    if(a!==i&&!held&&i.getClientRects().length) i.focus({preventScroll:true});
+    setTimeout(step,80); };
+  EV.forEach(k=>document.addEventListener(k,stop,true)); setTimeout(step,wait||0);
+}
 function dvGo(view){
   if(view==='Base64'||view==='Hash'){ const ts=tstate(SPECS.developer_utilities); ts.view=view; DVS.b64.op=view==='Hash'?'Calculate hashes':'Encode Base64'; DVS.b64.out=''; DVS.b64.err=''; }
   openTool(DV_HOME[view],true);
@@ -39053,19 +39178,21 @@ function dvJsonView(v,spec){
     $('#dvj-err').innerHTML=r.big?`<div class="dv-ecard"><b>Input is larger than 1 MB</b><span>Paste or open a smaller document.</span></div>`
       :r.err?`<div class="dv-ecard"><b>Line ${r.err.line}, column ${r.err.column}: ${esc(r.err.title)}</b><span>${esc(r.err.explain)}</span><span class="dv-elinks">${r.err.fix?`<a class="link acc" data-dvj="fix" data-k="${r.err.kind}">${esc(r.err.fix)}</a>`:''}<a class="link" data-dvj="goto" data-l="${r.err.line}">Go to line ${r.err.line}</a></span></div>`
       :r.yerr?`<div class="dv-ecard"><b>Not valid JSON or YAML. Check the indentation and punctuation.</b><span>JSON starts with { or [. Anything else is read as YAML.</span></div>`:'';
+    dvBad(inp,!!(r.big||r.err||r.yerr),'dvj-err'); // the input is marked while it is refused (1.0.190)
     $('#dvj-indent').disabled=S.view!=='Pretty';
     const ext=S.view==='To YAML'?'yaml':'json', name=`${S.file?S.file.replace(/\.[^.]+$/,''):'formatted'}.${ext}`;
     ownBar(r.empty?'Paste JSON or YAML':r.big?'✕ Too large':ok?`${ico('check')}Formatted as you type`:'✕ 1 error',[{l:`Download .${ext}`,dis:!ok,fn:()=>dvSaved(name)},{l:'Copy',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('Copied.')}],ok?'ok':r.empty?'':'bad');
   };
   v.innerHTML=`<div class="tool dv-wide">${dvStrip('JSON & YAML')}
     <div class="dv-panes"><div class="card dv-pane"><div class="dv-ph"><b>Input</b><span class="faint" id="dvj-det"></span><a class="link" data-dvj="open">Open file…</a></div>
-      <div class="dv-ed"><pre class="dv-gut" id="dvj-gut" aria-hidden="true"></pre><textarea class="ta dv-code" id="dvj-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste JSON or YAML">${esc(S.text)}</textarea></div><div id="dvj-err"></div></div>
+      <div class="dv-ed"><pre class="dv-gut" id="dvj-gut" aria-hidden="true"></pre><textarea class="ta dv-code" id="dvj-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste JSON or YAML">${esc(S.text)}</textarea></div><div id="dvj-err" role="alert" data-ok-norb></div></div>
     <div class="card dv-pane"><div class="dv-ph"><b>Output</b><div class="seg" role="group" aria-label="Output">${['Pretty','Minify','To YAML'].map(x=>`<button aria-pressed="${x===S.view}" data-dvj-view="${x}">${x}</button>`).join('')}</div>
       <label class="dv-inl">Indent ${dvSel('indent',['2 spaces','4 spaces','Tabs'],S.indent,'Indent','id="dvj-indent"')}</label><span id="dvj-badge" class="dv-badge"></span></div>
       <pre class="out dv-code dv-out" id="dvj-out"></pre></div></div>
     </div>`;
   hydrate(v);
   const inp=$('#dvj-in'); let tm; inp.oninput=()=>{ S.text=inp.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+  dvOpenFocus('#dvj-in'); // ready for a paste when the page opens (1.0.190)
   inp.onscroll=()=>{ $('#dvj-gut').scrollTop=inp.scrollTop; };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if((el=q('[data-dvj-view]'))){ S.view=el.dataset.dvjView; $$('[data-dvj-view]',v).forEach(b=>b.setAttribute('aria-pressed',b===el)); paint(); return; }
@@ -39129,14 +39256,14 @@ function dvB64View(v,spec,view){
   const result=()=>{ const n=$('#dvb-res'); if(!n) return; let o=null; if(hash&&S.out) try{ o=JSON.parse(S.out); }catch(_){ o=null; }
     n.innerHTML=hash?`<div class="kv dv-hashes">${DV_HASHES.filter(([k])=>k!=='hmac_sha256'||S.key).map(([k,l,note])=>`<div class="row"><span>${l}${note?`<small>${note}</small>`:''}</span><b class="mono">${o&&o[k]?esc(o[k]):'<span class="faint">—</span>'}</b>${o&&o[k]?`<button class="row-act" data-dvb-hash="${k}">Copy</button>`:''}</div>`).join('')}</div>`
       :`<div class="fld"><label for="dvb-out">Result</label><textarea class="ta dv-code" id="dvb-out" readonly placeholder="Your result appears here as you type">${esc(S.out)}</textarea></div>`;
-    $('#dvb-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''; hydrate(n); };
+    $('#dvb-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''; dvBad($('#dvb-key'),!!(S.err&&S.errKey),'dvb-err'); hydrate(n); };
   const bar=()=>ownBar(!open?`${ico('lock')}Part of the full version`:S.busy?'<span class="spin"></span>Working…':S.out?`${ico('check')}Made on this Mac. Nothing is kept.`:'',[{l:'Copy result',dis:!S.out,kc:['⌘','↩'],fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',p:1,dis:!S.out,fn:()=>dvSaved(`officekit-result.${ext}`)}],S.out?'ok':'');
   let tm=0;
   const run=async()=>{ clearTimeout(tm); const n=S.ask=(S.ask||0)+1; if(!open) return;
     if(!S.text){ S.out=''; S.err=''; S.busy=false; result(); bar(); return; }
     S.busy=true; if(!S.out) bar(); let out='', err='';
-    try{ out=await dvB64Run(); }catch(e){ err=e.message; }
-    if(n!==S.ask) return; S.busy=false; S.out=out; S.err=err; if(!v.isConnected||!$('#dvb-res')) return; result(); bar(); };
+    let key=false; try{ out=await dvB64Run(); }catch(e){ err=e.message; key=!!e.key; }
+    if(n!==S.ask) return; S.busy=false; S.out=out; S.err=err; S.errKey=key; if(!v.isConnected||!$('#dvb-res')) return; result(); bar(); };
   const later=()=>{ clearTimeout(tm); tm=setTimeout(run,220); };
   v.innerHTML=`<div class="tool">${dvStrip(view)}
       <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.</p>
@@ -39174,6 +39301,7 @@ function dvUrlView(v){
   const sync=()=>{ S.err=''; try{ if(dvBytes(S.last==='plain'?S.plain:S.enc)>1048576) throw Error('Text must not exceed 1 MB.'); if(S.last==='plain') S.enc=dvUrlEnc(S.plain,S.mode==='Whole URL'); else S.plain=dvUrlDec(S.enc); }catch(e){ S.err=e.message.includes('URI malformed')?'Text must contain valid Unicode.':e.message; } };
   const paint=()=>{ sync(); const other=S.last==='plain'?$('#dvu-enc'):$('#dvu-plain'); if(other&&!S.err) other.value=S.last==='plain'?S.enc:S.plain;
     $('#dvu-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:'';
+    dvBad($('#dvu-enc'),!!S.err&&S.last!=='plain','dvu-err'); dvBad($('#dvu-plain'),!!S.err&&S.last==='plain','dvu-err'); // the side that was typed in
     const p=S.err?null:dvUrlParts(S.plain);
     $('#dvu-parts').innerHTML=p?`<div class="card"><h2>Parts · ${p.head}</h2><table class="tb"><tbody>${p.rows.map(r=>`<tr><td class="faint">${esc(r[0])}</td><td class="mono dv-wrap">${esc(r[1])}</td></tr>`).join('')}</tbody></table></div>`:'';
     const lbl=S.last==='plain'?'Copy encoded':'Copy plain text', none=S.err||!(S.plain||S.enc);
@@ -39182,7 +39310,7 @@ function dvUrlView(v){
     <div class="card"><div class="dv-ph"><span class="lbl faint">What you are encoding</span><div class="seg" role="group" aria-label="What you are encoding">${['Component','Whole URL'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvu-mode="${x}">${x}</button>`).join('')}</div></div>
       <div class="fld"><label for="dvu-plain">Plain text</label><textarea class="ta dv-code dv-short" id="dvu-plain" maxlength="1048576" spellcheck="false" placeholder="For example: name=Ada Lovelace&amp;city=London, UK">${esc(S.plain)}</textarea></div>
       <p class="dv-swap faint">⇅ edit either side</p>
-      <div class="fld"><label for="dvu-enc">Encoded</label><textarea class="ta dv-code dv-short" id="dvu-enc" maxlength="1048576" spellcheck="false" placeholder="For example: name%3DAda%20Lovelace%26city%3DLondon%2C%20UK">${esc(S.enc)}</textarea><div id="dvu-err"></div></div></div>
+      <div class="fld"><label for="dvu-enc">Encoded</label><textarea class="ta dv-code dv-short" id="dvu-enc" maxlength="1048576" spellcheck="false" placeholder="For example: name%3DAda%20Lovelace%26city%3DLondon%2C%20UK">${esc(S.enc)}</textarea><div id="dvu-err" role="alert"></div></div></div>
     <div id="dvu-parts" style="margin-top:12px"></div></div>`;
   hydrate(v);
   let tm; const on=(id,side)=>{ $(id).oninput=e=>{ S[side]=e.target.value; S.last=side; clearTimeout(tm); tm=setTimeout(paint,150); }; };
@@ -39226,8 +39354,9 @@ function dvJwtView(v){
   const S=DVS.jwt;
   const paint=async()=>{
     const d=dvJwtDecode(S.token), out=$('#dvw-out'); if(!out) return;
+    dvBad($('#dvw-in'),!!(d&&d.err),'dvw-err');
     if(!d){ out.innerHTML=`<p class="faint dv-empty">Paste a token to see its parts, when it expires and readable dates. <a class="link proto-only" data-dvw="sample">Prototype: paste a sample token</a></p>`; ownBar('',[{l:'Copy payload',p:1,dis:1,kc:['⌘','↩']}]); return; }
-    if(d.err){ out.innerHTML=`<div class="errline">${ico('info')}<span>${esc(d.err)}</span></div>`; ownBar("✕ Can't decode this token",[{l:'Copy payload',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
+    if(d.err){ out.innerHTML=`<div class="errline" id="dvw-err" role="alert" data-ok-norb>${ico('info')}<span>${esc(d.err)}</span></div>`; ownBar("✕ Can't decode this token",[{l:'Copy payload',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
     const now=Date.now()/1000, P=d.p, isT=x=>typeof x==='number'&&isFinite(x)&&x>=0&&x<1e11; let head;
     if(isT(P.nbf)&&P.nbf>now) head=['warn','Not valid yet',`valid from ${dvWhen(P.nbf)}`];
     else if(!('exp' in P)) head=['','No expiry date',"this token has no exp claim, so it doesn't expire on its own"];
@@ -41530,14 +41659,13 @@ if(SPECS.pdf_split){ SPECS.pdf_split.fields.forEach(f=>{ if(/name$/.test(f.id)) 
     const g=groups(SPECS.pdf_split); return {kind:'file',title:`${s}_split-pages.zip`,meta:`${g.length} PDFs created · They are saved together in one ZIP file.`,text:g.map(k=>`${v[k+'name']} (pages ${v[k+'pages']})`).join(', '),copy:false,download:true,reveal:true}; }; }
 if(SPECS.pdf_protect) SPECS.pdf_protect.compute=(v,_,files)=>({kind:'file',title:`${stem((files||[])[0])}_protected.pdf`,meta:v.mode==='Restrict only'?'PDF protected · It opens without a password; the restrictions need the owner password to change.':'PDF protected · AES-256 encryption. Remember the password: it can’t be recovered.',note:'The password fields are cleared once the copy exists. Passwords are never stored.',copy:false,download:true,reveal:true});
 
-/* Protect: the run waits for valid passwords, and the byte counter follows the open password. */
+/* Protect: the run waits for valid passwords. A password too long for a PDF is said under its box (ui/wire/pdf.js). */
 function protectCheck(v){
   const pw=v.mode==='Both'?v.passwordBoth:v.password, cf=v.mode==='Both'?v.confirmBoth:v.confirm, ow=v.mode==='Both'?v.ownerBoth:v.owner, oc=v.mode==='Both'?v.ownerConfirmBoth:v.ownerConfirm;
   if(v.mode!=='Restrict only'){ if(!pw) return cf?'Enter a new password above to match this confirmation.':true; if(!cf) return 'Enter the password again to confirm.'; if(cf!==pw) return 'Passwords do not match.'; }
   if(v.mode!=='Password to open'){ if(!ow) return 'Enter an owner password.'; if(oc!==ow) return 'Owner passwords do not match.'; if(v.mode==='Both'&&ow===pw) return 'Use a different owner password from the password to open.'; }
   return '';
 }
-const bytes=s=>new TextEncoder().encode(String(s||'').normalize('NFKC')).length;
 
 /* ── after every bar paint: status, labels and the extra panel for generic PDF pages ── */
 function pdfAfter(spec){
@@ -41574,7 +41702,6 @@ function pdfAfter(spec){
       if(k==='open') h+=`<div class="pcx-note">This PDF already opens without a password, so there’s nothing to unlock. <a class="link acc" data-tool="pdf_protect">Protect it instead</a></div>`;
       if(k==='restricted') h+=`<div class="pcx-note">This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.</div>`;
       h+=`<p class="faint pcx-cap proto-only">Prototype: try a PDF that is <a class="link" data-pcun="locked">password protected</a> · <a class="link" data-pcun="open">not protected</a> · <a class="link" data-pcun="restricted">restricted</a></p>`; }
-    if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; if(bytes(raw)>127) h+=`<p class="pcx-line" role="alert">This password is too long. Use up to 127 characters.</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
       if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">You get ${g.length} PDFs, together in one ZIP file.</span></div></div>`;
       else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
@@ -41615,16 +41742,23 @@ function calcAfter(spec){
 }
 // Shown with thousands separators; Copy keeps the plain number.
 const unitCommas=el=>$$('.rlist .li b',el).forEach(b=>{ b.textContent=b.textContent.replace(/^-?\d+(\.\d+)?(?= )/,n=>plNum(n)??n); });
-function calcPaint(spec){
+/* The unit list last shown, taken off the page before it is redrawn, so a refused amount can keep it (1.0.190). */
+const unLast=spec=>{ const el=$('#tresult'), card=spec&&spec.id==='units_convert'&&tstate(spec).error&&el&&$('.rcard',el); if(el&&!card) delete el.dataset.stale; return card||null; };
+function calcPaint(spec,last){
   const ts=tstate(spec), el=$('#tresult'); if(!el||!canRun(BYID[spec.id])) return;
   if(spec.id==='time_zone_converter') foldSync(spec,ts);
-  if(spec.id==='units_convert'){ const x=$('#un-err'); if(x){ x.hidden=!/isn't a unit/.test(ts.error||''); x.textContent=x.hidden?'':'OfficeKit does not know this unit. Pick one below.'; } }
+  if(spec.id==='units_convert'){ const x=$('#un-err'), a=$('#un-amt'); if(x){ x.hidden=!/isn't a unit/.test(ts.error||''); x.textContent=x.hidden?'':'OfficeKit does not know this unit. Pick one below.'; }
+    if(a){ if(ts.error) a.setAttribute('aria-invalid','true'); else a.removeAttribute('aria-invalid'); } } // marked while it cannot be converted (1.0.190)
   if(ts.error){
     const m=plainError(ts.error);
+    // The last good unit list stays on screen, dimmed, under the reason, so a half-typed amount never blanks the page (1.0.190).
+    if(last){ el.innerHTML=/^(Type a number|Start with|Add a unit|Fill in every field)/.test(m)?'<p class="help un-wait">Type an amount to convert it.</p>':`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`;
+      last.classList.remove('rise'); el.append(last); el.dataset.stale='true'; hydrate(el); return; }
     if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m==='Enter an expression to calculate.'?'Type a calculation, or press an example.':m)}</b></div></div>`; return; }
     if(spec.id==='units_convert'){ el.innerHTML=/^(Type a number|Start with|Add a unit)/.test(m)?'<div class="answer-empty"><div><b>Type an amount to convert it.</b></div></div>':`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`; hydrate(el); return; }
     const p=PROMPT.find(x=>x[0].test(m));
-    el.innerHTML=`<div class="errline pcx-err">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
+    // Spoken when it appears (1.0.190: an alert; a correctable expression is said politely).
+    el.innerHTML=`<div class="errline pcx-err" id="calc-err" role="${/^Check the expression syntax/.test(m)?'status':'alert'}">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
   }
   if(!ts.result) return;
   if(spec.id==='units_convert'){ if(!unPaint(ts,el)) unitCommas(el); return; }
@@ -41648,7 +41782,7 @@ bar=function(spec){
   if(!spec||!here(spec)) return;
   try{ if(isPdf(spec)) pdfAfter(spec); else if(spec.layout==='calc'&&!spec.custom) calcAfter(spec); }catch(e){ console.error('pdfcalc',e); }
 };
-paintResult=function(spec){ paint0(spec); try{ if(spec&&spec.layout==='calc'&&!spec.custom) calcPaint(spec); }catch(e){ console.error('pdfcalc',e); } };
+paintResult=function(spec){ const last=unLast(spec); paint0(spec); try{ if(spec&&spec.layout==='calc'&&!spec.custom) calcPaint(spec,last); }catch(e){ console.error('pdfcalc',e); } };
 barClick=function(id){
   const spec=st.spec;
   if(spec&&spec.layout==='calc'&&!spec.custom&&id==='b-copy'&&!(st.barFns&&st.barFns[id])&&canRun(st.tool)){ toast('Result copied with inputs and units.'); return; }
@@ -41838,18 +41972,19 @@ document.addEventListener('keydown',e=>{
 /* ── Color converter: info popover with Clear recent, per-row copy, Recent up to 12, picking ── */
 BESPOKE['color-picker']=(spec,v,t)=>{
   const ts=tstate(spec); ts.fmt=ts.fmt||'HEX'; ts.alpha=ts.alpha??50; ts.recent=ts.recent||['#4F46E5','#F59E0B','#10B981','#0EA5E9'];
-  const addRecent=h=>{ h=h.slice(0,7).toUpperCase(); ts.recent=[h,...ts.recent.filter(x=>x!==h)].slice(0,12); };
+  // Recent keeps a color as it was copied, opacity included (#RRGGBBAA), so a see-through color comes back see-through (1.0.190).
+  const addRecent=h=>{ h=h.slice(0,9).toUpperCase(); ts.recent=[h,...ts.recent.filter(x=>x!==h)].slice(0,12); };
   const draw=()=>{
     let r; try{ r=spec.compute({color:ts.values.color}); ts.last=r; ts.err=null }catch(e){ ts.err=e.message; r=ts.last||spec.result; }
     const it=Object.fromEntries(r.items), hex=(it.HEX||'#1F6FEB').slice(0,7), a=Math.round((r.opacity??100)*2.55).toString(16).padStart(2,'0'), op=r.opacity??100;
-    setHtml(v,`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)} <a class="link" data-cp="info" aria-expanded="${!!ts.info}" title="About the Color converter">ⓘ</a></p>
-      ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colors, CMYK and color profiles aren't converted.</p><a class="link red" data-cp="clear">Clear recent</a></div>`:''}
+    setHtml(v,`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)}</p>
       <div class="split r"><div><div class="swatch" style="background:linear-gradient(${hex}${a},${hex}${a}),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/14px 14px"></div>
         <p class="faint" style="font-size:12.5px;margin-top:6px">${op>=100?'Opaque':op+'% opaque'}</p>
         <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap"><a class="link acc" data-cp="pick">◉ Pick from screen</a><a class="link" data-cp="panel">Colors…</a><a class="link" data-tool="color_reader">Read an object’s color</a></div>
         <div class="fld" style="margin-top:14px"><label for="cp-alpha">Opacity <span class="mono">${op}%</span></label><input id="cp-alpha" type="range" min="0" max="100" step="1" value="${op}" data-cp="alpha"></div>
         <div class="fld" style="margin-top:12px"><span class="lbl">Recent</span>${ts.recent.length?`<div style="display:flex;gap:6px;flex-wrap:wrap">${ts.recent.map(c=>`<button data-cp="recent" data-c="${c}" title="${c}" aria-label="Use ${c}" style="width:24px;height:24px;border-radius:6px;background:${c};box-shadow:inset 0 0 0 1px var(--line-2)"></button>`).join('')}</div>`:'<p class="faint" style="font-size:12.5px">Colors you copy or pick appear here.</p>'}</div></div>
-      <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off"><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
+      <div><div class="card"><div class="fld"><div class="lbl pcx-cplbl"><label for="cpin">Color value</label><a class="link" data-cp="info" role="button" tabindex="0" aria-expanded="${!!ts.info}" aria-label="About the Color converter" title="About the Color converter">ⓘ</a></div>
+        ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colors, CMYK and color profiles aren't converted.</p><a class="link red" data-cp="clear" role="button" tabindex="0">Clear recent</a></div>`:''}<div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off" aria-describedby="cp-hint"${ts.err?' aria-invalid="true"':''}><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" id="cp-hint" role="alert" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help" id="cp-hint">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
         <div class="pair" style="margin-top:12px"><div class="card" style="background:${r.shown||hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${r.shown||hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
         <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out${op<100?', with the color as it looks on a white page':''}. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`);
@@ -41857,15 +41992,17 @@ BESPOKE['color-picker']=(spec,v,t)=>{
     const copy=k=>{ addRecent(it.HEX||hex); const row=lastPress&&lastPress.el.dataset.cp==='copyrow'; draw(); if(row) lastPress.el=$(`[data-cp=copyrow][data-k="${k}"]`,v); toast(`Copied ${k}: ${it[k]}`); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);
     const inp=$('#cpin'); inp.oninput=()=>{ ts.values.color=inp.value; clearTimeout(ts.t); ts.t=setTimeout(()=>{ draw(); const n=$('#cpin'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },150); };
-    inp.onchange=()=>{ if(!ts.err){ addRecent(hex); draw(); } };
+    // Leaving the field keeps the color that is in it now, not the one last drawn (the redraw waits 150 ms after a key).
+    inp.onchange=()=>{ let now; try{ now=Object.fromEntries(spec.compute({color:inp.value}).items).HEX; }catch(_){ return; } if(now){ addRecent(now); draw(); } };
     v._copy=copy;
   };
   v.onclick=e=>{ const c=e.target.closest('[data-cp]'); if(!c) return; const k=c.dataset.cp;
     if(k==='copyrow'){ e.stopPropagation(); v._copy(c.dataset.k); return; }
     if(k==='fmt'){ ts.fmt=c.dataset.k; draw(); } else if(k==='recent'){ ts.values.color=c.dataset.c; draw(); }
-    else if(k==='info'){ ts.info=!ts.info; draw(); } else if(k==='clear'){ ts.recent=[]; draw(); $('#status').textContent='Recent colors cleared.'; }
+    else if(k==='info'){ ts.info=!ts.info; draw(); const n=$('[data-cp=info]',v); if(n) n.focus(); } else if(k==='clear'){ ts.recent=[]; draw(); $('#status').textContent='Recent colors cleared.'; }
     else if(k==='pick'){ $('#status').textContent='Click anywhere on screen to pick a color. Esc cancels.'; setTimeout(()=>{ if(!here(spec)) return; ts.values.color='#E5484D'; addRecent('#E5484D'); draw(); $('#status').textContent='Picked #E5484D from the screen.'; },1400); }
     else if(k==='panel'){ toast('Opens the macOS Colors panel'); ts.values.color='#10B981'+Math.round(ts.alpha*2.55).toString(16).padStart(2,'0').toUpperCase(); addRecent('#10B981'); draw(); } };
+  v.onkeydown=e=>{ if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-cp=info],[data-cp=clear]')){ e.preventDefault(); e.target.click(); } }; // the ⓘ and Clear recent work from the keyboard
   v.oninput=e=>{ if(e.target.dataset.cp==='alpha'){ ts.alpha=+e.target.value; const h=(ts.values.color.match(/^#?([0-9a-f]{6})/i)||[])[1]; if(h) ts.values.color='#'+h+Math.round(ts.alpha*2.55).toString(16).padStart(2,'0'); draw(); } };
   draw();
 };
@@ -43384,7 +43521,9 @@ const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
 /* Two models are slow to load, and the status lines that show a model being prepared say so (setup, Settings, the audio pages). */
 const PG_WAIT={sensevoice_small:'The first time, macOS prepares this model. It can take about three minutes, and can happen again after a macOS update.',nemotron_3_5_asr:'After OfficeKit starts, the first dictation waits about 25 seconds while this model loads.'};
-const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);
+// A model the shell runs and no list offers (Whisper Tiny, Whisper Large v3 Turbo Quantized) still has a row: the shell's name for it.
+const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice)||[PG.model.choice,PG.model.name||'The speech model on this Mac','','',0];
+const pgModelRows=()=>PG_MODELS.some(m=>m[0]===PG.model.choice)?PG_MODELS:[...PG_MODELS,pgModel()];
 const pgWait=()=>PG_WAIT[PG.model.choice]?' '+PG_WAIT[PG.model.choice]:'';
 const pgReady=()=>PG.model.state==='ready';
 const pgClock=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
@@ -43466,7 +43605,7 @@ function setup(step){
     const m=PG.model, busy=m.state==='starting'||m.state==='downloading', locked=busy||m.state==='ready';
     if(m.state==='none'&&!m.checked){ m.checked=true; m.state='checking'; setTimeout(()=>{ if(m.state==='checking'){ m.state='none'; pgRefresh(); } },500); }
     body=`<h2 id="pg-st">Download a speech model</h2><p class="sub">Speech to text and Speech Coach run on this Mac. Pick a model once; audio never leaves your device. The download keeps going in the background after you finish.</p>
-    <div class="pg-models" role="radiogroup" aria-label="Speech model">${PG_MODELS.map(x=>`<div class="model pg-model" role="radio" tabindex="0" data-pgmodel="${x[0]}" aria-checked="${m.choice===x[0]}" aria-disabled="${locked}"><span class="rd"></span><span class="t"><b>${x[1]}${x[2]?` · ${x[2]}`:''}</b><span>${x[3]}</span></span></div>`).join('')}</div>
+    <div class="pg-models" role="radiogroup" aria-label="Speech model">${pgModelRows().map(x=>`<div class="model pg-model" role="radio" tabindex="0" data-pgmodel="${esc(x[0])}" aria-checked="${m.choice===x[0]}" aria-disabled="${locked}"><span class="rd"></span><span class="t"><b>${esc(x[1])}${x[2]?` · ${x[2]}`:''}</b><span>${x[3]}</span></span></div>`).join('')}</div>
     ${m.state==='downloading'?`<div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></div>`:''}
     <p class="pg-mstat${m.state==='failed'?' err':''}" role="status" aria-live="polite" data-pgm="t" data-keep="1">${esc(pgModelText()+(m.state==='downloading'?' It keeps going if you close setup.':''))}</p>`;
     foot=`${dots}<a class="link" data-pgs="done">Skip for now</a>${m.state==='ready'||busy?'<button class="btn primary" data-pgs="done">Finish</button>':`<button class="btn primary" data-pgs="dl" ${m.state==='checking'?'disabled':''}>${m.state==='failed'?'Retry download':'Download'}</button>`}`;
@@ -43483,6 +43622,9 @@ function setup(step){
 const PG_FREE='This Mac’s readings, the calculators, unit converters, QR code and most developer tools';
 const PG_KEEP=`${PG_FREE} stay free. Support stays available.`;
 const PG_LAST='25 Oct 2026', PG_PAUSE='24 Dec 2026';
+// Buy now is offered only once the app knows this Mac has no licence: never while the check runs, never to an
+// activated Mac, and never in a build that sells nothing (1.0.190 OFFICEKIT_PURCHASE_STATES).
+const pgBuys=()=>!PG.lic.noBuy&&['locked','expired','revoked','removed'].includes(st.lic);
 (()=>{ // Review states the redesign lacked: checking at launch, overdue in its last week, a store build without Buy.
   const s=$('#lic'); if(!s) return;
   const add=(v,l,after)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; const ref=s.querySelector(`option[value="${after}"]`); ref?ref.after(o):s.append(o); };
@@ -43495,8 +43637,14 @@ function setLic(v,quiet){
   if(v==='locked-nobuy') L.noBuy=true; else if(v==='locked') L.noBuy=false;
   st.lic=v==='overdue'||v==='unreadable'?'active':v==='locked-nobuy'?'locked':v;
   const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render(); pgPill();
+  $$('[data-pg-buy]').forEach(x=>{ x.hidden=!pgBuys(); }); // an open Activate page follows the answer without losing what was typed
+  if(st.view==='unlock') renderUnlock(); // …and an open License page offers Buy now only while pgBuys()
   if(!quiet&&st.lic==='active') toast("Activated. Every tool is open on this Mac.");
 }
+/* The notice slot is a polite live region (index.html #notice): it is written only when what it says changes, so a
+   screen reader is told once and not again on every re-read (1.0.190 officekitRenderLicenseNotice). A notice that
+   goes is emptied (the wrapper in parity-fix-app.js), so the same words are told again if they come back. */
+function noticeHtml(el,html){ if(el.okHtml===html) return; el.innerHTML=html; el.okHtml=html; }
 function notice(){
   const el=$('#notice'), L=PG.lic; let n=null;
   if(st.lic==='checking') n=['','spin','Checking your license.',''];
@@ -43506,7 +43654,7 @@ function notice(){
   else if(st.lic==='removed') n=['','lock','This Mac was removed from your license.','It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key. Lost your key? <a class="link acc" data-act="pgreset">Reset your license on officekit.app ↗</a>.'];
   if(!n){ el.hidden=true; return; }
   el.hidden=false; el.className='notice pg-notice '+n[0];
-  el.innerHTML=`${n[1]==='spin'?'<span class="spin pg-nspin" aria-hidden="true"></span>':ico(n[1])}<span><b>${n[2]}</b>${n[3]?' '+n[3]:''}</span>`;
+  noticeHtml(el,`${n[1]==='spin'?'<span class="spin pg-nspin" aria-hidden="true"></span>':ico(n[1])}<span><b>${n[2]}</b>${n[3]?' '+n[3]:''}</span>`);
 }
 /* The pill shows only while the licence needs attention: Checking, Activate, or Check now when expired. */
 function pgPill(){
@@ -43547,7 +43695,7 @@ function renderActivate(){
       <p class="pg-afine">OfficeKit checks both online once. After that it works offline on this Mac. Your email and key are not saved.</p>
       <p class="amsg" id="amsg" role="status" aria-live="polite"></p>
       <button class="btn primary awide" id="a-go">Activate license</button>
-      <p class="afoot">${PG.lic.noBuy?'':'No license key yet? <a class="link" data-act="buy">Buy now ↗</a><br>'}Calculators, converters and developer tools stay free either way.</p>
+      <p class="afoot">${PG.lic.noBuy?'':`<span data-pg-buy${pgBuys()?'':' hidden'}>No license key yet? <a class="link" data-act="buy">Buy now ↗</a><br></span>`}Calculators, converters and developer tools stay free either way.</p>
     </div></div></div>`;
   hydrate($('#v-activate'));
   setScene('activate'); countButtons();
@@ -43601,7 +43749,7 @@ function licenceDetails(){
   } else {
     const sub={checking:'Checking your license…',locked:'OfficeKit is not activated on this Mac.',expired:'OfficeKit couldn’t check your license for 60 days.',revoked:'This license is no longer active.',removed:'This Mac was removed from your license.'}[st.lic]||'OfficeKit is not activated on this Mac.';
     sheet(`<h2>Your OfficeKit license</h2><p class="sub">${sub}</p><dl class="dl"><dt>Status</dt><dd><span class="chip-n">${st.lic==='checking'?'Checking':st.lic==='expired'?'Offline too long':st.lic==='revoked'?'Revoked':st.lic==='removed'?'Removed':'Not activated'}</span></dd><dt>Free tools</dt><dd>Calculators, converters and developer tools</dd></dl>
-    <div class="acts">${PG.lic.noBuy?'':'<a class="link pg-left" data-act="buy">Buy now ↗</a>'}${st.lic==='expired'?'<button class="btn" data-act="checknow">Check now</button>':st.lic==='checking'?'':'<button class="btn" data-act="activate">Activate…</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
+    <div class="acts">${pgBuys()?'<a class="link pg-left" data-act="buy">Buy now ↗</a>':''}${st.lic==='expired'?'<button class="btn" data-act="checknow">Check now</button>':st.lic==='checking'?'':'<button class="btn" data-act="activate">Activate…</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
   }
   setScene('licence');
 }
@@ -43633,7 +43781,7 @@ function renderUnlock(){
     <div class="card"><h2>Free, always</h2><div class="rlist">${[['Calculators and unit converters','Loans, tax, dates, units, colors'],['Developer and text tools','JSON, Base64, JWT, diff, regex, QR'],['This Mac, live','CPU, memory, storage, network, battery'],['Look inside any tool','Open it and see how it works before you buy']].map(row).join('')}</div></div>
     <div class="card" style="box-shadow:var(--shadow),0 0 0 1.5px var(--accent)"><h2 style="color:var(--accent-ink)">Unlock every tool</h2><div class="rlist">${[['Every PDF and image tool','Merge, compress, edit, sign, convert, remove backgrounds'],['Free up space','Clean caches, duplicates, old downloads, apps and leftovers'],['Voice','Speech to text, Meeting Notes with action items, Speech Coach'],['Privacy','Find and mask personal information, password generator'],['Finance','Bank statements to Excel, invoices, quotes and receipts'],['Your AI agents','Claude Code, Codex and Cursor run OfficeKit tools'],['Clipboard history and snippets','Everything you copy, searchable; text by keyword']].map(row).join('')}</div>
       <p class="faint pg-unote">One-time payment; your key arrives by email right after checkout.</p></div></div>
-  <div class="pg-uacts">${PG.lic.noBuy?'':'<button class="btn primary" data-act="buy">Buy now ↗</button>'}<button class="btn${PG.lic.noBuy?' primary':''}" data-act="activate">Activate a license key</button><a class="link" data-nav="tools">Browse available tools</a></div>
+  <div class="pg-uacts">${pgBuys()?'<button class="btn primary" data-act="buy">Buy now ↗</button>':''}<button class="btn${pgBuys()?'':' primary'}" data-act="activate">Activate a license key</button><a class="link" data-nav="tools">Browse available tools</a></div>
   <p class="faint pg-unote">A license is for one Mac. You can move it: deactivate here, then activate the other Mac.</p></div>`;
   countButtons();
 }
@@ -44546,7 +44694,7 @@ const NL={PRICE:'$9.89',free:['loan_emi','units_convert','qr_generator','text_me
 const nlArt=id=>`<span class="art" aria-hidden="true">${PICS[id]?`<svg viewBox="0 0 120 76">${PICS[id]}</svg>`:ico(BYID[id]?toolIcon(BYID[id]):'dot')}</span>`;
 /* The drawing for a tool: its own page's, or the page its name opens. */
 const nlPic=id=>PICS[id]?id:PICS[FOLD[id]]?FOLD[id]:id;
-const nlLock=t=>canRun(t)?'':`<svg class="i lk" viewBox="0 0 24 24" role="img" aria-label="Needs a key">${I.lock}</svg>`;
+const nlLock=t=>!needsKey(t)?'':`<svg class="i lk" viewBox="0 0 24 24" role="img" aria-label="Needs a key">${I.lock}</svg>`;
 
 /* ── the top bar: the chosen tab's pill slides, and "Get a key" stays in reach while this Mac has none ── */
 function tabGlide(){
@@ -44697,7 +44845,7 @@ function renderAll(){
     body=favs.length?grid(on,{fav:!q,full:1}):'<p class="muted ok-empty">Star a tool to keep it here and on Home.</p>';
   } else if(mode==='Recent'){ const ids=st.recent.filter(id=>BYID[id]).slice(0,12); body=ids.length?grid(keep(ids),{full:1}):'<p class="muted ok-empty">Tools you open show up here.</p>';
   } else {
-    const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>!canRun(BYID[id]));
+    const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>needsKey(BYID[id]));
     sub=paid?'These need a key. Open any to look.':'';
     body=`<div class="nl-jobs${list?' list':''}">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
   }
@@ -44789,7 +44937,7 @@ function palRow(it,i){
   if(it.k==='mac') return r(w('keyboard'),esc(it.m[0]),esc(it.m[1]),esc(it.m[2]));
   if(it.k==='set') return r(w('gear'),esc(it.s.label),`Settings › ${esc(SET[it.s.sec].t)}`,it.s.on===null?'':it.s.on?'On':'Off');
   if(it.k==='more') return r(w('gear'),`Show all ${it.n} settings`,'');
-  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(whatOf(t)),canRun(t)?esc(groupOf(t)):'Needs a key');
+  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(whatOf(t)),needsKey(t)?'Needs a key':esc(groupOf(t)));
 }
 function palMark(){
   const box=$('#presults'); let h=$('.hl',box); if(!h){ h=document.createElement('i'); h.className='hl'; box.prepend(h); }
@@ -47379,6 +47527,26 @@ if(OfficeKitData.source==='real'){
   const following=OfficeKitRelease.then(p=>p==='private-beta'?(apply('none'),{read:async()=>st.lic}):OfficeKitLicence.follow({invoke,listen,stayed:refresh,apply}));
   licRead=()=>following.then(f=>f.read());
   const follower={read:licRead};
+  // A paid request the API or the shell refuses for want of a licence: the state is read again at once (1.0.190).
+  OfficeKitLicence.watchRefusals(()=>{ licRead().catch(()=>{}); });
+  /* A press made while the check runs waits for the answer (activate() in core.js, settleLic above), but not for ever:
+     as 1.0.190 did (officekitSettleLicenseState), the state is read again every 250 ms for 5 s, and a check that still
+     has not answered ends at the Activate page. That fails closed: nothing paid starts, the state stays 'checking',
+     and the user gets an answer and a way to activate. */
+  const LIC_WAIT_MS=5000, LIC_RETRY_MS=250;
+  let licWaiting=false;
+  const activate_wait=activate;
+  activate=function(){
+    activate_wait.apply(this,arguments);
+    if(!st.awaitLic||licWaiting) return;
+    licWaiting=true; let left=LIC_WAIT_MS/LIC_RETRY_MS;
+    (function again(){ setTimeout(()=>{
+      if(st.lic!=='checking'||!st.awaitLic){ licWaiting=false; return; } // the answer came: settleLic carried the press on
+      if(--left>0){ licRead().catch(()=>{}); return again(); }
+      licWaiting=false; st.awaitLic=false;
+      if(st.view!=='activate') nav({view:'activate'}); // never over a form already being filled in
+    },LIC_RETRY_MS); })();
+  };
 
   /* The notice: 1.0.190's amber strip in an active licence's last week, from the licence record; else the prototype's. */
   const notice0=notice;
@@ -47386,7 +47554,7 @@ if(OfficeKitData.source==='real'){
     const n=st.lic==='active'&&H.overdueNotice(LS.status), el=$('#notice');
     if(!n){ PG.lic.overdue=false; return notice0(); }
     el.hidden=false; el.className='notice pg-notice warn';
-    el.innerHTML=`${ico('clock')}<span><b>${esc(n.title)}</b> ${esc(n.text)}</span>`;
+    noticeHtml(el,`${ico('clock')}<span><b>${esc(n.title)}</b> ${esc(n.text)}</span>`);
   };
 
   /* Activate: the email and key go to license_activate; its error text is shown as the shell words it. */
@@ -47409,6 +47577,9 @@ if(OfficeKitData.source==='real'){
     await follower.read();
     if(b.isConnected&&st.view==='activate') activated();
   };
+  // Typing in the purchase email clears its invalid mark, so the field is not announced as invalid while it is being
+  // corrected (1.0.190 clearLicenseEmailInvalid). The message stays until the next submit.
+  document.addEventListener('input',e=>{ const t=e.target; if(t&&t.id==='a-email') t.removeAttribute('aria-invalid'); });
   // Leaving the Activate page drops what was typed there ("Neither is saved").
   const show0=show;
   show=function(view){ if(view!=='activate') ['#a-email','#a-key'].forEach(s=>{ const i=$(s); if(i) i.value=''; }); return show0.apply(this,arguments); };
@@ -47712,6 +47883,24 @@ if(OfficeKitData.source==='real'){
   const T=window.__TAURI__||{}, invoke=T.core&&T.core.invoke, listen=T.event&&T.event.listen;
   const ORIGIN={open_with:'Opened from Finder',launcher:'Selected in Finder',drop:'Dropped into OfficeKit',pick:'Chosen in OfficeKit'};
   const release=id=>{ if(id) OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  /* ── Another page opens: the files are let go (1.0.190 leave and dropReturnable) ──
+     They stay while the tool choice shows them and while the tool it opened is on screen, where Back leads to the
+     choice again. A tool that works on the selection itself keeps it; these two set the same mark but read the file once. */
+  const COPIES=['pii_redaction','screenshot_editor'];
+  const kept=new Set();
+  function intakeLeft(){
+    const set=st.intake; if(!set||typeof set.selection!=='string') return;
+    if(set._takenBy&&!COPIES.includes(set._takenBy)) kept.add(set.selection);
+    if(st.view==='intake'||(st.view==='tool'&&st.tool&&st.fromIntake===st.tool.id)) return;
+    if(!kept.has(set.selection)) release(set.selection);
+    st.intake=null; st.fromIntake=null;
+    // Back no longer leads to a choice whose files are gone, or to the page already on screen.
+    for(let i=hist.length-1;i>=0;i--) if(hist[i].view==='intake') hist.splice(i,1);
+    while(hist.length&&sameRoute(hist[hist.length-1],route())) hist.pop();
+    backBtn();
+  }
+  const goRoute_intake=goRoute;
+  goRoute=function(){ const r=goRoute_intake.apply(this,arguments); intakeLeft(); return r; };
   // One selection on screen at a time; a new one asks first, as the prototype does (Keep current releases the new one).
   async function intakeOpen(sel,source){
     if(!sel||typeof sel.id!=='string') return;
@@ -47769,6 +47958,7 @@ if(OfficeKitData.source==='real'){
   // A tool picked in the launcher's drop list opens straight away while it fits these files; otherwise the choice stays.
   function showSet(set){
     intakeShow(set);
+    dvOpenFocus('#ok-iq',250); // the search has the caret each time files arrive, also when they replace the ones on screen (1.0.190)
     const op=/^media_toolkit:(.+)$/.exec(set.tool||''), mine=st.intake;
     if(op&&NB.mediaRows) NB.mediaRows().then(()=>{ if(st.intake===mine&&st.view==='intake') openPick(set,`[data-ok-op="${CSS.escape(op[1])}"]`); });
     else if(typeof set.tool==='string') openPick(set,`[data-ok-pick="${CSS.escape(set.tool)}"]`);
@@ -48066,6 +48256,32 @@ async function calcRun(spec){
   if(calcHere(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); }
 }
 
+/* The field a message is about (1.0.190, field by field): marked invalid and tied to the message, so a screen reader
+   says which field to correct; the caret goes there for the three the old page moved it to (weights, holidays, the
+   time), once per message and never from under a sheet, the finder, setup or the tour. Cleared when it is corrected. */
+const calcFocusFree=()=>!['#sheet','#pal','#setup','#tourtip'].some(s=>{ const e=$(s); return e&&e.classList.contains('on'); });
+function calcFaultEls(f){
+  const i=$('#f-'+f.field); if(!i) return [];
+  if(i.type!=='hidden') return [i];
+  const box=i.closest('.fld'), row=box&&f.row?$$('.pl-shift',box)[f.row-1]:box; // a list keeps its text in a hidden field; its own controls are marked
+  return row?$$('input:not([type=hidden])',row):[];
+}
+// An input to correct is not a bug to report (1.0.190 data-officekit-no-bug-report); a failed request or a bad answer is.
+const calcOwnFault=m=>m!==OfficeKitCalculators.OPERATION&&!/^OfficeKit /.test(m);
+function calcMark(spec){
+  const ts=tstate(spec), line=ts.error?$('#calc-err')||$('#tresult .tzm:not([hidden])'):null, f=line?OfficeKitCalculators.fault(spec.id,ts.error):null;
+  if(line){ line.id='calc-err'; line.toggleAttribute('data-ok-norb',calcOwnFault(ts.error)); }
+  let els=[];
+  const apply=()=>{ els=f?calcFaultEls(f):[];
+    $$('#tfields [data-calc-bad]').forEach(e=>{ if(els.includes(e)) return; e.removeAttribute('aria-invalid'); e.removeAttribute('aria-describedby'); e.removeAttribute('data-calc-bad'); });
+    els.forEach(e=>{ e.setAttribute('aria-invalid','true'); e.setAttribute('aria-describedby','calc-err'); e.setAttribute('data-calc-bad',''); }); };
+  const said=ts.error;
+  apply(); if(f) queueMicrotask(()=>{ if(calcHere(spec)&&ts.error===said) apply(); }); // a list field is redrawn right after it is written
+  const key=els.length?`${f.field}|${ts.error}`:null;
+  if(key&&f.focus&&ts.calcFault!==key&&document.activeElement!==els[0]&&calcFocusFree()) els[0].focus();
+  ts.calcFault=key;
+}
+
 /* Download…: the prototype's Export result sheet with the real snapshot, then POST /api/export/result. */
 const EXPORT_FORMAT={md:'markdown',jpg:'jpeg'};
 async function calcExport(){
@@ -48141,7 +48357,7 @@ async function colorPick(spec){
 function colorPanel(spec){
   if(!CALC.panel){ const i=document.createElement('input'); i.type='color'; i.hidden=true; i.setAttribute('aria-hidden','true'); document.body.appendChild(i); CALC.panel=i;
     i.addEventListener('input',()=>{ const C=window.OfficeKitColor, sp=SPECS.color_converter, ts=tstate(sp), p=C.parseColor(i.value), now=C.parseColor(String(ts.values.color??'')); if(p.ok) colorSet(C.formatColor({...p.color,a:now.ok?now.color.a:1},'hex')); });
-    i.addEventListener('change',()=>{ const C=window.OfficeKitColor, ts=tstate(SPECS.color_converter), p=C.parseColor(i.value); if(p.ok){ ts.recent=C.addRecent(ts.recent,C.formatColor({...p.color,a:1},'hex')); colorRemember(ts); } }); }
+    i.addEventListener('change',()=>{ const C=window.OfficeKitColor, ts=tstate(SPECS.color_converter), p=C.parseColor(i.value), now=C.parseColor(String(ts.values.color??'')); if(p.ok){ ts.recent=C.addRecent(ts.recent,C.formatColor({...p.color,a:now.ok?now.color.a:1},'hex')); colorRemember(ts); } }); }
   CALC.panel.click();
 }
 
@@ -48175,6 +48391,11 @@ if(OfficeKitData.source==='real'){
     const out=$('#tresult'), s=$('#status'); if(out) out.classList.toggle('calc-wait',!!ts.calcPending);
     if(ts.calcPending&&s&&ts.result){ s.className='status'; s.textContent='Working it out…'; }
     if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
+    // Time zones draws its own stage (ui/look/zones.js): Save result sits under it while there is an answer to keep.
+    if(spec.id===TZ){ const tz=$('#tresult .tz'), keep=!!ts.snap&&!ts.error&&!ts.calcPending; let line=tz&&$('.pcx-ract',tz);
+      if(tz&&keep&&!line){ tz.insertAdjacentHTML('beforeend','<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results are in Activity</span></div>'); line=$('.pcx-ract',tz); }
+      if(line){ line.hidden=!keep; if(keep&&line._snap!==ts.snap){ line._snap=ts.snap; $('[data-pcsave]',line).textContent='Save result'; } } }
+    calcMark(spec);
   };
   FENCE.runs.push(spec=>OfficeKitCalculators.has(spec.id));
   const barClick_calc=barClick;
@@ -48558,8 +48779,9 @@ if(OfficeKitData.source==='real'){
       html=`<p class="faint dv-hint">${n} ${n===1?'change':'changes'}</p><table class="tb"><thead><tr><th>Where</th><th>Change</th></tr></thead><tbody>${CTX.json.changes.map(c=>`<tr><td class="mono">${esc(ctWhere(c))}</td><td class="mono dv-wrap">${esc(ctChange(c))}</td></tr>`).join('')}</tbody></table>${CTX.json.truncated?'<p class="faint dv-hint">Only the first 10,000 changes are shown.</p>':''}<p class="faint dv-hint">Key order can differ without counting as a change.</p>`;
     } else if(CTX.text){ const s=CTX.text.stats, head=`<p class="faint dv-hint">${s.deleted} removed · ${s.changed} changed · ${s.inserted} added</p>`;
       if(!CTX.jsonMode&&CT.view==='As plain text') html=`<pre class="out dv-code">${esc(CTX.text.patch)}</pre>`;
-      else if(CT.view==='Side by side'){ const cell=(no,t,cls)=>`<td class="faint r">${no??''}</td><td class="${cls}">${esc(t??'')}</td>`;
-        html=`${head}<div class="dv-tablewrap"><table class="tb ct-side mono">${CTX.text.rows.map(r=>`<tr>${cell(r.left_no,r.left,r.op==='delete'||r.op==='change'?'ct-d':'ct-s')}${cell(r.right_no,r.right,r.op==='insert'||r.op==='change'?'ct-a':'ct-s')}</tr>`).join('')}</table></div>`; }
+      else if(CT.view==='Side by side'){ // the changed characters of a changed line are marked (1.0.190 spanNodes), each piece escaped
+        const cell=(no,t,cls,spans,mark)=>`<td class="faint r">${no??''}</td><td class="${cls}">${OfficeKitDeveloper.diffPieces(t,spans).map(([s,on])=>on?`<mark class="${mark}">${esc(s)}</mark>`:esc(s)).join('')}</td>`;
+        html=`${head}<div class="dv-tablewrap"><table class="tb ct-side mono">${CTX.text.rows.map(r=>`<tr>${cell(r.left_no,r.left,r.op==='delete'||r.op==='change'?'ct-d':'ct-s',r.left_spans,'ct-md')}${cell(r.right_no,r.right,r.op==='insert'||r.op==='change'?'ct-a':'ct-s',r.right_spans,'ct-mi')}</tr>`).join('')}</table></div>`; }
       else html=`${head}<div class="diff">${CTX.text.rows.flatMap(r=>[...(r.op==='equal'?[['s',r.left]]:[]),...(r.op==='delete'||r.op==='change'?[['d',r.left]]:[]),...(r.op==='insert'||r.op==='change'?[['a',r.right]]:[])]).map(([c,t])=>`<div class="${c}">${esc(t??'')}</div>`).join('')}</div>`; }
     else html=errLine(CTX.err||DSL.MESSAGES.text);
     out.innerHTML=`<p class="faint dv-hint">${esc(note)}</p>${html}`;
@@ -48875,7 +49097,7 @@ if(OfficeKitData.source==='real'){
   const FROM=[['auto','Detect'],['csv','CSV'],['tsv','TSV'],['json','JSON'],['yaml','YAML'],['xlsx','Excel'],['xls','Excel 97–2004']];
   const TO=[['json','JSON'],['csv','CSV'],['tsv','TSV'],['xlsx','Excel'],['yaml','YAML'],['html','HTML'],['sql','SQL']];
   const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
-  const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
+  const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:'',nulls:false,marker:'\\N'};
   const EX={source:null,srcKey:null,table:null,steps:[],filter:[],sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
     chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:'',to:'csv'};
   const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
@@ -48888,20 +49110,39 @@ if(OfficeKitData.source==='real'){
   }
   // The target cannot be the source's own format (syncDataMenus).
   const targetFor=src=>{ if(DX.mode==='Convert'&&src&&DX.to===src.ext) DX.to=TO.find(x=>x[0]!==src.ext)[0]; return DX.to; };
+  // 1.0.190's null marker (legacy/index.html 13089–13116): with the box ticked, nulls are written as the marker while
+  // empty text stays empty. It is sent for a CSV or TSV source or output; a marker the old page refused is refused in
+  // its words before any request. {token} ('' sends none) or {error}.
+  const nullToken=(on,marker,ext,target)=>{ if(!on) return {token:''}; const lead=String(marker).trimStart().replace(/^\p{Cf}+/u,'');
+    if(!marker||marker.length>64||/[\u0000-\u001f\u007f]/.test(marker)) return {error:'Enter a non-empty null marker of at most 64 characters, without line breaks or control characters.'};
+    if(/^[=+\-@]/u.test(lead)&&lead!=='-') return {error:'Choose a null marker that does not begin with =, +, -, or @, even after whitespace.'};
+    return {token:['csv','tsv'].includes(ext)||['csv','tsv'].includes(target)?marker:''}; };
   async function convertBlob(src,target){
-    const body=new FormData(); body.append('target_format',target);
+    const body=new FormData(), nulls=nullToken(DX.nulls,DX.marker,src.ext,target); if(nulls.error) throw Error(nulls.error);
+    body.append('target_format',target);
     if(src.ext==='xlsx') body.append('sheet_name',DX.sheet);
+    if(nulls.token) body.append('null_token',nulls.token);
     body.append('file',src.blob,src.name);
     let r; try{ r=await window.fetch(OfficeKitApi.url('/api/convert/data'),{method:'POST',body}); }catch(_){ throw Error(WB.MESSAGES.network); }
     if(!r.ok){ let d=''; try{ d=(await r.json()).detail; }catch(_){ } throw Error(typeof d==='string'&&d?d:'This data could not be converted.'); }
     return r.blob();
   }
+  // 1.0.190 loadXlsxSheetNames: a list is used only when every name is usable; a lookup that fails is said on the page
+  // with Retry, and the workbook is not converted meanwhile (it would be the first worksheet, without a word).
+  const SHEET_FAIL='Could not read worksheet names. Retry or select the workbook again.';
+  const sheetNames=d=>{ const s=d&&d.sheets; return Array.isArray(s)&&s.length>=1&&s.length<=256&&new Set(s).size===s.length
+    &&s.every(n=>typeof n==='string'&&n&&n.length<=128&&!/[\u0000-\u001f\u007f]/.test(n))?[...s]:null; };
   async function loadSheets(file){
-    DX.sheets=[]; DX.sheet='';
+    DX.sheets=[]; DX.sheet=''; DX.sheetErr=''; DX.sheetBug=false;
     if(!/\.xlsx$/i.test(file.name)) return;
+    let status=-1, names=null;
     try{ const body=new FormData(); body.append('file',file,file.name);
-      const r=await window.fetch(OfficeKitApi.url('/api/convert/data/sheets'),{method:'POST',body}), d=r.ok?await r.json().catch(()=>null):null;
-      DX.sheets=Array.isArray(d&&d.sheets)?d.sheets.filter(n=>typeof n==='string').slice(0,256):[]; DX.sheet=DX.sheets[0]||''; }catch(_){ /* one sheet is used */ }
+      const r=await window.fetch(OfficeKitApi.url('/api/convert/data/sheets'),{method:'POST',body}); status=r.status;
+      names=r.ok?sheetNames(await r.json().catch(()=>null)):null; }catch(_){ /* said below */ }
+    if(DX.file!==file) return;
+    if(names){ DX.sheets=names; DX.sheet=names[0]; }
+    // A workbook the local API refuses (4xx) is the person's to replace; any other failure is the app's and can be reported.
+    else{ DX.sheetErr=SHEET_FAIL; DX.sheetBug=!(status>=400&&status<500); }
   }
   const previewOf=(target,output,note='')=>{
     if(['csv','tsv'].includes(target)){ const p=DCORE.parseDelimited(output,target==='tsv'?'\t':','); return {kind:'table',rows:p.rows,truncated:p.truncated,note}; }
@@ -48912,6 +49153,7 @@ if(OfficeKitData.source==='real'){
     if(!src){ DX.detected=''; DX.busy=false; dcPaint(); return; }
     const target=targetFor(src);
     DX.detected=DX.file?`${src.ext.toUpperCase()} file`:`${src.ext.toUpperCase()}${DX.from==='auto'?' detected':''}`;
+    if(DX.file&&DX.sheetErr){ DX.busy=false; dcPaint(); return; }
     if(src.blob.size>DCORE.MAX_TEXT_BYTES*64){ DX.err='That file is larger than 64 MB.'; DX.busy=false; dcPaint(); return; }
     DX.busy=true; dcPaint();
     try{
@@ -48925,7 +49167,7 @@ if(OfficeKitData.source==='real'){
   const dcBase=()=>DX.file?(DX.file.name.replace(/\.[^.]+$/,'')||'converted'):'converted';
   async function useDataFile(file){
     if(!file) return;
-    DX.file=file; const ext=extOf(file.name); DX.from=FROM.some(x=>x[0]===ext)?ext:'auto';
+    DX.file=file; DX.sheetErr=''; const ext=extOf(file.name); DX.from=FROM.some(x=>x[0]===ext)?ext:'auto';
     await loadSheets(file); dcChanged();
   }
   const dcPick=()=>pickFile('.csv,.tsv,.tab,.txt,.xlsx,.xls,.json,.yaml,.yml').then(useDataFile);
@@ -48941,15 +49183,16 @@ if(OfficeKitData.source==='real'){
       p.innerHTML=DX.err?errLine(DX.err):!v?'<p class="faint">The converted result appears here.</p>':`${v.note?`<p class="muted dv-hint">${esc(v.note)}</p>`:''}${v.kind==='table'?`${v.rows.length?tableHtml(v.rows,true):''}${v.truncated?`<p class="faint dv-hint">Showing the first ${DCORE.PREVIEW_ROWS} rows. Download for the rest.</p>`:''}`:'<pre class="out dv-code dv-out"></pre>'}`;
       const pre=$('pre',p); if(pre&&v&&v.kind==='text') pre.textContent=v.text; }
     const sel=$('[data-dcsel="to"]'), src=dataSource(); if(sel){ [...sel.options].forEach((o,i)=>{ o.disabled=!!src&&TO[i][0]===src.ext; }); sel.value=label(TO,DX.to); }
-    ownBar(!has?'Paste a table or choose a file':DX.busy?'':ok?`${ico('check')}Converted as you type`:DX.err?'✕ Check the input and the From menu':'',
-      [{l:'Copy',dis:!DX.out||DX.to==='xlsx',kc:['⌘','↩'],fn:dcCopy},{l:`Download .${DX.to}`,p:1,dis:!ok,fn:()=>edSave(DX.blob,`${dcBase()}.${DX.to}`)}],ok?'ok':DX.err?'bad':'');
+    ownBar(!has?'Paste a table or choose a file':DX.busy?'':ok?`${ico('check')}Converted as you type`:DX.err?'✕ Check the input and the From menu':DX.file&&DX.sheetErr?'✕ The worksheet names could not be read':'',
+      [{l:'Copy',dis:!DX.out||DX.to==='xlsx',kc:['⌘','↩'],fn:dcCopy},{l:`Download .${DX.to}`,p:1,dis:!ok,fn:()=>edSave(DX.blob,`${dcBase()}.${DX.to}`)}],ok?'ok':DX.err||(DX.file&&DX.sheetErr)?'bad':'');
   }
   function dcCopy(){ if(DX.mode==='Clean & explore') return exCopy(); if(DX.out&&DX.to!=='xlsx') edCopy(DX.out,'Copied.'); }
   function dcTop(){
     const src=dataSource(), CE=DX.mode==='Clean & explore';
     return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>${CE?'':`
       <label class="dv-inl">From <div class="input sel dv-sel"><select data-dcsel="from" aria-label="From">${FROM.map(([k,l])=>`<option ${k===DX.from?'selected':''} ${(k==='xlsx'||k==='xls')&&!DX.file?'disabled':''}>${l}</option>`).join('')}</select></div></label>
-      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>`}</div>`;
+      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>
+      ${dvCk('nulls','Keep null values distinct from empty text',DX.nulls)}${DX.nulls?`<label class="dv-inl">Null marker for CSV/TSV <div class="input dv-sel"><input id="dc-null" class="mono" value="${esc(DX.marker)}" maxlength="64" autocomplete="off" spellcheck="false"></div></label>`:''}`}</div>`;
   }
   let dcView=null;
   function dcDraw(){
@@ -48957,12 +49200,14 @@ if(OfficeKitData.source==='real'){
     if(DX.mode==='Clean & explore'){ exDraw(v); return; }
     const src=dataSource(); if(src) targetFor(src);
     const input=DX.file?`<div class="frow dc-file"><span class="ftype xls">${esc(extOf(DX.file.name).toUpperCase())}</span><div class="fn"><b>${esc(DX.file.name)}</b><span>${dvFmt(DX.file.size)} bytes</span></div><a class="link" data-dc="paste">Paste text instead</a></div>
+        ${DX.sheetErr?`<div class="errline dc-sheeterr" role="${DX.sheetBug?'alert':'status'}">${ico('info')}<span>${esc(DX.sheetErr)} <a class="link acc" data-dc="sheets">Retry</a></span></div>`:''}
         ${DX.sheets.length>1?`<div class="fld" style="margin-top:10px"><label>Worksheet</label>${dvSel('sheet',DX.sheets,DX.sheet,'Worksheet','data-dcsel="sheet"')}</div>`:''}`
       :`<textarea class="ta dv-code dv-tall" id="dc-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste CSV, TSV, JSON or YAML, or drop a file here">${esc(DX.text)}</textarea>`;
     v.innerHTML=`<div class="tool dv-wide">${dcTop()}<div class="dv-panes"><div class="card dv-pane" id="dc-inpane"><div class="dv-ph"><b>Input</b><span class="faint" id="dc-det">${esc(DX.detected)}</span><a class="link" data-dc="choose">Choose file…</a></div>${input}</div>
       <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge" id="dc-badge"></span></div><div id="dc-prev"></div></div></div></div>`;
     hydrate(v); dcPaint(); DV.copy=dcCopy;
     const i=$('#dc-in'); if(i){ let tm; i.oninput=()=>{ DX.text=i.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
+    const nm=$('#dc-null'); if(nm){ let tm; nm.oninput=()=>{ DX.marker=nm.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
     dcTipFor();
   }
   const dcTipFor=()=>dvTip(DX.mode==='Convert'?'Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MB, pasted text up to 1 MB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.'
@@ -49173,12 +49418,14 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-dc-rmrule]'))){ EX.rules=EX.rules.filter((_,i)=>i!==+el.dataset.dcRmrule); EX.ruleResult=null; exRefresh(); return; }
       if((el=q('[data-dc-kind]'))){ EX.chart.kind=el.dataset.dcKind; exRefresh(); return; }
       if((el=q('[data-dvck]'))){ const k=el.dataset.dvck;
+        if(k==='nulls'){ DX.nulls=!DX.nulls; dcDraw(); runConvert(); const b=$('[data-dvck="nulls"]',v); if(b) b.focus(); return; }
         if(k.startsWith('k:')){ const c=k.slice(2); EX.duplicateKeys=EX.duplicateKeys.includes(c)?EX.duplicateKeys.filter(x=>x!==c):[...EX.duplicateKeys,c]; exLoadView(0); return; }
         if(k.startsWith('m:')&&EX.form){ const c=k.slice(2), w=EX.form.with; EX.form.with=w.includes(c)?w.filter(x=>x!==c):[...w,c]; el.setAttribute('aria-checked',EX.form.with.includes(c)); return; }
         if(k==='pattern'&&EX.form){ EX.form.pattern=!EX.form.pattern; el.setAttribute('aria-checked',EX.form.pattern); } return; }
       if((el=q('[data-dc]'))){ const k=el.dataset.dc;
         if(k==='choose') dcPick();
-        else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
+        else if(k==='sheets'){ if(DX.file) useDataFile(DX.file); }
+        else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.sheetErr=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
         else if(k==='cancel'){ EX.form=null; exRedraw(); }
         else if(k==='addstep'){ const s=exFormStep(); if(typeof s==='string'){ EX.form.err=s; exRedraw(); } else exAddStep(s); }
         else if(k==='newrule'){ EX.ruleForm={column:(exColumns()[0]||{}).name||'',kind:'required',min:'',max:'',values:'',pattern:''}; EX.rerr=''; exRedraw(); }
@@ -49206,6 +49453,7 @@ if(OfficeKitData.source==='real'){
     v.ondragover=mine(spec,e=>{ if(e.target.closest('#dc-inpane,.drop')) e.preventDefault(); });
     v.ondrop=mine(spec,e=>{ if(!e.target.closest('#dc-inpane,.drop')) return; e.preventDefault(); e.stopPropagation(); const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) useDataFile(f); });
     dcDraw(); if(DX.mode==='Clean & explore'){ if(EX.table) exRefresh(); else if(dataSource()) exSourceChanged(dataSource()); }
+    dvOpenFocus('#dc-in'); // ready for a paste when the page opens (1.0.190); there is no such field once a file is chosen
     intakeFile(spec).then(useDataFile);
   };
   // ⌘O in the converter opens the real picker, never the prototype's sample workbook.
@@ -49459,6 +49707,20 @@ if(OfficeKitData.source==='real'){
     // The fields on screen too: a page that isn't redrawn after the run (Restrict on Both) kept them typed in.
     if(!except) SECRET.forEach(k=>{ const i=document.getElementById('f-'+k); if(i) i.value=''; });
   }
+  // A password too long for a PDF is said under its box while it is typed, and the run waits (1.0.190 said it under the
+  // Protect and Unlock boxes and kept the button off). It is a mistake to fix: a status inside the field, no Report bug.
+  // The boxes to fix are marked for a screen reader (1.0.190 aria-invalid): Protect's password when it is too long and its
+  // confirmation while the pair is not right; Unlock's password when it is too long or was refused.
+  function secretsCheck(spec,ts){
+    let stop=''; const protect=coreTask(spec.id)==='protect', bad=protect?PD.protectInvalid(ts.values):[];
+    SECRET.forEach(k=>{ const i=document.getElementById('f-'+k), fld=i&&i.closest('.fld'); if(!fld) return;
+      if(protect?bad.includes(k):!!PD.passwordTooLong(i.value)) i.setAttribute('aria-invalid','true'); else if(protect||!ts.unlockWrong) i.removeAttribute('aria-invalid');
+      const long=/confirm/i.test(k)?'':PD.passwordTooLong(i.value), line=$('.pdf-plen',fld);
+      if(long&&!line) fld.insertAdjacentHTML('beforeend',`<div class="help pdf-plen" style="color:var(--bad)" role="status">${esc(long)}</div>`);
+      else if(long) line.textContent=long; else if(line) line.remove();
+      if(long&&i.getClientRects().length) stop=stop||long; });
+    return stop;
+  }
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
 
   /* ── choosing files: 1.0.190's picker, drops on the page's own drop zone, and the intake selection ── */
@@ -49574,6 +49836,8 @@ if(OfficeKitData.source==='real'){
     return {w,run,end};
   }
   const stopBtn=w=>({l:w.stopping?'Stopping…':'Cancel',dis:w.stopping,fn:()=>w.stop()});
+  // A run's requests, with what the local API last answered: 0 nothing asked yet, -1 the request itself failed.
+  const answers=send=>{ const got={status:0}; return {got,fetch:async(u,i)=>{ got.status=-1; const r=await send(u,i); got.status=r.status; return r; }}; };
   // What the options ask for: {bad} says why it can't run yet.
   function ask(spec,ts,files){
     const id=spec.id, k=sliceKey(id); if(!k) return {req:PD.coreRequest(id,ts.values,extraFor(spec,ts))};
@@ -49664,8 +49928,10 @@ if(OfficeKitData.source==='real'){
     if(!auto&&ts.look&&ts.look.out&&ts.look.sig===lookSig(spec,ts)) return lookSave(spec);
     const {bad,req}=ask(spec,ts,files), seen=ts.look&&ts.look.note; if(bad){ ts.pdfMsg=bad; bar(spec); return; }
     if(LOOK.has(id)){ lookStop(ts); ts.look=null; ts.lookSig=lookSig(spec,ts); }
-    ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
-    const {w,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
+    ts.busy=true; ts.error=null; ts.bug=false; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
+    const {w:w0,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
+    // What the local API last answered, so a failure of the app can be told from a file or choice it refused.
+    const {got,fetch}=answers(w0.fetch), w={get stopped(){ return w0.stopped; },fetch};
     let out=null, done=null, stop=null;
     try{
       if(READ.has(id)&&k){
@@ -49695,7 +49961,7 @@ if(OfficeKitData.source==='real'){
       const m=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.';
       run.state='failed'; run.error=m;
       if(id==='pdf_unlock'&&m.startsWith('Incorrect password.')) ts.unlockWrong=true;
-      else{ ts.error=m; ts.errorCode=e&&e.code||''; }
+      else{ ts.error=m; ts.errorCode=e&&e.code||''; ts.bug=PD.failureReports(coreTask(id)||k,m,got.status); }
       if(k==='compare'&&['no_text','diff_budget'].includes(e&&e.code)){ ts.error=run.error=m.replace('Use the Visual tab instead.','The pages are side by side below.'); ts.tab='Visual'; if(here(spec)) $$('[data-ttab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.ttab==='Visual')); }
       if(k==='flatten'&&e&&e.code==='signature_ack_required') ts.needAck=true;
     } }
@@ -49826,6 +50092,8 @@ if(OfficeKitData.source==='real'){
     { const c=$('.rcard',el); if(c) c.classList.add('pdf-read'); } // a document's words, not code
     if(ts.done&&ts.out) resultPages(ts.out,el);
     if(ts.error){ const line=$('.errline span',el);
+      // A failure of the app is an alert, which gets Report bug (ui/proto/parity-fix-app.js); a mistake to fix is not.
+      { const box=$('.errline',el); if(box) box.setAttribute('role',ts.bug?'alert':'status'); }
       if(line&&ts.errorCode==='grayscale_needs_raster') line.insertAdjacentHTML('beforeend',' <a class="link acc" data-pdf-raster>Rasterize instead</a>');
       if(line&&ts.needAck) line.insertAdjacentHTML('beforeend',' <a class="link acc" data-pdf-ack>I understand the signature will no longer be valid</a>'); }
     return r;
@@ -49881,6 +50149,7 @@ if(OfficeKitData.source==='real'){
     if(ts.unlockWrong){ const fld=$('#f-password'); const box=fld&&fld.closest('.fld'); if(box&&!$('.pdf-uerr',box)) box.insertAdjacentHTML('beforeend','<div class="help pdf-uerr" style="color:var(--bad)" role="alert">That password didn’t open this PDF. Check caps lock and try again.</div>'); s.className='status'; s.textContent='Nothing was saved'; }
     if(ts.stopNote&&!ts.busy&&!ts.done){ s.className='status'; s.textContent=ts.stopNote; }
     if(ts.pdfMsg&&!ts.busy){ s.className='status bad'; s.textContent=ts.pdfMsg; }
+    if(SECRET_TOOLS.includes(spec.id)&&!ts.done&&!ts.busy){ const long=secretsCheck(spec,ts); if(long){ act.disabled=true; s.className='status'; s.textContent=long; } }
     // Working: nothing moves for a moment, then the card counts and the same button is Cancel.
     if(ts.work){ const w=ts.work, b=stopBtn(w); act.classList.remove('busy'); s.className='status'; s.textContent=w.shown?'Your originals are unchanged.':'';
       act.disabled=!w.shown||b.dis; act.classList.toggle('primary',!w.shown); act.innerHTML=esc(w.shown?b.l:spec.action||'Working');
@@ -50013,12 +50282,16 @@ if(OfficeKitData.source==='real'){
     const req=PD.coreRequest(spec.id,{},del?{pageCount:ts.pn,deleted:gone}:{pageCount:ts.pn,order:all});
     ts.perr=''; const {w,run,end}=startWork(spec,ts,()=>{ pagesBar(spec); workRunDraw(ts.work,spec.id,$('#v-tool').firstElementChild); }); pagesBar(spec);
     // The client checks a whole order; the board's own order, turns and pages taken out go in its place.
-    const send=del?w.fetch:(u,i)=>{ const f=i.body, turns=Object.entries(s.turn).filter(([n])=>!s.gone.has(+n)); f.set('page_order',CL.compactPages(b.order())); if(gone.length) f.set('removed',CL.compactPages(gone)); if(turns.length) f.set('rotations',JSON.stringify(Object.fromEntries(turns))); return w.fetch(u,i); };
+    const {got,fetch}=answers(w.fetch);
+    const send=del?fetch:(u,i)=>{ const f=i.body, turns=Object.entries(s.turn).filter(([n])=>!s.gone.has(+n)); f.set('page_order',CL.compactPages(b.order())); if(gone.length) f.set('removed',CL.compactPages(gone)); if(turns.length) f.set('rotations',JSON.stringify(Object.fromEntries(turns))); return fetch(u,i); };
+    let bug=false;
     try{ const r=await CL.runTask(req.task,[file],req.options,send), name=PD.outputName(req.task,[file]);
       ts.out={blob:r.blob,name}; ts.pdone=del?PD.done(spec.id,{deleted:gone.length,pageCount:ts.pn}):{headline:'New PDF ready',detail:pagesSay(c,ts.pn)}; run.state='done'; run.output=name;
-    }catch(e){ if(!w.stopped){ ts.perr=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.'; run.state='failed'; run.error=ts.perr; } }
+    }catch(e){ if(!w.stopped){ ts.perr=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.'; run.state='failed'; run.error=ts.perr; bug=PD.failureReports(req.task,ts.perr,got.status); } }
     const from=end(); redrawPages(spec); if(from&&here(spec)&&ts.pdone) wkSettle($('#v-tool').firstElementChild,from);
     if(w.stopped) return;
+    // The bar's line has no room for a link: a failure of the app opens the popup that offers Report bug.
+    if(bug&&here(spec)&&window.OfficeKitOpError) window.OfficeKitOpError(ts.perr);
     notify(ts.perr?{title:`${t.n} couldn’t finish`,body:ts.perr,tool:spec.id,bad:true,away:!here(spec)}:{title:`${t.n} finished`,body:`${ts.out.name} · ${ts.pdone.detail}`,tool:spec.id,away:!here(spec)});
   }
   async function pagesSave(spec){
@@ -50072,7 +50345,7 @@ if(OfficeKitData.source==='real'){
     if(!ts.board){
       v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}<p class="pcx-line" ${ts.loadErr?'role="alert" style="color:var(--bad)"':'role="status"'}>${esc(ts.loadErr||'Counting the pages…')}</p></div>`;
       hydrate(v); pagesBar(spec); return; }
-    v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}${del?`<div class="pb-mode"><div class="seg" role="group" aria-label="Delete">${[['number','Pages I choose'],['blank','Blank pages']].map(([m,l])=>`<button aria-pressed="${m===ts.mode}" data-pgm="${m}">${l}</button>`).join('')}</div>${ts.mode==='blank'?`<div class="input sel"><select id="pc-blank" data-pglevel aria-label="Counts as blank">${LEVELS.map(([k,l])=>`<option value="${k}" ${k===ts.level?'selected':''}>${l}</option>`).join('')}</select></div>`:''}</div><p class="pb-line"></p>`:''}${pageKeys(del)}</div>`;
+    v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}${del?`<div class="pb-mode"><div class="seg" role="group" aria-label="Delete">${[['number','Pages I choose'],['blank','Blank pages']].map(([m,l])=>`<button aria-pressed="${m===ts.mode}" data-pgm="${m}">${l}</button>`).join('')}</div>${ts.mode==='blank'?`<div class="input sel"><select id="pc-blank" data-pglevel aria-label="Counts as blank">${LEVELS.map(([k,l])=>`<option value="${k}" ${k===ts.level?'selected':''}>${l}</option>`).join('')}</select></div>`:''}</div><div class="pcx-note warn pb-warn">Deleting pages makes a new PDF. The pages you delete stay in the original file and in any copy of it.</div><p class="pb-line"></p>`:''}${pageKeys(del)}</div>`;
     v.firstElementChild.append(ts.board.el,ts.board.live); PB.now=ts.board; hydrate(v);
     pagesTop(spec);
     if(ts.work) workRunDraw(ts.work,spec.id,v.firstElementChild);
@@ -50796,7 +51069,7 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
       <span class="di">${ico('img')}</span>
       <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP<span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
       <span class="se-acts"><button type="button" id="screenshot-capture-button" class="btn primary">${ico('crop')}Capture part of the screen</button><button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button></span>
-      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset" hidden>Capture bar settings</a>
+      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset">Capture bar settings</a>
       <p id="screenshot-status" role="status" aria-live="polite" class="seerr"></p>
       <input id="screenshot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/tiff,.png,.jpg,.jpeg,.webp,.tif,.tiff" class="sr-only" aria-label="Choose a screenshot image">
     </div>
@@ -50993,11 +51266,16 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     officekitDirectFetch:(p,init)=>window.fetch(OfficeKitApi.url(p),init),
     // Only the "PNG · optimized" hand-off moves to another page (the Media Toolkit).
     setConverterMode:()=>{}, switchTab:tab=>{ if(tab==='converter') openToolNav('media_toolkit'); return true; },
-    showAppFeedbackToast:message=>toast(message),
+    showAppFeedbackToast:(message,state)=>state==='error'&&typeof window.OfficeKitToastError==='function'?window.OfficeKitToastError(message):toast(message),
     tauriInvoke:()=>native(),
     officekitIsLicenseRequiredError:error=>error==='license_required'||(error&&error.code==='license_required'),
     officekitReadLicenseState:()=>{},
   });
+
+  // Remove background says why it is off: 1.0.190's module writes "Remove background · <reason>" to data-tip, which the
+  // window's tooltip shows on hover. The button's own title follows it, so the Mac's tooltip never still offers ⇧R there.
+  { const b=byId('screenshot-tool-remove-bg'), sync=()=>{ const tip=b.getAttribute('data-tip'); if(tip&&b.getAttribute('title')!==tip) b.setAttribute('title',tip); };
+    new MutationObserver(sync).observe(b,{attributes:true,attributeFilter:['data-tip']}); sync(); }
 
   // 1.0.190's clipboard image reader and writer, which the Media Toolkit's ⌃⇧C also used.
   NB.clipboardImage=Object.freeze({read:()=>C.readClipboard(),write:blob=>C.writeClipboard(blob)});
@@ -51128,7 +51406,7 @@ if(OfficeKitData.source==='real'){
     try{ for(;;){
       const p=await (await api(`/api/file-jobs/${created.id}`)).json(); if(onProgress) onProgress(p);
       if(p.state==='ready') return {id:created.id,report:await (await api(`/api/file-jobs/${created.id}/results?format=json`)).json()};
-      if(p.state==='failed') throw Error(p.error||'The photos could not be processed.');
+      if(p.state==='failed'){ const e=Error(p.error||'The photos could not be processed.'); e.refused=true; throw e; } // the engine's own refusal of the photos
       if(p.state==='cancelled'){ const e=Error('Cancelled.'); e.cancelled=true; throw e; }
       await sleep(p.state==='queued'?40:100); } }
     finally{ if(jobs) jobs.delete(created.id); }
@@ -51203,7 +51481,7 @@ if(OfficeKitData.source==='real'){
     const sel=RB.selection, file=RB.files[RB.index], jobs=[
       runJob('image-preview',[sel.id],{steps:RB.steps,file_id:file.id},{jobs:RB.jobs}).then(({report})=>{ if(run!==RB.run) return; RB.preview=report; RB.previewError='';
         if(!RB.started){ RB.started=true; if(startWith(IM.startForPhoto(RB.id,RB.steps,report.before,file.name))){ if(RB.draw) RB.draw(); schedule(); } } },
-        e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; } })];
+        e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; RB.previewRefused=!!e.refused; } })];
     if(!previewOnly||!RB.estimate) jobs.push(runJob('image-estimate',[sel.id],{steps:RB.steps},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run) RB.estimate=report; },e=>{ if(run===RB.run&&!e.cancelled) RB.estimate=null; }));
     await Promise.all(jobs); if(run!==RB.run) return; RB.counting=false; paintPreview(); batchBar();
   }
@@ -51251,7 +51529,9 @@ if(OfficeKitData.source==='real'){
     const only=type=>RB.steps.length===1&&RB.steps[0].type===type, has=type=>RB.steps.find(s=>s.type===type), print=has('density');
     const fig=(side,cap)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${p[side].width}/${p[side].height}"><img src="${esc(p[side].data_uri)}" alt="${side==='before'?'Before':'After'} ${esc(f.name)}" style="width:100%;height:100%;object-fit:contain"></div><figcaption>${esc(cap)}</figcaption></figure>`;
     const from=IM.formatOf(f.name), to=IM.outFormat(f.name,RB.steps), head=`<h2>${esc(f.name)}${p?` · ${p.before.width} × ${p.before.height}`:''}${from!==to?` · ${from} → ${to}`:''}</h2>`;
-    if(RB.previewError) return `${head}<div class="errline" role="alert">${ico('info')}<span>${esc(RB.previewError)}</span></div>`;
+    // A picture the engine refuses is the file's fault, not the app's: said at once, but not as an alert, which is
+    // where a tool page adds Report bug (approved 2026-12-01). A failure of the service stays an alert.
+    if(RB.previewError) return `${head}<div class="errline" ${RB.previewRefused?'role="status" aria-live="assertive"':'role="alert"'}>${ico('info')}<span>${esc(RB.previewError)}</span></div>`;
     if(!p) return `${head}<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>`;
     const sized=(side,l)=>print?`${l} · ${side==='after'?`prints at ${IM.printSize(p.after,print.dpi)}`:p.before.dpi?`prints at ${IM.printSize(p.before,p.before.dpi)}`:'no print size set'}`:'';
     const figs=p.details&&only('strip')?`<div class="fi-one">${fig('after',`${IM.bytesText(p.before.size_bytes)} → ${IM.bytesText(p.after.size_bytes)} · the picture itself stays the same`)}</div>`
@@ -51468,23 +51748,25 @@ if(OfficeKitData.source==='real'){
       catch(e){ if(S.file===f){ S.line=e.message; S.bad=true; } } finally{ if(S.file===f){ S.busy=false; if(here(spec)) draw(); } } };
     const take=list=>{ const f=list[0]; if(!f) return; if(!okExt(f,EXT)){ S.line=`Choose a supported image file.${S.file?' The current image is unchanged.':''}`; S.bad=true; return draw(); } S.dir='encode'; S.file=f; S.saved=null; encode(); };
     DROPS['img-datauri']=(s,list)=>{ if(s===spec) take(list); };
-    const decode=async()=>{ const c=T.validateDataUriText(S.text); if(!c.ok){ S.line=c.reason; S.bad=true; return draw(); }
+    // Text the service refuses (422) is the user's to mend: 1.0.190 marked the box and said why under it. Any other
+    // failure is the app's, and stays an alert.
+    const decode=async()=>{ const c=T.validateDataUriText(S.text); if(!c.ok){ S.line=c.reason; S.bad=true; return draw(); } S.refused='';
       try{ const r=await postForm('/api/data-uri-images',new Blob([JSON.stringify({data_uri:S.text})],{type:'application/json'})), b=await r.blob(), sub=(S.text.match(/^data:image\/([a-z+]+);/)||[])[1]||'bin';
         const o=await saveBlob(b,`decoded-image.${sub==='svg+xml'?'svg':sub}`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Image saved.'; S.bad=false; }
-      catch(e){ S.line=e.message; S.bad=true; } if(here(spec)) draw(); };
-    const draw=()=>{ if(!here(spec)) return; const enc=S.dir==='encode', f=S.file, c=T.validateDataUriText(S.text);
+      catch(e){ S.saved=null; if(e.status===422){ S.refused=e.message; S.line=''; S.bad=false; } else { S.line=e.message; S.bad=true; } } if(here(spec)) draw(); };
+    const draw=()=>{ if(!here(spec)) return; const enc=S.dir==='encode', f=S.file, c=T.validateDataUriText(S.text), no=!c.ok||!!S.refused;
       const head=`<div class="fields" style="margin-bottom:14px">${fiF.sel('dir','Direction',[['encode','Image to text'],['decode','Text back to image']],S.dir)}</div>`;
       const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Turn an image into text you can paste into a web page</b><span>${FI_TYPES} · up to 8 MB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
           :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${S.busy?'Encoding image as text…':S.uri?`${esc(S.uri.mime)} · ${S.uri.byte_length} bytes → ${S.uri.data_uri_length} characters of text.`:''}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>${S.uri?`<textarea class="ta mono fi-uri" readonly aria-label="Data URI">${esc(S.uri.data_uri)}</textarea>`:''}`)
-        :`<div class="fld"><label for="fi-uri">Paste the image’s text (a data URI)</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&!c.ok?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(c.ok?'ok':'bad'):''}" aria-live="polite">${esc(c.ok?'Looks like an image data URI.':c.reason)}</div></div>`;
+        :`<div class="fld"><label for="fi-uri">Paste the image’s text (a data URI)</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&no?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(no?'bad':'ok'):''}" aria-live="polite">${esc(c.ok?S.refused||'Looks like an image data URI.':c.reason)}</div></div>`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,head+inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); bar(); };
     const bar=()=>{ if(!here(spec)) return; barLinks(); const ok=T.validateDataUriText(S.text).ok, msg=S.saved?savedLine(S.saved,S.line):S.line&&!S.bad?esc(S.line):'Read on this Mac · nothing uploaded';
       if(S.dir==='encode') ownBar(msg,[{l:'Save .txt',dis:!S.uri,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([S.uri.data_uri],{type:'text/plain;charset=utf-8'}),`${base(S.file)}-data-uri.txt`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Text saved.'; S.bad=false; }catch(e){ S.line=e.message; S.bad=true; } draw(); })},
         {l:'Copy text',p:1,dis:!S.uri,fn:paidOr(t,t.n,()=>resultCopy(S.uri.data_uri).then(()=>{ S.saved=null; S.line='Text copied.'; S.bad=false; toast('Text copied.'); bar(); },e=>{ S.line=e.message; S.bad=true; draw(); }))}],S.line&&!S.bad?'ok':'');
       else ownBar(msg,[{l:'Save image',p:1,dis:!ok,fn:paidOr(t,t.n,decode)}],S.line&&!S.bad?'ok':''); };
-    fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.line=''; S.bad=false; S.saved=null; },
+    fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.line=''; S.bad=false; S.saved=null; S.refused=''; },
       act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT,false); if(here(spec)) take(l); return; }
-        if(k==='input:uri'){ S.text=el.value; S.line=''; S.bad=false; S.saved=null; const c=T.validateDataUriText(S.text), h=$('.fi-chk',v); if(h){ h.dataset.tone=S.text?(c.ok?'ok':'bad'):''; h.textContent=c.ok?'Looks like an image data URI.':c.reason; } if(c.ok) el.removeAttribute('aria-invalid'); else el.setAttribute('aria-invalid','true'); bar(); } }});
+        if(k==='input:uri'){ S.text=el.value; S.line=''; S.bad=false; S.saved=null; S.refused=''; const c=T.validateDataUriText(S.text), h=$('.fi-chk',v); if(h){ h.dataset.tone=S.text?(c.ok?'ok':'bad'):''; h.textContent=c.ok?'Looks like an image data URI.':c.reason; } if(c.ok) el.removeAttribute('aria-invalid'); else el.setAttribute('aria-invalid','true'); bar(); } }});
     draw();
   };
 
@@ -51505,13 +51787,14 @@ if(OfficeKitData.source==='real'){
       if(!A||!B2) view='<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MB combined.</p>';
       else if(S.busy&&!R) view='<div class="fi-loading"><span class="spin"></span>Comparing…</div>';
       else if(R&&!R.comparable) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> The first is ${R.a.w} × ${R.a.h} and the second is ${R.b.w} × ${R.b.h}. They need the same size to be compared. <a class="link" data-fi="scale">Make the second fit the first</a></span></div>`;
-      else if(R){ const tot=R.a.w*R.a.h, pct=((R.changed_ratio||0)*100).toFixed(2), img=(src,alt,extra='')=>`<img src="${esc(src)}" alt="${alt}" style="width:100%;height:100%;object-fit:contain;${extra}">`;
+      // changed_bbox is the route's [left, upper, right, lower] (right and lower exclusive), as 1.0.190 read it.
+      else if(R){ const tot=R.a.w*R.a.h, pct=((R.changed_ratio||0)*100).toFixed(2), cb=R.changed_bbox, bb=Array.isArray(cb)&&cb.length===4&&cb.every(Number.isInteger)&&cb[2]>cb[0]&&cb[3]>cb[1]?cb:null, img=(src,alt,extra='')=>`<img src="${esc(src)}" alt="${alt}" style="width:100%;height:100%;object-fit:contain;${extra}">`;
         view=`<div class="ttabs" role="tablist" style="margin-top:14px">${Object.entries(CMODE).map(([k,l])=>`<button role="tab" aria-selected="${k===S.mode}" data-fk="mode" data-v="${k}">${l}</button>`).join('')}</div>
           ${S.mode==='side'?`<div class="fi-figs">${[A,B2].map((f,i)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${img(urlOf(f),`Image ${i?'B':'A'}`)}</div><figcaption>${i?'Second':'First'} · ${esc(f.name)}</figcaption></figure>`).join('')}</div>`
           :S.mode==='overlay'?`<div class="fi-figbox fi-ov" style="aspect-ratio:${R.a.w}/${R.a.h};position:relative">${img(urlOf(A),'Image A')}<div style="position:absolute;inset:0;opacity:${S.op/100}">${img(urlOf(B2),'Image B')}</div></div><div class="fields" style="margin-top:12px"><div class="fld"><label>How much of the second picture shows</label><div class="rng"><input type="range" min="0" max="100" value="${S.op}" data-fk="op" aria-label="How much of the second picture shows"><output>${S.op}%</output></div></div></div>`
           :`<div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${R.difference_png?img(R.difference_png,'Difference map'):''}</div>
             <div class="fields" style="margin-top:12px"><div class="fld"><label>Ignore small color changes</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Ignore small color changes"><output>${fiPct(S.th)}</output></div><div class="help">Higher skips more of the small changes, such as the ones saving a JPEG makes.</div></div></div>
-            ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>of the picture changed</span><b>${pct}%</b></div><div><span>dots changed, of ${tot.toLocaleString()}</span><b>${R.changed_pixels.toLocaleString()}</b></div><div><span>biggest color change</span><b>${R.max_channel_delta==null?'—':fiPct(R.max_channel_delta)}</b></div></div>${R.bbox?`<p class="faint" style="font-size:12.5px;margin-top:8px">All the changes fit in an area of ${R.bbox.w} × ${R.bbox.h}, starting ${R.bbox.x} from the left and ${R.bbox.y} from the top.</p>`:''}`:`<p class="muted" style="margin-top:12px">No change found with this setting. Both pictures are ${R.a.w} × ${R.a.h}.</p>`}
+            ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>of the picture changed</span><b>${pct}%</b></div><div><span>dots changed, of ${tot.toLocaleString()}</span><b>${R.changed_pixels.toLocaleString()}</b></div><div><span>biggest color change</span><b>${R.max_channel_delta==null?'—':fiPct(R.max_channel_delta)}</b></div></div>${bb?`<p class="faint" style="font-size:12.5px;margin-top:8px">All the changes fit in an area of ${bb[2]-bb[0]} × ${bb[3]-bb[1]}, starting ${bb[0]} from the left and ${bb[1]} from the top.</p>`:''}`:`<p class="muted" style="margin-top:12px">No change found with this setting. Both pictures are ${R.a.w} × ${R.a.h}.</p>`}
             <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>This compares the pictures dot by dot. It can’t say whether they look the same to a person.</span></div>`}`; }
       setHtml(v,`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiErr(S.err)}`)}</div>`); hydrate(v); barLinks();
       const mm=R&&!R.comparable;
@@ -51551,7 +51834,7 @@ if(OfficeKitData.source==='real'){
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar(); };
     const bar=()=>{ if(!here(spec)) return; const r=RT.res, ok=!!(r&&RT.text.trim()); barLinks();
       const s=RT.busy?'<span class="spin"></span>Reading text…':RT.saved?savedLine(RT.saved):RT.line?esc(RT.line):r&&!r.lines.length?'No text found in this image.':ok?esc(`${OCR.summary(r)} · read on this Mac with ${READERS[r.engine]}`):RT.err&&RT.file?esc(RT.err):'Read on this Mac · nothing is uploaded';
-      ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.line=e.message; } bar(); })},
+      ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.saved=null; RT.line=e.message; } bar(); })},
         {l:'Copy text',p:1,dis:!ok,fn:paidOr(t,t.n,()=>resultCopy(RT.text).then(()=>{ RT.saved=null; RT.line='Text copied.'; toast('Text copied.'); bar(); },e=>{ RT.line=e.message; bar(); }))}],ok||RT.saved?'ok':RT.err&&RT.file?'bad':''); };
     RT.draw=draw;
     fiWire(v,spec,{draw,set:()=>{},act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT_TEXT,false); if(l[0]&&here(spec)) readText(spec,l[0]); return; } if(k==='input:text'){ RT.text=el.value; RT.line=''; RT.saved=null; bar(); } }});
@@ -52272,7 +52555,7 @@ if(OfficeKitData.source==='real'){
           add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
           panel:()=>{ R.panel=!R.panel; },
           linkopen:()=>{ R.linkOpen=!R.linkOpen; },
-          check:()=>{ if(!R.checking) checkLink(); return 'async'; },
+          check:()=>{ if(!R.checking&&gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); checkLink(); })) checkLink(); return 'async'; }, // a paid request: held without a key, like Choose files
           unlink:()=>{ R.link=null; R.url=''; R.linkMsg='Link cleared. Other selected files remain.'; R.linkBad=false; },
           tog:()=>{ if(R.running) return; const f=R.files[i]; f.checked=f.checked===false; R.finished=false; },
           fset:()=>{ const k=kindOfFile(R.files[i]); if(k&&k!==R.kind) selectKind(k); },
@@ -52413,9 +52696,12 @@ if(OfficeKitData.source==='real'){
   /* ══ Hide personal details: ui/look/hide.js draws it; the engine reads the file and makes the copy ══ */
   const PII_TYPES=new Set(Object.keys(HD_WHAT)), num=x=>typeof x==='number'&&Number.isFinite(x), whole=x=>Number.isSafeInteger(x)&&x>=0, words=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
   // The engine's answer is checked before anything of it is drawn: every find has to sit inside the file it came with.
-  function reviewOf(r){
+  // The answer names the file it is for (the engine's display name: what follows the last slash); an answer for another
+  // file is never drawn over this one (1.0.190 officekitPiiValidateScan: value.filename !== file.name).
+  const shownName=name=>String(name).replace(/\\/g,'/').split('/').pop();
+  function reviewOf(r,name){
     const wrong=()=>{ throw Error('OfficeKit could not read its own answer. Try the file again.'); }, list=x=>Array.isArray(x)?x:wrong();
-    if(!r||typeof r!=='object'||!words(r.format,8)||(r.pages===null)===(r.blocks===null)) wrong();
+    if(!r||typeof r!=='object'||r.filename!==shownName(name)||!words(r.format,8)||(r.pages===null)===(r.blocks===null)) wrong();
     const pages=r.pages&&list(r.pages), blocks=r.blocks&&list(r.blocks), long=new Map(), ids=new Set();
     if(pages&&(!pages.length||pages.length>100||pages.some(p=>!p||!(num(p.width)&&p.width>0&&num(p.height)&&p.height>0)))) wrong();
     for(const b of blocks||[]){ if(!b||!words(b.id,400)||long.has(b.id)||!words(b.where,80)||typeof b.text!=='string') wrong(); long.set(b.id,b.text.length); }
@@ -52429,7 +52715,7 @@ if(OfficeKitData.source==='real'){
   const piiForm=(file,rest={})=>{ const body=new FormData(); body.append('file',file,file.name); for(const k in rest) body.append(k,rest[k]); return body; };
   const isPic=file=>/^image\//.test(file.type)||/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file.name);
   HIDE.source={
-    async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal}))); },
+    async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal})),file.name); },
     async page(file,n,edge){
       if(isPic(file)) return URL.createObjectURL(file);
       const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),max_edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];
@@ -53965,6 +54251,10 @@ if(OfficeKitData.source==='real'){
   function syncPanel(){ const f=native(); if(!f||!unlocked()) return;
     const items=histList().filter(e=>typeof e.text==='string'&&e.text.trim()).slice(0,50).map(e=>({id:String(e.id),text:e.text,createdAt:Date.parse(e.createdAt)||0}));
     Promise.resolve(f('global_panel_set_dictations',{items})).catch(()=>{}); }
+  // 1.0.190 read History every hour: reading is what removes transcripts past the chosen period, so they leave this Mac
+  // (and the panel's memory) while the window stays on another page. Nothing is read while automatic cleanup is off.
+  const sweepHistory=()=>{ if(!histPolicy().enabled) return; histList(); syncPanel(); paint(); };
+  setInterval(sweepHistory,60*60*1000);
   // Returns the saved entry's id, or false when it could not be saved (1.0.190 saveDictationHistory).
   function saveHistory(text,source,steps,extra){
     try{ if(!HS) throw Error('Transcript history is unavailable in this window.');
@@ -53977,13 +54267,14 @@ if(OfficeKitData.source==='real'){
   // Another meeting that happens to have the same notes keeps its own copy. A coached meeting keeps its coach note's id.
   function saveMeetingNotes(r){
     const markdown=r.notes||''; if(!markdown.trim()||markdown.length>262144||!REC) return null;
-    const bad=()=>{ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
-    const loaded=REC.read(); if(!loaded||!loaded.ok) return bad();
+    // The store's own reason is shown with it, as 1.0.190 did (showRecordStoreError): a full store is fixed by deleting a saved meeting.
+    const bad=code=>{ recFail(code); say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
+    const loaded=REC.read(); if(!loaded||!loaded.ok) return bad(loaded&&loaded.code||'storage-unavailable');
     const list=loaded.state.savedResults, coach=r.coachSessionId||'', fresh=!['history','saved'].includes(r.from);
     const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
     const old=list.find(x=>x.id===r.snapshotId), title=(r.title||meetingTitle()).trim().slice(0,120);
     const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:coach?{coachSessionId:coach}:{},result:{markdown},replaceId:r.snapshotId||undefined});
-    return saved.ok?saved.snapshot.id:bad();
+    return saved.ok?saved.snapshot.id:bad(saved.code);
   }
   // The notes were made or edited. Once they are saved, what the person wrote is in them, so its draft and any audio kept for it go.
   function notesReady(){
@@ -54007,6 +54298,8 @@ if(OfficeKitData.source==='real'){
         screen:(screen&&screen.permission)||(A.native&&A.native.screen)||'unknown',source:A.meeting.source,
         hotkey:{on:!!hotkey&&!!hotkey.state&&hotkey.state!=='disabled',label:AC.hotkeyLabel(hotkey&&hotkey.key,hotkey&&hotkey.custom_binding)},
         coach:coach&&coach.settings?{enabled:!!coach.settings.enabled,paused:!!coach.settings.paused}:(A.native&&A.native.coach)||null};
+      // The microphone was allowed while a dictation shortcut was waiting for it: it is turned on now, not at the next launch.
+      const DK=window.OfficeKitDictation; if(DK&&mic&&mic.permission==='granted'&&hotkey&&hotkey.state==='disabled') DK.restoreIfWaiting().then(()=>{ const h=DK.state.hotkey; if(h&&h.state!=='disabled'&&A.native&&A.native.hotkey&&!A.native.hotkey.on){ A.native.hotkey={on:true,label:AC.hotkeyLabel(h.key,h.custom_binding)}; paint(); } }).catch(()=>{});
       if(quick&&typeof quick.listenIn==='boolean') A.coach.practice=quick.listenIn;
       if(view==='meeting'){ const s=await safe('ergonomics_get_state'), ev=s&&s.calendar&&s.calendar.selectedEvent;
         A.calendar=ev&&typeof ev.title==='string'&&ev.title.trim()?{title:ev.title.trim().slice(0,100),start:Number(ev.start)}:null; }
@@ -54121,7 +54414,7 @@ if(OfficeKitData.source==='real'){
   const RUNS=OfficeKitTasks.recorder();
   window.OfficeKitAudioRuns=Object.freeze({list:RUNS.list});
   // Push-to-talk (ui/wire/dictation.js, Phase F) saves to the same History store and refreshes the Speech Coach notes.
-  window.OfficeKitAudioHistory=Object.freeze({save:(...a)=>{ const id=saveHistory(...a); paint(); return id; },list:histList,policy:histPolicy,store:()=>HS,repaint:paint,
+  window.OfficeKitAudioHistory=Object.freeze({save:(...a)=>{ const id=saveHistory(...a); paint(); return id; },list:histList,policy:histPolicy,store:()=>HS,repaint:paint,pushToTalk:()=>pttPaint(),
     coach:()=>{ A.coach.loaded=false; if(viewOf()==='coach') refreshCoach(st.spec&&BYID[st.spec.id]); }});
   /* Work the speech engine reports on: a file, or an interrupted recording. The time done out of the length comes from the
      engine; a step it cannot measure shows only the time spent (workCard). Stop ends it in the engine, not only here. */
@@ -54315,6 +54608,14 @@ if(OfficeKitData.source==='real'){
   const recName=()=>A.rec?(BYID[TOOL[A.rec.owner]]||{n:'another tool'}).n:'';
   const resTabs=(tabs,cur)=>tabs.length<2?'':`<div class="ttabs pg-rtabs" role="tablist" aria-label="Result">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${k===cur}" data-audrt="${k}">${l}</button>`).join('')}</div>`;
   const msgLine=V=>V.msg?`<p class="pg-msg ${V.tone==='bad'?'err':V.tone||''}" role="status">${esc(V.msg)}</p>`:'';
+  // Push-to-talk on the Record card (1.0.190 #dictation-live-transcript and #dictation-transcript-status): the words
+  // while the key is held, then what became of the paste, from ui/wire/dictation.js. Drawn once with the card, then only
+  // the text is written, so each change is announced once and nothing else on the page is redrawn.
+  const pttNow=()=>{ const D=window.OfficeKitDictation; return D&&D.shown?D.shown():{live:'',text:''}; };
+  const pttHTML=()=>{ const s=pttNow(); return `<div class="au-said" data-audpttlive role="log" aria-label="What is being dictated" tabindex="0"${s.live?'':' hidden'}>${esc(s.live)}</div><p class="pg-msg" data-audpttmsg role="status">${esc(s.text)}</p>`; };
+  function pttPaint(){ const root=$('#v-tool'); if(!root||viewOf()!=='voice') return; const s=pttNow(), live=$('[data-audpttlive]',root);
+    if(live&&live.textContent!==s.live){ live.textContent=s.live; live.hidden=!s.live; live.scrollTop=live.scrollHeight; }
+    wkText($('[data-audpttmsg]',root),s.text); }
   async function copyText(view,text){
     const V=A[view]; if(!text.trim()) return;
     try{ await resultCopy(text); V.copied=true; say(view,'Copied to the clipboard.','ok'); paint(); clearTimeout(V.ct); V.ct=setTimeout(()=>{ V.copied=false; paint(); },1500); }
@@ -54434,7 +54735,7 @@ if(OfficeKitData.source==='real'){
       } else if(panel==='record'){
         const off=other||!!A.work;
         body=mine?`<div class="card rec pg-rec" data-aulive="${liveKey('voice',panel)}">${A.rec.stopping?`${workCard({key:spec.id,title:'Writing down the last words…',step:'On this Mac'})}`:`${recBtn('voice',true)}<b class="pg-mict">Stop recording</b><div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(A.rec.seconds)}</div>${levels(A.rec)}`}${WARN}<p class="pg-err" data-auerr role="status" aria-live="assertive"></p><div class="au-said" data-audlive role="log" aria-label="What is being said" tabindex="0">${liveText(A.rec)}</div></div>`
-          :(steps||`<div class="card rec pg-rec">${recBtn('voice',false,off)}<b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>
+          :(steps||`<div class="card rec pg-rec">${recBtn('voice',false,off)}<b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>${pttHTML()}
           ${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`)+interruptedHTML('voice')+(V.msg?msgLine(V):'');
       } else if(panel==='file'){
         body=steps||(A.work&&A.work.kind==='file'&&A.work.view===VIEW[spec.custom]?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div>${givenLine(V,'data-aud')||`<b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>`}${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
@@ -54761,9 +55062,14 @@ if(OfficeKitData.source==='real'){
   const make=fn=>{ try{ return fn(ls()); }catch(_){ return null; } };
   const S={dict:make(DC.dictionary),sugg:make(DC.suggestions),smart:make(DC.smart),modes:make(DC.appModes)};
   const DX={started:false,starting:false,ready:false,restoring:false,listening:false,down:'',seq:0,poll:0,
-    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false};
+    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false,preview:'',finished:0};
   const listeners=new Set();
-  const changed=()=>listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
+  // What the Voice Transcription page shows of push-to-talk (1.0.190 #dictation-live-transcript and
+  // #dictation-transcript-status): the words while the key is held, then what became of the paste. An error is the popup only.
+  const LIVE='Live preview updating on this Mac; final text is pasted when you release the shortcut.';
+  const shown=()=>({live:DX.preview,text:DX.preview?LIVE:DX.err?'':DX.status});
+  const changed=()=>{ listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
+    try{ const h=window.OfficeKitAudioHistory; if(h&&typeof h.pushToTalk==='function') h.pushToTalk(); }catch(_){ /* the page is only a view */ } };
   // 1.0.190 setDictationStatus: an error is also an error toast with Report bug (there is no dictation page).
   const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); if(err&&window.OfficeKitToastError) window.OfficeKitToastError(DX.status); };
   const entries=()=>{ try{ return S.dict?S.dict.list():[]; }catch(_){ return []; } };
@@ -54836,7 +55142,8 @@ if(OfficeKitData.source==='real'){
       DX.model=status;
       if(status.state==='preparing'&&!DX.poll) DX.poll=setInterval(()=>refreshModel().catch(()=>{}),1000);
       else if(status.state!=='preparing'&&DX.poll){ clearInterval(DX.poll); DX.poll=0; }
-      if(status.state==='ready') restoreHotkey();
+      // A model that is on this Mac reads "installed" until its first use, so that counts as much as "ready".
+      if(['installed','ready'].includes(status.state)) restoreIfWaiting();
       changed(); return status;
     }catch(e){ DX.model={state:'error',message:errText(e,'The speech model could not be checked.')}; changed(); return null; }
   }
@@ -54846,6 +55153,7 @@ if(OfficeKitData.source==='real'){
     const f=native();
     if(!f||!p||typeof p.text!=='string'||!Number.isFinite(p.audio_duration_seconds)) return;
     const seq=++DX.seq, translated=typeof p.translated_text==='string'&&p.translated_text.trim();
+    DX.preview=''; DX.finished++; // Settings reads the saved recordings again on this count (1.0.190 refreshDictationRawAudioStatus)
     say('Cleaning transcript locally…');
     try{
       const list=entries(), p2=prefs()||{};
@@ -54857,8 +55165,9 @@ if(OfficeKitData.source==='real'){
       save(result.text,DC.steps(p,result));
       const d=result.delivery_status;
       say(d==='target-changed-clipboard-retained'?'The target app changed. Your complete transcript is on the clipboard; paste it at the intended cursor.'
-        :d==='permission-required-transcript-retained'?'Paste permission is required. Your complete transcript is preserved here.'
-        :d==='paste-failed-transcript-retained'?'Paste failed. Your complete transcript is preserved here; use Copy text.'
+        // 1.0.190 said "preserved here": its page held the transcript. The new window keeps it in History.
+        :d==='permission-required-transcript-retained'?'Paste permission is required. Your complete transcript is kept in History.'
+        :d==='paste-failed-transcript-retained'?'Paste failed. Your complete transcript is kept in History; copy it from there.'
         :'Paste requested. The complete transcript remains on the clipboard if the target app needs more time.');
     }catch(e){
       if(seq!==DX.seq) return;
@@ -54876,8 +55185,13 @@ if(OfficeKitData.source==='real'){
       const h=hist(); if(h) h.coach();
     }catch(_){ /* 1.0.190 ignored a coach failure */ }
   }
-  const onAttemptFailed=p=>{ if(p&&typeof p.message==='string') save('',DC.failure(String(p.kind),p.message,p)); };
-  const onError=p=>{ const model=p&&p.speech_model===true&&typeof p.message==='string'; say(typeof p==='string'?p:model?p.message:'Local dictation failed. Try again.',true); };
+  // 1.0.190 handleNativeDictationPreview: the words so far, while the key is held. Kept in memory for the page only;
+  // never saved, pasted or logged. A new dictation's first words take the last outcome away.
+  const onPreview=p=>{ const text=p&&p.text; if(typeof text!=='string'||!text.trim()) return;
+    if(!DX.preview){ DX.status=''; DX.err=false; } DX.preview=text.slice(0,262144); changed(); };
+  const endPreview=()=>{ if(DX.preview){ DX.preview=''; changed(); } };
+  const onAttemptFailed=p=>{ endPreview(); if(p&&typeof p.message==='string') save('',DC.failure(String(p.kind),p.message,p)); };
+  const onError=p=>{ DX.preview=''; const model=p&&p.speech_model===true&&typeof p.message==='string'; say(typeof p==='string'?p:model?p.message:'Local dictation failed. Try again.',true); };
 
   // 1.0.190 createDictationEventListenerManager.connect: all or nothing, so a half-connected window never pastes twice.
   async function connect(){
@@ -54885,7 +55199,7 @@ if(OfficeKitData.source==='real'){
     if(typeof listen!=='function') return {ok:false,event:'Tauri event API'};
     if(DX.listening) return {ok:true};
     const done=[];
-    for(const [name,fn] of [['dictation-transcript',onTranscript],['dictation-transcript',onCoachTranscript],['dictation-error',onError],['dictation-attempt-failed',onAttemptFailed],['dictation-hotkey-state',()=>refreshHotkey()]]){
+    for(const [name,fn] of [['dictation-transcript',onTranscript],['dictation-transcript',onCoachTranscript],['dictation-error',onError],['dictation-attempt-failed',onAttemptFailed],['dictation-hotkey-state',()=>refreshHotkey()],['dictation-preview',onPreview]]){
       try{ const un=await listen(name,e=>fn(e&&e.payload)); if(typeof un!=='function') throw Error('Invalid event unsubscriber'); done.push(un); }
       catch(_){ for(const un of done.reverse()){ try{ await un(); }catch(_){ /* already gone */ } } return {ok:false,event:name}; }
     }
@@ -54906,11 +55220,24 @@ if(OfficeKitData.source==='real'){
       await restoreHotkey();
     }finally{ DX.starting=false; changed(); }
   }
+  /* ══ A shortcut that was switched on before access was allowed (1.0.190 refreshDictationPermissionsOnFocus and the
+     restore after a permission request): it is turned on when the window comes back from System Settings, and when
+     Settings or an audio page reads the permission as granted. Nothing is asked for a shortcut nobody switched on. ══ */
+  const waiting=()=>{ const pref=make(DC.hotkeyPref); return !!native()&&DX.ready&&!!pref&&pref.shouldEnable()&&!(DX.hotkey&&DX.hotkey.state!=='disabled'); };
+  const restoreIfWaiting=()=>waiting()?restoreHotkey():Promise.resolve();
+  let focusBusy=false;
+  function onFocus(){
+    if(focusBusy||(typeof document!=='undefined'&&document.visibilityState==='hidden')||!waiting()) return;
+    focusBusy=true; // System Settings hands focus back a moment before macOS reports the new answer
+    setTimeout(async()=>{ try{ await refreshPermissions(); await restoreHotkey(); }catch(_){ /* the next focus tries again */ }finally{ focusBusy=false; } },150);
+  }
+  if(typeof window.addEventListener==='function'){ window.addEventListener('focus',onFocus); if(typeof document!=='undefined') document.addEventListener('visibilitychange',onFocus); }
+
   // The licence: start once it is active (1.0.190 sent the paid commands again on officekit-license-active).
   const setLic_dx=setLic; setLic=function(v){ const was=unlocked(), r=setLic_dx.apply(this,arguments); if(!was&&unlocked()) start(); return r; };
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
-  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
+  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,restoreIfWaiting,apply,syncVocabulary,say,shown,
     entries,prefs,SPOKEN,spokenFor,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }
 }catch(e){ OfficeKitWiring.fail("ui/wire/dictation.js",e); }
@@ -55014,11 +55341,11 @@ if(OfficeKitData.source==='real'){
   // Allow: 1.0.190 requestAccess (the macOS prompt while it still asks, else System Settings), then read again.
   window.OfficeKitReadPerms=readPerms; // setup (ui/wire/setup.js) re-reads access while it is open
   // Every permission command is Paid (license_gate.rs): a Mac that isn't activated asks to activate and sends nothing.
-  pgAsk=async function(id){ if(!unlocked()){ activate(); return; } PG.asked[id]=true; try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
+  pgAsk=async function(id){ if(!unlocked()){ activate(); return; } PG.asked[id]=true; try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); if(DXA) await DXA.restoreIfWaiting(); pgRefresh(); };
   function syncModel(){
     const m=DXA&&DXA.state.model; if(!m||!m.model_id) return;
     const sum=SU.modelSummary(m);
-    PG.model.choice=m.model_id; PG.model.state=sum.ready?'ready':sum.busy?'downloading':m.state==='failed'?'failed':'none';
+    PG.model.choice=m.model_id; PG.model.name=typeof m.model==='string'?m.model:''; PG.model.state=sum.ready?'ready':sum.busy?'downloading':m.state==='failed'?'failed':'none';
     PG.model.pct=sum.fraction||0; PG.model.err=m.state==='failed'?m.message||'':'';
     PG.model.have=(SR.inventory||[]).filter(x=>x.removable!==false&&(x.state==='installed'||x.state==='ready')).map(x=>x.model_id);
     // While setup is open its Speech to text switch is the person's choice, applied when they leave that step.
@@ -55117,7 +55444,7 @@ if(OfficeKitData.source==='real'){
     const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
       :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
     const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
-    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}</select></div>
+    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}${SU.MODELS.some(x=>x.id===id)?'':`<option value="${esc(id)}" selected>${esc(m.model||id)}</option>`}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
       ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
@@ -55131,6 +55458,8 @@ if(OfficeKitData.source==='real'){
     const oldest=s&&Number.isFinite(s.oldestExpiresAt)?new Date(s.oldestExpiresAt*1000):null;
     SR.raw=n===0?(on?'No recordings saved yet.':'No recordings saved yet.'):`${n} recording${n===1?'':'s'} · ${((s.bytes||0)/1e6).toFixed(1)} MB · the oldest is deleted ${oldest?oldest.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'within 24 hours'}`;
   }
+  // A finished dictation may have saved a recording (1.0.190 handleNativeDictationTranscript read the line again).
+  let rawSeen=0; if(DXA) DXA.on(()=>{ const n=D().finished||0; if(n===rawSeen) return; rawSeen=n; readRaw().then(()=>{ if(st.view==='settings'&&st.sset==='dictation'&&!SR.rec) renderSettings('dictation'); }); });
 
   /* ── Dictation actions (1.0.190 toggleDictationHotkey via setup, configureDictationHotkey, selectDictation*, changeModel) ── */
   async function dictAct(key,el){
@@ -55694,7 +56023,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ say(sec,errText(e,'That change could not be saved. Nothing was changed.'),true); } redraw(sec); return; }
     if(key==='cb.autoAction'){ saveCb(sec,{autoAction:autoFrom(x.value)}); return; }
     if(key==='cb.closeAfterSeconds'||key==='cb.keepOriginalsDays'){ saveCb(sec,{[key.slice(3)]:Number(x.value)}); return; }
-    if(key==='cb.maskStyle'){ saveCb(sec,{privacy:{maskStyle:x.value}}); return; }
+    if(key==='cb.maskStyle'){ if(MASK.some(([style])=>style===x.value)) saveCb(sec,{privacy:{maskStyle:x.value}}); return; } // 1.0.190: only one of its four styles is sent
   }
   // Recording a global shortcut (1.0.190 onCaptureKey).
   async function recordKey(e){
@@ -56223,13 +56552,13 @@ if(OfficeKitData.source==='real'){
   updateBanner=function(){
     const n=$('#notice'); UPD.avail=ready();
     if(U.outcome){ const ok=U.outcome.installed===true; n.hidden=false; n.className='notice'+(ok?'':' warn'); n.dataset.okKind='outcome';
-      n.innerHTML=`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${esc(U.outcome.to)}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsinstalled">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${esc(U.outcome.from||OKV)} is still installed.`}</span>${xBtn('Hide')}`; return; }
+      noticeHtml(n,`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${esc(U.outcome.to)}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsinstalled">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${esc(U.outcome.from||OKV)} is still installed.`}</span>${xBtn('Hide')}`); return; }
     const i=U.info;
     if(ready()&&store.get(DISMISSED)!==i.latest_version){ n.hidden=false; n.className='notice'; n.dataset.okKind='update';
-      n.innerHTML=`${ico('download')}<span><b>OfficeKit ${esc(i.latest_version)} is available.</b> You have ${esc(i.current_version)}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a>${xBtn('Hide until the next version')}</span>`; return; }
+      noticeHtml(n,`${ico('download')}<span><b>OfficeKit ${esc(i.latest_version)} is available.</b> You have ${esc(i.current_version)}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a>${xBtn('Hide until the next version')}</span>`); return; }
     const c=U.comms;
     if(c&&store.get(COMMS_DISMISSED)!==c.message){ n.hidden=false; n.className='notice'+(c.tone?' '+c.tone:''); n.dataset.okKind='comms';
-      n.innerHTML=`${ico('info')}<span>${esc(c.message)}</span>${xBtn('Hide')}`; return; }
+      noticeHtml(n,`${ico('info')}<span>${esc(c.message)}</span>${xBtn('Hide')}`); return; }
     delete n.dataset.okKind;
   };
   function closeNotice(){
