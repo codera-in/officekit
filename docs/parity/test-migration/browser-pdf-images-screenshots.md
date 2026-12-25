@@ -8,7 +8,7 @@ Outcomes:
 - **NOT APPLICABLE**: the test asserted the old page's markup or layout, or a design the new window replaced.
 - **GAP**: the old window did something for the user that the new one does not. No product code was changed and no failing test was written.
 
-New specs run the shipped page (`dist-ui`). `pdf-parity`, `pdf-editor-parity` and `images-parity` use the real local API, as `pdf-backend.spec.mjs` does; `screenshot-parity` stubs the native bridge and the API, as `screenshot-real.spec.mjs` does.
+New specs run the shipped page (`dist-ui`). `pdf-parity`, `pdf-editor-parity` and `images-parity` use the real local API, as `pdf-backend.spec.mjs` does; `screenshot-parity` and `screenshot-tools-parity` stub the native bridge and the editing service, as `screenshot-real.spec.mjs` does (the Finder-drop test uses a real file and a real file selection); `screenshot-settings-parity` runs Settings on the stubbed shell of `settings-stub.mjs`.
 
 ## pdf-compress.spec.mjs
 
@@ -139,3 +139,191 @@ These tests drove three pages 1.0.190 had already folded into Resize, convert & 
 | image resize explains a server batch-work limit and lets the user retry | NOT APPLICABLE | The upload route `/api/images/resize` is not called by the new page; the batch is a file job. A job that fails: `ui-tests/images-real.spec.mjs` › a save that fails says nothing was saved and keeps the photos |
 | single image resize reads output dimensions from the real API and downloads the image | COVERED | `ui-tests/images-backend.spec.mjs` › the batch resizes two PNGs… (the saved files' real sizes are read); the After caption with its size: `ui-tests/images-real.spec.mjs` › Resize, convert & compress opens empty… |
 | EXIF cleanup returns a verified image copy and clears transient state | PORTED | `ui-tests/images-parity.spec.mjs` › Remove location: a photo that holds a camera and a place is saved without them, and the original still has them (real API; the saved JPEG has no Exif segment). What the page says before and after: `ui-tests/images-real.spec.mjs` › Remove location says what is in the photo, then that it is gone… |
+
+## image-text.spec.mjs
+
+The editor tests are in `ui-tests/screenshot-tools-parity.spec.mjs` (reader stubbed, as the old spec did); the Images › Image to text tests are in `ui-tests/images-parity.spec.mjs`.
+
+| test name | outcome | where |
+|---|---|---|
+| Copy text is the last rail tool; it reads the image, outlines the lines and copies all of them | PORTED, with one GAP | `screenshot-tools-parity` › Copy text is the last rail tool; it reads the picture once, outlines the lines, adds its own main button and copies every line. Save no longer steps down: Gap 4. |
+| click, ⇧-click and ⌘C copy only the chosen lines, in reading order; Esc clears, then leaves | PORTED | `screenshot-tools-parity` › Copy text: a click, a ⇧-click and ⌘C copy only the chosen lines… |
+| a drag box chooses the lines it touches, and choosing another tool leaves Copy text | PORTED | `screenshot-tools-parity` › Copy text: a dragged box chooses the lines it touches… |
+| when no reader is available the editor says so and leaves the tool | PORTED | `screenshot-tools-parity` › Copy text: when no reader is available the editor says so and leaves the tool |
+| Images › Image to text: Choose image, the text appears editable, Copy text and Download .txt | PORTED | `images-parity` › Image to text: a pasted picture with no name is read, the text can be mended… (Download .txt goes through the Mac's save panel) |
+| Images › Image to text: a read that finishes after leaving the view says nothing in the next one | PORTED | `images-parity` › Image to text: a slow read of an earlier picture never replaces… |
+| Images › Image to text: when no reader is available the bar says so and both buttons stay off | COVERED | `ui-tests/images-real.spec.mjs` › Image to text reads… (the 503 case) |
+| at the 1100 x 760 minimum window every rail tool, Copy text last, fits above the dock without moving the page | PORTED | `screenshot-tools-parity` › at the 1100 × 760 minimum window every rail tool, Copy text last, fits above the bar… |
+| Images › Image to text: a pasted image with no name is read, and Download .txt names the file after it | PORTED | `images-parity` › Image to text: a pasted picture with no name is read… |
+| Images › Image to text: a dropped image is read once | PORTED | `images-parity` › Image to text: a dropped picture is read once… |
+| Images › Image to text: a slow read of an earlier image never replaces the text of the one chosen after it | PORTED | `images-parity` › Image to text: a slow read of an earlier picture never replaces… |
+| Images › Image to text: an image the reader cannot read is stated in the bar | PORTED | `images-parity` › Image to text: a dropped picture is read once… (the 422 part) |
+| Images › Image to text: an image with no text says so in the bar, and Copy stays off | COVERED | `ui-tests/images-real.spec.mjs` › Image to text with nothing found…; also the "no text" part of the dropped-picture test above |
+
+## remove-background.spec.mjs
+
+All in `ui-tests/screenshot-tools-parity.spec.mjs`, with `remove_background_status`, `_analyze` and `_apply` stood in for, as the old spec did.
+
+| test name | outcome | where |
+|---|---|---|
+| Remove background sits just before Frame and Copy text at the end of the rail, 40 px, and greyed out with the reason when it cannot run | PORTED | › Remove background sits before Frame and Copy text at the end of the rail, the size of the other tools, and is off when this Mac cannot run it. The rail is 36 px now, so the size is compared with Frame's. The reason is asserted on `aria-label`; that it no longer shows on hover is already recorded (`node-media-images-dictation.md` › Screenshot editor: the reason Remove background is unavailable…). |
+| without the desktop app the tool says so instead of failing | PORTED | › Remove background without the desktop app is off and says it needs the app… (the test takes the shell away and has the tool ask again; the reason is read from `aria-label`) |
+| choosing it finds subjects at once; click keeps or drops one; the bar keeps to three counted buttons | PORTED | › Remove background finds the subjects at once; a click keeps or drops one, the last one cannot be dropped, and the bar shows one button |
+| Remove background replaces the image as one undoable step; None, White or a colour is sent to the native side | PORTED | › Remove background replaces the picture as one step that Undo and Redo cross… The editor's state is not on `window` any more, so the step is seen through Undo, Redo and the picture's size. |
+| a custom colour and the transparent default are validated before they leave the page | PORTED | › Remove background: a color of your own is sent in capitals, with every subject kept |
+| no subject says so in plain words and leaves the image and the tool as they were | PORTED | › Remove background: no subject is said in plain words… |
+| a single subject needs no choosing; Shift+R starts it and Esc cancels | PORTED | same test (second half) |
+| a subject that covers the whole image is a screenshot: nothing is cut, and Crop opens with Panel on | PORTED | › Remove background on a screenshot (one subject covering it all) cuts nothing and opens Crop with Panel on |
+
+## screenshot-editor.spec.mjs
+
+Ported tests are in `ui-tests/screenshot-parity.spec.mjs`. The service is stood in for (the old spec did the same); the real service is driven by `ui-tests/screenshot-real.spec.mjs` and `editors-backend.spec.mjs`. The editor's state object is no longer on `window`, so each test reads what the editor sends for its preview (`/api/screenshot/edit`) and what the page shows.
+
+| test name | outcome | where |
+|---|---|---|
+| the editor saves with Copy and Save only; the Media Toolkit handoff waits for the Save format choice | COVERED | `tests/app-screenshot-parity.test.mjs` › the loaded editor shows Copy and Save in its bar… and › Save and its format caret are one button…; `ui-tests/screenshot-real.spec.mjs` › PNG · optimized hands the edited copy to the Media Toolkit… |
+| rectangle and text annotations can be drawn and exported from the editor | PORTED | › a rectangle is drawn by dragging and a text note by clicking, and Save saves both |
+| placing text returns to Select so another click moves it instead of duplicating it | PORTED | › placing text returns to Select… |
+| a new text box starts empty, so extra clicks never save a copy of the last text | PORTED | › a new text box starts empty, and an empty one saves nothing |
+| Freehand draws the pointer path live instead of showing a rectangular region | PORTED | › Pen draws the pointer's path while it moves, not a box |
+| directional stamps, rotation, pixelation and annotation erasing compose through undoable edits | PORTED | › a stamp, a quarter turn, a pixelated area and the eraser are each one edit… |
+| zoom scales a large fitted image by one step instead of its backing pixel size | PORTED | › ⌘= zooms in by a fifth, ⌘− back and ⌘0 fits; a large fitted picture grows by one step… |
+| the Save menu offers four formats, and Save exports the chosen WebP with Copy still available | PORTED | › the Save menu offers four formats, Escape closes it, and Save writes the chosen WebP |
+| ControlOrMeta+S saves in the chosen format | PORTED | › ⌘S saves in the chosen format without another click |
+| Enter in the text editor adds a line, the overlay shows both lines, and Escape commits them as one text mark | PORTED | › Enter in the text box adds a line, and Escape keeps both lines as one note |
+| Copy image shows a success toast and surfaces clipboard failures | PORTED | › Copy puts the edited picture on the clipboard and says so; a clipboard that refuses is said too. That the failure is a plain toast without Report bug is already recorded (`node-media-images-dictation.md` › Screenshot editor: a failed Copy is a plain toast). |
+| screenshot editor pastes an image and clears it without calling the processor | PORTED | › a pasted picture opens without the service being asked, and Clear image empties the editor |
+| screenshot editor reads a clipboard image from the native Tauri bridge on explicit paste | PORTED | › Paste from clipboard reads the picture the Mac's clipboard holds |
+| at the 1100 x 800 minimum the canvas stays above the dock, the rail stays put and the image name truncates | PORTED | › at the 1100 × 800 window the picture stays above the bar, the rail keeps its width and the file name is set to end in an ellipsis |
+| screenshot editor crops, blurs, masks, undoes, redoes and exports an opaque PNG | PORTED | › blur, undo and redo, a crop applied with Enter and a mask in a chosen color are saved as PNG, then as JPEG |
+| PNG · optimized sends the edited PNG to Media Toolkit and keeps the editor image (QA-3) | COVERED | `ui-tests/screenshot-real.spec.mjs` › PNG · optimized hands the edited copy to the Media Toolkit as 1.0.190 did… |
+| an image dragged over the empty editor highlights the drop zone, and dropping it opens the image (SE-1, QA-4) | PORTED | › a file dragged over the empty editor lights the drop zone and is accepted; dragged text is neither; a dropped picture opens |
+| crop shows Apply crop and Cancel, hides Copy and Save, Esc restores them, and Apply makes a smaller image | PORTED | › a pending crop shows Apply crop and Cancel in place of Copy and Save… |
+| while dragging a rectangle, the mark is drawn as an SVG shape over the canvas | PORTED | › while a rectangle is dragged it is drawn as a shape over the picture |
+| holding Space pans, and releasing it restores the previous tool | PORTED | › holding Space pans, and letting go gives the tool back |
+| ? opens the shortcut sheet and Escape closes it | PORTED | › ? opens the shortcut sheet and Escape closes it |
+| the rail tooltips show their letters and the Pan tool is gone | PORTED | › the rail's tools are one size on one vertical line, and each says its key; Pan gone is also `tests/app-screenshot-parity.test.mjs` › the editor has no More menu, Pan tool… |
+| tool rail buttons share one 40px square and one vertical axis | PORTED | same rail test. The square is 36 px in the new rail, so the test asserts one size and one axis, not 40. |
+| options bar controls share uniform height and precise vertical center alignment | PORTED | › the options strip shows only the chosen tool's controls, on one line (the controls' centres are compared; the old 28 px height was a rule of the old stylesheet) |
+| the options strip shows only the active tool controls when switching Rectangle, Mask and Blur | PORTED | same test |
+| the shortcut picker is in Settings, not the empty state, and changing it sends screenshot_shortcut_configure | COVERED | `ui-tests/settings-mac-real.spec.mjs` › Screenshots: the capture bar as saved, and each change… (sends `{choice: 2}`); `tests/app-screenshot-parity.test.mjs` › the editor has no … shortcut picker |
+| the counted buttons are exactly the ones each editor state shows (QA-2, AGENTS.md Button Limit) | PORTED | › the counted buttons are exactly the ones each editor state shows |
+| Escape closes an open Save menu (QA-2) | PORTED | › the Save menu offers four formats, Escape closes it… |
+| ⌘= zooms in, ⌘− zooms out by about a fifth, and ⌘0 fits the image (QA-5, SE-10) | PORTED | › ⌘= zooms in by a fifth, ⌘− back and ⌘0 fits… |
+| the Shapes flyout items take the pointer, only its summary reads as pressed, and Rounded has an icon (PM-17, UX-2) | PORTED | › the Shapes list, the Outline and Border popovers and Position… take the pointer |
+| the Outline and Border popovers take the pointer from the options strip (UX-17) | PORTED | same test |
+| Position… opens its X, Y, W and H inputs by pointer (UX-3, SE-6) | PORTED | same test |
+| at 1100 x 800 with a mark selected the strip fits: Position… and Delete are on screen and take the pointer (UX-18, SE-12) | PORTED | › at 1100 × 800 with a mark selected the strip fits: nothing overlaps… |
+| at 900 px with a mark selected no strip items overlap (UX-18) | NOT APPLICABLE | The window cannot be narrower than 1100 px (`src-tauri/tauri.conf.json:18`); the overlap check runs at 1100 in the test above. |
+| Enter on a focused "Cancel" cancels a pending crop instead of applying it (CR-17) | PORTED | › a pending crop shows Apply crop and Cancel… |
+| a one-line text box stays one line tall and inside the image (UX-11) | PORTED | › a one-line text box stays one line tall and inside the picture |
+| a text drag does not highlight the drop zone, and a file drag does (QA-10) | PORTED | › a file dragged over the empty editor lights the drop zone… |
+| dragover over an empty editor is accepted for files and not for text (QA-10) | PORTED | same test |
+| a drop onto a loaded editor does not replace the image (QA-10) | PORTED | › a picture dropped on a loaded editor, or while another is still opening, does not replace it… |
+| a second image dropped while the first is still loading does not replace it | PORTED | same test |
+| dropping a non-image file on the empty editor names the formats it takes (QA-10) | PORTED | same test |
+| a click with Stamp places one stamp, a second click another, and the tool stays on Stamp (SF-1) | PORTED | › a click with Stamp places one stamp… |
+| frame swatches are 18 px and all of them show at the window minimum | PORTED | › Frame: the swatches are 18 px and all show at the window minimum… |
+| Frame previews the backdrop, reads "framed" in the file bar, and Save sends it as the last edit (SF-5 … SF-7) | PORTED | › Frame shows the backdrop, reads "framed" in the file bar, and Save and Copy send it as the last edit; No frame removes it |
+| Shift+C finds the edges of a plain margin and proposes them as the pending crop (SF-10, SF-11) | PORTED | › ⇧C finds the edges of a plain margin and proposes them as the pending crop… |
+
+Added while checking AGENTS.md's approved annotation list, with no parked test behind it: › Highlight and Circle are drawn by dragging, and a stamp that is dragged becomes a callout.
+
+## screenshot-panel-crop.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| Crop › Panel: a click on the tweet proposes the card, Enter keeps only the card | PORTED | `ui-tests/screenshot-parity.spec.mjs` › Crop › Panel sits beside Auto; a click on the card's text proposes the card, and Enter keeps only the card |
+| Crop › Panel: a click on the page says there is no separate panel and proposes nothing; a drag still crops | PORTED | `ui-tests/screenshot-parity.spec.mjs` › Crop › Panel (⇧P): a click on the page itself says there is no separate panel… |
+| the Frame strip's Shadow switch keeps its own proportions on the 28 px line | NOT APPLICABLE | The old rule kept a switch-shaped control from being stretched by the strip's 28 px rule. Shadow is a 12 px checkbox with `role="switch"` in the new strip and there is no 28 px rule. That it sits on the strip's line is in › Frame: the swatches are 18 px…; its size is in `tests/app-screenshot-parity.test.mjs` › the Crop strip has Panel beside Auto… |
+
+## screenshot-native-drop.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| a native drag of an image over the empty editor highlights the drop zone; a text drag does not; leaving clears it | PORTED | `ui-tests/screenshot-tools-parity.spec.mjs` › a native drag of a picture over the empty editor lights the drop zone, a text file does not, and leaving clears it |
+| a native drop of one image on the empty editor opens it in the editor, not File intake (SE-1, PM-1) | PORTED | `ui-tests/screenshot-tools-parity.spec.mjs` › a real picture dropped from Finder on the empty editor opens in it, not in the tool choice… (a real file and a real file selection from the API) |
+| a native drop of a non-image file still goes to File intake | PORTED | same test (the text file) |
+
+## screenshot-capture-bar-routing.spec.mjs
+
+| test name | outcome | where |
+|---|---|---|
+| a capture-bar edit opens the editor on the Screenshot tab with the image and Crop selected | COVERED | `ui-tests/screenshot-real.spec.mjs` › a capture from the capture bar or the screenshot shortcut opens in the editor with its tool, also while it is open |
+| in a build without the Screenshot tool, a capture-bar edit leaves the page as it is | PORTED | `ui-tests/screenshot-tools-parity.spec.mjs` › a capture-bar edit in a build without the Image editor opens nothing and says the tool is not in this build |
+| a capture-bar edit with a malformed image shows the error on the Screenshot tab | PORTED | `ui-tests/screenshot-tools-parity.spec.mjs` › a capture-bar edit whose picture cannot be decoded opens the editor, says why, and shows no picture (the sentence is now "The capture could not be opened.") |
+| a capture-bar settings event opens Settings with the capture bar card in view | COVERED | `ui-tests/native-real.spec.mjs` › capture bar, launcher, notices, meeting card and media hand-offs open their page; `tests/app-native.test.mjs` (`capture-bar-settings` → Settings › Screenshots) |
+| the media clipboard loop makes no clipboard read while the capture bar owns it, and says so | GAP (already recorded) | `node-media-images-dictation.md` › Media Toolkit: clipboard monitoring (known): the loop and its note are not in the new page |
+| the media clipboard note is hidden when the capture bar does not own the clipboard | GAP (already recorded) | same |
+
+## screenshot-capture-bar.spec.mjs
+
+The capture bar's settings are rows of Settings › Screenshots now, not a card. Node: `tests/app-capture-bar-parity.test.mjs` (the pane's own code, against the old card's fixture). Browser: `ui-tests/settings-mac-real.spec.mjs` › Screenshots: the capture bar as saved, and each change through capture_bar_settings_save ("live Settings" below) and the new `ui-tests/screenshot-settings-parity.spec.mjs` ("settings-parity" below).
+
+| test name | outcome | where |
+|---|---|---|
+| the Capture bar section renders its twelve rows with the saved values | COVERED | live Settings; Node per-scenario tests (rows and values against the old card's fixture) |
+| the corner options sit in the shared segmented control | PORTED | settings-parity › each capture bar switch and choice saves only its own field, and the corner pressed is the corner shown |
+| the shortcut help names the capture shortcut chosen in the Screenshot editor | PORTED | settings-parity › the capture shortcut's help names the shortcut chosen above it |
+| auto-compress lists the image pipelines only and keeps the fixed choices without PNG | PORTED | settings-parity › Auto-compress lists the fixed choices without PNG and only the image pipelines… |
+| a saved pipeline that is no longer listed still shows as the saved choice | PORTED | settings-parity › a saved pipeline that is no longer listed still shows as the saved choice… |
+| the section is hidden when the native settings read fails, with no error text | PORTED | settings-parity › when the capture bar's settings cannot be read its rows are left out, with no error text |
+| the macOS screenshot help names the folder the native side returns | COVERED | live Settings (`Watches ~/Pictures/Shots`) |
+| the master switch saves only enabled | PORTED | settings-parity › each capture bar switch and choice saves only its own field… |
+| the OfficeKit capture shortcut switch saves only sources.shortcut | PORTED | same test |
+| toggling macOS screenshots saves only that field | PORTED | same test |
+| the clipboard switch saves only sources.clipboard | PORTED | same test |
+| the trim copied text switch in Clipboard & snippets saves only trimCopiedText | PORTED | settings-parity › Trim copied text, in Clipboard & snippets, saves only its own field, also while the capture bar is off |
+| trimming copied text works with the capture bar off | PORTED | same test |
+| auto-compress saves compress | PORTED | settings-parity › each capture bar switch and choice… |
+| auto-compress saves convert to WebP | COVERED | `tests/app-capture-bar-parity.test.mjs` › the other controls send what 1.0.190 sent: sources, auto action, close delay, kept days and corner |
+| auto-compress saves the pipeline by its UUID | PORTED | settings-parity › Auto-compress lists… and saves a pipeline by its id |
+| auto-compress saves off | COVERED | Node › the other controls send what 1.0.190 sent… |
+| choosing a close delay saves closeAfterSeconds | PORTED | settings-parity › each capture bar switch and choice… |
+| choosing Never until dismissed saves closeAfterSeconds 0 | COVERED | Node › the other controls send what 1.0.190 sent… |
+| choosing 30 days for originals saves keepOriginalsDays | COVERED | Node › the other controls send what 1.0.190 sent… |
+| choosing a corner saves the corner and presses that option | PORTED | settings-parity › each capture bar switch and choice… |
+| with the bar off only the master switch shows | PORTED | same test (after the master switch is turned off) |
+| with the bar on every row shows, sources first, then behaviour | COVERED | Node per-scenario tests (row order against the fixture); live Settings |
+| the Privacy group shows its defaults and each control saves only its field | COVERED | Node › the saved privacy values show… and › each Privacy control saves only its own field… |
+| settings saved before Mask PII show the Privacy defaults | COVERED | Node › the saved privacy values show, and the defaults show for settings without a privacy block |
+| turning the bar on with no source on also turns on macOS screenshots | COVERED | Node › turning the bar on with no source chosen also turns on macOS screenshots |
+| turning the bar on keeps the sources already chosen | COVERED | Node › the other controls send what 1.0.190 sent… (the switch sends only `enabled` when a source is on) |
+| the Screenshot editor holds no capture bar settings, only a link that opens them in Settings | PORTED, with one GAP | settings-parity › the Image editor holds no capture bar settings; its Image menu has a link that opens them in Settings › Screenshots. The link on the empty editor is hidden: Gap 5. |
+| a failed save puts the control back and shows the error under the section | COVERED | Node › a refused save puts the saved value back and says why |
+| the section adds no counted buttons | COVERED and PORTED | Node › the Capture bar card adds no counted buttons; settings-parity asserts `buttonCount` ≤ 3 on the pane |
+| the section is hidden when there is no native app | PORTED | settings-parity › when the capture bar's settings are not there its rows are left out, with no error text |
+
+## Approved Screenshot Editor behaviour (AGENTS.md) and where it is tested now
+
+| behaviour | live test |
+|---|---|
+| Text, Rectangle | `screenshot-parity` › a rectangle is drawn by dragging and a text note by clicking… |
+| Highlight, Circle | `screenshot-parity` › Highlight and Circle are drawn by dragging… |
+| Crop, blur, opaque mask | `screenshot-parity` › blur, undo and redo, a crop applied with Enter and a mask in a chosen color… |
+| A stamp places on a click; a drag draws a callout | `screenshot-parity` › a click with Stamp places one stamp… and › Highlight and Circle…, and a stamp that is dragged becomes a callout |
+| Frame backdrop, included in Copy and Save | `screenshot-parity` › Frame shows the backdrop… Save and Copy send it as the last edit |
+| Crop › Auto (⇧C) | `screenshot-parity` › ⇧C finds the edges of a plain margin… |
+| Copy text through `POST /api/image-texts`: rail tool G | `screenshot-tools-parity` › Copy text… (4 tests); `screenshot-real` › Copy text (G) reads the text through /api/image-texts… |
+| Copy text: Images › Image to text | `images-parity` › Image to text… (3 tests); `images-real` › Image to text reads… |
+| Copy text: capture bar File › Copy text | Native panel, not this window: no browser test can reach it. Not checked in this batch. |
+| Crop › Panel (⇧P) | `screenshot-parity` › Crop › Panel… (2 tests) |
+| Remove background on a UI screenshot turns Panel on | `screenshot-tools-parity` › Remove background on a screenshot (one subject covering it all) cuts nothing and opens Crop with Panel on |
+
+## Gaps
+
+New in this batch. Product code was not changed.
+
+**Gap 1. Protect PDF: the password boxes are never marked invalid.** `pdf-protect.spec.mjs` › "validation marks the fields and keeps the action disabled" asserted `aria-invalid="true"` on the password and the confirm box when they are too short or differ. The new page only writes a note under them (`fxNote`, `ui/proto/polish.js:315`; `protectCheck`, `ui/proto/parity-fix-pdfcalc.js:102-107`) and sets no `aria-invalid`. A screen reader user is not told which box is wrong.
+
+**Gap 2. Image ↔ data URI: text the server refuses still reads as fine.** `image-data-uri-recovery.spec.mjs` asserted that after a 422 the text box has `aria-invalid="true"` and the line under it shows the server's message. Now, after the refusal, the box has no `aria-invalid`, the line under it still says "Looks like an image data URI." in the ok tone, and the error line reads "The file contents do not match its image type. Report bug". `ui/wire/images.js:384,392` set the invalid state only for the page's own checks. The user sees a green hint beside an error, and is offered a bug report for a mistake in their own input.
+
+**Gap 3. Resize, convert & compress: a broken picture offers Report bug.** `image-conversion.spec.mjs` › "reports malformed image input…" (approved 2026-12-01) asserted that a rejected file carries no Report bug. The batch preview now shows "This image could not be processed. Report bug" (`ui/wire/images.js:159` draws it as `role="alert"`; `ui/proto/parity-fix-app.js:330` adds the link to every alert). A damaged file is not a defect of the app.
+
+**Gap 4. Image editor › Copy text: Save does not step down.** `image-text.spec.mjs` › "Copy text is the last rail tool…" asserted that while Copy text is on, Copy text is the bar's primary button and Save is not. The editor's code still swaps `btn-primary` for `btn-outline` on Save (`assets/officekit-screenshot-text.js:150-151`), but the new markup gives Save the class `primary` (`ui/wire/screenshot.js:162`) and no stylesheet has a `btn-outline` rule. Measured: both Copy text and Save are filled indigo (`rgb(79, 70, 229)`) at the same time. Two primary buttons sit side by side, against "one primary action" in the house rules.
+
+**Gap 5. Image editor: the empty editor has no way to the capture bar's settings.** `screenshot-capture-bar.spec.mjs` › "the Screenshot editor holds no capture bar settings, only a link that opens them in Settings" clicked "Capture bar settings" on the empty editor. The link is in the new markup with `hidden` (`ui/wire/screenshot.js:24`) and nothing shows it; the click handler for it is still wired (`ui/wire/screenshot.js:277`). The same link in the Image menu works, but that menu only exists once a picture is loaded. If hiding it was a design decision, it is not written down in `docs/parity/` or `DESIGN_SYSTEM.md`.
+
+Found while porting, with no parked test behind it:
+
+- **Images › Image to text: a save that fails after one that worked still says "Saved".** The bar prefers the last saved name over the newer failure line (`ui/wire/images.js:458-459`: the catch sets only `RT.line`, and the bar shows `RT.saved` first).
