@@ -584,6 +584,32 @@ test('Clipboard: with 64 apps skipped, ticking one more is refused in words and 
   expect(posts).toEqual([]);
 });
 
+/* ── a Tools tile that opens Settings says so (legacy general-settings.spec "the tool catalogue labels Mac features
+   and its search lists matching settings first") ── */
+
+test('Tools: the Launcher tile reads "Mac feature · opens in Settings" in Grid and in List, and its press opens Settings › Launcher', async ({ page }) => {
+  const problems = await start(page, { tools: [rec('global_launcher', 'Launcher', 'Developer Tools'), rec('loan_emi', 'Loan EMI', 'Calculators'), rec('clipboard_manager', 'Clipboard', 'Developer Tools')] });
+  await page.locator('.tbar [data-nav="tools"]').click();
+  const tile = page.locator('#wall .tl[data-tool="global_launcher"]');
+  // Whichever group of Tools holds it.
+  for (const group of await page.locator('#nav [data-cat]').evaluateAll(all => all.map(b => b.dataset.cat))) { await goGroup(page, group); if (await tile.count()) break; }
+  await expect(tile).toBeVisible();
+  const line = tile.locator('.nm > span');
+  await expect(line).toHaveText('Mac feature · opens in Settings');
+  await expect(line).toBeVisible();
+  await expect(tile).toHaveAccessibleName(/Mac feature · opens in Settings/);
+  // A tool with a page of its own, in the same group, keeps its own line.
+  await expect(page.locator('#wall .tl[data-tool="clipboard_manager"] .nm > span')).not.toHaveText('Mac feature · opens in Settings');
+  await page.locator('[data-ok-view="List"]').click();
+  await expect(line).toHaveText('Mac feature · opens in Settings');
+  await expect(line).toBeVisible();
+  expect(await buttonCount(page)).toBe(0);
+  await tile.click();
+  await expect(page.locator('#v-settings')).toBeVisible();
+  await expect(page.locator('#v-settings .snav [aria-current="page"]')).toHaveText(/Launcher/);
+  expect(problems).toEqual([]);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec "every allowed registry tool … uses a
    visible … focus cue"). WebKit does not match :focus-visible on a date or time field. ── */
 

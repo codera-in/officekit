@@ -123,9 +123,12 @@ function groupJobs(c){
   return [...jobs];
 }
 const whatOf=t=>OfficeKitLook.WHAT[t.id]||t.d;
+// A tool with no page of its own, whose press opens a Settings page (the launcher), says so on its tile, as 1.0.190's
+// catalogue did: the press leaves Tools.
+const toSettings=id=>{ const s=SPECS[id]; return !!s&&s.custom==='launcher'; };
 function toolCard(id,o={}){
   const t=BYID[id]; if(!t) return ''; const name=o.full?callOf(t):nameOf(t);
-  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b><span>${esc(whatOf(t))}</span></span></button>${nlStar(id)}</div>`;
+  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b><span>${toSettings(id)?'Mac feature · opens in Settings':esc(whatOf(t))}</span></span></button>${nlStar(id)}</div>`;
 }
 /* The groups share rows so that every row is full from edge to edge, whatever the window's width: groups keep their order,
    and of all the splits the one whose cards are most alike, and near 270 px, wins. A group too long for one row takes as many as it needs. */

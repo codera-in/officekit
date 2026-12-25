@@ -405,6 +405,25 @@ test('when the installed apps cannot be listed the pane says so, offers no searc
   assert.match(failed.html(), /data-sk="py\.skip\.open"/);
 });
 
+/* ── a Tools tile that opens Settings says so (legacy general-settings.spec "the tool catalogue labels Mac
+   features…": "Mac feature · opens in Settings") ── */
+
+test('the tile of a tool that opens a Settings page reads "Mac feature · opens in Settings"; a tool with a page of its own keeps its description', async () => {
+  const app = await open({ routes: { '/api/tools/search': { tools: [...CATALOGUE.tools, { id: 'global_launcher', name: 'Launcher', category: 'Developer Tools', desc: 'Find apps and tools' }] } } });
+  app.run("navTo('tools')"); await app.settle();
+  // The line under the tile's name, in whichever group of Tools the tile stands.
+  const tile = id => { for (const group of app.run('catGroups()')) { app.run(`openCat(${JSON.stringify(group)})`);
+    const m = new RegExp(`<button class="tl nl-tc" data-tool="${id}">[\\s\\S]*?<span class="nm"><b>[\\s\\S]*?</b><span>([^<]*)</span>`).exec(app.el('#wall').innerHTML); if (m) return m[1]; } return null; };
+  assert.equal(tile('global_launcher'), 'Mac feature · opens in Settings');
+  assert.notEqual(tile('loan_emi'), 'Mac feature · opens in Settings');
+  assert.ok(tile('loan_emi'));
+  // It is said of exactly the tools whose press goes to Settings.
+  const says = app.run("Object.keys(BYID).filter(id=>toolCard(id).includes('opens in Settings'))");
+  const goes = app.run("Object.keys(BYID).filter(id=>{ const s=SPECS[id]; if(!s||!s.custom||!BESPOKE[s.custom]) return false; const was=renderSettings; let went=false; renderSettings=()=>{ went=true; }; try{ if(BESPOKE[s.custom].length===0) BESPOKE[s.custom](); }catch(_){ } renderSettings=was; return went; })");
+  assert.deepEqual([...says], [...goes]);
+  assert.deepEqual([...says], ['global_launcher']);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */
 
 test('the stylesheet gives a focused date or time field the ring of the fields beside it, without waiting for :focus-visible', () => {
