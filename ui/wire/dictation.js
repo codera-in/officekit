@@ -25,7 +25,11 @@ if(OfficeKitData.source==='real'){
   const DX={started:false,starting:false,ready:false,restoring:false,listening:false,down:'',seq:0,poll:0,
     hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false};
   const listeners=new Set();
-  const changed=()=>listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
+  // What the Voice Transcription page shows of push-to-talk (1.0.190 #dictation-transcript-status): what became of the
+  // paste. An error is the popup only.
+  const shown=()=>({live:'',text:DX.err?'':DX.status});
+  const changed=()=>{ listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
+    try{ const h=window.OfficeKitAudioHistory; if(h&&typeof h.pushToTalk==='function') h.pushToTalk(); }catch(_){ /* the page is only a view */ } };
   // 1.0.190 setDictationStatus: an error is also an error toast with Report bug (there is no dictation page).
   const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); if(err&&window.OfficeKitToastError) window.OfficeKitToastError(DX.status); };
   const entries=()=>{ try{ return S.dict?S.dict.list():[]; }catch(_){ return []; } };
@@ -119,8 +123,9 @@ if(OfficeKitData.source==='real'){
       save(result.text,DC.steps(p,result));
       const d=result.delivery_status;
       say(d==='target-changed-clipboard-retained'?'The target app changed. Your complete transcript is on the clipboard; paste it at the intended cursor.'
-        :d==='permission-required-transcript-retained'?'Paste permission is required. Your complete transcript is preserved here.'
-        :d==='paste-failed-transcript-retained'?'Paste failed. Your complete transcript is preserved here; use Copy text.'
+        // 1.0.190 said "preserved here": its page held the transcript. The new window keeps it in History.
+        :d==='permission-required-transcript-retained'?'Paste permission is required. Your complete transcript is kept in History.'
+        :d==='paste-failed-transcript-retained'?'Paste failed. Your complete transcript is kept in History; copy it from there.'
         :'Paste requested. The complete transcript remains on the clipboard if the target app needs more time.');
     }catch(e){
       if(seq!==DX.seq) return;
@@ -172,6 +177,6 @@ if(OfficeKitData.source==='real'){
   const setLic_dx=setLic; setLic=function(v){ const was=unlocked(), r=setLic_dx.apply(this,arguments); if(!was&&unlocked()) start(); return r; };
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
-  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
+  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,shown,
     entries,prefs,SPOKEN,spokenFor,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }

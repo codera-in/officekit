@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import { DICTATION_API, dictationCodeSource } from '../scripts/build-app-ui.mjs';
+
+// The dictation gaps recorded in docs/parity/test-migration/node-media-images-dictation.md (Gaps › Dictation, and the
+// two dictation lines under Media, audio and meetings), closed on 2026-12-25. ui/wire/dictation.js runs whole on a
+// stand-in shell, as in tests/app-dictation-parity.test.mjs; this one also has a window that can gain focus, timers
+// that the test runs by hand, and the hook the Voice Transcription page gives push-to-talk. No transcript is logged.
+const read = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+const cuts = dictationCodeSource(read('legacy/index.html'));
+const wire = read('ui/wire/dictation.js');
+const plain = value => JSON.parse(JSON.stringify(value === undefined ? null : value));
+const settle = async () => { for (let i = 0; i < 40; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+const NATIVE = {
+  app_settings_status: () => null,
+  dictation_model_status: () => ({ model_id: 'parakeet_v3', state: 'ready', message: 'Model ready.' }),
+  dictation_model_select: args => ({ model_id: args.modelId, state: 'installed', message: 'Stored locally' }),
+  dictation_set_spoken_language: args => args.language,
+  dictation_microphone_permission: () => ({ permission: 'granted' }),
+  dictation_accessibility_permission: () => ({ permission: 'granted' }),
+  dictation_hotkey_status: () => ({ key: 'left_option', state: 'disabled' }),
+  dictation_hotkey_enable: () => ({ key: 'left_option', state: 'ready' }),
+  dictation_cleanup_and_paste: () => ({ text: 'Cleaned words.', delivery_status: 'paste-requested-clipboard-retained' }),
+};
+
+async function startDictation({ stored = {}, native = {} } = {}) {
+  const values = new Map(Object.entries(stored));
+  const localStorage = { getItem: key => (values.has(key) ? values.get(key) : null), setItem: (key, value) => { values.set(key, String(value)); }, removeItem: key => { values.delete(key); } };
+  const calls = [], listeners = {}, toasts = [], saved = [], timers = [], on = {}, drawn = [];
+  const answers = { ...NATIVE, ...native };
+  const invoke = async (command, args) => { calls.push([command, plain(args)]); return answers[command] ? answers[command](args) : null; };
+  const document = { visibilityState: 'visible', addEventListener: (name, fn) => { on[`document:${name}`] = fn; } };
+  const window = {
+    localStorage,
+    addEventListener: (name, fn) => { on[`window:${name}`] = fn; },
+    OfficeKitToastError: message => toasts.push(message),
+    // The Voice Transcription page (ui/wire/audio.js) gives push-to-talk one hook: draw what it has to show.
+    OfficeKitAudioHistory: { save: (...entry) => { saved.push(plain(entry)); return 'saved'; }, coach() {}, pushToTalk: () => drawn.push(plain(window.OfficeKitDictation.shown())) },
+    __TAURI__: { core: { invoke }, event: { listen: async (name, fn) => { (listeners[name] ||= []).push(fn); return () => {}; } } },
+  };
+  const page = { window, document, localStorage, OfficeKitData: { source: 'real' }, setTimeout: (fn, ms) => { timers.push([fn, ms]); return timers.length; }, setInterval: () => 1, clearInterval() {} };
+  vm.createContext(page);
+  vm.runInContext(`const OfficeKitDictationCode=(()=>{
+const window={get localStorage(){ try{ return globalThis.localStorage; }catch(_){ return null; } }};
+let dictationSmartPreferencesStore=null;
+${cuts}
+return Object.freeze(${DICTATION_API});
+})();
+const st={lic:'active'}; const unlocked=()=>st.lic==='active'; let setLic=v=>{ st.lic=v; };
+${wire}`, page);
+  await settle();
+  const dictation = window.OfficeKitDictation;
+  const sent = command => calls.filter(([name]) => name === command).map(([, args]) => args);
+  const emit = async (name, payload) => { await Promise.all((listeners[name] || []).map(fn => fn({ payload }))); await settle(); };
+  const runTimers = async () => { for (const [fn] of timers.splice(0)) await fn(); await settle(); };
+  return { dictation, calls, sent, emit, listeners, toasts, saved, timers, runTimers, on, drawn, document, answers, stored: key => localStorage.getItem(key) };
+}
+const heard = { text: 'Raw recognized words.', audio_duration_seconds: 12, capture_generation: 9 };
+
+// ── Gap (2): the outcome of a push-to-talk paste ──
+test('the outcome of a push-to-talk paste is given to the window: where the words went, and where the transcript is kept', async () => {
+  for (const [delivery, expected] of [
+    ['paste-requested-clipboard-retained', 'Paste requested. The complete transcript remains on the clipboard if the target app needs more time.'],
+    ['target-changed-clipboard-retained', 'The target app changed. Your complete transcript is on the clipboard; paste it at the intended cursor.'],
+    ['permission-required-transcript-retained', 'Paste permission is required. Your complete transcript is kept in History.'],
+    ['paste-failed-transcript-retained', 'Paste failed. Your complete transcript is kept in History; copy it from there.'],
+  ]) {
+    const app = await startDictation({ native: { dictation_cleanup_and_paste: () => ({ text: 'Cleaned words.', delivery_status: delivery }) } });
+    assert.deepEqual(plain(app.dictation.shown()), { live: '', text: '' }, 'nothing to show before the first dictation');
+    app.drawn.length = 0;
+    await app.emit('dictation-transcript', heard);
+    assert.deepEqual(plain(app.dictation.shown()), { live: '', text: expected }, delivery);
+    assert.deepEqual(app.drawn.at(-1), { live: '', text: expected }, `${delivery}: the page is told to draw it`);
+    assert.ok(app.drawn.some(d => d.text === 'Cleaning transcript locally…'), 'the page hears that cleanup started');
+    assert.doesNotMatch(app.dictation.shown().text, /preserved here|pasted into the focused app/i, 'no "here" the window does not have, and no claim that it was inserted');
+    assert.equal(app.saved.length, 1, 'the transcript the message points at is in History');
+    assert.deepEqual(app.toasts, [], 'an outcome is not an error popup');
+  }
+});
+
+test('a cancelled dictation is said in the window; a failure is the error popup only, never both', async () => {
+  const cancelled = await startDictation({ native: { dictation_cleanup_and_paste: () => { throw new Error('Dictation cancelled'); } } });
+  await cancelled.emit('dictation-transcript', heard);
+  assert.deepEqual(plain(cancelled.dictation.shown()), { live: '', text: 'Dictation cancelled.' });
+  assert.deepEqual(cancelled.toasts, []);
+
+  const failed = await startDictation({ native: { dictation_cleanup_and_paste: () => { throw new Error('Local transcript cleanup failed'); } } });
+  await failed.emit('dictation-transcript', heard);
+  assert.deepEqual(failed.toasts, ['Local transcript cleanup failed']);
+  assert.deepEqual(plain(failed.dictation.shown()), { live: '', text: '' }, 'the popup has the error; the page does not repeat it');
+  assert.deepEqual(failed.drawn.at(-1), { live: '', text: '' });
+});
