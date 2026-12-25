@@ -9,6 +9,11 @@
 if(OfficeKitData.source==='real'){
   const DC=OfficeKitDictationCode;
   const SPOKEN=['auto','ta','en','hi','te','ml','kn','bn','mr','gu','ur','si','ar','zh','ja','ko','fr','de','es','pt','ru','id','ms','th'];
+  // The spoken languages each model can be told, as the shell takes them (spoken_language_allowed in src-tauri/src/lib.rs):
+  // SPOKEN is Whisper's, SenseVoice has five, Nemotron 28; every other model detects the language and is told none.
+  const SPOKEN_BY={sensevoice_small:['auto','zh','yue','en','ja','ko'],
+    nemotron_3_5_asr:['auto','en','es','fr','it','pt','nl','de','tr','ru','ar','hi','ja','ko','vi','uk','pl','sv','cs','nb','da','bg','fi','hr','sk','zh','hu','ro','et']};
+  const spokenFor=id=>String(id).startsWith('whisper_')?SPOKEN:Object.hasOwn(SPOKEN_BY,String(id))?SPOKEN_BY[id]:['auto'];
   const KEY_LABELS={fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom shortcut'};
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
   const ls=()=>{ try{ return window.localStorage; }catch(_){ return null; } };
@@ -18,16 +23,21 @@ if(OfficeKitData.source==='real'){
   const make=fn=>{ try{ return fn(ls()); }catch(_){ return null; } };
   const S={dict:make(DC.dictionary),sugg:make(DC.suggestions),smart:make(DC.smart),modes:make(DC.appModes)};
   const DX={started:false,starting:false,ready:false,restoring:false,listening:false,down:'',seq:0,poll:0,
-    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false};
+    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false,preview:'',finished:0};
   const listeners=new Set();
-  const changed=()=>listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
+  // What the Voice Transcription page shows of push-to-talk (1.0.190 #dictation-live-transcript and
+  // #dictation-transcript-status): the words while the key is held, then what became of the paste. An error is the popup only.
+  const LIVE='Live preview updating on this Mac; final text is pasted when you release the shortcut.';
+  const shown=()=>({live:DX.preview,text:DX.preview?LIVE:DX.err?'':DX.status});
+  const changed=()=>{ listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
+    try{ const h=window.OfficeKitAudioHistory; if(h&&typeof h.pushToTalk==='function') h.pushToTalk(); }catch(_){ /* the page is only a view */ } };
   // 1.0.190 setDictationStatus: an error is also an error toast with Report bug (there is no dictation page).
   const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); if(err&&window.OfficeKitToastError) window.OfficeKitToastError(DX.status); };
   const entries=()=>{ try{ return S.dict?S.dict.list():[]; }catch(_){ return []; } };
   const prefs=()=>{ try{ return S.smart?S.smart.all():null; }catch(_){ return null; } };
 
-  // 1.0.190 dictationLanguageHint: the chosen spoken language, else English for the English-only Parakeet model.
-  const languageHint=()=>DX.lang&&DX.lang!=='auto'?DX.lang:get('officekit.dictation.model')==='parakeet_v2'?'en':undefined;
+  // 1.0.190 dictationLanguageHint: the chosen spoken language, else English for the English-only Parakeet models.
+  const languageHint=()=>DX.lang&&DX.lang!=='auto'?DX.lang:['parakeet_v2','parakeet_unified_en'].includes(get('officekit.dictation.model'))?'en':undefined;
   const nativeModes=()=>{ try{ return S.modes?S.modes.nativeModes():{}; }catch(_){ return {}; } };
   function rememberApp(app){ const p=prefs(); if(!S.modes||!app||!p||!p.appContext) return; try{ S.modes.remember(app.bundle_id,app.name); }catch(_){ /* only a convenience */ } }
   const syncVocabulary=()=>{ const f=native(); if(f) Promise.resolve(f('dictation_set_vocabulary',{terms:DC.vocabulary(entries())})).catch(()=>{}); };
@@ -85,14 +95,16 @@ if(OfficeKitData.source==='real'){
       if(!DX.modeInit){ DX.modeInit=true;
         if(get('officekit.dictation.mode')==='translate_english'&&DC.MODELS[status.model_id]&&DC.MODELS[status.model_id].translateEnglish){
           DX.mode='translate_english'; try{ await f('dictation_set_translation_mode',{enabled:true}); }catch(_){ DX.mode='transcribe'; } }
-        if(String(status.model_id).startsWith('whisper_')){ const lang=get('officekit.dictation.language');
-          if(lang&&SPOKEN.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; } } } }
-      if(!String(status.model_id).startsWith('whisper_')) DX.lang='auto';
+        // The saved language goes to a model that takes it; one the model does not take is never sent, and Auto-detect shows.
+        const langs=spokenFor(status.model_id), lang=get('officekit.dictation.language');
+        if(langs.length>1&&lang&&langs.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; } } }
+      if(!spokenFor(status.model_id).includes(DX.lang)) DX.lang='auto';
       if(!(DC.MODELS[status.model_id]||{}).translateEnglish&&DX.mode==='translate_english') DX.mode='transcribe';
       DX.model=status;
       if(status.state==='preparing'&&!DX.poll) DX.poll=setInterval(()=>refreshModel().catch(()=>{}),1000);
       else if(status.state!=='preparing'&&DX.poll){ clearInterval(DX.poll); DX.poll=0; }
-      if(status.state==='ready') restoreHotkey();
+      // A model that is on this Mac reads "installed" until its first use, so that counts as much as "ready".
+      if(['installed','ready'].includes(status.state)) restoreIfWaiting();
       changed(); return status;
     }catch(e){ DX.model={state:'error',message:errText(e,'The speech model could not be checked.')}; changed(); return null; }
   }
@@ -102,6 +114,7 @@ if(OfficeKitData.source==='real'){
     const f=native();
     if(!f||!p||typeof p.text!=='string'||!Number.isFinite(p.audio_duration_seconds)) return;
     const seq=++DX.seq, translated=typeof p.translated_text==='string'&&p.translated_text.trim();
+    DX.preview=''; DX.finished++; // Settings reads the saved recordings again on this count (1.0.190 refreshDictationRawAudioStatus)
     say('Cleaning transcript locally…');
     try{
       const list=entries(), p2=prefs()||{};
@@ -113,8 +126,9 @@ if(OfficeKitData.source==='real'){
       save(result.text,DC.steps(p,result));
       const d=result.delivery_status;
       say(d==='target-changed-clipboard-retained'?'The target app changed. Your complete transcript is on the clipboard; paste it at the intended cursor.'
-        :d==='permission-required-transcript-retained'?'Paste permission is required. Your complete transcript is preserved here.'
-        :d==='paste-failed-transcript-retained'?'Paste failed. Your complete transcript is preserved here; use Copy text.'
+        // 1.0.190 said "preserved here": its page held the transcript. The new window keeps it in History.
+        :d==='permission-required-transcript-retained'?'Paste permission is required. Your complete transcript is kept in History.'
+        :d==='paste-failed-transcript-retained'?'Paste failed. Your complete transcript is kept in History; copy it from there.'
         :'Paste requested. The complete transcript remains on the clipboard if the target app needs more time.');
     }catch(e){
       if(seq!==DX.seq) return;
@@ -132,8 +146,13 @@ if(OfficeKitData.source==='real'){
       const h=hist(); if(h) h.coach();
     }catch(_){ /* 1.0.190 ignored a coach failure */ }
   }
-  const onAttemptFailed=p=>{ if(p&&typeof p.message==='string') save('',DC.failure(String(p.kind),p.message,p)); };
-  const onError=p=>{ const model=p&&p.speech_model===true&&typeof p.message==='string'; say(typeof p==='string'?p:model?p.message:'Local dictation failed. Try again.',true); };
+  // 1.0.190 handleNativeDictationPreview: the words so far, while the key is held. Kept in memory for the page only;
+  // never saved, pasted or logged. A new dictation's first words take the last outcome away.
+  const onPreview=p=>{ const text=p&&p.text; if(typeof text!=='string'||!text.trim()) return;
+    if(!DX.preview){ DX.status=''; DX.err=false; } DX.preview=text.slice(0,262144); changed(); };
+  const endPreview=()=>{ if(DX.preview){ DX.preview=''; changed(); } };
+  const onAttemptFailed=p=>{ endPreview(); if(p&&typeof p.message==='string') save('',DC.failure(String(p.kind),p.message,p)); };
+  const onError=p=>{ DX.preview=''; const model=p&&p.speech_model===true&&typeof p.message==='string'; say(typeof p==='string'?p:model?p.message:'Local dictation failed. Try again.',true); };
 
   // 1.0.190 createDictationEventListenerManager.connect: all or nothing, so a half-connected window never pastes twice.
   async function connect(){
@@ -141,7 +160,7 @@ if(OfficeKitData.source==='real'){
     if(typeof listen!=='function') return {ok:false,event:'Tauri event API'};
     if(DX.listening) return {ok:true};
     const done=[];
-    for(const [name,fn] of [['dictation-transcript',onTranscript],['dictation-transcript',onCoachTranscript],['dictation-error',onError],['dictation-attempt-failed',onAttemptFailed],['dictation-hotkey-state',()=>refreshHotkey()]]){
+    for(const [name,fn] of [['dictation-transcript',onTranscript],['dictation-transcript',onCoachTranscript],['dictation-error',onError],['dictation-attempt-failed',onAttemptFailed],['dictation-hotkey-state',()=>refreshHotkey()],['dictation-preview',onPreview]]){
       try{ const un=await listen(name,e=>fn(e&&e.payload)); if(typeof un!=='function') throw Error('Invalid event unsubscriber'); done.push(un); }
       catch(_){ for(const un of done.reverse()){ try{ await un(); }catch(_){ /* already gone */ } } return {ok:false,event:name}; }
     }
@@ -162,10 +181,23 @@ if(OfficeKitData.source==='real'){
       await restoreHotkey();
     }finally{ DX.starting=false; changed(); }
   }
+  /* ══ A shortcut that was switched on before access was allowed (1.0.190 refreshDictationPermissionsOnFocus and the
+     restore after a permission request): it is turned on when the window comes back from System Settings, and when
+     Settings or an audio page reads the permission as granted. Nothing is asked for a shortcut nobody switched on. ══ */
+  const waiting=()=>{ const pref=make(DC.hotkeyPref); return !!native()&&DX.ready&&!!pref&&pref.shouldEnable()&&!(DX.hotkey&&DX.hotkey.state!=='disabled'); };
+  const restoreIfWaiting=()=>waiting()?restoreHotkey():Promise.resolve();
+  let focusBusy=false;
+  function onFocus(){
+    if(focusBusy||(typeof document!=='undefined'&&document.visibilityState==='hidden')||!waiting()) return;
+    focusBusy=true; // System Settings hands focus back a moment before macOS reports the new answer
+    setTimeout(async()=>{ try{ await refreshPermissions(); await restoreHotkey(); }catch(_){ /* the next focus tries again */ }finally{ focusBusy=false; } },150);
+  }
+  if(typeof window.addEventListener==='function'){ window.addEventListener('focus',onFocus); if(typeof document!=='undefined') document.addEventListener('visibilitychange',onFocus); }
+
   // The licence: start once it is active (1.0.190 sent the paid commands again on officekit-license-active).
   const setLic_dx=setLic; setLic=function(v){ const was=unlocked(), r=setLic_dx.apply(this,arguments); if(!was&&unlocked()) start(); return r; };
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
-  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
-    entries,prefs,SPOKEN,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
+  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,restoreIfWaiting,apply,syncVocabulary,say,shown,
+    entries,prefs,SPOKEN,spokenFor,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }

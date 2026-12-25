@@ -396,3 +396,29 @@ func launcherCardVerb(_ card: LauncherCard) -> String {
     default: return "Open System stats"
     }
 }
+
+/// A question that may be asked again before its answer comes (the city for the weather): each asking has a number,
+/// and only the answer to the newest one is wanted.
+struct LatestRequest {
+    private var asked = 0
+    /// An answer is on its way and still wanted.
+    private(set) var waiting = false
+
+    /// A new question; its number comes back with its answer.
+    mutating func ask() -> Int {
+        asked += 1
+        waiting = true
+        return asked
+    }
+
+    /// Typed on, gone back or closed: whatever is on its way is no longer wanted.
+    mutating func drop() { waiting = false }
+
+    /// True once, for the answer to the newest question while it is still wanted. An older question's answer, which
+    /// can come after a newer one was asked, is never taken.
+    mutating func take(_ number: Int) -> Bool {
+        guard waiting, number == asked else { return false }
+        waiting = false
+        return true
+    }
+}

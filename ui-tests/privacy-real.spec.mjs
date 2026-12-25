@@ -142,7 +142,9 @@ test('Hide personal details reads the file at once and shows in it what the copy
   await page.locator('.hd-doc p').dispatchEvent('pointerdown', { button: 0 });
   await page.locator('.hd-doc p').dispatchEvent('pointerup', { button: 0, bubbles: true });
   await expect(page.locator('.hd-own')).toContainText('Ellis');
-  await expect(page.locator('.hd-doc')).toContainText('E••••');
+  // A place marked by hand is replaced whole in the copy, masked or blacked out: the page says the same.
+  await expect(page.locator('.hd-doc [data-hd^="own"]')).toHaveText('[REDACTED]');
+  await expect(page.locator('.hd-doc')).not.toContainText('E••••');
   await page.locator('#b-act').click();
   await expect(page.locator('.hd-done')).toContainText('Copy saved');
   await expect(page.locator('.hd-done')).toContainText('notes-masked.csv');

@@ -11,7 +11,7 @@ window.addEventListener('keydown',e=>{
 },true);
 window.addEventListener('change',e=>{ if(roHit(e.target)) roStop(e); },true);
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ── icons ── */
@@ -142,6 +142,9 @@ const st={lic:'locked',view:'start',tool:null,cat:null,recent:['image_batch','pd
 const unlocked=()=>st.lic==='active'||st.lic==='none';
 const isFree=t=>t&&t.free;
 const canRun=t=>unlocked()||isFree(t);
+// What a paid tool shows is not what it may do. While the launch check runs it is held (canRun is false) but carries no
+// lock mark, so a paying user is not told at every launch that it needs a key (1.0.190 officekitLicenseShowsLocks).
+const needsKey=t=>!canRun(t)&&st.lic!=='checking';
 
 /* ── sound-free feedback: toast ── */
 let toastT;
@@ -408,6 +411,13 @@ document.addEventListener('click',e=>{
   if((el=q('[data-ok-pal]'))){ openPal(); if(el.dataset.okPal){ $('#pin').value=el.dataset.okPal; palRender(); } return; }
   if((el=q('[data-ok-set]'))){ settingsAt(el.dataset.okSet,el.dataset.okLabel); return; }
 });
+/* Return or Space on a star is a click on it (1.0.190). The page is drawn again by the click, so the focus goes to the
+   star that now stands where this one stood. */
+document.addEventListener('keydown',e=>{ const s=e.target.closest&&e.target.closest('[data-ok-star]');
+  if(!s||(e.key!=='Enter'&&e.key!==' ')||e.metaKey||e.ctrlKey||e.altKey||e.isComposing) return;
+  e.preventDefault(); e.stopPropagation(); if(e.repeat) return;
+  const like=`[data-ok-star="${s.dataset.okStar}"]`, at=$$(like).indexOf(s); s.click();
+  const now=$$(like), to=s.isConnected?s:now[at]||now[0]; if(to&&to!==document.activeElement) to.focus({preventScroll:true}); },true);
 let tqT;
 document.addEventListener('input',e=>{ if(e.target.id!=='ok-tq') return; clearTimeout(tqT); tqT=setTimeout(()=>{ st.tq=e.target.value; renderAll(); const i=$('#ok-tq'); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },180); });
 document.addEventListener('keydown',e=>{ const w=e.target.closest&&e.target.closest('[data-ok-fav]');
@@ -491,7 +501,7 @@ const SAMPLE_SETS=[
   {origin:'Dropped into OfficeKit',files:[ifile('Scanned archive 1998.pdf',96*MiB,'412 pages')]}];
 let sampleIx=0;
 const extOf=n=>(n.match(/\.([a-z0-9]+)$/i)||[,''])[1].toLowerCase();
-const fmtBytes=b=>b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1000))+' KB';
+const fmtBytes=b=>b>=1e6?(b/1e6).toFixed(1)+' MB':b>=1000?Math.round(b/1000)+' KB':`${Math.round(b)||0} byte${Math.round(b)===1?'':'s'}`; // under 1 KB the size is said as it is (1.0.190: "3 bytes")
 /* Why a catalogue entry cannot take the ticked files, or '' when it can. */
 function unmet(g,files){
   const [,min,max,exts,,mode]=g, fit=files.filter(x=>exts[0]==='*'||exts.includes(extOf(x.name)));
@@ -627,8 +637,18 @@ function setSearch(q){
 }
 const MAC_FEATURES=[['Clipboard & snippets','History of what you copy, and ;keyword snippets, from any app','⌘⌥V','clipboard'],['Launcher','Find apps, tools, snippets and settings from any app','⌃⌥Space','launcher'],['Screenshots','The screenshot shortcut and the capture bar','⌘⇧6','screenshots'],['Dictation','Hold a key and talk to type in any app','Hold ⌥','dictation'],['Windows & desktops','Snap windows to halves and corners; name and switch desktops','⌃⌥←','windows'],['Ergonomics','Reminders to rest your eyes, move and drink water while you work','','ergonomics']];
 let palSel=0,palItems=[],palAll=false;
-function openPal(){ $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
-function closePal(){ $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
+/* The field takes the focus a moment after the panel opens. Closed before that (Esc right behind ⌘K), it must not take
+   it afterwards: the panel is only faded out, so its field would hold the focus unseen and every key would count as
+   typing. Closing gives the focus back to what had it, or lets go of the field when that is gone. */
+let palFocus=0, palFrom=null;
+function openPal(){
+  const a=document.activeElement; if(!$('#pal').classList.contains('on')) palFrom=a&&a!==document.body&&a.id!=='pin'?a:null;
+  $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender();
+  clearTimeout(palFocus); palFocus=setTimeout(()=>{ if($('#pal').classList.contains('on')) $('#pin').focus(); },30); countButtons(); }
+function closePal(){
+  clearTimeout(palFocus); const from=palFrom, pin=$('#pin'); palFrom=null;
+  $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on');
+  if(pin&&document.activeElement===pin){ if(from&&from.isConnected&&from.getClientRects().length) from.focus({preventScroll:true}); else pin.blur(); } }
 /* A tool is asked for by its shown name: every typed word is a word of it, or the letters run through it ("cleanup" is
    "Clean up storage"). */
 function namedBy(q){ const words=norm(q).split(/\s+/).filter(Boolean), run=norm(q).replace(/[^a-z0-9]+/g,'');
@@ -781,7 +801,7 @@ const SET={
 function srow(r){
   const [k,a,b,c,d]=r;
   if(k==='tg') return `<div class="srow swrow" role="switch" aria-checked="${!!c}" tabindex="0"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><span class="sw"></span></div>`;
-  if(k==='sel') return `<div class="srow"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${o}</option>`).join('')}</select></div>`;
+  if(k==='sel') return `<div class="srow"><span class="t"><b>${a}</b>${b?`<span>${b}</span>`:''}</span><select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
   if(k==='keys') return `<div class="srow"><span class="t"><b>${a}</b><span>Click to record a new shortcut</span></span><span class="keys" tabindex="0" data-keys><span>${b.map(x=>`<span class="kc">${x}</span>`).join('')}</span></span></div>`;
   if(k==='open') return BYID[b]?`<div class="srow"><span class="t"><b>${a}</b>${c?`<span>${c}</span>`:''}</span><a class="link acc" data-tool="${b}">Open ${esc(BYID[b].n)}</a></div>`:'';
   if(k==='val') return `<div class="srow"><span class="t"><b>${a}</b></span><span class="val">${b}</span></div>`;

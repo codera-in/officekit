@@ -22,7 +22,7 @@ const PG_PERMS=[
   {id:'screen',label:'Screen Recording',features:['Screenshot capture','Meeting Recorder (system audio)'],missing:'Screenshot capture and meeting system audio need it. Choosing a file still works.'},
   {id:'calendar',label:'Calendar',optional:true,features:['Meeting reminders'],missing:'Meeting reminders cannot read your calendar without it.'}];
 // The same eight models as Settings › Dictation; sizes are the download. MB drives the progress text.
-const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
+const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['parakeet_unified_en','Parakeet Unified','709 MB','English',709],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['sensevoice_small','SenseVoice','240 MB','Chinese, Japanese, Korean',240],['nemotron_3_5_asr','Nemotron 3.5','665 MB','Multilingual',665],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
 const pgP=id=>PG_PERMS.find(p=>p.id===id);
 // What to press in System Settings; the app fills in the words its version of macOS uses (ui/wire/settings.js).
 PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line.'}; PG.asked={};
@@ -31,7 +31,12 @@ const PG_SCREEN='In Screen & System Audio Recording, switch OfficeKit on. Alread
 const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||(id==='screen'&&PG.asked.screen?PG_SCREEN:'');
 const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
-const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);
+/* Two models are slow to load, and the status lines that show a model being prepared say so (setup, Settings, the audio pages). */
+const PG_WAIT={sensevoice_small:'The first time, macOS prepares this model. It can take about three minutes, and can happen again after a macOS update.',nemotron_3_5_asr:'After OfficeKit starts, the first dictation waits about 25 seconds while this model loads.'};
+// A model the shell runs and no list offers (Whisper Tiny, Whisper Large v3 Turbo Quantized) still has a row: the shell's name for it.
+const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice)||[PG.model.choice,PG.model.name||'The speech model on this Mac','','',0];
+const pgModelRows=()=>PG_MODELS.some(m=>m[0]===PG.model.choice)?PG_MODELS:[...PG_MODELS,pgModel()];
+const pgWait=()=>PG_WAIT[PG.model.choice]?' '+PG_WAIT[PG.model.choice]:'';
 const pgReady=()=>PG.model.state==='ready';
 const pgClock=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 const pgNow=()=>{ const d=new Date(); return `Today, ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
@@ -67,7 +72,7 @@ function pgModelText(){
   const m=PG.model, x=pgModel();
   if(m.state==='checking') return 'Checking the local model…';
   if(m.state==='starting') return 'Starting the download…';
-  if(m.state==='downloading') return x[4]?`Downloading… ${m.pct}% · ${Math.round(x[4]*m.pct/100)} of ${x[4]} MB`:`Downloading… ${m.pct}%`;
+  if(m.state==='downloading') return (x[4]?`Downloading… ${m.pct}% · ${Math.round(x[4]*m.pct/100)} of ${x[4]} MB`:`Downloading… ${m.pct}%`)+pgWait();
   if(m.state==='ready') return 'Model ready. Speech to text works offline.';
   if(m.state==='failed') return `Speech model download failed: ${m.err}`;
   return '';
@@ -112,12 +117,26 @@ function setup(step){
     const m=PG.model, busy=m.state==='starting'||m.state==='downloading', locked=busy||m.state==='ready';
     if(m.state==='none'&&!m.checked){ m.checked=true; m.state='checking'; setTimeout(()=>{ if(m.state==='checking'){ m.state='none'; pgRefresh(); } },500); }
     body=`<h2 id="pg-st">Download a speech model</h2><p class="sub">Speech to text and Speech Coach run on this Mac. Pick a model once; audio never leaves your device. The download keeps going in the background after you finish.</p>
-    <div class="pg-models" role="radiogroup" aria-label="Speech model">${PG_MODELS.map(x=>`<div class="model pg-model" role="radio" tabindex="0" data-pgmodel="${x[0]}" aria-checked="${m.choice===x[0]}" aria-disabled="${locked}"><span class="rd"></span><span class="t"><b>${x[1]}${x[2]?` · ${x[2]}`:''}</b><span>${x[3]}</span></span></div>`).join('')}</div>
+    <div class="pg-models" role="radiogroup" aria-label="Speech model">${pgModelRows().map(x=>`<div class="model pg-model" role="radio" tabindex="0" data-pgmodel="${esc(x[0])}" aria-checked="${m.choice===x[0]}" aria-disabled="${locked}"><span class="rd"></span><span class="t"><b>${esc(x[1])}${x[2]?` · ${x[2]}`:''}</b><span>${x[3]}</span></span></div>`).join('')}</div>
     ${m.state==='downloading'?`<div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></div>`:''}
     <p class="pg-mstat${m.state==='failed'?' err':''}" role="status" aria-live="polite" data-pgm="t" data-keep="1">${esc(pgModelText()+(m.state==='downloading'?' It keeps going if you close setup.':''))}</p>`;
     foot=`${dots}<a class="link" data-pgs="done">Skip for now</a>${m.state==='ready'||busy?'<button class="btn primary" data-pgs="done">Finish</button>':`<button class="btn primary" data-pgs="dl" ${m.state==='checking'?'disabled':''}>${m.state==='failed'?'Retry download':'Download'}</button>`}`;
   }
-  s.innerHTML=`<div class="body">${body}</div><div class="foot">${foot}</div>`;
+  // A status poll draws the step that is already up (every second while a model downloads). Each half is written only
+  // when it changed, and a download's progress is painted into the nodes that are there, so the scroll position and the
+  // keyboard focus stay (1.0.190 updated its dialog in place). When a half is written, the focus goes back to the same
+  // control in the new markup, or to the dialog's main button when that control is gone.
+  const still=h=>h.replace(/ aria-valuenow="\d+"/,'').replace(/ style="width:[\d.]+%"/,'').replace(/(<p class="pg-mstat"[^>]*>)[^<]*/,'$1');
+  const parts=[['.body',body],['.foot',foot]], up=s.classList.contains('on')&&s._step===setupStep&&parts.every(p=>$(p[0],s));
+  if(!up){ s.innerHTML=`<div class="body">${body}</div><div class="foot">${foot}</div>`; parts.forEach(([sel,html])=>{ $(sel,s)._still=still(html); }); }
+  else{
+    const a=document.activeElement, had=a&&s.contains(a)?a:null, k=had&&['pgs','pgkey','pgtog','pgmodel','pgallow','pglogin'].find(x=>x in had.dataset);
+    const like=k?`${had.tagName.toLowerCase()}[data-${k}="${CSS.escape(had.dataset[k])}"]`:'';
+    parts.forEach(([sel,html])=>{ const el=$(sel,s), key=still(html); if(el._still===key) return; const y=el.scrollTop; el.innerHTML=html; el._still=key; el.scrollTop=y; });
+    pgPaintModel();
+    if(had&&!had.isConnected){ const to=(like&&$(like,s))||$('.foot .btn.primary:not([disabled])',s); if(to) to.focus({preventScroll:true}); }
+  }
+  s._step=setupStep;
   s.setAttribute('role','dialog'); s.setAttribute('aria-modal','true'); s.setAttribute('aria-labelledby','pg-st');
   s.classList.add('on'); $('#scrim').classList.add('on');
   setScene('setup'); countButtons();
@@ -129,6 +148,9 @@ function setup(step){
 const PG_FREE='This Mac’s readings, the calculators, unit converters, QR code and most developer tools';
 const PG_KEEP=`${PG_FREE} stay free. Support stays available.`;
 const PG_LAST='25 Oct 2026', PG_PAUSE='24 Dec 2026';
+// Buy now is offered only once the app knows this Mac has no licence: never while the check runs, never to an
+// activated Mac, and never in a build that sells nothing (1.0.190 OFFICEKIT_PURCHASE_STATES).
+const pgBuys=()=>!PG.lic.noBuy&&['locked','expired','revoked','removed'].includes(st.lic);
 (()=>{ // Review states the redesign lacked: checking at launch, overdue in its last week, a store build without Buy.
   const s=$('#lic'); if(!s) return;
   const add=(v,l,after)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; const ref=s.querySelector(`option[value="${after}"]`); ref?ref.after(o):s.append(o); };
@@ -141,8 +163,14 @@ function setLic(v,quiet){
   if(v==='locked-nobuy') L.noBuy=true; else if(v==='locked') L.noBuy=false;
   st.lic=v==='overdue'||v==='unreadable'?'active':v==='locked-nobuy'?'locked':v;
   const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render(); pgPill();
+  $$('[data-pg-buy]').forEach(x=>{ x.hidden=!pgBuys(); }); // an open Activate page follows the answer without losing what was typed
+  if(st.view==='unlock') renderUnlock(); // …and an open License page offers Buy now only while pgBuys()
   if(!quiet&&st.lic==='active') toast("Activated. Every tool is open on this Mac.");
 }
+/* The notice slot is a polite live region (index.html #notice): it is written only when what it says changes, so a
+   screen reader is told once and not again on every re-read (1.0.190 officekitRenderLicenseNotice). A notice that
+   goes is emptied (the wrapper in parity-fix-app.js), so the same words are told again if they come back. */
+function noticeHtml(el,html){ if(el.okHtml===html) return; el.innerHTML=html; el.okHtml=html; }
 function notice(){
   const el=$('#notice'), L=PG.lic; let n=null;
   if(st.lic==='checking') n=['','spin','Checking your license.',''];
@@ -152,7 +180,7 @@ function notice(){
   else if(st.lic==='removed') n=['','lock','This Mac was removed from your license.','It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key. Lost your key? <a class="link acc" data-act="pgreset">Reset your license on officekit.app ↗</a>.'];
   if(!n){ el.hidden=true; return; }
   el.hidden=false; el.className='notice pg-notice '+n[0];
-  el.innerHTML=`${n[1]==='spin'?'<span class="spin pg-nspin" aria-hidden="true"></span>':ico(n[1])}<span><b>${n[2]}</b>${n[3]?' '+n[3]:''}</span>`;
+  noticeHtml(el,`${n[1]==='spin'?'<span class="spin pg-nspin" aria-hidden="true"></span>':ico(n[1])}<span><b>${n[2]}</b>${n[3]?' '+n[3]:''}</span>`);
 }
 /* The pill shows only while the licence needs attention: Checking, Activate, or Check now when expired. */
 function pgPill(){
@@ -193,7 +221,7 @@ function renderActivate(){
       <p class="pg-afine">OfficeKit checks both online once. After that it works offline on this Mac. Your email and key are not saved.</p>
       <p class="amsg" id="amsg" role="status" aria-live="polite"></p>
       <button class="btn primary awide" id="a-go">Activate license</button>
-      <p class="afoot">${PG.lic.noBuy?'':'No license key yet? <a class="link" data-act="buy">Buy now ↗</a><br>'}Calculators, converters and developer tools stay free either way.</p>
+      <p class="afoot">${PG.lic.noBuy?'':`<span data-pg-buy${pgBuys()?'':' hidden'}>No license key yet? <a class="link" data-act="buy">Buy now ↗</a><br></span>`}Calculators, converters and developer tools stay free either way.</p>
     </div></div></div>`;
   hydrate($('#v-activate'));
   setScene('activate'); countButtons();
@@ -247,7 +275,7 @@ function licenceDetails(){
   } else {
     const sub={checking:'Checking your license…',locked:'OfficeKit is not activated on this Mac.',expired:'OfficeKit couldn’t check your license for 60 days.',revoked:'This license is no longer active.',removed:'This Mac was removed from your license.'}[st.lic]||'OfficeKit is not activated on this Mac.';
     sheet(`<h2>Your OfficeKit license</h2><p class="sub">${sub}</p><dl class="dl"><dt>Status</dt><dd><span class="chip-n">${st.lic==='checking'?'Checking':st.lic==='expired'?'Offline too long':st.lic==='revoked'?'Revoked':st.lic==='removed'?'Removed':'Not activated'}</span></dd><dt>Free tools</dt><dd>Calculators, converters and developer tools</dd></dl>
-    <div class="acts">${PG.lic.noBuy?'':'<a class="link pg-left" data-act="buy">Buy now ↗</a>'}${st.lic==='expired'?'<button class="btn" data-act="checknow">Check now</button>':st.lic==='checking'?'':'<button class="btn" data-act="activate">Activate…</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
+    <div class="acts">${pgBuys()?'<a class="link pg-left" data-act="buy">Buy now ↗</a>':''}${st.lic==='expired'?'<button class="btn" data-act="checknow">Check now</button>':st.lic==='checking'?'':'<button class="btn" data-act="activate">Activate…</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
   }
   setScene('licence');
 }
@@ -279,7 +307,7 @@ function renderUnlock(){
     <div class="card"><h2>Free, always</h2><div class="rlist">${[['Calculators and unit converters','Loans, tax, dates, units, colors'],['Developer and text tools','JSON, Base64, JWT, diff, regex, QR'],['This Mac, live','CPU, memory, storage, network, battery'],['Look inside any tool','Open it and see how it works before you buy']].map(row).join('')}</div></div>
     <div class="card" style="box-shadow:var(--shadow),0 0 0 1.5px var(--accent)"><h2 style="color:var(--accent-ink)">Unlock every tool</h2><div class="rlist">${[['Every PDF and image tool','Merge, compress, edit, sign, convert, remove backgrounds'],['Free up space','Clean caches, duplicates, old downloads, apps and leftovers'],['Voice','Speech to text, Meeting Notes with action items, Speech Coach'],['Privacy','Find and mask personal information, password generator'],['Finance','Bank statements to Excel, invoices, quotes and receipts'],['Your AI agents','Claude Code, Codex and Cursor run OfficeKit tools'],['Clipboard history and snippets','Everything you copy, searchable; text by keyword']].map(row).join('')}</div>
       <p class="faint pg-unote">One-time payment; your key arrives by email right after checkout.</p></div></div>
-  <div class="pg-uacts">${PG.lic.noBuy?'':'<button class="btn primary" data-act="buy">Buy now ↗</button>'}<button class="btn${PG.lic.noBuy?' primary':''}" data-act="activate">Activate a license key</button><a class="link" data-nav="tools">Browse available tools</a></div>
+  <div class="pg-uacts">${pgBuys()?'<button class="btn primary" data-act="buy">Buy now ↗</button>':''}<button class="btn${pgBuys()?'':' primary'}" data-act="activate">Activate a license key</button><a class="link" data-nav="tools">Browse available tools</a></div>
   <p class="faint pg-unote">A license is for one Mac. You can move it: deactivate here, then activate the other Mac.</p></div>`;
   countButtons();
 }

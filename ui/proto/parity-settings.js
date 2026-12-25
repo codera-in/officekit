@@ -17,10 +17,14 @@ const PS={clipPause:'Off',dictKey:'Left Option',saved:{},err:null,open:{},motion
 const SET_SUB={general:'Everything here stays on this Mac.',storage:'A quiet weekly check that tells you when space can be freed. Nothing is removed on its own.',permissions:'What macOS lets OfficeKit do. Read from macOS each time you open Settings.',agents:'Files stay on this Mac; an agent sends a file path and gets a small result back.',clipboard:'Everything here stays on this Mac.',launcher:'Find apps, tools, snippets and settings from any app.',screenshots:'The screenshot shortcut and the capture bar.',dictation:'Hold a key and talk to type in any app.',windows:'Snap windows to halves and corners; name and switch desktops.',ergonomics:'Reminders to rest your eyes, move and drink water while you work.'};
 /* What each pane says when a change could not be saved (Prototype link at the foot of each pane). */
 const SET_ERR={general:'That change could not be saved.',storage:'The setting could not be saved.',clipboard:'That change could not be saved.',launcher:'That change could not be saved.',screenshots:'That change could not be saved. Nothing was changed.',dictation:'That change could not be saved.',windows:'That change could not be saved.',ergonomics:'Could not save that change. Your other settings are unchanged. Try again.'};
-/* Speech models as Settings › Dictation lists them (today's dictation model table). */
-const SM={parakeet_v3:['25 European languages','Best for supported European languages. Does not cover Tamil or Hindi.','About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0.'],
-  parakeet_v2:['English only','A compact choice when you dictate in English.','About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B v2 (English), converted to Core ML by FluidInference. License: CC BY 4.0.'],
+/* Speech models as Settings › Dictation lists them (today's dictation model table): languages, fit, size, credit.
+   The three models of 2026-12-25 have no fit sentence (owner decision); their rows also live in scripts/build-app-ui.mjs. */
+const SM={parakeet_v3:['25 European languages','Best for supported European languages. Does not cover Tamil or Hindi.','About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0).'],
+  parakeet_v2:['English only','A compact choice when you dictate in English.','About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B v2 (English), converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0).'],
+  parakeet_unified_en:['English','','About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon','Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license).'],
   qwen3_asr:['30 languages + 22 Chinese dialects','Includes Hindi. Broader language coverage uses more disk space; Tamil is not in the published language list.','About 4 GB on disk after setup · macOS 15+','Model license: Apache 2.0.'],
+  sensevoice_small:['Mandarin, Cantonese, English, Japanese and Korean','','240 MB model download · Apple Silicon','Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1.'],
+  nemotron_3_5_asr:['28 languages','','665 MB model download · Apple Silicon','Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1).'],
   whisper_tiny:['99+ languages · Tamil included','Fastest and smallest Whisper option. Best for short, clear clips on low storage; expect more mistakes than the larger models.','78 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
   whisper_base:['99+ languages · Tamil included','Smallest Whisper option. Best for short clips and lower storage use; quality varies by language.','148 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
   whisper_small:['99+ languages · Tamil included','Balanced multilingual accuracy and speed for everyday dictation.','488 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
@@ -36,7 +40,7 @@ Object.assign(SET,{
   general:{t:'General',g:'OfficeKit',cards:[
     ['Startup',[['tg','Open at login','So shortcuts and the menu-bar items are always ready',true],['tg','Restart after a crash','If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.',false]]],
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
-      ['glass','Glass','How see-through the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0]]],
+      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0]]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
@@ -109,7 +113,7 @@ Object.assign(SET,{
   dictation:{t:'Dictation',g:'Mac features',cards:[
     ['Key and language',[['dictsw'],
       ['dictkey'],
-      ['sel','Spoken language','Whisper models use it as a hint; the other models detect it',['Auto-detect','Tamil','English','Hindi','Telugu','Malayalam','Kannada','Bengali','Marathi','Gujarati','Urdu','Sinhala','Arabic','Chinese','Japanese','Korean','French','German','Spanish','Portuguese','Russian','Indonesian','Malay','Thai'],0],
+      ['sel','Spoken language','Whisper, SenseVoice and Nemotron use it as a hint; the other models detect it',['Auto-detect','Tamil','English','Hindi','Telugu','Malayalam','Kannada','Bengali','Marathi','Gujarati','Urdu','Sinhala','Arabic','Chinese','Japanese','Korean','French','German','Spanish','Portuguese','Russian','Indonesian','Malay','Thai'],0],
       ['dictout']]],
     ['Speech model',[['model']]],
     ['Smart dictation <span class="chip-ok">Runs on this Mac</span>',[['note','Cleaner text without leaving your Mac. Nothing you say or type is sent anywhere or written to logs.'],
@@ -173,7 +177,7 @@ function srow(r){
   const T=(l,h)=>`<span class="t"><b>${l}</b>${h?`<span>${h}</span>`:''}</span>`;
   if(k==='tg'){ const need=e&&!pgOk(e), on=!!c&&!need;
     return `<div class="srow swrow${d?` master ${d}`:''}" role="switch" aria-checked="${on}" ${need?'aria-disabled="true" data-ps-need="'+e+'"':''} tabindex="0">${T(a,need?`<span class="ps-warn">Needs ${pgP(e).label} · allow it in Permissions</span>`:b)}<span class="sw"></span></div>`; }
-  if(k==='sel') return `<div class="srow">${T(a,b)}<select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${o}</option>`).join('')}</select></div>`;
+  if(k==='sel') return `<div class="srow">${T(a,b)}<select aria-label="${esc(a)}">${c.map((o,i)=>`<option ${i===(d||0)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`; // a label can be a saved name (a Media pipeline's)
   if(k==='seg'){ const cur=d==='theme'?(document.documentElement.dataset.theme||'light'):null;
     return `<div class="srow">${T(a,b)}<span class="seg pseg" role="group" aria-label="${esc(a)}">${c.map(([o,at],i)=>`<button type="button" ${at||''} aria-pressed="${d==='cpause'?o===PS.clipPause:cur?(at||'').includes(`"${cur}"`):i===d}">${o}</button>`).join('')}</span></div>`; }
   if(k==='keys') return `<div class="srow">${T(a,c||'Click to record a new shortcut')}<span class="keys" tabindex="0" data-keys>${KC(b)}</span></div>`;
@@ -218,7 +222,7 @@ function srow(r){
   if(k==='model'){ const m=PG.model, info=SM[m.choice]||SM.parakeet_v3, busy=m.state==='starting'||m.state==='downloading', have=m.have||[];
     const chip=m.state==='ready'?'<span class="chip-ok">Downloaded</span>':busy?`<span class="chip-n">Downloading ${m.pct}%</span>`:m.state==='failed'?'<span class="chip-warn">Download failed</span>':'<span class="chip-n">Not downloaded</span>';
     const lib=have.length?`<div class="ssub">Downloaded models · ${have.length} model${have.length>1?'s':''} · ${have.map(id=>(PG_MODELS.find(x=>x[0]===id)||[])[2]||'').filter(Boolean).join(' + ')||'on this Mac'}</div>${have.map(id=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span>${T(esc(modelName(id)),id===m.choice?'In use':'')}<a class="link red" data-ps-rmmodel="${id}">Remove model</a></div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`:'';
-    return `<div class="srow">${T('Speech model',`${info[0]}. ${info[1]}`)}${chip}<select aria-label="Speech model" data-ps-model ${busy?'disabled':''}>${PG_MODELS.map(x=>`<option value="${x[0]}" ${x[0]===m.choice?'selected':''}>${x[1]}${x[2]?' · '+x[2]:''}</option>`).join('')}</select></div>
+    return `<div class="srow">${T('Speech model',`${info[0]}.${info[1]?' '+info[1]:''}`)}${chip}<select aria-label="Speech model" data-ps-model ${busy?'disabled':''}>${PG_MODELS.map(x=>`<option value="${x[0]}" ${x[0]===m.choice?'selected':''}>${x[1]}${x[2]?' · '+x[2]:''}</option>`).join('')}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></div><span class="faint" data-pgm="t">${esc(pgModelText())}</span></div><p class="snote">It keeps going if you leave this page.</p>`:''}
       ${m.state==='none'||m.state==='failed'||m.state==='checking'?`<div class="srow">${T(m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet',info[2])}<a class="link acc" data-ps-dl>Download</a></div>`:''}
       <p class="snote">${m.state==='ready'||busy?esc(info[2])+'. ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`; }

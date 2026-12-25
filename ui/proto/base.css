@@ -593,6 +593,7 @@ select:not(.input select):not(.qfoot select):focus-visible{outline:0;box-shadow:
 .pal .in{display:flex;align-items:center;gap:10px;height:46px;padding:0 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .pal .in svg{color:var(--ink-3)}
 .pal input{flex:1;border:0;outline:0;background:none;font-size:16px}
+.pal .in:focus-within{border-bottom-color:var(--accent)} /* the field has no ring of its own: its box's edge says it has the focus */
 .pal input::placeholder{color:var(--ink-3)}
 .results{max-height:420px;overflow:auto}
 .res{display:flex;align-items:center;gap:12px;width:100%;min-height:42px;padding:4px 10px;border-radius:8px;text-align:left}

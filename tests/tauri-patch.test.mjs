@@ -15,6 +15,18 @@ test('the build uses the patched Tauri, at the version it was patched for', () =
   assert.ok(read('vendor/tauri/OFFICEKIT_PATCH.md').includes(`Tauri ${entry[1]}`));
 });
 
+// The guard above reads the lockfile, which is written after the fact. The exact pin makes Cargo itself refuse:
+// with `=2.13.0` asked for and only vendor/tauri allowed to supply `tauri`, no other version can be resolved.
+test('Cargo.toml asks for exactly the vendored Tauri, everywhere it asks for Tauri', () => {
+  const vendored = /\nname = "tauri"\nversion = "([^"]+)"/.exec(read('vendor/tauri/Cargo.toml'))[1];
+  const manifest = read('Cargo.toml');
+  const asked = [...manifest.matchAll(/^tauri = (.*)$/gm)].map(match => match[1]);
+  const pins = asked.filter(line => !line.includes('path = '));
+  assert.equal(pins.length, 2, 'dependencies and dev-dependencies');
+  for (const line of pins) assert.ok(line.includes(`version = "=${vendored}"`), `tauri must be pinned to =${vendored}: ${line}`);
+  assert.deepEqual(asked.filter(line => line.includes('path = ')), ['{ path = "vendor/tauri" }'], 'the [patch.crates-io] entry');
+});
+
 test('the patched managers never give the page a dropped path or a file scope', () => {
   for (const file of ['window', 'webview']) {
     const source = read(`vendor/tauri/src/manager/${file}.rs`);

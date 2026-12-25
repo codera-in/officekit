@@ -143,6 +143,26 @@ struct GlobalPickerLRU: Equatable {
     mutating func remove(_ key: String) { keys.removeAll { $0 == key } }
 }
 
+/// How far up the visible part of the screen a panel's top edge hangs (launcher, clipboard, snippets).
+let globalPanelTopShare = 0.70
+
+/// Where a panel of `size` goes on a screen whose visible part (no menu bar, no Dock) is `visible`: centred, its top
+/// edge 70% up, so a growing panel grows downward. A panel too tall for the room under that edge moves up instead of
+/// going under the Dock, and one larger than the visible part is made as large as it (its list scrolls). Bottom-up points.
+func globalPanelFrame(size: CGSize, visible: CGRect) -> CGRect {
+    let width = min(size.width, visible.width), height = min(size.height, visible.height)
+    let top = visible.minY + visible.height * globalPanelTopShare
+    let x = min(max(visible.midX - width / 2, visible.minX), visible.maxX - width)
+    let y = min(max(top - height, visible.minY), visible.maxY - height)
+    return CGRect(x: x, y: y, width: width, height: height)
+}
+
+/// The search field's hint. Rust sends one for the whole panel and the tabs are switched here, so the Dictation tab,
+/// which searches transcripts and not clips, gets its own (as in 1.0.190).
+func globalPickerPlaceholder(chip: String, placeholder: String) -> String {
+    chip == "dictation" ? "Search dictation" : placeholder
+}
+
 /// Only copied text and links can be pinned from the clipboard panel; images, launcher rows and transcripts cannot.
 func globalPickerCanPin(kind: String) -> Bool {
     kind == "text" || kind == "link"

@@ -234,3 +234,22 @@ test('under automation, without ?intro=auto, the intro never plays', async ({ pa
   await expect(page.locator('#intro')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('officekit.intro.seen_v1'))).toBeNull();
 });
+
+// The window is inert under the intro. A page that never gets as far as saying it is ready (its script is broken here)
+// must not keep it so: the window's own limit hands it back (ui/wire/intro.js; the limits are ui/data/intro.js's).
+test('an intro page that breaks does not keep the window: Home can be used when the page’s limit is up', async ({ page }) => {
+  await page.clock.install();
+  await page.route('**/assets/officekit-intro.js', route => route.fulfill({ contentType: 'text/javascript', body: 'throw new Error("the intro page broke");' }));
+  await shell(page);
+  await expect(page.locator('#intro')).toBeVisible();
+  expect(await page.locator('#win').evaluate(w => w.inert)).toBe(true);
+  expect(await page.evaluate(() => typeof window.OfficeKitIntroHost)).toBe('object');
+  await page.clock.fastForward(await page.evaluate(() => window.OfficeKitIntroData.READY_WITHIN_MS));
+  await expect(page.locator('#intro')).toBeHidden();
+  expect(await page.locator('#win').evaluate(w => w.inert)).toBe(false);
+  expect(await page.evaluate(() => typeof window.OfficeKitIntroHost)).toBe('undefined');
+  await page.locator('.tbar [data-nav="tools"]').click();
+  await expect(page.locator('#v-tools')).toBeVisible();
+  // Seen once: it does not come back on the next open.
+  expect(await page.evaluate(() => localStorage.getItem('officekit.intro.seen_v1'))).toBe('true');
+});

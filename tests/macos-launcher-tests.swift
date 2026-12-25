@@ -138,6 +138,43 @@ struct LauncherPanelTests {
         require(view.selection == 3, "On Weather"); press(enter)
         require(view.message != nil, "Weather without a city asks for one"); press(leave)
         require(view.selection == 3, "and the choice comes back to Weather"); press(leave)
+
+        // Two lookups, the older one answering last (review finding 2026-12-25): the newer city stands.
+        var lookups: [(typed: String, answer: (Result<Data, LauncherCityError>) -> Void)] = []
+        let ownLookup = controller.cityLookup
+        controller.cityLookup = { typed, answer in lookups.append((typed, answer)) }
+        let cityAction = "\(globalPickerActionCity) "
+        open(["mac", "weather"], off)
+        press(up); press(right); press(enter)
+        type("Berlin"); press(enter); press(enter)
+        require(lookups.map(\.typed) == ["Berlin"] && view.message?.0 == "Looking for “Berlin”…", "One lookup at a time: \(lookups.map(\.typed))")
+        type("Paris")
+        require(view.message?.0 == "Weather for which city?", "Typing on brings the question back")
+        press(enter)
+        require(lookups.map(\.typed) == ["Berlin", "Paris"] && view.message?.0 == "Looking for “Paris”…", "The changed name is looked up: \(lookups.map(\.typed))")
+        lookups[0].answer(.success(Data(#"{"name":"Berlin"}"#.utf8)))
+        require(!delivered.contains { $0.hasPrefix(cityAction) } && view.message?.0 == "Looking for “Paris”…", "Berlin answering late is not taken as the city: \(delivered)")
+        lookups[0].answer(.failure(.unknown))
+        require(view.message?.0 == "Looking for “Paris”…", "nor is its failure shown over the newer lookup: \(view.message?.0 ?? "")")
+        lookups[1].answer(.success(Data(#"{"name":"Paris"}"#.utf8)))
+        require(delivered.filter { $0.hasPrefix(cityAction) } == [cityAction + #"{"name":"Paris"}"#] && view.message == nil, "Paris is the city, and the question is gone: \(delivered)")
+        // Gone back and asked again: the answer to the first question is still not this one's.
+        open(["mac", "weather"], off)
+        press(up); press(right); press(enter)
+        type("Oslo"); press(enter); press(leave)
+        press(up); press(right); press(enter)
+        type("Rome"); press(enter)
+        lookups[2].answer(.success(Data(#"{"name":"Oslo"}"#.utf8)))
+        require(lookups.map(\.typed).suffix(2) == ["Oslo", "Rome"] && delivered.isEmpty && view.message?.0 == "Looking for “Rome”…", "A lookup from before going back is dropped: \(delivered)")
+        press(leave)
+        lookups[3].answer(.success(Data(#"{"name":"Rome"}"#.utf8)))
+        require(delivered.isEmpty, "And one that answers after Esc: \(delivered)")
+        press(up); press(right); press(enter)
+        type("Lima"); press(enter); controller.hide()
+        lookups[4].answer(.success(Data(#"{"name":"Lima"}"#.utf8)))
+        require(delivered.isEmpty, "And one that answers after the launcher was closed: \(delivered)")
+        controller.cityLookup = ownLookup
+
         open(["mac", "next"], cards)
         controller.backdropLink("⌘,"); type("pdf"); require(view.isHidden && chosen.hasPrefix("tool-pdf"), "Typing while choosing is a search")
         open([], cards); require(view.isHidden && window.frame.height == bare, "No widgets, no gap")
@@ -237,9 +274,19 @@ struct LauncherPanelTests {
         type("zzqx"); require(pane.isHidden && controller.selectedItem == nil, "No preview when nothing is found")
         pictures("f-nothing")
         type("")
+        let hint = { field.placeholderAttributedString?.string ?? "" }
+        require(hint() == "Search clipboard history", "The panel's hint: \(hint())")
         for _ in 0..<5 { press(#selector(NSResponder.insertTab(_:))) }
+        require(hint() == "Search dictation", "On the Dictation tab the hint says what is searched: \(hint())")
+        type("call"); type("")
+        require(hint() == "Search dictation", "and it stays while searching there: \(hint())")
         pictures("g-dictation")
         press(#selector(NSResponder.insertTab(_:))); require(chosen == "c1", "Tab comes round to All")
+        require(hint() == "Search clipboard history", "Back on All it is the panel's hint again: \(hint())")
+        // A panel that opens on the Dictation tab ("Panel opens on" in Settings), and one refreshed while it is chosen.
+        var onDictation = clipboard; onDictation["initialChip"] = "dictation"
+        controller.prepare(decoded(onDictation)); require(hint() == "Search dictation", "Opened on Dictation: \(hint())")
+        controller.prepare(decoded(clipboard)); require(hint() == "Search clipboard history", "Opened on All: \(hint())")
         controller.launcherList.onPin?(); require(delivered.last == "2 c1", "The pin on a row pins it: \(delivered)")
         // Pinned from the panel: the choice stays on the clip where it now sits.
         clips[1]["pinned"] = true
@@ -255,6 +302,24 @@ struct LauncherPanelTests {
         require(controller.launcherList.places.cells.filter { $0.kind == .heading }.map(\.title) == ["Email", "Work", "No folder"], "Snippets are under their folders")
         pictures("h-snippets")
         press(#selector(NSResponder.insertBacktab(_:))); pictures("i-last-folder")
+        // A short screen (review finding 2026-12-25): the panel opens whole on the screen it opens on.
+        let ownScreen = controller.screenArea
+        let short = CGRect(x: 0, y: 70, width: 1024, height: 546), tiny = CGRect(x: 40, y: 0, width: 700, height: 420)
+        controller.screenArea = { short }
+        controller.prepare(decoded(clipboard))
+        require(short.contains(window.frame) && window.frame.size == NSSize(width: 800, height: 512), "Clipboard is not cut off by the Dock on a short screen: \(window.frame)")
+        controller.prepare(decoded(full))
+        press(#selector(NSResponder.insertTab(_:))); press(#selector(NSResponder.insertTab(_:)))
+        require(short.contains(window.frame) && window.frame.height == 64 + 434 + 42, "Nor the launcher when its list is at its longest: \(window.frame)")
+        controller.screenArea = { tiny }
+        controller.prepare(decoded(clipboard))
+        require(window.frame == tiny && window.contentView!.frame.size == tiny.size, "On a screen smaller than the panel it is as large as the screen: \(window.frame)")
+        require(controller.launcherList.enclosingScrollView!.frame.maxY < tiny.height && pane.frame.maxX <= tiny.width, "and its list and preview are inside it")
+        controller.prepare(decoded(full))
+        press(#selector(NSResponder.insertTab(_:))); press(#selector(NSResponder.insertTab(_:)))
+        require(tiny.contains(window.frame) && window.frame.height == tiny.height && controller.launcherList.enclosingScrollView!.frame.height == tiny.height - 64 - 42, "The launcher's list scrolls in what is left: \(window.frame)")
+        controller.screenArea = ownScreen
+
         controller.prepare(decoded(full))
         require(window.frame.width == 720 && shown.contains { $0 is LauncherBackdrop } && chosen == recents[0], "And back to the launcher")
         widgets(full, recents: recents)

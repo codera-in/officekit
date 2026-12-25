@@ -42,6 +42,10 @@ class PiiOcrUnavailable(PiiRedactionError):
     public_message = "Local text recognition is unavailable. Install the OfficeKit speech and OCR resources, then try again."
 
 
+class PiiTooManyMatches(PiiRedactionError):
+    public_message = "This file contains too many possible matches to review in one pass."
+
+
 class PiiRedactionEngine:
     MAX_INPUT_BYTES = 64 * 1024 * 1024
     MAX_TEXT_BYTES = 8 * 1024 * 1024
@@ -87,19 +91,20 @@ class PiiRedactionEngine:
     @classmethod
     def scan(cls, filename: str, content: bytes, ocr_observations=None) -> dict[str, Any]:
         extension = cls._validate_input(filename, content)
+        page_count, skipped = None, []
         if extension in {".txt", ".md", ".csv"}:
             text = cls._decode_text(content)
-            matches = cls._find_in_all([(text, "Text", "text")], cls._csv_values(extension, text))[0]
-            return {"filename": cls._display_name(filename), "format": extension[1:].upper(), "matches": cls._public_matches(matches), "page_count": None}
-        if extension in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}:
+            matches = cls._find_in_all([(text, "Text", "text")], cls._csv_values(extension, text), skipped)[0]
+        elif extension in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}:
             image, observations = cls._open_image(content, ocr_observations)
-            matches = cls._matches_in_ocr(observations, "Image")
-            return {"filename": cls._display_name(filename), "format": extension[1:].upper(), "matches": cls._public_matches(matches), "page_count": None}
-        if extension == ".pdf":
-            matches, page_count = cls._scan_pdf(content, ocr_observations)
-            return {"filename": cls._display_name(filename), "format": "PDF", "matches": cls._public_matches(matches), "page_count": page_count}
-        matches = cls._scan_office_archive(content, extension, collect_only=True)
-        return {"filename": cls._display_name(filename), "format": extension[1:].upper(), "matches": cls._public_matches(matches), "page_count": None}
+            matches = cls._matches_in_ocr(observations, "Image", skipped)
+        elif extension == ".pdf":
+            matches, page_count = cls._scan_pdf(content, ocr_observations, skipped=skipped)
+        else:
+            matches = cls._scan_office_archive(content, extension, collect_only=True, skipped=skipped)
+        # column_values_skipped: the file had too many finds with its column values and repeats, so they were left out.
+        return {"filename": cls._display_name(filename), "format": extension[1:].upper(), "matches": cls._public_matches(matches),
+                "page_count": page_count, "column_values_skipped": bool(skipped)}
 
     @classmethod
     def review(cls, filename: str, content: bytes, ocr_observations=None) -> dict[str, Any]:
@@ -111,22 +116,22 @@ class PiiRedactionEngine:
         """
         extension = cls._validate_input(filename, content)
         pages = blocks = None
-        more = False
+        more, skipped = False, []
         if extension in cls._PICTURES:
             image, observations = cls._open_image(content, ocr_observations)
-            matches = cls._matches_in_ocr(observations, "Image")
+            matches = cls._matches_in_ocr(observations, "Image", skipped)
             pages = [{"width": image.width, "height": image.height}]
         elif extension == ".pdf":
             sizes: list[tuple[float, float]] = []
-            matches, _ = cls._scan_pdf(content, ocr_observations, sizes)
+            matches, _ = cls._scan_pdf(content, ocr_observations, sizes, skipped)
             pages = [{"width": float(width), "height": float(height)} for width, height in sizes]
         elif extension in cls._PLAIN_TEXT:
             text = cls._decode_text(content)
-            matches = cls._find_in_all([(text, "Text", "text")], cls._csv_values(extension, text))[0]
+            matches = cls._find_in_all([(text, "Text", "text")], cls._csv_values(extension, text), skipped)[0]
             blocks = [{"id": "text", "where": "Text", "text": text}]
         else:
             blocks = []
-            matches = cls._scan_office_archive(content, extension, collect_only=True, blocks=blocks)
+            matches = cls._scan_office_archive(content, extension, collect_only=True, blocks=blocks, skipped=skipped)
             blocks, more = cls._shown_blocks(blocks, {match["_group"] for match in matches})
         sheets = cls._sheets(content) if extension == ".xlsx" else None
         found = []
@@ -142,7 +147,7 @@ class PiiRedactionEngine:
                 public.update(page=page + 1, box=[round(min(1.0, max(0.0, value)), 5) for value in share])
             found.append(public)
         return {"filename": cls._display_name(filename), "format": extension[1:].upper(), "matches": found, "pages": pages,
-                "blocks": blocks, "sheets": sheets, "more": more}
+                "blocks": blocks, "sheets": sheets, "more": more, "column_values_skipped": bool(skipped)}
 
     @classmethod
     def _shown_blocks(cls, blocks: list[dict], used: set[str]) -> tuple[list[dict], bool]:
@@ -158,9 +163,12 @@ class PiiRedactionEngine:
     def _sheets(cls, content: bytes) -> list[dict] | None:
         """The start of each sheet as rows of cells: a cell names the block that holds its words, or says a date.
         None for an odd workbook: it is reviewed as a plain list of its texts."""
+        # A cell need not say where it is (`r` is optional), and openpyxl's own error for that is no ValueError.
+        from openpyxl.utils.exceptions import CellCoordinatesException
+
         try:
             return cls._read_sheets(content)
-        except (ValueError, IndexError, KeyError, OverflowError, ElementTree.ParseError, zipfile.BadZipFile):
+        except (ValueError, IndexError, KeyError, OverflowError, ElementTree.ParseError, zipfile.BadZipFile, CellCoordinatesException):
             return None
 
     @classmethod
@@ -353,12 +361,24 @@ class PiiRedactionEngine:
         return remainder == 1
 
     @classmethod
-    def _find_in_all(cls, parts: list[tuple[str, str, str]], table: list[tuple[str, str]] | tuple = ()) -> list[list[dict[str, Any]]]:
-        """The finds of each part (text, location, group), knowing what the other parts gave away."""
+    def _find_in_all(cls, parts: list[tuple[str, str, str]], table: list[tuple[str, str]] | tuple = (), skipped: list | None = None) -> list[list[dict[str, Any]]]:
+        """The finds of each part (text, location, group), knowing what the other parts gave away.
+
+        When what the parts gave away (column values, repeats of a found value) takes the file over the limit, the
+        finds are those of the patterns alone and ``skipped`` gets a mark. The file alone decides this, so a scan, a
+        review and a copy of the same file agree on its finds. Owner decision, 2026-12-25."""
         found = [cls._find_matches(*part) for part in parts]
         known = cls._known_values([part[0] for part in parts], [match for matches in found for match in matches], table)
-        return [cls._find_matches(*part, known=known) if any(item["value"] in part[0] for item in known) else matches
-                for part, matches in zip(parts, found)]
+        try:
+            carried = [cls._find_matches(*part, known=known) if any(item["value"] in part[0] for item in known) else matches
+                       for part, matches in zip(parts, found)]
+            if sum(map(len, carried)) > cls.MAX_MATCHES:
+                raise PiiTooManyMatches()
+        except PiiTooManyMatches:
+            if skipped is not None:
+                skipped.append(True)
+            return found
+        return carried
 
     @classmethod
     def _known_values(cls, texts: list[str], matches: list[dict[str, Any]], table: list[tuple[str, str]] | tuple = ()) -> list[dict[str, Any]]:
@@ -469,7 +489,7 @@ class PiiRedactionEngine:
                     "_group": group_key,
                 })
                 if len(matches) > cls.MAX_MATCHES:
-                    raise PiiRedactionError("This file contains too many possible matches to review in one pass.")
+                    raise PiiTooManyMatches()
         matches.sort(key=lambda item: (item["_start"], item["_end"], item["type"]))
         from officekit.engines.pii_span_resolver import resolve_spans
 
@@ -525,7 +545,7 @@ class PiiRedactionEngine:
                 })
         matches = resolve_spans(text, spans, group_key)
         if len(matches) > cls.MAX_MATCHES:
-            raise PiiRedactionError("This file contains too many possible matches to review in one pass.")
+            raise PiiTooManyMatches()
         for match in matches:
             if match["_source"] in {"neural", "heuristic"}:
                 match["label"] = f"{match['label']} · Context match"
@@ -611,7 +631,8 @@ class PiiRedactionEngine:
                 spans[-1][1] = max(spans[-1][1], hit["_end"])
                 spans[-1][2] = "[REDACTED]"
             else:
-                replacement = "[REDACTED]" if mode == "redact" else cls._mask_value(hit["value"], hit["type"])
+                # A place marked by hand is nothing the scan knows, so no part of it is a safe hint to keep.
+                replacement = "[REDACTED]" if mode == "redact" or hit["type"] == "own" else cls._mask_value(hit["value"], hit["type"])
                 spans.append([hit["_start"], hit["_end"], replacement])
         for start, end, replacement in reversed(spans):
             text = text[:start] + replacement + text[end:]
@@ -650,8 +671,8 @@ class PiiRedactionEngine:
             raise PiiOcrUnavailable() from error
 
     @classmethod
-    def _matches_in_ocr(cls, observations: list[dict], location: str) -> list[dict]:
-        return cls._matches_on_lines(cls._group_ocr_lines(observations), location)
+    def _matches_in_ocr(cls, observations: list[dict], location: str, skipped: list | None = None) -> list[dict]:
+        return cls._matches_on_lines(cls._group_ocr_lines(observations), location, skipped)
 
     @staticmethod
     def _group_ocr_lines(observations: list[dict]) -> list[list[dict]]:
@@ -667,10 +688,10 @@ class PiiRedactionEngine:
         return [sorted(line["items"], key=lambda item: item["x"]) for line in lines]
 
     @classmethod
-    def _matches_on_lines(cls, lines: list[list[dict]], location: str) -> list[dict]:
+    def _matches_on_lines(cls, lines: list[list[dict]], location: str, skipped: list | None = None) -> list[dict]:
         """Run the PII rules on each line of words and box every match from the words it covers."""
         parts = [(" ".join(item["text"] for item in items), f"{location} · line {index}", f"{location}:{index}") for index, items in enumerate(lines, 1)]
-        return cls._boxed(lines, cls._find_in_all(parts))
+        return cls._boxed(lines, cls._find_in_all(parts, skipped=skipped))
 
     @classmethod
     def _boxed(cls, lines: list[list[dict]], found: list[list[dict]]) -> list[dict]:
@@ -694,7 +715,7 @@ class PiiRedactionEngine:
                     }
                     matches.append(match)
                     if len(matches) > cls.MAX_MATCHES:
-                        raise PiiRedactionError("This file contains too many possible matches to review in one pass.")
+                        raise PiiTooManyMatches()
         return matches
 
     @staticmethod
@@ -725,7 +746,7 @@ class PiiRedactionEngine:
             document.close()
 
     @classmethod
-    def _scan_pdf(cls, content: bytes, ocr_observations=None, sizes: list | None = None):
+    def _scan_pdf(cls, content: bytes, ocr_observations=None, sizes: list | None = None, skipped: list | None = None):
         try:
             import pdfplumber
         except ImportError as error:
@@ -771,13 +792,13 @@ class PiiRedactionEngine:
                         parts.append((" ".join(item["text"] for item in items), f"Page {page_index} · line {index}", f"{group}:{index}"))
                         lines.append(items)
                         on_page.append(page_index - 1)
-                found = cls._find_in_all(parts)
+                found = cls._find_in_all(parts, skipped=skipped)
                 for page_index, hits in zip(on_page, found):
                     for match in hits:
                         match["_page"] = page_index
                 matches = cls._boxed(lines, found)
                 if len(matches) > cls.MAX_MATCHES:
-                    raise PiiRedactionError("This file contains too many possible matches to review in one pass.")
+                    raise PiiTooManyMatches()
                 return matches, len(pdf.pages)
         except PiiRedactionError:
             raise
@@ -877,7 +898,7 @@ class PiiRedactionEngine:
             raise PiiRedactionError("OfficeKit could not create a flattened redacted PDF.") from error
 
     @classmethod
-    def _scan_office_archive(cls, content: bytes, extension: str, collect_only: bool = False, selected_ids: list[str] | None = None, mode: str = "redact", blocks: list | None = None, own: dict[str, list] | None = None, known: list | None = None, texts: list | None = None):
+    def _scan_office_archive(cls, content: bytes, extension: str, collect_only: bool = False, selected_ids: list[str] | None = None, mode: str = "redact", blocks: list | None = None, own: dict[str, list] | None = None, known: list | None = None, texts: list | None = None, skipped: list | None = None):
         if known is None:
             texts, shown = [], []
             first = cls._scan_office_archive(content, extension, collect_only=True, known=[], texts=texts, blocks=shown)
@@ -886,6 +907,18 @@ class PiiRedactionEngine:
                 [words.get(cell.get("block"), "") if cell else "" for cell in row["cells"]] for row in sheet["rows"]
             ])] if extension == ".xlsx" else []
             known, texts = cls._known_values(texts, first, table), None
+            shown_carried: list = []
+            try:
+                found = cls._scan_office_archive(content, extension, collect_only=True, known=known, blocks=shown_carried)
+            except PiiTooManyMatches:
+                # As in _find_in_all: over the limit with what the file gave away, so the patterns' finds alone.
+                known, found, shown_carried = [], first, shown
+                if skipped is not None:
+                    skipped.append(True)
+            if collect_only:
+                if blocks is not None:
+                    blocks.extend(shown_carried)
+                return found
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
                 entries = archive.infolist()
@@ -954,7 +987,7 @@ class PiiRedactionEngine:
                     rewritten.append((info, ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)))
                 if collect_only:
                     if len(results) > cls.MAX_MATCHES:
-                        raise PiiRedactionError("This file contains too many possible matches to review in one pass.")
+                        raise PiiTooManyMatches()
                     return results
                 if unplaced:
                     raise PiiRedactionError("A place you marked is not in this file. Scan it again and mark it once more.")

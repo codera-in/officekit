@@ -136,9 +136,15 @@ class TauriBackendSidecarTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('exact: "0.14.8"', package)
+        self.assertIn('exact: "0.18.8"', package)
+        # The prebuilt NemoTextProcessing library is left out: only these traits are on.
+        self.assertIn('traits: ["TTS", "Diarizer"]', package)
+        self.assertIn("swift-tools-version:6.2", package)
         fluid_audio = next(pin for pin in resolution["pins"] if pin["identity"] == "fluidaudio")
-        self.assertEqual(fluid_audio["state"]["version"], "0.14.8")
+        self.assertEqual(fluid_audio["state"]["version"], "0.18.8")
+        self.assertEqual(
+            fluid_audio["state"]["revision"], "7e73ea3099706a21cf06e478c4440d1e9cdd0830"
+        )
 
         repair = bridge.split("private func downloadAndLoadParakeetModels(", 1)[1].split(
             "func initializeAsr(version:", 1
@@ -152,7 +158,7 @@ class TauriBackendSidecarTests(unittest.TestCase):
         self.assertIn("case .v3: .parakeetV3", repair)
         self.assertIn("ParakeetVocabularyRepair.ensurePresent", repair)
         self.assertIn("repository: repository", repair)
-        self.assertIn("DownloadUtils.fetchHuggingFaceFile", repair)
+        self.assertIn("ModelHub.fetchFile", repair)
         self.assertLess(repair.index("ensurePresent"), repair.index("AsrModels.load(from:"))
         self.assertIn('private static let vocabularyFileName = "parakeet_vocab.json"', implementation)
         self.assertIn("ModelRegistry.resolveModel", implementation)
@@ -165,16 +171,47 @@ class TauriBackendSidecarTests(unittest.TestCase):
         bridge = (ROOT / "src-tauri/vendor/fluidaudio-rs/swift/FluidAudioBridge.swift").read_text(
             encoding="utf-8"
         )
-        setup = bridge.split("func initializeQwen3Asr(", 1)[1].split(
+        setup = bridge.split("func initializeCachedQwen3Asr(", 1)[1].split(
             "func qwen3TranscribeSamples", 1
         )[0]
 
-        self.assertIn("Qwen3AsrModels.download(progressHandler: progressHandler)", setup)
         self.assertIn("Qwen3AsrManager()", setup)
         self.assertIn(
-            "manager.loadModels(from: modelDir, computeUnits: .cpuAndNeuralEngine)",
+            "manager.loadModels(from: directory, computeUnits: .cpuAndNeuralEngine)",
             setup,
         )
+
+    def test_qwen3_is_loaded_from_disk_and_downloaded_by_the_app_from_pinned_files(self):
+        # FluidAudio dropped its Qwen3 backend in 0.15.3. The bridge keeps the 0.14.8 sources
+        # and never downloads; the app fetches the pinned files and checks each SHA-256.
+        vendor = ROOT / "src-tauri/vendor/fluidaudio-rs"
+        bridge = (vendor / "swift/FluidAudioBridge.swift").read_text(encoding="utf-8")
+        sources = sorted(path.name for path in (vendor / "swift/Qwen3Asr").glob("*.swift"))
+        self.assertEqual(
+            sources,
+            [
+                "Qwen3AsrConfig.swift",
+                "Qwen3AsrManager.swift",
+                "Qwen3AsrModels.swift",
+                "Qwen3RoPE.swift",
+                "Qwen3StreamingManager.swift",
+                "WhisperMelSpectrogram.swift",
+            ],
+        )
+        for name in sources:
+            text = (vendor / "swift/Qwen3Asr" / name).read_text(encoding="utf-8")
+            self.assertIn("FluidAudio 0.14.8", text, name)
+            self.assertIn("Apache", text, name)
+            self.assertNotIn("DownloadUtils", text, name)
+            self.assertNotIn("URLSession", text, name)
+        self.assertNotIn("Qwen3AsrModels.download", bridge)
+        self.assertNotIn("fluidaudio_initialize_qwen3_asr_with_progress", bridge)
+        lib = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
+        prepare = lib.split("fn dictation_prepare_model(", 1)[1].split("\nfn ", 1)[0]
+        self.assertIn("ensure_pinned_model_files(model, &app)", prepare)
+        self.assertIn("init_qwen3_asr_cached(&directory)", prepare)
+        self.assertIn("init_unified_asr_cached(&directory)", prepare)
+        self.assertNotIn("init_qwen3_asr_with_progress", lib)
 
 
 if __name__ == "__main__":

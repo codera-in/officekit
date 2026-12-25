@@ -31,6 +31,23 @@ function dvTip(text){ const tip=$('#crumbs .tip'); if(tip) tip.textContent=text;
 function dvCopied(msg){ toast('Copied'); const s=$('#status'); if(s){ s.className='status ok'; s.innerHTML=ico('check')+esc(msg); } }
 function dvSaved(name){ toast(`Saved ${name}.`); }
 function dvStrip(view){ return `<div class="ttabs dv-strip" role="tablist" aria-label="${DV_TEXT.includes(view)?'Text tools':'Developer tools'}">${dvSet(view).map(x=>`<button role="tab" aria-selected="${x===view}" tabindex="${x===view?0:-1}" data-dvtab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`; }
+/* A field whose value is refused is marked and tied to the message beside it; both go when it is corrected (1.0.190). */
+function dvBad(el,bad,msgId){ if(!el) return; if(bad){ el.setAttribute('aria-invalid','true'); el.setAttribute('aria-describedby',msgId); } else if(el.getAttribute('aria-describedby')===msgId){ el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); } }
+/* A page puts the caret in its main field when it opens (1.0.190: the JSON input, the data converter's input, the
+   tool-choice search), so a paste needs no click first. The page settles for a moment after it opens (the view comes
+   in, a list is drawn again, a sheet finishes closing), so the field is looked at for about a second: it gets the
+   caret while nothing else has it. Never from under a sheet, the finder, setup or the tour, never from anything else
+   on the page that has the keyboard, and not after a key or a press. */
+function dvOpenFocus(sel,wait){
+  let tries=0, user=false; const stop=()=>{ user=true; }, EV=['keydown','pointerdown'], end=()=>EV.forEach(k=>document.removeEventListener(k,stop,true));
+  const step=()=>{ const i=$(sel), a=document.activeElement; if(user||tries++>=14||!i) return end();
+    const held=['#sheet','#pal','#setup','#tourtip'].some(s=>{ const e=$(s); return e&&e.classList.contains('on'); });
+    const free=!a||a===document.body||!a.getClientRects().length||!!a.closest('#sheet,#pal,#setup'); // nothing, something hidden, or what a sheet left behind
+    if(a!==i&&!free) return end();
+    if(a!==i&&!held&&i.getClientRects().length) i.focus({preventScroll:true});
+    setTimeout(step,80); };
+  EV.forEach(k=>document.addEventListener(k,stop,true)); setTimeout(step,wait||0);
+}
 function dvGo(view){
   if(view==='Base64'||view==='Hash'){ const ts=tstate(SPECS.developer_utilities); ts.view=view; DVS.b64.op=view==='Hash'?'Calculate hashes':'Encode Base64'; DVS.b64.out=''; DVS.b64.err=''; }
   openTool(DV_HOME[view],true);
@@ -105,8 +122,8 @@ function dvToYaml(v,n=0){
 }
 const dvSortKeys=v=>Array.isArray(v)?v.map(dvSortKeys):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,dvSortKeys(v[k])])):v;
 const dvPy=v=>JSON.stringify(dvSortKeys(v),null,2).replace(/[\u007f-￿]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-/* Color the output like the app: keys, strings, numbers and literals. */
-const dvPaint=s=>esc(s).replace(/(&quot;(?:[^&\\]|\\.|&(?!quot;))*?&quot;)(\s*:)?|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b(true|false|null)\b/g,(m,str,colon,n,lit)=>str?`<span class="${colon?'dv-k':'dv-s'}">${str}</span>${colon||''}`:n?`<span class="dv-n">${n}</span>`:`<span class="dv-l">${lit}</span>`);
+/* Color the output like the app: keys, strings, numbers and literals. An escaped ' (&#39;) is passed over whole: its 39 is not a number. */
+const dvPaint=s=>esc(s).replace(/&#39;|(&quot;(?:[^&\\]|\\.|&(?!quot;))*?&quot;)(\s*:)?|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b(true|false|null)\b/g,(m,str,colon,n,lit)=>m==='&#39;'?m:str?`<span class="${colon?'dv-k':'dv-s'}">${str}</span>${colon||''}`:n?`<span class="dv-n">${n}</span>`:`<span class="dv-l">${lit}</span>`);
 
 /* ── JSON & YAML Formatter ── */
 function dvJsonRun(){
@@ -143,19 +160,21 @@ function dvJsonView(v,spec){
     $('#dvj-err').innerHTML=r.big?`<div class="dv-ecard"><b>Input is larger than 1 MB</b><span>Paste or open a smaller document.</span></div>`
       :r.err?`<div class="dv-ecard"><b>Line ${r.err.line}, column ${r.err.column}: ${esc(r.err.title)}</b><span>${esc(r.err.explain)}</span><span class="dv-elinks">${r.err.fix?`<a class="link acc" data-dvj="fix" data-k="${r.err.kind}">${esc(r.err.fix)}</a>`:''}<a class="link" data-dvj="goto" data-l="${r.err.line}">Go to line ${r.err.line}</a></span></div>`
       :r.yerr?`<div class="dv-ecard"><b>Not valid JSON or YAML. Check the indentation and punctuation.</b><span>JSON starts with { or [. Anything else is read as YAML.</span></div>`:'';
+    dvBad(inp,!!(r.big||r.err||r.yerr),'dvj-err'); // the input is marked while it is refused (1.0.190)
     $('#dvj-indent').disabled=S.view!=='Pretty';
     const ext=S.view==='To YAML'?'yaml':'json', name=`${S.file?S.file.replace(/\.[^.]+$/,''):'formatted'}.${ext}`;
     ownBar(r.empty?'Paste JSON or YAML':r.big?'✕ Too large':ok?`${ico('check')}Formatted as you type`:'✕ 1 error',[{l:`Download .${ext}`,dis:!ok,fn:()=>dvSaved(name)},{l:'Copy',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('Copied.')}],ok?'ok':r.empty?'':'bad');
   };
   v.innerHTML=`<div class="tool dv-wide">${dvStrip('JSON & YAML')}
     <div class="dv-panes"><div class="card dv-pane"><div class="dv-ph"><b>Input</b><span class="faint" id="dvj-det"></span><a class="link" data-dvj="open">Open file…</a></div>
-      <div class="dv-ed"><pre class="dv-gut" id="dvj-gut" aria-hidden="true"></pre><textarea class="ta dv-code" id="dvj-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste JSON or YAML">${esc(S.text)}</textarea></div><div id="dvj-err"></div></div>
+      <div class="dv-ed"><pre class="dv-gut" id="dvj-gut" aria-hidden="true"></pre><textarea class="ta dv-code" id="dvj-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste JSON or YAML">${esc(S.text)}</textarea></div><div id="dvj-err" role="alert" data-ok-norb></div></div>
     <div class="card dv-pane"><div class="dv-ph"><b>Output</b><div class="seg" role="group" aria-label="Output">${['Pretty','Minify','To YAML'].map(x=>`<button aria-pressed="${x===S.view}" data-dvj-view="${x}">${x}</button>`).join('')}</div>
       <label class="dv-inl">Indent ${dvSel('indent',['2 spaces','4 spaces','Tabs'],S.indent,'Indent','id="dvj-indent"')}</label><span id="dvj-badge" class="dv-badge"></span></div>
       <pre class="out dv-code dv-out" id="dvj-out"></pre></div></div>
     </div>`;
   hydrate(v);
   const inp=$('#dvj-in'); let tm; inp.oninput=()=>{ S.text=inp.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+  dvOpenFocus('#dvj-in'); // ready for a paste when the page opens (1.0.190)
   inp.onscroll=()=>{ $('#dvj-gut').scrollTop=inp.scrollTop; };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if((el=q('[data-dvj-view]'))){ S.view=el.dataset.dvjView; $$('[data-dvj-view]',v).forEach(b=>b.setAttribute('aria-pressed',b===el)); paint(); return; }
@@ -219,14 +238,14 @@ function dvB64View(v,spec,view){
   const result=()=>{ const n=$('#dvb-res'); if(!n) return; let o=null; if(hash&&S.out) try{ o=JSON.parse(S.out); }catch(_){ o=null; }
     n.innerHTML=hash?`<div class="kv dv-hashes">${DV_HASHES.filter(([k])=>k!=='hmac_sha256'||S.key).map(([k,l,note])=>`<div class="row"><span>${l}${note?`<small>${note}</small>`:''}</span><b class="mono">${o&&o[k]?esc(o[k]):'<span class="faint">—</span>'}</b>${o&&o[k]?`<button class="row-act" data-dvb-hash="${k}">Copy</button>`:''}</div>`).join('')}</div>`
       :`<div class="fld"><label for="dvb-out">Result</label><textarea class="ta dv-code" id="dvb-out" readonly placeholder="Your result appears here as you type">${esc(S.out)}</textarea></div>`;
-    $('#dvb-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''; hydrate(n); };
+    $('#dvb-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:''; dvBad($('#dvb-key'),!!(S.err&&S.errKey),'dvb-err'); hydrate(n); };
   const bar=()=>ownBar(!open?`${ico('lock')}Part of the full version`:S.busy?'<span class="spin"></span>Working…':S.out?`${ico('check')}Made on this Mac. Nothing is kept.`:'',[{l:'Copy result',dis:!S.out,kc:['⌘','↩'],fn:()=>dvCopied('Copied. OfficeKit did not retain the result.')},{l:'Download result',p:1,dis:!S.out,fn:()=>dvSaved(`officekit-result.${ext}`)}],S.out?'ok':'');
   let tm=0;
   const run=async()=>{ clearTimeout(tm); const n=S.ask=(S.ask||0)+1; if(!open) return;
     if(!S.text){ S.out=''; S.err=''; S.busy=false; result(); bar(); return; }
     S.busy=true; if(!S.out) bar(); let out='', err='';
-    try{ out=await dvB64Run(); }catch(e){ err=e.message; }
-    if(n!==S.ask) return; S.busy=false; S.out=out; S.err=err; if(!v.isConnected||!$('#dvb-res')) return; result(); bar(); };
+    let key=false; try{ out=await dvB64Run(); }catch(e){ err=e.message; key=!!e.key; }
+    if(n!==S.ask) return; S.busy=false; S.out=out; S.err=err; S.errKey=key; if(!v.isConnected||!$('#dvb-res')) return; result(); bar(); };
   const later=()=>{ clearTimeout(tm); tm=setTimeout(run,220); };
   v.innerHTML=`<div class="tool">${dvStrip(view)}
       <p class="lede">Format structured data, encode Base64, inspect a JWT, or calculate text hashes. Input and results stay out of Activity, Favorites, bookmarks and telemetry.</p>
@@ -264,6 +283,7 @@ function dvUrlView(v){
   const sync=()=>{ S.err=''; try{ if(dvBytes(S.last==='plain'?S.plain:S.enc)>1048576) throw Error('Text must not exceed 1 MB.'); if(S.last==='plain') S.enc=dvUrlEnc(S.plain,S.mode==='Whole URL'); else S.plain=dvUrlDec(S.enc); }catch(e){ S.err=e.message.includes('URI malformed')?'Text must contain valid Unicode.':e.message; } };
   const paint=()=>{ sync(); const other=S.last==='plain'?$('#dvu-enc'):$('#dvu-plain'); if(other&&!S.err) other.value=S.last==='plain'?S.enc:S.plain;
     $('#dvu-err').innerHTML=S.err?`<div class="errline">${ico('info')}<span>${esc(S.err)}</span></div>`:'';
+    dvBad($('#dvu-enc'),!!S.err&&S.last!=='plain','dvu-err'); dvBad($('#dvu-plain'),!!S.err&&S.last==='plain','dvu-err'); // the side that was typed in
     const p=S.err?null:dvUrlParts(S.plain);
     $('#dvu-parts').innerHTML=p?`<div class="card"><h2>Parts · ${p.head}</h2><table class="tb"><tbody>${p.rows.map(r=>`<tr><td class="faint">${esc(r[0])}</td><td class="mono dv-wrap">${esc(r[1])}</td></tr>`).join('')}</tbody></table></div>`:'';
     const lbl=S.last==='plain'?'Copy encoded':'Copy plain text', none=S.err||!(S.plain||S.enc);
@@ -272,7 +292,7 @@ function dvUrlView(v){
     <div class="card"><div class="dv-ph"><span class="lbl faint">What you are encoding</span><div class="seg" role="group" aria-label="What you are encoding">${['Component','Whole URL'].map(x=>`<button aria-pressed="${x===S.mode}" data-dvu-mode="${x}">${x}</button>`).join('')}</div></div>
       <div class="fld"><label for="dvu-plain">Plain text</label><textarea class="ta dv-code dv-short" id="dvu-plain" maxlength="1048576" spellcheck="false" placeholder="For example: name=Ada Lovelace&amp;city=London, UK">${esc(S.plain)}</textarea></div>
       <p class="dv-swap faint">⇅ edit either side</p>
-      <div class="fld"><label for="dvu-enc">Encoded</label><textarea class="ta dv-code dv-short" id="dvu-enc" maxlength="1048576" spellcheck="false" placeholder="For example: name%3DAda%20Lovelace%26city%3DLondon%2C%20UK">${esc(S.enc)}</textarea><div id="dvu-err"></div></div></div>
+      <div class="fld"><label for="dvu-enc">Encoded</label><textarea class="ta dv-code dv-short" id="dvu-enc" maxlength="1048576" spellcheck="false" placeholder="For example: name%3DAda%20Lovelace%26city%3DLondon%2C%20UK">${esc(S.enc)}</textarea><div id="dvu-err" role="alert"></div></div></div>
     <div id="dvu-parts" style="margin-top:12px"></div></div>`;
   hydrate(v);
   let tm; const on=(id,side)=>{ $(id).oninput=e=>{ S[side]=e.target.value; S.last=side; clearTimeout(tm); tm=setTimeout(paint,150); }; };
@@ -316,8 +336,9 @@ function dvJwtView(v){
   const S=DVS.jwt;
   const paint=async()=>{
     const d=dvJwtDecode(S.token), out=$('#dvw-out'); if(!out) return;
+    dvBad($('#dvw-in'),!!(d&&d.err),'dvw-err');
     if(!d){ out.innerHTML=`<p class="faint dv-empty">Paste a token to see its parts, when it expires and readable dates. <a class="link proto-only" data-dvw="sample">Prototype: paste a sample token</a></p>`; ownBar('',[{l:'Copy payload',p:1,dis:1,kc:['⌘','↩']}]); return; }
-    if(d.err){ out.innerHTML=`<div class="errline">${ico('info')}<span>${esc(d.err)}</span></div>`; ownBar("✕ Can't decode this token",[{l:'Copy payload',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
+    if(d.err){ out.innerHTML=`<div class="errline" id="dvw-err" role="alert" data-ok-norb>${ico('info')}<span>${esc(d.err)}</span></div>`; ownBar("✕ Can't decode this token",[{l:'Copy payload',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
     const now=Date.now()/1000, P=d.p, isT=x=>typeof x==='number'&&isFinite(x)&&x>=0&&x<1e11; let head;
     if(isT(P.nbf)&&P.nbf>now) head=['warn','Not valid yet',`valid from ${dvWhen(P.nbf)}`];
     else if(!('exp' in P)) head=['','No expiry date',"this token has no exp claim, so it doesn't expire on its own"];

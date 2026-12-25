@@ -36,6 +36,20 @@ if(OfficeKitData.source==='real'){
     // The fields on screen too: a page that isn't redrawn after the run (Restrict on Both) kept them typed in.
     if(!except) SECRET.forEach(k=>{ const i=document.getElementById('f-'+k); if(i) i.value=''; });
   }
+  // A password too long for a PDF is said under its box while it is typed, and the run waits (1.0.190 said it under the
+  // Protect and Unlock boxes and kept the button off). It is a mistake to fix: a status inside the field, no Report bug.
+  // The boxes to fix are marked for a screen reader (1.0.190 aria-invalid): Protect's password when it is too long and its
+  // confirmation while the pair is not right; Unlock's password when it is too long or was refused.
+  function secretsCheck(spec,ts){
+    let stop=''; const protect=coreTask(spec.id)==='protect', bad=protect?PD.protectInvalid(ts.values):[];
+    SECRET.forEach(k=>{ const i=document.getElementById('f-'+k), fld=i&&i.closest('.fld'); if(!fld) return;
+      if(protect?bad.includes(k):!!PD.passwordTooLong(i.value)) i.setAttribute('aria-invalid','true'); else if(protect||!ts.unlockWrong) i.removeAttribute('aria-invalid');
+      const long=/confirm/i.test(k)?'':PD.passwordTooLong(i.value), line=$('.pdf-plen',fld);
+      if(long&&!line) fld.insertAdjacentHTML('beforeend',`<div class="help pdf-plen" style="color:var(--bad)" role="status">${esc(long)}</div>`);
+      else if(long) line.textContent=long; else if(line) line.remove();
+      if(long&&i.getClientRects().length) stop=stop||long; });
+    return stop;
+  }
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
 
   /* ── choosing files: 1.0.190's picker, drops on the page's own drop zone, and the intake selection ── */
@@ -151,6 +165,8 @@ if(OfficeKitData.source==='real'){
     return {w,run,end};
   }
   const stopBtn=w=>({l:w.stopping?'Stopping…':'Cancel',dis:w.stopping,fn:()=>w.stop()});
+  // A run's requests, with what the local API last answered: 0 nothing asked yet, -1 the request itself failed.
+  const answers=send=>{ const got={status:0}; return {got,fetch:async(u,i)=>{ got.status=-1; const r=await send(u,i); got.status=r.status; return r; }}; };
   // What the options ask for: {bad} says why it can't run yet.
   function ask(spec,ts,files){
     const id=spec.id, k=sliceKey(id); if(!k) return {req:PD.coreRequest(id,ts.values,extraFor(spec,ts))};
@@ -239,10 +255,12 @@ if(OfficeKitData.source==='real'){
     if(coreTask(id)==='protect'){ const p=PD.protectProblem(ts.values); if(p){ ts.pdfMsg=p; bar(spec); return; } }
     if(id==='pdf_unlock'&&ts.pcState==='locked'&&!String(ts.values.password||'')){ ts.pdfMsg='Enter the known PDF password.'; bar(spec); const i=$('#f-password'); if(i) i.focus(); return; }
     if(!auto&&ts.look&&ts.look.out&&ts.look.sig===lookSig(spec,ts)) return lookSave(spec);
-    const {bad,req}=ask(spec,ts,files), seen=ts.look&&ts.look.note; if(bad){ ts.pdfMsg=bad; bar(spec); return; }
+    const {bad,req}=ask(spec,ts,files), seen=ts.look&&ts.look.note, asked=lookSig(spec,ts); if(bad){ ts.pdfMsg=bad; bar(spec); return; }
     if(LOOK.has(id)){ lookStop(ts); ts.look=null; ts.lookSig=lookSig(spec,ts); }
-    ts.busy=true; ts.error=null; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
-    const {w,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
+    ts.busy=true; ts.error=null; ts.bug=false; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
+    const {w:w0,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
+    // What the local API last answered, so a failure of the app can be told from a file or choice it refused.
+    const {got,fetch}=answers(w0.fetch), w={get stopped(){ return w0.stopped; },fetch};
     let out=null, done=null, stop=null;
     try{
       if(READ.has(id)&&k){
@@ -272,11 +290,14 @@ if(OfficeKitData.source==='real'){
       const m=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.';
       run.state='failed'; run.error=m;
       if(id==='pdf_unlock'&&m.startsWith('Incorrect password.')) ts.unlockWrong=true;
-      else{ ts.error=m; ts.errorCode=e&&e.code||''; }
+      else{ ts.error=m; ts.errorCode=e&&e.code||''; ts.bug=PD.failureReports(coreTask(id)||k,m,got.status); }
       if(k==='compare'&&['no_text','diff_budget'].includes(e&&e.code)){ ts.error=run.error=m.replace('Use the Visual tab instead.','The pages are side by side below.'); ts.tab='Visual'; if(here(spec)) $$('[data-ttab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.ttab==='Visual')); }
       if(k==='flatten'&&e&&e.code==='signature_ack_required') ts.needAck=true;
     } }
     const from=end(); ts.took=((performance.now()-t0)/1000).toFixed(1); ts.busy=false;
+    // A file read by itself whose options changed before the answer came: that answer is for the old options, so it
+    // is not shown or offered to save. lookSync (from bar, below) reads the file again as the options now stand.
+    if(auto&&!w.stopped&&asked!==lookSig(spec,ts)){ ts.done=false; ts.out=null; ts.error=null; ts.bug=false; ts.lookSig=''; if(stop){ stop=null; ts.look=null; } }
     ts.result=ts.done?resultFor(spec,ts,done):null;
     if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(from) wkSettle($('#v-tool').firstElementChild,from); if(ts.done) resultInView(); if(stop) deskNow();
        if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
@@ -370,6 +391,7 @@ if(OfficeKitData.source==='real'){
     if(id==='b-dl') return download(spec);
     if(id==='b-copy') return copy(spec);
   };
+  FENCE.runs.push(spec=>isPdf(spec));
   const runAction_pdf=runAction;
   runAction=function(){ const spec=st.spec; if(isPdf(spec)&&!spec.custom) return pdfRun(spec); return runAction_pdf.apply(this,arguments); };
 
@@ -402,6 +424,8 @@ if(OfficeKitData.source==='real'){
     { const c=$('.rcard',el); if(c) c.classList.add('pdf-read'); } // a document's words, not code
     if(ts.done&&ts.out) resultPages(ts.out,el);
     if(ts.error){ const line=$('.errline span',el);
+      // A failure of the app is an alert, which gets Report bug (ui/proto/parity-fix-app.js); a mistake to fix is not.
+      { const box=$('.errline',el); if(box) box.setAttribute('role',ts.bug?'alert':'status'); }
       if(line&&ts.errorCode==='grayscale_needs_raster') line.insertAdjacentHTML('beforeend',' <a class="link acc" data-pdf-raster>Rasterize instead</a>');
       if(line&&ts.needAck) line.insertAdjacentHTML('beforeend',' <a class="link acc" data-pdf-ack>I understand the signature will no longer be valid</a>'); }
     return r;
@@ -457,6 +481,7 @@ if(OfficeKitData.source==='real'){
     if(ts.unlockWrong){ const fld=$('#f-password'); const box=fld&&fld.closest('.fld'); if(box&&!$('.pdf-uerr',box)) box.insertAdjacentHTML('beforeend','<div class="help pdf-uerr" style="color:var(--bad)" role="alert">That password didn’t open this PDF. Check caps lock and try again.</div>'); s.className='status'; s.textContent='Nothing was saved'; }
     if(ts.stopNote&&!ts.busy&&!ts.done){ s.className='status'; s.textContent=ts.stopNote; }
     if(ts.pdfMsg&&!ts.busy){ s.className='status bad'; s.textContent=ts.pdfMsg; }
+    if(SECRET_TOOLS.includes(spec.id)&&!ts.done&&!ts.busy){ const long=secretsCheck(spec,ts); if(long){ act.disabled=true; s.className='status'; s.textContent=long; } }
     // Working: nothing moves for a moment, then the card counts and the same button is Cancel.
     if(ts.work){ const w=ts.work, b=stopBtn(w); act.classList.remove('busy'); s.className='status'; s.textContent=w.shown?'Your originals are unchanged.':'';
       act.disabled=!w.shown||b.dis; act.classList.toggle('primary',!w.shown); act.innerHTML=esc(w.shown?b.l:spec.action||'Working');
@@ -589,12 +614,16 @@ if(OfficeKitData.source==='real'){
     const req=PD.coreRequest(spec.id,{},del?{pageCount:ts.pn,deleted:gone}:{pageCount:ts.pn,order:all});
     ts.perr=''; const {w,run,end}=startWork(spec,ts,()=>{ pagesBar(spec); workRunDraw(ts.work,spec.id,$('#v-tool').firstElementChild); }); pagesBar(spec);
     // The client checks a whole order; the board's own order, turns and pages taken out go in its place.
-    const send=del?w.fetch:(u,i)=>{ const f=i.body, turns=Object.entries(s.turn).filter(([n])=>!s.gone.has(+n)); f.set('page_order',CL.compactPages(b.order())); if(gone.length) f.set('removed',CL.compactPages(gone)); if(turns.length) f.set('rotations',JSON.stringify(Object.fromEntries(turns))); return w.fetch(u,i); };
+    const {got,fetch}=answers(w.fetch);
+    const send=del?fetch:(u,i)=>{ const f=i.body, turns=Object.entries(s.turn).filter(([n])=>!s.gone.has(+n)); f.set('page_order',CL.compactPages(b.order())); if(gone.length) f.set('removed',CL.compactPages(gone)); if(turns.length) f.set('rotations',JSON.stringify(Object.fromEntries(turns))); return fetch(u,i); };
+    let bug=false;
     try{ const r=await CL.runTask(req.task,[file],req.options,send), name=PD.outputName(req.task,[file]);
       ts.out={blob:r.blob,name}; ts.pdone=del?PD.done(spec.id,{deleted:gone.length,pageCount:ts.pn}):{headline:'New PDF ready',detail:pagesSay(c,ts.pn)}; run.state='done'; run.output=name;
-    }catch(e){ if(!w.stopped){ ts.perr=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.'; run.state='failed'; run.error=ts.perr; } }
+    }catch(e){ if(!w.stopped){ ts.perr=e&&e.message||'The PDF task could not be completed. Check the file and settings, then try again.'; run.state='failed'; run.error=ts.perr; bug=PD.failureReports(req.task,ts.perr,got.status); } }
     const from=end(); redrawPages(spec); if(from&&here(spec)&&ts.pdone) wkSettle($('#v-tool').firstElementChild,from);
     if(w.stopped) return;
+    // The bar's line has no room for a link: a failure of the app opens the popup that offers Report bug.
+    if(bug&&here(spec)&&window.OfficeKitOpError) window.OfficeKitOpError(ts.perr);
     notify(ts.perr?{title:`${t.n} couldn’t finish`,body:ts.perr,tool:spec.id,bad:true,away:!here(spec)}:{title:`${t.n} finished`,body:`${ts.out.name} · ${ts.pdone.detail}`,tool:spec.id,away:!here(spec)});
   }
   async function pagesSave(spec){
@@ -648,7 +677,7 @@ if(OfficeKitData.source==='real'){
     if(!ts.board){
       v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}<p class="pcx-line" ${ts.loadErr?'role="alert" style="color:var(--bad)"':'role="status"'}>${esc(ts.loadErr||'Counting the pages…')}</p></div>`;
       hydrate(v); pagesBar(spec); return; }
-    v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}${del?`<div class="pb-mode"><div class="seg" role="group" aria-label="Delete">${[['number','Pages I choose'],['blank','Blank pages']].map(([m,l])=>`<button aria-pressed="${m===ts.mode}" data-pgm="${m}">${l}</button>`).join('')}</div>${ts.mode==='blank'?`<div class="input sel"><select id="pc-blank" data-pglevel aria-label="Counts as blank">${LEVELS.map(([k,l])=>`<option value="${k}" ${k===ts.level?'selected':''}>${l}</option>`).join('')}</select></div>`:''}</div><p class="pb-line"></p>`:''}${pageKeys(del)}</div>`;
+    v.innerHTML=`<div class="tool pb-tool">${lockLine(t)}${head}${del?`<div class="pb-mode"><div class="seg" role="group" aria-label="Delete">${[['number','Pages I choose'],['blank','Blank pages']].map(([m,l])=>`<button aria-pressed="${m===ts.mode}" data-pgm="${m}">${l}</button>`).join('')}</div>${ts.mode==='blank'?`<div class="input sel"><select id="pc-blank" data-pglevel aria-label="Counts as blank">${LEVELS.map(([k,l])=>`<option value="${k}" ${k===ts.level?'selected':''}>${l}</option>`).join('')}</select></div>`:''}</div><div class="pcx-note warn pb-warn">Deleting pages makes a new PDF. The pages you delete stay in the original file and in any copy of it.</div><p class="pb-line"></p>`:''}${pageKeys(del)}</div>`;
     v.firstElementChild.append(ts.board.el,ts.board.live); PB.now=ts.board; hydrate(v);
     pagesTop(spec);
     if(ts.work) workRunDraw(ts.work,spec.id,v.firstElementChild);

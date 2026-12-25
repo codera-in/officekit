@@ -130,6 +130,83 @@
     return `${held === n ? 'All' : `${held} of`} ${n} photos ${held === 1 ? 'holds' : 'hold'} location or camera details.`;
   }
 
-  window.OfficeKitImages = Object.freeze({ formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, heldLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
+  /* ── Convert a picture, laid out for one SVG (owner approval 2026-12-25, mock images-convert-svg) ──
+     1.0.190 drew the SVG in the web view and sent the PNG to /api/convert/image (legacy/index.html officekitRasterizeSvg,
+     which the build carries over whole). These are its seven outputs, its limits and its three refusals in plain words. */
+  const SVG_NAME = /\.svg$/i;
+  const SVG_FORMATS = Object.freeze([['jpg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP'], ['bmp', 'BMP'], ['ico', 'ICO'], ['tiff', 'TIFF'], ['pdf', 'PDF']]);
+  const SVG_DEFAULT = 'png';
+  const SVG_LEDE = 'Save an SVG drawing as a picture or a PDF. The SVG file is never changed.';
+  // 1.0.190's bounds: the file, each side of the picture drawn from it, and the picture as a whole.
+  const SVG_LIMITS = Object.freeze({ bytes: 10 * 1024 * 1024, edge: 8192, pixels: 40000000 });
+  // Added to 1.0.190: how many shapes the drawing comes to once every <use>, pattern, mask and clip is followed.
+  const SVG_MAX_DRAWN = 200000;
+  const SVG_INVALID = 'This SVG file is invalid or could not be read.';
+  const svgOnly = files => Array.isArray(files) && files.length === 1 && !!files[0] && typeof files[0].name === 'string' && SVG_NAME.test(files[0].name);
+  const svgLabel = format => (SVG_FORMATS.find(f => f[0] === format) || SVG_FORMATS.find(f => f[0] === SVG_DEFAULT))[1];
+  // JPEG and BMP have no see-through pixels: the engine fills them with white (1.0.190 showed its notice for the same two).
+  const svgWhiteNote = format => (format === 'jpg' || format === 'bmp'
+    ? `A ${svgLabel(format)} can’t have see-through areas, so they are filled with white. Save as PNG or WebP to keep them clear.` : '');
+  const svgOutName = (name, format) => `${String(name || '').replace(/\.[^.]+$/, '') || 'image'}.${SVG_FORMATS.some(f => f[0] === format) ? format : SVG_DEFAULT}`;
+  // What 1.0.190's rasteriser refuses, in the approved words: {toast, line}. null: the file was not refused.
+  function svgRefusal(message, name) {
+    const text = String(message || '');
+    if (/must be smaller than 10 MiB/.test(text)) return { toast: 'SVG files must be smaller than 10 MB.', line: 'SVG files must be smaller than 10 MB. Choose another file.' };
+    if (/dimensions must be available/.test(text)) return { toast: 'This SVG has no size, or is larger than 40 megapixels.', line: 'This SVG has no size, or is larger than 40 megapixels. Choose another file.' };
+    if (text === SVG_INVALID) return { toast: 'This SVG file could not be read.', line: `${name || 'This file'} could not be read as an SVG. Choose another file.` };
+    return null;
+  }
+  // The width and height a PNG says it has (its IHDR), from its first 24 bytes. null when it is not a PNG.
+  function pngSize(bytes) {
+    const sign = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (!bytes || bytes.length < 24 || sign.some((b, i) => bytes[i] !== b)) return null;
+    const at = i => ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
+    return [at(16), at(20)];
+  }
+  // A second pass over the tree 1.0.190's allow-list leaves, run just before it is drawn. It only ever removes:
+  // comments and processing instructions; any value that could name something outside the file however it is spelled
+  // (a CSS escape, a function that loads, a scheme); and it refuses a drawing that repeats itself without end.
+  const SVG_LOCAL = /^url\(\s*#([A-Za-z_][\w:.-]*)\s*\)$/i;
+  const SVG_UNSAFE_VALUE = /\\|@import|(?:url|image-set|image|src|cross-fade|element|expression|attr)\s*\(|^\s*\/\/|\b(?:javascript|vbscript|data|https?|wss?|file|ftp|blob|asset|ipc)\s*:/i;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function svgHarden(root) {
+    const refuse = () => { throw new Error(SVG_INVALID); };
+    try {
+      const all = [root, ...root.querySelectorAll('*')].filter(el => {
+        if (el === root || !el.namespaceURI || el.namespaceURI === SVG_NS) return true;
+        el.remove(); return false; // an element of another vocabulary (HTML, MathML) is not a drawing element
+      });
+      const byId = new Map();
+      for (const el of all) {
+        for (const node of [...el.childNodes]) if (node.nodeType !== 1 && node.nodeType !== 3) node.remove();
+        for (const a of [...el.attributes]) {
+          const value = String(a.value).trim();
+          if (a.name === 'xmlns' ? value !== SVG_NS : (!SVG_LOCAL.test(value) && SVG_UNSAFE_VALUE.test(value))) el.removeAttribute(a.name);
+        }
+        const id = el.getAttribute('id'); if (id && !byId.has(id)) byId.set(id, el);
+      }
+      // What the drawing comes to: each element once, plus whatever it points at, as often as it is pointed at.
+      const cost = new Map(), open = new Set();
+      const weigh = el => {
+        if (cost.has(el)) return cost.get(el);
+        if (open.has(el)) return 0; // a loop draws nothing
+        open.add(el);
+        let n = 1;
+        for (const child of el.children) { n += weigh(child); if (n > SVG_MAX_DRAWN) break; }
+        for (const a of el.attributes) {
+          const value = String(a.value).trim(), paint = SVG_LOCAL.exec(value);
+          const target = paint ? byId.get(paint[1]) : (a.name === 'href' && value[0] === '#' ? byId.get(value.slice(1)) : null);
+          if (target) n += weigh(target);
+        }
+        open.delete(el);
+        n = Math.min(n, SVG_MAX_DRAWN + 1); cost.set(el, n); return n;
+      };
+      if (weigh(root) > SVG_MAX_DRAWN) refuse();
+    } catch (_) { refuse(); }
+    return root;
+  }
+
+  window.OfficeKitImages = Object.freeze({ SVG_NAME, SVG_FORMATS, SVG_DEFAULT, SVG_LEDE, SVG_LIMITS, SVG_MAX_DRAWN, SVG_INVALID, svgOnly, svgLabel, svgWhiteNote, svgOutName, svgRefusal, pngSize, svgHarden,
+    formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, heldLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
     bytesText, photos, stepDefaults, acceptPhotos, saveLine, exifDate, photoRows });
 })();

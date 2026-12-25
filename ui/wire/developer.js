@@ -329,8 +329,9 @@ if(OfficeKitData.source==='real'){
       html=`<p class="faint dv-hint">${n} ${n===1?'change':'changes'}</p><table class="tb"><thead><tr><th>Where</th><th>Change</th></tr></thead><tbody>${CTX.json.changes.map(c=>`<tr><td class="mono">${esc(ctWhere(c))}</td><td class="mono dv-wrap">${esc(ctChange(c))}</td></tr>`).join('')}</tbody></table>${CTX.json.truncated?'<p class="faint dv-hint">Only the first 10,000 changes are shown.</p>':''}<p class="faint dv-hint">Key order can differ without counting as a change.</p>`;
     } else if(CTX.text){ const s=CTX.text.stats, head=`<p class="faint dv-hint">${s.deleted} removed · ${s.changed} changed · ${s.inserted} added</p>`;
       if(!CTX.jsonMode&&CT.view==='As plain text') html=`<pre class="out dv-code">${esc(CTX.text.patch)}</pre>`;
-      else if(CT.view==='Side by side'){ const cell=(no,t,cls)=>`<td class="faint r">${no??''}</td><td class="${cls}">${esc(t??'')}</td>`;
-        html=`${head}<div class="dv-tablewrap"><table class="tb ct-side mono">${CTX.text.rows.map(r=>`<tr>${cell(r.left_no,r.left,r.op==='delete'||r.op==='change'?'ct-d':'ct-s')}${cell(r.right_no,r.right,r.op==='insert'||r.op==='change'?'ct-a':'ct-s')}</tr>`).join('')}</table></div>`; }
+      else if(CT.view==='Side by side'){ // the changed characters of a changed line are marked (1.0.190 spanNodes), each piece escaped
+        const cell=(no,t,cls,spans,mark)=>`<td class="faint r">${no??''}</td><td class="${cls}">${OfficeKitDeveloper.diffPieces(t,spans).map(([s,on])=>on?`<mark class="${mark}">${esc(s)}</mark>`:esc(s)).join('')}</td>`;
+        html=`${head}<div class="dv-tablewrap"><table class="tb ct-side mono">${CTX.text.rows.map(r=>`<tr>${cell(r.left_no,r.left,r.op==='delete'||r.op==='change'?'ct-d':'ct-s',r.left_spans,'ct-md')}${cell(r.right_no,r.right,r.op==='insert'||r.op==='change'?'ct-a':'ct-s',r.right_spans,'ct-mi')}</tr>`).join('')}</table></div>`; }
       else html=`${head}<div class="diff">${CTX.text.rows.flatMap(r=>[...(r.op==='equal'?[['s',r.left]]:[]),...(r.op==='delete'||r.op==='change'?[['d',r.left]]:[]),...(r.op==='insert'||r.op==='change'?[['a',r.right]]:[])]).map(([c,t])=>`<div class="${c}">${esc(t??'')}</div>`).join('')}</div>`; }
     else html=errLine(CTX.err||DSL.MESSAGES.text);
     out.innerHTML=`<p class="faint dv-hint">${esc(note)}</p>${html}`;

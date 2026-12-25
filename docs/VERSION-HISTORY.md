@@ -1,5 +1,41 @@
 # Version history
 
+| 2026-12-25 | docs/TESTING.md | 1.20.7 → 1.20.8 | Test files of the 1.0.190 window that moved are indexed, and the tests added with the gap fixes are listed. |
+| 2026-12-25 | docs/TEST-PLAN.md | 1.0.34 → 1.0.35 | Rows name the test files that hold the 1.0.190 window's cases since the redesign. |
+| 2026-12-25 | docs/TOOL-GUIDE.md | 1.199.165 → 1.199.166 | Note on test files of the 1.0.190 window named in the dated checks. |
+| 2026-12-25 | docs/lld/dictation-quality.md | 1.2.1 → 1.2.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/everyday-percentages.md | 1.0.0 → 1.0.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/file-intake.md | 1.1.0 → 1.1.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/global-desktop-tools.md | 1.1.0 → 1.1.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/invoices.md | 1.6.3 → 1.6.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/license-checkin.md | 1.2.0 → 1.2.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/media-toolkit.md | 1.0.126 → 1.0.127 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/meeting-recording.md | 1.2.1 → 1.2.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/ocr-copy-text.md | 1.0.2 → 1.0.3 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/pdf-table-extractor.md | 1.0.0 → 1.0.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/rectangle-window-snapping.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/rename-by-content.md | 1.0.4 → 1.0.5 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-capture-bar.md | 1.1.1 → 1.1.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-editor-refresh.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-mask-pii.md | 1.1.3 → 1.1.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/storage-cleaner.md | 1.0.3 → 1.0.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/storage-system-data.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/system-stats-dashboard.md | 1.0.5 → 1.0.6 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/tools-batch-1.md | 1.0.3 → 1.0.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | DESIGN_SYSTEM.md | 1.21.0 → 1.22.0 | Media Toolkit (owner approval, 2026-12-25; mocks `media-clipboard-monitoring`, `media-finder-quick-action`, `media-open-result`): “Prepare every picture I copy” under ⌃⇧C, the card “In Finder's right-click menu” with one switch, and “After saving” in the result card with “Save and continue” on each finished file. Automatic also lists Saved pipelines, Preset zones and Latest outcome again. |
+| 2026-12-25 | DESIGN_SYSTEM.md | 1.20.0 → 1.21.0 | Images › Convert a picture, for one SVG (owner approval, 2026-12-25, mock `images-convert-svg`): the layout, its words, its states, one counted button, and the rules for drawing an untrusted SVG. |
+| 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.2.0 → 1.3.0 | Parakeet v3 stays the one recommended speech model (owner decision, 2026-12-25): setup recommends and preselects it; the Settings list marks no model Recommended, so "Recommended" is removed from Parakeet Unified. |
+| 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.1.0 → 1.2.0 | The three new models in the window (owner decisions, 2026-12-25): existing row, tags and sizes, Recommended on Parakeet Unified without changing the default, the shell's order, a spoken-language list per model that keeps a language the new model takes, the slow-load sentences, the credit lines, and what the redesigned window does not have yet (Speed and Accuracy columns). |
+| 2026-12-25 | docs/THIRD-PARTY-LICENSE-AUDIT.md | 1.0.0 → 1.1.0 | Models: Parakeet Unified (NVIDIA Open Model License), SenseVoiceSmall (FunASR Model Open Source License Agreement v1.1) and Nemotron 3.5 (OpenMDW-1.1), each accepted by the owner on 2026-12-25, with what each licence asks and what the app still has to show. FluidAudio 0.18.8 and the Qwen3 sources kept from 0.14.8. |
+| 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.0.2 → 1.1.0 | Three more models on the native side: Parakeet Unified · English, SenseVoice · Chinese, Japanese, Korean, and Nemotron 3.5 · Multilingual, with ids, download sizes, languages and how each shows words while speaking. Their Settings rows are not built yet. |
+| 2026-12-25 | docs/lld/speech-model-lifecycle.md | 1.0.1 → 1.1.0 | FluidAudio 0.18.8, the pinned downloader, cached-only loaders for the three new models, the live session two of them keep, and which model takes which spoken language. |
+| 2026-12-25 | docs/verification/speech-model-memory.md | 1.0.1 → 1.1.0 | Real runs of Parakeet Unified, SenseVoice and Nemotron 3.5 on an M4: download, load and decode times, live preview lag and process footprint. Parakeet v2 and Qwen3 were not run. |
+| 2026-12-25 | DESIGN_SYSTEM.md | 1.19.1 → 1.20.0 | Main window glass is back in the redesigned window (owner decision, 2026-12-25): the tints, the panes, what stays solid and the inks are described on the new look's colours. |
+| 2026-12-25 | docs/TESTING.md | 1.20.6 → 1.20.7 | The main window glass tests are `tests/app-window-glass.test.mjs` and `ui-tests/window-glass-real.spec.mjs`. |
+| 2026-12-25 | API-CONTRACT.md | 1.140.1 → 1.141.0 | `column_values_skipped` on the PII scan and review: a file that is over 2,000 finds only with its column values and carried repeats is scanned without them and says so (owner decision, 2026-12-25). |
+| 2026-12-25 | docs/MCP-AGENT-SUPPORT.md | 1.4.0 → 1.4.1 | `pii-scan` can answer `column_values_skipped: true`; the agent tells the user. |
+| 2026-12-24 | docs/hld/file-intake.md | 1.1.0 → 1.1.1 | A dropped folder that holds everything (the disk, the home folder, a system folder) is registered read only; other dropped folders stay read-write for Rename (phase 1 review finding). |
+| 2026-12-24 | API-CONTRACT.md | 1.140.0 → 1.140.1 | A place marked by hand is hidden whole (`[REDACTED]`) in a masked text or Office copy, as it already was in PDFs and pictures (phase 1 review finding). |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.19.0 → 1.19.1 | Menu bar panels close on a press outside them. Quick controls is a floating panel, over full-screen apps too. A plugged-in cable shows at once. |
 | 2026-12-23 | docs/TESTING.md | 1.20.5 → 1.20.6 | The same. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.18.0 → 1.19.0 | Home without a key plays five tools and shows the price; the intro leads straight to it; Quick controls has Quit OfficeKit. |

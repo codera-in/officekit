@@ -71,9 +71,13 @@ fn local_qwen3_transcribes_capture_shaped_samples() {
     assert!(!expected.is_empty());
     let samples = fixture_samples(&fs::read(&fixture).expect("read synthetic fixture"));
     let engine = FluidAudio::new().expect("create native engine");
+    // The same pinned download Settings runs: files already on disk with the right SHA-256
+    // are kept, anything missing is fetched and checked.
+    let directory = officekit_lib::install_pinned_speech_model("qwen3_asr", &mut |_, _| {})
+        .expect("download and verify Qwen3-ASR");
     engine
-        .init_qwen3_asr()
-        .expect("download and load Qwen3-ASR");
+        .init_qwen3_asr_cached(&directory)
+        .expect("load Qwen3-ASR");
     assert!(engine.is_qwen3_asr_available());
 
     assert!(

@@ -126,4 +126,19 @@ func launcherLogicTests(_ require: (Bool, String) -> Void) {
     require(launcherCardsHeight(count: 0, picking: false) == 0, "No widgets, no space")
     require(launcherCardMove(from: 4, dx: 0, dy: 1, count: 9) == 7 && launcherCardMove(from: 7, dx: 0, dy: 1, count: 9) == 7 && launcherCardMove(from: 0, dx: -1, dy: 0, count: 9) == 0, "The edges hold")
     require(launcherCardVerb(LauncherCard(id: "play", symbol: "pause.fill")) == "Pause" && launcherCardVerb(LauncherCard(id: "weather")) == "Choose a city", "Return says what it does")
+
+    // The city for the weather (review finding 2026-12-25): an older lookup that answers late does not replace a newer one.
+    var city = LatestRequest()
+    require(!city.waiting && !city.take(0) && !city.take(1), "Nothing asked, nothing taken")
+    let berlin = city.ask()
+    require(city.waiting, "A lookup is on its way")
+    city.drop()
+    require(!city.waiting, "Typing on drops it, so Return may ask again")
+    let paris = city.ask()
+    require(paris != berlin && !city.take(berlin), "The older lookup's answer is not taken while the newer one is awaited")
+    require(city.waiting, "and the newer one is still awaited")
+    require(city.take(paris) && !city.waiting, "The newest lookup's answer is taken")
+    require(!city.take(paris), "Once only")
+    let closed = city.ask(); city.drop()
+    require(!city.take(closed), "An answer after going back or closing is not taken")
 }

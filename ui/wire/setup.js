@@ -37,22 +37,24 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── the dialog ── */
-  const setup0=setup;
+  const setup0=setup, perms=()=>JSON.stringify(PG.perm);
   setup=function(step){
     const opening=!isOn(), from=setupStep;
     // Every setup step is a paid command: on a Mac that isn't activated, Run setup asks to activate and opens after.
     if(opening&&!unlocked()){ activate({label:'Setup',icon:'gear',then:()=>setup(step)}); return; }
     setup0.apply(this,arguments);
+    SS.shown=perms(); // the access the dialog now shows
     if(opening) opened();
     else if(from===2&&setupStep===3) applyTools();
   };
   async function opened(){
     clearInterval(SS.poll);
-    const perms=()=>JSON.stringify(PG.perm);
     await window.OfficeKitReadPerms(); await syncTools(); if(DXA) await DXA.refreshModel();
     if(isOn()) setup(setupStep);
     // Coming back from System Settings: re-read access so Allow turns into Allowed (1.0.190, every 1.5 s).
-    SS.poll=setInterval(async()=>{ if(!isOn()) return clearInterval(SS.poll); const was=perms(); await window.OfficeKitReadPerms(); if(isOn()&&perms()!==was&&!PG.recKey) setup(setupStep); },1500);
+    // It is drawn again when it differs from what the dialog shows, whoever read it: Settings reads access too, the
+    // moment the window gets the focus back, and that reading must not hide the change from this one.
+    SS.poll=setInterval(async()=>{ if(!isOn()) return clearInterval(SS.poll); await window.OfficeKitReadPerms(); if(isOn()&&perms()!==SS.shown&&!PG.recKey) setup(setupStep); },1500);
   }
   if(DXA) DXA.on(()=>{ if(isOn()&&setupStep===3) setup(3); });
 

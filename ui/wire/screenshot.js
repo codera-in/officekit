@@ -21,7 +21,7 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
       <span class="di">${ico('img')}</span>
       <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MB and 40 MP<span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
       <span class="se-acts"><button type="button" id="screenshot-capture-button" class="btn primary">${ico('crop')}Capture part of the screen</button><button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button></span>
-      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset" hidden>Capture bar settings</a>
+      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset">Capture bar settings</a>
       <p id="screenshot-status" role="status" aria-live="polite" class="seerr"></p>
       <input id="screenshot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/tiff,.png,.jpg,.jpeg,.webp,.tif,.tiff" class="sr-only" aria-label="Choose a screenshot image">
     </div>
@@ -218,11 +218,16 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     officekitDirectFetch:(p,init)=>window.fetch(OfficeKitApi.url(p),init),
     // Only the "PNG · optimized" hand-off moves to another page (the Media Toolkit).
     setConverterMode:()=>{}, switchTab:tab=>{ if(tab==='converter') openToolNav('media_toolkit'); return true; },
-    showAppFeedbackToast:message=>toast(message),
+    showAppFeedbackToast:(message,state)=>state==='error'&&typeof window.OfficeKitToastError==='function'?window.OfficeKitToastError(message):toast(message),
     tauriInvoke:()=>native(),
     officekitIsLicenseRequiredError:error=>error==='license_required'||(error&&error.code==='license_required'),
     officekitReadLicenseState:()=>{},
   });
+
+  // Remove background says why it is off: 1.0.190's module writes "Remove background · <reason>" to data-tip, which the
+  // window's tooltip shows on hover. The button's own title follows it, so the Mac's tooltip never still offers ⇧R there.
+  { const b=byId('screenshot-tool-remove-bg'), sync=()=>{ const tip=b.getAttribute('data-tip'); if(tip&&b.getAttribute('title')!==tip) b.setAttribute('title',tip); };
+    new MutationObserver(sync).observe(b,{attributes:true,attributeFilter:['data-tip']}); sync(); }
 
   // 1.0.190's clipboard image reader and writer, which the Media Toolkit's ⌃⇧C also used.
   NB.clipboardImage=Object.freeze({read:()=>C.readClipboard(),write:blob=>C.writeClipboard(blob)});

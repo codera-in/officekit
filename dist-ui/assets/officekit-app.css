@@ -593,6 +593,7 @@ select:not(.input select):not(.qfoot select):focus-visible{outline:0;box-shadow:
 .pal .in{display:flex;align-items:center;gap:10px;height:46px;padding:0 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .pal .in svg{color:var(--ink-3)}
 .pal input{flex:1;border:0;outline:0;background:none;font-size:16px}
+.pal .in:focus-within{border-bottom-color:var(--accent)} /* the field has no ring of its own: its box's edge says it has the focus */
 .pal input::placeholder{color:var(--ink-3)}
 .results{max-height:420px;overflow:auto}
 .res{display:flex;align-items:center;gap:12px;width:100%;min-height:42px;padding:4px 10px;border-radius:8px;text-align:left}
@@ -1225,6 +1226,7 @@ pre.out.dv-job{font:14px/22px var(--font);overflow-wrap:anywhere}
 .nw-mac .row b{flex:none}
 table.ct-side td{white-space:pre-wrap;vertical-align:top;font-size:12px}
 .ct-d{background:var(--bad-soft)}.ct-a{background:var(--ok-soft)}
+.ct-side mark{border-radius:3px;padding:0 1px;font-weight:600}.ct-md{background:var(--bad-soft);color:var(--bad)}.ct-mi{background:var(--ok-soft);color:var(--ok)}
 @media (max-width:900px){.dv-panes,.dc-tablelayout{grid-template-columns:minmax(0,1fr)}}
 
 .dv-hashes .row{align-items:baseline;gap:16px}.dv-hashes .row>span{flex:0 0 132px}.dv-hashes small{display:block;font-size:12px;line-height:16px;color:var(--ink-3)}
@@ -1291,6 +1293,8 @@ table.ct-side td{white-space:pre-wrap;vertical-align:top;font-size:12px}
 
 /* Image tools shell */
 .tool.fi-tools{max-width:1080px}
+/* An action link in an error line never wraps through its own words: the middle of a two-line link is not on it. */
+.fi-tools .errline a.link{white-space:nowrap}
 .fi-shell{display:grid;grid-template-columns:184px minmax(0,1fr);gap:22px;align-items:start}
 .fi-rail{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
 .fi-rg{font-size:11.5px;font-weight:600;color:var(--ink-3);margin:10px 8px 4px}
@@ -1563,6 +1567,8 @@ tr.mf-badrow td{background:var(--bad-soft)}tr.mf-warnrow td{background:var(--war
 .pcx-verify{padding:12px}
 /* calculators */
 .pcx-err b{display:block;font-weight:600;margin-bottom:2px}
+/* the field a message is about is red until the caret is in it (1.0.190 [data-calc-form] …[aria-invalid="true"]:not(:focus)) */
+.tool.calc .input:has([data-calc-bad][aria-invalid="true"]:not(:focus)),.tool.calc :is(textarea,.pl-in)[data-calc-bad][aria-invalid="true"]:not(:focus){box-shadow:0 0 0 1px var(--bad)}
 .pcx-tcap{font-size:12px;font-weight:600;color:var(--ink-3);margin:14px 0 6px}
 .pcx-tscroll{max-height:300px;overflow:auto;border-radius:8px;box-shadow:0 0 0 .5px var(--line-2)}
 .pcx-tscroll thead th{position:sticky;top:0;background:var(--card)}
@@ -1572,6 +1578,10 @@ tr.mf-badrow td{background:var(--bad-soft)}tr.mf-warnrow td{background:var(--war
 :is(.pcx-side,.pcx-g4,.pcx-grow) .fld.fld.fld{display:flex;flex-direction:column;align-items:stretch;gap:6px;border:0;padding:4px 0}
 .pcx-side .fld>label,.pcx-g4 .fld>label,.pcx-grow .fld>label{width:auto;flex:none}
 .pcx-side .fld>.input,.pcx-g4 .fld>.input,.pcx-grow .fld>.input{width:100%}
+/* The unit list held over while the amount cannot be read (1.0.190 dimmed it the same way). */
+#tresult[data-stale] .rcard{opacity:.55}#tresult .un-wait{margin:0 0 10px;font-size:13px;color:var(--ink-3)}
+/* Color converter: the ⓘ sits beside the field label; its note opens under it. */
+.fld>.pcx-cplbl{display:flex;align-items:center;gap:6px}.pcx-cplbl label{font:inherit;color:inherit}.pcx-cplbl .link{text-decoration:none;line-height:1}
 
 /* ── Parity: menu bar and Mac-wide panels ── */
 #mb-stats{display:flex;gap:2px;align-items:center}
@@ -2441,6 +2451,9 @@ input.serange{width:90px;accent-color:var(--accent)}
 .ps-hl{border-radius:8px;box-shadow:0 0 0 2px var(--accent-soft);background:var(--accent-soft);transition:background-color .4s var(--ease),box-shadow .4s var(--ease)}
 .ps-exp{margin:0 12px 8px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
 .ps-exp .plist .t{flex:0 0 200px}
+/* Clipboard › Skip these apps: the installed apps, in a list that scrolls inside the row; a row the search leaves out is not shown */
+.ps-apps{max-height:236px;overflow:auto;margin:0 4px 4px;padding:3px 4px} /* the padding keeps a row's focus ring inside the scrolling box */
+.ps-apps>[hidden]{display:none}
 .ps-unset{font-size:12px}
 .ps-dl{gap:12px}
 .ps-dl .prog{flex:1;margin:0}
@@ -3013,6 +3026,8 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: clip; background: va
 /* First launch: the window is black until the film's own window covers the screen. The intro's page is see-through
    otherwise: the real Home shows behind its setup card. */
 #intro.blackout { background: #000; }
+/* The dialog takes focus itself when it opens (ui/data/keys.js): it looks as it did, the ring is for its controls. */
+#sheet:focus { outline: 0; }
 /* Bank Statement Extractor (Phase D3b): long dates and descriptions show two lines and expand (1.0.190 statementCellMarkup). */
 .stx-cell summary{list-style:none;cursor:pointer}.stx-cell summary::-webkit-details-marker{display:none}
 .stx-cell .stx-prev{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -3029,6 +3044,18 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: clip; background: va
 .pe-check{display:flex;gap:8px;align-items:center;font-size:13px}
 .pcx-side textarea.ta{min-height:80px}
 .pcx-ed .pcx-edmain{grid-template-rows:minmax(0,1fr)}
+/* Main window glass (DESIGN_SYSTEM.md "Main window glass"). With <html data-window-glass="clear|tinted"> the shell has
+   drawn the macOS material behind the window (ui/wire/glass.js) and the page lets it through: the window and its bars
+   under a tint of the page's own colour, and Settings cards as panes over it. Everything else keeps its fill: the Home
+   bar, editors, cards, fields, menus and dialogs are as solid as without glass. Text on the glass uses stronger inks,
+   so every one keeps 4.5:1 on the worst wallpaper at both levels (tests/app-window-glass.test.mjs). Solid and "none"
+   have no rule here: they are the page as it is without glass. */
+:root:is([data-window-glass="clear"],[data-window-glass="tinted"]){--window:color-mix(in srgb,var(--bg) 40%,transparent);--pane:color-mix(in srgb,var(--raised) 62%,transparent);--ink-3:#55555f;--ok:oklch(44% .13 150);--warn:oklch(45% .1 70);--bad:oklch(46% .19 27);background:var(--window)}
+:root[data-window-glass="tinted"]{--window:color-mix(in srgb,var(--bg) 80%,transparent);--pane:color-mix(in srgb,var(--raised) 80%,transparent)}
+[data-theme=dark]:is([data-window-glass="clear"],[data-window-glass="tinted"]){--ink-3:#b9b9c3;--ok:oklch(76% .14 150);--warn:oklch(78% .13 75);--bad:oklch(78% .14 27)}
+[data-theme=dark][data-window-glass="tinted"]{--window:color-mix(in srgb,var(--bg) 82%,transparent)}
+:root:is([data-window-glass="clear"],[data-window-glass="tinted"]) :is(body,.mac,.win,.win:not([data-view=start]) .tbar,.win:not(.editing) .path,.win:not(.editing) .scroll){background:transparent}
+:root:is([data-window-glass="clear"],[data-window-glass="tinted"]) .v-settings .scard{background:var(--pane)}
 
 .ok-invoices{color:var(--ok-text);font-size:var(--ok-text-base);max-width:1360px;margin-inline:auto;padding-bottom:var(--ok-space-6)}
 .ok-invoices h1,.ok-invoices h2{margin:0}
@@ -3886,6 +3913,8 @@ a.link:active{display:inline-block}
 /* ── Plain tools: controls in place of typed formats ── */
 .pl-in{min-width:0;font:14px var(--font);font-variant-numeric:tabular-nums;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:5px 8px;height:32px;box-sizing:border-box}
 .pl-in:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* WebKit does not match :focus-visible on a date or time field; like any field you type in, it shows the ring whenever it has the focus. */
+.pl-in:is([type=date],[type=time]):focus{outline:2px solid var(--accent);outline-offset:1px}
 .pl-shift{padding:10px 0;border-top:1px solid var(--line)}.pl-shifts .lbl+input+.pl-shift{border-top:0;padding-top:4px}
 .pl-shift>div{display:flex;gap:8px;align-items:flex-end}.pl-shift>div+div{margin-top:8px}.pl-shift>div:first-child{justify-content:space-between;align-items:center}
 .nl-in .pl-shift label{flex:1 1 0;min-width:0;margin:0;font-size:12px;color:var(--ink-3);display:grid;gap:3px}
@@ -4151,7 +4180,7 @@ a.link:active{display:inline-block}
 .au-warn{display:flex;align-items:center;gap:16px;margin-top:12px;padding:12px 18px;border-radius:12px;background:var(--bad-soft);text-align:left}.au-warn[hidden]{display:none}
 .au-warn>span{flex:1;min-width:0;display:flex;flex-direction:column}.au-warn b{font-weight:600;color:var(--bad)}.au-warn>span>span{font-size:13px;color:var(--ink-2)}.au-warn .link{color:var(--ink);white-space:nowrap}
 .pg-rec>.au-warn{width:min(68ch,100%)}
-.pg-err:empty{display:none}
+.pg-err:empty,.pg-msg[data-audpttmsg]:empty{display:none}.pg-rec>.pg-msg{width:min(68ch,100%);text-align:center}
 .au-left{display:flex;align-items:center;gap:14px;margin-top:12px;padding:14px 18px}.au-lt{flex:1;min-width:0;display:flex;flex-direction:column}.au-lt b{font-weight:600}.au-lt span{font-size:13px;color:var(--ink-2)}
 .au-q{margin:26px 2px 10px;font-size:13px;font-weight:600;color:var(--ink-2)}
 .au-src{display:grid;grid-template-columns:1fr 1fr;gap:12px}.au-src>.card{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:12px;align-items:center;padding:22px 24px;cursor:pointer;margin:0}
@@ -4332,6 +4361,19 @@ a.link:active{display:inline-block}
 .mt .rlist .li{align-items:center}.mt .rlist .li>span:not(.mt-look){font-family:var(--font);font-variant-numeric:tabular-nums}
 .mt .li .mt-look{width:52px;height:38px;border-radius:6px;background:var(--raised);flex:none}.mt .li .mt-peaks{gap:1px;padding:6px}.mt .li .mt-peaks i:nth-child(n+25){display:none}
 .mt-done .rlist{margin-top:12px}
+/* Media: what the preview learned about a file, a PDF's pages under its picture, and the viewer (a larger copy that zooms) */
+.mt-looks figcaption{flex-wrap:wrap;gap:2px 10px}.mt-looks figcaption b{max-width:100%}.mt-looks .mt-look[data-view]{cursor:zoom-in}
+.mt-looks .mt-pager{margin:4px 0 0;font-size:12.5px;text-align:center;font-variant-numeric:tabular-nums}.mt-pager .link{padding:0 6px;text-decoration:none}.mt-pager .link[aria-disabled],.mt-vbar .link[aria-disabled]{opacity:.4;cursor:default}
+.ftype.mt-locked{width:auto;min-width:30px;padding:0 5px 4px}.mt-note{margin-top:0}
+.sheet.mt-vsheet{left:0;right:0;top:48px;margin:0 auto;width:min(1080px,calc(100% - 48px));max-width:none}
+.mt-vsheet .mt-view{position:relative;display:block;height:calc(100vh - 330px);min-height:200px}.mt-view[data-zoom]{touch-action:none;cursor:grab}
+.mt-vsheet .mt-view>p{position:absolute;inset:0;display:grid;place-items:center;margin:0;pointer-events:none}
+.mt-vimg{position:absolute;left:50%;top:50%;max-width:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+.mt-vstill{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;object-fit:contain}.mt-vstill.high{inset:0 0 30%;max-height:70%}
+.mt-vsheet .mt-view .mt-peaks{position:absolute;inset:20% 10%;width:auto;height:auto;padding:0}.mt-vsheet .mt-view .mt-peaks.low{inset:74% 10% 4%}
+.mt-vbar{flex-wrap:wrap}.mt-vbar>span,.mt-vbar>label{display:inline-flex;gap:14px;align-items:center}.mt-vbar [hidden]{display:none}.mt-vbar .link{text-decoration:none;min-width:14px;text-align:center}.mt-vbar input[type=range]{width:130px}
+.mt-vhint{font-size:12px;margin:2px 0 0;text-align:center;min-height:16px}
+.sheet.mt-vfull{inset:0;margin:0;width:100%;max-width:none;height:100%;border-radius:0}.mt-vfull .mt-v{display:flex;flex-direction:column;height:100%}.mt-vfull .mt-view{flex:1;height:auto}
 /* The filled button already offers it (ui/wire/results.js savedBar). Its place stays, so nothing moves under a press. */
 .is-saved :is([data-tact="reveal"],[data-fi="reveal"]){visibility:hidden}
 .mf-v>.mf-hash{white-space:normal;overflow-wrap:anywhere;line-height:1.45}

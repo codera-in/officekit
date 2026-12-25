@@ -2638,7 +2638,7 @@ dependencies = [
 
 [[package]]
 name = "fluidaudio-rs"
-version = "0.14.8"
+version = "0.18.8"
 dependencies = [
  "thiserror 1.0.69",
 ]

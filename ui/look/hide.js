@@ -2,7 +2,8 @@
    The file is on the stage as it will be shared: what is hidden is already black, exactly where and how the copy will
    have it. A click on a detail hides or shows it; dragging over a page, or selecting words, hides something the search
    missed. The panel says the same in words. One button saves the copy, and then the real copy is what is shown.
-   HIDE.source reads and makes files: the sample's own (parity-fix-miscfiles.js) or the engine (ui/wire/privacy.js):
+   HIDE.source reads and makes files: the engine (ui/wire/privacy.js), or in the fixture build only the sample's own
+   (ui/look/hide-sample.js, which the shipped build leaves out, so there the page has no source until it is wired):
      review(file,signal) → {format,matches,pages,blocks,sheets,more}   page(file,n,edge) → image address
      make(file,{ids,extra,mode}) → {blob,name}   save(blob,name) → {state,name}   copy({blob,name}) */
 const HIDE={source:null,accept:['.txt','.md','.csv','.pdf','.png','.jpg','.jpeg','.webp','.tif','.tiff','.bmp','.gif','.docx','.xlsx','.pptx'],
@@ -34,7 +35,9 @@ function hdRows(rep){
 }
 const hdOn=x=>x.own||HIDE.on.has(x.id);
 const hdCount=()=>HIDE.on.size+HIDE.own.length;
-const hdSaid=x=>x.own?(x.value?[...x.value].map((c,i,a)=>/\s/.test(c)?c:i===0&&a.length>1?c:'•').join(''):''):x.hidden;
+/* Masked, a find keeps the hint the scan gave it. Words marked by hand are replaced whole in the copy, masked or blacked
+   out (the scan knows no part of them that is safe to keep), so the page says so; a marked part of a page is covered. */
+const hdSaid=x=>x.own?(x.value?'[REDACTED]':''):x.hidden;
 /* What the copy will read in that place. */
 const hdLeft=(x,text)=>HIDE.how==='redact'?(text?'[REDACTED]':''):hdSaid(x);
 
@@ -109,7 +112,7 @@ function hdSide(){
     <div class="hd-own">${hdOwnHTML()}</div>
     ${HD_KINDS.map(([name,types])=>[name,sure.filter(r=>types.includes(r.type))]).filter(([,l])=>l.length).map(([n,l])=>hdGroup(n,l)).join('')}
     ${maybe.length?hdGroup('Have a look at these',maybe,'They could be private, or not. Click the ones to hide.').replace('hd-g','hd-g look'):''}
-    <p class="hd-tail">The search can miss things, so read the page once. ${HIDE.rep.pages?`Drag over anything ${rows.length?'else ':''}you want to hide.`:`Select any ${rows.length?'other ':''}words to hide them.`}${HIDE.rep.more?' Only the start of this long file is shown here; all of it was searched.':''}</p>`;
+    <p class="hd-tail">The search can miss things, so read the page once. ${HIDE.rep.pages?`Drag over anything ${rows.length?'else ':''}you want to hide.`:`Select any ${rows.length?'other ':''}words to hide them.`}${HIDE.rep.more?' Only the start of this long file is shown here; all of it was searched.':''}${HIDE.rep.skipped?' Names in columns were not searched in a file this large.':''}</p>`;
 }
 /* Everything that follows from what is hidden, in place: nothing is drawn again, so focus and scroll stay. */
 function hdSync(){

@@ -1,5 +1,6 @@
 // Bundles the approved prototype (ui/) into the app's front end, officekit-app.js and officekit-app.css, in the
 // prototype's own build order (its build.py), as external files the CSP's 'self' allows. The window markup is index.html.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
-const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'zones.js', 'choose.js', 'suggest.js', 'hide.js', 'hide-sample.js', 'plain.js', 'polish.js', 'work.js', 'board.js', 'desk.js', 'main.js'];
+const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'settings-sample.js', 'zones.js', 'choose.js', 'suggest.js', 'hide.js', 'hide-sample.js', 'plain.js', 'polish.js', 'work.js', 'board.js', 'desk.js', 'main.js'];
 
 // JSON that is safe inside a script and has no raw "<".
 const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
@@ -151,6 +152,31 @@ export function imageCodeSource(file, source) {
   return source;
 }
 
+// The 1.0.190 SVG rasteriser (Convert a picture for one SVG, owner approval 2026-12-25) is cut out of legacy/index.html
+// whole: the size bound, the parse, the allow-list of drawing elements and attributes, the local-reference rule, the
+// pixel bounds, and the draw through an image on a canvas. An SVG is untrusted content and this function is the guard,
+// so the cut must be 1.0.190's text letter for letter: any change to it stops the build.
+const SVG_RASTERIZER_SHA256 = '6a4bf4035fdfa0e31ad0c6b94fc271953b19b28ebf69a262275e663686677048';
+export function svgRasterizerSource(html) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 SVG rasteriser could not be cut out of legacy/index.html (${why}). Update svgRasterizerSource in scripts/build-app-ui.mjs to its new shape, and review the change as a change to a security guard.`); };
+  const start = html.indexOf('async function officekitRasterizeSvg(file) {'), end = start < 0 ? -1 : html.indexOf('\n\n        function clearGenericImagePreview()', start);
+  if (start < 0 || end < 0) fail('its start or end is missing');
+  const source = html.slice(start, end);
+  const sum = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
+  if (sum !== SVG_RASTERIZER_SHA256) fail(`it is not 1.0.190's text any more; its checksum is ${sum}`);
+  try { new vm.Script(`(()=>{${source}\n})`); } catch (error) { fail(`the cut does not parse: ${error.message}`); }
+  return source;
+}
+// The cut in a private scope. What its allow-list leaves is checked once more as it is written out to be drawn
+// (ui/data/images.js svgHarden only removes or refuses); nothing else stands between the cut and the page.
+export function svgCodeSource(html) {
+  return `const OfficeKitSvgCode=(()=>{
+class XMLSerializer{ serializeToString(root){ return new globalThis.XMLSerializer().serializeToString(globalThis.OfficeKitImages.svgHarden(root)); } }
+${svgRasterizerSource(html)}
+return Object.freeze({rasterize:officekitRasterizeSvg});
+})();`;
+}
+
 // The Media Toolkit's rules (Phase D4) are cut from assets/officekit-media.js, whose page code is 1.0.190's DOM: the
 // defaults, labels, choices and bounds of every operation, the local-default check, the task tiles, the format labels,
 // the result verbs and the failure reasons. Each cut is run and asked what 1.0.190 answered; any change stops the build.
@@ -186,6 +212,42 @@ export function mediaCodeSource(source) {
   } catch (_) { ok = false; }
   if (!ok) fail('it no longer answers as 1.0.190 did');
   return `const OfficeKitMediaCode=(()=>{\n${code}\nreturn Object.freeze({setCapabilities:c=>{capabilities=c;},${MEDIA_NAMES}});\n})();`;
+}
+
+// The Media Toolkit's preview rules are cut from assets/officekit-media-preview.js, whose thumbnails, panel and viewer
+// are 1.0.190's DOM: which file types have a preview, the three sizes asked for, how a length reads, the check of the
+// service's answer, and the line a file gets from it ("4032 × 3024 px", "3 pages", "password protected"). The page and
+// the viewer are ui/wire/media.js. Each cut is run and asked what 1.0.190 answered; any change stops the build.
+const MEDIA_PREVIEW_CUTS = [
+  ['  const EXTENSIONS = {', '  const el = (tag'],
+  ['  function parseBody(', '  function create('],
+  ['    function describe(', '    const stageContent ='],
+];
+const MEDIA_PREVIEW_NAMES = 'SIZES,VIEWER_CACHE_LIMIT,DEFAULT_POSITION,MIN_SCALE,MAX_SCALE,NOTE,kindOf,formatDuration,parseBody,describe,detailText';
+export function mediaPreviewCodeSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the Media Toolkit preview rules could not be cut out of assets/officekit-media-preview.js (${why}). Update mediaPreviewCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const code = MEDIA_PREVIEW_CUTS.map(([from, to]) => {
+    const a = source.indexOf(from), b = a < 0 ? -1 : source.indexOf(to, a);
+    if (a < 0 || b < 0) fail(`“${from.trim()}” … “${to.trim()}” is missing`);
+    return source.slice(a, b);
+  }).join('\n');
+  let api;
+  try { api = vm.runInNewContext(`(()=>{${code}\nreturn {${MEDIA_PREVIEW_NAMES}};})()`, {}); } catch (error) { fail(`the cut does not run: ${error.message}`); }
+  let ok = false;
+  try {
+    const page = api.parseBody({ kind: 'pdf', width: 595, height: 842, contentType: 'image/png', dataBase64: 'AAAA', pageCount: 3, page: 2 }, 'pdf');
+    ok = api.SIZES.thumb === 128 && api.SIZES.large === 512 && api.SIZES.viewer === 2048 && api.VIEWER_CACHE_LIMIT === 6 && api.DEFAULT_POSITION === 10 && api.MIN_SCALE === 0.05 && api.MAX_SCALE === 8
+      && api.NOTE === 'Preview only; the original is not changed' && api.kindOf('IMG_1.HEIC') === 'image' && api.kindOf('a.mov') === 'video' && api.kindOf('notes.xyz') === 'other'
+      && api.formatDuration(84.4) === '1:24' && api.formatDuration(728.2) === '12:08' && api.formatDuration(3725) === '1:02:05'
+      && page.src === 'data:image/png;base64,AAAA' && page.pageCount === 3 && api.parseBody({ kind: 'image', width: 1, height: 1, contentType: 'image/svg+xml', dataBase64: 'AAAA' }, 'image') === null
+      && api.parseBody({ kind: 'audio', durationSeconds: 2, peaks: [1, 100] }, 'audio').peaks.length === 2 && api.parseBody({ kind: 'audio', peaks: [101] }, 'audio') === null && api.parseBody({ kind: 'video' }, 'image') === null
+      && api.describe({ name: 'a.pdf' }, { status: 'locked' }, '1 KB') === '1 KB · password protected' && api.describe({ name: 'a.jxl' }, { status: 'none' }, '1 KB') === '1 KB · preview unavailable'
+      && api.describe({ name: 'a.png' }, { status: 'ready', width: 4032, height: 3024 }, '1 KB') === '1 KB · 4032 × 3024 px' && api.describe({ name: 'a.png' }, { status: 'loading' }, '1 KB') === '1 KB'
+      && api.detailText('video', { width: 1920, height: 1080, durationSeconds: 84.4 }) === '1920 × 1080 · 1:24' && api.detailText('audio', { durationSeconds: 728.2 }) === '12:08'
+      && api.detailText('pdf', { pageCount: 3 }) === '3 pages' && api.detailText('pdf', { pageCount: 1 }) === '1 page';
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return `const OfficeKitMediaPreviewCode=(()=>{\n${code}\nreturn Object.freeze({${MEDIA_PREVIEW_NAMES}});\n})();`;
 }
 
 // The 1.0.190 Privacy code (Phase D5) is cut out of legacy/index.html: the password client (its bounds, requests and
@@ -427,7 +489,18 @@ const DICTATION_CUTS = [
   [/function dictationCaptureRecord\(payload\) \{[\s\S]*?\n {8}\}/, 'function dictationCaptureRecord(payload) {'],
   [/function dictationFailureRecord\(kind, message, payload\) \{[\s\S]*?\n {8}\}/, 'function dictationFailureRecord(kind, message, payload) {'],
 ];
-export const DICTATION_API = '{dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:DICTATION_MODEL_DETAILS,vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord}';
+// The three models added after 1.0.190 (FluidAudio 0.18.8, 2026-12-25). legacy/index.html is 1.0.190's page and stays as
+// it was, so their rows join its model table here. ui/proto/parity-settings.js (SM) says the same about each, and
+// tests/app-speech-models.test.mjs holds the two together and against the ids in src-tauri/src/dictation.rs.
+export const DICTATION_MORE_MODELS = Object.freeze({
+  parakeet_unified_en: { translateEnglish: false, languages: 'English', fit: '', footprint: 'About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon',
+    license: 'Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license). Quality varies by accent, microphone and background noise.' },
+  sensevoice_small: { translateEnglish: false, languages: 'Mandarin, Cantonese, English, Japanese and Korean', fit: '', footprint: '240 MB model download · Apple Silicon',
+    license: 'Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1. Quality varies by language, accent, microphone and background noise.' },
+  nemotron_3_5_asr: { translateEnglish: false, languages: '28 languages', fit: '', footprint: '665 MB model download · Apple Silicon',
+    license: 'Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1). Quality varies by language, accent, microphone and background noise.' },
+});
+export const DICTATION_API = '{dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:Object.freeze({...DICTATION_MODEL_DETAILS,...' + JSON.stringify(DICTATION_MORE_MODELS) + '}),vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord}';
 export function dictationCodeSource(html) {
   const fail = why => { throw new Error(`build-app-ui: the 1.0.190 dictation code in legacy/index.html could not be used (${why}). Update dictationCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
   const cuts = DICTATION_CUTS.map(([re, label]) => { const found = re.exec(html); if (!found) fail(`no "${label}"`); return found[0]; }).join('\n');
@@ -454,6 +527,7 @@ export function dictationCodeSource(html) {
       && JSON.stringify(modes.nativeModes()) === '{"com.tinyspeck.slackmacgap":{"smart":false}}' && pref.shouldEnable() === true
       && custom && custom.keyCode === 2 && custom.modifierMask === 3 && api.customHotkey() === null
       && api.KEYCODES.KeyD === 2 && api.KEYCODES.F13 === 105 && api.MODELS.whisper_medium.translateEnglish === true && api.MODELS.parakeet_v3.translateEnglish !== true
+      && Object.keys(DICTATION_MORE_MODELS).every(id => api.MODELS[id].footprint && api.MODELS[id].license)
       && steps.heard === 'um hello' && steps.afterSmart === 'hello' && steps.delivery === 'paste-requested-clipboard-retained' && steps.settings.smartCleanup === true
       && failed.failure.kind === 'no-speech' && failed.heard === '';
   } catch (_) { ok = false; }
@@ -697,6 +771,41 @@ export function shippedSourceSwitch(source) {
   return source.replace(found[0], 'const fixture = false; // the shipped build has no fixture source');
 }
 
+// A wire file's work is its top-level `if(OfficeKitData.source==='real'…){ … }` statements; everything else at its top
+// level is a declaration later files share. Each statement becomes a wiring step: it runs in a try of its own, so a
+// step that throws is recorded (ui/data/wiring.js) and the steps after it still run. Only the statement is wrapped,
+// which is already a block, so no declaration changes scope. A step whose end cannot be found, or a top-level `if` of
+// another shape, stops the build by name.
+export function wireSteps(file, source) {
+  const lines = source.split('\n'), out = [];
+  const fail = (line, why) => { throw new Error(`build-app-ui: ${why.replace('%', `ui/wire/${file} (line ${line + 1})`)}. Update the file or wireSteps in scripts/build-app-ui.mjs.`); };
+  const whole = text => { try { new vm.Script(`'use strict';()=>{\n${text}\n}`); return true; } catch { return false; } };
+  let steps = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^if\b/.test(lines[i])) { out.push(lines[i]); continue; }
+    if (!/^if\(OfficeKitData\.source==='real'.*\{$/.test(lines[i])) fail(i, '% has a top-level "if" that is not a wiring step');
+    // The statement ends at a "}" in the first column; one inside a string of the step is told apart by reading the step.
+    let end = i;
+    do { end = lines.indexOf('}', end + 1); } while (end > 0 && !whole(lines.slice(i, end + 1).join('\n')));
+    if (end < 0) fail(i, 'a wiring step in % has no end');
+    out.push('try{', ...lines.slice(i, end + 1), `}catch(e){ OfficeKitWiring.fail(${JSON.stringify(`ui/wire/${file}`)},e); }`);
+    steps++; i = end;
+  }
+  return { source: out.join('\n'), steps };
+}
+
+// What only the fixture build has: the sample sources that stand in for an engine. A sample file is one named
+// *-sample.js, and the shipped build leaves it out, so nothing can run on a sample there, wired or not. If a name such
+// a file declares is still in the shipped bundle, the build stops by name.
+const SAMPLE_FILE = /-sample\.js$/;
+export function shippedWithoutSamples(js, samples) {
+  for (const [file, source] of Object.entries(samples)) {
+    const left = [...source.matchAll(/^(?:const|let|function) ([A-Za-z_$][\w$]*)/gm)].map(m => m[1]).filter(name => new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`).test(js));
+    if (left.length) throw new Error(`build-app-ui: the shipped bundle still names ${left.join(', ')} from the sample file ui/look/${file}. Sample sources are for the fixture build only.`);
+  }
+  return js;
+}
+
 // fixture: the test-only build for the parity and motion specs (served under /fixture/ by ui-test-static-server).
 // It keeps the fixture switch and adds the prototype's review harness (ui/fixture/harness.js). Never shipped.
 export async function writeAppBundle({ root, outDir, fixture = false }) {
@@ -704,7 +813,7 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
   const protoFiles = await readdir(path.join(ui, 'proto'));
   const parity = ext => protoFiles.filter(f => f.startsWith('parity-') && f.endsWith(ext)).sort();
-  const order = [...APP_ORDER_HEAD, ...parity('.js'), ...APP_ORDER_TAIL];
+  const order = [...APP_ORDER_HEAD, ...parity('.js'), ...APP_ORDER_TAIL].filter(f => fixture || !SAMPLE_FILE.test(f));
   const specFiles = (await readdir(path.join(ui, 'specs'))).filter(f => f.endsWith('.js')).sort();
 
   const tools = JSON.parse(await read('tools.json')).map(({ id, n, c, d, free }) => ({ id, n, c, d, free }));
@@ -712,10 +821,11 @@ export async function writeAppBundle({ root, outDir, fixture = false }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   // The new look (ui/look) draws over the prototype's own pages: its data goes in first, its page code before polish.js.
   const look = `const OfficeKitLook=(()=>{\n${(await Promise.all(['catalog.mjs', 'pics.mjs', 'scenes.mjs', 'pages.mjs'].map(f => read('look', f)))).join('\n').replace(/^import .*\n/gm, '').replace(/^export /gm, '')}\nreturn Object.freeze({LIST,FOLD,GROUP,CALLED,SAME,SAY,WHAT,TASKS,PAGES,PICS,SCENES,page,pic});\n})();`;
-  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|zones|choose|suggest|hide|hide-sample|plain|work|board|desk)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
-  // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js', 'helper.js'].map(f => read('wire', f)))).join('\n');
-  const dataFiles = await Promise.all(['api.js', 'source.js', 'helper.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'speech.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js'].map(f => read('data', f)));
+  const app = [look, ...await Promise.all(order.map(f => /^(look|charts|ease|settings|settings-sample|zones|choose|suggest|hide|hide-sample|plain|work|board|desk)\.js$/.test(f) ? read('look', f) : read('proto', f)))].join('\n');
+  // The app's own wiring, run after the prototype's startup in the same scope, each step in a try of its own
+  // (wireSteps). fence.js goes first and owned.js last: between them every wire file takes its part of the prototype.
+  const wire = (await Promise.all(['fence.js', 'licence.js', 'intro.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'screenshot.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'glass.js', 'settings.js', 'menubar.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js', 'helper.js', 'owned.js'].map(async f => wireSteps(f, await read('wire', f)).source))).join('\n');
+  const dataFiles = await Promise.all(['api.js', 'source.js', 'wiring.js', 'helper.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'speech.js', 'home.js', 'native.js', 'menubar.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js', 'intro.js', 'keys.js'].map(f => read('data', f)));
   if (!fixture) dataFiles[1] = shippedSourceSwitch(dataFiles[1]);
   const data = dataFiles.join('\n');
   const harness = fixture ? await read('fixture', 'harness.js') : '';
@@ -801,7 +911,11 @@ ${imageCodeSource('officekit-image-text.js', await asset('officekit-image-text.j
 })(textRoot);
 return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
 })();
+// The 1.0.190 SVG rasteriser, unchanged in a private scope: it reads the chosen file, keeps drawing elements only, and
+// draws through an image on a canvas. The SVG is never put into the page as markup.
+${svgCodeSource(legacyHtml)}
 ${mediaCodeSource(await asset('officekit-media.js'))}
+${mediaPreviewCodeSource(await asset('officekit-media-preview.js'))}
 // The 1.0.190 Privacy code (Phase D5), unchanged in a private scope: the password client reads through the window's
 // (authenticated) fetch; the PII report check and output name are pure.
 // The 1.0.190 System pages (Phase D5), unchanged in a private scope: Startup items' and Security check's validation and
@@ -1000,6 +1114,8 @@ return Object.freeze({markdown:window.OfficeKitMarkdownView,pdf:window.OfficeKit
 })();`;
   const screenshot = screenshotEditorSource(legacyHtml, await asset('officekit-workspace.js'),
     Object.fromEntries(await Promise.all(SCREENSHOT_MODULES.map(async f => [f, await asset(f)]))));
+  // The start-up says it finished as its last statement. The listener after it runs whether or not the start-up threw:
+  // a failed or unfinished start closes the window (ui/data/wiring.js).
   const js = `'use strict';
 ${data}
 ${menuFeed}
@@ -1013,8 +1129,11 @@ document.addEventListener('DOMContentLoaded',()=>{
 ${harness}
 ${app}
 ${wire}
+OfficeKitWiring.finished();
 });
+document.addEventListener('DOMContentLoaded',()=>{ OfficeKitWiring.check(document); });
 `;
+  if (!fixture) shippedWithoutSamples(js, Object.fromEntries(await Promise.all(APP_ORDER_TAIL.filter(f => SAMPLE_FILE.test(f)).map(async f => [f, await read('look', f)]))));
   const cssFiles = ['base.css', ...parity('.css'), 'polish.css', 'refine.css'];
   // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
   const css = `${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}\n${await read('look', 'look.css')}\n${await read('look', 'settings.css')}`;

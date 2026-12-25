@@ -128,6 +128,29 @@
     return '';
   }
 
+  // A PDF password holds 127 bytes at most once normalized (1.0.190 officekitPdfPasswordValidationMessage; the client
+  // refuses a longer one before any request). The words are 1.0.190's Unlock line with the size of this one, which its
+  // Protect counter gave; '' when the password fits.
+  function passwordTooLong(value) {
+    const text = str(value), size = t => new TextEncoder().encode(t).length;
+    const n = Math.max(Array.from(text).length, size(text), size(text.normalize('NFKC')));
+    return n > 127 ? `That password is too long for a PDF (127 bytes at most; this one is ${n}).` : '';
+  }
+
+  // The Protect boxes to mark invalid, by field id, for the mode on screen (1.0.190 updatePdfProtectPasswordState: the
+  // password when it is too long, its confirmation whenever the pair has something to fix). Ids only, never a value.
+  function protectInvalid(v) {
+    const mode = protectValues(v).mode, both = mode === 'both', out = [];
+    const pair = (pw, cf) => {
+      const a = str(v[pw]), b = str(v[cf]), long = !!passwordTooLong(a);
+      if (long) out.push(pw);
+      if (long || (a && b && a !== b) || (a && !b) || (b && !a)) out.push(cf);
+    };
+    if (mode !== 'restrict') pair(both ? 'passwordBoth' : 'password', both ? 'confirmBoth' : 'confirm');
+    if (mode !== 'open') pair(both ? 'ownerBoth' : 'owner', both ? 'ownerConfirmBoth' : 'ownerConfirm');
+    return out;
+  }
+
   // The core task and its officekitRunPdfTask / officekitExtractPdfText options. extra: { groups: [{name, pageRanges}],
   // pageCount, deleted: [pages], order: [pages] } from the page itself.
   function coreRequest(id, v, extra = {}) {
@@ -295,8 +318,18 @@
   }
   const working = id => WORKING[SLICE[id] || CORE[id]] || 'Working…';
 
+  // Does a failed run offer Report bug? 1.0.190 (pdfFailureShouldReport) kept it from a wrong Unlock password only. Since
+  // 2026-12-01 a message the person fixes carries none (DESIGN_SYSTEM.md, Input mistake), so a file or choice the local
+  // API refuses is not reportable either. status: the answer's HTTP status, 0 when the page refused before asking,
+  // -1 when the request itself failed.
+  const INPUT_STATUS = [400, 403, 409, 413, 415, 422];
+  function failureReports(task, message, status) {
+    if (task === 'unlock' && typeof message === 'string' && message.startsWith('Incorrect password.')) return false;
+    return status !== 0 && !INPUT_STATUS.includes(status);
+  }
+
   window.OfficeKitPdf = Object.freeze({
-    SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, coreRequest, compactPages, acceptCore,
-    outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays,
+    SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, passwordTooLong, protectInvalid, coreRequest, compactPages, acceptCore,
+    outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays, failureReports,
   });
 })(typeof window === 'undefined' ? globalThis : window);

@@ -820,10 +820,12 @@ private final class QuickControls {
     /// Under the menu bar icon that was just pressed, or in the middle of the screen with the pointer.
     func show(_ window: NSWindow, underIcon: Bool, outside: @escaping () -> Void) {
         let panel = panel ?? makePanel(from: window)
+        MenuBarPanels.shared.opening("quick-controls") { [weak self] in self?.hide() }
         let pointer = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main else { return }
         let icon = NSApp.windows.first { $0.className.contains("StatusBar") && $0.frame.contains(pointer) }?.frame
-        panel.setFrame(quickControlsFrame(size: window.frame.size, screen: screen.frame, pointer: pointer, icon: icon,
+        // The page is as tall as the panel and scrolls its card when the panel had to be made shorter.
+        panel.setFrame(quickControlsFrame(size: window.frame.size, screen: screen.frame, visible: screen.visibleFrame, pointer: pointer, icon: icon,
                                           menuBar: NSStatusBar.system.thickness, underIcon: underIcon), display: true)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -838,6 +840,7 @@ private final class QuickControls {
         if let appChange { NSWorkspace.shared.notificationCenter.removeObserver(appChange) }
         appChange = nil
         panel?.orderOut(nil)
+        MenuBarPanels.shared.closed("quick-controls")
     }
 
     private func makePanel(from window: NSWindow) -> QuickControlsPanel {
@@ -981,6 +984,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             return
         }
         closePopover()
+        // Desktops or Quick controls may be open: a press on a menu bar item of ours is not a press outside them.
+        MenuBarPanels.shared.opening("drawer") { [weak self] in self?.closePopover() }
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
@@ -1020,6 +1025,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     }
 
     private func resetDrawerState() {
+        MenuBarPanels.shared.closed("drawer")
         outsideClicks.stop()
         statsHistoryTab.removeAll()
         selectedPid = nil

@@ -588,7 +588,10 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     /// Choosing the widgets, or typing the city for the weather; `none` is the launcher itself.
     private var widgetPage = WidgetPage.none
     private var cityReturn = WidgetPage.none
-    private var lookingUp = false
+    /// The city lookup that is on its way. One typed after it, or the page being left, makes its answer unwanted.
+    private var citySearch = LatestRequest()
+    /// Asks macOS where a typed city is; the answer comes on the main thread.
+    var cityLookup: (String, @escaping (Result<Data, LauncherCityError>) -> Void) -> Void = launcherFindCity
     private var widgetTimer: Timer?
     /// The two cards show on the opened launcher and go as soon as something is typed.
     private var showsCards: Bool {
@@ -597,10 +600,21 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     private var focusedCard: LauncherCard? { widgetsView.selection.flatMap { widgetsView.cards.indices.contains($0) ? widgetsView.cards[$0] : nil } }
 
     private var isLauncher: Bool { content.style == "launcher" }
-    private var panelWidth: CGFloat { CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.width : OfficeKitPanelSpec.Picker.width) }
+    private var panelWidth: CGFloat {
+        let width = CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.width : OfficeKitPanelSpec.Picker.width)
+        return min(width, area?.width ?? width)
+    }
+    /// The visible part (no menu bar, no Dock) of the screen the pointer is on; the panel opens there.
+    var screenArea: () -> CGRect? = {
+        (NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main)?.visibleFrame
+    }
+    /// The visible part of the screen this opening is on: the panel is sized and placed inside it.
+    private var area: CGRect?
 
     private var isSnippets: Bool { content.style == "snippets" }
     private var selectedChip: String { content.chips.indices.contains(chosenTab) ? content.chips[chosenTab].id : "all" }
+    /// The search hint follows the chosen tab: the Dictation tab says "Search dictation".
+    private var searchHint: String { globalPickerPlaceholder(chip: selectedChip, placeholder: content.placeholder) }
 
     func show(_ newContent: GlobalPickerContent) {
         targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
@@ -621,15 +635,11 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         pendingImages.removeAll()
         failedImages.removeAll()
         widgetTimer?.invalidate()
+        citySearch.drop()
         (widgets, widgetPage) = (newContent.widgets, .none)
+        // Chosen before the rows are laid out: `layoutPanel` sizes and places the panel inside it.
+        area = screenArea()
         apply(newContent, keepState: false)
-        let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
-        if let frame = screen?.visibleFrame, let panel {
-            // The top edge sits where the standard panel's top edge sits, so a growing launcher grows downward.
-            // Every panel (launcher, clipboard, snippets) hangs from 70% of the screen height, measured from the bottom.
-            let top = frame.minY + frame.height * 0.70
-            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: top - panel.frame.height))
-        }
     }
 
     /// Replaces the rows while keeping the search text, chip and selected position.
@@ -642,6 +652,8 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     func hide() {
         launcherList.showsKeys = false
         widgetTimer?.invalidate()
+        // A city still being looked up is not saved once the launcher is closed.
+        citySearch.drop()
         setLargeView(open: false)
         panel?.orderOut(nil)
     }
@@ -675,7 +687,6 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         let previousRow = launcherList.selection, previousItem = selectedItem, previousTab = chosenTab
         content = newContent
         if !keepState { field.stringValue = "" }
-        setPlaceholder(newContent.placeholder)
         widgetsView.message = nil
         tabs.forEach { $0.removeFromSuperview() }
         tabs = newContent.chips.enumerated().map { index, chip in
@@ -691,6 +702,8 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         // A fresh panel opens on the chip the user chose in Settings ("Panel opens on"), when it has one.
         let startTab = newContent.chips.firstIndex { $0.id == newContent.initialChip } ?? 0
         chosenTab = keepState && newContent.chips.indices.contains(previousTab) ? previousTab : startTab
+        // After the tab is known: the hint follows it.
+        setPlaceholder(searchHint)
         applyFilter()
         if keepState, !visible.isEmpty {
             // A row that arrives late (the Finder selection) goes first; past the first row, the choice stays on its item.
@@ -818,13 +831,15 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             : isLauncher
             ? CGFloat(launcherPanelHeight(bodyHeight: launcherList.places.height, extra: Double(extra) + (extra > 0 ? launcherBodyPadding : 0) + cards))
             : CGFloat(OfficeKitPanelSpec.Picker.height)
-        let size = NSSize(width: panelWidth, height: height)
-        if panel.frame.size != size {
-            var frame = panel.frame
-            frame.origin.y = frame.maxY - size.height
-            frame.size = size
-            panel.setFrame(frame, display: true)
-        }
+        let wanted = NSSize(width: panelWidth, height: height)
+        // Every panel (launcher, clipboard, snippets) hangs from 70% of the screen height and stays inside the screen;
+        // before the first opening there is no screen yet and it only keeps its top edge.
+        var frame = panel.frame
+        frame.origin.y = frame.maxY - wanted.height
+        frame.size = wanted
+        if let area { frame = globalPanelFrame(size: wanted, visible: area) }
+        let size = frame.size
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
         panel.contentView?.frame = NSRect(origin: .zero, size: size)
         backdrop.frame = NSRect(origin: .zero, size: size)
         if isLauncher { layoutLauncher(size) } else { layoutPicker(size) }
@@ -948,9 +963,9 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         dropNotice.isHidden = true
         let cameFrom = widgetPage
         widgetPage = page
-        lookingUp = false
+        citySearch.drop()
         field.stringValue = ""
-        let hint = page == .choosing ? "Choose two widgets" : page == .city ? "Type your city" : content.placeholder
+        let hint = page == .choosing ? "Choose two widgets" : page == .city ? "Type your city" : searchHint
         setPlaceholder(hint)
         widgetsView.message = page == .city ? ("Weather for which city?", "macOS looks it up, and MET Norway gets its rough position for the forecast.") : nil
         if page == .none { applyFilter() } else {
@@ -993,13 +1008,13 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     private func findCity() {
         let typed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty, typed.count <= 80, !lookingUp else { return }
-        lookingUp = true
+        guard !typed.isEmpty, typed.count <= 80, !citySearch.waiting else { return }
+        let asked = citySearch.ask()
         widgetsView.message = ("Looking for “\(typed)”…", "")
-        launcherFindCity(typed) { [weak self] answer in
-            // Closed, gone back or typed on in the meantime: the late answer is dropped.
-            guard let self, self.lookingUp, self.widgetPage == .city else { return }
-            self.lookingUp = false
+        cityLookup(typed) { [weak self] answer in
+            // Closed, gone back or typed on in the meantime: the late answer is dropped, also when a newer lookup is
+            // on its way by then (its number is not this one's).
+            guard let self, self.widgetPage == .city, self.citySearch.take(asked) else { return }
             switch answer {
             case .success(let city):
                 city.withUnsafeBytes { bytes in
@@ -1098,6 +1113,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     private func chooseTab(_ index: Int) {
         chosenTab = index
+        if field.placeholderAttributedString?.string != searchHint { setPlaceholder(searchHint) }
         applyFilter()
     }
 
@@ -1192,12 +1208,12 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         setLargeView(open: false)
         if widgetPage == .city {
             // Typing on after a miss brings the question back.
-            lookingUp = false
+            citySearch.drop()
             widgetsView.message = ("Weather for which city?", "macOS looks it up, and MET Norway gets its rough position for the forecast.")
             return
         }
         // Typing while choosing widgets is a search.
-        if widgetPage == .choosing { widgetPage = .none; setPlaceholder(content.placeholder) }
+        if widgetPage == .choosing { widgetPage = .none; setPlaceholder(searchHint) }
         refreshHint()
         applyFilter()
     }

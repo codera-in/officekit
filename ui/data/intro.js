@@ -9,5 +9,14 @@
     return !webdriver && seen !== 'true';
   }
 
-  window.OfficeKitIntroData = Object.freeze({ SEEN, shouldPlay });
+  // The window is inert while the intro's page is over it, so the page has limits, the shell's own for the film's
+  // window (src-tauri/src/intro_film.rs READY_WITHIN, FILM_WITHIN; tests/app-intro-guard.test.mjs keeps them equal):
+  // how long the page may take to say it is ready, and from then how long until its welcome page is at rest. The
+  // shell answers intro_film_open within both together; the window waits that long and a little more.
+  const READY_WITHIN_MS = 6000;
+  const FILM_WITHIN_MS = 20000;
+  const SHELL_SLACK_MS = 2000;
+  const SHELL_WITHIN_MS = READY_WITHIN_MS + FILM_WITHIN_MS + SHELL_SLACK_MS;
+
+  window.OfficeKitIntroData = Object.freeze({ SEEN, shouldPlay, READY_WITHIN_MS, FILM_WITHIN_MS, SHELL_SLACK_MS, SHELL_WITHIN_MS });
 })();

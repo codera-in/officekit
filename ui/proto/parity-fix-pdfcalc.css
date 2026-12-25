@@ -85,6 +85,8 @@
 .pcx-verify{padding:12px}
 /* calculators */
 .pcx-err b{display:block;font-weight:600;margin-bottom:2px}
+/* the field a message is about is red until the caret is in it (1.0.190 [data-calc-form] …[aria-invalid="true"]:not(:focus)) */
+.tool.calc .input:has([data-calc-bad][aria-invalid="true"]:not(:focus)),.tool.calc :is(textarea,.pl-in)[data-calc-bad][aria-invalid="true"]:not(:focus){box-shadow:0 0 0 1px var(--bad)}
 .pcx-tcap{font-size:12px;font-weight:600;color:var(--ink-3);margin:14px 0 6px}
 .pcx-tscroll{max-height:300px;overflow:auto;border-radius:8px;box-shadow:0 0 0 .5px var(--line-2)}
 .pcx-tscroll thead th{position:sticky;top:0;background:var(--card)}
@@ -94,3 +96,7 @@
 :is(.pcx-side,.pcx-g4,.pcx-grow) .fld.fld.fld{display:flex;flex-direction:column;align-items:stretch;gap:6px;border:0;padding:4px 0}
 .pcx-side .fld>label,.pcx-g4 .fld>label,.pcx-grow .fld>label{width:auto;flex:none}
 .pcx-side .fld>.input,.pcx-g4 .fld>.input,.pcx-grow .fld>.input{width:100%}
+/* The unit list held over while the amount cannot be read (1.0.190 dimmed it the same way). */
+#tresult[data-stale] .rcard{opacity:.55}#tresult .un-wait{margin:0 0 10px;font-size:13px;color:var(--ink-3)}
+/* Color converter: the ⓘ sits beside the field label; its note opens under it. */
+.fld>.pcx-cplbl{display:flex;align-items:center;gap:6px}.pcx-cplbl label{font:inherit;color:inherit}.pcx-cplbl .link{text-decoration:none;line-height:1}

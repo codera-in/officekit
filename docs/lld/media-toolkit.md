@@ -1,6 +1,8 @@
 # Media Toolkit implementation plan
 
-**Version:** 1.0.126 · Remove a third-party product name, 2026-11-28. Earlier: 1.0.125 · Release-profile references removed (S3 commit 3a), 2026-10-21; 1.0.124: Merge approved batch, logo and handoff controls, 2026-10-19.
+**Version:** 1.0.127 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.0.126 · Remove a third-party product name, 2026-11-28. Earlier: 1.0.125 · Release-profile references removed (S3 commit 3a), 2026-10-21; 1.0.124: Merge approved batch, logo and handoff controls, 2026-10-19.
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 The consolidated UI was approved with “looks good to me” on 2026-10-19; its durable decision is `docs/ui-research/2026-10-19-approved-media-toolkit.md`. The workbench now separates selected files, per-type settings, and results. A session-only draft per media type supplies each selected-file item's typed operation; saved pipelines retain their existing single-kind constraint. Retry retains other results and submits one failed source. Explicit logos use existing multipart staging and one-job opaque grants. Format selectors consume actual capability formats, including optional FLAC/MP3 and H.264/VP9/x265. Installed handoff discovery is read-only; each result action invokes the existing native save-and-dispatch command with only artifact ID, suggested name, destination and optional installed Shortcut name. No pipeline performs a transfer. Earlier pending-design notes below are historical; global cursor controls and native receipt acceptance remain unfinished.
 

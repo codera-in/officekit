@@ -24,16 +24,15 @@ function setDress(){
 }
 
 /* ── Windows & desktops: where the shortcuts work, one list of every layout with its key, the snap areas around a small
-   screen, and how windows behave. The sample keeps its choices in WN.s; the app (ui/wire/settings.js) gives WN this Mac's. ── */
+   screen, and how windows behave. WN has no settings of its own: the app (ui/wire/settings.js) gives it this Mac's,
+   and until then the page says it is reading them. The sample's choices are in ui/look/settings-sample.js, which only
+   the fixture build has. ── */
 const WN_AREAS=[['top-left','Top left corner'],['top','Top edge'],['top-right','Top right corner'],['left','Left edge'],['right','Right edge'],['bottom-left','Bottom left corner'],['bottom','Bottom edge'],['bottom-right','Bottom right corner']];
 const WN_SNAP={'top-left':'top-left',top:'maximize','top-right':'top-right',left:'side',right:'side','bottom-left':'bottom-left',bottom:'thirds','bottom-right':'bottom-right'};
 const WN_REPEAT=[['nothing','Nothing more happens'],['next-display','The window goes to the next display'],['cycle-size','Its size changes: half, two thirds, a third']];
 const wnGD=()=>OfficeKitSettingsCode.desktop, wnName=id=>(wnGD().windowLayouts.find(x=>x[0]===id)||[id,id])[1];
-const wnSampleKeys=()=>Object.fromEntries(Object.entries({'left-half':[123,3],'right-half':[124,3],'top-half':[126,3],'bottom-half':[125,3],'top-left':[32,3],'top-right':[34,3],'bottom-left':[38,3],'bottom-right':[40,3],maximize:[36,3],center:[8,3],'first-third':[2,3],'center-third':[3,3],'last-third':[5,3],'first-two-thirds':[14,3],'center-two-thirds':[15,3],'last-two-thirds':[17,3],'maximize-height':[126,7],larger:[24,3],smaller:[27,3],restore:[51,3],'next-display':[124,11],'previous-display':[123,11]}).map(([k,[keyCode,modifierMask]])=>['window.'+k,{keyCode,modifierMask}]));
 const WN={rec:null,err:null,focus:null,refused:()=>[],rectangle:()=>false,preview:()=>'',s:null,own:true,
-  get:()=>WN.s||(WN.s={windowsEnabled:true,edgeDrag:true,windowGap:0,windowSkipApps:[],windowIgnoredApps:['com.apple.FinalCut'],windowRepeat:'nothing',windowRestoreOnDrag:true,windowHaptics:false,windowAnimatePreview:true,windowMovePointer:false,windowSnapAreas:{...WN_SNAP},shortcuts:wnSampleKeys()}),
-  save:async change=>{ Object.assign(WN.get(),change); return {ok:true}; }, setOwn:async on=>{ WN.own=on; }, defaults:async()=>wnSampleKeys(),
-  apps:()=>[['com.apple.FinalCut','Final Cut Pro'],['com.apple.Safari','Safari'],['com.apple.Terminal','Terminal'],['com.apple.mail','Mail'],['com.apple.Notes','Notes'],['com.figma.Desktop','Figma']]};
+  get:()=>null, save:async()=>({ok:false,message:'This Mac’s settings could not be saved.'}), setOwn:async()=>{}, defaults:async()=>null, apps:()=>[]};
 const wnDraw=()=>{ if(st.view==='settings'&&st.sset==='windows') renderSettings('windows'); };
 const wnTag=(html,key,v='')=>html.replace(/^<(\w+) /,`<$1 data-tog="1" data-wn="${key}" data-v="${v}" `);
 const wnAppName=id=>(WN.apps().find(a=>a[0].toLowerCase()===id.toLowerCase())||[0,id.split('.').pop()])[1];

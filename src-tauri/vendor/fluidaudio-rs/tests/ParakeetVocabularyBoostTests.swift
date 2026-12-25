@@ -78,6 +78,12 @@ final class ParakeetVocabularyBoostTests: XCTestCase {
             try FileManager.default.createDirectory(
                 at: broken.appendingPathComponent(name, isDirectory: true),
                 withIntermediateDirectories: true)
+            // Since FluidAudio 0.18 a bundle counts as present only with its root
+            // `coremldata.bin` and a whole `model.mil` (an interrupted download lacks them).
+            XCTAssertFalse(CtcModels.modelsExist(at: broken))
+            let bundle = broken.appendingPathComponent(name)
+            try Data().write(to: bundle.appendingPathComponent("coremldata.bin"))
+            try Data("program(1.0)\n{\n}\n".utf8).write(to: bundle.appendingPathComponent("model.mil"))
         }
         try Data("{}".utf8).write(to: broken.appendingPathComponent(ModelNames.CTC.vocabularyPath))
         XCTAssertTrue(CtcModels.modelsExist(at: broken))

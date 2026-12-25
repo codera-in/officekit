@@ -197,7 +197,7 @@ if(OfficeKitData.source==='real'){
   const FROM=[['auto','Detect'],['csv','CSV'],['tsv','TSV'],['json','JSON'],['yaml','YAML'],['xlsx','Excel'],['xls','Excel 97–2004']];
   const TO=[['json','JSON'],['csv','CSV'],['tsv','TSV'],['xlsx','Excel'],['yaml','YAML'],['html','HTML'],['sql','SQL']];
   const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
-  const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
+  const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:'',nulls:false,marker:'\\N'};
   const EX={source:null,srcKey:null,table:null,steps:[],filter:[],sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
     chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:'',to:'csv'};
   const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
@@ -210,20 +210,39 @@ if(OfficeKitData.source==='real'){
   }
   // The target cannot be the source's own format (syncDataMenus).
   const targetFor=src=>{ if(DX.mode==='Convert'&&src&&DX.to===src.ext) DX.to=TO.find(x=>x[0]!==src.ext)[0]; return DX.to; };
+  // 1.0.190's null marker (legacy/index.html 13089–13116): with the box ticked, nulls are written as the marker while
+  // empty text stays empty. It is sent for a CSV or TSV source or output; a marker the old page refused is refused in
+  // its words before any request. {token} ('' sends none) or {error}.
+  const nullToken=(on,marker,ext,target)=>{ if(!on) return {token:''}; const lead=String(marker).trimStart().replace(/^\p{Cf}+/u,'');
+    if(!marker||marker.length>64||/[\u0000-\u001f\u007f]/.test(marker)) return {error:'Enter a non-empty null marker of at most 64 characters, without line breaks or control characters.'};
+    if(/^[=+\-@]/u.test(lead)&&lead!=='-') return {error:'Choose a null marker that does not begin with =, +, -, or @, even after whitespace.'};
+    return {token:['csv','tsv'].includes(ext)||['csv','tsv'].includes(target)?marker:''}; };
   async function convertBlob(src,target){
-    const body=new FormData(); body.append('target_format',target);
+    const body=new FormData(), nulls=nullToken(DX.nulls,DX.marker,src.ext,target); if(nulls.error) throw Error(nulls.error);
+    body.append('target_format',target);
     if(src.ext==='xlsx') body.append('sheet_name',DX.sheet);
+    if(nulls.token) body.append('null_token',nulls.token);
     body.append('file',src.blob,src.name);
     let r; try{ r=await window.fetch(OfficeKitApi.url('/api/convert/data'),{method:'POST',body}); }catch(_){ throw Error(WB.MESSAGES.network); }
     if(!r.ok){ let d=''; try{ d=(await r.json()).detail; }catch(_){ } throw Error(typeof d==='string'&&d?d:'This data could not be converted.'); }
     return r.blob();
   }
+  // 1.0.190 loadXlsxSheetNames: a list is used only when every name is usable; a lookup that fails is said on the page
+  // with Retry, and the workbook is not converted meanwhile (it would be the first worksheet, without a word).
+  const SHEET_FAIL='Could not read worksheet names. Retry or select the workbook again.';
+  const sheetNames=d=>{ const s=d&&d.sheets; return Array.isArray(s)&&s.length>=1&&s.length<=256&&new Set(s).size===s.length
+    &&s.every(n=>typeof n==='string'&&n&&n.length<=128&&!/[\u0000-\u001f\u007f]/.test(n))?[...s]:null; };
   async function loadSheets(file){
-    DX.sheets=[]; DX.sheet='';
+    DX.sheets=[]; DX.sheet=''; DX.sheetErr=''; DX.sheetBug=false;
     if(!/\.xlsx$/i.test(file.name)) return;
+    let status=-1, names=null;
     try{ const body=new FormData(); body.append('file',file,file.name);
-      const r=await window.fetch(OfficeKitApi.url('/api/convert/data/sheets'),{method:'POST',body}), d=r.ok?await r.json().catch(()=>null):null;
-      DX.sheets=Array.isArray(d&&d.sheets)?d.sheets.filter(n=>typeof n==='string').slice(0,256):[]; DX.sheet=DX.sheets[0]||''; }catch(_){ /* one sheet is used */ }
+      const r=await window.fetch(OfficeKitApi.url('/api/convert/data/sheets'),{method:'POST',body}); status=r.status;
+      names=r.ok?sheetNames(await r.json().catch(()=>null)):null; }catch(_){ /* said below */ }
+    if(DX.file!==file) return;
+    if(names){ DX.sheets=names; DX.sheet=names[0]; }
+    // A workbook the local API refuses (4xx) is the person's to replace; any other failure is the app's and can be reported.
+    else{ DX.sheetErr=SHEET_FAIL; DX.sheetBug=!(status>=400&&status<500); }
   }
   const previewOf=(target,output,note='')=>{
     if(['csv','tsv'].includes(target)){ const p=DCORE.parseDelimited(output,target==='tsv'?'\t':','); return {kind:'table',rows:p.rows,truncated:p.truncated,note}; }
@@ -234,6 +253,7 @@ if(OfficeKitData.source==='real'){
     if(!src){ DX.detected=''; DX.busy=false; dcPaint(); return; }
     const target=targetFor(src);
     DX.detected=DX.file?`${src.ext.toUpperCase()} file`:`${src.ext.toUpperCase()}${DX.from==='auto'?' detected':''}`;
+    if(DX.file&&DX.sheetErr){ DX.busy=false; dcPaint(); return; }
     if(src.blob.size>DCORE.MAX_TEXT_BYTES*64){ DX.err='That file is larger than 64 MB.'; DX.busy=false; dcPaint(); return; }
     DX.busy=true; dcPaint();
     try{
@@ -247,7 +267,7 @@ if(OfficeKitData.source==='real'){
   const dcBase=()=>DX.file?(DX.file.name.replace(/\.[^.]+$/,'')||'converted'):'converted';
   async function useDataFile(file){
     if(!file) return;
-    DX.file=file; const ext=extOf(file.name); DX.from=FROM.some(x=>x[0]===ext)?ext:'auto';
+    DX.file=file; DX.sheetErr=''; const ext=extOf(file.name); DX.from=FROM.some(x=>x[0]===ext)?ext:'auto';
     await loadSheets(file); dcChanged();
   }
   const dcPick=()=>pickFile('.csv,.tsv,.tab,.txt,.xlsx,.xls,.json,.yaml,.yml').then(useDataFile);
@@ -263,15 +283,16 @@ if(OfficeKitData.source==='real'){
       p.innerHTML=DX.err?errLine(DX.err):!v?'<p class="faint">The converted result appears here.</p>':`${v.note?`<p class="muted dv-hint">${esc(v.note)}</p>`:''}${v.kind==='table'?`${v.rows.length?tableHtml(v.rows,true):''}${v.truncated?`<p class="faint dv-hint">Showing the first ${DCORE.PREVIEW_ROWS} rows. Download for the rest.</p>`:''}`:'<pre class="out dv-code dv-out"></pre>'}`;
       const pre=$('pre',p); if(pre&&v&&v.kind==='text') pre.textContent=v.text; }
     const sel=$('[data-dcsel="to"]'), src=dataSource(); if(sel){ [...sel.options].forEach((o,i)=>{ o.disabled=!!src&&TO[i][0]===src.ext; }); sel.value=label(TO,DX.to); }
-    ownBar(!has?'Paste a table or choose a file':DX.busy?'':ok?`${ico('check')}Converted as you type`:DX.err?'✕ Check the input and the From menu':'',
-      [{l:'Copy',dis:!DX.out||DX.to==='xlsx',kc:['⌘','↩'],fn:dcCopy},{l:`Download .${DX.to}`,p:1,dis:!ok,fn:()=>edSave(DX.blob,`${dcBase()}.${DX.to}`)}],ok?'ok':DX.err?'bad':'');
+    ownBar(!has?'Paste a table or choose a file':DX.busy?'':ok?`${ico('check')}Converted as you type`:DX.err?'✕ Check the input and the From menu':DX.file&&DX.sheetErr?'✕ The worksheet names could not be read':'',
+      [{l:'Copy',dis:!DX.out||DX.to==='xlsx',kc:['⌘','↩'],fn:dcCopy},{l:`Download .${DX.to}`,p:1,dis:!ok,fn:()=>edSave(DX.blob,`${dcBase()}.${DX.to}`)}],ok?'ok':DX.err||(DX.file&&DX.sheetErr)?'bad':'');
   }
   function dcCopy(){ if(DX.mode==='Clean & explore') return exCopy(); if(DX.out&&DX.to!=='xlsx') edCopy(DX.out,'Copied.'); }
   function dcTop(){
     const src=dataSource(), CE=DX.mode==='Clean & explore';
     return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>${CE?'':`
       <label class="dv-inl">From <div class="input sel dv-sel"><select data-dcsel="from" aria-label="From">${FROM.map(([k,l])=>`<option ${k===DX.from?'selected':''} ${(k==='xlsx'||k==='xls')&&!DX.file?'disabled':''}>${l}</option>`).join('')}</select></div></label>
-      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>`}</div>`;
+      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>
+      ${dvCk('nulls','Keep null values distinct from empty text',DX.nulls)}${DX.nulls?`<label class="dv-inl">Null marker for CSV/TSV <div class="input dv-sel"><input id="dc-null" class="mono" value="${esc(DX.marker)}" maxlength="64" autocomplete="off" spellcheck="false"></div></label>`:''}`}</div>`;
   }
   let dcView=null;
   function dcDraw(){
@@ -279,12 +300,14 @@ if(OfficeKitData.source==='real'){
     if(DX.mode==='Clean & explore'){ exDraw(v); return; }
     const src=dataSource(); if(src) targetFor(src);
     const input=DX.file?`<div class="frow dc-file"><span class="ftype xls">${esc(extOf(DX.file.name).toUpperCase())}</span><div class="fn"><b>${esc(DX.file.name)}</b><span>${dvFmt(DX.file.size)} bytes</span></div><a class="link" data-dc="paste">Paste text instead</a></div>
+        ${DX.sheetErr?`<div class="errline dc-sheeterr" role="${DX.sheetBug?'alert':'status'}">${ico('info')}<span>${esc(DX.sheetErr)} <a class="link acc" data-dc="sheets">Retry</a></span></div>`:''}
         ${DX.sheets.length>1?`<div class="fld" style="margin-top:10px"><label>Worksheet</label>${dvSel('sheet',DX.sheets,DX.sheet,'Worksheet','data-dcsel="sheet"')}</div>`:''}`
       :`<textarea class="ta dv-code dv-tall" id="dc-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste CSV, TSV, JSON or YAML, or drop a file here">${esc(DX.text)}</textarea>`;
     v.innerHTML=`<div class="tool dv-wide">${dcTop()}<div class="dv-panes"><div class="card dv-pane" id="dc-inpane"><div class="dv-ph"><b>Input</b><span class="faint" id="dc-det">${esc(DX.detected)}</span><a class="link" data-dc="choose">Choose file…</a></div>${input}</div>
       <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge" id="dc-badge"></span></div><div id="dc-prev"></div></div></div></div>`;
     hydrate(v); dcPaint(); DV.copy=dcCopy;
     const i=$('#dc-in'); if(i){ let tm; i.oninput=()=>{ DX.text=i.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
+    const nm=$('#dc-null'); if(nm){ let tm; nm.oninput=()=>{ DX.marker=nm.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
     dcTipFor();
   }
   const dcTipFor=()=>dvTip(DX.mode==='Convert'?'Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MB, pasted text up to 1 MB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.'
@@ -495,12 +518,14 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-dc-rmrule]'))){ EX.rules=EX.rules.filter((_,i)=>i!==+el.dataset.dcRmrule); EX.ruleResult=null; exRefresh(); return; }
       if((el=q('[data-dc-kind]'))){ EX.chart.kind=el.dataset.dcKind; exRefresh(); return; }
       if((el=q('[data-dvck]'))){ const k=el.dataset.dvck;
+        if(k==='nulls'){ DX.nulls=!DX.nulls; dcDraw(); runConvert(); const b=$('[data-dvck="nulls"]',v); if(b) b.focus(); return; }
         if(k.startsWith('k:')){ const c=k.slice(2); EX.duplicateKeys=EX.duplicateKeys.includes(c)?EX.duplicateKeys.filter(x=>x!==c):[...EX.duplicateKeys,c]; exLoadView(0); return; }
         if(k.startsWith('m:')&&EX.form){ const c=k.slice(2), w=EX.form.with; EX.form.with=w.includes(c)?w.filter(x=>x!==c):[...w,c]; el.setAttribute('aria-checked',EX.form.with.includes(c)); return; }
         if(k==='pattern'&&EX.form){ EX.form.pattern=!EX.form.pattern; el.setAttribute('aria-checked',EX.form.pattern); } return; }
       if((el=q('[data-dc]'))){ const k=el.dataset.dc;
         if(k==='choose') dcPick();
-        else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
+        else if(k==='sheets'){ if(DX.file) useDataFile(DX.file); }
+        else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.sheetErr=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
         else if(k==='cancel'){ EX.form=null; exRedraw(); }
         else if(k==='addstep'){ const s=exFormStep(); if(typeof s==='string'){ EX.form.err=s; exRedraw(); } else exAddStep(s); }
         else if(k==='newrule'){ EX.ruleForm={column:(exColumns()[0]||{}).name||'',kind:'required',min:'',max:'',values:'',pattern:''}; EX.rerr=''; exRedraw(); }
@@ -528,6 +553,7 @@ if(OfficeKitData.source==='real'){
     v.ondragover=mine(spec,e=>{ if(e.target.closest('#dc-inpane,.drop')) e.preventDefault(); });
     v.ondrop=mine(spec,e=>{ if(!e.target.closest('#dc-inpane,.drop')) return; e.preventDefault(); e.stopPropagation(); const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) useDataFile(f); });
     dcDraw(); if(DX.mode==='Clean & explore'){ if(EX.table) exRefresh(); else if(dataSource()) exSourceChanged(dataSource()); }
+    dvOpenFocus('#dc-in'); // ready for a paste when the page opens (1.0.190); there is no such field once a file is chosen
     intakeFile(spec).then(useDataFile);
   };
   // ⌘O in the converter opens the real picker, never the prototype's sample workbook.
@@ -539,7 +565,18 @@ if(OfficeKitData.source==='real'){
   const ckSpec=()=>SPECS.clipboard_manager, ckFree=()=>!canRun(BYID.clipboard_manager);
   const ckTab=()=>tstate(ckSpec()).tab||'History';
   const ckFolder=id=>(CK.folders.find(f=>f.id===id)||{}).name||'General';
-  const ckText=x=>x?(x.content!==undefined?x.content:String(x.text_content||'')):'';
+  const ckText=x=>x?(x.content!==undefined?x.content:x.text_content!==undefined?String(x.text_content||''):String(x.text||'')):'';
+  /* The Dictation tab (1.0.190 officekitDictationEntries and loadDictations): the transcripts of this window's own
+     History, never the clipboard database, in History's order, filtered by the search box. They are read-only here;
+     History in Voice Transcription is where one is edited or removed. */
+  const CK_SAID={'push-to-talk':'push-to-talk',meeting:'meeting','audio-file':'audio file'};
+  function ckDictations(q){
+    if(ckFree()) return [];
+    const H=window.OfficeKitAudioHistory; let all=[]; try{ all=H?H.list():[]; }catch(_){ all=[]; }
+    const find=String(q||'').trim().toLowerCase();
+    return Array.from(Array.isArray(all)?all:[]).filter(x=>x&&typeof x.text==='string'&&x.text.trim()&&(!find||x.text.toLowerCase().includes(find)));
+  }
+  const ckSaidMeta=x=>{ const d=new Date(x.createdAt); return [Number.isNaN(d.getTime())?'':d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),CK_SAID[x.source]||''].filter(Boolean).join(' · '); };
   const ckImg=c=>c&&c.content_type==='image'&&typeof c.image_data==='string'&&/^[A-Za-z0-9+/=]+$/.test(c.image_data)?`data:image/png;base64,${c.image_data}`:'';
   const ckPasteDone=async text=>{ try{ await invoke('dictation_paste_text',{text}); toast('Pasted into active app!'); }catch(_){ (typeof toast0==='function'?toast0:toast)('Copied! Press Cmd+V (or Ctrl+V) to paste.'); } };
   // ↑ The plain toast: the polish layer would turn a "Copied…" message into a tick on the button and drop the Cmd+V hint.
@@ -549,7 +586,7 @@ if(OfficeKitData.source==='real'){
   async function ckLoad(){
     const seq=++CK.seq, ts=tstate(ckSpec());
     if(ckFree()){ CK.clips=[]; CK.snips=[]; CK.folders=[]; CK.total=0; CK.err=''; return; }
-    const snip=ckTab()==='Snippets', q=ts.q||'';
+    const snip=ckTab()==='Snippets', q=ckTab()==='Dictation'?'':ts.q||'';
     const [h,f,s]=await Promise.all([CB.call('GET',CB.historyPath({board:ts.board,search:snip?'':q})),CB.call('GET','/api/clipboard/folders'),CB.call('GET',CB.snippetsPath({search:snip?q:''}))]);
     if(seq!==CK.seq) return;
     const clips=h.ok&&CB.list(h.data,'clips'), folders=f.ok&&CB.list(f.data,'folders'), snips=s.ok&&CB.list(s.data,'snippets');
@@ -560,18 +597,19 @@ if(OfficeKitData.source==='real'){
     const ts=tstate(spec); ts.sel=ts.sel??0; ts.board=ts.board||'All Clips'; ts.folder=ts.folder&&ts.folder!=='All Folders'?ts.folder:'all'; ts.q=ts.q||'';
     const tab=ckTab;
     const g=fn=>(...a)=>{ if(gate('Clipboard history','clip',()=>openTool(t.id,true))) fn(...a); };
-    const list=()=>tab()==='Snippets'?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):tab()==='Dictation'?[]:CK.clips;
+    const list=()=>tab()==='Snippets'?CK.snips.filter(s=>ts.folder==='all'||s.folder_id===ts.folder):tab()==='Dictation'?ckDictations(ts.q):CK.clips;
     const cur=()=>{ const l=list(); return l[Math.min(ts.sel,l.length-1)]||null; };
     const icon=c=>c.content===undefined?(c.content_type==='link'?'link':c.content_type==='code'?'code':'text'):'snip';
-    const listHTML=()=>{ const l=list(), snip=tab()==='Snippets';
+    const listHTML=()=>{ const l=list(), snip=tab()==='Snippets', said=tab()==='Dictation';
       if(CK.err) return errLine(CK.err);
-      if(!l.length) return `<p class="muted pg-empty">${ts.q&&tab()!=='Dictation'?(snip?'No snippets found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
+      if(!l.length) return `<p class="muted pg-empty">${ts.q?(snip?'No snippets found':said?'No dictation transcripts found':'No clipboard items found'):snip?'No snippets in this folder':tab()==='Dictation'?'No dictation transcripts yet. Dictate with your shortcut and they appear here.':'No clipboard items found'}</p>`;
       return l.map((c,i)=>{ const on=i===Math.min(ts.sel,l.length-1), s=ckText(c), img=ckImg(c);
-        const meta=snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
+        const meta=said?esc(ckSaidMeta(c)):snip?`${esc(c.trigger_key||'No keyword')} · ${esc(ckFolder(c.folder_id))} · ${s.length} chars`
           :[c.source_app&&esc(c.source_app),esc(CB.relativeTime(c.created_at)),c.content_type==='image'?'':`${s.length} char${s.length===1?'':'s'} · ${pgWords(s)} word${pgWords(s)===1?'':'s'}`].filter(Boolean).join(' · ');
-        return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
+        return `<div class="pg-crow${on?' on':''}" role="option" aria-selected="${on}" tabindex="${on?0:-1}" data-pgclip="${i}">${img?`<img class="thumbimg" alt="" src="${img}" style="object-fit:cover">`:`<span class="well">${ico(said?'mic':snip?'snip':c.content_type==='image'?'img':icon(c))}</span>`}<span class="tx"><b>${esc((snip?c.title:s||'Image').split('\n')[0])}</b><span>${meta}</span></span>${c.pinned?`<span class="pg-pin" aria-label="Pinned">${ico('star')}</span>`:''}<span class="pg-racts">${said?'':snip?`<button class="row-act" data-pgsedit="${esc(c.id)}">Edit</button><button class="row-act pg-red" data-pgsrm="${esc(c.id)}">Remove</button>`:`<button class="row-act" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</button><button class="row-act pg-red" data-pgcdel="${esc(c.id)}">Delete</button>`}</span></div>`; }).join(''); };
     const inspHTML=()=>{ const c=cur(); if(!c) return `<div class="pg-iempty">${ico('clip')}<b>Select an item to preview &amp; transform</b><span>Transform text, format JSON, or expand dynamic templates</span></div>`;
-      const snip=tab()==='Snippets', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);
+      const snip=tab()==='Snippets', said=tab()==='Dictation', img=c.content_type==='image', s=CK.draft&&CK.draft.id===c.id?CK.draft.text:ckText(c);
+      if(said) return `<div class="pg-ihead"><h3>Dictation</h3><p class="faint" id="pg-istats">${CB.stats(s)}</p></div><textarea class="ta pg-ita" data-pgiedit readonly aria-label="Transcript, read-only" spellcheck="false">${esc(s)}</textarea>`;
       return `<div class="pg-ihead"><h3>${esc(snip?c.title:c.source_app?'Clip from '+c.source_app:'Clip')}</h3><p class="faint" id="pg-istats">${img?'Image':CB.stats(s)}</p></div>
         ${img?(ckImg(c)?`<img class="thumbimg pg-bigimg" alt="Copied image" src="${ckImg(c)}" style="object-fit:contain">`:'<span class="thumbimg pg-bigimg"></span>'):`<textarea class="ta pg-ita" data-pgiedit aria-label="Preview, editable" spellcheck="false">${esc(s)}</textarea>`}
         ${!img&&CB.hasTemplate(s)?`<div class="unlockfor pg-tplbox">${ico('star')}<span><b>Dynamic Template Detected</b> ${CB.templateVars(s).length?`Fill in ${esc(CB.templateVars(s).join(', '))} and paste.`:'Expand and paste.'} <a class="link acc" data-pgtpl>Expand &amp; paste →</a></span></div>`:''}
@@ -579,7 +617,7 @@ if(OfficeKitData.source==='real'){
         <div class="pg-ilinks">${snip?`<a class="link" data-pgsedit="${esc(c.id)}">Edit</a><a class="link red" data-pgsrm="${esc(c.id)}">Remove</a>`:`<a class="link" data-pgpin="${esc(c.id)}">${c.pinned?'Unpin':'Pin'}</a>${img?'':`<a class="link" data-pgsas="${esc(c.id)}">Save as Snippet</a>`}<a class="link red" data-pgcdel="${esc(c.id)}">Delete</a>`}</div>`; };
     const preview=()=>{ const ta=$('[data-pgiedit]',v); return ta?ta.value:''; };
     const bar=()=>{ const c=cur(), has=!!(c&&c.content_type!=='image'&&ckText(c));
-      ownBar(c?esc(tab()==='Snippets'?ckFolder(c.folder_id):[c.source_app,CB.relativeTime(c.created_at)].filter(Boolean).join(' · ')):'',
+      ownBar(c?esc(tab()==='Snippets'?ckFolder(c.folder_id):tab()==='Dictation'?ckSaidMeta(c):[c.source_app,CB.relativeTime(c.created_at)].filter(Boolean).join(' · ')):'',
         [{l:'Copy',dis:!has,fn:paidOr(t,'Clipboard history',()=>{ const s=preview(); if(s) ckCopy(s); })},{l:'Paste',p:1,kc:['↩'],dis:!has,fn:paidOr(t,'Clipboard history',()=>ckPaste(preview()))}]); };
     const paintList=()=>{ if(st.spec!==spec) return; const l=$('#pg-clist',v); if(l){ l.innerHTML=listHTML(); hydrate(l); } const i=$('#pg-insp',v); if(i){ i.innerHTML=inspHTML(); hydrate(i); } bar(); };
     const counts=f=>f==='all'?CK.snips.length:CK.snips.filter(s=>s.folder_id===f).length;
@@ -593,9 +631,9 @@ if(OfficeKitData.source==='real'){
         <div class="card" style="padding:8px">${Object.keys(CB.BOARDS).map(b=>`<button class="ni" data-board="${b}" ${tab()==='History'&&b===ts.board?'aria-current="page"':''}>${b}${tab()==='History'&&b===ts.board?`<small>${CK.total}</small>`:''}</button>`).join('')}
           <div class="navlabel pg-fh">Snippet folders<a class="link" data-pgfolder title="New folder" aria-label="New folder">+</a></div>${[{id:'all',name:'All Folders'},...CK.folders].map(f=>`<button class="ni" data-pgfold="${esc(f.id)}" ${tab()==='Snippets'&&ts.folder===f.id?'aria-current="page"':''}>${esc(f.name)}<small>${counts(f.id)}</small></button>`).join('')}
           <p class="faint" style="font-size:11.5px;line-height:15px;padding:10px 8px 4px">Password managers (1Password, Bitwarden, Keychain) automatically concealed &amp; ignored.</p></div>
-        <div class="card" style="padding:4px"><div class="input" style="margin:6px"><span class="pre">${ico('search')}</span><input id="pg-cq" placeholder="${tab()==='Snippets'?'Search snippets':'Search clips'}" value="${esc(ts.q)}" aria-label="Search" autocomplete="off" maxlength="256"></div><div id="pg-clist" role="listbox" aria-label="${tab()}">${listHTML()}</div></div>
+        <div class="card" style="padding:4px"><div class="input" style="margin:6px"><span class="pre">${ico('search')}</span><input id="pg-cq" placeholder="${tab()==='Snippets'?'Search snippets':tab()==='Dictation'?'Search dictation':'Search clips'}" value="${esc(ts.q)}" aria-label="Search" autocomplete="off" maxlength="256"></div><div id="pg-clist" role="listbox" aria-label="${tab()}">${listHTML()}</div></div>
         <div class="card pg-insp" id="pg-insp">${inspHTML()}</div></div>
-        <p class="faint" style="font-size:12px;margin-top:10px">Auto-saved to a local database on this Mac. Backspace or Delete removes the selected item.</p></div>`;
+        <p class="faint" style="font-size:12px;margin-top:10px">${tab()==='Dictation'?'Transcripts are kept in Voice Transcription › History on this Mac. They are read-only here.':'Auto-saved to a local database on this Mac. Backspace or Delete removes the selected item.'}</p></div>`;
       hydrate(v); bar();
     };
     const reload=async(redraw=true)=>{ await ckLoad(); if(st.spec===spec) (redraw?draw:paintList)(); };

@@ -145,13 +145,13 @@ if(OfficeKitData.source==='real'){
   updateBanner=function(){
     const n=$('#notice'); UPD.avail=ready();
     if(U.outcome){ const ok=U.outcome.installed===true; n.hidden=false; n.className='notice'+(ok?'':' warn'); n.dataset.okKind='outcome';
-      n.innerHTML=`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${esc(U.outcome.to)}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsinstalled">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${esc(U.outcome.from||OKV)} is still installed.`}</span>${xBtn('Hide')}`; return; }
+      noticeHtml(n,`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${esc(U.outcome.to)}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsinstalled">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${esc(U.outcome.from||OKV)} is still installed.`}</span>${xBtn('Hide')}`); return; }
     const i=U.info;
     if(ready()&&store.get(DISMISSED)!==i.latest_version){ n.hidden=false; n.className='notice'; n.dataset.okKind='update';
-      n.innerHTML=`${ico('download')}<span><b>OfficeKit ${esc(i.latest_version)} is available.</b> You have ${esc(i.current_version)}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a>${xBtn('Hide until the next version')}</span>`; return; }
+      noticeHtml(n,`${ico('download')}<span><b>OfficeKit ${esc(i.latest_version)} is available.</b> You have ${esc(i.current_version)}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a>${xBtn('Hide until the next version')}</span>`); return; }
     const c=U.comms;
     if(c&&store.get(COMMS_DISMISSED)!==c.message){ n.hidden=false; n.className='notice'+(c.tone?' '+c.tone:''); n.dataset.okKind='comms';
-      n.innerHTML=`${ico('info')}<span>${esc(c.message)}</span>${xBtn('Hide')}`; return; }
+      noticeHtml(n,`${ico('info')}<span>${esc(c.message)}</span>${xBtn('Hide')}`); return; }
     delete n.dataset.okKind;
   };
   function closeNotice(){

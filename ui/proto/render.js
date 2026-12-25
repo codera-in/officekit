@@ -43,7 +43,7 @@ function addRelated(v,t){
 }
 
 /* ── generic drawing ── */
-function lockLine(t){ return canRun(t)?'':`<div class="freeline" style="margin:0 0 16px">${ico('lock')}<span><b style="color:var(--ink);font-weight:600">${esc(callOf(t))}</b> is part of the full version. Look around freely; running it asks you to activate.</span><a class="link acc" data-act="activate">Activate</a></div>`; }
+function lockLine(t){ return !needsKey(t)?'':`<div class="freeline" style="margin:0 0 16px">${ico('lock')}<span><b style="color:var(--ink);font-weight:600">${esc(callOf(t))}</b> is part of the full version. Look around freely; running it asks you to activate.</span><a class="link acc" data-act="activate">Activate</a></div>`; }
 function tabsHTML(spec,ts){ return spec.tabs?`<div class="ttabs" role="tablist">${spec.tabs.map(x=>`<button role="tab" aria-selected="${x===ts.tab}" data-ttab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`:''; }
 function drawTool(spec,v,t){
   const ts=tstate(spec), L=spec.layout||'form', kind=(spec.input||{}).kind;
@@ -123,7 +123,7 @@ function recompute(spec,now){
 function coerce(spec,vals){ const o={...vals}; (spec.fields||[]).forEach(f=>{ if((f.type==='number'||f.type==='money'||f.type==='range')&&o[f.id]!==''&&o[f.id]!==undefined&&o[f.id]!==null) o[f.id]=Number(o[f.id]); }); return o; }
 function paintResult(spec){
   const ts=tstate(spec), el=$('#tresult'), t=BYID[spec.id]; if(!el) return;
-  if(!canRun(t)&&spec.live){ el.innerHTML=`<div class="answer-empty"><div>${ico('lock')}<b>Activate OfficeKit to see the answer here</b><span style="font-size:13px">Calculators, converters and developer tools stay free.</span></div></div>`; hydrate(el); return; }
+  if(needsKey(t)&&spec.live){ el.innerHTML=`<div class="answer-empty"><div>${ico('lock')}<b>Activate OfficeKit to see the answer here</b><span style="font-size:13px">Calculators, converters and developer tools stay free.</span></div></div>`; hydrate(el); return; }
   if(ts.error){ el.innerHTML=`<div class="errline">${ico('info')}<span>${esc(ts.error)}</span></div>`; return; }
   if(!ts.result){ el.innerHTML=spec.layout==='calc'?`<div class="answer-empty"><div><b>Your answer appears here</b><span style="font-size:13px">Fill in the fields on the right.</span></div></div>`:''; return; }
   el.innerHTML=resultHTML(ts.result,spec,ts);
@@ -181,7 +181,7 @@ function bar(spec){
     else if(r&&r.copy!==false&&(r.copy||spec.result&&spec.result.copy)) cp.hidden=false;
     if(r&&(r.download||spec.result&&spec.result.download)) dl.hidden=false;
     const how=kind==='none'?'Read from this Mac · nothing sent':isFiles?'Read on this Mac · nothing uploaded':'Updates as you type · on this Mac';
-    s.innerHTML=!canRun(t)?`${ico('lock')}Part of the full version`:ts.error?'':noFiles&&r?`Showing a sample · ${kind==='folder'?'choose a folder':'choose files'} to see yours`:r?`${ico('check')}${how}`:kind==='text'||kind==='two-texts'?'Paste text to see the result':'Fill in the fields to see the result';
+    s.innerHTML=needsKey(t)?`${ico('lock')}Part of the full version`:ts.error?'':noFiles&&r?`Showing a sample · ${kind==='folder'?'choose a folder':'choose files'} to see yours`:r?`${ico('check')}${how}`:kind==='text'||kind==='two-texts'?'Paste text to see the result':'Fill in the fields to see the result';
     if(r&&!ts.error&&!noFiles) s.classList.add('ok');
   } else if(ts.done){
     act.hidden=true;
@@ -199,7 +199,7 @@ function bar(spec){
     else if(kind==='text'&&label){ act.disabled=!ts.text.trim(); s.textContent=act.disabled?'Paste text to begin':'Ready'; }
     else if(label) s.textContent='Ready';
     if(r&&r.actionDisabled) act.disabled=true;
-    if(!canRun(t)){ s.innerHTML=`${ico('lock')}Activate to ${esc((l=>l[0].toLowerCase()+l.slice(1))(label||'run it'))}`; }
+    if(needsKey(t)){ s.innerHTML=`${ico('lock')}Activate to ${esc((l=>l[0].toLowerCase()+l.slice(1))(label||'run it'))}`; }
     if(ts.busy){ act.innerHTML=`<span class="spin"></span>${esc(busyLabel(label))}`; act.classList.add('busy'); s.textContent='Working on this Mac'; }
     else if(!act._cm) act.innerHTML=`<span id="b-actl">${esc(label)}</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span>`;
   }

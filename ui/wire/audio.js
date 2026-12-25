@@ -38,6 +38,10 @@ if(OfficeKitData.source==='real'){
   function syncPanel(){ const f=native(); if(!f||!unlocked()) return;
     const items=histList().filter(e=>typeof e.text==='string'&&e.text.trim()).slice(0,50).map(e=>({id:String(e.id),text:e.text,createdAt:Date.parse(e.createdAt)||0}));
     Promise.resolve(f('global_panel_set_dictations',{items})).catch(()=>{}); }
+  // 1.0.190 read History every hour: reading is what removes transcripts past the chosen period, so they leave this Mac
+  // (and the panel's memory) while the window stays on another page. Nothing is read while automatic cleanup is off.
+  const sweepHistory=()=>{ if(!histPolicy().enabled) return; histList(); syncPanel(); paint(); };
+  setInterval(sweepHistory,60*60*1000);
   // Returns the saved entry's id, or false when it could not be saved (1.0.190 saveDictationHistory).
   function saveHistory(text,source,steps,extra){
     try{ if(!HS) throw Error('Transcript history is unavailable in this window.');
@@ -50,13 +54,14 @@ if(OfficeKitData.source==='real'){
   // Another meeting that happens to have the same notes keeps its own copy. A coached meeting keeps its coach note's id.
   function saveMeetingNotes(r){
     const markdown=r.notes||''; if(!markdown.trim()||markdown.length>262144||!REC) return null;
-    const bad=()=>{ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
-    const loaded=REC.read(); if(!loaded||!loaded.ok) return bad();
+    // The store's own reason is shown with it, as 1.0.190 did (showRecordStoreError): a full store is fixed by deleting a saved meeting.
+    const bad=code=>{ recFail(code); say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
+    const loaded=REC.read(); if(!loaded||!loaded.ok) return bad(loaded&&loaded.code||'storage-unavailable');
     const list=loaded.state.savedResults, coach=r.coachSessionId||'', fresh=!['history','saved'].includes(r.from);
     const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
     const old=list.find(x=>x.id===r.snapshotId), title=(r.title||meetingTitle()).trim().slice(0,120);
     const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:coach?{coachSessionId:coach}:{},result:{markdown},replaceId:r.snapshotId||undefined});
-    return saved.ok?saved.snapshot.id:bad();
+    return saved.ok?saved.snapshot.id:bad(saved.code);
   }
   // The notes were made or edited. Once they are saved, what the person wrote is in them, so its draft and any audio kept for it go.
   function notesReady(){
@@ -80,6 +85,8 @@ if(OfficeKitData.source==='real'){
         screen:(screen&&screen.permission)||(A.native&&A.native.screen)||'unknown',source:A.meeting.source,
         hotkey:{on:!!hotkey&&!!hotkey.state&&hotkey.state!=='disabled',label:AC.hotkeyLabel(hotkey&&hotkey.key,hotkey&&hotkey.custom_binding)},
         coach:coach&&coach.settings?{enabled:!!coach.settings.enabled,paused:!!coach.settings.paused}:(A.native&&A.native.coach)||null};
+      // The microphone was allowed while a dictation shortcut was waiting for it: it is turned on now, not at the next launch.
+      const DK=window.OfficeKitDictation; if(DK&&mic&&mic.permission==='granted'&&hotkey&&hotkey.state==='disabled') DK.restoreIfWaiting().then(()=>{ const h=DK.state.hotkey; if(h&&h.state!=='disabled'&&A.native&&A.native.hotkey&&!A.native.hotkey.on){ A.native.hotkey={on:true,label:AC.hotkeyLabel(h.key,h.custom_binding)}; paint(); } }).catch(()=>{});
       if(quick&&typeof quick.listenIn==='boolean') A.coach.practice=quick.listenIn;
       if(view==='meeting'){ const s=await safe('ergonomics_get_state'), ev=s&&s.calendar&&s.calendar.selectedEvent;
         A.calendar=ev&&typeof ev.title==='string'&&ev.title.trim()?{title:ev.title.trim().slice(0,100),start:Number(ev.start)}:null; }
@@ -194,14 +201,16 @@ if(OfficeKitData.source==='real'){
   const RUNS=OfficeKitTasks.recorder();
   window.OfficeKitAudioRuns=Object.freeze({list:RUNS.list});
   // Push-to-talk (ui/wire/dictation.js, Phase F) saves to the same History store and refreshes the Speech Coach notes.
-  window.OfficeKitAudioHistory=Object.freeze({save:(...a)=>{ const id=saveHistory(...a); paint(); return id; },list:histList,policy:histPolicy,store:()=>HS,repaint:paint,
+  window.OfficeKitAudioHistory=Object.freeze({save:(...a)=>{ const id=saveHistory(...a); paint(); return id; },list:histList,policy:histPolicy,store:()=>HS,repaint:paint,pushToTalk:()=>pttPaint(),
     coach:()=>{ A.coach.loaded=false; if(viewOf()==='coach') refreshCoach(st.spec&&BYID[st.spec.id]); }});
   /* Work the speech engine reports on: a file, or an interrupted recording. The time done out of the length comes from the
      engine; a step it cannot measure shows only the time spent (workCard). Stop ends it in the engine, not only here. */
   const STOPPED='Transcription stopped';
   const STEP={choose:['Choose a recording…','It is turned into text on this Mac'],reading:['Opening the recording…',''],loading:['Getting the speech model ready…',''],transcribing:['Turning speech into text…','On this Mac'],translating:['Translating into English…','On this Mac']};
+  // SenseVoice and Nemotron are slow to load (PG_WAIT): while a recording waits for the model, the card says why.
+  const modelWait=()=>PG_WAIT[((A.native||{}).model||{}).id]||'';
   function workOpts(){ const w=A.work, [title,step]=STEP[w.step]||STEP.transcribing, known=w.total>0&&w.done!==null;
-    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
+    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.step==='loading'&&modelWait()||w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
   function workMoved(p){ const w=A.work, was=w.step; if(!STEP[p.step]) return;
     w.step=p.step; w.total=Number.isFinite(p.total_seconds)?p.total_seconds:0; w.done=Number.isFinite(p.done_seconds)?Math.min(p.done_seconds,w.total||p.done_seconds):null;
     if(w.run) w.run.percent=w.total>0&&w.done!==null?w.done/w.total*100:undefined;
@@ -344,7 +353,7 @@ if(OfficeKitData.source==='real'){
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
     const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'';
-      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.state==='preparing'&&PG_WAIT[m.id]?`${m.message||''} ${PG_WAIT[m.id]}`.trim():m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
         :['App control (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
@@ -386,6 +395,14 @@ if(OfficeKitData.source==='real'){
   const recName=()=>A.rec?(BYID[TOOL[A.rec.owner]]||{n:'another tool'}).n:'';
   const resTabs=(tabs,cur)=>tabs.length<2?'':`<div class="ttabs pg-rtabs" role="tablist" aria-label="Result">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${k===cur}" data-audrt="${k}">${l}</button>`).join('')}</div>`;
   const msgLine=V=>V.msg?`<p class="pg-msg ${V.tone==='bad'?'err':V.tone||''}" role="status">${esc(V.msg)}</p>`:'';
+  // Push-to-talk on the Record card (1.0.190 #dictation-live-transcript and #dictation-transcript-status): the words
+  // while the key is held, then what became of the paste, from ui/wire/dictation.js. Drawn once with the card, then only
+  // the text is written, so each change is announced once and nothing else on the page is redrawn.
+  const pttNow=()=>{ const D=window.OfficeKitDictation; return D&&D.shown?D.shown():{live:'',text:''}; };
+  const pttHTML=()=>{ const s=pttNow(); return `<div class="au-said" data-audpttlive role="log" aria-label="What is being dictated" tabindex="0"${s.live?'':' hidden'}>${esc(s.live)}</div><p class="pg-msg" data-audpttmsg role="status">${esc(s.text)}</p>`; };
+  function pttPaint(){ const root=$('#v-tool'); if(!root||viewOf()!=='voice') return; const s=pttNow(), live=$('[data-audpttlive]',root);
+    if(live&&live.textContent!==s.live){ live.textContent=s.live; live.hidden=!s.live; live.scrollTop=live.scrollHeight; }
+    wkText($('[data-audpttmsg]',root),s.text); }
   async function copyText(view,text){
     const V=A[view]; if(!text.trim()) return;
     try{ await resultCopy(text); V.copied=true; say(view,'Copied to the clipboard.','ok'); paint(); clearTimeout(V.ct); V.ct=setTimeout(()=>{ V.copied=false; paint(); },1500); }
@@ -482,6 +499,15 @@ if(OfficeKitData.source==='real'){
       <p class="pg-meta"><a class="link" data-audcopyraw="${esc(h.id)}">Copy raw</a>${fail?'':` · <a class="link" data-audcopyfinal="${esc(h.id)}">Copy final</a>`}</p>${A.hist.fb.detail?`<p class="pg-fb" role="status">${esc(A.hist.fb.detail)}</p>`:''}<p class="faint pg-fine">Esc closes this view.</p></div>`;
   }
 
+  /* A word corrected in a transcript is offered for the personal dictionary (1.0.190 learnFromDictationEdit): the
+     suggestion store compares the text as it was (r.base, kept before the first keystroke) with the text as it was left,
+     and Settings › Dictation shows what it learned under "Suggested from your edits". */
+  function learnFromEdit(r){
+    const D=window.OfficeKitDictation, S=D&&D.stores&&D.stores.sugg;
+    if(!r||typeof r.base!=='string'||r.base===r.text) return;
+    try{ if(S) S.learn(r.base,r.text,D.entries()); }catch(_){ /* a suggestion is never worth an error */ }
+    r.base=r.text;
+  }
   BESPOKE.dictation=(spec,v,t)=>{
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t), given=handedFile(t.id); if(given){ ts.tab='Transcribe a file'; V.result=null; V.msg=''; }
     const draw=()=>{
@@ -496,7 +522,7 @@ if(OfficeKitData.source==='real'){
       } else if(panel==='record'){
         const off=other||!!A.work;
         body=mine?`<div class="card rec pg-rec" data-aulive="${liveKey('voice',panel)}">${A.rec.stopping?`${workCard({key:spec.id,title:'Writing down the last words…',step:'On this Mac'})}`:`${recBtn('voice',true)}<b class="pg-mict">Stop recording</b><div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(A.rec.seconds)}</div>${levels(A.rec)}`}${WARN}<p class="pg-err" data-auerr role="status" aria-live="assertive"></p><div class="au-said" data-audlive role="log" aria-label="What is being said" tabindex="0">${liveText(A.rec)}</div></div>`
-          :(steps||`<div class="card rec pg-rec">${recBtn('voice',false,off)}<b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>
+          :(steps||`<div class="card rec pg-rec">${recBtn('voice',false,off)}<b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>${pttHTML()}
           ${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`)+interruptedHTML('voice')+(V.msg?msgLine(V):'');
       } else if(panel==='file'){
         body=steps||(A.work&&A.work.kind==='file'&&A.work.view===VIEW[spec.custom]?workHTML():'')||`<div class="drop"><span class="di">${ico('wave')}</span><div>${givenLine(V,'data-aud')||`<b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>`}${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
@@ -545,11 +571,14 @@ if(OfficeKitData.source==='real'){
     };
     // Typing in the result keeps the editor: only the word count changes. A changed transcript drops its translation (1.0.190).
     v.oninput=e=>{ const r=V.result; if(!r) return;
-      if(e.target.matches('[data-cvl]')){ r.text=SP.setTurn(r.text,+e.target.dataset.cvl,e.target.textContent); wkText($('[data-audwords]',v),`${words(r.text)} words`); return; }
+      if(e.target.matches('[data-cvl]')){ if(r.base===undefined) r.base=r.text; r.text=SP.setTurn(r.text,+e.target.dataset.cvl,e.target.textContent); wkText($('[data-audwords]',v),`${words(r.text)} words`); return; }
       if(!e.target.matches('[data-audedit]')) return;
       if(r.tab==='translation') r.translation=e.target.value;
-      else { r.text=e.target.value; if(r.translation){ r.translation=''; say('voice','Source transcript changed. Translate it again to refresh the English result.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } }
+      else { if(r.base===undefined) r.base=r.text; r.text=e.target.value; if(r.translation){ r.translation=''; say('voice','Source transcript changed. Translate it again to refresh the English result.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } }
       const n=words(e.target.value), w=$('[data-audwords]',v); if(w) w.textContent=`${n} ${n===1?'word':'words'}`; };
+    // Leaving the edited transcript (not its English translation) is when its corrections are learned.
+    v.onchange=e=>{ if(st.spec===spec&&e.target.matches('[data-audedit]')&&V.result&&V.result.tab!=='translation') learnFromEdit(V.result); };
+    v.onfocusout=e=>{ if(st.spec===spec&&e.target.matches('[data-cvl]')) learnFromEdit(V.result); };
     v.onkeydown=e=>{ if(e.key==='Enter'&&e.target.matches('[data-cvl]')){ e.preventDefault(); return; }
       const el=e.target.closest('[data-audopen],[data-audsteps]'); if(el&&e.key==='Enter'&&el.tagName==='P'){ e.preventDefault(); el.click(); } };
     draw();
@@ -578,7 +607,14 @@ if(OfficeKitData.source==='real'){
     return `<div class="co-nums"><div><h3>Pace</h3><p class="co-n"><b>${pace===null?'—':pace}</b> words a minute</p>${pace===null?'<p class="co-s">Not enough speech to measure</p>':`<div class="co-scale" role="img" aria-label="${pace} words a minute. Your range is ${min} to ${max}."><i class="co-band" style="left:${x(min)};right:calc(100% - ${x(max)})"></i><i class="co-mark" style="left:${x(pace)}"></i><span style="left:${x(min)}">${min}</span><span style="left:${x(max)}">${max}</span></div><p class="co-s" data-ok="${pace>=min&&pace<=max?1:0}">${where}</p>`}</div>
       <div><h3>Filler words</h3><p class="co-n"><b>${rate===null?n:rate.toFixed(1)}</b> ${rate===null?'in all':'in every 100 words'}</p>${rate===null?'':`<div class="co-dots" role="img" aria-label="${n} filler words in ${s.recognizedWords} words">${Array.from({length:100},(_,i)=>`<i${i<on?' class="on"':''}></i>`).join('')}</div>`}<p class="co-s">${moved||(n?`${n} in ${Number(s.recognizedWords).toLocaleString()} words`:'None')}</p></div></div>`;
   }
+  /* What the person wrote during a meeting is kept for a week (1.0.190 readDrafts). Reading the list deletes the drafts
+     that are older, so it is read as Meeting Notes opens, as 1.0.190 did: an old draft does not wait on this Mac for the
+     next recording. */
+  function tidyDrafts(){
+    try{ AU.readDrafts(); }catch(_){ /* the drafts stay; the page opens */ }
+  }
   BESPOKE['meeting-notes']=(spec,v,t)=>{
+    tidyDrafts();
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.meeting, paid=canRun(t);
     const given=handedFile(t.id); if(given&&!(V.result&&V.result.notesState==='making')){ ts.tab='Import a recording'; V.result=null; V.msg=''; }
     const draw=()=>{

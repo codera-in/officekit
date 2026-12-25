@@ -48,7 +48,7 @@ function land(early){
 const hello=makeWelcome(wel,{calm:reduce,sound:part=>{ S.play(part); if(part==='bloom') day(); },over:host.alone?()=>land():null}); let met=false;
 function day(){ night=false; wel.classList.remove('night'); theme(); }
 if(night) wel.classList.add('night');
-function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); }
+function welcome(atRest){ host.home(); wel.hidden=false; asks(); hello.start(atRest); $('#go').focus({preventScroll:true,focusVisible:false}); if(host.shown) host.shown(); }
 /* It stays until Get started. */
 function started(){ if(met) return; met=true; day(); wel.inert=true; const on=!state().unlocked; if(on) settle(); for(const e of on?[$('.wfield'),$('.wfoot')]:[]) e.animate([{opacity:1},{opacity:0}],{duration:200,easing:'ease-out',fill:'forwards'});
   // Without a key (Reduce motion too) Home itself says what OfficeKit does, what it costs and where a key goes, so nothing covers it.
@@ -103,6 +103,9 @@ addEventListener('keydown',e=>{ wake();
   if(e.key==='Escape'&&!wel.hidden&&!met){ e.preventDefault(); return started(); }
   if(shown&&e.ctrlKey&&e.altKey&&e.code==='Space'){ e.preventDefault(); $('#bigkeys').classList.add('down'); setTimeout(()=>$('#bigkeys').classList.remove('down'),180); $('#keyline').textContent='That’s the one. It works from any app.'; } },true);
 wake();
+// The window that waits for this page (ui/wire/intro.js) gives up on one that never says it is ready, or whose welcome
+// page never comes to rest (welcome() says shown). The film's own window has the shell's limits instead.
+if(host.ready) host.ready();
 // The whole-screen window may have been told to be quiet.
 const quiet=()=>{ try{ return localStorage.getItem(QUIET)==='1'; }catch(_){ return false; } };
 if(location.hash==='#welcome'){ landed=true; film.hidden=true; welcome(true); host.over.then(()=>{ if(quiet()) pressed(false); }); return; }

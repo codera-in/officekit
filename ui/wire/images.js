@@ -33,7 +33,7 @@ if(OfficeKitData.source==='real'){
     try{ for(;;){
       const p=await (await api(`/api/file-jobs/${created.id}`)).json(); if(onProgress) onProgress(p);
       if(p.state==='ready') return {id:created.id,report:await (await api(`/api/file-jobs/${created.id}/results?format=json`)).json()};
-      if(p.state==='failed') throw Error(p.error||'The photos could not be processed.');
+      if(p.state==='failed'){ const e=Error(p.error||'The photos could not be processed.'); e.refused=true; throw e; } // the engine's own refusal of the photos
       if(p.state==='cancelled'){ const e=Error('Cancelled.'); e.cancelled=true; throw e; }
       await sleep(p.state==='queued'?40:100); } }
     finally{ if(jobs) jobs.delete(created.id); }
@@ -108,7 +108,7 @@ if(OfficeKitData.source==='real'){
     const sel=RB.selection, file=RB.files[RB.index], jobs=[
       runJob('image-preview',[sel.id],{steps:RB.steps,file_id:file.id},{jobs:RB.jobs}).then(({report})=>{ if(run!==RB.run) return; RB.preview=report; RB.previewError='';
         if(!RB.started){ RB.started=true; if(startWith(IM.startForPhoto(RB.id,RB.steps,report.before,file.name))){ if(RB.draw) RB.draw(); schedule(); } } },
-        e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; } })];
+        e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; RB.previewRefused=!!e.refused; } })];
     if(!previewOnly||!RB.estimate) jobs.push(runJob('image-estimate',[sel.id],{steps:RB.steps},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run) RB.estimate=report; },e=>{ if(run===RB.run&&!e.cancelled) RB.estimate=null; }));
     await Promise.all(jobs); if(run!==RB.run) return; RB.counting=false; paintPreview(); batchBar();
   }
@@ -156,7 +156,9 @@ if(OfficeKitData.source==='real'){
     const only=type=>RB.steps.length===1&&RB.steps[0].type===type, has=type=>RB.steps.find(s=>s.type===type), print=has('density');
     const fig=(side,cap)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${p[side].width}/${p[side].height}"><img src="${esc(p[side].data_uri)}" alt="${side==='before'?'Before':'After'} ${esc(f.name)}" style="width:100%;height:100%;object-fit:contain"></div><figcaption>${esc(cap)}</figcaption></figure>`;
     const from=IM.formatOf(f.name), to=IM.outFormat(f.name,RB.steps), head=`<h2>${esc(f.name)}${p?` · ${p.before.width} × ${p.before.height}`:''}${from!==to?` · ${from} → ${to}`:''}</h2>`;
-    if(RB.previewError) return `${head}<div class="errline" role="alert">${ico('info')}<span>${esc(RB.previewError)}</span></div>`;
+    // A picture the engine refuses is the file's fault, not the app's: said at once, but not as an alert, which is
+    // where a tool page adds Report bug (approved 2026-12-01). A failure of the service stays an alert.
+    if(RB.previewError) return `${head}<div class="errline" ${RB.previewRefused?'role="status" aria-live="assertive"':'role="alert"'}>${ico('info')}<span>${esc(RB.previewError)}</span></div>`;
     if(!p) return `${head}<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>`;
     const sized=(side,l)=>print?`${l} · ${side==='after'?`prints at ${IM.printSize(p.after,print.dpi)}`:p.before.dpi?`prints at ${IM.printSize(p.before,p.before.dpi)}`:'no print size set'}`:'';
     const figs=p.details&&only('strip')?`<div class="fi-one">${fig('after',`${IM.bytesText(p.before.size_bytes)} → ${IM.bytesText(p.after.size_bytes)} · the picture itself stays the same`)}</div>`
@@ -373,23 +375,25 @@ if(OfficeKitData.source==='real'){
       catch(e){ if(S.file===f){ S.line=e.message; S.bad=true; } } finally{ if(S.file===f){ S.busy=false; if(here(spec)) draw(); } } };
     const take=list=>{ const f=list[0]; if(!f) return; if(!okExt(f,EXT)){ S.line=`Choose a supported image file.${S.file?' The current image is unchanged.':''}`; S.bad=true; return draw(); } S.dir='encode'; S.file=f; S.saved=null; encode(); };
     DROPS['img-datauri']=(s,list)=>{ if(s===spec) take(list); };
-    const decode=async()=>{ const c=T.validateDataUriText(S.text); if(!c.ok){ S.line=c.reason; S.bad=true; return draw(); }
+    // Text the service refuses (422) is the user's to mend: 1.0.190 marked the box and said why under it. Any other
+    // failure is the app's, and stays an alert.
+    const decode=async()=>{ const c=T.validateDataUriText(S.text); if(!c.ok){ S.line=c.reason; S.bad=true; return draw(); } S.refused='';
       try{ const r=await postForm('/api/data-uri-images',new Blob([JSON.stringify({data_uri:S.text})],{type:'application/json'})), b=await r.blob(), sub=(S.text.match(/^data:image\/([a-z+]+);/)||[])[1]||'bin';
         const o=await saveBlob(b,`decoded-image.${sub==='svg+xml'?'svg':sub}`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Image saved.'; S.bad=false; }
-      catch(e){ S.line=e.message; S.bad=true; } if(here(spec)) draw(); };
-    const draw=()=>{ if(!here(spec)) return; const enc=S.dir==='encode', f=S.file, c=T.validateDataUriText(S.text);
+      catch(e){ S.saved=null; if(e.status===422){ S.refused=e.message; S.line=''; S.bad=false; } else { S.line=e.message; S.bad=true; } } if(here(spec)) draw(); };
+    const draw=()=>{ if(!here(spec)) return; const enc=S.dir==='encode', f=S.file, c=T.validateDataUriText(S.text), no=!c.ok||!!S.refused;
       const head=`<div class="fields" style="margin-bottom:14px">${fiF.sel('dir','Direction',[['encode','Image to text'],['decode','Text back to image']],S.dir)}</div>`;
       const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Turn an image into text you can paste into a web page</b><span>${FI_TYPES} · up to 8 MB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
           :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${S.busy?'Encoding image as text…':S.uri?`${esc(S.uri.mime)} · ${S.uri.byte_length} bytes → ${S.uri.data_uri_length} characters of text.`:''}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>${S.uri?`<textarea class="ta mono fi-uri" readonly aria-label="Data URI">${esc(S.uri.data_uri)}</textarea>`:''}`)
-        :`<div class="fld"><label for="fi-uri">Paste the image’s text (a data URI)</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&!c.ok?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(c.ok?'ok':'bad'):''}" aria-live="polite">${esc(c.ok?'Looks like an image data URI.':c.reason)}</div></div>`;
+        :`<div class="fld"><label for="fi-uri">Paste the image’s text (a data URI)</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&no?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(no?'bad':'ok'):''}" aria-live="polite">${esc(c.ok?S.refused||'Looks like an image data URI.':c.reason)}</div></div>`;
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,head+inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); bar(); };
     const bar=()=>{ if(!here(spec)) return; barLinks(); const ok=T.validateDataUriText(S.text).ok, msg=S.saved?savedLine(S.saved,S.line):S.line&&!S.bad?esc(S.line):'Read on this Mac · nothing uploaded';
       if(S.dir==='encode') ownBar(msg,[{l:'Save .txt',dis:!S.uri,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([S.uri.data_uri],{type:'text/plain;charset=utf-8'}),`${base(S.file)}-data-uri.txt`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Text saved.'; S.bad=false; }catch(e){ S.line=e.message; S.bad=true; } draw(); })},
         {l:'Copy text',p:1,dis:!S.uri,fn:paidOr(t,t.n,()=>resultCopy(S.uri.data_uri).then(()=>{ S.saved=null; S.line='Text copied.'; S.bad=false; toast('Text copied.'); bar(); },e=>{ S.line=e.message; S.bad=true; draw(); }))}],S.line&&!S.bad?'ok':'');
       else ownBar(msg,[{l:'Save image',p:1,dis:!ok,fn:paidOr(t,t.n,decode)}],S.line&&!S.bad?'ok':''); };
-    fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.line=''; S.bad=false; S.saved=null; },
+    fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.line=''; S.bad=false; S.saved=null; S.refused=''; },
       act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT,false); if(here(spec)) take(l); return; }
-        if(k==='input:uri'){ S.text=el.value; S.line=''; S.bad=false; S.saved=null; const c=T.validateDataUriText(S.text), h=$('.fi-chk',v); if(h){ h.dataset.tone=S.text?(c.ok?'ok':'bad'):''; h.textContent=c.ok?'Looks like an image data URI.':c.reason; } if(c.ok) el.removeAttribute('aria-invalid'); else el.setAttribute('aria-invalid','true'); bar(); } }});
+        if(k==='input:uri'){ S.text=el.value; S.line=''; S.bad=false; S.saved=null; S.refused=''; const c=T.validateDataUriText(S.text), h=$('.fi-chk',v); if(h){ h.dataset.tone=S.text?(c.ok?'ok':'bad'):''; h.textContent=c.ok?'Looks like an image data URI.':c.reason; } if(c.ok) el.removeAttribute('aria-invalid'); else el.setAttribute('aria-invalid','true'); bar(); } }});
     draw();
   };
 
@@ -410,13 +414,14 @@ if(OfficeKitData.source==='real'){
       if(!A||!B2) view='<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MB combined.</p>';
       else if(S.busy&&!R) view='<div class="fi-loading"><span class="spin"></span>Comparing…</div>';
       else if(R&&!R.comparable) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> The first is ${R.a.w} × ${R.a.h} and the second is ${R.b.w} × ${R.b.h}. They need the same size to be compared. <a class="link" data-fi="scale">Make the second fit the first</a></span></div>`;
-      else if(R){ const tot=R.a.w*R.a.h, pct=((R.changed_ratio||0)*100).toFixed(2), img=(src,alt,extra='')=>`<img src="${esc(src)}" alt="${alt}" style="width:100%;height:100%;object-fit:contain;${extra}">`;
+      // changed_bbox is the route's [left, upper, right, lower] (right and lower exclusive), as 1.0.190 read it.
+      else if(R){ const tot=R.a.w*R.a.h, pct=((R.changed_ratio||0)*100).toFixed(2), cb=R.changed_bbox, bb=Array.isArray(cb)&&cb.length===4&&cb.every(Number.isInteger)&&cb[2]>cb[0]&&cb[3]>cb[1]?cb:null, img=(src,alt,extra='')=>`<img src="${esc(src)}" alt="${alt}" style="width:100%;height:100%;object-fit:contain;${extra}">`;
         view=`<div class="ttabs" role="tablist" style="margin-top:14px">${Object.entries(CMODE).map(([k,l])=>`<button role="tab" aria-selected="${k===S.mode}" data-fk="mode" data-v="${k}">${l}</button>`).join('')}</div>
           ${S.mode==='side'?`<div class="fi-figs">${[A,B2].map((f,i)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${img(urlOf(f),`Image ${i?'B':'A'}`)}</div><figcaption>${i?'Second':'First'} · ${esc(f.name)}</figcaption></figure>`).join('')}</div>`
           :S.mode==='overlay'?`<div class="fi-figbox fi-ov" style="aspect-ratio:${R.a.w}/${R.a.h};position:relative">${img(urlOf(A),'Image A')}<div style="position:absolute;inset:0;opacity:${S.op/100}">${img(urlOf(B2),'Image B')}</div></div><div class="fields" style="margin-top:12px"><div class="fld"><label>How much of the second picture shows</label><div class="rng"><input type="range" min="0" max="100" value="${S.op}" data-fk="op" aria-label="How much of the second picture shows"><output>${S.op}%</output></div></div></div>`
           :`<div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${R.difference_png?img(R.difference_png,'Difference map'):''}</div>
             <div class="fields" style="margin-top:12px"><div class="fld"><label>Ignore small color changes</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Ignore small color changes"><output>${fiPct(S.th)}</output></div><div class="help">Higher skips more of the small changes, such as the ones saving a JPEG makes.</div></div></div>
-            ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>of the picture changed</span><b>${pct}%</b></div><div><span>dots changed, of ${tot.toLocaleString()}</span><b>${R.changed_pixels.toLocaleString()}</b></div><div><span>biggest color change</span><b>${R.max_channel_delta==null?'—':fiPct(R.max_channel_delta)}</b></div></div>${R.bbox?`<p class="faint" style="font-size:12.5px;margin-top:8px">All the changes fit in an area of ${R.bbox.w} × ${R.bbox.h}, starting ${R.bbox.x} from the left and ${R.bbox.y} from the top.</p>`:''}`:`<p class="muted" style="margin-top:12px">No change found with this setting. Both pictures are ${R.a.w} × ${R.a.h}.</p>`}
+            ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>of the picture changed</span><b>${pct}%</b></div><div><span>dots changed, of ${tot.toLocaleString()}</span><b>${R.changed_pixels.toLocaleString()}</b></div><div><span>biggest color change</span><b>${R.max_channel_delta==null?'—':fiPct(R.max_channel_delta)}</b></div></div>${bb?`<p class="faint" style="font-size:12.5px;margin-top:8px">All the changes fit in an area of ${bb[2]-bb[0]} × ${bb[3]-bb[1]}, starting ${bb[0]} from the left and ${bb[1]} from the top.</p>`:''}`:`<p class="muted" style="margin-top:12px">No change found with this setting. Both pictures are ${R.a.w} × ${R.a.h}.</p>`}
             <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>This compares the pictures dot by dot. It can’t say whether they look the same to a person.</span></div>`}`; }
       setHtml(v,`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','First image')}${pick('b','Second image')}</div>${view}${fiErr(S.err)}`)}</div>`); hydrate(v); barLinks();
       const mm=R&&!R.comparable;
@@ -456,7 +461,7 @@ if(OfficeKitData.source==='real'){
       v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar(); };
     const bar=()=>{ if(!here(spec)) return; const r=RT.res, ok=!!(r&&RT.text.trim()); barLinks();
       const s=RT.busy?'<span class="spin"></span>Reading text…':RT.saved?savedLine(RT.saved):RT.line?esc(RT.line):r&&!r.lines.length?'No text found in this image.':ok?esc(`${OCR.summary(r)} · read on this Mac with ${READERS[r.engine]}`):RT.err&&RT.file?esc(RT.err):'Read on this Mac · nothing is uploaded';
-      ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.line=e.message; } bar(); })},
+      ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.saved=null; RT.line=e.message; } bar(); })},
         {l:'Copy text',p:1,dis:!ok,fn:paidOr(t,t.n,()=>resultCopy(RT.text).then(()=>{ RT.saved=null; RT.line='Text copied.'; toast('Text copied.'); bar(); },e=>{ RT.line=e.message; bar(); }))}],ok||RT.saved?'ok':RT.err&&RT.file?'bad':''); };
     RT.draw=draw;
     fiWire(v,spec,{draw,set:()=>{},act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT_TEXT,false); if(l[0]&&here(spec)) readText(spec,l[0]); return; } if(k==='input:text'){ RT.text=el.value; RT.line=''; RT.saved=null; bar(); } }});
@@ -535,15 +540,124 @@ if(OfficeKitData.source==='real'){
   async function qrProbe(){ RQ.wifi=''; try{ const n=await invoke('current_wifi_name'); if(typeof n==='string'&&n.trim()&&n.length<=32) RQ.wifi=n.trim(); }catch(_){ /* not allowed or not on Wi-Fi */ }
     if(RQ.wifi&&st.spec&&st.spec.custom==='qr'&&RQ.kind==='wifi'&&st.view==='tool') BESPOKE.qr(st.spec,$('#v-tool'),BYID[st.spec.id]); }
 
+  /* ══ Convert a picture, laid out for one SVG (owner approval 2026-12-25, mock images-convert-svg) ══
+     1.0.190 drew an SVG in the web view and sent the PNG to /api/convert/image. The same code draws it here
+     (OfficeKitSvgCode, cut from legacy/index.html by the build). An SVG is untrusted: the page hands the chosen file to
+     that code and gets a PNG back; it never reads the file, never puts it into the window, and shows only the PNG.
+     One SVG at a time; the photo page is untouched and takes over again when photos arrive. */
+  const SV=OfficeKitSvgCode, SVG_ID='image_converter', PHOTO_LEDE=SPECS[SVG_ID]&&SPECS[SVG_ID].lede;
+  const RS={on:false,file:null,png:null,url:'',w:0,h:0,loading:false,fmt:IM.SVG_DEFAULT,busy:false,saved:null,line:'',bad:false,soft:false,refused:'',gen:0,draw:null,tt:0};
+  const svgHere=()=>st.view==='tool'&&!!st.spec&&st.spec.id===SVG_ID;
+  // The page is the photo page or the SVG layout, and its heading says which.
+  function svgMode(on){ RS.on=on; if(SPECS[SVG_ID]) SPECS[SVG_ID].lede=on?IM.SVG_LEDE:PHOTO_LEDE; }
+  function svgClear(){ RS.gen+=1; if(RS.url) URL.revokeObjectURL(RS.url); Object.assign(RS,{file:null,png:null,url:'',w:0,h:0,loading:false,busy:false,saved:null,line:'',bad:false,soft:false}); }
+  // Draws the layout again; `whole` when the page was the photo page until now (its heading changes too).
+  const svgShow=whole=>{ if(!svgHere()) return; if(whole||!RS.draw||!$('#v-tool .ok-svg')) openTool(SVG_ID,true); else RS.draw(); };
+  // The file is at fault, not the app: back to the drop zone, the reason once as a toast and in a line that stays.
+  function svgRefuse(r){
+    svgClear(); RS.refused=r.line; if(!svgHere()) return; svgShow();
+    const t=$('#toast'); t.setAttribute('role','alert'); toast(r.toast); clearTimeout(RS.tt); RS.tt=setTimeout(()=>t.setAttribute('role','status'),2300);
+  }
+  // A chosen file: drawn once for the preview, and that PNG is the one that is converted.
+  async function svgTake(file){
+    svgClear(); svgMode(true); RS.refused=''; const gen=RS.gen, whole=!$('#v-tool .ok-svg');
+    Object.assign(RS,{file,loading:true}); svgShow(whole);
+    try{
+      if(!IM.SVG_NAME.test(file.name)||!file.size) throw Error(IM.SVG_INVALID);
+      const png=await SV.rasterize(file), size=IM.pngSize(new Uint8Array(await png.slice(0,24).arrayBuffer())); if(gen!==RS.gen) return;
+      Object.assign(RS,{png,url:URL.createObjectURL(png),w:size?size[0]:0,h:size?size[1]:0});
+    }catch(e){ if(gen!==RS.gen) return; const r=IM.svgRefusal(e&&e.message,file.name); if(r) return svgRefuse(r); /* drawn again at the press */ }
+    RS.loading=false; svgShow();
+  }
+  // One SVG handed over as a selection (the tool choice, Choose files…, a drop on the window): its bytes are read once.
+  // false: not one SVG, so the photo page takes the selection.
+  async function svgFromSelection(selection,owned){
+    let f;
+    try{ const page=await (await api(`/api/file-selections/${encodeURIComponent(selection.id)}?offset=0&limit=2`)).json(); if(!IM.svgOnly(page.files)||page.hasMore) return false; f=page.files[0]; }
+    catch(_){ return false; }
+    svgClear(); svgMode(true); RS.refused=''; const gen=RS.gen, whole=!$('#v-tool .ok-svg');
+    Object.assign(RS,{file:{name:f.name,size:f.size_bytes},loading:true}); svgShow(whole);
+    try{
+      if(!(f.size_bytes<=IM.SVG_LIMITS.bytes)) return svgRefuse(IM.svgRefusal('SVG files must be smaller than 10 MiB.',f.name)), true;
+      const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(selection.id)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
+      if(!r.ok) throw Error(); const file=new File([await r.blob()],f.name,{type:'image/svg+xml'}); if(gen!==RS.gen) return true;
+      await svgTake(file);
+    }catch(_){ if(gen===RS.gen) svgRefuse(IM.svgRefusal(IM.SVG_INVALID,f.name)); }
+    finally{ if(owned) dropSelection(selection.id); }
+    return true;
+  }
+  async function svgConvert(){
+    const f=RS.file, fmt=RS.fmt, gen=RS.gen; if(!f||RS.busy||RS.loading) return;
+    Object.assign(RS,{busy:true,saved:null,line:'',bad:false}); svgShow();
+    try{
+      let png=RS.png;
+      if(!png){ try{ png=await SV.rasterize(f); }catch(e){ if(gen===RS.gen) svgRefuse(IM.svgRefusal(e&&e.message,f.name)||IM.svgRefusal(IM.SVG_INVALID,f.name)); return; } }
+      const form=new FormData(); form.append('target_format',fmt); form.append('file',png,png.name);
+      const r=await postForm('/api/convert/image',form), b=await r.blob(); if(gen!==RS.gen) return;
+      const o=await saveBlob(b,IM.svgOutName(f.name,fmt)); if(gen!==RS.gen) return;
+      RS.saved=o.state==='cancelled'?null:o; RS.line=o.state==='cancelled'?'Save cancelled.':'';
+    }catch(e){ if(gen!==RS.gen) return; RS.line=(e&&e.message)||'The picture could not be converted. Try again.'; RS.bad=true; RS.soft=e&&e.status>=400&&e.status<500; }
+    finally{ if(gen===RS.gen){ RS.busy=false; svgShow(); } }
+  }
+  function svgPage(spec,v,t){
+    const bar=()=>{ if(!here(spec)||!RS.on) return; barLinks();
+      ownBar(RS.busy?'<span class="spin"></span>Converting…':RS.saved?savedLine(RS.saved):RS.line&&!RS.bad?esc(RS.line):RS.file?'A new file is saved. The SVG stays as it is.':'Choose an SVG to begin.',
+        [{l:`Convert to ${IM.svgLabel(RS.fmt)}`,p:1,kc:['⌘','↩'],dis:!RS.file||RS.loading||RS.busy,fn:paidOr(t,t.n,svgConvert)}],RS.saved?'ok':''); };
+    const draw=()=>{ if(!here(spec)||!RS.on) return; const f=RS.file, note=IM.svgWhiteNote(RS.fmt), size=RS.w?` · ${RS.w} × ${RS.h}`:'', at=document.activeElement, held=at&&v.contains(at)&&at.dataset.fk==='fmt';
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Drop an SVG here, or choose one</b><span>One file · up to 10 MB · up to 8,192 px on a side</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose file…</a></span></div></div>${RS.refused?`<div class="errline" role="status" aria-live="assertive">${ico('info')}<span>${esc(RS.refused)}</span></div>`:''}`
+        :`<div class="fi-fbar">${RS.url?`<img src="${RS.url}" alt="" style="width:40px;height:40px;border-radius:6px;object-fit:contain;flex:none">`:ico('img')}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}${size}</span></div><a class="link" data-fi="pick" style="margin-left:auto;flex:none">Change file</a></div>
+         <div class="card" style="margin-top:12px"><h2>Save as</h2><div class="seg" role="group" aria-label="Save as" style="width:max-content;max-width:100%">${IM.SVG_FORMATS.map(([k,l])=>`<button aria-pressed="${k===RS.fmt}" data-fk="fmt" data-v="${k}" tabindex="0">${l}</button>`).join('')}</div>${note?`<div class="rnote" role="note" style="border-radius:10px;margin-top:10px">${ico('info')}<span>${esc(note)}</span></div>`:''}
+         <p class="help" style="margin-top:10px;font-size:12.5px;color:var(--ink-3)">Drawn on this Mac at the size the file gives. Anything the file links to from elsewhere is not loaded.</p></div>
+         <div class="card" style="margin-top:12px"><h2 style="overflow-wrap:anywhere">${esc(f.name)}${size}</h2>${RS.loading?'<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>'
+           :RS.url?`<figure class="fi-fig"><div class="fi-figbox wsurface" style="height:240px;justify-content:center"><img src="${RS.url}" alt="Preview of ${esc(f.name)}" style="height:100%;width:auto;max-width:100%;object-fit:contain"></div><figcaption>The squares show where the drawing is see-through.</figcaption></figure>`
+           :'<p class="faint" style="font-size:13px">No preview for this file. You can still convert it.</p>'}</div>
+         ${RS.bad?(RS.soft?`<div class="errline" role="status" aria-live="assertive">${ico('info')}<span>${esc(RS.line)}</span></div>`:fiErr(RS.line)):''}`;
+      v.innerHTML=`<div class="tool wide fi-tools ok-svg">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar();
+      if(held){ const b=$(`[data-fk="fmt"][data-v="${RS.fmt}"]`,v); if(b) b.focus(); } };
+    RS.draw=draw;
+    fiWire(v,spec,{draw,
+      set:(k,val)=>{ if(k==='fmt'&&IM.SVG_FORMATS.some(x=>x[0]===val)){ RS.fmt=val; RS.saved=null; RS.line=''; RS.bad=false; } },
+      act:async k=>{ if(k!=='pick'||!askPaid(spec)) return; const l=await pickFiles(['.svg'],false); if(l[0]&&here(spec)) svgTake(l[0]); }});
+    draw();
+  }
+  // One page, two layouts: the photo page, or the layout for one SVG. While the SVG is on screen the photo page's
+  // own redraws (a preview or an estimate still on its way) leave the window alone.
+  const batchPage=BESPOKE['img-batch'];
+  BESPOKE['img-batch']=(spec,v,t)=>{ if(RS.on&&spec.id===SVG_ID){ RB.draw=null; return svgPage(spec,v,t); } return batchPage(spec,v,t); };
+  const batchBar_photos=batchBar;
+  batchBar=function(){ if(RS.on&&svgHere()) return; return batchBar_photos(); };
+  // A selection that is one SVG goes to the SVG layout (Convert a picture only); anything else is the photo page's.
+  const batchAccept_photos=batchAccept;
+  batchAccept=async function(selection,owned){
+    if(svgHere()){
+      if(await svgFromSelection(selection,owned)) return true;
+      if(RS.on&&svgHere()){ svgClear(); RS.refused=''; svgMode(false); openTool(SVG_ID,true); }
+    }
+    return batchAccept_photos(selection,owned);
+  };
+  // A file dropped on the page outside the desktop app: the SVG layout takes it; the photo page says what it needs.
+  const dropPhotos=DROPS['img-batch'];
+  DROPS['img-batch']=(s,list)=>{ if(s.id===SVG_ID&&(RS.on||IM.svgOnly(list))) svgTake(list[0]); else dropPhotos(s,list); };
+  // Opened for one SVG from the tool choice: the layout is there at once, and the file follows. Opened any other way,
+  // it is the photo page.
+  function svgOpen(){
+    const set=st.intake, on=set&&st.fromIntake===SVG_ID&&typeof set.selection==='string'&&!set._takenBy?set.files.filter(x=>x.on&&x.id):null;
+    svgClear(); RS.refused=''; RS.fmt=IM.SVG_DEFAULT; svgMode(!!on&&IM.svgOnly(on));
+    if(RS.on) Object.assign(RS,{file:{name:on[0].name,size:on[0].bytes},loading:true});
+  }
+
   /* ── open, leaving: pages open as 1.0.190 did; QR forgets what was typed (and the Wi-Fi password) on every visit ── */
   const openTool_img=openTool;
   openTool=function(id,rerender){
     const spec=SPECS[id], fresh=spec&&st.spec!==spec;
     if(fresh&&spec.custom==='qr'){ qrReset(); qrProbe(); }
     if(st.spec&&st.spec.custom==='qr'&&fresh) qrReset();
+    if(fresh&&id===SVG_ID) svgOpen(); else if(fresh&&(RS.on||RS.file)){ svgClear(); svgMode(false); } // another tool: the drawing is let go
     if(fresh&&BATCH.has(id)) batchOpen(spec);
     const r=openTool_img.apply(this,arguments);
-    if(fresh&&BATCH.has(id)) intakeSelection(id).then(x=>{ if(x) batchAccept(x.selection,x.owned); }).catch(e=>batchSay(e.message,'bad'));
+    // An SVG the tool choice promised and could not hand over is said in the SVG layout's own words.
+    const lost=()=>RS.on&&RS.loading&&svgHere()&&!svgRefuse(IM.svgRefusal(IM.SVG_INVALID,RS.file.name));
+    if(fresh&&BATCH.has(id)) intakeSelection(id).then(x=>{ if(x) batchAccept(x.selection,x.owned); else lost(); }).catch(e=>{ if(!lost()) batchSay(e.message,'bad'); });
     return r;
   };
   const show_img=show;

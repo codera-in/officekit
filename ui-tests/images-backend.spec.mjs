@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+import { getPythonCandidates } from '../scripts/run-python-tests.mjs';
 
 // The image pages against the real local API (plan 2026-12-20-redesign-phase-d4-images-media, Task D4-4): small images
 // made with Pillow here are resized, converted to JPEG and compressed through the batch (a native file selection, as in
@@ -12,7 +13,10 @@ import { openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const AUTH = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` };
 const GRANT = { ...AUTH, 'x-officekit-native-grant': process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN };
-const PY = join(process.cwd(), '.venv/bin/python');
+// The Python the test API itself runs on (scripts/ui-test-api-server.mjs): the repository's .venv when there is one,
+// else python3. CI installs the requirements with setup-python and has no .venv, so a fixed .venv path failed there
+// with ENOENT (run 51770131593).
+const PY = getPythonCandidates()[0];
 
 // Writes images with Pillow: [name, width, height, text?]. Paths go as argv, never through a shell.
 function makeImages(dir, list) {

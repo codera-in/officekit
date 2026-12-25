@@ -47,11 +47,11 @@ if(OfficeKitData.source==='real'){
   // Allow: 1.0.190 requestAccess (the macOS prompt while it still asks, else System Settings), then read again.
   window.OfficeKitReadPerms=readPerms; // setup (ui/wire/setup.js) re-reads access while it is open
   // Every permission command is Paid (license_gate.rs): a Mac that isn't activated asks to activate and sends nothing.
-  pgAsk=async function(id){ if(!unlocked()){ activate(); return; } PG.asked[id]=true; try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
+  pgAsk=async function(id){ if(!unlocked()){ activate(); return; } PG.asked[id]=true; try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); if(DXA) await DXA.restoreIfWaiting(); pgRefresh(); };
   function syncModel(){
     const m=DXA&&DXA.state.model; if(!m||!m.model_id) return;
     const sum=SU.modelSummary(m);
-    PG.model.choice=m.model_id; PG.model.state=sum.ready?'ready':sum.busy?'downloading':m.state==='failed'?'failed':'none';
+    PG.model.choice=m.model_id; PG.model.name=typeof m.model==='string'?m.model:''; PG.model.state=sum.ready?'ready':sum.busy?'downloading':m.state==='failed'?'failed':'none';
     PG.model.pct=sum.fraction||0; PG.model.err=m.state==='failed'?m.message||'':'';
     PG.model.have=(SR.inventory||[]).filter(x=>x.removable!==false&&(x.state==='installed'||x.state==='ready')).map(x=>x.model_id);
     // While setup is open its Speech to text switch is the person's choice, applied when they leave that step.
@@ -85,6 +85,9 @@ if(OfficeKitData.source==='real'){
   const APPLY={appContext:'context',fieldText:'context',fasterResults:'speed',readySound:'mic',keepMicReadySeconds:'mic',rawAudio:'raw'};
   const KEY_OPTS=Object.entries({fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom key combination…'});
   const LANGS=[['auto','Auto-detect'],['ta','Tamil'],['en','English'],['hi','Hindi'],['te','Telugu'],['ml','Malayalam'],['kn','Kannada'],['bn','Bengali'],['mr','Marathi'],['gu','Gujarati'],['ur','Urdu'],['si','Sinhala'],['ar','Arabic'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['fr','French'],['de','German'],['es','Spanish'],['pt','Portuguese'],['ru','Russian'],['id','Indonesian'],['ms','Malay'],['th','Thai']];
+  // Names for the languages SenseVoice and Nemotron take that Whisper's list above does not have, or names differently.
+  const LANG_MORE={zh:'Mandarin',yue:'Cantonese',it:'Italian',nl:'Dutch',tr:'Turkish',vi:'Vietnamese',uk:'Ukrainian',pl:'Polish',sv:'Swedish',cs:'Czech',nb:'Norwegian Bokmål',da:'Danish',bg:'Bulgarian',fi:'Finnish',hr:'Croatian',sk:'Slovak',hu:'Hungarian',ro:'Romanian',et:'Estonian'};
+  const langName=c=>LANG_MORE[c]||(LANGS.find(o=>o[0]===c)||[c,c])[1];
   const MIC_READY=[[0,'Close at once'],[1,'1 second'],[2,'2 seconds'],[5,'5 seconds'],[30,'30 seconds']];
   const COACH={'Practice context':['context',[['casual','Casual conversation'],['practice','Solo practice'],['presentation','Presentation'],['interview','Interview'],['dictation','Dictation']]],
     'Next-session focus':['focus',[['pace','Speaking pace'],['fillers','Filler words'],['pauses','Pauses between points'],['grammar','Grammar suggestions'],['vocabulary','Vocabulary suggestions']]],
@@ -107,7 +110,7 @@ if(OfficeKitData.source==='real'){
         if(key==='custom'){ const b=h&&h.custom_binding, rec=SR.rec==='dict.custom';
           html+=`<div class="srow"><span class="t"><b>Custom key combination</b><span>${rec?'Press the key combination you want to hold while speaking. Escape cancels.':b&&b.label?`Use a modifier with a key, or F13–F20 alone. Current shortcut: ${esc(b.label)}`:'Use a modifier with a key, or F13–F20 alone.'}</span></span><span class="keys" tabindex="0" data-sk="dict.custom" ${on?'aria-disabled="true"':''}>${rec?'<span class="faint">Press shortcut… (Esc to cancel)</span>':b&&b.label?`<span><span class="kc">${esc(b.label)}</span></span>`:'<span class="faint ps-unset">Record shortcut</span>'}</span></div>`; }
         return html; }
-      if(k==='sel'&&l==='Spoken language') return R.sel(r,LANGS,optIdx(LANGS,D().lang),'dict.lang',!String(model).startsWith('whisper_'));
+      if(k==='sel'&&l==='Spoken language') return langRow(r,model);
       if(k==='dictout'){ const tr=!!det.translateEnglish;
         return `<div class="srow"><span class="t"><b>Transcript output</b><span>${tr?'Whisper translates supported speech into English locally. The source transcript is preserved.':'English translation requires Whisper Medium or Large v3. Transcription stays in the spoken language.'}</span></span><select aria-label="Transcript output" data-sk="dict.out"><option value="source" ${D().mode!=='translate_english'?'selected':''}>Transcribe only · keep spoken language</option><option value="en" ${tr?'':'disabled'} ${D().mode==='translate_english'?'selected':''}>${tr?'English · translate transcript':'English · requires Whisper Medium or Large v3'}</option></select></div>`; }
       if(k==='model') return modelRows(m);
@@ -133,6 +136,12 @@ if(OfficeKitData.source==='real'){
       if(k==='note'&&l==='No recordings saved yet.') return R.note(esc(SR.raw||'No recordings saved yet.'));
       if(k==='links'&&r[1][0][0]==='Show in Finder') return R.links([['Show in Finder','data-sk="dict.raw.show"'],['Clear now','data-sk="dict.raw.clear"']]);
     }};
+  // The spoken language is per model: Whisper's list, SenseVoice's five, Nemotron's 28 (OfficeKitDictation.spokenFor).
+  // A model that takes none shows the row switched off, as before.
+  function langRow(r,model){
+    const codes=DXA.spokenFor(model), own=codes.length>1, opts=!own||String(model).startsWith('whisper_')?LANGS:codes.map(c=>[c,langName(c)]);
+    return R.sel(r,opts,own?optIdx(opts,D().lang):0,'dict.lang',!own);
+  }
   const histPolicy=()=>{ try{ const h=hist(); return h?h.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
   function modelRows(m){
     const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), info=SM[id]||SM.parakeet_v3, busy=sum.busy;
@@ -140,12 +149,12 @@ if(OfficeKitData.source==='real'){
     const inst=(SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready'), speech=inst.filter(x=>x.removable!==false);
     const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
       :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
-    const line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.`:m.state==='failed'?m.message||'':'');
-    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}. ${esc(info[1])}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}</select></div>
+    const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
+    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}${SU.MODELS.some(x=>x.id===id)?'':`<option value="${esc(id)}" selected>${esc(m.model||id)}</option>`}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
       ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
-      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
+      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${wait&&!(busy&&!SR.modelMsg)?esc(wait)+' ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
   }
   async function readApple(){ const f=native(); if(!f) return; try{ SR.apple=!!await f('dictation_polish_available'); }catch(_){ SR.apple=undefined; } }
   async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
@@ -155,6 +164,8 @@ if(OfficeKitData.source==='real'){
     const oldest=s&&Number.isFinite(s.oldestExpiresAt)?new Date(s.oldestExpiresAt*1000):null;
     SR.raw=n===0?(on?'No recordings saved yet.':'No recordings saved yet.'):`${n} recording${n===1?'':'s'} · ${((s.bytes||0)/1e6).toFixed(1)} MB · the oldest is deleted ${oldest?oldest.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'within 24 hours'}`;
   }
+  // A finished dictation may have saved a recording (1.0.190 handleNativeDictationTranscript read the line again).
+  let rawSeen=0; if(DXA) DXA.on(()=>{ const n=D().finished||0; if(n===rawSeen) return; rawSeen=n; readRaw().then(()=>{ if(st.view==='settings'&&st.sset==='dictation'&&!SR.rec) renderSettings('dictation'); }); });
 
   /* ── Dictation actions (1.0.190 toggleDictationHotkey via setup, configureDictationHotkey, selectDictation*, changeModel) ── */
   async function dictAct(key,el){
@@ -283,10 +294,13 @@ if(OfficeKitData.source==='real'){
     const f=native(), wasOn=!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
     try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
       await f('dictation_model_select',{modelId:id}); await SU.saveSettings({modelId:id});
-      // 1.0.190 selectDictationModel: a new model starts transcribing in its spoken language.
-      D().mode='transcribe'; D().lang='auto';
-      try{ localStorage.setItem('officekit.dictation.mode','transcribe'); localStorage.setItem('officekit.dictation.language','auto'); localStorage.setItem('officekit.dictation.model',id); }catch(_){ /* the native side has it */ }
-      await f('dictation_set_translation_mode',{enabled:false}); await f('dictation_set_spoken_language',{language:'auto'}); }
+      // A new model starts transcribing in its spoken language. The language stays when the new model takes it (1.0.190's
+      // Settings kept it); one it does not take goes back to Auto-detect here and is never sent. The shell drops both on a switch.
+      const lang=DXA.spokenFor(id).includes(D().lang)?D().lang:'auto';
+      D().mode='transcribe'; D().lang=lang;
+      try{ localStorage.setItem('officekit.dictation.mode','transcribe'); localStorage.setItem('officekit.dictation.language',lang); localStorage.setItem('officekit.dictation.model',id); }catch(_){ /* the native side has it */ }
+      await f('dictation_set_translation_mode',{enabled:false});
+      try{ D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ D().lang='auto'; } }
     catch(e){ if(wasOn) await SU.setDictationShortcut(true); SR.resume=false; SR.modelErr=true; SR.modelMsg=errText(e,'The model could not be changed right now.'); await DXA.refreshModel(); redraw('dictation'); return; }
     const m=await DXA.refreshModel(), label=(SU.MODELS.find(x=>x.id===id)||{}).label||'The speech model';
     if(m&&SU.modelSummary(m).ready){ SR.modelMsg=`Switched to ${label}.`; if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
@@ -355,6 +369,21 @@ if(OfficeKitData.source==='real'){
   const appName=id=>((SR.apps||[]).find(a=>a[0]===id)||[])[1]||SKIP_NAMES[id]||id;
   const skipSummary=ids=>ids.length?`${ids.length} app${ids.length===1?'':'s'}: ${ids.slice(0,3).map(id=>esc(appName(id))).join(', ')}${ids.length>3?'…':''}`:'No apps skipped';
   const chips=(key,ids,addLabel)=>`<span class="pchips">${ids.map(n=>`<span class="pchip${appName(n)===n?' mono':''}" title="${esc(n)}">${esc(appName(n))}<a class="px" data-sk="${key}.rm" data-v="${esc(n)}" aria-label="Remove ${esc(appName(n))}">×</a></span>`).join('')}<span class="pnone"${ids.length?' hidden':''}>None</span>${SR.adding===key?`<input class="ptext mono" type="text" maxlength="200" placeholder="com.example.app" aria-label="App bundle id" data-sk="${key}.new"><a class="link acc" data-sk="${key}.add">Add</a>`:`<a class="link acc" data-sk="${key}.open">${esc(addLabel)}</a>`}</span>`;
+  // The installed apps to tick (1.0.190's list: the skipped ones first, then by name, with a search by name or bundle
+  // id). The chips and the bundle-id field below it are the same list, so the two stay in step. Nothing is drawn until
+  // the apps are read; when they cannot be listed the bundle-id way is pointed to.
+  const skipHit=(a,q)=>!q||a[1].toLowerCase().includes(q)||a[0].toLowerCase().includes(q);
+  const skipApps=ids=>{ const apps=SR.apps; if(!apps) return '';
+    if(!apps.length) return `<p class="snote" data-skn>Installed apps could not be listed. Use “Add an app…” below.</p>`;
+    const on=new Set(ids.map(x=>x.toLowerCase())), has=a=>on.has(a[0].toLowerCase()), q=(SR.skipQ||'').trim().toLowerCase(), rows=[...apps].sort((a,b)=>(has(b)-has(a))||a[1].localeCompare(b[1]));
+    return `<div class="srow padd"><input class="ptext" type="search" maxlength="64" placeholder="Search installed apps" aria-label="Search installed apps" data-skq value="${esc(SR.skipQ||'')}" autocomplete="off" spellcheck="false"></div>
+      <div class="ps-apps" role="group" aria-label="Installed apps">${rows.map(a=>`<div class="checkrow" role="checkbox" tabindex="0" data-sk="py.skip.app" data-v="${esc(a[0])}" aria-checked="${has(a)}" aria-label="Skip ${esc(a[1])}"${skipHit(a,q)?'':' hidden'}><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:500">${esc(a[1])}</b><span class="mono">${esc(a[0])}</span></span></div>`).join('')}</div>
+      <p class="snote" data-skn${rows.some(a=>skipHit(a,q))?' hidden':''}>No installed app matches.</p>`; };
+  // Typing in the search narrows the rows that are there: the pane is not drawn again, so the field keeps the focus.
+  document.addEventListener('input',e=>{ const x=e.target; if(!x.matches||!x.matches('#v-settings [data-skq]')) return;
+    SR.skipQ=x.value.slice(0,64); const q=SR.skipQ.trim().toLowerCase(); let n=0;
+    $$('#v-settings [data-sk="py.skip.app"]').forEach(r=>{ const hit=!q||r.dataset.v.toLowerCase().includes(q)||$('b',r).textContent.toLowerCase().includes(q); r.hidden=!hit; if(hit) n++; });
+    const none=$('#v-settings [data-skn]'); if(none) none.hidden=n>0; });
   const listRow=(r,key,ids)=>`<div class="srow plist"><span class="t"><b>${r[1]}</b><span>${r[2]}</span></span>${chips(key,ids,r[4])}</div>`;
   const expandRow=(r,sum)=>{ const open=!!PS.open[r[2]]; return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${sum}</span></span><a class="link acc" data-ps-exp="${r[2]}" aria-expanded="${open}">${open?'Done':'Edit'}</a></div>${open?`<div class="ps-exp">${r[3].map(srow).join('')}</div>`:''}`; };
 
@@ -373,9 +402,9 @@ if(OfficeKitData.source==='real'){
       if(k==='seg'&&l==='Panel opens on') return R.seg(r,PANEL,optIdx(PANEL,py&&PANEL.some(o=>o[0]===py.panel_default_filter)?py.panel_default_filter:'text'),'py.panel_default_filter');
       if(k==='keys'&&l==='Clipboard history shortcut') return R.keys(r,SR.rec==='sc.clipboard.history'?['…']:keyParts(d&&d.shortcuts['clipboard.history']),'sc.clipboard.history');
       if(k==='keys'&&l==='Snippets shortcut') return R.keys(r,SR.rec==='sc.snippets.panel'?['…']:keyParts(d&&d.shortcuts['snippets.panel']),'sc.snippets.panel');
-      if(k==='expand'&&r[2]==='apps') return expandRow(r,skipSummary(py?py.skip_bundle_ids||[]:[]));
+      if(k==='expand'&&r[2]==='apps'){ if(!PS.open.apps) SR.skipQ=''; return expandRow(r,skipSummary(py?py.skip_bundle_ids||[]:[])); }
       if(k==='note'&&/^Nothing copied in these apps/.test(l)) return R.note(l);
-      if(k==='list'&&l==='Apps skipped') return listRow(r,'py.skip',py?py.skip_bundle_ids||[]:[]);
+      if(k==='list'&&l==='Apps skipped'){ const ids=py?py.skip_bundle_ids||[]:[]; return (py?skipApps(ids):'')+listRow(r,'py.skip',ids); }
       if(k==='num'&&l==='Keep up to') return R.num(r,py?py.retention_clips:r[3],'py.retention');
       if(k==='num'&&l==='Keep for') return R.num(r,py?py.retention_days:r[3],'py.retention');
       if(k==='tg'&&l==='Trim copied text') return SR.cb?R.tg(r,SR.cb.trimCopiedText,'cb.trimCopiedText'):'';
@@ -507,7 +536,8 @@ if(OfficeKitData.source==='real'){
       if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
-      if(k==='glass'){ const g=GLASS.indexOf(SR.saved&&SR.saved.glass); return g<0?'':srow0(['glass',l,r[2],g]); }
+      // The window itself may not be at the saved level (macOS reducing transparency, or no glass): the row says so.
+      if(k==='glass'){ const g=GLASS.indexOf(SR.saved&&SR.saved.glass); return g<0?'':srow0(['glass',l,r[2]+OfficeKitWindowGlass.note(GLASS[g]),g]); }
       if(k==='tg'&&l==='Open in OfficeKit') return locked?unread(r,LOCKED_LINE):SR.finder===null||SR.finder===undefined?'':R.tg(r,SR.finder,'gen.finder');
       // The free list is the one the notice uses (refinements R2), so the two never disagree.
       if(k==='lic') return `<div class="srow"><span class="t"><b>${unlocked()?'Activated':'Not activated'}</b><span>${unlocked()?licMacs():`${PG_FREE} are free`}</span></span><a class="link acc" data-act="licence">License details</a></div>`;
@@ -683,11 +713,16 @@ if(OfficeKitData.source==='real'){
     if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
-      if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
+      if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); await OfficeKitWindowGlass.refresh(); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }
     if(key.startsWith('py.')&&['capture_enabled','expansion_enabled'].includes(key.slice(3))){ savePy(sec,{[key.slice(3)]:on}); return; }
     if(key==='py.resume'){ savePy(sec,{capture_pause:'off'}); return; }
     if(key==='py.capture_pause'||key==='py.panel_default_filter'){ savePy(sec,{[key.slice(3)]:el.dataset.sv}); return; }
+    // A tick in the installed apps saves at once (1.0.190 toggleSkipApp). The pane is drawn again with the app where it
+    // now stands in the list, and the focus goes with it.
+    if(key==='py.skip.app'){ const id=el.dataset.v, low=id.toLowerCase(), next=((SR.py&&SR.py.skip_bundle_ids)||[]).filter(x=>x.toLowerCase()!==low); if(el.getAttribute('aria-checked')!=='true') next.push(id);
+      const parsed=GD.parseSkipList(next.join('\n')); if(parsed.error){ say(sec,parsed.error,true); return; }
+      await savePy(sec,{skip_bundle_ids:parsed.ids}); const row=$$('#v-settings [data-sk="py.skip.app"]').find(r=>r.dataset.v===id); if(row){ row.focus({preventScroll:true}); row.scrollIntoView({block:'nearest'}); } return; }
     if(/^py\.skip\.(open|add|rm)$/.test(key)){ const cur=(SR.py&&SR.py.skip_bundle_ids)||[], base='py.skip';
       if(key.endsWith('.open')){ SR.adding=base; redraw(sec); const i=$(`#v-settings [data-sk="${base}.new"]`); i&&i.focus(); return; }
       const next=key.endsWith('.rm')?cur.filter(x=>x!==el.dataset.v):[...cur,($(`#v-settings [data-sk="${base}.new"]`)||{}).value||''];
@@ -714,7 +749,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ say(sec,errText(e,'That change could not be saved. Nothing was changed.'),true); } redraw(sec); return; }
     if(key==='cb.autoAction'){ saveCb(sec,{autoAction:autoFrom(x.value)}); return; }
     if(key==='cb.closeAfterSeconds'||key==='cb.keepOriginalsDays'){ saveCb(sec,{[key.slice(3)]:Number(x.value)}); return; }
-    if(key==='cb.maskStyle'){ saveCb(sec,{privacy:{maskStyle:x.value}}); return; }
+    if(key==='cb.maskStyle'){ if(MASK.some(([style])=>style===x.value)) saveCb(sec,{privacy:{maskStyle:x.value}}); return; } // 1.0.190: only one of its four styles is sent
   }
   // Recording a global shortcut (1.0.190 onCaptureKey).
   async function recordKey(e){
@@ -800,7 +835,15 @@ if(OfficeKitData.source==='real'){
     Promise.resolve(SR.loading[sec]).then(()=>{ if(st.view!=='settings'||st.sset!==sec) return;
     const e=IDX.settings.find(x=>x.category===sec&&x.label===label), row=findRow((e&&ROW_AS[e.id])||label); if(!row) return;
     row.scrollIntoView({block:'center'}); row.classList.add('ps-hl'); setTimeout(()=>row.classList.toggle('ps-hl',false),2000);
-    const ctl=row.matches('[role=switch],[role=checkbox]')?row:row.querySelector('select,input,[data-sk],a'); ctl&&ctl.focus({preventScroll:true}); });
+    // The keyboard focus goes with it (1.0.190 focused the row's control): the row when it is the switch or box itself,
+    // else its first control that can be used (of a set of choices, the chosen one); a heading stands for its card. A
+    // row with nothing to press (an access already allowed, a choice that is off) takes the focus itself, so Tab
+    // carries on from there and not from the top of the window.
+    const usable=x=>!x.disabled&&x.getAttribute('aria-disabled')!=='true'&&x.getClientRects().length>0;
+    const all=row.matches('[role=switch],[role=checkbox]')?[row]:[...(row.matches('h2')?row.closest('.scard')||row:row).querySelectorAll('select,input,textarea,button,a,[data-sk],[tabindex]:not([tabindex="-1"])')].filter(usable);
+    const ctl=all.find(x=>x.getAttribute('aria-pressed')==='true'&&row.contains(x))||all[0]||row;
+    if(ctl===row&&!row.hasAttribute('tabindex')) row.setAttribute('tabindex','-1');
+    ctl.focus({preventScroll:true}); });
   };
   // The launcher's "open this setting" (launcher-open-setting): Settings at that row, as ⌘K opens it.
   window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;
@@ -826,6 +869,12 @@ if(OfficeKitData.source==='real'){
   // Space or Return works a tagged switch, box or corner, as a click does.
   document.addEventListener('keydown',e=>{ const t=e.target; if(SR.rec||(e.key!==' '&&e.key!=='Enter')||!t.matches||!t.matches('#v-settings [data-sk][role=switch],#v-settings [data-sk][role=checkbox],#v-settings [data-sk][role=radio]')) return;
     e.preventDefault(); e.stopPropagation(); t.click(); },true);
+  // Right and Left arrow on an app tab of AI agents choose the tab beside it, round and round, as a click does (1.0.190);
+  // the pane is drawn again, so the focus goes to the tab now chosen.
+  document.addEventListener('keydown',e=>{ const t=e.target.closest&&e.target.closest('#v-settings [data-mcp]');
+    if(!t||SR.rec||(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey) return;
+    const all=Object.keys(AG_TAB), like=`#v-settings [data-mcp="${all[(all.indexOf(t.dataset.mcp)+(e.key==='ArrowRight'?1:all.length-1))%all.length]}"]`, next=$(like); if(!next) return;
+    e.preventDefault(); e.stopPropagation(); next.click(); const now=$(like); now&&now.focus(); },true);
   document.addEventListener('keydown',e=>{
     if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();
     if(e.key==='Escape'){ const was=SR.rec; SR.rec=null; say(st.sset,was==='dict.custom'?'Shortcut capture cancelled.':'Shortcut unchanged.'); redraw(); return; }

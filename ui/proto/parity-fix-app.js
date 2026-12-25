@@ -19,6 +19,10 @@ function helpMenu(){
   m.innerHTML=`${act?`<button class="mrow" role="menuitem" data-act="update">${upd?`<span class="ok-mdot" aria-hidden="true"></span>Update to ${OKN}`:'Check for updates…'}</button>`:''}<button class="mrow" role="menuitem" data-act="tour">Take the tour</button><button class="mrow" role="menuitem" data-act="shortcuts">Keyboard shortcuts<span class="kcs"><span class="kc">⌘</span><span class="kc">/</span></span></button><button class="mrow" role="menuitem" data-act="report">Report a problem…</button><div class="msep"></div><div class="mrow" style="cursor:default">Appearance<div class="seg" style="margin-left:auto" id="helptheme">${['Light','Dark','Auto'].map(x=>`<button aria-pressed="${(document.documentElement.dataset.theme||'light')===x.toLowerCase()}" data-ht="${x.toLowerCase()}">${x}</button>`).join('')}</div></div><div class="msep"></div><button class="mrow faint ok-ver" role="menuitem" ${tgt?`data-act="${tgt}"`:'disabled'}>Version ${OKV} · ${word}</button><div class="mrow faint" style="cursor:default;font-size:12.5px">Files stay on this Mac</div>`;
   m.setAttribute('role','menu'); m.classList.add('on'); growFrom(m);
 }
+/* The ? button says whether its menu is open (1.0.190 aria-expanded). The menu is closed from many places (a row, a
+   press outside, Escape, Tab, the bell), so the button follows the menu's own class. */
+{ const m=$('#helpmenu'), h=$('#helpbtn'), say=()=>{ const on=String(m.classList.contains('on')); if(h.getAttribute('aria-expanded')!==on) h.setAttribute('aria-expanded',on); };
+  if(m&&h){ say(); new MutationObserver(say).observe(m,{attributes:true,attributeFilter:['class']}); } }
 function okHelpDot(){ const h=$('#helpbtn'); if(!h) return; let d=h.querySelector('.ok-hdot'); if(!d){ d=document.createElement('span'); d.className='ok-hdot'; d.setAttribute('aria-hidden','true'); h.appendChild(d); } d.hidden=!(unlocked()&&UPD.avail); }
 document.addEventListener('keydown',e=>{
   const m=$('#helpmenu'), open=m&&m.classList.contains('on');
@@ -35,10 +39,10 @@ document.addEventListener('keydown',e=>{
 function updateBanner(){
   const n=$('#notice');
   if(UPD.installed){ const ok=UPD.installed==='ok'; n.hidden=false; n.className='notice'+(ok?'':' warn');
-    n.innerHTML=`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${OKN}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsnew">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${OKV} is still installed.`}</span><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide">${ico('x')}</button>`; return; }
+    noticeHtml(n,`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${OKN}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsnew">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${OKV} is still installed.`}</span><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide">${ico('x')}</button>`); return; }
   if(!(unlocked()&&UPD.avail)||UPD.dismissed===OKN) return;
   n.hidden=false; n.className='notice';
-  n.innerHTML=`${ico('download')}<span><b>OfficeKit ${OKN} is available.</b> You have ${OKV}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide until the next version">${ico('x')}</button></span>`;
+  noticeHtml(n,`${ico('download')}<span><b>OfficeKit ${OKN} is available.</b> You have ${OKV}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide until the next version">${ico('x')}</button></span>`);
 }
 const okSteps=(upTo,fail)=>`<ol class="ok-steps">${['Opening the update','Checking it is signed by OfficeKit','Copying the new version','Closing and reopening OfficeKit (a few seconds)'].map((s,i)=>`<li class="${i<upTo?'done':i===upTo?(fail?'bad':'run'):''}">${i<upTo?ico('check'):i===upTo&&fail?ico('x'):'<span class="ok-sd"></span>'}${s}${i===2&&i===upTo&&!fail?`<div class="prog"><i style="width:${UPD.pct}%"></i></div>`:''}${i===upTo&&fail?`<small>${esc(fail)}</small>`:''}</li>`).join('')}</ol>`;
 const okNotesHTML=()=>OK_NOTES.map(([v,d,g])=>`<div class="ok-rel"><b>${v}</b><span class="faint"> · ${d}</span>${Object.entries(g).map(([k,ls])=>`<div class="ok-relg">${k}</div><ul>${ls.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`).join('')}</div>`).join('');
@@ -327,7 +331,7 @@ function okCornerNote(text){ let n=$('#ok-corner'); if(!n){ n=document.createEle
   n.innerHTML=`<span>${esc(text)}</span><button class="tbtn" aria-label="Dismiss" data-ok-cx>${ico('x')}</button>`; n.hidden=false; n.querySelector('[data-ok-cx]').onclick=()=>{ n.hidden=true; }; }
 
 /* "Report bug" beside error text on tool pages (not beside input errors in a field). */
-new MutationObserver(()=>{ $$('#v-tool [role=alert], #v-tool .amsg.err, #v-tool .pg-msg.err').forEach(x=>{ if(x.closest('.fld')||x.querySelector('.ok-rb')||!x.textContent.trim()) return; x.insertAdjacentHTML('beforeend',' <a class="link red ok-rb" data-ok-bug="error" data-ctx="'+esc(x.textContent.trim().slice(0,300))+'">Report bug</a>'); });
+new MutationObserver(()=>{ $$('#v-tool [role=alert], #v-tool .amsg.err, #v-tool .pg-msg.err').forEach(x=>{ if(x.closest('.fld')||x.hasAttribute('data-ok-norb')||x.querySelector('.ok-rb')||!x.textContent.trim()) return; x.insertAdjacentHTML('beforeend',' <a class="link red ok-rb" data-ok-bug="error" data-ctx="'+esc(x.textContent.trim().slice(0,300))+'">Report bug</a>'); });
   const t=st.view==='tool'&&st.tool&&st.fromIntake===st.tool.id&&hist.length&&hist[hist.length-1].view==='intake', v=$('#v-tool');
   if(t&&!$('.ok-iback',v)) ($('.tool',v)||v).insertAdjacentHTML('afterbegin','<a class="link ok-iback" data-ok-iback>‹ Back to tool choice <span class="kc">esc</span></a>');
 }).observe($('#v-tool'),{childList:true,subtree:true});
@@ -349,7 +353,7 @@ setTimeout(()=>{
     psrequest:el=>{ closePal(); reportDialog({type:'Request a feature',title:`Request tool: ${el.dataset.q||''}`.slice(0,160),desc:'What should this tool do?\n\nWhat would you give it (files, text or numbers)?\n\nWhat should come out?\n'}); },
     allsettings:el=>{ st.sset=el&&el.dataset.s||'general'; closeSheet(); navTo('settings'); }
   });
-  const n0=notice; notice=function(){ n0(); okHelpDot(); if($('#notice').hidden) updateBanner(); };
+  const n0=notice; notice=function(){ n0(); okHelpDot(); const n=$('#notice'); if(n.hidden) updateBanner(); if(n.hidden) noticeHtml(n,''); };
   okHelpDot();
   const pin=$('#pin'); if(pin) pin.maxLength=256; // today's search box takes up to 256 characters
 },0);
