@@ -18,7 +18,7 @@ if(OfficeKitData.source==='real'){
 
   const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
     link:null,staged:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
-    running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null};
+    running:false,jobId:null,items:[],retained:[],sent:null,finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null};
   const ops=()=>M.operations(R.caps);
   const op=id=>M.operation(R.caps,id);
   const kindOfFile=f=>M.kindOf(MC,f.name);
@@ -228,7 +228,7 @@ if(OfficeKitData.source==='real'){
     if(!items.length){ say('Select at least one file to prepare.','bad'); return; }
     const overlay=items.some(x=>x.operations.some(s=>/watermark-overlay$/.test(s.operationId)));
     if(overlay&&!R.watermark){ say('Choose a logo before preparing watermark copies.','bad'); return; }
-    R.retained=retryFileId?R.items.filter(x=>x.fileId!==retryFileId):[];
+    R.retained=retryFileId?R.items.filter(x=>x.fileId!==retryFileId):[]; if(!retryFileId) R.sent=null;
     if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
     const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
     R.running=true; R.stopping=false; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
@@ -236,7 +236,7 @@ if(OfficeKitData.source==='real'){
     try{
       R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
       if(overlay){ R.watermark=null; R.wmMsg='Logo submitted for this job. Choose it again for another run.'; R.wmBad=false; }
-      if(!retryFileId) R.staged=null;
+      if(!retryFileId){ R.sent=sentOf(R.link,R.staged); R.staged=null; }
       if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
       while(R.jobId){
         const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
@@ -280,7 +280,7 @@ if(OfficeKitData.source==='real'){
   async function reset(){
     if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
     clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; } await clearStaged();
-    Object.assign(R,{files:[],items:[],retained:[],drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear(); PAGES.clear();
+    Object.assign(R,{files:[],items:[],retained:[],sent:null,drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear(); PAGES.clear();
     if(R.caps) selectKind(R.kind,true); say('Selection cleared. Original files and prepared copies remain in place.');
   }
 
@@ -492,14 +492,19 @@ if(OfficeKitData.source==='real'){
       ${sv||failed&&ready.length?`<p class="muted" style="font-size:13px">${esc([sv,failed&&ready.length?'Download saves only the files that worked.':''].filter(Boolean).join(' '))}</p>`:''}
       <p class="faint" style="font-size:12.5px">${ready.length>1||all.length>1?'Your originals are unchanged.':'Your original is unchanged.'} Results stay available for 30 minutes or until OfficeKit closes.</p>
       <div class="rlist">${rows}</div>
-      <p style="margin-top:12px;font-size:13px"><a class="link" data-fi="again">Change the tasks and run again</a> · <a class="link" data-fi="more">Prepare more ${esc(many)}</a></p></div>`;
+      <p style="margin-top:12px;font-size:13px">${R.files.length?'<a class="link" data-fi="again">Change the tasks and run again</a> · ':''}<a class="link" data-fi="more">Prepare more ${esc(many)}</a></p></div>`;
   }
+  /* A link and the Screenshot Editor's edited copy are for one job, so they leave the batch once the job is accepted.
+     What the job was given stays known (the host and the file name only) while its progress or its result is on
+     screen: 1.0.190 showed the result whenever a job had finished, with or without a file still chosen. */
+  const sentOf=(link,staged)=>link||staged?{link:link?{host:String(link.host||'')}:null,staged:staged?{filename:String(staged.filename||'')}:null}:null;
+  const jobShown=()=>!!(R.running||R.finished&&R.items.length);
   function prepareHTML(){
-    const present=R.files.length||R.link||R.staged;
+    const sent=jobShown()&&R.sent||{}, present=R.files.length||R.link||R.staged||jobShown();
     const drop=`<div class="drop fi-tall" data-drop><span class="di">${ico('drop')}</span><div><b>Drop images, videos, PDFs or audio</b><span>Up to 30 files. Types can be mixed. Originals are never changed.</span></div><button class="btn" data-fi="choose">${ico('plus')}Choose files…</button></div>`;
     if(!present) return `${drop}${linkHTML()}`;
-    const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0)+(R.staged?R.staged.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link?1:0)+(R.staged?1:0);
-    const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:'',R.staged?`${R.staged.filename} · edited copy · expires in ${Number(R.staged.expiresInSeconds)||0} seconds`:''].filter(Boolean).join(' · ');
+    const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0)+(R.staged?R.staged.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link||sent.link?1:0)+(R.staged||sent.staged?1:0);
+    const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:sent.link?`link from ${sent.link.host}`:'',R.staged?`${R.staged.filename} · edited copy · expires in ${Number(R.staged.expiresInSeconds)||0} seconds`:sent.staged?`${sent.staged.filename} · edited copy`:''].filter(Boolean).join(' · ');
     const strip=`<div class="mt-strip"><span class="mt-sum">${esc(sum)}</span><a class="link" data-fi="panel" aria-expanded="${R.panel}">${R.panel?'Done':'Add or remove'}</a></div>`;
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span data-lookd="${esc(lookKey(f))}">${esc(lookText(f,M.size(f.size_bytes)||'Size unavailable'))}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}

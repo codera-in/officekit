@@ -391,7 +391,8 @@ test('a YouTube link is refused in the service’s words and adds nothing; a rea
   expect(jobsSent()).toEqual([]);
   await expect(act(page)).toHaveText(/Make 1 image smaller/);
   await act(page).click();
-  // (No result card is drawn for a job that had only a link: a gap, see the ledger. The bar still has the outcome.)
+  // The job had only the link, and its result card is drawn all the same (ui-tests/gaps-media.spec.mjs has the rest).
+  await expect(tool(page).locator('.mt-done h2')).toHaveText('1 image compressed');
   await expect(status(page)).toHaveText('✓ 1 image compressed. Results are ready.');
   expect(await barButtons(page)).toEqual(['Download image']);
   expect(jobsSent()).toEqual([{ items: [{ source: { kind: 'import', importId: 'imp1' }, operations: [{ operationId: 'image-optimize', options: { quality: 82, preserveMetadata: false } }] }] }]);

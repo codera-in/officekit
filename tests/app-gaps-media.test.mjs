@@ -208,6 +208,37 @@ test('a saved file turns the bar\'s Download into Show in Finder until another b
   assert.ok(!s.state().shown);
 });
 
+/* ── Gap 4: a job with only a link or only the Screenshot Editor's edited copy ── */
+test('what a job was given by link or as an edited copy stays known, by host and file name only, while the job is on screen', () => {
+  const R = { running: false, finished: false, items: [], sent: null };
+  const api = vm.runInNewContext(`(() => { ${line('const sentOf=', 'sentOf')}\n${line('const jobShown=', 'jobShown')}\nreturn { sentOf, jobShown }; })()`, { R, String });
+  assert.equal(api.sentOf(null, null), null, 'a job of files only keeps nothing');
+  const grant = { importId: 'imp1', host: 'example.org', contentType: 'image/webp', sizeBytes: 5, expiresInSeconds: 300 };
+  const staged = { stagingId: '11111111-1111-4111-8111-111111111111', filename: 'Screenshot.png', sizeBytes: 9, expiresInSeconds: 300 };
+  assert.deepEqual(plain(api.sentOf(grant, null)), { link: { host: 'example.org' }, staged: null }, 'the one-use grant id is not kept');
+  assert.deepEqual(plain(api.sentOf(null, staged)), { link: null, staged: { filename: 'Screenshot.png' } }, 'the staging id is not kept');
+  assert.deepEqual(plain(api.sentOf(grant, staged)), { link: { host: 'example.org' }, staged: { filename: 'Screenshot.png' } });
+  assert.equal(api.jobShown(), false);
+  R.running = true;
+  assert.equal(api.jobShown(), true, 'while it runs');
+  Object.assign(R, { running: false, finished: true });
+  assert.equal(api.jobShown(), false, 'a job that ended with nothing to show');
+  R.items = [{ state: 'ready' }];
+  assert.equal(api.jobShown(), true, 'when it has ended with a result');
+  R.finished = false;
+  assert.equal(api.jobShown(), false, 'not once the tasks are being changed');
+});
+
+test('the page is not the empty drop zone while a job is on screen, and the link is remembered before it is given up', () => {
+  const page = fn('prepareHTML');
+  assert.match(page, /present=R\.files\.length\|\|R\.link\|\|R\.staged\|\|jobShown\(\)/);
+  const runs = wire.slice(wire.indexOf('\n  async function run('), wire.indexOf('\n  const itemKind='));
+  const kept = runs.indexOf('R.sent=sentOf(R.link,R.staged); R.staged=null;'), given = runs.indexOf('R.link=null; R.url=\'\'; R.linkMsg=\'One-use link grant submitted.');
+  assert.ok(kept > runs.indexOf("'The media job could not be submitted.'") && kept < given, 'after the job is accepted, before the link leaves the batch');
+  assert.match(runs, /if\(!retryFileId\) R\.sent=null;/, 'a new job starts without the last one\'s link; a retry of one file keeps it');
+  assert.match(fn('doneHTML'), /R\.files\.length\?'<a class="link" data-fi="again">Change the tasks and run again<\/a> · ':''/, 'nothing to run again without a file');
+});
+
 test('the Media Toolkit\'s Download is for the copies not saved yet, so it ends the saved state before it is drawn', () => {
   const at = wire.indexOf('if(n){ savedEnd(); btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`');
   assert.ok(at > wire.indexOf("if(R.finished&&R.items.length){ const n=savable().length") && at < wire.indexOf("return ownBar(st0,btns,"), 'in the finished bar, before the bar is drawn');

@@ -389,3 +389,107 @@ test('a save panel closed halfway leaves Download for the copy that is not saved
   expect((await saves(page))[1]).toEqual({ name: 'second_prepared.webp', bytes: second.toString('base64') });
   await expect(tool(page).locator('.mt-done .chip-ok')).toHaveText(['Saved', 'Saved']);
 });
+
+/* ── Gap 4: a job that had only a link, or only the Screenshot Editor's edited copy, shows its progress and its result ── */
+const LINK = { importId: 'imp1', host: 'example.org', contentType: 'image/webp', sizeBytes: 2000000, expiresInSeconds: 300 };
+const linked = (extra = {}) => ({ fileId: null, name: 'photo.webp', state: 'ready', artifactId: 'a1', outputName: 'photo_prepared.webp', inputBytes: 2000000, outputBytes: 1000000, attributes: {}, errorCode: null, ...extra });
+const useLink = async page => {
+  // "Or use a link" stays open once it was opened.
+  if (!await tool(page).getByLabel('Public HTTPS media link').isVisible()) await tool(page).locator('details.mt-link summary').click();
+  await tool(page).getByLabel('Public HTTPS media link').fill('https://example.org/photo.webp');
+  await tool(page).locator('[data-fi="check"]').click();
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · 2.0 MB · link from example.org, fetched when you prepare');
+};
+
+test('a job with only a link shows its progress while it runs and its result card when it ends', async ({ page }) => {
+  const running = { id: 'job', state: 'running', phase: 'Preparing', progress: 0, total: 1, items: [{ fileId: null, name: 'photo.webp', state: 'running' }] };
+  let hold = true;
+  const { sent, problems } = await start(page, { link: () => ({ json: LINK }), job: () => hold ? running : done([linked()]), artifacts: { a1: Buffer.from('fresh') } });
+  await open(page);
+  await useLink(page);
+  await act(page).click();
+  // Running: the work card and the file's own row, not the empty drop zone.
+  await expect(tool(page).locator('.wk .wk-t')).toHaveText('Preparing');
+  await expect(tool(page).locator('.wk [role="progressbar"]')).toHaveAttribute('aria-label', 'Preparing');
+  await expect(tool(page).locator('.rlist .li')).toHaveText('photo.webpWorking…');
+  await expect(tool(page).locator('.drop')).toHaveCount(0);
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · link from example.org');
+  expect(await barButtons(page)).toEqual(['Cancel']);
+  hold = false;
+  // Done: the result card, with the size comparison, where a job with files shows it.
+  await expect(tool(page).locator('.mt-done h2')).toHaveText('1 image compressed');
+  await expect(tool(page).locator('.mt-done .li')).toContainText('photo_prepared.webp');
+  await expect(tool(page).locator('.mt-done .li')).toContainText('2.0 MB → 1.0 MB · 50% smaller');
+  await expect(tool(page).locator('.mt-done')).toContainText('Your original is unchanged.');
+  await expect(tool(page).locator('.drop')).toHaveCount(0);
+  await expect(status(page)).toHaveText('✓ 1 image compressed. Results are ready.');
+  expect(await barButtons(page)).toEqual(['Download image']);
+  expect(await buttonCount(page)).toBe(1);
+  // Nothing is left to run again (the link was for one job), so the card offers only a fresh start.
+  await expect(tool(page).locator('.mt-done [data-fi="again"]')).toHaveCount(0);
+  await act(page).click();
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect(await saves(page)).toEqual([{ name: 'photo_prepared.webp', bytes: Buffer.from('fresh').toString('base64') }]);
+  await tool(page).locator('.mt-done [data-fi="more"]').click();
+  await expect(tool(page).locator('.drop')).toBeVisible();
+  await expect(tool(page).locator('.mt-done')).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+  expect(problems).toEqual([]);
+});
+
+test('a link job that fails says why under "Review each file result below", and an unmet size target is said', async ({ page }) => {
+  const failed = { fileId: null, name: 'photo.webp', state: 'failed', errorCode: 'import_rejected' };
+  const job = (body, n) => n === 1 ? done([failed], 'failed') : done([linked({ attributes: { target_bytes: 512, target_met: false, quality: 30 } })]);
+  await start(page, { link: () => ({ json: LINK }), job });
+  await open(page);
+  await useLink(page);
+  await act(page).click();
+  await expect(status(page)).toHaveText('Job failed. Review each file result below.');
+  await expect(tool(page).locator('.mt-done .li')).toHaveText('photo.webpThe link didn’t return a supported file.');
+  await expect(tool(page).locator('.mt-done [data-fi="retry"]')).toHaveCount(0);
+  expect(await barButtons(page)).toEqual([]);
+  await expect(tool(page).locator('.mt-done [data-fi="more"]')).toHaveText('Prepare more images');
+  // Add or remove still leads to the files and the link field.
+  await tool(page).locator('.mt-strip [data-fi="panel"]').click();
+  await expect(tool(page).locator('.mt-panel a[data-fi="add"]')).toHaveText('Add files…');
+  await tool(page).locator('.mt-panel p [data-fi="panel"]').click();
+  await tool(page).locator('.mt-done [data-fi="more"]').click();
+  await useLink(page);
+  await tool(page).locator('.mt-tile[data-t="image-fit-size"]').click();
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done .li')).toContainText('target not met');
+});
+
+test('a job with only the Screenshot Editor\'s edited copy shows its result card', async ({ page }) => {
+  const item = { fileId: null, name: 'Screenshot.png', state: 'ready', artifactId: 'a1', outputName: 'Screenshot_prepared.webp', inputBytes: 2600000, outputBytes: 650000, attributes: {}, errorCode: null };
+  const { sent } = await start(page, { job: () => done([item]) });
+  await open(page);
+  expect(await page.evaluate(() => window.officekitMediaToolkit.addStagedImage({ stagingId: '11111111-1111-4111-8111-111111111111', filename: 'Screenshot.png', sizeBytes: 2600000, expiresInSeconds: 300 }))).toBe(true);
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · 2.6 MB · Screenshot.png · edited copy · expires in 300 seconds');
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done h2')).toHaveText('1 image compressed');
+  await expect(tool(page).locator('.mt-done .li')).toContainText('2.6 MB → 650.0 KB · 75% smaller');
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · Screenshot.png · edited copy');
+  await expect(tool(page).locator('.drop')).toHaveCount(0);
+  expect(await barButtons(page)).toEqual(['Download image']);
+  expect(sent[0].items.map(x => x.source)).toEqual([{ kind: 'staged-image', stagingId: '11111111-1111-4111-8111-111111111111' }]);
+});
+
+test('files and a link in one job: the strip keeps counting the link while its result is on screen', async ({ page }) => {
+  const job = () => done([ready('f1', 'first.png', 'a1'), linked({ artifactId: 'a2' })]);
+  await start(page, { selections: { sel1: [file('f1', 'first.png', 1024)] }, link: () => ({ json: LINK }), job });
+  await open(page);
+  await choose(page);
+  await tool(page).locator('.mt-strip [data-fi="panel"]').click();
+  await tool(page).locator('.mt-panel details.mt-link summary').click();
+  await tool(page).getByLabel('Public HTTPS media link').fill('https://example.org/photo.webp');
+  await tool(page).locator('[data-fi="check"]').click();
+  await expect(tool(page).locator('.mt-sum')).toHaveText('2 files · 2.0 MB · link from example.org, fetched when you prepare');
+  await tool(page).locator('.mt-panel p [data-fi="panel"]').click();
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done h2')).toHaveText('2 images compressed');
+  await expect(tool(page).locator('.mt-sum')).toHaveText('2 files · 1.0 KB · link from example.org');
+  // With a file still chosen, the tasks can be changed and run again: the link was for one job and is not counted again.
+  await tool(page).locator('.mt-done [data-fi="again"]').click();
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · 1.0 KB');
+});
