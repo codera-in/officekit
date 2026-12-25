@@ -139,8 +139,7 @@ test('Keyboard shortcuts lists the window’s keys, ⌘/ opens and closes it fro
   await expect(page.locator('#pal')).toHaveClass(/on/);
   await page.keyboard.press('Escape');
   await expect(page.locator('#pal')).not.toHaveClass(/on/);
-  await page.locator('#v-activity').click({ position: { x: 5, y: 5 } }); // after Esc the hidden search field can keep the focus (ledger, Gaps)
-  await page.keyboard.press('Alt+f');
+  await page.keyboard.press('Alt+f'); // at once: Esc took the focus out of the search field (ui-tests/gaps-keyboard.spec.mjs)
   await expect(page.locator('#v-tools h1')).toHaveText('Favorites');
   await page.locator('.tbar [data-nav="activity"]').click();
   await page.keyboard.press('Alt+r');

@@ -140,6 +140,63 @@ test('the action bar’s status line is a polite live region: what a tool says i
   expect(problems).toEqual([]);
 });
 
+/* ── after Esc closes ⌘K the window's keys still answer (seen while porting the shortcuts test, 1 run in 3: the
+   focus stayed in the hidden search field, and every key was then taken for typing) ── */
+
+test('Esc closes ⌘K and the focus leaves its field, however fast: ⌥F, ⌥R and typing on Tools answer at once', async ({ page }) => {
+  const problems = await start(page, { records: { version: 1, favorites: ['loan_emi'], recents: [], savedResults: [] } });
+  const pal = page.locator('#pal'), pin = page.locator('#pin');
+  await page.locator('.tbar [data-nav="activity"]').click();
+  await expect(page.locator('#v-activity')).toBeVisible();
+  // Esc right behind ⌘K, before the field has taken the focus (it takes it a moment after the panel opens).
+  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('Escape');
+  await expect(pal).not.toHaveClass(/on/);
+  await page.waitForTimeout(120); // longer than the field waits
+  await expect(pin).not.toBeFocused();
+  await page.keyboard.press('Alt+f');
+  await expect(page.locator('#v-tools h1')).toHaveText('Favorites');
+  // Esc once the field has the focus.
+  await page.keyboard.press('Meta+k');
+  await expect(pin).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(pal).not.toHaveClass(/on/);
+  await expect(pin).not.toBeFocused();
+  await page.keyboard.press('Alt+r');
+  await expect(page.locator('#v-tools h1')).toHaveText('Recent');
+  // A press on the scrim closes it the same way, and a letter typed on Tools then starts a search.
+  await page.keyboard.press('Meta+k');
+  await expect(pin).toBeFocused();
+  await page.locator('#scrim').click({ position: { x: 10, y: 400 } });
+  await expect(pal).not.toHaveClass(/on/);
+  await expect(pin).not.toBeFocused();
+  await page.keyboard.type('p');
+  await expect(pal).toHaveClass(/on/);
+  await expect(pin).toHaveValue('p');
+  await page.keyboard.press('Escape');
+  await expect(pin).not.toBeFocused();
+  expect(problems).toEqual([]);
+});
+
+test('closing ⌘K gives the focus back to the control that had it', async ({ page }) => {
+  await start(page);
+  const pin = page.locator('#pin');
+  await page.locator('.tbar [data-nav="tools"]').click();
+  const tile = page.locator('#wall .tl').first();
+  await tile.focus();
+  await page.keyboard.press('Meta+k');
+  await expect(pin).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tile).toBeFocused();
+  // Opened with the pointer from the top bar: back to the search button.
+  await page.locator('#search').click();
+  await expect(pin).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#pal')).not.toHaveClass(/on/);
+  await expect(pin).not.toBeFocused();
+  expect(await focused(page)).not.toBe('input#pin');
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec "every allowed registry tool … uses a
    visible … focus cue"). WebKit does not match :focus-visible on a date or time field. ── */
 

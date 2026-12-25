@@ -156,6 +156,58 @@ test('the window’s own status line is the one taken on when the keys start', (
   assert.equal(typeof keys.quiet, 'function');
 });
 
+/* ── closing ⌘K never leaves the focus in its hidden field (seen while porting the shortcuts test: the window's keys
+   stopped answering after Esc) ── */
+
+test('⌘K closed before its field took the focus does not take it afterwards; left open, it does', async () => {
+  const app = await open();
+  const at = () => app.focused.filter(k => k === '#pin').length;
+  app.run('openPal()');
+  assert.equal(app.el('#pal').classList.contains('on'), true);
+  assert.equal(at(), 0, 'the field is focused a moment after the panel opens');
+  app.run('closePal()'); // Esc, at once
+  app.runTimers(100); await app.tick();
+  assert.equal(at(), 0, 'the closed panel’s field is not given the focus');
+  app.run('openPal()');
+  app.runTimers(100); await app.tick();
+  assert.equal(at(), 1, 'an open panel’s field is');
+  // Opened twice running (⌘K, then a key typed on Tools): one focus, not two.
+  app.run('closePal()'); app.run('openPal()'); app.run('openPal()');
+  app.runTimers(100); await app.tick();
+  assert.equal(at(), 2);
+});
+
+test('closing ⌘K gives the focus back to what had it, or lets go of the field when that is gone', async () => {
+  const app = await open();
+  const doc = app.page.document, pin = app.el('#pin');
+  let blurred = 0; pin.__state.blur = () => { blurred++; doc.activeElement = doc.body; }; // the stand-in's own blur does nothing
+  const opener = { id: 'search', isConnected: true, focused: 0, getClientRects: () => [{}], focus() { this.focused++; doc.activeElement = this; } };
+  doc.activeElement = opener;
+  app.run('openPal()'); app.runTimers(100); await app.tick();
+  doc.activeElement = pin; // the field has the focus while the panel is open
+  app.run('closePal()');
+  assert.equal(opener.focused, 1, 'back to the control that had the focus');
+  assert.equal(blurred, 0);
+  // What had the focus is no longer on the page (the page was drawn again, or another page opened).
+  doc.activeElement = opener;
+  app.run('openPal()'); app.runTimers(100); await app.tick();
+  doc.activeElement = pin; opener.isConnected = false;
+  app.run('closePal()');
+  assert.equal(opener.focused, 1);
+  assert.equal(blurred, 1, 'the hidden field lets go of the focus');
+  // Nothing had the focus: the same.
+  doc.activeElement = doc.body;
+  app.run('openPal()'); app.runTimers(100); await app.tick();
+  doc.activeElement = pin;
+  app.run('closePal()');
+  assert.equal(blurred, 2);
+  // A close while the focus is elsewhere (a tool opening closes the panel as a matter of course) moves nothing.
+  doc.activeElement = opener; opener.isConnected = true;
+  app.run('closePal()');
+  assert.equal(opener.focused, 1);
+  assert.equal(blurred, 2);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */
 
 test('the stylesheet gives a focused date or time field the ring of the fields beside it, without waiting for :focus-visible', () => {

@@ -192,6 +192,7 @@ export function startParityPage(js, { invoke = null, routes = {}, search = '', s
   document.body = keep('body'); document.documentElement = keep('html'); document.activeElement = null;
 
   const stored = new Map(Object.entries(kept));
+  let timerIds = 0;
   const storage = { getItem: k => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => { stored.set(k, String(v)); }, removeItem: k => { stored.delete(k); } };
   const observer = class { observe() {} disconnect() {} };
   const never = new Promise(() => {});
@@ -207,7 +208,8 @@ export function startParityPage(js, { invoke = null, routes = {}, search = '', s
     document, URL, URLSearchParams, Headers, Request, Blob, FormData, TextEncoder, TextDecoder, Intl, AbortController, atob, btoa, structuredClone, queueMicrotask,
     location: { protocol: 'http:', hostname: '127.0.0.1', search, hash: '', href: `http://127.0.0.1/${search}` }, localStorage: storage, sessionStorage: storage,
     navigator: { userAgent: 'node', platform: 'MacIntel', clipboard: {} }, crypto: globalThis.crypto, performance: { now: () => 0 }, fetch,
-    setTimeout: (fn, ms = 0) => { timers.push({ fn, ms, id: timers.length + 1 }); return timers.length; }, clearTimeout: id => { const t = timers.find(x => x.id === id); if (t) t.fn = null; },
+    // Every timer has an id of its own, also after earlier ones have run, so clearTimeout ends the one it names.
+    setTimeout: (fn, ms = 0) => { const id = ++timerIds; timers.push({ fn, ms, id }); return id; }, clearTimeout: id => { const t = timers.find(x => x.id === id); if (t) t.fn = null; },
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; }, clearInterval() {},
     requestAnimationFrame: () => 0, cancelAnimationFrame() {},
     matchMedia: () => ({ matches: true, addEventListener() {}, addListener() {} }), getComputedStyle: () => loose('style'),

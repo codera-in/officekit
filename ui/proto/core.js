@@ -637,8 +637,18 @@ function setSearch(q){
 }
 const MAC_FEATURES=[['Clipboard & snippets','History of what you copy, and ;keyword snippets, from any app','⌘⌥V','clipboard'],['Launcher','Find apps, tools, snippets and settings from any app','⌃⌥Space','launcher'],['Screenshots','The screenshot shortcut and the capture bar','⌘⇧6','screenshots'],['Dictation','Hold a key and talk to type in any app','Hold ⌥','dictation'],['Windows & desktops','Snap windows to halves and corners; name and switch desktops','⌃⌥←','windows'],['Ergonomics','Reminders to rest your eyes, move and drink water while you work','','ergonomics']];
 let palSel=0,palItems=[],palAll=false;
-function openPal(){ $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
-function closePal(){ $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
+/* The field takes the focus a moment after the panel opens. Closed before that (Esc right behind ⌘K), it must not take
+   it afterwards: the panel is only faded out, so its field would hold the focus unseen and every key would count as
+   typing. Closing gives the focus back to what had it, or lets go of the field when that is gone. */
+let palFocus=0, palFrom=null;
+function openPal(){
+  const a=document.activeElement; if(!$('#pal').classList.contains('on')) palFrom=a&&a!==document.body&&a.id!=='pin'?a:null;
+  $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender();
+  clearTimeout(palFocus); palFocus=setTimeout(()=>{ if($('#pal').classList.contains('on')) $('#pin').focus(); },30); countButtons(); }
+function closePal(){
+  clearTimeout(palFocus); const from=palFrom, pin=$('#pin'); palFrom=null;
+  $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on');
+  if(pin&&document.activeElement===pin){ if(from&&from.isConnected&&from.getClientRects().length) from.focus({preventScroll:true}); else pin.blur(); } }
 /* A tool is asked for by its shown name: every typed word is a word of it, or the letters run through it ("cleanup" is
    "Clean up storage"). */
 function namedBy(q){ const words=norm(q).split(/\s+/).filter(Boolean), run=norm(q).replace(/[^a-z0-9]+/g,'');
