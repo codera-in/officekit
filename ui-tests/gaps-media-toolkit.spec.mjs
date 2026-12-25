@@ -100,6 +100,144 @@ test('on Windows the drop target is sent in physical pixels, so it covers the Pr
   expect(sent.targets).toEqual([]);
 });
 
+/* ── saved pipelines ── */
+const pipeCard = page => tool(page).locator('.mt-ac', { has: page.getByRole('heading', { name: 'Saved pipelines' }) });
+const pipeRow = (page, id) => pipeCard(page).locator(`[data-pipe="${id}"]`);
+const CROP = { id: uuid(6), name: 'Crop first', media: 'image', operations: [{ operationId: 'image-crop', options: {} }], outputNameTemplate: null, state: 'paused' };
+
+test('saved pipelines are listed; one is used on chosen files, runs all its steps under its naming pattern, and Clear gives the tasks back', async ({ page }) => {
+  const { sent } = await start(page, { pipelines: [PIPE, CROP], selections: { sel1: [file('f1', 'photo.png', 1024), file('f2', 'second.jpg', 2048)] },
+    job: body => done(body.items.map((x, i) => ready(x.source.fileId, ['photo.png', 'second.jpg'][i]))) });
+  await open(page);
+  await automatic(page);
+  await expect(pipeRow(page, PIPE.id)).toContainText('Web images');
+  await expect(pipeRow(page, PIPE.id)).toContainText('IMAGE · Resize → Remove metadata · {name}_web.{ext}');
+  await expect(pipeRow(page, PIPE.id)).toContainText('Paused');
+  await expect(pipeRow(page, CROP.id)).toContainText('has a step this Mac cannot run');
+  await expect(pipeRow(page, CROP.id).getByRole('button', { name: 'Use pipeline: Crop first' })).toBeDisabled();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(await noHorizontalOverflow(page)).toBe(true);
+  await pipeRow(page, PIPE.id).getByRole('button', { name: 'Use pipeline: Web images' }).click();
+  await expect(page.getByRole('tab', { name: 'Prepare' })).toHaveAttribute('aria-selected', 'true');
+  await expect(status(page)).toHaveText('“Web images” selected. It runs locally and remains paused for automatic triggers.');
+  await expect(tool(page).locator('.mt-pipe')).toContainText('“Web images” selected');
+  await expect(act(page)).toBeDisabled();
+  await choose(page);
+  await expect(tool(page).locator('.mt-pipe')).toContainText('IMAGE · Resize → Remove metadata · {name}_web.{ext} · It runs locally and remains paused for automatic triggers.');
+  await expect(tool(page).locator('.mt-tile')).toHaveCount(0);
+  await expect(tool(page).getByText('Advanced settings')).toHaveCount(0);
+  await expect(act(page)).toHaveText(/Prepare 2 files/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done')).toBeVisible();
+  await expect(tool(page).locator('.mt-done h2')).toHaveText('2 images prepared');
+  expect(sent).toHaveLength(1);
+  expect(sent[0].items).toEqual(['f1', 'f2'].map(fileId => ({ source: { kind: 'selection', selectionId: 'sel1', fileId }, operations: PIPE.operations, outputNameTemplate: '{name}_web.{ext}' })));
+
+  await automatic(page);
+  await expect(tool(page).locator('[data-mt="latest"]')).toHaveText(/ · Web images · 2 of 2 files · ready\. Detailed results are shown in Prepare\.$/);
+  await expect(pipeRow(page, PIPE.id).getByRole('button', { name: 'Selected: Web images' })).toBeVisible();
+
+  // Back on Prepare, "Change the tasks" shows the pipeline again; Clear gives the tasks and their settings back.
+  await page.getByRole('tab', { name: 'Prepare' }).click();
+  await tool(page).locator('[data-fi="again"]').click();
+  await tool(page).locator('.mt-pipe [data-fi="unpipe"]').click();
+  await expect(tool(page).locator('.mt-pipe')).toHaveCount(0);
+  await expect(tool(page).locator('.mt-tile[aria-pressed="true"]')).toContainText('Make smaller');
+  await expect(act(page)).toHaveText(/Make 2 images smaller/);
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done')).toBeVisible();
+  expect(sent[1].items[0].operations.map(s => s.operationId)).toEqual(['image-optimize']);
+  expect(sent[1].items[0].outputNameTemplate).toBeUndefined();
+});
+
+test('a pipeline is not run on files of another kind, and the batch stays as it was', async ({ page }) => {
+  const { sent } = await start(page, { pipelines: [PIPE], selections: { sel1: [file('f1', 'photo.png', 1024), file('f2', 'paper.pdf', 2048)] }, job: () => done([]) });
+  await open(page);
+  await automatic(page);
+  await pipeRow(page, PIPE.id).getByRole('button', { name: 'Use pipeline: Web images' }).click();
+  await choose(page);
+  await expect(act(page)).toHaveText(/Prepare 2 files/);
+  await act(page).click();
+  await expect(status(page)).toHaveText('The selected files do not all match the image pipeline.');
+  await expect(tool(page).locator('.mt-sum')).toContainText('2 files');
+  expect(sent).toEqual([]);
+  // Choosing another kind's tab leaves the pipeline: that kind's own task is back.
+  await tool(page).locator('[data-fi="kind"][data-k="pdf"]').click();
+  await expect(tool(page).locator('.mt-pipe')).toHaveCount(0);
+  await expect(tool(page).locator('.mt-tile[aria-pressed="true"]')).toContainText('Make smaller');
+});
+
+test('Delete removes a saved pipeline, the service\'s refusal is said in its words, and deleting the selected one clears it from Prepare', async ({ page }) => {
+  const { log, state } = await start(page, { pipelines: [PIPE, { ...CROP, name: 'In use' }], deletable: id => (id === CROP.id ? 'Remove or reconfigure preset zones before deleting this pipeline.' : null) });
+  await open(page);
+  await automatic(page);
+  await pipeRow(page, CROP.id).getByRole('button', { name: 'Delete pipeline In use' }).click();
+  await expect(status(page)).toHaveText('Remove or reconfigure preset zones before deleting this pipeline.');
+  await expect(status(page)).toHaveClass(/bad/);
+  await expect(pipeRow(page, CROP.id)).toBeVisible();
+
+  await pipeRow(page, PIPE.id).getByRole('button', { name: 'Use pipeline: Web images' }).click();
+  await expect(tool(page).locator('.mt-pipe')).toBeVisible();
+  await automatic(page);
+  await pipeRow(page, PIPE.id).getByRole('button', { name: 'Delete pipeline Web images' }).click();
+  await expect(status(page)).toHaveText('Pipeline deleted. Files and previous results are unchanged.');
+  await expect(pipeRow(page, PIPE.id)).toHaveCount(0);
+  expect(log.filter(x => x[0] === 'DELETE').map(x => x[1])).toEqual([`/api/media-pipelines/${CROP.id}`, `/api/media-pipelines/${PIPE.id}`]);
+  expect(state.pipelines.map(p => p.name)).toEqual(['In use']);
+  await page.getByRole('tab', { name: 'Prepare' }).click();
+  await expect(tool(page).locator('.mt-pipe')).toHaveCount(0);
+});
+
+test('Save paused pipeline keeps the chosen steps without a folder, once, and the pipeline is ready on Prepare', async ({ page }) => {
+  const { log } = await start(page);
+  await open(page);
+  await automatic(page);
+  await expect(pipeCard(page)).toContainText('No saved pipelines yet.');
+  await page.getByLabel('Add a step').selectOption({ label: 'Remove metadata' });
+  await expect(pipeCard(page)).toContainText('from the steps chosen above: Make smaller, then Remove metadata');
+  await pipeCard(page).locator('[data-fi="savepipe"]').click();
+  await expect(status(page)).toHaveText('“Make smaller, then Remove metadata” saved paused. Choose files and run it when ready.');
+  const posts = () => log.filter(x => x[0] === 'POST' && x[1] === '/api/media-pipelines');
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0][2]).toMatchObject({ name: 'Make smaller, then Remove metadata', media: 'image', outputNameTemplate: null });
+  expect(posts()[0][2].operations.map(s => s.operationId)).toEqual(['image-optimize', 'image-strip-metadata']);
+  await expect(pipeCard(page).locator('.mt-wrow')).toHaveCount(1);
+  await expect(pipeCard(page).getByRole('button', { name: 'Selected: Make smaller, then Remove metadata' })).toBeVisible();
+  await pipeCard(page).locator('[data-fi="savepipe"]').click();
+  await expect(status(page)).toHaveText('“Make smaller, then Remove metadata” is already saved.');
+  expect(posts()).toHaveLength(1);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await page.getByRole('tab', { name: 'Prepare' }).click();
+  await expect(tool(page).locator('.mt-pipe')).toContainText('“Make smaller, then Remove metadata” selected');
+});
+
+test('a drop runs the pipeline pinned to it on the dropped files at once', async ({ page }) => {
+  const { sent } = await start(page, { pipelines: [PIPE], triggers: { 'drop-zone': PIPE.id }, selections: { drop1: [file('d1', 'photo.png', 512)] }, job: () => done([ready('d1', 'photo.png')]) });
+  await open(page);
+  await drop(page, { id: 'drop1' });
+  await expect(tool(page).locator('.mt-done')).toBeVisible();
+  await expect(status(page)).toContainText('Results are ready');
+  expect(sent).toHaveLength(1);
+  expect(sent[0].items).toEqual([{ source: { kind: 'selection', selectionId: 'drop1', fileId: 'd1' }, operations: PIPE.operations, outputNameTemplate: '{name}_web.{ext}' }]);
+  await automatic(page);
+  await expect(tool(page).locator('[data-mt="latest"]')).toHaveText(/ · Web images · 1 of 1 files · ready\./);
+});
+
+test('a drop of another kind on the pinned pipeline keeps the batch and gives back only the dropped files', async ({ page }) => {
+  const { sent, log } = await start(page, { pipelines: [PIPE], triggers: { 'drop-zone': PIPE.id }, selections: { sel1: [file('f1', 'existing.png', 512)], dropbad: [file('d1', 'wrong.pdf', 1024)] }, job: () => done([]) });
+  await open(page);
+  await choose(page);
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · 512 bytes');
+  await drop(page, { id: 'dropbad' });
+  await expect(status(page)).toHaveText('The pinned pipeline does not match every dropped file.');
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · 512 bytes');
+  await expect(tool(page).locator('.mt-pipe')).toHaveCount(0);
+  await expect(act(page)).toHaveText(/Make 1 image smaller/);
+  expect(sent).toEqual([]);
+  await expect.poll(() => log.filter(x => x[0] === 'DELETE').map(x => x[1])).toEqual(['/api/file-selections/dropbad']);
+});
+
 /* ── "Latest outcome" ── */
 test('Automatic says what the last job did: nothing yet, then the time, the task, the count and how it ended', async ({ page }) => {
   await start(page, { selections: { sel1: [file('f1', 'photo.png', 1024), file('f2', 'second.png', 2048)] },

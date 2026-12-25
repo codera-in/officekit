@@ -18,7 +18,7 @@ if(OfficeKitData.source==='real'){
 
   const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
     link:null,staged:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
-    running:false,jobId:null,items:[],retained:[],sent:null,finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null};
+    running:false,jobId:null,items:[],retained:[],sent:null,finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null,pipe:null};
   const ops=()=>M.operations(R.caps);
   const op=id=>M.operation(R.caps,id);
   const kindOfFile=f=>M.kindOf(MC,f.name);
@@ -54,6 +54,13 @@ if(OfficeKitData.source==='real'){
   // A single-kind batch asks for that kind's operations; a mixed one keeps the chosen kind while it is in the batch.
   function followBatch(){ const ks=batchKinds(); if(ks.length&&!ks.includes(R.kind)) selectKind(ks[0]); }
 
+  /* ── a saved pipeline on the batch (1.0.190 activePipeline): its steps run on every chosen file, in order, under its own
+     naming pattern. While one is selected the tasks and the settings give way to it; clearing it gives them back. ── */
+  const pipeReady=p=>!!p&&Array.isArray(p.operations)&&p.operations.length>0&&p.operations.every(s=>(op(s.operationId)||{}).available===true);
+  function usePipe(p){ if(!R.pipe) remember(); R.pipe=clone(p); R.kind=p.media; R.opId=p.operations[0].operationId; R.options=clone(p.operations[0].options||{}); R.jsonBad=false; R.finished=false; }
+  function dropPipe(){ if(!R.pipe) return; R.pipe=null; R.finished=false; if(R.caps) selectKind(R.kind,true); }
+  function pipeFits(p,m){ if(m.files.some(f=>kindOfFile(f)!==p.media)) throw Error('The pinned pipeline does not match every dropped file.'); }
+
   /* ── files: a native selection, appended or replacing (1.0.190 acceptSelection) ── */
   async function manifest(sel){
     const m=await (await api(`/api/file-selections/${encodeURIComponent(sel.id)}`,undefined,'The dropped files could not be opened.')).json();
@@ -61,9 +68,9 @@ if(OfficeKitData.source==='real'){
     if(!m.files.length) throw Error('No files were selected.');
     return m;
   }
-  async function accept(sel,{append=false,owned=true}={}){
+  async function accept(sel,{append=false,owned=true,read=null}={}){
     if(R.running) throw Error('Wait for the current job to finish before adding files.');
-    const m=await manifest(sel);
+    const m=read||await manifest(sel);
     if(append&&R.files.length+m.files.length>M.MAX_FILES) throw Error('A batch can contain up to 30 files. Clear or replace the selection before adding more.');
     // One file it can't work on must not stop the rest: those are left out, and the status says so.
     const rows=m.files.filter(kindOfFile).map(f=>({id:f.id,name:f.name,size_bytes:f.size_bytes,selectionId:sel.id,checked:true})), left=m.files.length-rows.length;
@@ -80,16 +87,22 @@ if(OfficeKitData.source==='real'){
     try{ sel=await f('file_selection_open',{mode:'files',access:'read'}); if(!sel) return; const n=await accept(sel,{append}); sel=null; say(`${n} file${n===1?'':'s'} ready.${R.left} The originals will not be modified.`); }
     catch(e){ if(sel) release(sel.id); say((e&&e.message)||'The file selection could not be opened.','bad'); }
   }
-  // A drop on the window's media target (1.0.190 handleDroppedSelection): added to the batch on the Prepare screen.
+  // A drop on the window's media target (1.0.190 handleDroppedSelection): added to the batch on the Prepare screen. When a
+  // pipeline is pinned to the drop (the `drop-zone` trigger, set from the command line or by an agent), the dropped files
+  // become the batch and the pipeline runs on them at once; files of another kind are refused and the batch is kept.
   async function dropped(sel){
     if(R.running){ release(sel.id); say('Wait for the current job to finish before adding files.'); return; }
-    try{ const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch.${R.left} The originals will not be modified.`); }
+    try{ const p=await pinnedPipeline('drop-zone');
+      if(p){ const m=await manifest(sel); pipeFits(p,m); const n=await accept(sel,{read:m}); usePipe(p);
+        say(`${n} file${n===1?'':'s'} dropped on the pinned pipeline. Preparing separate local copies…`); await run(); return; }
+      const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch.${R.left} The originals will not be modified.`); }
     catch(e){ release(sel.id); say(e.message||'The dropped files could not be added.','bad'); }
   }
   // The tool choice hands over its selection (a subset when some files were unticked) and the operation picked there.
   async function fromIntake(){
     const set=st.intake; if(!set||st.fromIntake!=='media_toolkit'||typeof set.selection!=='string'||set._takenBy) return;
     set._takenBy='media_toolkit'; const on=set.files.filter(x=>x.on&&x.id); if(!on.length) return;
+    dropPipe(); // the operation picked in the tool choice is what runs, not a pipeline left selected
     let sel={id:set.selection}, owned=false;
     if(on.length<set.files.length){ sel=await (await api(`/api/file-selections/${encodeURIComponent(set.selection)}/subsets`,json('',{fileIds:on.map(x=>x.id)}))).json(); owned=true; }
     const n=await accept(sel,{owned}); const want=R.pendingOp; R.pendingOp='';
@@ -153,13 +166,18 @@ if(OfficeKitData.source==='real'){
      back on the clipboard. Its switch is on the Automatic tab (setHotkey). ── */
   const HOTKEY_KEY='officekit.media.clipboardHotkey';
   let hotkeyBusy=false;
-  async function clipboardPipeline(){
+  // The pipeline pinned to a trigger, `clipboard` or `drop-zone` (1.0.190 pinnedPipelineForTrigger); null when none is.
+  async function pinnedPipeline(trigger){
     const bindings=await (await api('/api/media-pipeline-triggers',undefined,'Saved media trigger settings could not be read.')).json();
-    const id=bindings&&bindings.clipboard; if(!id) return null;
+    const id=bindings&&bindings[trigger]; if(!id) return null;
     const list=await (await api('/api/media-pipelines',undefined,'The pinned media pipeline could not be loaded.')).json();
     const p=Array.isArray(list)?list.find(x=>x.id===id):null; await loadCaps();
-    if(!p||!Array.isArray(p.operations)||!p.operations.length||p.operations.some(s=>(op(s.operationId)||{}).available!==true)) throw Error('The pinned media pipeline is unavailable or has unsupported steps.');
-    if(p.media!=='image') throw Error('The pinned clipboard pipeline must contain image operations.');
+    if(!pipeReady(p)) throw Error('The pinned media pipeline is unavailable or has unsupported steps.');
+    return p;
+  }
+  async function clipboardPipeline(){
+    const p=await pinnedPipeline('clipboard');
+    if(p&&p.media!=='image') throw Error('The pinned clipboard pipeline must contain image operations.');
     return p;
   }
   async function prepareClipboardImage(file){
@@ -208,6 +226,7 @@ if(OfficeKitData.source==='real'){
   const RUNS=OfficeKitTasks.recorder();
   window.OfficeKitMediaRuns=Object.freeze({list:RUNS.list});
   function operationsFor(file){
+    if(R.pipe) return clone(R.pipe.operations);
     const k=kindOfFile(file);
     if(k===R.kind) return [{operationId:R.opId,options:clone(R.options)}];
     const d=R.drafts[k]; if(d) return [{operationId:d.opId,options:clone(d.options)}];
@@ -216,12 +235,15 @@ if(OfficeKitData.source==='real'){
   }
   async function run({retryFileId=null}={}){
     const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link&&!R.staged)) return;
+    const pipe=R.pipe, named=pipe&&pipe.outputNameTemplate?{outputNameTemplate:pipe.outputNameTemplate}:{};
+    if(pipe&&R.link){ say('Public link imports are only available in a manual operation, not a saved pipeline.','bad'); return; }
     if(R.jsonBad){ say('Operation settings must be a valid JSON object.','bad'); return; }
-    const why=M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
-    remember();
+    const why=pipe?'':M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
+    if(!pipe) remember();
     const files=R.files.filter(f=>retryFileId?f.id===retryFileId:f.checked!==false);
+    if(pipe&&(files.some(f=>kindOfFile(f)!==pipe.media)||!retryFileId&&R.staged&&pipe.media!=='image')){ say(`The selected files do not all match the ${pipe.media} pipeline.`,'bad'); return; }
     let items;
-    try{ items=files.map(f=>({source:{kind:'selection',selectionId:f.selectionId,fileId:f.id},operations:operationsFor(f)}));
+    try{ items=files.map(f=>({source:{kind:'selection',selectionId:f.selectionId,fileId:f.id},operations:operationsFor(f),...named}));
       if(items.some(x=>x.operations.some(s=>!(op(s.operationId)||{}).available))) throw Error('One selected media type has no available operation. Review its settings.'); }
     catch(e){ say(e.message,'bad'); return; }
     if(!retryFileId&&R.link) items.push({source:{kind:'import',importId:R.link.importId},operations:[{operationId:R.opId,options:clone(R.options)}]});
@@ -232,7 +254,7 @@ if(OfficeKitData.source==='real'){
     if(overlay&&!R.watermark){ say('Choose a logo before preparing watermark copies.','bad'); return; }
     R.retained=retryFileId?R.items.filter(x=>x.fileId!==retryFileId):[]; if(!retryFileId) R.sent=null;
     if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
-    const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
+    const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=pipe?pipe.name:o.label;
     R.running=true; R.stopping=false; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
     let final=null; const run=RUNS.start('media_toolkit',label,{unit:'files',total:items.length,done:0,cancel:()=>R.jobId?cancel():false});
     try{
@@ -282,7 +304,7 @@ if(OfficeKitData.source==='real'){
   async function reset(){
     if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
     clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; } await clearStaged();
-    Object.assign(R,{files:[],items:[],retained:[],sent:null,drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear(); PAGES.clear();
+    Object.assign(R,{files:[],items:[],retained:[],sent:null,drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false,pipe:null}); R.saves.clear(); PAGES.clear();
     if(R.caps) selectKind(R.kind,true); say('Selection cleared. Original files and prepared copies remain in place.');
   }
 
@@ -478,7 +500,7 @@ if(OfficeKitData.source==='real'){
   }
   // A mix of tasks, or a batch that didn't shrink, wasn't "compressed": it is ready.
   function doneVerb(all){
-    const v=M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
+    const v=R.pipe?'prepared':M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
     if(ok.length&&ok.length===all.length&&ok.every(M.kept)) return M.KEPT;
     return new Set(all.map(itemKind)).size>1||v==='compressed'&&ok.length&&add('outputBytes')>=add('inputBytes')?'ready':v;
   }
@@ -501,17 +523,20 @@ if(OfficeKitData.source==='real'){
      screen: 1.0.190 showed the result whenever a job had finished, with or without a file still chosen. */
   const sentOf=(link,staged)=>link||staged?{link:link?{host:String(link.host||'')}:null,staged:staged?{filename:String(staged.filename||'')}:null}:null;
   const jobShown=()=>!!(R.running||R.finished&&R.items.length);
+  // A pipeline in one line: its kind, its steps in order, and how its copies are named (1.0.190 renderPipelines).
+  const pipeLine=p=>`${String(p.media).toUpperCase()} · ${p.operations.map(s=>autoName(s.operationId)).join(' → ')} · ${p.outputNameTemplate||'numbered copy'}`;
+  const pipeHTML=()=>R.pipe?`<div class="fi-fbar mt-pipe">${ico('sliders')}<div><b>“${esc(R.pipe.name)}” selected</b><span class="faint">${esc(pipeLine(R.pipe))} · It runs locally and remains paused for automatic triggers.</span></div><a class="link" data-fi="unpipe" style="margin-left:auto"${R.running?' aria-disabled="true"':''}>Clear</a></div>`:'';
   function prepareHTML(){
     const sent=jobShown()&&R.sent||{}, present=R.files.length||R.link||R.staged||jobShown();
     const drop=`<div class="drop fi-tall" data-drop><span class="di">${ico('drop')}</span><div><b>Drop images, videos, PDFs or audio</b><span>Up to 30 files. Types can be mixed. Originals are never changed.</span></div><button class="btn" data-fi="choose">${ico('plus')}Choose files…</button></div>`;
-    if(!present) return `${drop}${linkHTML()}`;
+    if(!present) return `${R.pipe?`<div style="margin-bottom:12px">${pipeHTML()}</div>`:''}${drop}${linkHTML()}`;
     const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0)+(R.staged?R.staged.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link||sent.link?1:0)+(R.staged||sent.staged?1:0);
     const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:sent.link?`link from ${sent.link.host}`:'',R.staged?`${R.staged.filename} · edited copy · expires in ${Number(R.staged.expiresInSeconds)||0} seconds`:sent.staged?`${sent.staged.filename} · edited copy`:''].filter(Boolean).join(' · ');
     const strip=`<div class="mt-strip"><span class="mt-sum">${esc(sum)}</span><a class="link" data-fi="panel" aria-expanded="${R.panel}">${R.panel?'Done':'Add or remove'}</a></div>`;
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span data-lookd="${esc(lookKey(f))}">${esc(lookText(f,M.size(f.size_bytes)||'Size unavailable'))}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
-    const looks=looksHTML(), work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${kindTabs()}<div class="${looks?'mt-work':''}">${looks?`<div>${looks}</div>`:''}<div>${tilesHTML()}${settingsHTML()}</div></div>`;
+    const looks=looksHTML(), work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${kindTabs()}<div class="${looks?'mt-work':''}">${looks?`<div>${looks}</div>`:''}<div>${R.pipe?pipeHTML():tilesHTML()+settingsHTML()}</div></div>`;
     return `${strip}${panel}<div>${work}</div>`;
   }
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
@@ -563,6 +588,27 @@ if(OfficeKitData.source==='real'){
   async function setClip(id){
     try{ const r=await autoRecipe([id]); await api('/api/media-pipeline-triggers/clipboard',json('',{pipelineId:r.id},'PUT'),'This could not be saved.'); AU.clip=id; autoSay(`⌃⇧C now does this: ${autoName(id)}.`); }
     catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  /* Saved pipelines (1.0.190 renderPipelines / savePipeline / deletePipeline): every one the local service keeps, also
+     those made here for a folder or for ⌃⇧C, or by the command line or an agent. "Use pipeline" takes one to Prepare for
+     the files chosen there; Delete asks the service, which refuses one a zone or a trigger still uses. */
+  async function autoSave(){
+    if(AU.busy||!AU.steps.length) return; AU.busy=true; const had=AU.recipes.length;
+    try{ const p=await autoRecipe(AU.steps);
+      if(AU.recipes.length===had) autoSay(`“${p.name}” is already saved.`);
+      else { if(!R.running&&pipeReady(p)) usePipe(p); autoSay(`“${p.name}” saved paused. Choose files and run it when ready.`); } }
+    catch(e){ autoSay(e.message,true); }
+    finally{ AU.busy=false; if(here()) R.draw(); }
+  }
+  async function autoDelete(id){
+    try{ await api(`/api/media-pipelines/${encodeURIComponent(id)}`,{method:'DELETE'},'The pipeline could not be deleted.'); AU.recipes=AU.recipes.filter(x=>x.id!==id); if(R.pipe&&R.pipe.id===id&&!R.running) dropPipe(); autoSay('Pipeline deleted. Files and previous results are unchanged.'); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  function pipesHTML(){
+    const rows=AU.recipes.map(p=>{ const ok=pipeReady(p), on=!!R.pipe&&R.pipe.id===p.id;
+      return `<div class="mt-wrow" data-pipe="${esc(p.id)}"><div class="fn"><b>${esc(p.name)}</b><span>${esc(pipeLine(p))}${ok?'':' · has a step this Mac cannot run'}</span></div><span class="chip-n">Paused</span><button class="row-act" data-fi="usepipe" data-p="${esc(p.id)}" aria-label="${on?'Selected':'Use pipeline'}: ${esc(p.name)}"${ok&&!R.running?'':' disabled style="opacity:.45;cursor:default"'}>${on?'Selected':'Use pipeline'}</button><button class="row-act" data-fi="delpipe" data-p="${esc(p.id)}" aria-label="Delete pipeline ${esc(p.name)}">Delete</button></div>`; }).join('');
+    return `<div class="card mt-ac"><h2>Saved pipelines</h2><p class="mt-p">Save local recipes and run them on selected files. Every pipeline starts paused: it runs when you use it, or for a folder or a shortcut you set up. Files are processed on this device. Original files are preserved.</p>
+      ${rows?`<div class="mt-list" style="margin-top:10px">${rows}</div>`:AU.watches?'<p class="help" style="margin-top:10px">No saved pipelines yet.</p>':''}
+      ${AU.steps.length?`<p class="help" style="margin-top:10px"><a class="link acc" data-fi="savepipe">Save paused pipeline</a> <span class="faint">from the steps chosen above: ${esc(AU.steps.map(autoName).join(', then '))}</span></p>`:''}</div>`;
+  }
   // What the last job did, said where the automatic ways of starting one are (1.0.190 "Latest outcome"; run() writes it).
   const latestHTML=()=>`<div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p" data-mt="latest">${R.latest?esc(R.latest):'No preparation run in this session yet. Results appear after you prepare files.'}</p></div>`;
   function autoHTML(){
@@ -579,6 +625,7 @@ if(OfficeKitData.source==='real'){
         <button class="btn" data-fi="watch"${AU.busy?' disabled':''}>${ico('folder')}Choose folder…</button><p class="help">Only ${many} in that folder are used. Each step uses the settings you saved for it under Prepare.</p></div>`:R.caps?'<p class="help">No task is available on this Mac.</p>':R.capsErr?'':`<p class="faint">Reading what this Mac can do…</p>`}</div>
       <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
         ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
+      ${pipesHTML()}
       ${saved.length?`<div class="card mt-ac"><h2>Settings you saved</h2><div class="mt-list">${saved.map(id=>`<div class="mt-wrow"><div class="fn"><b>${esc(autoName(id))}</b><span>${esc(M.KIND_LABEL[id.split('-')[0]]||'')}</span></div><button class="row-act" data-fi="usedef" data-o="${esc(id)}">Open</button></div>`).join('')}</div><p class="help" style="margin-top:8px"><a class="link" data-fi="cleardef">Forget them all</a></p></div>`:''}
       ${latestHTML()}
       <details class="mt-link"><summary>For AI agents and the command line</summary><p class="help">The same tasks run from <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span>, also as an MCP server with <span class="mono">--mcp-server</span>. ${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p></details>`;
@@ -600,7 +647,12 @@ if(OfficeKitData.source==='real'){
         // Download here is for the copies not saved yet, so it never becomes "Show in Finder" for one that is (results.js savedBar).
         if(n){ savedEnd(); btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))}); }
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
-      const err=R.caps?settingsProblem(R.opId):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
+      const total=checked().length+(R.link?1:0)+(R.staged?1:0);
+      // A pipeline is run as it was saved: "Prepare 3 files", no settings to correct, and never with a link.
+      if(R.pipe){ const blocked=R.link?'Public link imports are only available in a manual operation, not a saved pipeline.':'';
+        return ownBar(blocked?esc(blocked):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
+          [{l:total?`Prepare ${total} ${total===1?'file':'files'}`:'Prepare',p:1,kc:['⌘','↩'],dis:!total||!!blocked||!pipeReady(R.pipe),fn:paidOr(t,t.n,()=>run())}],blocked||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); }
+      const err=R.caps?settingsProblem(R.opId):'', o=op(R.opId);
       const kinds=[...new Set(checked().map(kindOfFile))], lbl=M.runLabel(MC,total,kinds.length?kinds:[R.kind],kinds.length>1?kinds.map(k=>k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id):R.opId);
       ownBar(err?esc(R.jsonBad?err:'Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
         [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
@@ -624,6 +676,10 @@ if(OfficeKitData.source==='real'){
           watch:()=>{ if(gate(t.n,toolIcon(t),autoWatch)) autoWatch(); return 'async'; },
           unwatch:()=>{ autoStop(el.dataset.w); return 'async'; },
           unstep:()=>{ AU.steps.splice(i,1); },
+          usepipe:()=>{ const p=AU.recipes.find(x=>x.id===el.dataset.p); if(!p||R.running||!pipeReady(p)) return; usePipe(p); R.tab='Prepare'; R.status=`“${p.name}” selected. It runs locally and remains paused for automatic triggers.`; R.tone=''; },
+          unpipe:()=>{ if(R.running) return; dropPipe(); R.status=''; },
+          savepipe:()=>{ if(askPaid(spec)) autoSave(); return 'async'; },
+          delpipe:()=>{ autoDelete(el.dataset.p); return 'async'; },
           choose:()=>{ if(gate(t.n,toolIcon(t),()=>choose(false))) choose(false); return 'async'; },
           add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
           panel:()=>{ R.panel=!R.panel; },
@@ -631,15 +687,15 @@ if(OfficeKitData.source==='real'){
           check:()=>{ if(!R.checking&&gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); checkLink(); })) checkLink(); return 'async'; }, // a paid request: held without a key, like Choose files
           unlink:()=>{ R.link=null; R.url=''; R.linkMsg='Link cleared. Other selected files remain.'; R.linkBad=false; },
           tog:()=>{ if(R.running) return; const f=R.files[i]; f.checked=f.checked===false; R.finished=false; },
-          fset:()=>{ const k=kindOfFile(R.files[i]); if(k&&k!==R.kind) selectKind(k); },
+          fset:()=>{ const k=kindOfFile(R.files[i]); dropPipe(); if(k&&k!==R.kind) selectKind(k); },
           frm:()=>{ if(R.running) return; R.files.splice(i,1); R.finished=false; if(!R.files.length) R.panel=false; followBatch(); },
-          kind:()=>{ if(!R.running) selectKind(el.dataset.k); },
+          kind:()=>{ if(R.running) return; if(R.pipe){ R.pipe=null; R.kind=el.dataset.k; selectKind(R.kind,true); } else selectKind(el.dataset.k); },
           task:()=>{ if(el.getAttribute('aria-disabled')||R.opId===el.dataset.t) return; setOp(el.dataset.t); },
           logo:()=>{ pickLogo(); return 'async'; },
           nologo:()=>{ clearLogo().catch(e=>{ R.wmMsg=e.message; R.wmBad=true; }).then(draw); return 'async'; },
           adv:()=>{ R.adv=!R.adv; },
           def:()=>{ storeDefault(); return 'async'; },
-          usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.kind=k; R.opId=id; R.options=startOptions(id); R.jsonBad=false; R.tab='Prepare'; },
+          usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.pipe=null; R.kind=k; R.opId=id; R.options=startOptions(id); R.jsonBad=false; R.tab='Prepare'; },
           cleardef:()=>{ clearDefaults(); return 'async'; },
           save1:()=>{ const x=R.items.find(y=>y.artifactId===el.dataset.a); if(x) paidOr(t,t.n,()=>save([x],true))(); return 'async'; },
           retry:()=>{ paidOr(t,t.n,()=>run({retryFileId:el.dataset.f}))(); return 'async'; },
