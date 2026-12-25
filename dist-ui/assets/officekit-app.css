@@ -593,6 +593,7 @@ select:not(.input select):not(.qfoot select):focus-visible{outline:0;box-shadow:
 .pal .in{display:flex;align-items:center;gap:10px;height:46px;padding:0 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .pal .in svg{color:var(--ink-3)}
 .pal input{flex:1;border:0;outline:0;background:none;font-size:16px}
+.pal .in:focus-within{border-bottom-color:var(--accent)} /* the field has no ring of its own: its box's edge says it has the focus */
 .pal input::placeholder{color:var(--ink-3)}
 .results{max-height:420px;overflow:auto}
 .res{display:flex;align-items:center;gap:12px;width:100%;min-height:42px;padding:4px 10px;border-radius:8px;text-align:left}
@@ -2450,6 +2451,9 @@ input.serange{width:90px;accent-color:var(--accent)}
 .ps-hl{border-radius:8px;box-shadow:0 0 0 2px var(--accent-soft);background:var(--accent-soft);transition:background-color .4s var(--ease),box-shadow .4s var(--ease)}
 .ps-exp{margin:0 12px 8px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
 .ps-exp .plist .t{flex:0 0 200px}
+/* Clipboard › Skip these apps: the installed apps, in a list that scrolls inside the row; a row the search leaves out is not shown */
+.ps-apps{max-height:236px;overflow:auto;margin:0 4px 4px;padding:3px 4px} /* the padding keeps a row's focus ring inside the scrolling box */
+.ps-apps>[hidden]{display:none}
 .ps-unset{font-size:12px}
 .ps-dl{gap:12px}
 .ps-dl .prog{flex:1;margin:0}
@@ -3909,6 +3913,8 @@ a.link:active{display:inline-block}
 /* ── Plain tools: controls in place of typed formats ── */
 .pl-in{min-width:0;font:14px var(--font);font-variant-numeric:tabular-nums;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:5px 8px;height:32px;box-sizing:border-box}
 .pl-in:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* WebKit does not match :focus-visible on a date or time field; like any field you type in, it shows the ring whenever it has the focus. */
+.pl-in:is([type=date],[type=time]):focus{outline:2px solid var(--accent);outline-offset:1px}
 .pl-shift{padding:10px 0;border-top:1px solid var(--line)}.pl-shifts .lbl+input+.pl-shift{border-top:0;padding-top:4px}
 .pl-shift>div{display:flex;gap:8px;align-items:flex-end}.pl-shift>div+div{margin-top:8px}.pl-shift>div:first-child{justify-content:space-between;align-items:center}
 .nl-in .pl-shift label{flex:1 1 0;min-width:0;margin:0;font-size:12px;color:var(--ink-3);display:grid;gap:3px}

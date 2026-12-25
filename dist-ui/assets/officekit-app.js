@@ -3288,7 +3288,84 @@ function officekitDiffPieces(text, spans) {
     return `${held === n ? 'All' : `${held} of`} ${n} photos ${held === 1 ? 'holds' : 'hold'} location or camera details.`;
   }
 
-  window.OfficeKitImages = Object.freeze({ formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, heldLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
+  /* ── Convert a picture, laid out for one SVG (owner approval 2026-12-25, mock images-convert-svg) ──
+     1.0.190 drew the SVG in the web view and sent the PNG to /api/convert/image (legacy/index.html officekitRasterizeSvg,
+     which the build carries over whole). These are its seven outputs, its limits and its three refusals in plain words. */
+  const SVG_NAME = /\.svg$/i;
+  const SVG_FORMATS = Object.freeze([['jpg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP'], ['bmp', 'BMP'], ['ico', 'ICO'], ['tiff', 'TIFF'], ['pdf', 'PDF']]);
+  const SVG_DEFAULT = 'png';
+  const SVG_LEDE = 'Save an SVG drawing as a picture or a PDF. The SVG file is never changed.';
+  // 1.0.190's bounds: the file, each side of the picture drawn from it, and the picture as a whole.
+  const SVG_LIMITS = Object.freeze({ bytes: 10 * 1024 * 1024, edge: 8192, pixels: 40000000 });
+  // Added to 1.0.190: how many shapes the drawing comes to once every <use>, pattern, mask and clip is followed.
+  const SVG_MAX_DRAWN = 200000;
+  const SVG_INVALID = 'This SVG file is invalid or could not be read.';
+  const svgOnly = files => Array.isArray(files) && files.length === 1 && !!files[0] && typeof files[0].name === 'string' && SVG_NAME.test(files[0].name);
+  const svgLabel = format => (SVG_FORMATS.find(f => f[0] === format) || SVG_FORMATS.find(f => f[0] === SVG_DEFAULT))[1];
+  // JPEG and BMP have no see-through pixels: the engine fills them with white (1.0.190 showed its notice for the same two).
+  const svgWhiteNote = format => (format === 'jpg' || format === 'bmp'
+    ? `A ${svgLabel(format)} can’t have see-through areas, so they are filled with white. Save as PNG or WebP to keep them clear.` : '');
+  const svgOutName = (name, format) => `${String(name || '').replace(/\.[^.]+$/, '') || 'image'}.${SVG_FORMATS.some(f => f[0] === format) ? format : SVG_DEFAULT}`;
+  // What 1.0.190's rasteriser refuses, in the approved words: {toast, line}. null: the file was not refused.
+  function svgRefusal(message, name) {
+    const text = String(message || '');
+    if (/must be smaller than 10 MB/.test(text)) return { toast: 'SVG files must be smaller than 10 MB.', line: 'SVG files must be smaller than 10 MB. Choose another file.' };
+    if (/dimensions must be available/.test(text)) return { toast: 'This SVG has no size, or is larger than 40 megapixels.', line: 'This SVG has no size, or is larger than 40 megapixels. Choose another file.' };
+    if (text === SVG_INVALID) return { toast: 'This SVG file could not be read.', line: `${name || 'This file'} could not be read as an SVG. Choose another file.` };
+    return null;
+  }
+  // The width and height a PNG says it has (its IHDR), from its first 24 bytes. null when it is not a PNG.
+  function pngSize(bytes) {
+    const sign = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (!bytes || bytes.length < 24 || sign.some((b, i) => bytes[i] !== b)) return null;
+    const at = i => ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
+    return [at(16), at(20)];
+  }
+  // A second pass over the tree 1.0.190's allow-list leaves, run just before it is drawn. It only ever removes:
+  // comments and processing instructions; any value that could name something outside the file however it is spelled
+  // (a CSS escape, a function that loads, a scheme); and it refuses a drawing that repeats itself without end.
+  const SVG_LOCAL = /^url\(\s*#([A-Za-z_][\w:.-]*)\s*\)$/i;
+  const SVG_UNSAFE_VALUE = /\\|@import|(?:url|image-set|image|src|cross-fade|element|expression|attr)\s*\(|^\s*\/\/|\b(?:javascript|vbscript|data|https?|wss?|file|ftp|blob|asset|ipc)\s*:/i;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function svgHarden(root) {
+    const refuse = () => { throw new Error(SVG_INVALID); };
+    try {
+      const all = [root, ...root.querySelectorAll('*')].filter(el => {
+        if (el === root || !el.namespaceURI || el.namespaceURI === SVG_NS) return true;
+        el.remove(); return false; // an element of another vocabulary (HTML, MathML) is not a drawing element
+      });
+      const byId = new Map();
+      for (const el of all) {
+        for (const node of [...el.childNodes]) if (node.nodeType !== 1 && node.nodeType !== 3) node.remove();
+        for (const a of [...el.attributes]) {
+          const value = String(a.value).trim();
+          if (a.name === 'xmlns' ? value !== SVG_NS : (!SVG_LOCAL.test(value) && SVG_UNSAFE_VALUE.test(value))) el.removeAttribute(a.name);
+        }
+        const id = el.getAttribute('id'); if (id && !byId.has(id)) byId.set(id, el);
+      }
+      // What the drawing comes to: each element once, plus whatever it points at, as often as it is pointed at.
+      const cost = new Map(), open = new Set();
+      const weigh = el => {
+        if (cost.has(el)) return cost.get(el);
+        if (open.has(el)) return 0; // a loop draws nothing
+        open.add(el);
+        let n = 1;
+        for (const child of el.children) { n += weigh(child); if (n > SVG_MAX_DRAWN) break; }
+        for (const a of el.attributes) {
+          const value = String(a.value).trim(), paint = SVG_LOCAL.exec(value);
+          const target = paint ? byId.get(paint[1]) : (a.name === 'href' && value[0] === '#' ? byId.get(value.slice(1)) : null);
+          if (target) n += weigh(target);
+        }
+        open.delete(el);
+        n = Math.min(n, SVG_MAX_DRAWN + 1); cost.set(el, n); return n;
+      };
+      if (weigh(root) > SVG_MAX_DRAWN) refuse();
+    } catch (_) { refuse(); }
+    return root;
+  }
+
+  window.OfficeKitImages = Object.freeze({ SVG_NAME, SVG_FORMATS, SVG_DEFAULT, SVG_LEDE, SVG_LIMITS, SVG_MAX_DRAWN, SVG_INVALID, svgOnly, svgLabel, svgWhiteNote, svgOutName, svgRefusal, pngSize, svgHarden,
+    formatOf, outFormat, startForFiles, startForPhoto, resizeNote, biggerNote, printSize, foundRows, removedLine, heldLine, STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
     bytesText, photos, stepDefaults, acceptPhotos, saveLine, exifDate, photoRows });
 })();
 
@@ -3620,6 +3697,23 @@ function officekitDiffPieces(text, spans) {
     sync();
   }
 
+  // The action bar's status line (#status) is a polite live region, as 1.0.190's dock status was. A screen reader is
+  // told a live region each time it is written, also when the words are the same, and every tool writes the line on
+  // every redraw. So a write that changes nothing is dropped here, in one place for all of them, as noticeHtml
+  // (ui/proto/parity-pages.js) does for the notice: the same markup as the last write, or the same plain words as
+  // are there now. Words that went and came back are written, and so said, again.
+  function quiet(el) {
+    const own = name => { for (let o = el; o; o = Object.getPrototypeOf(o)) { const d = Object.getOwnPropertyDescriptor(o, name); if (d) return d; } return null; };
+    const html = own('innerHTML'), text = own('textContent');
+    if (!html || !html.set || !html.get || !text || !text.set || !text.get || Object.prototype.hasOwnProperty.call(el, 'innerHTML')) return false;
+    let last = null; // the markup last written, while nothing else has been written since
+    Object.defineProperty(el, 'innerHTML', { configurable: true, get() { return html.get.call(this); },
+      set(value) { const v = String(value); if (v === last) return; last = v; html.set.call(this, v); } });
+    Object.defineProperty(el, 'textContent', { configurable: true, get() { return text.get.call(this); },
+      set(value) { const v = value == null ? '' : String(value); if (!this.firstElementChild && text.get.call(this) === v) return; last = null; text.set.call(this, v); } });
+    return true;
+  }
+
   const started = new WeakSet();
   function start(document) {
     if (!document || !document.body || !document.documentElement || started.has(document)) return false;
@@ -3629,10 +3723,12 @@ function officekitDiffPieces(text, spans) {
     watch(document);
     const sheet = document.getElementById('sheet');
     if (sheet) dialog(document, sheet);
+    const status = document.getElementById('status');
+    if (status) quiet(status);
     return true;
   }
 
-  window.OfficeKitKeys = Object.freeze({ OWN, CONTROL, mark, start });
+  window.OfficeKitKeys = Object.freeze({ OWN, CONTROL, mark, quiet, start });
   // Before the app's own start-up, so the links in the window's markup and everything drawn after are covered.
   const document = window.document;
   if (document && typeof document.addEventListener === 'function') {
@@ -11679,6 +11775,56 @@ const textRoot={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalTh
 
 })(textRoot);
 return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
+})();
+// The 1.0.190 SVG rasteriser, unchanged in a private scope: it reads the chosen file, keeps drawing elements only, and
+// draws through an image on a canvas. The SVG is never put into the page as markup.
+const OfficeKitSvgCode=(()=>{
+class XMLSerializer{ serializeToString(root){ return new globalThis.XMLSerializer().serializeToString(globalThis.OfficeKitImages.svgHarden(root)); } }
+async function officekitRasterizeSvg(file) {
+            if (!file || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 10 * 1024 * 1024) throw new Error('SVG files must be smaller than 10 MB.');
+            const parsed = new DOMParser().parseFromString(await file.text(), 'image/svg+xml');
+            const root = parsed.documentElement;
+            if (!root || root.localName !== 'svg' || parsed.querySelector('parsererror')) throw new Error('This SVG file is invalid or could not be read.');
+            const allowedElements = new Set(['svg','g','path','rect','circle','ellipse','line','polyline','polygon','defs','linearGradient','radialGradient','stop','clipPath','mask','pattern','symbol','use','text','tspan','title','desc']);
+            const allowedAttributes = new Set(['id','viewBox','width','height','x','y','x1','x2','y1','y2','cx','cy','r','rx','ry','d','points','fill','fill-rule','fill-opacity','stroke','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','stroke-dashoffset','stroke-opacity','opacity','transform','xmlns','offset','stop-color','stop-opacity','gradientUnits','gradientTransform','spreadMethod','clip-path','clip-rule','mask','patternUnits','patternContentUnits','patternTransform','preserveAspectRatio','font-family','font-size','font-weight','text-anchor','dominant-baseline','letter-spacing','href']);
+            for (const element of [root, ...parsed.querySelectorAll('*')].reverse()) {
+                if (!allowedElements.has(element.localName)) { element.remove(); continue; }
+                for (const attribute of [...element.attributes]) {
+                    const value = attribute.value.trim();
+                    const localPaint = /^url\(\s*#[A-Za-z_][\w:.-]*\s*\)$/i.test(value);
+                    if (!allowedAttributes.has(attribute.name) || /^on/i.test(attribute.name)
+                        || ((attribute.name === 'href' || attribute.name === 'xlink:href') && !value.startsWith('#'))
+                        || (/url\s*\(/i.test(value) && !localPaint)) element.removeAttribute(attribute.name);
+                }
+            }
+            const viewBox = (root.getAttribute('viewBox') || '').trim().split(/[ ,]+/).map(Number);
+            const dimension = (name, index) => {
+                const match = (root.getAttribute(name) || '').match(/^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/i);
+                const explicit = match ? Number(match[1]) : NaN;
+                return Number.isFinite(explicit) && explicit > 0 ? Math.ceil(explicit) : (viewBox.length === 4 && Number.isFinite(viewBox[index]) && viewBox[index] > 0 ? Math.ceil(viewBox[index]) : 0);
+            };
+            const width = dimension('width', 2);
+            const height = dimension('height', 3);
+            if (!width || !height || width > 8192 || height > 8192 || width * height > 40000000) throw new Error('SVG dimensions must be available and no larger than 40 megapixels.');
+            root.setAttribute('width', String(width));
+            root.setAttribute('height', String(height));
+            root.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            const svgUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' }));
+            try {
+                const image = new Image();
+                image.src = svgUrl;
+                await image.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext('2d', { alpha: true });
+                if (!context) throw new Error('SVG could not be rendered in this browser.');
+                context.drawImage(image, 0, 0, width, height);
+                const png = await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('SVG could not be rendered as PNG.')), 'image/png'));
+                return new File([png], `${file.name.replace(/\.svg$/i, '')}.png`, { type: 'image/png', lastModified: file.lastModified });
+            } finally { URL.revokeObjectURL(svgUrl); }
+        }
+return Object.freeze({rasterize:officekitRasterizeSvg});
 })();
 const OfficeKitMediaCode=(()=>{
 let capabilities=null;
@@ -36881,6 +37027,13 @@ document.addEventListener('click',e=>{
   if((el=q('[data-ok-pal]'))){ openPal(); if(el.dataset.okPal){ $('#pin').value=el.dataset.okPal; palRender(); } return; }
   if((el=q('[data-ok-set]'))){ settingsAt(el.dataset.okSet,el.dataset.okLabel); return; }
 });
+/* Return or Space on a star is a click on it (1.0.190). The page is drawn again by the click, so the focus goes to the
+   star that now stands where this one stood. */
+document.addEventListener('keydown',e=>{ const s=e.target.closest&&e.target.closest('[data-ok-star]');
+  if(!s||(e.key!=='Enter'&&e.key!==' ')||e.metaKey||e.ctrlKey||e.altKey||e.isComposing) return;
+  e.preventDefault(); e.stopPropagation(); if(e.repeat) return;
+  const like=`[data-ok-star="${s.dataset.okStar}"]`, at=$$(like).indexOf(s); s.click();
+  const now=$$(like), to=s.isConnected?s:now[at]||now[0]; if(to&&to!==document.activeElement) to.focus({preventScroll:true}); },true);
 let tqT;
 document.addEventListener('input',e=>{ if(e.target.id!=='ok-tq') return; clearTimeout(tqT); tqT=setTimeout(()=>{ st.tq=e.target.value; renderAll(); const i=$('#ok-tq'); i.focus(); i.setSelectionRange(i.value.length,i.value.length); },180); });
 document.addEventListener('keydown',e=>{ const w=e.target.closest&&e.target.closest('[data-ok-fav]');
@@ -37100,8 +37253,18 @@ function setSearch(q){
 }
 const MAC_FEATURES=[['Clipboard & snippets','History of what you copy, and ;keyword snippets, from any app','⌘⌥V','clipboard'],['Launcher','Find apps, tools, snippets and settings from any app','⌃⌥Space','launcher'],['Screenshots','The screenshot shortcut and the capture bar','⌘⇧6','screenshots'],['Dictation','Hold a key and talk to type in any app','Hold ⌥','dictation'],['Windows & desktops','Snap windows to halves and corners; name and switch desktops','⌃⌥←','windows'],['Ergonomics','Reminders to rest your eyes, move and drink water while you work','','ergonomics']];
 let palSel=0,palItems=[],palAll=false;
-function openPal(){ $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender(); setTimeout(()=>$('#pin').focus(),30); countButtons(); }
-function closePal(){ $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on'); }
+/* The field takes the focus a moment after the panel opens. Closed before that (Esc right behind ⌘K), it must not take
+   it afterwards: the panel is only faded out, so its field would hold the focus unseen and every key would count as
+   typing. Closing gives the focus back to what had it, or lets go of the field when that is gone. */
+let palFocus=0, palFrom=null;
+function openPal(){
+  const a=document.activeElement; if(!$('#pal').classList.contains('on')) palFrom=a&&a!==document.body&&a.id!=='pin'?a:null;
+  $('#pal').classList.add('on'); $('#scrim').classList.add('on'); $('#pin').value=''; palAll=false; palRender();
+  clearTimeout(palFocus); palFocus=setTimeout(()=>{ if($('#pal').classList.contains('on')) $('#pin').focus(); },30); countButtons(); }
+function closePal(){
+  clearTimeout(palFocus); const from=palFrom, pin=$('#pin'); palFrom=null;
+  $('#pal').classList.remove('on'); if(!$('#sheet').classList.contains('on')&&!$('#setup').classList.contains('on')) $('#scrim').classList.remove('on');
+  if(pin&&document.activeElement===pin){ if(from&&from.isConnected&&from.getClientRects().length) from.focus({preventScroll:true}); else pin.blur(); } }
 /* A tool is asked for by its shown name: every typed word is a word of it, or the letters run through it ("cleanup" is
    "Clean up storage"). */
 function namedBy(q){ const words=norm(q).split(/\s+/).filter(Boolean), run=norm(q).replace(/[^a-z0-9]+/g,'');
@@ -38670,6 +38833,10 @@ function helpMenu(){
   m.innerHTML=`${act?`<button class="mrow" role="menuitem" data-act="update">${upd?`<span class="ok-mdot" aria-hidden="true"></span>Update to ${OKN}`:'Check for updates…'}</button>`:''}<button class="mrow" role="menuitem" data-act="tour">Take the tour</button><button class="mrow" role="menuitem" data-act="shortcuts">Keyboard shortcuts<span class="kcs"><span class="kc">⌘</span><span class="kc">/</span></span></button><button class="mrow" role="menuitem" data-act="report">Report a problem…</button><div class="msep"></div><div class="mrow" style="cursor:default">Appearance<div class="seg" style="margin-left:auto" id="helptheme">${['Light','Dark','Auto'].map(x=>`<button aria-pressed="${(document.documentElement.dataset.theme||'light')===x.toLowerCase()}" data-ht="${x.toLowerCase()}">${x}</button>`).join('')}</div></div><div class="msep"></div><button class="mrow faint ok-ver" role="menuitem" ${tgt?`data-act="${tgt}"`:'disabled'}>Version ${OKV} · ${word}</button><div class="mrow faint" style="cursor:default;font-size:12.5px">Files stay on this Mac</div>`;
   m.setAttribute('role','menu'); m.classList.add('on'); growFrom(m);
 }
+/* The ? button says whether its menu is open (1.0.190 aria-expanded). The menu is closed from many places (a row, a
+   press outside, Escape, Tab, the bell), so the button follows the menu's own class. */
+{ const m=$('#helpmenu'), h=$('#helpbtn'), say=()=>{ const on=String(m.classList.contains('on')); if(h.getAttribute('aria-expanded')!==on) h.setAttribute('aria-expanded',on); };
+  if(m&&h){ say(); new MutationObserver(say).observe(m,{attributes:true,attributeFilter:['class']}); } }
 function okHelpDot(){ const h=$('#helpbtn'); if(!h) return; let d=h.querySelector('.ok-hdot'); if(!d){ d=document.createElement('span'); d.className='ok-hdot'; d.setAttribute('aria-hidden','true'); h.appendChild(d); } d.hidden=!(unlocked()&&UPD.avail); }
 document.addEventListener('keydown',e=>{
   const m=$('#helpmenu'), open=m&&m.classList.contains('on');
@@ -43610,7 +43777,21 @@ function setup(step){
     <p class="pg-mstat${m.state==='failed'?' err':''}" role="status" aria-live="polite" data-pgm="t" data-keep="1">${esc(pgModelText()+(m.state==='downloading'?' It keeps going if you close setup.':''))}</p>`;
     foot=`${dots}<a class="link" data-pgs="done">Skip for now</a>${m.state==='ready'||busy?'<button class="btn primary" data-pgs="done">Finish</button>':`<button class="btn primary" data-pgs="dl" ${m.state==='checking'?'disabled':''}>${m.state==='failed'?'Retry download':'Download'}</button>`}`;
   }
-  s.innerHTML=`<div class="body">${body}</div><div class="foot">${foot}</div>`;
+  // A status poll draws the step that is already up (every second while a model downloads). Each half is written only
+  // when it changed, and a download's progress is painted into the nodes that are there, so the scroll position and the
+  // keyboard focus stay (1.0.190 updated its dialog in place). When a half is written, the focus goes back to the same
+  // control in the new markup, or to the dialog's main button when that control is gone.
+  const still=h=>h.replace(/ aria-valuenow="\d+"/,'').replace(/ style="width:[\d.]+%"/,'').replace(/(<p class="pg-mstat"[^>]*>)[^<]*/,'$1');
+  const parts=[['.body',body],['.foot',foot]], up=s.classList.contains('on')&&s._step===setupStep&&parts.every(p=>$(p[0],s));
+  if(!up){ s.innerHTML=`<div class="body">${body}</div><div class="foot">${foot}</div>`; parts.forEach(([sel,html])=>{ $(sel,s)._still=still(html); }); }
+  else{
+    const a=document.activeElement, had=a&&s.contains(a)?a:null, k=had&&['pgs','pgkey','pgtog','pgmodel','pgallow','pglogin'].find(x=>x in had.dataset);
+    const like=k?`${had.tagName.toLowerCase()}[data-${k}="${CSS.escape(had.dataset[k])}"]`:'';
+    parts.forEach(([sel,html])=>{ const el=$(sel,s), key=still(html); if(el._still===key) return; const y=el.scrollTop; el.innerHTML=html; el._still=key; el.scrollTop=y; });
+    pgPaintModel();
+    if(had&&!had.isConnected){ const to=(like&&$(like,s))||$('.foot .btn.primary:not([disabled])',s); if(to) to.focus({preventScroll:true}); }
+  }
+  s._step=setupStep;
   s.setAttribute('role','dialog'); s.setAttribute('aria-modal','true'); s.setAttribute('aria-labelledby','pg-st');
   s.classList.add('on'); $('#scrim').classList.add('on');
   setScene('setup'); countButtons();
@@ -44812,9 +44993,12 @@ function groupJobs(c){
   return [...jobs];
 }
 const whatOf=t=>OfficeKitLook.WHAT[t.id]||t.d;
+// A tool with no page of its own, whose press opens a Settings page (the launcher), says so on its tile, as 1.0.190's
+// catalogue did: the press leaves Tools.
+const toSettings=id=>{ const s=SPECS[id]; return !!s&&s.custom==='launcher'; };
 function toolCard(id,o={}){
   const t=BYID[id]; if(!t) return ''; const name=o.full?callOf(t):nameOf(t);
-  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b><span>${esc(whatOf(t))}</span></span></button>${nlStar(id)}</div>`;
+  return `<div class="ok-tw nl-tw"${o.fav?` data-ok-fav="${id}"`:''} style="--i:${Math.min(o.i||0,16)}"><button class="tl nl-tc" data-tool="${id}">${nlArt(nlPic(id))}<span class="nm"><b>${esc(name)}${o.plain?'':nlLock(t)}</b><span>${toSettings(id)?'Mac feature · opens in Settings':esc(whatOf(t))}</span></span></button>${nlStar(id)}</div>`;
 }
 /* The groups share rows so that every row is full from edge to edge, whatever the window's width: groups keep their order,
    and of all the splits the one whose cards are most alike, and near 270 px, wins. A group too long for one row takes as many as it needs. */
@@ -47865,8 +48049,17 @@ try{
 if(OfficeKitData.source==='real'){
   // Nothing from the prototype's catalogue or its sample lists is shown.
   catApply({all:[],browse:[]}); recStart();
+  // Tools keeps Grid or List and the open group over a restart, under 1.0.190's keys: 'list' or no key (Grid is the
+  // default), and the group's name. A stored group this build does not have is not followed (curCat picks its own).
+  const KEPT={view:'officekit.tools.view',group:'officekit.tools.chip'}, kept={view:null,group:null};
+  try{ kept.view=localStorage.getItem(KEPT.view)==='list'?'List':'Grid'; kept.group=localStorage.getItem(KEPT.group)||null; }catch(_){ kept.view='Grid'; }
+  if(kept.view==='List') st.tview='List'; if(kept.group&&!st.cat) st.cat=kept.group;
+  const toolsKeep=()=>{ const view=st.tview==='List'?'List':'Grid', group=st.cat||null;
+    try{ if(view!==kept.view){ view==='List'?localStorage.setItem(KEPT.view,'list'):localStorage.removeItem(KEPT.view); kept.view=view; }
+      if(group&&group!==kept.group){ localStorage.setItem(KEPT.group,group); kept.group=group; } }catch(_){ /* the choice lasts for this run only */ } };
   const renderAll_cat=renderAll;
   renderAll=function(){
+    toolsKeep();
     if(CAT.state==='ready') return renderAll_cat.apply(this,arguments);
     const fav=st.tchip==='Favorites';
     $('#wall').innerHTML=`<div class="nl-wh"><div><h1>${fav?'Favorites':'Tools'}</h1><p>${CAT.state==='failed'?'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.':'Loading tools…'}</p></div></div>`;
@@ -51913,15 +52106,124 @@ if(OfficeKitData.source==='real'){
   async function qrProbe(){ RQ.wifi=''; try{ const n=await invoke('current_wifi_name'); if(typeof n==='string'&&n.trim()&&n.length<=32) RQ.wifi=n.trim(); }catch(_){ /* not allowed or not on Wi-Fi */ }
     if(RQ.wifi&&st.spec&&st.spec.custom==='qr'&&RQ.kind==='wifi'&&st.view==='tool') BESPOKE.qr(st.spec,$('#v-tool'),BYID[st.spec.id]); }
 
+  /* ══ Convert a picture, laid out for one SVG (owner approval 2026-12-25, mock images-convert-svg) ══
+     1.0.190 drew an SVG in the web view and sent the PNG to /api/convert/image. The same code draws it here
+     (OfficeKitSvgCode, cut from legacy/index.html by the build). An SVG is untrusted: the page hands the chosen file to
+     that code and gets a PNG back; it never reads the file, never puts it into the window, and shows only the PNG.
+     One SVG at a time; the photo page is untouched and takes over again when photos arrive. */
+  const SV=OfficeKitSvgCode, SVG_ID='image_converter', PHOTO_LEDE=SPECS[SVG_ID]&&SPECS[SVG_ID].lede;
+  const RS={on:false,file:null,png:null,url:'',w:0,h:0,loading:false,fmt:IM.SVG_DEFAULT,busy:false,saved:null,line:'',bad:false,soft:false,refused:'',gen:0,draw:null,tt:0};
+  const svgHere=()=>st.view==='tool'&&!!st.spec&&st.spec.id===SVG_ID;
+  // The page is the photo page or the SVG layout, and its heading says which.
+  function svgMode(on){ RS.on=on; if(SPECS[SVG_ID]) SPECS[SVG_ID].lede=on?IM.SVG_LEDE:PHOTO_LEDE; }
+  function svgClear(){ RS.gen+=1; if(RS.url) URL.revokeObjectURL(RS.url); Object.assign(RS,{file:null,png:null,url:'',w:0,h:0,loading:false,busy:false,saved:null,line:'',bad:false,soft:false}); }
+  // Draws the layout again; `whole` when the page was the photo page until now (its heading changes too).
+  const svgShow=whole=>{ if(!svgHere()) return; if(whole||!RS.draw||!$('#v-tool .ok-svg')) openTool(SVG_ID,true); else RS.draw(); };
+  // The file is at fault, not the app: back to the drop zone, the reason once as a toast and in a line that stays.
+  function svgRefuse(r){
+    svgClear(); RS.refused=r.line; if(!svgHere()) return; svgShow();
+    const t=$('#toast'); t.setAttribute('role','alert'); toast(r.toast); clearTimeout(RS.tt); RS.tt=setTimeout(()=>t.setAttribute('role','status'),2300);
+  }
+  // A chosen file: drawn once for the preview, and that PNG is the one that is converted.
+  async function svgTake(file){
+    svgClear(); svgMode(true); RS.refused=''; const gen=RS.gen, whole=!$('#v-tool .ok-svg');
+    Object.assign(RS,{file,loading:true}); svgShow(whole);
+    try{
+      if(!IM.SVG_NAME.test(file.name)||!file.size) throw Error(IM.SVG_INVALID);
+      const png=await SV.rasterize(file), size=IM.pngSize(new Uint8Array(await png.slice(0,24).arrayBuffer())); if(gen!==RS.gen) return;
+      Object.assign(RS,{png,url:URL.createObjectURL(png),w:size?size[0]:0,h:size?size[1]:0});
+    }catch(e){ if(gen!==RS.gen) return; const r=IM.svgRefusal(e&&e.message,file.name); if(r) return svgRefuse(r); /* drawn again at the press */ }
+    RS.loading=false; svgShow();
+  }
+  // One SVG handed over as a selection (the tool choice, Choose files…, a drop on the window): its bytes are read once.
+  // false: not one SVG, so the photo page takes the selection.
+  async function svgFromSelection(selection,owned){
+    let f;
+    try{ const page=await (await api(`/api/file-selections/${encodeURIComponent(selection.id)}?offset=0&limit=2`)).json(); if(!IM.svgOnly(page.files)||page.hasMore) return false; f=page.files[0]; }
+    catch(_){ return false; }
+    svgClear(); svgMode(true); RS.refused=''; const gen=RS.gen, whole=!$('#v-tool .ok-svg');
+    Object.assign(RS,{file:{name:f.name,size:f.size_bytes},loading:true}); svgShow(whole);
+    try{
+      if(!(f.size_bytes<=IM.SVG_LIMITS.bytes)) return svgRefuse(IM.svgRefusal('SVG files must be smaller than 10 MB.',f.name)), true;
+      const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(selection.id)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
+      if(!r.ok) throw Error(); const file=new File([await r.blob()],f.name,{type:'image/svg+xml'}); if(gen!==RS.gen) return true;
+      await svgTake(file);
+    }catch(_){ if(gen===RS.gen) svgRefuse(IM.svgRefusal(IM.SVG_INVALID,f.name)); }
+    finally{ if(owned) dropSelection(selection.id); }
+    return true;
+  }
+  async function svgConvert(){
+    const f=RS.file, fmt=RS.fmt, gen=RS.gen; if(!f||RS.busy||RS.loading) return;
+    Object.assign(RS,{busy:true,saved:null,line:'',bad:false}); svgShow();
+    try{
+      let png=RS.png;
+      if(!png){ try{ png=await SV.rasterize(f); }catch(e){ if(gen===RS.gen) svgRefuse(IM.svgRefusal(e&&e.message,f.name)||IM.svgRefusal(IM.SVG_INVALID,f.name)); return; } }
+      const form=new FormData(); form.append('target_format',fmt); form.append('file',png,png.name);
+      const r=await postForm('/api/convert/image',form), b=await r.blob(); if(gen!==RS.gen) return;
+      const o=await saveBlob(b,IM.svgOutName(f.name,fmt)); if(gen!==RS.gen) return;
+      RS.saved=o.state==='cancelled'?null:o; RS.line=o.state==='cancelled'?'Save cancelled.':'';
+    }catch(e){ if(gen!==RS.gen) return; RS.line=(e&&e.message)||'The picture could not be converted. Try again.'; RS.bad=true; RS.soft=e&&e.status>=400&&e.status<500; }
+    finally{ if(gen===RS.gen){ RS.busy=false; svgShow(); } }
+  }
+  function svgPage(spec,v,t){
+    const bar=()=>{ if(!here(spec)||!RS.on) return; barLinks();
+      ownBar(RS.busy?'<span class="spin"></span>Converting…':RS.saved?savedLine(RS.saved):RS.line&&!RS.bad?esc(RS.line):RS.file?'A new file is saved. The SVG stays as it is.':'Choose an SVG to begin.',
+        [{l:`Convert to ${IM.svgLabel(RS.fmt)}`,p:1,kc:['⌘','↩'],dis:!RS.file||RS.loading||RS.busy,fn:paidOr(t,t.n,svgConvert)}],RS.saved?'ok':''); };
+    const draw=()=>{ if(!here(spec)||!RS.on) return; const f=RS.file, note=IM.svgWhiteNote(RS.fmt), size=RS.w?` · ${RS.w} × ${RS.h}`:'', at=document.activeElement, held=at&&v.contains(at)&&at.dataset.fk==='fmt';
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Drop an SVG here, or choose one</b><span>One file · up to 10 MB · up to 8,192 px on a side</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose file…</a></span></div></div>${RS.refused?`<div class="errline" role="status" aria-live="assertive">${ico('info')}<span>${esc(RS.refused)}</span></div>`:''}`
+        :`<div class="fi-fbar">${RS.url?`<img src="${RS.url}" alt="" style="width:40px;height:40px;border-radius:6px;object-fit:contain;flex:none">`:ico('img')}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}${size}</span></div><a class="link" data-fi="pick" style="margin-left:auto;flex:none">Change file</a></div>
+         <div class="card" style="margin-top:12px"><h2>Save as</h2><div class="seg" role="group" aria-label="Save as" style="width:max-content;max-width:100%">${IM.SVG_FORMATS.map(([k,l])=>`<button aria-pressed="${k===RS.fmt}" data-fk="fmt" data-v="${k}" tabindex="0">${l}</button>`).join('')}</div>${note?`<div class="rnote" role="note" style="border-radius:10px;margin-top:10px">${ico('info')}<span>${esc(note)}</span></div>`:''}
+         <p class="help" style="margin-top:10px;font-size:12.5px;color:var(--ink-3)">Drawn on this Mac at the size the file gives. Anything the file links to from elsewhere is not loaded.</p></div>
+         <div class="card" style="margin-top:12px"><h2 style="overflow-wrap:anywhere">${esc(f.name)}${size}</h2>${RS.loading?'<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>'
+           :RS.url?`<figure class="fi-fig"><div class="fi-figbox wsurface" style="height:240px;justify-content:center"><img src="${RS.url}" alt="Preview of ${esc(f.name)}" style="height:100%;width:auto;max-width:100%;object-fit:contain"></div><figcaption>The squares show where the drawing is see-through.</figcaption></figure>`
+           :'<p class="faint" style="font-size:13px">No preview for this file. You can still convert it.</p>'}</div>
+         ${RS.bad?(RS.soft?`<div class="errline" role="status" aria-live="assertive">${ico('info')}<span>${esc(RS.line)}</span></div>`:fiErr(RS.line)):''}`;
+      v.innerHTML=`<div class="tool wide fi-tools ok-svg">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar();
+      if(held){ const b=$(`[data-fk="fmt"][data-v="${RS.fmt}"]`,v); if(b) b.focus(); } };
+    RS.draw=draw;
+    fiWire(v,spec,{draw,
+      set:(k,val)=>{ if(k==='fmt'&&IM.SVG_FORMATS.some(x=>x[0]===val)){ RS.fmt=val; RS.saved=null; RS.line=''; RS.bad=false; } },
+      act:async k=>{ if(k!=='pick'||!askPaid(spec)) return; const l=await pickFiles(['.svg'],false); if(l[0]&&here(spec)) svgTake(l[0]); }});
+    draw();
+  }
+  // One page, two layouts: the photo page, or the layout for one SVG. While the SVG is on screen the photo page's
+  // own redraws (a preview or an estimate still on its way) leave the window alone.
+  const batchPage=BESPOKE['img-batch'];
+  BESPOKE['img-batch']=(spec,v,t)=>{ if(RS.on&&spec.id===SVG_ID){ RB.draw=null; return svgPage(spec,v,t); } return batchPage(spec,v,t); };
+  const batchBar_photos=batchBar;
+  batchBar=function(){ if(RS.on&&svgHere()) return; return batchBar_photos(); };
+  // A selection that is one SVG goes to the SVG layout (Convert a picture only); anything else is the photo page's.
+  const batchAccept_photos=batchAccept;
+  batchAccept=async function(selection,owned){
+    if(svgHere()){
+      if(await svgFromSelection(selection,owned)) return true;
+      if(RS.on&&svgHere()){ svgClear(); RS.refused=''; svgMode(false); openTool(SVG_ID,true); }
+    }
+    return batchAccept_photos(selection,owned);
+  };
+  // A file dropped on the page outside the desktop app: the SVG layout takes it; the photo page says what it needs.
+  const dropPhotos=DROPS['img-batch'];
+  DROPS['img-batch']=(s,list)=>{ if(s.id===SVG_ID&&(RS.on||IM.svgOnly(list))) svgTake(list[0]); else dropPhotos(s,list); };
+  // Opened for one SVG from the tool choice: the layout is there at once, and the file follows. Opened any other way,
+  // it is the photo page.
+  function svgOpen(){
+    const set=st.intake, on=set&&st.fromIntake===SVG_ID&&typeof set.selection==='string'&&!set._takenBy?set.files.filter(x=>x.on&&x.id):null;
+    svgClear(); RS.refused=''; RS.fmt=IM.SVG_DEFAULT; svgMode(!!on&&IM.svgOnly(on));
+    if(RS.on) Object.assign(RS,{file:{name:on[0].name,size:on[0].bytes},loading:true});
+  }
+
   /* ── open, leaving: pages open as 1.0.190 did; QR forgets what was typed (and the Wi-Fi password) on every visit ── */
   const openTool_img=openTool;
   openTool=function(id,rerender){
     const spec=SPECS[id], fresh=spec&&st.spec!==spec;
     if(fresh&&spec.custom==='qr'){ qrReset(); qrProbe(); }
     if(st.spec&&st.spec.custom==='qr'&&fresh) qrReset();
+    if(fresh&&id===SVG_ID) svgOpen(); else if(fresh&&(RS.on||RS.file)){ svgClear(); svgMode(false); } // another tool: the drawing is let go
     if(fresh&&BATCH.has(id)) batchOpen(spec);
     const r=openTool_img.apply(this,arguments);
-    if(fresh&&BATCH.has(id)) intakeSelection(id).then(x=>{ if(x) batchAccept(x.selection,x.owned); }).catch(e=>batchSay(e.message,'bad'));
+    // An SVG the tool choice promised and could not hand over is said in the SVG layout's own words.
+    const lost=()=>RS.on&&RS.loading&&svgHere()&&!svgRefuse(IM.svgRefusal(IM.SVG_INVALID,RS.file.name));
+    if(fresh&&BATCH.has(id)) intakeSelection(id).then(x=>{ if(x) batchAccept(x.selection,x.owned); else lost(); }).catch(e=>{ if(!lost()) batchSay(e.message,'bad'); });
     return r;
   };
   const show_img=show;
@@ -51950,7 +52252,7 @@ if(OfficeKitData.source==='real'){
 
   const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
     link:null,staged:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
-    running:false,jobId:null,items:[],retained:[],sent:null,finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null};
+    running:false,jobId:null,items:[],retained:[],sent:null,finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',tab:'Prepare',pendingOp:'',dropOn:null,pipe:null};
   const ops=()=>M.operations(R.caps);
   const op=id=>M.operation(R.caps,id);
   const kindOfFile=f=>M.kindOf(MC,f.name);
@@ -51986,6 +52288,13 @@ if(OfficeKitData.source==='real'){
   // A single-kind batch asks for that kind's operations; a mixed one keeps the chosen kind while it is in the batch.
   function followBatch(){ const ks=batchKinds(); if(ks.length&&!ks.includes(R.kind)) selectKind(ks[0]); }
 
+  /* ── a saved pipeline on the batch (1.0.190 activePipeline): its steps run on every chosen file, in order, under its own
+     naming pattern. While one is selected the tasks and the settings give way to it; clearing it gives them back. ── */
+  const pipeReady=p=>!!p&&Array.isArray(p.operations)&&p.operations.length>0&&p.operations.every(s=>(op(s.operationId)||{}).available===true);
+  function usePipe(p){ if(!R.pipe) remember(); R.pipe=clone(p); R.kind=p.media; R.opId=p.operations[0].operationId; R.options=clone(p.operations[0].options||{}); R.jsonBad=false; R.finished=false; }
+  function dropPipe(){ if(!R.pipe) return; R.pipe=null; R.finished=false; if(R.caps) selectKind(R.kind,true); }
+  function pipeFits(p,m){ if(m.files.some(f=>kindOfFile(f)!==p.media)) throw Error('The pinned pipeline does not match every dropped file.'); }
+
   /* ── files: a native selection, appended or replacing (1.0.190 acceptSelection) ── */
   async function manifest(sel){
     const m=await (await api(`/api/file-selections/${encodeURIComponent(sel.id)}`,undefined,'The dropped files could not be opened.')).json();
@@ -51993,9 +52302,9 @@ if(OfficeKitData.source==='real'){
     if(!m.files.length) throw Error('No files were selected.');
     return m;
   }
-  async function accept(sel,{append=false,owned=true}={}){
+  async function accept(sel,{append=false,owned=true,read=null}={}){
     if(R.running) throw Error('Wait for the current job to finish before adding files.');
-    const m=await manifest(sel);
+    const m=read||await manifest(sel);
     if(append&&R.files.length+m.files.length>M.MAX_FILES) throw Error('A batch can contain up to 30 files. Clear or replace the selection before adding more.');
     // One file it can't work on must not stop the rest: those are left out, and the status says so.
     const rows=m.files.filter(kindOfFile).map(f=>({id:f.id,name:f.name,size_bytes:f.size_bytes,selectionId:sel.id,checked:true})), left=m.files.length-rows.length;
@@ -52012,16 +52321,33 @@ if(OfficeKitData.source==='real'){
     try{ sel=await f('file_selection_open',{mode:'files',access:'read'}); if(!sel) return; const n=await accept(sel,{append}); sel=null; say(`${n} file${n===1?'':'s'} ready.${R.left} The originals will not be modified.`); }
     catch(e){ if(sel) release(sel.id); say((e&&e.message)||'The file selection could not be opened.','bad'); }
   }
-  // A drop on the window's media target (1.0.190 handleDroppedSelection): added to the batch on the Prepare screen.
+  // A drop on the window's media target (1.0.190 handleDroppedSelection): added to the batch on the Prepare screen. When a
+  // pipeline is pinned to the drop (the `drop-zone` trigger, set from the command line or by an agent), the dropped files
+  // become the batch and the pipeline runs on them at once; files of another kind are refused and the batch is kept.
   async function dropped(sel){
     if(R.running){ release(sel.id); say('Wait for the current job to finish before adding files.'); return; }
-    try{ const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch.${R.left} The originals will not be modified.`); }
+    if(sel.presetZoneId) return zoneDrop(sel);
+    try{ const p=await pinnedPipeline('drop-zone');
+      if(p){ const m=await manifest(sel); pipeFits(p,m); const n=await accept(sel,{read:m}); usePipe(p);
+        say(`${n} file${n===1?'':'s'} dropped on the pinned pipeline. Preparing separate local copies…`); await run(); return; }
+      const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch.${R.left} The originals will not be modified.`); }
     catch(e){ release(sel.id); say(e.message||'The dropped files could not be added.','bad'); }
+  }
+  // A drop on a preset zone (1.0.190 handlePresetZoneDrop; the shell names the zone it landed on): the zone's pipeline
+  // runs on the dropped files at once. It is said on Automatic, where the zone is, and on Prepare, where the results are.
+  const tell=(text,tone)=>{ autoSay(text,tone==='bad'); say(text,tone); };
+  async function zoneDrop(sel){
+    const z=(AU.zones||[]).find(x=>x.id===sel.presetZoneId&&x.enabled), p=z&&AU.recipes.find(x=>x.id===z.pipelineId);
+    if(!z||!pipeReady(p)){ release(sel.id); return tell('That preset zone is off or unavailable. Enable it and drop the file again.'); }
+    try{ const m=await manifest(sel); pipeFits(p,m); const n=await accept(sel,{read:m}); usePipe(p);
+      tell(`${n} file${n===1?'':'s'} dropped on “${z.name}”. Preparing a separate local copy…`); await run(); }
+    catch(e){ release(sel.id); tell(e.message||'The preset-zone drop could not be prepared.','bad'); }
   }
   // The tool choice hands over its selection (a subset when some files were unticked) and the operation picked there.
   async function fromIntake(){
     const set=st.intake; if(!set||st.fromIntake!=='media_toolkit'||typeof set.selection!=='string'||set._takenBy) return;
     set._takenBy='media_toolkit'; const on=set.files.filter(x=>x.on&&x.id); if(!on.length) return;
+    dropPipe(); // the operation picked in the tool choice is what runs, not a pipeline left selected
     let sel={id:set.selection}, owned=false;
     if(on.length<set.files.length){ sel=await (await api(`/api/file-selections/${encodeURIComponent(set.selection)}/subsets`,json('',{fileIds:on.map(x=>x.id)}))).json(); owned=true; }
     const n=await accept(sel,{owned}); const want=R.pendingOp; R.pendingOp='';
@@ -52030,14 +52356,23 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── the window's drop target: on while Prepare is on screen and nothing runs (1.0.190 enableMediaDrop) ── */
+  // macOS AppKit and GTK report logical points; Windows WebView2 uses physical client pixels (1.0.190 syncEnabled).
+  const dropScale=()=>/Win/i.test(`${navigator.platform||''} ${navigator.userAgent||''}`)?(window.devicePixelRatio||1):1;
   function syncDrop(){
     const f=nativeInvoke(); if(!f||!unlocked()) return;
-    const box=here()&&R.tab==='Prepare'&&!R.running&&$('#v-tool .mt'), r=box&&box.getBoundingClientRect();
-    const want=r?[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)].join():'';
+    const box=here()&&R.tab==='Prepare'&&!R.running&&$('#v-tool .mt'), r=box&&box.getBoundingClientRect(), s=dropScale();
+    // On Automatic the targets are the preset zones that are on (1.0.190: only while that view shows), each the part of
+    // its drop area that is on screen, so a zone scrolled away takes nothing.
+    const view=here()&&R.tab!=='Prepare'&&!R.running&&$('#scroll'), v=view&&view.getBoundingClientRect();
+    const targets=v?$$('#v-tool [data-zone-id]').filter(n=>n.classList.contains('on')).map(n=>{ const b=n.getBoundingClientRect(), x=Math.max(b.left,v.left,0), y=Math.max(b.top,v.top,0);
+      return {id:n.dataset.zoneId,x:x*s,y:y*s,width:(Math.min(b.right,v.right)-x)*s,height:(Math.min(b.bottom,v.bottom)-y)*s}; }).filter(t=>t.width>0&&t.height>0):[];
+    const want=r||targets.length?[r?[r.left,r.top,r.width,r.height].map(Math.round).join():'',s,...targets.map(t=>[t.id,...[t.x,t.y,t.width,t.height].map(Math.round)].join())].join('|'):'';
     if(want===R.dropOn) return; R.dropOn=want;
-    Promise.resolve(f('media_toolkit_drop_set_enabled',{enabled:!!r,x:r?r.left:null,y:r?r.top:null,width:r?r.width:null,height:r?r.height:null,targets:[]})).catch(()=>{});
+    Promise.resolve(f('media_toolkit_drop_set_enabled',{enabled:!!r||targets.length>0,x:r?r.left*s:null,y:r?r.top*s:null,width:r?r.width*s:null,height:r?r.height*s:null,targets})).catch(()=>{});
   }
   window.addEventListener('resize',()=>{ if(R.dropOn) { R.dropOn=null; syncDrop(); } });
+  // A zone moves with the page, so its target follows the scroll (1.0.190 listened the same way).
+  { let wait=0; document.addEventListener('scroll',()=>{ if(!here()||R.tab==='Prepare') return; clearTimeout(wait); wait=setTimeout(syncDrop,80); },true); }
 
   /* ── a public link (1.0.190 previewImport) and a logo for the overlay watermark (stageWatermark) ── */
   async function checkLink(){
@@ -52083,16 +52418,22 @@ if(OfficeKitData.source==='real'){
      back on the clipboard. Its switch is on the Automatic tab (setHotkey). ── */
   const HOTKEY_KEY='officekit.media.clipboardHotkey';
   let hotkeyBusy=false;
-  async function clipboardPipeline(){
+  // The pipeline pinned to a trigger, `clipboard` or `drop-zone` (1.0.190 pinnedPipelineForTrigger); null when none is.
+  async function pinnedPipeline(trigger){
     const bindings=await (await api('/api/media-pipeline-triggers',undefined,'Saved media trigger settings could not be read.')).json();
-    const id=bindings&&bindings.clipboard; if(!id) return null;
+    const id=bindings&&bindings[trigger]; if(!id) return null;
     const list=await (await api('/api/media-pipelines',undefined,'The pinned media pipeline could not be loaded.')).json();
     const p=Array.isArray(list)?list.find(x=>x.id===id):null; await loadCaps();
-    if(!p||!Array.isArray(p.operations)||!p.operations.length||p.operations.some(s=>(op(s.operationId)||{}).available!==true)) throw Error('The pinned media pipeline is unavailable or has unsupported steps.');
-    if(p.media!=='image') throw Error('The pinned clipboard pipeline must contain image operations.');
+    if(!pipeReady(p)) throw Error('The pinned media pipeline is unavailable or has unsupported steps.');
     return p;
   }
-  async function prepareClipboardImage(file){
+  async function clipboardPipeline(){
+    const p=await pinnedPipeline('clipboard');
+    if(p&&p.media!=='image') throw Error('The pinned clipboard pipeline must contain image operations.');
+    return p;
+  }
+  // `watched` is a picture taken by "Prepare every picture I copy": it is not written once that switch is off again.
+  async function prepareClipboardImage(file,watched){
     let stagingId=null;
     try{
       const p=await clipboardPipeline();
@@ -52107,6 +52448,7 @@ if(OfficeKitData.source==='real'){
       const item=res&&res.items&&res.items[0];
       if(!res||res.state!=='ready'||!item||item.state!=='ready'||!item.artifactId) throw Error((item&&item.errorCode)||'Clipboard image could not be prepared.');
       const blob=await (await api(`/api/media-artifacts/${encodeURIComponent(item.artifactId)}`,undefined,'Prepared clipboard image is unavailable.')).blob();
+      if(watched&&!monOn()) return null;
       await NB.clipboardImage.write(blob);
       return {outputBytes:blob.size,outputName:item.outputName};
     }catch(e){
@@ -52127,17 +52469,87 @@ if(OfficeKitData.source==='real'){
     }finally{ hotkeyBusy=false; }
   }
   // The press arrives through ui/wire/native.js (officekit-media-clipboard-hotkey); a shortcut left on is registered again.
-  NB.mediaClipboard=()=>{ void runClipboardHotkey(); };
+  // What a press puts on the clipboard is not a newly copied picture: the watcher below starts again from there.
+  NB.mediaClipboard=()=>{ if(MON.work){ toast('Clipboard preparation is already in progress.'); return; } void runClipboardHotkey().then(()=>{ MON.rev=null; }); };
   { const inv=nativeInvoke(); let on=false; try{ on=localStorage.getItem(HOTKEY_KEY)==='true'; }catch(_){}
     if(inv&&on) Promise.resolve(inv('media_clipboard_hotkey_set_enabled',{enabled:true}))
       .then(r=>{ if(r!==true) throw Error('unconfirmed'); })
       .catch(()=>{ try{ localStorage.setItem(HOTKEY_KEY,'false'); }catch(_){} }); }
+
+  /* ── every copied picture (1.0.190 initClipboardAutomation; owner approval 2026-12-25, mock
+     `media-clipboard-monitoring`): with "Prepare every picture I copy" on (its saved preference, off until the person
+     turns it on), the Mac is asked every 0.8 s whether the clipboard changed. A new picture is prepared as ⌃⇧C would
+     and put back on the clipboard. While the switch is off, or the licence is not active, there is no timer and
+     nothing is asked or read; copied text is never read; what was copied is never logged. It stands aside while the
+     capture bar takes copied pictures, and turns itself off on a Mac that cannot report clipboard changes. ── */
+  const MON_KEY='officekit.media.clipboardAutomation';
+  const MON={rev:null,skip:false,busy:false,work:false,timer:0,wait:false,bad:''};
+  const monOn=()=>{ try{ return localStorage.getItem(MON_KEY)==='true'; }catch(_){ return false; } };
+  const monStore=on=>{ try{ localStorage.setItem(MON_KEY,String(on)); }catch(_){ /* it lasts until the app quits */ } };
+  const monShow=()=>{ if(here()&&R.tab!=='Prepare'&&R.draw&&!v0busy()) R.draw(); };
+  const monRowHTML=()=>{ const on=monOn(), usual='Each copied picture is replaced by the prepared one, ready to paste. Text is never read. Works while OfficeKit is open.';
+    const says=MON.bad?`<span class="fi-bad">${MON.bad}</span>`:`<span>${!on?usual:MON.wait?'Waiting: copied pictures go to the capture bar while it is on.':MON.skip?'The next picture you copy is left as it is. After that one, pictures are prepared again.':`${usual} <a class="link" data-fi="skipnext">Skip the next picture</a>`}</span>`;
+    return `<div class="mt-wrow"><div class="fn"><b>Prepare every picture I copy</b>${says}</div><span class="pg-swc" role="switch" tabindex="0" data-fk="monitor" data-v="${on?'off':'on'}" aria-label="Prepare every picture I copy" aria-checked="${on}"><span class="sw"></span></span></div>`; };
+  function monStop(){ clearInterval(MON.timer); MON.timer=0; MON.rev=null; MON.skip=false; MON.wait=false; }
+  // The one place the timer starts: only with the switch on, in the desktop app, with an active licence.
+  function monSync(){
+    const want=monOn()&&unlocked()&&!!nativeInvoke();
+    if(want&&!MON.timer) MON.timer=setInterval(()=>{ void monCheck(); },800);
+    else if(!want&&MON.timer) monStop();
+  }
+  // The change count could not be read. Without a licence that is a state: the timer stops and the choice is kept.
+  function monFail(e){
+    const lic=/license_required/i.test((e&&e.message)||(typeof e==='string'?e:''));
+    monStop(); if(lic) return;
+    monStore(false); MON.bad='This Mac did not let OfficeKit see when the clipboard changes.';
+    window.OfficeKitToastError('Copied pictures can’t be watched on this Mac.'); monShow();
+  }
+  async function monCheck(){
+    const inv=nativeInvoke();
+    if(!inv||!monOn()||!unlocked()){ if(MON.timer) monStop(); return; }
+    if(document.hidden||MON.busy||hotkeyBusy) return;
+    MON.busy=true;
+    try{
+      const owns=await Promise.resolve(inv('capture_bar_owns_clipboard')).catch(()=>false)===true;
+      if(owns!==MON.wait){ MON.wait=owns; monShow(); }
+      if(owns){ MON.rev=null; return; }
+      let rev; try{ rev=await inv('media_clipboard_revision'); if(!Number.isSafeInteger(rev)) throw Error('unavailable'); }catch(e){ return monFail(e); }
+      if(MON.rev===null){ MON.rev=rev; return; }
+      if(rev===MON.rev) return;
+      MON.rev=rev;
+      // Only a picture is read. Text, or anything that is not a readable picture, is left alone and nothing is said.
+      let file=null; try{ file=NB.clipboardImage&&await NB.clipboardImage.read(); }catch(_){ file=null; }
+      if(!file) return;
+      if(MON.skip){ MON.skip=false; monShow(); return; }
+      MON.work=true;
+      const r=await prepareClipboardImage(file,true);
+      if(!r) return;
+      MON.rev=await Promise.resolve(inv('media_clipboard_revision')).then(x=>Number.isSafeInteger(x)?x:null,()=>null);
+      toast(`Copied picture prepared · ${M.size(file.size)} → ${M.size(r.outputBytes)}. Ready to paste.`);
+    }catch(e){
+      const m=(e&&e.message)||'';
+      if(!/clipboard.*image|image.*clipboard|clipboard.*contain/i.test(m)&&(e&&e.name)!=='NotAllowedError') window.OfficeKitToastError(m||'The copied picture could not be prepared.');
+    }finally{ MON.busy=false; MON.work=false; }
+  }
+  async function setMonitor(on){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Turn this on in the OfficeKit desktop app.',true); return R.draw(); }
+    MON.bad='';
+    if(!on){ monStore(false); monStop(); autoSay('Copied pictures are no longer watched.'); return R.draw(); }
+    try{ const rev=await inv('media_clipboard_revision'); if(!Number.isSafeInteger(rev)) throw Error('unavailable');
+      monStore(true); monSync(); MON.rev=rev; MON.skip=false; autoSay('Watching for copied pictures. Copied text is never read.'); }
+    catch(e){ autoSay(''); monFail(e); }
+    if(here()) R.draw();
+  }
+  // A switch left on starts with the app once the licence is known, and stops and starts with the licence after that.
+  const setLic_mon=setLic; setLic=function(){ const r=setLic_mon.apply(this,arguments); monSync(); return r; };
+  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); monSync(); })();
 
   /* ── run, cancel, save (1.0.190 run / cancel / saveReady / saveOne) ── */
   // Jobs for Activity (Phase E): the operation, state, times and file count only (1.0.190 started its activity the same way).
   const RUNS=OfficeKitTasks.recorder();
   window.OfficeKitMediaRuns=Object.freeze({list:RUNS.list});
   function operationsFor(file){
+    if(R.pipe) return clone(R.pipe.operations);
     const k=kindOfFile(file);
     if(k===R.kind) return [{operationId:R.opId,options:clone(R.options)}];
     const d=R.drafts[k]; if(d) return [{operationId:d.opId,options:clone(d.options)}];
@@ -52146,12 +52558,15 @@ if(OfficeKitData.source==='real'){
   }
   async function run({retryFileId=null}={}){
     const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link&&!R.staged)) return;
+    const pipe=R.pipe, named=pipe&&pipe.outputNameTemplate?{outputNameTemplate:pipe.outputNameTemplate}:{};
+    if(pipe&&R.link){ say('Public link imports are only available in a manual operation, not a saved pipeline.','bad'); return; }
     if(R.jsonBad){ say('Operation settings must be a valid JSON object.','bad'); return; }
-    const why=M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
-    remember();
+    const why=pipe?'':M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
+    if(!pipe) remember();
     const files=R.files.filter(f=>retryFileId?f.id===retryFileId:f.checked!==false);
+    if(pipe&&(files.some(f=>kindOfFile(f)!==pipe.media)||!retryFileId&&R.staged&&pipe.media!=='image')){ say(`The selected files do not all match the ${pipe.media} pipeline.`,'bad'); return; }
     let items;
-    try{ items=files.map(f=>({source:{kind:'selection',selectionId:f.selectionId,fileId:f.id},operations:operationsFor(f)}));
+    try{ items=files.map(f=>({source:{kind:'selection',selectionId:f.selectionId,fileId:f.id},operations:operationsFor(f),...named}));
       if(items.some(x=>x.operations.some(s=>!(op(s.operationId)||{}).available))) throw Error('One selected media type has no available operation. Review its settings.'); }
     catch(e){ say(e.message,'bad'); return; }
     if(!retryFileId&&R.link) items.push({source:{kind:'import',importId:R.link.importId},operations:[{operationId:R.opId,options:clone(R.options)}]});
@@ -52162,7 +52577,7 @@ if(OfficeKitData.source==='real'){
     if(overlay&&!R.watermark){ say('Choose a logo before preparing watermark copies.','bad'); return; }
     R.retained=retryFileId?R.items.filter(x=>x.fileId!==retryFileId):[]; if(!retryFileId) R.sent=null;
     if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
-    const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
+    const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=pipe?pipe.name:o.label;
     R.running=true; R.stopping=false; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
     let final=null; const run=RUNS.start('media_toolkit',label,{unit:'files',total:items.length,done:0,cancel:()=>R.jobId?cancel():false});
     try{
@@ -52186,6 +52601,7 @@ if(OfficeKitData.source==='real'){
         else { R.status=`Job ${final.state}.${final.state==='cancelled'?'':' Review each file result below.'}`; R.tone=final.state==='cancelled'?'':'bad'; }
         R.latest=`${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} · ${label} · ${final.progress} of ${final.total} files · ${final.state}. Detailed results are shown in Prepare.`;
         notify({title:ok?`${t.n} finished`:`${t.n} couldn’t finish`,body:head,tool:'media_toolkit',bad:!ok,away:!here()}); }
+      if(R.tab!=='Prepare') autoSay(R.status,R.tone==='bad'); // a job a zone started ends where the zone is
       R.progress=''; if(here()) R.draw(); syncDrop(); }
   }
   const itemKind=x=>{ const f=R.files.find(y=>y.id===x.fileId); return f?kindOfFile(f):M.kindOf(MC,x.name); };
@@ -52209,10 +52625,54 @@ if(OfficeKitData.source==='real'){
       }catch(e){ say(e.message||'The result could not be saved.','bad'); return; }
     }
   }
+  /* ── After saving (1.0.190 loadHandoffs / appendHandoff; owner approval 2026-12-25, mock `media-open-result`): a saved
+     copy can go straight on to a shelf app, to Dropshare or to one of the person's Shortcuts. What this Mac has is read
+     once (R.hand); one menu in the result card chooses for the whole batch (R.after: an app's id or `shortcut:<name>`,
+     kept on this Mac), and with a choice each finished file gets "Save and continue". The shell asks where to save,
+     saves, and hands on that saved copy, never the original. App and Shortcut names come from the system: always esc(). ── */
+  const AFTER_KEY='officekit.media.afterSaving';
+  const AFTER_APPS=[['yoink','Add to Yoink'],['dropover','Add to Dropover'],['dockside','Add to Dockside'],['atoll','Add to Atoll'],['dropshare','Upload with Dropshare…']];
+  const afterName=v=>v.startsWith('shortcut:')?`the Shortcut “${v.slice(9)}”`:v[0].toUpperCase()+v.slice(1);
+  function afterChoices(){
+    const h=R.hand; if(!h||!h.available) return {apps:[],shortcuts:[]};
+    return {apps:AFTER_APPS.filter(([id])=>!!h.apps&&h.apps[id]===true),shortcuts:(Array.isArray(h.shortcuts)?h.shortcuts:[]).filter(n=>typeof n==='string'&&n).map(n=>[`shortcut:${n}`,`Run Shortcut: ${n}`])};
+  }
+  const afterValid=v=>{ const c=afterChoices(); return [...c.apps,...c.shortcuts].some(x=>x[0]===v); };
+  async function loadHand(){
+    const inv=nativeInvoke(); if(!inv||!unlocked()||R.hand!==undefined||R.handBusy) return;
+    R.handBusy=true;
+    try{ const h=await inv('media_handoff_capabilities'); R.hand=h&&typeof h==='object'?h:null; }catch(_){ R.hand=null; }
+    R.handBusy=false;
+    let last=''; try{ last=localStorage.getItem(AFTER_KEY)||''; }catch(_){ /* it starts on "Do nothing more" */ }
+    R.after=afterValid(last)?last:'';
+    if(here()&&R.finished&&R.draw) R.draw();
+  }
+  function setAfter(v){ R.after=afterValid(v)?v:''; try{ localStorage.setItem(AFTER_KEY,R.after); }catch(_){ /* it lasts until the app quits */ } }
+  const afterHTML=()=>{ const c=afterChoices(), opt=([v,l])=>`<option value="${esc(v)}"${v===R.after?' selected':''}>${esc(l)}</option>`;
+    if(!c.apps.length&&!c.shortcuts.length) return R.hand&&R.hand.available?'<p class="faint" style="font-size:12.5px;margin-top:12px">To send a saved copy straight on, make a Shortcut in the Shortcuts app, or install Yoink, Dropover, Dockside, Atoll or Dropshare.</p>':'';
+    return `<div class="mt-step" style="margin-top:12px"><span>After saving</span><div class="input sel"><select data-fk="after" aria-label="After saving"><option value="">Do nothing more</option>${c.apps.length?`<optgroup label="Apps">${c.apps.map(opt).join('')}</optgroup>`:''}${c.shortcuts.length?`<optgroup label="Shortcuts">${c.shortcuts.map(opt).join('')}</optgroup>`:''}</select></div></div>`; };
+  // Three ends: handed on (said once in the status line), cancelled (nothing saved), saved but not taken (the alert).
+  async function handOn(x){
+    const inv=nativeInvoke(), to=R.after; if(!inv||!to||!afterValid(to)||R.handing) return;
+    const sc=to.startsWith('shortcut:'), who=afterName(to); R.handing=true;
+    try{
+      const r=await inv('media_handoff_open',{artifactId:x.artifactId,suggestedName:x.outputName,destination:sc?'shortcut':to,shortcutName:sc?to.slice(9):null})||{};
+      if(r.state==='cancelled'){ say(`Save cancelled for ${x.outputName}. No copy was saved.`); return; }
+      const name=typeof r.savedName==='string'&&r.savedName?r.savedName:x.outputName;
+      R.saves.set(x.artifactId,{state:'saved'}); R.lastSaved=false; // "Show in Finder" is for a copy the Save dialog wrote
+      if(r.state==='handoff-requested'){ say(`Saved ${name} and passed it to ${who}.`,'ok'); return; }
+      say('');
+      window.OfficeKitToastError(sc&&/took too long/i.test(r.message||'')?'The Shortcut took too long. The saved copy is still there.':`${name} is saved, but ${who} did not take it. Open it from where you saved it.`);
+    }catch(e){
+      const m=(e&&e.message)||(typeof e==='string'?e:'');
+      if(/no longer available/i.test(m)){ R.saves.set(x.artifactId,{state:'missing'}); say(`${x.outputName} is no longer available. Run this file again to create a fresh copy.`,'bad'); return; }
+      say(''); window.OfficeKitToastError(`${(m||'The prepared copy could not be handed on').replace(/\.$/,'')}.`);
+    }finally{ R.handing=false; }
+  }
   async function reset(){
     if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
     clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; } await clearStaged();
-    Object.assign(R,{files:[],items:[],retained:[],sent:null,drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear(); PAGES.clear();
+    Object.assign(R,{files:[],items:[],retained:[],sent:null,drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false,pipe:null}); R.saves.clear(); PAGES.clear();
     if(R.caps) selectKind(R.kind,true); say('Selection cleared. Original files and prepared copies remain in place.');
   }
 
@@ -52408,7 +52868,7 @@ if(OfficeKitData.source==='real'){
   }
   // A mix of tasks, or a batch that didn't shrink, wasn't "compressed": it is ready.
   function doneVerb(all){
-    const v=M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
+    const v=R.pipe?'prepared':M.resultVerb(MC,R.opId,R.options), ok=all.filter(x=>x.state==='ready'), add=k=>ok.reduce((a,x)=>a+(+x[k]||0),0);
     if(ok.length&&ok.length===all.length&&ok.every(M.kept)) return M.KEPT;
     return new Set(all.map(itemKind)).size>1||v==='compressed'&&ok.length&&add('outputBytes')>=add('inputBytes')?'ready':v;
   }
@@ -52417,13 +52877,15 @@ if(OfficeKitData.source==='real'){
     const measured=ready.filter(x=>Number.isSafeInteger(x.inputBytes)&&Number.isSafeInteger(x.outputBytes));
     const sv=ready.length&&measured.length===ready.length?M.saving(measured.reduce((a,x)=>a+x.inputBytes,0),measured.reduce((a,x)=>a+x.outputBytes,0)):'';
     const failed=all.length-ready.length, canRetry=x=>['failed','cancelled'].includes(x.state)&&R.files.some(f=>f.id===x.fileId);
+    const go=!!R.after&&afterValid(R.after); // an "After saving" choice: each copy not saved yet can be saved and handed on
     const rows=all.map(x=>{ const s=(R.saves.get(x.artifactId)||{}).state;
-      const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
+      const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`${go?`<a class="row-act" data-fi="save2" data-a="${esc(x.artifactId)}">Save and continue</a>`:''}<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
         :`<span class="fi-bad">${esc(M.failure(MC,x))}</span>${canRetry(x)||s==='missing'?`<a class="link" data-fi="retry" data-f="${esc(x.fileId)}">Try this file again</a>`:''}`}</div>`; }).join('');
     return `<div class="card mt-done"><h2>${esc(M.batchHeadline({ok:ready.length,total:all.length,noun,many,verb}))}</h2>
       ${sv||failed&&ready.length?`<p class="muted" style="font-size:13px">${esc([sv,failed&&ready.length?'Download saves only the files that worked.':''].filter(Boolean).join(' '))}</p>`:''}
       <p class="faint" style="font-size:12.5px">${ready.length>1||all.length>1?'Your originals are unchanged.':'Your original is unchanged.'} Results stay available for 30 minutes or until OfficeKit closes.</p>
       <div class="rlist">${rows}</div>
+      ${afterHTML()}
       <p style="margin-top:12px;font-size:13px">${R.files.length?'<a class="link" data-fi="again">Change the tasks and run again</a> · ':''}<a class="link" data-fi="more">Prepare more ${esc(many)}</a></p></div>`;
   }
   /* A link and the Screenshot Editor's edited copy are for one job, so they leave the batch once the job is accepted.
@@ -52431,33 +52893,41 @@ if(OfficeKitData.source==='real'){
      screen: 1.0.190 showed the result whenever a job had finished, with or without a file still chosen. */
   const sentOf=(link,staged)=>link||staged?{link:link?{host:String(link.host||'')}:null,staged:staged?{filename:String(staged.filename||'')}:null}:null;
   const jobShown=()=>!!(R.running||R.finished&&R.items.length);
+  // A pipeline in one line: its kind, its steps in order, and how its copies are named (1.0.190 renderPipelines).
+  const pipeLine=p=>`${String(p.media).toUpperCase()} · ${p.operations.map(s=>autoName(s.operationId)).join(' → ')} · ${p.outputNameTemplate||'numbered copy'}`;
+  const pipeHTML=()=>R.pipe?`<div class="fi-fbar mt-pipe">${ico('sliders')}<div><b>“${esc(R.pipe.name)}” selected</b><span class="faint">${esc(pipeLine(R.pipe))} · It runs locally and remains paused for automatic triggers.</span></div><a class="link" data-fi="unpipe" style="margin-left:auto"${R.running?' aria-disabled="true"':''}>Clear</a></div>`:'';
   function prepareHTML(){
     const sent=jobShown()&&R.sent||{}, present=R.files.length||R.link||R.staged||jobShown();
     const drop=`<div class="drop fi-tall" data-drop><span class="di">${ico('drop')}</span><div><b>Drop images, videos, PDFs or audio</b><span>Up to 30 files. Types can be mixed. Originals are never changed.</span></div><button class="btn" data-fi="choose">${ico('plus')}Choose files…</button></div>`;
-    if(!present) return `${drop}${linkHTML()}`;
+    if(!present) return `${R.pipe?`<div style="margin-bottom:12px">${pipeHTML()}</div>`:''}${drop}${linkHTML()}`;
     const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0)+(R.staged?R.staged.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link||sent.link?1:0)+(R.staged||sent.staged?1:0);
     const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:sent.link?`link from ${sent.link.host}`:'',R.staged?`${R.staged.filename} · edited copy · expires in ${Number(R.staged.expiresInSeconds)||0} seconds`:sent.staged?`${sent.staged.filename} · edited copy`:''].filter(Boolean).join(' · ');
     const strip=`<div class="mt-strip"><span class="mt-sum">${esc(sum)}</span><a class="link" data-fi="panel" aria-expanded="${R.panel}">${R.panel?'Done':'Add or remove'}</a></div>`;
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span data-lookd="${esc(lookKey(f))}">${esc(lookText(f,M.size(f.size_bytes)||'Size unavailable'))}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
-    const looks=looksHTML(), work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${kindTabs()}<div class="${looks?'mt-work':''}">${looks?`<div>${looks}</div>`:''}<div>${tilesHTML()}${settingsHTML()}</div></div>`;
+    const looks=looksHTML(), work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${kindTabs()}<div class="${looks?'mt-work':''}">${looks?`<div>${looks}</div>`:''}<div>${R.pipe?pipeHTML():tilesHTML()+settingsHTML()}</div></div>`;
     return `${strip}${panel}<div>${work}</div>`;
   }
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
      saved recipe (/api/media-pipelines) of one to eight steps; the shell asks for the folder, watches it while the app is
      open and gives the page its name only. ── */
-  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,busy:false,timer:0,clip:''};
+  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,ok:false,busy:false,timer:0,clip:'',zones:null,zname:'',zpipe:'',zbusy:false,finder:undefined,finderBusy:false,finderErr:''};
   const askPaid=spec=>{ const t=BYID[spec.id]; return !t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
-  const autoSay=(text,bad=false)=>{ AU.msg=text; AU.bad=bad; };
+  const autoSay=(text,bad=false,ok=false)=>{ AU.msg=text; AU.bad=bad; AU.ok=ok; };
   const autoOps=kind=>(MC.taskTiles[kind]||[]).flatMap(tile=>tile.ops.map(op).filter(o=>o&&o.available&&!/watermark-overlay$/.test(o.id)&&!M.problem(MC,o.id,startOptions(o.id))).map(o=>[o.id,tile.ops.length>1&&MC.variantLabels[o.id]?`${tile.title} · ${MC.variantLabels[o.id]}`:tile.title]));
   const autoName=id=>{ for(const k of MC.kinds){ const hit=autoOps(k).find(x=>x[0]===id); if(hit) return hit[1]; } return (op(id)||{}).label||id; };
   const autoSelect=(attr,label,value,kinds,first)=>`<div class="input sel"><select ${attr} aria-label="${label}">${first?`<option value="">${first}</option>`:''}${kinds.map(k=>{ const list=autoOps(k); return list.length?`<optgroup label="${esc(M.KIND_LABEL[k])}">${list.map(([id,l])=>`<option value="${id}"${id===value?' selected':''}>${esc(l)}</option>`).join('')}</optgroup>`:''; }).join('')}</select></div>`;
   const kindOfOp=id=>MC.kinds.find(k=>autoOps(k).some(x=>x[0]===id));
   async function autoLoad(quiet){
+    const finder=finderLoad(); // the switch is dimmed from now until Finder has answered
     try{ const [w,r,b]=await Promise.all([api('/api/media-folder-watches',undefined,'Watched folders could not be read.'),api('/api/media-pipelines',undefined,'Saved recipes could not be read.'),api('/api/media-pipeline-triggers',undefined,'The clipboard setting could not be read.')].map(p=>p.then(x=>x.json())));
       AU.watches=Array.isArray(w)?w:[]; AU.recipes=Array.isArray(r)?r:[]; const c=AU.recipes.find(x=>b&&x.id===b.clipboard); AU.clip=c&&c.operations.length===1?c.operations[0].operationId:'image-optimize'; if(!quiet&&AU.bad) autoSay(''); }
     catch(e){ if(!quiet){ AU.watches=AU.watches||[]; autoSay(e.message,true); } }
+    // The zones are read on their own: a service without them still shows the folders and the pipelines.
+    try{ const z=await (await api('/api/media-preset-zones',undefined,'Preset zones could not be loaded.')).json(); AU.zones=Array.isArray(z)?z:[]; }
+    catch(e){ AU.zones=AU.zones||[]; if(!quiet&&!AU.bad) autoSay(e.message,true); }
+    await finder;
     if(here()&&R.tab!=='Prepare') R.draw();
   }
   function autoTick(){ clearTimeout(AU.timer); if(!here()||R.tab==='Prepare'||!(AU.watches||[]).some(w=>w.state==='watching')) return;
@@ -52493,6 +52963,90 @@ if(OfficeKitData.source==='real'){
   async function setClip(id){
     try{ const r=await autoRecipe([id]); await api('/api/media-pipeline-triggers/clipboard',json('',{pipelineId:r.id},'PUT'),'This could not be saved.'); AU.clip=id; autoSay(`⌃⇧C now does this: ${autoName(id)}.`); }
     catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  /* ── Finder's right-click menu (1.0.190 initFinderAction; owner approval 2026-12-25, mock `media-finder-quick-action`):
+     one switch for the Quick Action "Optimize Image with OfficeKit". Its state is read from the Mac each time the tab
+     opens (AU.finder: on, off, taken = another Quick Action has the name, unread, none = not a Mac); on adds it and
+     off removes it. A failed change is the alert toast and a line under the row's name, until the next try. ── */
+  const finderText=e=>(e&&e.message)||(typeof e==='string'?e:'');
+  const finderHTML=()=>{ if(AU.finder==='none') return '';
+    const on=AU.finder==='on', stuck=AU.finder==='taken'||AU.finder==='unread';
+    const bad=AU.finder==='taken'?'Finder already has a different Quick Action with this name. OfficeKit will not replace one it did not add; remove it in Finder first.':AU.finder==='unread'?'OfficeKit could not see whether this is in Finder. Open Automatic again to try once more.':AU.finderErr;
+    return `<div class="card mt-ac"><h2>In Finder’s right-click menu</h2><div class="mt-wrow"><div class="fn"><b>Optimize Image with OfficeKit</b>${bad?`<span class="fi-bad">${bad}</span>`:'<span>Select pictures in Finder, right-click and choose Quick Actions. A smaller, numbered copy is saved beside each one.</span>'}</div><span class="pg-swc" role="switch" tabindex="0" data-fk="finder" data-v="${on?'off':'on'}" aria-label="Optimize Image with OfficeKit in Finder" aria-checked="${on}"${AU.finderBusy||stuck?' aria-disabled="true"':''}><span class="sw"></span></span></div></div>`; };
+  async function finderLoad(){
+    const inv=nativeInvoke(); if(!inv||!unlocked()) return;
+    AU.finderBusy=true;
+    try{ AU.finder=await inv('media_finder_action_status')==='installed'?'on':'off'; }
+    catch(e){ const m=finderText(e); AU.finder=/already uses the OfficeKit name/i.test(m)?'taken':/supported on macOS/i.test(m)?'none':'unread'; }
+    finally{ AU.finderBusy=false; }
+  }
+  async function setFinder(on){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Turn this on in the OfficeKit desktop app.',true); return R.draw(); }
+    if(AU.finderBusy) return;
+    if(AU.finder===undefined) await finderLoad(); // pressed before the tab read it
+    if(AU.finder!==(on?'off':'on')){ if(here()) R.draw(); return; }
+    AU.finderBusy=true; AU.finderErr=''; if(here()) R.draw();
+    let failed=null;
+    try{ await inv(on?'media_finder_action_install':'media_finder_action_remove'); }catch(e){ failed=e; }
+    await finderLoad(); // what Finder has now, whether the change worked or not
+    if(!failed&&AU.finder===(on?'on':'off')) autoSay(on?'Added to Finder. Right-click a picture, then Quick Actions › Optimize Image with OfficeKit.':'Removed from Finder. Your pictures and their copies stay where they are.',false,on);
+    else { autoSay('');
+      if(AU.finder===(on?'off':'on')) AU.finderErr=on?'It could not be added to Finder. Turn it on to try again.':'It could not be removed from Finder. Turn it off to try again.';
+      window.OfficeKitToastError(`${(finderText(failed)||(on?'The Finder Quick Action could not be installed':'The Finder Quick Action could not be removed')).replace(/\.$/,'')}.`); }
+    if(here()) R.draw();
+  }
+  /* Saved pipelines (1.0.190 renderPipelines / savePipeline / deletePipeline): every one the local service keeps, also
+     those made here for a folder or for ⌃⇧C, or by the command line or an agent. "Use pipeline" takes one to Prepare for
+     the files chosen there; Delete asks the service, which refuses one a zone or a trigger still uses. */
+  async function autoSave(){
+    if(AU.busy||!AU.steps.length) return; AU.busy=true; const had=AU.recipes.length;
+    try{ const p=await autoRecipe(AU.steps);
+      if(AU.recipes.length===had) autoSay(`“${p.name}” is already saved.`);
+      else { if(!R.running&&pipeReady(p)) usePipe(p); autoSay(`“${p.name}” saved paused. Choose files and run it when ready.`); } }
+    catch(e){ autoSay(e.message,true); }
+    finally{ AU.busy=false; if(here()) R.draw(); }
+  }
+  async function autoDelete(id){
+    try{ await api(`/api/media-pipelines/${encodeURIComponent(id)}`,{method:'DELETE'},'The pipeline could not be deleted.'); AU.recipes=AU.recipes.filter(x=>x.id!==id); if(R.pipe&&R.pipe.id===id&&!R.running) dropPipe(); autoSay('Pipeline deleted. Files and previous results are unchanged.'); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  function pipesHTML(){
+    const rows=AU.recipes.map(p=>{ const ok=pipeReady(p), on=!!R.pipe&&R.pipe.id===p.id;
+      return `<div class="mt-wrow" data-pipe="${esc(p.id)}"><div class="fn"><b>${esc(p.name)}</b><span>${esc(pipeLine(p))}${ok?'':' · has a step this Mac cannot run'}</span></div><span class="chip-n">Paused</span><button class="row-act" data-fi="usepipe" data-p="${esc(p.id)}" aria-label="${on?'Selected':'Use pipeline'}: ${esc(p.name)}"${ok&&!R.running?'':' disabled style="opacity:.45;cursor:default"'}>${on?'Selected':'Use pipeline'}</button><button class="row-act" data-fi="delpipe" data-p="${esc(p.id)}" aria-label="Delete pipeline ${esc(p.name)}">Delete</button></div>`; }).join('');
+    return `<div class="card mt-ac"><h2>Saved pipelines</h2><p class="mt-p">Save local recipes and run them on selected files. Every pipeline starts paused: it runs when you use it, or for a folder or a shortcut you set up. Files are processed on this device. Original files are preserved.</p>
+      ${rows?`<div class="mt-list" style="margin-top:10px">${rows}</div>`:AU.watches?'<p class="help" style="margin-top:10px">No saved pipelines yet.</p>':''}
+      ${AU.steps.length?`<p class="help" style="margin-top:10px"><a class="link acc" data-fi="savepipe">Save paused pipeline</a> <span class="faint">from the steps chosen above: ${esc(AU.steps.map(autoName).join(', then '))}</span></p>`:''}</div>`;
+  }
+  /* Preset zones (1.0.190 renderPresetZones / createPresetZone / updatePresetZone / deletePresetZone): a named drop area
+     bound to a saved pipeline. A zone is off until it is enabled, for this session only; while it is on and this tab
+     shows, files dropped on it become the batch and its pipeline runs on them at once (zoneDrop). "Use preset" takes the
+     pipeline to Prepare instead. */
+  const zoneOf=id=>(AU.zones||[]).find(z=>z.id===id);
+  async function zoneAdd(){
+    const name=AU.zname.trim(), pipelineId=AU.zpipe;
+    if(!name||!pipelineId){ autoSay('Enter a zone name and choose a saved pipeline.',true); return R.draw(); }
+    if(AU.zbusy) return; AU.zbusy=true;
+    try{ const z=await (await api('/api/media-preset-zones',json('',{name,pipelineId}),'The preset zone could not be saved.')).json(); AU.zones=[...(AU.zones||[]),z]; AU.zname=''; autoSay(`“${z.name}” saved off. Enable it for this session when ready.`); }
+    catch(e){ autoSay(e.message,true); }
+    finally{ AU.zbusy=false; if(here()) R.draw(); }
+  }
+  async function zoneSet(id){
+    const z=zoneOf(id); if(!z) return; const enabled=!z.enabled;
+    try{ const got=await (await api(`/api/media-preset-zones/${encodeURIComponent(id)}`,json('',{enabled},'PATCH'),'The preset zone could not be updated.')).json(); AU.zones=AU.zones.map(x=>x.id===id?got:x); autoSay(enabled?'Preset zone enabled for this session.':'Preset zone turned off.'); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  async function zoneRemove(id){
+    try{ await api(`/api/media-preset-zones/${encodeURIComponent(id)}`,{method:'DELETE'},'The preset zone could not be removed.'); AU.zones=(AU.zones||[]).filter(x=>x.id!==id); autoSay('Preset zone removed. Its pipeline and files are unchanged.'); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  function zonesHTML(){
+    const ready=AU.recipes.filter(pipeReady), off=' disabled style="opacity:.45;cursor:default"'; if(!ready.some(p=>p.id===AU.zpipe)) AU.zpipe='';
+    const rows=(AU.zones||[]).map(z=>{ const p=AU.recipes.find(x=>x.id===z.pipelineId), ok=pipeReady(p), on=!!z.enabled&&ok;
+      return `<div class="mt-zone" data-zone="${esc(z.id)}"><div class="mt-wrow"><div class="fn"><b>${esc(z.name)}</b><span>${p?esc(`${p.name} · ${String(p.media).toUpperCase()}`):'Saved pipeline is unavailable.'}</span></div><span class="${z.enabled?'chip-ok':'chip-n'}">${z.enabled?'Enabled · this session':'Off'}</span><button class="row-act" data-fi="zuse" data-z="${esc(z.id)}" aria-label="Use preset ${esc(z.name)}"${p&&!R.running?'':off}>Use preset</button><button class="row-act" data-fi="ztog" data-z="${esc(z.id)}" aria-label="${z.enabled?'Turn off':'Enable for session'}: ${esc(z.name)}"${ok&&!R.running?'':off}>${z.enabled?'Turn off':'Enable for session'}</button><button class="row-act" data-fi="zrem" data-z="${esc(z.id)}" aria-label="Remove preset zone ${esc(z.name)}">Remove</button></div>
+        <div class="mt-zdrop${on?' on':''}" data-zone-id="${esc(z.id)}">${on?'Drop supported files here to prepare copies automatically':'Enable this zone to drop files on it'}</div></div>`; }).join('');
+    return `<div class="card mt-ac"><h2>Preset zones</h2><p class="mt-p">Bind a named drop target to a saved pipeline. Enablement lasts for this session. Dropped files run locally and produce a separate copy to review and save; use “Use preset” to load the pipeline into Prepare instead.</p>
+      <div class="mt-step" style="margin-top:12px"><span>New zone</span><div class="input"><input type="text" data-fiin="zname" value="${esc(AU.zname)}" maxlength="48" placeholder="Zone name" aria-label="Preset zone name"></div><div class="input sel"><select data-fk="zpipe" aria-label="Pipeline for preset zone"><option value="">Choose a saved pipeline</option>${ready.map(p=>`<option value="${esc(p.id)}"${p.id===AU.zpipe?' selected':''}>${esc(`${p.name} · ${String(p.media).toUpperCase()}`)}</option>`).join('')}</select></div></div>
+      <p class="help" style="margin-top:10px"><a class="link acc" data-fi="addzone">Add zone</a> <span class="faint">All zones start off. Enable one for this session to register its drop target.</span></p>
+      ${AU.zones?`<div class="mt-list" role="group" aria-label="Preset zones" style="margin-top:10px">${rows||'<p class="help">No preset zones yet.</p>'}</div>`:''}</div>`;
+  }
+  // What the last job did, said where the automatic ways of starting one are (1.0.190 "Latest outcome"; run() writes it).
+  const latestHTML=()=>`<div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p" data-mt="latest">${R.latest?esc(R.latest):'No preparation run in this session yet. Results appear after you prepare files.'}</p></div>`;
   function autoHTML(){
     const all=ops(), ready=all.filter(o=>o.available).length, saved=Object.keys(R.defaults), kinds=MC.kinds.filter(k=>autoOps(k).length);
     if(!AU.steps.length||AU.steps.some(id=>!kindOfOp(id))) AU.steps=autoOps('image').length?[(autoOps('image').find(x=>x[0]==='image-optimize')||autoOps('image')[0])[0]]:[];
@@ -52506,19 +53060,26 @@ if(OfficeKitData.source==='real'){
         ${AU.steps.length<8&&autoOps(kind).length>1?`<div class="mt-step"><span></span>${autoSelect('data-fk="step:add"','Add a step','',[kind],'+ Then also…')}</div>`:''}</div>
         <button class="btn" data-fi="watch"${AU.busy?' disabled':''}>${ico('folder')}Choose folder…</button><p class="help">Only ${many} in that folder are used. Each step uses the settings you saved for it under Prepare.</p></div>`:R.caps?'<p class="help">No task is available on this Mac.</p>':R.capsErr?'':`<p class="faint">Reading what this Mac can do…</p>`}</div>
       <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
+        ${monRowHTML()}
         ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
+      ${finderHTML()}
+      ${pipesHTML()}
+      ${zonesHTML()}
       ${saved.length?`<div class="card mt-ac"><h2>Settings you saved</h2><div class="mt-list">${saved.map(id=>`<div class="mt-wrow"><div class="fn"><b>${esc(autoName(id))}</b><span>${esc(M.KIND_LABEL[id.split('-')[0]]||'')}</span></div><button class="row-act" data-fi="usedef" data-o="${esc(id)}">Open</button></div>`).join('')}</div><p class="help" style="margin-top:8px"><a class="link" data-fi="cleardef">Forget them all</a></p></div>`:''}
+      ${latestHTML()}
       <details class="mt-link"><summary>For AI agents and the command line</summary><p class="help">The same tasks run from <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span>, also as an MCP server with <span class="mono">--mcp-server</span>. ${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p></details>`;
   }
 
   BESPOKE['media-toolkit']=(spec,v,t)=>{
     const draw=()=>{ if(!here()) return; FI.bar=null;
+      // Automatic is a long page whose rows redraw it: the place on the page is kept, so a zone switched on stays in view.
+      const sc=$('#scroll'), keep=sc&&R.tab!=='Prepare'&&R.shown===R.tab?sc.scrollTop:null; R.shown=R.tab;
       v.innerHTML=`<div class="tool wide mt" style="max-width:1080px"><div class="ttabs" role="tablist">${[['Prepare','Prepare'],['Automations','Automatic']].map(([x,l])=>`<button role="tab" aria-selected="${x===R.tab}" data-fi="tab" data-t="${x}">${l}</button>`).join('')}</div><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}
         ${R.tab==='Prepare'?prepareHTML():autoHTML()}</div>`;
-      hydrate(v); bar(); syncDrop(); autoTick(); };
+      hydrate(v); if(keep) sc.scrollTop=keep; bar(); syncDrop(); autoTick(); };
     const bar=()=>{ if(!here()) return;
       FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
-      if(R.tab!=='Prepare') return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
+      if(R.tab!=='Prepare'&&!R.running) return ownBar(esc(AU.msg),[],AU.bad?'bad':AU.ok?'ok':'');
       if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:R.stopping?'Stopping…':'Cancel',dis:R.stopping,fn:cancel}]);
       const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
@@ -52527,7 +53088,12 @@ if(OfficeKitData.source==='real'){
         // Download here is for the copies not saved yet, so it never becomes "Show in Finder" for one that is (results.js savedBar).
         if(n){ savedEnd(); btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))}); }
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
-      const err=R.caps?settingsProblem(R.opId):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
+      const total=checked().length+(R.link?1:0)+(R.staged?1:0);
+      // A pipeline is run as it was saved: "Prepare 3 files", no settings to correct, and never with a link.
+      if(R.pipe){ const blocked=R.link?'Public link imports are only available in a manual operation, not a saved pipeline.':'';
+        return ownBar(blocked?esc(blocked):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
+          [{l:total?`Prepare ${total} ${total===1?'file':'files'}`:'Prepare',p:1,kc:['⌘','↩'],dis:!total||!!blocked||!pipeReady(R.pipe),fn:paidOr(t,t.n,()=>run())}],blocked||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); }
+      const err=R.caps?settingsProblem(R.opId):'', o=op(R.opId);
       const kinds=[...new Set(checked().map(kindOfFile))], lbl=M.runLabel(MC,total,kinds.length?kinds:[R.kind],kinds.length>1?kinds.map(k=>k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id):R.opId);
       ownBar(err?esc(R.jsonBad?err:'Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
         [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
@@ -52538,7 +53104,11 @@ if(OfficeKitData.source==='real'){
         if(g==='step'){ if(!askPaid(spec)) return; if(key==='add'){ if(val) AU.steps.push(val); } else { const i=+key, was=kindOfOp(AU.steps[0]); AU.steps[i]=val; if(!i&&kindOfOp(val)!==was) AU.steps=[val]; } return; }
         if(g==='watch'){ autoPause(key,val==='off'); return; }
         if(g==='hotkey'){ if(askPaid(spec)) setHotkey(val==='on'); return; }
+        if(g==='monitor'){ if(askPaid(spec)) setMonitor(val==='on'); return; }
+        if(g==='finder'){ if(askPaid(spec)) setFinder(val==='on'); return; }
         if(g==='clip'){ if(askPaid(spec)) setClip(val); return; }
+        if(g==='zpipe'){ AU.zpipe=val; return; }
+        if(g==='after'){ setAfter(val); return; }
         if(g!=='o'||!(key in R.options)) return;
         const tpl=MC.defaults[R.opId]&&key in MC.defaults[R.opId]?MC.defaults[R.opId][key]:R.options[key];
         if(val==='!') val=!R.options[key];
@@ -52551,6 +53121,15 @@ if(OfficeKitData.source==='real'){
           watch:()=>{ if(gate(t.n,toolIcon(t),autoWatch)) autoWatch(); return 'async'; },
           unwatch:()=>{ autoStop(el.dataset.w); return 'async'; },
           unstep:()=>{ AU.steps.splice(i,1); },
+          skipnext:()=>{ if(monOn()) MON.skip=true; },
+          usepipe:()=>{ const p=AU.recipes.find(x=>x.id===el.dataset.p); if(!p||R.running||!pipeReady(p)) return; usePipe(p); R.tab='Prepare'; R.status=`“${p.name}” selected. It runs locally and remains paused for automatic triggers.`; R.tone=''; },
+          unpipe:()=>{ if(R.running) return; dropPipe(); R.status=''; },
+          savepipe:()=>{ if(askPaid(spec)) autoSave(); return 'async'; },
+          delpipe:()=>{ autoDelete(el.dataset.p); return 'async'; },
+          addzone:()=>{ if(askPaid(spec)) zoneAdd(); return 'async'; },
+          ztog:()=>{ if(askPaid(spec)) zoneSet(el.dataset.z); return 'async'; },
+          zrem:()=>{ zoneRemove(el.dataset.z); return 'async'; },
+          zuse:()=>{ const z=zoneOf(el.dataset.z), p=z&&AU.recipes.find(x=>x.id===z.pipelineId); if(!p||R.running) return; usePipe(p); R.tab='Prepare'; R.status=`“${p.name}” loaded from preset “${z.name}”. Choose files and prepare copies.`; R.tone=''; },
           choose:()=>{ if(gate(t.n,toolIcon(t),()=>choose(false))) choose(false); return 'async'; },
           add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
           panel:()=>{ R.panel=!R.panel; },
@@ -52558,23 +53137,25 @@ if(OfficeKitData.source==='real'){
           check:()=>{ if(!R.checking&&gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); checkLink(); })) checkLink(); return 'async'; }, // a paid request: held without a key, like Choose files
           unlink:()=>{ R.link=null; R.url=''; R.linkMsg='Link cleared. Other selected files remain.'; R.linkBad=false; },
           tog:()=>{ if(R.running) return; const f=R.files[i]; f.checked=f.checked===false; R.finished=false; },
-          fset:()=>{ const k=kindOfFile(R.files[i]); if(k&&k!==R.kind) selectKind(k); },
+          fset:()=>{ const k=kindOfFile(R.files[i]); dropPipe(); if(k&&k!==R.kind) selectKind(k); },
           frm:()=>{ if(R.running) return; R.files.splice(i,1); R.finished=false; if(!R.files.length) R.panel=false; followBatch(); },
-          kind:()=>{ if(!R.running) selectKind(el.dataset.k); },
+          kind:()=>{ if(R.running) return; if(R.pipe){ R.pipe=null; R.kind=el.dataset.k; selectKind(R.kind,true); } else selectKind(el.dataset.k); },
           task:()=>{ if(el.getAttribute('aria-disabled')||R.opId===el.dataset.t) return; setOp(el.dataset.t); },
           logo:()=>{ pickLogo(); return 'async'; },
           nologo:()=>{ clearLogo().catch(e=>{ R.wmMsg=e.message; R.wmBad=true; }).then(draw); return 'async'; },
           adv:()=>{ R.adv=!R.adv; },
           def:()=>{ storeDefault(); return 'async'; },
-          usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.kind=k; R.opId=id; R.options=startOptions(id); R.jsonBad=false; R.tab='Prepare'; },
+          usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.pipe=null; R.kind=k; R.opId=id; R.options=startOptions(id); R.jsonBad=false; R.tab='Prepare'; },
           cleardef:()=>{ clearDefaults(); return 'async'; },
           save1:()=>{ const x=R.items.find(y=>y.artifactId===el.dataset.a); if(x) paidOr(t,t.n,()=>save([x],true))(); return 'async'; },
+          save2:()=>{ const x=R.items.find(y=>y.artifactId===el.dataset.a); if(x) paidOr(t,t.n,()=>handOn(x))(); return 'async'; },
           retry:()=>{ paidOr(t,t.n,()=>run({retryFileId:el.dataset.f}))(); return 'async'; },
           again:()=>{ R.finished=false; R.saves.clear(); R.status=''; },
           more:()=>{ reset(); return 'async'; },
           pg:()=>{ turnPage(el); return 'async'; },
         }[k];
         if(k==='input:url'){ R.url=el.value; return; }
+        if(k==='input:zname'){ AU.zname=el.value; return; }
         if(k==='input:json'){ jsonEdited(el.value); const part=$('[data-mt="fields"]',v); if(part){ part.innerHTML=fieldsHTML(); hydrate(part); } return bar(); }
         if(go&&go()!=='async') draw(); }});
     // Number fields update on input without a redraw (focus and the bar's buttons stay put); a change re-checks them.
@@ -52582,7 +53163,7 @@ if(OfficeKitData.source==='real'){
     // A picture opens in the viewer on a double-click, or on Return or Space when it has the focus.
     v.ondblclick=e=>{ const a=e.target.closest('[data-view]'); if(a) openViewer(a.dataset.view); };
     v.onkeydown=(o=>e=>{ if((e.key==='Enter'||e.key===' ')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.target.matches('[data-view]')){ e.preventDefault(); return openViewer(e.target.dataset.view); } o(e); })(v.onkeydown);
-    draw(); loadCaps();
+    draw(); loadCaps(); loadHand(); // what a saved copy can go on to is read once, with the page
   };
   BESPOKE_ACTION['media-toolkit']=()=>st.barFns&&st.barFns['b-act']&&!$('#b-act').disabled&&st.barFns['b-act']();
 
@@ -55663,6 +56244,21 @@ if(OfficeKitData.source==='real'){
   const appName=id=>((SR.apps||[]).find(a=>a[0]===id)||[])[1]||SKIP_NAMES[id]||id;
   const skipSummary=ids=>ids.length?`${ids.length} app${ids.length===1?'':'s'}: ${ids.slice(0,3).map(id=>esc(appName(id))).join(', ')}${ids.length>3?'…':''}`:'No apps skipped';
   const chips=(key,ids,addLabel)=>`<span class="pchips">${ids.map(n=>`<span class="pchip${appName(n)===n?' mono':''}" title="${esc(n)}">${esc(appName(n))}<a class="px" data-sk="${key}.rm" data-v="${esc(n)}" aria-label="Remove ${esc(appName(n))}">×</a></span>`).join('')}<span class="pnone"${ids.length?' hidden':''}>None</span>${SR.adding===key?`<input class="ptext mono" type="text" maxlength="200" placeholder="com.example.app" aria-label="App bundle id" data-sk="${key}.new"><a class="link acc" data-sk="${key}.add">Add</a>`:`<a class="link acc" data-sk="${key}.open">${esc(addLabel)}</a>`}</span>`;
+  // The installed apps to tick (1.0.190's list: the skipped ones first, then by name, with a search by name or bundle
+  // id). The chips and the bundle-id field below it are the same list, so the two stay in step. Nothing is drawn until
+  // the apps are read; when they cannot be listed the bundle-id way is pointed to.
+  const skipHit=(a,q)=>!q||a[1].toLowerCase().includes(q)||a[0].toLowerCase().includes(q);
+  const skipApps=ids=>{ const apps=SR.apps; if(!apps) return '';
+    if(!apps.length) return `<p class="snote" data-skn>Installed apps could not be listed. Use “Add an app…” below.</p>`;
+    const on=new Set(ids.map(x=>x.toLowerCase())), has=a=>on.has(a[0].toLowerCase()), q=(SR.skipQ||'').trim().toLowerCase(), rows=[...apps].sort((a,b)=>(has(b)-has(a))||a[1].localeCompare(b[1]));
+    return `<div class="srow padd"><input class="ptext" type="search" maxlength="64" placeholder="Search installed apps" aria-label="Search installed apps" data-skq value="${esc(SR.skipQ||'')}" autocomplete="off" spellcheck="false"></div>
+      <div class="ps-apps" role="group" aria-label="Installed apps">${rows.map(a=>`<div class="checkrow" role="checkbox" tabindex="0" data-sk="py.skip.app" data-v="${esc(a[0])}" aria-checked="${has(a)}" aria-label="Skip ${esc(a[1])}"${skipHit(a,q)?'':' hidden'}><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:500">${esc(a[1])}</b><span class="mono">${esc(a[0])}</span></span></div>`).join('')}</div>
+      <p class="snote" data-skn${rows.some(a=>skipHit(a,q))?' hidden':''}>No installed app matches.</p>`; };
+  // Typing in the search narrows the rows that are there: the pane is not drawn again, so the field keeps the focus.
+  document.addEventListener('input',e=>{ const x=e.target; if(!x.matches||!x.matches('#v-settings [data-skq]')) return;
+    SR.skipQ=x.value.slice(0,64); const q=SR.skipQ.trim().toLowerCase(); let n=0;
+    $$('#v-settings [data-sk="py.skip.app"]').forEach(r=>{ const hit=!q||r.dataset.v.toLowerCase().includes(q)||$('b',r).textContent.toLowerCase().includes(q); r.hidden=!hit; if(hit) n++; });
+    const none=$('#v-settings [data-skn]'); if(none) none.hidden=n>0; });
   const listRow=(r,key,ids)=>`<div class="srow plist"><span class="t"><b>${r[1]}</b><span>${r[2]}</span></span>${chips(key,ids,r[4])}</div>`;
   const expandRow=(r,sum)=>{ const open=!!PS.open[r[2]]; return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${sum}</span></span><a class="link acc" data-ps-exp="${r[2]}" aria-expanded="${open}">${open?'Done':'Edit'}</a></div>${open?`<div class="ps-exp">${r[3].map(srow).join('')}</div>`:''}`; };
 
@@ -55681,9 +56277,9 @@ if(OfficeKitData.source==='real'){
       if(k==='seg'&&l==='Panel opens on') return R.seg(r,PANEL,optIdx(PANEL,py&&PANEL.some(o=>o[0]===py.panel_default_filter)?py.panel_default_filter:'text'),'py.panel_default_filter');
       if(k==='keys'&&l==='Clipboard history shortcut') return R.keys(r,SR.rec==='sc.clipboard.history'?['…']:keyParts(d&&d.shortcuts['clipboard.history']),'sc.clipboard.history');
       if(k==='keys'&&l==='Snippets shortcut') return R.keys(r,SR.rec==='sc.snippets.panel'?['…']:keyParts(d&&d.shortcuts['snippets.panel']),'sc.snippets.panel');
-      if(k==='expand'&&r[2]==='apps') return expandRow(r,skipSummary(py?py.skip_bundle_ids||[]:[]));
+      if(k==='expand'&&r[2]==='apps'){ if(!PS.open.apps) SR.skipQ=''; return expandRow(r,skipSummary(py?py.skip_bundle_ids||[]:[])); }
       if(k==='note'&&/^Nothing copied in these apps/.test(l)) return R.note(l);
-      if(k==='list'&&l==='Apps skipped') return listRow(r,'py.skip',py?py.skip_bundle_ids||[]:[]);
+      if(k==='list'&&l==='Apps skipped'){ const ids=py?py.skip_bundle_ids||[]:[]; return (py?skipApps(ids):'')+listRow(r,'py.skip',ids); }
       if(k==='num'&&l==='Keep up to') return R.num(r,py?py.retention_clips:r[3],'py.retention');
       if(k==='num'&&l==='Keep for') return R.num(r,py?py.retention_days:r[3],'py.retention');
       if(k==='tg'&&l==='Trim copied text') return SR.cb?R.tg(r,SR.cb.trimCopiedText,'cb.trimCopiedText'):'';
@@ -55997,6 +56593,11 @@ if(OfficeKitData.source==='real'){
     if(key.startsWith('py.')&&['capture_enabled','expansion_enabled'].includes(key.slice(3))){ savePy(sec,{[key.slice(3)]:on}); return; }
     if(key==='py.resume'){ savePy(sec,{capture_pause:'off'}); return; }
     if(key==='py.capture_pause'||key==='py.panel_default_filter'){ savePy(sec,{[key.slice(3)]:el.dataset.sv}); return; }
+    // A tick in the installed apps saves at once (1.0.190 toggleSkipApp). The pane is drawn again with the app where it
+    // now stands in the list, and the focus goes with it.
+    if(key==='py.skip.app'){ const id=el.dataset.v, low=id.toLowerCase(), next=((SR.py&&SR.py.skip_bundle_ids)||[]).filter(x=>x.toLowerCase()!==low); if(el.getAttribute('aria-checked')!=='true') next.push(id);
+      const parsed=GD.parseSkipList(next.join('\n')); if(parsed.error){ say(sec,parsed.error,true); return; }
+      await savePy(sec,{skip_bundle_ids:parsed.ids}); const row=$$('#v-settings [data-sk="py.skip.app"]').find(r=>r.dataset.v===id); if(row){ row.focus({preventScroll:true}); row.scrollIntoView({block:'nearest'}); } return; }
     if(/^py\.skip\.(open|add|rm)$/.test(key)){ const cur=(SR.py&&SR.py.skip_bundle_ids)||[], base='py.skip';
       if(key.endsWith('.open')){ SR.adding=base; redraw(sec); const i=$(`#v-settings [data-sk="${base}.new"]`); i&&i.focus(); return; }
       const next=key.endsWith('.rm')?cur.filter(x=>x!==el.dataset.v):[...cur,($(`#v-settings [data-sk="${base}.new"]`)||{}).value||''];
@@ -56109,7 +56710,15 @@ if(OfficeKitData.source==='real'){
     Promise.resolve(SR.loading[sec]).then(()=>{ if(st.view!=='settings'||st.sset!==sec) return;
     const e=IDX.settings.find(x=>x.category===sec&&x.label===label), row=findRow((e&&ROW_AS[e.id])||label); if(!row) return;
     row.scrollIntoView({block:'center'}); row.classList.add('ps-hl'); setTimeout(()=>row.classList.toggle('ps-hl',false),2000);
-    const ctl=row.matches('[role=switch],[role=checkbox]')?row:row.querySelector('select,input,[data-sk],a'); ctl&&ctl.focus({preventScroll:true}); });
+    // The keyboard focus goes with it (1.0.190 focused the row's control): the row when it is the switch or box itself,
+    // else its first control that can be used (of a set of choices, the chosen one); a heading stands for its card. A
+    // row with nothing to press (an access already allowed, a choice that is off) takes the focus itself, so Tab
+    // carries on from there and not from the top of the window.
+    const usable=x=>!x.disabled&&x.getAttribute('aria-disabled')!=='true'&&x.getClientRects().length>0;
+    const all=row.matches('[role=switch],[role=checkbox]')?[row]:[...(row.matches('h2')?row.closest('.scard')||row:row).querySelectorAll('select,input,textarea,button,a,[data-sk],[tabindex]:not([tabindex="-1"])')].filter(usable);
+    const ctl=all.find(x=>x.getAttribute('aria-pressed')==='true'&&row.contains(x))||all[0]||row;
+    if(ctl===row&&!row.hasAttribute('tabindex')) row.setAttribute('tabindex','-1');
+    ctl.focus({preventScroll:true}); });
   };
   // The launcher's "open this setting" (launcher-open-setting): Settings at that row, as ⌘K opens it.
   window.OfficeKitSettingsOpen=id=>{ const e=IDX.settings.find(x=>x.id===id); if(!e||!SET[e.category]) return false;
@@ -56135,6 +56744,12 @@ if(OfficeKitData.source==='real'){
   // Space or Return works a tagged switch, box or corner, as a click does.
   document.addEventListener('keydown',e=>{ const t=e.target; if(SR.rec||(e.key!==' '&&e.key!=='Enter')||!t.matches||!t.matches('#v-settings [data-sk][role=switch],#v-settings [data-sk][role=checkbox],#v-settings [data-sk][role=radio]')) return;
     e.preventDefault(); e.stopPropagation(); t.click(); },true);
+  // Right and Left arrow on an app tab of AI agents choose the tab beside it, round and round, as a click does (1.0.190);
+  // the pane is drawn again, so the focus goes to the tab now chosen.
+  document.addEventListener('keydown',e=>{ const t=e.target.closest&&e.target.closest('#v-settings [data-mcp]');
+    if(!t||SR.rec||(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey) return;
+    const all=Object.keys(AG_TAB), like=`#v-settings [data-mcp="${all[(all.indexOf(t.dataset.mcp)+(e.key==='ArrowRight'?1:all.length-1))%all.length]}"]`, next=$(like); if(!next) return;
+    e.preventDefault(); e.stopPropagation(); next.click(); const now=$(like); now&&now.focus(); },true);
   document.addEventListener('keydown',e=>{
     if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();
     if(e.key==='Escape'){ const was=SR.rec; SR.rec=null; say(st.sset,was==='dict.custom'?'Shortcut capture cancelled.':'Shortcut unchanged.'); redraw(); return; }
@@ -56763,22 +57378,24 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── the dialog ── */
-  const setup0=setup;
+  const setup0=setup, perms=()=>JSON.stringify(PG.perm);
   setup=function(step){
     const opening=!isOn(), from=setupStep;
     // Every setup step is a paid command: on a Mac that isn't activated, Run setup asks to activate and opens after.
     if(opening&&!unlocked()){ activate({label:'Setup',icon:'gear',then:()=>setup(step)}); return; }
     setup0.apply(this,arguments);
+    SS.shown=perms(); // the access the dialog now shows
     if(opening) opened();
     else if(from===2&&setupStep===3) applyTools();
   };
   async function opened(){
     clearInterval(SS.poll);
-    const perms=()=>JSON.stringify(PG.perm);
     await window.OfficeKitReadPerms(); await syncTools(); if(DXA) await DXA.refreshModel();
     if(isOn()) setup(setupStep);
     // Coming back from System Settings: re-read access so Allow turns into Allowed (1.0.190, every 1.5 s).
-    SS.poll=setInterval(async()=>{ if(!isOn()) return clearInterval(SS.poll); const was=perms(); await window.OfficeKitReadPerms(); if(isOn()&&perms()!==was&&!PG.recKey) setup(setupStep); },1500);
+    // It is drawn again when it differs from what the dialog shows, whoever read it: Settings reads access too, the
+    // moment the window gets the focus back, and that reading must not hide the change from this one.
+    SS.poll=setInterval(async()=>{ if(!isOn()) return clearInterval(SS.poll); await window.OfficeKitReadPerms(); if(isOn()&&perms()!==SS.shown&&!PG.recKey) setup(setupStep); },1500);
   }
   if(DXA) DXA.on(()=>{ if(isOn()&&setupStep===3) setup(3); });
 
