@@ -97,6 +97,35 @@ test('Text from a PDF: the chosen pages in the order typed, saved as Markdown; a
   await expect(page.locator('#b-copy')).toBeHidden();
 });
 
+// CI run 51770131593: on a slow machine the format was changed while the pages were still being read, the old
+// answer was shown under "Download .md", and the file saved was report_text.txt.
+test('Text from a PDF: options changed while the text is still being read are the ones shown and saved', async ({ page }) => {
+  const problems = await open(page, 'pdf_text_extract');
+  let asked = 0;
+  await page.route('**/api/pdf/text', async route => { asked += 1; await new Promise(r => setTimeout(r, asked === 2 ? 900 : 0)); await route.fallback(); });
+  await choose(page, pdf('report.pdf', textPdf([['First page text'], ['Second page text']])));
+  const text = page.locator('#tresult pre.out');
+  await expect(text).toContainText('First page text', { timeout: 30_000 });
+  await page.locator('#pg-way').selectOption('pick');
+  await page.locator('#f-pages').fill('2');
+  // The read for page 2 is on its way (held for 900 ms): the pages and the format change before it answers.
+  await expect.poll(() => asked).toBe(2);
+  await page.locator('#f-pages').fill('1');
+  await page.locator('#f-format').selectOption('Markdown (.md)');
+  await expect(page.locator('#b-dl')).toHaveText('Download .md');
+  const out = await download(page, () => page.locator('#b-dl').click());
+  expect(out.name).toBe('report_text.md');
+  expect(out.bytes.toString()).toContain('First page text');
+  expect(out.bytes.toString()).not.toContain('Second page text');
+  // The answer for page 2 as plain text was never put on screen: what is shown is what was asked for last.
+  await expect(text).toContainText('First page text');
+  await expect(text).not.toContainText('Second page text');
+  await expect(head(page)).toContainText('report.pdf · 1 page');
+  expect(asked).toBe(3);
+  await few(page);
+  expect(problems).toEqual([]);
+});
+
 test('Find tables reads a ruled table and saves it as CSV, XLS and XLSX; a cell that starts with = is made safe in the CSV', async ({ page }) => {
   const problems = await open(page, 'pdf_table_extractor');
   await choose(page, pdf('inventory.pdf', gridPdf()));

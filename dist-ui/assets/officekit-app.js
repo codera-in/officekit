@@ -50119,7 +50119,7 @@ if(OfficeKitData.source==='real'){
     if(coreTask(id)==='protect'){ const p=PD.protectProblem(ts.values); if(p){ ts.pdfMsg=p; bar(spec); return; } }
     if(id==='pdf_unlock'&&ts.pcState==='locked'&&!String(ts.values.password||'')){ ts.pdfMsg='Enter the known PDF password.'; bar(spec); const i=$('#f-password'); if(i) i.focus(); return; }
     if(!auto&&ts.look&&ts.look.out&&ts.look.sig===lookSig(spec,ts)) return lookSave(spec);
-    const {bad,req}=ask(spec,ts,files), seen=ts.look&&ts.look.note; if(bad){ ts.pdfMsg=bad; bar(spec); return; }
+    const {bad,req}=ask(spec,ts,files), seen=ts.look&&ts.look.note, asked=lookSig(spec,ts); if(bad){ ts.pdfMsg=bad; bar(spec); return; }
     if(LOOK.has(id)){ lookStop(ts); ts.look=null; ts.lookSig=lookSig(spec,ts); }
     ts.busy=true; ts.error=null; ts.bug=false; ts.pdfMsg=''; ts.stopNote=''; ts.unlockWrong=false; ts.out=null; ts.saved=false;
     const {w:w0,run,end}=startWork(spec,ts,()=>bar(spec)), t0=performance.now(); bar(spec);
@@ -50159,6 +50159,9 @@ if(OfficeKitData.source==='real'){
       if(k==='flatten'&&e&&e.code==='signature_ack_required') ts.needAck=true;
     } }
     const from=end(); ts.took=((performance.now()-t0)/1000).toFixed(1); ts.busy=false;
+    // A file read by itself whose options changed before the answer came: that answer is for the old options, so it
+    // is not shown or offered to save. lookSync (from bar, below) reads the file again as the options now stand.
+    if(auto&&!w.stopped&&asked!==lookSig(spec,ts)){ ts.done=false; ts.out=null; ts.error=null; ts.bug=false; ts.lookSig=''; if(stop){ stop=null; ts.look=null; } }
     ts.result=ts.done?resultFor(spec,ts,done):null;
     if(here(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); if(from) wkSettle($('#v-tool').firstElementChild,from); if(ts.done) resultInView(); if(stop) deskNow();
        if(ts.unlockWrong){ const i=$('#f-password'); if(i){ i.setAttribute('aria-invalid','true'); i.select(); i.focus(); } } }
