@@ -494,7 +494,7 @@ const SAMPLE_SETS=[
   {origin:'Dropped into OfficeKit',files:[ifile('Scanned archive 1998.pdf',96*MiB,'412 pages')]}];
 let sampleIx=0;
 const extOf=n=>(n.match(/\.([a-z0-9]+)$/i)||[,''])[1].toLowerCase();
-const fmtBytes=b=>b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1000))+' KB';
+const fmtBytes=b=>b>=1e6?(b/1e6).toFixed(1)+' MB':b>=1000?Math.round(b/1000)+' KB':`${Math.round(b)||0} byte${Math.round(b)===1?'':'s'}`; // under 1 KB the size is said as it is (1.0.190: "3 bytes")
 /* Why a catalogue entry cannot take the ticked files, or '' when it can. */
 function unmet(g,files){
   const [,min,max,exts,,mode]=g, fit=files.filter(x=>exts[0]==='*'||exts.includes(extOf(x.name)));

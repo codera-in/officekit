@@ -229,3 +229,22 @@ test('the files on the tool choice are let go when another page opens, and kept 
   // Every page change goes through it.
   assert.match(wire, /goRoute=function\(\)\{ const r=goRoute_intake\.apply\(this,arguments\); intakeLeft\(\); return r; \};/);
 });
+
+test('a file under 1 KB is given its size in bytes, not rounded up to "1 KB"', () => {
+  // 1.0.190 wrote every size on the tool choice in bytes (assets/file-intake-capabilities.js: "PDF · 3 bytes").
+  const line = read('ui/proto/core.js').split('\n').find(l => l.startsWith('const fmtBytes='));
+  assert.ok(line, 'fmtBytes is where this test expects it');
+  const fmtBytes = vm.runInNewContext(`${line}\nfmtBytes`, { Math });
+  assert.equal(fmtBytes(3), '3 bytes');
+  assert.equal(fmtBytes(1), '1 byte');
+  assert.equal(fmtBytes(0), '0 bytes');
+  assert.equal(fmtBytes(999), '999 bytes');
+  // From 1 KB up it is as it was.
+  assert.equal(fmtBytes(1000), '1 KB');
+  assert.equal(fmtBytes(1499), '1 KB');
+  assert.equal(fmtBytes(482_000), '482 KB');
+  assert.equal(fmtBytes(1_000_000), '1.0 MB');
+  assert.equal(fmtBytes(2_340_000), '2.3 MB');
+  // A size that is not a number never reaches the page as "NaN".
+  for (const odd of [undefined, null, NaN, 'x']) assert.equal(fmtBytes(odd), '0 bytes', String(odd));
+});

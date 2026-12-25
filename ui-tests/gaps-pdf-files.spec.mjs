@@ -353,3 +353,22 @@ test('files handed to a tool from the tool choice are let go when another page o
   await few(page);
   expect(problems).toEqual([]);
 });
+
+test('the tool choice gives a 3-byte file its size in bytes', async ({ page, request }) => {
+  const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'officekit-gap-size-'));
+  try {
+    const small = path.join(dir, 'tiny.txt'), other = path.join(dir, 'one.txt');
+    await fs.writeFile(small, 'abc');
+    await fs.writeFile(other, 'x');
+    const { problems } = await chosen(page, request, [small, other]);
+    const rows = page.locator('#v-intake .ok-ifile');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('3 bytes');
+    await expect(rows.nth(1)).toContainText('1 byte');
+    await expect(rows.nth(1)).not.toContainText('1 bytes');
+    await expect(page.locator('#v-intake .ok-isum')).toHaveText('2 files, 4 bytes');
+    await expect(page.locator('#v-intake')).not.toContainText('1 KB');
+    await few(page);
+    expect(problems).toEqual([]);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
