@@ -1,0 +1,217 @@
+import { goTool } from './go-tool.mjs';
+import { expect, test } from '@playwright/test';
+import { buttonCount, noHorizontalOverflow, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+
+// Three things 1.0.190's Media Toolkit had that the redesigned page got back on 2026-12-25, each as its approved mock
+// shows it (owner approval, 2026-12-25; mocks `media-clipboard-monitoring`, `media-finder-quick-action`,
+// `media-open-result`): "Prepare every picture I copy", the Finder Quick Action's switch, and "After saving".
+// The shipped page runs on a stubbed shell (the Mac's answers are the `mac` object below) and a stubbed media service.
+const TOOLS = [rec('media_toolkit', 'Media Toolkit', 'Video & audio')];
+const op = (id, formats, extra = {}) => ({ id, label: id, available: true, formats, reason: null, ...extra });
+const CAPS = { version: 1, maxInputBytes: 67108864, maxBatchItems: 30, media: [
+  { id: 'image', label: 'Images', operations: [op('image-optimize', ['jpeg', 'webp', 'png'], { label: 'Optimize image' }), op('image-strip-metadata', ['jpeg', 'png'])] },
+  { id: 'video', label: 'Video', operations: [op('video-optimize', ['m4v', 'mov'])] },
+  { id: 'pdf', label: 'PDF', operations: [op('pdf-lossless-compress', ['pdf'])] },
+  { id: 'audio', label: 'Audio', operations: [op('audio-optimize', ['m4a', 'wav'])] },
+] };
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const uuid = n => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
+
+// mac: what this Mac answers (see the stub below). stored: what localStorage holds before the app starts.
+// selections: id → files; job(body) answers a job's status.
+async function start(page, { mac = {}, stored = {}, selections = {}, job = null } = {}) {
+  await page.addInitScript(([macState, keep]) => {
+    for (const [key, value] of Object.entries(keep)) localStorage.setItem(key, value);
+    const mac = window.__mac = { lic: 'active', rev: 7, revError: null, owns: false, picture: false, reads: 0, written: 0,
+      finder: 'not-installed', finderError: null, finderInstallError: null, finderRemoveError: null,
+      handoffs: { available: true, apps: {}, shortcuts: [] }, handoff: { state: 'handoff-requested' }, handoffError: null, ...macState };
+    window.__calls = []; window.__listeners = {};
+    window.__TAURI__ = {
+      core: { invoke: async (cmd, args) => {
+        window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
+        if (cmd === 'license_state') return mac.lic;
+        if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
+        if (cmd === 'result_save') return { state: 'saved', name: args.suggestedName };
+        if (cmd === 'file_selection_open') return { id: 'sel1', displayNames: [], access: 'read' };
+        if (cmd === 'file_intake_pending') return [];
+        if (cmd === 'media_clipboard_hotkey_set_enabled') return args.enabled;
+        if (cmd === 'capture_bar_owns_clipboard') return mac.owns;
+        if (cmd === 'media_clipboard_revision') { if (mac.revError) throw mac.revError; return mac.rev; }
+        if (cmd === 'media_finder_action_status') { if (mac.finderError) throw mac.finderError; return mac.finder; }
+        if (cmd === 'media_finder_action_install') { if (mac.finderInstallError) throw mac.finderInstallError; mac.finder = 'installed'; return 'installed'; }
+        if (cmd === 'media_finder_action_remove') { if (mac.finderRemoveError) throw mac.finderRemoveError; mac.finder = 'not-installed'; return 'not-installed'; }
+        if (cmd === 'media_handoff_capabilities') return mac.handoffs;
+        if (cmd === 'media_handoff_open') { if (mac.handoffError) throw mac.handoffError; return { destination: args.destination, savedName: args.suggestedName, ...mac.handoff }; }
+        return null;
+      } },
+      event: { listen: async (name, fn) => { window.__listeners[name] = fn; return () => {}; }, emit: async () => {} },
+      // The clipboard as the shell gives it: a 2 × 2 picture when one was copied; writing one counts as a change.
+      clipboardManager: {
+        readImage: async () => { mac.reads += 1; if (!mac.picture) throw Error('The clipboard holds no image.'); return { size: async () => ({ width: 2, height: 2 }), rgba: async () => new Uint8Array(16).fill(200), close: async () => {} }; },
+        writeImage: async () => { mac.written += 1; mac.rev += 1; },
+      },
+      image: { Image: { new: async () => ({ close: async () => {} }) } },
+    };
+  }, [mac, stored]);
+  await serveCatalogue(page, { tools: TOOLS });
+  const sent = [];
+  for (const [path, json] of [['media-folder-watches', []], ['media-operation-defaults', {}], ['media-pipelines', []], ['media-preset-zones', []], ['media-pipeline-triggers', {}]]) await page.route(`**/api/${path}`, route => route.fulfill({ json }));
+  await page.route('**/api/media-capabilities', route => route.fulfill({ json: CAPS }));
+  await page.route('**/api/media-image-stagings', route => route.fulfill({ status: 201, json: { stagingId: 'st1' } }));
+  await page.route('**/api/media-artifacts/**', route => route.fulfill({ contentType: 'image/png', body: PNG }));
+  await page.route('**/api/file-selections/**', route => {
+    const req = route.request(), id = new URL(req.url()).pathname.split('/')[3];
+    if (req.method() === 'DELETE') return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { id, files: selections[id] || [], offset: 0, hasMore: false } });
+  });
+  await page.route('**/api/media-previews/**', route => route.fulfill({ status: 415, json: { detail: 'No preview is available for this file type.' } }));
+  await page.route('**/api/media-jobs**', route => {
+    const req = route.request();
+    if (req.method() === 'POST') { sent.push(req.postDataJSON()); return route.fulfill({ status: 202, json: { id: `job${sent.length}` } }); }
+    return route.fulfill({ json: job ? job(sent.at(-1)) : { id: 'job', state: 'ready', phase: 'Complete', progress: 1, total: 1, items: [{ state: 'ready', artifactId: uuid(1), outputName: 'pasted-screenshot_prepared.png', name: 'pasted-screenshot.png' }] } });
+  });
+  const problems = await openApp(page);
+  return { sent, problems };
+}
+const open = async page => { await goTool(page, 'media_toolkit'); await expect(page.locator('#v-tool .mt')).toBeVisible(); };
+const automatic = async page => { await open(page); await page.getByRole('tab', { name: 'Automatic' }).click(); await expect(page.locator('#v-tool .mt-ac').first()).toBeVisible(); };
+const tool = page => page.locator('#v-tool');
+const status = page => page.locator('#status');
+const toast = page => page.locator('#toast.on');
+const mac = (page, change) => page.evaluate(c => Object.assign(window.__mac, c), change || {});
+const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x.command === c).map(x => x.args), cmd);
+const stored = (page, key) => page.evaluate(k => localStorage.getItem(k), key);
+const card = (page, heading) => tool(page).locator('.mt-ac', { has: page.getByRole('heading', { name: heading }) });
+// What every state of these pages must keep: at most three buttons, and nothing wider than the window.
+const tidy = async (page, buttons) => { expect(await buttonCount(page)).toBe(buttons); expect(await noHorizontalOverflow(page)).toBe(true); };
+
+/* ── Prepare every picture I copy ── */
+const MON_KEY = 'officekit.media.clipboardAutomation';
+const USUAL = 'Each copied picture is replaced by the prepared one, ready to paste. Text is never read. Works while OfficeKit is open.';
+const copied = page => card(page, 'The picture you just copied');
+const monitorRow = page => copied(page).locator('.mt-wrow', { hasText: 'Prepare every picture I copy' });
+const monitorSwitch = page => page.getByRole('switch', { name: 'Prepare every picture I copy' });
+const skipLink = page => monitorRow(page).getByRole('button', { name: 'Skip the next picture' });
+const copyPicture = page => page.evaluate(() => { window.__mac.picture = true; window.__mac.rev += 1; });
+const copyText = page => page.evaluate(() => { window.__mac.picture = false; window.__mac.rev += 1; });
+
+test('copied pictures: the switch is under ⌃⇧C and off as it starts, with no skip link, and nothing is asked of the Mac', async ({ page }) => {
+  await start(page);
+  await automatic(page);
+  await expect(copied(page).locator('.mt-wrow b')).toHaveText(['Press ⌃⇧C to prepare it', 'Prepare every picture I copy']);
+  await expect(monitorRow(page).locator('.fn span')).toHaveText(USUAL);
+  await expect(monitorSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(skipLink(page)).toHaveCount(0);
+  await expect(copied(page).getByLabel('What ⌃⇧C does')).toHaveCount(1);
+  await tidy(page, 1);
+  await copyPicture(page);
+  await page.waitForTimeout(1800); // two looks' worth
+  expect(await calls(page, 'media_clipboard_revision')).toEqual([]);
+  expect(await calls(page, 'capture_bar_owns_clipboard')).toEqual([]);
+  expect((await mac(page)).reads).toBe(0);
+  expect(await stored(page, MON_KEY)).toBeNull();
+});
+
+test('copied pictures: turned on from the keyboard it is said once and kept on this Mac; a copied picture is prepared, put back and said in a toast, once', async ({ page }) => {
+  const { sent } = await start(page);
+  await automatic(page);
+  await monitorSwitch(page).focus();
+  await page.keyboard.press('Space');
+  await expect(status(page)).toHaveText('Watching for copied pictures. Copied text is never read.');
+  await expect(monitorSwitch(page)).toHaveAttribute('aria-checked', 'true');
+  await expect(skipLink(page)).toBeVisible();
+  await expect(monitorRow(page).locator('.fn span')).toHaveText(`${USUAL} Skip the next picture`);
+  expect(await stored(page, MON_KEY)).toBe('true');
+  await tidy(page, 1);
+  await copyText(page);
+  await page.waitForTimeout(1800);
+  expect(sent).toEqual([]);
+  await expect(toast(page)).toHaveCount(0);
+
+  await copyPicture(page);
+  await expect(toast(page)).toHaveText(/^Copied picture prepared · .+ → .+\. Ready to paste\.$/);
+  expect(sent).toEqual([{ items: [{ source: { kind: 'staged-image', stagingId: 'st1' }, operations: [{ operationId: 'image-optimize', options: { quality: 82, preserveMetadata: false } }] }] }]);
+  expect((await mac(page)).written).toBe(1);
+  await tidy(page, 1);
+  await page.waitForTimeout(1800);
+  expect(sent).toHaveLength(1); // the picture it wrote is not prepared again
+
+  // Off again: said once, kept, and the Mac is no longer asked.
+  await monitorSwitch(page).click();
+  await expect(status(page)).toHaveText('Copied pictures are no longer watched.');
+  await expect(skipLink(page)).toHaveCount(0);
+  expect(await stored(page, MON_KEY)).toBe('false');
+  const asked = (await calls(page, 'media_clipboard_revision')).length;
+  await copyPicture(page);
+  await page.waitForTimeout(1800);
+  expect((await calls(page, 'media_clipboard_revision')).length).toBe(asked);
+  expect(sent).toHaveLength(1);
+});
+
+test('copied pictures: “Skip the next picture” is reached by keyboard, leaves one picture as it is, and then the usual line is back', async ({ page }) => {
+  const { sent } = await start(page, { stored: { [MON_KEY]: 'true' } });
+  await automatic(page);
+  await expect(skipLink(page)).toBeVisible();
+  await page.waitForTimeout(1000); // the first look notes where the clipboard is
+  await skipLink(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(monitorRow(page).locator('.fn span')).toHaveText('The next picture you copy is left as it is. After that one, pictures are prepared again.');
+  await expect(skipLink(page)).toHaveCount(0);
+  await expect(monitorSwitch(page)).toHaveAttribute('aria-checked', 'true');
+  await tidy(page, 1);
+  await copyPicture(page);
+  await expect(skipLink(page)).toBeVisible();
+  expect(sent).toEqual([]);
+  await copyPicture(page);
+  await expect(toast(page)).toHaveText(/^Copied picture prepared/);
+  expect(sent).toHaveLength(1);
+});
+
+test('copied pictures: while the capture bar takes copied pictures the row says it is waiting, the switch stays on and the clipboard is not read', async ({ page }) => {
+  const { sent } = await start(page, { stored: { [MON_KEY]: 'true' }, mac: { owns: true } });
+  await automatic(page);
+  await expect(monitorRow(page).locator('.fn span')).toHaveText('Waiting: copied pictures go to the capture bar while it is on.');
+  await expect(monitorSwitch(page)).toHaveAttribute('aria-checked', 'true');
+  await tidy(page, 1);
+  await copyPicture(page);
+  await page.waitForTimeout(1800);
+  expect((await mac(page)).reads).toBe(0);
+  expect(await calls(page, 'media_clipboard_revision')).toEqual([]);
+  await mac(page, { owns: false });
+  await expect(skipLink(page)).toBeVisible();
+  await page.waitForTimeout(1800);
+  expect(sent).toEqual([]); // what the capture bar took is not prepared afterwards
+});
+
+test('copied pictures: a Mac that cannot report clipboard changes leaves the switch off, says why in the row and shows the alert with Report bug', async ({ page }) => {
+  await start(page, { mac: { revError: 'Clipboard automation is supported on macOS in this build.' } });
+  await automatic(page);
+  await monitorSwitch(page).click();
+  await expect(monitorRow(page).locator('.fi-bad')).toHaveText('This Mac did not let OfficeKit see when the clipboard changes.');
+  await expect(monitorSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(toast(page)).toHaveText('Copied pictures can’t be watched on this Mac. Report bug');
+  await expect(status(page)).toHaveText('');
+  expect(await stored(page, MON_KEY)).toBe('false');
+  await tidy(page, 1);
+});
+
+test('copied pictures: a switch left on works from any page once the licence is active, and without a key the switch asks for one and nothing is read', async ({ page }) => {
+  const { sent } = await start(page, { stored: { [MON_KEY]: 'true' } });
+  await page.waitForTimeout(1300); // the licence is known and the first look has been taken, on Home
+  await copyPicture(page);
+  await expect(toast(page)).toHaveText(/^Copied picture prepared/);
+  expect(sent).toHaveLength(1);
+
+  const locked = await page.context().newPage();
+  await start(locked, { stored: { [MON_KEY]: 'true' }, mac: { lic: 'locked' } });
+  await copyPicture(locked);
+  await locked.waitForTimeout(1800);
+  expect(await calls(locked, 'media_clipboard_revision')).toEqual([]);
+  expect((await mac(locked)).reads).toBe(0);
+  await locked.evaluate(key => localStorage.setItem(key, 'false'), MON_KEY);
+  await automatic(locked);
+  await monitorSwitch(locked).click();
+  await expect(locked.getByRole('heading', { name: 'Activate OfficeKit' })).toBeVisible();
+  expect(await stored(locked, MON_KEY)).toBe('false');
+  expect(await calls(locked, 'media_clipboard_revision')).toEqual([]);
+});

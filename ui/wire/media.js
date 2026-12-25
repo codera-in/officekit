@@ -198,7 +198,8 @@ if(OfficeKitData.source==='real'){
     if(p&&p.media!=='image') throw Error('The pinned clipboard pipeline must contain image operations.');
     return p;
   }
-  async function prepareClipboardImage(file){
+  // `watched` is a picture taken by "Prepare every picture I copy": it is not written once that switch is off again.
+  async function prepareClipboardImage(file,watched){
     let stagingId=null;
     try{
       const p=await clipboardPipeline();
@@ -213,6 +214,7 @@ if(OfficeKitData.source==='real'){
       const item=res&&res.items&&res.items[0];
       if(!res||res.state!=='ready'||!item||item.state!=='ready'||!item.artifactId) throw Error((item&&item.errorCode)||'Clipboard image could not be prepared.');
       const blob=await (await api(`/api/media-artifacts/${encodeURIComponent(item.artifactId)}`,undefined,'Prepared clipboard image is unavailable.')).blob();
+      if(watched&&!monOn()) return null;
       await NB.clipboardImage.write(blob);
       return {outputBytes:blob.size,outputName:item.outputName};
     }catch(e){
@@ -233,11 +235,80 @@ if(OfficeKitData.source==='real'){
     }finally{ hotkeyBusy=false; }
   }
   // The press arrives through ui/wire/native.js (officekit-media-clipboard-hotkey); a shortcut left on is registered again.
-  NB.mediaClipboard=()=>{ void runClipboardHotkey(); };
+  // What a press puts on the clipboard is not a newly copied picture: the watcher below starts again from there.
+  NB.mediaClipboard=()=>{ if(MON.work){ toast('Clipboard preparation is already in progress.'); return; } void runClipboardHotkey().then(()=>{ MON.rev=null; }); };
   { const inv=nativeInvoke(); let on=false; try{ on=localStorage.getItem(HOTKEY_KEY)==='true'; }catch(_){}
     if(inv&&on) Promise.resolve(inv('media_clipboard_hotkey_set_enabled',{enabled:true}))
       .then(r=>{ if(r!==true) throw Error('unconfirmed'); })
       .catch(()=>{ try{ localStorage.setItem(HOTKEY_KEY,'false'); }catch(_){} }); }
+
+  /* ── every copied picture (1.0.190 initClipboardAutomation; owner approval 2026-12-25, mock
+     `media-clipboard-monitoring`): with "Prepare every picture I copy" on (its saved preference, off until the person
+     turns it on), the Mac is asked every 0.8 s whether the clipboard changed. A new picture is prepared as ⌃⇧C would
+     and put back on the clipboard. While the switch is off, or the licence is not active, there is no timer and
+     nothing is asked or read; copied text is never read; what was copied is never logged. It stands aside while the
+     capture bar takes copied pictures, and turns itself off on a Mac that cannot report clipboard changes. ── */
+  const MON_KEY='officekit.media.clipboardAutomation';
+  const MON={rev:null,skip:false,busy:false,work:false,timer:0,wait:false,bad:''};
+  const monOn=()=>{ try{ return localStorage.getItem(MON_KEY)==='true'; }catch(_){ return false; } };
+  const monStore=on=>{ try{ localStorage.setItem(MON_KEY,String(on)); }catch(_){ /* it lasts until the app quits */ } };
+  const monShow=()=>{ if(here()&&R.tab!=='Prepare'&&R.draw&&!v0busy()) R.draw(); };
+  const monRowHTML=()=>{ const on=monOn(), usual='Each copied picture is replaced by the prepared one, ready to paste. Text is never read. Works while OfficeKit is open.';
+    const says=MON.bad?`<span class="fi-bad">${MON.bad}</span>`:`<span>${!on?usual:MON.wait?'Waiting: copied pictures go to the capture bar while it is on.':MON.skip?'The next picture you copy is left as it is. After that one, pictures are prepared again.':`${usual} <a class="link" data-fi="skipnext">Skip the next picture</a>`}</span>`;
+    return `<div class="mt-wrow"><div class="fn"><b>Prepare every picture I copy</b>${says}</div><span class="pg-swc" role="switch" tabindex="0" data-fk="monitor" data-v="${on?'off':'on'}" aria-label="Prepare every picture I copy" aria-checked="${on}"><span class="sw"></span></span></div>`; };
+  function monStop(){ clearInterval(MON.timer); MON.timer=0; MON.rev=null; MON.skip=false; MON.wait=false; }
+  // The one place the timer starts: only with the switch on, in the desktop app, with an active licence.
+  function monSync(){
+    const want=monOn()&&unlocked()&&!!nativeInvoke();
+    if(want&&!MON.timer) MON.timer=setInterval(()=>{ void monCheck(); },800);
+    else if(!want&&MON.timer) monStop();
+  }
+  // The change count could not be read. Without a licence that is a state: the timer stops and the choice is kept.
+  function monFail(e){
+    const lic=/license_required/i.test((e&&e.message)||(typeof e==='string'?e:''));
+    monStop(); if(lic) return;
+    monStore(false); MON.bad='This Mac did not let OfficeKit see when the clipboard changes.';
+    window.OfficeKitToastError('Copied pictures can’t be watched on this Mac.'); monShow();
+  }
+  async function monCheck(){
+    const inv=nativeInvoke();
+    if(!inv||!monOn()||!unlocked()){ if(MON.timer) monStop(); return; }
+    if(document.hidden||MON.busy||hotkeyBusy) return;
+    MON.busy=true;
+    try{
+      const owns=await Promise.resolve(inv('capture_bar_owns_clipboard')).catch(()=>false)===true;
+      if(owns!==MON.wait){ MON.wait=owns; monShow(); }
+      if(owns){ MON.rev=null; return; }
+      let rev; try{ rev=await inv('media_clipboard_revision'); if(!Number.isSafeInteger(rev)) throw Error('unavailable'); }catch(e){ return monFail(e); }
+      if(MON.rev===null){ MON.rev=rev; return; }
+      if(rev===MON.rev) return;
+      MON.rev=rev;
+      // Only a picture is read. Text, or anything that is not a readable picture, is left alone and nothing is said.
+      let file=null; try{ file=NB.clipboardImage&&await NB.clipboardImage.read(); }catch(_){ file=null; }
+      if(!file) return;
+      if(MON.skip){ MON.skip=false; monShow(); return; }
+      MON.work=true;
+      const r=await prepareClipboardImage(file,true);
+      if(!r) return;
+      MON.rev=await Promise.resolve(inv('media_clipboard_revision')).then(x=>Number.isSafeInteger(x)?x:null,()=>null);
+      toast(`Copied picture prepared · ${M.size(file.size)} → ${M.size(r.outputBytes)}. Ready to paste.`);
+    }catch(e){
+      const m=(e&&e.message)||'';
+      if(!/clipboard.*image|image.*clipboard|clipboard.*contain/i.test(m)&&(e&&e.name)!=='NotAllowedError') window.OfficeKitToastError(m||'The copied picture could not be prepared.');
+    }finally{ MON.busy=false; MON.work=false; }
+  }
+  async function setMonitor(on){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Turn this on in the OfficeKit desktop app.',true); return R.draw(); }
+    MON.bad='';
+    if(!on){ monStore(false); monStop(); autoSay('Copied pictures are no longer watched.'); return R.draw(); }
+    try{ const rev=await inv('media_clipboard_revision'); if(!Number.isSafeInteger(rev)) throw Error('unavailable');
+      monStore(true); monSync(); MON.rev=rev; MON.skip=false; autoSay('Watching for copied pictures. Copied text is never read.'); }
+    catch(e){ autoSay(''); monFail(e); }
+    if(here()) R.draw();
+  }
+  // A switch left on starts with the app once the licence is known, and stops and starts with the licence after that.
+  const setLic_mon=setLic; setLic=function(){ const r=setLic_mon.apply(this,arguments); monSync(); return r; };
+  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); monSync(); })();
 
   /* ── run, cancel, save (1.0.190 run / cancel / saveReady / saveOne) ── */
   // Jobs for Activity (Phase E): the operation, state, times and file count only (1.0.190 started its activity the same way).
@@ -676,6 +747,7 @@ if(OfficeKitData.source==='real'){
         ${AU.steps.length<8&&autoOps(kind).length>1?`<div class="mt-step"><span></span>${autoSelect('data-fk="step:add"','Add a step','',[kind],'+ Then also…')}</div>`:''}</div>
         <button class="btn" data-fi="watch"${AU.busy?' disabled':''}>${ico('folder')}Choose folder…</button><p class="help">Only ${many} in that folder are used. Each step uses the settings you saved for it under Prepare.</p></div>`:R.caps?'<p class="help">No task is available on this Mac.</p>':R.capsErr?'':`<p class="faint">Reading what this Mac can do…</p>`}</div>
       <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
+        ${monRowHTML()}
         ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
       ${pipesHTML()}
       ${zonesHTML()}
@@ -718,6 +790,7 @@ if(OfficeKitData.source==='real'){
         if(g==='step'){ if(!askPaid(spec)) return; if(key==='add'){ if(val) AU.steps.push(val); } else { const i=+key, was=kindOfOp(AU.steps[0]); AU.steps[i]=val; if(!i&&kindOfOp(val)!==was) AU.steps=[val]; } return; }
         if(g==='watch'){ autoPause(key,val==='off'); return; }
         if(g==='hotkey'){ if(askPaid(spec)) setHotkey(val==='on'); return; }
+        if(g==='monitor'){ if(askPaid(spec)) setMonitor(val==='on'); return; }
         if(g==='clip'){ if(askPaid(spec)) setClip(val); return; }
         if(g==='zpipe'){ AU.zpipe=val; return; }
         if(g!=='o'||!(key in R.options)) return;
@@ -732,6 +805,7 @@ if(OfficeKitData.source==='real'){
           watch:()=>{ if(gate(t.n,toolIcon(t),autoWatch)) autoWatch(); return 'async'; },
           unwatch:()=>{ autoStop(el.dataset.w); return 'async'; },
           unstep:()=>{ AU.steps.splice(i,1); },
+          skipnext:()=>{ if(monOn()) MON.skip=true; },
           usepipe:()=>{ const p=AU.recipes.find(x=>x.id===el.dataset.p); if(!p||R.running||!pipeReady(p)) return; usePipe(p); R.tab='Prepare'; R.status=`“${p.name}” selected. It runs locally and remains paused for automatic triggers.`; R.tone=''; },
           unpipe:()=>{ if(R.running) return; dropPipe(); R.status=''; },
           savepipe:()=>{ if(askPaid(spec)) autoSave(); return 'async'; },
