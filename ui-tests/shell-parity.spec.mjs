@@ -177,7 +177,9 @@ test('Tools: Grid and List switch the layout of the open group and add no counte
   await expect(page.locator('[data-ok-view="List"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#nav [aria-current="page"]')).toHaveAttribute('data-cat', 'Money & numbers');
   await expect(page.locator('#wall .tl[data-tool="loan_emi"]')).toBeVisible();
-  // (The choice is not kept after a reload today: ledger, Gaps.)
+  // The choice and the open group are kept for the next start, under the old page's keys (after a reload:
+  // ui-tests/gaps-keyboard.spec.mjs).
+  expect(await page.evaluate(() => [localStorage.getItem('officekit.tools.view'), localStorage.getItem('officekit.tools.chip')])).toEqual(['list', 'Money & numbers']);
   expect(await buttonCount(page)).toBe(0);
   await page.locator('[data-ok-view="Grid"]').click();
   await expect(page.locator('[data-ok-view="Grid"]')).toHaveAttribute('aria-pressed', 'true');

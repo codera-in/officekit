@@ -340,6 +340,44 @@ test('AI agents: Right and Left arrow move between the app tabs, round and round
   expect(problems).toEqual([]);
 });
 
+/* ── Tools remembers Grid or List and the open group over a reload (legacy tools-page.spec "a category chip filters
+   to that category … and the choice is remembered" and "Grid and List switch the layout … and the choice is
+   remembered") ── */
+
+test('Tools: List and the open group are still chosen after a reload; back on Grid, the reload opens in Grid', async ({ page }) => {
+  const problems = await start(page);
+  const kept = () => page.evaluate(() => [localStorage.getItem('officekit.tools.view'), localStorage.getItem('officekit.tools.chip')]);
+  const reopen = async () => { await page.reload(); await page.locator('.tbar [data-nav="tools"]').click(); await expect(page.locator('#wall .tl').first()).toBeVisible(); };
+  await goGroup(page, 'Money & numbers');
+  await page.locator('[data-ok-view="List"]').click();
+  await expect(page.locator('[data-ok-view="List"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(await kept()).toEqual(['list', 'Money & numbers']);
+  await reopen();
+  await expect(page.locator('[data-ok-view="List"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#wall h1')).toHaveText('Money & numbers');
+  await expect(page.locator('#nav [aria-current="page"]')).toHaveAttribute('data-cat', 'Money & numbers');
+  await expect(page.locator('#wall .tl[data-tool="loan_emi"]')).toBeVisible();
+  await expect(page.locator('#wall .nl-jobs')).toHaveClass(/list/);
+  expect(await buttonCount(page)).toBe(0);
+  // Grid is the default: the key goes (as 1.0.190 removed it), the group stays.
+  await page.locator('[data-ok-view="Grid"]').click();
+  expect(await kept()).toEqual([null, 'Money & numbers']);
+  await reopen();
+  await expect(page.locator('[data-ok-view="Grid"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#wall h1')).toHaveText('Money & numbers');
+  expect(problems).toEqual([]);
+});
+
+test('Tools: a group or layout kept by an older build that this one does not have is not followed', async ({ page }) => {
+  const problems = await start(page, { storage: { 'officekit.tools.view': 'gallery', 'officekit.tools.chip': 'Calculators' } });
+  await page.locator('.tbar [data-nav="tools"]').click();
+  await expect(page.locator('#wall .tl').first()).toBeVisible();
+  await expect(page.locator('[data-ok-view="Grid"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#wall h1')).not.toHaveText('Calculators');
+  await expect(page.locator('#nav [aria-current="page"]')).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec "every allowed registry tool … uses a
    visible … focus cue"). WebKit does not match :focus-visible on a date or time field. ── */
 

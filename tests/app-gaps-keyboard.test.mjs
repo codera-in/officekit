@@ -275,6 +275,51 @@ test('Right and Left arrow on an app tab of AI agents choose the tab beside it; 
   assert.equal(app.run('AGENTS.tab'), 'Cursor');
 });
 
+/* ── Tools remembers Grid or List and the open group over a restart (legacy tools-page.spec "… and the choice is
+   remembered", twice; 1.0.190 kept them in officekit.tools.view and officekit.tools.chip) ── */
+
+const VIEW = 'officekit.tools.view', GROUP = 'officekit.tools.chip';
+test('choosing List or a group on Tools is kept on this Mac; Grid, the default, keeps nothing', async () => {
+  const app = await open();
+  app.run("navTo('tools')"); await app.settle();
+  assert.equal(app.stored.has(VIEW), false, 'nothing is kept before a choice');
+  assert.equal(app.stored.has(GROUP), false);
+  send(app, 'click', app.target('button[data-ok-view="List"]', '#wall'));
+  assert.equal(app.run('st.tview'), 'List');
+  assert.equal(app.stored.get(VIEW), 'list');
+  app.run("openCat('Money & numbers')");
+  assert.equal(app.stored.get(GROUP), 'Money & numbers');
+  app.run("openCat('PDF')");
+  assert.equal(app.stored.get(GROUP), 'PDF');
+  send(app, 'click', app.target('button[data-ok-view="Grid"]', '#wall'));
+  assert.equal(app.stored.has(VIEW), false, 'Grid is the default: the key goes, as 1.0.190 removed it');
+  assert.equal(app.stored.get(GROUP), 'PDF', 'the group stays');
+});
+
+test('after a restart Tools opens in the layout and on the group that were kept; an unknown layout or group is not followed', async () => {
+  const app = await open({ stored: { [VIEW]: 'list', [GROUP]: 'Money & numbers' } });
+  assert.equal(app.run('st.tview'), 'List');
+  assert.equal(app.run('st.cat'), 'Money & numbers');
+  app.run("navTo('tools')"); await app.settle();
+  const wall = app.el('#wall').innerHTML;
+  assert.match(wall, /<h1>Money &amp; numbers<\/h1>/);
+  assert.match(wall, /data-ok-view="List" aria-pressed="true"/);
+  assert.match(wall, /class="nl-jobs list"/);
+  assert.match(wall, /data-tool="loan_emi"/);
+  assert.doesNotMatch(wall, /data-tool="pdf_merge"/);
+  // What 1.0.190 may have left: one of its own category names, its Favorites chip, or a value nobody wrote.
+  for (const [view, group] of [['gallery', 'Calculators'], ['<b>', '★ Favorites'], ['LIST', '']]) {
+    const old = await open({ stored: { [VIEW]: view, [GROUP]: group } });
+    assert.notEqual(old.run('st.tview'), 'List', view);
+    old.run("navTo('tools')"); await old.settle();
+    const drawn = old.el('#wall').innerHTML;
+    assert.match(drawn, /data-ok-view="Grid" aria-pressed="true"/, view);
+    assert.match(drawn, /<h1>(PDF|Money &amp; numbers)<\/h1>/, `${group}: a group this build has`);
+    assert.doesNotMatch(drawn, /★ Favorites|<h1>Calculators/);
+    assert.deepEqual(old.thrown, []);
+  }
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */
 
 test('the stylesheet gives a focused date or time field the ring of the fields beside it, without waiting for :focus-visible', () => {

@@ -89,8 +89,17 @@ function searchStart(){
 if(OfficeKitData.source==='real'){
   // Nothing from the prototype's catalogue or its sample lists is shown.
   catApply({all:[],browse:[]}); recStart();
+  // Tools keeps Grid or List and the open group over a restart, under 1.0.190's keys: 'list' or no key (Grid is the
+  // default), and the group's name. A stored group this build does not have is not followed (curCat picks its own).
+  const KEPT={view:'officekit.tools.view',group:'officekit.tools.chip'}, kept={view:null,group:null};
+  try{ kept.view=localStorage.getItem(KEPT.view)==='list'?'List':'Grid'; kept.group=localStorage.getItem(KEPT.group)||null; }catch(_){ kept.view='Grid'; }
+  if(kept.view==='List') st.tview='List'; if(kept.group&&!st.cat) st.cat=kept.group;
+  const toolsKeep=()=>{ const view=st.tview==='List'?'List':'Grid', group=st.cat||null;
+    try{ if(view!==kept.view){ view==='List'?localStorage.setItem(KEPT.view,'list'):localStorage.removeItem(KEPT.view); kept.view=view; }
+      if(group&&group!==kept.group){ localStorage.setItem(KEPT.group,group); kept.group=group; } }catch(_){ /* the choice lasts for this run only */ } };
   const renderAll_cat=renderAll;
   renderAll=function(){
+    toolsKeep();
     if(CAT.state==='ready') return renderAll_cat.apply(this,arguments);
     const fav=st.tchip==='Favorites';
     $('#wall').innerHTML=`<div class="nl-wh"><div><h1>${fav?'Favorites':'Tools'}</h1><p>${CAT.state==='failed'?'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.':'Loading tools…'}</p></div></div>`;
