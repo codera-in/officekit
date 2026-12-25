@@ -201,7 +201,7 @@ test('each file shows its own picture, frame or sound shape, read once; one with
   const looks = tool(page).locator('.mt-looks figure');
   await expect(looks).toHaveCount(3);
   await expect(looks.nth(0).locator('img')).toHaveAttribute('src', `data:image/png;base64,${PIXEL}`);
-  await expect(looks.nth(0).locator('figcaption')).toHaveText('beach.png830.0 KB');
+  await expect(looks.nth(0).locator('figcaption')).toHaveText('beach.png830.0 KB · 4032 × 3024 px');
   await expect(looks.nth(1).locator('.ftype')).toHaveText(/jxl/i);
   // Only a PNG or JPEG the service made is drawn; anything else stays a type tile.
   await expect(looks.nth(2).locator('.ftype')).toHaveText(/webp/i);

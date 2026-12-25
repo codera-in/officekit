@@ -188,6 +188,42 @@ export function mediaCodeSource(source) {
   return `const OfficeKitMediaCode=(()=>{\n${code}\nreturn Object.freeze({setCapabilities:c=>{capabilities=c;},${MEDIA_NAMES}});\n})();`;
 }
 
+// The Media Toolkit's preview rules are cut from assets/officekit-media-preview.js, whose thumbnails, panel and viewer
+// are 1.0.190's DOM: which file types have a preview, the three sizes asked for, how a length reads, the check of the
+// service's answer, and the line a file gets from it ("4032 × 3024 px", "3 pages", "password protected"). The page and
+// the viewer are ui/wire/media.js. Each cut is run and asked what 1.0.190 answered; any change stops the build.
+const MEDIA_PREVIEW_CUTS = [
+  ['  const EXTENSIONS = {', '  const el = (tag'],
+  ['  function parseBody(', '  function create('],
+  ['    function describe(', '    const stageContent ='],
+];
+const MEDIA_PREVIEW_NAMES = 'SIZES,VIEWER_CACHE_LIMIT,DEFAULT_POSITION,MIN_SCALE,MAX_SCALE,NOTE,kindOf,formatDuration,parseBody,describe,detailText';
+export function mediaPreviewCodeSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the Media Toolkit preview rules could not be cut out of assets/officekit-media-preview.js (${why}). Update mediaPreviewCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const code = MEDIA_PREVIEW_CUTS.map(([from, to]) => {
+    const a = source.indexOf(from), b = a < 0 ? -1 : source.indexOf(to, a);
+    if (a < 0 || b < 0) fail(`“${from.trim()}” … “${to.trim()}” is missing`);
+    return source.slice(a, b);
+  }).join('\n');
+  let api;
+  try { api = vm.runInNewContext(`(()=>{${code}\nreturn {${MEDIA_PREVIEW_NAMES}};})()`, {}); } catch (error) { fail(`the cut does not run: ${error.message}`); }
+  let ok = false;
+  try {
+    const page = api.parseBody({ kind: 'pdf', width: 595, height: 842, contentType: 'image/png', dataBase64: 'AAAA', pageCount: 3, page: 2 }, 'pdf');
+    ok = api.SIZES.thumb === 128 && api.SIZES.large === 512 && api.SIZES.viewer === 2048 && api.VIEWER_CACHE_LIMIT === 6 && api.DEFAULT_POSITION === 10 && api.MIN_SCALE === 0.05 && api.MAX_SCALE === 8
+      && api.NOTE === 'Preview only; the original is not changed' && api.kindOf('IMG_1.HEIC') === 'image' && api.kindOf('a.mov') === 'video' && api.kindOf('notes.xyz') === 'other'
+      && api.formatDuration(84.4) === '1:24' && api.formatDuration(728.2) === '12:08' && api.formatDuration(3725) === '1:02:05'
+      && page.src === 'data:image/png;base64,AAAA' && page.pageCount === 3 && api.parseBody({ kind: 'image', width: 1, height: 1, contentType: 'image/svg+xml', dataBase64: 'AAAA' }, 'image') === null
+      && api.parseBody({ kind: 'audio', durationSeconds: 2, peaks: [1, 100] }, 'audio').peaks.length === 2 && api.parseBody({ kind: 'audio', peaks: [101] }, 'audio') === null && api.parseBody({ kind: 'video' }, 'image') === null
+      && api.describe({ name: 'a.pdf' }, { status: 'locked' }, '1 KB') === '1 KB · password protected' && api.describe({ name: 'a.jxl' }, { status: 'none' }, '1 KB') === '1 KB · preview unavailable'
+      && api.describe({ name: 'a.png' }, { status: 'ready', width: 4032, height: 3024 }, '1 KB') === '1 KB · 4032 × 3024 px' && api.describe({ name: 'a.png' }, { status: 'loading' }, '1 KB') === '1 KB'
+      && api.detailText('video', { width: 1920, height: 1080, durationSeconds: 84.4 }) === '1920 × 1080 · 1:24' && api.detailText('audio', { durationSeconds: 728.2 }) === '12:08'
+      && api.detailText('pdf', { pageCount: 3 }) === '3 pages' && api.detailText('pdf', { pageCount: 1 }) === '1 page';
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return `const OfficeKitMediaPreviewCode=(()=>{\n${code}\nreturn Object.freeze({${MEDIA_PREVIEW_NAMES}});\n})();`;
+}
+
 // The 1.0.190 Privacy code (Phase D5) is cut out of legacy/index.html: the password client (its bounds, requests and
 // response checks), the exact bit estimate, and the PII scan-report check and output name. Each cut is run and asked
 // what 1.0.190 answered; a move or a change stops the build by name.
@@ -850,6 +886,7 @@ ${imageCodeSource('officekit-image-text.js', await asset('officekit-image-text.j
 return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
 })();
 ${mediaCodeSource(await asset('officekit-media.js'))}
+${mediaPreviewCodeSource(await asset('officekit-media-preview.js'))}
 // The 1.0.190 Privacy code (Phase D5), unchanged in a private scope: the password client reads through the window's
 // (authenticated) fetch; the PII report check and output name are pure.
 // The 1.0.190 System pages (Phase D5), unchanged in a private scope: Startup items' and Security check's validation and

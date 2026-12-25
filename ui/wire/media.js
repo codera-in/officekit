@@ -279,7 +279,7 @@ if(OfficeKitData.source==='real'){
   async function reset(){
     if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
     clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; } await clearStaged();
-    Object.assign(R,{files:[],items:[],retained:[],drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear();
+    Object.assign(R,{files:[],items:[],retained:[],drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear(); PAGES.clear();
     if(R.caps) selectKind(R.kind,true); say('Selection cleared. Original files and prepared copies remain in place.');
   }
 
@@ -295,24 +295,139 @@ if(OfficeKitData.source==='real'){
     if(typeof value==='number'){ const b=MC.boundsFor(key,R.opId)||[]; return fiF.num(id,label,M.toField(key,value),{min:key==='targetBytes'?0:b[0],max:b[1],step:b[2]}); }
     return fiF.text(id,label,value,{max:256});
   };
-  /* The files themselves, from the service's own previews: a picture, a video frame, a first page or the sound's shape. */
-  const LOOKS=new Map(), LOOK_MAX=12; let looking=Promise.resolve();
-  function lookOf(f){
-    const key=`${f.selectionId}/${f.id}`; if(LOOKS.has(key)) return LOOKS.get(key);
-    const e={}; LOOKS.set(key,e); if(LOOKS.size>60) LOOKS.delete(LOOKS.keys().next().value);
-    looking=looking.then(async()=>{ if(!here()||!R.files.includes(f)){ LOOKS.delete(key); return; }
-      try{ const r=await window.fetch(OfficeKitApi.url(`/api/media-previews/${encodeURIComponent(f.selectionId)}/${encodeURIComponent(f.id)}?size=640`)), b=r.ok?await r.json():{};
-        if(/^image\/(png|jpeg)$/.test(b.contentType||'')&&/^[A-Za-z0-9+/=]+$/.test(b.dataBase64||'')) e.src=`data:${b.contentType};base64,${b.dataBase64}`;
-        else if(Array.isArray(b.peaks)) e.peaks=b.peaks.slice(0,256).map(n=>Math.max(3,Math.min(100,+n||0))); }catch(_){ /* the file's icon stays */ }
-      $$('#v-tool [data-look]').forEach(n=>{ if(n.dataset.look===key) n.innerHTML=lookHTML(f,e); }); });
+  /* The files themselves, from the service's own previews (1.0.190 assets/officekit-media-preview.js; its rules are cut by
+     the build as OfficeKitMediaPreviewCode): a picture, a video frame, a page or the sound's shape, and what the preview
+     learned about the file: pixel size, length, pages, "password protected". One request at a time, each asked once and
+     kept in memory only. A PDF steps through its pages in place; Return or a double-click opens the viewer. */
+  const MP=OfficeKitMediaPreviewCode, LOOK_SIZE=640, LOOK_MAX=12, LOOKS=new Map(), PAGES=new Map(), lookKey=f=>`${f.selectionId}/${f.id}`; let looking=Promise.resolve();
+  function ask(f,size,{page=1,position=MP.DEFAULT_POSITION}={}){
+    const named=MP.kindOf(f.name), kind=named==='other'?kindOfFile(f):named, p=kind==='pdf'?page:1, at=kind==='video'?position:MP.DEFAULT_POSITION;
+    const query=`size=${size}${p>1?`&page=${p}`:''}${at!==MP.DEFAULT_POSITION?`&position=${at}`:''}`, key=`${lookKey(f)}?${query}`;
+    if(LOOKS.has(key)) return LOOKS.get(key);
+    const e={status:'loading'}; let done; e.settled=new Promise(r=>{ done=r; }); LOOKS.set(key,e);
+    if(size===MP.SIZES.viewer){ const big=[...LOOKS.keys()].filter(k=>k.includes(`?size=${size}`)); for(const k of big.slice(0,Math.max(0,big.length-MP.VIEWER_CACHE_LIMIT))) LOOKS.delete(k); }
+    else if(LOOKS.size>120) LOOKS.delete(LOOKS.keys().next().value);
+    looking=looking.then(async()=>{
+      if(!here()||!R.files.includes(f)){ LOOKS.delete(key); e.status='none'; return done(); }
+      try{ const r=await window.fetch(OfficeKitApi.url(`/api/media-previews/${encodeURIComponent(f.selectionId)}/${encodeURIComponent(f.id)}?${query}`)), b=r.ok?await r.json():null;
+        const got=b&&b.kind==='pdf'&&b.locked===true?'locked':b&&MP.parseBody(b,kind);
+        if(got==='locked') e.status='locked';
+        // Only a PNG or JPEG the service made is drawn (the src goes into markup), and only in the alphabet of base64.
+        else if(got&&(!got.src||/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(got.src))) Object.assign(e,got,{status:'ready'});
+        else e.status='none'; }
+      catch(_){ e.status='none'; /* the file's icon stays */ }
+      done(); if(size===LOOK_SIZE) paintLook(f); });
     return e;
   }
-  const lookHTML=(f,e)=>e.src?`<img src="${e.src}" alt="">`:e.peaks?`<span class="mt-peaks">${e.peaks.map(n=>`<i style="height:${n}%"></i>`).join('')}</span>`:`<span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span>`;
-  const look=f=>`<span class="mt-look" data-look="${esc(`${f.selectionId}/${f.id}`)}" aria-hidden="true">${lookHTML(f,lookOf(f))}</span>`;
+  const lookOf=f=>ask(f,LOOK_SIZE,{page:PAGES.get(lookKey(f))||1});
+  // Second line of a file: its size, then what the preview learned (1.0.190 describe).
+  const lookText=(f,size)=>{ const e=ask(f,LOOK_SIZE); return (MP.kindOf(f.name)==='other'&&e.status==='ready'?size:MP.describe(f,e,size)).replace(/^ · /,''); };
+  const peaksHTML=e=>`<span class="mt-peaks">${e.peaks.map(n=>`<i style="height:${Math.max(3,Math.min(100,+n||0))}%"></i>`).join('')}</span>`;
+  const lookHTML=(f,e)=>e.status==='ready'&&e.src?`<img src="${e.src}" alt="">`:e.status==='ready'&&e.peaks?peaksHTML(e):e.status==='locked'?'<span class="ftype pdf mt-locked">LOCKED</span>':`<span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span>`;
+  const look=f=>`<span class="mt-look" data-look="${esc(lookKey(f))}" aria-hidden="true">${lookHTML(f,lookOf(f))}</span>`;
+  function figHTML(f){
+    const key=lookKey(f), first=ask(f,LOOK_SIZE), e=lookOf(f), can=first.status==='ready'&&MP.kindOf(f.name)!=='other', n=can&&MP.kindOf(f.name)==='pdf'?first.pageCount||1:1, p=PAGES.get(key)||1;
+    const step=(d,label,text,off)=>`<a class="link" data-fi="pg" data-f="${esc(f.id)}" data-d="${d}" aria-label="${label}"${off?' aria-disabled="true"':''}>${text}</a>`;
+    return `<figure data-lookfig="${esc(key)}"><span class="mt-look" data-look="${esc(key)}"${can?` role="button" tabindex="0" data-view="${esc(f.id)}" aria-label="Expand preview of ${esc(f.name)}" title="Double-click to open the viewer"`:' aria-hidden="true"'}>${lookHTML(f,e)}</span><figcaption title="${esc(f.name)}"><b>${esc(f.name)}</b><span>${esc(lookText(f,M.size(f.size_bytes)||''))}</span></figcaption>${n>1?`<p class="faint mt-pager">${step(-1,'Previous page','‹',p<=1)} ${p} / ${n} ${step(1,'Next page','›',p>=n)}</p>`:''}</figure>`;
+  }
+  // A preview that arrived is put where its file is shown, without drawing the page again (focus and typing stay put).
+  function paintLook(f){
+    if(!here()) return; const key=lookKey(f), e=lookOf(f);
+    $$('#v-tool [data-lookfig]').forEach(n=>{ if(n.dataset.lookfig!==key) return; const a=document.activeElement, had=n.contains(a)&&a, d=had&&had.dataset.d, box=n.parentNode; n.outerHTML=figHTML(f);
+      if(had){ const to=$$('[data-lookfig]',box).find(x=>x.dataset.lookfig===key), next=to&&(d&&$(`[data-d="${d}"]:not([aria-disabled])`,to)||$('[data-view]',to)||$('[data-fi="pg"]:not([aria-disabled])',to)); if(next) next.focus({preventScroll:true}); } });
+    $$('#v-tool [data-look]').forEach(n=>{ if(n.dataset.look===key&&!n.closest('[data-lookfig]')) n.innerHTML=lookHTML(f,e); });
+    $$('#v-tool [data-lookd]').forEach(n=>{ if(n.dataset.lookd===key) n.textContent=lookText(f,M.size(f.size_bytes)||'Size unavailable'); });
+  }
   function looksHTML(){
     const mine=checked().filter(f=>kindOfFile(f)===R.kind), some=mine.slice(0,LOOK_MAX); if(!some.length) return '';
-    return `<div class="mt-looks n${Math.min(some.length,4)}">${some.map(f=>`<figure>${look(f)}<figcaption title="${esc(f.name)}"><b>${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'')}</span></figcaption></figure>`).join('')}</div>${mine.length>some.length?`<p class="faint mt-more">and ${mine.length-some.length} more</p>`:''}`;
+    return `<div class="mt-looks n${Math.min(some.length,4)}">${some.map(figHTML).join('')}</div>${mine.length>some.length?`<p class="faint mt-more">and ${mine.length-some.length} more</p>`:''}<p class="faint mt-more mt-note">${esc(MP.NOTE)}</p>`;
   }
+  function turnPage(el){
+    const f=R.files.find(x=>x.id===el.dataset.f); if(!f||el.getAttribute('aria-disabled')) return;
+    const key=lookKey(f), n=ask(f,LOOK_SIZE).pageCount||1; PAGES.set(key,Math.max(1,Math.min(n,(PAGES.get(key)||1)+Number(el.dataset.d)))); paintLook(f);
+  }
+
+  /* ── the viewer (1.0.190 openViewer, in the prototype's sheet): a larger copy of one file. A picture or a PDF page zooms
+     (100%, + − 0, the wheel, a double-click) and moves under a drag; ← → step through the files that have a preview,
+     PgUp PgDn through a PDF's pages; a video has a frame slider; F fills the window and Esc leaves that first. The sheet
+     has one button, Close; the rest are in-text controls. Nothing is played, changed or kept. ── */
+  const V={list:[],i:0,page:1,pos:MP.DEFAULT_POSITION,scale:1,fit:1,x:0,y:0,token:0,full:false,img:null,pages:1,drag:null}, VIEWER='Preview viewer';
+  const viewerBox=()=>{ const s=$('#sheet'); return s&&s.classList.contains('on')?$('.mt-v',s):null; };
+  const viewerPart=k=>$(`#sheet .mt-v [data-mv="${k}"]`);
+  const viewerKind=()=>MP.kindOf((V.list[V.i]||{}).name), viewerZooms=()=>['image','pdf'].includes(viewerKind());
+  function viewerApply(){ if(!V.img) return; V.img.style.transform=`translate(-50%, -50%) translate(${V.x}px, ${V.y}px) scale(${V.scale})`; viewerPart('level').textContent=`${Math.round(V.scale*100)}%`; }
+  function viewerMeasure(){ const b=viewerPart('stage').getBoundingClientRect(); V.fit=Math.min(MP.MAX_SCALE,b.width/(V.img&&V.img.naturalWidth||1),b.height/(V.img&&V.img.naturalHeight||1))||1; }
+  function viewerFit(){ viewerMeasure(); V.scale=V.fit; V.x=0; V.y=0; viewerApply(); }
+  function viewerScale(next,cx=0,cy=0){ const to=Math.min(MP.MAX_SCALE,Math.max(MP.MIN_SCALE,next)); V.x=cx-(cx-V.x)*(to/V.scale); V.y=cy-(cy-V.y)*(to/V.scale); V.scale=to; viewerApply(); }
+  function viewerFull(on){
+    V.full=on; $('#sheet').classList.toggle('mt-vfull',on);
+    const a=viewerPart('full'), label=on?'Exit full screen':'Full screen'; a.textContent=on?'⤡':'⤢'; a.setAttribute('aria-label',label); a.title=`${label} · F`;
+    if(viewerZooms()&&V.img) viewerFit();
+  }
+  async function viewerLoad(){
+    const box=viewerBox(); if(!box) return;
+    const token=++V.token, f=V.list[V.i], kind=viewerKind(), zooms=viewerZooms(), stage=viewerPart('stage'), group=k=>$(`[data-mvg="${k}"]`,box);
+    viewerPart('name').textContent=f.name; viewerPart('detail').textContent=''; viewerPart('hint').textContent='';
+    viewerPart('prev').hidden=viewerPart('next').hidden=V.list.length<2; group('zoom').hidden=!zooms; group('frame').hidden=kind!=='video'; group('page').hidden=kind!=='pdf';
+    viewerPart('pos').textContent=`${V.pos}%`; viewerPart('msg').textContent='Loading…';
+    const e=ask(f,MP.SIZES.viewer,{page:V.page,position:V.pos}); await e.settled;
+    if(token!==V.token||viewerBox()!==box) return;
+    $$('img,.mt-peaks',stage).forEach(n=>n.remove()); V.img=null; delete stage.dataset.zoom;
+    if(e.status!=='ready'){ viewerPart('msg').textContent=e.status==='locked'?'This PDF is password protected.':'No preview is available for this file.'; return; }
+    viewerPart('msg').textContent=''; V.pages=e.pageCount||1;
+    viewerPart('detail').textContent=`${MP.detailText(kind,e)}${V.list.length>1?` · ${V.i+1} of ${V.list.length}`:''}`;
+    group('page').innerHTML=kind==='pdf'?`<a class="link" data-mv="pgup" aria-label="Previous page" title="Previous page · PgUp"${V.page<=1?' aria-disabled="true"':''}>‹</a><span class="mono">${V.page} / ${V.pages}</span><a class="link" data-mv="pgdn" aria-label="Next page" title="Next page · PgDn"${V.page>=V.pages?' aria-disabled="true"':''}>›</a>`:'';
+    if(e.src){ const img=document.createElement('img'); img.alt=`Preview of ${f.name}`; img.draggable=false; img.decoding='async'; img.className=zooms?'mt-vimg':e.peaks?'mt-vstill high':'mt-vstill'; stage.append(img);
+      if(zooms){ V.img=img; stage.dataset.zoom='1';
+        img.addEventListener('load',()=>{ if(token!==V.token) return; viewerFit();
+          viewerPart('hint').textContent=(e.width>0&&img.naturalWidth>0&&e.width>img.naturalWidth+1?`Reduced copy of the original (up to ${MP.SIZES.viewer} px). `:'')+'Scroll or pinch to zoom · drag to pan · double-click toggles Fit / 100%'; },{once:true}); }
+      img.src=e.src; }
+    if(!zooms){ if(e.peaks){ stage.insertAdjacentHTML('beforeend',peaksHTML(e)); if(e.src) $('.mt-peaks',stage).classList.add('low'); }
+      viewerPart('hint').textContent=kind==='video'?'A still frame; drag the slider to choose another. Video is not played.':'Waveform of the whole file. Audio is not played.'; }
+    viewerPart('keys').textContent=`← → other files${kind==='pdf'?' · PgUp PgDn pages':''}${zooms?' · + − 0 zoom':''} · F full screen · Esc close`;
+  }
+  function viewerDo(k){
+    if(k==='prev'||k==='next'){ const n=V.list.length; if(n<2) return; V.i=(V.i+(k==='next'?1:n-1))%n; V.page=1; V.pos=MP.DEFAULT_POSITION; viewerPart('frame').value=String(V.pos); return viewerLoad(); }
+    if(k==='pgup'||k==='pgdn'){ const p=V.page+(k==='pgdn'?1:-1); if(viewerKind()!=='pdf'||p<1||p>V.pages) return; V.page=p; return viewerLoad(); }
+    if(k==='full') return viewerFull(!V.full);
+    if(!viewerZooms()||!V.img) return;
+    if(k==='in') viewerScale(V.scale*1.25); else if(k==='out') viewerScale(V.scale/1.25); else if(k==='fit') viewerFit(); else if(k==='one'){ V.x=0; V.y=0; viewerScale(1); }
+  }
+  function openViewer(id){
+    // The files that have a preview, and those of another kind that were not asked for one yet (the viewer asks).
+    const seen=f=>(LOOKS.get(`${lookKey(f)}?size=${LOOK_SIZE}`)||{status:'ready'}).status;
+    const list=R.files.filter(f=>MP.kindOf(f.name)!=='other'&&['ready','loading'].includes(seen(f))), i=list.findIndex(f=>f.id===id); if(i<0) return;
+    Object.assign(V,{list,i,page:1,pos:MP.DEFAULT_POSITION,scale:1,fit:1,x:0,y:0,full:false,img:null,pages:1,drag:null});
+    const a=(k,label,text,key)=>`<a class="link" data-mv="${k}" aria-label="${label}" title="${label}${key?` · ${key}`:''}">${text}</a>`;
+    sheet(`<div class="mt-v"><h2 data-mv="name"></h2><p class="sub" data-mv="detail"></p>
+      <div class="mt-view" data-mv="stage"><p class="faint" data-mv="msg" aria-live="polite"></p></div>
+      <div class="mt-vbar">${a('prev','Previous file','‹','←')}<span data-mvg="zoom">${a('out','Zoom out','−','−')}<span class="mono" data-mv="level"></span>${a('in','Zoom in','+','+')}${a('fit','Fit to window','Fit','0')}${a('one','Actual size (100%)','100%')}</span><span data-mvg="page"></span><label class="faint" data-mvg="frame">Frame <input type="range" min="0" max="100" step="5" value="${V.pos}" data-mv="frame" aria-label="Frame position"><span class="mono" data-mv="pos"></span></label>${a('next','Next file','›','→')}${a('full','Full screen','⤢','F')}</div>
+      <p class="faint mt-vhint" data-mv="hint"></p><p class="faint mt-vhint" data-mv="keys"></p><div class="acts"><button class="btn primary" data-act="close">Close</button></div></div>`,true);
+    const sh=$('#sheet'), box=$('.mt-v',sh), stage=viewerPart('stage'), mid=e=>{ const b=stage.getBoundingClientRect(); return [e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2]; };
+    sh.classList.add('mt-vsheet'); sh.setAttribute('aria-label',VIEWER);
+    box.onclick=e=>{ const el=e.target.closest('a[data-mv]'); if(el&&!el.getAttribute('aria-disabled')) viewerDo(el.dataset.mv); };
+    box.oninput=e=>{ if(e.target.dataset.mv==='frame') viewerPart('pos').textContent=`${e.target.value}%`; };
+    box.onchange=e=>{ if(e.target.dataset.mv==='frame'){ V.pos=Number(e.target.value); viewerLoad(); } };
+    stage.onwheel=e=>{ if(!V.img) return; e.preventDefault(); viewerScale(V.scale*Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)),...mid(e)); };
+    stage.ondblclick=e=>{ if(!V.img) return; if(Math.abs(V.scale-V.fit)<1e-6) viewerScale(1,...mid(e)); else viewerFit(); };
+    stage.onpointerdown=e=>{ if(!V.img||e.button!==0) return; V.drag={id:e.pointerId,x:e.clientX-V.x,y:e.clientY-V.y}; try{ stage.setPointerCapture(e.pointerId); }catch(_){ /* the drag still follows the pointer over the stage */ } };
+    stage.onpointermove=e=>{ if(V.drag&&V.drag.id===e.pointerId){ V.x=e.clientX-V.drag.x; V.y=e.clientY-V.drag.y; viewerApply(); } };
+    stage.onpointerup=stage.onpointercancel=e=>{ if(V.drag&&V.drag.id===e.pointerId) V.drag=null; };
+    viewerLoad();
+  }
+  // The viewer's keys, before the window's own (Esc closes a sheet there; here it leaves full screen first).
+  document.addEventListener('keydown',e=>{
+    if(e.metaKey||e.ctrlKey||e.altKey||!viewerBox()) return;
+    if(e.key==='Escape'){ if(V.full){ e.preventDefault(); e.stopPropagation(); viewerFull(false); } return; }
+    const k={ArrowLeft:'prev',ArrowRight:'next',f:'full',F:'full',PageDown:'pgdn',PageUp:'pgup','+':'in','=':'in','-':'out',_:'out',0:'fit'}[e.key];
+    if(!k||/^pg/.test(k)&&viewerKind()!=='pdf'||/^(in|out|fit)$/.test(k)&&!viewerZooms()) return;
+    e.preventDefault(); e.stopPropagation(); viewerDo(k);
+  },true);
+  window.addEventListener('resize',()=>{ if(viewerBox()&&viewerZooms()&&V.img){ const atFit=Math.abs(V.scale-V.fit)<1e-6; viewerMeasure(); if(atFit) viewerFit(); } });
+  // When the viewer has gone (Close, Esc, a click outside, another dialog), the dialog is no longer called by its name,
+  // and once it has faded it is no longer the viewer's size.
+  new MutationObserver(()=>{ const s=$('#sheet'); if(viewerBox()||s.getAttribute('aria-label')!==VIEWER) return; s.removeAttribute('aria-label');
+    setTimeout(()=>{ if(!viewerBox()) s.classList.remove('mt-vsheet','mt-vfull'); },s.classList.contains('on')?0:260); }).observe($('#sheet'),{attributes:true,attributeFilter:['class'],childList:true});
   const kindTabs=()=>{ const ks=batchKinds();
     return ks.length>1?`<div class="ttabs" role="tablist">${ks.map(k=>{ const d=k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id, tl=MC.tileForOperation(d);
       return `<button role="tab" aria-selected="${k===R.kind}" data-fi="kind" data-k="${k}">${esc(M.KIND_LABEL[k])} · ${R.files.filter(f=>kindOfFile(f)===k).length}${tl?` · ${esc(tl.title)}`:''}</button>`; }).join('')}</div>`:''; };
@@ -371,7 +486,7 @@ if(OfficeKitData.source==='real'){
     const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:'',R.staged?`${R.staged.filename} · edited copy · expires in ${Number(R.staged.expiresInSeconds)||0} seconds`:''].filter(Boolean).join(' · ');
     const strip=`<div class="mt-strip"><span class="mt-sum">${esc(sum)}</span><a class="link" data-fi="panel" aria-expanded="${R.panel}">${R.panel?'Done':'Add or remove'}</a></div>`;
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
-      return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
+      return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span data-lookd="${esc(lookKey(f))}">${esc(lookText(f,M.size(f.size_bytes)||'Size unavailable'))}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
       <p class="help" style="margin-top:8px">Select a file’s Settings to edit the settings for its type. Unchecked files are left out of this run. Dropping more files on this page also adds them.</p><p style="margin-top:8px"><a class="link acc" data-fi="add">Add files…</a> · <a class="link" data-fi="panel">Done</a></p>${linkHTML()}</div>`:'';
     const looks=looksHTML(), work=R.finished&&!R.running&&R.items.length?doneHTML():R.running?`<div>${workCard({key:st.spec.id,...wkRead(R.progress||'Preparing…')})}${R.items.length?`<div class="rlist" style="margin-top:10px">${R.items.map(x=>{ const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.name)}</b><span>${esc({queued:'Waiting',running:'Working…',ready:'Done',failed:'Couldn’t be done',cancelled:'Stopped'}[x.state]||x.state)}</span></div>`; }).join('')}</div>`:''}</div>`:`${kindTabs()}<div class="${looks?'mt-work':''}">${looks?`<div>${looks}</div>`:''}<div>${tilesHTML()}${settingsHTML()}</div></div>`;
     return `${strip}${panel}<div>${work}</div>`;
@@ -503,12 +618,16 @@ if(OfficeKitData.source==='real'){
           retry:()=>{ paidOr(t,t.n,()=>run({retryFileId:el.dataset.f}))(); return 'async'; },
           again:()=>{ R.finished=false; R.saves.clear(); R.status=''; },
           more:()=>{ reset(); return 'async'; },
+          pg:()=>{ turnPage(el); return 'async'; },
         }[k];
         if(k==='input:url'){ R.url=el.value; return; }
         if(k==='input:json'){ try{ const o=JSON.parse(el.value); if(!o||typeof o!=='object'||Array.isArray(o)) throw 0; R.options=o; R.status=''; }catch(_){ R.status='Operation settings must be a valid JSON object.'; R.tone='bad'; } return bar(); }
         if(go&&go()!=='async') draw(); }});
     // Number fields update on input without a redraw (focus and the bar's buttons stay put); a change re-checks them.
     v.onchange=(o=>e=>{ if(e.target.type==='number'){ const err=M.problem(MC,R.opId,R.options); const box=$('.card .errline',v); if(!!err!==!!box) draw(); else if(box) $('span',box).textContent=err; return; } o(e); })(v.onchange);
+    // A picture opens in the viewer on a double-click, or on Return or Space when it has the focus.
+    v.ondblclick=e=>{ const a=e.target.closest('[data-view]'); if(a) openViewer(a.dataset.view); };
+    v.onkeydown=(o=>e=>{ if((e.key==='Enter'||e.key===' ')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.target.matches('[data-view]')){ e.preventDefault(); return openViewer(e.target.dataset.view); } o(e); })(v.onkeydown);
     draw(); loadCaps();
   };
   BESPOKE_ACTION['media-toolkit']=()=>st.barFns&&st.barFns['b-act']&&!$('#b-act').disabled&&st.barFns['b-act']();

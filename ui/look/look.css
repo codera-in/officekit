@@ -937,6 +937,19 @@ a.link:active{display:inline-block}
 .mt .rlist .li{align-items:center}.mt .rlist .li>span:not(.mt-look){font-family:var(--font);font-variant-numeric:tabular-nums}
 .mt .li .mt-look{width:52px;height:38px;border-radius:6px;background:var(--raised);flex:none}.mt .li .mt-peaks{gap:1px;padding:6px}.mt .li .mt-peaks i:nth-child(n+25){display:none}
 .mt-done .rlist{margin-top:12px}
+/* Media: what the preview learned about a file, a PDF's pages under its picture, and the viewer (a larger copy that zooms) */
+.mt-looks figcaption{flex-wrap:wrap;gap:2px 10px}.mt-looks figcaption b{max-width:100%}.mt-looks .mt-look[data-view]{cursor:zoom-in}
+.mt-looks .mt-pager{margin:4px 0 0;font-size:12.5px;text-align:center;font-variant-numeric:tabular-nums}.mt-pager .link{padding:0 6px;text-decoration:none}.mt-pager .link[aria-disabled],.mt-vbar .link[aria-disabled]{opacity:.4;cursor:default}
+.ftype.mt-locked{width:auto;min-width:30px;padding:0 5px 4px}.mt-note{margin-top:0}
+.sheet.mt-vsheet{left:0;right:0;top:48px;margin:0 auto;width:min(1080px,calc(100% - 48px));max-width:none}
+.mt-vsheet .mt-view{position:relative;display:block;height:calc(100vh - 330px);min-height:200px}.mt-view[data-zoom]{touch-action:none;cursor:grab}
+.mt-vsheet .mt-view>p{position:absolute;inset:0;display:grid;place-items:center;margin:0;pointer-events:none}
+.mt-vimg{position:absolute;left:50%;top:50%;max-width:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+.mt-vstill{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;object-fit:contain}.mt-vstill.high{inset:0 0 30%;max-height:70%}
+.mt-vsheet .mt-view .mt-peaks{position:absolute;inset:20% 10%;width:auto;height:auto;padding:0}.mt-vsheet .mt-view .mt-peaks.low{inset:74% 10% 4%}
+.mt-vbar{flex-wrap:wrap}.mt-vbar>span,.mt-vbar>label{display:inline-flex;gap:14px;align-items:center}.mt-vbar [hidden]{display:none}.mt-vbar .link{text-decoration:none;min-width:14px;text-align:center}.mt-vbar input[type=range]{width:130px}
+.mt-vhint{font-size:12px;margin:2px 0 0;text-align:center;min-height:16px}
+.sheet.mt-vfull{inset:0;margin:0;width:100%;max-width:none;height:100%;border-radius:0}.mt-vfull .mt-v{display:flex;flex-direction:column;height:100%}.mt-vfull .mt-view{flex:1;height:auto}
 /* The filled button already offers it (ui/wire/results.js savedBar). Its place stays, so nothing moves under a press. */
 .is-saved :is([data-tact="reveal"],[data-fi="reveal"]){visibility:hidden}
 .mf-v>.mf-hash{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
