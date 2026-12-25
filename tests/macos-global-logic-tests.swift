@@ -541,6 +541,10 @@ struct MacOSGlobalLogicTests {
         require(inside(onSecond, second) && onSecond.height == 500 && onSecond.midX == -640, "On a second screen left of the first, too: \(onSecond)")
         require(globalPanelFrame(size: CGSize(width: 720, height: 200), visible: short).maxY < short.maxY, "A small panel is not pushed to the top")
 
+        // The Dictation tab searches transcripts, and its hint says so (1.0.190; lost in the redraw).
+        require(globalPickerPlaceholder(chip: "dictation", placeholder: "Search clipboard history") == "Search dictation", "The Dictation tab's hint is its own")
+        require(["all", "text", "image", "link", "pinned", ""].allSatisfy { globalPickerPlaceholder(chip: $0, placeholder: "Search clipboard history") == "Search clipboard history" }, "Every other tab keeps the panel's hint")
+
         launcherLogicTests { require($0, $1) }
         print("macos-global-logic: all tests passed")
     }

@@ -61,3 +61,17 @@ test('the native panel hides pin and delete on the Dictation tab and keeps trans
   assert.match(panel, /case "delete": if !readOnlySelected/);
   assert.match(panel, /\+ \(canPin\(item\) \? \[\("⌘P", item\.pinned \? "Unpin" : "Pin"\)\] : \[\]\)\s+\+ \(readOnlySelected \? \[\] : \[\("⌘⌫", "Delete"\)\]\)/);
 });
+
+test('the search hint reads "Search dictation" while the Dictation tab is chosen', () => {
+  // Rust sends one placeholder for the whole panel; the tab is known only in Swift, which chooses the text (1.0.190).
+  assert.match(rust, /"placeholder": "Search clipboard history"/);
+  assert.match(logic, /func globalPickerPlaceholder\(chip: String, placeholder: String\) -> String \{\s*chip == "dictation" \? "Search dictation" : placeholder\s*\}/);
+  assert.match(panel, /private var searchHint: String \{ globalPickerPlaceholder\(chip: selectedChip, placeholder: content\.placeholder\) \}/);
+  // Set once the opening tab is known, and again whenever the tab changes.
+  const apply = panel.slice(panel.indexOf('private func apply(_ newContent: GlobalPickerContent, keepState: Bool)'), panel.indexOf('private func buildPanelIfNeeded()'));
+  assert.ok(apply.indexOf('chosenTab = keepState') !== -1 && apply.indexOf('chosenTab = keepState') < apply.indexOf('setPlaceholder(searchHint)'), 'after the tab is chosen');
+  assert.match(panel, /private func chooseTab\(_ index: Int\) \{\s*chosenTab = index\s*if field\.placeholderAttributedString\?\.string != searchHint \{ setPlaceholder\(searchHint\) \}/);
+  // No call site passes the panel's own placeholder past the tab any more.
+  assert.doesNotMatch(panel, /setPlaceholder\((newContent|content)\.placeholder\)/);
+  assert.doesNotMatch(panel, /"Type your city" : content\.placeholder/);
+});

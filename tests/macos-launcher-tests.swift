@@ -274,9 +274,19 @@ struct LauncherPanelTests {
         type("zzqx"); require(pane.isHidden && controller.selectedItem == nil, "No preview when nothing is found")
         pictures("f-nothing")
         type("")
+        let hint = { field.placeholderAttributedString?.string ?? "" }
+        require(hint() == "Search clipboard history", "The panel's hint: \(hint())")
         for _ in 0..<5 { press(#selector(NSResponder.insertTab(_:))) }
+        require(hint() == "Search dictation", "On the Dictation tab the hint says what is searched: \(hint())")
+        type("call"); type("")
+        require(hint() == "Search dictation", "and it stays while searching there: \(hint())")
         pictures("g-dictation")
         press(#selector(NSResponder.insertTab(_:))); require(chosen == "c1", "Tab comes round to All")
+        require(hint() == "Search clipboard history", "Back on All it is the panel's hint again: \(hint())")
+        // A panel that opens on the Dictation tab ("Panel opens on" in Settings), and one refreshed while it is chosen.
+        var onDictation = clipboard; onDictation["initialChip"] = "dictation"
+        controller.prepare(decoded(onDictation)); require(hint() == "Search dictation", "Opened on Dictation: \(hint())")
+        controller.prepare(decoded(clipboard)); require(hint() == "Search clipboard history", "Opened on All: \(hint())")
         controller.launcherList.onPin?(); require(delivered.last == "2 c1", "The pin on a row pins it: \(delivered)")
         // Pinned from the panel: the choice stays on the clip where it now sits.
         clips[1]["pinned"] = true

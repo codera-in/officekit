@@ -613,6 +613,8 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     private var isSnippets: Bool { content.style == "snippets" }
     private var selectedChip: String { content.chips.indices.contains(chosenTab) ? content.chips[chosenTab].id : "all" }
+    /// The search hint follows the chosen tab: the Dictation tab says "Search dictation".
+    private var searchHint: String { globalPickerPlaceholder(chip: selectedChip, placeholder: content.placeholder) }
 
     func show(_ newContent: GlobalPickerContent) {
         targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
@@ -685,7 +687,6 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         let previousRow = launcherList.selection, previousItem = selectedItem, previousTab = chosenTab
         content = newContent
         if !keepState { field.stringValue = "" }
-        setPlaceholder(newContent.placeholder)
         widgetsView.message = nil
         tabs.forEach { $0.removeFromSuperview() }
         tabs = newContent.chips.enumerated().map { index, chip in
@@ -701,6 +702,8 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         // A fresh panel opens on the chip the user chose in Settings ("Panel opens on"), when it has one.
         let startTab = newContent.chips.firstIndex { $0.id == newContent.initialChip } ?? 0
         chosenTab = keepState && newContent.chips.indices.contains(previousTab) ? previousTab : startTab
+        // After the tab is known: the hint follows it.
+        setPlaceholder(searchHint)
         applyFilter()
         if keepState, !visible.isEmpty {
             // A row that arrives late (the Finder selection) goes first; past the first row, the choice stays on its item.
@@ -962,7 +965,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         widgetPage = page
         citySearch.drop()
         field.stringValue = ""
-        let hint = page == .choosing ? "Choose two widgets" : page == .city ? "Type your city" : content.placeholder
+        let hint = page == .choosing ? "Choose two widgets" : page == .city ? "Type your city" : searchHint
         setPlaceholder(hint)
         widgetsView.message = page == .city ? ("Weather for which city?", "macOS looks it up, and MET Norway gets its rough position for the forecast.") : nil
         if page == .none { applyFilter() } else {
@@ -1110,6 +1113,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     private func chooseTab(_ index: Int) {
         chosenTab = index
+        if field.placeholderAttributedString?.string != searchHint { setPlaceholder(searchHint) }
         applyFilter()
     }
 
@@ -1209,7 +1213,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             return
         }
         // Typing while choosing widgets is a search.
-        if widgetPage == .choosing { widgetPage = .none; setPlaceholder(content.placeholder) }
+        if widgetPage == .choosing { widgetPage = .none; setPlaceholder(searchHint) }
         refreshHint()
         applyFilter()
     }

@@ -157,6 +157,12 @@ func globalPanelFrame(size: CGSize, visible: CGRect) -> CGRect {
     return CGRect(x: x, y: y, width: width, height: height)
 }
 
+/// The search field's hint. Rust sends one for the whole panel and the tabs are switched here, so the Dictation tab,
+/// which searches transcripts and not clips, gets its own (as in 1.0.190).
+func globalPickerPlaceholder(chip: String, placeholder: String) -> String {
+    chip == "dictation" ? "Search dictation" : placeholder
+}
+
 /// Only copied text and links can be pinned from the clipboard panel; images, launcher rows and transcripts cannot.
 func globalPickerCanPin(kind: String) -> Bool {
     kind == "text" || kind == "link"
