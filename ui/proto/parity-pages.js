@@ -33,7 +33,9 @@ const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
 /* Two models are slow to load, and the status lines that show a model being prepared say so (setup, Settings, the audio pages). */
 const PG_WAIT={sensevoice_small:'The first time, macOS prepares this model. It can take about three minutes, and can happen again after a macOS update.',nemotron_3_5_asr:'After OfficeKit starts, the first dictation waits about 25 seconds while this model loads.'};
-const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);
+// A model the shell runs and no list offers (Whisper Tiny, Whisper Large v3 Turbo Quantized) still has a row: the shell's name for it.
+const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice)||[PG.model.choice,PG.model.name||'The speech model on this Mac','','',0];
+const pgModelRows=()=>PG_MODELS.some(m=>m[0]===PG.model.choice)?PG_MODELS:[...PG_MODELS,pgModel()];
 const pgWait=()=>PG_WAIT[PG.model.choice]?' '+PG_WAIT[PG.model.choice]:'';
 const pgReady=()=>PG.model.state==='ready';
 const pgClock=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
@@ -115,7 +117,7 @@ function setup(step){
     const m=PG.model, busy=m.state==='starting'||m.state==='downloading', locked=busy||m.state==='ready';
     if(m.state==='none'&&!m.checked){ m.checked=true; m.state='checking'; setTimeout(()=>{ if(m.state==='checking'){ m.state='none'; pgRefresh(); } },500); }
     body=`<h2 id="pg-st">Download a speech model</h2><p class="sub">Speech to text and Speech Coach run on this Mac. Pick a model once; audio never leaves your device. The download keeps going in the background after you finish.</p>
-    <div class="pg-models" role="radiogroup" aria-label="Speech model">${PG_MODELS.map(x=>`<div class="model pg-model" role="radio" tabindex="0" data-pgmodel="${x[0]}" aria-checked="${m.choice===x[0]}" aria-disabled="${locked}"><span class="rd"></span><span class="t"><b>${x[1]}${x[2]?` · ${x[2]}`:''}</b><span>${x[3]}</span></span></div>`).join('')}</div>
+    <div class="pg-models" role="radiogroup" aria-label="Speech model">${pgModelRows().map(x=>`<div class="model pg-model" role="radio" tabindex="0" data-pgmodel="${esc(x[0])}" aria-checked="${m.choice===x[0]}" aria-disabled="${locked}"><span class="rd"></span><span class="t"><b>${esc(x[1])}${x[2]?` · ${x[2]}`:''}</b><span>${x[3]}</span></span></div>`).join('')}</div>
     ${m.state==='downloading'?`<div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></div>`:''}
     <p class="pg-mstat${m.state==='failed'?' err':''}" role="status" aria-live="polite" data-pgm="t" data-keep="1">${esc(pgModelText()+(m.state==='downloading'?' It keeps going if you close setup.':''))}</p>`;
     foot=`${dots}<a class="link" data-pgs="done">Skip for now</a>${m.state==='ready'||busy?'<button class="btn primary" data-pgs="done">Finish</button>':`<button class="btn primary" data-pgs="dl" ${m.state==='checking'?'disabled':''}>${m.state==='failed'?'Retry download':'Download'}</button>`}`;

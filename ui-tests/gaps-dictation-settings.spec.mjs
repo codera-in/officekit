@@ -191,3 +191,37 @@ test('with Settings › Dictation open, the saved-recordings line counts the rec
   await expect(pane(page)).toContainText('5 recordings');
   expect(problems).toEqual([]);
 });
+
+// Whisper Tiny and Whisper Large v3 Turbo Quantized: the shell runs them, no list offers them (1.0.190 did not either).
+for (const [id, name] of [['whisper_tiny', 'Whisper Tiny · Multilingual'], ['whisper_large_v3_turbo_q5', 'Whisper Large v3 Turbo Quantized · Multilingual']]) {
+  test(`a Mac whose shell has ${id} selected shows it by the shell's name in Settings and in setup, and nothing breaks`, async ({ page }) => {
+    const problems = await startSettings(page, { native: {
+      dictation_model_status: { model_id: id, model: name, state: 'ready', message: 'Model ready.' },
+      dictation_model_inventory: [{ model_id: id, model: name, state: 'ready', size_bytes: 78000000 }],
+      dictation_microphone_permission: { permission: 'granted', input_available: true }, dictation_accessibility_permission: { permission: 'granted' },
+      dictation_hotkey_status: { key: 'left_option', state: 'disabled', custom_binding: null },
+    } });
+    await listening(page);
+    await openSettings(page, 'dictation');
+    const select = pane(page).locator('[data-sk="dict.model"]');
+    await expect(select).toHaveValue(id);
+    await expect(select.locator('option:checked')).toHaveText(name);
+    await expect(select.locator('option')).toHaveCount(12); // the eleven offered models and the one in use
+    await expect(pane(page)).toContainText('99+ languages · Tamil included.');
+    await expect(pane(page).locator('.chip-ok', { hasText: 'Downloaded' })).toHaveCount(1);
+    expect(await settingsCalls(page, 'dictation_model_select')).toHaveLength(0); // showing it changes nothing
+    expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+
+    // Setup's model step: the model in use is the chosen row, and the status line reads.
+    await page.locator('#v-settings [data-set="general"]').click();
+    await page.locator('#v-settings [data-act="setup"]').click();
+    const dialog = page.locator('#setup.on');
+    await dialog.locator('[data-pgs="2"]').last().click();
+    await dialog.locator('[data-pgs="3"]').click();
+    await expect(dialog.getByRole('radio', { checked: true })).toHaveText(name);
+    await expect(dialog.getByRole('radio')).toHaveCount(12);
+    await expect(dialog.locator('.pg-mstat')).toHaveText('Model ready. Speech to text works offline.');
+    expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+    expect(problems).toEqual([]);
+  });
+}

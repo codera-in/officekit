@@ -45,7 +45,8 @@ const waitLine = () => line(protoPages, /\nconst PG_WAIT=\{.*\};\n/, 'PG_WAIT');
 const WAIT = () => plain(vm.runInNewContext(`${waitLine()};PG_WAIT`, {}));
 const bundleModels = () => plain(vm.runInNewContext(`let dictationSmartPreferencesStore=null;const window={};${cuts};(${DICTATION_API}).MODELS`, { Object }));
 // Two Whisper models the shell runs have never been offered in the window's picker or in setup (1.0.190's list had
-// eight rows). They stay out until the owner decides; anything else the shell knows must have a row.
+// eight rows). They stay out until the owner decides; anything else the shell knows must have a row. A Mac whose
+// shell has one of the two selected shows it by the shell's own name (tests/app-gaps-dictation-settings.test.mjs).
 const NOT_OFFERED = ['whisper_tiny', 'whisper_large_v3_turbo_q5'];
 
 test('every model the shell knows has its text in Settings and in the bundle\'s own table', () => {

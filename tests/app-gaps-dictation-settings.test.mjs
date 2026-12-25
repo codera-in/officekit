@@ -369,3 +369,68 @@ test('Settings reads the saved-recordings line again after each dictation, and r
   // A window without dictation has nothing to follow.
   vm.runInNewContext(statement, { DXA: undefined });
 });
+
+// ── Gap: a model the shell runs but no list offers (Whisper Tiny, Whisper Large v3 Turbo Quantized) ──
+// 1.0.190 did not offer them either: its visible picker and setup were both drawn from officekitSetup.MODELS (eight
+// rows; the select in index.html that named all ten was hidden). They stay out of the lists (tests/app-speech-models
+// .test.mjs NOT_OFFERED); a Mac whose shell has one selected shows the shell's own name for it instead of breaking.
+const UNLISTED = [['whisper_tiny', 'Whisper Tiny · Multilingual'], ['whisper_large_v3_turbo_q5', 'Whisper Large v3 Turbo Quantized · Multilingual']];
+const protoPages = read('ui/proto/parity-pages.js'), protoSettings = read('ui/proto/parity-settings.js'), settingsWire = read('ui/wire/settings.js');
+const lineOf = (source, re, what) => { const m = re.exec(source); assert.ok(m, `${what} is where this test cuts it`); return m[0]; };
+const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const setupOf = () => { const window = { document: { readyState: 'loading', addEventListener() {} } }; vm.runInNewContext(read('assets/officekit-setup.js'), { window }); return window.officekitSetup; };
+
+test('the row of the chosen model is never missing: an unlisted model gets a row with the shell\'s name, and setup\'s status line still reads', () => {
+  const source = [lineOf(protoPages, /\nconst PG_MODELS=\[.*\];\n/, 'PG_MODELS'), lineOf(protoPages, /\nconst PG_WAIT=\{.*\};\n/, 'PG_WAIT'),
+    lineOf(protoPages, /\nconst pgModel=.*\n/, 'pgModel'), lineOf(protoPages, /\nconst pgModelRows=.*\n/, 'pgModelRows'), lineOf(protoPages, /\nfunction pgModelText\(\)\{[\s\S]*?\n\}\n/, 'pgModelText')].join('');
+  const page = model => vm.runInNewContext(`${source};({ row: pgModel(), rows: pgModelRows().map(x=>x[0]), text: pgModelText() })`, { PG: { model }, pgWait: () => '' });
+  const listed = plain(page({ choice: 'parakeet_v3', state: 'downloading', pct: 50 }));
+  assert.equal(listed.row[1], 'Parakeet v3');
+  assert.equal(listed.rows.length, 11, 'a listed model adds no row');
+  assert.equal(listed.text, 'Downloading… 50% · 280 of 560 MB');
+
+  for (const [id, name] of UNLISTED) {
+    const shown = plain(page({ choice: id, name, state: 'downloading', pct: 40 }));
+    assert.deepEqual(shown.row, [id, name, '', '', 0], id);
+    assert.equal(shown.text, 'Downloading… 40%', 'no size is claimed for a model the list does not have');
+    assert.deepEqual(shown.rows.slice(-1), [id], 'setup shows it as the chosen row, after the offered ones');
+    assert.equal(shown.rows.length, 12);
+    assert.equal(plain(page({ choice: id, name, state: 'ready', pct: 100 })).text, 'Model ready. Speech to text works offline.');
+  }
+  // Before the shell has answered with a name, the row still exists.
+  assert.deepEqual(plain(page({ choice: 'whisper_from_the_future', state: 'none', pct: 0 })).row, ['whisper_from_the_future', 'The speech model on this Mac', '', '', 0]);
+});
+
+test('Settings › Dictation shows an unlisted model as the selected one, by the shell\'s name, without offering it elsewhere', () => {
+  const fn = lineOf(settingsWire, /\n  function modelRows\(m\)\{[\s\S]*?\n  \}\n/, 'modelRows'), mb = lineOf(settingsWire, /\n  const mb=.*\n/, 'mb');
+  const rows = model => vm.runInNewContext(`${lineOf(protoSettings, /\nconst SM=\{[\s\S]*?\};\n/, 'SM')}${lineOf(protoPages, /\nconst PG_WAIT=\{.*\};\n/, 'PG_WAIT')}${mb}${fn};modelRows(model)`,
+    { SU: setupOf(), SR: { inventory: [], invErr: '', modelMsg: '', modelErr: false }, esc: escapeHtml, ico: () => '', model });
+  const options = html => [...html.matchAll(/<option value="([^"]+)"( selected)?\s*>([^<]*)<\/option>/g)].map(m => [m[1], m[3], !!m[2]]);
+
+  const listed = options(rows({ model_id: 'whisper_small', model: 'Whisper Small · Multilingual', state: 'ready' }));
+  assert.equal(listed.length, 11);
+  assert.deepEqual(listed.filter(o => o[2]).map(o => o[0]), ['whisper_small']);
+  assert.ok(!listed.some(o => UNLISTED.some(([id]) => id === o[0])), 'the two models are not offered to a Mac that does not have one selected');
+
+  for (const [id, name] of UNLISTED) {
+    const html = rows({ model_id: id, model: name, state: 'ready' }), opts = options(html);
+    assert.equal(opts.length, 12, id);
+    assert.deepEqual(opts.filter(o => o[2]), [[id, name, true]], 'exactly one option is selected, and it is the model in use');
+    assert.deepEqual(opts.slice(0, 11).map(o => o[0]), listed.map(o => o[0]), 'the offered list is unchanged');
+    assert.match(html, /<b>Speech model<\/b><span>99\+ languages · Tamil included\./, 'its own description, not Parakeet\'s');
+  }
+  // The name comes from the shell, so it is escaped; without one the id is shown.
+  assert.match(rows({ model_id: 'whisper_tiny', model: '<img src=x>', state: 'ready' }), /<option value="whisper_tiny" selected>&lt;img src=x&gt;<\/option>/);
+  assert.match(rows({ model_id: 'whisper_tiny', state: 'ready' }), /<option value="whisper_tiny" selected>whisper_tiny<\/option>/);
+});
+
+test('the shell\'s name for the model in use reaches setup and the audio pages', () => {
+  const syncModel = lineOf(settingsWire, /\n  function syncModel\(\)\{[\s\S]*?\n  \}\n/, 'syncModel');
+  const PG = { model: { choice: 'parakeet_v3', state: 'none', pct: 0, err: '' }, setupOn: {} };
+  const run = model => vm.runInNewContext(`${syncModel} syncModel()`, { PG, SR: { inventory: [] }, SU: setupOf(), wished: () => false,
+    DXA: { state: { model, hotkey: null } }, $: () => ({ classList: { contains: () => false } }) });
+  run({ model_id: 'whisper_tiny', model: 'Whisper Tiny · Multilingual', state: 'installed' });
+  assert.deepEqual([PG.model.choice, PG.model.name, PG.model.state], ['whisper_tiny', 'Whisper Tiny · Multilingual', 'ready']);
+  run({ model_id: 'parakeet_v3', state: 'installed' });
+  assert.equal(PG.model.name, '', 'a status without a name leaves none behind from the last model');
+});
