@@ -36,6 +36,17 @@ if(OfficeKitData.source==='real'){
     // The fields on screen too: a page that isn't redrawn after the run (Restrict on Both) kept them typed in.
     if(!except) SECRET.forEach(k=>{ const i=document.getElementById('f-'+k); if(i) i.value=''; });
   }
+  // A password too long for a PDF is said under its box while it is typed, and the run waits (1.0.190 said it under the
+  // Protect and Unlock boxes and kept the button off). It is a mistake to fix: a status inside the field, no Report bug.
+  function secretsCheck(){
+    let stop='';
+    SECRET.forEach(k=>{ const i=document.getElementById('f-'+k), fld=i&&i.closest('.fld'); if(!fld) return;
+      const long=/confirm/i.test(k)?'':PD.passwordTooLong(i.value), line=$('.pdf-plen',fld);
+      if(long&&!line) fld.insertAdjacentHTML('beforeend',`<div class="help pdf-plen" style="color:var(--bad)" role="status">${esc(long)}</div>`);
+      else if(long) line.textContent=long; else if(line) line.remove();
+      if(long&&i.getClientRects().length) stop=stop||long; });
+    return stop;
+  }
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
 
   /* ── choosing files: 1.0.190's picker, drops on the page's own drop zone, and the intake selection ── */
@@ -464,6 +475,7 @@ if(OfficeKitData.source==='real'){
     if(ts.unlockWrong){ const fld=$('#f-password'); const box=fld&&fld.closest('.fld'); if(box&&!$('.pdf-uerr',box)) box.insertAdjacentHTML('beforeend','<div class="help pdf-uerr" style="color:var(--bad)" role="alert">That password didn’t open this PDF. Check caps lock and try again.</div>'); s.className='status'; s.textContent='Nothing was saved'; }
     if(ts.stopNote&&!ts.busy&&!ts.done){ s.className='status'; s.textContent=ts.stopNote; }
     if(ts.pdfMsg&&!ts.busy){ s.className='status bad'; s.textContent=ts.pdfMsg; }
+    if(SECRET_TOOLS.includes(spec.id)&&!ts.done&&!ts.busy){ const long=secretsCheck(); if(long){ act.disabled=true; s.className='status'; s.textContent=long; } }
     // Working: nothing moves for a moment, then the card counts and the same button is Cancel.
     if(ts.work){ const w=ts.work, b=stopBtn(w); act.classList.remove('busy'); s.className='status'; s.textContent=w.shown?'Your originals are unchanged.':'';
       act.disabled=!w.shown||b.dis; act.classList.toggle('primary',!w.shown); act.innerHTML=esc(w.shown?b.l:spec.action||'Working');

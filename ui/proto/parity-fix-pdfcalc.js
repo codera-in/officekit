@@ -98,14 +98,13 @@ if(SPECS.pdf_split){ SPECS.pdf_split.fields.forEach(f=>{ if(/name$/.test(f.id)) 
     const g=groups(SPECS.pdf_split); return {kind:'file',title:`${s}_split-pages.zip`,meta:`${g.length} PDFs created · They are saved together in one ZIP file.`,text:g.map(k=>`${v[k+'name']} (pages ${v[k+'pages']})`).join(', '),copy:false,download:true,reveal:true}; }; }
 if(SPECS.pdf_protect) SPECS.pdf_protect.compute=(v,_,files)=>({kind:'file',title:`${stem((files||[])[0])}_protected.pdf`,meta:v.mode==='Restrict only'?'PDF protected · It opens without a password; the restrictions need the owner password to change.':'PDF protected · AES-256 encryption. Remember the password: it can’t be recovered.',note:'The password fields are cleared once the copy exists. Passwords are never stored.',copy:false,download:true,reveal:true});
 
-/* Protect: the run waits for valid passwords, and the byte counter follows the open password. */
+/* Protect: the run waits for valid passwords. A password too long for a PDF is said under its box (ui/wire/pdf.js). */
 function protectCheck(v){
   const pw=v.mode==='Both'?v.passwordBoth:v.password, cf=v.mode==='Both'?v.confirmBoth:v.confirm, ow=v.mode==='Both'?v.ownerBoth:v.owner, oc=v.mode==='Both'?v.ownerConfirmBoth:v.ownerConfirm;
   if(v.mode!=='Restrict only'){ if(!pw) return cf?'Enter a new password above to match this confirmation.':true; if(!cf) return 'Enter the password again to confirm.'; if(cf!==pw) return 'Passwords do not match.'; }
   if(v.mode!=='Password to open'){ if(!ow) return 'Enter an owner password.'; if(oc!==ow) return 'Owner passwords do not match.'; if(v.mode==='Both'&&ow===pw) return 'Use a different owner password from the password to open.'; }
   return '';
 }
-const bytes=s=>new TextEncoder().encode(String(s||'').normalize('NFKC')).length;
 
 /* ── after every bar paint: status, labels and the extra panel for generic PDF pages ── */
 function pdfAfter(spec){
@@ -142,7 +141,6 @@ function pdfAfter(spec){
       if(k==='open') h+=`<div class="pcx-note">This PDF already opens without a password, so there’s nothing to unlock. <a class="link acc" data-tool="pdf_protect">Protect it instead</a></div>`;
       if(k==='restricted') h+=`<div class="pcx-note">This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.</div>`;
       h+=`<p class="faint pcx-cap proto-only">Prototype: try a PDF that is <a class="link" data-pcun="locked">password protected</a> · <a class="link" data-pcun="open">not protected</a> · <a class="link" data-pcun="restricted">restricted</a></p>`; }
-    if(spec.id==='pdf_protect'&&files.length&&v.mode!=='Restrict only'){ const raw=v.mode==='Both'?v.passwordBoth:v.password; if(bytes(raw)>127) h+=`<p class="pcx-line" role="alert">This password is too long. Use up to 127 characters.</p>`; }
     if(spec.id==='pdf_split'){ const g=groups(spec);
       if(v.parity==='Page ranges') h+=`<div class="pcx-sec"><div class="pcx-grow"><a class="link acc" data-pcsplit="add" ${g.length>=50?'aria-disabled="true"':''}>+ Add another PDF</a><span class="faint">You get ${g.length} PDFs, together in one ZIP file.</span></div></div>`;
       else if(v.parity===SPLIT_EVERY){ const e=splitEvery(ts); if(e.length) h+=`<div class="pcx-sec"><span class="faint">${e.length} new PDFs, together in one ZIP file</span><div class="rlist">${e.slice(0,6).map(x=>`<div class="li"><b>${esc(x.name)}</b><span>${/-/.test(x.pageRanges)?'pages':'page'} ${esc(x.pageRanges)}</span></div>`).join('')}${e.length>6?`<div class="li"><span>and ${e.length-6} more</span></div>`:''}</div></div>`; }
