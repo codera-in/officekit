@@ -349,3 +349,26 @@ test('Storage: Docker clears its own cache: asked first, sent by id, and its row
   expect(hits.filter(h => h.path === '/api/storage-cleanup-plans').map(h => h.body)).toEqual([{ scanId: 'scan-1', candidateIds: [docker.id] }]);
   expect(await command(page, 'storage_cleanup_apply')).toEqual([{ planId: 'plan-1' }]);
 });
+
+test('Storage: Review opens a group in place: a folder in use cannot be ticked, Show in Finder names the item, and the button follows what is ticked', async ({ page }) => {
+  const cands = [cacheCand('x1', 'xcode', 'DerivedData · Northwind', 9.1 * GB), cacheCand('x2', 'xcode', 'DerivedData · Tailspin', 5.1 * GB),
+    cacheCand('x3', 'xcode', 'DerivedData · Widget', 0.4 * GB, { eligible: false, modifiedAt: T - 2 * DAY, reason: 'In use — kept.' })];
+  await start(page, { '/api/storage-scans/latest': storageScan(cands) }, STORAGE_NATIVE);
+  await open(page, 'storage_analyzer');
+  const v = page.locator('#v-tool'), unit = name => v.locator('#storage-sec-safe .mf-unit', { hasText: name });
+  await expect(page.locator('#b-act')).toHaveText('Free 14.2 GB');
+  await v.locator('#storage-review-xcode').click();
+  await expect(v.locator('#storage-review-xcode')).toHaveText('Hide');
+  await expect(unit('DerivedData · Northwind').locator('[role="checkbox"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(unit('DerivedData · Northwind')).toContainText('1,200 files · last changed');
+  await expect(unit('DerivedData · Widget').locator('[role="checkbox"]')).toHaveAttribute('aria-checked', 'false');
+  await expect(unit('DerivedData · Widget').locator('[role="checkbox"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(unit('DerivedData · Widget')).toContainText('In use — kept');
+  await expect(v.locator('#storage-sec-safe')).toContainText('Each folder is emptied for good.');
+  await unit('DerivedData · Northwind').getByText('Show in Finder').click();
+  await expect.poll(() => command(page, 'storage_reveal')).toEqual([{ scanId: 'scan-1', candidateId: 'x1' }]);
+  await unit('DerivedData · Northwind').locator('[role="checkbox"]').click();
+  await expect(v.locator('#storage-group-xcode')).toHaveAttribute('aria-checked', 'mixed');
+  await expect(page.locator('#b-act')).toHaveText('Free 5.1 GB');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
