@@ -255,3 +255,35 @@ test('Image editor: the empty editor shows the Capture bar settings link in its 
   assert.match(screenshot, /const openCaptureSettings=\(\)=>\{ st\.sset='screenshots'; /);
   assert.match(read('legacy/index.html'), /<button type="button" id="screenshot-capture-bar-link" class="ok-text-link" data-officekit-click="officekitOpenCaptureBarSettings\(\)">Capture bar settings<\/button>/);
 });
+
+// ── Image editor: why Remove background is off (screenshot-editor-ui.mjs › screenshot editor controls expose hover
+// tooltips…; node ledger › the reason Remove background is unavailable is no longer shown on hover). 1.0.190's module
+// writes the reason to data-tip; the button's title has to say the same, not still offer ⇧R. ──
+function removeBackgroundButton() {
+  const block = between(screenshot, '  // Remove background says why it is off', '\n\n');
+  const attrs = new Map([['title', 'Remove background · ⇧R']]);
+  let changed = null, watched = null;
+  const button = { getAttribute: name => (attrs.has(name) ? attrs.get(name) : null), setAttribute: (name, value) => { attrs.set(name, String(value)); if (name === 'data-tip' && changed) changed(); } };
+  class MutationObserver { constructor(fn) { changed = fn; } observe(node, options) { watched = { node, options }; } }
+  vm.runInNewContext(block, { byId: id => (id === 'screenshot-tool-remove-bg' ? button : null), MutationObserver });
+  return { button, attrs, watched: () => watched };
+}
+
+test('Image editor: the Remove background button’s title follows the reason 1.0.190’s module gives, and goes back when it is available', () => {
+  const { button, attrs, watched } = removeBackgroundButton();
+  assert.equal(attrs.get('title'), 'Remove background · ⇧R', 'before the shell has answered');
+  assert.equal(watched().node, button);
+  assert.deepEqual(JSON.parse(JSON.stringify(watched().options)), { attributes: true, attributeFilter: ['data-tip'] });
+  for (const tip of ['Remove background · Needs macOS 14', 'Remove background · Needs the OfficeKit app', 'Remove background · <b>off</b> "now"', 'Remove background · ⇧R']) {
+    button.setAttribute('data-tip', tip);
+    assert.equal(attrs.get('title'), tip);
+  }
+  // What the module writes, and where (unchanged 1.0.190 code).
+  const module = read('assets/officekit-screenshot-remove-bg.js');
+  assert.match(module, /button\.setAttribute\('data-tip', state\.available \? 'Remove background · ⇧R' : `Remove background · \$\{reason\}`\);/);
+  assert.match(module, /let reason = 'Needs the OfficeKit app';/);
+  assert.match(module, /reason = status\?\.reason \|\| 'Needs macOS 14';/);
+  // The window's tooltip is drawn from data-tip, as text.
+  assert.match(read('ui/look/charts.js'), /const NL_MARK='\[data-tip\],/);
+  assert.match(read('ui/look/charts.js'), /if\(el\.dataset\.tip\) return el\.dataset\.tip;/);
+});

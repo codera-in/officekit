@@ -224,6 +224,11 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     officekitReadLicenseState:()=>{},
   });
 
+  // Remove background says why it is off: 1.0.190's module writes "Remove background · <reason>" to data-tip, which the
+  // window's tooltip shows on hover. The button's own title follows it, so the Mac's tooltip never still offers ⇧R there.
+  { const b=byId('screenshot-tool-remove-bg'), sync=()=>{ const tip=b.getAttribute('data-tip'); if(tip&&b.getAttribute('title')!==tip) b.setAttribute('title',tip); };
+    new MutationObserver(sync).observe(b,{attributes:true,attributeFilter:['data-tip']}); sync(); }
+
   // 1.0.190's clipboard image reader and writer, which the Media Toolkit's ⌃⇧C also used.
   NB.clipboardImage=Object.freeze({read:()=>C.readClipboard(),write:blob=>C.writeClipboard(blob)});
   // An image opens only on an activated Mac: the preview of every mark is drawn by the paid /api/screenshot/edit.

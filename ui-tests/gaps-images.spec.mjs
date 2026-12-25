@@ -208,3 +208,40 @@ test('Image editor: the empty editor has a Capture bar settings link that opens 
   await expect(page.locator('#v-settings h1')).toHaveText('Screenshots');
   expect(problems).toEqual([]);
 });
+
+// node-media-images-dictation.md › Screenshot editor: the reason Remove background is unavailable is no longer shown
+// on hover (1.0.190: screenshot-editor.spec.mjs › screenshot editor controls expose hover tooltips…).
+const hoverRemoveBackground = async page => {
+  const box = await page.locator('#screenshot-tool-remove-bg').boundingBox();
+  await page.mouse.move(box.x + box.width / 2 - 4, box.y + box.height / 2 - 4);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
+};
+test('Image editor: where Remove background is off, hovering it says why, and neither tooltip still offers ⇧R', async ({ page }) => {
+  const reason = 'Needs macOS 14 <b>or later</b>';
+  const { problems } = await editor.start(page, { natives: { remove_background_status: { available: false, reason } } });
+  await editor.openImage(page);
+  const button = page.locator('#screenshot-tool-remove-bg');
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute('title', `Remove background · ${reason}`);
+  await expect(button).toHaveAttribute('aria-label', `Remove background, unavailable: ${reason}`);
+  await hoverRemoveBackground(page);
+  const tip = page.locator('#nl-tip');
+  await expect(tip).toHaveClass(/\bon\b/);
+  await expect(tip).toHaveText(`Remove background · ${reason}`);
+  await expect(tip).toBeVisible();
+  await expect(tip.locator('b b')).toHaveCount(0); // the shell's reason is written as text
+  expect(await button.evaluate(node => [node.title, node.dataset.tip, node.getAttribute('aria-label')].filter(text => text.includes('⇧R')))).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test('Image editor: where Remove background is available its tooltip names the key, and the button is on', async ({ page }) => {
+  const { problems } = await editor.start(page, { natives: { remove_background_status: { available: true } } });
+  await editor.openImage(page);
+  const button = page.locator('#screenshot-tool-remove-bg');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveAttribute('title', 'Remove background · ⇧R');
+  await expect(button).toHaveAttribute('aria-label', 'Remove background');
+  await hoverRemoveBackground(page);
+  await expect(page.locator('#nl-tip')).toHaveText('Remove background · ⇧R');
+  expect(problems).toEqual([]);
+});
