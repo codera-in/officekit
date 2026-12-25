@@ -13,9 +13,10 @@ const SAID = 'Names in columns were not searched in a file this large.';
 
 // reviewOf as it is written, with the names it uses from the lines above it.
 const half = wire.slice(wire.indexOf('  const PII_TYPES='), wire.indexOf('  const piiForm='));
-assert.ok(half.includes('function reviewOf(r){'), 'reviewOf is where this test expects it');
+assert.ok(half.includes('function reviewOf(r,name){'), 'reviewOf is where this test expects it');
 const whatLine = hide.split('\n').find(l => l.startsWith('const HD_WHAT='));
-const reviewOf = vm.runInNewContext(`${whatLine}\n${half}\nreviewOf`, {});
+// The answer is for the file that was chosen (its name is checked too: tests/app-gaps-pdf-files.test.mjs).
+const checked = vm.runInNewContext(`${whatLine}\n${half}\nreviewOf`, {}), reviewOf = r => checked(r, 'people.csv');
 const answer = extra => ({ filename: 'people.csv', format: 'CSV', pages: null, sheets: null, more: false, blocks: [{ id: 'text', where: 'Text', text: 'name,email\nJordan Ellis,jordan@example.com\n' }],
   matches: [{ id: 'a'.repeat(24), type: 'email', label: 'Email address', value: 'jordan@example.com', hidden: 'j•••••@example.com', suggested: true, block: 'text', start: 24, end: 42 }], ...extra });
 

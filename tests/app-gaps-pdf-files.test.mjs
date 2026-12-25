@@ -117,3 +117,25 @@ test('a worksheet list is used only when it is one 1.0.190 would have used; anyt
   assert.ok(wire.includes("const SHEET_FAIL='Could not read worksheet names. Retry or select the workbook again.';"), '1.0.190\'s words');
   assert.doesNotMatch(wire, /one sheet is used/); // the failure is no longer swallowed
 });
+
+test('Hide personal details refuses a review answer that is for another file than the one chosen', async () => {
+  // legacy/tests/pii-redaction-ui.mjs › PII scan contract…: officekitPiiValidateScan(report, file) threw when
+  // report.filename differed from the chosen file's name. The page's file half runs here as it ships.
+  const wire = read('ui/wire/privacy.js'), half = wire.slice(wire.indexOf('const PII_TYPES='), wire.indexOf('/* ── open and leaving'));
+  const answers = [];
+  const context = { window: { fetch: async () => new Response(JSON.stringify(answers.shift()), { headers: { 'content-type': 'application/json' } }) }, OfficeKitApi: { url: p => p },
+    FormData, File, Blob, Uint8Array, atob, URL, HD_WHAT: { email: 1 }, HIDE: {}, PV: { readResponse: r => r.json() } };
+  const { HIDE } = vm.runInNewContext(`${half}\n({HIDE})`, context);
+  const report = filename => ({ filename, format: 'TXT', pages: null, sheets: null, more: false, blocks: [{ id: 'text', where: 'Text', text: 'Maya, maya@example.com' }],
+    matches: [{ id: 'a'.repeat(24), type: 'email', label: 'email', value: 'maya@example.com', hidden: 'm•••', suggested: true, block: 'text', start: 6, end: 22 }] });
+  const ask = (answer, name) => { answers.push(answer); return HIDE.source.review(new File(['Maya, maya@example.com'], name)); };
+  assert.equal((await ask(report('note.txt'), 'note.txt')).matches.length, 1);
+  const refused = /OfficeKit could not read its own answer\. Try the file again\./;
+  await assert.rejects(ask(report('other.txt'), 'note.txt'), refused);
+  await assert.rejects(ask(report('Note.txt'), 'note.txt'), refused);
+  await assert.rejects(ask({ ...report('note.txt'), filename: undefined }, 'note.txt'), refused);
+  await assert.rejects(ask({ ...report('note.txt'), filename: ['note.txt'] }, 'note.txt'), refused);
+  // The engine answers with what follows the last slash or backslash of the name it was sent (PiiRedactionEngine._display_name).
+  assert.equal((await ask(report('b.txt'), 'a\\b.txt')).matches.length, 1);
+  assert.match(read('officekit/engines/engine_pii_redaction.py'), /return PurePosixPath\(filename\.replace\("\\\\", "\/"\)\)\.name/);
+});

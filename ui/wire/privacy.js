@@ -56,9 +56,12 @@ if(OfficeKitData.source==='real'){
   /* ══ Hide personal details: ui/look/hide.js draws it; the engine reads the file and makes the copy ══ */
   const PII_TYPES=new Set(Object.keys(HD_WHAT)), num=x=>typeof x==='number'&&Number.isFinite(x), whole=x=>Number.isSafeInteger(x)&&x>=0, words=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
   // The engine's answer is checked before anything of it is drawn: every find has to sit inside the file it came with.
-  function reviewOf(r){
+  // The answer names the file it is for (the engine's display name: what follows the last slash); an answer for another
+  // file is never drawn over this one (1.0.190 officekitPiiValidateScan: value.filename !== file.name).
+  const shownName=name=>String(name).replace(/\\/g,'/').split('/').pop();
+  function reviewOf(r,name){
     const wrong=()=>{ throw Error('OfficeKit could not read its own answer. Try the file again.'); }, list=x=>Array.isArray(x)?x:wrong();
-    if(!r||typeof r!=='object'||!words(r.format,8)||(r.pages===null)===(r.blocks===null)) wrong();
+    if(!r||typeof r!=='object'||r.filename!==shownName(name)||!words(r.format,8)||(r.pages===null)===(r.blocks===null)) wrong();
     const pages=r.pages&&list(r.pages), blocks=r.blocks&&list(r.blocks), long=new Map(), ids=new Set();
     if(pages&&(!pages.length||pages.length>100||pages.some(p=>!p||!(num(p.width)&&p.width>0&&num(p.height)&&p.height>0)))) wrong();
     for(const b of blocks||[]){ if(!b||!words(b.id,400)||long.has(b.id)||!words(b.where,80)||typeof b.text!=='string') wrong(); long.set(b.id,b.text.length); }
@@ -72,7 +75,7 @@ if(OfficeKitData.source==='real'){
   const piiForm=(file,rest={})=>{ const body=new FormData(); body.append('file',file,file.name); for(const k in rest) body.append(k,rest[k]); return body; };
   const isPic=file=>/^image\//.test(file.type)||/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file.name);
   HIDE.source={
-    async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal}))); },
+    async review(file,signal){ return reviewOf(await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/review'),{method:'POST',body:piiForm(file),cache:'no-store',signal})),file.name); },
     async page(file,n,edge){
       if(isPic(file)) return URL.createObjectURL(file);
       const r=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/pdf/page-thumbnails'),{method:'POST',body:piiForm(file,{page_numbers:String(n),max_edge:String(edge)}),cache:'no-store'})), p=r&&Array.isArray(r.pages)&&r.pages[0];

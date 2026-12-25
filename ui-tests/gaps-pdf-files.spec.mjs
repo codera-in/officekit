@@ -255,3 +255,31 @@ test('Convert: a workbook the app cannot read says the same without Report bug, 
   await expect(page.locator('#dc-prev table')).toContainText('Ada');
   expect(problems).toEqual([]);
 });
+
+test('Hide personal details draws the real engine\'s answer for the chosen file, and refuses one that names another file', async ({ page, request }) => {
+  let other = false;
+  const NOTE = { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('Write to maya@example.com about the lease.\n') };
+  // What the real engine answers for this file; the second time it is handed back naming another file.
+  const real = await request.post(`${API}/api/privacy/pii/review`, { headers: AUTH, multipart: { file: NOTE } });
+  expect(real.status()).toBe(200);
+  const answer = await real.json();
+  expect(answer.filename).toBe('note.txt');
+  const problems = await open(page, 'pii_redaction');
+  await page.route('**/api/privacy/pii/review', route => (other ? route.fulfill({ json: { ...answer, filename: 'someone-else.txt' } }) : route.fallback()));
+  const pick = async () => {
+    const fc = page.waitForEvent('filechooser');
+    await page.locator('#v-tool [data-mfpick], #v-tool [data-hdo="another"]').first().click();
+    await (await fc).setFiles(NOTE);
+  };
+  await pick();
+  await expect(page.locator('#v-tool .hd-doc')).toContainText('about the lease', { timeout: 30_000 });
+  await expect(page.locator('.hd-sum b')).toHaveText('1 detail hidden');
+  // The same file again, and the answer says it is for another file: nothing of it is drawn.
+  other = true;
+  await pick();
+  await expect(page.locator('#v-tool [role="alert"]')).toContainText('OfficeKit could not read its own answer. Try the file again.', { timeout: 30_000 });
+  await expect(page.locator('#v-tool .hd-doc')).toHaveCount(0);
+  await expect(page.locator('#v-tool')).not.toContainText('maya@example.com');
+  await few(page);
+  expect(problems).toEqual([]);
+});

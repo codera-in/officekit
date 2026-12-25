@@ -76,7 +76,8 @@ test('the tool is in Privacy & Security and takes the file kinds 1.0.190 took, a
 });
 
 test('the review answer is checked before anything is shown: its shape, safe ids, known kinds, and every find inside the file', async () => {
-  const review = async report => { const p = page([json(report)]); const got = await p.HIDE.source.review(file('note.txt')); return { got, sent: p.sent }; };
+  // Each answer is asked for with the file it names: an answer for another file is refused (tests/app-gaps-pdf-files.test.mjs).
+  const review = async report => { const p = page([json(report)]); const got = await p.HIDE.source.review(file(report.filename)); return { got, sent: p.sent }; };
   const { got, sent } = await review(textReport());
   assert.equal(sent[0].url, '/api/privacy/pii/review');
   assert.equal(sent[0].init.method, 'POST');
