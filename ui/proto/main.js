@@ -204,7 +204,9 @@ document.addEventListener('keydown',e=>{
     if($('#qc').classList.contains('on')){ closeQC(); return; }
     if($('#drawer').classList.contains('on')){ $('#drawer').classList.remove('on'); return; }
     if($('#hud').classList.contains('on')){ hudStop(true); return; }
-    if(!typing) back(); return;
+    // Activate focuses its own email field, so Escape leaves from an empty form too; typed details stay.
+    if(!typing||(st.view==='activate'&&$$('#v-activate input').every(i=>!i.value))) back();
+    return;
   }
   if(st.view==='activate'&&e.key==='Enter'&&$('#a-go')){ e.preventDefault(); doActivate(); return; }
   if(mod&&e.key===','){ e.preventDefault(); navTo('settings'); return; }

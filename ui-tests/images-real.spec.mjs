@@ -184,6 +184,7 @@ test('a locked Mac asks to activate before an Image tool reads a chosen, dropped
     await open(page, id);
     await page.locator(`#v-tool ${sel}`).first().click();
     await expect(page.locator('#v-activate')).toBeVisible();
+    await expect(page.locator('#a-email')).toBeFocused(); // the page focuses this itself; Escape still leaves while it is empty
     await page.keyboard.press('Escape');
     await page.locator('.ni[data-nav="tools"]').click();
   }
