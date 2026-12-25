@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-25 | .claude/se-rules/personas/reviewer.md | 1.2.1 → 1.3.0 | Rule 9: what would lose typed input is decided by the fields, not by focus (CodeRabbit on #123). |
 | 2026-12-25 | docs/TESTING.md | 1.20.7 → 1.20.8 | Test files of the 1.0.190 window that moved are indexed, and the tests added with the gap fixes are listed. |
 | 2026-12-25 | docs/TEST-PLAN.md | 1.0.34 → 1.0.35 | Rows name the test files that hold the 1.0.190 window's cases since the redesign. |
 | 2026-12-25 | docs/TOOL-GUIDE.md | 1.199.165 → 1.199.166 | Note on test files of the 1.0.190 window named in the dated checks. |

@@ -148,6 +148,10 @@ test('a locked Mac reads nothing and every control asks to activate first', asyn
     await page.keyboard.press('Escape');
     await expect(page.locator('#v-activate')).toBeVisible();
     await expect(page.locator(field)).toHaveValue('typed');
+    await page.locator('#backbtn').focus(); // nor once focus has moved off the fields
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#v-activate')).toBeVisible();
+    await expect(page.locator(field)).toHaveValue('typed');
     await page.locator(field).fill('');
   }
   await page.keyboard.press('Escape');
