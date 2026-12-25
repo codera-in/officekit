@@ -148,6 +148,7 @@ function setLic(v,quiet){
   st.lic=v==='overdue'||v==='unreadable'?'active':v==='locked-nobuy'?'locked':v;
   const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render(); pgPill();
   $$('[data-pg-buy]').forEach(x=>{ x.hidden=!pgBuys(); }); // an open Activate page follows the answer without losing what was typed
+  if(st.view==='unlock') renderUnlock(); // …and an open License page offers Buy now only while pgBuys()
   if(!quiet&&st.lic==='active') toast("Activated. Every tool is open on this Mac.");
 }
 /* The notice slot is a polite live region (index.html #notice): it is written only when what it says changes, so a
@@ -290,7 +291,7 @@ function renderUnlock(){
     <div class="card"><h2>Free, always</h2><div class="rlist">${[['Calculators and unit converters','Loans, tax, dates, units, colors'],['Developer and text tools','JSON, Base64, JWT, diff, regex, QR'],['This Mac, live','CPU, memory, storage, network, battery'],['Look inside any tool','Open it and see how it works before you buy']].map(row).join('')}</div></div>
     <div class="card" style="box-shadow:var(--shadow),0 0 0 1.5px var(--accent)"><h2 style="color:var(--accent-ink)">Unlock every tool</h2><div class="rlist">${[['Every PDF and image tool','Merge, compress, edit, sign, convert, remove backgrounds'],['Free up space','Clean caches, duplicates, old downloads, apps and leftovers'],['Voice','Speech to text, Meeting Notes with action items, Speech Coach'],['Privacy','Find and mask personal information, password generator'],['Finance','Bank statements to Excel, invoices, quotes and receipts'],['Your AI agents','Claude Code, Codex and Cursor run OfficeKit tools'],['Clipboard history and snippets','Everything you copy, searchable; text by keyword']].map(row).join('')}</div>
       <p class="faint pg-unote">One-time payment; your key arrives by email right after checkout.</p></div></div>
-  <div class="pg-uacts">${PG.lic.noBuy?'':'<button class="btn primary" data-act="buy">Buy now ↗</button>'}<button class="btn${PG.lic.noBuy?' primary':''}" data-act="activate">Activate a license key</button><a class="link" data-nav="tools">Browse available tools</a></div>
+  <div class="pg-uacts">${pgBuys()?'<button class="btn primary" data-act="buy">Buy now ↗</button>':''}<button class="btn${pgBuys()?'':' primary'}" data-act="activate">Activate a license key</button><a class="link" data-nav="tools">Browse available tools</a></div>
   <p class="faint pg-unote">A license is for one Mac. You can move it: deactivate here, then activate the other Mac.</p></div>`;
   countButtons();
 }

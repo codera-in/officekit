@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
 import { buildBundle, startParityPage } from './helpers/parity-page.mjs';
 
 // The licence and shell behaviours of the released 1.0.190 page that the redesigned window had lost (the "Gaps" of
@@ -330,5 +329,38 @@ test('the marks follow the state: shown when locked, expired, revoked or removed
     assert.equal(app.run('needsKey(BYID.pdf_merge)'), marked, state);
     assert.equal(app.run('lockLine(BYID.pdf_merge)') !== '', marked, `${state}: lock line`);
     assert.equal(app.run('canRun(BYID.pdf_merge)'), state === 'active', `${state}: only an activated Mac may run it`);
+  }
+});
+
+/* ── the License page offers Buy now only to a Mac the app knows has no licence (legacy licensing-screen.spec "an
+   activated app shows no Buy entries") ── */
+
+test('the License page shows no Buy now to an activated Mac or while the licence is being checked, and follows the state while open', async () => {
+  const buttons = html => (html.match(/<button\b/g) || []).length;
+  const BUY = /<button class="btn primary" data-act="buy">Buy now ↗<\/button>/;
+  const app = await open({ state: 'active' });
+  app.run("nav({view:'unlock'})");
+  const page = () => app.el('#v-unlock').innerHTML;
+  assert.match(page(), /<h1>Your OfficeKit license<\/h1>/);
+  assert.doesNotMatch(page(), /data-act="buy"|Buy now/, 'an activated Mac is not asked to buy');
+  assert.match(page(), /<button class="btn primary" data-act="activate">Activate a license key<\/button>/, 'the one button left is the filled one');
+  assert.ok(buttons(page()) <= 3);
+  // The licence is revoked while the page is open: Buy now is offered, with no reload. Activated again: it goes.
+  app.events['license-state-changed']({ payload: 'revoked' }); await app.settle();
+  assert.match(page(), BUY);
+  assert.match(page(), /<button class="btn" data-act="activate">Activate a license key<\/button>/);
+  assert.ok(buttons(page()) <= 3);
+  app.events['license-state-changed']({ payload: 'active' }); await app.settle();
+  assert.doesNotMatch(page(), /data-act="buy"/);
+  // Still being checked: no price yet.
+  const checking = await open({ native: { license_state: () => new Promise(() => {}) } });
+  checking.run("nav({view:'unlock'})");
+  assert.equal(checking.run('st.lic'), 'checking');
+  assert.doesNotMatch(checking.el('#v-unlock').innerHTML, /data-act="buy"|Buy now/);
+  // A Mac known to have no licence keeps the page as it was.
+  for (const state of ['locked', 'expired', 'revoked', 'removed']) {
+    const locked = await open({ state });
+    locked.run("nav({view:'unlock'})");
+    assert.match(locked.el('#v-unlock').innerHTML, BUY, state);
   }
 });

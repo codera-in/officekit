@@ -250,3 +250,25 @@ test('while the licence is being checked no paid tool says it needs a key; the m
   expect(writes).toEqual([]);
   expect(problems).toEqual([]);
 });
+
+// No control on screen opens the License page today (ui/proto/main.js `unlockpage` has no caller): it is opened the way
+// a link to it would.
+const licencePage = page => page.evaluate(() => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.act = 'unlockpage'; document.querySelector('#win').append(b); b.click(); b.remove(); });
+test('the License page offers no Buy now to an activated Mac; it appears if the licence is revoked while the page is open', async ({ page }) => {
+  const { problems } = await start(page, 'active');
+  await licencePage(page);
+  const v = page.locator('#v-unlock');
+  await expect(v.locator('h1')).toHaveText('Your OfficeKit license');
+  await expect(v.locator('[data-act="buy"]')).toHaveCount(0);
+  await expect(v).not.toContainText('Buy now');
+  await expect(v.getByRole('button', { name: 'Activate a license key' })).toBeVisible();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await setLic(page, 'revoked');
+  await expect(v.getByRole('button', { name: 'Buy now ↗' })).toBeVisible();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await v.getByRole('button', { name: 'Buy now ↗' }).click();
+  await expect.poll(() => called(page, 'open_checkout_page')).toBe(1);
+  await setLic(page, 'active');
+  await expect(v.locator('[data-act="buy"]')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
