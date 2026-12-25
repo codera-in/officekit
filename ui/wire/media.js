@@ -391,6 +391,50 @@ if(OfficeKitData.source==='real'){
       }catch(e){ say(e.message||'The result could not be saved.','bad'); return; }
     }
   }
+  /* ── After saving (1.0.190 loadHandoffs / appendHandoff; owner approval 2026-12-25, mock `media-open-result`): a saved
+     copy can go straight on to a shelf app, to Dropshare or to one of the person's Shortcuts. What this Mac has is read
+     once (R.hand); one menu in the result card chooses for the whole batch (R.after: an app's id or `shortcut:<name>`,
+     kept on this Mac), and with a choice each finished file gets "Save and continue". The shell asks where to save,
+     saves, and hands on that saved copy, never the original. App and Shortcut names come from the system: always esc(). ── */
+  const AFTER_KEY='officekit.media.afterSaving';
+  const AFTER_APPS=[['yoink','Add to Yoink'],['dropover','Add to Dropover'],['dockside','Add to Dockside'],['atoll','Add to Atoll'],['dropshare','Upload with Dropshare…']];
+  const afterName=v=>v.startsWith('shortcut:')?`the Shortcut “${v.slice(9)}”`:v[0].toUpperCase()+v.slice(1);
+  function afterChoices(){
+    const h=R.hand; if(!h||!h.available) return {apps:[],shortcuts:[]};
+    return {apps:AFTER_APPS.filter(([id])=>!!h.apps&&h.apps[id]===true),shortcuts:(Array.isArray(h.shortcuts)?h.shortcuts:[]).filter(n=>typeof n==='string'&&n).map(n=>[`shortcut:${n}`,`Run Shortcut: ${n}`])};
+  }
+  const afterValid=v=>{ const c=afterChoices(); return [...c.apps,...c.shortcuts].some(x=>x[0]===v); };
+  async function loadHand(){
+    const inv=nativeInvoke(); if(!inv||!unlocked()||R.hand!==undefined||R.handBusy) return;
+    R.handBusy=true;
+    try{ const h=await inv('media_handoff_capabilities'); R.hand=h&&typeof h==='object'?h:null; }catch(_){ R.hand=null; }
+    R.handBusy=false;
+    let last=''; try{ last=localStorage.getItem(AFTER_KEY)||''; }catch(_){ /* it starts on "Do nothing more" */ }
+    R.after=afterValid(last)?last:'';
+    if(here()&&R.finished&&R.draw) R.draw();
+  }
+  function setAfter(v){ R.after=afterValid(v)?v:''; try{ localStorage.setItem(AFTER_KEY,R.after); }catch(_){ /* it lasts until the app quits */ } }
+  const afterHTML=()=>{ const c=afterChoices(), opt=([v,l])=>`<option value="${esc(v)}"${v===R.after?' selected':''}>${esc(l)}</option>`;
+    if(!c.apps.length&&!c.shortcuts.length) return R.hand&&R.hand.available?'<p class="faint" style="font-size:12.5px;margin-top:12px">To send a saved copy straight on, make a Shortcut in the Shortcuts app, or install Yoink, Dropover, Dockside, Atoll or Dropshare.</p>':'';
+    return `<div class="mt-step" style="margin-top:12px"><span>After saving</span><div class="input sel"><select data-fk="after" aria-label="After saving"><option value="">Do nothing more</option>${c.apps.length?`<optgroup label="Apps">${c.apps.map(opt).join('')}</optgroup>`:''}${c.shortcuts.length?`<optgroup label="Shortcuts">${c.shortcuts.map(opt).join('')}</optgroup>`:''}</select></div></div>`; };
+  // Three ends: handed on (said once in the status line), cancelled (nothing saved), saved but not taken (the alert).
+  async function handOn(x){
+    const inv=nativeInvoke(), to=R.after; if(!inv||!to||!afterValid(to)||R.handing) return;
+    const sc=to.startsWith('shortcut:'), who=afterName(to); R.handing=true;
+    try{
+      const r=await inv('media_handoff_open',{artifactId:x.artifactId,suggestedName:x.outputName,destination:sc?'shortcut':to,shortcutName:sc?to.slice(9):null})||{};
+      if(r.state==='cancelled'){ say(`Save cancelled for ${x.outputName}. No copy was saved.`); return; }
+      const name=typeof r.savedName==='string'&&r.savedName?r.savedName:x.outputName;
+      R.saves.set(x.artifactId,{state:'saved'}); R.lastSaved=false; // "Show in Finder" is for a copy the Save dialog wrote
+      if(r.state==='handoff-requested'){ say(`Saved ${name} and passed it to ${who}.`,'ok'); return; }
+      say('');
+      window.OfficeKitToastError(sc&&/took too long/i.test(r.message||'')?'The Shortcut took too long. The saved copy is still there.':`${name} is saved, but ${who} did not take it. Open it from where you saved it.`);
+    }catch(e){
+      const m=(e&&e.message)||(typeof e==='string'?e:'');
+      if(/no longer available/i.test(m)){ R.saves.set(x.artifactId,{state:'missing'}); say(`${x.outputName} is no longer available. Run this file again to create a fresh copy.`,'bad'); return; }
+      say(''); window.OfficeKitToastError(`${(m||'The prepared copy could not be handed on').replace(/\.$/,'')}.`);
+    }finally{ R.handing=false; }
+  }
   async function reset(){
     if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
     clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; } await clearStaged();
@@ -599,13 +643,15 @@ if(OfficeKitData.source==='real'){
     const measured=ready.filter(x=>Number.isSafeInteger(x.inputBytes)&&Number.isSafeInteger(x.outputBytes));
     const sv=ready.length&&measured.length===ready.length?M.saving(measured.reduce((a,x)=>a+x.inputBytes,0),measured.reduce((a,x)=>a+x.outputBytes,0)):'';
     const failed=all.length-ready.length, canRetry=x=>['failed','cancelled'].includes(x.state)&&R.files.some(f=>f.id===x.fileId);
+    const go=!!R.after&&afterValid(R.after); // an "After saving" choice: each copy not saved yet can be saved and handed on
     const rows=all.map(x=>{ const s=(R.saves.get(x.artifactId)||{}).state;
-      const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
+      const f=R.files.find(y=>y.id===x.fileId); return `<div class="li">${f?look(f):''}<b>${esc(x.state==='ready'?x.outputName||x.name:x.name)}</b>${x.state==='ready'?`<span>${esc(M.detailLine(x))}${s==='missing'?' · <span class="fi-bad">Retry this file to prepare a fresh copy.</span>':''}</span>${x.artifactId?s==='saved'||s==='download-started'?`<span class="chip-ok">${s==='saved'?'Saved':'Download started'}</span>`:s==='missing'?'<span class="chip-warn">Needs a new copy</span>':`${go?`<a class="row-act" data-fi="save2" data-a="${esc(x.artifactId)}">Save and continue</a>`:''}<a class="row-act" data-fi="save1" data-a="${esc(x.artifactId)}">Save</a>`:''}`
         :`<span class="fi-bad">${esc(M.failure(MC,x))}</span>${canRetry(x)||s==='missing'?`<a class="link" data-fi="retry" data-f="${esc(x.fileId)}">Try this file again</a>`:''}`}</div>`; }).join('');
     return `<div class="card mt-done"><h2>${esc(M.batchHeadline({ok:ready.length,total:all.length,noun,many,verb}))}</h2>
       ${sv||failed&&ready.length?`<p class="muted" style="font-size:13px">${esc([sv,failed&&ready.length?'Download saves only the files that worked.':''].filter(Boolean).join(' '))}</p>`:''}
       <p class="faint" style="font-size:12.5px">${ready.length>1||all.length>1?'Your originals are unchanged.':'Your original is unchanged.'} Results stay available for 30 minutes or until OfficeKit closes.</p>
       <div class="rlist">${rows}</div>
+      ${afterHTML()}
       <p style="margin-top:12px;font-size:13px">${R.files.length?'<a class="link" data-fi="again">Change the tasks and run again</a> · ':''}<a class="link" data-fi="more">Prepare more ${esc(many)}</a></p></div>`;
   }
   /* A link and the Screenshot Editor's edited copy are for one job, so they leave the batch once the job is accepted.
@@ -828,6 +874,7 @@ if(OfficeKitData.source==='real'){
         if(g==='finder'){ if(askPaid(spec)) setFinder(val==='on'); return; }
         if(g==='clip'){ if(askPaid(spec)) setClip(val); return; }
         if(g==='zpipe'){ AU.zpipe=val; return; }
+        if(g==='after'){ setAfter(val); return; }
         if(g!=='o'||!(key in R.options)) return;
         const tpl=MC.defaults[R.opId]&&key in MC.defaults[R.opId]?MC.defaults[R.opId][key]:R.options[key];
         if(val==='!') val=!R.options[key];
@@ -867,6 +914,7 @@ if(OfficeKitData.source==='real'){
           usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.pipe=null; R.kind=k; R.opId=id; R.options=startOptions(id); R.jsonBad=false; R.tab='Prepare'; },
           cleardef:()=>{ clearDefaults(); return 'async'; },
           save1:()=>{ const x=R.items.find(y=>y.artifactId===el.dataset.a); if(x) paidOr(t,t.n,()=>save([x],true))(); return 'async'; },
+          save2:()=>{ const x=R.items.find(y=>y.artifactId===el.dataset.a); if(x) paidOr(t,t.n,()=>handOn(x))(); return 'async'; },
           retry:()=>{ paidOr(t,t.n,()=>run({retryFileId:el.dataset.f}))(); return 'async'; },
           again:()=>{ R.finished=false; R.saves.clear(); R.status=''; },
           more:()=>{ reset(); return 'async'; },
@@ -881,7 +929,7 @@ if(OfficeKitData.source==='real'){
     // A picture opens in the viewer on a double-click, or on Return or Space when it has the focus.
     v.ondblclick=e=>{ const a=e.target.closest('[data-view]'); if(a) openViewer(a.dataset.view); };
     v.onkeydown=(o=>e=>{ if((e.key==='Enter'||e.key===' ')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.target.matches('[data-view]')){ e.preventDefault(); return openViewer(e.target.dataset.view); } o(e); })(v.onkeydown);
-    draw(); loadCaps();
+    draw(); loadCaps(); loadHand(); // what a saved copy can go on to is read once, with the page
   };
   BESPOKE_ACTION['media-toolkit']=()=>st.barFns&&st.barFns['b-act']&&!$('#b-act').disabled&&st.barFns['b-act']();
 

@@ -381,3 +381,174 @@ test('Finder: the card follows the copied-picture card, is read with the tab, an
   assert.match(wire, /if\(g==='finder'\)\{ if\(askPaid\(spec\)\) setFinder\(val==='on'\); return; \}/);
   assert.doesNotMatch(fn('autoHTML'), /Refresh|Install Quick Action|Remove Quick Action/);
 });
+
+/* ── After saving ── */
+const AFTER_KEY = 'officekit.media.afterSaving';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SOME = { available: true, apps: { dropshare: true, yoink: true, dockside: false, dropover: true, atoll: false }, shortcuts: ['Resize for web', 'Add to this week’s notes, then file it in the shared team folder'] };
+// The After-saving block on a stubbed Mac: `hand` is what the Mac can hand to, `open` what a handoff answers.
+function after({ hand = SOME, licensed = true, native = true, stored = null, open = { state: 'handoff-requested' }, openError = null } = {}) {
+  const store = new Map(stored === null ? [] : [[AFTER_KEY, stored]]);
+  const did = { calls: [], said: [], alerts: [], draws: 0 };
+  const R = { hand: undefined, handBusy: false, handing: false, after: '', finished: true, saves: new Map(), lastSaved: true, draw: () => { did.draws += 1; } };
+  const block = cut(/\n  \/\* ── After saving[\s\S]*?\n  async function handOn\(x\)\{[\s\S]*?\n  \}/, 'the After-saving block');
+  const page = vm.runInNewContext(`(() => { ${block}\nreturn { afterChoices, afterValid, loadHand, setAfter, afterHTML, handOn }; })()`, {
+    R, esc, Array, Error, Promise,
+    nativeInvoke: () => (native ? async (command, args) => {
+      did.calls.push([command, args === undefined ? null : plain(args)]);
+      if (command === 'media_handoff_capabilities') { if (hand instanceof Error) throw hand; return hand; }
+      if (command === 'media_handoff_open') { if (openError) throw openError; return { destination: args.destination, savedName: args.suggestedName, ...open }; }
+      throw Error(`unexpected ${command}`);
+    } : null),
+    unlocked: () => licensed, here: () => true,
+    localStorage: { getItem: key => (store.has(key) ? store.get(key) : null), setItem: (key, value) => { store.set(key, String(value)); } },
+    say: (text, tone) => did.said.push([text, tone || '']),
+    window: { OfficeKitToastError: text => did.alerts.push(text) },
+  });
+  return { ...page, R, did, store };
+}
+const item = { artifactId: 'a1', outputName: 'team-photo_prepared.webp', state: 'ready' };
+
+test('after saving: what this Mac can hand a copy to is read once, and only with a licence', async () => {
+  const mac = after();
+  await mac.loadHand(); await mac.loadHand();
+  assert.deepEqual(mac.did.calls, [['media_handoff_capabilities', null]]);
+  assert.deepEqual(plain(mac.afterChoices()), {
+    apps: [['yoink', 'Add to Yoink'], ['dropover', 'Add to Dropover'], ['dropshare', 'Upload with Dropshare…']],
+    shortcuts: [['shortcut:Resize for web', 'Run Shortcut: Resize for web'], ['shortcut:Add to this week’s notes, then file it in the shared team folder', 'Run Shortcut: Add to this week’s notes, then file it in the shared team folder']],
+  });
+  assert.equal(mac.R.after, '', 'it starts on “Do nothing more”');
+  assert.equal(mac.did.draws, 1, 'a result already on screen gets its menu');
+
+  for (const options of [{ licensed: false }, { native: false }]) {
+    const idle = after(options);
+    await idle.loadHand();
+    assert.deepEqual([idle.did.calls, idle.afterHTML()], [[], '']);
+  }
+  const failed = after({ hand: Error('nope') });
+  await failed.loadHand();
+  assert.equal(failed.afterHTML(), '', 'a Mac that did not answer shows neither the menu nor the hint');
+});
+
+test('after saving: the last choice is remembered on this Mac, and only while it is still there', async () => {
+  const mac = after();
+  await mac.loadHand();
+  mac.setAfter('dropover');
+  assert.deepEqual([mac.R.after, mac.store.get(AFTER_KEY)], ['dropover', 'dropover']);
+  mac.setAfter('shortcut:Resize for web');
+  assert.equal(mac.store.get(AFTER_KEY), 'shortcut:Resize for web');
+  mac.setAfter('');
+  assert.deepEqual([mac.R.after, mac.store.get(AFTER_KEY)], ['', '']);
+  mac.setAfter('dockside'); // not installed
+  assert.equal(mac.R.after, '');
+  mac.setAfter('shortcut:Not mine');
+  assert.equal(mac.R.after, '');
+
+  const back = after({ stored: 'shortcut:Resize for web' });
+  await back.loadHand();
+  assert.equal(back.R.after, 'shortcut:Resize for web');
+  assert.match(back.afterHTML(), /<option value="shortcut:Resize for web" selected>Run Shortcut: Resize for web<\/option>/);
+
+  const gone = after({ stored: 'atoll' });
+  await gone.loadHand();
+  assert.equal(gone.R.after, '', 'an app that is no longer installed is not chosen');
+});
+
+test('after saving: one menu for the batch, the apps then the Shortcuts; with nothing to hand to, one faint line and no menu', async () => {
+  const mac = after();
+  assert.equal(mac.afterHTML(), '', 'nothing before the Mac has answered');
+  await mac.loadHand();
+  const html = mac.afterHTML();
+  assert.match(html, /^<div class="mt-step"[^>]*><span>After saving<\/span><div class="input sel"><select data-fk="after" aria-label="After saving"><option value="">Do nothing more<\/option><optgroup label="Apps">/);
+  assert.deepEqual([...html.matchAll(/<option value="[^"]*"(?: selected)?>([^<]*)<\/option>/g)].map(m => m[1]),
+    ['Do nothing more', 'Add to Yoink', 'Add to Dropover', 'Upload with Dropshare…', 'Run Shortcut: Resize for web', 'Run Shortcut: Add to this week’s notes, then file it in the shared team folder']);
+  assert.doesNotMatch(html, / selected/);
+  assert.equal(html.match(/<select/g).length, 1);
+
+  const onlyShortcuts = after({ hand: { available: true, apps: {}, shortcuts: ['One'] } });
+  await onlyShortcuts.loadHand();
+  assert.doesNotMatch(onlyShortcuts.afterHTML(), /optgroup label="Apps"/);
+
+  const none = after({ hand: { available: true, apps: { yoink: false }, shortcuts: [] } });
+  await none.loadHand();
+  assert.equal(none.afterHTML(), '<p class="faint" style="font-size:12.5px;margin-top:12px">To send a saved copy straight on, make a Shortcut in the Shortcuts app, or install Yoink, Dropover, Dockside, Atoll or Dropshare.</p>');
+
+  const windows = after({ hand: { available: false, apps: {}, shortcuts: [] } });
+  await windows.loadHand();
+  assert.equal(windows.afterHTML(), '');
+
+  // A Shortcut's name comes from the system: it is text, never markup.
+  const hostile = after({ hand: { available: true, apps: {}, shortcuts: ['"><img src=x onerror=alert(1)>', 7, ''] } });
+  await hostile.loadHand();
+  assert.equal(hostile.afterChoices().shortcuts.length, 1, 'only names are listed');
+  assert.doesNotMatch(hostile.afterHTML(), /<img/);
+  assert.match(hostile.afterHTML(), /Run Shortcut: &quot;&gt;&lt;img src=x onerror=alert\(1\)&gt;/);
+});
+
+test('after saving: “Save and continue” saves, hands that copy on and says it once; the three outcomes are told apart', async () => {
+  const handed = after();
+  await handed.loadHand(); handed.setAfter('yoink');
+  await handed.handOn(item);
+  assert.deepEqual(handed.did.calls.at(-1), ['media_handoff_open', { artifactId: 'a1', suggestedName: 'team-photo_prepared.webp', destination: 'yoink', shortcutName: null }]);
+  assert.deepEqual(handed.did.said, [['Saved team-photo_prepared.webp and passed it to Yoink.', 'ok']]);
+  assert.deepEqual([plain(handed.R.saves.get('a1')), handed.R.lastSaved, handed.did.alerts], [{ state: 'saved' }, false, []]);
+
+  const shortcut = after();
+  await shortcut.loadHand(); shortcut.setAfter('shortcut:Resize for web');
+  await shortcut.handOn(item);
+  assert.deepEqual(shortcut.did.calls.at(-1)[1], { artifactId: 'a1', suggestedName: 'team-photo_prepared.webp', destination: 'shortcut', shortcutName: 'Resize for web' });
+  assert.deepEqual(shortcut.did.said, [['Saved team-photo_prepared.webp and passed it to the Shortcut “Resize for web”.', 'ok']]);
+
+  const cancelled = after({ open: { state: 'cancelled' } });
+  await cancelled.loadHand(); cancelled.setAfter('yoink');
+  await cancelled.handOn(item);
+  assert.deepEqual(cancelled.did.said, [['Save cancelled for team-photo_prepared.webp. No copy was saved.', '']]);
+  assert.deepEqual([cancelled.R.saves.size, cancelled.did.alerts], [0, []]);
+
+  const refused = after({ open: { state: 'saved-handoff-failed', message: 'The selected app did not accept the prepared copy' } });
+  await refused.loadHand(); refused.setAfter('yoink');
+  await refused.handOn(item);
+  assert.deepEqual(plain(refused.R.saves.get('a1')), { state: 'saved' }, 'the copy is where the person put it');
+  assert.deepEqual(refused.did.alerts, ['team-photo_prepared.webp is saved, but Yoink did not take it. Open it from where you saved it.']);
+  assert.deepEqual(refused.did.said, [['', '']], 'the status line does not carry it');
+
+  const slow = after({ open: { state: 'saved-handoff-failed', message: 'The selected handoff took too long. The saved copy is still available.' } });
+  await slow.loadHand(); slow.setAfter('shortcut:Resize for web');
+  await slow.handOn(item);
+  assert.deepEqual(slow.did.alerts, ['The Shortcut took too long. The saved copy is still there.']);
+  assert.equal(slow.R.saves.get('a1').state, 'saved');
+});
+
+test('after saving: nothing is handed on without a choice, a copy that is gone asks for a new one, and a save that fails is the alert', async () => {
+  const idle = after();
+  await idle.loadHand();
+  await idle.handOn(item);
+  assert.equal(idle.did.calls.length, 1, 'only the capabilities were asked');
+
+  const gone = after({ openError: 'The prepared copy is no longer available' });
+  await gone.loadHand(); gone.setAfter('yoink');
+  await gone.handOn(item);
+  assert.deepEqual(plain(gone.R.saves.get('a1')), { state: 'missing' });
+  assert.deepEqual(gone.did.said, [['team-photo_prepared.webp is no longer available. Run this file again to create a fresh copy.', 'bad']]);
+  assert.deepEqual(gone.did.alerts, []);
+
+  const exists = after({ openError: 'A file already exists there. Choose a new name to keep both copies.' });
+  await exists.loadHand(); exists.setAfter('yoink');
+  await exists.handOn(item);
+  assert.deepEqual([exists.R.saves.size, exists.did.alerts], [0, ['A file already exists there. Choose a new name to keep both copies.']]);
+  assert.equal(exists.R.handing, false, 'the row can be tried again');
+
+  const silent = after({ openError: {} });
+  await silent.loadHand(); silent.setAfter('yoink');
+  await silent.handOn(item);
+  assert.deepEqual(silent.did.alerts, ['The prepared copy could not be handed on.']);
+});
+
+test('after saving: the menu is under the files, “Save and continue” sits left of Save only with a choice, and both go through the licence', () => {
+  const done = fn('doneHTML');
+  assert.match(done, /<div class="rlist">\$\{rows\}<\/div>\s*\$\{afterHTML\(\)\}/);
+  assert.match(done, /\$\{go\?`<a class="row-act" data-fi="save2" data-a="\$\{esc\(x\.artifactId\)\}">Save and continue<\/a>`:''\}<a class="row-act" data-fi="save1" data-a="\$\{esc\(x\.artifactId\)\}">Save<\/a>/);
+  assert.match(done, /go=!!R\.after&&afterValid\(R\.after\)/);
+  assert.match(wire, /save2:\(\)=>\{ const x=R\.items\.find\(y=>y\.artifactId===el\.dataset\.a\); if\(x\) paidOr\(t,t\.n,\(\)=>handOn\(x\)\)\(\); return 'async'; \}/);
+  assert.match(wire, /if\(g==='after'\)\{ setAfter\(val\); return; \}/);
+});

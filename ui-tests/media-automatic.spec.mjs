@@ -309,3 +309,153 @@ test('Finder: without a key nothing is asked of Finder and the switch asks for a
   await expect(page.getByRole('heading', { name: 'Activate OfficeKit' })).toBeVisible();
   expect(await finderAsked(page)).toEqual([]);
 });
+
+/* ── After saving ── */
+const AFTER_KEY = 'officekit.media.afterSaving';
+const LONG = 'Add to this week’s notes, then file it in the shared team folder';
+const SOME = { available: true, apps: { dropshare: true, yoink: true, dockside: false, dropover: true, atoll: false }, shortcuts: ['Resize for web', LONG] };
+const FILES = { sel1: [{ id: 'f1', name: 'team-photo.png', size_bytes: 2400000 }, { id: 'f2', name: 'banner.png', size_bytes: 1800000 }] };
+const ready = (fileId, name, n) => ({ fileId, name, state: 'ready', artifactId: uuid(n), outputName: name.replace(/\.\w+$/, '_prepared.webp'), inputBytes: 2400000, outputBytes: 610000, attributes: {}, errorCode: null });
+const both = () => ({ id: 'job', state: 'ready', phase: 'Complete', progress: 2, total: 2, items: [ready('f1', 'team-photo.png', 1), ready('f2', 'banner.png', 2)] });
+// A finished job of two pictures on Prepare.
+async function finished(page, options = {}) {
+  const made = await start(page, { selections: FILES, job: both, ...options });
+  await open(page);
+  await page.locator('#v-tool [data-fi="choose"]').click();
+  await expect(page.locator('#v-tool .mt-strip')).toBeVisible();
+  await page.locator('#b-act').click();
+  await expect(done(page)).toBeVisible();
+  return made;
+}
+const done = page => tool(page).locator('.mt-done');
+const row = (page, name) => done(page).locator('.rlist .li', { hasText: name });
+const menu = page => done(page).getByLabel('After saving');
+const handoffs = page => calls(page, 'media_handoff_open');
+const HINT = 'To send a saved copy straight on, make a Shortcut in the Shortcuts app, or install Yoink, Dropover, Dockside, Atoll or Dropshare.';
+
+test('after saving: the result card has one menu for the batch that starts on “Do nothing more”, lists this Mac’s apps then its Shortcuts, and rows only have Save', async ({ page }) => {
+  await finished(page, { mac: { handoffs: SOME } });
+  await expect(menu(page)).toHaveValue('');
+  await expect(menu(page).locator('option')).toHaveText(['Do nothing more', 'Add to Yoink', 'Add to Dropover', 'Upload with Dropshare…', 'Run Shortcut: Resize for web', `Run Shortcut: ${LONG}`]);
+  await expect(menu(page).locator('optgroup')).toHaveCount(2);
+  await expect(done(page).locator('select')).toHaveCount(1);
+  await expect(done(page).locator('.row-act')).toHaveText(['Save', 'Save']);
+  await expect(page.locator('#b-act')).toContainText('Download 2 images');
+  expect(await calls(page, 'media_handoff_capabilities')).toHaveLength(1); // read once, when the page opened
+  // The menu is under the files and above the links.
+  const [list, step, links] = await Promise.all([done(page).locator('.rlist'), done(page).locator('.mt-step'), done(page).locator('[data-fi="again"]')].map(l => l.boundingBox()));
+  expect(step.y).toBeGreaterThan(list.y + list.height - 1); expect(links.y).toBeGreaterThan(step.y + step.height - 1);
+  await tidy(page, 1);
+});
+
+test('after saving: with an app chosen from the keyboard each file gets “Save and continue” left of Save; it saves, hands the copy on, says it once, and Save still only saves', async ({ page }) => {
+  await finished(page, { mac: { handoffs: SOME } });
+  await menu(page).focus();
+  await menu(page).selectOption('yoink');
+  await expect(done(page).locator('.row-act')).toHaveText(['Save and continue', 'Save', 'Save and continue', 'Save']);
+  const go = row(page, 'team-photo_prepared.webp').getByRole('button', { name: 'Save and continue' }), save = row(page, 'team-photo_prepared.webp').getByRole('button', { name: 'Save', exact: true });
+  expect((await go.boundingBox()).x).toBeLessThan((await save.boundingBox()).x);
+  expect(await stored(page, AFTER_KEY)).toBe('yoink');
+  await tidy(page, 1);
+
+  await go.focus();
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Saved team-photo_prepared.webp and passed it to Yoink.');
+  await expect(status(page)).toHaveClass(/\bok\b/);
+  expect(await handoffs(page)).toEqual([{ artifactId: uuid(1), suggestedName: 'team-photo_prepared.webp', destination: 'yoink', shortcutName: null }]);
+  await expect(row(page, 'team-photo_prepared.webp').locator('.chip-ok')).toHaveText('Saved');
+  await expect(row(page, 'team-photo_prepared.webp').locator('.row-act')).toHaveCount(0);
+  await expect(page.locator('#b-act')).toContainText('Download image'); // only the file not saved yet
+  await expect(toast(page)).toHaveCount(0);
+  await expect(menu(page)).toHaveValue('yoink');
+  await tidy(page, 1);
+
+  // Save, and the bar's Download, still only save.
+  await row(page, 'banner_prepared.webp').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(row(page, 'banner_prepared.webp').locator('.chip-ok')).toHaveText('Saved');
+  expect(await handoffs(page)).toHaveLength(1);
+  expect((await calls(page, 'result_save')).map(x => x.suggestedName)).toEqual(['banner_prepared.webp']);
+});
+
+test('after saving: the choice is remembered on this Mac, and a Shortcut with a long name does not widen the page or the rows', async ({ page }) => {
+  await finished(page, { mac: { handoffs: SOME }, stored: { [AFTER_KEY]: `shortcut:${LONG}` } });
+  await expect(menu(page)).toHaveValue(`shortcut:${LONG}`);
+  await expect(done(page).locator('.row-act')).toHaveText(['Save and continue', 'Save', 'Save and continue', 'Save']);
+  const box = await menu(page).boundingBox(), cardBox = await done(page).boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);  await tidy(page, 1);
+  await page.locator('#b-act').click(); // Download saves both and hands nothing on
+  await expect(done(page).locator('.chip-ok')).toHaveCount(2);
+  expect(await handoffs(page)).toEqual([]);
+
+  // Back on “Do nothing more”, the rows have Save only, and that is remembered too.
+  const again = await page.context().newPage();
+  await finished(again, { mac: { handoffs: SOME }, stored: { [AFTER_KEY]: 'dropover' } });
+  await expect(menu(again)).toHaveValue('dropover');
+  await menu(again).selectOption('');
+  await expect(done(again).locator('.row-act')).toHaveText(['Save', 'Save']);
+  expect(await stored(again, AFTER_KEY)).toBe('');
+});
+
+test('after saving: a cancelled save says so and hands nothing on; a copy the app did not take is still Saved and is said in the alert with Report bug', async ({ page }) => {
+  await finished(page, { mac: { handoffs: SOME, handoff: { state: 'cancelled' } }, stored: { [AFTER_KEY]: 'yoink' } });
+  await row(page, 'team-photo_prepared.webp').getByRole('button', { name: 'Save and continue' }).click();
+  await expect(status(page)).toHaveText('Save cancelled for team-photo_prepared.webp. No copy was saved.');
+  await expect(row(page, 'team-photo_prepared.webp').locator('.row-act')).toHaveText(['Save and continue', 'Save']);
+  await expect(page.locator('#b-act')).toContainText('Download 2 images');
+  await expect(toast(page)).toHaveCount(0);
+  await tidy(page, 1);
+
+  await mac(page, { handoff: { state: 'saved-handoff-failed', message: 'The selected app did not accept the prepared copy' } });
+  await row(page, 'team-photo_prepared.webp').getByRole('button', { name: 'Save and continue' }).click();
+  await expect(toast(page)).toHaveText('team-photo_prepared.webp is saved, but Yoink did not take it. Open it from where you saved it. Report bug');
+  await expect(row(page, 'team-photo_prepared.webp').locator('.chip-ok')).toHaveText('Saved');
+  await expect(status(page)).toHaveText('');
+  await expect(page.locator('#b-act')).toContainText('Download image');
+  await tidy(page, 1);
+});
+
+test('after saving: a Shortcut is run on the saved copy and named in the status line; one that takes too long keeps the copy and says so', async ({ page }) => {
+  await finished(page, { mac: { handoffs: SOME }, stored: { [AFTER_KEY]: 'shortcut:Resize for web' } });
+  await row(page, 'team-photo_prepared.webp').getByRole('button', { name: 'Save and continue' }).click();
+  await expect(status(page)).toHaveText('Saved team-photo_prepared.webp and passed it to the Shortcut “Resize for web”.');
+  expect(await handoffs(page)).toEqual([{ artifactId: uuid(1), suggestedName: 'team-photo_prepared.webp', destination: 'shortcut', shortcutName: 'Resize for web' }]);
+
+  await mac(page, { handoff: { state: 'saved-handoff-failed', message: 'The selected handoff took too long. The saved copy is still available.' } });
+  await row(page, 'banner_prepared.webp').getByRole('button', { name: 'Save and continue' }).click();
+  await expect(toast(page)).toHaveText('The Shortcut took too long. The saved copy is still there. Report bug');
+  await expect(row(page, 'banner_prepared.webp').locator('.chip-ok')).toHaveText('Saved');
+  await tidy(page, 0); // everything is saved: nothing left to download
+});
+
+test('after saving: with nothing on this Mac to hand to there is one faint line and no menu; a file that failed gets neither action', async ({ page }) => {
+  await finished(page, { mac: { handoffs: { available: true, apps: { yoink: false }, shortcuts: [] } } });
+  await expect(done(page).locator('p.faint', { hasText: 'To send a saved copy' })).toHaveText(HINT);
+  await expect(done(page).locator('select')).toHaveCount(0);
+  await expect(done(page).locator('.row-act')).toHaveText(['Save', 'Save']);
+  await tidy(page, 1);
+
+  const partial = await page.context().newPage();
+  await finished(partial, { mac: { handoffs: SOME }, stored: { [AFTER_KEY]: 'yoink' },
+    job: () => ({ id: 'job', state: 'partial', phase: 'Complete', progress: 2, total: 2, items: [ready('f1', 'team-photo.png', 1), { fileId: 'f2', name: 'banner.png', state: 'failed', artifactId: null, outputName: null, errorCode: 'input_limit', attributes: {} }] }) });
+  await expect(row(partial, 'team-photo_prepared.webp').locator('.row-act')).toHaveText(['Save and continue', 'Save']);
+  await expect(row(partial, 'banner.png').locator('.row-act')).toHaveCount(0);
+  await tidy(partial, 1);
+});
+
+test('after saving: a Shortcut’s name is shown as text, in the menu and in the status line', async ({ page }) => {
+  const evil = '"><img src=x onerror="window.__pwned=1">';
+  await finished(page, { mac: { handoffs: { available: true, apps: {}, shortcuts: [evil] } } });
+  await expect(menu(page).locator('option')).toHaveText(['Do nothing more', `Run Shortcut: ${evil}`]);
+  await menu(page).selectOption(`shortcut:${evil}`);
+  await row(page, 'team-photo_prepared.webp').getByRole('button', { name: 'Save and continue' }).click();
+  await expect(status(page)).toHaveText(`Saved team-photo_prepared.webp and passed it to the Shortcut “${evil}”.`);
+  await expect(page.locator('#win img[src="x"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});
+
+test('after saving: without a key this Mac is not asked what it can hand to', async ({ page }) => {
+  await start(page, { mac: { lic: 'locked', handoffs: SOME } });
+  await open(page);
+  await page.waitForTimeout(500);
+  expect(await calls(page, 'media_handoff_capabilities')).toEqual([]);
+});
