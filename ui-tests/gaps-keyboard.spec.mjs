@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { buttonCount, openApp, serveCatalogue } from './catalogue-real.mjs';
+import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
 import { goGroup, goTool } from './go-tool.mjs';
 import { calls, openSettings, pane, startSettings } from './settings-stub.mjs';
 
@@ -8,7 +8,7 @@ import { calls, openSettings, pane, startSettings } from './settings-stub.mjs';
 // "Behaviour"), in a real browser. The shell is stubbed as in shell-parity.spec.mjs and settings-stub.mjs; the
 // catalogue is the fixed one of catalogue-real.mjs.
 const KEY = 'officekit.records.v1';
-async function start(page, { records = null, storage = {}, native = {}, path = '/' } = {}) {
+async function start(page, { records = null, storage = {}, native = {}, path = '/', tools = null } = {}) {
   await page.addInitScript(([key, records, storage, native]) => {
     if (!sessionStorage.getItem('seeded-once')) { sessionStorage.setItem('seeded-once', '1'); if (records) localStorage.setItem(key, JSON.stringify(records)); for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v); }
     Object.assign(window, { __calls: [], __listeners: {}, __n: native });
@@ -24,7 +24,7 @@ async function start(page, { records = null, storage = {}, native = {}, path = '
     };
     window.__TAURI__ = { core: { invoke }, event: { listen: async (n, fn) => { (window.__listeners[n] ||= []).push(fn); return () => {}; }, emit: async () => {} } };
   }, [KEY, records, storage, native]);
-  await serveCatalogue(page);
+  await serveCatalogue(page, tools ? { tools } : {});
   await page.route('**/api/release', route => route.fulfill({ json: { profile: 'development', tool_ids: [], version: '1.0.190', edition: null } }));
   await page.route('**/api/system/check-update', route => route.fulfill({ json: { status: 'up_to_date', current_version: '1.0.190', latest_version: '1.0.190', update_available: false, release_notes: '' } }));
   await page.route('**/api/communications/banner', route => route.fulfill({ json: { active: false, banner_type: 'info', message: '' } }));
@@ -138,4 +138,34 @@ test('the action bar’s status line is a polite live region: what a tool says i
     expect(once(['Updates as you type · on this Mac', ...words]), words.join(' | ')).toBe(true); // what it already said is not said again first
   }
   expect(problems).toEqual([]);
+});
+
+/* ── date and time fields show the keyboard focus (legacy focus-consistency.spec "every allowed registry tool … uses a
+   visible … focus cue"). WebKit does not match :focus-visible on a date or time field. ── */
+
+test('a date or time field shows the same focus ring as the number beside it, and does not move when it gets it', async ({ page }) => {
+  const C = 'Calculators';
+  await start(page, { tools: [rec('work_hours', 'Work hours', C), rec('business_days', 'Business days', C)] });
+  const ring = field => field.evaluate(el => { const c = getComputedStyle(el), probe = Object.assign(document.createElement('i'), { style: 'color:var(--accent)' }); document.body.append(probe);
+    const accent = getComputedStyle(probe).color; probe.remove(); const r = el.getBoundingClientRect();
+    return { focused: document.activeElement === el, style: c.outlineStyle, width: c.outlineWidth, accent: c.outlineColor === accent, box: [r.left, r.top, r.width, r.height].map(Math.round).join() }; });
+  const shown = async field => {
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    const before = await ring(field);
+    expect(before, 'no ring before the focus').toMatchObject({ focused: false, style: 'none' });
+    await field.focus();
+    expect(await ring(field)).toEqual({ focused: true, style: 'solid', width: '2px', accent: true, box: before.box });
+    // The same after a press with the pointer, as a text field shows it.
+    await page.evaluate(() => document.activeElement.blur());
+    await field.click({ position: { x: 6, y: 6 } });
+    expect(await ring(field)).toMatchObject({ focused: true, style: 'solid', width: '2px', accent: true });
+    await page.keyboard.press('Escape'); // a calendar the press may have opened
+  };
+  await goTool(page, 'work_hours');
+  const shift = page.locator('.pl-shift').first();
+  await shown(shift.locator('[data-plk="rest"]')); // the number field always showed it
+  for (const k of ['date', 'start', 'end']) await shown(shift.locator(`[data-plk="${k}"]`));
+  await goTool(page, 'business_days');
+  await shown(page.locator('#pl-day'));
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });

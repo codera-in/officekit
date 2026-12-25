@@ -491,6 +491,8 @@ a.link:active{display:inline-block}
 /* ── Plain tools: controls in place of typed formats ── */
 .pl-in{min-width:0;font:14px var(--font);font-variant-numeric:tabular-nums;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:5px 8px;height:32px;box-sizing:border-box}
 .pl-in:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* WebKit does not match :focus-visible on a date or time field; like any field you type in, it shows the ring whenever it has the focus. */
+.pl-in:is([type=date],[type=time]):focus{outline:2px solid var(--accent);outline-offset:1px}
 .pl-shift{padding:10px 0;border-top:1px solid var(--line)}.pl-shifts .lbl+input+.pl-shift{border-top:0;padding-top:4px}
 .pl-shift>div{display:flex;gap:8px;align-items:flex-end}.pl-shift>div+div{margin-top:8px}.pl-shift>div:first-child{justify-content:space-between;align-items:center}
 .nl-in .pl-shift label{flex:1 1 0;min-width:0;margin:0;font-size:12px;color:var(--ink-3);display:grid;gap:3px}

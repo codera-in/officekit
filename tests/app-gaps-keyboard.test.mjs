@@ -155,3 +155,13 @@ test('the window’s own status line is the one taken on when the keys start', (
   assert.deepEqual(line.writes, [['text', 'Checking…']]);
   assert.equal(typeof keys.quiet, 'function');
 });
+
+/* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */
+
+test('the stylesheet gives a focused date or time field the ring of the fields beside it, without waiting for :focus-visible', () => {
+  const css = source('ui/look/look.css');
+  const ring = /\.pl-in:focus-visible\{([^}]*)\}/.exec(css), dated = /\.pl-in:is\(\[type=date\],\[type=time\]\):focus\{([^}]*)\}/.exec(css);
+  assert.ok(ring && dated, 'both rules are there');
+  assert.equal(dated[1], ring[1], 'the same ring');
+  assert.match(dated[1], /outline:2px solid var\(--accent\)/);
+});
