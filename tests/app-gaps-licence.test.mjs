@@ -252,3 +252,44 @@ test('an invalid purchase email is marked invalid, and typing in the field clear
   assert.equal(email.getAttribute('aria-invalid'), null);
   assert.equal(app.sent('license_activate').length, 1);
 });
+
+/* ── Check link in Shrink or convert media is held on a Mac without a key (legacy locked-app.spec "Open Media Toolkit …
+   opens the activation modal, not the paid panel": nothing of the paid panel could be used) ── */
+
+const MEDIA = { tools: [...CATALOGUE.tools, { id: 'media_toolkit', name: 'Media Toolkit', category: 'Images', desc: 'Shrink or convert' }] };
+async function mediaLink(state) {
+  const app = await open({ state, routes: { '/api/tools/search': MEDIA, '/api/media-import-previews': { importId: 'imp1', host: 'example.org', contentType: 'image/webp', sizeBytes: 2_000_000, expiresInSeconds: 300 } } });
+  app.run("openTool('media_toolkit')"); await app.settle();
+  assert.equal(app.run('st.spec.custom'), 'media-toolkit');
+  const page = app.el('#v-tool');
+  // The page's own handlers (fiWire): the address is typed, then Check link is pressed.
+  page.oninput({ target: Object.assign(app.target('input[data-fiin="url"]', '#v-tool'), { value: 'https://example.org/photo.webp' }) });
+  app.press = async () => { page.onclick({ target: app.target('a.link[data-fi="check"]', '#v-tool'), preventDefault() {} }); await app.settle(); };
+  app.previews = () => app.requests.filter(p => p === '/api/media-import-previews').length;
+  return app;
+}
+
+test('Check link in Shrink or convert media asks to activate on a Mac without a key, and the typed address is not sent', async () => {
+  for (const state of ['locked', 'expired', 'revoked', 'removed']) {
+    const app = await mediaLink(state);
+    await app.press();
+    assert.equal(app.run('st.view'), 'activate', `${state}: the Activate page opens`);
+    assert.match(app.el('#v-activate').innerHTML, /opens as soon as you’re done\./);
+    assert.equal(app.previews(), 0, `${state}: nothing was posted to the local API`);
+    assert.equal(app.run('typeof st.pending.then'), 'function', 'the check is kept for after activation');
+  }
+  // While the state is unknown it is held too (fail closed): no page yet, and nothing sent.
+  const checking = await mediaLink('locked');
+  checking.run("setLic('checking',true)");
+  await checking.press();
+  assert.notEqual(checking.run('st.view'), 'activate');
+  assert.equal(checking.run('st.awaitLic'), true);
+  assert.equal(checking.previews(), 0);
+});
+
+test('on an activated Mac Check link posts the address once, as before', async () => {
+  const app = await mediaLink('active');
+  await app.press();
+  assert.notEqual(app.run('st.view'), 'activate');
+  assert.equal(app.previews(), 1);
+});

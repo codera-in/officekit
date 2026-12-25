@@ -173,3 +173,39 @@ test('the purchase email loses its invalid mark as soon as it is typed in again'
   expect(await buttonCount(page)).toBe(1);
   expect(problems).toEqual([]);
 });
+
+test('Shrink or convert media without a key: Check link asks to activate and sends nothing; once activated the link is checked', async ({ page }) => {
+  const { problems, writes } = await start(page, 'locked');
+  const previews = [];
+  await page.route('**/api/media-import-previews', route => { previews.push(route.request().postDataJSON()); return route.fulfill({ json: { importId: 'imp1', host: 'example.org', contentType: 'image/webp', sizeBytes: 2000000, expiresInSeconds: 300 } }); });
+  await goTool(page, 'media_toolkit');
+  await expect(lockLine(page)).toContainText('Shrink or convert media is part of the full version.');
+  const tool = page.locator('#v-tool');
+  await tool.locator('details.mt-link summary').click();
+  await tool.getByLabel('Public HTTPS media link').fill('https://example.org/photo.webp');
+  await expect(tool.locator('[data-fi="check"]')).toHaveText('Check link');
+  await tool.locator('[data-fi="check"]').click();
+  // Held: the Activate page names the tool (as Choose files does), and the typed address never left the window.
+  await expect(activatePage(page)).toBeVisible();
+  await expect(activatePage(page).locator('.unlockfor')).toContainText('Media Toolkit');
+  expect(previews).toEqual([]);
+  expect(writes).toEqual([]);
+  expect(await buttonCount(page)).toBe(1);
+  // The keyboard path is held the same way (the link section is still open, with the address in it).
+  await goTool(page, 'media_toolkit');
+  await expect(tool.getByLabel('Public HTTPS media link')).toHaveValue('https://example.org/photo.webp');
+  await tool.locator('[data-fi="check"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(activatePage(page)).toBeVisible();
+  expect(previews).toEqual([]);
+  // After activating, Continue goes back to the tool and checks the link that was typed.
+  await page.locator('#a-email').fill('buyer@example.com');
+  await page.locator('#a-key').fill('OKIT-SECRET-KEY-1234');
+  await page.locator('#a-go').click();
+  await activatePage(page).getByRole('button', { name: /Continue/ }).click();
+  await expect.poll(() => previews).toEqual([{ url: 'https://example.org/photo.webp' }]);
+  await expect(tool).toContainText('link from example.org, fetched when you prepare');
+  await expect(lockLine(page)).toHaveCount(0);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});

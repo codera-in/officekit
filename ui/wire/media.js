@@ -623,7 +623,7 @@ if(OfficeKitData.source==='real'){
           add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
           panel:()=>{ R.panel=!R.panel; },
           linkopen:()=>{ R.linkOpen=!R.linkOpen; },
-          check:()=>{ if(!R.checking) checkLink(); return 'async'; },
+          check:()=>{ if(!R.checking&&gate(t.n,toolIcon(t),()=>{ openTool(t.id,true); checkLink(); })) checkLink(); return 'async'; }, // a paid request: held without a key, like Choose files
           unlink:()=>{ R.link=null; R.url=''; R.linkMsg='Link cleared. Other selected files remain.'; R.linkBad=false; },
           tog:()=>{ if(R.running) return; const f=R.files[i]; f.checked=f.checked===false; R.finished=false; },
           fset:()=>{ const k=kindOfFile(R.files[i]); if(k&&k!==R.kind) selectKind(k); },

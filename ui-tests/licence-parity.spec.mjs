@@ -193,7 +193,7 @@ test('Shrink or convert media without a key: choosing files asks to activate', a
   const before = await sentCount(page);
   await page.locator('#v-tool [data-fi="choose"]').click();
   await expect(activatePage(page)).toBeVisible();
-  // (Check link is not held by the window today: docs/parity/test-migration/browser-shell-settings-system.md, Gaps.)
+  // (Check link is held the same way: gaps-licence.spec.mjs.)
   expect(await sentSince(page, before)).toEqual([]);
   expect(writes).toEqual([]);
   // A free text tool next to it still opens with no lock line.
