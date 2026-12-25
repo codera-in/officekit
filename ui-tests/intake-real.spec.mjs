@@ -46,6 +46,11 @@ async function serveSelections(page, delays = {}) {
 const calls = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x[0] === c), cmd);
 const intakeNames = page => page.locator('#v-intake .ok-ifile b');
 
+// A window that opens with files already waiting goes straight to the intake page or the tool. openApp() waits to
+// see Start first, which is on screen only for a moment then: it passed or failed by timing (flaky in CI run
+// 51781413807). These tests open the window and wait for the page the files lead to.
+const launch = page => page.goto('/');
+
 test('Choose files… lists the picked files with their real names, types and sizes', async ({ page }) => {
   await native(page);
   await serveCatalogue(page);
@@ -79,7 +84,7 @@ test('files opened from Finder before launch show at start-up and are acknowledg
   await native(page, { queue: [{ id: 'sel-finder', intakeSource: 'open_with' }] });
   await serveCatalogue(page);
   await serveSelections(page);
-  await openApp(page);
+  await launch(page);
   await expect(intakeNames(page)).toHaveText(['Lease.pdf']);
   await expect(page.locator('#v-intake .nl-files h4')).toHaveText('Opened from Finder');
   expect((await calls(page, 'file_intake_ack')).map(c => c[1])).toEqual([{ selectionId: 'sel-finder' }]);
@@ -125,7 +130,7 @@ test('batches queued together ask in turn; Keep current and Escape release each 
   await native(page, { queue: [{ id: 'sel-finder', intakeSource: 'open_with' }, { id: 'sel-drop', intakeSource: 'drop' }, { id: 'sel-pick', intakeSource: 'launcher' }] });
   await serveCatalogue(page);
   const deleted = await serveSelections(page);
-  await openApp(page);
+  await launch(page);
   await expect(intakeNames(page)).toHaveText(['Lease.pdf']);
   await expect(page.locator('#sheet')).toContainText('You also opened Interview.m4a.');
   await page.locator('#sheet [data-ok-keep]').click();
@@ -141,7 +146,7 @@ test('a tool chosen in the launcher for Finder files opens straight away when it
   await native(page, { queue: [{ id: 'sel-finder', intakeSource: 'launcher', intakeTool: 'pdf_split' }] });
   await serveCatalogue(page);
   await serveSelections(page);
-  await openApp(page);
+  await launch(page);
   await expect(page.locator('#v-tool')).toBeVisible();
   await expect(page.locator('#crumbs')).toContainText('Split');
 });
@@ -150,7 +155,7 @@ test('a launcher choice that does not fit the files leaves the tool choice on sc
   await native(page, { queue: [{ id: 'sel-drop', intakeSource: 'launcher', intakeTool: 'pdf_merge' }] });
   await serveCatalogue(page);
   await serveSelections(page);
-  await openApp(page);
+  await launch(page);
   await expect(intakeNames(page)).toHaveText(['Interview.m4a']);
   await expect(page.locator('#v-intake .nl-files h4')).toHaveText('Selected in Finder');
 });
