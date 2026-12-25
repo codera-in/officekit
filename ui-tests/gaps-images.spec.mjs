@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { buttonCount } from './catalogue-real.mjs';
 import { pick, png, saved, select, start } from './images-parity-kit.mjs';
+import * as editor from './screenshot-parity-kit.mjs';
 
 // Behaviours 1.0.190 had and the redesign lost in Images and the Image editor, restored: what the user sees, on the
 // shipped page. The image pages run on the real local API. Each test names its entry in the "Gaps" sections of
@@ -122,4 +123,31 @@ test('Resize, convert & compress: a preview the service cannot make at all is an
     await expect(line).toHaveAttribute('role', 'alert');
     await expect(line.locator('.ok-rb')).toHaveText('Report bug');
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+// ── Image editor (the shell and /api/screenshot/edit stood in for, as ui-tests/screenshot-parity.spec.mjs does) ──
+
+// node-media-images-dictation.md › Screenshot editor: a failed Copy is a plain toast, without Report bug.
+test('Image editor: a Copy the clipboard refuses says why in a toast that stays and offers Report bug; a Copy that works offers none', async ({ page }) => {
+  const { problems } = await editor.start(page);
+  await editor.openImage(page);
+  const toast = page.locator('#toast'), copy = page.locator('#screenshot-copy-button');
+  await copy.click();
+  await expect(page.locator('#screenshot-dock-hint')).toHaveText('Edited image copied to the clipboard.');
+  await expect(page.locator('#win .ok-rb, #toast .ok-rb')).toHaveCount(0);
+  await page.evaluate(() => { window.__clipFail = 'Clipboard access denied.'; });
+  await copy.click();
+  await expect(page.locator('#toastt')).toHaveText('Clipboard access denied. Report bug');
+  await expect(page.locator('#screenshot-dock-hint')).toHaveText('Clipboard access denied.');
+  // A success toast goes after 2.2 s; this one is still up after 4 s (1.0.190 kept it 9 s).
+  await page.waitForTimeout(4_000);
+  await expect(toast).toHaveClass(/\bon\b/);
+  const report = toast.getByText('Report bug');
+  await expect(report).toBeVisible();
+  await report.click();
+  // Report bug opens Help & feedback with what happened already written.
+  await expect(page.locator('#sheet')).toHaveClass(/\bon\b/);
+  await expect(page.locator('#sheet textarea').first()).toHaveValue(/Clipboard access denied\./);
+  await expect(toast).not.toHaveClass(/\bon\b/);
+  expect(problems).toEqual([]);
 });

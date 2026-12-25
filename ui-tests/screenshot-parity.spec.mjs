@@ -245,7 +245,7 @@ test('Copy puts the edited picture on the clipboard and says so; a clipboard tha
   expect(await page.evaluate(() => window.__clipWrites)).toEqual(['image']);
   await page.evaluate(() => { window.__clipFail = 'Clipboard access denied.'; });
   await page.locator('#screenshot-copy-button').click();
-  await expect(page.locator('#toastt')).toHaveText('Clipboard access denied.');
+  await expect(page.locator('#toastt')).toHaveText('Clipboard access denied. Report bug'); // 1.0.190's error toast (ui-tests/gaps-images.spec.mjs)
   expect(await page.evaluate(() => window.__clipWrites)).toEqual(['image']);
 });
 

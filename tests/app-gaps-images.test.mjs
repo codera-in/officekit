@@ -191,3 +191,33 @@ test('Settings › Screenshots: an unknown mask style is never sent, and each of
   for (const value of ['partial', 'box', 'pixelate', 'blur']) await p.choose(value);
   assert.deepEqual(p.saves, ['partial', 'box', 'pixelate', 'blur'].map(maskStyle => ({ privacy: { maskStyle } })));
 });
+
+// ── Image editor: a failed Copy (legacy/index.html officekitCopyEditedScreenshot → showAppFeedbackToast(message,
+// 'error'): an error toast that stays and carries Report bug) ──
+const screenshot = read('ui/wire/screenshot.js');
+function feedbackToast({ errorToast = true } = {}) {
+  const shim = /^ {4}showAppFeedbackToast:(.*),$/m.exec(screenshot);
+  assert.ok(shim, 'ui/wire/screenshot.js gives the editor its feedback toast');
+  const plain = [], errors = [];
+  const show = vm.runInNewContext(`(${shim[1]})`, { toast: message => plain.push(message), window: errorToast ? { OfficeKitToastError: message => errors.push(message) } : {} });
+  return { show, plain, errors };
+}
+
+test('Image editor: the editor’s error feedback is the toast that stays and carries Report bug; success stays a plain toast', () => {
+  const t = feedbackToast();
+  t.show('Clipboard access denied.', 'error');
+  assert.deepEqual([t.plain, t.errors], [[], ['Clipboard access denied.']]);
+  t.show('Edited image copied to the clipboard.', 'success');
+  t.show('Working…');
+  assert.deepEqual([t.plain, t.errors], [['Edited image copied to the clipboard.', 'Working…'], ['Clipboard access denied.']]);
+  // 1.0.190's Copy is the one caller, and it still says which kind each toast is.
+  const page = read('legacy/index.html');
+  assert.match(page, /officekitScreenshotStatus\(message\);\s+showAppFeedbackToast\(message, 'error'\);/);
+  assert.match(page, /showAppFeedbackToast\('Edited image copied to the clipboard\.', 'success'\);/);
+});
+
+test('Image editor: before the error toast exists the message is still shown', () => {
+  const t = feedbackToast({ errorToast: false });
+  t.show('Clipboard access denied.', 'error');
+  assert.deepEqual(t.plain, ['Clipboard access denied.']);
+});

@@ -218,7 +218,7 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
     officekitDirectFetch:(p,init)=>window.fetch(OfficeKitApi.url(p),init),
     // Only the "PNG · optimized" hand-off moves to another page (the Media Toolkit).
     setConverterMode:()=>{}, switchTab:tab=>{ if(tab==='converter') openToolNav('media_toolkit'); return true; },
-    showAppFeedbackToast:message=>toast(message),
+    showAppFeedbackToast:(message,state)=>state==='error'&&typeof window.OfficeKitToastError==='function'?window.OfficeKitToastError(message):toast(message),
     tauriInvoke:()=>native(),
     officekitIsLicenseRequiredError:error=>error==='license_required'||(error&&error.code==='license_required'),
     officekitReadLicenseState:()=>{},
