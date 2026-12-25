@@ -353,6 +353,84 @@ test('Units: an emptied amount keeps the last list too, and a page opened on a r
   await expect(page.locator('#tresult')).not.toHaveAttribute('data-stale');
 });
 
+/* ── Gap 2 (browser ledger): the color converter's format help and Clear recent can be reached; Recent keeps the opacity ── */
+const recent = page => page.locator('#v-tool [data-cp="recent"]');
+const storedRecent = page => page.evaluate(() => JSON.parse(localStorage.getItem('officekit.colorConverter.recent') || '[]'));
+
+test('Color converter: the ⓘ beside Color value opens the accepted formats, and Clear recent there empties Recent', async ({ page }) => {
+  const { problems } = await start(page);
+  await goTool(page, 'color_converter');
+  await page.locator('#cpin').fill('#e5484d');
+  await page.locator('#cpin').blur();
+  await page.locator('#cp-alpha').fill('25');
+  await expect(page.locator('#cpin')).toHaveValue('#e5484d40');
+  await page.locator('#b-act').click();
+  // Leaving the field kept #E5484D; the copy keeps the see-through #E5484D40, newest first (1.0.190).
+  await expect(recent(page)).toHaveCount(2);
+  await expect(recent(page).nth(0)).toHaveAttribute('data-c', '#E5484D40');
+  await expect(recent(page).nth(1)).toHaveAttribute('data-c', '#E5484D');
+  expect(await storedRecent(page)).toEqual(['#E5484D40', '#E5484D']);
+
+  const info = page.locator('#v-tool [data-cp="info"]');
+  await expect(info).toBeVisible();
+  await expect(info).toHaveCount(1);
+  await expect(info).toHaveAttribute('aria-expanded', 'false');
+  await expect(info).toHaveAttribute('aria-label', 'About the Color converter');
+  await expect(page.locator('#v-tool .pcx-info')).toHaveCount(0);
+  await info.click();
+  await expect(page.locator('#v-tool .pcx-info')).toBeVisible();
+  await expect(page.locator('#v-tool .pcx-info')).toContainText('#RRGGBBAA');
+  await expect(info).toHaveAttribute('aria-expanded', 'true');
+  expect(await buttonCount(page)).toBe(1);
+
+  await page.locator('#v-tool [data-cp="clear"]').click();
+  await expect(recent(page)).toHaveCount(0);
+  await expect(page.locator('#v-tool')).toContainText('Colors you copy or pick appear here.');
+  await expect(page.locator('#status')).toHaveText('Recent colors cleared.');
+  expect(await storedRecent(page)).toEqual([]);
+  // The tip closes on a second press, from the keyboard too, and the color in the field is untouched.
+  await info.click();
+  await expect(page.locator('#v-tool .pcx-info')).toHaveCount(0);
+  await expect(info).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#v-tool .pcx-info')).toBeVisible();
+  await expect(info).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#v-tool .pcx-info')).toHaveCount(0);
+  await expect(page.locator('#cpin')).toHaveValue('#e5484d40');
+  expect(problems).toEqual([]);
+});
+
+test('Color converter: a see-through color in Recent comes back see-through when its swatch is pressed', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'color_converter');
+  await page.locator('#cpin').fill('hsv(270 60% 78% / 0.25)');
+  await expect(page.locator('#v-tool .chip-ok')).toHaveText('✓ HSV with alpha');
+  await page.locator('#b-act').click();
+  await expect(recent(page)).toHaveCount(1);
+  await expect(recent(page).first()).toHaveAttribute('data-c', '#8B50C740');
+  await page.locator('#cpin').fill('#ffffff');
+  await expect(page.locator('label[for="cp-alpha"]')).toContainText('100%');
+  await recent(page).first().click();
+  await expect(page.locator('#cpin')).toHaveValue('#8B50C740');
+  await expect(page.locator('label[for="cp-alpha"]')).toContainText('25%');
+  await expect(page.locator('#v-tool [data-cp="fmt"][data-k="HEX"] b')).toHaveText('#8B50C740');
+});
+
+test('Color converter: a color chosen in Colors… keeps the opacity in the field and in Recent', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'color_converter');
+  await page.locator('#cpin').fill('#e5484d40');
+  await expect(page.locator('label[for="cp-alpha"]')).toContainText('25%');
+  // The macOS panel cannot be driven here: its color well is caught and given a color, as the panel would.
+  await page.evaluate(() => { const click = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function () { if (this.type === 'color') { window.__well = this; return; } return click.call(this); }; });
+  await page.locator('#v-tool [data-cp="panel"]').click();
+  await page.evaluate(() => { const w = window.__well; w.value = '#10b981'; w.dispatchEvent(new Event('input', { bubbles: true })); w.dispatchEvent(new Event('change', { bubbles: true })); });
+  await expect(page.locator('#cpin')).toHaveValue('#10B98140');
+  await expect(recent(page).first()).toHaveAttribute('data-c', '#10B98140');
+  expect(await storedRecent(page)).toEqual(['#10B98140']);
+});
+
 /* ── Gap 1 (browser ledger): thirteen calculators save and download their result again ── */
 const THIRTEEN = { roi: 'roi', cagr: 'cagr', weighted_average: 'averages', fractions_ratios: 'fractions', gcd_lcm: 'gcd-lcm', descriptive_statistics: 'statistics', date_difference: 'date-differences',
   age_calculator: 'ages', business_days: 'business-days', work_hours: 'work-hours', time_zone_converter: 'time-zone-conversions', quadratic_solver: 'quadratics', geometry: 'geometry' };

@@ -98,3 +98,5 @@
 .pcx-side .fld>.input,.pcx-g4 .fld>.input,.pcx-grow .fld>.input{width:100%}
 /* The unit list held over while the amount cannot be read (1.0.190 dimmed it the same way). */
 #tresult[data-stale] .rcard{opacity:.55}#tresult .un-wait{margin:0 0 10px;font-size:13px;color:var(--ink-3)}
+/* Color converter: the ⓘ sits beside the field label; its note opens under it. */
+.fld>.pcx-cplbl{display:flex;align-items:center;gap:6px}.pcx-cplbl label{font:inherit;color:inherit}.pcx-cplbl .link{text-decoration:none;line-height:1}

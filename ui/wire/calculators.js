@@ -125,7 +125,7 @@ async function colorPick(spec){
 function colorPanel(spec){
   if(!CALC.panel){ const i=document.createElement('input'); i.type='color'; i.hidden=true; i.setAttribute('aria-hidden','true'); document.body.appendChild(i); CALC.panel=i;
     i.addEventListener('input',()=>{ const C=window.OfficeKitColor, sp=SPECS.color_converter, ts=tstate(sp), p=C.parseColor(i.value), now=C.parseColor(String(ts.values.color??'')); if(p.ok) colorSet(C.formatColor({...p.color,a:now.ok?now.color.a:1},'hex')); });
-    i.addEventListener('change',()=>{ const C=window.OfficeKitColor, ts=tstate(SPECS.color_converter), p=C.parseColor(i.value); if(p.ok){ ts.recent=C.addRecent(ts.recent,C.formatColor({...p.color,a:1},'hex')); colorRemember(ts); } }); }
+    i.addEventListener('change',()=>{ const C=window.OfficeKitColor, ts=tstate(SPECS.color_converter), p=C.parseColor(i.value), now=C.parseColor(String(ts.values.color??'')); if(p.ok){ ts.recent=C.addRecent(ts.recent,C.formatColor({...p.color,a:now.ok?now.color.a:1},'hex')); colorRemember(ts); } }); }
   CALC.panel.click();
 }
 

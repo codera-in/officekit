@@ -413,18 +413,19 @@ document.addEventListener('keydown',e=>{
 /* ── Color converter: info popover with Clear recent, per-row copy, Recent up to 12, picking ── */
 BESPOKE['color-picker']=(spec,v,t)=>{
   const ts=tstate(spec); ts.fmt=ts.fmt||'HEX'; ts.alpha=ts.alpha??50; ts.recent=ts.recent||['#4F46E5','#F59E0B','#10B981','#0EA5E9'];
-  const addRecent=h=>{ h=h.slice(0,7).toUpperCase(); ts.recent=[h,...ts.recent.filter(x=>x!==h)].slice(0,12); };
+  // Recent keeps a color as it was copied, opacity included (#RRGGBBAA), so a see-through color comes back see-through (1.0.190).
+  const addRecent=h=>{ h=h.slice(0,9).toUpperCase(); ts.recent=[h,...ts.recent.filter(x=>x!==h)].slice(0,12); };
   const draw=()=>{
     let r; try{ r=spec.compute({color:ts.values.color}); ts.last=r; ts.err=null }catch(e){ ts.err=e.message; r=ts.last||spec.result; }
     const it=Object.fromEntries(r.items), hex=(it.HEX||'#1F6FEB').slice(0,7), a=Math.round((r.opacity??100)*2.55).toString(16).padStart(2,'0'), op=r.opacity??100;
-    setHtml(v,`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)} <a class="link" data-cp="info" aria-expanded="${!!ts.info}" title="About the Color converter">ⓘ</a></p>
-      ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colors, CMYK and color profiles aren't converted.</p><a class="link red" data-cp="clear">Clear recent</a></div>`:''}
+    setHtml(v,`<div class="tool" style="max-width:900px"><p class="lede">${esc(spec.lede)}</p>
       <div class="split r"><div><div class="swatch" style="background:linear-gradient(${hex}${a},${hex}${a}),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/14px 14px"></div>
         <p class="faint" style="font-size:12.5px;margin-top:6px">${op>=100?'Opaque':op+'% opaque'}</p>
         <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap"><a class="link acc" data-cp="pick">◉ Pick from screen</a><a class="link" data-cp="panel">Colors…</a><a class="link" data-tool="color_reader">Read an object’s color</a></div>
         <div class="fld" style="margin-top:14px"><label for="cp-alpha">Opacity <span class="mono">${op}%</span></label><input id="cp-alpha" type="range" min="0" max="100" step="1" value="${op}" data-cp="alpha"></div>
         <div class="fld" style="margin-top:12px"><span class="lbl">Recent</span>${ts.recent.length?`<div style="display:flex;gap:6px;flex-wrap:wrap">${ts.recent.map(c=>`<button data-cp="recent" data-c="${c}" title="${c}" aria-label="Use ${c}" style="width:24px;height:24px;border-radius:6px;background:${c};box-shadow:inset 0 0 0 1px var(--line-2)"></button>`).join('')}</div>`:'<p class="faint" style="font-size:12.5px">Colors you copy or pick appear here.</p>'}</div></div>
-      <div><div class="card"><div class="fld"><label for="cpin">Color value</label><div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off" aria-describedby="cp-hint"${ts.err?' aria-invalid="true"':''}><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" id="cp-hint" role="alert" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help" id="cp-hint">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
+      <div><div class="card"><div class="fld"><div class="lbl pcx-cplbl"><label for="cpin">Color value</label><a class="link" data-cp="info" role="button" tabindex="0" aria-expanded="${!!ts.info}" aria-label="About the Color converter" title="About the Color converter">ⓘ</a></div>
+        ${ts.info?`<div class="card pcx-info"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with an optional opacity from 0–1 or as a percentage. The format is detected as you type.</p><p class="faint">sRGB only: named colors, CMYK and color profiles aren't converted.</p><a class="link red" data-cp="clear" role="button" tabindex="0">Clear recent</a></div>`:''}<div class="input"><input id="cpin" value="${esc(ts.values.color)}" maxlength="128" spellcheck="false" autocomplete="off" aria-describedby="cp-hint"${ts.err?' aria-invalid="true"':''}><span class="${ts.err?'chip-warn':'chip-ok'}" style="margin-left:8px;white-space:nowrap">${ts.err?'Keeps the last color':esc(r.title||'')}</span></div>${ts.err?`<div class="help" id="cp-hint" role="alert" style="color:var(--bad)">${esc(ts.values.color.slice(0,32))}: ${esc(ts.err.replace(/^[^:]*: /,''))} The last valid color stays shown.</div>`:'<div class="help" id="cp-hint">Paste or type any format: HEX, rgb(), hsl() or hsv().</div>'}</div>
         <div class="kv" style="margin-top:14px">${['HEX','RGB','HSL','HSV','Swift'].map(k=>`<div class="row" style="cursor:pointer;${ts.fmt===k?'color:var(--accent-ink)':''}" data-cp="fmt" data-k="${k}"><span style="flex:none;width:60px">${k}</span><b class="mono" style="flex:1;text-align:left;font-size:12.5px">${esc(it[k]||'')}</b><a class="link" data-cp="copyrow" data-k="${k}">Copy</a></div>`).join('')}</div></div>
         <div class="pair" style="margin-top:12px"><div class="card" style="background:${r.shown||hex};color:#fff"><b>Text on this color</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['Text on this color']))}</div></div><div class="card"><b style="color:${r.shown||hex}">This color on white</b><div class="mono" style="margin-top:4px">${esc(contrastSay(it['This color on white']))}</div></div></div>
         <p class="faint" style="font-size:12.5px;margin-top:6px">How well the text stands out${op<100?', with the color as it looks on a white page':''}. The web standard (AA) asks for 4.5 or more.</p></div></div>${msgs(spec)}</div>`);
@@ -432,15 +433,17 @@ BESPOKE['color-picker']=(spec,v,t)=>{
     const copy=k=>{ addRecent(it.HEX||hex); const row=lastPress&&lastPress.el.dataset.cp==='copyrow'; draw(); if(row) lastPress.el=$(`[data-cp=copyrow][data-k="${k}"]`,v); toast(`Copied ${k}: ${it[k]}`); const s2=$('#status'); if(s2) s2.textContent=`Copied ${k}: ${it[k]}`; };
     ownBar('Click a format to make it the one Copy uses',[{l:'Copy '+ts.fmt,p:1,fn:()=>copy(ts.fmt)}]);
     const inp=$('#cpin'); inp.oninput=()=>{ ts.values.color=inp.value; clearTimeout(ts.t); ts.t=setTimeout(()=>{ draw(); const n=$('#cpin'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },150); };
-    inp.onchange=()=>{ if(!ts.err){ addRecent(hex); draw(); } };
+    // Leaving the field keeps the color that is in it now, not the one last drawn (the redraw waits 150 ms after a key).
+    inp.onchange=()=>{ let now; try{ now=Object.fromEntries(spec.compute({color:inp.value}).items).HEX; }catch(_){ return; } if(now){ addRecent(now); draw(); } };
     v._copy=copy;
   };
   v.onclick=e=>{ const c=e.target.closest('[data-cp]'); if(!c) return; const k=c.dataset.cp;
     if(k==='copyrow'){ e.stopPropagation(); v._copy(c.dataset.k); return; }
     if(k==='fmt'){ ts.fmt=c.dataset.k; draw(); } else if(k==='recent'){ ts.values.color=c.dataset.c; draw(); }
-    else if(k==='info'){ ts.info=!ts.info; draw(); } else if(k==='clear'){ ts.recent=[]; draw(); $('#status').textContent='Recent colors cleared.'; }
+    else if(k==='info'){ ts.info=!ts.info; draw(); const n=$('[data-cp=info]',v); if(n) n.focus(); } else if(k==='clear'){ ts.recent=[]; draw(); $('#status').textContent='Recent colors cleared.'; }
     else if(k==='pick'){ $('#status').textContent='Click anywhere on screen to pick a color. Esc cancels.'; setTimeout(()=>{ if(!here(spec)) return; ts.values.color='#E5484D'; addRecent('#E5484D'); draw(); $('#status').textContent='Picked #E5484D from the screen.'; },1400); }
     else if(k==='panel'){ toast('Opens the macOS Colors panel'); ts.values.color='#10B981'+Math.round(ts.alpha*2.55).toString(16).padStart(2,'0').toUpperCase(); addRecent('#10B981'); draw(); } };
+  v.onkeydown=e=>{ if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-cp=info],[data-cp=clear]')){ e.preventDefault(); e.target.click(); } }; // the ⓘ and Clear recent work from the keyboard
   v.oninput=e=>{ if(e.target.dataset.cp==='alpha'){ ts.alpha=+e.target.value; const h=(ts.values.color.match(/^#?([0-9a-f]{6})/i)||[])[1]; if(h) ts.values.color='#'+h+Math.round(ts.alpha*2.55).toString(16).padStart(2,'0'); draw(); } };
   draw();
 };

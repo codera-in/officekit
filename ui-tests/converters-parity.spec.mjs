@@ -42,7 +42,7 @@ test('Color converter: rgb(), hsl() and hsv() are noticed as they are typed, Cop
   await page.locator('#v-tool [data-cp="copyrow"][data-k="Swift"]').click();
   await expect.poll(() => copied(page)).toEqual(['hsl(270 52% 55% / 25%)', 'Color(red: 0.545, green: 0.314, blue: 0.78, opacity: 0.25)']);
   await expect(page.locator('#v-tool [data-cp="recent"]')).toHaveCount(1);
-  await expect(page.locator('#v-tool [data-cp="recent"]').first()).toHaveAttribute('data-c', /^#8B50C7/); // 1.0.190 kept the opacity too (#8B50C740): a gap in the ledger
+  await expect(page.locator('#v-tool [data-cp="recent"]').first()).toHaveAttribute('data-c', '#8B50C740'); // the opacity is kept, as 1.0.190 kept it
 });
 
 test('Color converter: a value that is not a color is explained in place and the last color stays, ready to copy', async ({ page }) => {
@@ -67,7 +67,7 @@ test('Color converter: the opacity slider rewrites the value, and a copy of that
   await expect(page.locator('#cpin')).toHaveValue('#e5484d40');
   await expect(page.locator('label[for="cp-alpha"]')).toContainText('25%');
   await page.locator('#b-act').click();
-  await expect(page.locator('#v-tool [data-cp="recent"]').first()).toHaveAttribute('data-c', /^#E5484D/);
+  await expect(page.locator('#v-tool [data-cp="recent"]').first()).toHaveAttribute('data-c', '#E5484D40');
 });
 
 test('Color converter: Pick from screen asks the Mac for a color and uses the one it returns', async ({ page }) => {
