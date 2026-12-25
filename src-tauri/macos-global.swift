@@ -588,7 +588,10 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     /// Choosing the widgets, or typing the city for the weather; `none` is the launcher itself.
     private var widgetPage = WidgetPage.none
     private var cityReturn = WidgetPage.none
-    private var lookingUp = false
+    /// The city lookup that is on its way. One typed after it, or the page being left, makes its answer unwanted.
+    private var citySearch = LatestRequest()
+    /// Asks macOS where a typed city is; the answer comes on the main thread.
+    var cityLookup: (String, @escaping (Result<Data, LauncherCityError>) -> Void) -> Void = launcherFindCity
     private var widgetTimer: Timer?
     /// The two cards show on the opened launcher and go as soon as something is typed.
     private var showsCards: Bool {
@@ -630,6 +633,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         pendingImages.removeAll()
         failedImages.removeAll()
         widgetTimer?.invalidate()
+        citySearch.drop()
         (widgets, widgetPage) = (newContent.widgets, .none)
         // Chosen before the rows are laid out: `layoutPanel` sizes and places the panel inside it.
         area = screenArea()
@@ -646,6 +650,8 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     func hide() {
         launcherList.showsKeys = false
         widgetTimer?.invalidate()
+        // A city still being looked up is not saved once the launcher is closed.
+        citySearch.drop()
         setLargeView(open: false)
         panel?.orderOut(nil)
     }
@@ -954,7 +960,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         dropNotice.isHidden = true
         let cameFrom = widgetPage
         widgetPage = page
-        lookingUp = false
+        citySearch.drop()
         field.stringValue = ""
         let hint = page == .choosing ? "Choose two widgets" : page == .city ? "Type your city" : content.placeholder
         setPlaceholder(hint)
@@ -999,13 +1005,13 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     private func findCity() {
         let typed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty, typed.count <= 80, !lookingUp else { return }
-        lookingUp = true
+        guard !typed.isEmpty, typed.count <= 80, !citySearch.waiting else { return }
+        let asked = citySearch.ask()
         widgetsView.message = ("Looking for “\(typed)”…", "")
-        launcherFindCity(typed) { [weak self] answer in
-            // Closed, gone back or typed on in the meantime: the late answer is dropped.
-            guard let self, self.lookingUp, self.widgetPage == .city else { return }
-            self.lookingUp = false
+        cityLookup(typed) { [weak self] answer in
+            // Closed, gone back or typed on in the meantime: the late answer is dropped, also when a newer lookup is
+            // on its way by then (its number is not this one's).
+            guard let self, self.widgetPage == .city, self.citySearch.take(asked) else { return }
             switch answer {
             case .success(let city):
                 city.withUnsafeBytes { bytes in
@@ -1198,7 +1204,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         setLargeView(open: false)
         if widgetPage == .city {
             // Typing on after a miss brings the question back.
-            lookingUp = false
+            citySearch.drop()
             widgetsView.message = ("Weather for which city?", "macOS looks it up, and MET Norway gets its rough position for the forecast.")
             return
         }

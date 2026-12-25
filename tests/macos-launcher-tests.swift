@@ -138,6 +138,43 @@ struct LauncherPanelTests {
         require(view.selection == 3, "On Weather"); press(enter)
         require(view.message != nil, "Weather without a city asks for one"); press(leave)
         require(view.selection == 3, "and the choice comes back to Weather"); press(leave)
+
+        // Two lookups, the older one answering last (review finding 2026-12-25): the newer city stands.
+        var lookups: [(typed: String, answer: (Result<Data, LauncherCityError>) -> Void)] = []
+        let ownLookup = controller.cityLookup
+        controller.cityLookup = { typed, answer in lookups.append((typed, answer)) }
+        let cityAction = "\(globalPickerActionCity) "
+        open(["mac", "weather"], off)
+        press(up); press(right); press(enter)
+        type("Berlin"); press(enter); press(enter)
+        require(lookups.map(\.typed) == ["Berlin"] && view.message?.0 == "Looking for “Berlin”…", "One lookup at a time: \(lookups.map(\.typed))")
+        type("Paris")
+        require(view.message?.0 == "Weather for which city?", "Typing on brings the question back")
+        press(enter)
+        require(lookups.map(\.typed) == ["Berlin", "Paris"] && view.message?.0 == "Looking for “Paris”…", "The changed name is looked up: \(lookups.map(\.typed))")
+        lookups[0].answer(.success(Data(#"{"name":"Berlin"}"#.utf8)))
+        require(!delivered.contains { $0.hasPrefix(cityAction) } && view.message?.0 == "Looking for “Paris”…", "Berlin answering late is not taken as the city: \(delivered)")
+        lookups[0].answer(.failure(.unknown))
+        require(view.message?.0 == "Looking for “Paris”…", "nor is its failure shown over the newer lookup: \(view.message?.0 ?? "")")
+        lookups[1].answer(.success(Data(#"{"name":"Paris"}"#.utf8)))
+        require(delivered.filter { $0.hasPrefix(cityAction) } == [cityAction + #"{"name":"Paris"}"#] && view.message == nil, "Paris is the city, and the question is gone: \(delivered)")
+        // Gone back and asked again: the answer to the first question is still not this one's.
+        open(["mac", "weather"], off)
+        press(up); press(right); press(enter)
+        type("Oslo"); press(enter); press(leave)
+        press(up); press(right); press(enter)
+        type("Rome"); press(enter)
+        lookups[2].answer(.success(Data(#"{"name":"Oslo"}"#.utf8)))
+        require(lookups.map(\.typed).suffix(2) == ["Oslo", "Rome"] && delivered.isEmpty && view.message?.0 == "Looking for “Rome”…", "A lookup from before going back is dropped: \(delivered)")
+        press(leave)
+        lookups[3].answer(.success(Data(#"{"name":"Rome"}"#.utf8)))
+        require(delivered.isEmpty, "And one that answers after Esc: \(delivered)")
+        press(up); press(right); press(enter)
+        type("Lima"); press(enter); controller.hide()
+        lookups[4].answer(.success(Data(#"{"name":"Lima"}"#.utf8)))
+        require(delivered.isEmpty, "And one that answers after the launcher was closed: \(delivered)")
+        controller.cityLookup = ownLookup
+
         open(["mac", "next"], cards)
         controller.backdropLink("⌘,"); type("pdf"); require(view.isHidden && chosen.hasPrefix("tool-pdf"), "Typing while choosing is a search")
         open([], cards); require(view.isHidden && window.frame.height == bare, "No widgets, no gap")
