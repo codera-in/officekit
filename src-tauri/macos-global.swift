@@ -597,7 +597,16 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     private var focusedCard: LauncherCard? { widgetsView.selection.flatMap { widgetsView.cards.indices.contains($0) ? widgetsView.cards[$0] : nil } }
 
     private var isLauncher: Bool { content.style == "launcher" }
-    private var panelWidth: CGFloat { CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.width : OfficeKitPanelSpec.Picker.width) }
+    private var panelWidth: CGFloat {
+        let width = CGFloat(isLauncher ? OfficeKitPanelSpec.Launcher.width : OfficeKitPanelSpec.Picker.width)
+        return min(width, area?.width ?? width)
+    }
+    /// The visible part (no menu bar, no Dock) of the screen the pointer is on; the panel opens there.
+    var screenArea: () -> CGRect? = {
+        (NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main)?.visibleFrame
+    }
+    /// The visible part of the screen this opening is on: the panel is sized and placed inside it.
+    private var area: CGRect?
 
     private var isSnippets: Bool { content.style == "snippets" }
     private var selectedChip: String { content.chips.indices.contains(chosenTab) ? content.chips[chosenTab].id : "all" }
@@ -622,14 +631,9 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         failedImages.removeAll()
         widgetTimer?.invalidate()
         (widgets, widgetPage) = (newContent.widgets, .none)
+        // Chosen before the rows are laid out: `layoutPanel` sizes and places the panel inside it.
+        area = screenArea()
         apply(newContent, keepState: false)
-        let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
-        if let frame = screen?.visibleFrame, let panel {
-            // The top edge sits where the standard panel's top edge sits, so a growing launcher grows downward.
-            // Every panel (launcher, clipboard, snippets) hangs from 70% of the screen height, measured from the bottom.
-            let top = frame.minY + frame.height * 0.70
-            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: top - panel.frame.height))
-        }
     }
 
     /// Replaces the rows while keeping the search text, chip and selected position.
@@ -818,13 +822,15 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             : isLauncher
             ? CGFloat(launcherPanelHeight(bodyHeight: launcherList.places.height, extra: Double(extra) + (extra > 0 ? launcherBodyPadding : 0) + cards))
             : CGFloat(OfficeKitPanelSpec.Picker.height)
-        let size = NSSize(width: panelWidth, height: height)
-        if panel.frame.size != size {
-            var frame = panel.frame
-            frame.origin.y = frame.maxY - size.height
-            frame.size = size
-            panel.setFrame(frame, display: true)
-        }
+        let wanted = NSSize(width: panelWidth, height: height)
+        // Every panel (launcher, clipboard, snippets) hangs from 70% of the screen height and stays inside the screen;
+        // before the first opening there is no screen yet and it only keeps its top edge.
+        var frame = panel.frame
+        frame.origin.y = frame.maxY - wanted.height
+        frame.size = wanted
+        if let area { frame = globalPanelFrame(size: wanted, visible: area) }
+        let size = frame.size
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
         panel.contentView?.frame = NSRect(origin: .zero, size: size)
         backdrop.frame = NSRect(origin: .zero, size: size)
         if isLauncher { layoutLauncher(size) } else { layoutPicker(size) }

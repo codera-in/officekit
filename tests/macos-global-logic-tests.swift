@@ -526,6 +526,21 @@ struct MacOSGlobalLogicTests {
         require(globalPickerDropOrder(unavailableFirst).map(\.id) == ["drop-0", "drop-1"], "Rows that fit stay above dimmed ones")
         require(globalPickerFilter(dropList!.items, query: "takes 1 file", ranked: true).map(\.id) == ["drop-1"], "The drop list filters on the reason too")
 
+        // A panel stays on the screen it opens on (review finding 2026-12-25): never under the Dock or off an edge.
+        let near = { (a: CGRect, b: CGRect) in abs(a.minX - b.minX) < 0.01 && abs(a.minY - b.minY) < 0.01 && abs(a.width - b.width) < 0.01 && abs(a.height - b.height) < 0.01 }
+        let inside = { (frame: CGRect, visible: CGRect) in visible.insetBy(dx: -0.01, dy: -0.01).contains(frame) }
+        let clipboard = CGSize(width: 800, height: 512), desk = CGRect(x: 0, y: 80, width: 1512, height: 870)
+        require(near(globalPanelFrame(size: clipboard, visible: desk), CGRect(x: 356, y: 177, width: 800, height: 512)), "On a roomy screen the top edge hangs 70% up, centred")
+        // 1024 × 640 with a menu bar and a Dock: 70% up leaves 382 pt for a 512 pt panel.
+        let short = CGRect(x: 0, y: 70, width: 1024, height: 546), onShort = globalPanelFrame(size: clipboard, visible: short)
+        require(inside(onShort, short), "A panel taller than the room under its top edge moves up, not under the Dock: \(onShort)")
+        require(onShort.size == clipboard && onShort.minY == 70 && onShort.midX == 512, "It keeps its size and sits on the bottom of the visible part")
+        let tiny = CGRect(x: 40, y: 0, width: 700, height: 420)
+        require(near(globalPanelFrame(size: clipboard, visible: tiny), tiny), "A panel larger than the screen is made as large as the screen")
+        let second = CGRect(x: -1280, y: 200, width: 1280, height: 500), onSecond = globalPanelFrame(size: CGSize(width: 720, height: 632), visible: second)
+        require(inside(onSecond, second) && onSecond.height == 500 && onSecond.midX == -640, "On a second screen left of the first, too: \(onSecond)")
+        require(globalPanelFrame(size: CGSize(width: 720, height: 200), visible: short).maxY < short.maxY, "A small panel is not pushed to the top")
+
         launcherLogicTests { require($0, $1) }
         print("macos-global-logic: all tests passed")
     }
