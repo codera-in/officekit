@@ -183,13 +183,18 @@ function calcAfter(spec){
 }
 // Shown with thousands separators; Copy keeps the plain number.
 const unitCommas=el=>$$('.rlist .li b',el).forEach(b=>{ b.textContent=b.textContent.replace(/^-?\d+(\.\d+)?(?= )/,n=>plNum(n)??n); });
-function calcPaint(spec){
+/* The unit list last shown, taken off the page before it is redrawn, so a refused amount can keep it (1.0.190). */
+const unLast=spec=>{ const el=$('#tresult'), card=spec&&spec.id==='units_convert'&&tstate(spec).error&&el&&$('.rcard',el); if(el&&!card) delete el.dataset.stale; return card||null; };
+function calcPaint(spec,last){
   const ts=tstate(spec), el=$('#tresult'); if(!el||!canRun(BYID[spec.id])) return;
   if(spec.id==='time_zone_converter') foldSync(spec,ts);
   if(spec.id==='units_convert'){ const x=$('#un-err'), a=$('#un-amt'); if(x){ x.hidden=!/isn't a unit/.test(ts.error||''); x.textContent=x.hidden?'':'OfficeKit does not know this unit. Pick one below.'; }
     if(a){ if(ts.error) a.setAttribute('aria-invalid','true'); else a.removeAttribute('aria-invalid'); } } // marked while it cannot be converted (1.0.190)
   if(ts.error){
     const m=plainError(ts.error);
+    // The last good unit list stays on screen, dimmed, under the reason, so a half-typed amount never blanks the page (1.0.190).
+    if(last){ el.innerHTML=/^(Type a number|Start with|Add a unit|Fill in every field)/.test(m)?'<p class="help un-wait">Type an amount to convert it.</p>':`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`;
+      last.classList.remove('rise'); el.append(last); el.dataset.stale='true'; hydrate(el); return; }
     if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m==='Enter an expression to calculate.'?'Type a calculation, or press an example.':m)}</b></div></div>`; return; }
     if(spec.id==='units_convert'){ el.innerHTML=/^(Type a number|Start with|Add a unit)/.test(m)?'<div class="answer-empty"><div><b>Type an amount to convert it.</b></div></div>':`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`; hydrate(el); return; }
     const p=PROMPT.find(x=>x[0].test(m));
@@ -218,7 +223,7 @@ bar=function(spec){
   if(!spec||!here(spec)) return;
   try{ if(isPdf(spec)) pdfAfter(spec); else if(spec.layout==='calc'&&!spec.custom) calcAfter(spec); }catch(e){ console.error('pdfcalc',e); }
 };
-paintResult=function(spec){ paint0(spec); try{ if(spec&&spec.layout==='calc'&&!spec.custom) calcPaint(spec); }catch(e){ console.error('pdfcalc',e); } };
+paintResult=function(spec){ const last=unLast(spec); paint0(spec); try{ if(spec&&spec.layout==='calc'&&!spec.custom) calcPaint(spec,last); }catch(e){ console.error('pdfcalc',e); } };
 barClick=function(id){
   const spec=st.spec;
   if(spec&&spec.layout==='calc'&&!spec.custom&&id==='b-copy'&&!(st.barFns&&st.barFns[id])&&canRun(st.tool)){ toast('Result copied with inputs and units.'); return; }

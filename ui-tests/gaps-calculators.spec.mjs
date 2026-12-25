@@ -295,6 +295,64 @@ test('Units: an amount that cannot be converted marks the amount field', async (
   await goodField(page, '#un-amt');
 });
 
+/* ── Gap 2 (node ledger): the unit converter keeps its last list, dimmed, while the amount cannot be read ── */
+test('Units: an amount that cannot be converted keeps the last list on screen, dimmed, with the reason; a good amount replaces it', async ({ page }) => {
+  const { problems } = await start(page);
+  await goTool(page, 'units_convert');
+  const out = page.locator('#tresult');
+  await page.locator('#v-tool [data-unset="3.5 GB"]').click();
+  await expect(out.locator('.ug [data-pccopy^="3337.860107 "]')).toHaveCount(1);
+  const rows = await out.locator('.ug button').count(), hero = await out.locator('.hero b').innerText();
+  expect(rows).toBeGreaterThan(3);
+  await expect(out).not.toHaveAttribute('data-stale');
+
+  await page.locator('#un-amt').fill('5 furlongs');
+  await expect(out.locator('.errline')).toHaveText('"furlongs" isn\'t a unit this converter knows.');
+  await expect(out).toHaveAttribute('data-stale', 'true');
+  await expect(out.locator('.ug button')).toHaveCount(rows);
+  await expect(out.locator('.ug [data-pccopy^="3337.860107 "]')).toBeVisible();
+  await expect(out.locator('.hero b')).toHaveText(hero);
+  await expect(out.locator('.rcard')).toHaveCount(1);
+  await expect(out.locator('.rcard')).toHaveCSS('opacity', '0.55');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+
+  // Still refused on the next key: one list, not two.
+  await page.locator('#un-amt').fill('5 furlong');
+  await expect(out.locator('.errline')).toHaveText('"furlong" isn\'t a unit this converter knows.');
+  await expect(out.locator('.rcard')).toHaveCount(1);
+  await expect(out).toHaveAttribute('data-stale', 'true');
+
+  await page.locator('#un-amt').fill('12');
+  await expect(out).not.toHaveAttribute('data-stale');
+  await expect(out.locator('.errline')).toHaveCount(0);
+  await expect(out.locator('.rcard')).toHaveCount(1);
+  await expect(out.locator('.rcard')).toHaveCSS('opacity', '1');
+  await expect(out.locator('.hero')).toContainText('12 ');
+  expect(problems).toEqual([]);
+});
+
+test('Units: an emptied amount keeps the last list too, and a page opened on a refused amount shows no old list', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'units_convert');
+  const out = page.locator('#tresult');
+  await page.locator('#v-tool [data-unset="3.5 GB"]').click();
+  await expect(out.locator('.ug [data-pccopy^="3337.860107 "]')).toHaveCount(1);
+  await page.locator('#un-amt').fill('');
+  await expect(out).toHaveAttribute('data-stale', 'true');
+  await expect(out).toContainText('Type an amount to convert it.');
+  await expect(out.locator('.ug [data-pccopy^="3337.860107 "]')).toBeVisible();
+
+  // Leave on a refused amount and come back: there is no list from before to hold, so none is shown.
+  await page.locator('#un-amt').fill('5 furlongs');
+  await expect(out.locator('.errline')).toBeVisible();
+  await goTool(page, 'roi');
+  await expect(page.locator('#f-invested')).toBeVisible();
+  await goTool(page, 'units_convert');
+  await expect(page.locator('#tresult .errline')).toHaveText('"furlongs" isn\'t a unit this converter knows.');
+  await expect(page.locator('#tresult .rcard')).toHaveCount(0);
+  await expect(page.locator('#tresult')).not.toHaveAttribute('data-stale');
+});
+
 /* ── Gap 1 (browser ledger): thirteen calculators save and download their result again ── */
 const THIRTEEN = { roi: 'roi', cagr: 'cagr', weighted_average: 'averages', fractions_ratios: 'fractions', gcd_lcm: 'gcd-lcm', descriptive_statistics: 'statistics', date_difference: 'date-differences',
   age_calculator: 'ages', business_days: 'business-days', work_hours: 'work-hours', time_zone_converter: 'time-zone-conversions', quadratic_solver: 'quadratics', geometry: 'geometry' };

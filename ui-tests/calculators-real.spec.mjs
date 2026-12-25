@@ -195,7 +195,7 @@ test('VAT is answer-only: Copy, no Save result and no Download', async ({ page }
   await expect(page.locator('#b-dl:visible')).toHaveCount(0);
 });
 
-test('units: every row copies, and an unknown unit is said without an old answer', async ({ page }) => {
+test('units: every row copies, and an unknown unit is said while the last list stays, dimmed', async ({ page }) => {
   const KM = { value: 5, category: 'length', category_label: 'Length', unit: 'kilometer', unit_label: 'kilometer', symbol: 'km',
     results: [{ unit: 'meter', label: 'meter', symbol: 'm', value: 5000 }, { unit: 'mile', label: 'mile', symbol: 'mi', value: 3.10685596118667 }] };
   const { posts } = await start(page, { routes: { '/api/units/conversions': b => b.query === '5 km' ? KM : { status: 422, json: { detail: '"xyz" isn\'t a unit this converter knows.' } } } });
@@ -207,7 +207,10 @@ test('units: every row copies, and an unknown unit is said without an old answer
   expect((await calls(page)).find(c => c.command === 'result_copy_text').args.text).toBe('5000 m');
   await page.locator('#un-amt').fill('5 xyz');
   await expect(page.locator('#tresult .errline')).toContainText('"xyz" isn\'t a unit this converter knows.');
-  await expect(page.locator('#tresult')).not.toContainText('5,000');
+  // 1.0.190 held the last good list, marked stale, so the page never blanks mid-typing (node ledger Gap 2, closed).
+  await expect(page.locator('#tresult')).toHaveAttribute('data-stale', 'true');
+  await expect(page.locator('#tresult [data-pccopy="5000 m"]')).toBeVisible();
+  await expect(page.locator('#tresult .hero b')).toHaveText('3.107 miles');
   expect(posts[0].body).toEqual({ query: '5 km' });
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
