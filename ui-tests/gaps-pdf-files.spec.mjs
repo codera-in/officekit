@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { buttonCount } from './catalogue-real.mjs';
+import { copied, open as openData, saved, startReal } from './developer-parity.mjs';
 import { API, AUTH, choose, fixture, open, pdf, textPdf } from './pdf-parity-kit.mjs';
 
 // The gaps recorded for PDF, files and data while the 1.0.190 specs were migrated (docs/parity/test-migration/
@@ -163,5 +164,47 @@ test('Delete pages says that deleting is not secure redaction, in both ways of c
   await page.locator('#v-tool [data-pgm="blank"]').click();
   await expect(page.locator('#v-tool .pb-warn')).toHaveText(says);
   await few(page);
+  expect(problems).toEqual([]);
+});
+
+/* ── Spreadsheet & Data Converter ── */
+const chooseData = async (page, file) => {
+  const fc = page.waitForEvent('filechooser');
+  await page.locator('#v-tool [data-dc="choose"]').click();
+  await (await fc).setFiles(file);
+};
+const field = (request, name) => ((request.postData() || '').match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r\\n]*)`)) || [])[1] ?? null;
+
+test('Convert: "Keep null values distinct from empty text" sends the null marker, and the real converter writes it', async ({ page }) => {
+  const sent = []; page.on('request', r => { if (r.url().endsWith('/api/convert/data')) sent.push(field(r, 'null_token')); });
+  const { problems } = await startReal(page);
+  await openData(page, 'data_converter');
+  await page.locator('#dc-in').fill('[{"name":"Ada","city":null},{"name":"Bo","city":""}]');
+  await page.locator('[data-dcsel="to"]').selectOption('CSV');
+  await expect(page.locator('#dc-prev table')).toContainText('Ada');
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.every(token => token === null)).toBe(true); // off by default, as in 1.0.190
+  const box = page.locator('#v-tool [data-dvck="nulls"]');
+  await expect(box).toHaveText('Keep null values distinct from empty text');
+  await expect(box).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#dc-null')).toHaveCount(0);
+  await box.click();
+  await expect(page.locator('#v-tool [data-dvck="nulls"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#dc-null')).toHaveValue('\\N');
+  await expect(page.locator('#dc-null')).toHaveAttribute('maxlength', '64');
+  await expect.poll(() => sent.at(-1)).toBe('\\N');
+  // The null became the marker; the empty text stayed empty.
+  await page.locator('#b-dl').click();
+  await expect.poll(async () => (await copied(page)).at(-1)).toMatch(/Ada,\\N\r?\nBo,(""|)\r?\n?$/);
+  // A marker of the person's own; one a spreadsheet would run is refused with 1.0.190's words, and nothing is offered.
+  await page.locator('#dc-null').fill('NULL');
+  await expect.poll(() => sent.at(-1)).toBe('NULL');
+  const before = sent.length;
+  await page.locator('#dc-null').fill('=NULL');
+  await expect(page.locator('#dc-prev')).toContainText('Choose a null marker that does not begin with =, +, -, or @, even after whitespace.');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await expect(page.locator('#v-tool .ok-rb')).toHaveCount(0);
+  expect(sent.length).toBe(before);
+  expect(await buttonCount(page)).toBe(2);
   expect(problems).toEqual([]);
 });

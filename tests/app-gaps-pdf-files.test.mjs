@@ -73,3 +73,34 @@ test('Delete pages carries 1.0.190\'s sentence that deleting is not secure redac
   assert.ok(page.includes(`<div class="pcx-note warn pb-warn">${old}</div>`), 'the sentence is in the page the app draws');
   assert.match(page, /\$\{del\?`<div class="pb-mode">[^\n]*pb-warn/);
 });
+
+// A one-line top-level `const name=` of a wire file's step, by name, with the lines that continue it (indented further).
+function wireConst(file, name) {
+  const lines = read(file).split('\n'), at = lines.findIndex(l => l.startsWith(`  const ${name}=`));
+  assert.ok(at >= 0, `${file} has const ${name}`);
+  let end = at + 1; while (end < lines.length && /^ {4}\S/.test(lines[end])) end += 1;
+  return lines.slice(at, end).join('\n');
+}
+
+test('the CSV/TSV null marker is sent as 1.0.190 sent it: only when ticked, only for a CSV or TSV source or output, and never a marker a spreadsheet would run', () => {
+  // legacy/index.html 13089–13116 (legacy/tests/file-converter-matrix-ui.mjs asserted formData.append('null_token', nullMarker)).
+  const nullToken = vm.runInNewContext(`${wireConst('ui/wire/editors.js', 'nullToken')}\nnullToken`);
+  const N = '\\N';
+  assert.deepEqual(plain(nullToken(false, N, 'csv', 'json')), { token: '' });
+  assert.deepEqual(plain(nullToken(true, N, 'csv', 'json')), { token: N });
+  assert.deepEqual(plain(nullToken(true, N, 'tsv', 'xlsx')), { token: N });
+  assert.deepEqual(plain(nullToken(true, N, 'json', 'csv')), { token: N });
+  assert.deepEqual(plain(nullToken(true, N, 'xlsx', 'tsv')), { token: N });
+  assert.deepEqual(plain(nullToken(true, N, 'json', 'yaml')), { token: '' });
+  assert.deepEqual(plain(nullToken(true, '-', 'csv', 'json')), { token: '-' });
+  const size = 'Enter a non-empty null marker of at most 64 characters, without line breaks or control characters.';
+  for (const marker of ['', 'x'.repeat(65), 'a\nb', 'a\u0000b', 'a\u007fb']) assert.deepEqual(plain(nullToken(true, marker, 'csv', 'json')), { error: size });
+  assert.deepEqual(plain(nullToken(true, 'x'.repeat(64), 'csv', 'json')), { token: 'x'.repeat(64) });
+  const formula = 'Choose a null marker that does not begin with =, +, -, or @, even after whitespace.';
+  for (const marker of ['=NULL', '+1', '-1', '@x', '  =NULL', '\u200b=NULL']) assert.deepEqual(plain(nullToken(true, marker, 'csv', 'json')), { error: formula });
+  // A marker that is refused is refused even when it would not be sent, as 1.0.190 checked it first.
+  assert.deepEqual(plain(nullToken(true, '=NULL', 'json', 'yaml')), { error: formula });
+  // The request carries it under the API's own name.
+  assert.match(read('ui/wire/editors.js'), /body\.append\('null_token',/);
+  assert.match(read('app.py'), /null_token: Optional\[str\] = Form\(default=None, max_length=64\)/);
+});

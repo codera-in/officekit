@@ -197,7 +197,7 @@ if(OfficeKitData.source==='real'){
   const FROM=[['auto','Detect'],['csv','CSV'],['tsv','TSV'],['json','JSON'],['yaml','YAML'],['xlsx','Excel'],['xls','Excel 97–2004']];
   const TO=[['json','JSON'],['csv','CSV'],['tsv','TSV'],['xlsx','Excel'],['yaml','YAML'],['html','HTML'],['sql','SQL']];
   const label=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1], key=(list,l)=>(list.find(x=>x[1]===l)||[l])[0];
-  const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:''};
+  const DX={mode:'Convert',file:null,sheets:[],sheet:'',from:'auto',to:'json',text:'',seq:0,blob:null,out:'',preview:null,err:'',busy:false,detected:'',nulls:false,marker:'\\N'};
   const EX={source:null,srcKey:null,table:null,steps:[],filter:[],sort:null,highlight:'none',duplicateKeys:null,rules:[],view:null,profile:null,ruleResult:null,
     chart:{kind:'bar',groupBy:'',agg:'count',column:'',format:'png'},chartResult:null,form:null,menu:null,error:'',seq:0,uploading:null,savedRules:false,tab:'table',status:'',ruleForm:null,rerr:'',to:'csv'};
   const dcLive=()=>st.view==='tool'&&st.spec&&st.spec.custom==='dataconv';
@@ -210,9 +210,18 @@ if(OfficeKitData.source==='real'){
   }
   // The target cannot be the source's own format (syncDataMenus).
   const targetFor=src=>{ if(DX.mode==='Convert'&&src&&DX.to===src.ext) DX.to=TO.find(x=>x[0]!==src.ext)[0]; return DX.to; };
+  // 1.0.190's null marker (legacy/index.html 13089–13116): with the box ticked, nulls are written as the marker while
+  // empty text stays empty. It is sent for a CSV or TSV source or output; a marker the old page refused is refused in
+  // its words before any request. {token} ('' sends none) or {error}.
+  const nullToken=(on,marker,ext,target)=>{ if(!on) return {token:''}; const lead=String(marker).trimStart().replace(/^\p{Cf}+/u,'');
+    if(!marker||marker.length>64||/[\u0000-\u001f\u007f]/.test(marker)) return {error:'Enter a non-empty null marker of at most 64 characters, without line breaks or control characters.'};
+    if(/^[=+\-@]/u.test(lead)&&lead!=='-') return {error:'Choose a null marker that does not begin with =, +, -, or @, even after whitespace.'};
+    return {token:['csv','tsv'].includes(ext)||['csv','tsv'].includes(target)?marker:''}; };
   async function convertBlob(src,target){
-    const body=new FormData(); body.append('target_format',target);
+    const body=new FormData(), nulls=nullToken(DX.nulls,DX.marker,src.ext,target); if(nulls.error) throw Error(nulls.error);
+    body.append('target_format',target);
     if(src.ext==='xlsx') body.append('sheet_name',DX.sheet);
+    if(nulls.token) body.append('null_token',nulls.token);
     body.append('file',src.blob,src.name);
     let r; try{ r=await window.fetch(OfficeKitApi.url('/api/convert/data'),{method:'POST',body}); }catch(_){ throw Error(WB.MESSAGES.network); }
     if(!r.ok){ let d=''; try{ d=(await r.json()).detail; }catch(_){ } throw Error(typeof d==='string'&&d?d:'This data could not be converted.'); }
@@ -271,7 +280,8 @@ if(OfficeKitData.source==='real'){
     const src=dataSource(), CE=DX.mode==='Clean & explore';
     return `<div class="dv-ph dc-top"><div class="seg" role="group" aria-label="Mode">${['Convert','Clean & explore'].map(x=>`<button aria-pressed="${x===DX.mode}" data-dc-mode="${x}">${x}</button>`).join('')}</div>${CE?'':`
       <label class="dv-inl">From <div class="input sel dv-sel"><select data-dcsel="from" aria-label="From">${FROM.map(([k,l])=>`<option ${k===DX.from?'selected':''} ${(k==='xlsx'||k==='xls')&&!DX.file?'disabled':''}>${l}</option>`).join('')}</select></div></label>
-      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>`}</div>`;
+      <label class="dv-inl">To <div class="input sel dv-sel"><select data-dcsel="to" aria-label="To">${TO.map(([k,l])=>`<option ${k===DX.to?'selected':''} ${src&&k===src.ext?'disabled':''}>${l}</option>`).join('')}</select></div></label>
+      ${dvCk('nulls','Keep null values distinct from empty text',DX.nulls)}${DX.nulls?`<label class="dv-inl">Null marker for CSV/TSV <div class="input dv-sel"><input id="dc-null" class="mono" value="${esc(DX.marker)}" maxlength="64" autocomplete="off" spellcheck="false"></div></label>`:''}`}</div>`;
   }
   let dcView=null;
   function dcDraw(){
@@ -285,6 +295,7 @@ if(OfficeKitData.source==='real'){
       <div class="card dv-pane"><div class="dv-ph"><b>Preview</b><span class="dv-badge" id="dc-badge"></span></div><div id="dc-prev"></div></div></div></div>`;
     hydrate(v); dcPaint(); DV.copy=dcCopy;
     const i=$('#dc-in'); if(i){ let tm; i.oninput=()=>{ DX.text=i.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
+    const nm=$('#dc-null'); if(nm){ let tm; nm.oninput=()=>{ DX.marker=nm.value; clearTimeout(tm); tm=setTimeout(runConvert,DCORE.LIVE_DEBOUNCE_MS); }; }
     dcTipFor();
   }
   const dcTipFor=()=>dvTip(DX.mode==='Convert'?'Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download. Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL. ⌘↵ copies, ⌘O opens a file. Files up to 64 MB, pasted text up to 1 MB; tables up to 50,000 rows, 256 columns and 250,000 cells. Clean & explore keeps the table in memory only while OfficeKit is open.'
@@ -495,6 +506,7 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-dc-rmrule]'))){ EX.rules=EX.rules.filter((_,i)=>i!==+el.dataset.dcRmrule); EX.ruleResult=null; exRefresh(); return; }
       if((el=q('[data-dc-kind]'))){ EX.chart.kind=el.dataset.dcKind; exRefresh(); return; }
       if((el=q('[data-dvck]'))){ const k=el.dataset.dvck;
+        if(k==='nulls'){ DX.nulls=!DX.nulls; dcDraw(); runConvert(); const b=$('[data-dvck="nulls"]',v); if(b) b.focus(); return; }
         if(k.startsWith('k:')){ const c=k.slice(2); EX.duplicateKeys=EX.duplicateKeys.includes(c)?EX.duplicateKeys.filter(x=>x!==c):[...EX.duplicateKeys,c]; exLoadView(0); return; }
         if(k.startsWith('m:')&&EX.form){ const c=k.slice(2), w=EX.form.with; EX.form.with=w.includes(c)?w.filter(x=>x!==c):[...w,c]; el.setAttribute('aria-checked',EX.form.with.includes(c)); return; }
         if(k==='pattern'&&EX.form){ EX.form.pattern=!EX.form.pattern; el.setAttribute('aria-checked',EX.form.pattern); } return; }
