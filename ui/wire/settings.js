@@ -729,7 +729,7 @@ if(OfficeKitData.source==='real'){
       catch(e){ say(sec,errText(e,'That change could not be saved. Nothing was changed.'),true); } redraw(sec); return; }
     if(key==='cb.autoAction'){ saveCb(sec,{autoAction:autoFrom(x.value)}); return; }
     if(key==='cb.closeAfterSeconds'||key==='cb.keepOriginalsDays'){ saveCb(sec,{[key.slice(3)]:Number(x.value)}); return; }
-    if(key==='cb.maskStyle'){ saveCb(sec,{privacy:{maskStyle:x.value}}); return; }
+    if(key==='cb.maskStyle'){ if(MASK.some(([style])=>style===x.value)) saveCb(sec,{privacy:{maskStyle:x.value}}); return; } // 1.0.190: only one of its four styles is sent
   }
   // Recording a global shortcut (1.0.190 onCaptureKey).
   async function recordKey(e){

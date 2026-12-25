@@ -173,3 +173,21 @@ test('a picture the engine refuses is said in the preview without an alert, so n
   // The rule this relies on: Report bug goes on alerts, never on a status line.
   assert.match(read('ui/proto/parity-fix-app.js'), /\$\$\('#v-tool \[role=alert\], #v-tool \.amsg\.err, #v-tool \.pg-msg\.err'\)\.forEach\(/);
 });
+
+// ── Settings › Screenshots › Mask style (capture-bar-privacy-settings.mjs › an unknown mask style is never sent) ──
+function maskChange() {
+  const settings = read('ui/wire/settings.js'), saves = [];
+  const styles = /^ {2}const MASK=\[.*$/m.exec(settings);
+  assert.ok(styles, 'ui/wire/settings.js lists the mask styles');
+  const macChange = vm.runInNewContext(`${styles[0]}\n${between(settings, '  async function macChange(key,x){', '\n  // Recording a global shortcut')}\nmacChange`,
+    { st: { sset: 'screenshots' }, saveCb: (sec, update) => saves.push(JSON.parse(JSON.stringify(update))), ST_CH: {} });
+  return { saves, choose: value => macChange('cb.maskStyle', { value }) };
+}
+
+test('Settings › Screenshots: an unknown mask style is never sent, and each of the four styles is', async () => {
+  const p = maskChange();
+  for (const value of ['scribble', '', 'Partial', 'box ', '__proto__', '<b>', undefined, null, 3]) await p.choose(value);
+  assert.deepEqual(p.saves, [], 'nothing is saved for a style the pane does not offer');
+  for (const value of ['partial', 'box', 'pixelate', 'blur']) await p.choose(value);
+  assert.deepEqual(p.saves, ['partial', 'box', 'pixelate', 'blur'].map(maskStyle => ({ privacy: { maskStyle } })));
+});
