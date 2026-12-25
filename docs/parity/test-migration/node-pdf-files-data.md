@@ -433,6 +433,7 @@ Seven findings. All were found by reading the code and running it in Node; none 
 - **Old tests:** pdf-unlock-bundle and pdf-workbench-ui asserted `pdfFailureShouldReport`: a rejected unlock password is not reportable, but "PDF processing failed." and every Protect failure are. The status line lost its Report bug only for the correctable error.
 - **New window:** a failed run sets `ts.error` (`ui/wire/pdf.js:275`) and is drawn as `<div class="errline">` with no role (`ui/proto/render.js:127`). Report bug is added only beside `[role=alert]`, `.amsg.err` and `.pg-msg.err` (`ui/proto/parity-fix-app.js:330`), so the PDF error line never gets it. `ui/wire/pdf.js` calls neither `OfficeKitOpError` nor `OfficeKitToastError`, which the statement, audio and dictation pages use for the same purpose. The page tools (Delete, Reorder) put their failure in the bar's status, also without it.
 - **Why it matters:** DESIGN_SYSTEM.md keeps Report bug for app failures. An engine failure on someone's PDF is that case, and the person has no one-press way to send it with its context.
+- **Closed 2026-12-25 by a3e5f25:** `tests/app-gaps-pdf-files.test.mjs` › a failed PDF tool offers Report bug for a failure of the app, and not for a mistake the person fixes; `ui-tests/gaps-pdf-files.spec.mjs` › a PDF tool that fails: a failure of the app offers Report bug, a file the app refuses does not, and › Delete pages that fails: a failure of the app opens the popup with Report bug, a refused file stays a line. One difference from 1.0.190, which reported every failure but a wrong unlock password: a file the local API refuses as input (400, 403, 409, 413, 415, 422) and a mistake caught before any request carry no Report bug (DESIGN_SYSTEM.md, Input mistake, 2026-12-01).
 
 ### Gap 2: the 127-byte password limit is said late, in the wrong unit, and as an alert
 
@@ -441,12 +442,14 @@ Seven findings. All were found by reading the code and running it in Node; none 
 - **Also:** that line is `role="alert"` outside a field, so by the rule at `ui/proto/parity-fix-app.js:330` it gets a Report bug link, on an input mistake (DESIGN_SYSTEM.md, Input mistake row, says it carries none).
 - **Why it matters:** someone with a long or non-English passphrase is told a rule that is not the real one, then gets an error after pressing the button.
 - **Still held:** the limit itself (the client refuses before any request; live tests in `tests/app-pdf.test.mjs` and `tests/pdf-workbench-ui.test.mjs`).
+- **Closed 2026-12-25 by e7f1bbc:** `tests/app-gaps-pdf-files.test.mjs` › a PDF password over 127 bytes is refused in bytes, counted as the 1.0.190 client counts it; `ui-tests/gaps-pdf-files.spec.mjs` › a password too long for a PDF is said under its box in bytes while it is typed, the run waits, and it is no bug to report, and › Unlock says a password too long for a PDF only once it is, and waits. The line is said only once the password is too long ("That password is too long for a PDF (127 bytes at most; this one is N)."); the always-on counter and the words "NFKC-normalized" are not brought back.
 
 ### Gap 3: Delete pages no longer says it is not redaction
 
 - **Old test:** pdf-workbench-ui asserted "not secure redaction" on the page ("Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.").
 - **New window:** the real page (`ui/wire/pdf.js:626`, `BESPOKE['pdf-pages']`) says instead "Words on the pages you keep stay readable. To cover some of them, use Hide personal details." (`ui/wire/pdf.js:622`). The old sentence survives only in the prototype's page (`ui/proto/parity-fix-pdfcalc.js:277`), which the wire file replaces in the real app, and in a sample result note (`ui/specs/specs-pdf.js:244`).
 - **Why it matters:** low. Someone deleting a page to remove something private is no longer told the original and other copies still hold it.
+- **Closed 2026-12-25 by 63364af:** `tests/app-gaps-pdf-files.test.mjs` › Delete pages carries 1.0.190's sentence that deleting is not secure redaction, word for word; `ui-tests/gaps-pdf-files.spec.mjs` › Delete pages says that deleting is not secure redaction, in both ways of choosing.
 
 ### Gap 4: an SVG can no longer be converted, and the tile that offers it is a dead end
 
@@ -454,24 +457,28 @@ Seven findings. All were found by reading the code and running it in Node; none 
 - **Old window:** for an SVG the intake opened the "Convert a file" page (`assets/file-intake-capabilities.js:212`), which drew the SVG on the Mac with an element allow-list.
 - **New window:** the tool choice still offers "Convert SVG image" for `.svg` (`ui/proto/core.js:470`), and the launcher's drop list reads the same row from `assets/file-intake-catalogue.js`. The tile opens Image batch (`ui/wire/images.js:546`), whose `acceptPhotos` (`ui/data/images.js:36-38`, `PHOTO_NAME` at `:15`) has no `svg`. Run in Node, the answer is "No photos found in that selection. Choose JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP files." There is no `officekitRasterizeSvg` in the bundle, so there is no other route.
 - **Why it matters:** a file type the old app converted is advertised and then refused. BMP, ICO, TIFF and PDF outputs and the transparency notice went with it.
+- **Still open 2026-12-25:** not fixed with the other gaps of this ledger. The local API has no SVG reader, so the old route has to come back whole: drawing the SVG in the web view with the element allow-list, then `/api/convert/image`, with seven outputs and the white-background notice. That is a new screen (a mock and an owner decision first), or the owner decides to stop offering the tile, which also means `assets/file-intake-catalogue.js`.
 
 ### Gap 5: the null marker for CSV/TSV output is gone (low confidence that desktop users could reach it)
 
 - **Old test:** file-converter-matrix-ui › UI capability labels… asserted the null-marker panel and `formData.append('null_token', nullMarker)` (`legacy/index.html:2622-2629`). The row is NOT APPLICABLE for its markup; this is the one behaviour in it with no successor.
 - **New window:** `convertBlob` sends `target_format`, `sheet_name` and the file only (`ui/wire/editors.js:213-217`). The API still accepts `null_token` (`app.py:1077`).
 - **Uncertain:** in 1.0.190 the option was on the generic converter page, which the desktop app reached for SVG. It is not confirmed that it was visible for data files there, since `data_converter` opened 1.0.190's other data converter, which had no null marker either.
+- **Closed 2026-12-25 by d457a0e:** `tests/app-gaps-pdf-files.test.mjs` › the CSV/TSV null marker is sent as 1.0.190 sent it: only when ticked, only for a CSV or TSV source or output, and never a marker a spreadsheet would run; `ui-tests/gaps-pdf-files.spec.mjs` › Convert: "Keep null values distinct from empty text" sends the null marker, and the real converter writes it.
 
 ### Gap 6: the personal-details review answer is not checked against the chosen file's name
 
 - **Old test:** pii-redaction-ui › PII scan contract… asserted that `officekitPiiValidateScan(report, file)` throws when `report.filename` differs from the chosen file's name.
 - **New window:** `reviewOf` (`ui/wire/privacy.js:54-68`) never reads `r.filename`, although `/api/privacy/pii/review` still returns it (`officekit/engines/engine_pii_redaction.py:144`). The old check is still cut into the bundle as `OfficeKitPrivacyCode.validateScan`, and nothing calls it.
 - **Why it matters:** low. An answer for a different file would be drawn over the chosen one. The page's sequence guard (`HIDE.seq`) already drops late answers, so this needs the engine itself to answer for the wrong file.
+- **Closed 2026-12-25 by d529b4f:** `tests/app-gaps-pdf-files.test.mjs` › Hide personal details refuses a review answer that is for another file than the one chosen; `ui-tests/gaps-pdf-files.spec.mjs` › Hide personal details draws the real engine's answer for the chosen file, and refuses one that names another file.
 
 ### Gap 7: a meeting-notes save that fails no longer says why
 
 - **Old test:** local-records › linking a coach note in a nearly full store… asserted the failure code `storage-full`. The old `saveMeetingNotes` passed it to `showRecordStoreError(code)`: "Could not save this preference on this device (storage-full). The tool is still available."
 - **New window:** `saveMeetingNotes` (`ui/wire/audio.js:51-60`) says "Could not save these notes. Your edited notes are unchanged." for every failure and drops `saved.code`.
 - **Why it matters:** after about seven long saved meetings the 2 MB store is full, and nothing tells the person that deleting a saved meeting would fix it.
+- **Closed 2026-12-25 by 22d56d3:** `tests/app-gaps-pdf-files.test.mjs` › meeting notes that cannot be saved say why: the store's own reason, as 1.0.190 showed it; `ui-tests/gaps-pdf-files.spec.mjs` › meeting notes that do not fit in the store say why: the store is full. `tests/local-records.test.mjs` › linking a coach note in a nearly full store… now asserts the reason too.
 
 ### Seen in passing, not from a parked test
 
