@@ -92,11 +92,22 @@ if(OfficeKitData.source==='real'){
   // become the batch and the pipeline runs on them at once; files of another kind are refused and the batch is kept.
   async function dropped(sel){
     if(R.running){ release(sel.id); say('Wait for the current job to finish before adding files.'); return; }
+    if(sel.presetZoneId) return zoneDrop(sel);
     try{ const p=await pinnedPipeline('drop-zone');
       if(p){ const m=await manifest(sel); pipeFits(p,m); const n=await accept(sel,{read:m}); usePipe(p);
         say(`${n} file${n===1?'':'s'} dropped on the pinned pipeline. Preparing separate local copies…`); await run(); return; }
       const n=await accept(sel,{append:true}); say(`${n} dropped file${n===1?'':'s'} added to the batch.${R.left} The originals will not be modified.`); }
     catch(e){ release(sel.id); say(e.message||'The dropped files could not be added.','bad'); }
+  }
+  // A drop on a preset zone (1.0.190 handlePresetZoneDrop; the shell names the zone it landed on): the zone's pipeline
+  // runs on the dropped files at once. It is said on Automatic, where the zone is, and on Prepare, where the results are.
+  const tell=(text,tone)=>{ autoSay(text,tone==='bad'); say(text,tone); };
+  async function zoneDrop(sel){
+    const z=(AU.zones||[]).find(x=>x.id===sel.presetZoneId&&x.enabled), p=z&&AU.recipes.find(x=>x.id===z.pipelineId);
+    if(!z||!pipeReady(p)){ release(sel.id); return tell('That preset zone is off or unavailable. Enable it and drop the file again.'); }
+    try{ const m=await manifest(sel); pipeFits(p,m); const n=await accept(sel,{read:m}); usePipe(p);
+      tell(`${n} file${n===1?'':'s'} dropped on “${z.name}”. Preparing a separate local copy…`); await run(); }
+    catch(e){ release(sel.id); tell(e.message||'The preset-zone drop could not be prepared.','bad'); }
   }
   // The tool choice hands over its selection (a subset when some files were unticked) and the operation picked there.
   async function fromIntake(){
@@ -116,11 +127,18 @@ if(OfficeKitData.source==='real'){
   function syncDrop(){
     const f=nativeInvoke(); if(!f||!unlocked()) return;
     const box=here()&&R.tab==='Prepare'&&!R.running&&$('#v-tool .mt'), r=box&&box.getBoundingClientRect(), s=dropScale();
-    const want=r?[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height),s].join():'';
+    // On Automatic the targets are the preset zones that are on (1.0.190: only while that view shows), each the part of
+    // its drop area that is on screen, so a zone scrolled away takes nothing.
+    const view=here()&&R.tab!=='Prepare'&&!R.running&&$('#scroll'), v=view&&view.getBoundingClientRect();
+    const targets=v?$$('#v-tool [data-zone-id]').filter(n=>n.classList.contains('on')).map(n=>{ const b=n.getBoundingClientRect(), x=Math.max(b.left,v.left,0), y=Math.max(b.top,v.top,0);
+      return {id:n.dataset.zoneId,x:x*s,y:y*s,width:(Math.min(b.right,v.right)-x)*s,height:(Math.min(b.bottom,v.bottom)-y)*s}; }).filter(t=>t.width>0&&t.height>0):[];
+    const want=r||targets.length?[r?[r.left,r.top,r.width,r.height].map(Math.round).join():'',s,...targets.map(t=>[t.id,...[t.x,t.y,t.width,t.height].map(Math.round)].join())].join('|'):'';
     if(want===R.dropOn) return; R.dropOn=want;
-    Promise.resolve(f('media_toolkit_drop_set_enabled',{enabled:!!r,x:r?r.left*s:null,y:r?r.top*s:null,width:r?r.width*s:null,height:r?r.height*s:null,targets:[]})).catch(()=>{});
+    Promise.resolve(f('media_toolkit_drop_set_enabled',{enabled:!!r||targets.length>0,x:r?r.left*s:null,y:r?r.top*s:null,width:r?r.width*s:null,height:r?r.height*s:null,targets})).catch(()=>{});
   }
   window.addEventListener('resize',()=>{ if(R.dropOn) { R.dropOn=null; syncDrop(); } });
+  // A zone moves with the page, so its target follows the scroll (1.0.190 listened the same way).
+  { let wait=0; document.addEventListener('scroll',()=>{ if(!here()||R.tab==='Prepare') return; clearTimeout(wait); wait=setTimeout(syncDrop,80); },true); }
 
   /* ── a public link (1.0.190 previewImport) and a logo for the overlay watermark (stageWatermark) ── */
   async function checkLink(){
@@ -278,6 +296,7 @@ if(OfficeKitData.source==='real'){
         else { R.status=`Job ${final.state}.${final.state==='cancelled'?'':' Review each file result below.'}`; R.tone=final.state==='cancelled'?'':'bad'; }
         R.latest=`${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} · ${label} · ${final.progress} of ${final.total} files · ${final.state}. Detailed results are shown in Prepare.`;
         notify({title:ok?`${t.n} finished`:`${t.n} couldn’t finish`,body:head,tool:'media_toolkit',bad:!ok,away:!here()}); }
+      if(R.tab!=='Prepare') autoSay(R.status,R.tone==='bad'); // a job a zone started ends where the zone is
       R.progress=''; if(here()) R.draw(); syncDrop(); }
   }
   const itemKind=x=>{ const f=R.files.find(y=>y.id===x.fileId); return f?kindOfFile(f):M.kindOf(MC,x.name); };
@@ -542,7 +561,7 @@ if(OfficeKitData.source==='real'){
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
      saved recipe (/api/media-pipelines) of one to eight steps; the shell asks for the folder, watches it while the app is
      open and gives the page its name only. ── */
-  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,busy:false,timer:0,clip:''};
+  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,busy:false,timer:0,clip:'',zones:null,zname:'',zpipe:'',zbusy:false};
   const askPaid=spec=>{ const t=BYID[spec.id]; return !t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
   const autoSay=(text,bad=false)=>{ AU.msg=text; AU.bad=bad; };
   const autoOps=kind=>(MC.taskTiles[kind]||[]).flatMap(tile=>tile.ops.map(op).filter(o=>o&&o.available&&!/watermark-overlay$/.test(o.id)&&!M.problem(MC,o.id,startOptions(o.id))).map(o=>[o.id,tile.ops.length>1&&MC.variantLabels[o.id]?`${tile.title} · ${MC.variantLabels[o.id]}`:tile.title]));
@@ -553,6 +572,9 @@ if(OfficeKitData.source==='real'){
     try{ const [w,r,b]=await Promise.all([api('/api/media-folder-watches',undefined,'Watched folders could not be read.'),api('/api/media-pipelines',undefined,'Saved recipes could not be read.'),api('/api/media-pipeline-triggers',undefined,'The clipboard setting could not be read.')].map(p=>p.then(x=>x.json())));
       AU.watches=Array.isArray(w)?w:[]; AU.recipes=Array.isArray(r)?r:[]; const c=AU.recipes.find(x=>b&&x.id===b.clipboard); AU.clip=c&&c.operations.length===1?c.operations[0].operationId:'image-optimize'; if(!quiet&&AU.bad) autoSay(''); }
     catch(e){ if(!quiet){ AU.watches=AU.watches||[]; autoSay(e.message,true); } }
+    // The zones are read on their own: a service without them still shows the folders and the pipelines.
+    try{ const z=await (await api('/api/media-preset-zones',undefined,'Preset zones could not be loaded.')).json(); AU.zones=Array.isArray(z)?z:[]; }
+    catch(e){ AU.zones=AU.zones||[]; if(!quiet&&!AU.bad) autoSay(e.message,true); }
     if(here()&&R.tab!=='Prepare') R.draw();
   }
   function autoTick(){ clearTimeout(AU.timer); if(!here()||R.tab==='Prepare'||!(AU.watches||[]).some(w=>w.state==='watching')) return;
@@ -609,6 +631,36 @@ if(OfficeKitData.source==='real'){
       ${rows?`<div class="mt-list" style="margin-top:10px">${rows}</div>`:AU.watches?'<p class="help" style="margin-top:10px">No saved pipelines yet.</p>':''}
       ${AU.steps.length?`<p class="help" style="margin-top:10px"><a class="link acc" data-fi="savepipe">Save paused pipeline</a> <span class="faint">from the steps chosen above: ${esc(AU.steps.map(autoName).join(', then '))}</span></p>`:''}</div>`;
   }
+  /* Preset zones (1.0.190 renderPresetZones / createPresetZone / updatePresetZone / deletePresetZone): a named drop area
+     bound to a saved pipeline. A zone is off until it is enabled, for this session only; while it is on and this tab
+     shows, files dropped on it become the batch and its pipeline runs on them at once (zoneDrop). "Use preset" takes the
+     pipeline to Prepare instead. */
+  const zoneOf=id=>(AU.zones||[]).find(z=>z.id===id);
+  async function zoneAdd(){
+    const name=AU.zname.trim(), pipelineId=AU.zpipe;
+    if(!name||!pipelineId){ autoSay('Enter a zone name and choose a saved pipeline.',true); return R.draw(); }
+    if(AU.zbusy) return; AU.zbusy=true;
+    try{ const z=await (await api('/api/media-preset-zones',json('',{name,pipelineId}),'The preset zone could not be saved.')).json(); AU.zones=[...(AU.zones||[]),z]; AU.zname=''; autoSay(`“${z.name}” saved off. Enable it for this session when ready.`); }
+    catch(e){ autoSay(e.message,true); }
+    finally{ AU.zbusy=false; if(here()) R.draw(); }
+  }
+  async function zoneSet(id){
+    const z=zoneOf(id); if(!z) return; const enabled=!z.enabled;
+    try{ const got=await (await api(`/api/media-preset-zones/${encodeURIComponent(id)}`,json('',{enabled},'PATCH'),'The preset zone could not be updated.')).json(); AU.zones=AU.zones.map(x=>x.id===id?got:x); autoSay(enabled?'Preset zone enabled for this session.':'Preset zone turned off.'); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  async function zoneRemove(id){
+    try{ await api(`/api/media-preset-zones/${encodeURIComponent(id)}`,{method:'DELETE'},'The preset zone could not be removed.'); AU.zones=(AU.zones||[]).filter(x=>x.id!==id); autoSay('Preset zone removed. Its pipeline and files are unchanged.'); }
+    catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  function zonesHTML(){
+    const ready=AU.recipes.filter(pipeReady), off=' disabled style="opacity:.45;cursor:default"'; if(!ready.some(p=>p.id===AU.zpipe)) AU.zpipe='';
+    const rows=(AU.zones||[]).map(z=>{ const p=AU.recipes.find(x=>x.id===z.pipelineId), ok=pipeReady(p), on=!!z.enabled&&ok;
+      return `<div class="mt-zone" data-zone="${esc(z.id)}"><div class="mt-wrow"><div class="fn"><b>${esc(z.name)}</b><span>${p?esc(`${p.name} · ${String(p.media).toUpperCase()}`):'Saved pipeline is unavailable.'}</span></div><span class="${z.enabled?'chip-ok':'chip-n'}">${z.enabled?'Enabled · this session':'Off'}</span><button class="row-act" data-fi="zuse" data-z="${esc(z.id)}" aria-label="Use preset ${esc(z.name)}"${p&&!R.running?'':off}>Use preset</button><button class="row-act" data-fi="ztog" data-z="${esc(z.id)}" aria-label="${z.enabled?'Turn off':'Enable for session'}: ${esc(z.name)}"${ok&&!R.running?'':off}>${z.enabled?'Turn off':'Enable for session'}</button><button class="row-act" data-fi="zrem" data-z="${esc(z.id)}" aria-label="Remove preset zone ${esc(z.name)}">Remove</button></div>
+        <div class="mt-zdrop${on?' on':''}" data-zone-id="${esc(z.id)}">${on?'Drop supported files here to prepare copies automatically':'Enable this zone to drop files on it'}</div></div>`; }).join('');
+    return `<div class="card mt-ac"><h2>Preset zones</h2><p class="mt-p">Bind a named drop target to a saved pipeline. Enablement lasts for this session. Dropped files run locally and produce a separate copy to review and save; use “Use preset” to load the pipeline into Prepare instead.</p>
+      <div class="mt-step" style="margin-top:12px"><span>New zone</span><div class="input"><input type="text" data-fiin="zname" value="${esc(AU.zname)}" maxlength="48" placeholder="Zone name" aria-label="Preset zone name"></div><div class="input sel"><select data-fk="zpipe" aria-label="Pipeline for preset zone"><option value="">Choose a saved pipeline</option>${ready.map(p=>`<option value="${esc(p.id)}"${p.id===AU.zpipe?' selected':''}>${esc(`${p.name} · ${String(p.media).toUpperCase()}`)}</option>`).join('')}</select></div></div>
+      <p class="help" style="margin-top:10px"><a class="link acc" data-fi="addzone">Add zone</a> <span class="faint">All zones start off. Enable one for this session to register its drop target.</span></p>
+      ${AU.zones?`<div class="mt-list" role="group" aria-label="Preset zones" style="margin-top:10px">${rows||'<p class="help">No preset zones yet.</p>'}</div>`:''}</div>`;
+  }
   // What the last job did, said where the automatic ways of starting one are (1.0.190 "Latest outcome"; run() writes it).
   const latestHTML=()=>`<div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p" data-mt="latest">${R.latest?esc(R.latest):'No preparation run in this session yet. Results appear after you prepare files.'}</p></div>`;
   function autoHTML(){
@@ -626,6 +678,7 @@ if(OfficeKitData.source==='real'){
       <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
         ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
       ${pipesHTML()}
+      ${zonesHTML()}
       ${saved.length?`<div class="card mt-ac"><h2>Settings you saved</h2><div class="mt-list">${saved.map(id=>`<div class="mt-wrow"><div class="fn"><b>${esc(autoName(id))}</b><span>${esc(M.KIND_LABEL[id.split('-')[0]]||'')}</span></div><button class="row-act" data-fi="usedef" data-o="${esc(id)}">Open</button></div>`).join('')}</div><p class="help" style="margin-top:8px"><a class="link" data-fi="cleardef">Forget them all</a></p></div>`:''}
       ${latestHTML()}
       <details class="mt-link"><summary>For AI agents and the command line</summary><p class="help">The same tasks run from <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span>, also as an MCP server with <span class="mono">--mcp-server</span>. ${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p></details>`;
@@ -633,12 +686,14 @@ if(OfficeKitData.source==='real'){
 
   BESPOKE['media-toolkit']=(spec,v,t)=>{
     const draw=()=>{ if(!here()) return; FI.bar=null;
+      // Automatic is a long page whose rows redraw it: the place on the page is kept, so a zone switched on stays in view.
+      const sc=$('#scroll'), keep=sc&&R.tab!=='Prepare'&&R.shown===R.tab?sc.scrollTop:null; R.shown=R.tab;
       v.innerHTML=`<div class="tool wide mt" style="max-width:1080px"><div class="ttabs" role="tablist">${[['Prepare','Prepare'],['Automations','Automatic']].map(([x,l])=>`<button role="tab" aria-selected="${x===R.tab}" data-fi="tab" data-t="${x}">${l}</button>`).join('')}</div><p class="lede">${esc(spec.lede)}</p>${lockLine(t)}
         ${R.tab==='Prepare'?prepareHTML():autoHTML()}</div>`;
-      hydrate(v); bar(); syncDrop(); autoTick(); };
+      hydrate(v); if(keep) sc.scrollTop=keep; bar(); syncDrop(); autoTick(); };
     const bar=()=>{ if(!here()) return;
       FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
-      if(R.tab!=='Prepare') return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
+      if(R.tab!=='Prepare'&&!R.running) return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
       if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:R.stopping?'Stopping…':'Cancel',dis:R.stopping,fn:cancel}]);
       const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
@@ -664,6 +719,7 @@ if(OfficeKitData.source==='real'){
         if(g==='watch'){ autoPause(key,val==='off'); return; }
         if(g==='hotkey'){ if(askPaid(spec)) setHotkey(val==='on'); return; }
         if(g==='clip'){ if(askPaid(spec)) setClip(val); return; }
+        if(g==='zpipe'){ AU.zpipe=val; return; }
         if(g!=='o'||!(key in R.options)) return;
         const tpl=MC.defaults[R.opId]&&key in MC.defaults[R.opId]?MC.defaults[R.opId][key]:R.options[key];
         if(val==='!') val=!R.options[key];
@@ -680,6 +736,10 @@ if(OfficeKitData.source==='real'){
           unpipe:()=>{ if(R.running) return; dropPipe(); R.status=''; },
           savepipe:()=>{ if(askPaid(spec)) autoSave(); return 'async'; },
           delpipe:()=>{ autoDelete(el.dataset.p); return 'async'; },
+          addzone:()=>{ if(askPaid(spec)) zoneAdd(); return 'async'; },
+          ztog:()=>{ if(askPaid(spec)) zoneSet(el.dataset.z); return 'async'; },
+          zrem:()=>{ zoneRemove(el.dataset.z); return 'async'; },
+          zuse:()=>{ const z=zoneOf(el.dataset.z), p=z&&AU.recipes.find(x=>x.id===z.pipelineId); if(!p||R.running) return; usePipe(p); R.tab='Prepare'; R.status=`“${p.name}” loaded from preset “${z.name}”. Choose files and prepare copies.`; R.tone=''; },
           choose:()=>{ if(gate(t.n,toolIcon(t),()=>choose(false))) choose(false); return 'async'; },
           add:()=>{ if(!R.running&&gate(t.n,toolIcon(t),()=>choose(true))) choose(true); return 'async'; },
           panel:()=>{ R.panel=!R.panel; },
@@ -704,6 +764,7 @@ if(OfficeKitData.source==='real'){
           pg:()=>{ turnPage(el); return 'async'; },
         }[k];
         if(k==='input:url'){ R.url=el.value; return; }
+        if(k==='input:zname'){ AU.zname=el.value; return; }
         if(k==='input:json'){ jsonEdited(el.value); const part=$('[data-mt="fields"]',v); if(part){ part.innerHTML=fieldsHTML(); hydrate(part); } return bar(); }
         if(go&&go()!=='async') draw(); }});
     // Number fields update on input without a redraw (focus and the bar's buttons stay put); a change re-checks them.

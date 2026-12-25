@@ -238,6 +238,136 @@ test('a drop of another kind on the pinned pipeline keeps the batch and gives ba
   await expect.poll(() => log.filter(x => x[0] === 'DELETE').map(x => x[1])).toEqual(['/api/file-selections/dropbad']);
 });
 
+/* ── preset zones ── */
+const zoneCard = page => tool(page).locator('.mt-ac', { has: page.getByRole('heading', { name: 'Preset zones' }) });
+const zoneRow = (page, id) => zoneCard(page).locator(`[data-zone="${id}"]`);
+const ZONE = { id: uuid(9), name: 'Web drop', pipelineId: PIPE.id, enabled: true };
+const lastDrop = async page => (await calls(page, 'media_toolkit_drop_set_enabled')).at(-1);
+// A zone takes a drop only where it is on screen, so the zone is brought into view first.
+// (The tab draws again when its lists arrive, so the scroll is repeated until the page has settled.)
+const zoneTaken = (page, id = ZONE.id) => expect(async () => { await zoneRow(page, id).locator('.mt-zdrop').scrollIntoViewIfNeeded(); expect((await lastDrop(page)).targets.map(t => t.id)).toEqual([id]); }).toPass({ timeout: 5000 });
+
+test('a zone is bound to a saved pipeline, starts off, is enabled for the session, loads its pipeline into Prepare and is removed', async ({ page }) => {
+  const { log, state } = await start(page, { pipelines: [PIPE, CROP] });
+  await open(page);
+  await automatic(page);
+  await expect(zoneCard(page)).toContainText('No preset zones yet.');
+  // Only a pipeline this Mac can run is offered.
+  await expect(page.getByLabel('Pipeline for preset zone').locator('option')).toHaveText(['Choose a saved pipeline', 'Web images · IMAGE']);
+  await zoneCard(page).locator('[data-fi="addzone"]').click();
+  await expect(status(page)).toHaveText('Enter a zone name and choose a saved pipeline.');
+  await page.getByLabel('Preset zone name').fill('Web drop');
+  await page.getByLabel('Pipeline for preset zone').selectOption(PIPE.id);
+  await expect(page.getByLabel('Preset zone name')).toHaveValue('Web drop'); // choosing the pipeline keeps the typed name
+  await zoneCard(page).locator('[data-fi="addzone"]').click();
+  await expect(status(page)).toHaveText('“Web drop” saved off. Enable it for this session when ready.');
+  expect(log.filter(x => x[1] === '/api/media-preset-zones')).toEqual([['POST', '/api/media-preset-zones', { name: 'Web drop', pipelineId: PIPE.id }]]);
+  const row = zoneRow(page, ZONE.id);
+  await expect(row).toContainText('Web drop');
+  await expect(row).toContainText('Web images · IMAGE');
+  await expect(row.locator('.chip-n')).toHaveText('Off');
+  await expect(row.locator('.mt-zdrop')).toHaveText('Enable this zone to drop files on it');
+  await expect(page.getByLabel('Preset zone name')).toHaveValue('');
+  expect((await lastDrop(page)).enabled).toBe(false);
+
+  await row.getByRole('button', { name: 'Enable for session: Web drop' }).click();
+  await expect(status(page)).toHaveText('Preset zone enabled for this session.');
+  await expect(row.locator('.chip-ok')).toHaveText('Enabled · this session');
+  await expect(row.locator('.mt-zdrop')).toHaveText('Drop supported files here to prepare copies automatically');
+  // The shell is given the zone's drop area, and no Prepare area: on this tab only a zone takes a drop.
+  // Switching a zone on does not send the page back to its top: the zone stays where it was pressed.
+  expect(await page.locator('#scroll').evaluate(s => s.scrollTop)).toBeGreaterThan(0);  await zoneTaken(page);
+  await expect.poll(async () => { const box = await row.locator('.mt-zdrop').boundingBox(), t = (await lastDrop(page)).targets[0];
+    return !!t && Math.abs(t.x - box.x) < 2 && Math.abs(t.y - box.y) < 2 && Math.abs(t.width - box.width) < 2 && Math.abs(t.height - box.height) < 2; }).toBe(true);
+  expect(await lastDrop(page)).toMatchObject({ enabled: true, x: null, y: null, width: null, height: null });
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(await noHorizontalOverflow(page)).toBe(true);
+
+  // Prepare has no zone: its own area is the target again. Back on Automatic the zone is.
+  await page.getByRole('tab', { name: 'Prepare' }).click();
+  await expect.poll(async () => { const d = await lastDrop(page); return [d.enabled, d.targets.length, d.x === null]; }).toEqual([true, 0, false]);
+  await automatic(page);
+  await zoneTaken(page);
+
+  await row.getByRole('button', { name: 'Turn off: Web drop' }).click();
+  await expect(status(page)).toHaveText('Preset zone turned off.');
+  await expect.poll(async () => (await lastDrop(page)).enabled).toBe(false);
+  expect(log.filter(x => x[0] === 'PATCH').map(x => x[2])).toEqual([{ enabled: true }, { enabled: false }]);
+
+  await row.getByRole('button', { name: 'Use preset Web drop' }).click();
+  await expect(page.getByRole('tab', { name: 'Prepare' })).toHaveAttribute('aria-selected', 'true');
+  await expect(status(page)).toHaveText('“Web images” loaded from preset “Web drop”. Choose files and prepare copies.');
+  await expect(tool(page).locator('.mt-pipe')).toContainText('“Web images” selected');
+
+  await automatic(page);
+  await row.getByRole('button', { name: 'Remove preset zone Web drop' }).click();
+  await expect(status(page)).toHaveText('Preset zone removed. Its pipeline and files are unchanged.');
+  await expect(zoneCard(page)).toContainText('No preset zones yet.');
+  expect(state.zones).toEqual([]);
+  expect(state.pipelines).toHaveLength(2);
+});
+
+test('files dropped on a zone that is on run its pipeline at once: said on Automatic, results on Prepare', async ({ page }) => {
+  let finish = false;
+  const { sent } = await start(page, { pipelines: [PIPE], zones: [ZONE], selections: { drop1: [file('d1', 'photo.png', 1024)] },
+    job: () => (finish ? done([ready('d1', 'photo.png')]) : { id: 'job', state: 'running', phase: 'Preparing', progress: 0, total: 1, items: [{ fileId: 'd1', name: 'photo.png', state: 'running' }] }) });
+  await open(page);
+  await automatic(page);
+  await zoneTaken(page);
+  await drop(page, { id: 'drop1', presetZoneId: ZONE.id });
+  // While it runs the tab stays, the bar counts and offers Cancel, and no zone takes another drop.
+  await expect(status(page)).toContainText('Preparing · 0 of 1 files');
+  await expect(page.getByRole('tab', { name: 'Automatic' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#abar .btn:visible')).toHaveText(['Cancel']);
+  await expect.poll(async () => (await lastDrop(page)).enabled).toBe(false);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  finish = true;
+  await expect(status(page)).toHaveText('✓ 1 image prepared. Results are ready.');
+  expect(sent).toHaveLength(1);
+  expect(sent[0].items).toEqual([{ source: { kind: 'selection', selectionId: 'drop1', fileId: 'd1' }, operations: PIPE.operations, outputNameTemplate: '{name}_web.{ext}' }]);
+  await expect(tool(page).locator('[data-mt="latest"]')).toHaveText(/ · Web images · 1 of 1 files · ready\. Detailed results are shown in Prepare\.$/);
+  await zoneTaken(page);
+  await page.getByRole('tab', { name: 'Prepare' }).click();
+  await expect(tool(page).locator('.mt-done h2')).toHaveText('1 image prepared');
+  await expect(act(page)).toHaveText(/Download image/);
+});
+
+test('a drop of another kind on a zone keeps the batch and gives back only the dropped files; a zone that is off takes nothing', async ({ page }) => {
+  const OFF = { ...ZONE, id: uuid(8), name: 'Off zone', enabled: false };
+  const { sent, log } = await start(page, { pipelines: [PIPE], zones: [ZONE, OFF], selections: { sel1: [file('f1', 'existing.png', 512)], dropbad: [file('d1', 'wrong.pdf', 1024)], dropoff: [file('d2', 'photo.png', 1024)] }, job: () => done([]) });
+  await open(page);
+  await choose(page);
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · 512 bytes');
+  await automatic(page);
+  await expect(zoneRow(page, OFF.id).locator('.mt-zdrop')).not.toHaveClass(/\bon\b/);
+  await zoneTaken(page);
+  await drop(page, { id: 'dropbad', presetZoneId: ZONE.id });
+  await expect(status(page)).toHaveText('The pinned pipeline does not match every dropped file.');
+  await expect(status(page)).toHaveClass(/bad/);
+  await drop(page, { id: 'dropoff', presetZoneId: OFF.id });
+  await expect(status(page)).toHaveText('That preset zone is off or unavailable. Enable it and drop the file again.');
+  expect(sent).toEqual([]);
+  await expect.poll(() => log.filter(x => x[0] === 'DELETE').map(x => x[1])).toEqual(['/api/file-selections/dropbad', '/api/file-selections/dropoff']);
+  await page.getByRole('tab', { name: 'Prepare' }).click();
+  await expect(tool(page).locator('.mt-sum')).toHaveText('1 file · 512 bytes');
+  await expect(tool(page).locator('.mt-pipe')).toHaveCount(0);
+  await expect(act(page)).toHaveText(/Make 1 image smaller/);
+});
+
+test('a hostile zone or pipeline name is shown as text', async ({ page }) => {
+  const evil = '"><img src=x onerror="window.__pwned=1">';
+  const { problems } = await start(page, { pipelines: [{ ...PIPE, name: evil, outputNameTemplate: evil }], zones: [{ ...ZONE, name: evil }] });
+  await open(page);
+  await automatic(page);
+  await expect(zoneRow(page, ZONE.id).locator('.fn b')).toHaveText(evil);
+  await expect(pipeRow(page, PIPE.id).locator('.fn b')).toHaveText(evil);
+  await pipeRow(page, PIPE.id).locator('[data-fi="usepipe"]').click();
+  await expect(tool(page).locator('.mt-pipe b')).toHaveText(`“${evil}” selected`);
+  expect(await tool(page).locator('img[src="x"]').count()).toBe(0);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  expect(problems).toEqual([]);
+});
+
 /* ── "Latest outcome" ── */
 test('Automatic says what the last job did: nothing yet, then the time, the task, the count and how it ended', async ({ page }) => {
   await start(page, { selections: { sel1: [file('f1', 'photo.png', 1024), file('f2', 'second.png', 2048)] },

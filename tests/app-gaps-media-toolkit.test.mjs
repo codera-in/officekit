@@ -175,6 +175,7 @@ function dropper({ pin = null, files, batch = [], running = false, pinError = nu
     manifest: async sel => { log.push(['manifest', sel.id]); return { files }; },
     accept: async (sel, options) => { log.push(['accept', sel.id, Object.keys(options).sort().join()]); if (options.append) R.files.push(...files); else R.files = files.slice(); return files.length; },
     run: async () => { log.push(['run', R.pipe && R.pipe.name, R.files.map(f => f.name).join()]); },
+    zoneDrop: async sel => { log.push(['zone', sel.id]); },
   });
   return { dropped, R, log };
 }
@@ -252,6 +253,128 @@ test('a pipeline\'s name, id and naming pattern are written as text, on the card
     assert.ok(!html.includes('<b>image') && !html.includes('<B>IMAGE'), 'no markup from the kind');
     assert.ok(html.includes('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;'));
   }
+});
+
+/* ── preset zones ── */
+const ZONE = { id: '99999999-9999-4999-8999-999999999999', name: 'Web drop', pipelineId: 'p1', enabled: true };
+
+test('on Automatic the drop targets are the zones that are on, the part of each that is on screen, in the display\'s pixels', () => {
+  const zones = [{ id: 'z-on', box: { left: 100, top: 300, width: 400, height: 40 } }, { id: 'z-off', on: false, box: { left: 100, top: 400, width: 400, height: 40 } },
+    { id: 'z-cut', box: { left: 100, top: 880, width: 400, height: 40 } }, { id: 'z-gone', box: { left: 100, top: 1200, width: 400, height: 40 } }, { id: 'z-above', box: { left: 100, top: 10, width: 400, height: 40 } }];
+  const view = { left: 0, top: 60, right: 1100, bottom: 900 };
+  const page = dropTarget({ tab: 'Automations', zones, view });
+  page.syncDrop();
+  assert.deepEqual(page.calls, [['media_toolkit_drop_set_enabled', { enabled: true, x: null, y: null, width: null, height: null, targets: [
+    { id: 'z-on', x: 100, y: 300, width: 400, height: 40 }, { id: 'z-cut', x: 100, y: 880, width: 400, height: 20 }] }]],
+    'no Prepare area; a zone that is off, scrolled away or under the top bar takes nothing');
+  page.syncDrop();
+  assert.equal(page.calls.length, 1, 'the same targets are not sent twice');
+
+  const windows = dropTarget({ tab: 'Automations', zones: zones.slice(0, 1), view, platform: 'Win32', ratio: 1.5 });
+  windows.syncDrop();
+  assert.deepEqual(windows.calls[0][1].targets, [{ id: 'z-on', x: 150, y: 450, width: 600, height: 60 }]);
+
+  const prepare = dropTarget({ tab: 'Prepare', zones });
+  prepare.syncDrop();
+  assert.deepEqual(prepare.calls[0][1].targets, [], 'on Prepare only the Prepare area takes a drop');
+
+  const none = dropTarget({ tab: 'Automations', zones: [zones[1]], view });
+  none.R.dropOn = 'something';
+  none.syncDrop();
+  assert.deepEqual(none.calls, [['media_toolkit_drop_set_enabled', { enabled: false, x: null, y: null, width: null, height: null, targets: [] }]], 'no zone on: the drop target is off');
+
+  const busy = dropTarget({ tab: 'Automations', zones, view, running: true });
+  busy.R.dropOn = 'something';
+  busy.syncDrop();
+  assert.equal(busy.calls[0][1].enabled, false, 'no zone takes a drop while a job runs');
+});
+
+// A drop on a zone (zoneDrop), with the page's own pipeline rules.
+function zoneDropper({ zones = [ZONE], recipes = [PIPE], files, batch = [], op = available() }) {
+  const R = { running: false, files: batch.slice(), pipe: null, kind: 'image', opId: 'image-optimize', options: {}, drafts: {}, left: '' }, log = [];
+  const zoneDrop = vm.runInNewContext(`(() => { ${line('const pipeReady=', 'pipeReady')}\n${one('usePipe')}\n${one('pipeFits')}\n${one('remember')}\n${fn('zoneDrop')}\nreturn zoneDrop; })()`, {
+    R, AU: { zones, recipes }, Error, Array, op,
+    clone: x => JSON.parse(JSON.stringify(x)),
+    kindOfFile: f => M.kindOf(MC, f.name),
+    release: id => log.push(['release', id]),
+    tell: (text, tone) => log.push(['tell', text, tone || '']),
+    manifest: async sel => { log.push(['manifest', sel.id]); return { files }; },
+    accept: async (sel, options) => { log.push(['accept', sel.id, Object.keys(options).sort().join()]); R.files = files.slice(); return files.length; },
+    run: async () => { log.push(['run', R.pipe && R.pipe.name, R.files.map(f => f.name).join()]); },
+  });
+  return { zoneDrop, R, log };
+}
+
+test('files dropped on a zone that is on become the batch and its pipeline runs on them at once', async () => {
+  const page = zoneDropper({ files: [{ id: 'f1', name: 'photo.png' }], batch: [{ id: 'old', name: 'old.pdf' }] });
+  await page.zoneDrop({ id: 'drop1', presetZoneId: ZONE.id });
+  assert.deepEqual(page.log, [['manifest', 'drop1'], ['accept', 'drop1', 'read'], ['tell', '1 file dropped on “Web drop”. Preparing a separate local copy…', ''], ['run', 'Web images', 'photo.png']]);
+  const two = zoneDropper({ files: [{ id: 'f1', name: 'a.png' }, { id: 'f2', name: 'b.png' }] });
+  await two.zoneDrop({ id: 'drop1', presetZoneId: ZONE.id });
+  assert.equal(two.log.find(x => x[0] === 'tell')[1], '2 files dropped on “Web drop”. Preparing a separate local copy…');
+});
+
+test('a drop on a zone that is off, gone, or whose pipeline cannot run or does not fit is given back, and the batch is kept', async () => {
+  const batch = [{ id: 'old', name: 'existing.png' }], files = [{ id: 'f1', name: 'photo.png' }];
+  const refused = [['release', 'drop1'], ['tell', 'That preset zone is off or unavailable. Enable it and drop the file again.', '']];
+  for (const [what, options] of [['off', { zones: [{ ...ZONE, enabled: false }] }], ['another zone', { zones: [{ ...ZONE, id: 'other' }] }], ['no zones read', { zones: null }],
+    ['its pipeline was deleted', { recipes: [] }], ['a step this Mac cannot run', { op: available('image-resize') }]]) {
+    const page = zoneDropper({ files, batch, ...options });
+    await page.zoneDrop({ id: 'drop1', presetZoneId: ZONE.id });
+    assert.deepEqual(page.log, refused, what);
+    assert.deepEqual(plain(page.R.files), batch, what);
+    assert.equal(page.R.pipe, null, what);
+  }
+  const wrong = zoneDropper({ files: [{ id: 'f1', name: 'wrong.pdf' }], batch });
+  await wrong.zoneDrop({ id: 'drop1', presetZoneId: ZONE.id });
+  assert.deepEqual(wrong.log, [['manifest', 'drop1'], ['release', 'drop1'], ['tell', 'The pinned pipeline does not match every dropped file.', 'bad']]);
+  assert.deepEqual(plain(wrong.R.files), batch);
+  assert.equal(wrong.R.pipe, null);
+});
+
+test('a drop that names a zone goes to the zone, never to the pinned drop pipeline', async () => {
+  const page = dropper({ pin: PIPE, files: [{ id: 'f1', name: 'photo.png' }] });
+  await page.dropped({ id: 'drop1', presetZoneId: ZONE.id });
+  assert.deepEqual(page.log, [['zone', 'drop1']]);
+  const busy = dropper({ pin: PIPE, files: [{ id: 'f1', name: 'photo.png' }], running: true });
+  await busy.dropped({ id: 'drop1', presetZoneId: ZONE.id });
+  assert.deepEqual(busy.log, [['release', 'drop1'], ['say', 'Wait for the current job to finish before adding files.', '']]);
+});
+
+function zoneCard({ zones, recipes = [PIPE], R = {}, op = available(), zname = '', zpipe = '' }) {
+  const AU = { zones, recipes, zname, zpipe };
+  const html = vm.runInNewContext(`(() => { ${line('const pipeReady=', 'pipeReady')}\n${fn('zonesHTML')}\nreturn zonesHTML(); })()`, { R: { running: false, ...R }, AU, op, esc, Array, String });
+  return { html, AU };
+}
+
+test('each zone is listed with its pipeline, whether it is on, its drop area and Use preset, Enable for session and Remove', () => {
+  const { html } = zoneCard({ zones: [{ ...ZONE, enabled: false }, { ...ZONE, id: 'z2', name: 'On now' }, { ...ZONE, id: 'z3', name: 'Orphan', pipelineId: 'gone' }], zname: 'Draft', zpipe: 'p1' });
+  assert.match(html, /<h2>Preset zones<\/h2>/);
+  assert.match(html, /<b>Web drop<\/b><span>Web images · IMAGE<\/span><\/div><span class="chip-n">Off<\/span><button class="row-act" data-fi="zuse" data-z="99999999-9999-4999-8999-999999999999" aria-label="Use preset Web drop">Use preset<\/button><button class="row-act" data-fi="ztog" data-z="99999999-9999-4999-8999-999999999999" aria-label="Enable for session: Web drop">Enable for session<\/button><button class="row-act" data-fi="zrem" data-z="99999999-9999-4999-8999-999999999999" aria-label="Remove preset zone Web drop">Remove<\/button>/);
+  assert.match(html, /<div class="mt-zdrop" data-zone-id="99999999-9999-4999-8999-999999999999">Enable this zone to drop files on it<\/div>/);
+  assert.match(html, /<b>On now<\/b>[\s\S]*?<span class="chip-ok">Enabled · this session<\/span>[\s\S]*?aria-label="Turn off: On now">Turn off<\/button>[\s\S]*?<div class="mt-zdrop on" data-zone-id="z2">Drop supported files here to prepare copies automatically<\/div>/);
+  // A zone whose pipeline is gone can only be removed, and takes no drop even if it was left on.
+  assert.match(html, /<b>Orphan<\/b><span>Saved pipeline is unavailable\.<\/span>[\s\S]*?data-fi="zuse" data-z="z3" aria-label="Use preset Orphan" disabled [\s\S]*?data-fi="ztog" data-z="z3" aria-label="Turn off: Orphan" disabled [\s\S]*?data-fi="zrem" data-z="z3" aria-label="Remove preset zone Orphan">Remove<\/button>[\s\S]*?<div class="mt-zdrop" data-zone-id="z3">/);
+  assert.match(html, /<input type="text" data-fiin="zname" value="Draft" maxlength="48" placeholder="Zone name" aria-label="Preset zone name">/);
+  assert.match(html, /<select data-fk="zpipe" aria-label="Pipeline for preset zone"><option value="">Choose a saved pipeline<\/option><option value="p1" selected>Web images · IMAGE<\/option><\/select>/);
+  assert.match(html, /<a class="link acc" data-fi="addzone">Add zone<\/a>/);
+  assert.equal((html.match(/class="btn/g) || []).length, 0, 'row actions and a link, no counted button');
+
+  assert.match(zoneCard({ zones: [] }).html, /No preset zones yet\./);
+  assert.doesNotMatch(zoneCard({ zones: null }).html, /No preset zones yet/, 'not said before the list was read');
+  // Only a pipeline this Mac can run is offered for a new zone, and a choice that is gone is forgotten.
+  const gone = zoneCard({ zones: [], op: available('image-resize'), zpipe: 'p1' });
+  assert.doesNotMatch(gone.html, /<option value="p1"/);
+  assert.equal(gone.AU.zpipe, '');
+  assert.match(zoneCard({ zones: [ZONE], R: { running: true } }).html, /data-fi="ztog"[^>]* disabled /, 'nothing is switched under a running job');
+});
+
+test('a zone\'s name and id and its pipeline\'s name are written as text', () => {
+  const evil = '"><img src=x onerror=alert(1)>';
+  const { html } = zoneCard({ zones: [{ id: evil, name: evil, pipelineId: evil, enabled: true }], recipes: [{ ...PIPE, id: evil, name: evil, media: '<b>x' }], zname: evil, zpipe: evil });
+  assert.ok(!html.includes('<img'), 'no markup from a saved name');
+  assert.ok(!html.includes('<b>x') && !html.includes('<B>X'));
+  assert.ok(html.includes(`value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"`));
 });
 
 /* ── "Latest outcome" on Automatic ── */
