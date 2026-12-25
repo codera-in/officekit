@@ -6,10 +6,21 @@ import { stubNativeLicense } from './license-state.mjs';
 // The release gate CI runs before a merge (verify-built-license-config.test.mjs): a locked app opens without an
 // error, and the window says what the native licence state means. Rewritten for the redesigned window (plan
 // 2026-12-19-redesign-port-prototype, Task A5); the old page's version is legacy/ui-tests/locked-app.spec.mjs.
-async function openApp(page, state, { delayMs = 0 } = {}) {
+// The browser writes its own console line for every answer of 400 or above. `expected` names the ones a test
+// means to get, as [status, path]; any other failed load, console error or page error is a problem.
+const NO_STORAGE_CHECK = [404, '/api/storage-scans/latest'];
+const REFUSAL = { status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'license_required', message: 'An active OfficeKit licence is required.' } }) };
+const invoked = (page, command) => page.evaluate(c => window.__officekitInvokeLog.filter(x => x === c).length, command);
+
+async function openApp(page, state, { delayMs = 0, expected = [NO_STORAGE_CHECK], before = async () => {} } = {}) {
   const problems = [];
   page.on('pageerror', error => problems.push(`pageerror: ${error.message}`));
-  page.on('console', message => { if (message.type() === 'error') problems.push(`console: ${message.text()}`); });
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    const text = message.text(), at = message.location().url || '';
+    const meant = expected.some(([status, path]) => text.includes(`status of ${status} `) && at.endsWith(path));
+    if (!meant) problems.push(`console: ${text}${at ? ` (${at})` : ''}`);
+  });
   await stubNativeLicense(page, state);
   await page.addInitScript(delay => {
     window.__officekitLicenseStateDelayMs = delay;
@@ -17,9 +28,17 @@ async function openApp(page, state, { delayMs = 0 } = {}) {
     window.__TAURI__.event.listen = async (name, handler) => { (window.__officekitListeners ||= {})[name] = handler; return () => {}; };
   }, delayMs);
   await routeAuthenticatedApi(page);
+  // A Mac that has never run a storage check, as a new user's Mac and the CI runner are. Without this the local API
+  // answers from the developer's own saved check (~/Library/Application Support/OfficeKit/storage-last-check.json),
+  // so the spec passed on a Mac that had one and failed in CI (run 51770131593).
+  await page.route('**/api/storage-scans/latest', route => route.fulfill({ status: 404, json: { detail: 'No storage check yet.' } }));
+  await before();
+  // Start asks for the storage check last, so once it has answered every request Start makes on opening is in.
+  const startRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/storage-scans/latest');
   await page.goto('/');
   await expect(page.locator('#win .tbar')).toBeVisible();
   await expect(page.locator('#v-start')).toBeVisible();
+  await startRead;
   return problems;
 }
 
@@ -33,6 +52,31 @@ for (const state of ['locked', 'checking', 'expired', 'revoked', 'removed', 'act
     expect(problems).toEqual([]);
   });
 }
+
+// The local API refuses for want of a licence while the window opens (the shell locked before the window knew).
+// That is a state, not a fault: no page error, no message, the window stays on Start, and the one refusal makes the
+// window read the licence state once more, not again and again.
+test('a license_required 403 while the window opens: Start stays, nothing is reported, and the state is read at most once more', async ({ page }) => {
+  let refused = 0;
+  const problems = await openApp(page, 'locked', {
+    expected: [NO_STORAGE_CHECK, [403, '/api/system/metrics']],
+    before: () => page.route('**/api/system/metrics', route => (refused++ === 0 ? route.fulfill(REFUSAL) : route.fallback())),
+  });
+  expect(refused).toBeGreaterThanOrEqual(1);
+  // One read when the window opens and one for the refusal (they may be the same read).
+  await expect.poll(() => invoked(page, 'license_state')).toBeGreaterThanOrEqual(1);
+  await page.waitForTimeout(1200);
+  const reads = await invoked(page, 'license_state');
+  expect(reads).toBeLessThanOrEqual(2);
+  await page.waitForTimeout(1200);
+  expect(await invoked(page, 'license_state')).toBe(reads);
+  await expect(page.locator('#v-start')).toBeVisible();
+  await expect(page.locator('#v-activate')).toBeHidden();
+  await expect(page.locator('#toast.on')).toHaveCount(0);
+  await expect(page.locator('#sheet.on')).toHaveCount(0);
+  await expect(notice(page)).toBeHidden();
+  expect(problems).toEqual([]);
+});
 
 const STATES = {
   expired: ['Connect to the internet to keep using OfficeKit.', 'checknow'],
